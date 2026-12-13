@@ -213,8 +213,6 @@ public sealed class MacosLikeDesktopShell() : LauncherDesktopShellBase(BuiltInSh
         };
         LauncherInteraction.AttachTaskbarNavigation(runningApps, strip);
         LauncherInteraction.EnableHorizontalWheel(strip, DockButtonSize + DockSpacing);
-        strip.Background = Brushes.Transparent;
-        strip.ScrollChanged += (_, _) => ClipDockEdges(strip, apps);
         var launchpad = MacosDockButton("launchpad", "shell.launcher.launchpad", vm.ToggleStartCommand);
         Grid.SetColumn(launchpad, 2);
         AttachDockGroups(runningApps, launchpad, vm, defaults, dockDivider1);
@@ -226,32 +224,6 @@ public sealed class MacosLikeDesktopShell() : LauncherDesktopShellBase(BuiltInSh
         LauncherInteraction.AttachButtonNavigation(layout, arrowsOnly: true);
         dock.Child = layout;
         return dock;
-    }
-
-    private static void ClipDockEdges(ScrollViewer strip, StackPanel apps)
-    {
-        // Keep every button in layout for paging and keyboard navigation. Only whole
-        // buttons inside the viewport should paint or receive pointer actions.
-        var width = strip.Viewport.Width;
-        if (strip.Extent.Width <= width + 0.5 || width < DockButtonSize)
-        {
-            apps.Clip = null;
-            return;
-        }
-        var left = strip.Offset.X;
-        var right = left + width;
-        var start = left;
-        var end = right;
-        foreach (var button in apps.GetVisualDescendants().OfType<Button>())
-        {
-            if (!button.IsEffectivelyVisible || button.TranslatePoint(default, apps) is not { } point) continue;
-            var edge = point.X + button.Bounds.Width;
-            if (point.X < left - 0.5 && edge > left) start = edge;
-            if (edge > right + 0.5 && point.X < right) end = point.X;
-        }
-        apps.Clip = end - start >= DockButtonSize - 0.5
-            ? new RectangleGeometry(new Rect(start, 0, end - start, apps.Bounds.Height))
-            : null;
     }
 
     private static Control MacosLaunchpad(DesktopShellViewModel vm, Control dock, Button primaryLauncher, Button find)

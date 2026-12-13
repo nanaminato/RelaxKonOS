@@ -1551,6 +1551,14 @@ internal static class Windows11DesktopChecks
                 $"Taskbar paging respects the reserved slots at {width} (strip {strip.Bounds.Width}, next {nextPage.IsEffectivelyVisible}).");
             Check(view.FindControl<Grid>("QuickIconSlot")!.IsEffectivelyVisible == (width >= 354),
                 $"Compact quick settings preserve the clock target at {width}.");
+            if (width == 560)
+            {
+                strip.Offset = new Vector(17, 0);
+                Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                DesktopShellSwitchChecks.CheckTaskbarHits(host, strip);
+                strip.Offset = default;
+                Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+            }
             if (width != 320) continue;
             var previousPage = view.FindControl<Button>("PreviousTaskbarPage")!;
             void PageByMouse(Button arrow, Button expected)

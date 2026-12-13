@@ -5,6 +5,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Media;
 using Avalonia.VisualTree;
 
 namespace RelaxKonOS.Shell;
@@ -187,6 +188,33 @@ public static class LauncherInteraction
         }, Avalonia.Threading.DispatcherPriority.Loaded);
     }
 
+    private static void ClipTaskbarEdges(ScrollViewer strip, double slotWidth)
+    {
+        // Keep every button in layout for paging and keyboard navigation. Only whole
+        // buttons inside the viewport should paint or receive pointer actions.
+        if (strip.Content is not Control apps) return;
+        var width = strip.Viewport.Width;
+        if (strip.Extent.Width <= width + 0.5 || width < slotWidth)
+        {
+            apps.Clip = null;
+            return;
+        }
+        var left = strip.Offset.X;
+        var right = left + width;
+        var start = left;
+        var end = right;
+        foreach (var button in apps.GetVisualDescendants().OfType<Button>())
+        {
+            if (!button.IsEffectivelyVisible || button.TranslatePoint(default, apps) is not { } point) continue;
+            var edge = point.X + button.Bounds.Width;
+            if (point.X < left - 0.5 && edge > left) start = edge;
+            if (edge > right + 0.5 && point.X < right) end = point.X;
+        }
+        apps.Clip = end - start >= slotWidth - 0.5
+            ? new RectangleGeometry(new Rect(start, 0, end - start, apps.Bounds.Height))
+            : null;
+    }
+
     /// <summary>Page a horizontal application strip without activating an app or stealing keyboard focus.</summary>
     public static void AttachTaskbarPaging(DockPanel panel, ScrollViewer strip, Button previous, Button next,
         double slotWidth)
@@ -223,7 +251,12 @@ public static class LauncherInteraction
             previous.IsEnabled = strip.Offset.X > 0.5;
             next.IsEnabled = strip.Offset.X + strip.Viewport.Width < strip.Extent.Width - 0.5;
         }
-        strip.ScrollChanged += (_, _) => UpdatePages();
+        strip.Background ??= Brushes.Transparent;
+        strip.ScrollChanged += (_, _) =>
+        {
+            UpdatePages();
+            ClipTaskbarEdges(strip, slotWidth);
+        };
         panel.SizeChanged += (_, _) => UpdatePages();
     }
 

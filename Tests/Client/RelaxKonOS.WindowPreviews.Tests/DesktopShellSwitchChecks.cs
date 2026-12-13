@@ -17,6 +17,29 @@ using RelaxKonOS.WindowManager;
 
 internal static class DesktopShellSwitchChecks
 {
+    internal static void CheckTaskbarHits(Window host, ScrollViewer strip)
+    {
+        // Hit testing reads the last rendered scene, not just the updated layout.
+        using var frame = host.CaptureRenderedFrame();
+        var clipped = 0;
+        var whole = 0;
+        foreach (var button in strip.GetVisualDescendants().OfType<Button>().Where(b => b.IsEffectivelyVisible))
+        {
+            var x = button.TranslatePoint(default, strip)!.Value.X;
+            var right = x + button.Bounds.Width;
+            var visibleStart = Math.Max(0, x);
+            var visibleEnd = Math.Min(strip.Viewport.Width, right);
+            if (visibleEnd - visibleStart < 1) continue;
+            var point = strip.TranslatePoint(new Point((visibleStart + visibleEnd) / 2, strip.Bounds.Height / 2), host)!.Value;
+            var hit = host.InputHitTest(point) as Visual;
+            var complete = x >= -0.5 && right <= strip.Viewport.Width + 0.5;
+            if (complete != (hit == button || hit?.GetVisualAncestors().Contains(button) == true))
+                throw new Exception($"Taskbar hit mismatch at {x}..{right} in {strip.Viewport.Width}: {hit}");
+            if (complete) whole++; else clipped++;
+        }
+        if (whole == 0 || clipped == 0) throw new Exception("Taskbar test requires whole and partial buttons.");
+    }
+
     internal static void CheckLauncherFeedback(Window host, Button action)
     {
         var presenter = action.GetVisualDescendants().OfType<Avalonia.Controls.Presenters.ContentPresenter>()
@@ -384,6 +407,12 @@ internal static class DesktopShellSwitchChecks
                         throw new Exception("Crowded strips need pointer paging without extra keyboard stops.");
                     if (next is WindowsLikeDesktopShell)
                     {
+                        host.Width = 500;
+                        SettleTasks();
+                        var taskStrip = TaskButton(moreTasks[^1]).FindAncestorOfType<ScrollViewer>()!;
+                        taskStrip.Offset = new Vector(17, 0);
+                        SettleTasks();
+                        CheckTaskbarHits(host, taskStrip);
                         var savedClock = vm.Clock;
                         var savedDate = vm.DateText;
                         vm.Clock = "11:59 PM";
@@ -432,34 +461,12 @@ internal static class DesktopShellSwitchChecks
                         host.Width = 320;
                         SettleTasks();
                         var dockScroll = TaskButton(moreTasks[^1]).FindAncestorOfType<ScrollViewer>()!;
-                        void CheckDockHits()
-                        {
-                            // Hit testing reads the last rendered scene, not just the updated layout.
-                            using var dockFrame = host.CaptureRenderedFrame();
-                            var clipped = 0;
-                            var whole = 0;
-                            foreach (var button in dockScroll.GetVisualDescendants().OfType<Button>().Where(b => b.IsEffectivelyVisible))
-                            {
-                                var x = button.TranslatePoint(default, dockScroll)!.Value.X;
-                                var right = x + button.Bounds.Width;
-                                var visibleStart = Math.Max(0, x);
-                                var visibleEnd = Math.Min(dockScroll.Viewport.Width, right);
-                                if (visibleEnd - visibleStart < 1) continue;
-                                var point = dockScroll.TranslatePoint(new Point((visibleStart + visibleEnd) / 2, 24), host)!.Value;
-                                var hit = host.InputHitTest(point) as Visual;
-                                var complete = x >= -0.5 && right <= dockScroll.Viewport.Width + 0.5;
-                                if (complete != (hit == button || hit?.GetVisualAncestors().Contains(button) == true))
-                                    throw new Exception($"Dock hit mismatch at {x}..{right} in {dockScroll.Viewport.Width}: {hit}");
-                                if (complete) whole++; else clipped++;
-                            }
-                            if (whole == 0 || clipped == 0) throw new Exception("Dock test requires whole and partial buttons.");
-                        }
                         dockScroll.Offset = new Vector(23, 0);
                         SettleTasks();
-                        CheckDockHits();
+                        CheckTaskbarHits(host, dockScroll);
                         dockScroll.Offset = new Vector(dockScroll.Extent.Width, 0);
                         SettleTasks();
-                        CheckDockHits();
+                        CheckTaskbarHits(host, dockScroll);
                         var wheelPoint = dockScroll.TranslatePoint(new Point(dockScroll.Bounds.Width / 2, 24), host)!.Value;
                         var lastButton = TaskButton(moreTasks[^1]);
                         var lastEdge = lastButton.TranslatePoint(new Point(lastButton.Bounds.Width, 0), dockScroll)!.Value.X;
