@@ -195,6 +195,51 @@ class UploadResumeJournalTest {
     }
 
     @Test
+    fun `replacement preserves the previous file and leaves no partial snapshot`() {
+        val path = File(folder.root, "upload-resume.txt")
+        val first = entry()
+        val next = first.copy(confirmedOffset = 2L)
+        assertTrue(journal().record(first))
+        val before = path.readBytes()
+        val previous = File(folder.root, "previous")
+        java.nio.file.Files.createLink(previous.toPath(), path.toPath())
+        if (File.separatorChar == '\\') {
+            // Windows FileInputStream denies replacement while open. A failed move must be harmless.
+            path.inputStream().use { reader ->
+                assertTrue(!journal().record(next, first))
+                assertTrue(before.contentEquals(reader.readBytes()))
+                assertEquals(listOf(first), journal().entries(SERVER))
+            }
+        }
+        assertTrue(journal().record(next, first))
+        assertTrue(before.contentEquals(previous.readBytes()))
+        assertEquals(listOf(next), journal().entries(SERVER))
+        assertEquals(setOf(path, previous), folder.root.listFiles()!!.toSet())
+    }
+
+    @Test
+    fun `partial inventory cannot authorize a rewrite or a cache purge`() {
+        val path = File(folder.root, "upload-resume.txt")
+        val saved = entry()
+        val journal = journal()
+        assertTrue(journal.record(saved))
+        val complete = path.readText()
+        path.writeText(complete.dropLast(2))
+        assertTrue(journal.entries(SERVER).isEmpty())
+        assertNull(journal.retainedSources())
+        path.writeText(complete + "incomplete\trow\n")
+        val before = path.readBytes()
+        assertEquals(listOf(saved), journal.entries(SERVER))
+        assertNull(journal.retainedSources())
+        assertTrue(journal.references("unknown"))
+        assertTrue(!journal.record(entry(uploadId = "another")))
+        assertTrue(!journal.removeMatching(saved))
+        assertNull(journal.remove(SERVER, saved.uploadId))
+        assertTrue(journal.keepServer("other").isEmpty())
+        assertTrue(before.contentEquals(path.readBytes()))
+    }
+
+    @Test
     fun `a file that is not ours is ignored rather than parsed`() {
         File(folder.root, "upload-resume.txt").writeText("something else entirely\n1\t2\t3\n")
 

@@ -361,9 +361,10 @@ class UploadCoordinator(
     }
 
     /** Removes any cache copy no live entry owns. */
+    @Synchronized
     fun trimOrphanedCache() {
-        val key = serverKey() ?: return
-        stager.trim(journal.entries(key).mapTo(HashSet()) { it.sourceKey })
+        if (isRunning || serverKey() == null) return
+        journal.retainedSources()?.let { stager.trim(it) }
     }
 
     @Synchronized
@@ -392,6 +393,11 @@ class UploadCoordinator(
     private suspend fun execute(targetDirectoryPath: String, document: PickedDocument, resume: UploadResumeEntry?, key: String) {
         var uploadId: String? = null
         try {
+            checkLogin()
+            if (journal.retainedSources() == null) {
+                failWith(document.displayName, UploadFailure.LocalCache)
+                return
+            }
             val staged = stager.stage(document) {
                 // The provider had to copy the document into the cache: still nothing has left the device.
                 updateCard { it.copy(stage = UploadStage.Preparing, totalBytes = null) }

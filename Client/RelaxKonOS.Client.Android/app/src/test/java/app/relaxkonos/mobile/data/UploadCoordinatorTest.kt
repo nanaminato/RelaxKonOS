@@ -846,6 +846,24 @@ class UploadCoordinatorTest {
     }
 
     @Test
+    fun `unreadable journal keeps the only cache copy and prevents session creation`() = runTest {
+        signIn()
+        val cache = stager.cacheFileFor(document().sourceKey)
+        cache.parentFile!!.mkdirs()
+        payload.copyTo(cache)
+        File(folder.root, "upload-resume.txt").writeBytes(byteArrayOf(0xc3.toByte()))
+        var creates = 0
+        gateway.onCreateUploadSession = { _, _, _, _, _, _, _ -> creates++; ApiResult.Success(remoteSession()) }
+        val uploads = start(this, StandardTestDispatcher(testScheduler))
+        uploads.forgetOtherServers()
+        uploads.start(DIRECTORY, document())
+        advanceUntilIdle()
+        assertEquals(0, creates)
+        assertEquals(UploadFailure.LocalCache, uploads.state.value?.failure)
+        assertTrue(cache.readBytes().contentEquals(payload.readBytes()))
+    }
+
+    @Test
     fun `an entry for another server is dropped and never offered`() = runTest {
         signIn()
         val mine = entry(confirmedOffset = 0L)

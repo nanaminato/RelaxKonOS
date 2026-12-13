@@ -1,6 +1,9 @@
 package app.relaxkonos.mobile.data
 
 import java.io.File
+import java.nio.file.Files
+import java.nio.file.LinkOption
+import java.nio.file.StandardCopyOption
 
 /**
  * One unfinished upload, remembered so a restart, a crash, a network change or a process kill continues
@@ -56,7 +59,7 @@ class UploadResumeJournal(
      */
     @Synchronized
     fun find(serverKey: String, sourceKey: String, totalLength: Long): UploadResumeEntry? {
-        val entries = read()
+        val entries = read() ?: return null
         val match = entries.lastOrNull {
             it.serverKey == serverKey && it.sourceKey == sourceKey && it.totalLength == totalLength
         }
@@ -72,11 +75,12 @@ class UploadResumeJournal(
     /** Every unfinished entry for the current server, newest first. */
     @Synchronized
     fun entries(serverKey: String): List<UploadResumeEntry> =
-        read().filter { it.serverKey == serverKey }.sortedByDescending { it.recordedAtMillis }
+        read(allowPartial = true).orEmpty().filter { it.serverKey == serverKey }.sortedByDescending { it.recordedAtMillis }
 
     @Synchronized
     fun record(entry: UploadResumeEntry, replacing: UploadResumeEntry? = null): Boolean {
-        val entries = read()
+        if (!entry.valid()) return false
+        val entries = read() ?: return false
         if (replacing != null) {
             if (replacing.serverKey != entry.serverKey || !entries.remove(replacing)) return false
             if (entries.any { it.serverKey == entry.serverKey && it.uploadId == entry.uploadId }) return false
@@ -87,7 +91,7 @@ class UploadResumeJournal(
     /** A confirmation applies only to the exact checkpoint that was shown. */
     @Synchronized
     fun removeMatching(entry: UploadResumeEntry): Boolean {
-        val entries = read()
+        val entries = read() ?: return false
         if (!entries.remove(entry)) return false
         return write(entries)
     }
@@ -95,14 +99,18 @@ class UploadResumeJournal(
     /** Removes one entry and returns it, so its cache copy can be deleted by the same call site. */
     @Synchronized
     fun remove(serverKey: String, uploadId: String): UploadResumeEntry? {
-        val entries = read()
+        val entries = read() ?: return null
         val removed = entries.firstOrNull { it.serverKey == serverKey && it.uploadId == uploadId } ?: return null
         return removed.takeIf { write(entries - removed) }
     }
 
     /** Cache files are shared by source signature, even when checkpoints have different owners. */
     @Synchronized
-    fun references(sourceKey: String): Boolean = read().any { it.sourceKey == sourceKey }
+    fun references(sourceKey: String): Boolean = read()?.any { it.sourceKey == sourceKey } ?: true
+
+    /** Only a complete inventory can establish that a cached source is unclaimed. */
+    @Synchronized
+    fun retainedSources(): Set<String>? = read()?.mapTo(HashSet()) { it.sourceKey }
 
     /**
      * Drops every entry that does not belong to [serverKey] and returns them.
@@ -113,19 +121,27 @@ class UploadResumeJournal(
      */
     @Synchronized
     fun keepServer(serverKey: String): List<UploadResumeEntry> {
-        val entries = read()
+        val entries = read() ?: return emptyList()
         val kept = entries.filter { it.serverKey == serverKey }
-        if (kept.size != entries.size) write(kept)
+        if (kept.size != entries.size && !write(kept)) return emptyList()
         return entries.filterNot { it.serverKey == serverKey }
     }
 
-    private fun read(): MutableList<UploadResumeEntry> {
-        val lines = runCatching { file.readLines() }.getOrNull() ?: return mutableListOf()
-        if (lines.firstOrNull()?.trim() != HEADER) return mutableListOf()
+    // A partial read can still display intact rows, but must never authorize a rewrite or cache deletion.
+    private fun read(allowPartial: Boolean = false): MutableList<UploadResumeEntry>? {
+        val path = file.toPath()
+        if (Files.notExists(path, LinkOption.NOFOLLOW_LINKS)) return mutableListOf()
+        if (!Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)) return null
+        val text = runCatching { file.readBytes().decodeToString(throwOnInvalidSequence = true) }.getOrNull() ?: return null
+        // A torn last numeric field can still parse as a smaller, plausible length.
+        if (!allowPartial && !text.endsWith('\n')) return null
+        val lines = text.substringBeforeLast('\n', "").lines()
+        if (lines.firstOrNull()?.trim() != HEADER) return null
         val entries = mutableListOf<UploadResumeEntry>()
         for (line in lines.drop(1)) {
             if (line.isBlank()) continue
-            parse(line)?.let { entries.add(it) }
+            val entry = parse(line)
+            if (entry != null) entries.add(entry) else if (!allowPartial) return null
         }
         return trim(entries)
     }
@@ -133,13 +149,24 @@ class UploadResumeJournal(
     private fun write(entries: List<UploadResumeEntry>): Boolean {
         val trimmed = trim(entries.toMutableList())
         return runCatching {
-            file.parentFile?.mkdirs()
-            file.writeText(buildString {
+            val target = file.absoluteFile
+            val parent = requireNotNull(target.parentFile)
+            parent.mkdirs()
+            val bytes = buildString {
                 append(HEADER).append('\n')
-                for (entry in trimmed) {
-                    append(encode(entry)).append('\n')
+                for (entry in trimmed) append(encode(entry)).append('\n')
+            }.toByteArray(Charsets.UTF_8)
+            val staged = File.createTempFile("upload-resume-", ".tmp", parent)
+            try {
+                staged.outputStream().use { output ->
+                    output.write(bytes)
+                    output.fd.sync()
                 }
-            })
+                Files.move(staged.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+            } catch (error: Exception) {
+                staged.delete()
+                throw error
+            }
         }.isSuccess
     }
 
@@ -183,8 +210,11 @@ class UploadResumeJournal(
             confirmedOffset = values[7].toLong(),
             totalLength = values[8].toLong(),
             recordedAtMillis = values[0].toLong(),
-        ).takeIf { it.uploadId.isNotBlank() }
+        ).takeIf { it.valid() }
     }.getOrNull()
+
+    private fun UploadResumeEntry.valid() = uploadId.isNotBlank() && serverKey.isNotBlank() &&
+        sourceKey.isNotBlank() && confirmedOffset in 0L..totalLength
 
     private fun escape(value: String): String = buildString(value.length) {
         for (char in value) {
