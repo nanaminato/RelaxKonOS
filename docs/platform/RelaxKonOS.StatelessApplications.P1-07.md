@@ -66,7 +66,7 @@
 
 矩阵还包括 Explorer 默认入口、媒体租约、PostgreSQL、组件启动与安装、SSH 文件浏览、终端标签与断连、服务器监视器，以及 Linux 卸载预览的离线模拟脚本。可用 `--suite Deployment/uninstall_preview_linux_checks.py` 单独运行后者。测试脚本使用当前 Python 解释器并禁用字节码写入。
 
-输出位于本次 .tmp/p1-offline-*/results.json。每个测试记录项目路径、参数、程序集或脚本摘要、启动时间、退出码及通过和跳过提示行数。提示行数不能作为断言数。构建失败不复用旧程序集。非零退出、跳过、.NET 测试缺少通过提示或 Python 未报告实际运行用例都使矩阵返回非零。报告按进程原子替换，结束时重新检查 Git 提交和工作区。仅 completed、fullMatrix、passed 均为 true 且 dirty 为 false 的报告可作为整组离线通过证据。单项复测和带未提交改动的运行仅供定位。无原始日志、凭据或远端主机数据。仍需单独执行部署选择验证、独立发布包、Android 及实机矩阵。
+输出位于本次 .tmp/p1-offline-*/results.json。每个测试记录项目路径、参数、程序集或脚本摘要、启动时间、退出码及通过和跳过提示行数。提示行数不能作为断言数。构建失败不复用旧程序集。非零退出、跳过、容量明细核验失败、其他 .NET 测试缺少通过提示或 Python 未报告实际运行用例都使矩阵返回非零。报告按进程原子替换，结束时重新检查 Git 提交和工作区。仅 completed、fullMatrix、passed 均为 true 且 dirty 为 false 的报告可作为整组离线通过证据。单项复测和带未提交改动的运行仅供定位。无原始日志、凭据或远端主机数据。仍需单独执行部署选择验证、独立发布包、Android 及实机矩阵。
 
 桌面应用布局专项由 `--suite Client/RelaxKonOS.ApplicationLayout.Tests` 运行注册表、任务管理器和文件进度。窗口预览项目还运行设置交互、设置整窗、设备偏好和工作空间环境变量四个独立入口。离线进程移除 RK_TEST_、RK_REVIEW_、RK_CA_、RK_FORWARD_、RELAXKONOS_TEST_ 前缀的环境变量及文件任务和用户执行的外部测试根，防止继承实机验收配置。此措施不代替隔离环境。
 

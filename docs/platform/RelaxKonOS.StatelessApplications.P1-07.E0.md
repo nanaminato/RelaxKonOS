@@ -1,5 +1,21 @@
 # P1-07 离线验收与缺口索引
 
+## 候选 ad5b78ad2 · 未放行
+
+Windows AMD64、.NET SDK 10.0.400、Python 3.14.6。干净工作区执行 `python -I -B Tests/Stateless/run_p1_offline.py` 退出 1。[脱敏报告](evidence/P1-07.ad5b78ad2.json)的 completed、fullMatrix 为 true，dirty、passed 为 false。按候选运行器清单核对 66 条记录的项目路径和参数顺序，复算运行器、52 次 .NET 测试入口程序集及一个 Python 脚本的 SHA-256，全部匹配。
+
+| 检查 | 结果 |
+| --- | --- |
+| 构建 | 13 个项目全部通过 |
+| 测试 | 53 个入口中 51 个通过。新增 --editor-capacity-only 独立匹配 44 行样本和 4 组冲突，passLines 为 0，按明细核验。Linux 预览脚本 9 项通过 |
+| 跳过 | Server --components-only 退出 0，目录符号链接创建权限不足，跳过 1 处 |
+| 失败 | Tailscale --offline-contracts 通过，--quiescence-only 启动临时进程发生 Win32Exception (5)，退出 3762504530 |
+| 独立 Android 专项 | 对该提交 git archive 导出的独立源码，按 E0-97 的 JDK 25 命令离线运行。JUnit XML 12 类 119 项均通过，组件 46、上传 57、终端设置 16。两份实际测试资源与工作区样本 SHA-256 一致 |
+
+同一提交另行执行 `deployment/launcher/Build-Launchers.ps1 -Check` 与 `python -I -B Tests/Deployment/selective_uninstall_validation_checks.py`，均退出 0。后者 4 项通过，含 Git Bash 下 64 组 Linux 启动器模式、保留策略、组件选择组合及 32 组系统引擎参数组合。未执行实际卸载。
+
+此前的安装包及 SFTP 记录未并入该候选结果。未取得可还原隔离机和四模式实测证据，G1、G2 未通过，G3–G6 未放行。
+
 ## 候选 2226cfec7 · 未放行
 
 Windows AMD64、.NET SDK 10.0.400、Python 3.14.6，干净工作区执行 `python -I -B Tests/Stateless/run_p1_offline.py`。[完整结果](evidence/P1-07.2226cfec7.json)记录 completed 和 fullMatrix 为 true，passed 为 false，运行器退出 1。按本次候选清单逐一核对 65 条记录的路径、参数和顺序，复算运行器、51 次 .NET 测试入口程序集与一个 Python 脚本的 SHA-256，全部匹配。
