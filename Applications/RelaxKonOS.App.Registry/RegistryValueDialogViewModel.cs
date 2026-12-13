@@ -201,7 +201,7 @@ public sealed partial class RegistryValueDialogViewModel : RegistryDialogModel
     [RelayCommand(CanExecute = nameof(CanEdit))]
     private async Task SaveAsync()
     {
-        if (IsSaving) return;
+        if (!CheckAccess() || IsSaving) return;
         Error = null;
         try
         {
@@ -226,6 +226,7 @@ public sealed partial class RegistryValueDialogViewModel : RegistryDialogModel
             IsSaving = true;
             var result = await _client.SaveAsync(request);
             if (Entry is { } expected && result.Address != expected.Address) throw new InvalidOperationException("Registry response target mismatch.");
+            if (!CheckAccess()) return;
             _saved(result);
             _close(true);
         }

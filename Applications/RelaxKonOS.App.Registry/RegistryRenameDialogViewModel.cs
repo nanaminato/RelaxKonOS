@@ -41,7 +41,7 @@ public sealed partial class RegistryRenameDialogViewModel : RegistryDialogModel
     [RelayCommand(CanExecute = nameof(CanSave))]
     private async Task SaveAsync()
     {
-        if (!CanSave) return;
+        if (!CheckAccess() || !CanSave) return;
         var name = NewName.Trim();
         if (name.IndexOfAny(['\\', '/', ':']) >= 0 || name.Any(char.IsControl))
         {
@@ -54,6 +54,7 @@ public sealed partial class RegistryRenameDialogViewModel : RegistryDialogModel
         {
             var result = await _client.RenameAsync(new RenameRegistryEntryRequest(_entry.Scope, _entry.Path, _entry.Name, name, _entry.Revision));
             if (result.Address != _entry.Address) throw new InvalidOperationException("Registry response target mismatch.");
+            if (!CheckAccess()) return;
             _renamed(result);
             _close(true);
         }

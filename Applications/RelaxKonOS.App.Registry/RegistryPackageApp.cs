@@ -25,8 +25,16 @@ public sealed class RegistryPackageApp : IExternalRemoteApplication
         var client = sdk.Registry;
         var view = new RegistryView();
         var window = sdk.Windows.ShowWindow(text.Get("application.relaxkonos.registry.display_name", "Registry"), view, new Rect(80, 60, 1120, 700), Manifest.IconGlyph);
+        var connection = sdk.ServerConnection;
+        var invalidated = false;
         var viewModel = new RegistryViewModel(client, sdk.RegistryAppearance,
-            sdk.Permissions, window.Closed, sdk.SystemLanguage);
+            sdk.Permissions, window.Closed, sdk.SystemLanguage, () => !Volatile.Read(ref invalidated) && connection.IsCurrent);
+        var observation = connection.ObserveInvalidation(() =>
+        {
+            Volatile.Write(ref invalidated, true);
+            Avalonia.Threading.Dispatcher.UIThread.Post(() => viewModel.CheckReadAccess());
+        });
+        window.Closed.Register(observation.Dispose);
         view.DataContext = viewModel;
         viewModel.ConfirmDeleteAsync = window.ConfirmAsync;
         RegistryDialogModel Guard(RelaxKonOS.WindowManager.ModalDialog<bool> dialog, Func<Action<bool>, RegistryDialogModel> create)
@@ -36,10 +44,18 @@ public sealed class RegistryPackageApp : IExternalRemoteApplication
                 if (saved) dialog.Close(true);
                 else dialog.Cancel();
             });
+            editor.BindAccess(viewModel.CaptureEditorAccess(), () => dialog.Close(false));
+            _ = WatchEditorAsync(dialog, editor);
             dialog.CanCancelAsync = () => editor.CanCancelAsync(() => window.ConfirmNestedAsync(dialog,
                 text.Get("registry.discard.title"), text.Get("registry.discard.message"), text.Get("registry.discard")));
             return editor;
         }
+        static async Task WatchEditorAsync(RelaxKonOS.WindowManager.ModalDialog<bool> dialog, RegistryDialogModel editor)
+        {
+            while (!dialog.Result.IsCompleted && editor.CheckAccess())
+                await Task.WhenAny(dialog.Result, Task.Delay(TimeSpan.FromSeconds(1)));
+        }
+
         viewModel.ShowEditDialogAsync = async row =>
         {
             if (!await viewModel.EnsurePermissionAsync(write: true) || !sdk.ServerConnection.IsCurrent) return;

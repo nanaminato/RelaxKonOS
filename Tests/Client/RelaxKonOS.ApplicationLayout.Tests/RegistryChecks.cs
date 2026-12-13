@@ -12,6 +12,7 @@ internal static class RegistryChecks
 {
     public static async Task RunAsync(RelaxKonOS.Client.Services.ShellSettings settings)
     {
+        await CheckEditorRevocationAsync();
         await CheckReadRevocationAsync();
         await PresentationPreferencesChecks.RunAsync();
         await ServerRuntimeClientChecks.RunAsync(settings);
@@ -184,6 +185,39 @@ internal static class RegistryChecks
         model.MoveHistory(-1);
         Check(client.Deletes == 2 && model.SelectedKey != child && !root.Children.Contains(child),
             "History must not reopen a deleted key.");
+    }
+
+    private static async Task CheckEditorRevocationAsync()
+    {
+        var connected = true;
+        var client = new FakeRegistryClient();
+        var vm = new RegistryViewModel(client, connectionCurrent: () => connected);
+        await vm.RefreshAsync();
+        var pending = new TaskCompletionSource<RegistryKeyDto>();
+        client.KeyWrite = pending.Task;
+        var dismissed = 0;
+        var published = false;
+        var editor = new RegistryKeyDialogViewModel(RegistryScope.Workspace, "Workspace", client.ForUser(client.Owner),
+            _ => published = true, _ => published = true) { Name = "private" };
+        editor.BindAccess(vm.CaptureEditorAccess(), () => dismissed++);
+        var save = editor.SaveCommand.ExecuteAsync(null);
+        Check(editor.IsSaving, "The first save must reach the registry.");
+        connected = false;
+        Check(!editor.CheckAccess() && dismissed == 1 && vm.Keys.Count == 0,
+            "Connection loss must dismiss a dirty editor even during save.");
+        connected = true;
+        await vm.RefreshAsync();
+        pending.SetResult(new RegistryKeyDto(RegistryScope.Workspace, @"Workspace\private"));
+        await save;
+        Check(!published && !editor.CanEdit && !editor.CheckAccess() && dismissed == 1,
+            "Reconnection cannot revive an expired editor or deliver a stale receipt.");
+
+        var access = vm.CaptureEditorAccess();
+        connected = false;
+        vm.CheckReadAccess();
+        connected = true;
+        await vm.RefreshAsync();
+        Check(!access(), "A dialog must observe a revoked generation even if its own timer missed the transition.");
     }
 
     private static async Task CheckReadRevocationAsync()
