@@ -6,6 +6,8 @@
     "welcome.open_settings": "打开设置",
     "welcome.open_notepad": "打开记事本",
     "welcome.window_title": "欢迎",
+    "welcome.retry": "重试",
+    "welcome.dismiss": "关闭提示",
     "welcome.installer": "打开应用安装器",
     "welcome.files_failed": "无法打开文件管理器。",
     "welcome.notepad_failed": "无法打开记事本。",

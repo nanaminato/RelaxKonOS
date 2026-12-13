@@ -6,6 +6,8 @@
     "welcome.open_settings": "Open Settings",
     "welcome.open_notepad": "Open Notebook",
     "welcome.window_title": "Welcome",
+    "welcome.retry": "Retry",
+    "welcome.dismiss": "Dismiss",
     "welcome.installer": "Open App Installer",
     "welcome.files_failed": "File Explorer could not open.",
     "welcome.notepad_failed": "Notebook could not open.",

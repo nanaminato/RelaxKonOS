@@ -13,8 +13,11 @@
                     HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" MinHeight="44" />
             <Border x:Name="LaunchNotice" Classes="app-panel" Padding="12" IsVisible="False">
                 <StackPanel Spacing="8">
-                    <TextBlock x:Name="LaunchError" TextWrapping="Wrap" />
-                    <Button x:Name="InstallerButton" Tag="welcome.installer" />
+                    <TextBlock x:Name="LaunchError" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+                    <WrapPanel ItemSpacing="8" LineSpacing="8">
+                        <Button x:Name="InstallerButton" Tag="welcome.installer" />
+                        <Button x:Name="DismissNotice" Tag="welcome.dismiss" />
+                    </WrapPanel>
                 </StackPanel>
             </Border>
         </StackPanel>

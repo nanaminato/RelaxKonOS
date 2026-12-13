@@ -6,6 +6,8 @@
     "welcome.open_settings": "設定を開く",
     "welcome.open_notepad": "メモ帳を開く",
     "welcome.window_title": "ようこそ",
+    "welcome.retry": "再試行",
+    "welcome.dismiss": "閉じる",
     "welcome.installer": "アプリインストーラーを開く",
     "welcome.files_failed": "ファイル管理を開けません。",
     "welcome.notepad_failed": "メモ帳を開けません。",

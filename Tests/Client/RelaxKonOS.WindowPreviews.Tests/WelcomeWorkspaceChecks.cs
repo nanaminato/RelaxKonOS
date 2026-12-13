@@ -1,5 +1,9 @@
 using System.Reflection;
+using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Media.Imaging;
+using Avalonia.Headless;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using RelaxKonOS.App.Welcome;
@@ -39,11 +43,29 @@ internal static class WelcomeWorkspaceChecks
                 button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 Dispatcher.UIThread.RunJobs();
                 narrow.UpdateLayout();
-                foreach (var name in new[] { "OpenExplorerButton", "OpenNotebookButton", "OpenSettingsButton", "InstallerButton" })
+                var recovery = view.FindControl<Button>("InstallerButton")!;
+                Check(recovery.IsFocused, culture + " failed launch focuses recovery.");
+                foreach (var name in new[] { "OpenExplorerButton", "OpenNotebookButton", "OpenSettingsButton", "InstallerButton", "DismissNotice" })
                 {
                     var action = view.FindControl<Button>(name)!;
                     Check(action.Bounds.Width is > 0 and <= 280 && action.Focus(), culture + " narrow keyboard access: " + name);
                 }
+                Dispatcher.UIThread.RunJobs();
+                narrow.UpdateLayout();
+                var dismiss = view.FindControl<Button>("DismissNotice")!;
+                var corner = dismiss.TranslatePoint(new Point(dismiss.Bounds.Width, dismiss.Bounds.Height), narrow);
+                Check(corner is { X: <= 320, Y: <= 360 }, culture + " dismiss stays inside the narrow viewport.");
+                var output = Directory.CreateDirectory(Path.Combine(System.AppContext.BaseDirectory, "preview-qa"));
+                using var frame = narrow.CaptureRenderedFrame() ?? throw new Exception("Missing Welcome preview.");
+                frame.Save(Path.Combine(output.FullName, $"welcome-{culture}.png"));
+                narrow.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+                narrow.KeyRelease(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+                Check(button.IsFocused && !recovery.IsEffectivelyVisible, culture + " Escape returns to the original action.");
+                var files = view.FindControl<Button>("OpenExplorerButton")!;
+                files.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                recovery.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                view.FindControl<Button>("DismissNotice")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Check(files.IsFocused && !recovery.IsEffectivelyVisible, culture + " dismiss restores the latest failed launch.");
             }
         }
         finally { narrow.Content = null; narrow.Close(); window.View.Content = view; }
@@ -69,10 +91,11 @@ internal static class WelcomeWorkspaceChecks
         Dispatcher.UIThread.RunJobs();
         Check(error.Text == "无法打开记事本。", "Visible errors follow language changes.");
         install.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        Check(!install.IsVisible && error.Text == "无法打开应用安装器。", "Installer failure stays on Welcome.");
+        Check(install.IsVisible && Equals(install.Content, "重试") && error.Text == "无法打开应用安装器。", "Installer failure offers direct retry.");
+        settings.Language = "en-US";
+        Dispatcher.UIThread.RunJobs();
+        Check(Equals(install.Content, "Retry") && installer.Launches == 0, "Changing language keeps retry without launching.");
         manager.Register(installer);
-        button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        Check(install.IsVisible && installer.Launches == 0, "Missing Notebook never implicitly opens another application.");
         install.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Check(installer.Launches == 1 && !notice.IsVisible, "Explicit installer launch dismisses the notice.");
         settings.Language = "ja-JP";
