@@ -1,5 +1,13 @@
 package app.relaxkonos.mobile.ui.manage.certificates
 
+import android.content.ClipData
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.platform.LocalClipboard
+import app.relaxkonos.mobile.ui.icons.DesktopIcon
+import app.relaxkonos.mobile.ui.icons.DesktopIcons
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
@@ -163,7 +171,9 @@ internal fun CertificatesContent(model: CertificatesViewModel, owner: SessionSta
             if (!state.operationVerified || operation.state.active || operation.state == CertificateOperationState.Cancelled)
                 Text(stringResource(R.string.certificates_cancel_note), style = MaterialTheme.typography.bodySmall)
             if (operation.kind == CertificateAction.DeployKestrel) operation.certificateId?.let { id ->
-                KestrelFacts(state.deployments[id], (state.list as? ApiResult.Success)?.value?.firstOrNull { it.id == id })
+                KestrelFacts(state.deployments[id], (state.list as? ApiResult.Success)?.value?.firstOrNull { it.id == id }) {
+                    model.state.operation === operation && model.state.deployments[id] === state.deployments[id] && section == "operations"
+                }
                 TextButton(enabled = !state.busy, onClick = { model.inspectDeployment(id) }) { Text(stringResource(R.string.certificates_deployment_refresh)) }
             }
             }
@@ -217,20 +227,26 @@ private fun CertificateDetail(state: CertificatesState, model: CertificatesViewM
     val certificate = (state.detail as? ApiResult.Success)?.value
     if (certificate == null) {
         Text(stringResource(R.string.certificates_detail_unavailable))
-        KestrelFacts(state.deployments[state.selectedId], null)
+        KestrelFacts(state.deployments[state.selectedId], null) {
+            model.state.selectedId == state.selectedId && model.state.deployments[state.selectedId] === state.deployments[state.selectedId]
+        }
         TextButton(enabled = !state.busy, onClick = { model.inspectDeployment(requireNotNull(state.selectedId)) }) { Text(stringResource(R.string.certificates_deployment_refresh)) }
         return
     }
-    Text(certificate.primaryDomain, style = MaterialTheme.typography.titleMedium)
+    val currentDetail = { model.state.selectedId == certificate.id && model.state.detail === state.detail }
+    CertificateValue(certificate.primaryDomain, R.string.certificates_copy_domain, currentDetail, title = true)
     Text(certificate.id, style = MaterialTheme.typography.bodySmall)
-    Text(certificate.subjectAlternativeNames.joinToString(", "))
+    val names = certificate.subjectAlternativeNames
+    if (names.isNotEmpty() && names != listOf(certificate.primaryDomain)) {
+        SelectionContainer { Text(stringResource(R.string.certificates_san_list, names.joinToString(", "))) }
+    }
     Text(certificateStatusLabel(certificate.status))
     Text(stringResource(if (certificate.kind == CertificateKind.SelfSigned) R.string.certificates_self_signed_note else R.string.certificates_acme))
     if (certificate.kind == CertificateKind.Acme) Text(certificateChallengeLabel(certificate.challengeType))
     Text(certificateKeyLabel(certificate.keyAlgorithm))
     certificate.issuer?.let { Text(stringResource(R.string.certificates_issuer, it)) }
     certificate.serialNumber?.let { Text(stringResource(R.string.certificates_serial, it)) }
-    certificate.fingerprintSha256?.let { Text(stringResource(R.string.certificates_fingerprint, it), style = MaterialTheme.typography.bodySmall) }
+    certificate.fingerprintSha256?.takeIf(String::isNotBlank)?.let { CertificateValue(it, R.string.certificates_copy_fingerprint, currentDetail) }
     certificate.thumbprint?.let { Text(stringResource(R.string.certificates_thumbprint, it), style = MaterialTheme.typography.bodySmall) }
     certificate.notBeforeMillis?.let { Text(stringResource(R.string.certificates_not_before, date(it))) }
     certificate.notAfterMillis?.let { expiry ->
@@ -248,7 +264,9 @@ private fun CertificateDetail(state: CertificatesState, model: CertificatesViewM
     Text(stringResource(R.string.certificates_created, date(certificate.createdAtMillis)), style = MaterialTheme.typography.bodySmall)
     Text(stringResource(R.string.certificates_updated, date(certificate.updatedAtMillis)), style = MaterialTheme.typography.bodySmall)
     if (serverHttpsOnly) {
-        KestrelFacts(state.deployments[certificate.id], certificate)
+        KestrelFacts(state.deployments[certificate.id], certificate) {
+            currentDetail() && model.state.deployments[certificate.id] === state.deployments[certificate.id]
+        }
         TextButton(enabled = !state.busy, onClick = { model.inspectDeployment(certificate.id) }) { Text(stringResource(R.string.certificates_deployment_refresh)) }
     }
     certificate.usageProblem()?.let { Text(certificateUsageLabel(it), color = MaterialTheme.colorScheme.error) }
@@ -286,7 +304,33 @@ private fun RenewalHistory(certificate: ManagedCertificate) {
     }
 }
 @Composable
-private fun KestrelFacts(result: ApiResult<KestrelCertificateDeployment>?, certificate: ManagedCertificate?) {
+private fun CertificateValue(value: String, copyLabel: Int, current: () -> Boolean, title: Boolean = false) = key(value, copyLabel) {
+    val clipboard = LocalClipboard.current
+    val scope = rememberCoroutineScope()
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val label = stringResource(copyLabel)
+    var failed by remember { mutableStateOf(false) }
+    var attached by remember { mutableStateOf(true) }
+    DisposableEffect(Unit) { onDispose { attached = false } }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            SelectionContainer {
+                if (title) Text(value, style = MaterialTheme.typography.titleMedium)
+                else Text(stringResource(R.string.certificates_fingerprint, value), style = MaterialTheme.typography.bodySmall)
+            }
+            if (failed) Text(stringResource(R.string.certificates_copy_failed), color = MaterialTheme.colorScheme.error)
+        }
+        IconButton(onClick = {
+            scope.launch {
+                if (!attached || !current() || !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return@launch
+                failed = runCatching { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText(label, value))) }.isFailure
+            }
+        }) { DesktopIcon(DesktopIcons.copy, contentDescription = label) }
+    }
+}
+
+@Composable
+private fun KestrelFacts(result: ApiResult<KestrelCertificateDeployment>?, certificate: ManagedCertificate?, current: () -> Boolean) {
     Text(stringResource(R.string.certificates_deployment_title), style = MaterialTheme.typography.titleSmall)
     val facts = (result as? ApiResult.Success)?.value
     if (facts == null) { Text(stringResource(R.string.certificates_binding_unverified)); return }
@@ -296,7 +340,7 @@ private fun KestrelFacts(result: ApiResult<KestrelCertificateDeployment>?, certi
     if (facts.registered) {
         Text(stringResource(if (facts.isDefault) R.string.certificates_deployment_default else R.string.certificates_deployment_sni))
         Text(stringResource(R.string.certificates_deployment_hosts, facts.hostNames.joinToString(", ").ifBlank { "—" }))
-        facts.fingerprintSha256?.let { Text(stringResource(R.string.certificates_fingerprint, it), style = MaterialTheme.typography.bodySmall) }
+        facts.fingerprintSha256?.takeIf(String::isNotBlank)?.let { CertificateValue(it, R.string.certificates_copy_deployed, current) }
         facts.notBeforeMillis?.let { Text(stringResource(R.string.certificates_not_before, date(it))) }
         facts.notAfterMillis?.let { Text(stringResource(R.string.certificates_expires, date(it))) }
         if (certificate != null) Text(stringResource(if (facts.matches(certificate)) R.string.certificates_deployment_match else R.string.certificates_deployment_mismatch))

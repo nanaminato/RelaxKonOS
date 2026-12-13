@@ -49,6 +49,11 @@
     <string name="certificates_expired_warning">有効期間が終了しています。使用前に関連サービスを確認してください。</string>
     <string name="certificates_expires">有効期限: %1$s</string>
     <string name="certificates_expiring_warning">30 日以内に期限が切れます。更新と関連配備を確認してください。</string>
+    <string name="certificates_copy_domain">プライマリ ドメインをコピー</string>
+    <string name="certificates_copy_fingerprint">証明書の SHA-256 指紋をコピー</string>
+    <string name="certificates_copy_deployed">展開済みの SHA-256 指紋をコピー</string>
+    <string name="certificates_copy_failed">コピーできません。テキストを選択してコピーしてください。</string>
+    <string name="certificates_san_list">サブジェクトの別名：%1$s</string>
     <string name="certificates_fingerprint">SHA-256: %1$s</string>
     <string name="certificates_https_location">サーバーの証明書変更は%1$s → %2$s → %3$sを開いてください。</string>
     <string name="certificates_intro">サーバーの証明書情報を管理します。秘密鍵と PEM はホストに保持されます。</string>

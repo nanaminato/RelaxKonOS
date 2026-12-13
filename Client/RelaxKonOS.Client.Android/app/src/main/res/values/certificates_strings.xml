@@ -49,6 +49,11 @@
     <string name="certificates_expired_warning">Validity period has ended. Verify dependent services before use.</string>
     <string name="certificates_expires">Expires: %1$s</string>
     <string name="certificates_expiring_warning">Expires within 30 days. Review renewal and linked deployments.</string>
+    <string name="certificates_copy_domain">Copy primary domain</string>
+    <string name="certificates_copy_fingerprint">Copy certificate SHA-256 fingerprint</string>
+    <string name="certificates_copy_deployed">Copy deployed SHA-256 fingerprint</string>
+    <string name="certificates_copy_failed">Could not copy. Select the text to copy it manually.</string>
+    <string name="certificates_san_list">SANs: %1$s</string>
     <string name="certificates_fingerprint">SHA-256: %1$s</string>
     <string name="certificates_https_location">To replace the server HTTPS certificate, open %1$s → %2$s → %3$s.</string>
     <string name="certificates_intro">Manage certificate metadata on the server. Keys and PEM remain on the host.</string>

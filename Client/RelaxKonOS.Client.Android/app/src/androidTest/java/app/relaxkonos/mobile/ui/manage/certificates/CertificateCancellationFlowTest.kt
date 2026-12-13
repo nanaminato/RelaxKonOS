@@ -327,6 +327,34 @@ class CertificateCancellationFlowTest {
         }
         rule.runOnIdle { assertEquals(0, writes) }
     }
+    @Test fun copyFullCertificateValuesWithoutLabelsAndIgnoreClosedDetail() {
+        val domain = "a".repeat(60) + ".example.test"
+        val fingerprint = "A1B2".repeat(16)
+        val certificate = ManagedCertificate(requireNotNull(receipt.certificateId), domain, listOf(domain),
+            CertificateStatus.Active, CertificateChallenge.Dns01, 4102444800000L, null, null, null, 0,
+            CertificateKey.EcdsaP256, null, null, null, null, 0, 0, CertificateKind.SelfSigned, fingerprint)
+        show(certificate = certificate)
+        rule.onAllNodesWithText(text(R.string.workspace_certificates)).filter(hasClickAction()).onFirst().performClick()
+        rule.runOnIdle { model.select(certificate.id) }
+        rule.waitUntil(5_000) { !model.state.busy && model.state.detail is ApiResult.Success }
+        rule.onNodeWithText(context.getString(R.string.certificates_san_list, domain)).assertDoesNotExist()
+        fun checkClipboard(expected: String) = rule.runOnIdle {
+            val clipboard = rule.activity.getSystemService(android.content.ClipboardManager::class.java)
+            assertEquals(expected, clipboard.primaryClip?.getItemAt(0)?.text?.toString())
+        }
+        val copy = rule.onNodeWithContentDescription(text(R.string.certificates_copy_domain))
+        copy.performScrollTo().performClick()
+        checkClipboard(domain)
+        val old = requireNotNull(copy.fetchSemanticsNode().config[SemanticsActions.OnClick].action)
+        rule.onNodeWithContentDescription(text(R.string.certificates_copy_fingerprint)).performScrollTo().performClick()
+        checkClipboard(fingerprint)
+        rule.runOnIdle { model.select(null) }
+        copy.assertDoesNotExist()
+        rule.runOnIdle { old() }
+        checkClipboard(fingerprint)
+        assertEquals(0, writes)
+    }
+
     @Test fun selfSignedDetailOmitsAcmeChallengeAndRenewalWindows() = verifyChallengeDetails(CertificateKind.SelfSigned)
     @Test fun acmeDetailRetainsChallengeAndRenewalWindows() = verifyChallengeDetails(CertificateKind.Acme)
     @Test fun changedDraftWithdrawsSubmissionConfirmation() {

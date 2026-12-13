@@ -49,6 +49,11 @@
     <string name="certificates_expired_warning">有效期已结束，使用前核实关联服务。</string>
     <string name="certificates_expires">到期：%1$s</string>
     <string name="certificates_expiring_warning">将在 30 天内到期，请核对续期与关联部署。</string>
+    <string name="certificates_copy_domain">复制主域名</string>
+    <string name="certificates_copy_fingerprint">复制证书 SHA-256 指纹</string>
+    <string name="certificates_copy_deployed">复制已部署的 SHA-256 指纹</string>
+    <string name="certificates_copy_failed">复制失败，请选中文字手动复制。</string>
+    <string name="certificates_san_list">备用名称：%1$s</string>
     <string name="certificates_fingerprint">SHA-256：%1$s</string>
     <string name="certificates_https_location">更换服务器证书请前往%1$s → %2$s → %3$s。</string>
     <string name="certificates_intro">管理服务端证书元数据，私钥和 PEM 留在服务器。</string>
