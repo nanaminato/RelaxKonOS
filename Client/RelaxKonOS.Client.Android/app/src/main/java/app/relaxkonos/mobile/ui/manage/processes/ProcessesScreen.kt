@@ -22,6 +22,7 @@ import app.relaxkonos.mobile.ui.common.searchShortcuts
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.ui.draw.rotate
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.ui.platform.LocalDensity
@@ -126,6 +127,7 @@ internal fun ProcessesContent(
     active: Boolean = true,
 ) {
     var twoPanes by remember { mutableStateOf(false) }
+    val paged = viewModel.processPage > 1 || viewModel.hasNextPage
     val singleDetail = !twoPanes && viewModel.processSelected != null
     BackHandler(enabled = active && singleDetail) { viewModel.selectProcess(null) }
     var sorting by remember { mutableStateOf(false) }
@@ -278,7 +280,9 @@ internal fun ProcessesContent(
                     modifier = Modifier.weight(1f).padding(horizontal = Spacing.sm))
             } else if (sampledAt != null) {
                 Text(
-                    stringResource(R.string.manage_processes_sampled_at,
+                    if (paged) stringResource(R.string.manage_processes_sampled_at,
+                        formatTimestamp(IsoInstant.toEpochMillis(sampledAt)).orEmpty())
+                    else stringResource(R.string.manage_processes_summary, viewModel.processTotalCount,
                         formatTimestamp(IsoInstant.toEpochMillis(sampledAt)).orEmpty()),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -312,47 +316,25 @@ internal fun ProcessesContent(
             val listState = key(viewModel.appliedFilter, viewModel.processPage, viewModel.processSort, viewModel.processDescending,
                 viewModel.processAdministratorMode) { rememberLazyListState() }
             BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-                val split = monitorUsesTwoPanes(maxWidth.value, maxHeight.value, LocalDensity.current.fontScale)
+                val scale = LocalDensity.current.fontScale
+                val compactPager = maxWidth.value < 420 * scale
+                val split = monitorUsesTwoPanes(maxWidth.value, maxHeight.value - if (paged) 48 else 0, scale)
                 SideEffect { twoPanes = split }
-                if (split) {
-                    Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(Spacing.lg)) {
-                        ProcessList(viewModel, listState, Modifier.width((360 * LocalDensity.current.fontScale).coerceAtMost(460f).dp))
-                        val selected = viewModel.processSelected
-                        if (selected != null) ProcessDetails(selected, viewModel, Modifier.weight(1f))
-                        else Text(stringResource(R.string.manage_processes_select_details), modifier = Modifier.weight(1f))
-                    }
+                val selected = viewModel.processSelected
+                if (!split && selected != null) {
+                    ProcessDetails(selected, viewModel, Modifier.fillMaxSize())
                 } else {
-                    val selected = viewModel.processSelected
-                    if (selected != null) ProcessDetails(selected, viewModel, Modifier.fillMaxSize())
-                    else ProcessList(viewModel, listState, Modifier.fillMaxSize())
+                    Column(Modifier.fillMaxSize()) {
+                        if (split) {
+                            Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.lg)) {
+                                ProcessList(viewModel, listState, Modifier.width((360 * scale).coerceAtMost(460f).dp))
+                                if (selected != null) ProcessDetails(selected, viewModel, Modifier.weight(1f))
+                                else Text(stringResource(R.string.manage_processes_select_details), modifier = Modifier.weight(1f))
+                            }
+                        } else ProcessList(viewModel, listState, Modifier.weight(1f).fillMaxWidth())
+                        if (paged) ProcessPager(viewModel, compactPager)
+                    }
                 }
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                TextButton(
-                    onClick = { viewModel.loadProcesses(viewModel.processPage - 1) },
-                    enabled = viewModel.processPage > 1 && !viewModel.processesLoading,
-                ) { Text(stringResource(R.string.manage_processes_previous), maxLines = 1) }
-                Text(
-                    stringResource(
-                        R.string.manage_processes_page,
-                        viewModel.processPage,
-                        viewModel.processTotalCount.coerceAtLeast(viewModel.processItems.size),
-                    ),
-                    modifier = Modifier.weight(1f),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                TextButton(
-                    onClick = { viewModel.loadProcesses(viewModel.processPage + 1) },
-                    enabled = viewModel.hasNextPage && !viewModel.processesLoading,
-                ) { Text(stringResource(R.string.manage_processes_next), maxLines = 1) }
             }
         }
     }
@@ -373,6 +355,29 @@ internal fun ProcessTerminationConfirmation(viewModel: ManageViewModel) {
                 viewModel.cancelKill()
             },
         )
+    }
+}
+
+@Composable
+private fun ProcessPager(model: ManageViewModel, compact: Boolean) {
+    @Composable
+    fun pageAction(previous: Boolean) {
+        val label = stringResource(if (previous) R.string.manage_processes_previous else R.string.manage_processes_next)
+        val enabled = !model.processesLoading && (if (previous) model.processPage > 1 else model.hasNextPage)
+        val change = { model.loadProcesses(model.processPage + if (previous) -1 else 1) }
+        if (compact) {
+            IconButton(onClick = change, enabled = enabled, modifier = Modifier.rotate(if (previous) 0f else 180f)) {
+                DesktopIcon(DesktopIcons.back, size = 22.dp, contentDescription = label)
+            }
+        } else TextButton(onClick = change, enabled = enabled) { Text(label) }
+    }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        pageAction(true)
+        Text(stringResource(R.string.manage_processes_page, model.processPage,
+            model.processTotalCount.coerceAtLeast(model.processItems.size)),
+            modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+        pageAction(false)
     }
 }
 

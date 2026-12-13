@@ -253,7 +253,8 @@ class ProcessFeedbackFlowTest {
         rule.runOnIdle { model.startProcessObserving() }
         rule.waitUntil(5_000) { reads == 1 && !model.processesLoading }
         readError = 503
-        rule.onNodeWithText(text(R.string.manage_processes_next)).performClick()
+        val next = text(R.string.manage_processes_next)
+        rule.onNode(hasText(next) or hasContentDescription(next)).performClick()
         rule.waitUntil(5_000) { reads == 2 && !model.processesLoading }
         val error = InstrumentationRegistry.getInstrumentation().targetContext.getString(R.string.manage_processes_page_failed, 2)
         rule.onNodeWithText(error).assertIsDisplayed()
@@ -345,6 +346,32 @@ class ProcessFeedbackFlowTest {
             assertEquals(listOf(null, "worker", null, "server", null), queries)
             assertEquals(0, kills)
         }
+    }
+
+    @Test fun compactPagerOnlyAppearsForMultiplePagesOutsideDetails() {
+        failFirstRead = false
+        total = 51
+        show(compact = true)
+        rule.runOnIdle { model.startProcessObserving() }
+        rule.waitUntil(5_000) { model.processItems.isNotEmpty() }
+        val next = rule.onNodeWithContentDescription(text(R.string.manage_processes_next))
+        val previous = rule.onNodeWithContentDescription(text(R.string.manage_processes_previous))
+        previous.assertIsDisplayed().assertIsNotEnabled()
+        next.assertIsDisplayed().assertIsEnabled()
+        rule.onNodeWithText(process.name).performClick()
+        rule.onNodeWithTag("process-details").assertIsDisplayed()
+        next.assertDoesNotExist()
+        previous.assertDoesNotExist()
+        rule.runOnIdle { rule.activity.onBackPressedDispatcher.onBackPressed() }
+        next.performClick()
+        rule.waitUntil(5_000) { model.processPage == 2 }
+        next.assertIsNotEnabled()
+        rule.runOnIdle { total = 1 }
+        previous.performClick()
+        rule.waitUntil(5_000) { model.processPage == 1 && !model.processesLoading }
+        next.assertDoesNotExist()
+        previous.assertDoesNotExist()
+        rule.runOnIdle { assertEquals(listOf(1, 2, 1), pages) }
     }
 
     @Test fun returningFromProcessDetailsKeepsTheScrolledListPosition() {

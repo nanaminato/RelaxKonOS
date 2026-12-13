@@ -73,6 +73,7 @@
     <string name="manage_processes_page">第 %1$d 页 · 共 %2$d 条</string>
     <string name="manage_processes_pid">pid %1$d</string>
     <string name="manage_processes_previous">上一页</string>
+    <string name="manage_processes_summary">共 %1$d 条 · 采样于 %2$s</string>
     <string name="manage_processes_sampled_at">采样于 %1$s</string>
     <string name="manage_processes_select_details">选择进程查看详情。</string>
     <string name="manage_processes_sort_cpu">CPU 使用率</string>

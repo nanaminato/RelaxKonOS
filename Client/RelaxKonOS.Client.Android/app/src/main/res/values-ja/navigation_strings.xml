@@ -73,6 +73,7 @@
     <string name="manage_processes_page">%1$d ページ · 全 %2$d 件</string>
     <string name="manage_processes_pid">pid %1$d</string>
     <string name="manage_processes_previous">前へ</string>
+    <string name="manage_processes_summary">全 %1$d 件 · 採取時刻 %2$s</string>
     <string name="manage_processes_sampled_at">採取時刻 %1$s</string>
     <string name="manage_processes_select_details">プロセスを選択して詳細を表示します。</string>
     <string name="manage_processes_sort_cpu">CPU 使用率</string>

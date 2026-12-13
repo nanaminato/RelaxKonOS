@@ -73,6 +73,7 @@
     <string name="manage_processes_page">Page %1$d · %2$d in total</string>
     <string name="manage_processes_pid">pid %1$d</string>
     <string name="manage_processes_previous">Previous</string>
+    <string name="manage_processes_summary">%1$d in total · Sampled at %2$s</string>
     <string name="manage_processes_sampled_at">Sampled at %1$s</string>
     <string name="manage_processes_select_details">Select a process to see its details.</string>
     <string name="manage_processes_sort_cpu">CPU usage</string>
