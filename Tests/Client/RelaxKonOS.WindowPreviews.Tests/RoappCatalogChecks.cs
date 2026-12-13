@@ -296,6 +296,7 @@ internal static class RoappCatalogChecks
             sources.EditCommand.Execute(new CatalogSourceRow(catalogSources.Sources().Single()));
             RenderSources(settings, sources);
             sources.CancelReviewCommand.Execute(null);
+            Check(!sources.IsReviewing && sources.Notice.IsEmpty, "Cancel leaves no stale review prompt.");
             catalogSources.SetEnabled("desktop-test-source", false, catalogSources.Revision);
             await RejectAsync(() => installer.InstallAsync(revokedPlan.Package), "source disabled after review");
             installer.Discard(revokedPlan.Package);
@@ -335,12 +336,42 @@ internal static class RoappCatalogChecks
                 settings.Language = culture;
                 settings.Appearance = appearance with { Mode = dark ? RelaxKonOS.Protocol.Desktop.ThemeKind.Dark : RelaxKonOS.Protocol.Desktop.ThemeKind.Light };
                 var view = new CatalogSourcesView { DataContext = sources };
-                var window = new Window { Width = 900, Height = 950, Content = new ScrollViewer { Content = view, Padding = new Thickness(20) } };
+                var window = new Window { Width = 900, Height = 950, Content = new ScrollViewer
+                {
+                    Content = view, Padding = new Thickness(24, 20),
+                    HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled
+                } };
                 window.Show(); window.UpdateLayout(); Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
                 Check(view.GetVisualDescendants().OfType<Button>().Any(button => button.IsEffectivelyVisible
                     && Equals(button.Command, sources.ConfirmCommand) && button.IsEnabled), "explicit source approval is visible and enabled only after review");
+                var labels = view.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible).ToArray();
+                Check(labels.Count(t => t.Text == sources.Labels("component_center.sources.review_notice")) == 1,
+                    "The signature warning appears exactly once during review.");
+                foreach (var key in new[] { "key_fingerprints", "policy_digest", "lifetime", "providers", "sequence", "review" })
+                    Check(labels.Any(t => t.Text == sources.Labels("component_center.sources." + key)), "Missing label " + key);
+                Check(labels.OfType<SelectableTextBlock>().Any(t => t.Text == sources.ReviewFingerprint),
+                    "The exact policy digest can be selected for comparison.");
                 using var bitmap = new RenderTargetBitmap(new PixelSize(900, 950)); bitmap.Render(window);
                 bitmap.Save(Path.Combine(output, culture + (dark ? "-dark" : "-light") + ".png"));
+                window.Width = 360;
+                window.Height = 500;
+                Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+                var confirm = view.GetVisualDescendants().OfType<Button>().Single(b => Equals(b.Command, sources.ConfirmCommand));
+                confirm.BringIntoView();
+                Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+                Check(confirm.TranslatePoint(default, window) is { } point && point.Y >= 0 &&
+                    point.Y + confirm.Bounds.Height <= window.Bounds.Height + 1, "Narrow source review reaches confirmation.");
+                var cancel = view.GetVisualDescendants().OfType<Button>().Single(b => Equals(b.Command, sources.CancelReviewCommand));
+                Check(cancel.TranslatePoint(default, window) is { } cancelPoint &&
+                    cancelPoint.Y + cancel.Bounds.Height <= window.Bounds.Height + 1 &&
+                    cancelPoint.X + cancel.Bounds.Width <= window.Bounds.Width,
+                    "Narrow review keeps cancellation in view alongside confirmation.");
+                var digest = labels.OfType<SelectableTextBlock>().Single(t => t.Text == sources.ReviewFingerprint);
+                Check(digest.Bounds.Height > 24 && digest.TranslatePoint(default, window) is { } origin &&
+                    origin.X + digest.Bounds.Width <= window.Bounds.Width, "The entire digest wraps within the narrow review.");
+                using var compact = new RenderTargetBitmap(new PixelSize(360, 500));
+                compact.Render(window);
+                compact.Save(Path.Combine(output, "compact-" + culture + (dark ? "-dark" : "-light") + ".png"));
                 window.Close(); Dispatcher.UIThread.RunJobs();
             }
         }

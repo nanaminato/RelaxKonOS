@@ -110,7 +110,7 @@ public sealed partial class CatalogSourcesViewModel : ObservableObject, IDisposa
                 string.IsNullOrWhiteSpace(Draft.PrivateNetwork) ? [] : [new RuntimePrivateNetwork(Draft.PrivateNetwork.Trim(), int.Parse(Draft.PrivatePort, System.Globalization.CultureInfo.InvariantCulture))],
                 int.Parse(Draft.MaximumValiditySeconds, System.Globalization.CultureInfo.InvariantCulture), true);
             _review.Validate(); _expectedRevision = _store.Revision;
-            IsReviewing = true; Notice = LocalizedStatus.Key("component_center.sources.review_notice"); ReviewChanged();
+            IsReviewing = true; Notice = LocalizedStatus.Literal(""); ReviewChanged();
         }
         catch (Exception error) when (Known(error) || error is FormatException or OverflowException)
         { ClearReview(); Notice = LocalizedStatus.Key("component_center.sources.invalid"); }

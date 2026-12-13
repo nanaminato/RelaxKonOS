@@ -1,4 +1,5 @@
 <UserControl xmlns="https://github.com/avaloniaui" xmlns:sdk="using:RelaxKonOS.AppSDK"
+ xmlns:converters="using:Avalonia.Data.Converters"
  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
  xmlns:loc="using:RelaxKonOS.App.ComponentCenter" xmlns:vm="using:RelaxKonOS.App.ComponentCenter"
  x:Class="RelaxKonOS.App.ComponentCenter.CatalogSourcesView" x:DataType="sdk:ICatalogSourcesViewModel">
@@ -11,11 +12,18 @@
     <DataTemplate x:DataType="sdk:ICatalogSourceRow">
      <Border Classes="card" Padding="16" Margin="0,0,0,12">
       <StackPanel Spacing="8">
-       <TextBlock Text="{Binding Name}" FontSize="16" FontWeight="SemiBold" />
-       <WrapPanel ItemSpacing="10"><TextBlock Text="{Binding Trust}" /><TextBlock Text="{Binding Status}" /><TextBlock Text="{Binding Sequence}" /></WrapPanel>
+       <TextBlock TextWrapping="Wrap" Text="{Binding Name}" FontSize="16" FontWeight="SemiBold" />
+       <WrapPanel ItemSpacing="12" LineSpacing="4">
+        <TextBlock Text="{Binding Trust}" TextWrapping="Wrap" />
+        <TextBlock Text="{Binding Status}" TextWrapping="Wrap" />
+        <StackPanel Orientation="Horizontal" Spacing="4">
+         <TextBlock Text="{loc:Loc component_center.sources.sequence}" Foreground="{DynamicResource TextSecondaryBrush}" />
+         <TextBlock Text="{Binding Sequence}" />
+        </StackPanel>
+       </WrapPanel>
        <TextBlock Text="{Binding Id}" TextWrapping="Wrap" /><TextBlock Text="{Binding Publisher}" TextWrapping="Wrap" />
-       <TextBlock Text="{Binding Origin}" TextWrapping="Wrap" /><TextBlock Text="{Binding Fingerprints}" TextWrapping="Wrap" FontFamily="Consolas" FontSize="11" />
-       <TextBlock Text="{Binding Providers}" TextWrapping="Wrap" /><TextBlock Text="{Binding Problem}" TextWrapping="Wrap" FontSize="11" />
+       <TextBlock Text="{Binding Origin}" TextWrapping="Wrap" /><SelectableTextBlock Text="{Binding Fingerprints}" TextWrapping="Wrap" FontFamily="Consolas" FontSize="13" />
+       <TextBlock Text="{Binding Providers}" TextWrapping="Wrap" /><TextBlock IsVisible="{Binding Problem, Converter={x:Static converters:StringConverters.IsNotNullOrEmpty}}" Text="{Binding Problem}" TextWrapping="Wrap" FontSize="11" />
        <WrapPanel ItemSpacing="8" LineSpacing="6">
         <Button Content="{loc:Loc common.refresh}" Command="{Binding $parent[UserControl].((sdk:ICatalogSourcesViewModel)DataContext).RefreshCommand}" CommandParameter="{Binding}" />
         <Button Content="{loc:Loc component_center.sources.edit}" Command="{Binding $parent[UserControl].((sdk:ICatalogSourcesViewModel)DataContext).EditCommand}" CommandParameter="{Binding}" />
@@ -29,7 +37,8 @@
   </ItemsControl>
   <Border Classes="card" Padding="18">
    <StackPanel Spacing="12">
-    <TextBlock Text="{loc:Loc component_center.sources.add}" FontSize="16" FontWeight="SemiBold" />
+    <TextBlock IsVisible="{Binding !IsReviewing}" Text="{loc:Loc component_center.sources.add}" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" />
+    <TextBlock IsVisible="{Binding IsReviewing}" Text="{loc:Loc component_center.sources.review}" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" />
     <StackPanel Spacing="8" IsVisible="{Binding !IsReviewing}" IsEnabled="{Binding CanEdit}">
      <TextBlock Text="{loc:Loc component_center.sources.id}" /><TextBox Text="{Binding Draft.SourceId, Mode=TwoWay}" />
      <TextBlock Text="{loc:Loc component_center.sources.name}" /><TextBox Text="{Binding Draft.DisplayName, Mode=TwoWay}" />
@@ -58,12 +67,31 @@
      <Button Content="{loc:Loc component_center.sources.review}" Command="{Binding ReviewCommand}" HorizontalAlignment="Left" />
     </StackPanel>
     <StackPanel Spacing="10" IsVisible="{Binding IsReviewing}">
-     <TextBlock Text="{Binding ReviewIdentity}" FontWeight="SemiBold" TextWrapping="Wrap" />
-     <TextBlock Text="{Binding ReviewTrust}" /><TextBlock Text="{Binding ReviewOrigin}" TextWrapping="Wrap" />
-     <TextBlock Text="{Binding ReviewKeys}" TextWrapping="Wrap" FontFamily="Consolas" FontSize="11" />
-     <TextBlock Text="{Binding ReviewProviders}" TextWrapping="Wrap" /><TextBlock Text="{Binding ReviewNetworks}" TextWrapping="Wrap" />
-     <TextBlock Text="{Binding ReviewValidity}" />
-     <TextBlock Text="{Binding ReviewFingerprint}" TextWrapping="Wrap" FontFamily="Consolas" FontSize="11" />
+     <StackPanel Spacing="3">
+      <TextBlock Text="{Binding ReviewIdentity}" FontWeight="SemiBold" TextWrapping="Wrap" />
+      <TextBlock Text="{Binding ReviewTrust}" TextWrapping="Wrap" />
+      <SelectableTextBlock Text="{Binding ReviewOrigin}" TextWrapping="Wrap" />
+     </StackPanel>
+     <StackPanel Spacing="2">
+      <TextBlock Text="{loc:Loc component_center.sources.key_fingerprints}" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" />
+      <SelectableTextBlock Text="{Binding ReviewKeys}" TextWrapping="Wrap" FontFamily="Consolas" FontSize="13" />
+     </StackPanel>
+     <StackPanel Spacing="2">
+      <TextBlock Text="{loc:Loc component_center.sources.providers}" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" />
+      <SelectableTextBlock Text="{Binding ReviewProviders}" TextWrapping="Wrap" />
+     </StackPanel>
+     <StackPanel Spacing="2" IsVisible="{Binding ReviewNetworks, Converter={x:Static converters:StringConverters.IsNotNullOrEmpty}}">
+      <TextBlock Text="{loc:Loc component_center.sources.private_network}" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" />
+      <SelectableTextBlock Text="{Binding ReviewNetworks}" TextWrapping="Wrap" />
+     </StackPanel>
+     <StackPanel Spacing="2">
+      <TextBlock Text="{loc:Loc component_center.sources.lifetime}" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" />
+      <SelectableTextBlock Text="{Binding ReviewValidity}" TextWrapping="Wrap" />
+     </StackPanel>
+     <StackPanel Spacing="2">
+      <TextBlock Text="{loc:Loc component_center.sources.policy_digest}" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" />
+      <SelectableTextBlock Text="{Binding ReviewFingerprint}" TextWrapping="Wrap" FontFamily="Consolas" FontSize="13" />
+     </StackPanel>
      <TextBlock Text="{loc:Loc component_center.sources.review_notice}" TextWrapping="Wrap" />
      <WrapPanel ItemSpacing="10">
       <Button Classes="primary" Content="{loc:Loc component_center.sources.confirm}" Command="{Binding ConfirmCommand}" />
@@ -72,6 +100,6 @@
     </StackPanel>
    </StackPanel>
   </Border>
-  <TextBlock Text="{Binding Notice}" TextWrapping="Wrap" />
+  <TextBlock IsVisible="{Binding Notice, Converter={x:Static converters:StringConverters.IsNotNullOrEmpty}}" Text="{Binding Notice}" TextWrapping="Wrap" />
  </StackPanel>
 </UserControl>
