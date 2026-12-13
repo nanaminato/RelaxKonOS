@@ -38,7 +38,8 @@ import app.relaxkonos.mobile.core.net.*
 })
 @Composable internal fun certificateStageDetail(operation: CertificateOperation): String? {
     val stage = operation.stage
-    if (stage.isBlank() || stage == operation.state.wire) return null
+    if (stage.isBlank() || stage == operation.state.wire ||
+        stage == "completed" && operation.state == CertificateOperationState.Succeeded) return null
     return certificateStageLabel(stage)
 }
 @Composable private fun certificateStageLabel(stage: String) = stringResource(when (stage) {

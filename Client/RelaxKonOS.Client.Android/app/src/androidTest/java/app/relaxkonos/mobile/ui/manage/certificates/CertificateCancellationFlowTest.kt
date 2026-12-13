@@ -131,6 +131,32 @@ class CertificateCancellationFlowTest {
             assertEquals(0, writes); assertTrue(cancellations.isEmpty())
         }
     }
+    @Test fun refreshFailureKeepsOneCardAndRetriesOnlyTheDisplayedCertificateTask() {
+        tasks[receipt.operationId] = receipt
+        show(restoreIndexedOperation = true)
+        rule.waitUntil(5_000) { !model.state.busy && model.state.operationVerified }
+        rule.onNodeWithText(text(R.string.workspace_operations) + " · " + receipt.operationId)
+            .performScrollTo().performClick()
+        rule.onNodeWithText(receipt.operationId).performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText(text(R.string.certificates_stage_unknown)).assertDoesNotExist()
+        rule.onNodeWithText(text(R.string.certificates_cancel_note)).assertDoesNotExist()
+        rule.runOnIdle { tasks.clear(); model.refresh() }
+        rule.waitUntil(5_000) { !model.state.busy && !model.state.operationVerified }
+        rule.onNodeWithText(text(R.string.common_dismiss)).performClick()
+        rule.onNodeWithText(receipt.operationId).performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText(text(R.string.certificates_unknown)).performScrollTo().assertIsDisplayed()
+        rule.runOnIdle { tasks[receipt.operationId] = receipt }
+        rule.onAllNodesWithText(text(R.string.common_refresh)).filter(hasClickAction()).onLast()
+            .performScrollTo().performClick()
+        rule.waitUntil(5_000) { !model.state.busy && model.state.operationVerified }
+        rule.onNodeWithText(text(R.string.certificates_unknown)).assertDoesNotExist()
+        rule.runOnIdle {
+            assertEquals(List(3) { receipt.operationId }, recoveredIds)
+            assertEquals(0, writes)
+            assertTrue(cancellations.isEmpty())
+        }
+    }
+
     @Test fun repeatedImmediateListFailureReopensFeedback() {
         show()
         rule.runOnIdle { failList = true; model.refresh() }

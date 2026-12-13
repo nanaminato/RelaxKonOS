@@ -110,7 +110,7 @@ internal fun CertificatesContent(model: CertificatesViewModel, owner: SessionSta
         }
         WorkspaceSection(section == "operations") {
         if (state.operation == null && state.pending.isEmpty() && state.recoveryOperationId == null) ManagementCard { Text(stringResource(R.string.workspace_records_empty)) }
-        state.recoveryOperationId?.let { id ->
+        state.recoveryOperationId?.takeUnless { it == state.operation?.operationId }?.let { id ->
             ManagementCard {
                 Text(id, style = MaterialTheme.typography.bodySmall)
                 Text(stringResource(R.string.certificates_unknown), color = MaterialTheme.colorScheme.error)
@@ -160,7 +160,8 @@ internal fun CertificatesContent(model: CertificatesViewModel, owner: SessionSta
             if (canManage && state.operationVerified && operation.state.active) TextButton(enabled = !state.busy && !state.uncertain, onClick = {
                 model.requestCancellation(owner, operation)
             }) { Text(stringResource(R.string.common_cancel)) }
-            Text(stringResource(R.string.certificates_cancel_note), style = MaterialTheme.typography.bodySmall)
+            if (!state.operationVerified || operation.state.active || operation.state == CertificateOperationState.Cancelled)
+                Text(stringResource(R.string.certificates_cancel_note), style = MaterialTheme.typography.bodySmall)
             if (operation.kind == CertificateAction.DeployKestrel) operation.certificateId?.let { id ->
                 KestrelFacts(state.deployments[id], (state.list as? ApiResult.Success)?.value?.firstOrNull { it.id == id })
                 TextButton(enabled = !state.busy, onClick = { model.inspectDeployment(id) }) { Text(stringResource(R.string.certificates_deployment_refresh)) }
