@@ -533,8 +533,44 @@ internal static class ModalCancellationChecks
         Dispatcher.UIThread.RunJobs();
         Check(!view.FindControl<TextBox>("ProjectName")!.IsReadOnly && !view.FindControl<Button>("Deploy")!.IsEnabled &&
             !view.FindControl<Button>("Validate")!.IsEnabled && vm.ComposeYaml == "", "New deployment starts blank.");
+        var recent = view.FindControl<Button>("SubmissionHistory")!;
+        var submit = view.FindControl<Button>("Deploy")!;
+        vm.ComposeYaml = "services: {}";
+        void LoseReceipt(string project)
+        {
+            vm.StackName = project;
+            Dispatcher.UIThread.RunJobs();
+            Check(!recent.IsVisible && submit.IsEffectivelyEnabled, "A new project does not inherit another project's history.");
+            stub.Pending = new();
+            submit.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            stub.Pending.SetException(new IOException("lost receipt"));
+            Dispatcher.UIThread.RunJobs();
+            Check(recent.IsVisible && !submit.IsEnabled, "A lost receipt guards the submitted project.");
+        }
+        LoseReceipt("alpha");
+        LoseReceipt("beta");
+        vm.StackName = " alpha ";
+        Dispatcher.UIThread.RunJobs();
+        Check(recent.IsVisible && !submit.IsEnabled && vm.StackPreviewText == vm.Labels.Get("docker.stack.receipt_unknown"),
+            "Returning to the first project restores its own review reminder.");
+        string? inspectedProject = null;
+        stub.History = project =>
+        {
+            inspectedProject = project;
+            return Task.FromResult<IReadOnlyList<DockerStackOperationDto>>([]);
+        };
+        recent.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Dispatcher.UIThread.RunJobs();
+        Check(inspectedProject == "alpha" && submit.IsEffectivelyEnabled, "History reads the trimmed active project.");
+        vm.StackName = "beta";
+        Dispatcher.UIThread.RunJobs();
+        Check(!submit.IsEnabled && recent.IsVisible && stub.Submissions == before + 4,
+            "Reviewing alpha does not release beta or submit another deployment.");
+        stub.History = oldHistory;
+        stub.Pending = new();
+        vm.StackName = vm.ComposeYaml = string.Empty;
         manager.Close(window);
-        Check(WaitForDialogClosed(manager, deploy),
+        Check(WaitForDialogClosed(manager, deploy) && !vm.ShowSubmissionHistory,
             "Blank deployment closes without a discard prompt.");
     }
 
