@@ -1,5 +1,11 @@
 # 内置应用无状态化实施记录
 
+## E0-26 · P1-05 05-3 壁纸延迟清理
+
+Windows E0 通过 Server.Tests --settings-only 和 --registry-access-only。WallpaperPersistenceChecks 使用临时目录、真实 SQLite 与手动刷盘，先持久化 A，再选择 B 并用 SQLite 触发器拒绝更新。旧修订保存冲突，刷盘失败后 A、B 均保留，重新加载数据库得到 A 且可读取。切回 A 后成功刷盘，仅移除 B。用同名目录模拟删除失败，不影响偏好持久化修订，后续同根刷盘重试成功。此测试未模拟进程崩溃、真实设备或多平台文件锁。
+
+清理失败以服务端警告提示。待清理引用只保存在内存，进程退出可能遗留孤立文件。没有持久化确认的内存模式保留旧图。未授权执行现用设备卸载或清理。
+
 ## E0-25 · P1-05 05-3 壁纸上传修订
 
 Windows E0 运行 Server.Tests --settings-only，使用桌面 WorkspaceWallpaperClient 和回环 Kestrel，缺少 If-Match 返回 428，弱 ETag、通配符、负值返回 400，成功后旧修订返回 409，仍可读回原字节。采用带 PNG 文件头的测试字节，仅验证传输。Wallpaper.Tests 和 WorkspacePreferences.Tests 通过。服务端延迟刷盘期间的旧图保护另项验证。

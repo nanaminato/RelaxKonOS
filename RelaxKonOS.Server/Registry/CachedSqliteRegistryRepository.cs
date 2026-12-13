@@ -1,4 +1,8 @@
 using System.Collections.Concurrent;
+using System.Text.Json;
+using RelaxKonOS.Protocol.Common;
+using RelaxKonOS.Protocol.Workspace;
+using RelaxKonOS.Server.Settings;
 using Microsoft.EntityFrameworkCore;
 using RelaxKonOS.Protocol.Hubs;
 using RelaxKonOS.Protocol.Registry;
@@ -12,7 +16,8 @@ namespace RelaxKonOS.Server.Registry;
 /// The configuration registry's authoritative runtime copy. Reads and mutations are served
 /// from memory; SQLite is a durable, delayed write-behind copy used for restart recovery.
 /// </summary>
-public sealed class CachedSqliteRegistryRepository(IDbContextFactory<RelaxKonOsDbContext> dbFactory, RelaxKonOS.Server.Settings.ServerRuntimeSettingsStore? runtime = null) : IRegistryRepository, IHostedService
+public sealed class CachedSqliteRegistryRepository(IDbContextFactory<RelaxKonOsDbContext> dbFactory,
+    ServerRuntimeSettingsStore? runtime = null, WorkspaceWallpaperStore? wallpapers = null) : IRegistryRepository, IHostedService
 {
     public event Action<RelaxKonOS.Protocol.Hubs.RegistrySettingsChanged>? Changed;
     private readonly SemaphoreSlim _flushSignal = new(0, 1);
@@ -22,6 +27,8 @@ public sealed class CachedSqliteRegistryRepository(IDbContextFactory<RelaxKonOsD
     private readonly object _gate = new();
     private readonly ConcurrentDictionary<EntryKey, RegistryEntry> _entries = new();
     private readonly ConcurrentDictionary<KeyKey, RegistryKey> _keys = new();
+    // Access only under _gate. Candidates are displaced references, never a directory scan.
+    private readonly Dictionary<EntryKey, HashSet<string>> _retiredWallpapers = [];
     private readonly HashSet<EntryKey> _dirty = [];
     private readonly HashSet<EntryKey> _deleted = [];
     private readonly HashSet<KeyKey> _dirtyKeys = [];
@@ -81,6 +88,12 @@ public sealed class CachedSqliteRegistryRepository(IDbContextFactory<RelaxKonOsD
             saved.AppliedAt = null;
             saved.LastErrorCode = null;
             saved.LastErrorMessage = null;
+            if (wallpapers is not null && current is not null && TryWallpaper(current, out var oldId) && oldId is not null)
+            {
+                if (!_retiredWallpapers.TryGetValue(key, out var candidates))
+                    _retiredWallpapers[key] = candidates = new(StringComparer.OrdinalIgnoreCase);
+                candidates.Add(oldId);
+            }
             _entries[key] = saved;
             _deleted.Remove(key);
             _dirty.Add(key);
@@ -96,6 +109,9 @@ public sealed class CachedSqliteRegistryRepository(IDbContextFactory<RelaxKonOsD
         {
             var revision = _entries.TryGetValue(EntryKey.From(entry), out var current) ? current.Revision : 0;
             if (revision != expectedRevision) return null;
+            // A delayed request must not restore a reference already collected after a flush.
+            if (wallpapers is not null && TryWallpaper(entry, out var id) && id is not null
+                && !wallpapers.Exists(entry.ScopeId, id)) return null;
             return Upsert(entry);
         }
     }
@@ -220,7 +236,35 @@ public sealed class CachedSqliteRegistryRepository(IDbContextFactory<RelaxKonOsD
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }
     }
 
-    private async Task<bool> FlushAsync(CancellationToken cancellationToken)
+    private static bool TryWallpaper(RegistryEntry entry, out string? id)
+    {
+        id = null;
+        if (entry is not { Scope: RegistryScope.Workspace, Path: WorkspaceConfigurationRegistry.DesktopPath,
+                Name: WorkspaceConfigurationRegistry.DefaultValueName, ValueType: RegistryValueType.Json }) return false;
+        try
+        {
+            var preferences = JsonSerializer.Deserialize<WorkspacePreferencesDto>(entry.ValueJson, RelaxKonOsJsonOptions.Default);
+            if (preferences?.WallpaperKey is not { } key) return false;
+            if (WorkspacePreferencesValidator.TryGetCustomWallpaperId(key, out var blob))
+            {
+                id = blob;
+                return true;
+            }
+            return key.StartsWith(WorkspacePreferencesDto.BuiltInWallpaperPrefix, StringComparison.OrdinalIgnoreCase);
+        }
+        catch (JsonException) { return false; }
+    }
+
+    private void CollectWallpapers(EntryKey key, RegistryEntry current)
+    {
+        if (wallpapers is null || !_retiredWallpapers.TryGetValue(key, out var candidates)
+            || !TryWallpaper(current, out var selected)) return;
+        if (selected is not null) candidates.Remove(selected);
+        candidates.RemoveWhere(id => wallpapers.TryRemove(key.ScopeId, id));
+        if (candidates.Count == 0) _retiredWallpapers.Remove(key);
+    }
+
+    internal async Task<bool> FlushAsync(CancellationToken cancellationToken)
     {
         Dictionary<EntryKey, RegistryEntry> dirty;
         EntryKey[] deleted;
@@ -285,6 +329,8 @@ public sealed class CachedSqliteRegistryRepository(IDbContextFactory<RelaxKonOsD
                         current.AppliedRevision = current.Revision;
                         current.AppliedAt = DateTimeOffset.UtcNow;
                         _dirty.Remove(key);
+                        // The durable and current revisions still agree under the mutation lock.
+                        CollectWallpapers(key, current);
                         Notify(current);
                     }
                 }

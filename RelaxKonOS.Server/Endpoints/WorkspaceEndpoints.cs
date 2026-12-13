@@ -63,8 +63,8 @@ public static class WorkspaceEndpoints
             catch (InvalidDataException) { return Results.Problem(statusCode: 409, title: "settings.invalid_document"); }
         }).RequireAuthorization().WithTags("Workspace");
 
-        app.MapPut(WorkspaceApiRoutes.Preferences, async (Guid id, WorkspacePreferencesDto request, ClaimsPrincipal principal,
-            IWorkspaceRepository workspaces, IWorkspaceSettingsService preferencesService, WorkspaceWallpaperStore wallpapers,
+        app.MapPut(WorkspaceApiRoutes.Preferences, (Guid id, WorkspacePreferencesDto request, ClaimsPrincipal principal,
+            IWorkspaceRepository workspaces, IWorkspaceSettingsService preferencesService,
             IEventLogger events) =>
         {
             var workspace = FindAuthorizedWorkspace(id, principal, workspaces);
@@ -88,20 +88,10 @@ public static class WorkspaceEndpoints
             }
 
             normalized.Revision = request.Revision;
-            string previousKey;
-            try { previousKey = preferencesService.Read(workspace).WallpaperKey; }
+            try { _ = preferencesService.Read(workspace); }
             catch (InvalidDataException) { return Results.Problem(statusCode: 409, title: "settings.invalid_document"); }
             var saved = preferencesService.Save(workspace, normalized, workspace.UserId.ToString("D"));
             if (saved is null) return Results.Problem(statusCode: 409, title: "settings.revision_conflict");
-            // Switching back to a preset must not leave the previously selected private image
-            // on disk indefinitely. Cleanup is best-effort: the updated preference remains valid
-            // even if a transient filesystem error delays removal.
-            if (TryGetCustomWallpaperId(previousKey, out var previousId)
-                && !string.Equals(previousKey, normalized.WallpaperKey, StringComparison.OrdinalIgnoreCase))
-            {
-                try { await wallpapers.DeleteAsync(id, previousId); }
-                catch { /* best-effort orphan cleanup */ }
-            }
             return Results.Ok(saved);
         }).RequireAuthorization().WithTags("Workspace");
 
@@ -135,33 +125,13 @@ public static class WorkspaceEndpoints
             try
             {
                 var stored = await wallpapers.SaveAsync(id, file, context.RequestAborted);
-                WorkspacePreferencesDto? saved;
-                var previousKey = currentPreferences.WallpaperKey;
-                try
-                {
-                    var updated = currentPreferences with { WallpaperKey = WorkspacePreferencesDto.CustomWallpaperPrefix + stored.Id };
-                    saved = preferencesService.Save(workspace, updated, workspace.UserId.ToString("D"));
-                    if (saved is null)
-                    {
-                        await wallpapers.DeleteAsync(id, stored.Id);
-                        return Results.Problem(statusCode: 409, title: "settings.revision_conflict");
-                    }
-                }
-                catch
-                {
-                    // The blob has no registry reference until the cached write is accepted.
-                    // Delete it on every persistence failure so retries do not leak files.
-                    try { await wallpapers.DeleteAsync(id, stored.Id); }
-                    catch { /* best-effort cleanup; preserve the database failure */ }
-                    throw;
-                }
-
-                if (TryGetCustomWallpaperId(previousKey, out var previousId))
-                {
-                    try { await wallpapers.DeleteAsync(id, previousId); }
-                    catch { /* best-effort orphan cleanup */ }
-                }
-                return Results.Ok(saved);
+                var updated = currentPreferences with { WallpaperKey = WorkspacePreferencesDto.CustomWallpaperPrefix + stored.Id };
+                // A thrown notification may follow acceptance. Only a definite CAS rejection
+                // proves this newly allocated blob was never published.
+                var saved = preferencesService.Save(workspace, updated, workspace.UserId.ToString("D"));
+                if (saved is not null) return Results.Ok(saved);
+                wallpapers.TryRemove(id, stored.Id);
+                return Results.Problem(statusCode: 409, title: "settings.revision_conflict");
             }
             catch (InvalidWallpaperException ex)
             {

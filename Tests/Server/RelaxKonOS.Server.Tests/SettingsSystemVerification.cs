@@ -222,7 +222,8 @@ internal static class SettingsSystemVerification
                 var roundTrip = (await http.GetFromJsonAsync<WorkspacePreferencesDto>(route, RelaxKonOsJsonOptions.Default))!;
                 Check(roundTrip.WallpaperKey == key, "The server must persist built-in wallpaper identifiers without an image blob.");
             }
-            Check(!Directory.EnumerateFiles(Path.Combine(root, "data", "wallpapers"), "*", SearchOption.AllDirectories).Any(),
+            var wallpaperRoot = Path.Combine(root, "data", "wallpapers");
+            Check(!Directory.Exists(wallpaperRoot) || !Directory.EnumerateFiles(wallpaperRoot, "*", SearchOption.AllDirectories).Any(),
                 "Selecting built-in photographs or gradients must not create server image files.");
             foreach (var shellId in new[] { "relaxkonos.windows-like", "relaxkonos.macos-like", "relaxkonos.ubuntu-like" })
             {
@@ -272,6 +273,7 @@ internal static class SettingsSystemVerification
             }, RelaxKonOsJsonOptions.Default);
             Check(paletteSaved.IsSuccessStatusCode, "A full imported palette could not be saved through the preference endpoint.");
             await VerifyWallpaperHttpAsync(http, workspace.Id, route);
+            await WallpaperPersistenceChecks.RunAsync(root, app.Services.GetRequiredService<WorkspaceWallpaperStore>());
             await SettingsNotificationsVerification.RunAsync(address, owner, workspace.Id, async () =>
             {
                 var current = (await http.GetFromJsonAsync<WorkspacePreferencesDto>(route, RelaxKonOsJsonOptions.Default))!;
