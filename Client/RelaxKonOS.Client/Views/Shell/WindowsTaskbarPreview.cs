@@ -29,6 +29,9 @@ namespace RelaxKonOS.Client.Views.Shell;
 /// </summary>
 internal sealed class WindowsTaskbarPreview : IDisposable
 {
+    private const double CardWidth = 220;
+    private const double CardSpacing = 8;
+
     private readonly Control _root;
     private readonly ITaskbarPreviewContext _vm;
     private readonly Border _panel;
@@ -61,7 +64,7 @@ internal sealed class WindowsTaskbarPreview : IDisposable
         _vm = vm;
         _cards = new ItemsControl
         {
-            ItemsPanel = new FuncTemplate<Panel?>(() => new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 }),
+            ItemsPanel = new FuncTemplate<Panel?>(() => new StackPanel { Orientation = Orientation.Horizontal, Spacing = CardSpacing }),
             ItemTemplate = new FuncDataTemplate<ManagedWindow>((window, _) => CreateCard(window)),
         };
         _previewScroll = new ScrollViewer
@@ -216,7 +219,7 @@ internal sealed class WindowsTaskbarPreview : IDisposable
         header.Children.Add(title);
         Grid.SetColumn(close, 1);
         header.Children.Add(close);
-        var card = new Grid { Width = 220, Height = 166, RowDefinitions = new RowDefinitions("30,*") };
+        var card = new Grid { Width = CardWidth, Height = 166, RowDefinitions = new RowDefinitions("30,*") };
         Grid.SetRow(activate, 1);
         card.Children.Add(activate);
         card.Children.Add(header);
@@ -427,10 +430,15 @@ internal sealed class WindowsTaskbarPreview : IDisposable
         var index = current.Windows.IndexOf(window);
         if (index < 0) return;
         var last = current.WindowCount - 1;
+        // Keep one card in common between pages, even when resizing the open strip.
+        var visible = (int)((_previewScroll.Viewport.Width + CardSpacing) / (CardWidth + CardSpacing));
+        var page = Math.Max(1, visible - 1);
         var next = e.Key switch
         {
             Key.Left => Math.Max(0, index - 1),
             Key.Right => Math.Min(last, index + 1),
+            Key.PageUp => Math.Max(0, index - page),
+            Key.PageDown => Math.Min(last, index + page),
             Key.Home => 0,
             Key.End => last,
             _ => -1,

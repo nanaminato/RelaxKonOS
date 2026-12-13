@@ -198,6 +198,36 @@ internal static class DesktopShellSwitchChecks
                     if (next is WindowsLikeDesktopShell)
                     {
                         settings.ShowTaskbarWindowPreviews = true;
+                        var more = Enumerable.Range(1, 8).Select(i =>
+                            windows.Create(new WindowCreateOptions(first.Info.OwnerAppId, $"Preview {i}", new Border()))).ToArray();
+                        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                        groupButton.Focus();
+                        Move(Key.Up, PhysicalKey.ArrowUp);
+                        Move(Key.Home, PhysicalKey.Home);
+                        ExpectPreview(first);
+                        Move(Key.PageDown, PhysicalKey.PageDown);
+                        ExpectPreview(more[1]);
+                        Move(Key.Tab, PhysicalKey.Tab);
+                        var closeFocus = (Button)host.FocusManager!.GetFocusedElement()!;
+                        if (!ReferenceEquals(closeFocus.CommandParameter, more[1]) ||
+                            !ReferenceEquals(closeFocus.Command, vm.CloseTaskbarWindowCommand))
+                            throw new Exception("Tab did not reach the current preview close action.");
+                        Move(Key.PageDown, PhysicalKey.PageDown);
+                        var pagedClose = (Button)host.FocusManager.GetFocusedElement()!;
+                        var strip = pagedClose.GetVisualAncestors().OfType<ScrollViewer>().First();
+                        var card = pagedClose.GetVisualAncestors().OfType<ItemsControl>().First().ContainerFromItem(more[4])!;
+                        if (!ReferenceEquals(pagedClose.Command, closeFocus.Command) ||
+                            !ReferenceEquals(pagedClose.CommandParameter, more[4]) ||
+                            card.TranslatePoint(default, strip) is not { } origin || origin.X < -1 ||
+                            origin.X + card.Bounds.Width > strip.Viewport.Width + 1)
+                            throw new Exception("PageDown lost the close action or clipped the destination card.");
+                        Move(Key.PageUp, PhysicalKey.PageUp);
+                        if (!closeFocus.IsFocused || !more[^1].IsActive || windows.Windows.Count != 11)
+                            throw new Exception("Paging previews changed the active window or closed a document.");
+                        Move(Key.Escape, PhysicalKey.Escape);
+                        foreach (var document in more) windows.ForceClose(document);
+                        windows.Focus(extra);
+                        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
                         groupButton.Focus();
                         host.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
                         host.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
@@ -224,6 +254,10 @@ internal static class DesktopShellSwitchChecks
                             host.UpdateLayout();
                         }
                         ResizePreview(340);
+                        ExpectPreview(extra);
+                        Move(Key.PageUp, PhysicalKey.PageUp);
+                        ExpectPreview(first);
+                        Move(Key.PageDown, PhysicalKey.PageDown);
                         ExpectPreview(extra);
                         var left = focusedCard.TranslatePoint(default, previewScroll)!.Value.X;
                         if (previewScroll.Extent.Width <= previewScroll.Viewport.Width || left < -1 ||
