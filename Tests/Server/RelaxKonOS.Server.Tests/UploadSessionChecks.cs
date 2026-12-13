@@ -24,6 +24,7 @@ public static class UploadSessionChecks
         await VerifySessionLifecycleAsync(root, Check);
         await VerifyAbandonAndSweepAsync(root, Check);
         await VerifyRestartRecoveryAsync(root, Check);
+        await VerifyInterruptedCommitAsync(root, Check);
         await VerifyIndexWriteFailureAsync(root, Check);
         await VerifyConcurrentCreateAsync(root, Check);
         await VerifyExpiredIdempotencyKeyAsync(root, Check);
@@ -367,6 +368,68 @@ public static class UploadSessionChecks
         await service.AbortAsync(user, session.UploadId, default);
     }
 
+    private static async Task VerifyInterruptedCommitAsync(string root, Action<bool, string> check)
+    {
+        foreach (var expire in new[] { false, true })
+        {
+            var name = $"lost-commit-{expire}";
+            var directory = Directory.CreateDirectory(Path.Combine(root, name + "-target")).FullName;
+            var (_, store, elevations, privileged, direct) = Build(root, name);
+            var files = DispatchProxy.Create<IFileService, LostCommitReply>();
+            ((LostCommitReply)(object)files).Inner = direct;
+            var service = new UploadSessionService(files, (IPrivilegedFileService)(object)privileged,
+                new TestHostFileAuthorizationService(elevations), store, BuildOptions(), new UploadSessionConcurrency(),
+                NullLogger<UploadSessionService>.Instance);
+            var user = Principal("commit-owner");
+            var request = new CreateUploadRequest(directory, "target.bin", 3);
+            var id = (await service.CreateAsync(user, request, "commit-key", default)).UploadId;
+            await service.AppendAsync(user, id, 0, 3, Content(3, 7), default);
+            var destination = Path.Combine(directory, request.FileName);
+            var blocked = store.IndexPath + ".tmp";
+            Directory.CreateDirectory(blocked);
+            try
+            {
+                try { await service.CommitAsync(user, id, null, default); }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+                check(!File.Exists(destination) && service.Get(user, id).Offset == 3,
+                    "Failure to persist commit intent prevents dispatch without losing progress");
+            }
+            finally { Directory.Delete(blocked); }
+
+            try { await service.CommitAsync(user, id, null, default); throw new Exception("Expected lost reply"); }
+            catch (IOException error) when (error.Message == "lost commit reply") { }
+            var (restarted, index, _, _, _) = Build(root, name);
+            check(index.TryGet(id, out var record) && record.CommitStarted && File.ReadAllBytes(destination).SequenceEqual(Bytes(3, 7)),
+                "A committed move without a receipt remains fenced across restart");
+            File.WriteAllBytes(record.StagingPath, Bytes(3, 9));
+            var retry = await ThrowsAsync(() => restarted.CommitAsync(user, id, null, default));
+            var replay = await ThrowsAsync(() => restarted.CreateAsync(user, request, "commit-key", default));
+            check(retry?.ProblemCode == "staging-unavailable" && replay?.ProblemCode == "staging-unavailable",
+                "Neither commit nor idempotent creation replays an uncertain move");
+            if (expire)
+            {
+                index.Remove(id);
+                index.Add(record with { LastActivityAt = DateTimeOffset.UtcNow.AddDays(-2) });
+                await restarted.SweepAsync(default);
+            }
+            else await restarted.AbortAsync(user, id, default);
+            check(index.Count == 0 && File.ReadAllBytes(record.StagingPath).SequenceEqual(Bytes(3, 9))
+                && File.ReadAllBytes(destination).SequenceEqual(Bytes(3, 7)),
+                $"Abandoning uncertain commit removes only its record (expiry={expire})");
+        }
+    }
+
+    public class LostCommitReply : DispatchProxy
+    {
+        public IFileService Inner = null!;
+        protected override object? Invoke(MethodInfo? method, object?[]? args)
+        {
+            var result = method!.Invoke(Inner, args);
+            if (method.Name == nameof(IFileService.CommitStagingFile)) throw new IOException("lost commit reply");
+            return result;
+        }
+    }
+
     private static async Task VerifyConcurrentCreateAsync(string root, Action<bool, string> check)
     {
         var (service, store, _, _, _) = Build(root, "concurrent-create");
@@ -439,6 +502,13 @@ public static class UploadSessionChecks
         check(revoked?.ProblemCode == FileUploadProblemCodes.ElevationRequired,
             "A revoked grant cannot commit an existing protected session");
         elevations.Granted = true;
+        elevations.Expired = () => store.TryGet(elevated, out var current) && current.CommitStarted;
+        var expiredAtDispatch = await ThrowsAsync(() => service.CommitAsync(user, elevated, null, default));
+        check(expiredAtDispatch?.ProblemCode == FileUploadProblemCodes.ElevationRequired
+            && store.TryGet(elevated, out var resumable) && !resumable.CommitStarted && resumable.Offset == 12
+            && File.Exists(staging) && !privileged.Calls.Contains(nameof(IPrivilegedFileService.CommitAsync)),
+            "Expiry after persisting intent stops dispatch and preserves the confirmed upload");
+        elevations.Expired = null;
         var committed = await service.CommitAsync(user, elevated, null, default);
         check(privileged.Calls.Contains(nameof(IPrivilegedFileService.CommitAsync)),
             "An elevated commit goes through the Helper");
@@ -547,11 +617,12 @@ public static class UploadSessionChecks
     {
         public int Checks { get; private set; }
         public bool Granted { get; set; }
+        public Func<bool>? Expired { get; set; }
 
         public bool IsElevated(ClaimsPrincipal principal, FileElevationCapability capability, params string[] paths)
         {
             Checks++;
-            return Granted;
+            return Granted && Expired?.Invoke() != true;
         }
 
         public DateTimeOffset Grant(ClaimsPrincipal principal, FileElevationCapability capability, string path,

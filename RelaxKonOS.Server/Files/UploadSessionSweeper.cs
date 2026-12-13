@@ -44,7 +44,7 @@ public sealed class UploadSessionSweeper(
                             session.SessionId);
                         continue;
                     }
-                    if (!await DeleteAsOwnerAsync(session, stoppingToken)) continue;
+                    if (!session.CommitStarted && !await DeleteAsOwnerAsync(session, stoppingToken)) continue;
                     if (store.Remove(session.SessionId))
                     {
                         removed++;

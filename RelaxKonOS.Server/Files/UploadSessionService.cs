@@ -285,10 +285,29 @@ public sealed class UploadSessionService(
 
         cancellationToken.ThrowIfCancellationRequested();
         session = RequireLive(user, sessionId);
+        // Persist before dispatch. A lost reply or failed index removal must not let a
+        // restarted service rename or delete a new file occupying the old staging path.
+        session = store.SetCommitStarted(session, true);
+        PrivilegedFileAuthorizationSource AuthorizeMove()
+        {
+            try
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                return session.Elevated ? RequireSessionAuthorization(user, session)
+                    : RequireAuthorization(user, session.TargetDirectoryPath);
+            }
+            catch (Exception error) when (error is UploadSessionException or OperationCanceledException)
+            {
+                // No privileged move was dispatched. A renewed grant can resume the same bytes.
+                store.SetCommitStarted(session, false);
+                throw;
+            }
+        }
+
         FileEntryDto dto;
         if (session.Elevated)
         {
-            dto = await CommitPrivilegedAsync(session, session.AuthorizationSource!.Value, cancellationToken);
+            dto = await CommitPrivilegedAsync(session, AuthorizeMove(), cancellationToken);
         }
         else
         {
@@ -299,7 +318,7 @@ public sealed class UploadSessionService(
             }
             catch (UnauthorizedAccessException)
             {
-                dto = await CommitPrivilegedAsync(session, RequireAuthorization(user, session.TargetDirectoryPath), cancellationToken);
+                dto = await CommitPrivilegedAsync(session, AuthorizeMove(), cancellationToken);
             }
             catch (DirectoryNotFoundException ex)
             {
@@ -367,6 +386,7 @@ public sealed class UploadSessionService(
                 session.SessionId);
             return false;
         }
+        if (session.CommitStarted) return store.Remove(session.SessionId);
         var removed = false;
         if (session.AuthorizationSource is { } source)
         {
@@ -439,6 +459,9 @@ public sealed class UploadSessionService(
         if (!IsOwnedStagingPath(session))
             throw new UploadSessionException(FileUploadProblemCodes.SessionNotFound, 404, "Invalid upload staging record.");
         if (session.Elevated) RequireSessionAuthorization(user, session);
+        if (session.CommitStarted)
+            throw new UploadSessionException("staging-unavailable", 503,
+                "The previous commit outcome is unknown. Verify the destination before abandoning this upload.");
         return session;
     }
 

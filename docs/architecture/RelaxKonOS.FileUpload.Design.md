@@ -269,7 +269,9 @@ POST /api/v1.0/files/uploads/9f2…/commit
 - 校验通过后：关闭暂存文件 → `File.Move(staging, dest, overwrite: true)`（**与 `LocalFileService.WriteAtomicallyAsync` 的终止语义完全一致**：今天的上传就是静默覆盖，新协议不改变该语义，也不引入 `already-exists` 分支）。
 - 提交是**唯一**创建/替换目标文件的步骤。因此"取消"和"失败"永远不会留下半截目标文件。
 - 提交涉及的目录权限失败走与今天相同的两段式：先 `elevation-required`，授权后由 Helper 执行改名（§4.5）。
-- 提交成功后删除会话记录，`206`? 否——`201 Created` + `Location`，`FileEntryDto` 带真实 `Size`、`Modified`、`MimeType`。
+- 提交最终改名前，索引先持久化 `CommitStarted`。索引写入失败时不分派移动。调用 Helper 前再次校验提升授权，尚未分派时授权失效可撤销标记，重新授权后按原偏移继续。
+- 如果改名可能已经执行但索引仍保留标记，非过期会话的查询、续传、重复提交和同一幂等键恢复均返回 503 `staging-unavailable`。先核对目标文件。取消或过期清理只移除记录，防止删除已复用的暂存路径。若移动实际未执行，可能遗留暂存文件。该标记不能证明目标已完成。
+- 提交成功后删除会话记录，返回 `201 Created` 和 `Location`，`FileEntryDto` 带真实 `Size`、`Modified`、`MimeType`。
 
 ### 3.6 放弃会话
 
