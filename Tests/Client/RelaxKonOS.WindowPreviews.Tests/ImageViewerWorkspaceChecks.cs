@@ -88,6 +88,22 @@ internal static class ImageViewerWorkspaceChecks
             KeyPress(officialWindow, Key.Left, KeyModifiers.None);
             KeyPress(officialWindow, Key.Up, KeyModifiers.None);
             Check(viewport.Offset == default, "Reverse arrows return to the origin.");
+            viewport.Offset = new Vector(70, 0);
+            KeyPress(officialWindow, Key.PageDown, KeyModifiers.Control);
+            Check(viewport.Offset == new Vector(70, 0), "Modified page keys leave the image in place.");
+            KeyPress(officialWindow, Key.PageDown, KeyModifiers.None);
+            var pageOffset = viewport.Offset;
+            Check(pageOffset.X == 70 && pageOffset.Y > 0 && pageOffset.Y < viewport.Viewport.Height,
+                "Page Down retains context and the horizontal position.");
+            KeyPress(officialWindow, Key.PageUp, KeyModifiers.None);
+            Check(viewport.Offset == new Vector(70, 0), "Page Up returns to the previous image section.");
+            KeyPress(officialWindow, Key.End, KeyModifiers.None);
+            Check(viewport.Offset.X == 70 && viewport.Offset.Y > 0 &&
+                Math.Abs(viewport.Offset.Y + viewport.Viewport.Height - viewport.Extent.Height) < 1,
+                "End reveals the bottom edge without shifting sideways.");
+            KeyPress(officialWindow, Key.Home, KeyModifiers.None);
+            Check(viewport.Offset == new Vector(70, 0) && model.ZoomPercent == 400,
+                "Home returns to the top at the same zoom.");
             viewport.Offset = new Vector(70, 60);
             host.UpdateLayout();
             Point CenterFraction()

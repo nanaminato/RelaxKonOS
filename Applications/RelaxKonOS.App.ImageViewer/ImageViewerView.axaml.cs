@@ -42,6 +42,19 @@ public partial class ImageViewerView : UserControl
                 else if (e.Key == RemoteKey.Right) ImageViewport.LineRight();
                 else if (e.Key == RemoteKey.Up) ImageViewport.LineUp();
                 else if (e.Key == RemoteKey.Down) ImageViewport.LineDown();
+                else if (e.Key.Value is "PageUp" or "Prior" or "PageDown" or "Next" or "Home" or "End")
+                {
+                    var bottom = Math.Max(0, ImageViewport.Extent.Height - ImageViewport.Viewport.Height);
+                    var page = ImageViewport.Viewport.Height * 0.9;
+                    var y = e.Key.Value switch
+                    {
+                        "Home" => 0,
+                        "End" => bottom,
+                        "PageUp" or "Prior" => offset.Y - page,
+                        _ => offset.Y + page,
+                    };
+                    ImageViewport.Offset = new Vector(offset.X, Math.Clamp(y, 0, bottom));
+                }
                 if (ImageViewport.Offset != offset)
                 {
                     e.Handled = true;
