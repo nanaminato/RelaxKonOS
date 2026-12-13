@@ -12,10 +12,19 @@ public partial class PersonalizationColorsView : UserControl
         InitializeComponent();
         AccentBox.AddHandler(KeyDownEvent, (_, e) =>
         {
-            if (e.Key != Key.Escape || DataContext is not IPersonalizationColors { HasAccentError: true } editor) return;
-            editor.CancelAccentEditCommand.Execute(null);
-            AccentBox.SelectAll();
-            e.Handled = true;
+            if (e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None && UndoInvalidAccent())
+                e.Handled = true;
         }, RoutingStrategies.Tunnel);
+    }
+
+    private void UndoAccentClick(object? sender, RoutedEventArgs e) => UndoInvalidAccent();
+
+    private bool UndoInvalidAccent()
+    {
+        if (DataContext is not IPersonalizationColors { HasAccentError: true } editor) return false;
+        editor.CancelAccentEditCommand.Execute(null);
+        AccentBox.Focus();
+        AccentBox.SelectAll();
+        return true;
     }
 }

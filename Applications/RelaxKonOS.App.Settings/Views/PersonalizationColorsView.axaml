@@ -30,7 +30,7 @@
                         CornerRadius="{DynamicResource OverlayCornerRadius}" Padding="12">
                     <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" RowSpacing="8" ColumnSpacing="12">
                         <TextBlock TextWrapping="Wrap" Text="{loc:Loc settings.palette.preview}" FontWeight="SemiBold" />
-                        <TextBlock Grid.Column="1" Text="{Binding PalettePreview.AccentValue}" Classes="subtle" />
+                        <SelectableTextBlock Grid.Column="1" Text="{Binding PalettePreview.AccentValue}" Foreground="{DynamicResource TextPrimaryBrush}" AutomationProperties.Name="{loc:Loc settings.accent}" />
                         <StackPanel Grid.Row="1" Grid.ColumnSpan="2" Orientation="Horizontal" Spacing="6">
                             <Border Width="36" Height="24" CornerRadius="5" Background="{Binding PalettePreview.Surface}" />
                             <Border Width="36" Height="24" CornerRadius="5" Background="{Binding PalettePreview.Accent}" />
@@ -43,13 +43,16 @@
                 <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
                     <TextBox x:Name="AccentBox" loc:SettingsSearchTarget.Id="workspace.accent" AutomationProperties.Name="{loc:Loc settings.accent}" Text="{Binding AccentInput, Mode=TwoWay}"
                              PlaceholderText="{loc:Loc settings.accent.placeholder}" />
-                    <Button Grid.Column="1" Content="{loc:Loc settings.accent.reset}"
+                    <Button x:Name="ResetAccent" Grid.Column="1" Content="{loc:Loc settings.accent.reset}"
+                            IsVisible="{Binding !HasAccentError}"
                             Command="{Binding ResetAccentCommand}"
                             IsEnabled="{Binding HasAccentOverride}" />
+                    <Button x:Name="UndoAccent" Grid.Column="1" Content="{loc:Loc settings.accent.undo}"
+                            IsVisible="{Binding HasAccentError}" Click="UndoAccentClick" />
                 </Grid>
                 <TextBlock AutomationProperties.LiveSetting="Polite" Text="{Binding AccentError}" Foreground="{DynamicResource DangerBrush}"
                            IsVisible="{Binding HasAccentError}" TextWrapping="Wrap" />
-                <TextBlock Text="{loc:Loc settings.accent.hint}" Classes="subtle" TextWrapping="Wrap" />
+                <TextBlock x:Name="AccentHint" IsVisible="{Binding !HasAccentError}" Text="{loc:Loc settings.accent.hint}" Classes="subtle" TextWrapping="Wrap" />
 
                 <Border Height="1" Background="{DynamicResource BorderSubtleBrush}" Margin="0,4" />
                 <TextBlock Text="{loc:Loc settings.custom_theme}" FontWeight="SemiBold" />

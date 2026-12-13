@@ -891,6 +891,28 @@ internal static class SettingsInteractionChecks
             box.Text = "#bad";
             Dispatcher.UIThread.RunJobs();
             Check(editor.HasAccentError && saves == 1 && settings.Appearance.AccentOverride == "#123456", "Invalid accent committed.");
+            var undo = view.FindControl<Button>("UndoAccent")!;
+            var reset = view.FindControl<Button>("ResetAccent")!;
+            var hint = view.FindControl<TextBlock>("AccentHint")!;
+            Check(undo.IsEffectivelyVisible && !reset.IsVisible && !hint.IsVisible &&
+                Equals(undo.Content, labels.Get("settings.accent.undo", "")), "Invalid accent must offer undo instead of reset.");
+            scroll.ScrollToEnd();
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+            Check(undo.Focus() && undo.TranslatePoint(default, window)!.Value.X + undo.Bounds.Width <= window.Width &&
+                box.Bounds.Width >= 130, "Undo must fit beside the accent input.");
+            using (var invalid = new RenderTargetBitmap(new PixelSize(320, 560)))
+            {
+                invalid.Render(window);
+                invalid.Save(Path.Combine(AppContext.BaseDirectory, "preview-qa", "settings", $"colors-invalid-{culture}.png"), PngBitmapEncoderOptions.Default);
+            }
+            window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+            window.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+            Dispatcher.UIThread.RunJobs();
+            Check(box.IsFocused && box.SelectedText == "#123456" && reset.IsEffectivelyVisible && hint.IsVisible &&
+                !undo.IsVisible && saves == 1 && settings.Appearance.AccentOverride == "#123456",
+                "Undo must restore and select the applied colour without a second save.");
+            box.Text = "#bad";
             editor.PaletteId = "builtin:nord";
             Check(editor.AccentInput == "#bad" && editor.HasAccentError, "Changing palette erased the accent draft.");
             box.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
@@ -898,6 +920,12 @@ internal static class SettingsInteractionChecks
             Check(!editor.HasAccentError && box.Text == "#123456" && saves == 2, $"Escape lost the applied accent: {editor.HasAccentError}, {box.Text}, {saves}, {editor.PaletteId}.");
             editor.ResetColorsCommand.Execute(null);
             Check(saves == 3 && !editor.ResetColorsCommand.CanExecute(null), "Reset did not restore color defaults.");
+            box.Text = "not a colour";
+            Dispatcher.UIThread.RunJobs();
+            undo.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            Dispatcher.UIThread.RunJobs();
+            Check(!editor.HasAccentError && string.IsNullOrEmpty(box.Text) && !reset.IsEffectivelyEnabled &&
+                settings.Appearance.AccentOverride is null && saves == 3, "Undo must preserve an inherited accent.");
             Check(!editor.TryImportCustomPalette(null, out var problem) && !string.IsNullOrEmpty(problem) && saves == 3,
                 "Invalid theme changed the palette.");
             var palette = new RelaxKonOS.Protocol.Workspace.ThemePaletteDto
