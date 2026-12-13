@@ -25,7 +25,12 @@ internal static class NativeVideoChecks
                 using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(35));
                 Dispatcher.UIThread.Post(async () =>
                 {
-                    try { await VerifyAsync(); result.TrySetResult(); }
+                    try
+                    {
+                        await VerifyAsync(false);
+                        await VerifyAsync(true);
+                        result.TrySetResult();
+                    }
                     catch (Exception error) { result.TrySetException(error); }
                     finally { stop.Cancel(); }
                 });
@@ -39,12 +44,22 @@ internal static class NativeVideoChecks
         result.Task.GetAwaiter().GetResult();
     }
 
-    private static async Task VerifyAsync()
+    private static async Task VerifyAsync(bool hosted)
     {
         var path = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.y4m");
         var view = new VideoPlayerView();
         var cover = new Border { Background = Brushes.Blue, IsVisible = false };
-        var layers = new Grid { Children = { view, cover } };
+        var canvas = new Canvas();
+        var manager = new WindowManager();
+        if (hosted)
+        {
+            foreach (var theme in new[] { "RelaxKonOS.UI/Themes/RelaxKonOSTheme.axaml", "RelaxKonOS.WindowManager/Themes/RemoteWindowTheme.axaml" })
+            {
+                var uri = new Uri("avares://" + theme);
+                Application.Current!.Styles.Add(new Avalonia.Markup.Xaml.Styling.StyleInclude(uri) { Source = uri });
+            }
+        }
+        Control layers = hosted ? canvas : new Grid { Children = { view, cover } };
         var window = new Window { Content = layers, Topmost = true, Width = 800, Height = 480,
             WindowStartupLocation = WindowStartupLocation.CenterScreen, Title = "Video frame check" };
         try
@@ -52,18 +67,41 @@ internal static class NativeVideoChecks
             WriteFrames(path);
             using var localizer = new VideoPlayerLocalizer(new Language());
             var playback = new LibVlcPlaybackService();
-            playback.Attach(view.VideoSurface);
             var connection = new PlaybackConnection();
             using var picker = new VideoPlayerHomeViewModel(localizer, connection,
                 () => Task.FromResult(new ServerFilePickResult(AppCapabilityResult.Succeeded)),
                 () => Task.CompletedTask, _ => throw new InvalidOperationException());
-            var model = new VideoPlayerViewModel(new LocalMedia(path), path, playback, localizer) { Picker = picker };
-            var managed = new ManagedWindow(new RelaxKonOS.Core.Windows.WindowInfo(), new RemoteWindow()) { IsActive = true };
-            using var lifetime = new VideoPlayerWindowLifetime(managed, playback, model);
+            var media = new LocalMedia(path);
+            var model = new VideoPlayerViewModel(media, path, playback, localizer) { Picker = picker };
             view.DataContext = model;
             window.Show();
             window.Activate();
-            await model.OpenAsync(connection, default);
+            if (hosted) manager.Attach(canvas);
+            var content = new ContentControl
+            {
+                HorizontalContentAlignment = Avalonia.Layout.HorizontalAlignment.Stretch,
+                VerticalContentAlignment = Avalonia.Layout.VerticalAlignment.Stretch,
+            };
+            var managed = hosted
+                ? manager.Create(new WindowCreateOptions(new RelaxKonOS.Core.Applications.AppId("test.video"), "Video", content,
+                    new RelaxKonOS.Core.Primitives.Rect(20, 20, 760, 440)))
+                : new ManagedWindow(new RelaxKonOS.Core.Windows.WindowInfo(), new RemoteWindow()) { IsActive = true };
+            if (hosted)
+            {
+                var discarded = new VideoPlayerView();
+                var unused = new LibVlcPlaybackService();
+                var previous = new VideoPlayerViewModel(media, path, unused, localizer);
+                using (new VideoPlayerWindowLifetime(managed, unused, previous, discarded.VideoSurface, connection, default)) { }
+                content.Content = discarded;
+                await Task.Delay(100);
+                if (media.Requests != 0) throw new Exception("Discarded surface requested playback");
+            }
+            using var lifetime = new VideoPlayerWindowLifetime(managed, playback, model, view.VideoSurface, connection, default);
+            if (hosted)
+            {
+                if (media.Requests != 0) throw new Exception("Playback started before surface attachment");
+                content.Content = view;
+            }
             var surface = view.VideoSurface;
             uint? Sample(PixelPoint point)
             {
@@ -102,6 +140,36 @@ internal static class NativeVideoChecks
             }
 
             await CheckFrames(800, 480);
+            if (hosted)
+            {
+                if (media.Requests != 1) throw new Exception("Expected one lease after attachment");
+                var opener = view.FindControl<Button>("OpenAnotherVideo")!;
+                if (!opener.Focus()) throw new Exception("Cannot focus the player opener");
+                var center = surface.PointToScreen(new Point(surface.Bounds.Width / 2, surface.Bounds.Height / 2));
+                ModalDialog<bool>? modal = null;
+                var closed = manager.ShowDialogAsync<bool>(managed, "Owned dialog", dialog =>
+                {
+                    modal = dialog;
+                    return new Border { Background = Brushes.Blue };
+                });
+                await Task.Delay(350);
+                if (modal == null || manager.ActiveWindow != modal.Window || managed.IsActive ||
+                    surface.IsEffectivelyVisible || Sample(center) != 0xff0000)
+                    throw new Exception($"Modal coverage failed: {managed.IsActive}, {surface.IsEffectivelyVisible}, {Sample(center):X}");
+                modal.Cancel();
+                await closed;
+                await CheckFrames(800, 480);
+                if (manager.ActiveWindow != managed || !opener.IsFocused)
+                    throw new Exception("Closing the modal did not restore keyboard focus to the player");
+                Console.WriteLine("PASS managed dialog covers video and restores opener focus and playback");
+                manager.Minimize(managed);
+                await Task.Delay(200);
+                if (surface.IsEffectivelyVisible) throw new Exception("Minimized player still visible");
+                manager.Restore(managed);
+                await CheckFrames(800, 480);
+                Console.WriteLine("PASS window manager minimize and restore");
+                return;
+            }
             await CheckFrames(320, 240);
             await CheckFrames(540, 240);
             var point = surface.PointToScreen(new Point(surface.Bounds.Width / 2, surface.Bounds.Height / 2));

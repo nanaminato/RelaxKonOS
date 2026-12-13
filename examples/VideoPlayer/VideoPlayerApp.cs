@@ -77,11 +77,10 @@ public sealed class VideoPlayerApp : IExternalRemoteApplication, IExternalFileOp
             var playback = new LibVlcPlaybackService();
             var model = new VideoPlayerViewModel(context.Media, file, playback, localizer) { Picker = home, Audio = audio };
             var view = new VideoPlayerView { DataContext = model };
-            playback.Attach(view.VideoSurface);
             current?.Dispose();
-            current = new VideoPlayerWindowLifetime(window.Window, playback, model);
+            current = new VideoPlayerWindowLifetime(window.Window, playback, model,
+                view.VideoSurface, context.ServerConnection, window.Closed);
             host.Content = view;
-            _ = model.OpenAsync(context.ServerConnection, window.Closed);
         }
 
         host.Content = new VideoPlayerHomeView { DataContext = home };
