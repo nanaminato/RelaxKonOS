@@ -36,6 +36,7 @@ internal static class RegistryCapabilityChecks
         var request = new CreateRegistryKeyRequest(RegistryScope.User, "fixture");
 
         await RejectAsync<UnauthorizedAccessException>(() => registry.GetContextAsync());
+        await RejectAsync<UnauthorizedAccessException>(() => registry.CheckElevationAsync(new(true, [target], false)));
         await RejectAsync<UnauthorizedAccessException>(() => scoped.CreateKeyAsync(request));
         permissions.Read = true;
         await RejectAsync<UnauthorizedAccessException>(() => scoped.CreateKeyAsync(request));

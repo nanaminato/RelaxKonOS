@@ -120,7 +120,10 @@ internal static class ServerRuntimeClientChecks
             Address = new("server", other, RegistryScope.User, other, "fixture") };
         using var sink = new RegistryReply(value);
         using var http = new HttpClient(sink);
-        var registry = new RegistryClient(http, session, new RegistryGrant(), changes);
+        var broker = new RegistryGrant();
+        var registry = new RegistryClient(http, session, broker, changes);
+        Check(!await registry.CheckElevationAsync(new(true, [other], false)) && broker.Attempts == 0,
+            "Negative registry observations must not enter the grant broker.");
         var save = new PutRegistryEntryRequest(value.Scope, value.Path, value.Name, value.ValueType, value.DesiredValue, 1);
         await registry.ForUser(other).SaveAsync(save);
         Check(published == 0, "A foreign registry save must not publish a local preference event.");
@@ -148,8 +151,10 @@ internal static class ServerRuntimeClientChecks
 
     private sealed class RegistryGrant : IHostElevationBroker
     {
+        public int Attempts;
         public Task<T> ExecuteAsync<T>(HostElevationCapability capability, string target, Func<Task<T>> action, CancellationToken ct = default)
         {
+            Attempts++;
             Check(capability == HostElevationCapability.RegistryManage, "Foreign registry access requires registry management.");
             return action();
         }
@@ -164,6 +169,12 @@ internal static class ServerRuntimeClientChecks
         public int Calls;
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
+            if (request.RequestUri?.AbsolutePath == RegistryApiRoutes.CheckElevation)
+            {
+                Check(request.Method == HttpMethod.Post && request.Headers.Authorization?.Scheme == "Bearer",
+                    "The registry access check must be an authenticated POST.");
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(false) });
+            }
             Calls++;
             AfterSend?.Invoke();
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)

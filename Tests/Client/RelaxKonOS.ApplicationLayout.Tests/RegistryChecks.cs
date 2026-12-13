@@ -12,6 +12,7 @@ internal static class RegistryChecks
 {
     public static async Task RunAsync(RelaxKonOS.Client.Services.ShellSettings settings)
     {
+        await CheckHostRevocationAsync();
         await CheckEditorRevocationAsync();
         await CheckReadRevocationAsync();
         await PresentationPreferencesChecks.RunAsync();
@@ -185,6 +186,43 @@ internal static class RegistryChecks
         model.MoveHistory(-1);
         Check(client.Deletes == 2 && model.SelectedKey != child && !root.Children.Contains(child),
             "History must not reopen a deleted key.");
+    }
+
+    private static async Task CheckHostRevocationAsync()
+    {
+        var client = new FakeRegistryClient();
+        var vm = new RegistryViewModel(client);
+        var probes = new List<RegistryElevationQuery>();
+        client.Probe = query => { probes.Add(query); return Task.FromResult(true); };
+        await vm.RefreshAsync();
+        await vm.CheckVisibleAccessAsync();
+        Check(probes.Count == 0, "A personal tree must not poll host grants.");
+        var users = vm.Keys.Single().Children.Single(k => k.Kind == RegistryKeyKind.Users);
+        await vm.LoadChildrenAsync(users);
+        var other = users.Children.Single(k => k.TargetUserId == client.Other).Children.Single();
+        vm.SelectedKey = other;
+        await Until(() => vm.Entries.Count == 1 && !vm.IsLoading);
+        Check(probes.Last().Users && probes.Last().Owners.SequenceEqual([client.Other]) && !probes.Last().ServerRuntime,
+            "A foreign workspace requires both the listing and the specific owner grant.");
+        var editor = vm.CaptureEditorAccess();
+        var slow = new TaskCompletionSource<IReadOnlyList<RegistryEntryDto>>();
+        client.Pending = slow.Task;
+        var refresh = vm.RefreshAsync();
+        client.Probe = _ => Task.FromResult(false);
+        await vm.CheckVisibleAccessAsync();
+        Check(vm.Keys.Count == 0 && !editor() && vm.PaneState == RegistryPaneState.Denied,
+            "Lost host authority must invalidate cached nodes and editors independently of application permissions.");
+        client.Pending = null;
+        client.Probe = _ => Task.FromResult(true);
+        await vm.RefreshAsync();
+        slow.SetResult([client.Value(client.Other, "stale")]);
+        await refresh;
+        Check(vm.Entries.Count == 0 && vm.SelectedKey?.Kind == RegistryKeyKind.CurrentUser,
+            "A delayed foreign response cannot populate the reopened tree.");
+        client.Probe = _ => Task.FromException<bool>(new HttpRequestException("offline"));
+        await vm.LoadChildrenAsync(vm.Keys.Single().Children.Single(k => k.Kind == RegistryKeyKind.Users));
+        Check(vm.Keys.Count == 0 && vm.PaneState == RegistryPaneState.Disconnected,
+            "Unavailable authorization evidence must suppress the fresh listing and preserve failure semantics.");
     }
 
     private static async Task CheckEditorRevocationAsync()
@@ -658,6 +696,9 @@ internal static class RegistryChecks
         private FakeRegistryClient(FakeRegistryClient root, Guid target) { _root = root; _target = target; }
         public IServerRegistry ForServer(Guid instanceId) => throw new NotSupportedException();
         public IServerRegistry ForUser(Guid targetUserId) => new FakeRegistryClient(Root, targetUserId);
+        public Func<RegistryElevationQuery, Task<bool>>? Probe { get; set; }
+        public Task<bool> CheckElevationAsync(RegistryElevationQuery query, CancellationToken ct = default) =>
+            Root.Probe?.Invoke(query) ?? Task.FromResult(true);
         public Task<RegistryContextDto> GetContextAsync(CancellationToken cancellationToken = default) => Task.FromResult(new RegistryContextDto("server", Root.Owner, "nanami", Root.Workspace, true, null, Guid.NewGuid()));
         public Task<IReadOnlyList<RegistryUserDto>> ListUsersAsync(CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<RegistryUserDto>>([
             new(Root.Owner, "nanami", true, Root.Workspace), new(Root.Other, "alice", false, Root.OtherWorkspace)]);

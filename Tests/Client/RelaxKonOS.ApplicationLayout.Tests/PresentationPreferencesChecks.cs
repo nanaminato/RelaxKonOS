@@ -174,6 +174,7 @@ internal static class PresentationPreferencesChecks
         private Guid Device => ((DeviceDto)state.Values["CurrentDevice"]!).Id;
         public IServerRegistry ForServer(Guid instanceId) => throw new NotSupportedException();
         public IServerRegistry ForUser(Guid id) { Check(id == owner, "Wrong settings owner."); return this; }
+        public Task<bool> CheckElevationAsync(RegistryElevationQuery query, CancellationToken ct = default) => throw new InvalidOperationException("Preferences must not require host elevation.");
         public Task<RegistryContextDto> GetContextAsync(CancellationToken ct = default) => Task.FromResult(new RegistryContextDto("https://example.test", owner, "owner", workspace, false, Device, Guid.NewGuid()));
         public async Task<IReadOnlyList<RegistryEntryDto>> ListValuesAsync(RegistryScope scope, string path, CancellationToken ct = default)
         {

@@ -190,6 +190,16 @@ public static partial class RegistryEndpoints
                 return Results.Problem(statusCode: 409, title: "settings.managed_value", detail: "This key contains managed workspace preferences.");
             return registry.DeleteKeyTree(userId, scope, scopeId, path) ? Results.NoContent() : Results.NotFound();
         }).RequireAuthorization().WithTags("Registry");
+        app.MapPost(RegistryApiRoutes.CheckElevation, (RegistryElevationQuery query, HttpContext http, IHostElevationSessionStore elevations) =>
+        {
+            http.Response.Headers.CacheControl = "no-store";
+            if (!TryUserId(http.User, out var actor)) return Results.Unauthorized();
+            if (query.Owners is null or { Length: > 64 } || query.Owners.Any(id => id == Guid.Empty || id == actor)
+                || (!query.Users && !query.ServerRuntime && query.Owners.Length == 0)) return Results.BadRequest();
+            return Results.Ok((!query.Users || elevations.IsGranted(http.User, HostElevationCapability.RegistryManage, "registry/users"))
+                && (!query.ServerRuntime || elevations.IsGranted(http.User, HostElevationCapability.ServerRuntimeConfigure, ServerRuntimeRoutes.ElevationTarget))
+                && query.Owners.All(id => elevations.IsGranted(http.User, HostElevationCapability.RegistryManage, RegistryTarget(id))));
+        }).RequireAuthorization().WithTags("Registry");
         app.MapGet(RegistryApiRoutes.Users, (HttpContext http, IUserRepository users, IWorkspaceRepository workspaces, IHostElevationSessionStore elevations) =>
         {
             if (!TryUserId(http.User, out var actorId)) return Results.Unauthorized();

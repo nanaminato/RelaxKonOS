@@ -16,6 +16,8 @@ public sealed class ServerRuntimeRegistryClient(HttpClient http, IAuthSession se
     private readonly RegistrySessionBinding _binding = new(session);
     public IServerRegistry ForUser(Guid user) => throw new InvalidOperationException("Server runtime settings have no user owner.");
     public IServerRegistry ForServer(Guid expectedInstance) => expectedInstance == instanceId ? this : throw new InvalidOperationException("Server instance changed.");
+    public Task<bool> CheckElevationAsync(RegistryElevationQuery query, CancellationToken ct = default) =>
+        RegistryClient.SendCoreAsync<bool>(http, session, _binding, HttpMethod.Post, RegistryApiRoutes.CheckElevation, query, ct);
     public Task<RegistryContextDto> GetContextAsync(CancellationToken ct = default) => throw new NotSupportedException();
     public Task<IReadOnlyList<RegistryUserDto>> ListUsersAsync(CancellationToken ct = default) => throw new NotSupportedException();
     public async Task<IReadOnlyList<RegistryEntryDto>> ListValuesAsync(RegistryScope scope, string path, CancellationToken ct = default)

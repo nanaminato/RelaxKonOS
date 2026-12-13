@@ -138,7 +138,7 @@ internal static class SettingsSystemVerification
         {
             var subject = context.Request.Headers["X-Test-Subject"].FirstOrDefault() ?? owner.ToString();
             context.User = new ClaimsPrincipal(new ClaimsIdentity([
-                new Claim(ClaimTypes.NameIdentifier, subject), new Claim("workspace_id", workspace.Id.ToString())
+                new Claim(ClaimTypes.NameIdentifier, subject), new Claim("workspace_id", workspace.Id.ToString()), new Claim("jti", "registry-test")
             ], "settings-test"));
             await next(context);
         });
@@ -153,6 +153,26 @@ internal static class SettingsSystemVerification
         {
             var address = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single();
             using var http = new HttpClient { BaseAddress = new Uri(address) };
+            var grants = app.Services.GetRequiredService<RelaxKonOS.Server.Privileged.IHostElevationSessionStore>();
+            var principal = new ClaimsPrincipal(new ClaimsIdentity([
+                new Claim(ClaimTypes.NameIdentifier, owner.ToString()), new Claim("jti", "registry-test")
+            ], "settings-test"));
+            async Task<bool> ProbeAsync(RegistryElevationQuery query)
+            {
+                using var result = await http.PostAsJsonAsync(RegistryApiRoutes.CheckElevation, query, RelaxKonOsJsonOptions.Default);
+                result.EnsureSuccessStatusCode();
+                Check(result.Headers.CacheControl?.NoStore == true, "Elevation observations must not be cached.");
+                return await result.Content.ReadFromJsonAsync<bool>();
+            }
+            var target = Guid.NewGuid();
+            var probe = new RegistryElevationQuery(true, [target], false);
+            Check(!await ProbeAsync(probe), "Observation must not create a grant.");
+            grants.Grant(principal, RelaxKonOS.Protocol.Privileged.HostElevationCapability.RegistryManage, "registry/users", false, "test");
+            Check(await ProbeAsync(new(true, [], false)) && !await ProbeAsync(probe), "Listing cannot authorize an owner.");
+            grants.Grant(principal, RelaxKonOS.Protocol.Privileged.HostElevationCapability.RegistryManage, $"registry/users/{target:D}", false, "test");
+            Check(await ProbeAsync(probe) && !await ProbeAsync(probe with { ServerRuntime = true }), "Server runtime requires separate authorization.");
+            grants.Revoke(principal);
+            Check(!await ProbeAsync(probe), "Revoked grants must not survive another observation.");
             await VerifyWorkspaceEnvironmentHttpAsync(http, workspace);
             var route = WorkspaceApiRoutes.Preferences.Replace("{id}", workspace.Id.ToString());
             var initial = await http.GetFromJsonAsync<WorkspacePreferencesDto>(route, RelaxKonOsJsonOptions.Default);

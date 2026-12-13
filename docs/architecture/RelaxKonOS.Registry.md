@@ -248,6 +248,10 @@ server.registry.write
 
 ## 当前字段编辑与跨用户管理
 
+桌面注册表通过 SDK 的 `IServerRegistry.CheckElevationAsync` 调用 `POST /registry/check-elevation`。请求体示例为 `{"users":true,"owners":[],"serverRuntime":false}`。三个字段分别表示账户枚举、已读取的其他用户 ID 和服务器运行时配置。每次最多传 64 个目标用户，不能包含本人或空 GUID，至少检查一个目标。服务端按当前登录逐项调用现有授权判定，全部有效才返回 JSON 布尔值 `true`，响应禁止缓存。检查不申请或续期提权，不返回账户、配置或令牌。各资源操作继续在服务端独立鉴权。
+
+桌面端在展示新读取的受保护内容前复核。主视图加载期间每秒检查一次已保留的提权目标，上次定时复核未完成时跳过本次，整轮限时 5 秒。只有本人数据时不发起后台请求。拒绝、超时或无法验证时清空整棵树和历史，撤销旧编辑窗口的授权。重新刷新后可重新进入。服务端撤销到客户端发现之间存在轮询和网络延迟。
+
 Workspace 托管键包含 Desktop、Terminal、Browser、Explorer 和 WindowManager；Device 托管键包含 Client\Terminal 和 Client\Registry。注册表在 JSON 对象上提供字段值和子对象键；全部字段更新仍对一个 `(Default)` 文档做校验和 CAS，不引入第二份配置。Explorer 的 schemaVersion=3 默认视图及文件列表缓存开关也由此文档提供，应用设置路由直接使用这一真源。
 
 REST 路由以显式所有者为路径参数：`/registry/context` 返回当前会话上下文，`/registry/users` 受 `RegistryManage`（目标 `registry/users`）保护地枚举账户，`/registry/users/{userId}/keys` 与 `/registry/users/{userId}/values` 读写该用户的键和值。所有者由服务端解析，客户端不能通过传入任意 WorkspaceId 取得访问。跨用户读取、新建、写入、删除与重命名均检查 RegistryManage，目标为 `registry/users/{userId}`；管理员自动授权，临时手工授权不能扩展到其他用户，审计的 updatedBy/createdBy 为认证操作者。跨用户 Device 范围不支持。

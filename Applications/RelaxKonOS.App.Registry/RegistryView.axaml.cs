@@ -12,7 +12,10 @@ public partial class RegistryView : UserControl
     public RegistryView()
     {
         InitializeComponent();
-        _accessCheck.Tick += (_, _) => (DataContext as RegistryViewModel)?.CheckReadAccess();
+        _accessCheck.Tick += async (_, _) =>
+        {
+            if (DataContext is RegistryViewModel model) await model.CheckVisibleAccessAsync();
+        };
         AddHandler(KeyDownEvent, Registry_KeyDown);
         RegistryTree.AddHandler(TreeViewItem.ExpandedEvent, TreeItemExpanded);
         SizeChanged += (_, _) => ApplyAppearance();

@@ -33,6 +33,9 @@ public sealed class RegistryClient(HttpClient http, IAuthSession session, IHostE
         return server;
     }
 
+    public Task<bool> CheckElevationAsync(RegistryElevationQuery query, CancellationToken cancellationToken = default) =>
+        SendCoreAsync<bool>(http, session, Capture(), HttpMethod.Post, RegistryApiRoutes.CheckElevation, query, cancellationToken);
+
     public Task<RegistryContextDto> GetContextAsync(CancellationToken cancellationToken = default) =>
         GetCoreAsync<RegistryContextDto>(Capture(), RegistryApiRoutes.Context, cancellationToken);
 
@@ -74,7 +77,7 @@ public sealed class RegistryClient(HttpClient http, IAuthSession session, IHostE
         var binding = Capture();
         var owner = TargetUserId ?? throw new InvalidOperationException("An explicit registry owner is required.");
         var ownedRoute = OwnedRoute(route, owner);
-        Task<T> Send() => SendCoreAsync<T>(binding, method, ownedRoute, body, cancellationToken);
+        Task<T> Send() => SendCoreAsync<T>(http, session, binding, method, ownedRoute, body, cancellationToken);
         var result = owner != binding.Actor
             ? await elevations.ExecuteAsync(HostElevationCapability.RegistryManage, "registry/users/" + owner.ToString("D"),
                 Send, cancellationToken)
@@ -91,9 +94,9 @@ public sealed class RegistryClient(HttpClient http, IAuthSession session, IHostE
     }
 
     private Task<T> GetCoreAsync<T>(RegistrySessionBinding binding, string route, CancellationToken ct) =>
-        SendCoreAsync<T>(binding, HttpMethod.Get, route, null, ct);
+        SendCoreAsync<T>(http, session, binding, HttpMethod.Get, route, null, ct);
 
-    private async Task<T> SendCoreAsync<T>(RegistrySessionBinding binding, HttpMethod method, string route, object? body, CancellationToken ct)
+    internal static async Task<T> SendCoreAsync<T>(HttpClient http, IAuthSession session, RegistrySessionBinding binding, HttpMethod method, string route, object? body, CancellationToken ct)
     {
         binding.Check(ct);
         if (session.Tokens is not { } tokens || binding.Origin is not { } origin)
