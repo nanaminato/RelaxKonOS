@@ -85,14 +85,16 @@ public sealed class SystemUiCoordinator : ObservableObject, IDisposable
     public bool IsOverviewVisible => _overview.IsOverviewVisible;
 
     public int SelectedIndex => _overview.SelectedIndex;
-    internal Func<int>? OverviewColumns { get; set; }
+    internal Func<(int Columns, int PageRows)>? MeasureOverviewGrid { get; set; }
 
-    private void MoveRow(int direction)
+    private void MoveRow(int direction, bool page = false)
     {
         if (SelectedIndex < 0 || Cards.Count == 0) return;
-        var columns = Math.Max(1, OverviewColumns?.Invoke() ?? 1);
+        var (columns, pageRows) = MeasureOverviewGrid?.Invoke() ?? (1, 1);
         var rows = (Cards.Count + columns - 1) / columns;
-        var row = (SelectedIndex / columns + direction + rows) % rows;
+        var row = page
+            ? Math.Clamp(SelectedIndex / columns + direction * pageRows, 0, rows - 1)
+            : (SelectedIndex / columns + direction + rows) % rows;
         _overview.SelectIndex(Math.Min(row * columns + SelectedIndex % columns, Cards.Count - 1));
     }
 
@@ -203,7 +205,7 @@ public sealed class SystemUiCoordinator : ObservableObject, IDisposable
 
         if (_overview.IsOverviewVisible)
         {
-            if (key is Key.Home or Key.End or Key.Left or Key.Right or Key.Up or Key.Down or Key.Tab or Key.Delete)
+            if (key is Key.Home or Key.End or Key.PageUp or Key.PageDown or Key.Left or Key.Right or Key.Up or Key.Down or Key.Tab or Key.Delete)
                 _titleSearch.Reset();
             switch (key)
             {
@@ -215,6 +217,10 @@ public sealed class SystemUiCoordinator : ObservableObject, IDisposable
                     return true;
                 case Key.End:
                     _overview.SelectIndex(Cards.Count - 1);
+                    return true;
+                case Key.PageUp:
+                case Key.PageDown:
+                    MoveRow(key == Key.PageUp ? -1 : 1, page: true);
                     return true;
                 case Key.Up:
                 case Key.Down:

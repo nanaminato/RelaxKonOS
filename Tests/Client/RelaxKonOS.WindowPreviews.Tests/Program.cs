@@ -432,11 +432,41 @@ static void CheckOverviewKeyboard(string recipe, bool scaled = false)
         Check(systemUi.SelectedIndex == 8, "Up wraps to the closest available card on the last row.");
         systemUi.HandleKey(Key.Down, KeyModifiers.None);
         Check(systemUi.SelectedIndex == 8 % columns, "Down wraps back to the first row in the same column.");
+        systemUi.HandleKey(Key.Home, KeyModifiers.None);
+        for (var i = 1; i < columns; i++) systemUi.HandleKey(Key.Right, KeyModifiers.None);
+        var rowHeight = grid.ContainerFromIndex(columns)!.Bounds.Y - first.Bounds.Y;
+        var pageRows = Math.Max(1, (int)(scroll.Viewport.Height / rowHeight));
+        systemUi.HandleKey(Key.PageDown, KeyModifiers.None);
+        Check(systemUi.SelectedIndex == Math.Min(8, pageRows * columns + columns - 1),
+            "Paging across a grid keeps the requested column when available.");
+        for (var i = 0; i < 9; i++) systemUi.HandleKey(Key.PageDown, KeyModifiers.None);
+        Check(systemUi.SelectedIndex == 8, "Paging from the rightmost column clamps to the final card.");
         window.Width = scaled ? 720 : 360;
         Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
         systemUi.HandleKey(Key.Home, KeyModifiers.None);
         systemUi.HandleKey(Key.Down, KeyModifiers.None);
         Check(systemUi.SelectedIndex == 1, "After narrowing to one column, Down advances one window.");
+        var activeBeforePaging = windows.ActiveWindow;
+        window.Height = scaled ? 1580 : 790;
+        Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+        var pitch = grid.ContainerFromIndex(1)!.Bounds.Y - grid.ContainerFromIndex(0)!.Bounds.Y;
+        var step = (int)(scroll.Viewport.Height / pitch);
+        Check(step is > 1 and < 8, $"{recipe} has multiple visible rows for paging ({step}).");
+        Check(systemUi.HandleKey(Key.PageDown, KeyModifiers.None), "Task view handles Page Down.");
+        Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+        var paged = grid.ContainerFromIndex(systemUi.SelectedIndex)!;
+        var pageTop = paged.TranslatePoint(default, scroll)!.Value.Y;
+        Check(systemUi.SelectedIndex == 1 + step && pageTop >= -1 &&
+            pageTop + paged.Bounds.Height <= scroll.Viewport.Height + 1, "Page Down reveals the next page of cards.");
+        systemUi.HandleKey(Key.PageUp, KeyModifiers.None);
+        Check(systemUi.SelectedIndex == 1, "Page Up returns to the same card.");
+        for (var i = 0; i < 9; i++) systemUi.HandleKey(Key.PageUp, KeyModifiers.None);
+        Check(systemUi.SelectedIndex == 0, "Page Up stops at the first row.");
+        for (var i = 0; i < 9; i++) systemUi.HandleKey(Key.PageDown, KeyModifiers.None);
+        Check(systemUi.SelectedIndex == 8 && windows.ActiveWindow == activeBeforePaging && systemUi.IsOverviewVisible,
+            "Page Down stops on the final row without activating a window.");
+        window.Height = 480;
+        Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
         systemUi.HandleKey(Key.End, KeyModifiers.None);
         Dispatcher.UIThread.RunJobs();
         Check(systemUi.SelectedIndex == 8, "End highlights the last window.");

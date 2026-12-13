@@ -108,24 +108,26 @@ public partial class WindowOverviewView : UserControl
         if (_observed is not null)
         {
             _observed.Changed -= SelectionChanged;
-            if (_observed.OverviewColumns == CountColumns) _observed.OverviewColumns = null;
+            if (_observed.MeasureOverviewGrid == MeasureGrid) _observed.MeasureOverviewGrid = null;
         }
         _observed = coordinator;
         if (_observed is not null)
         {
             _observed.Changed += SelectionChanged;
-            _observed.OverviewColumns = CountColumns;
+            _observed.MeasureOverviewGrid = MeasureGrid;
         }
         RevealSelection();
     }
 
-    private int CountColumns()
+    private (int Columns, int PageRows) MeasureGrid()
     {
-        if (PART_Cards.ContainerFromIndex(0) is not { } first) return 1;
+        if (PART_Cards.ContainerFromIndex(0) is not { } first) return (1, 1);
         var count = 1;
         while (PART_Cards.ContainerFromIndex(count) is { } next && Math.Abs(next.Bounds.Y - first.Bounds.Y) < 1)
             count++;
-        return count;
+        if (PART_Cards.ContainerFromIndex(count) is not { } secondRow) return (count, 1);
+        var pitch = Math.Max(1, secondRow.Bounds.Y - first.Bounds.Y);
+        return (count, Math.Max(1, (int)(OverviewScroll.Viewport.Height / pitch)));
     }
 
     private void SelectionChanged(object? sender, EventArgs e)
