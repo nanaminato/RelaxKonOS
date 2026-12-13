@@ -117,7 +117,9 @@ function Get-Configuration {
 
 function Get-Active {
     $current = "$program\current"
-    if ((Get-Entry $current $true) -ne 'link') { return $current }
+    $entry = Get-Entry $current $true
+    Assert-Fact ($entry -ne 'file')
+    if ($entry -ne 'link') { return $current }
     $dest = Get-LocalPath ([string](Get-Item -LiteralPath $current -Force).Target)
     Assert-Fact ($dest -eq "$program\versions\$($expected.version)" -and (Get-Entry $dest) -eq 'directory')
     return $dest

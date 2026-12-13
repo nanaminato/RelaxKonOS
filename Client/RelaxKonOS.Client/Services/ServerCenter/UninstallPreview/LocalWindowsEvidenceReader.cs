@@ -137,18 +137,22 @@ internal sealed class LocalWindowsEvidenceReader : IUninstallEvidenceReader
             FileAt(Path.Combine(program, @"guardian\RelaxKonOS.Guardian.Agent.exe")) ||
             FileAt(Path.Combine(program, @"privileged-helper\RelaxKonOS.PrivilegedHelper.exe")));
         if (payload == Finding.Present) resources.Add(new(ResourceKind.Program, Fact(program)));
-        var active = current;
+        string? ResolveActive()
+        {
+            var entry = Attributes(current, true);
+            if (entry is null) return current;
+            if (!entry.Value.HasFlag(FileAttributes.Directory)) return null;
+            if (!entry.Value.HasFlag(FileAttributes.ReparsePoint)) return current;
+            var dest = LinkTarget(current);
+            return dest != null && Same(Path.Combine(versions, target.Version!), dest) && DirectoryAt(dest)
+                ? dest : null;
+        }
+        var active = ResolveActive();
+        if (active is null) return Stop("uninstall.state.changed");
         var junction = LinkState.None;
         var links = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
         try
         {
-            if (Attributes(current, true)?.HasFlag(FileAttributes.ReparsePoint) == true)
-            {
-                var dest = links[current] = LinkTarget(current);
-                if (dest is null || !Same(versions, Path.GetDirectoryName(dest)) || !DirectoryAt(dest))
-                    throw new InvalidDataException();
-                active = dest;
-            }
             var payloads = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { program, active, Path.Combine(program, "runtime") };
             if (DirectoryAt(versions))
             {
@@ -237,6 +241,7 @@ internal sealed class LocalWindowsEvidenceReader : IUninstallEvidenceReader
         Gap("uninstall.references.partial");
         ct.ThrowIfCancellationRequested();
         if (_identity() != identity || !DirectoryAt(program) || !DirectoryAt(data) || configuration != Configuration() ||
+            ResolveActive() != active ||
             links.Any(pair => Attributes(pair.Key, true)?.HasFlag(FileAttributes.ReparsePoint) != true ||
                 LinkTarget(pair.Key) != pair.Value) ||
             !state.SequenceEqual(ReadBounded(statePath, ct)) ||

@@ -80,8 +80,7 @@ internal static class LocalUninstallEvidenceChecks
         Directory.Delete(marker);
         File.WriteAllText(Path.Combine(data, @"Proxy\engines"), "blocked");
         Check((await reader.ReadAsync(target, default)).MihomoRemnants == Finding.Unknown);
-        var link = Path.Combine(exe.FullName, "data");
-        async Task CheckJunctionAsync(string destination, LinkState expected, bool broken = false)
+        async Task CheckJunctionAsync(string destination, LinkState? expected, bool broken = false, bool current = false)
         {
             // Create only the fixture junction outside the reader. No administrative symlink privilege is needed.
             var start = new System.Diagnostics.ProcessStartInfo(
@@ -91,6 +90,7 @@ internal static class LocalUninstallEvidenceChecks
                 ArgumentList = { "-NoProfile", "-NonInteractive", "-Command",
                     "New-Item -ItemType Junction -Path $env:RK_FIXTURE_LINK -Target $env:RK_FIXTURE_TARGET -ErrorAction Stop | Out-Null" }
             };
+            var link = current ? Path.Combine(program, "current") : Path.Combine(exe.FullName, "data");
             start.Environment["RK_FIXTURE_LINK"] = link;
             start.Environment["RK_FIXTURE_TARGET"] = destination;
             using var process = System.Diagnostics.Process.Start(start)!;
@@ -100,6 +100,11 @@ internal static class LocalUninstallEvidenceChecks
             {
                 if (broken) Directory.Move(destination, destination + ".held");
                 var evidence = await reader.ReadAsync(target, default);
+                if (expected is null)
+                {
+                    Check(evidence.Installed == Finding.Unknown && evidence.Resources.Count == 0);
+                    return;
+                }
                 if (evidence.Junction != expected)
                     throw new InvalidOperationException($"Expected {expected}, got {evidence.Junction}, issues={string.Join(",", evidence.Observation.Sources.SelectMany(s => s.Issues).Select(i => i.Code))}");
                 Check(new DirectoryInfo(link).LinkTarget is not null);
@@ -112,6 +117,9 @@ internal static class LocalUninstallEvidenceChecks
                 if (broken) Directory.Move(destination + ".held", destination);
             }
         }
+        await CheckJunctionAsync(version.Parent!.FullName, LinkState.None, current: true);
+        var other = Directory.CreateDirectory(Path.Combine(program, "versions", "2.0"));
+        await CheckJunctionAsync(other.FullName, null, current: true);
         await CheckJunctionAsync(server.FullName, LinkState.Expected);
         await CheckJunctionAsync(Path.Combine(data, "compose"), LinkState.Foreign);
         await CheckJunctionAsync(root, LinkState.Unknown);
