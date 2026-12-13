@@ -95,10 +95,61 @@ public partial class ImageViewerView : UserControl
             CompactZoomLabel.IsVisible = !ZoomLabel.IsVisible;
             ShortcutHint.IsVisible = e.NewSize.Width >= 640;
         };
+        EnableImagePan();
         ImageViewport.AddHandler(PointerWheelChangedEvent, ZoomAtPointer, RoutingStrategies.Tunnel);
         ImageViewport.PointerExited += (_, _) => _wheelRemainder = 0;
         ImageViewport.SizeChanged += (_, _) => ReportViewportSize();
         AttachedToVisualTree += (_, _) => ReportViewportSize();
+    }
+
+    private void EnableImagePan()
+    {
+        var move = new Cursor(StandardCursorType.SizeAll);
+        IPointer? dragging = null;
+        Point previous = default;
+        bool CanPan() => ImageViewport.Extent.Width > ImageViewport.Viewport.Width ||
+                         ImageViewport.Extent.Height > ImageViewport.Viewport.Height;
+
+        void Stop()
+        {
+            if (dragging?.Captured == PreviewImage) dragging.Capture(null);
+            dragging = null;
+        }
+
+        ImageViewport.ScrollChanged += (_, e) =>
+        {
+            if (e.ExtentDelta == default && e.ViewportDelta == default) return;
+            Stop();
+            PreviewImage.Cursor = CanPan() ? move : null;
+        };
+        PreviewImage.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == Image.SourceProperty) Stop();
+        };
+        PreviewImage.PointerPressed += (_, e) =>
+        {
+            if (e.Pointer.Type != PointerType.Mouse || !CanPan() ||
+                e.GetCurrentPoint(PreviewImage).Properties.PointerUpdateKind != PointerUpdateKind.LeftButtonPressed) return;
+            previous = e.GetPosition(ImageViewport);
+            e.Pointer.Capture(PreviewImage);
+            dragging = e.Pointer;
+            e.Handled = true;
+        };
+        PreviewImage.PointerMoved += (_, e) =>
+        {
+            if (e.Pointer != dragging) return;
+            var current = e.GetPosition(ImageViewport);
+            ImageViewport.Offset += new Vector(previous.X - current.X, previous.Y - current.Y);
+            previous = current;
+            e.Handled = true;
+        };
+        PreviewImage.PointerReleased += (_, e) =>
+        {
+            if (e.Pointer != dragging || e.InitialPressMouseButton != MouseButton.Left) return;
+            Stop();
+            e.Handled = true;
+        };
+        PreviewImage.PointerCaptureLost += (_, _) => dragging = null;
     }
 
     private double _wheelRemainder;
