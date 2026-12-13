@@ -79,7 +79,7 @@ public sealed class WindowsLikeDesktopShell() : LauncherDesktopShellBase(BuiltIn
         // area should dismiss the list.
         panel.PointerPressed += (_, eventArgs) => eventArgs.Handled = true;
 
-        var layout = new Grid { ColumnDefinitions = new ColumnDefinitions("52,*"), RowDefinitions = new RowDefinitions("Auto,*") };
+        var layout = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), RowDefinitions = new RowDefinitions("Auto,*") };
         var rail = WindowsSystemRail(vm);
         Grid.SetRowSpan(rail, 2);
         layout.Children.Add(rail);

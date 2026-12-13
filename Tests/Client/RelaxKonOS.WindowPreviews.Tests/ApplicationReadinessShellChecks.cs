@@ -575,6 +575,14 @@ internal static class ApplicationReadinessShellChecks
                     var right = gridTiles[1].TranslatePoint(default, viewport)!.Value;
                     if (kind == "windows")
                     {
+                        var power = shell.View.GetVisualDescendants().OfType<Button>()
+                            .Single(b => b.IsEffectivelyVisible && b.Command == vm.ShutdownCommand);
+                        var rail = (Grid)power.Parent!;
+                        var preferences = rail.Children.OfType<Button>().Single(b => b.Command == vm.OpenSettingsCommand);
+                        Check(rail.Bounds.Width == opener.Bounds.Width && power.Bounds.Width == rail.Bounds.Width &&
+                            preferences.Bounds.Width == rail.Bounds.Width &&
+                            Math.Abs(power.TranslatePoint(default, host)!.Value.X - opener.TranslatePoint(default, host)!.Value.X) <= 1,
+                            $"Windows settings and power fill the rail and align with Start, rail {rail.Bounds}, power {power.Bounds}, start {opener.Bounds}.");
                         var list = gridTiles[0].GetVisualAncestors().OfType<ItemsControl>().First();
                         Check(left.X == right.X && right.Y >= left.Y + gridTiles[0].Bounds.Height &&
                             gridTiles.All(tile => Math.Abs(tile.Bounds.Width - list.Bounds.Width) <= 1) &&
@@ -671,6 +679,7 @@ internal static class ApplicationReadinessShellChecks
                         clearEdge.X <= toggleEdge.X && toggleEdge.X + toggle.Bounds.Width <= host.Bounds.Width,
                         kind + " keeps clear and " + name + " separate in narrow search.");
                 }
+                host.Width = 320;
                 search.Text = "   ";
                 Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
                 CheckSeparateActions("ShowAllLauncherApps");
@@ -691,6 +700,8 @@ internal static class ApplicationReadinessShellChecks
                 search.Text = "　";
                 Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
                 SwitchList("ClearLauncherSearch");
+                host.Width = 560;
+                Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
                 Check(search.IsFocused && vm.StartSearchQuery.Length == 0 && vm.CanShowPinnedApps,
                     kind + " clicking clear removes full-width whitespace without switching lists.");
                 SwitchList("ShowLauncherPins");
