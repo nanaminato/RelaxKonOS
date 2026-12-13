@@ -30,7 +30,7 @@ SUITES = {
         "--registry-only", "--task-manager-only", "--file-progress-only"),
     "Client/RelaxKonOS.WindowPreviews.Tests": (
         "--settings-only", "--settings-window-only", "--device-settings-only", "--workspace-environment-only",
-        "--notepad-only", "--project-editor-only", "--registry-capability-only", "--welcome-only",
+        "--notepad-only", "--editor-capacity-only", "--project-editor-only", "--registry-capability-only", "--welcome-only",
         "--fused-apps-only", "--desktop-actions-only", "--server-installation-dialogs-only", "--roapp-catalog-only",
         "--readiness-only", "--component-installs-only", "--component-center-only", "--ssh-files-only",
         "--terminal-tabs-only", "--terminal-disconnect-only", "--server-monitor-only"),
@@ -60,6 +60,34 @@ def command(*args):
 
 def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def capacity_evidence(output, entry):
+    # Rebuild the fixture bytes independently of the .NET encoder and HTTP transport.
+    def checksum(size, fmt, changed):
+        if size == 0:
+            return hashlib.sha256(b"").hexdigest()
+        prefix = ("新" if changed else "旧").encode() if fmt == "chinese" else (b"B" if changed else b"A")
+        if fmt == "bom":
+            prefix = b"\xef\xbb\xbf" + prefix
+        line = b"x" * 126 + (b"\r\n" if fmt == "crlf" else b"\n")
+        count, tail = divmod(size - len(prefix), len(line))
+        return hashlib.sha256(prefix + line * count + b"x" * tail).hexdigest()
+
+    apps = ("A02", "A03")
+    expected = []
+    for app in apps:
+        for size in (0, 1, 262143, 262144, 262145, 524288, 1048576):
+            for fmt in (("ascii",) if size < 3 else ("ascii", "chinese", "bom", "crlf")):
+                expected.append(f"{app},{fmt},{size},3,0,2,{checksum(size, fmt, False)},{checksum(size, fmt, True)}")
+    winner = hashlib.sha256(b"first").hexdigest()
+    conflicts = [f"CONCURRENCY {a} -> {b} conflict sha256={winner}" for a in apps for b in apps]
+    lines = output.splitlines()
+    rows = [line for line in lines if line.startswith(("A02,", "A03,"))]
+    pairs = [line for line in lines if line.startswith("CONCURRENCY ")]
+    entry.update(capacityRows=len(rows), conflictPairs=len(pairs))
+    return (sorted(rows) == sorted(expected) and sorted(pairs) == sorted(conflicts)
+            and lines.count(f"Measured editor HTTP fixture: {len(expected)} cases") == 1)
 
 
 def main():
@@ -102,7 +130,9 @@ def main():
                      passLines=len(re.findall(r"(?im)^(?:pass(?:ed)?\b|.*\bchecks? passed\b)", output)),
                      skipLines=len(re.findall(r"(?im)^\s*(?:skip(?:ped)?\b|跳过)", output)),
                      diagnostics=sorted(set(re.findall(r"\b(?:[A-Z]{2,6}\d{4}|[A-Za-z][A-Za-z0-9]+Exception)\b", output))) if proc.returncode else [])
-        if case == "unittest":
+        if case == "--editor-capacity-only":
+            observed = capacity_evidence(output, entry)
+        elif case == "unittest":
             entry["testSource"] = digest(project)
             count = re.search(r"(?m)^Ran (\d+) tests? in ", output)
             entry["testsRun"] = int(count[1]) if count else 0
