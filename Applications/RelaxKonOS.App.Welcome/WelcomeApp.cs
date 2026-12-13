@@ -23,21 +23,27 @@ public sealed class WelcomeApp : IExternalRemoteApplication
         var window = context.Windows.ShowWindow(view.Localize(language.CurrentLanguage), view,
             bounds: new Rect(120, 80, 720, 480), iconGlyph: Manifest.IconGlyph);
         var closed = window.Closed;
+        const string installer = "relaxkonos.appinstaller";
+        void Launch(Button source, string applicationId, string errorKey)
+        {
+            if (closed.IsCancellationRequested) return;
+            var result = context.Activations.Activate(RelaxKonOsActivationUris.LaunchApplication(new AppId(applicationId)));
+            if (closed.IsCancellationRequested) return;
+            if (result.IsAccepted) view.ClearNotice();
+            else if (result.Status == AppActivationStatus.RouteNotFound && applicationId != installer)
+                view.ShowFailure(source, errorKey, "welcome.installer", () => Launch(source, installer, "welcome.installer_failed"));
+            else
+                view.ShowFailure(source, errorKey, "welcome.retry", () => Launch(source, applicationId, errorKey));
+        }
+
         void BindLaunch(string name, string applicationId, string errorKey)
         {
             var source = view.FindControl<Button>(name)!;
-            source.Click += (_, _) =>
-            {
-                if (closed.IsCancellationRequested) return;
-                var opened = context.Activations.Activate(RelaxKonOsActivationUris.LaunchApplication(new AppId(applicationId)));
-                if (!closed.IsCancellationRequested)
-                    view.ShowResult(source, opened.IsAccepted ? null : errorKey);
-            };
+            source.Click += (_, _) => Launch(source, applicationId, errorKey);
         }
         BindLaunch("OpenNotebookButton", "relaxkonos.notepad", "welcome.notepad_failed");
         BindLaunch("OpenExplorerButton", "relaxkonos.explorer", "welcome.files_failed");
         BindLaunch("OpenSettingsButton", "relaxkonos.settings", "welcome.settings_failed");
-        BindLaunch("InstallerButton", "relaxkonos.appinstaller", "welcome.installer_failed");
 
         void LanguageChanged(object? sender, SystemLanguageChangedEventArgs args)
         {
@@ -62,10 +68,12 @@ public sealed partial class WelcomeView : UserControl
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
     private Button? _origin;
+    private Action? _recover;
 
     public WelcomeView()
     {
         InitializeComponent();
+        RecoveryButton.Click += (_, _) => _recover?.Invoke();
         DismissNotice.Click += (_, _) => Dismiss();
         AddHandler(KeyDownEvent, (_, e) =>
         {
@@ -77,30 +85,33 @@ public sealed partial class WelcomeView : UserControl
 
     private void Dismiss()
     {
+        var origin = _origin;
+        ClearNotice();
+        origin?.Focus(NavigationMethod.Directional);
+        origin?.BringIntoView();
+    }
+
+    internal void ClearNotice()
+    {
         LaunchNotice.IsVisible = false;
-        _origin?.Focus(NavigationMethod.Directional);
-        _origin?.BringIntoView();
+        _recover = null;
         _origin = null;
     }
 
     private Dictionary<string, string> _strings = new();
 
-    internal void ShowResult(Button source, string? errorKey)
+    internal void ShowFailure(Button source, string errorKey, string action, Action recover)
     {
-        if (source != InstallerButton) _origin = source;
+        _origin = source;
+        _recover = recover;
         LaunchError.Tag = errorKey;
-        LaunchError.Text = errorKey is null ? null : _strings[errorKey];
-        var action = errorKey == "welcome.installer_failed" ? "welcome.retry" : "welcome.installer";
-        InstallerButton.Tag = action;
-        InstallerButton.Content = _strings[action];
-        Avalonia.Automation.AutomationProperties.SetName(InstallerButton, _strings[action]);
-        LaunchNotice.IsVisible = errorKey is not null;
-        if (errorKey is null) _origin = null;
-        else
-        {
-            InstallerButton.Focus(NavigationMethod.Directional);
-            LaunchNotice.BringIntoView();
-        }
+        LaunchError.Text = _strings[errorKey];
+        RecoveryButton.Tag = action;
+        RecoveryButton.Content = _strings[action];
+        Avalonia.Automation.AutomationProperties.SetName(RecoveryButton, _strings[action]);
+        LaunchNotice.IsVisible = true;
+        RecoveryButton.Focus(NavigationMethod.Directional);
+        LaunchNotice.BringIntoView();
     }
 
     internal string Localize(string culture)

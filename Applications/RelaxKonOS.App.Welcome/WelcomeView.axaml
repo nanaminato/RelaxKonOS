@@ -43,7 +43,7 @@
                 <StackPanel Spacing="8">
                     <TextBlock x:Name="LaunchError" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
                     <WrapPanel ItemSpacing="8" LineSpacing="8">
-                        <Button x:Name="InstallerButton" Tag="welcome.installer" />
+                        <Button x:Name="RecoveryButton" Tag="welcome.installer" />
                         <Button x:Name="DismissNotice" Tag="welcome.dismiss" />
                     </WrapPanel>
                 </StackPanel>

@@ -27,7 +27,8 @@ internal static class WelcomeWorkspaceChecks
         var context = DispatchProxy.Create<IExternalAppContext, ImageViewerPackageFixture>();
         var fixture = (ImageViewerPackageFixture)(object)context;
         fixture.Initialize(windows, language, app.Manifest.Id);
-        fixture.Activations = new ActivationProbe(manager, app.Manifest.Id);
+        var activation = new ActivationProbe(manager, app.Manifest.Id);
+        fixture.Activations = activation;
 
         settings.Language = "zh-CN";
         app.ActivateAsync(context).GetAwaiter().GetResult();
@@ -51,7 +52,7 @@ internal static class WelcomeWorkspaceChecks
                 button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 Dispatcher.UIThread.RunJobs();
                 narrow.UpdateLayout();
-                var recovery = view.FindControl<Button>("InstallerButton")!;
+                var recovery = view.FindControl<Button>("RecoveryButton")!;
                 Check(recovery.IsFocused, culture + " failed launch focuses recovery.");
                 foreach (var (name, kind) in new[] { ("OpenExplorerButton", "Folder"), ("OpenNotebookButton", "Edit"), ("OpenSettingsButton", "Settings") })
                 {
@@ -62,7 +63,7 @@ internal static class WelcomeWorkspaceChecks
                         label.Bounds.Height <= launch.Bounds.Height && label.TextLayout.TextLines.All(line => !line.HasCollapsed),
                         culture + " visible launcher icon and full label: " + name);
                 }
-                foreach (var name in new[] { "OpenExplorerButton", "OpenNotebookButton", "OpenSettingsButton", "InstallerButton", "DismissNotice" })
+                foreach (var name in new[] { "OpenExplorerButton", "OpenNotebookButton", "OpenSettingsButton", "RecoveryButton", "DismissNotice" })
                 {
                     var action = view.FindControl<Button>(name)!;
                     Check(action.Bounds.Width > 0 && action.Bounds.Width <= width - 40 && action.Focus(), $"{culture} {width} keyboard access: " + name);
@@ -103,7 +104,7 @@ internal static class WelcomeWorkspaceChecks
         button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         var notice = view.FindControl<Border>("LaunchNotice")!;
         var error = view.FindControl<TextBlock>("LaunchError")!;
-        var install = view.FindControl<Button>("InstallerButton")!;
+        var install = view.FindControl<Button>("RecoveryButton")!;
         Check(notice.IsVisible && error.Text == "メモ帳を開けません。" && install.IsVisible, "Missing Notebook offers installation.");
         settings.Language = "zh-CN";
         Dispatcher.UIThread.RunJobs();
@@ -119,8 +120,20 @@ internal static class WelcomeWorkspaceChecks
         settings.Language = "ja-JP";
         Dispatcher.UIThread.RunJobs();
         manager.Register(notebook);
+        activation.NextStatus = AppActivationStatus.Unavailable;
         button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        Check(notebook.Launches == 1 && installer.Launches == 1, "Welcome should open the registered Notebook.");
+        Check(notice.IsVisible && Equals(install.Content, "再試行") && notebook.Launches == 0,
+            "An unavailable registered application offers retry without opening the installer.");
+        settings.Language = "zh-CN";
+        Dispatcher.UIThread.RunJobs();
+        Check(Equals(install.Content, "重试") && error.Text == "无法打开记事本。", "Retry retains the original target across languages.");
+        install.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Check(!notice.IsVisible && notebook.Launches == 1 && installer.Launches == 1, "Retry only opens the original application.");
+        settings.Language = "ja-JP";
+        Dispatcher.UIThread.RunJobs();
+        activation.NextStatus = AppActivationStatus.AvailabilityCheckPending;
+        button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Check(!notice.IsVisible && notebook.Launches == 1 && installer.Launches == 1, "A pending availability check needs no recovery action.");
         var explorer = new LaunchProbe("relaxkonos.explorer");
         var preferences = new LaunchProbe("relaxkonos.settings");
         manager.Register(explorer);
@@ -154,7 +167,12 @@ internal static class WelcomeWorkspaceChecks
 
     private sealed class ActivationProbe(ApplicationManager manager, AppId source) : IAppActivation
     {
-        public AppActivationResult Activate(Uri uri, bool userInitiated = true, string? correlationId = null) =>
-            manager.Activate(new(uri, source, userInitiated, correlationId));
+        public AppActivationStatus? NextStatus { get; set; }
+        public AppActivationResult Activate(Uri uri, bool userInitiated = true, string? correlationId = null)
+        {
+            if (NextStatus is not { } status) return manager.Activate(new(uri, source, userInitiated, correlationId));
+            NextStatus = null;
+            return new AppActivationResult(status);
+        }
     }
 }
