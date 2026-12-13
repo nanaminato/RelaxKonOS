@@ -2,6 +2,8 @@ using System.Collections.ObjectModel;
 using System.Reflection;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Headless;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -164,7 +166,47 @@ internal static class CloudBrowserLayoutChecks
         ((MenuItem)menu.Items[0]!).RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
         Check(submitted?.Cloud?.Reference == "ref-report", "Cloud context download uses the requested row");
         menu.Close();
+        Pump(host);
+        var cache = Get(view, "_directoryCache")!;
+        void Seed(string folder, CloudDirectoryDto page) =>
+            cache.GetType().GetMethod("Put")!.Invoke(cache, [accounts[0].Id, folder, page]);
+        // A different folder with the same display name now occupies the old row index.
+        var parent = entries.Select(row => row.Entry).ToArray();
+        parent[1] = parent[1] with { Name = parent[0].Name };
+        (parent[0], parent[1]) = (parent[1], parent[0]);
+        Seed("ref-2026", new(parent, null));
+        Seed("ref-photos", new([new("ref-child", "child.txt", false, 8, null)], null));
+        void Press(Key key, PhysicalKey physical, RawInputModifiers modifiers = RawInputModifiers.None)
+        {
+            Check(grid.IsKeyboardFocusWithin, $"Cloud table has keyboard focus before {key}");
+            host.KeyPress(key, modifiers, physical, null);
+            host.KeyRelease(key, modifiers, physical, null);
+            Pump(host);
+        }
+        grid.SelectedItem = entries[0];
+        grid.Focus();
+        foreach (var (key, physical, modifiers) in new[]
+        {
+            (Key.Up, PhysicalKey.ArrowUp, RawInputModifiers.Alt),
+            (Key.Back, PhysicalKey.Backspace, RawInputModifiers.None)
+        })
+        {
+            Press(Key.Enter, PhysicalKey.Enter);
+            Check(entries.Count == 1 && entries[0].Reference == "ref-child" && folders.Count == 2,
+                "Enter opens only the selected cloud directory");
+            Press(key, physical, modifiers);
+            Check(folders.Count == 1 && grid.SelectedItem is CloudEntryRow { Reference: "ref-photos" },
+                "Cloud parent navigation restores the folder by reference");
+        }
+        grid.SelectedItem = entries[2];
+        Press(Key.F5, PhysicalKey.F5);
+        Check(grid.SelectedItem is CloudEntryRow { Reference: "ref-report" } && entries.Count == 4 &&
+            !string.IsNullOrWhiteSpace(view.FindControl<TextBlock>("Status")!.Text),
+            "A cancelled refresh shows feedback without discarding the current listing or selection");
         Set(view, "_client", null);
+        view.FindControl<TextBlock>("Status")!.Text = "";
+        Fill();
+        grid.SelectedItem = entries[2];
         Pump(host);
 
         // Every language must render the composed strings, not just the bound ones.
@@ -172,6 +214,8 @@ internal static class CloudBrowserLayoutChecks
         {
             settings.Language = language;
             Pump(host);
+            Check(grid.SelectedItem is CloudEntryRow { Reference: "ref-report" },
+                "Cloud selection survives a language change");
             var localized = view.GetVisualDescendants().OfType<TextBlock>().Where(text => text.IsEffectivelyVisible).ToArray();
             if (localized.Any(text => text.Text?.Contains("[missing:") == true))
                 throw new Exception("Cloud workspace has missing translations: " + language);

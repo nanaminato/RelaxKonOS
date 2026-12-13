@@ -53,6 +53,7 @@ public partial class CloudBrowserView : UserControl, IExplorerCloudBrowser, IExp
     {
         InitializeComponent();
         CloudEntries.ItemsSource = _entries;
+        CloudEntries.AddHandler(KeyDownEvent, Entries_KeyDown, RoutingStrategies.Tunnel);
         // The status band keeps one line: a message replaces the page's own explanation rather
         // than sitting above or below it.
         Status.PropertyChanged += (_, change) =>
@@ -96,9 +97,11 @@ public partial class CloudBrowserView : UserControl, IExplorerCloudBrowser, IExp
         if (_entries.Count > 0)
         {
             // Entry kinds are statement-like: each row was built with the words of its own language.
+            var selectedReference = (CloudEntries.SelectedItem as CloudEntryRow)?.Reference;
             var rows = _entries.Select(row => EntryRow(row.Entry)).ToArray();
             _entries.Clear();
             foreach (var row in rows) _entries.Add(row);
+            RestoreEntry(selectedReference);
         }
         PresentPath();
         UpdateButtons();
@@ -236,8 +239,16 @@ public partial class CloudBrowserView : UserControl, IExplorerCloudBrowser, IExp
             ct.ThrowIfCancellationRequested();
             if (cursor is null && revision == _cacheRevision) _directoryCache.Put(id, reference, page);
         }
+        string? restore = null;
         if (cursor is null)
         {
+            if (_activeConnection == id && _hasDirectory && folders.Count <= _folders.Count &&
+                folders.Select(folder => folder.Reference).SequenceEqual(_folders.Take(folders.Count).Select(folder => folder.Reference)))
+            {
+                restore = folders.Count < _folders.Count
+                    ? _folders[folders.Count].Reference
+                    : (CloudEntries.SelectedItem as CloudEntryRow)?.Reference;
+            }
             _entries.Clear();
             _folders.Clear();
             _folders.AddRange(folders);
@@ -246,6 +257,7 @@ public partial class CloudBrowserView : UserControl, IExplorerCloudBrowser, IExp
         // Folders lead, as they do in every file browser this page sits beside.
         foreach (var item in page.Entries.Where(entry => entry.IsDirectory)) _entries.Add(EntryRow(item));
         foreach (var item in page.Entries.Where(entry => !entry.IsDirectory)) _entries.Add(EntryRow(item));
+        RestoreEntry(restore);
         _navigation.Save(id, _folders);
         _cursor = page.NextCursor;
         PresentPath();
@@ -462,6 +474,33 @@ public partial class CloudBrowserView : UserControl, IExplorerCloudBrowser, IExp
         FolderName.Text = null;
         UpdateButtons();
         return RunAsync(ct => LoadAsync(source.Id, _folders.ToArray(), null, ct), loading: true);
+    }
+
+    private void RestoreEntry(string? reference)
+    {
+        if (reference is null || _entries.FirstOrDefault(row => row.Reference == reference) is not { } entry) return;
+        CloudEntries.SelectedItem = entry;
+        CloudEntries.ScrollIntoView(entry, null);
+    }
+
+    private void Entries_KeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Handled || _busy || _loading is not null || CloudEntries.ContextMenu?.IsOpen == true) return;
+        switch (e.KeyModifiers, e.Key)
+        {
+            case (KeyModifiers.None, Key.Enter) when OpenButton.IsEnabled:
+                e.Handled = true;
+                Open_Click(sender, e);
+                break;
+            case (KeyModifiers.Alt, Key.Up) or (KeyModifiers.None, Key.Back) when UpButton.IsEnabled:
+                e.Handled = true;
+                Up_Click(sender, e);
+                break;
+            case (KeyModifiers.None, Key.F5) when RefreshButton.IsEnabled:
+                e.Handled = true;
+                Refresh_Click(sender, e);
+                break;
+        }
     }
 
     private async void Up_Click(object? sender, RoutedEventArgs e)
