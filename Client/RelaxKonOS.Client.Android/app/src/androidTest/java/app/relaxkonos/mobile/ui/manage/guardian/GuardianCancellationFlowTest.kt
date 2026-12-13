@@ -4,7 +4,10 @@ import androidx.activity.ComponentActivity
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.Lifecycle
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
@@ -78,6 +81,40 @@ class GuardianCancellationFlowTest {
         } }
         rule.waitUntil(5_000) { !model.state.value.loading && !model.state.value.stale }
     }
+    @Test fun healthChipsPreserveTargetsAndExplainInvalidLimits() {
+        val draft = GuardianDraft(definition, false)
+        rule.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(1f, 1.6f)) {
+                MaterialTheme {
+                    Column(Modifier.width(280.dp).height(420.dp).verticalScroll(rememberScrollState())) { GuardianLimits(draft, true) }
+                }
+            }
+        }
+        fun choose(label: Int) {
+            val chip = rule.onNodeWithText(text(label))
+            chip.performScrollTo()
+            rule.waitForIdle()
+            chip.assertIsDisplayed().performClick()
+            chip.assertIsSelected()
+        }
+        choose(R.string.guardian_health_http)
+        rule.onNodeWithText(text(R.string.guardian_http_hint)).performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText(text(R.string.guardian_health_target)).performTextReplacement("https://host/check")
+        rule.onNodeWithText(text(R.string.guardian_http_hint)).assertDoesNotExist()
+        choose(R.string.guardian_health_tcp)
+        rule.onNodeWithText(text(R.string.guardian_tcp_hint)).performScrollTo().assertIsDisplayed()
+        choose(R.string.guardian_health_process)
+        rule.onNodeWithText(text(R.string.guardian_health_target)).assertDoesNotExist()
+        choose(R.string.guardian_health_none)
+        choose(R.string.guardian_health_http)
+        rule.onNodeWithText("https://host/check").assertExists()
+        rule.onNodeWithText(text(R.string.guardian_health_timeout)).performScrollTo().performTextReplacement("61")
+        val hint = rule.onNodeWithText(context.getString(R.string.guardian_number_range, 1, 60))
+        hint.performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText(text(R.string.guardian_health_timeout)).performTextReplacement("60")
+        hint.assertDoesNotExist()
+    }
+
     @Test fun narrowActionsWrapAndStatusOnlyAddsTheDesiredStateWhenDifferent() {
         val enabled = mutableStateOf(true)
         val target = workload.copy(actualState = "Running", desiredState = "Running", healthStatus = "Healthy")

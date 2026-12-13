@@ -36,7 +36,8 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.material3.FilterChip
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
@@ -352,26 +353,51 @@ private fun GuardianEditor(owner: SessionState.Active, draft: GuardianDraft, sta
             OutlinedTextField(draft.runAs, { draft.runAs = it }, label = { Text(stringResource(R.string.guardian_run_as)) }, modifier = Modifier.fillMaxWidth(), enabled = !state.loading)
             draft.initial.runAsIdentity?.let { Text(stringResource(R.string.guardian_stable_identity, it), style = MaterialTheme.typography.bodySmall) }
             CheckboxOption(draft.enabled, stringResource(R.string.guardian_boot), !state.loading) { draft.enabled = it }
-            OutlinedTextField(draft.stopTimeout, { draft.stopTimeout = it }, label = { Text(stringResource(R.string.guardian_stop_timeout)) }, enabled = !state.loading)
-            OutlinedTextField(draft.attempts, { draft.attempts = it }, label = { Text(stringResource(R.string.guardian_restart_attempts)) }, enabled = !state.loading)
-            Text(stringResource(R.string.guardian_health_type))
-            Row(Modifier.horizontalScroll(rememberScrollState())) {
-                listOf("" to R.string.guardian_health_none, "process" to R.string.guardian_health_process, "http" to R.string.guardian_health_http, "tcp" to R.string.guardian_health_tcp).forEach { (type, label) ->
-                    TextButton(onClick = { draft.healthType = type; if (type == "process" || type.isEmpty()) draft.healthTarget = "" }, enabled = !state.loading) {
-                        Text(stringResource(label) + if (type.equals(draft.healthType, true)) " ✓" else "")
-                    }
-                }
-            }
-            if (draft.healthType.isNotEmpty()) {
-                if (!draft.healthType.equals("process", true)) OutlinedTextField(draft.healthTarget, { draft.healthTarget = it }, label = { Text(stringResource(R.string.guardian_health_target)) }, enabled = !state.loading)
-                OutlinedTextField(draft.interval, { draft.interval = it }, label = { Text(stringResource(R.string.guardian_health_interval)) }, enabled = !state.loading)
-                OutlinedTextField(draft.timeout, { draft.timeout = it }, label = { Text(stringResource(R.string.guardian_health_timeout)) }, enabled = !state.loading)
-                OutlinedTextField(draft.threshold, { draft.threshold = it }, label = { Text(stringResource(R.string.guardian_health_threshold)) }, enabled = !state.loading)
-            }
+            GuardianLimits(draft, !state.loading)
         }
         Button(onClick = {
             val definition = draft.definition(owner.serverPlatform)
             if (guardianApprovalRequired(owner, draft.runAs)) approvalTarget = definition else onSave(definition, null)
         }, enabled = !state.loading && !state.unknown && !state.stale && draft.valid(owner.serverPlatform), modifier = Modifier.fillMaxWidth()) { ActionLabel(R.string.common_save) }
     }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun GuardianLimits(draft: GuardianDraft, enabled: Boolean) {
+    @Composable
+    fun NumberField(label: Int, value: String, range: IntRange, change: (String) -> Unit) {
+        val invalid = value.toIntOrNull() !in range
+        OutlinedTextField(
+            value, change, Modifier.fillMaxWidth(), enabled = enabled, singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            label = { Text(stringResource(label)) }, isError = invalid,
+            supportingText = if (invalid) { { Text(stringResource(R.string.guardian_number_range, range.first, range.last)) } } else null,
+        )
+    }
+    NumberField(R.string.guardian_stop_timeout, draft.stopTimeout, GuardianDraft.StopSeconds) { draft.stopTimeout = it }
+    NumberField(R.string.guardian_restart_attempts, draft.attempts, GuardianDraft.RestartCount) { draft.attempts = it }
+    Text(stringResource(R.string.guardian_health_type))
+    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+        listOf("" to R.string.guardian_health_none, "process" to R.string.guardian_health_process,
+            "http" to R.string.guardian_health_http, "tcp" to R.string.guardian_health_tcp).forEach { (type, label) ->
+            FilterChip(selected = type.equals(draft.healthType, true), enabled = enabled,
+                onClick = { draft.selectHealthType(type) }, label = { Text(stringResource(label)) })
+        }
+    }
+    if (draft.healthType.isEmpty()) return
+    if (!draft.healthType.equals("process", true)) {
+        val invalid = !draft.validTarget()
+        OutlinedTextField(
+            draft.healthTarget, { draft.healthTarget = it }, Modifier.fillMaxWidth(), enabled = enabled, singleLine = true,
+            label = { Text(stringResource(R.string.guardian_health_target)) }, isError = invalid,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false),
+            supportingText = if (invalid) { {
+                Text(stringResource(if (draft.healthType.equals("tcp", true)) R.string.guardian_tcp_hint else R.string.guardian_http_hint))
+            } } else null,
+        )
+    }
+    NumberField(R.string.guardian_health_interval, draft.interval, GuardianDraft.IntervalSeconds) { draft.interval = it }
+    NumberField(R.string.guardian_health_timeout, draft.timeout, GuardianDraft.TimeoutSeconds) { draft.timeout = it }
+    NumberField(R.string.guardian_health_threshold, draft.threshold, GuardianDraft.FailureCount) { draft.threshold = it }
 }

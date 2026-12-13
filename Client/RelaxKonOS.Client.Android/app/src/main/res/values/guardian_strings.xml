@@ -25,6 +25,9 @@
     <string name="guardian_editor">Workload configuration</string>
     <string name="guardian_executable">Executable path</string>
     <string name="guardian_failed">Guardian operation failed. Check server permissions and Agent status.</string>
+    <string name="guardian_number_range">Enter a whole number from %1$d to %2$d.</string>
+    <string name="guardian_tcp_hint">Use tcp://host:port with a port from 1 to 65535.</string>
+    <string name="guardian_http_hint">Enter an HTTP or HTTPS URL without credentials.</string>
     <string name="guardian_health_http">HTTP / HTTPS</string>
     <string name="guardian_health_interval">Check interval in seconds (1–3600)</string>
     <string name="guardian_health_none">None</string>

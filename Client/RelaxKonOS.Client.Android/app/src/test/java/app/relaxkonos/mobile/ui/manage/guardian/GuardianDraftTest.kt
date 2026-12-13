@@ -7,6 +7,24 @@ import org.junit.Test
 class GuardianDraftTest {
     private val original = GuardianDefinition("job", "Job", "/bin/job", listOf("", " spaced ", "a\nb"), "/work", true,
         49, 17, GuardianHealthCheck("HTTP", "https://host/health", 37, 11, 9), "alice", "uid:1042")
+    @Test fun `switching checks keeps separate targets and sends only the chosen one`() {
+        val draft = GuardianDraft(original, false)
+        draft.selectHealthType("tcp")
+        assertFalse(draft.validTarget())
+        draft.healthTarget = "tcp://host:8000"
+        assertEquals("tcp://host:8000", draft.definition("linux").healthCheck?.target)
+        draft.selectHealthType("process")
+        assertNull(draft.definition("linux").healthCheck?.target)
+        draft.selectHealthType("")
+        assertNull(draft.definition("linux").healthCheck)
+        draft.selectHealthType("tcp")
+        assertEquals("tcp://host:8000", draft.healthTarget)
+        draft.selectHealthType("http")
+        assertEquals(original, draft.definition("linux"))
+        draft.healthTarget = "https://host:65536"
+        assertFalse(draft.valid("linux"))
+    }
+
     @Test fun `editing a name preserves all advanced fields and exact arguments`() {
         val draft = GuardianDraft(original, false)
         assertFalse(draft.dirty("linux")); draft.name = "Renamed"

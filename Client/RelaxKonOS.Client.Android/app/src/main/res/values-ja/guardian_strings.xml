@@ -25,6 +25,9 @@
     <string name="guardian_editor">処理の設定</string>
     <string name="guardian_executable">実行ファイルのパス</string>
     <string name="guardian_failed">操作に失敗しました。サーバーの権限と Agent を確認してください。</string>
+    <string name="guardian_number_range">%1$d～%2$d の整数を入力してください。</string>
+    <string name="guardian_tcp_hint">tcp://ホスト:ポート の形式で、ポートは 1～65535 を指定してください。</string>
+    <string name="guardian_http_hint">認証情報を含まない HTTP または HTTPS の URL を入力してください。</string>
     <string name="guardian_health_http">HTTP / HTTPS</string>
     <string name="guardian_health_interval">チェック間隔秒数（1～3600）</string>
     <string name="guardian_health_none">なし</string>

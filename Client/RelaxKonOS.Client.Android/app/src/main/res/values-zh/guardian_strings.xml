@@ -25,6 +25,9 @@
     <string name="guardian_editor">守护程序配置</string>
     <string name="guardian_executable">可执行文件路径</string>
     <string name="guardian_failed">守护操作失败，请检查服务器权限与 Agent 状态。</string>
+    <string name="guardian_number_range">请输入 %1$d 到 %2$d 之间的整数。</string>
+    <string name="guardian_tcp_hint">格式为 tcp://主机:端口，端口范围为 1–65535。</string>
+    <string name="guardian_http_hint">请输入不含账号和密码的 HTTP 或 HTTPS 地址。</string>
     <string name="guardian_health_http">HTTP / HTTPS</string>
     <string name="guardian_health_interval">检查间隔秒数（1–3600）</string>
     <string name="guardian_health_none">无</string>
