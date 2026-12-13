@@ -374,6 +374,15 @@ public partial class ExplorerMainView : UserControl, IExplorerBrowserView
         if (e.PropertyName is nameof(IExplorerBrowserModel.AddressbarPath) or nameof(IExplorerBrowserModel.IsBusy)) UpdateComputerOverview();
         switch (e.PropertyName)
         {
+            case nameof(IExplorerBrowserModel.SelectedEntries) when ViewModel is { } browser:
+                var selected = browser.SelectedEntries.ToArray();
+                if (selected.Length == 0) break;
+                EntriesGrid.SelectedItem = selected[0];
+                foreach (var entry in selected.Skip(1))
+                    if (!EntriesGrid.SelectedItems.Contains(entry)) EntriesGrid.SelectedItems.Add(entry);
+                if (EntriesGrid.IsVisible) EntriesGrid.ScrollIntoView(selected[0], null);
+                else _presentation.Items.ScrollIntoView(selected[0]);
+                break;
             case nameof(IExplorerBrowserModel.AddressbarPath):
                 ScrollBreadcrumbsToLocation();
                 break;

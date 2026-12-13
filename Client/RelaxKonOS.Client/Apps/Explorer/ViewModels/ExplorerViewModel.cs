@@ -40,7 +40,7 @@ public sealed partial class ExplorerViewModel : ObservableObject, IDisposable
     private readonly IUsageMemoryScope? _usageMemory;
     private readonly string _memoryPurpose;
     private readonly string? _initialDirectory;
-    private readonly List<string?> _history = new();
+    private readonly List<ExplorerHistoryEntry> _history = new();
     private int _historyIndex = -1;
     private bool _isNavigating;
     private readonly List<FileSystemEntryDto> _directoryEntries = [];

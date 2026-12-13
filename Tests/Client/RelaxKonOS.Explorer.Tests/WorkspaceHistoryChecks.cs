@@ -36,7 +36,10 @@ public class WorkspaceHistoryChecks : DispatchProxy
         using var model = new ExplorerViewModel(files);
         state._model = model;
         model.NavigateToAsync("/a").GetAwaiter().GetResult();
+        var prior = model.Entries.Last();
+        model.SelectedEntry = prior;
         model.NavigateToAsync("/b").GetAwaiter().GetResult();
+        model.UpdatePickerSelection(model.Entries.ToArray());
         var host = new Window { Width = 480, Height = 320, Content = new ExplorerWorkspaceView(presentation) };
         host.Show();
         try
@@ -65,7 +68,10 @@ public class WorkspaceHistoryChecks : DispatchProxy
             check(model.AddressbarPath == "/b", "Cloud and editing preserve local history");
             Side(MouseButton.XButton1);
             check(model.AddressbarPath == "/a" && model.CanGoForward, $"Mouse Back uses Explorer history ({model.AddressbarPath}, busy={model.IsBusy}, back={model.CanGoBack})");
+            check(model.SelectedEntry?.Path == prior.Path && !ReferenceEquals(model.SelectedEntry, prior)
+                && model.SelectedEntries.Single() == model.Entries.Last(), "Back selects the fresh row at the original path");
             Side(MouseButton.XButton2);
+            check(model.SelectedEntries.SequenceEqual(model.Entries), "Forward restores this visit's multiple selection");
             check(model.AddressbarPath == "/b", "Mouse Forward returns to the next folder");
             Press(Key.BrowserBack, PhysicalKey.BrowserBack);
             check(model.AddressbarPath == "/a", "Browser Back uses the same history");
@@ -84,6 +90,24 @@ public class WorkspaceHistoryChecks : DispatchProxy
             fake.Pending.SetResult(ExplorerFake.Directory("/slow"));
             Dispatcher.UIThread.RunJobs();
             check(loading.IsCompletedSuccessfully && model.AddressbarPath == "/slow", "Pending navigation commits once");
+            model.UpdatePickerSelection(model.Entries.ToArray());
+            model.NavigateToAsync("/b").GetAwaiter().GetResult();
+            var original = ExplorerFake.Directory("/slow");
+            fake.Pending = new TaskCompletionSource<DirectoryDto>();
+            fake.Pending.SetResult(original with
+            {
+                Files = [],
+                Directories = [original.Directories.Single() with { Path = "/slow/note.txt", Name = "note.txt" }]
+            });
+            Side(MouseButton.XButton1);
+            check(model.AddressbarPath == "/slow" && model.Entries.Count == 1 && !model.HasSelection,
+                "Removed entries and same-path type changes are not reselected");
+            model.SelectedEntry = model.Entries.Single();
+            Side(MouseButton.XButton2);
+            model.FileListCacheScope = () => "second workspace";
+            Side(MouseButton.XButton1);
+            check(model.AddressbarPath == "/slow" && !model.HasSelection,
+                "A workspace change drops saved selections even at matching paths");
         }
         finally { host.Close(); }
     }

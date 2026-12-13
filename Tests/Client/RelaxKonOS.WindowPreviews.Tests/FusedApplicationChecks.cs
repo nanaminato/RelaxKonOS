@@ -389,6 +389,26 @@ internal static class FusedApplicationChecks
             Check(closeWindowCalls == 1, "Closing last folder tab did not delegate to the window.");
             Resize(explorerWindow, 960); Pump();
             var wideGrid = explorerView.FindControl<DataGrid>("EntriesGrid")!;
+            explorer.OpenTabAsync("/long-picker").GetAwaiter().GetResult(); Pump();
+            var historyTab = explorer.ActiveTab!;
+            var bottomRows = explorer.Entries.TakeLast(2).ToArray();
+            wideGrid.SelectedItem = bottomRows[0];
+            wideGrid.SelectedItems.Add(bottomRows[1]);
+            Pump();
+            explorer.NavigateToAsync("/a").GetAwaiter().GetResult(); Pump();
+            explorer.GoBackCommand.ExecuteAsync(null).GetAwaiter().GetResult(); Pump();
+            host.UpdateLayout();
+            Check(wideGrid.SelectedItems.Count == 2 && explorer.SelectedEntries.Count == 2 &&
+                explorer.SelectedEntries.All(e => wideGrid.SelectedItems.Contains(e) && bottomRows.Any(old => old.Path == e.Path && !ReferenceEquals(old, e))),
+                "History must restore only fresh, selected rows in both the grid and the model.");
+            Check(wideGrid.GetVisualDescendants().OfType<DataGridRow>().Any(row =>
+                row.DataContext == explorer.SelectedEntry && row.TranslatePoint(default, wideGrid) is { } point &&
+                point.Y >= 0 && point.Y < wideGrid.Bounds.Height), "Back must reveal the restored selection in a long folder.");
+            explorer.SwitchTabAsync(second).GetAwaiter().GetResult(); Pump();
+            Check(explorer.SelectedEntries.All(e => !e.Path.StartsWith("/long-picker/")), "Selection leaked across tabs.");
+            explorer.SwitchTabAsync(historyTab).GetAwaiter().GetResult(); Pump();
+            Check(wideGrid.SelectedItems.Count == 2 && explorer.CanGoForward, "Switching back lost selection or forward history.");
+            explorer.CloseTabCommand.ExecuteAsync(historyTab).GetAwaiter().GetResult(); Pump();
             wideGrid.SelectedItems.Clear();
             foreach (var item in explorer.Entries) wideGrid.SelectedItems.Add(item);
             Check(wideGrid.SelectedItems.Count > 1, "Wide Explorer starts with multiple selections.");

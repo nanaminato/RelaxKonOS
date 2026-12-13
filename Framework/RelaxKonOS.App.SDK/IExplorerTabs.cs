@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using System.ComponentModel;
+using RelaxKonOS.Protocol.Files;
 using RelaxKonOS.UI.FileBrowser;
 using RelaxKonOS.UI.Imaging;
 
@@ -15,8 +16,11 @@ public sealed record ExplorerViewPreferences(
     ExplorerViewMode ViewMode = ExplorerViewMode.Details,
     bool FileListCacheEnabled = false);
 
+public sealed record ExplorerHistoryEntry(
+    string? Path, IReadOnlyList<(string Path, FileSystemEntryType Type)> Selection);
+
 public sealed record ExplorerTabNavigation(
-    IReadOnlyList<string?> History, int HistoryIndex, string SearchText, ExplorerViewPreferences? Preferences);
+    IReadOnlyList<ExplorerHistoryEntry> History, int HistoryIndex, string SearchText, ExplorerViewPreferences? Preferences);
 
 public interface IExplorerBrowserTab : INotifyPropertyChanged
 {

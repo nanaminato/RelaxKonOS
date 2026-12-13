@@ -242,15 +242,40 @@ public sealed partial class ExplorerViewModel
 
     public Task NavigateToAsync(string? path) => NavigateLocationAsync(path, fromAddress: false);
 
+    private void RememberSelection()
+    {
+        if (IsPickerMode || IsShowingCachedFiles || _historyIndex < 0) return;
+        var visit = _history[_historyIndex];
+        if (!PathEquals(visit.Path, AddressbarPath)) return;
+        _history[_historyIndex] = visit with
+        {
+            Selection = GetSelectedEntries().Select(entry => (entry.Path, entry.Type)).ToArray()
+        };
+    }
+
+    private void RestoreHistorySelection()
+    {
+        if (IsPickerMode || IsShowingCachedFiles || _historyIndex < 0) return;
+        var visit = _history[_historyIndex];
+        if (visit.Selection.Count == 0 || !PathEquals(visit.Path, AddressbarPath)) return;
+        var wanted = visit.Selection.ToHashSet();
+        var visible = Entries.Where(entry => wanted.Contains((entry.Path, entry.Type))).ToArray();
+        if (visible.Length == 0) return;
+        SelectedEntry = visible[0];
+        UpdatePickerSelection(visible);
+        OnPropertyChanged(nameof(SelectedEntries));
+    }
+
     private async Task NavigateLocationAsync(string? path, bool fromAddress)
     {
         if (_isSwitchingTabs) return;
+        RememberSelection();
         var navigated = await NavigateToAsyncCore(path, interactive: true, fromAddress: fromAddress);
         if (!navigated) return;
-        if (_historyIndex >= 0 && PathEquals(_history[_historyIndex], AddressbarPath)) return;
+        if (_historyIndex >= 0 && PathEquals(_history[_historyIndex].Path, AddressbarPath)) return;
         if (_historyIndex < _history.Count - 1)
             _history.RemoveRange(_historyIndex + 1, _history.Count - _historyIndex - 1);
-        _history.Add(AddressbarPath);
+        _history.Add(new(AddressbarPath, []));
         _historyIndex = _history.Count - 1;
         RefreshHistoryCommands();
     }
@@ -265,6 +290,13 @@ public sealed partial class ExplorerViewModel
         if (scope != _listingScope)
         {
             _listingScope = scope;
+            // A path can identify unrelated files in a different session or workspace.
+            for (var i = 0; i < _history.Count; i++) _history[i] = _history[i] with { Selection = [] };
+            foreach (var tab in Tabs)
+                tab.Navigation = tab.Navigation with
+                {
+                    History = tab.Navigation.History.Select(visit => visit with { Selection = [] }).ToArray()
+                };
             ClearDirectoryReadings();
         }
         var generation = ++_listingGeneration;
@@ -508,20 +540,19 @@ public sealed partial class ExplorerViewModel
         => new(drive.Path, drive.Name, drive.TotalSize, FileSystemEntryType.Drive, null, null, null, false, false, null)
         { AvailableFreeSpace = drive.AvailableFreeSpace };
     [RelayCommand(CanExecute = nameof(CanGoBack))]
-    private async Task GoBackAsync()
-    {
-        if (!CanGoBack) return;
-        var index = _historyIndex - 1;
-        if (await NavigateToAsyncCore(_history[index], interactive: true)) _historyIndex = index;
-        RefreshHistoryCommands();
-    }
+    private Task GoBackAsync() => CanGoBack ? VisitAsync(_historyIndex - 1) : Task.CompletedTask;
 
     [RelayCommand(CanExecute = nameof(CanGoForward))]
-    private async Task GoForwardAsync()
+    private Task GoForwardAsync() => CanGoForward ? VisitAsync(_historyIndex + 1) : Task.CompletedTask;
+
+    private async Task VisitAsync(int index)
     {
-        if (!CanGoForward) return;
-        var index = _historyIndex + 1;
-        if (await NavigateToAsyncCore(_history[index], interactive: true)) _historyIndex = index;
+        RememberSelection();
+        if (await NavigateToAsyncCore(_history[index].Path, interactive: true))
+        {
+            _historyIndex = index;
+            RestoreHistorySelection();
+        }
         RefreshHistoryCommands();
     }
 
@@ -539,7 +570,7 @@ public sealed partial class ExplorerViewModel
     private async Task ReloadCurrentDirectoryAsync(bool interactive = false)
     {
         _listingCache.Clear();
-        await NavigateToAsyncCore(_history.Count > 0 ? _history[_historyIndex] : AddressbarPath, forceRefresh: true, interactive: interactive);
+        await NavigateToAsyncCore(_history.Count > 0 ? _history[_historyIndex].Path : AddressbarPath, forceRefresh: true, interactive: interactive);
     }
 
     /// <summary>地址栏回车跳转。</summary>
