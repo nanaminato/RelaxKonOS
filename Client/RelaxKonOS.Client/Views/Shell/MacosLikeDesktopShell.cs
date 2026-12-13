@@ -326,7 +326,6 @@ public sealed class MacosLikeDesktopShell() : LauncherDesktopShellBase(BuiltInSh
         content.Children.Add(icon);
         content.Children.Add(TaskbarActivityMark(group));
         var button = MacosInteractiveButton(content, vm.ToggleTaskbarGroupCommand, group);
-        ToolTip.SetTip(button, group.DisplayName);
         Avalonia.Automation.AutomationProperties.SetName(button, group.DisplayName);
         AttachTaskbarMenu(button, vm, group);
         return button;

@@ -1,6 +1,7 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:ui="clr-namespace:RelaxKonOS.UI;assembly=RelaxKonOS.UI"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:shell="using:RelaxKonOS.Shell"
              xmlns:views="clr-namespace:RelaxKonOS.Example.Windows11DesktopShell.Views"
              x:Class="RelaxKonOS.Example.Windows11DesktopShell.Views.Windows11ShellView">
     <UserControl.Resources>
@@ -159,8 +160,26 @@
                             <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
-                                    <Button Classes="taskbar" ToolTip.Tip="{Binding DisplayName}" AutomationProperties.Name="{Binding DisplayName}" Command="{Binding $parent[UserControl].DataContext.ToggleTaskbarApplicationCommand}" CommandParameter="{Binding}"
+                                    <Button Classes="taskbar" AutomationProperties.Name="{Binding DisplayName}" Command="{Binding $parent[UserControl].DataContext.ToggleTaskbarApplicationCommand}" CommandParameter="{Binding}"
                                             Click="TaskbarApplication_OnClick" AttachedToVisualTree="TaskbarApplication_OnAttachedToVisualTree">
+                                        <AutomationProperties.HelpText>
+                                            <MultiBinding Converter="{x:Static shell:TaskbarStatusConverter.Instance}">
+                                                <Binding Path="WindowCount" />
+                                                <Binding Path="IsActive" />
+                                                <Binding Path="NeedsAttention" />
+                                                <Binding Path="IsPinned" />
+                                                <Binding Path="$parent[UserControl].DataContext.TaskWindows" />
+                                                <Binding Path="$parent[UserControl].DataContext.TaskActive" />
+                                                <Binding Path="$parent[UserControl].DataContext.TaskAttention" />
+                                                <Binding Path="$parent[UserControl].DataContext.TaskPinned" />
+                                            </MultiBinding>
+                                        </AutomationProperties.HelpText>
+                                        <ToolTip.Tip>
+                                            <MultiBinding StringFormat="{}{0}&#10;{1}">
+                                                <Binding Path="DisplayName" />
+                                                <Binding Path="(AutomationProperties.HelpText)" RelativeSource="{RelativeSource Self}" />
+                                            </MultiBinding>
+                                        </ToolTip.Tip>
                                         <Grid RowDefinitions="*,3" Width="32" Height="34">
                                             <Image Source="{Binding IconImage}" IsVisible="{Binding HasIconImage}" Width="24" Height="24" />
                                             <TextBlock Text="{Binding IconGlyph}" IsVisible="{Binding !HasIconImage}" FontSize="23" HorizontalAlignment="Center" />

@@ -2,6 +2,10 @@
   "culture": "en-US",
   "strings": {
     "taskbar.close": "Close window",
+    "taskbar.windows": "Windows: {0}",
+    "taskbar.active": "Active",
+    "taskbar.attention": "Needs attention",
+    "taskbar.pinned": "Pinned",
     "taskbar.pin": "Pin to taskbar",
     "taskbar.unpin": "Unpin from taskbar",
     "taskbar.start": "Start",

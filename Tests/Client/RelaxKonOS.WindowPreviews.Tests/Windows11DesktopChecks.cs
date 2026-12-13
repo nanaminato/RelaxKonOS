@@ -1158,8 +1158,14 @@ internal static class Windows11DesktopChecks
         updatedTasks[^1] = updatedTasks[^1] with { WindowCount = 2, IsActive = true, DisplayName = "Renamed group" };
         PublishTasks(updatedTasks);
         Check(tasks[^1].IsFocused && Equals(tasks[^1].CommandParameter, updatedTasks[^1]) &&
-            Equals(ToolTip.GetTip(tasks[^1]), "Renamed group"),
+            Avalonia.Automation.AutomationProperties.GetName(tasks[^1]) == "Renamed group" &&
+            Avalonia.Automation.AutomationProperties.GetHelpText(tasks[^1]) == "Active · Windows: 2 · Pinned" &&
+            Equals(ToolTip.GetTip(tasks[^1]), "Renamed group\nActive · Windows: 2 · Pinned"),
             "The focused group keeps keyboard focus when its title and window count change.");
+        PublishTasks([.. updatedTasks[..^1], updatedTasks[^1] with { NeedsAttention = true, IsActive = false }]);
+        Check(Avalonia.Automation.AutomationProperties.GetHelpText(tasks[^1]) == "Needs attention · Windows: 2 · Pinned",
+            "Inactive dialogs replace the active status while keeping the window count and pin.");
+        PublishTasks(updatedTasks);
         var cycleDesktop = view.FindControl<Grid>("DesktopArea")!;
         var cycleStart = view.FindControl<Button>("StartButton")!;
         var cycleTray = view.FindControl<Button>("QuickSettingsButton")!;

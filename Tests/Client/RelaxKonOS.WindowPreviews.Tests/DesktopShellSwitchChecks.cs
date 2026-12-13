@@ -121,6 +121,13 @@ internal static class DesktopShellSwitchChecks
                     host.UpdateLayout();
                 }
                 var originalTasks = vm.TaskbarGroups.ToArray();
+                var currentTask = originalTasks.First(group => group.IsActive);
+                var currentButton = TaskButton(currentTask);
+                var status = Avalonia.Automation.AutomationProperties.GetHelpText(currentButton);
+                if (string.IsNullOrEmpty(status) || !status.Contains(currentTask.WindowCount.ToString()) ||
+                    !status.Contains(RelaxKonOS.Client.Localization.LocalizedText.Get("shell.taskbar.active")) ||
+                    (next is not WindowsLikeDesktopShell && !Equals(ToolTip.GetTip(currentButton), currentTask.DisplayName + "\n" + status)))
+                    throw new Exception($"Missing taskbar status in {next.Descriptor.Id}: {status}");
                 var backdrop = registry.Surfaces!.InputBackdrop;
                 void Cycle(bool reverse = false)
                 {

@@ -1084,6 +1084,35 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
     protected static void AttachTaskbarMenu(Button button, DesktopShellViewModel vm, TaskbarGroupViewModel group,
         bool supportsPreviews = false, bool vertical = false)
     {
+        button.Bind(AutomationProperties.HelpTextProperty, new MultiBinding
+        {
+            Converter = TaskbarStatusConverter.Instance,
+            Bindings =
+            {
+                new Binding(nameof(group.WindowCount)) { Source = group },
+                new Binding(nameof(group.IsActive)) { Source = group },
+                new Binding(nameof(group.NeedsAttention)) { Source = group },
+                new Binding(nameof(group.IsPinned)) { Source = group },
+                LocExtension.CreateBinding("shell.taskbar.windows"),
+                LocExtension.CreateBinding("shell.taskbar.active"),
+                LocExtension.CreateBinding("shell.taskbar.attention"),
+                LocExtension.CreateBinding("shell.taskbar.pinned"),
+            },
+        });
+        if (!supportsPreviews)
+        {
+            void UpdateTip()
+            {
+                var status = AutomationProperties.GetHelpText(button);
+                ToolTip.SetTip(button, string.IsNullOrEmpty(status) ? group.DisplayName : $"{group.DisplayName}\n{status}");
+            }
+            button.PropertyChanged += (_, e) =>
+            {
+                if (e.Property == AutomationProperties.HelpTextProperty) UpdateTip();
+            };
+            UpdateTip();
+        }
+
         var menu = new TaskbarWindowMenu(
             () => group.Windows.Select(w => new ShellTaskbarWindow(w.Info.Id, w.Title, w.IsActive)).ToArray(),
             id =>
@@ -1122,7 +1151,6 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
         };
         ThemeResources.Bind(button, Avalonia.Controls.Documents.TextElement.ForegroundProperty, "TextPrimaryBrush");
         AttachTaskbarMenu(button, vm, group);
-        ToolTip.SetTip(button, group.DisplayName);
         button.Content = group.IconImage is { } image
             ? new Image { Source = image, Width = 22, Height = 22 }
             : new TextBlock { Text = glyph, FontSize = 20, HorizontalAlignment = HorizontalAlignment.Center };

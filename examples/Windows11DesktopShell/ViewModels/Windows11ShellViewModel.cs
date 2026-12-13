@@ -154,6 +154,10 @@ public sealed class Windows11ShellViewModel : ObservableObject, IDisposable
     public string DisplaySettings => T("common.display_settings", "Display settings");
     public string RefreshDesktop => T("common.refresh_desktop", "Refresh desktop");
     public string ShowDesktop => T("common.show_desktop", "Show desktop");
+    public string TaskWindows => T("taskbar.windows", "Windows: {0}");
+    public string TaskActive => T("taskbar.active", "Active");
+    public string TaskAttention => T("taskbar.attention", "Needs attention");
+    public string TaskPinned => T("taskbar.pinned", "Pinned");
     public string QuickSettings => T("taskbar.quick_settings", "Quick settings");
     public string SearchPlaceholder => T("start.search_placeholder", "Search apps");
     public string ClearSearch => T("start.clear_search", "Clear search");

@@ -267,7 +267,6 @@ public sealed class UbuntuLikeDesktopShell() : LauncherDesktopShellBase(BuiltInS
             BorderThickness = new Thickness(1),
         };
         AttachTaskbarMenu(button, vm, group, vertical: true);
-        ToolTip.SetTip(button, group.DisplayName);
         Avalonia.Automation.AutomationProperties.SetName(button, group.DisplayName);
         return button;
     }

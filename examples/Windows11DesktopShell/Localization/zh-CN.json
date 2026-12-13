@@ -2,6 +2,10 @@
   "culture": "zh-CN",
   "strings": {
     "taskbar.close": "关闭窗口",
+    "taskbar.windows": "窗口数 {0}",
+    "taskbar.active": "当前应用",
+    "taskbar.attention": "等待处理",
+    "taskbar.pinned": "已固定",
     "taskbar.pin": "固定到任务栏",
     "taskbar.unpin": "从任务栏取消固定",
     "taskbar.start": "开始",
