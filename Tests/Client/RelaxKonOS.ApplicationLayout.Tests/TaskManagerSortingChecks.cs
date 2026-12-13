@@ -335,6 +335,42 @@ internal static class TaskManagerSortingChecks
             "The selected resource accepts keyboard focus.");
         Pump();
         Check(plot.SampleIndex == -1, "Leaving the chart restores the live overview.");
+        var picker = view.FindControl<ComboBox>("ResourcePicker")!;
+        var resources = view.FindControl<ListBox>("ResourceList")!;
+        host.Width = 360;
+        host.Height = 460;
+        Pump();
+        Check(picker.IsFocused && picker.SelectedItem == disk && !resources.IsEffectivelyVisible && plot.Bounds.Width >= 300,
+            $"Compact performance keeps the selected disk and focus above a full width chart ({host.Bounds}, {picker.IsFocused}, {picker.Bounds}, {resources.IsEffectivelyVisible}, {picker.SelectedItem == disk}, {plot.Bounds}, {view.FindControl<ScrollViewer>("PerformanceScroll")!.Bounds}).");
+        Inspect(Key.Up, PhysicalKey.ArrowUp);
+        Check(vm.SelectedPerformanceItem?.IsMemory == true, "The compact picker switches resources by keyboard.");
+        foreach (var width in new[] { 360, 480, 719, 720, 900, 915, 916, 1100 })
+        {
+            host.Width = width;
+            Pump();
+            var details = view.FindControl<Grid>("MemoryDetails")!;
+            var extra = details.Children[1];
+            var stacked = width - (width < 916 ? 0 : 196) - (width < 720 ? 0 : 236) < 640;
+            var nav = view.FindControl<StackPanel>("NavigationActions")!;
+            Check(nav.Children.All(button => button.Bounds.Right <= nav.Bounds.Width + 1)
+                && plot.Bounds.Width >= 300 && plot.Bounds.Width <= view.FindControl<ScrollViewer>("PerformanceScroll")!.Bounds.Width,
+                $"The navigation and performance graph fit at {width} DIP.");
+            Check(picker.IsEffectivelyVisible == (width < 720) && resources.IsEffectivelyVisible == (width >= 720)
+                && details.IsEffectivelyVisible && extra.Bounds.Width >= 240 && extra.Bounds.Right <= details.Bounds.Width + 1
+                && (stacked ? extra.Bounds.Y >= details.Children[0].Bounds.Bottom : extra.Bounds.X >= details.Children[0].Bounds.Right),
+                $"Memory details reflow without clipping at {width}: {details.Bounds}, {extra.Bounds}.");
+        }
+        Check(resources.IsKeyboardFocusWithin && resources.SelectedItem == vm.SelectedPerformanceItem,
+            "Widening restores keyboard focus to the selected sidebar entry.");
+        host.Width = 360;
+        vm.SelectedPerformanceItem = vm.PerformanceItems.Single(item => item.IsCpu);
+        Pump();
+        var cpu = view.FindControl<Grid>("CpuDetails")!;
+        Check(cpu.IsEffectivelyVisible && cpu.Children[1].Bounds.Y >= cpu.Children[0].Bounds.Bottom &&
+            cpu.Children[1].Bounds.Width >= 260, "CPU details use the full narrow column below utilization.");
+        host.Width = 1100;
+        host.Height = 750;
+        Pump();
         Console.WriteLine("PASS: Task Manager inspects retained samples, gaps, rates and live rollovers.");
         Console.WriteLine("PASS: Task Manager leaves gaps in the rendered trend and preserves valid zero readings.");
         host.Content = null;

@@ -29,6 +29,9 @@
             <Setter Property="FontSize" Value="12" />
             <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
         </Style>
+        <Style Selector="Grid.resource-details TextBlock">
+            <Setter Property="TextWrapping" Value="Wrap" />
+        </Style>
     </UserControl.Styles>
 
     <DockPanel LastChildFill="True">
@@ -43,9 +46,9 @@
             </Grid>
         </Border>
 
-        <Grid ColumnDefinitions="196,*">
-            <Border Grid.Column="0" Classes="app-sidebar" Padding="10,16">
-                <StackPanel Spacing="4">
+        <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,*" SizeChanged="Workspace_SizeChanged">
+            <Border x:Name="NavigationPanel" Grid.Row="1" Grid.Column="0" Width="196" Classes="app-sidebar" Padding="10,16">
+                <StackPanel x:Name="NavigationActions" Spacing="4">
                     <Button Classes="workspace-nav" Command="{Binding SwitchToProcessesCommand}" Classes.task-selected="{Binding ActiveTab, Converter={x:Static conv:TabVisibilityConverter.Instance}, ConverterParameter=Processes}" HorizontalContentAlignment="Left" Padding="10,9" ToolTip.Tip="{loc:Loc task_manager.processes}">
                         <StackPanel Orientation="Horizontal" Spacing="12"><TextBlock Text="▤" FontSize="16" /><TextBlock Text="{loc:Loc task_manager.processes}" VerticalAlignment="Center" /></StackPanel>
                     </Button>
@@ -55,7 +58,7 @@
                 </StackPanel>
             </Border>
 
-            <Grid Grid.Column="1" RowDefinitions="Auto,*">
+            <Grid x:Name="WorkspaceBody" Grid.Row="1" Grid.Column="1" RowDefinitions="Auto,*">
                 <Grid Grid.Row="0" Margin="18,8,18,6" ColumnDefinitions="*,Auto" IsVisible="{Binding ActiveTab, Converter={x:Static conv:TabVisibilityConverter.Instance}, ConverterParameter=Performance}">
                     <TextBlock Text="{loc:Loc task_manager.performance}" FontSize="20" FontWeight="SemiBold" VerticalAlignment="Center" />
                     <Button Grid.Column="1" Classes="header-action header-refresh" Command="{Binding RefreshCommand}" ToolTip.Tip="{loc:Loc common.refresh}" AutomationProperties.Name="{loc:Loc common.refresh}"><Path Stroke="{Binding $parent[Button].Foreground}" StrokeThickness="1.2" Stretch="Uniform" Width="16" Height="16" Data="M19 8 A8 8 0 1 0 20 14 M19 3 V8 H14" /></Button>
@@ -67,9 +70,20 @@
                 </Grid>
 
             <Grid Grid.Row="1">
-            <Grid IsVisible="{Binding ActiveTab, Converter={x:Static conv:TabVisibilityConverter.Instance}, ConverterParameter=Performance}" ColumnDefinitions="236,*">
-                <Border Grid.Column="0" Padding="0,8" Classes="app-sidebar">
-                    <ListBox Classes="performance-nav" ItemsSource="{Binding PerformanceItems}" SelectedItem="{Binding SelectedPerformanceItem, Mode=TwoWay}">
+            <Grid IsVisible="{Binding ActiveTab, Converter={x:Static conv:TabVisibilityConverter.Instance}, ConverterParameter=Performance}" ColumnDefinitions="Auto,*"
+                  RowDefinitions="Auto,*" SizeChanged="Performance_SizeChanged">
+                <ComboBox x:Name="ResourcePicker" Grid.ColumnSpan="2" IsVisible="False" Margin="12,6"
+                          HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                          ItemsSource="{Binding PerformanceItems}" SelectedItem="{Binding SelectedPerformanceItem, Mode=TwoWay}"
+                          AutomationProperties.Name="{loc:Loc task_manager.performance}">
+                    <ComboBox.ItemTemplate>
+                        <DataTemplate x:DataType="vm:PerformanceResourceItem">
+                            <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Title}" />
+                        </DataTemplate>
+                    </ComboBox.ItemTemplate>
+                </ComboBox>
+                <Border x:Name="ResourceSidebar" Grid.Row="1" Width="236" Padding="0,8" Classes="app-sidebar">
+                    <ListBox x:Name="ResourceList" Classes="performance-nav" ItemsSource="{Binding PerformanceItems}" SelectedItem="{Binding SelectedPerformanceItem, Mode=TwoWay}">
                         <ListBox.ItemTemplate>
                             <DataTemplate x:DataType="vm:PerformanceResourceItem">
                                 <Grid ColumnDefinitions="16,*,Auto">
@@ -85,20 +99,20 @@
                     </ListBox>
                 </Border>
 
-                <ScrollViewer Grid.Column="1">
-                    <Grid Margin="26,16,24,22" RowDefinitions="Auto,Auto,Auto,Auto,Auto" RowSpacing="7" VerticalAlignment="Top">
-                        <Grid Grid.Row="0" ColumnDefinitions="*,Auto">
+                <ScrollViewer x:Name="PerformanceScroll" Grid.Row="1" Grid.Column="1">
+                    <Grid x:Name="PerformanceContent" Margin="26,16,24,22" RowDefinitions="Auto,Auto,Auto,Auto,Auto" RowSpacing="7" VerticalAlignment="Top">
+                        <Grid Grid.Row="0" ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto">
                             <StackPanel>
-                                <TextBlock Text="{Binding SelectedPerformanceItem.Title}" FontSize="30" FontWeight="SemiBold" />
+                                <TextBlock x:Name="ResourceTitle" TextTrimming="CharacterEllipsis" Text="{Binding SelectedPerformanceItem.Title}" FontSize="30" FontWeight="SemiBold" />
                                 <TextBlock Text="{Binding SelectedPerformanceItem.Subtitle}" FontSize="12" Opacity="0.65" TextTrimming="CharacterEllipsis" />
                             </StackPanel>
-                            <TextBlock Grid.Column="1" Text="{Binding SelectedPerformanceItem.Metric}" FontSize="19" VerticalAlignment="Bottom" Margin="12,0,0,2" />
+                            <TextBlock x:Name="ResourceMetric" Grid.Column="1" TextWrapping="Wrap" Text="{Binding SelectedPerformanceItem.Metric}" FontSize="19" VerticalAlignment="Bottom" Margin="12,0,0,2" />
                         </Grid>
                         <Grid Grid.Row="1" ColumnDefinitions="*,Auto" Margin="0,4,0,0">
                             <TextBlock x:Name="TrendReading" Text="{Binding TrendLabel}" TextWrapping="Wrap" Classes="metric-label" />
                             <TextBlock Grid.Column="1" Text="{Binding SelectedPerformanceItem.SideDetail}" Classes="metric-label" />
                         </Grid>
-                        <Border Grid.Row="2" Height="270" ClipToBounds="True">
+                        <Border x:Name="PlotArea" Grid.Row="2" Height="270" ClipToBounds="True">
                             <charts:PerformanceLineChart x:Name="PerformanceChart" SampleIndex="{Binding InspectedIndex, Mode=TwoWay}"
                                 AutomationProperties.Name="{Binding SelectedPerformanceItem.Title}" AutomationProperties.HelpText="{Binding TrendLabel}"
                                 ToolTip.Tip="{loc:Loc task_manager.performance.inspect}" Values="{Binding SelectedPerformanceItem.History}" Maximum="{Binding SelectedPerformanceItem.ChartMaximum}" LineColor="{Binding SelectedPerformanceItem.AccentColor}" />
@@ -107,8 +121,8 @@
                             <TextBlock Text="{Binding AxisStart}" Classes="metric-label" />
                             <TextBlock Grid.Column="1" Text="{Binding AxisEnd}" Classes="metric-label" />
                         </Grid>
-                        <Grid Grid.Row="4" IsVisible="{Binding SelectedPerformanceItem.IsCpu}" ColumnDefinitions="280,*" ColumnSpacing="18">
-                            <Grid ColumnDefinitions="82,82,*" RowDefinitions="Auto,Auto,Auto" RowSpacing="8" ColumnSpacing="8">
+                        <Grid x:Name="CpuDetails" Grid.Row="4" Classes="resource-details" RowDefinitions="Auto,Auto" RowSpacing="12" IsVisible="{Binding SelectedPerformanceItem.IsCpu}" ColumnDefinitions="280,*" ColumnSpacing="18">
+                            <Grid ColumnDefinitions="*,*,*" RowDefinitions="Auto,Auto,Auto" RowSpacing="8" ColumnSpacing="8">
                                 <StackPanel Grid.Row="0" Grid.Column="0"><TextBlock Text="{Binding SelectedPerformanceItem.Detail1Label}" Classes="metric-label" /><TextBlock Text="{Binding SelectedPerformanceItem.Detail1Value}" FontSize="21" /></StackPanel>
                                 <StackPanel Grid.Row="0" Grid.Column="1"><TextBlock Text="{Binding SelectedPerformanceItem.Detail2Label}" Classes="metric-label" /><TextBlock Text="{Binding SelectedPerformanceItem.Detail2Value}" FontSize="21" /></StackPanel>
                                 <StackPanel Grid.Row="1" Grid.Column="0"><TextBlock Text="{Binding SelectedPerformanceItem.Detail3Label}" Classes="metric-label" /><TextBlock Text="{Binding SelectedPerformanceItem.Detail3Value}" FontSize="19" /></StackPanel>
@@ -127,24 +141,24 @@
                                 <TextBlock Grid.Row="7" Text="{Binding SelectedPerformanceItem.Detail14Label}" Classes="metric-label" /><TextBlock Grid.Row="7" Grid.Column="1" Text="{Binding SelectedPerformanceItem.Detail14Value}" FontSize="12" />
                             </Grid>
                         </Grid>
-                        <Grid Grid.Row="4" IsVisible="{Binding SelectedPerformanceItem.IsMemory}" ColumnDefinitions="270,*" ColumnSpacing="22">
-                            <Grid ColumnDefinitions="125,125" RowDefinitions="Auto,Auto" RowSpacing="12" ColumnSpacing="12">
-                                <StackPanel Grid.Row="0" Grid.Column="0"><TextBlock Text="{Binding SelectedPerformanceItem.Detail1Label}" Classes="metric-label" /><TextBlock Text="{Binding SelectedPerformanceItem.Detail1Value}" FontSize="21" TextWrapping="NoWrap" /></StackPanel>
-                                <StackPanel Grid.Row="0" Grid.Column="1"><TextBlock Text="{Binding SelectedPerformanceItem.Detail2Label}" Classes="metric-label" /><TextBlock Text="{Binding SelectedPerformanceItem.Detail2Value}" FontSize="21" TextWrapping="NoWrap" /></StackPanel>
-                                <StackPanel Grid.Row="1" Grid.Column="0"><TextBlock Text="{Binding SelectedPerformanceItem.Detail3Label}" Classes="metric-label" /><TextBlock Text="{Binding SelectedPerformanceItem.Detail3Value}" FontSize="21" TextWrapping="NoWrap" /></StackPanel>
-                                <StackPanel Grid.Row="1" Grid.Column="1"><TextBlock Text="{Binding SelectedPerformanceItem.Detail4Label}" Classes="metric-label" /><TextBlock Text="{Binding SelectedPerformanceItem.Detail4Value}" FontSize="21" TextWrapping="NoWrap" /></StackPanel>
+                        <Grid x:Name="MemoryDetails" Grid.Row="4" Classes="resource-details" RowDefinitions="Auto,Auto" RowSpacing="12" IsVisible="{Binding SelectedPerformanceItem.IsMemory}" ColumnDefinitions="270,*" ColumnSpacing="22">
+                            <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto" RowSpacing="12" ColumnSpacing="12">
+                                <StackPanel Grid.Row="0" Grid.Column="0"><TextBlock Text="{Binding SelectedPerformanceItem.Detail1Label}" Classes="metric-label" /><TextBlock Text="{Binding SelectedPerformanceItem.Detail1Value}" FontSize="21" /></StackPanel>
+                                <StackPanel Grid.Row="0" Grid.Column="1"><TextBlock Text="{Binding SelectedPerformanceItem.Detail2Label}" Classes="metric-label" /><TextBlock Text="{Binding SelectedPerformanceItem.Detail2Value}" FontSize="21" /></StackPanel>
+                                <StackPanel Grid.Row="1" Grid.Column="0"><TextBlock Text="{Binding SelectedPerformanceItem.Detail3Label}" Classes="metric-label" /><TextBlock Text="{Binding SelectedPerformanceItem.Detail3Value}" FontSize="21" /></StackPanel>
+                                <StackPanel Grid.Row="1" Grid.Column="1"><TextBlock Text="{Binding SelectedPerformanceItem.Detail4Label}" Classes="metric-label" /><TextBlock Text="{Binding SelectedPerformanceItem.Detail4Value}" FontSize="21" /></StackPanel>
                             </Grid>
                             <Grid Grid.Column="1" ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto" RowSpacing="5" ColumnSpacing="10">
-                                <TextBlock Grid.Row="0" Text="{Binding SelectedPerformanceItem.Detail5Label}" Classes="metric-label" /><TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding SelectedPerformanceItem.Detail5Value}" FontSize="13" TextWrapping="NoWrap" />
-                                <TextBlock Grid.Row="1" Text="{Binding SelectedPerformanceItem.Detail6Label}" Classes="metric-label" /><TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding SelectedPerformanceItem.Detail6Value}" FontSize="13" TextWrapping="NoWrap" />
-                                <TextBlock Grid.Row="2" Text="{Binding SelectedPerformanceItem.Detail7Label}" Classes="metric-label" /><TextBlock Grid.Row="2" Grid.Column="1" Text="{Binding SelectedPerformanceItem.Detail7Value}" FontSize="13" TextWrapping="NoWrap" />
+                                <TextBlock Grid.Row="0" Text="{Binding SelectedPerformanceItem.Detail5Label}" Classes="metric-label" /><TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding SelectedPerformanceItem.Detail5Value}" FontSize="13" />
+                                <TextBlock Grid.Row="1" Text="{Binding SelectedPerformanceItem.Detail6Label}" Classes="metric-label" /><TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding SelectedPerformanceItem.Detail6Value}" FontSize="13" />
+                                <TextBlock Grid.Row="2" Text="{Binding SelectedPerformanceItem.Detail7Label}" Classes="metric-label" /><TextBlock Grid.Row="2" Grid.Column="1" Text="{Binding SelectedPerformanceItem.Detail7Value}" FontSize="13" />
                             </Grid>
                         </Grid>
-                        <Grid Grid.Row="4" IsVisible="{Binding SelectedPerformanceItem.UsesStandardDetails}" ColumnDefinitions="160,160" RowDefinitions="Auto,Auto" RowSpacing="10" ColumnSpacing="18">
-                            <StackPanel Grid.Row="0" Grid.Column="0"><TextBlock Text="{Binding SelectedPerformanceItem.Detail1Label}" Classes="metric-label" /><TextBlock Text="{Binding SelectedPerformanceItem.Detail1Value}" FontSize="21" TextWrapping="NoWrap" /></StackPanel>
-                            <StackPanel Grid.Row="0" Grid.Column="1"><TextBlock Text="{Binding SelectedPerformanceItem.Detail2Label}" Classes="metric-label" /><TextBlock Text="{Binding SelectedPerformanceItem.Detail2Value}" FontSize="21" TextWrapping="NoWrap" /></StackPanel>
-                            <StackPanel Grid.Row="1" Grid.Column="0"><TextBlock Text="{Binding SelectedPerformanceItem.Detail3Label}" Classes="metric-label" /><TextBlock Text="{Binding SelectedPerformanceItem.Detail3Value}" FontSize="18" TextWrapping="NoWrap" /></StackPanel>
-                            <StackPanel Grid.Row="1" Grid.Column="1"><TextBlock Text="{Binding SelectedPerformanceItem.Detail4Label}" Classes="metric-label" /><TextBlock Text="{Binding SelectedPerformanceItem.Detail4Value}" FontSize="18" TextWrapping="NoWrap" /></StackPanel>
+                        <Grid Grid.Row="4" Classes="resource-details" IsVisible="{Binding SelectedPerformanceItem.UsesStandardDetails}" ColumnDefinitions="*,*" MaxWidth="520" HorizontalAlignment="Stretch" RowDefinitions="Auto,Auto" RowSpacing="10" ColumnSpacing="18">
+                            <StackPanel Grid.Row="0" Grid.Column="0"><TextBlock Text="{Binding SelectedPerformanceItem.Detail1Label}" Classes="metric-label" /><TextBlock Text="{Binding SelectedPerformanceItem.Detail1Value}" FontSize="21" /></StackPanel>
+                            <StackPanel Grid.Row="0" Grid.Column="1"><TextBlock Text="{Binding SelectedPerformanceItem.Detail2Label}" Classes="metric-label" /><TextBlock Text="{Binding SelectedPerformanceItem.Detail2Value}" FontSize="21" /></StackPanel>
+                            <StackPanel Grid.Row="1" Grid.Column="0"><TextBlock Text="{Binding SelectedPerformanceItem.Detail3Label}" Classes="metric-label" /><TextBlock Text="{Binding SelectedPerformanceItem.Detail3Value}" FontSize="18" /></StackPanel>
+                            <StackPanel Grid.Row="1" Grid.Column="1"><TextBlock Text="{Binding SelectedPerformanceItem.Detail4Label}" Classes="metric-label" /><TextBlock Text="{Binding SelectedPerformanceItem.Detail4Value}" FontSize="18" /></StackPanel>
                         </Grid>
                     </Grid>
                 </ScrollViewer>

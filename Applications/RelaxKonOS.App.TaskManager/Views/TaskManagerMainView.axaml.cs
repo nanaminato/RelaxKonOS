@@ -24,6 +24,54 @@ public partial class TaskManagerMainView : UserControl
         window.View.HeaderTabs = window.View.HeaderToolbar = null;
     }
 
+    private void Workspace_SizeChanged(object? sender, SizeChangedEventArgs e)
+    {
+        var top = e.NewSize.Width < 916;
+        NavigationPanel.Width = top ? double.NaN : 196;
+        NavigationPanel.Padding = top ? new Thickness(8, 4) : new Thickness(10, 16);
+        NavigationActions.Orientation = top ? Avalonia.Layout.Orientation.Horizontal : Avalonia.Layout.Orientation.Vertical;
+        Grid.SetRow(NavigationPanel, top ? 0 : 1);
+        Grid.SetColumnSpan(NavigationPanel, top ? 2 : 1);
+        Grid.SetColumn(WorkspaceBody, top ? 0 : 1);
+        Grid.SetColumnSpan(WorkspaceBody, top ? 2 : 1);
+    }
+
+    private void Performance_SizeChanged(object? sender, SizeChangedEventArgs e)
+    {
+        var compact = e.NewSize.Width < 720;
+        var restorePicker = compact && ResourceList.IsKeyboardFocusWithin;
+        var restoreList = !compact && (ResourcePicker.IsKeyboardFocusWithin || ResourcePicker.IsDropDownOpen);
+        if (!compact) ResourcePicker.IsDropDownOpen = false;
+        ResourceSidebar.IsVisible = !compact;
+        ResourcePicker.IsVisible = compact;
+        ResourceTitle.IsVisible = !compact;
+        Grid.SetColumn(ResourceMetric, compact ? 0 : 1);
+        Grid.SetRow(ResourceMetric, compact ? 1 : 0);
+        ResourceMetric.Margin = compact ? new Thickness(0, 4) : new Thickness(12, 0, 0, 2);
+        PerformanceContent.Margin = compact ? new Thickness(12, 4, 12, 16) : new Thickness(26, 16, 24, 22);
+        PlotArea.Height = Math.Clamp(e.NewSize.Height * 0.45, 128, 270);
+
+        var stack = e.NewSize.Width - (compact ? 0 : 236) < 640;
+        ArrangeDetails(CpuDetails, 280);
+        ArrangeDetails(MemoryDetails, 270);
+        void ArrangeDetails(Grid details, double width)
+        {
+            details.ColumnDefinitions[0].Width = stack ? GridLength.Star : new GridLength(width);
+            details.ColumnDefinitions[1].Width = stack ? new GridLength(0) : GridLength.Star;
+            Grid.SetColumn(details.Children[1], stack ? 0 : 1);
+            Grid.SetRow(details.Children[1], stack ? 1 : 0);
+        }
+
+        if (restorePicker) ResourcePicker.Focus(NavigationMethod.Directional);
+        if (restoreList)
+        {
+            if (ResourceList.SelectedIndex < 0) return;
+            ResourceList.ScrollIntoView(ResourceList.SelectedIndex);
+            ResourceList.UpdateLayout();
+            (ResourceList.ContainerFromIndex(ResourceList.SelectedIndex) ?? ResourceList).Focus(NavigationMethod.Directional);
+        }
+    }
+
     public TaskManagerMainView()
     {
         InitializeComponent();
