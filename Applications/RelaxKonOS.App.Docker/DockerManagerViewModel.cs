@@ -107,14 +107,15 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
     public bool HasStackInput => !string.IsNullOrWhiteSpace(StackName) && !string.IsNullOrWhiteSpace(ComposeYaml);
     private long _draftRevision;
     // One editor can submit several project names before it receives a confirmed receipt.
-    private readonly Dictionary<string, bool> _historyReadByProject = new(StringComparer.Ordinal);
-    public bool ShowSubmissionHistory => _historyReadByProject.ContainsKey(StackName.Trim());
-    private bool NeedsHistoryReview => _historyReadByProject.TryGetValue(StackName.Trim(), out var read) && !read;
+    private sealed record DeploymentReview(string Key, string Version, bool Reviewed = false, Guid? OperationId = null);
+    private readonly Dictionary<string, DeploymentReview> _deployments = new(StringComparer.Ordinal);
+    public bool ShowSubmissionHistory => _deployments.ContainsKey(StackName.Trim());
+    private bool NeedsHistoryReview => _deployments.TryGetValue(StackName.Trim(), out var review) && !review.Reviewed;
     public bool CanDeployDraft => HasStackInput && !NeedsHistoryReview;
 
-    private void SetHistoryRead(string name, bool read)
+    private void SetReview(string name, DeploymentReview review)
     {
-        _historyReadByProject[name] = read;
+        _deployments[name] = review;
         OnPropertyChanged(nameof(ShowSubmissionHistory));
         OnPropertyChanged(nameof(CanDeployDraft));
     }
@@ -125,9 +126,35 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
         var name = StackName.Trim();
         var revision = _draftRevision;
         IsLoading = true;
-        SetHistoryRead(name, false);
+        var review = _deployments[name] with { Reviewed = false };
+        SetReview(name, review);
         try
         {
+            var receipt = await resources.GetStackOperationByRequestAsync(review.Key);
+            if (_draftRevision != revision) return;
+            if (receipt is not null)
+            {
+                if (receipt.ProjectName != name || receipt.Kind != DockerStackOperationKind.Deploy ||
+                    receipt.OperationId == Guid.Empty || (review.OperationId is Guid known && receipt.OperationId != known))
+                {
+                    SetStackPreview(text.Ref("docker.stack.history_failed"));
+                    return;
+                }
+                var row = new StackOperationRow(receipt, this);
+                SetStackPreview(new DockerLabel(() =>
+                    $"{name} · {text.Get("docker.stack.this_deployment")} · {row.Result}\n{row.Created} · {row.OperationId:D}"));
+                SetReview(name, review with
+                {
+                    OperationId = receipt.OperationId,
+                    Reviewed = receipt.State is not (DockerStackOperationState.Queued or DockerStackOperationState.Running)
+                });
+                return;
+            }
+            if (review.OperationId != null)
+            {
+                SetStackPreview(text.Ref("docker.stack.history_failed"));
+                return;
+            }
             var history = await resources.ListStackOperationsAsync(name);
             if (_draftRevision != revision) return;
             var rows = history.Where(item => item.ProjectName == name)
@@ -140,7 +167,7 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
                         $"{row.Created} · {row.Operation} · {row.Result} · {row.OperationId:D}"));
                 return $"{name} · {text.Get("docker.stack.operations")}\n{text.Get("docker.stack.history_notice")}\n{content}";
             }));
-            SetHistoryRead(name, true);
+            SetReview(name, review with { Reviewed = true });
         }
         catch (Exception)
         {
@@ -163,7 +190,7 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
 
     internal void ClearStackDraft()
     {
-        _historyReadByProject.Clear();
+        _deployments.Clear();
         StackName = ComposeYaml = string.Empty;
         SetStackPreview(default);
     }
@@ -526,7 +553,7 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
         IsLoading = true;
         BeginOperation(title);
         var definition = new DockerStackDefinitionDto(name, ComposeYaml);
-        var submitting = false;
+        DeploymentReview? submitting = null;
         try
         {
             // The deployment carries the identity of the exact document the operator approved, so an
@@ -534,10 +561,11 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
             // here rather than reusing an earlier click's answer.
             var preview = await resources.PreviewStackAsync(definition);
             AppendOperationLog(Lines(FormatPreview(preview)));
-            submitting = true;
-            var operation = await resources.DeployStackAsync(
-                new DockerStackDeployRequest(definition, preview.DefinitionVersion),
-                StackKey(DockerStackOperationKind.Deploy, name, preview.DefinitionVersion));
+            var version = preview.DefinitionVersion;
+            var key = _deployments.TryGetValue(name, out var prior) && prior.Version == version
+                ? prior.Key : StackKey(DockerStackOperationKind.Deploy, name, version);
+            submitting = new DeploymentReview(key, version);
+            var operation = await resources.DeployStackAsync(new DockerStackDeployRequest(definition, version), key);
             _ = TrackAcceptedDeploymentAsync(operation);
             return true;
         }
@@ -550,9 +578,9 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
             }
             else
             {
-                if (submitting) SetHistoryRead(name, false);
+                if (submitting != null) SetReview(name, submitting);
                 // A status probe cannot establish whether the server recorded this deployment.
-                StatusText = text.Ref(submitting ? "docker.stack.receipt_unknown" : "docker.stack.validation_failed");
+                StatusText = text.Ref(submitting != null ? "docker.stack.receipt_unknown" : "docker.stack.validation_failed");
             }
             SetStackPreview(StatusText);
             CompleteOperation(StatusText);

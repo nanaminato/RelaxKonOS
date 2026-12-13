@@ -190,6 +190,8 @@ public class DockerSubmissionStub : DispatchProxy
 {
     public TaskCompletionSource<DockerStackOperationDto> Pending = new();
     public DockerStackDeployRequest? Request;
+    public string? DeploymentKey;
+    public Func<string, DockerStackOperationDto?> Lookup = _ => null;
     public TaskCompletionSource<DockerStackPreviewDto>? PendingPreview;
     public Task<DockerStackOperationDto?>? Progress;
     public bool EmptyServices;
@@ -232,6 +234,7 @@ public class DockerSubmissionStub : DispatchProxy
         }
         if (method.Name == "ListStackServicesAsync")
             return Task.FromResult<IReadOnlyList<DockerStackServiceDto>>(EmptyServices ? [] : [new((string)args![0]!, "app", "image", "running", "ok")]);
+        if (method.Name == "GetStackOperationByRequestAsync") return Task.FromResult(Lookup((string)args![0]!));
         if (method.Name == "ListStackOperationsAsync") return History((string)args![0]!);
         if (method.Name == "ListImagesAsync") return Task.FromResult(Images);
         if (method.Name == "ListNetworksAsync") return Task.FromResult(Networks);
@@ -289,6 +292,7 @@ public class DockerSubmissionStub : DispatchProxy
         if (method.Name == "DeployStackAsync")
         {
             Request = (DockerStackDeployRequest)args![0]!;
+            DeploymentKey = (string)args[1]!;
             Submissions++;
             return Pending.Task;
         }

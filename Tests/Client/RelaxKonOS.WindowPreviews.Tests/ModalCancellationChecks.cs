@@ -466,7 +466,7 @@ internal static class ModalCancellationChecks
         Dispatcher.UIThread.RunJobs();
         stub.Pending = new();
         Check(feedback.Text == vm.Labels.Get("docker.stack.receipt_unknown") && !edit.IsCompleted &&
-            feedback.Text.Contains(vm.Labels.Get("docker.stack.operations")) &&
+            Equals(view.FindControl<Button>("SubmissionHistory")!.Content, vm.Labels.Get("docker.stack.verify")) &&
             vm.ComposeYaml == document && !vm.IsLoading && stub.Submissions == before + 2,
             "A lost receipt directs the user to operation history without retrying.");
         var historyButton = view.FindControl<Button>("SubmissionHistory")!;
@@ -548,7 +548,9 @@ internal static class ModalCancellationChecks
             Check(recent.IsVisible && !submit.IsEnabled, "A lost receipt guards the submitted project.");
         }
         LoseReceipt("alpha");
+        var alphaKey = stub.DeploymentKey;
         LoseReceipt("beta");
+        var betaKey = stub.DeploymentKey;
         vm.StackName = " alpha ";
         Dispatcher.UIThread.RunJobs();
         Check(recent.IsVisible && !submit.IsEnabled && vm.StackPreviewText == vm.Labels.Get("docker.stack.receipt_unknown"),
@@ -566,6 +568,26 @@ internal static class ModalCancellationChecks
         Dispatcher.UIThread.RunJobs();
         Check(!submit.IsEnabled && recent.IsVisible && stub.Submissions == before + 4,
             "Reviewing alpha does not release beta or submit another deployment.");
+        string? checkedKey = null;
+        var beta = entry with { ProjectName = "beta", State = DockerStackOperationState.Running };
+        stub.Lookup = key => { checkedKey = key; return beta; };
+        recent.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Dispatcher.UIThread.RunJobs();
+        Check(checkedKey == betaKey && betaKey != alphaKey && !submit.IsEnabled &&
+            vm.StackPreviewText.Contains(beta.OperationId.ToString("D")) &&
+            vm.StackPreviewText.Contains(vm.Labels.Get("docker.stack.this_deployment")) &&
+            inspectedProject == "alpha", "Exact lookup identifies a running deployment without consulting unrelated history.");
+        stub.Lookup = _ => unrelated;
+        recent.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Dispatcher.UIThread.RunJobs();
+        Check(!submit.IsEnabled && vm.StackPreviewText == vm.Labels.Get("docker.stack.history_failed"),
+            "A mismatched deployment cannot be presented as the receipt.");
+        stub.Lookup = _ => beta with { State = DockerStackOperationState.Succeeded };
+        recent.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Dispatcher.UIThread.RunJobs();
+        Check(submit.IsEnabled && vm.StackPreviewText.Contains(beta.OperationId.ToString("D")) &&
+            stub.Submissions == before + 4, "The terminal receipt can be inspected without submitting again.");
+        stub.Lookup = _ => null;
         stub.History = oldHistory;
         stub.Pending = new();
         vm.StackName = vm.ComposeYaml = string.Empty;
