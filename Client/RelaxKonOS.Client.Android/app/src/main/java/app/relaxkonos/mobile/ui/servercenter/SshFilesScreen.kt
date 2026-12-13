@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.fillMaxSize
@@ -216,9 +217,8 @@ private fun SshFilesContent(hostId: String, modifier: Modifier) {
             saveDownload.launch(if (expected.zip) target.name + ".zip" else target.name)
         }
     }
-    Column(modifier.fillMaxSize()
-        .then(if (state.detailEntry != null || !state.connected) Modifier.verticalScroll(rememberScrollState()) else Modifier)
-        .padding(horizontal = Spacing.md, vertical = Spacing.sm), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+    val visibleEntries = remember(state.entries, state.search, state.sort, state.descending) { state.visibleEntries }
+    SshFilesLayout(state, modifier, controls = {
         SshFileActivity(state, model::cancelTransfer)
         if (state.unknown) {
             Text(stringResource(R.string.ssh_files_unknown), color = MaterialTheme.colorScheme.error)
@@ -281,7 +281,6 @@ private fun SshFilesContent(hostId: String, modifier: Modifier) {
                     TextButton(model::reverseSort, enabled = !state.busy) { Text(stringResource(if (state.descending) R.string.ssh_files_sort_descending else R.string.ssh_files_sort_ascending)) }
                 }
                 }
-                val visibleEntries = remember(state.entries, state.search, state.sort, state.descending) { state.visibleEntries }
                 if (state.selecting || state.selectedPaths.isNotEmpty() || !state.search.isNullOrEmpty()) {
                     Text(stringResource(R.string.ssh_files_counts, visibleEntries.size, state.entries.size, state.selectedPaths.size),
                         style = MaterialTheme.typography.bodySmall)
@@ -339,33 +338,34 @@ private fun SshFilesContent(hostId: String, modifier: Modifier) {
                     }
                 }
                 if (state.showingCachedFiles) Text(stringResource(R.string.files_cache_refreshing))
-                LazyColumn(Modifier.fillMaxWidth().weight(1f), state = fileListState, verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-                    if (visibleEntries.isEmpty()) item { SshEmptyFileList(state) }
-                    items(visibleEntries, key = { it.path }) { entry ->
-                        ListRow(
-                            title = entry.name,
-                            subtitle = if (entry.isDirectory) stringResource(R.string.ssh_files_folder) else formatSize(entry.size),
-                            supporting = formatTimestamp(entry.modifiedAtEpochMillis),
-                            leading = { if (state.selecting) Checkbox(checked = entry.path in state.selectedPaths, onCheckedChange = { model.toggle(entry) }, enabled = !state.busy)
-                                else IconBadge(DesktopIcons.fileFor(entry.name, entry.isDirectory)) },
-                            trailing = { SshEntryMenu(entry, model::beginRename, { model.askDelete(it) }, { model.requestDownload(it) },
-                                { model.clipboard(it, false) }, { model.clipboard(it, true) }, state.busy, state.unknown) },
-                            onClick = { model.open(entry) },
-                            selected = if (state.selecting) entry.path in state.selectedPaths else state.selected?.path == entry.path,
-                        )
-                    }
-                    state.selected?.takeIf { !it.isDirectory }?.let { selected ->
-                        item(key = "selected-preview") {
-                            SectionCard(title = selected.name, subtitle = formatSize(selected.size), leading = DesktopIcons.fileFor(selected.name, false)) {
-                                FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                                    OutlinedButton({ model.requestDownload(selected) }, enabled = !state.busy) { Text(stringResource(R.string.ssh_files_download)) }
-                                    TextButton({ model.beginRename(selected) }, enabled = !state.busy) { Text(stringResource(R.string.ssh_files_rename)) }
-                                    TextButton({ model.askDelete(selected) }, enabled = !state.busy) { Text(stringResource(R.string.ssh_files_delete)) }
-                                }
-                                key(detailIntent) { Preview(state.preview, { value -> detailIntent?.let { model.updateText(value, it) } },
-                                    { detailIntent?.let(model::saveText) }, state.busy || state.unknown || detailIntent == null || state.discardIntent != null) }
-                            }
+            }
+        }
+    }) { listModifier ->
+        LazyColumn(listModifier, state = fileListState, verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+            if (visibleEntries.isEmpty()) item { SshEmptyFileList(state) }
+            items(visibleEntries, key = { it.path }) { entry ->
+                ListRow(
+                    title = entry.name,
+                    subtitle = if (entry.isDirectory) stringResource(R.string.ssh_files_folder) else formatSize(entry.size),
+                    supporting = formatTimestamp(entry.modifiedAtEpochMillis),
+                    leading = { if (state.selecting) Checkbox(checked = entry.path in state.selectedPaths, onCheckedChange = { model.toggle(entry) }, enabled = !state.busy)
+                        else IconBadge(DesktopIcons.fileFor(entry.name, entry.isDirectory)) },
+                    trailing = { SshEntryMenu(entry, model::beginRename, { model.askDelete(it) }, { model.requestDownload(it) },
+                        { model.clipboard(it, false) }, { model.clipboard(it, true) }, state.busy, state.unknown) },
+                    onClick = { model.open(entry) },
+                    selected = if (state.selecting) entry.path in state.selectedPaths else state.selected?.path == entry.path,
+                )
+            }
+            state.selected?.takeIf { !it.isDirectory }?.let { selected ->
+                item(key = "selected-preview") {
+                    SectionCard(title = selected.name, subtitle = formatSize(selected.size), leading = DesktopIcons.fileFor(selected.name, false)) {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                            OutlinedButton({ model.requestDownload(selected) }, enabled = !state.busy) { Text(stringResource(R.string.ssh_files_download)) }
+                            TextButton({ model.beginRename(selected) }, enabled = !state.busy) { Text(stringResource(R.string.ssh_files_rename)) }
+                            TextButton({ model.askDelete(selected) }, enabled = !state.busy) { Text(stringResource(R.string.ssh_files_delete)) }
                         }
+                        key(detailIntent) { Preview(state.preview, { value -> detailIntent?.let { model.updateText(value, it) } },
+                            { detailIntent?.let(model::saveText) }, state.busy || state.unknown || detailIntent == null || state.discardIntent != null) }
                     }
                 }
             }
@@ -379,6 +379,31 @@ private fun SshFilesContent(hostId: String, modifier: Modifier) {
     SshFileApprovals(state, model)
     SshFileNameEditor(state, model)
     if (state.deleteEntries.isNotEmpty()) SshFileDeleteConfirmation(state.deleteEntries, state.busy, model::delete, model::dismissDelete)
+}
+
+@Composable
+internal fun SshFilesLayout(
+    state: SshFilesUiState,
+    modifier: Modifier = Modifier,
+    controls: @Composable () -> Unit,
+    entries: @Composable (Modifier) -> Unit,
+) {
+    val browsing = state.connected && state.detailEntry == null
+    val scroll = key(state.path, browsing) { rememberScrollState() }
+    LaunchedEffect(scroll, state.busy) {
+        if (browsing && state.busy) scroll.scrollTo(0)
+    }
+    BoxWithConstraints(modifier.fillMaxSize().padding(horizontal = Spacing.md, vertical = Spacing.sm)) {
+        // Short windows keep both regions reachable. Roomy windows reserve at least two ordinary rows.
+        val limit = if (browsing) maxHeight - minOf(144.dp, maxHeight * 0.45f) else maxHeight
+        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+            Column(Modifier.fillMaxWidth().heightIn(max = limit).verticalScroll(scroll),
+                verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+                controls()
+            }
+            if (browsing) entries(Modifier.fillMaxWidth().weight(1f))
+        }
+    }
 }
 
 @Composable

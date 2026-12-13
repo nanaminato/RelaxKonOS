@@ -3,6 +3,12 @@ package app.relaxkonos.mobile.ui.servercenter
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.layout.height
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -625,6 +631,36 @@ class SshFilesControllerTest {
         rule.onNodeWithText(first.path).assertIsDisplayed()
         rule.onNodeWithText(rule.activity.getString(R.string.common_cancel)).performClick()
         rule.runOnIdle { assertTrue(model.state.value.deleteEntries.isEmpty()) }
+    }
+
+    @Test fun shortFileLayoutScrollsActionsAndEntriesIndependentlyAtLargeText() {
+        val state = androidx.compose.runtime.mutableStateOf(SshFilesUiState(connected = true, path = "/home"))
+        val cancel = rule.activity.getString(R.string.common_cancel)
+        rule.setContent {
+            val density = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(density.density, 1.6f)) {
+                MaterialTheme {
+                    SshFilesLayout(state.value, Modifier.requiredSize(320.dp, 260.dp), controls = {
+                        SshFileActivity(state.value) {}
+                        repeat(12) { Text("Action $it", Modifier.height(48.dp)) }
+                    }) { modifier ->
+                        LazyColumn(modifier.testTag("files")) {
+                            items(60) { Text("Entry $it", Modifier.height(48.dp)) }
+                        }
+                    }
+                }
+            }
+        }
+        rule.onNodeWithText("Action 11").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithTag("files").assertHeightIsAtLeast(92.dp).performScrollToIndex(40)
+        rule.onNodeWithText("Entry 40").assertIsDisplayed()
+        rule.onNodeWithText("Action 11").assertIsDisplayed()
+        rule.runOnIdle { state.value = state.value.copy(busy = true) }
+        rule.onNodeWithText(cancel).assertIsDisplayed()
+        rule.onNodeWithText("Entry 40").assertIsDisplayed()
+        rule.runOnIdle { state.value = state.value.copy(connected = false, busy = false) }
+        rule.onNodeWithTag("files").assertDoesNotExist()
+        rule.onNodeWithText("Action 11").performScrollTo().assertIsDisplayed()
     }
 
     @Test fun fileActivityKeepsCancelReachableWithoutRepeatingTransferHelp() {
