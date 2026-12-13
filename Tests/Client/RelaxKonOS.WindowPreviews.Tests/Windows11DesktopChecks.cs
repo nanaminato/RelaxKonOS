@@ -574,10 +574,24 @@ internal static class Windows11DesktopChecks
         Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
         Check(pinTile.IsFocused && vm.PinnedApplications.Count == 1,
             "Unpinning a neighboring application keeps the remaining tile focused.");
-        state.PublishDesktop(state.Desktop! with { TaskbarEntries = [pin with { IsPinned = false }] });
-        Dispatcher.UIThread.RunJobs();
+        var pinActions = (DesktopClipboardProxy)(object)actions;
+        var beforeUnpin = pinActions.Handler;
+        var unpinCalls = 0;
+        pinActions.Handler = (method, values) =>
+        {
+            if (method.Name != nameof(IShellActions.SetTaskbarPinnedAsync)) return beforeUnpin(method, values);
+            Check(Equals(values![0], pin.Id) && Equals(values[1], false), "Start requests unpinning the focused application.");
+            unpinCalls++;
+            state.PublishDesktop(state.Desktop! with { TaskbarEntries = [pin with { IsPinned = false }] });
+            return Task.CompletedTask;
+        };
+        Move(Key.F10, PhysicalKey.F10, RawInputModifiers.Shift);
+        Move(Key.Enter, PhysicalKey.Enter);
+        pinActions.Handler = beforeUnpin;
+        Check(unpinCalls == 1 && vm.IsStartOpen && !pinTile.ContextMenu!.IsOpen,
+            "Enter unpins once and closes only the pin menu.");
         Check(search.IsFocused && !pins.IsVisible && vm.StartSectionTitle == vm.QuickActions,
-            "Removing the focused last pin restores search focus and quick actions.");
+            $"Removing the focused last pin restores search focus and quick actions (focus={host.FocusManager?.GetFocusedElement()}, pins={pins.IsVisible}, title={vm.StartSectionTitle}).");
         state.PublishDesktop(state.Desktop! with { TaskbarEntries = [] });
         var pinnedOverview = view.FindControl<Button>("StartTaskView")!;
         host.Width = 320;

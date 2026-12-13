@@ -27,11 +27,23 @@ public static class LauncherInteraction
 
         private void Populate() => ItemsSource = new[] { _action() };
 
-        public void OpenFromKeyboard(Button tile)
+        public void OpenFromKeyboard(Button tile, TextBox search)
         {
             tile.BringIntoView();
             // Open(tile) skips Opening. Resolve the current pin state for every invocation.
             Populate();
+            void RestoreFocus(object? sender, RoutedEventArgs args)
+            {
+                Closed -= RestoreFocus;
+                // Removing a pin can detach the opener before the popup restores focus.
+                Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+                {
+                    if (search.IsEffectivelyVisible && TopLevel.GetTopLevel(search) is { } root &&
+                        root.FocusManager?.GetFocusedElement() == null)
+                        search.Focus(NavigationMethod.Directional);
+                });
+            }
+            Closed += RestoreFocus;
             var previous = Placement;
             Placement = PlacementMode.Bottom;
             try { Open(tile); }
@@ -343,7 +355,7 @@ public static class LauncherInteraction
                     { ContextMenu: LauncherPinMenu menu } tile)
             {
                 e.Handled = true;
-                menu.OpenFromKeyboard(tile);
+                menu.OpenFromKeyboard(tile, search);
                 return;
             }
             if (e.Key == Key.Back && e.KeyModifiers == KeyModifiers.None &&
