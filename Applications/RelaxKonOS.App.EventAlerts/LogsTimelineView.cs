@@ -2,6 +2,10 @@ using System.Globalization;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
+using Avalonia.Input;
+using Avalonia.Layout;
+using Avalonia.Controls.Primitives;
+using Avalonia.Automation;
 using Avalonia.Threading;
 using RelaxKonOS.AppSDK;
 using RelaxKonOS.Core.Applications;
@@ -11,7 +15,15 @@ namespace RelaxKonOS.App.EventAlerts;
 
 internal sealed class LogsTimelineView : DockPanel
 {
-    private readonly IExternalAppContext _context;
+    private readonly Func<LogsTimelineQuery, bool, CancellationToken, Task<LogsTimelineResult>> _read;
+    private readonly Expander _filters = new()
+    {
+        IsExpanded = true,
+        HorizontalAlignment = HorizontalAlignment.Stretch,
+        HorizontalContentAlignment = HorizontalAlignment.Stretch
+    };
+    private readonly ScrollViewer _fields = new() { HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
+    private readonly ScrollViewer _feedback = new() { HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
     private readonly CancellationToken _closed;
     private readonly TextBox _from = new();
     private readonly TextBox _to = new();
@@ -22,8 +34,8 @@ internal sealed class LogsTimelineView : DockPanel
     private readonly TextBlock _status = new() { TextWrapping = TextWrapping.Wrap };
     private readonly ListBox _rows = new();
     private readonly Dictionary<LogsTimelineSource, (TextBlock Label, TextBox Input)> _sources = [];
-    private readonly TextBlock _fromLabel = new();
-    private readonly TextBlock _toLabel = new();
+    private readonly TextBlock _fromLabel = new() { TextWrapping = TextWrapping.Wrap };
+    private readonly TextBlock _toLabel = new() { TextWrapping = TextWrapping.Wrap };
     private IReadOnlyDictionary<string, string> _strings;
     private CancellationTokenSource? _reading;
     private LogsTimelineQuery? _lastQuery;
@@ -33,43 +45,69 @@ internal sealed class LogsTimelineView : DockPanel
     private bool _following;
 
     internal LogsTimelineView(IExternalAppContext context, CancellationToken closed, IReadOnlyDictionary<string, string> strings)
+        : this(async (query, requestPermission, token) =>
+        {
+            if (requestPermission && !context.Permissions.IsGranted(AppPermissions.ServerLogsTimelineRead))
+                await context.Permissions.RequestAsync(AppPermissions.ServerLogsTimelineRead, token);
+            token.ThrowIfCancellationRequested();
+            return await context.ServerAlerts.QueryTimelineAsync(query, token);
+        }, closed, strings)
     {
-        _context = context;
+        var connection = context.ServerConnection.ObserveInvalidation(() => Dispatcher.UIThread.Post(() =>
+        {
+            if (_closed.IsCancellationRequested) return;
+            InvalidateQuery();
+            ShowStatus("timeline.unavailable");
+        }));
+        closed.Register(connection.Dispose);
+    }
+
+    internal LogsTimelineView(Func<LogsTimelineQuery, bool, CancellationToken, Task<LogsTimelineResult>> read,
+        CancellationToken closed, IReadOnlyDictionary<string, string> strings)
+    {
+        _read = read;
         _closed = closed;
         _strings = strings;
         Margin = new Thickness(16);
         var filters = new WrapPanel { ItemSpacing = 12, LineSpacing = 6 };
         foreach (var source in Enum.GetValues<LogsTimelineSource>())
         {
-            var label = new TextBlock();
+            var label = new TextBlock { TextWrapping = TextWrapping.Wrap };
             var input = new TextBox { Width = 235, MaxLength = 128 };
-            input.TextChanged += (_, _) => InvalidateQuery();
-            filters.Children.Add(new StackPanel { Spacing = 3, Children = { label, input } });
+            input.TextChanging += (_, _) => InvalidateQuery();
+            filters.Children.Add(new StackPanel { Width = 235, Spacing = 3, Children = { label, input } });
             _sources.Add(source, (label, input));
         }
         var dates = new WrapPanel { ItemSpacing = 12, LineSpacing = 6 };
         _from.Width = _to.Width = 235;
         _from.Text = DateTimeOffset.UtcNow.AddHours(-1).ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture);
         _to.PlaceholderText = DateTimeOffset.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture);
-        dates.Children.Add(new StackPanel { Spacing = 3, Children = { _fromLabel, _from } });
-        dates.Children.Add(new StackPanel { Spacing = 3, Children = { _toLabel, _to } });
-        _from.TextChanged += (_, _) => InvalidateQuery();
-        _to.TextChanged += (_, _) => InvalidateQuery();
+        dates.Children.Add(new StackPanel { Width = 235, Spacing = 3, Children = { _fromLabel, _from } });
+        dates.Children.Add(new StackPanel { Width = 235, Spacing = 3, Children = { _toLabel, _to } });
+        _from.TextChanging += (_, _) => InvalidateQuery();
+        _to.TextChanging += (_, _) => InvalidateQuery();
         var buttons = new WrapPanel { ItemSpacing = 10, LineSpacing = 6, Children = { _query, _older, _live } };
-        var controls = new StackPanel { Spacing = 7, Children = { _notice, filters, dates, buttons, _status } };
+        _fields.Content = new StackPanel { Spacing = 7, Children = { filters, dates, _notice } };
+        _filters.Content = _fields;
+        _filters.Padding = new Thickness(4);
+        _feedback.Content = _status;
+        AutomationProperties.SetLiveSetting(_status, AutomationLiveSetting.Polite);
+        ScrollViewer.SetHorizontalScrollBarVisibility(_rows, ScrollBarVisibility.Disabled);
+        var controls = new StackPanel { Spacing = 7, Children = { _filters, buttons, _feedback } };
         SetDock(controls, Dock.Top);
         Children.Add(controls);
         Children.Add(_rows);
-        var connection = context.ServerConnection.ObserveInvalidation(() => Dispatcher.UIThread.Post(() =>
+        SizeChanged += (_, e) =>
         {
-            if (_closed.IsCancellationRequested) return;
-            Stop();
-            _lastQuery = null;
-            _lastPage = null;
-            _rows.ItemsSource = null;
-            ShowStatus("timeline.unavailable");
-        }));
-        closed.Register(connection.Dispose);
+            SizeFields(e.NewSize.Height);
+            _feedback.MaxHeight = e.NewSize.Height * 0.18;
+        };
+        _fields.AddHandler(KeyDownEvent, async (_, e) =>
+        {
+            if (e.Key != Key.Enter || e.KeyModifiers != KeyModifiers.None || e.Source is not TextBox || !_query.IsEnabled) return;
+            e.Handled = true;
+            await StartAsync(requestPermission: true);
+        }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
         _query.Click += async (_, _) => await StartAsync(requestPermission: true);
         _older.Click += async (_, _) => await ReadOlderAsync();
         _live.IsCheckedChanged += (_, _) => { if (_live.IsChecked != true) Stop(); };
@@ -82,13 +120,17 @@ internal sealed class LogsTimelineView : DockPanel
         _strings = strings;
         foreach (var (source, (label, _)) in _sources)
             label.Text = Label("timeline.source." + source);
+        _filters.Header = Label("timeline.filters");
+        foreach (var (label, input) in _sources.Values)
+            AutomationProperties.SetName(input, label.Text!);
+        AutomationProperties.SetName(_from, Label("timeline.from"));
+        AutomationProperties.SetName(_to, Label("timeline.to"));
         _notice.Text = Label("timeline.notice");
         _fromLabel.Text = Label("timeline.from");
         _toLabel.Text = Label("timeline.to");
         _query.Content = Label("timeline.query");
-        _older.Content = Label("timeline.older");
         _live.Content = Label("timeline.live");
-        Render();
+        Render(relabel: true);
     }
 
     internal Task OpenAsync(LogsTimelineTarget target)
@@ -112,6 +154,7 @@ internal sealed class LogsTimelineView : DockPanel
         _reading = null;
         _following = false;
         reading?.Cancel();
+        if (_statusKey == "timeline.loading") ShowStatus(null);
     }
 
     internal void StopFollowing()
@@ -145,6 +188,7 @@ internal sealed class LogsTimelineView : DockPanel
             || (!string.IsNullOrWhiteSpace(_to.Text) && !ReadDate(_to.Text, out end))
             || start >= end || end - start > TimeSpan.FromDays(31) || follow && !string.IsNullOrWhiteSpace(_to.Text))
         {
+            _filters.IsExpanded = true;
             ShowStatus("timeline.invalid");
             return Task.CompletedTask;
         }
@@ -167,16 +211,20 @@ internal sealed class LogsTimelineView : DockPanel
         ShowStatus("timeline.loading");
         try
         {
-            if (requestPermission && !_context.Permissions.IsGranted(AppPermissions.ServerLogsTimelineRead))
-                await _context.Permissions.RequestAsync(AppPermissions.ServerLogsTimelineRead, token);
-            if (!ReferenceEquals(_reading, reading)) return;
             _following = follow;
             while (!token.IsCancellationRequested)
             {
-                var result = await _context.ServerAlerts.QueryTimelineAsync(query, token);
+                var result = await _read(query, requestPermission, token);
+                requestPermission = false;
                 if (!ReferenceEquals(_reading, reading) || token.IsCancellationRequested) return;
-                _lastQuery = query;
-                _lastPage = result.Page;
+                if (result.Status == AppCapabilityResult.Unavailable && !result.InvalidQuery && query.Before != null)
+                {
+                    ShowStatus("timeline.retryOlder");
+                    return;
+                }
+                _lastPage = result.Status == AppCapabilityResult.Succeeded && !result.InvalidQuery ? result.Page : null;
+                _lastQuery = _lastPage is null ? null : query;
+                if (_lastPage != null && _statusKey == "timeline.loading") _filters.IsExpanded = false;
                 ShowStatus(result.InvalidQuery ? "timeline.invalid" : result.Status switch
                 {
                     AppCapabilityResult.PermissionDenied => "timeline.denied",
@@ -184,7 +232,7 @@ internal sealed class LogsTimelineView : DockPanel
                     AppCapabilityResult.Succeeded => null,
                     _ => "timeline.unavailable"
                 });
-                if (!follow || result.Status != AppCapabilityResult.Succeeded) return;
+                if (!follow || _lastPage is null) return;
                 await Task.Delay(TimeSpan.FromSeconds(4), token);
                 var now = DateTimeOffset.UtcNow;
                 var from = now - query.From > TimeSpan.FromDays(31) ? now.AddDays(-31) : query.From;
@@ -208,8 +256,17 @@ internal sealed class LogsTimelineView : DockPanel
         Render();
     }
 
-    private void Render()
+    private void SizeFields(double height)
     {
+        _fields.MaxHeight = _lastPage is null && _statusKey is null
+            ? Math.Max(height * 0.36, height - 150)
+            : height * 0.36;
+    }
+
+    private void Render(bool relabel = false)
+    {
+        SizeFields(Bounds.Height);
+        _rows.IsVisible = _lastPage?.Entries.Count > 0;
         var lines = new List<string>();
         if (_statusKey is not null) lines.Add(Label(_statusKey));
         if (_lastPage is { } page)
@@ -224,7 +281,14 @@ internal sealed class LogsTimelineView : DockPanel
             }
         }
         _status.Text = string.Join(Environment.NewLine, lines);
-        _rows.ItemsSource = _lastPage?.Entries.Select(row => new TextBlock
+        _feedback.IsVisible = lines.Count > 0;
+        _feedback.Offset = default;
+        _query.IsEnabled = _statusKey != "timeline.loading";
+        _live.IsEnabled = _query.IsEnabled;
+        _older.IsEnabled = _query.IsEnabled && _lastPage?.Next is not null;
+        _older.Content = Label(_statusKey == "timeline.retryOlder" ? "timeline.retry" : "timeline.older");
+        if (!relabel && (_statusKey is "timeline.loading" or "timeline.retryOlder") && _lastPage != null && _rows.ItemsSource != null) return;
+        _rows.ItemsSource = _lastPage?.Entries.Select(row => new SelectableTextBlock
         {
             TextWrapping = TextWrapping.Wrap,
             Text = $"{row.OriginalTimestamp}  ·  {Label("timeline.source." + row.Target.Source)} {row.Target.ResourceId}" +
@@ -232,7 +296,6 @@ internal sealed class LogsTimelineView : DockPanel
                 (row.Channel is { } channel ? $"  ·  {channel}" : "") + $"\n{row.Message}" +
                 (row.Truncated ? $"  [{Label("timeline.truncated")}]" : "")
         }).ToArray();
-        _older.IsEnabled = _lastPage?.Next is not null;
     }
 
     private static bool ReadDate(string? text, out DateTimeOffset date)

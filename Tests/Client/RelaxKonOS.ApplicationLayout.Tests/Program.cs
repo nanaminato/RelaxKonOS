@@ -77,6 +77,12 @@ if (args.Contains("--explorer-cloud-only"))
     host.Close();
     return;
 }
+if (args.Contains("--timeline-only"))
+{
+    TimelineChecks.Run(host, output);
+    host.Close();
+    return;
+}
 if (args.Contains("--alert-list-only"))
 {
     AlertListChecks.Run(host, output);

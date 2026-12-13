@@ -716,7 +716,8 @@ internal static class OfficialRoappChecks
                 var window = windows.Windows.Single();
                 var tabs = (TabControl)window.View.Content!;
                 var timeline = (DockPanel)((TabItem)tabs.Items[1]!).Content!;
-                var filters = timeline.Children.OfType<StackPanel>().Single().Children.OfType<WrapPanel>().First();
+                var expander = timeline.Children.OfType<StackPanel>().Single().Children.OfType<Expander>().Single();
+                var filters = ((StackPanel)((ScrollViewer)expander.Content!).Content!).Children.OfType<WrapPanel>().First();
                 Check(tabs.SelectedIndex == 1 && filters.Children.OfType<StackPanel>()
                     .SelectMany(panel => panel.Children.OfType<TextBox>()).Any(input => input.Text == "guardian-fixture"),
                     "The official timeline selects the requested source and populates its resource filter.");
