@@ -69,7 +69,8 @@
     <string name="guardian_state_starting">Starting</string>
     <string name="guardian_state_stopped">Stopped</string>
     <string name="guardian_state_stopping">Stopping</string>
-    <string name="guardian_state_summary">Desired: %1$s · Actual: %2$s · Health: %3$s</string>
+    <string name="guardian_state_summary">Desired: %1$s · %2$s</string>
+    <string name="guardian_state_health">Health: %1$s</string>
     <string name="guardian_state_unhealthy">Unhealthy</string>
     <string name="guardian_state_unknown">Unknown (%1$s)</string>
     <string name="guardian_stop">Stop</string>

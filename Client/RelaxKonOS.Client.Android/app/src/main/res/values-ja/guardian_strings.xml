@@ -69,7 +69,8 @@
     <string name="guardian_state_starting">起動中</string>
     <string name="guardian_state_stopped">停止</string>
     <string name="guardian_state_stopping">停止中</string>
-    <string name="guardian_state_summary">目標: %1$s · 現在: %2$s · 正常性: %3$s</string>
+    <string name="guardian_state_summary">目標: %1$s · %2$s</string>
+    <string name="guardian_state_health">正常性: %1$s</string>
     <string name="guardian_state_unhealthy">異常</string>
     <string name="guardian_state_unknown">不明（%1$s）</string>
     <string name="guardian_stop">停止</string>

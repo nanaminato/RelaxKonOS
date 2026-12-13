@@ -69,7 +69,8 @@
     <string name="guardian_state_starting">启动中</string>
     <string name="guardian_state_stopped">已停止</string>
     <string name="guardian_state_stopping">停止中</string>
-    <string name="guardian_state_summary">期望：%1$s · 实际：%2$s · 健康：%3$s</string>
+    <string name="guardian_state_summary">期望：%1$s · %2$s</string>
+    <string name="guardian_state_health">健康：%1$s</string>
     <string name="guardian_state_unhealthy">不健康</string>
     <string name="guardian_state_unknown">未知（%1$s）</string>
     <string name="guardian_stop">停止</string>

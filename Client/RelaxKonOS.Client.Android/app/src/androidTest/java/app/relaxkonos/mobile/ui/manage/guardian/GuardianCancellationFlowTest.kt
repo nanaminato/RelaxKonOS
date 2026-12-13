@@ -3,6 +3,13 @@ package app.relaxkonos.mobile.ui.manage.guardian
 import androidx.activity.ComponentActivity
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.Lifecycle
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.mutableStateOf
@@ -71,6 +78,34 @@ class GuardianCancellationFlowTest {
         } }
         rule.waitUntil(5_000) { !model.state.value.loading && !model.state.value.stale }
     }
+    @Test fun narrowActionsWrapAndStatusOnlyAddsTheDesiredStateWhenDifferent() {
+        val enabled = mutableStateOf(true)
+        val target = workload.copy(actualState = "Running", desiredState = "Running", healthStatus = "Healthy")
+        val calls = mutableListOf<String>()
+        rule.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(1f, 1.6f)) {
+                MaterialTheme {
+                    Column(Modifier.width(280.dp)) {
+                        Text(guardianStateSummary(target))
+                        Text(guardianStateSummary(target.copy(actualState = "Stopped")))
+                        GuardianActions(enabled.value, true, { calls.add("edit") }, calls::add)
+                    }
+                }
+            }
+        }
+        val health = context.getString(R.string.guardian_state_health, text(R.string.guardian_state_healthy))
+        rule.onNodeWithText(health).assertIsDisplayed()
+        rule.onNodeWithText(context.getString(R.string.guardian_state_summary, text(R.string.guardian_state_running), health)).assertIsDisplayed()
+        val buttons = listOf(R.string.guardian_start, R.string.guardian_stop, R.string.guardian_restart,
+            R.string.guardian_edit, R.string.common_delete).map { rule.onNodeWithText(text(it)) }
+        buttons.forEach { it.assertIsDisplayed().performClick() }
+        rule.runOnIdle {
+            Assert.assertEquals(listOf("start", "stop", "restart", "edit", "delete"), calls)
+            enabled.value = false
+        }
+        buttons.forEach { it.assertIsNotEnabled() }
+    }
+
     @Test fun logDisplayFreezesFiltersAndClearsOnDenialOrTargetChange() {
         fun snapshot(message: String, id: String = "job") = GuardianLogState(
             GuardianLogPhase.Live, listOf(GuardianLog("12:00", "out", message)), workloadId = id)

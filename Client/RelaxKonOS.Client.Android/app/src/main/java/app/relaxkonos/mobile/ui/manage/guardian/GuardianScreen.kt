@@ -31,6 +31,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -195,16 +197,12 @@ private fun GuardianDetails(owner: SessionState.Active, state: GuardianUiState, 
                 if (it.lastProblemCode != null) Text(stringResource(guardianProblemLabel(it.lastProblemCode)))
                 Text("${it.runAs ?: "—"} · ${it.executablePath.orEmpty()}")
             }
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                listOf("start" to R.string.guardian_start, "stop" to R.string.guardian_stop,
-                    "restart" to R.string.guardian_restart).forEach { (action, label) ->
-                    OutlinedButton(onClick = { workload?.let { onAction(it to action) } }, enabled = !state.loading && !state.unknown && !state.stale) { Text(stringResource(label)) }
-                }
-            }
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                OutlinedButton(onClick = { state.definition?.let { model.beginEdit(it, false) } }, enabled = state.definition != null && !state.loading && !state.unknown && !state.stale) { Text(stringResource(R.string.guardian_edit)) }
-                OutlinedButton(onClick = { workload?.let { onAction(it to "delete") } }, enabled = !state.loading && !state.unknown && !state.stale) { ActionLabel(R.string.common_delete) }
-            }
+            if (workload != null) GuardianActions(
+                canAct = !state.loading && !state.unknown && !state.stale,
+                hasDefinition = state.definition != null,
+                onEdit = { state.definition?.let { model.beginEdit(it, false) } },
+                onAction = { onAction(workload to it) },
+            )
             key(owner, id) {
                 val subscription = liveLogs.takeIf { it.workloadId == id } ?: GuardianLogState()
                 val snapshot = if (subscription.phase == GuardianLogPhase.Idle) {
@@ -217,6 +215,26 @@ private fun GuardianDetails(owner: SessionState.Active, state: GuardianUiState, 
                 }
             }
         }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun GuardianActions(canAct: Boolean, hasDefinition: Boolean, onEdit: () -> Unit, onAction: (String) -> Unit) {
+    FlowRow(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+        verticalArrangement = Arrangement.spacedBy(Spacing.xs),
+    ) {
+        listOf("start" to R.string.guardian_start, "stop" to R.string.guardian_stop,
+            "restart" to R.string.guardian_restart).forEach { (action, label) ->
+            OutlinedButton(onClick = { onAction(action) }, enabled = canAct) { Text(stringResource(label)) }
+        }
+        OutlinedButton(onClick = onEdit, enabled = canAct && hasDefinition) { Text(stringResource(R.string.guardian_edit)) }
+        OutlinedButton(
+            onClick = { onAction("delete") }, enabled = canAct,
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+        ) { ActionLabel(R.string.common_delete) }
     }
 }
 
@@ -263,8 +281,11 @@ internal fun GuardianLogPanel(snapshot: GuardianLogState, reconnect: () -> Unit)
 }
 
 @Composable
-private fun guardianStateSummary(workload: GuardianWorkload): String = stringResource(R.string.guardian_state_summary,
-    guardianStateLabel(workload.desiredState), guardianStateLabel(workload.actualState), guardianStateLabel(workload.healthStatus))
+internal fun guardianStateSummary(workload: GuardianWorkload): String {
+    val health = stringResource(R.string.guardian_state_health, guardianStateLabel(workload.healthStatus))
+    return if (workload.desiredState == workload.actualState) health
+    else stringResource(R.string.guardian_state_summary, guardianStateLabel(workload.desiredState), health)
+}
 
 @Composable
 private fun guardianStateLabel(value: String?): String = when (value) {
