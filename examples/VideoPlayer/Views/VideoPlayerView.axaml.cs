@@ -38,22 +38,44 @@ public partial class VideoPlayerView : UserControl
         {
             if (e.Property == IsEnabledProperty && !Timeline.IsEnabled) Finish(false);
         };
+        Timeline.LostFocus += (_, _) =>
+        {
+            if (!Timeline.IsKeyboardFocusWithin) Finish(false);
+        };
         Timeline.PointerCaptureLost += (_, e) =>
         {
             if (e.Pointer == scrubbing) Finish(false);
         };
         AddHandler(KeyDownEvent, (_, e) =>
         {
-            if (e.Key != Key.Escape || scrubbing is null) return;
-            Finish(false);
-            e.Handled = true;
+            if (scrubbing is null) return;
+            if (e.Key == Key.Escape)
+            {
+                Finish(false);
+                e.Handled = true;
+            }
+            else if (e.KeyModifiers == KeyModifiers.None && Timeline.IsKeyboardFocusWithin &&
+                     e.Key is Key.Left or Key.Right or Key.Up or Key.Down or Key.Home or Key.End or Key.PageUp or Key.PageDown)
+            {
+                // Let the slider seek from the actual playback time.
+                Finish(false);
+            }
         }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
+        void CancelPreview() => Finish(false);
         DataContextChanged += (_, _) =>
         {
             Finish(false);
-            if (model != null) model.PlaybackStopped -= FocusReplay;
+            if (model != null)
+            {
+                model.PlaybackStopped -= FocusReplay;
+                model.PreviewCancelled -= CancelPreview;
+            }
             model = DataContext as VideoPlayerViewModel;
-            if (model != null) model.PlaybackStopped += FocusReplay;
+            if (model != null)
+            {
+                model.PlaybackStopped += FocusReplay;
+                model.PreviewCancelled += CancelPreview;
+            }
         };
         PlaybackActions.Classes.Set("compact", true);
         SizeChanged += (_, e) =>

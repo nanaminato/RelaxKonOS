@@ -72,10 +72,22 @@ public sealed partial class VideoPlayerViewModel : ObservableObject, IDisposable
     }
 
     [RelayCommand(CanExecute = nameof(CanSeek))]
-    private void SkipBackward() => Position -= 5;
+    private void SkipBackward() => Skip(-5);
 
     [RelayCommand(CanExecute = nameof(CanSeek))]
-    private void SkipForward() => Position += 5;
+    private void SkipForward() => Skip(5);
+
+    internal event Action? PreviewCancelled;
+
+    private void Skip(int seconds)
+    {
+        if (_previewing)
+        {
+            EndPreview(false);
+            PreviewCancelled?.Invoke();
+        }
+        Position += seconds;
+    }
 
     // Only user input goes through this setter. Clock updates must never seek.
     private bool _previewing;

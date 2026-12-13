@@ -284,6 +284,27 @@ try
                     throw new Exception($"Preview drifted or sought before release: {model.Position}, VLC {player.Time}");
             }
             DragTimeline();
+            var soundSlider = view.FindControl<Slider>("VideoVolume")!;
+            if (!soundSlider.Focus()) throw new Exception("Cannot move focus from the timeline.");
+            hostWindow.MouseUp(middle, MouseButton.Left);
+            hostWindow.UpdateLayout();
+            if (!soundSlider.IsFocused || model.Position > 0.1 || player.Time > 100)
+                throw new Exception($"Focus change committed a preview: {model.Position}, VLC {player.Time}");
+            foreach (var modifier in new[] { RawInputModifiers.None, RawInputModifiers.Control })
+            {
+                DragTimeline();
+                Press(Key.Right, modifier);
+                if (Math.Abs(player.Time - 5000) > 100 || !slider.IsFocused)
+                    throw new Exception($"Keyboard seek during preview failed: {modifier}, {model.Position}, VLC {player.Time}");
+                hostWindow.MouseMove(startPoint);
+                hostWindow.MouseUp(startPoint, MouseButton.Left);
+                if (Math.Abs(player.Time - 5000) > 100) throw new Exception("Release overwrote the keyboard seek.");
+                Press(Key.Left, modifier);
+                hostWindow.UpdateLayout();
+                if (player.Time > 100) throw new Exception("Keyboard seek did not return to the start.");
+            }
+            Console.WriteLine("PASS focus change and keyboard takeover during timeline preview");
+            DragTimeline();
             sliderPointer!.Capture(null);
             hostWindow.MouseUp(middle, MouseButton.Left);
             hostWindow.UpdateLayout();
