@@ -122,6 +122,25 @@ internal static class DesktopShellSwitchChecks
                 }
                 if (next is MacosLikeDesktopShell)
                 {
+                    var find = next.View.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "MacosSearch");
+                    find.Focus();
+                    Move(Key.Enter, PhysicalKey.Enter);
+                    SettleTasks();
+                    if (!vm.IsStartOpen || host.FocusManager?.GetFocusedElement() is not TextBox query)
+                        throw new Exception("Menu bar search should open Launchpad and focus its query.");
+                    host.KeyTextInput("notes");
+                    SettleTasks();
+                    find.Focus();
+                    Move(Key.Enter, PhysicalKey.Enter);
+                    SettleTasks();
+                    if (!vm.IsStartOpen || !query.IsFocused || query.SelectedText != "notes")
+                        throw new Exception("Repeated Search should select the query without closing Launchpad.");
+                    host.KeyTextInput("files");
+                    SettleTasks();
+                    if (query.Text != "files") throw new Exception("Typing should replace the selected search.");
+                    Move(Key.Escape, PhysicalKey.Escape);
+                    if (vm.IsStartOpen || !find.IsFocused) throw new Exception("Escape should return to menu bar search.");
+                    Console.WriteLine("PASS: macOS menu bar search accepts a replacement query and restores focus.");
                     var opener = next.View.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "MacosWindowMenu");
                     var menu = opener.ContextMenu!;
                     var document = windows.Create(new WindowCreateOptions(first.Info.OwnerAppId, "Project notes", new Border()));
