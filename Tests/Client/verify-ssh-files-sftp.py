@@ -32,13 +32,19 @@ def sample(size, changed):
 
 
 class UploadHandle(paramiko.SFTPHandle):
-    def __init__(self, flags, files, name):
+    def __init__(self, flags, files, name, connection=None):
+        self.connection = connection
         super().__init__(flags)
         self.files = files
         self.name = name
         self.writefile = io.BytesIO()
 
     def write(self, offset, data):
+        if self.connection is not None:
+            self.writefile.write(data[:2] if self.name == "/cut.txt" else data)
+            self.files[self.name] = self.writefile.getvalue()
+            self.connection.shutdown(socket.SHUT_RDWR)
+            return paramiko.SFTP_FAILURE
         if self.name in {"/partial.txt", "/lost.txt"}:
             self.writefile.write(data[:2] if self.name == "/partial.txt" else data)
             return paramiko.SFTP_FAILURE
@@ -52,7 +58,8 @@ class UploadHandle(paramiko.SFTPHandle):
 
 
 class Directory(paramiko.SFTPServerInterface):
-    def __init__(self, server, files, directories, opens):
+    def __init__(self, server, files, directories, opens, connection):
+        self.connection = connection
         super().__init__(server)
         self.files = files
         self.directories = directories
@@ -106,6 +113,8 @@ class Directory(paramiko.SFTPServerInterface):
             if path in self.files or not flags & os.O_EXCL:
                 return paramiko.SFTP_FAILURE
             return UploadHandle(flags, self.files, path)
+        if path in {"/cut.txt", "/committed.txt"} and flags == os.O_WRONLY | os.O_TRUNC:
+            return UploadHandle(flags, self.files, path, self.connection)
         if ((path.startswith("/size-") or path in {"/partial.txt", "/lost.txt", "/altered.txt"})
                 and path in self.files and flags == os.O_WRONLY | os.O_TRUNC):
             return UploadHandle(flags, self.files, path)
@@ -172,7 +181,7 @@ def run(runner, package):
     files = {"/fixture.txt": b"RelaxKonOS SFTP fixture\n"}
     if os.path.basename(package) == "relaxkonos.codeeditor.roapp":
         files.update({f"/size-{n}.txt": sample(n, False) for n in SIZES})
-        for name in ("gone", "partial", "lost", "altered"):
+        for name in ("gone", "cut", "committed", "partial", "lost", "altered"):
             files[f"/{name}.txt"] = b"base"
     directories = {"/"}
     opens = Counter()
@@ -188,7 +197,7 @@ def run(runner, package):
         def serve_connection(connection):
             with connection, paramiko.Transport(connection) as transport:
                 transport.add_server_key(key)
-                transport.set_subsystem_handler("sftp", paramiko.SFTPServer, Directory, files, directories, opens)
+                transport.set_subsystem_handler("sftp", paramiko.SFTPServer, Directory, files, directories, opens, connection)
                 transport.start_server(server=Server(password))
                 while transport.is_active() and not stopped.wait(0.1):
                     pass
@@ -215,7 +224,7 @@ def run(runner, package):
                 if (files.get("/raced.txt") != b"native winner" or files.get("/safe.txt") != b"safe copy"
                         or "/unsafe-request" in files):
                     raise RuntimeError("Save As did not protect the competing target with exclusive creation")
-                for name, expected in (("partial", b"dr"), ("lost", b"draft"), ("altered", b"xxxxx")):
+                for name, expected in (("cut", b"dr"), ("committed", b"draft"), ("partial", b"dr"), ("lost", b"draft"), ("altered", b"xxxxx")):
                     path = f"/{name}.txt"
                     if files[path] != expected or opens[path, overwrite] != 1 or opens[path, os.O_RDONLY] != 3:
                         raise RuntimeError(f"Unexpected SFTP fault handling for {name}: {opens}")

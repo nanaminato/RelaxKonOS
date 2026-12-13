@@ -36,14 +36,14 @@ internal static class InstalledSftpEditorChecks
             Require(Equals(text.GetValue(model), changed) && Equals(dirty.GetValue(model), false), $"read copy {size}");
         }
 
-        foreach (var name in new[] { "lost", "partial", "altered" })
+        foreach (var name in new[] { "cut", "committed", "lost", "partial", "altered" })
         {
             var file = path(name + ".txt");
             await Open(file);
             Require(Equals(current.GetValue(model), file) && Equals(text.GetValue(model), "base"), name);
             text.SetValue(model, "draft");
             confirm.SetValue(model, new Func<string, Task<bool>>(target => Task.FromResult(target == file)));
-            var matches = name == "lost";
+            var matches = name is "lost" or "committed";
             Require(await Save() == matches && Equals(dirty.GetValue(model), !matches)
                 && Equals(text.GetValue(model), "draft"), "verify " + name);
             if (name == "altered")
