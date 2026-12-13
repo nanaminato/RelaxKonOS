@@ -231,7 +231,7 @@
                         </Button>
                     </Grid>
                     <Grid x:Name="SectionRow" IsVisible="{Binding ShowStartSection}" Grid.Row="1" ColumnDefinitions="*,Auto" Margin="38,0,38,12">
-                        <TextBlock x:Name="SectionHeading" Classes="primary" Text="{Binding StartSectionTitle}" FontSize="15" FontWeight="SemiBold" />
+                        <TextBlock x:Name="SectionHeading" Classes="primary" Text="{Binding StartSectionTitle}" TextWrapping="Wrap" VerticalAlignment="Center" FontSize="15" FontWeight="SemiBold" />
                         <Button x:Name="SwitchLauncherList" Grid.Column="1" IsVisible="{Binding !IsSearching}" Content="{Binding AllAppsButtonText}" Padding="12,5" Command="{Binding ToggleAllAppsCommand}" />
                     </Grid>
                     <ScrollViewer x:Name="QuickActionsScroll" Grid.Row="2" Grid.ColumnSpan="2" HorizontalScrollBarVisibility="Disabled"
@@ -267,11 +267,11 @@
                                   HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
                         <ItemsControl x:Name="AppTiles" ItemsSource="{Binding FilteredApplications}">
                             <ItemsControl.ItemsPanel>
-                                <ItemsPanelTemplate><WrapPanel ItemWidth="150" ItemHeight="96" /></ItemsPanelTemplate>
+                                <ItemsPanelTemplate><WrapPanel ItemWidth="150" ItemHeight="96" SizeChanged="AppGrid_SizeChanged" /></ItemsPanelTemplate>
                             </ItemsControl.ItemsPanel>
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
-                                    <Button Classes="start-tile" AutomationProperties.Name="{Binding AccessibleName}" Width="142" Height="88" Padding="6,4" ToolTip.Tip="{Binding AccessibleName}" AttachedToVisualTree="AllApplication_OnAttachedToVisualTree"
+                                    <Button Classes="start-tile" AutomationProperties.Name="{Binding AccessibleName}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Height="88" Padding="6,4" ToolTip.Tip="{Binding AccessibleName}" AttachedToVisualTree="AllApplication_OnAttachedToVisualTree"
                                         Command="{Binding $parent[UserControl].DataContext.OpenApplicationCommand}"
                                         CommandParameter="{Binding}">
                                         <StackPanel Spacing="6">

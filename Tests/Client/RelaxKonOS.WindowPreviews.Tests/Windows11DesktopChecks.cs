@@ -88,7 +88,16 @@ internal static class Windows11DesktopChecks
             return previousHandler(method, values);
         };
         var language = DispatchProxy.Create<ILocalizationSnapshot, DesktopClipboardProxy>();
-        ((DesktopClipboardProxy)(object)language).Handler = (method, args) => method.Name == "get_Language" ? "en-US" : method.Name == "Get" ? args![1] : null;
+        EventHandler<ShellLanguageChangedEventArgs>? languageChanged = null;
+        var culture = "en-US";
+        ((DesktopClipboardProxy)(object)language).Handler = (method, args) =>
+        {
+            if (method.Name == "get_Language") return culture;
+            if (method.Name == "Get") return args![1];
+            if (method.Name == "add_LanguageChanged") languageChanged += (EventHandler<ShellLanguageChangedEventArgs>)args![0]!;
+            if (method.Name == "remove_LanguageChanged") languageChanged -= (EventHandler<ShellLanguageChangedEventArgs>)args![0]!;
+            return null;
+        };
         using var localizer = new ShellLocalizer(language);
         using var vm = new Windows11ShellViewModel(new ShellPresentationContext(state, actions, overlays, new SelectionSurfaces(), language), localizer);
         activeModel = vm;
@@ -289,6 +298,30 @@ internal static class Windows11DesktopChecks
             .Where(button => button.Classes.Contains("start-tile")).ToArray();
         Move(Key.Down, PhysicalKey.ArrowDown);
         Check(tiles[0].IsFocused, "Down from search focuses the best match.");
+        var wideWidth = host.Width;
+        foreach (var height in new[] { 700, 360 })
+        {
+            host.Width = 320;
+            host.Height = height;
+            Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+            Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+            var left = tiles[0].TranslatePoint(default, catalogScroll)!.Value;
+            var right = tiles[1].TranslatePoint(default, catalogScroll)!.Value;
+            Check(tiles[0].IsFocused && left.Y == right.Y && left.X + tiles[0].Bounds.Width <= right.X &&
+                right.X + tiles[1].Bounds.Width <= catalogScroll.Viewport.Width + 1,
+                $"Application results fit two columns at 320 × {height}.");
+            Move(Key.Down, PhysicalKey.ArrowDown);
+            Check(tiles[2].IsFocused, "Down follows the narrow two-column layout.");
+            Move(Key.Home, PhysicalKey.Home);
+            var folder = Path.Combine(System.AppContext.BaseDirectory, "preview-qa", "readiness");
+            Directory.CreateDirectory(folder);
+            using var frame = new Avalonia.Media.Imaging.RenderTargetBitmap(new PixelSize(320, height));
+            frame.Render(view);
+            frame.Save(Path.Combine(folder, $"windows11-catalog-{height}.png"), new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
+        }
+        host.Width = wideWidth;
+        host.Height = 700;
+        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
         DesktopShellSwitchChecks.CheckLauncherFeedback(host, tiles[0]);
         Move(Key.Right, PhysicalKey.ArrowRight);
         Check(tiles[1].IsFocused, "Right moves to the next tile.");
@@ -427,6 +460,29 @@ internal static class Windows11DesktopChecks
         Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
         Check(pinTile.IsFocused && vm.PinnedApplications.Count == 2,
             "Pinning another application ahead of the current tile preserves focus.");
+        var originalSize = (host.Width, host.Height);
+        host.Width = 320;
+        host.Height = 600;
+        foreach (var locale in new[] { "ja-JP", "zh-CN", "en-US" })
+        {
+            var previous = culture;
+            culture = locale;
+            languageChanged?.Invoke(language, new ShellLanguageChangedEventArgs(previous, locale));
+            Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+            Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+            var pinnedButtons = pins.GetVisualDescendants().OfType<Button>().ToArray();
+            Check(localizer.Culture == locale && pinTile.IsFocused && pinnedButtons.Length == 2 &&
+                pinnedButtons[0].TranslatePoint(default, pins) is { } firstAt &&
+                pinnedButtons[1].TranslatePoint(default, pins) is { } nextAt && firstAt.Y == nextAt.Y &&
+                nextAt.X + pinnedButtons[1].Bounds.Width <= pins.Bounds.Width + 1 &&
+                heading.TextLayout.TextLines.Count == 1 && heading.TextLayout.Width <= heading.Bounds.Width + 1,
+                $"{locale}: Both pins and the complete section heading fit the narrow launcher.");
+            using var narrowFrame = new Avalonia.Media.Imaging.RenderTargetBitmap(new PixelSize(320, 600));
+            narrowFrame.Render(view);
+            narrowFrame.Save(Path.Combine(previewDirectory, $"windows11-pins-{locale}.png"), new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
+        }
+        (host.Width, host.Height) = originalSize;
+        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
         state.PublishDesktop(state.Desktop! with { TaskbarEntries = [pin], Applications = [terminal] });
         Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
         Check(pinTile.IsFocused && vm.PinnedApplications.Count == 1,

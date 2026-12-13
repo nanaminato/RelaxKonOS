@@ -181,14 +181,17 @@ public partial class Windows11ShellView : UserControl
             QuickHeading.IsVisible = e.NewSize.Height >= 300;
             QuickPanel.Padding = new Thickness(e.NewSize.Height < 300 ? 8 : 16);
             var compact = e.NewSize.Height < 470;
-            SearchRow.Margin = compact ? new Thickness(12, 8) : new Thickness(32, 28, 32, 18);
+            var narrow = e.NewSize.Width < 400;
+            SearchRow.Margin = compact ? new Thickness(12, 8) :
+                narrow ? new Thickness(14, 16, 14, 10) : new Thickness(32, 28, 32, 18);
             if (compact && StartFooter.IsKeyboardFocusWithin && LauncherSearch.IsEffectivelyVisible)
                 LauncherSearch.Focus(NavigationMethod.Directional);
             SectionHeading.IsVisible = StartFooter.IsVisible = !compact;
             Grid.SetRow(SectionRow, compact ? 0 : 1);
             Grid.SetColumn(SectionRow, compact ? 1 : 0);
-            SectionRow.Margin = compact ? new Thickness(0, 8, 12, 8) : new Thickness(38, 0, 38, 12);
-            QuickActionsScroll.Margin = AppResults.Margin = compact ? new Thickness(10, 0, 10, 6) : new Thickness(30, 0, 30, 26);
+            SectionRow.Margin = compact ? new Thickness(0, 8, 12, 8) :
+                narrow ? new Thickness(16, 0, 16, 8) : new Thickness(38, 0, 38, 12);
+            QuickActionsScroll.Margin = AppResults.Margin = compact || narrow ? new Thickness(10, 0, 10, 6) : new Thickness(30, 0, 30, 26);
         };
         AddHandler(KeyDownEvent, (_, e) =>
         {
@@ -339,6 +342,14 @@ public partial class Windows11ShellView : UserControl
         else return;
         LauncherSearch.Focus(NavigationMethod.Directional);
         e.Handled = true;
+    }
+
+    private void AppGrid_SizeChanged(object? sender, SizeChangedEventArgs e)
+    {
+        if (sender is not WrapPanel grid || e.NewSize.Width <= 0) return;
+        var width = e.NewSize.Width;
+        var columns = width >= 450 ? 3 : width >= 240 ? 2 : 1;
+        grid.ItemWidth = Math.Floor(width / columns);
     }
 
     private void NavigateQuickSettings(object? sender, KeyEventArgs e)
