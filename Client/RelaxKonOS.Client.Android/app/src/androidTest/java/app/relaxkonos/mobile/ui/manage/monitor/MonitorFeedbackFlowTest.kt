@@ -55,6 +55,7 @@ class MonitorFeedbackFlowTest {
         session.login(ServerConnectionIdentityRules.direct("https://monitor-review.invalid"), "review", "test".toCharArray()) {}
     }
     private lateinit var emitSample: (PerformanceSnapshot) -> Unit
+    private val compact = androidx.compose.runtime.mutableStateOf(false)
     private fun show(live: Boolean = false, wide: Boolean = false, onBack: (() -> Unit)? = null) {
         val app = context.applicationContext as RelaxKonApplication
         val gateway = object : RelaxKonGateway by app.container.gateway {
@@ -88,7 +89,7 @@ class MonitorFeedbackFlowTest {
             val density = LocalDensity.current
             val layoutDensity = if (wide) Density(1f, 1f) else Density(density.density, 1.6f)
             CompositionLocalProvider(LocalDensity provides layoutDensity) {
-                Box(Modifier.safeDrawingPadding().requiredSize(if (wide) 960.dp else 360.dp, 640.dp)) {
+                Box(Modifier.safeDrawingPadding().requiredSize(if (wide && !compact.value) 960.dp else 360.dp, 640.dp)) {
                     if (onBack != null) BackHandler { onBack() }
                     MonitorContent(model, onBack)
                 }
@@ -287,6 +288,37 @@ class MonitorFeedbackFlowTest {
         rule.onNode(hasScrollAction()).performScrollToNode(hasText(device.id))
         tile.assertIsDisplayed()
         rule.runOnIdle { assertNull(model.selected) }
+    }
+
+    @Test fun narrowingWhileFilteringKeepsResultsUntilTheUserChoosesOne() {
+        failed = false
+        show(wide = true)
+        rule.waitUntil(5_000) { model.state.value.phase == PerformancePhase.Snapshot }
+        val memory = text(R.string.home_label_memory)
+        val cpu = text(R.string.home_label_cpu)
+        rule.onNodeWithText(memory).performClick()
+        rule.onNodeWithContentDescription(text(R.string.common_search)).performClick()
+        val field = rule.onNode(hasSetTextAction())
+        field.performTextInput("cpu")
+        rule.runOnIdle { compact.value = true }
+        field.assertIsDisplayed().assertTextContains("cpu")
+        rule.onNodeWithText(memory).assertDoesNotExist()
+        rule.onNodeWithText(cpu).assertIsDisplayed()
+        field.performTextReplacement("missing")
+        rule.runOnIdle { compact.value = false }
+        rule.onNodeWithText(text(R.string.manage_search_empty)).assertIsDisplayed()
+        rule.onNodeWithContentDescription(text(R.string.catalog_clear_search)).performClick()
+        rule.onAllNodesWithText(memory).assertCountEquals(2)
+        rule.runOnIdle { compact.value = true }
+        field.performTextInput("cpu")
+        rule.onNodeWithText(cpu).performClick()
+        field.assertDoesNotExist()
+        val back = rule.onNodeWithContentDescription(text(R.string.common_back))
+        back.performClick()
+        field.assertTextContains("cpu")
+        back.performClick()
+        field.assertDoesNotExist()
+        rule.onNodeWithText(memory).assertIsDisplayed()
     }
 
     @Test fun splitPaneSearchPreviewsMatchesAndRestoresExplicitSelection() {

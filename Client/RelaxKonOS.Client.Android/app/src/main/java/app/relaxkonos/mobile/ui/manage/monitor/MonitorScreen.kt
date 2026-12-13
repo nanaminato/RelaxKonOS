@@ -77,8 +77,11 @@ internal fun MonitorContent(model: MonitorViewModel, onBack: (() -> Unit)?, modi
         }
     }
     var split by remember { mutableStateOf(false) }
-    val showSingleDetail = !split && current != null
     var searching by remember(model.sessionId, state.accessDenied) { mutableStateOf(false) }
+    // A retained split-pane selection is not a request to leave the filtered list.
+    var openedResult by remember(model.sessionId, searching) { mutableStateOf(false) }
+    val singleDetail = current.takeIf { !searching || openedResult }
+    val showSingleDetail = !split && singleDetail != null
     var query by remember(model.sessionId, state.accessDenied) { mutableStateOf(TextFieldValue()) }
     val keyboard = LocalSoftwareKeyboardController.current
     val focus = LocalFocusManager.current
@@ -91,6 +94,7 @@ internal fun MonitorContent(model: MonitorViewModel, onBack: (() -> Unit)?, modi
         } else searching = true
     }
     fun closeSearch() {
+        if (!split) model.select(null)
         focus.clearFocus()
         query = TextFieldValue()
         searching = false
@@ -149,10 +153,17 @@ internal fun MonitorContent(model: MonitorViewModel, onBack: (() -> Unit)?, modi
         if (resources.isEmpty()) { EmptyHint(stringResource(if (state.phase == PerformancePhase.Connecting) R.string.common_loading else R.string.manage_monitor_empty)); return@Column }
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
             val twoPanes = monitorUsesTwoPanes(maxWidth.value, maxHeight.value, LocalDensity.current.fontScale)
-            SideEffect { split = twoPanes }
-            val selected = if (twoPanes) current?.takeIf { it in visible } ?: visible.firstOrNull() else current
+            SideEffect {
+                split = twoPanes
+                if (twoPanes || current == null) openedResult = false
+            }
+            val selected = if (twoPanes) current?.takeIf { it in visible } ?: visible.firstOrNull() else singleDetail
             val detailState = key(model.sessionId, selected?.key) { rememberLazyListState() }
-            val choose: (PerformanceResource) -> Unit = { focus.clearFocus(); model.select(it) }
+            val choose: (PerformanceResource) -> Unit = {
+                focus.clearFocus()
+                openedResult = searching && !twoPanes
+                model.select(it)
+            }
             Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(Spacing.lg)) {
                 if (twoPanes || selected == null) {
                     val listWidth = (280 * LocalDensity.current.fontScale).coerceAtMost(400f).dp
