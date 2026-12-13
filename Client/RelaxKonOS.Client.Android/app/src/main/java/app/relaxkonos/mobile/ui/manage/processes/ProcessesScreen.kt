@@ -142,11 +142,22 @@ internal fun ProcessesContent(
         searchFocus.requestFocus()
         keyboard?.show()
     }
-    val shortcuts = if (active && viewModel.processesAvailable && !viewModel.processesLoading) {
+    val searchToggle = remember { FocusRequester() }
+    fun closeSearch() {
+        keyboard?.hide()
+        searchToggle.requestFocus()
+        showSearch = false
+        resetSearch()
+    }
+    val canSearch = active && viewModel.processesAvailable && !viewModel.processesLoading
+    val canCloseSearch = canSearch && showSearch && !singleDetail
+    BackHandler(enabled = canCloseSearch) { closeSearch() }
+    val shortcuts = if (canSearch) {
         Modifier.searchShortcuts(
             query = if (showSearch) searchText else "",
             focus = { if (showSearch) searchFocus.requestFocus() else showSearch = true },
             clear = ::clearSearch,
+            onEmptyEscape = if (canCloseSearch) ::closeSearch else null,
         )
     } else Modifier
 
@@ -159,7 +170,11 @@ internal fun ProcessesContent(
     ) {
         ScreenHeader(
             title = stringResource(R.string.manage_processes_title),
-            onBack = if (singleDetail) ({ viewModel.selectProcess(null) }) else onBack,
+            onBack = when {
+                singleDetail -> ({ viewModel.selectProcess(null) })
+                canCloseSearch -> ::closeSearch
+                else -> onBack
+            },
         )
 
         ProcessFeedback(viewModel.processMessage, viewModel.killMessage,
@@ -217,13 +232,11 @@ internal fun ProcessesContent(
                 Text(stringResource(if (viewModel.processDescending) R.string.manage_processes_descending else R.string.manage_processes_ascending))
             }
             androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
-            IconButton(onClick = {
-                if (showSearch) {
-                    keyboard?.hide()
-                    resetSearch()
-                }
-                showSearch = !showSearch
-            }, enabled = !viewModel.processesLoading) {
+            IconButton(
+                onClick = { if (showSearch) closeSearch() else showSearch = true },
+                enabled = !viewModel.processesLoading,
+                modifier = Modifier.focusRequester(searchToggle),
+            ) {
                 if (showSearch) {
                     Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.taskmanager_close_filter))
                 } else {

@@ -213,6 +213,36 @@ class ProcessFeedbackFlowTest {
         rule.runOnIdle { assertEquals(listOf(null, "worker", null), queries) }
     }
 
+    @OptIn(ExperimentalTestApi::class)
+    @Test fun backAndEscapeCollapseSearchBeforeLeavingProcesses() {
+        failFirstRead = false
+        var exits = 0
+        show(wide = true, onBack = { exits++ })
+        rule.runOnIdle { model.startProcessObserving() }
+        rule.waitUntil(5_000) { model.processItems.isNotEmpty() }
+        val toggle = rule.onNodeWithContentDescription(text(R.string.manage_processes_filter))
+        val field = rule.onNode(hasSetTextAction())
+        val back = rule.onNodeWithContentDescription(text(R.string.common_back))
+        toggle.performClick()
+        field.assertIsFocused().performKeyInput { pressKey(Key.Escape) }
+        field.assertDoesNotExist()
+        toggle.assertIsFocused().performClick()
+        field.performTextInput("draft")
+        rule.runOnIdle { rule.activity.onBackPressedDispatcher.onBackPressed() }
+        field.assertDoesNotExist()
+        rule.runOnIdle { assertEquals("", model.processFilter); assertEquals(1, reads) }
+        toggle.performClick()
+        field.performTextInput("worker")
+        field.performImeAction()
+        rule.waitUntil(5_000) { reads == 2 && !model.processesLoading }
+        back.performClick()
+        field.assertDoesNotExist()
+        rule.waitUntil(5_000) { reads == 3 && !model.processesLoading }
+        rule.runOnIdle { assertEquals(0, exits); assertEquals(listOf(null, "worker", null), queries) }
+        back.performClick()
+        rule.runOnIdle { assertEquals(1, exits); assertEquals(0, kills) }
+    }
+
     @Test fun closingSearchDropsDraftAndOnlyReloadsAppliedFilters() {
         failFirstRead = false
         show(compact = true)
