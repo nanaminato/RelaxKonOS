@@ -9,7 +9,6 @@ using RelaxKonOS.Server.Identity;
 using RelaxKonOS.Server.Storage;
 using RelaxKonOS.Server.Privileged;
 using RelaxKonOS.Server.HostMode;
-using RelaxKonOS.Server.Registry;
 
 namespace RelaxKonOS.Server.Endpoints;
 
@@ -28,7 +27,6 @@ public static class AuthEndpoints
                 LoginAuthenticationService authentication,
                 IUserRepository users,
                 IWorkspaceRepository wss,
-                IRegistryRepository registry,
                 ISessionRepository sess,
                 IDeviceRepository devs,
                 JwtTokenService jwt,
@@ -38,7 +36,7 @@ public static class AuthEndpoints
             {
                 var login = await authentication.AuthenticateAsync(req.Identifier, req.Password, http.Connection.RemoteIpAddress, ct);
                 return await CompleteLoginAsync(login, req.ClientPlatform, req.DeviceName, req.ClientVersion, http,
-                    authentication, users, wss, registry, sess, devs, jwt, protection, serverMode, ct);
+                    authentication, users, wss, sess, devs, jwt, protection, serverMode, ct);
             })
             .RequireRateLimiting("login")
             .WithTags("Auth");
@@ -127,7 +125,7 @@ public static class AuthEndpoints
         {
             group.MapPost(OwnerDeviceKeyApiRoutes.LocalBootstrap, async (OwnerDeviceBootstrapRequest request, HttpContext http,
                     LoginAuthenticationService authentication, OwnerDeviceKeyService ownerDevices,
-                    IUserRepository users, IWorkspaceRepository workspaces, IRegistryRepository registry, ISessionRepository sessions,
+                    IUserRepository users, IWorkspaceRepository workspaces, ISessionRepository sessions,
                     IDeviceRepository devices, JwtTokenService jwt, LoginProtectionService protection, IServerModeResolver serverMode,
                     CancellationToken ct) =>
                 {
@@ -144,7 +142,7 @@ public static class AuthEndpoints
                     });
                     ownerDevices.RegisterOrReplaceLocalWindowsDevice(login.User.Id, device.Id, request);
                     return await CompleteLoginAsync(login, OwnerClientPlatform(device.Platform), device.Name, device.ClientVersion, http,
-                        authentication, users, workspaces, registry, sessions, devices, jwt, protection, serverMode, ct, device);
+                        authentication, users, workspaces, sessions, devices, jwt, protection, serverMode, ct, device);
                 })
                 .RequireAuthorization("WindowsOwnerDeviceBootstrap")
                 .WithTags("Owner devices");
@@ -171,7 +169,7 @@ public static class AuthEndpoints
 
         group.MapPost(OwnerDeviceKeyApiRoutes.SignIn, async (OwnerDeviceSignInRequest request, HttpContext http,
                 OwnerDeviceKeyService ownerDevices, IUserRepository users, IWorkspaceRepository workspaces,
-                IRegistryRepository registry, ISessionRepository sessions, IDeviceRepository devices, JwtTokenService jwt,
+                ISessionRepository sessions, IDeviceRepository devices, JwtTokenService jwt,
                 LoginProtectionService protection, LoginAuthenticationService authentication, IServerModeResolver serverMode, CanonicalUserResolver canonicalUsers,
                 CancellationToken ct) =>
             {
@@ -181,7 +179,7 @@ public static class AuthEndpoints
                 var login = new AuthenticatedLogin(user, "owner-device-key", 0, user.SecurityVersion, user.Id.ToString("D"),
                     RelaxKonOS.Server.UserExecution.UserExecutionEligibilityRules.Evaluate(canonicalUsers.RequireBinding(user, false), serverMode.Mode));
                 return await CompleteLoginAsync(login, OwnerClientPlatform(device.Platform), device.Name, device.ClientVersion, http,
-                    authentication, users, workspaces, registry, sessions, devices, jwt, protection, serverMode, ct, device);
+                    authentication, users, workspaces, sessions, devices, jwt, protection, serverMode, ct, device);
             })
             .RequireRateLimiting("login")
             .WithTags("Owner devices");
@@ -233,7 +231,7 @@ public static class AuthEndpoints
 
     private static async Task<IResult> CompleteLoginAsync(AuthenticatedLogin login, ClientPlatformKind clientPlatform,
         string deviceName, string clientVersion, HttpContext http, LoginAuthenticationService authentication,
-        IUserRepository users, IWorkspaceRepository wss, IRegistryRepository registry, ISessionRepository sess,
+        IUserRepository users, IWorkspaceRepository wss, ISessionRepository sess,
         IDeviceRepository devs, JwtTokenService jwt, LoginProtectionService protection, IServerModeResolver serverMode,
         CancellationToken ct, Device? existingDevice = null)
     {
@@ -243,7 +241,6 @@ public static class AuthEndpoints
         {
             Id = Guid.NewGuid(), UserId = user.Id, Name = $"{user.Username} Workspace", State = WorkspaceState.Running, CreatedAt = now,
         });
-        WorkspaceConfigurationRegistry.EnsureDefaults(registry, ws, user.Id.ToString("D"));
         var platform = clientPlatform.ToString().ToLowerInvariant();
         var device = existingDevice ?? devs.FindByNameAndPlatform(deviceName, platform) ?? devs.Add(new Device
         {

@@ -37,7 +37,8 @@ public static class WorkspaceEndpoints
         {
             var workspace = FindAuthorizedWorkspace(id, principal, workspaces);
             if (workspace is null) return Results.NotFound();
-            return Results.Ok(ReadTerminalSettings(registry, workspace));
+            try { return Results.Ok(ReadTerminalSettings(registry, workspace)); }
+            catch (InvalidDataException) { return Results.Problem(statusCode: 409, title: "settings.invalid_document"); }
         }).RequireAuthorization().WithTags("Workspace");
 
         app.MapPut(WorkspaceApiRoutes.TerminalSettings, (Guid id, TerminalSettingsDto request, ClaimsPrincipal principal, IWorkspaceRepository workspaces, IRegistryRepository registry) =>
@@ -57,7 +58,9 @@ public static class WorkspaceEndpoints
         app.MapGet(WorkspaceApiRoutes.Preferences, (Guid id, ClaimsPrincipal principal, IWorkspaceRepository workspaces, IWorkspaceSettingsService preferencesService) =>
         {
             var workspace = FindAuthorizedWorkspace(id, principal, workspaces);
-            return workspace is null ? Results.NotFound() : Results.Ok(preferencesService.Read(workspace));
+            if (workspace is null) return Results.NotFound();
+            try { return Results.Ok(preferencesService.Read(workspace)); }
+            catch (InvalidDataException) { return Results.Problem(statusCode: 409, title: "settings.invalid_document"); }
         }).RequireAuthorization().WithTags("Workspace");
 
         app.MapPut(WorkspaceApiRoutes.Preferences, async (Guid id, WorkspacePreferencesDto request, ClaimsPrincipal principal,
@@ -80,12 +83,14 @@ public static class WorkspaceEndpoints
             {
                 case null:
                     return Results.Problem(statusCode: 428, title: "settings.revision_required");
-                case <= 0:
+                case < 0:
                     return Results.Problem(statusCode: 400, title: "settings.invalid_revision");
             }
 
             normalized.Revision = request.Revision;
-            var previousKey = preferencesService.Read(workspace).WallpaperKey;
+            string previousKey;
+            try { previousKey = preferencesService.Read(workspace).WallpaperKey; }
+            catch (InvalidDataException) { return Results.Problem(statusCode: 409, title: "settings.invalid_document"); }
             var saved = preferencesService.Save(workspace, normalized, workspace.UserId.ToString("D"));
             if (saved is null) return Results.Problem(statusCode: 409, title: "settings.revision_conflict");
             // Switching back to a preset must not leave the previously selected private image
@@ -116,8 +121,10 @@ public static class WorkspaceEndpoints
                 return Results.BadRequest(new { message = "No wallpaper image was provided." });
             try
             {
+                WorkspacePreferencesDto currentPreferences;
+                try { currentPreferences = preferencesService.Read(workspace); }
+                catch (InvalidDataException) { return Results.Problem(statusCode: 409, title: "settings.invalid_document"); }
                 var stored = await wallpapers.SaveAsync(id, file, context.RequestAborted);
-                var currentPreferences = preferencesService.Read(workspace);
                 var previousKey = currentPreferences.WallpaperKey;
                 try
                 {
@@ -166,7 +173,9 @@ public static class WorkspaceEndpoints
         app.MapGet(WorkspaceApiRoutes.WindowLayouts, (Guid id, ClaimsPrincipal principal, IWorkspaceRepository workspaces, IRegistryRepository registry) =>
         {
             var workspace = FindAuthorizedWorkspace(id, principal, workspaces);
-            return workspace is null ? Results.NotFound() : Results.Ok(ReadWindowLayouts(registry, workspace));
+            if (workspace is null) return Results.NotFound();
+            try { return Results.Ok(ReadWindowLayouts(registry, workspace)); }
+            catch (InvalidDataException) { return Results.Problem(statusCode: 409, title: "settings.invalid_document"); }
         }).RequireAuthorization().WithTags("Workspace");
 
         app.MapPut(WorkspaceApiRoutes.WindowLayouts, (Guid id, WorkspaceWindowLayoutDto request, ClaimsPrincipal principal, IWorkspaceRepository workspaces, IRegistryRepository registry) =>
@@ -227,10 +236,9 @@ public static class WorkspaceEndpoints
 
     private static TerminalSettingsDto ReadTerminalSettings(IRegistryRepository registry, RelaxKonOS.Server.Domain.Workspace workspace)
     {
-        var value = WorkspaceConfigurationRegistry.Read(registry, workspace, WorkspaceConfigurationRegistry.TerminalPath, TerminalSettingsDto.Default);
+        var value = WorkspaceConfigurationRegistry.Read<TerminalSettingsDto>(registry, workspace, WorkspaceConfigurationRegistry.TerminalPath);
         if (TryNormalize(value, out var normalized)) return normalized;
-        WriteTerminalSettings(registry, workspace, TerminalSettingsDto.Default, "system");
-        return TerminalSettingsDto.Default;
+        throw new InvalidDataException("Invalid workspace settings.");
     }
 
     private static void WriteTerminalSettings(IRegistryRepository registry, RelaxKonOS.Server.Domain.Workspace workspace, TerminalSettingsDto settings, string updatedBy) =>
@@ -238,10 +246,9 @@ public static class WorkspaceEndpoints
 
     private static WorkspaceWindowLayoutDto ReadWindowLayouts(IRegistryRepository registry, RelaxKonOS.Server.Domain.Workspace workspace)
     {
-        var value = WorkspaceConfigurationRegistry.Read(registry, workspace, WorkspaceConfigurationRegistry.WindowManagerPath, WorkspaceWindowLayoutDto.Default);
+        var value = WorkspaceConfigurationRegistry.Read<WorkspaceWindowLayoutDto>(registry, workspace, WorkspaceConfigurationRegistry.WindowManagerPath);
         if (TryNormalize(value, out var normalized)) return normalized;
-        WriteWindowLayouts(registry, workspace, WorkspaceWindowLayoutDto.Default, "system");
-        return WorkspaceWindowLayoutDto.Default;
+        throw new InvalidDataException("Invalid workspace settings.");
     }
 
     private static void WriteWindowLayouts(IRegistryRepository registry, RelaxKonOS.Server.Domain.Workspace workspace, WorkspaceWindowLayoutDto layouts, string updatedBy) =>

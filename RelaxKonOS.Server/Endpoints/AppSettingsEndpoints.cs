@@ -29,11 +29,12 @@ public static partial class AppSettingsEndpoints
             {
                 var workspace = workspaces.FindById(owner.ScopeId);
                 if (workspace?.UserId != owner.UserId) return Results.NotFound();
-                WorkspaceConfigurationRegistry.EnsureDefaults(registry, workspace);
-                var entry = registry.Find(owner.UserId, RegistryScope.Workspace, owner.ScopeId, WorkspaceConfigurationRegistry.ExplorerPath, "(Default)")!;
+                var entry = RegistrySettingsReader.Read(registry, owner.UserId, RegistryScope.Workspace, owner.ScopeId,
+                    WorkspaceConfigurationRegistry.ExplorerPath);
+                if (entry is null) return Results.Problem(statusCode: 409, title: "settings.invalid_document");
                 context.Response.Headers.ETag = ToETag(entry.Revision);
                 return Results.Ok(new AppSettingsDocumentDto(resolvedScope, key, JsonDocument.Parse(entry.ValueJson).RootElement.Clone(),
-                    WorkspaceConfigurationRegistry.ExplorerSchemaVersion, entry.Revision, entry.DesiredUpdatedAt));
+                    WorkspaceConfigurationRegistry.ExplorerSchemaVersion, entry.Revision, entry.Revision == 0 ? null : entry.DesiredUpdatedAt));
             }
             var found = settings.Find(owner.UserId, resolvedScope, owner.ScopeId, appId, key);
             if (found is null)
@@ -65,6 +66,9 @@ public static partial class AppSettingsEndpoints
                 if (request.SchemaVersion != WorkspaceConfigurationRegistry.ExplorerSchemaVersion
                     || !RegistryConfigurationFields.ValidExplorerDocument(JsonNode.Parse(json) as JsonObject)) return Results.BadRequest();
                 if (expectedRevision is null) return Results.Problem(statusCode: 428, title: "settings.revision_required");
+                if (RegistrySettingsReader.Read(registry, owner.UserId, RegistryScope.Workspace, owner.ScopeId,
+                        WorkspaceConfigurationRegistry.ExplorerPath) is null)
+                    return Results.Problem(statusCode: 409, title: "settings.invalid_document");
                 var savedEntry = registry.CompareExchange(new RegistryEntry
                 {
                     UserId = owner.UserId, Scope = RegistryScope.Workspace, ScopeId = owner.ScopeId,

@@ -45,7 +45,7 @@ internal static class RegistryAccessChecks
         var workspaces = new InMemoryWorkspaceRepository();
         var ownWorkspace = workspaces.Add(new Workspace { Id = Guid.NewGuid(), UserId = owner });
         var otherWorkspace = workspaces.Add(new Workspace { Id = Guid.NewGuid(), UserId = other });
-        workspaces.Add(new Workspace { Id = Guid.NewGuid(), UserId = third });
+        var thirdWorkspace = workspaces.Add(new Workspace { Id = Guid.NewGuid(), UserId = third });
         PooledDbContextFactory<RelaxKonOsDbContext>? factory = null;
         if (sqlite)
         {
@@ -70,7 +70,32 @@ internal static class RegistryAccessChecks
         async Task<HttpResponseMessage> Write(string path, string name, JsonElement value, long revision, Guid? target = null, RegistryValueType type = RegistryValueType.String) =>
             await http.PutAsJsonAsync(Values(path, target), new PutRegistryEntryRequest(RegistryScope.Workspace, path, name, type, value, revision), RelaxKonOsJsonOptions.Default);
         void Check(bool ok, string message) { if (!ok) throw new InvalidOperationException(message); }
+        var changes = 0;
+        registry.Changed += _ => Interlocked.Increment(ref changes);
         var cold = registry.List(owner).Count;
+        for (var pass = 0; pass < 2; pass++)
+        {
+            foreach (var definition in RegistrySchema.Definitions)
+            {
+                var fields = definition.Scope == RegistryScope.Device ? await DeviceRead(definition.Path) : await Read(definition.Path);
+                Check(fields.All(x => x.Revision == 0 && x.DesiredUpdatedAt is null), "Unexpected stored default.");
+            }
+        }
+        var documentRoute = AppSettingsApiRoutes.Document.Replace("{appId}", "relaxkonos.explorer").Replace("{scope}", "workspace").Replace("{key}", "view");
+        using var projected = await http.GetAsync(documentRoute);
+        var view = await projected.Content.ReadFromJsonAsync<AppSettingsDocumentDto>(RelaxKonOsJsonOptions.Default);
+        Check(view is { Revision: 0, UpdatedAt: null } && projected.Headers.ETag?.Tag == "\"0\"",
+            "Explorer did not expose a conditional default document.");
+        async Task<string[]> Children(string scope, string path)
+        {
+            var route = RegistryApiRoutes.ForUser(RegistryApiRoutes.Keys, owner) + "?scope=" + scope + "&path=" + Uri.EscapeDataString(path);
+            return (await http.GetFromJsonAsync<RegistryKeyDto[]>(route, RelaxKonOsJsonOptions.Default))!.Select(x => x.Path).ToArray();
+        }
+        Check((await Children("workspace", "Workspace")).Distinct().Count() == 5 &&
+            (await Children("device", "Device")).SequenceEqual(["Device\\Client"]) &&
+            (await Children("device", "Device\\Client")).Distinct().Count() == 3,
+            "Schema keys were missing or duplicated in an empty registry.");
+        Check((await Read("Workspace\\Unknown")).Length == 0, "Unknown keys acquired synthetic values.");
         var initial = await Read(WorkspaceConfigurationRegistry.DesktopPath);
         var first = registry.List(owner).Count;
         await Read(WorkspaceConfigurationRegistry.DesktopPath);
@@ -79,10 +104,22 @@ internal static class RegistryAccessChecks
         var deviceFirst = registry.List(owner).Count;
         await DeviceRead(ClientPresentationPaths.Registry);
         Console.WriteLine($"Registry sqlite={sqlite} cold={cold} workspace={first}/{repeat} device={deviceFirst}/{registry.List(owner).Count}");
+        Check(changes == 0 && cold == 0 && first == 0 && repeat == 0 && deviceFirst == 0 && registry.List(owner).Count == 0,
+            "Reading default settings initialized persisted roots.");
+        Check(initial.All(field => field is { Revision: 0, AppliedRevision: null, Source: RegistryValueSource.Default,
+            DesiredUpdatedAt: null, AppliedAt: null }), "Projected fields reported a stored revision or timestamp.");
         var time = initial.Single(entry => entry.Name == "timeFormat");
         Check(initial.Any(entry => entry.Name == "language") && !initial.Any(entry => entry.Name == "desktopExperience" || entry.Name == "(Default)"), "Desktop settings were not exposed as editable fields.");
-        using (var ownWrite = await Write(time.Path, time.Name, JsonSerializer.SerializeToElement("12h"), time.Revision))
-            Check(ownWrite.IsSuccessStatusCode, "Own configuration unexpectedly requires elevation.");
+        var writes = await Task.WhenAll(
+            Write(time.Path, time.Name, JsonSerializer.SerializeToElement("12h"), time.Revision),
+            Write(time.Path, "language", JsonSerializer.SerializeToElement("ja-JP"), time.Revision));
+        using var firstWrite = writes[0];
+        using var secondWrite = writes[1];
+        Check(writes.Count(x => x.StatusCode == HttpStatusCode.OK) == 1 &&
+            writes.Count(x => x.StatusCode == HttpStatusCode.Conflict) == 1 &&
+            registry.List(owner).Single().Revision == 1, "Concurrent first edits must commit exactly one root.");
+        Check((await Read(time.Path)).All(field => field is { Revision: 1, Source: RegistryValueSource.Stored, DesiredUpdatedAt: not null }),
+            "Committed fields lost their shared revision or audit time.");
         using (var deniedRead = await http.GetAsync(Values(time.Path, other))) Check(deniedRead.StatusCode == HttpStatusCode.Forbidden, "Cross-user read bypassed elevation.");
         using (var deniedWrite = await Write(time.Path, time.Name, JsonSerializer.SerializeToElement("12h"), 1, other)) Check(deniedWrite.StatusCode == HttpStatusCode.Forbidden, "Cross-user write bypassed elevation.");
         Check(registry.List(other).Count == 0, "Rejected cross-user write had side effects.");
@@ -127,7 +164,6 @@ internal static class RegistryAccessChecks
         Check((await http.GetFromJsonAsync<RegistryUserDto[]>(RegistryApiRoutes.Users, RelaxKonOsJsonOptions.Default))!.Length == 3, "Privileged user hive discovery failed.");
         var explorer = (await Read(WorkspaceConfigurationRegistry.ExplorerPath)).Single(entry => entry.Name == "FileListCacheEnabled");
         using (var saved = await Write(explorer.Path, explorer.Name, JsonSerializer.SerializeToElement(true), explorer.Revision, type: RegistryValueType.Boolean)) Check(saved.IsSuccessStatusCode, "Explorer cache option was not registry-editable.");
-        var documentRoute = AppSettingsApiRoutes.Document.Replace("{appId}", "relaxkonos.explorer").Replace("{scope}", "workspace").Replace("{key}", "view");
         var document = (await http.GetFromJsonAsync<AppSettingsDocumentDto>(documentRoute, RelaxKonOsJsonOptions.Default))!;
         Check(document.SchemaVersion == 3 && document.Value.GetProperty("FileListCacheEnabled").GetBoolean(), "Explorer settings API did not read the same canonical registry value.");
         var context = (await http.GetFromJsonAsync<RegistryContextDto>(RegistryApiRoutes.Context, RelaxKonOsJsonOptions.Default))!;
@@ -166,6 +202,18 @@ internal static class RegistryAccessChecks
         var scrollback = (await Read(cursor.Path)).Single(field => field.Name == "scrollbackLines");
         using (var saved = await Write(scrollback.Path, scrollback.Name, JsonSerializer.SerializeToElement(0), scrollback.Revision, type: RegistryValueType.Number)) Check(saved.IsSuccessStatusCode, "Zero scrollback is a valid preference.");
         using (var invalid = await Write(scrollback.Path, scrollback.Name, JsonSerializer.SerializeToElement(1.5), scrollback.Revision, type: RegistryValueType.Number)) Check(invalid.StatusCode == HttpStatusCode.BadRequest, "Scrollback must be an integer.");
+        var damaged = registry.Upsert(new RegistryEntry
+        {
+            UserId = third, Scope = RegistryScope.Workspace, ScopeId = thirdWorkspace.Id,
+            Path = explorer.Path, Name = "(Default)", ValueType = RegistryValueType.Json, ValueJson = "{",
+            DesiredUpdatedAt = DateTimeOffset.UtcNow, DesiredUpdatedBy = "test",
+        });
+        using var invalidRead = await http.GetAsync(Values(explorer.Path, third));
+        using var invalidEdit = await Write(explorer.Path, explorer.Name, JsonSerializer.SerializeToElement(false),
+            damaged.Revision, third, RegistryValueType.Boolean);
+        Check(invalidRead.StatusCode == HttpStatusCode.Conflict && invalidEdit.StatusCode == HttpStatusCode.Conflict &&
+            registry.Find(third, damaged.Scope, thirdWorkspace.Id, damaged.Path, damaged.Name)!.ValueJson == "{",
+            "Damaged roots must not become defaults or be overwritten.");
         await app.StopAsync();
         if (factory is not null && desktopRunner is not null && archive is not null)
         {

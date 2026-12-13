@@ -1,5 +1,7 @@
 # RelaxKonOS 应用私有配置存储
 
+Explorer 的工作空间 `view` 使用注册表受管根。未保存时 GET 返回默认文档、修订 0 和 ETag `"0"`，协议及 SDK 的 UpdatedAt 可空。首次保存使用 `If-Match: "0"`，后续保存使用实际读取的修订。注册表编辑和 Explorer 编辑共用该修订。损坏的受管文档返回 409，调用方不能将错误当成缺失。
+
 `AppSettings` 是 RelaxKonOS 为内置应用和 `.roapp` 外置应用提供的服务端配置存储。它保存应用自己的、小型、版本化 JSON 文档；不替代 Workspace 系统偏好、可查询的业务实体或机密存储。
 
 ## 1. 何时使用

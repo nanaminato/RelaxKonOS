@@ -154,7 +154,7 @@ internal static class SettingsSystemVerification
             await VerifyWorkspaceEnvironmentHttpAsync(http, workspace);
             var route = WorkspaceApiRoutes.Preferences.Replace("{id}", workspace.Id.ToString());
             var initial = await http.GetFromJsonAsync<WorkspacePreferencesDto>(route, RelaxKonOsJsonOptions.Default);
-            Check(initial?.Revision > 0, "HTTP GET must return a preference revision.");
+            Check(initial is { Revision: 0, PersistedRevision: null }, "HTTP GET must project defaults without a durable revision.");
             Check(initial!.WallpaperKey == WorkspacePreferencesDto.DefaultWallpaperKey,
                 "A workspace without a wallpaper preference must use the bundled photograph.");
             using var missing = await http.PutAsJsonAsync(route, initial! with { Revision = null }, RelaxKonOsJsonOptions.Default);
@@ -312,7 +312,8 @@ internal static class SettingsSystemVerification
         var workspace = new Workspace { Id = Guid.NewGuid(), UserId = Guid.NewGuid() };
         var service = new WorkspaceSettingsService(registry);
         var initial = service.Read(workspace);
-        Check(initial.Revision > 0, "Reads must supply the observed revision without opening a window.");
+        Check(initial is { Revision: 0, PersistedRevision: null } && registry.List(workspace.UserId).Count == 0,
+            "Reading default preferences created a registry entry.");
         var changed = service.Save(workspace, WithMode(initial, ThemeKind.Dark), "test")!;
         Check(changed.Revision > initial.Revision, "A successful mutation must advance the revision.");
         Check(service.Save(workspace, initial with { Language = "ja-JP" }, "stale") is null,

@@ -113,13 +113,15 @@ internal static Task VerifyTrackedWorkspaceWallpaperUpdateAsync(string root)
 
     var workspace = new Workspace { Id = workspaceId, UserId = userId, Name = "Preference registry regression test", CreatedAt = DateTimeOffset.UtcNow };
     var registry = new InMemoryRegistryRepository();
-    WorkspaceConfigurationRegistry.EnsureDefaults(registry, workspace, "test");
+    var defaults = WorkspaceConfigurationRegistry.Read<WorkspacePreferencesDto>(registry, workspace, WorkspaceConfigurationRegistry.DesktopPath);
+    TestAssert.Assert(defaults.WallpaperKey == WorkspacePreferencesDto.DefaultWallpaperKey && registry.List(userId).Count == 0,
+        "Reading a missing workspace preference must not initialize registry storage.");
     var customWallpaperKey = WorkspacePreferencesDto.CustomWallpaperPrefix + Guid.NewGuid().ToString("N");
     var preferences = new WorkspacePreferencesDto(
         customWallpaperKey, WorkspacePreferencesDto.TimeFormat24H, "yyyy/M/d", "en-US", "en-US", [originalMapping],
         DesktopExperience: new DesktopExperiencePreferencesDto { Appearance = appearance, SystemStyleId = SystemStyleIds.WindowsLike });
     WorkspaceConfigurationRegistry.Write(registry, workspace, WorkspaceConfigurationRegistry.DesktopPath, preferences, "test");
-    var stored = WorkspaceConfigurationRegistry.Read(registry, workspace, WorkspaceConfigurationRegistry.DesktopPath, WorkspacePreferencesDto.Default);
+    var stored = WorkspaceConfigurationRegistry.Read<WorkspacePreferencesDto>(registry, workspace, WorkspaceConfigurationRegistry.DesktopPath);
     TestAssert.Assert(stored.WallpaperKey == customWallpaperKey, "Wallpaper key was not stored in the registry.");
     TestAssert.Assert(stored.DefaultApps.SequenceEqual([originalMapping]), "Changing the wallpaper modified default-app mappings.");
     TestAssert.Assert(stored.DesktopExperience?.Appearance.CustomPalettes.Single().LightColors?["Accent"] == "#0078D4",

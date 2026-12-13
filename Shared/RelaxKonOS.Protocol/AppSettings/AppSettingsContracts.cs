@@ -30,7 +30,7 @@ public sealed record AppSettingsDocumentDto(
     JsonElement Value,
     int SchemaVersion,
     long Revision,
-    DateTimeOffset UpdatedAt);
+    DateTimeOffset? UpdatedAt);
 
 /// <summary>Replacement value for an application configuration document.</summary>
 public sealed record PutAppSettingsRequest(JsonElement Value, int SchemaVersion = 1);

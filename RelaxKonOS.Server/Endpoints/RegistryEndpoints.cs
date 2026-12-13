@@ -31,10 +31,10 @@ public static partial class RegistryEndpoints
             if (!string.IsNullOrWhiteSpace(scope)) parsed = Enum.Parse<RegistryScope>(scope, true);
             if (parsed is null || string.IsNullOrWhiteSpace(path) || !PathPattern().IsMatch(path) || !TryScopeId(principal, userId, workspaces, parsed.Value, out var scopeId))
                 return Results.BadRequest(new { message = "Scope and a valid key path are required." });
-            EnsureWorkspaceDefaults(parsed.Value, userId, scopeId, workspaces, registry);
             var direct = registry.List(userId, parsed).Where(x => x.ScopeId == scopeId && x.Path == path && RegistryConfigurationFields.Root(x.Scope, x.Path) is null).Select(ToDto);
             var root = RegistryConfigurationFields.Root(parsed.Value, path);
-            var backing = root is null ? null : registry.Find(userId, parsed.Value, scopeId, root, WorkspaceConfigurationRegistry.DefaultValueName);
+            var backing = root is null ? null : RegistrySettingsReader.Read(registry, userId, parsed.Value, scopeId, root);
+            if (root is not null && backing is null) return InvalidSettings();
             return Results.Ok((backing is null ? direct : direct.Concat(RegistryConfigurationFields.Values(backing, path))).Select(value => Describe(http, users, userId, scopeId, value)));
         }).RequireAuthorization().WithTags("Registry");
 
@@ -49,10 +49,11 @@ public static partial class RegistryEndpoints
                 || string.IsNullOrWhiteSpace(path) || !PathPattern().IsMatch(path)
                 || !TryScopeId(principal, userId, workspaces, parsed, out var scopeId))
                 return Results.BadRequest(new { message = "Scope and a valid parent key path are required." });
-            EnsureWorkspaceDefaults(parsed, userId, scopeId, workspaces, registry);
-            var direct = registry.ListChildKeys(userId, parsed, scopeId, path).Select(x => new RegistryKeyDto(x.Scope, x.Path));
+            var direct = registry.ListChildKeys(userId, parsed, scopeId, path).Select(x => new RegistryKeyDto(x.Scope, x.Path))
+                .Concat(RegistrySettingsReader.Children(parsed, path));
             var root = RegistryConfigurationFields.Root(parsed, path);
-            var backing = root is null ? null : registry.Find(userId, parsed, scopeId, root, WorkspaceConfigurationRegistry.DefaultValueName);
+            var backing = root is null ? null : RegistrySettingsReader.Read(registry, userId, parsed, scopeId, root);
+            if (root is not null && backing is null) return InvalidSettings();
             return Results.Ok((backing is null ? direct : direct.Concat(RegistryConfigurationFields.Children(backing, path))).DistinctBy(key => key.Path).Select(key => Describe(http, users, userId, scopeId, key)));
         }).RequireAuthorization().WithTags("Registry");
 
@@ -113,8 +114,8 @@ public static partial class RegistryEndpoints
             var root = RegistryConfigurationFields.Root(request.Scope, request.Path);
             if (root is not null && (request.Path != root || request.Name != WorkspaceConfigurationRegistry.DefaultValueName))
             {
-                EnsureWorkspaceDefaults(request.Scope, userId, scopeId, workspaces, registry);
-                var backing = registry.Find(userId, request.Scope, scopeId, root, WorkspaceConfigurationRegistry.DefaultValueName)!;
+                var backing = RegistrySettingsReader.Read(registry, userId, request.Scope, scopeId, root);
+                if (backing is null) return InvalidSettings();
                 var field = RegistryConfigurationFields.Values(backing, request.Path).SingleOrDefault(value => value.Name == request.Name);
                 if (field is null || field.ValueType != request.ValueType) return Results.BadRequest();
                 var metadata = RegistryConfigurationFields.Describe(field, null, true);
@@ -267,25 +268,14 @@ public static partial class RegistryEndpoints
         return true;
     }
 
-    private static void EnsureWorkspaceDefaults(RegistryScope scope, Guid userId, Guid scopeId, IWorkspaceRepository workspaces, IRegistryRepository registry)
-    {
-        switch (scope)
-        {
-            case RegistryScope.Device:
-                DeviceConfigurationRegistry.EnsureDefaults(registry, userId, scopeId);
-                break;
-            case RegistryScope.Workspace when workspaces.FindById(scopeId) is { UserId: var owner } workspace && owner == userId:
-                WorkspaceConfigurationRegistry.EnsureDefaults(registry, workspace, userId.ToString("D"));
-                break;
-        }
-    }
+    private static IResult InvalidSettings() => Results.Problem(statusCode: 409, title: "settings.invalid_document");
 
     private static RegistryEntryDto ToDto(RelaxKonOS.Server.Domain.RegistryEntry entry)
     {
         using var document = JsonDocument.Parse(entry.ValueJson);
         var schema = RegistrySchema.Find(entry.Scope, entry.Path, entry.Name);
         return new RegistryEntryDto(entry.Scope, entry.Path, entry.Name, entry.ValueType, document.RootElement.Clone(), entry.Revision,
-            entry.State, entry.DesiredUpdatedAt, entry.AppliedAt, schema?.ApplyMode ?? RegistryApplyMode.Immediate, schema?.RestartTarget, entry.LastErrorCode, entry.LastErrorMessage);
+            entry.State, entry.DesiredUpdatedAt, entry.AppliedAt, schema?.ApplyMode ?? RegistryApplyMode.Immediate, schema?.RestartTarget, entry.LastErrorCode, entry.LastErrorMessage) { AppliedRevision = entry.AppliedRevision };
     }
 
     [GeneratedRegex("^[A-Za-z0-9][A-Za-z0-9 ._\\\\-]{0,63}(\\\\[A-Za-z0-9][A-Za-z0-9 ._\\\\-]{0,63}){0,7}$", RegexOptions.CultureInvariant)]

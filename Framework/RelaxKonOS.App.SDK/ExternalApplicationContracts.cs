@@ -171,7 +171,7 @@ public sealed record ExternalAppSettingsDocument(
     JsonElement Value,
     int SchemaVersion,
     long Revision,
-    DateTimeOffset UpdatedAt);
+    DateTimeOffset? UpdatedAt);
 
 /// <summary>Host-mediated desktop appearance operations available to package applications.</summary>
 public interface IDesktopAppearance

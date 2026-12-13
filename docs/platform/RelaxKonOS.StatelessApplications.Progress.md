@@ -1,5 +1,11 @@
 # 内置应用无状态化实施记录
 
+## E0-24 · P1-05 05-2 受管配置只读默认值
+
+Windows E0 对照 16991fb6b。移除登录预填和查询初始化，字段、键树、桌面偏好、Explorer、Terminal、WindowManager、Browser 读取共用受管默认定义。旧数据不做清理。内存和 SQLite 缓存分别运行 Server.Tests --registry-access-only，五个采样点均为 0。两次遍历八个受管根、读取键树、Explorer 默认文档及未知键后，仓储无记录且 Changed 事件为 0。Desktop 两个字段同时携修订 0 首次保存，恰好一个 HTTP 200、一个 409，仅一个根修订为 1。损坏 JSON 的读取与字段编辑返回 409，原文保留。
+
+Server.Tests --settings-only 通过，包含跨用户通知、HTTP 冲突、损坏偏好和 SQLite 重启后持久化修订。桌面 ApplicationLayout --registry-only、WorkspacePreferences.Tests 通过。未直接统计物理刷盘请求，未在真实登录或安装环境复测。提升失效后的迟到结果、持久化故障注入和终端、布局、壁纸的写入协议仍需后续验证或改造。
+
 ## E0-23 · P1-05 05-1 注册表查询基线
 
 在 af5812606 的服务端代码上扩展 Server.Tests --registry-access-only，Windows E0 分别使用内存仓储及带后台缓存服务的临时 SQLite，回环 Kestrel 注入固定主体，所有读取均早于首次显式保存。两套字段、范围、修订冲突和跨用户授权回归均通过。

@@ -28,7 +28,7 @@
 | --- | --- | --- |
 | 用户键、工作空间键、设备键 | DB.RegistryKeys、RegistryEntries，按 UserId、Scope、ScopeId、Path 和值名定位 | 明确不存在的已知设置可显示默认值；自定义键不存在保持不存在；损坏保留原文并报告 |
 | 桌面、终端、窗口布局、Explorer、浏览器偏好 | [工作空间注册表](../../RelaxKonOS.Server/Registry/WorkspaceConfigurationRegistry.cs)的固定 JSON 根，子字段是投影 | 以对应根文档为并发单位。禁止为每个页面再存一份同名状态 |
-| 设备呈现设置 | [DeviceConfigurationRegistry](../../RelaxKonOS.Server/Registry/DeviceConfigurationRegistry.cs)下的终端间距、同步和注册表外观 | 仅当前用户当前设备。设备缺失不能降级到用户或工作空间 |
+| 设备呈现设置 | [RegistrySettingsReader](../../RelaxKonOS.Server/Registry/RegistrySettingsReader.cs)投影的终端间距、同步和注册表外观 | 仅当前用户当前设备。设备缺失不能降级到用户或工作空间 |
 | 应用配置 | [AppSettingsEndpoints](../../RelaxKonOS.Server/Endpoints/AppSettingsEndpoints.cs)通常读 AppSettings，Explorer 的 workspace/view 特例走注册表 | 重置仅处理明确定义的偏好，不能把 Git 内部凭据、连接信息等当成可抛弃设置 |
 | 运行参数与其审计 | [ServerRuntimeSettingsStore](../../RelaxKonOS.Server/Settings/ServerRuntimeSettingsStore.cs)管理 S/server-runtime-settings.json，含 InstanceId 和 Revision | 缺文件时当前构造函数会创建新实例记录。拟将初始化限定在明确的宿主启动边界；普通查看、重置个人设置不生成新实例 |
 | 宿主变更、任务和环境 | [HostSettingsEndpoints](../../RelaxKonOS.Server/Endpoints/HostSettingsEndpoints.cs)、[设置操作日志](../../RelaxKonOS.Server/Settings/SettingsOperationJournal.cs)及原生系统状态 | 只读刷新使用实时来源；个人重置不提交主机计划、不清除 S/settings-operations/operations.db |
