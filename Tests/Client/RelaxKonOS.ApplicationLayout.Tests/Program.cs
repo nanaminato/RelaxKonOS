@@ -484,7 +484,7 @@ foreach (var culture in new[] { "en-US", "zh-CN", "ja-JP" })
     // Applications no longer own an installation panel: the shared, observation-only dependency area
     // is the one component surface they keep, so the compact layout check follows that control.
     using (var dependency = new RelaxKonOS.Client.Apps.ComponentCenter.ComponentDependencySettingsViewModel(
-        "relaxkonos.tunnels", null, null, null!, _ => { }))
+        "relaxkonos.tunnels", null, null, null!, () => 0, _ => { }))
     {
         var dependencyView = new RelaxKonOS.Client.Apps.ComponentCenter.ComponentDependencySettingsView { DataContext = dependency };
         host.Content = dependencyView; Dispatcher.UIThread.RunJobs();

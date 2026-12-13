@@ -334,7 +334,7 @@ internal static class SquidWorkspaceChecks
             "Squid no longer exposes installation or removal; both belong to Component Center.");
         var navigations = new List<string>();
         using (var dependency = new RelaxKonOS.Client.Apps.ComponentCenter.ComponentDependencySettingsViewModel(
-            "relaxkonos.squid", null, null, null!, componentId => navigations.Add(componentId)))
+            "relaxkonos.squid", null, null, null!, () => 0, componentId => navigations.Add(componentId)))
         {
             Check(dependency.Components.Count == 1 && dependency.Components[0].ComponentId == "squid",
                 "Squid settings observes the catalog's squid component dependency.");

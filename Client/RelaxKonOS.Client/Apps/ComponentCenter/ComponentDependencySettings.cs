@@ -41,17 +41,20 @@ public sealed partial class ComponentDependencySettingsViewModel : ObservableObj
     private readonly CancellationTokenSource _lifetime = new();
     private readonly Func<bool> _current;
     private CancellationTokenSource? _reading;
+    private readonly Func<long> _permissionRevision;
+    private long _observedRevision;
     private bool _hasObservation;
     private bool _loading;
     private bool _disposed;
 
     public ComponentDependencySettingsViewModel(string applicationId, IAuthSession? session,
-        IComponentLifecycleClient? lifecycle, IAppPermissionScope permissions, Action<string> navigate)
+        IComponentLifecycleClient? lifecycle, IAppPermissionScope permissions, Func<long> permissionRevision, Action<string> navigate)
     {
         ApplicationId = applicationId;
         this._session = session;
         this._lifecycle = lifecycle;
         this._permissions = permissions;
+        _permissionRevision = permissionRevision;
         var login = session?.CurrentSession;
         var host = session?.ServiceId;
         var user = session?.CurrentUser?.Id;
@@ -112,7 +115,12 @@ public sealed partial class ComponentDependencySettingsViewModel : ObservableObj
     {
         if (_disposed) return false;
         if (!_current() || _lifetime.IsCancellationRequested) { ClearRows(); return false; }
-        if (_permissions.GetStatus(AppPermissions.ServerComponentsRead) == AppPermissionStatus.Granted) return true;
+        if (_permissions.GetStatus(AppPermissions.ServerComponentsRead) == AppPermissionStatus.Granted)
+        {
+            if (_permissionRevision() == _observedRevision) return true;
+            ClearRows();
+            return false;
+        }
         ClearRows(denied: true);
         return false;
     }
@@ -130,6 +138,7 @@ public sealed partial class ComponentDependencySettingsViewModel : ObservableObj
             var permission = _permissions.GetStatus(AppPermissions.ServerComponentsRead);
             if (permission == AppPermissionStatus.Undecided)
                 permission = await _permissions.RequestAsync(AppPermissions.ServerComponentsRead, _lifetime.Token);
+            _observedRevision = _permissionRevision();
             if (!CanPublish()) return;
             if (permission != AppPermissionStatus.Granted) { ClearRows(denied: true); return; }
             using var readingScope = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);

@@ -288,7 +288,7 @@ public sealed class ExternalAppContextFactory
         _session.State == AuthSessionState.Authenticated,
         connection,
         ComponentCatalog.LaunchGate(appId.Value) is null ? null
-            : new ExternalComponentDependencies(appId, fileSession, _componentLifecycle, _permissionRequests, _activations, _windowManager, lifetime),
+            : new ExternalComponentDependencies(appId, fileSession, _componentLifecycle, _permissionRequests, _permissions, _activations, _windowManager, lifetime),
         new ServerFilesCapability(appId, permissions,
             (path, ct) => (sshFiles as IExplorerClient ?? _files).DownloadAsync(path, ct),
             sshEndpoint is not null, sshEndpoint is not null || _session.CurrentServer?.Platform != RelaxKonOS.Protocol.Common.HostPlatformKind.Windows,
@@ -456,7 +456,7 @@ public sealed class ExternalAppContextFactory
         : IExternalAppContext, ISettingsPackageContext, IComponentCenterPackageContext, IExplorerPackageContext, IServerCenterPackageContext;
 
     private sealed class ExternalComponentDependencies(AppId appId, UsageMemoryScope connection,
-        IComponentLifecycleClient? lifecycle, IAppPermissionRequestService permissions,
+        IComponentLifecycleClient? lifecycle, IAppPermissionRequestService permissions, IAppPermissionManager store,
         IAppActivationService activations, IWindowManager windows, CancellationToken lifetime) : IExternalAppComponentDependencies
     {
         public bool OpenManagement(string componentId)
@@ -474,7 +474,8 @@ public sealed class ExternalAppContextFactory
                 return null;
 
             var model = new ComponentDependencySettingsViewModel(appId.Value, connection.Session, lifecycle,
-                new AppPermissionScope(appId, permissions, lifetime), componentId => OpenManagement(componentId));
+                new AppPermissionScope(appId, permissions, lifetime),
+                () => store.GetRevision(appId, CoreAppPermissions.ServerComponentsRead), componentId => OpenManagement(componentId));
             var view = new ComponentDependencySettingsView { DataContext = model };
             view.AttachedToVisualTree += (_, _) => _ = model.RefreshAsync();
             owner.Closed.Register(model.Dispose);

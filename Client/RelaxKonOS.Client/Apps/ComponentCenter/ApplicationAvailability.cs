@@ -1,6 +1,7 @@
 using Microsoft.Extensions.DependencyInjection;
 using RelaxKonOS.AppSDK;
 using RelaxKonOS.Client.Services.Auth;
+using RelaxKonOS.Client.Services.AppPermissions;
 using RelaxKonOS.Core.Applications;
 using RelaxKonOS.Deployment;
 using RelaxKonOS.Protocol.ManagedRuntimes;
@@ -20,6 +21,8 @@ public sealed record ApplicationAvailability(AppId ApplicationId, string? Server
     ComponentAvailabilityKind State, string? ActualHostId = null, Guid? InstallationId = null,
     DeploymentPackageKind? PackageKind = null)
 {
+    internal long PermissionRevision { get; init; }
+
     /// <summary>An installed service being stopped or unhealthy is still a reason to open its business console.</summary>
     public bool CanOpen => State is ComponentAvailabilityKind.Installed or ComponentAvailabilityKind.NotRequired
         // An external copy is usable only where the application itself resolves the executable; the
@@ -74,9 +77,13 @@ public sealed partial class ApplicationAvailabilityService : IApplicationLaunchG
         var key = (server, user.Id, app.Value);
         ApplicationAvailability? cached;
         lock (_cacheLock) cached = _observations.GetValueOrDefault(key);
-        if (cached is { PackageKind: null, ServerIdentity: not null } && !CanRead(app)) return null;
+        if (cached is { PackageKind: null, ServerIdentity: not null }
+            && (!CanRead(app) || cached.PermissionRevision != ReadRevision(app))) return null;
         lock (_cacheLock) return ReferenceEquals(cached, _observations.GetValueOrDefault(key)) ? cached : null;
     }
+
+    private long ReadRevision(AppId app) => _services.GetRequiredService<IAppPermissionManager>()
+        .GetRevision(app, AppPermissions.ServerComponentsRead);
 
     private bool CanRead(AppId app)
     {
@@ -170,6 +177,7 @@ public sealed partial class ApplicationAvailabilityService : IApplicationLaunchG
         EventHandler<AuthSessionStateChangedEventArgs> changed = (_, _) => { if (!Current()) lifetime.Cancel(); };
         _session.StateChanged += changed;
         ApplicationAvailability result;
+        long revision = -1;
         try
         {
             // Reading component state is the only capability this check needs, so it asks for exactly
@@ -184,11 +192,12 @@ public sealed partial class ApplicationAvailabilityService : IApplicationLaunchG
             else
             {
                 // Resolve the typed client after authentication, so it binds this login rather than process startup.
+                revision = ReadRevision(context.AppId);
                 lifetime.CancelAfter(TimeSpan.FromSeconds(15));
                 var lifecycle = _services.GetRequiredService<IComponentLifecycleClient>();
                 var readings = await Task.WhenAll(gate.ComponentIds.Select(componentId =>
                 {
-                    if (!Current() || !Latest() || lifetime.IsCancellationRequested || !CanRead(context.AppId))
+                    if (!Current() || !Latest() || lifetime.IsCancellationRequested || !CanRead(context.AppId) || revision != ReadRevision(context.AppId))
                         return Task.FromResult(new ComponentAvailabilityReading(componentId, ComponentAvailabilityKind.Unknown));
                     return ComponentAvailabilityProbe.ReadAsync(lifecycle, componentId, lifetime.Token);
                 }));
@@ -206,7 +215,12 @@ public sealed partial class ApplicationAvailabilityService : IApplicationLaunchG
             result = new ApplicationAvailability(context.AppId, server, gate.ComponentIds[0], ComponentAvailabilityKind.Unknown);
         }
         finally { _session.StateChanged -= changed; }
-        if (!Current() || !Latest() || result.ServerIdentity is not null && !CanRead(context.AppId)) return null;
+        if (!Current() || !Latest()) return null;
+        if (result.ServerIdentity is not null)
+        {
+            if (revision < 0 || !CanRead(context.AppId) || revision != ReadRevision(context.AppId)) return null;
+            result = result with { PermissionRevision = revision };
+        }
         bool didChange;
         lock (_cacheLock)
         {

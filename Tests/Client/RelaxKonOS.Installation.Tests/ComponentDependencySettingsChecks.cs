@@ -45,6 +45,7 @@ internal static class ComponentDependencySettingsChecks
         });
         var permission = AppPermissionStatus.Granted;
         var permissionPrompts = 0;
+        long revision = 0;
         var permissionUnavailable = false;
         TaskCompletionSource<AppPermissionStatus>? prompt = null;
         var scope = Probe<IAppPermissionScope>((method, _) => method.Name switch
@@ -61,7 +62,7 @@ internal static class ComponentDependencySettingsChecks
             _ => throw new InvalidOperationException("The dependency area never freezes or executes a change: " + method.Name)
         });
 
-        using (var settings = new ComponentDependencySettingsViewModel("relaxkonos.tunnels", session, lifecycle, scope,
+        using (var settings = new ComponentDependencySettingsViewModel("relaxkonos.tunnels", session, lifecycle, scope, () => revision,
             navigations.Add))
         {
             Check(settings.HasComponents && settings.Components.Select(item => item.ComponentId).Order()
@@ -156,6 +157,12 @@ internal static class ComponentDependencySettingsChecks
                 "A component the host cannot provide is reported as not required");
             repository.PlatformUnsupported = false;
             var passiveReads = repository.Reads;
+            revision += 2;
+            settings.CheckVisibleAccess();
+            Check(repository.Reads == passiveReads && settings.Components.All(item => item.State == ComponentAvailabilityKind.Unknown),
+                "A revoke and regrant between timer ticks invalidates visible evidence.");
+            await settings.RefreshAsync();
+            passiveReads = repository.Reads;
             permission = AppPermissionStatus.Undecided;
             settings.CheckVisibleAccess();
             permission = AppPermissionStatus.Granted;
@@ -201,7 +208,7 @@ internal static class ComponentDependencySettingsChecks
             Check(repository.Reads == before, "A stale settings window cannot retarget its reads.");
         }
         Check(changed is null, "Disposal releases the settings login subscription.");
-        using (var settings = new ComponentDependencySettingsViewModel("relaxkonos.tunnels", session, lifecycle, scope, navigations.Add))
+        using (var settings = new ComponentDependencySettingsViewModel("relaxkonos.tunnels", session, lifecycle, scope, () => revision, navigations.Add))
         {
             permission = AppPermissionStatus.Undecided;
             prompt = new();
@@ -217,7 +224,7 @@ internal static class ComponentDependencySettingsChecks
 
         foreach (var switchDevice in new[] { false, true })
         {
-            using var settings = new ComponentDependencySettingsViewModel("relaxkonos.tunnels", session, lifecycle, scope, navigations.Add);
+            using var settings = new ComponentDependencySettingsViewModel("relaxkonos.tunnels", session, lifecycle, scope, () => revision, navigations.Add);
             var before = repository.Reads;
             repository.Pending = new();
             var pending = settings.RefreshAsync();
@@ -232,7 +239,7 @@ internal static class ComponentDependencySettingsChecks
 
         using (var signedOut = new ComponentDependencySettingsViewModel("relaxkonos.tunnels",
             Probe<IAuthSession>((method, _) => method.Name == "get_State" ? AuthSessionState.Unauthenticated : null),
-            null, Probe<IAppPermissionScope>((method, _) => throw new NotSupportedException(method.Name)), _ => { }))
+            null, Probe<IAppPermissionScope>((method, _) => throw new NotSupportedException(method.Name)), () => 0, _ => { }))
         {
             await signedOut.RefreshAsync();
             Check(!signedOut.Notice.IsEmpty && signedOut.Components.All(item => item.State == ComponentAvailabilityKind.Unknown),

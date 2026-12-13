@@ -128,6 +128,9 @@ internal static class ApplicationAvailabilityChecks
         object? Remove(EventHandler<AuthSessionStateChangedEventArgs> handler) { changed -= handler; return null; }
         var permission = AppPermissionStatus.Granted;
         var permissionPrompts = 0;
+        long revision = 0;
+        var store = Probe<RelaxKonOS.Client.Services.AppPermissions.IAppPermissionManager>((method, _) =>
+            method.Name == "GetRevision" ? revision : throw new NotSupportedException(method.Name));
         TaskCompletionSource<AppPermissionStatus>? prompt = null;
         var permissionApi = Probe<IAppPermissionRequestService>((method, _) => method.Name switch
         {
@@ -162,7 +165,7 @@ internal static class ApplicationAvailabilityChecks
         });
         var windows = new RelaxKonOS.WindowManager.WindowManager();
         using var services = new ServiceCollection().AddSingleton<IWindowManager>(windows)
-            .AddSingleton<IComponentLifecycleClient>(lifecycle).AddSingleton(permissionApi).AddSingleton(activation)
+            .AddSingleton<IComponentLifecycleClient>(lifecycle).AddSingleton(permissionApi).AddSingleton(store).AddSingleton(activation)
             .BuildServiceProvider();
         var ui = new AvailabilityUiProbe();
         using var guard = new ApplicationAvailabilityService(session, services, ui);
@@ -262,6 +265,14 @@ internal static class ApplicationAvailabilityChecks
         prompt.SetResult(permission);
         Check(!await waiting && reads == beforeLateGrant && latest is not null && ReferenceEquals(latest, guard.GetCached(app)),
             "A superseded permission prompt neither reads the host nor invalidates the newer result.");
+        revision += 2;
+        Check(guard.GetCached(app) is null, "A regrant cannot revive the previous permission revision.");
+        held = new();
+        var delayedGrant = guard.CheckAsync(context, null);
+        revision += 2;
+        held.SetResult(View("sing-box", RuntimeOwnership.Managed));
+        Check(!await delayedGrant && guard.GetCached(app) is null,
+            "Revocation followed by regrant while reading cannot authorize a late launch.");
         Check(planned == 0, "Availability never freezes or executes a component change");
         VerifyRuntimeGate();
     }
