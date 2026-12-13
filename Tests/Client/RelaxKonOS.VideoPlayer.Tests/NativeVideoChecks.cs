@@ -1,4 +1,10 @@
 using System.Runtime.InteropServices;
+using System.Reflection;
+using Avalonia.Interactivity;
+using RelaxKonOS.Shell;
+using RelaxKonOS.Example.Windows11DesktopShell.Services;
+using RelaxKonOS.Example.Windows11DesktopShell.ViewModels;
+using RelaxKonOS.Example.Windows11DesktopShell.Views;
 using Avalonia;
 using RelaxKonOS.AppSDK;
 using Avalonia.Controls;
@@ -49,7 +55,16 @@ internal static class NativeVideoChecks
         var path = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.y4m");
         var view = new VideoPlayerView();
         var cover = new Border { Background = Brushes.Blue, IsVisible = false };
-        var canvas = new Canvas();
+        var state = new ShellStateStore();
+        state.PublishDesktop(new ShellDesktopState([], [], true, IsWorkspaceDesktop: true, Wallpaper: Brushes.Black));
+        var language = DispatchProxy.Create<ILocalizationSnapshot, VideoShellProxy>();
+        using var labels = new ShellLocalizer(language);
+        using var desktop = new Windows11ShellViewModel(new ShellPresentationContext(state,
+            DispatchProxy.Create<IShellActions, VideoShellProxy>(),
+            DispatchProxy.Create<IShellOverlayService, VideoShellProxy>(),
+            DispatchProxy.Create<IShellSurfaceRegistry, VideoShellProxy>(), language), labels);
+        var shell = new Windows11ShellView { DataContext = desktop };
+        var canvas = shell.WindowHostSurface;
         var manager = new WindowManager();
         if (hosted)
         {
@@ -59,7 +74,7 @@ internal static class NativeVideoChecks
                 Application.Current!.Styles.Add(new Avalonia.Markup.Xaml.Styling.StyleInclude(uri) { Source = uri });
             }
         }
-        Control layers = hosted ? canvas : new Grid { Children = { view, cover } };
+        Control layers = hosted ? shell : new Grid { Children = { view, cover } };
         var window = new Window { Content = layers, Topmost = true, Width = 800, Height = 480,
             WindowStartupLocation = WindowStartupLocation.CenterScreen, Title = "Video frame check" };
         try
@@ -111,7 +126,7 @@ internal static class NativeVideoChecks
                 finally { ReleaseDC(0, dc); }
             }
 
-            async Task CheckFrames(int width, int height)
+            async Task CheckFrames(int width, int height, PixelPoint? probe = null)
             {
                 window.Width = width;
                 window.Height = height;
@@ -124,7 +139,7 @@ internal static class NativeVideoChecks
                 {
                     await Task.Delay(50);
                     if (!model.IsPlaying || !surface.IsEffectivelyVisible || surface.Bounds.Height < 48) continue;
-                    var center = surface.PointToScreen(new Point(surface.Bounds.Width / 2, surface.Bounds.Height / 2));
+                    var center = probe ?? surface.PointToScreen(new Point(surface.Bounds.Width / 2, surface.Bounds.Height / 2));
                     if (Sample(center) is not { } color) continue;
                     samples++;
                     pixel = color;
@@ -168,6 +183,33 @@ internal static class NativeVideoChecks
                 manager.Restore(managed);
                 await CheckFrames(800, 480);
                 Console.WriteLine("PASS window manager minimize and restore");
+                foreach (var buttonName in new[] { "StartButton", "QuickSettingsButton" })
+                {
+                    var button = shell.FindControl<Button>(buttonName)!;
+                    Control flyout = buttonName == "StartButton"
+                        ? shell.FindControl<Grid>("StartLayer")!.Children.OfType<Border>().Single()
+                        : shell.FindControl<Border>("QuickPanel")!;
+                    var probe = surface.PointToScreen(new Point(surface.Bounds.Width * 0.64, surface.Bounds.Height / 2));
+                    await CheckFrames(800, 480, probe);
+                    if (!button.IsEffectivelyVisible || !button.Focus()) throw new Exception(buttonName);
+                    button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    await Task.Delay(350);
+                    if (!flyout.IsEffectivelyVisible || surface.IsEffectivelyVisible || !managed.IsActive ||
+                        !new Rect(flyout.Bounds.Size).Contains(flyout.PointToClient(probe)))
+                        throw new Exception($"Panel did not cover video: {buttonName} {flyout.Bounds}");
+                    for (var i = 0; i < 12; i++)
+                    {
+                        var sample = Sample(probe) ?? throw new Exception("Panel point not visible");
+                        var r = sample & 255;
+                        var g = (sample >> 8) & 255;
+                        if ((r > 180 && g < 70) || (g > 180 && r < 70))
+                            throw new Exception($"Video visible above {buttonName}");
+                        await Task.Delay(70);
+                    }
+                    button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    await CheckFrames(800, 480, probe);
+                    Console.WriteLine($"PASS Windows 11 {buttonName} covers and releases native frames");
+                }
                 cover.Width = 800;
                 cover.Height = 480;
                 cover.ZIndex = int.MaxValue;
@@ -249,4 +291,15 @@ internal static class NativeVideoChecks
     [DllImport("user32.dll")] private static extern nint GetDC(nint window);
     [DllImport("user32.dll")] private static extern int ReleaseDC(nint window, nint dc);
     [DllImport("gdi32.dll")] private static extern uint GetPixel(nint dc, int x, int y);
+}
+
+public class VideoShellProxy : DispatchProxy
+{
+    protected override object? Invoke(MethodInfo? method, object?[]? args) => method?.Name switch
+    {
+        "get_Language" => "en-US",
+        "Get" => args![1],
+        "add_LanguageChanged" or "remove_LanguageChanged" => null,
+        _ => throw new NotSupportedException(method?.Name)
+    };
 }

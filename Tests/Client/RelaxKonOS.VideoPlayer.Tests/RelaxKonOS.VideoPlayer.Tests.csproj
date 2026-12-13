@@ -6,9 +6,14 @@
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
+    <CopyConflictingTransitiveContent>false</CopyConflictingTransitiveContent>
   </PropertyGroup>
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <!-- Both examples ship Localization/*.json. Keep the player translations and use Shell's English defaults. -->
+    <Content Include="../../../examples/VideoPlayer/Localization/*.json"
+             Link="Localization/%(Filename)%(Extension)" CopyToOutputDirectory="IfDifferent" />
+    <ProjectReference Include="../../../examples/Windows11DesktopShell/RelaxKonOS.Example.Windows11DesktopShell.csproj" />
     <ProjectReference Include="../../../examples/VideoPlayer/RelaxKonOS.Example.VideoPlayer.csproj" />
     <PackageReference Include="Avalonia.Headless" />
     <PackageReference Include="Avalonia.Desktop" />
