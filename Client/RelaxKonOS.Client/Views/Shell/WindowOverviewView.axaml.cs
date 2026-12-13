@@ -108,12 +108,14 @@ public partial class WindowOverviewView : UserControl
         if (_observed is not null)
         {
             _observed.Changed -= SelectionChanged;
+            _observed.TitleMatched -= ShowTitleMatch;
             if (_observed.MeasureOverviewGrid == MeasureGrid) _observed.MeasureOverviewGrid = null;
         }
         _observed = coordinator;
         if (_observed is not null)
         {
             _observed.Changed += SelectionChanged;
+            _observed.TitleMatched += ShowTitleMatch;
             _observed.MeasureOverviewGrid = MeasureGrid;
         }
         RevealSelection();
@@ -151,13 +153,18 @@ public partial class WindowOverviewView : UserControl
         base.OnTextInput(e);
         if (e.Handled || !IsFocused || string.IsNullOrEmpty(e.Text) ||
             Coordinator is not { IsOverviewVisible: true } coordinator) return;
-        if (coordinator.FindWindow(e.Text) is { } card &&
+        coordinator.FindWindow(e.Text);
+        e.Handled = true;
+    }
+
+    private void ShowTitleMatch(WindowOverviewCard card)
+    {
+        if (_observed is { } coordinator &&
             PART_Cards.ContainerFromIndex(coordinator.SelectedIndex) is { } container &&
             container.GetVisualDescendants().OfType<TextBlock>().FirstOrDefault(label =>
                 label.Classes.Contains("overview-card-title")) is { } title &&
             (card.MatchedTitle is not null || title.TextLayout.TextLines.Any(line => line.HasCollapsed)))
             card.MatchedTitle = coordinator.RevealMatch(card.Item.Title);
-        e.Handled = true;
     }
 
     private void OnOverviewShown()

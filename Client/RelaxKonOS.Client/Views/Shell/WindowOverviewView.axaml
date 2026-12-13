@@ -205,10 +205,15 @@
             </Grid>
 
             <Border Classes="overview-label" Grid.Row="2" x:Name="OverviewHint">
-                <TextBlock Text="{loc:Loc shell.overview.hint}"
-                           TextAlignment="Center" TextWrapping="Wrap"
-                           FontSize="12"
-                           Foreground="{DynamicResource TextPrimaryBrush}" />
+                <Grid>
+                    <TextBlock Text="{loc:Loc shell.overview.matches}" IsVisible="{Binding HasMultipleMatches}"
+                               TextAlignment="Center" TextWrapping="Wrap" FontSize="12"
+                               Foreground="{DynamicResource TextPrimaryBrush}" />
+                    <TextBlock Text="{loc:Loc shell.overview.hint}" IsVisible="{Binding !HasMultipleMatches}"
+                               TextAlignment="Center" TextWrapping="Wrap"
+                               FontSize="12"
+                               Foreground="{DynamicResource TextPrimaryBrush}" />
+                </Grid>
             </Border>
         </Grid>
     </Border>

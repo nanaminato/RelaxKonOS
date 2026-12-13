@@ -39,6 +39,9 @@ public sealed class WindowTitleSearch
         return partial;
     }
 
+    public bool Matches(string title) =>
+        _query.Length > 0 && title.Contains(_query, StringComparison.CurrentCultureIgnoreCase);
+
     public string RevealMatch(string title)
     {
         var start = title.IndexOf(_query, StringComparison.CurrentCultureIgnoreCase);

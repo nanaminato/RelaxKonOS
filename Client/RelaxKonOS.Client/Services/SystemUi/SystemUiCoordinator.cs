@@ -61,13 +61,46 @@ public sealed class SystemUiCoordinator : ObservableObject, IDisposable
     private bool _disposed;
     private readonly WindowTitleSearch _titleSearch = new();
 
-    internal WindowOverviewCard? FindWindow(string text)
+    internal event Action<WindowOverviewCard>? TitleMatched;
+    public bool HasMultipleMatches => IsOverviewVisible &&
+        Cards.Where(card => _titleSearch.Matches(card.Item.Title)).Skip(1).Any();
+
+    private void ResetSearch()
     {
-        if (!IsOverviewVisible || _windows.IsSystemModalOpen || string.IsNullOrWhiteSpace(text) || text.Any(char.IsControl)) return null;
+        _titleSearch.Reset();
+        if (SelectedIndex >= 0 && SelectedIndex < Cards.Count) Cards[SelectedIndex].MatchedTitle = null;
+        OnPropertyChanged(nameof(HasMultipleMatches));
+    }
+
+    internal void FindWindow(string text)
+    {
+        if (!IsOverviewVisible || _windows.IsSystemModalOpen || string.IsNullOrWhiteSpace(text) || text.Any(char.IsControl)) return;
         var index = _titleSearch.Find(text, Cards, static card => card.Item.Title);
-        if (index < 0) return null;
+        if (index < 0)
+        {
+            ResetSearch();
+            return;
+        }
+        OnPropertyChanged(nameof(HasMultipleMatches));
+        SelectMatch(index);
+    }
+
+    private void SelectMatch(int index)
+    {
         _overview.SelectIndex(index);
-        return Cards[index];
+        TitleMatched?.Invoke(Cards[index]);
+    }
+
+    private void CycleMatch(int direction)
+    {
+        if (_windows.IsSystemModalOpen || !HasMultipleMatches) return;
+        for (var step = 1; step < Cards.Count; step++)
+        {
+            var index = (SelectedIndex + direction * step + Cards.Count) % Cards.Count;
+            if (!_titleSearch.Matches(Cards[index].Item.Title)) continue;
+            SelectMatch(index);
+            return;
+        }
     }
 
     internal string RevealMatch(string title) => _titleSearch.RevealMatch(title);
@@ -206,9 +239,12 @@ public sealed class SystemUiCoordinator : ObservableObject, IDisposable
         if (_overview.IsOverviewVisible)
         {
             if (key is Key.Home or Key.End or Key.PageUp or Key.PageDown or Key.Left or Key.Right or Key.Up or Key.Down or Key.Tab or Key.Delete)
-                _titleSearch.Reset();
+                ResetSearch();
             switch (key)
             {
+                case Key.F3 when modifiers is KeyModifiers.None or KeyModifiers.Shift:
+                    CycleMatch(modifiers == KeyModifiers.Shift ? -1 : 1);
+                    return true;
                 case Key.Escape:
                     HideOverview();
                     return true;
@@ -331,6 +367,7 @@ public sealed class SystemUiCoordinator : ObservableObject, IDisposable
         OnPropertyChanged(nameof(IsOverviewVisible));
         OnPropertyChanged(nameof(SelectedIndex));
         OnPropertyChanged(nameof(HasWindows));
+        OnPropertyChanged(nameof(HasMultipleMatches));
         Changed?.Invoke(this, EventArgs.Empty);
     }
 

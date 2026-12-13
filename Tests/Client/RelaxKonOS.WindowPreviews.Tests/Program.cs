@@ -520,8 +520,28 @@ static void CheckOverviewKeyboard(string recipe, bool scaled = false)
             matchTop >= -1 && matchTop + match.Bounds.Height <= scroll.Bounds.Height + 1 &&
             windows.ActiveWindow == activeBeforeSearch && editor.Text == "draft",
             "Typing a hidden title suffix reveals the card without activating it or editing the draft.");
+        Check(!systemUi.HasMultipleMatches, "Single results keep the standard overview hint.");
+        var otherCard = systemUi.Cards[1];
+        var otherWindow = windows.Windows.Single(item => item.Info.Id == otherCard.WindowId);
+        var originalTitle = otherWindow.Title;
+        otherWindow.Title = new string('Z', 100) + "月报 2";
+        Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+        Check(systemUi.HasMultipleMatches && hint.GetVisualDescendants().OfType<TextBlock>()
+            .Single(t => t.IsVisible).Text!.Contains("Shift+F3"), "A renamed match exposes title navigation.");
+        Check(systemUi.HandleKey(Key.F3, KeyModifiers.None), "F3 is consumed by the overview.");
+        Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+        Check(controller.SelectedWindowId == otherCard.WindowId && otherCard.DisplayTitle == "…月报 2" &&
+            titleTarget.DisplayTitle == targetWindow.Title, "F3 wraps and reveals the other hidden suffix.");
+        systemUi.HandleKey(Key.F3, KeyModifiers.Shift);
+        Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+        Check(controller.SelectedWindowId == titleTarget.WindowId && titleTarget.DisplayTitle == "…月报" &&
+            windows.ActiveWindow == activeBeforeSearch && editor.Text == "draft", "Shift+F3 returns without activation.");
+        otherWindow.Title = originalTitle;
+        Dispatcher.UIThread.RunJobs();
+        Check(!systemUi.HasMultipleMatches, "Renaming away removes the match navigation hint.");
         window.KeyTextInput("missing");
-        Check(controller.SelectedWindowId == titleTarget.WindowId, "Unmatched input preserves the overview selection.");
+        Check(controller.SelectedWindowId == titleTarget.WindowId && titleTarget.DisplayTitle == targetWindow.Title,
+            "Unmatched input preserves the overview selection and removes the old suffix.");
         systemUi.HandleKey(Key.Home, KeyModifiers.None);
         Check(titleTarget.DisplayTitle == targetWindow.Title, "Moving away restores the complete card title.");
         targetWindow.Title = "Q4 月报";
