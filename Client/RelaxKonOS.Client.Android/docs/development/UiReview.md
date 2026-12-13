@@ -88,6 +88,8 @@ emulator-5580 的 `FilesNavigationTest` 和 `UploadNotificationTest` 共 10 项�
 
 ## 性能监控权限变化
 
+`emulator-5580` 上 `MonitorFeedbackFlowTest` 9 项通过。单栏和双栏分别验证标题栏及 Android 返回分发器，单栏从第 16 个卷返回列表后再返回外层，双栏选中内存后直接触发外层回调。模拟快照中无静态名称的卷显示挂载标识，移除后返回列表，再接入不自动打开。测试使用模拟工作区回调及数据源。
+
 `emulator-5580` 上 `MonitorFeedbackFlowTest` 8 项通过。360 × 640 dp、1.6 倍字体、18 个模拟卷，打开第 16 个卷并返回后坐标差不超过 2 px，重新登录回到顶部。测试内设置密度 1 和 960 × 640 dp 验证双栏，滚动 CPU 详情至标题移出后切换内存，内存标题可见。未更改设备分辨率。
 
 `PerformanceObserverTest` 14 项和 `emulator-5580` 上 `MonitorFeedbackFlowTest` 6 项通过。模拟实时连接在 40% 后收到序号更大、时间早一秒的 91%，页面保留 40%，下一条有效的 60% 正常显示，历史只保留序号 1、2、4。单元测试覆盖跨时区比较、异常回填、有效补点及重连重建基准。未连接真实服务器。

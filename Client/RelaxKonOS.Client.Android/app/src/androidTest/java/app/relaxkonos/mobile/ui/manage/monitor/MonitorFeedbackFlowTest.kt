@@ -5,6 +5,7 @@ import android.text.format.Formatter
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.graphics.toArgb
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.safeDrawingPadding
@@ -53,7 +54,7 @@ class MonitorFeedbackFlowTest {
         session.login(ServerConnectionIdentityRules.direct("https://monitor-review.invalid"), "review", "test".toCharArray()) {}
     }
     private lateinit var emitSample: (PerformanceSnapshot) -> Unit
-    private fun show(live: Boolean = false, wide: Boolean = false) {
+    private fun show(live: Boolean = false, wide: Boolean = false, onBack: (() -> Unit)? = null) {
         val app = context.applicationContext as RelaxKonApplication
         val gateway = object : RelaxKonGateway by app.container.gateway {
             override suspend fun login(serverUrl: String, identifier: String, password: CharArray) = ApiResult.Success(
@@ -87,7 +88,8 @@ class MonitorFeedbackFlowTest {
             val layoutDensity = if (wide) Density(1f, 1f) else Density(density.density, 1.6f)
             CompositionLocalProvider(LocalDensity provides layoutDensity) {
                 Box(Modifier.safeDrawingPadding().requiredSize(if (wide) 960.dp else 360.dp, 640.dp)) {
-                    MonitorContent(model, null)
+                    if (onBack != null) BackHandler { onBack() }
+                    MonitorContent(model, onBack)
                 }
             }
         } }
@@ -200,7 +202,8 @@ class MonitorFeedbackFlowTest {
 
     @Test fun splitPaneOpensEachResourceAtTheTop() {
         failed = false
-        show(wide = true)
+        var exits = 0
+        show(wide = true, onBack = { exits++ })
         rule.waitUntil(5_000) { model.state.value.phase == PerformancePhase.Snapshot }
         val cpu = text(R.string.home_label_cpu)
         val memory = text(R.string.home_label_memory)
@@ -211,12 +214,43 @@ class MonitorFeedbackFlowTest {
         rule.onNodeWithText(memory).performClick()
         rule.runOnIdle { assertEquals(PerformanceKind.Memory, model.selected?.kind) }
         rule.onAllNodesWithText(memory).assertCountEquals(2)[1].assertIsDisplayed()
+        rule.onNodeWithContentDescription(text(R.string.common_back)).performClick()
+        rule.runOnIdle {
+            assertEquals(1, exits)
+            assertEquals(PerformanceKind.Memory, model.selected?.kind)
+            rule.activity.onBackPressedDispatcher.onBackPressed()
+            assertEquals(2, exits)
+            assertEquals(PerformanceKind.Memory, model.selected?.kind)
+        }
+    }
+
+    @Test fun removingAnUnnamedResourceReturnsToTheListWithoutReopeningIt() {
+        failed = false
+        val device = FilesystemUsage("/mnt/archive", 1024, 512, 512, 50.0)
+        sample = sample.copy(filesystems = listOf(device))
+        show(live = true)
+        rule.waitUntil(5_000) { model.state.value.snapshot != null }
+        val tile = rule.onNodeWithText(device.id)
+        rule.onNode(hasScrollAction()).performScrollToNode(hasText(device.id))
+        tile.performClick()
+        rule.runOnIdle {
+            assertEquals(device.id, model.selected?.id)
+            emitSample(sample.copy(sequence = 2, timestamp = "2026-10-01T00:00:02Z", filesystems = emptyList()))
+        }
+        rule.waitUntil(5_000) { model.state.value.snapshot?.sequence == 2L && model.selected == null }
+        rule.onNodeWithContentDescription(text(R.string.common_back)).assertDoesNotExist()
+        rule.runOnIdle { emitSample(sample.copy(sequence = 3, timestamp = "2026-10-01T00:00:03Z")) }
+        rule.waitUntil(5_000) { model.state.value.snapshot?.sequence == 3L }
+        rule.onNode(hasScrollAction()).performScrollToNode(hasText(device.id))
+        tile.assertIsDisplayed()
+        rule.runOnIdle { assertNull(model.selected) }
     }
 
     @Test fun returningFromDetailsKeepsTheScrolledResourceUntilLoginChanges() {
         failed = false
         info = info.copy(filesystems = (1..18).map { FilesystemInfo("fs$it", "Volume $it", "/data/$it") })
-        show()
+        var exits = 0
+        show(onBack = { exits++ })
         rule.waitUntil(5_000) { model.state.value.phase == PerformancePhase.Snapshot }
         val volume = rule.onNodeWithText("Volume 16")
         rule.onNode(hasScrollAction()).performScrollToNode(hasText("Volume 16"))
@@ -227,7 +261,16 @@ class MonitorFeedbackFlowTest {
         rule.onNodeWithContentDescription(text(R.string.common_back)).performClick()
         volume.assertIsDisplayed()
         assertEquals(before, volume.fetchSemanticsNode().boundsInRoot.top, 2f)
-        rule.runOnIdle { login() }
+        volume.performClick()
+        rule.runOnIdle { rule.activity.onBackPressedDispatcher.onBackPressed() }
+        volume.assertIsDisplayed()
+        rule.runOnIdle {
+            assertEquals(0, exits)
+            assertNull(model.selected)
+            rule.activity.onBackPressedDispatcher.onBackPressed()
+            assertEquals(1, exits)
+            login()
+        }
         rule.waitUntil(5_000) { model.state.value.phase == PerformancePhase.Snapshot && reads >= 2 }
         rule.onNodeWithText(text(R.string.home_label_cpu)).assertIsDisplayed()
         volume.assertDoesNotExist()

@@ -59,13 +59,21 @@ fun MonitorScreen(onBack: (() -> Unit)?, modifier: Modifier = Modifier, active: 
 @Composable
 internal fun MonitorContent(model: MonitorViewModel, onBack: (() -> Unit)?, modifier: Modifier = Modifier, active: Boolean = true) {
     val state by model.state.collectAsStateWithLifecycle()
-    LaunchedEffect(state.accessDenied) { if (state.accessDenied) model.select(null) }
     val resources = remember(state.info, state.snapshot) { performanceResources(state.info, state.snapshot) }
+    val current = model.selected?.let { selection -> resources.firstOrNull { it.key == selection.key } }
+    LaunchedEffect(state.accessDenied, state.snapshot != null, model.selected?.key, current?.key) {
+        if (state.accessDenied || (state.snapshot != null && current == null && model.selected != null)) {
+            model.select(null)
+        }
+    }
+    var split by remember { mutableStateOf(false) }
+    val showSingleDetail = !split && current != null
+    BackHandler(enabled = active && showSingleDetail) { model.select(null) }
     val listState = key(model.sessionId, state.accessDenied) { rememberLazyListState() }
     val detailState = key(model.sessionId, model.selected?.key) { rememberLazyListState() }
     Column(modifier.fillMaxSize().padding(Spacing.lg), verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
         ScreenHeader(title = stringResource(R.string.manage_monitor_title),
-            onBack = if (model.selected != null) ({ model.select(null) }) else onBack)
+            onBack = if (showSingleDetail) ({ model.select(null) }) else onBack)
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 StatusChip(stringResource(when (state.phase) {
@@ -92,10 +100,10 @@ internal fun MonitorContent(model: MonitorViewModel, onBack: (() -> Unit)?, modi
         }
         if (resources.isEmpty()) { EmptyHint(stringResource(if (state.phase == PerformancePhase.Connecting) R.string.common_loading else R.string.manage_monitor_empty)); return@Column }
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-            val split = monitorUsesTwoPanes(maxWidth.value, maxHeight.value, LocalDensity.current.fontScale)
-            BackHandler(enabled = active && !split && model.selected != null) { model.select(null) }
-            val selected = model.selected?.let { key -> resources.firstOrNull { it.key == key.key } } ?: if (split) resources.firstOrNull() else null
-            if (split) {
+            val twoPanes = monitorUsesTwoPanes(maxWidth.value, maxHeight.value, LocalDensity.current.fontScale)
+            SideEffect { split = twoPanes }
+            val selected = current ?: if (twoPanes) resources.firstOrNull() else null
+            if (twoPanes) {
                 Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(Spacing.lg)) {
                     ResourceList(resources, selected, state, model::select, listState, Modifier.width((280 * LocalDensity.current.fontScale).coerceAtMost(400f).dp))
                     selected?.let { PerformanceDetails(it, state, detailState, Modifier.weight(1f)) }
@@ -107,7 +115,13 @@ internal fun MonitorContent(model: MonitorViewModel, onBack: (() -> Unit)?, modi
 }
 
 @Composable
-private fun resourceTitle(resource: PerformanceResource): String = resource.name ?: stringResource(when (resource.kind) {
+private fun resourceTitle(resource: PerformanceResource): String = when (resource.kind) {
+    PerformanceKind.Cpu, PerformanceKind.Memory -> resourceKindLabel(resource)
+    else -> resource.name?.takeIf { it.isNotBlank() } ?: resource.id
+}
+
+@Composable
+private fun resourceKindLabel(resource: PerformanceResource): String = stringResource(when (resource.kind) {
     PerformanceKind.Cpu -> R.string.home_label_cpu
     PerformanceKind.Memory -> R.string.home_label_memory
     PerformanceKind.Filesystem -> R.string.monitor_filesystem
@@ -131,13 +145,10 @@ private fun ResourceList(resources: List<PerformanceResource>, selected: Perform
                         })
                         Column(Modifier.weight(1f)) {
                             Text(resourceTitle(resource), style = MaterialTheme.typography.titleMedium)
-                            if (resource.name != null) Text(stringResource(when (resource.kind) {
-                                PerformanceKind.Cpu -> R.string.home_label_cpu
-                                PerformanceKind.Memory -> R.string.home_label_memory
-                                PerformanceKind.Filesystem -> R.string.monitor_filesystem
-                                PerformanceKind.Disk -> R.string.monitor_disk
-                                PerformanceKind.Network -> R.string.monitor_network
-                            }), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            if (resource.kind != PerformanceKind.Cpu && resource.kind != PerformanceKind.Memory) {
+                                Text(resourceKindLabel(resource), style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
                         }
                         DesktopIcon(DesktopIcons.disclosure, size = 18.dp)
                     }
