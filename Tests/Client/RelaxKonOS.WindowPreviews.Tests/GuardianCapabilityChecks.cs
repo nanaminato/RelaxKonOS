@@ -124,7 +124,67 @@ internal static class GuardianCapabilityChecks
         }
         finally { host.Close(); settings.Language = previousLanguage; }
         VerifyEditor(language, settings, guardian);
+        VerifyLogs(language, guardian);
         Console.WriteLine("Guardian application workspace and editor checks passed.");
+    }
+
+    private static void VerifyLogs(ISystemLanguage language, IServerGuardian guardian)
+    {
+        var service = (GuardianCapabilityClient)(object)guardian;
+        string Label(string key) => ProcessGuardianLocalization.Resolve(language, key);
+        var model = new GuardianLogWindowViewModel(guardian, new("job", "Job", "Running", "Running", 1, 0), Label);
+        var view = new ProcessGuardianViews(Label).CreateLogs(model, () => { });
+        var host = new Window { Width = 360, Height = 340, Content = view };
+        host.Show();
+        var pause = view.GetLogicalDescendants().OfType<Button>().Single(b => b.Name == "PauseLogs");
+        var filter = view.GetLogicalDescendants().OfType<TextBox>().Single();
+        void ClickPause() => pause.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        async IAsyncEnumerable<IReadOnlyList<GuardianLogEntryDto>> Snapshots()
+        {
+            await Task.CompletedTask;
+            var time = DateTimeOffset.UtcNow;
+            yield return [new(time, "stdout", "first"), new(time, "stderr", "Error 1")];
+            ClickPause();
+            yield return [new(time, "stderr", "Error 2")];
+            yield return [new(time, "stderr", "Error 3 " + new string('x', 120)), new(time, "stdout", "last")];
+        }
+        try
+        {
+            service.Snapshots = Snapshots();
+            model.StartAsync().GetAwaiter().GetResult();
+            Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+            if (!model.Paused || !pause.IsEnabled || model.Lines.Count != 2 || !model.Lines[0].EndsWith("first"))
+                throw new InvalidOperationException("Paused log display moved.");
+            filter.Text = " ERROR ";
+            Dispatcher.UIThread.RunJobs();
+            if (!model.Lines.Single().EndsWith("Error 1")) throw new InvalidOperationException("Paused filtering lost the snapshot.");
+            ClickPause();
+            Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+            var line = view.GetVisualDescendants().OfType<SelectableTextBlock>().Single(t => t.Text == model.Lines.Single());
+            if (model.Paused || pause.IsEnabled || !model.Lines.Single().Contains("Error 3") || line.TextLayout.TextLines.Count < 2 ||
+                line.Bounds.Width > host.Width) throw new InvalidOperationException("Latest matching log did not wrap.");
+            using var preview = host.CaptureRenderedFrame() ?? throw new InvalidOperationException("Missing log preview.");
+            preview.Save(Path.Combine(System.AppContext.BaseDirectory, "preview-qa", "guardian-logs.png"),
+                new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
+            view.GetLogicalDescendants().OfType<Button>().Single(b => Equals(b.Content, Label("process_guardian.logs_timeline"))).Focus();
+            host.KeyPress(Key.F, RawInputModifiers.Control, PhysicalKey.F, null);
+            host.KeyRelease(Key.F, RawInputModifiers.Control, PhysicalKey.F, null);
+            if (!filter.IsFocused || filter.SelectedText != " ERROR ") throw new InvalidOperationException("Cannot replace a log filter.");
+            host.KeyTextInput("missing");
+            Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+            if (!model.NoMatches || model.Lines.Count != 0) throw new InvalidOperationException("Missing log filter empty state.");
+            host.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+            host.KeyRelease(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+            Dispatcher.UIThread.RunJobs();
+            if (!filter.IsFocused || model.NoMatches || !model.Lines.Last().EndsWith("last"))
+                throw new InvalidOperationException("Escape did not restore the latest logs.");
+        }
+        finally
+        {
+            host.Close();
+            service.Snapshots = null;
+            model.DisposeAsync().AsTask().GetAwaiter().GetResult();
+        }
     }
 
     private static void VerifyEditor(ISystemLanguage language, ShellSettings settings, IServerGuardian guardian)
@@ -358,6 +418,7 @@ internal static class GuardianCapabilityChecks
 
 public class GuardianCapabilityClient : DispatchProxy
 {
+    public IAsyncEnumerable<IReadOnlyList<GuardianLogEntryDto>>? Snapshots { get; set; }
     public int Reads { get; private set; }
     public int Writes { get; private set; }
     public string? DeletedId { get; private set; }
@@ -391,7 +452,7 @@ public class GuardianCapabilityClient : DispatchProxy
                 var reason = LongFailure ? new string('x', 800) : "rejected";
                 return Task.FromResult(new GuardianAgentResponse(!RejectSave, RejectSave ? reason : string.Empty));
             case nameof(IServerGuardian.WatchLogsAsync):
-                return WatchAsync((CancellationToken)args![1]!);
+                return Snapshots ?? WatchAsync((CancellationToken)args![1]!);
             default:
                 throw new NotSupportedException(method?.Name);
         }

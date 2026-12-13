@@ -15,7 +15,47 @@ public sealed class GuardianLogWindowViewModel(
     private string _statusKey = "guardian.logs.connecting";
     private string? _error;
 
+    private string[] _latest = [];
+    private string[] _displayed = [];
+    private string _query = string.Empty;
+    public bool Paused { get; private set; }
+    public bool CanTogglePause => Paused || _statusKey == "guardian.logs.live";
     public ObservableCollection<string> Lines { get; } = [];
+    public bool NoMatches => _query.Length > 0 && Lines.Count == 0 && _displayed.Length > 0;
+
+    public void Filter(string? query)
+    {
+        _query = query?.Trim() ?? string.Empty;
+        UpdateLines();
+    }
+
+    public void TogglePause()
+    {
+        if (!CanTogglePause) return;
+        Paused = !Paused;
+        if (!Paused)
+        {
+            _displayed = _latest;
+            UpdateLines();
+        }
+        OnPropertyChanged(nameof(Paused));
+        OnPropertyChanged(nameof(CanTogglePause));
+    }
+
+    private void UpdateLines()
+    {
+        var index = 0;
+        foreach (var line in _displayed)
+        {
+            if (!line.Contains(_query, StringComparison.OrdinalIgnoreCase)) continue;
+            if (index == Lines.Count) Lines.Add(line);
+            else if (Lines[index] != line) Lines[index] = line;
+            index++;
+        }
+        while (Lines.Count > index) Lines.RemoveAt(Lines.Count - 1);
+        OnPropertyChanged(nameof(NoMatches));
+    }
+
     public string Title => string.Format(CultureInfo.CurrentCulture, localize("guardian.logs.title"), workload.Name);
     public string StatusText => _error is null ? localize(_statusKey)
         : string.Format(CultureInfo.CurrentCulture, localize(_statusKey), _error);
@@ -32,9 +72,12 @@ public sealed class GuardianLogWindowViewModel(
             await foreach (var snapshot in guardian.WatchLogsAsync(workload.Id, cancellationToken))
             {
                 if (cancellationToken.IsCancellationRequested) return;
-                Lines.Clear();
-                foreach (var log in snapshot)
-                    Lines.Add($"{log.Timestamp.LocalDateTime:G} [{log.Stream}] {log.Message}");
+                _latest = snapshot.Select(log => $"{log.Timestamp.LocalDateTime:G} [{log.Stream}] {log.Message}").ToArray();
+                if (!Paused)
+                {
+                    _displayed = _latest;
+                    UpdateLines();
+                }
                 SetStatus("guardian.logs.live");
             }
             SetStatus("guardian.logs.disconnected");
@@ -51,9 +94,11 @@ public sealed class GuardianLogWindowViewModel(
 
     private void SetStatus(string key, string? error = null)
     {
+        if (_statusKey == key && _error == error) return;
         _statusKey = key;
         _error = error;
         OnPropertyChanged(nameof(StatusText));
+        OnPropertyChanged(nameof(CanTogglePause));
     }
 
     public async ValueTask DisposeAsync()

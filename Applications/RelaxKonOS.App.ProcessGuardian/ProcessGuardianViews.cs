@@ -264,16 +264,78 @@ public sealed class ProcessGuardianViews(Func<string, string> localize)
         var status = new TextBlock { Margin = new Avalonia.Thickness(0, 0, 0, 8), [!TextBlock.ForegroundProperty] = new DynamicResourceExtension("TextSecondaryBrush") };
         status.Bind(TextBlock.TextProperty, new Avalonia.Data.Binding(nameof(vm.StatusText)));
         DockPanel.SetDock(status, Dock.Top); root.Children.Add(status);
-        if (openTimeline is not null)
+        status.TextWrapping = TextWrapping.Wrap;
+        var toolbar = new WrapPanel { ItemSpacing = 8, LineSpacing = 4, Margin = new Thickness(0, 0, 0, 8) };
+        var pause = new Button { Name = "PauseLogs" };
+        pause.Bind(InputElement.IsEnabledProperty, new Avalonia.Data.Binding(nameof(vm.CanTogglePause)));
+        pause.Click += (_, _) => vm.TogglePause();
+        toolbar.Children.Add(pause);
+        var timeline = new Button { IsVisible = openTimeline != null };
+        timeline.Click += (_, _) => openTimeline?.Invoke();
+        toolbar.Children.Add(timeline);
+        DockPanel.SetDock(toolbar, Dock.Top);
+        root.Children.Add(toolbar);
+
+        var filter = new TextBox { Name = "LogFilter", MinWidth = 0 };
+        var clear = new Button { Content = "×", IsVisible = false, Width = 36, Padding = default };
+        var search = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 4, Margin = new Thickness(0, 0, 0, 8) };
+        Grid.SetColumn(clear, 1);
+        search.Children.Add(filter);
+        search.Children.Add(clear);
+        DockPanel.SetDock(search, Dock.Top);
+        root.Children.Add(search);
+
+        var empty = new TextBlock { Name = "NoLogMatches", TextWrapping = TextWrapping.Wrap };
+        empty.Bind(Control.IsVisibleProperty, new Avalonia.Data.Binding(nameof(vm.NoMatches)));
+        var logs = new ListBox
         {
-            var timeline = new Button { Content = localize("process_guardian.logs_timeline"), Margin = new Avalonia.Thickness(0, 0, 0, 8) };
-            timeline.Click += (_, _) => openTimeline();
-            DockPanel.SetDock(timeline, Dock.Top);
-            root.Children.Add(timeline);
+            ItemsSource = vm.Lines,
+            ItemTemplate = new FuncDataTemplate<string>((line, _) => new SelectableTextBlock
+            {
+                Text = line, TextWrapping = TextWrapping.Wrap
+            })
+        };
+        ScrollViewer.SetHorizontalScrollBarVisibility(logs, ScrollBarVisibility.Disabled);
+        root.Children.Add(new Grid { Children = { logs, empty } });
+        void Translate()
+        {
+            pause.Content = localize(vm.Paused ? "guardian.logs.resume" : "guardian.logs.pause");
+            timeline.Content = localize("process_guardian.logs_timeline");
+            filter.PlaceholderText = localize("guardian.logs.filter");
+            AutomationProperties.SetName(filter, filter.PlaceholderText);
+            AutomationProperties.SetName(clear, localize("guardian.logs.clear"));
+            ToolTip.SetTip(clear, localize("guardian.logs.clear"));
+            empty.Text = localize("guardian.logs.no_match");
         }
-        var logs = new ListBox();
-        logs.Bind(ItemsControl.ItemsSourceProperty, new Avalonia.Data.Binding(nameof(vm.Lines)));
-        root.Children.Add(logs);
+        Translate();
+        vm.PropertyChanged += (_, e) =>
+        {
+            if (string.IsNullOrEmpty(e.PropertyName) || e.PropertyName == nameof(vm.Paused)) Translate();
+        };
+        filter.TextChanged += (_, _) =>
+        {
+            clear.IsVisible = !string.IsNullOrEmpty(filter.Text);
+            vm.Filter(filter.Text);
+            if (vm.Lines.Count > 0) logs.ScrollIntoView(0);
+        };
+        void Clear()
+        {
+            filter.Clear();
+            filter.Focus(NavigationMethod.Directional);
+        }
+        clear.Click += (_, _) => Clear();
+        root.AddHandler(InputElement.KeyDownEvent, (_, e) =>
+        {
+            if (e.Key == Key.F && e.KeyModifiers == KeyModifiers.Control)
+            {
+                filter.Focus(NavigationMethod.Directional);
+                filter.SelectAll();
+            }
+            else if (e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None && !string.IsNullOrEmpty(filter.Text))
+                Clear();
+            else return;
+            e.Handled = true;
+        }, RoutingStrategies.Tunnel);
         return root;
     }
 
