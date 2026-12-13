@@ -217,7 +217,7 @@ internal sealed class WindowsTaskbarPreview : IDisposable
             var label = _cards.ContainerFromItem(target)?.GetVisualDescendants().OfType<TextBlock>()
                 .FirstOrDefault(block => block.Name == "PreviewTitle");
             if (label != null && label.TextLayout.TextLines.Any(line => line.HasCollapsed))
-                label.SetCurrentValue(TextBlock.TextProperty, _titleSearch.RevealMatch(target.Title));
+                label.SetCurrentValue(TextBlock.TextProperty, _titleSearch.RevealMatch(target.Title, group.Windows.Select(item => item.Title), label));
         };
         ThemeResources.Bind(title, TextBlock.ForegroundProperty, "TextPrimaryBrush");
         var mark = new ShapePath { Classes = { "caption-glyph" }, IsHitTestVisible = false };

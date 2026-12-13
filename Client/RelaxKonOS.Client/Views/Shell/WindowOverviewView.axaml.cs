@@ -68,6 +68,7 @@ public partial class WindowOverviewView : UserControl
             // Reserve both card margins and room for the vertical scrollbar.
             Resources["OverviewAvailableWidth"] = Math.Max(0, e.NewSize.Width - 40);
             Resources["OverviewAvailableHeight"] = Math.Max(0, e.NewSize.Height - 20);
+            if (_observed?.SelectedMatch is not null) RefreshTitleMatch();
             RevealSelection();
         };
         PART_Cards.Transitions = new Transitions { _panelFade, _panelScale };
@@ -135,6 +136,16 @@ public partial class WindowOverviewView : UserControl
     private void SelectionChanged(object? sender, EventArgs e)
     {
         if (_observed?.SelectedIndex != _lastIndex) RevealSelection();
+        else if (_observed?.SelectedMatch is not null) RefreshTitleMatch();
+    }
+
+    private void RefreshTitleMatch()
+    {
+        // Wait for rebound or resized labels to have their current layout.
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (IsEffectivelyVisible && _observed?.SelectedMatch is { } card) ShowTitleMatch(card);
+        }, DispatcherPriority.Loaded);
     }
 
     private void RevealSelection()
@@ -164,7 +175,7 @@ public partial class WindowOverviewView : UserControl
             container.GetVisualDescendants().OfType<TextBlock>().FirstOrDefault(label =>
                 label.Classes.Contains("overview-card-title")) is { } title &&
             (card.MatchedTitle is not null || title.TextLayout.TextLines.Any(line => line.HasCollapsed)))
-            card.MatchedTitle = coordinator.RevealMatch(card.Item.Title);
+            card.MatchedTitle = coordinator.RevealMatch(card.Item.Title, title);
     }
 
     private void OnOverviewShown()

@@ -536,9 +536,25 @@ static void CheckOverviewKeyboard(string recipe, bool scaled = false)
         Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
         Check(controller.SelectedWindowId == titleTarget.WindowId && titleTarget.DisplayTitle == "…月报" &&
             windows.ActiveWindow == activeBeforeSearch && editor.Text == "draft", "Shift+F3 returns without activation.");
+        var sharedPath = new string('W', 100);
+        targetWindow.Title = sharedPath + "南区 月报";
+        otherWindow.Title = sharedPath + "北区 月报";
+        Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+        Check(titleTarget.DisplayTitle.Contains("南区") && titleTarget.DisplayTitle.EndsWith("…月报"),
+            "Renaming another window updates the selected title before cycling.");
+        systemUi.HandleKey(Key.F3, KeyModifiers.None);
+        Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+        Check(otherCard.DisplayTitle.Contains("北") && otherCard.DisplayTitle.EndsWith("…月报"),
+            "The title excerpt differentiates identical matches after a shared path.");
+        systemUi.HandleKey(Key.F3, KeyModifiers.Shift);
+        Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+        Check(titleTarget.DisplayTitle.Contains("南") && titleTarget.DisplayTitle.EndsWith("…月报") &&
+            !matchedTitle.TextLayout.TextLines.Any(line => line.HasCollapsed),
+            "The selected card keeps its distinguishing text and matching suffix visible.");
         otherWindow.Title = originalTitle;
         Dispatcher.UIThread.RunJobs();
-        Check(!systemUi.HasMultipleMatches, "Renaming away removes the match navigation hint.");
+        Check(!systemUi.HasMultipleMatches && titleTarget.DisplayTitle == "…月报",
+            "Renaming away removes the match navigation hint and extra prefix.");
         window.KeyTextInput("missing");
         Check(controller.SelectedWindowId == titleTarget.WindowId && titleTarget.DisplayTitle == targetWindow.Title,
             "Unmatched input preserves the overview selection and removes the old suffix.");

@@ -1,4 +1,6 @@
+using System.Globalization;
 using Avalonia.Controls;
+using Avalonia.Media;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 
@@ -53,7 +55,40 @@ public sealed class WindowTitleSearch
         return -1;
     }
 
-    public string RevealMatch(string title)
+    public string RevealMatch(string title, IEnumerable<string> titles, TextBlock label)
+    {
+        var suffix = MatchSuffix(title);
+        if (suffix == title) return title;
+        // Skip a shared path so the excerpt includes the first distinguishing text element.
+        var common = -1;
+        foreach (var other in titles)
+        {
+            if (other == title || MatchSuffix(other) != suffix) continue;
+            var i = 0;
+            while (i < Math.Min(title.Length, other.Length) && title[i] == other[i]) i++;
+            common = Math.Max(common, i);
+        }
+        if (common < 0) return suffix;
+
+        var prefix = title[..(title.Length - suffix.Length + 1)];
+        var offsets = StringInfo.ParseCombiningCharacters(prefix);
+        var difference = Math.Max(0, Array.FindLastIndex(offsets, index => index <= common));
+        var face = new Typeface(label.FontFamily, label.FontStyle, label.FontWeight, label.FontStretch);
+        for (var length = Math.Min(12, offsets.Length); length > 0; length--)
+        {
+            var start = difference < length ? 0 : Math.Min(offsets.Length - length, difference - length / 2);
+            var end = start + length < offsets.Length ? offsets[start + length] : prefix.Length;
+            var excerpt = prefix[offsets[start]..end].Trim();
+            if (excerpt.Length == 0) continue;
+            var candidate = (start > 0 ? "…" : "") + excerpt + suffix;
+            var measured = new FormattedText(candidate, CultureInfo.CurrentCulture, label.FlowDirection,
+                face, label.FontSize, label.Foreground);
+            if (measured.Width <= label.Bounds.Width) return candidate;
+        }
+        return suffix;
+    }
+
+    private string MatchSuffix(string title)
     {
         var start = title.IndexOf(_query, StringComparison.CurrentCultureIgnoreCase);
         return start > 0 ? "…" + title[start..] : title;

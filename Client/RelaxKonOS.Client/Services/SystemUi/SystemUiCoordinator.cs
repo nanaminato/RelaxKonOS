@@ -98,7 +98,12 @@ public sealed class SystemUiCoordinator : ObservableObject, IDisposable
         if (index >= 0) SelectMatch(index);
     }
 
-    internal string RevealMatch(string title) => _titleSearch.RevealMatch(title);
+    internal WindowOverviewCard? SelectedMatch =>
+        IsOverviewVisible && SelectedIndex >= 0 && SelectedIndex < Cards.Count &&
+        _titleSearch.Matches(Cards[SelectedIndex].Item.Title) ? Cards[SelectedIndex] : null;
+
+    internal string RevealMatch(string title, TextBlock label) =>
+        _titleSearch.RevealMatch(title, Cards.Select(card => card.Item.Title), label);
 
     public SystemUiCoordinator(IWindowManager windows, IWindowOverviewController overview)
     {

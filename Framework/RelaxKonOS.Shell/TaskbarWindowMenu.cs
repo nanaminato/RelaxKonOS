@@ -1,4 +1,3 @@
-using System.Globalization;
 using Avalonia.Automation;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
@@ -112,20 +111,7 @@ public sealed class TaskbarWindowMenu : ContextMenu
                 // A matching filename can be beyond the ellipsis of a long shared path.
                 if (target.Header is TextBlock title && title.TextLayout.TextLines.Any(line => line.HasCollapsed))
                 {
-                    var full = windows[index].Title;
-                    var suffix = search.RevealMatch(full);
-                    // Distinguish long titles that would otherwise show the same suffix.
-                    if (suffix != full && windows.Any(other => other.Id != windows[index].Id &&
-                        search.RevealMatch(other.Title) == suffix))
-                    {
-                        var prefix = full[..(full.Length - suffix.Length + 1)];
-                        var offsets = StringInfo.ParseCombiningCharacters(prefix);
-                        var end = offsets.Length > 12 ? offsets[12] : prefix.Length;
-                        title.Text = prefix[..end].TrimEnd() + suffix;
-                        UpdateLayout();
-                        if (title.TextLayout.TextLines.Any(line => line.HasCollapsed)) title.Text = suffix;
-                    }
-                    else title.Text = suffix;
+                    title.Text = search.RevealMatch(windows[index].Title, windows.Select(window => window.Title), title);
                 }
                 UpdateLayout();
                 target.BringIntoView();
