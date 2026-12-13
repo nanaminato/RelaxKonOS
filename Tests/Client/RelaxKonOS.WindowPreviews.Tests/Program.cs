@@ -676,6 +676,36 @@ static void CheckOverviewKeyboard(string recipe, bool scaled = false)
         Dispatcher.UIThread.RunJobs();
         Check(systemUi.IsOverviewVisible && systemUi.Cards.Count == 5 && systemUi.Cards.All(item => item.WindowId != target),
             "Clicking the caption mark closes only its card and keeps task view open.");
+        var closeCandidate = systemUi.Cards.Last(card => card.WindowId != windows.ActiveWindow?.Info.Id);
+        windows.Windows.Single(item => item.Info.Id == closeCandidate.WindowId).Title = "Report-4382";
+        Dispatcher.UIThread.RunJobs();
+        switcher.Focus();
+        window.KeyTextInput("Report-4382");
+        Dispatcher.UIThread.RunJobs();
+        Check(controller.SelectedWindowId == closeCandidate.WindowId && systemUi.MatchPosition == "1 / 1",
+            "The unique title selects only the intended window before closing.");
+        foreach (var modifier in new[] { KeyModifiers.Control, KeyModifiers.Shift, KeyModifiers.Alt, KeyModifiers.Meta })
+        {
+            Check(systemUi.HandleKey(Key.Delete, modifier) && systemUi.Cards.Count == 5 &&
+                systemUi.SearchText == "Report-4382" && controller.SelectedWindowId == closeCandidate.WindowId,
+                $"{modifier}+Delete must not close a window or discard the title query.");
+        }
+        systemUi.HandleKey(Key.Delete, KeyModifiers.None);
+        Dispatcher.UIThread.RunJobs();
+        Check(systemUi.IsOverviewVisible && systemUi.Cards.Count == 4 && systemUi.HasNoMatches &&
+            systemUi.SearchText == "Report-4382" && systemUi.Cards.All(card => card.WindowId != closeCandidate.WindowId),
+            "Closing the last match keeps the query and marks the empty result.");
+        Check(systemUi.HandleKey(Key.Delete, KeyModifiers.None) && systemUi.HandleKey(Key.Enter, KeyModifiers.None)
+            && systemUi.IsOverviewVisible && systemUi.Cards.Count == 4,
+            "Another Delete or Enter cannot target an unrelated adjacent window.");
+        var otherMatch = systemUi.Cards.First(card => card.WindowId != controller.SelectedWindowId);
+        windows.Windows.Single(item => item.Info.Id == otherMatch.WindowId).Title = "Report-4382 revised";
+        Dispatcher.UIThread.RunJobs();
+        Check(systemUi.CanCycleMatches && systemUi.HasUnmatchedSelection &&
+            systemUi.HandleKey(Key.F3, KeyModifiers.None) && controller.SelectedWindowId == otherMatch.WindowId &&
+            systemUi.MatchPosition == "1 / 1", "F3 resumes the retained query when another matching title appears.");
+        systemUi.HandleKey(Key.Back, KeyModifiers.Control);
+        Check(!systemUi.IsSearching && systemUi.Cards.Count == 4, "Clearing the retained query restores normal navigation.");
         Console.WriteLine("PASS: overview keyboard selection scrolls in both directions.");
     }
     finally { window.Close(); }

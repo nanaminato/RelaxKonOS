@@ -304,9 +304,11 @@ public sealed class SystemUiCoordinator : ObservableObject, IDisposable
                     ShowSearchResult(_titleSearch.Find(" ", Cards, static card => card.Item.Title));
                 return true;
             }
+            // Keep the filter when closing a card. The adjacent card may not match it.
+            if (key == Key.Delete && modifiers != KeyModifiers.None) return true;
             if (HasUnmatchedSelection && key is Key.Enter or Key.Space or Key.Delete)
                 return true;
-            if (key is Key.Home or Key.End or Key.PageUp or Key.PageDown or Key.Left or Key.Right or Key.Up or Key.Down or Key.Tab or Key.Delete)
+            if (key is Key.Home or Key.End or Key.PageUp or Key.PageDown or Key.Left or Key.Right or Key.Up or Key.Down or Key.Tab)
                 ResetSearch();
             if (key is Key.Home or Key.End or Key.Left or Key.Right or Key.Tab or Key.Delete)
                 _shortRow = null;
