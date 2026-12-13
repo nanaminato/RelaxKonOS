@@ -72,12 +72,14 @@ internal static class Windows11DesktopChecks
         };
         var previousHandler = ((DesktopClipboardProxy)(object)actions).Handler;
         var actionCalls = 0;
+        var desktopRefreshes = 0;
         var filtered = false;
         ((DesktopClipboardProxy)(object)actions).Handler = (method, values) =>
         {
             if (method.Name is nameof(IShellActions.OpenSettings) or nameof(IShellActions.ShowDesktop) or nameof(IShellActions.RefreshDesktopAsync) or nameof(IShellActions.LaunchAsync))
             {
                 Check(activeModel is { IsStartOpen: false, IsQuickSettingsOpen: false }, "flyouts close before forwarding " + method.Name + ".");
+                if (method.Name == nameof(IShellActions.RefreshDesktopAsync)) desktopRefreshes++;
                 actionCalls++;
             }
             if (method.Name == nameof(IShellActions.HasReadinessFilteredMatches)) return filtered && Equals(values![0], "hidden");
@@ -813,6 +815,10 @@ internal static class Windows11DesktopChecks
             Check(pasteCalls == before + (workspace ? 1 : 0), "Desktop paste shortcut follows workspace availability.");
         }
         VerifyDesktopCommands(true);
+        var refreshBefore = desktopRefreshes;
+        Move(Key.F5, PhysicalKey.F5, RawInputModifiers.Control);
+        Move(Key.F5, PhysicalKey.F5);
+        Check(desktopRefreshes == refreshBefore + 1, "Only plain F5 refreshes the wallpaper.");
         var previousEntries = state.Desktop!.DesktopEntries;
         var pasteFolder = new ShellDesktopEntry("destination", "Folder", ShellDesktopEntryKind.Folder, "F");
         state.PublishDesktop(state.Desktop! with { DesktopEntries = [entries[1], pasteFolder] });
@@ -851,6 +857,10 @@ internal static class Windows11DesktopChecks
         Move(Key.F2, PhysicalKey.F2, RawInputModifiers.Control);
         Move(Key.F2, PhysicalKey.F2);
         Check(renamed.SequenceEqual([pasteFolder.Id]), "Only plain F2 renames the single selected folder even when focus moved.");
+        Move(Key.F5, PhysicalKey.F5);
+        Check(desktopRefreshes == refreshBefore + 2 && pasteIcons[0].IsFocused &&
+            vm.DesktopEntries.Single(entry => entry.IsSelected).Id == pasteFolder.Id,
+            "F5 on an icon refreshes once without opening or changing selection.");
         var beforeOpen = openedDesktopIds.Count;
         Move(Key.Enter, PhysicalKey.Enter, RawInputModifiers.Alt);
         Check(propertiesRequests.SequenceEqual([pasteFolder.Id]) && openedDesktopIds.Count == beforeOpen,

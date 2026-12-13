@@ -496,6 +496,10 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
                     e.Handled = true;
                     break;
                 }
+                case Key.F5 when e.KeyModifiers == KeyModifiers.None:
+                    vm.RefreshDesktopCommand.Execute(null);
+                    e.Handled = true;
+                    break;
                 case Key.Delete when e.KeyModifiers == KeyModifiers.None:
                     vm.DeleteDesktopItemsCommand.Execute(null);
                     e.Handled = true;
@@ -532,7 +536,7 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
             ItemsSource = new object[]
             {
                 view,
-                new MenuItem { Header = LocalizedText.Get("common.refresh", "Refresh"), Command = vm.RefreshDesktopCommand },
+                new MenuItem { Header = LocalizedText.Get("common.refresh", "Refresh"), Command = vm.RefreshDesktopCommand, InputGesture = new KeyGesture(Key.F5) },
                 new MenuItem { Header = LocalizedText.Get("common.paste", "Paste"), IsVisible = vm.IsWorkspaceDesktop, Command = vm.PasteDesktopCommand, InputGesture = KeyGesture.Parse("Ctrl+V") },
                 new Separator(),
                 new MenuItem

@@ -158,6 +158,11 @@ public partial class Windows11ShellView : UserControl
                     vm.RenameDesktopEntryCommand.Execute(entry);
                 e.Handled = true;
             }
+            else if (e.Key == Key.F5 && e.KeyModifiers == KeyModifiers.None)
+            {
+                vm.RefreshDesktopCommand.Execute(null);
+                e.Handled = true;
+            }
             else if (e.Key == Key.Delete && e.KeyModifiers == KeyModifiers.None)
             {
                 var entry = vm.DesktopEntries.FirstOrDefault(item => item.IsSelected);

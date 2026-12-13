@@ -314,10 +314,27 @@ public partial class DesktopShellViewModel
     }
 
     private string? _desktopPath;
+    private readonly record struct DesktopOwner(string? Service, Guid? Workspace, Guid? Login, bool Ssh);
+    private DesktopOwner CurrentDesktopOwner => new(_session.ServiceId, _session.CurrentWorkspace?.Id, _session.CurrentSession?.Id, _sshDesktop.IsConnected);
+    private DesktopOwner? _desktopOwner;
+
+    private bool ResetDesktopOwner(DesktopOwner owner)
+    {
+        if (_desktopOwner == owner) return false;
+        _desktopOwner = owner;
+        _desktopPath = null;
+        DesktopFiles.Clear();
+        DesktopShortcuts.Clear();
+        return true;
+    }
 
     private async Task LoadDesktopFilesAsync()
     {
         var generation = ++_desktopFileLoadGeneration;
+        var owner = CurrentDesktopOwner;
+        if (ResetDesktopOwner(owner)) RefreshDesktopItems();
+        bool Current() => generation == _desktopFileLoadGeneration && owner == CurrentDesktopOwner &&
+            !_sshDesktop.IsConnected && _session.State == AuthSessionState.Authenticated;
         if (_sshDesktop.IsConnected || _session.State != AuthSessionState.Authenticated)
         {
             _desktopPath = null;
@@ -330,7 +347,7 @@ public partial class DesktopShellViewModel
         {
             var locations = await _files.GetSpecialLocationsAsync();
             var desktop = locations.FirstOrDefault(location => location.Kind == SpecialFolderKind.Desktop);
-            if (generation != _desktopFileLoadGeneration) return;
+            if (!Current()) return;
 
             _desktopPath = desktop?.Path;
             if (desktop is null)
@@ -341,11 +358,13 @@ public partial class DesktopShellViewModel
             }
 
             var directory = await _files.GetDirectoryAsync(desktop.Path);
-            if (generation != _desktopFileLoadGeneration) return;
+            if (!Current()) return;
 
             var showFiles = _settings.ShowServerDesktopFiles;
             var showShortcuts = _settings.ShowServerDesktopShortcuts;
 
+            // Only identical entries in this login can keep their controls and selection.
+            var retained = DesktopFiles.DistinctBy(file => file.Entry).ToDictionary(file => file.Entry);
             var entries = directory.Directories
                 .Concat(directory.Files.Select(file => new FileSystemEntryDto(
                     file.Path, file.Name, file.Size, FileSystemEntryType.File, file.Created, file.Modified,
@@ -361,9 +380,10 @@ public partial class DesktopShellViewModel
                 })
                 .OrderByDescending(entry => entry.Type is FileSystemEntryType.Directory or FileSystemEntryType.Drive)
                 .ThenBy(entry => entry.Name, StringComparer.CurrentCultureIgnoreCase)
-                .Select(entry => new DesktopFileEntryViewModel(entry))
+                .Select(entry => retained.TryGetValue(entry, out var existing) ? existing : new DesktopFileEntryViewModel(entry))
                 .ToList();
 
+            if (DesktopFiles.SequenceEqual(entries)) return;
             DesktopFiles.Clear();
             foreach (var entry in entries) DesktopFiles.Add(entry);
             RefreshDesktopItems();
@@ -372,7 +392,7 @@ public partial class DesktopShellViewModel
         {
             // The app launcher remains usable if a server has no Desktop directory or does not
             // permit it. A later refresh retries the request without surfacing a shell-level error.
-            if (generation == _desktopFileLoadGeneration)
+            if (Current())
             {
                 _desktopPath = null;
                 DesktopFiles.Clear();

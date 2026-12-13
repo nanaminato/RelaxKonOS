@@ -2,6 +2,7 @@ using RelaxKonOS.Client.Localization;
 using System.Reflection;
 using Avalonia;
 using Avalonia.Headless;
+using Avalonia.Input;
 using Avalonia.Controls.Presenters;
 using Avalonia.Media;
 using RelaxKonOS.Client.Apps.Explorer;
@@ -118,6 +119,49 @@ internal static class DesktopActionsChecks
             if (method.Name == nameof(IExplorerClient.DeleteAsync)) { deleted.Add((string)values![0]!); return Task.CompletedTask; }
             throw new Exception("Unexpected file call: " + method.Name);
         };
+        var listing = DispatchProxy.Create<IExplorerClient, DesktopClipboardProxy>();
+        var folder = new FileSystemEntryDto("/desktop/notes", "notes", null, FileSystemEntryType.Directory,
+            null, null, null, false, false, null);
+        var reads = 0;
+        TaskCompletionSource<DirectoryDto>? pendingDirectory = null;
+        ((DesktopClipboardProxy)(object)listing).Handler = (method, _) =>
+        {
+            if (method.Name == nameof(IExplorerClient.GetSpecialLocationsAsync))
+                return Task.FromResult<IReadOnlyList<SpecialLocationDto>>([new(SpecialFolderKind.Desktop, "Desktop", "/desktop")]);
+            if (method.Name != nameof(IExplorerClient.GetDirectoryAsync)) throw new Exception(method.Name);
+            reads++;
+            if (pendingDirectory is not null) return pendingDirectory.Task;
+            return Task.FromResult(new DirectoryDto("/desktop", "Desktop", FileSystemEntryType.Directory,
+                [folder with { }], [], null, null));
+        };
+        var refreshSettings = new ShellSettings(null!) { ShowServerDesktopFiles = true };
+        var refreshSession = DispatchProxy.Create<IAuthSession, SettingsWindowSession>();
+        var refreshAuth = (SettingsWindowSession)(object)refreshSession;
+        refreshAuth.State = AuthSessionState.Authenticated;
+        var refreshVm = new DesktopShellViewModel(manager, applications, refreshSettings, localization,
+            refreshSession, new SshDesktopSession(null!, refreshSettings), () => { },
+            null!, listing, null!, null!, null!, null!, null!, null!, null!, shortcuts, null!, null!, null);
+        refreshVm.PopulateDesktop();
+        var original = refreshVm.DesktopFiles.Single();
+        refreshVm.SetDesktopSelection([original]);
+        refreshVm.RefreshDesktopCommand.Execute(null);
+        Check(reads == 2 && ReferenceEquals(original, refreshVm.DesktopFiles.Single()) && original.IsDesktopSelected,
+            "Refreshing an unchanged server directory keeps its selected icon.");
+        var previousRead = pendingDirectory = new TaskCompletionSource<DirectoryDto>();
+        refreshVm.RefreshDesktopCommand.Execute(null);
+        var nextRead = pendingDirectory = new TaskCompletionSource<DirectoryDto>();
+        refreshAuth.SwitchWorkspace();
+        Dispatcher.UIThread.RunJobs();
+        Check(refreshVm.DesktopFiles.Count == 0 && !refreshVm.DesktopItems.Contains(original),
+            "The previous workspace disappears before the new directory responds.");
+        previousRead.SetResult(new DirectoryDto("/desktop", "Desktop", FileSystemEntryType.Directory,
+            [folder with { Name = "stale" }], [], null, null));
+        Dispatcher.UIThread.RunJobs();
+        Check(refreshVm.DesktopFiles.Count == 0, "A late directory cannot repopulate another workspace.");
+        nextRead.SetResult(new DirectoryDto("/desktop", "Desktop", FileSystemEntryType.Directory, [folder], [], null, null));
+        Dispatcher.UIThread.RunJobs();
+        Check(!ReferenceEquals(original, refreshVm.DesktopFiles.Single()) && !refreshVm.DesktopFiles.Single().IsDesktopSelected,
+            "Identical paths in another workspace never inherit the previous selection.");
         var vm = new DesktopShellViewModel(manager, applications, settings, localization,
             DispatchProxy.Create<IAuthSession, UnusedPreviewServices>(), new SshDesktopSession(null!, new ShellSettings(null!)), () => { },
             null!, files, null!, null!, null!, null!, null!, null!, null!, shortcuts, null!, null!, null);
@@ -134,6 +178,13 @@ internal static class DesktopActionsChecks
         var host = new Window { Width = 1000, Height = 700, Content = shell.View };
         host.Show(); host.UpdateLayout(); Dispatcher.UIThread.RunJobs();
         var buttons = shell.View.GetVisualDescendants().OfType<Button>().Where(button => button.DataContext is AppEntryViewModel).ToArray();
+        vm.SetDesktopSelection([first]);
+        buttons[0].Focus();
+        host.KeyPress(Key.F5, RawInputModifiers.None, PhysicalKey.F5, null);
+        host.KeyRelease(Key.F5, RawInputModifiers.None, PhysicalKey.F5, null);
+        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+        Check(buttons[0].IsFocused && first.IsDesktopSelected, "F5 retains focus and selection on an unchanged application.");
+        vm.ClearDesktopSelectionCommand.Execute(null);
         var hoverPoint = buttons[0].TranslatePoint(new Point(40, 40), host)!.Value;
         host.MouseMove(hoverPoint);
         using var hoverFrame = host.CaptureRenderedFrame();

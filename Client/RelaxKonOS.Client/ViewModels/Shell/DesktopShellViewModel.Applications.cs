@@ -60,6 +60,7 @@ public partial class DesktopShellViewModel
                 DesktopIcons.Add(entry);
         }
 
+        ResetDesktopOwner(CurrentDesktopOwner);
         RefreshDesktopItems();
         // Both desktop and start-menu bindings now point at the new entries. Release only
         // replaced/removed images; unchanged entries retain their selection and decoded icon.
@@ -67,8 +68,7 @@ public partial class DesktopShellViewModel
         foreach (var entry in previousEntries.Values)
             if (!retained.Contains(entry)) entry.Dispose();
         var shortcutGeneration = ++_shortcutLoadGeneration;
-        if (_sshDesktop.IsConnected) DesktopShortcuts.Clear();
-        else _ = RefreshDesktopShortcutsAsync(shortcutGeneration);
+        if (!_sshDesktop.IsConnected) _ = RefreshDesktopShortcutsAsync(shortcutGeneration);
         RefreshTaskbarGroups();
         _ = LoadDesktopFilesAsync();
         _ = RefreshApplicationAvailabilityAsync(force: false);
@@ -242,15 +242,17 @@ public partial class DesktopShellViewModel
 
     private async Task RefreshDesktopShortcutsAsync(int generation)
     {
+        var owner = CurrentDesktopOwner;
         var shortcuts = await _shortcuts.ListAsync();
         await Dispatcher.UIThread.InvokeAsync(() =>
         {
-            if (generation != _shortcutLoadGeneration || _sshDesktop.IsConnected) return;
+            if (generation != _shortcutLoadGeneration || _sshDesktop.IsConnected || owner != CurrentDesktopOwner) return;
+            var retained = DesktopShortcuts.DistinctBy(item => item.Shortcut).ToDictionary(item => item.Shortcut);
             DesktopShortcuts.Clear();
             foreach (var shortcut in shortcuts.Where(item =>
                 item.Kind != RelaxKonOsShortcutKind.Application ||
                 item.Target is not ("relaxkonos.server-center" or "relaxkonos.ssh-files")))
-                DesktopShortcuts.Add(new ShortcutEntryViewModel(shortcut, _shortcutRouter));
+                DesktopShortcuts.Add(retained.TryGetValue(shortcut, out var existing) ? existing : new ShortcutEntryViewModel(shortcut, _shortcutRouter));
             RefreshDesktopItems();
         });
     }
