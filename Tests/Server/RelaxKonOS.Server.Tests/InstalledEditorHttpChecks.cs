@@ -12,6 +12,9 @@ internal sealed class InstalledEditorHttpChecks : IEndpointFilter
 
     private sealed class SharedSave
     {
+        public readonly TaskCompletionSource BothCopies = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public int CopyA, CopyB, Conflicts;
+        public byte[]? Created;
         public readonly TaskCompletionSource Pending = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public readonly TaskCompletionSource Committed = new(TaskCreationOptions.RunContinuationsAsynchronously);
     }
@@ -48,6 +51,25 @@ internal sealed class InstalledEditorHttpChecks : IEndpointFilter
             }
             else if ((observed, _writes) is (1, 0) or (2, 2) or (3, 3) or (4, 4) or (5, 5))
                 return await next(context);
+        }
+        if (path is not null && _shared is { } race && context.Arguments[0] is ConditionalFileWriteRequest copy
+            && copy.Path == path + ".copy.txt" && copy.ExpectedVersion is null)
+        {
+            // Release both exclusive creates together. Neither client is assigned the winning path.
+            if ((copy.Content.AsSpan().SequenceEqual("\uFEFF副本 A"u8) && Interlocked.Increment(ref race.CopyA) == 1)
+                || (copy.Content.AsSpan().SequenceEqual("\uFEFF副本 B"u8) && Interlocked.Increment(ref race.CopyB) == 1))
+            {
+                if (Volatile.Read(ref race.CopyA) == 1 && Volatile.Read(ref race.CopyB) == 1)
+                    race.BothCopies.TrySetResult();
+                await race.BothCopies.Task.WaitAsync(TimeSpan.FromSeconds(30), context.HttpContext.RequestAborted);
+                var response = await next(context);
+                if (response is IStatusCodeHttpResult { StatusCode: 200 }
+                    && Interlocked.CompareExchange(ref race.Created, copy.Content, null) is null) return response;
+                if (response is IStatusCodeHttpResult { StatusCode: 409 }
+                    && Interlocked.Increment(ref race.Conflicts) == 1) return response;
+            }
+            Interlocked.Increment(ref _unexpected);
+            return Results.BadRequest();
         }
         if (path is not null && context.Arguments[0] is ConditionalFileWriteRequest write && write.Path == path)
         {
@@ -159,10 +181,13 @@ internal sealed class InstalledEditorHttpChecks : IEndpointFilter
             if (exits.Any(code => code != 0) || _reads != 2 || _writes != 2 || _unexpected != 0
                 || !_shared.Committed.Task.IsCompletedSuccessfully || !File.ReadAllBytes(_path).AsSpan().SequenceEqual("\uFEFF保存\r\nwinner"u8))
                 throw new InvalidOperationException($"Shared save {first} first: exits={string.Join(",", exits)} reads={_reads} writes={_writes} unexpected={_unexpected}");
+            if (_shared is not { CopyA: 1, CopyB: 1, Conflicts: 1, Created: { } created }
+                || !File.ReadAllBytes(_path + ".copy.txt").AsSpan().SequenceEqual(created))
+                throw new InvalidOperationException("Concurrent Save As did not preserve the unique winner.");
             _shared = null;
             _path = null;
-            Console.WriteLine($"PASS: shared file, {first} first, installed editors returned 200 and 409 and preserved both drafts.");
+            Console.WriteLine($"PASS: shared file, {first} first, installed editors returned 200 and 409 and preserved both drafts. Concurrent Save As created exactly one matching copy.");
         }
-        if (root.GetFileSystemInfos().Length != 5) throw new InvalidOperationException("Unexpected editor staging files.");
+        if (root.GetFileSystemInfos().Length != 7) throw new InvalidOperationException("Unexpected editor staging files.");
     }
 }

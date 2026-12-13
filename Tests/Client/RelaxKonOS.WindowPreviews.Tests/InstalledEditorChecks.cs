@@ -23,14 +23,18 @@ internal static partial class NotepadWorkspaceChecks
     private sealed class LoopbackHandler(LoopbackTarget target) : DelegatingHandler(
         new HttpClientHandler { AllowAutoRedirect = false, UseProxy = false })
     {
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        public int LastWriteStatus { get; set; }
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
             var uri = request.RequestUri!;
             if (uri.AbsolutePath is not (RelaxKonOS.Protocol.Files.FileApiRoutes.Content or RelaxKonOS.Protocol.Files.FileApiRoutes.ConditionalContent))
                 throw new InvalidOperationException("Unexpected file request.");
             request.RequestUri = new UriBuilder("http", "127.0.0.1", target.Port, uri.AbsolutePath) { Query = uri.Query }.Uri;
             request.Headers.Add("X-Test", target.Secret);
-            return base.SendAsync(request, ct);
+            var response = await base.SendAsync(request, ct);
+            if (request.Method == HttpMethod.Put) LastWriteStatus = (int)response.StatusCode;
+            return response;
         }
     }
 
@@ -41,12 +45,14 @@ internal static partial class NotepadWorkspaceChecks
         private readonly HttpClient _http;
 
         private readonly LoopbackTarget? _loopback;
+        private readonly LoopbackHandler? _handler;
 
         public InstalledEditorFixture(LoopbackTarget? loopback)
         {
             _loopback = loopback;
             _transport = new FileTransport { CapacityFiles = _files };
-            _http = new HttpClient(loopback is null ? _transport : new LoopbackHandler(loopback));
+            _handler = loopback is null ? null : new LoopbackHandler(loopback);
+            _http = new HttpClient(_handler is null ? _transport : _handler);
         }
 
         public ExternalAppContextFactory CreateContext(WindowManager manager, ShellSettings settings,
@@ -152,6 +158,20 @@ internal static partial class NotepadWorkspaceChecks
                 Check(Equals(dirty.GetValue(model), !first) && Equals(text.GetValue(model), draft)
                     && Equals(type.GetProperty("CurrentPath")!.GetValue(model), path),
                     "Shared file save lost the submitted text, path or conflict state.");
+
+                var destination = path + ".copy.txt";
+                var copy = first ? "副本 A" : "副本 B";
+                text.SetValue(model, copy);
+                type.GetProperty("RequestSavePathAsync")!.SetValue(model,
+                    new Func<string, Task<string?>>(_ => Task.FromResult<string?>(destination)));
+                var saveAs = type.GetProperty("SaveAsCommand")!.GetValue(model)!;
+                _handler!.LastWriteStatus = 0;
+                await (Task)saveAs.GetType().GetMethod("ExecuteAsync", [typeof(object)])!.Invoke(saveAs, [null])!;
+                var created = _handler.LastWriteStatus == 200;
+                Check(_handler.LastWriteStatus is 200 or 409 && Equals(dirty.GetValue(model), !created)
+                    && Equals(text.GetValue(model), copy)
+                    && Equals(type.GetProperty("CurrentPath")!.GetValue(model), created ? destination : path),
+                    $"Shared Save As lost the submitted text, path or dirty state (HTTP {_handler.LastWriteStatus}).");
                 return;
             }
             text.SetValue(model, "first");

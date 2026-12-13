@@ -1,5 +1,11 @@
 # 内置应用无状态化实施记录
 
+## E0-93 · 04-T03、07-T06 双进程并发另存
+
+沿用 E0-92 的环境、包和命令，退出 0。Server.Tests Debug SHA-256 为 `F60780C1CF245C60B7F97193A556026A4AD44E63FF6A7834EBD383D039CBB188`，WindowPreviews Release 为 `6DE055D0734371562DD465757CBFE0745D591A99EBAC8C8EA7F8274020D8CB39`。
+
+两轮原路径冲突后，两个进程分别提交带 UTF-8 BOM 的副本 A 和副本 B，指向同一个新路径。两个条件请求的期望版本均为空，过滤器等齐后同时放行，不指定成功方。每轮得到一个 200 和一个 409。成功窗口切换到新路径并清除脏标记，冲突窗口保留原路径、提交文本和脏标记。核对副本与成功请求逐字节相同、原文件未变、无暂存残留。三包独立回归通过。未控制底层文件系统调用的调度顺序，不推断其他平台的互斥语义。
+
 ## E0-92 · 07-T06 记事本与代码编辑器安装包共享文件
 
 Windows AMD64，按 P1-07 的 --installed-editor-loopback 入口执行，退出 0。沿用 E0-81 的记事本、Git 和 E0-90 的代码编辑器包。Server.Tests Debug SHA-256 为 `01EF6FAFF6B4695A3CF8C6937C804D6668C2B2215E9482E8C2B3C5A3AC61ECC8`，WindowPreviews Release 为 `B294671075B3F09DF8FBEDADB542D7D0EBF5449D739E458F33509DEF69A503ED`。
