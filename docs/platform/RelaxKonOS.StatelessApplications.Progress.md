@@ -1,5 +1,9 @@
 # 内置应用无状态化实施记录
 
+## E0-21 · P1-04 A01 图片选择和撤权
+
+Windows E0 通过 WindowPreviews --image-viewer-only。旧选图回执未发起读取，慢图未覆盖快图，晚到流和撤权后返回的流均已关闭。单文件拒绝保留原图，发现应用撤权后清空预览。权限检查发生在操作期间，未验证空闲窗口即时撤权、真实 SSH 端点或跨平台 04-T09。
+
 ## E0-20 · P1-04 A06 结束任务确认
 
 Windows E0 通过 TaskManager.Tests、ApplicationLayout --task-manager-only、WindowPreviews --server-monitor-only。覆盖取消、确认期间 PID 复用、默认启动时间、换连接、矛盾权限回执、授权过期重试及阻止已完成操作重放。使用测试替身，未终止真实主机进程，04-T12 设备验收待执行。

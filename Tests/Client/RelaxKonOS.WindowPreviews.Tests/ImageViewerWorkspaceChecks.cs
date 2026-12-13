@@ -294,6 +294,33 @@ internal static class ImageViewerWorkspaceChecks
             Check(picker.HasImage && picker.CurrentPath == "/test/chosen.svg" && blank.Title == "chosen.svg · Image Viewer Pilot"
                 && fixture.Options is { Mode: ServerFilePickerMode.OpenFile, Title: "Open image" }
                 && fixture.Options.Filters!.Single().Patterns.Contains("*.svg"), "Ctrl+O did not open a filtered server image.");
+            var pendingPicker = fixture.PendingPicker = new();
+            var picking = picker.OpenImageCommand.ExecuteAsync(null);
+            picker.OpenPathAsync("/newer.svg").GetAwaiter().GetResult();
+            pendingPicker.SetResult(new(AppCapabilityResult.Succeeded, "/older.svg"));
+            picking.GetAwaiter().GetResult();
+            fixture.PendingPicker = null;
+            Check(picker.CurrentPath == "/newer.svg" && fixture.ReadPath == "/newer.svg",
+                "A late picker read the superseded path.");
+            var slow = fixture.Pending = new();
+            var slowLoad = picker.OpenPathAsync("/slow.svg");
+            fixture.Pending = null;
+            picker.OpenPathAsync("/fast.svg").GetAwaiter().GetResult();
+            var stale = new MemoryStream(Svg);
+            slow.SetResult(new(AppCapabilityResult.Succeeded, stale, "slow.svg"));
+            slowLoad.GetAwaiter().GetResult();
+            Check(!stale.CanRead && picker.CurrentPath == "/fast.svg", "Late stream replaced the current selection.");
+            var revoked = fixture.Pending = new();
+            var revokedLoad = picker.OpenPathAsync("/revoked.svg");
+            fixture.Pending = null;
+            fixture.ReadPermission = AppPermissionStatus.Denied;
+            var rejected = new MemoryStream(Svg);
+            revoked.SetResult(new(AppCapabilityResult.Succeeded, rejected, "revoked.svg"));
+            revokedLoad.GetAwaiter().GetResult();
+            Check(!rejected.CanRead && !picker.HasImage && picker.CurrentPath is null && picker.NeedsPermission,
+                "Late image survived permission loss.");
+            fixture.ReadPermission = AppPermissionStatus.Granted;
+            picker.OpenPathAsync("/test/chosen.svg").GetAwaiter().GetResult();
             picker.ResetZoomCommand.Execute(null);
             var displayed = picker.ImageSource;
             fixture.PickResult = new(AppCapabilityResult.Succeeded);
@@ -376,15 +403,19 @@ internal static class ImageViewerWorkspaceChecks
             Check(!denied.NeedsPermission && denied.StatusText == openedStatus, "Late settings failure replaced the new image status.");
             denied.ResetZoomCommand.Execute(null);
             var original = denied.ImageSource;
-            fixture.ReadPermission = AppPermissionStatus.Denied;
+            // Per-file rejection while the app still has its read grant.
+            fixture.Pending = new();
+            fixture.Pending.SetResult(new(AppCapabilityResult.PermissionDenied, null, null));
             denied.OpenPathAsync("/test/replacement.svg").GetAwaiter().GetResult();
+            fixture.Pending = null;
+            fixture.ReadPermission = AppPermissionStatus.Denied;
             Dispatcher.UIThread.RunJobs();
             host.UpdateLayout();
             Check(deniedView.FindControl<Button>("RetryReplacement")!.IsEffectivelyVisible &&
                 ReferenceEquals(original, denied.ImageSource) && denied.ZoomPercent == 100,
                 "A denied replacement must preserve the original image, zoom and retry action.");
             denied.OpenImageCommand.ExecuteAsync(null).GetAwaiter().GetResult();
-            Check(!denied.CanRetry && denied.NeedsPermission, "Picker denial must not retry an unrelated path.");
+            Check(!denied.HasImage && !denied.CanRetry && denied.NeedsPermission, "Revoked picker retained image or retry path.");
             Console.WriteLine("PASS IMAGE VIEWER: settings retry, cancellation and stale failure.");
             Console.WriteLine("PASS IMAGE VIEWER: picker, cancellation, permission recovery, fit and manual zoom.");
             Console.WriteLine("PASS IMAGE VIEWER: official identity, shared SVG view and icon, shortcuts, live localization and SDK file permissions.");
@@ -498,12 +529,13 @@ public class ImageViewerPackageFixture : DispatchProxy, IServerFiles, IExternalA
         => throw new NotSupportedException();
     public Task<AppCapabilityResult> DeleteAsync(string path, CancellationToken cancellationToken = default)
         => throw new NotSupportedException();
+    public TaskCompletionSource<ServerFilePickResult>? PendingPicker { get; set; }
     public ServerFilePickResult PickResult { get; set; } = new(AppCapabilityResult.Succeeded);
     public ServerFilePickerOptions? Options { get; private set; }
     public Task<ServerFilePickResult> PickAsync(IExternalAppWindowHandle owner, ServerFilePickerOptions options, ManagedWindow? dialogOwner = null)
     {
         Options = options;
-        return Task.FromResult(PickResult);
+        return PendingPicker?.Task ?? Task.FromResult(PickResult);
     }
 
     public AppPermissionStatus GetStatus(string permissionId) => ReadPermission;
