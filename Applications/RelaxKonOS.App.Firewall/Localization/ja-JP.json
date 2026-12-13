@@ -70,7 +70,7 @@
     "firewall.rule.destination_tooltip": "一致させるホストの送信先アドレスを入力します。空欄は任意です。192.0.2.10、192.0.2.0/24、2001:db8::/32 のような IP または CIDR を指定できます。",
     "firewall.rule.port_hint": "任意、443、8000:8080",
     "firewall.editor.preview": "ルールのプレビュー",
-    "firewall.editor.invalid_hint": "示された項目を修正してから保存してください。",
+    "firewall.editor.find_error": "エラーを表示",
     "firewall.choice.allow": "許可",
     "firewall.choice.deny": "拒否",
     "firewall.choice.reject": "拒否（応答あり）",

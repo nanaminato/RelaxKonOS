@@ -346,15 +346,43 @@ internal static class FirewallWorkspaceChecks
                     Check(vm.PortProblem is not null && AutomationProperties.GetHelpText(port) == vm.PortProblem,
                         $"{language} exposes the port validation message on the input.");
                 }
+                window.Width = 320;
+                window.Height = 260;
+                var find = editor.FindControl<Button>("FindErrorButton")!;
+                var scroller = editor.FindControl<ScrollViewer>("FieldsScroller")!;
+                foreach (var language in new[] { "zh-CN", "en-US", "ja-JP" })
+                {
+                    settings.Language = language;
+                    vm.Source = vm.Destination = "invalid address";
+                    vm.Port = "99999";
+                    Dispatcher.UIThread.RunJobs();
+                    window.UpdateLayout();
+                    scroller.ScrollToEnd();
+                    foreach (var field in new[] { port, source, destination })
+                    {
+                        Check(find.IsEffectivelyVisible && !submit.IsVisible && find.Focus(),
+                            $"{language}: error navigation replaces unavailable submission.");
+                        window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+                        window.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+                        Dispatcher.UIThread.RunJobs();
+                        window.UpdateLayout();
+                        var group = (Control)field.Parent!;
+                        var top = group.TranslatePoint(default, scroller)!.Value.Y;
+                        Check(field.IsFocused && field.SelectedText == field.Text && top >= -1 &&
+                            top + group.Bounds.Height <= scroller.Bounds.Height + 1,
+                            $"{language}: {field.Name} and its message scroll into view with the value selected.");
+                        if (field == port) Capture(window, Path.Combine(output, language + "-editor-error.png"), 320, 260);
+                        field.Text = field == port ? "8080" : field == source ? originalSource : originalDestination;
+                        Dispatcher.UIThread.RunJobs();
+                    }
+                    Check(!find.IsVisible && submit.IsEffectivelyVisible && submit.IsEffectivelyEnabled,
+                        $"{language}: resolving the final error restores submission.");
+                }
                 Check(portNames.Count == 3, "Changing language updates the accessible port name in place.");
-                vm.Source = originalSource;
-                vm.Destination = originalDestination;
-                vm.Port = "8080";
-                Dispatcher.UIThread.RunJobs();
-                window.UpdateLayout();
                 Check(new[] { port, source, destination }.All(box => string.IsNullOrEmpty(AutomationProperties.GetHelpText(box))),
                     "Correcting the fields clears all accessible errors.");
-                Check(submit.IsEffectivelyEnabled, "Fixing the field enables submit without closing the dialog.");
+                Check(vm.Port == "8080" && vm.Source == originalSource && vm.Destination == originalDestination,
+                    "Editing the fields updates the draft without closing the dialog.");
             }
             finally { window.Close(); }
         }

@@ -70,7 +70,7 @@
     "firewall.rule.destination_tooltip": "Enter the host destination address to match. Leave blank for any, or enter an IP or CIDR such as 192.0.2.10, 192.0.2.0/24, or 2001:db8::/32.",
     "firewall.rule.port_hint": "Any, 443, 8000:8080",
     "firewall.editor.preview": "Rule preview",
-    "firewall.editor.invalid_hint": "Fix the highlighted fields before saving.",
+    "firewall.editor.find_error": "Show error",
     "firewall.choice.allow": "Allow",
     "firewall.choice.deny": "Deny",
     "firewall.choice.reject": "Reject",

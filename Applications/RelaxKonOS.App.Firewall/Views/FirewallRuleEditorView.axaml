@@ -21,7 +21,7 @@
   </UserControl.Styles>
 
   <Grid RowDefinitions="*,Auto" Margin="18">
-    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+    <ScrollViewer x:Name="FieldsScroller" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
       <StackPanel Spacing="14">
         <TextBlock Classes="section-hint" Text="{loc:Loc firewall.rule.help}" />
 
@@ -74,14 +74,15 @@
           </StackPanel>
         </Border>
 
-        <TextBlock Classes="section-hint" Text="{loc:Loc firewall.editor.invalid_hint}" IsVisible="{Binding !IsDraftValid}" />
         <TextBlock Classes="problem" Text="{Binding EditorMessage}" IsVisible="{Binding HasEditorMessage}" />
       </StackPanel>
     </ScrollViewer>
 
     <StackPanel Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,14,0,0">
       <Button x:Name="CancelButton" Content="{loc:Loc common.cancel}" IsEnabled="{Binding !IsLoading}" />
-      <Button x:Name="SubmitButton" Classes="primary" Content="{Binding SubmitText}" IsEnabled="{Binding CanSubmitDraft}" />
+      <Button x:Name="FindErrorButton" Content="{loc:Loc firewall.editor.find_error}" Click="FocusFirstError"
+              IsVisible="{Binding !IsDraftValid}" IsEnabled="{Binding !IsLoading}" />
+      <Button x:Name="SubmitButton" IsVisible="{Binding IsDraftValid}" Classes="primary" Content="{Binding SubmitText}" IsEnabled="{Binding CanSubmitDraft}" />
     </StackPanel>
   </Grid>
 </UserControl>

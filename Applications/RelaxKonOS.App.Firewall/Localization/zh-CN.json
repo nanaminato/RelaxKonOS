@@ -70,7 +70,7 @@
     "firewall.rule.destination_tooltip": "填写本机要匹配的目标地址。留空表示任意；可填写单个 IP 或 CIDR，例如 192.0.2.10、192.0.2.0/24 或 2001:db8::/32。",
     "firewall.rule.port_hint": "任意、443、8000:8080",
     "firewall.editor.preview": "规则预览",
-    "firewall.editor.invalid_hint": "请先修正标出的字段。",
+    "firewall.editor.find_error": "定位错误",
     "firewall.choice.allow": "允许",
     "firewall.choice.deny": "拒绝",
     "firewall.choice.reject": "拒绝并回应",
