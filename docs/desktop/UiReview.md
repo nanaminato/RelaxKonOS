@@ -980,6 +980,8 @@ Windows Release 无头 `--notepad-only` 和 `--project-editor-only` 通过。使
 
 ### Docker
 
+2026-12-14 Windows Release 运行 `--docker-inventory-only` 与 `--docker-dialogs-only`。模拟 Compose 项目目录打开失败，确认保留原状态、重试沿用当前路径、成功或切换项目后清除错误，无路径时禁用命令。已核对 Docker.roapp 与 Release 主程序集，未连接真实 Docker 服务。
+
 | 编号 / 界面 | 结构证据 | 分别审查的重点 | 状态 |
 |---|---|---|---|
 | UI-016 [DockerContainerDetailsDialogView](../../Applications/RelaxKonOS.App.Docker/Views/DockerContainerDetailsDialogView.axaml) | 只读详情、复制全部、关闭 | 小于 520 时属性分行，复制前提示包含环境变量 | 已检查三语、320/720 布局、复制失败与关闭。系统剪贴板写入和远程读取待验收。 |

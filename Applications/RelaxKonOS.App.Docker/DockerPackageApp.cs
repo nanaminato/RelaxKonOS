@@ -65,12 +65,8 @@ public sealed class DockerPackageApp : IExternalRemoteApplication
         model.ShowErrorDialogAsync = message => DockerManagerDialogs.ShowErrorDialogAsync(owner, text, message);
         model.RequestDeletionConfirmationAsync = message =>
             owner.ConfirmAsync(text.Get("common.delete"), message, text.Get("common.delete"));
-        model.OpenFileBrowserAtPathAsync = path =>
-        {
-            if (!context.Activations.Activate(RelaxKonOsActivationUris.ExplorerPath(path)).IsAccepted)
-                model.StatusText = text.Get("docker.stack.explorer_unavailable");
-            return Task.CompletedTask;
-        };
+        model.TryOpenFileBrowser = path =>
+            context.Activations.Activate(RelaxKonOsActivationUris.ExplorerPath(path)).IsAccepted;
         _ = model.StartAsync();
         return Task.CompletedTask;
     }

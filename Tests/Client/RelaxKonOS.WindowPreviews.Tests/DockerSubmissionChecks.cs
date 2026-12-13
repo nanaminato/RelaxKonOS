@@ -148,12 +148,22 @@ internal static class DockerSubmissionChecks
         actions.SelectedStack = new("old", "running", "", "");
         Check(actions.LoadingStackDetails && actions.StackServices.Count == 0 && !actions.IsLoading,
             "A pending history read must not publish partial services or block other project selections.");
-        actions.SelectedStack = new("current", "running", "", "");
+        var paths = new List<string>();
+        actions.TryOpenFileBrowser = path => { paths.Add(path); return paths.Count == 2; };
+        Check(!actions.OpenSelectedStackSourceCommand.CanExecute(null), "No folder action without a path.");
+        actions.SelectedStack = new("current", "running", "", "/srv/current");
         pendingHistory.SetResult([]);
         Check(!actions.LoadingStackDetails && actions.StackServices.Single().Service == "current" &&
             actions.StackOperations.Count == 1, "Late history must not replace the new project's services or operations.");
         stub.History = _ => Task.FromException<IReadOnlyList<DockerStackOperationDto>>(new IOException("offline"));
+        var status = actions.StatusText;
+        actions.OpenSelectedStackSourceCommand.Execute(null);
+        Check(actions.OpenSourceFailed && actions.StatusText == status, "Folder errors preserve project status.");
+        actions.OpenSelectedStackSourceCommand.Execute(null);
+        Check(!actions.OpenSourceFailed && paths.SequenceEqual(["/srv/current", "/srv/current"]), "Retry opens the same folder.");
+        actions.OpenSelectedStackSourceCommand.Execute(null);
         actions.SelectedStack = new("broken", "running", "", "");
+        Check(!actions.OpenSourceFailed, "Switching projects clears the folder error.");
         Check(actions.StackServices.Count == 0 && actions.StackOperations.Count == 0 && actions.StackDetailsFailed &&
             actions.LoadStackServicesCommand.CanExecute(null), "Failed project reads clear previous data and allow retry.");
         stub.History = _ => Task.FromResult<IReadOnlyList<DockerStackOperationDto>>([]);

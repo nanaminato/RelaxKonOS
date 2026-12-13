@@ -15,6 +15,7 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
     {
         OnPropertyChanged(nameof(Labels));
         OnPropertyChanged(nameof(RefreshDetailsLabel));
+        OnPropertyChanged(nameof(OpenSourceLabel));
         OnPropertyChanged(nameof(ReviewActionText));
         RefreshStackPreview();
         OnPropertyChanged(nameof(StatusText));
@@ -265,7 +266,7 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
     /// <summary>Assigned by the app shell to confirm destructive operations before they reach Docker.</summary>
     public Func<string, Task<bool>>? RequestDeletionConfirmationAsync { get; set; }
     /// <summary>Routes a known server-side Compose directory into RemoteExplorer.</summary>
-    public Func<string, Task>? OpenFileBrowserAtPathAsync { get; set; }
+    public Func<string, bool>? TryOpenFileBrowser { get; set; }
     private bool _isUnavailableDialogShowing;
 
     public int RunningContainerCount => Containers.Count(container => container.State.Equals("running", StringComparison.OrdinalIgnoreCase));
@@ -445,6 +446,7 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
     }
     partial void OnIsLoadingChanged(bool value)
     {
+        if (value) OpenSourceFailed = false;
         OnPropertyChanged(nameof(ShowEmptyContainers));
         OnPropertyChanged(nameof(ShowEmptyImages));
         OnPropertyChanged(nameof(ShowEmptyNetworks));
@@ -714,18 +716,26 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
         ComposeYaml = definition.ComposeYaml;
         await ShowEditStackAsync();
     }
-    private bool CanOpenStackSource => HasSelectedStack && !string.IsNullOrWhiteSpace(SelectedStack?.ConfigDirectory) && OpenFileBrowserAtPathAsync is not null;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(OpenSourceLabel))]
+    private bool _openSourceFailed;
+    public string OpenSourceLabel => text.Get(OpenSourceFailed ? "docker.stack.retry_source" : "docker.stack.open_source");
+    private bool CanOpenStackSource => HasSelectedStack && !string.IsNullOrWhiteSpace(SelectedStack?.ConfigDirectory) && TryOpenFileBrowser is not null;
+
     [RelayCommand(CanExecute = nameof(CanOpenStackSource))]
-    private async Task OpenSelectedStackSourceAsync()
+    private void OpenSelectedStackSource()
     {
-        if (SelectedStack?.ConfigDirectory is { Length: > 0 } path && OpenFileBrowserAtPathAsync is not null)
-            await OpenFileBrowserAtPathAsync(path);
+        if (!CanOpenStackSource) return;
+        var stack = SelectedStack!;
+        var accepted = TryOpenFileBrowser!(stack.ConfigDirectory);
+        if (stack == SelectedStack && HasSelectedStack) OpenSourceFailed = !accepted;
     }
 
     private bool HasSelectedStack => ShowStackDetails && !IsLoading;
     private bool CanDeleteStack => HasSelectedStack;
     partial void OnSelectedStackChanged(DockerStackDto? value)
     {
+        OpenSourceFailed = false;
         ++_stackRead;
         LoadingStackDetails = StackDetailsFailed = false;
         Replace(StackServices, []);
