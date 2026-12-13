@@ -477,6 +477,33 @@ class ApplicationCatalogTest {
     }
 
     @OptIn(ExperimentalTestApi::class)
+    @Test fun firstRowReturnsToSearchAndBackspaceRemovesOneVisibleCharacter() {
+        lateinit var mode: InputModeManager
+        rule.setContent {
+            mode = LocalInputModeManager.current
+            RelaxKonOSTheme(ColorMode.Light, false) {
+                ApplicationCatalog(listOf(
+                    CatalogApplication("term", "Terminal", "Te👩‍💻", DesktopIcons.navFiles) { error("Unexpected launch") },
+                    CatalogApplication("text", "Text editor", "", DesktopIcons.navFiles) { error("Unexpected launch") },
+                ), Modifier.requiredSize(320.dp, 240.dp))
+            }
+        }
+        val field = rule.onNode(hasSetTextAction())
+        field.performTextInput("Te")
+        rule.runOnIdle { mode.requestInputMode(InputMode.Keyboard) }
+        field.performKeyInput { pressKey(Key.DirectionDown) }
+        val first = rule.onNodeWithText("Terminal")
+        first.assertIsFocused().performKeyInput { pressKey(Key.DirectionRight) }
+        rule.onNodeWithText("Text editor").assertIsFocused().performKeyInput { pressKey(Key.DirectionUp) }
+        field.assertIsFocused().performTextInput("Te👩‍💻")
+        field.assertTextContains("Te👩‍💻")
+        field.performKeyInput { pressKey(Key.DirectionDown) }
+        first.assertIsFocused().performKeyInput { pressKey(Key.Backspace) }
+        field.assertIsFocused().assertTextContains("Te")
+        rule.onNodeWithText("Text editor").assertExists()
+    }
+
+    @OptIn(ExperimentalTestApi::class)
     @Test fun typingOnResultAppendsToSearchAndSpaceStillActivates() {
         lateinit var mode: InputModeManager
         var launches = 0

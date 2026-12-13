@@ -1,5 +1,6 @@
 package app.relaxkonos.mobile.ui.common
 
+import android.icu.text.BreakIterator
 import androidx.activity.compose.BackHandler
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.text.KeyboardActions
@@ -154,18 +155,25 @@ internal fun ApplicationCatalog(applications: List<CatalogApplication>, modifier
                     if (event.type != KeyEventType.KeyDown || event.isCtrlPressed || event.isAltPressed ||
                         event.isMetaPressed || event.key == Key.Spacebar
                     ) return@onPreviewKeyEvent false
-                    val code = event.utf16CodePoint
-                    if (!Character.isValidCodePoint(code) || Character.isISOControl(code) ||
-                        Character.isWhitespace(code) || !field.requestFocus()
-                    ) return@onPreviewKeyEvent false
-                    val next = query + String(Character.toChars(code))
+                    val next = if (event.key == Key.Backspace) {
+                        if (query.isEmpty() || event.isShiftPressed) return@onPreviewKeyEvent false
+                        val boundary = BreakIterator.getCharacterInstance().apply { setText(query) }
+                        query.take(boundary.preceding(query.length))
+                    } else {
+                        val code = event.utf16CodePoint
+                        if (!Character.isValidCodePoint(code) || Character.isISOControl(code) ||
+                            Character.isWhitespace(code)
+                        ) return@onPreviewKeyEvent false
+                        query + String(Character.toChars(code))
+                    }
+                    if (!field.requestFocus()) return@onPreviewKeyEvent false
                     input = TextFieldValue(next, TextRange(next.length))
                     if (short) scope.launch { scroll.scrollTo(0) }
                     true
                 }
                 ApplicationTiles(
                     matches, grid, firstResult = results, scroll = scroll,
-                    returnTarget = returnTarget, onMissingReturn = ::focusSearch,
+                    returnTarget = returnTarget, onMissingReturn = ::focusSearch, onUpFromFirstRow = ::focusSearch,
                 ) { id, focused ->
                     if (focused) focusedId = id else if (focusedId == id) focusedId = null
                 }
@@ -184,6 +192,7 @@ internal fun ApplicationTiles(
     scroll: ScrollState? = null,
     returnTarget: MutableState<String?> = rememberSaveable { mutableStateOf(null) },
     onMissingReturn: (() -> Unit)? = null,
+    onUpFromFirstRow: (() -> Unit)? = null,
     onTileFocus: ((String, Boolean) -> Unit)? = null,
 ) {
     val inputMode = LocalInputModeManager.current
@@ -240,6 +249,10 @@ internal fun ApplicationTiles(
                                 if (event.type != KeyEventType.KeyDown || event.isAltPressed || event.isMetaPressed ||
                                     event.isCtrlPressed || event.isShiftPressed
                                 ) return@onPreviewKeyEvent false
+                                if (event.key == Key.DirectionUp && rowIndex == 0 && onUpFromFirstRow != null) {
+                                    onUpFromFirstRow()
+                                    return@onPreviewKeyEvent true
+                                }
                                 val next = when (event.key) {
                                     Key.MoveHome -> 0
                                     Key.MoveEnd -> applications.lastIndex
