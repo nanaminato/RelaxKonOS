@@ -40,6 +40,8 @@ public sealed partial class ComponentDependencySettingsViewModel : ObservableObj
     private readonly IAppPermissionScope _permissions;
     private readonly CancellationTokenSource _lifetime = new();
     private readonly Func<bool> _current;
+    private CancellationTokenSource? _reading;
+    private bool _hasObservation;
     private bool _loading;
     private bool _disposed;
 
@@ -74,6 +76,7 @@ public sealed partial class ComponentDependencySettingsViewModel : ObservableObj
 
     private void ClearRows(bool denied = false)
     {
+        _hasObservation = false;
         Notice = LocalizedStatus.Key(denied ? "component_center.dependency.no_permission" : "component_center.dependency.unavailable");
         foreach (var item in Components)
             item.State = denied ? ComponentAvailabilityKind.NoPermission : ComponentAvailabilityKind.Unknown;
@@ -87,6 +90,22 @@ public sealed partial class ComponentDependencySettingsViewModel : ObservableObj
         var dispatcher = Avalonia.Threading.Dispatcher.UIThread;
         if (dispatcher.CheckAccess()) ClearRows();
         else dispatcher.Post(() => { if (!_disposed) ClearRows(); });
+    }
+
+    // A passive check never requests a grant or reads the server. Regrant requires a fresh observation.
+    public void CheckVisibleAccess()
+    {
+        if (_disposed || !_hasObservation) return;
+        try
+        {
+            if (CanPublish()) return;
+        }
+        catch (Exception error) when (error is InvalidOperationException or IOException or UnauthorizedAccessException
+            or System.Text.Json.JsonException or System.Security.Cryptography.CryptographicException)
+        {
+            ClearRows();
+        }
+        _reading?.Cancel();
     }
 
     private bool CanPublish()
@@ -113,24 +132,28 @@ public sealed partial class ComponentDependencySettingsViewModel : ObservableObj
                 permission = await _permissions.RequestAsync(AppPermissions.ServerComponentsRead, _lifetime.Token);
             if (!CanPublish()) return;
             if (permission != AppPermissionStatus.Granted) { ClearRows(denied: true); return; }
+            using var readingScope = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
+            _reading = readingScope;
+            _hasObservation = true;
             Notice = LocalizedStatus.Literal("");
             foreach (var item in Components)
             {
-                if (!CanPublish()) return;
-                var reading = await ComponentAvailabilityProbe.ReadAsync(_lifecycle, item.ComponentId, _lifetime.Token);
-                if (!CanPublish()) return;
+                if (readingScope.IsCancellationRequested || !CanPublish()) return;
+                var reading = await ComponentAvailabilityProbe.ReadAsync(_lifecycle, item.ComponentId, readingScope.Token);
+                if (readingScope.IsCancellationRequested || !CanPublish()) return;
                 item.State = reading.State;
             }
         }
         catch (OperationCanceledException) { }
         catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or InvalidDataException
+            or IOException or UnauthorizedAccessException or System.Security.Cryptography.CryptographicException
             or FormatException or System.Text.Json.JsonException)
         {
             if (_disposed) return;
             ClearRows();
             if (_current()) Notice = LocalizedStatus.Key("component_center.dependency.read_failed");
         }
-        finally { _loading = false; IsRefreshing = false; }
+        finally { _reading = null; _loading = false; IsRefreshing = false; }
     }
 
     public void Dispose()

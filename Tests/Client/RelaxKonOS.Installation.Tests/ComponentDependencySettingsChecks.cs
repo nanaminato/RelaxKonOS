@@ -22,7 +22,7 @@ internal static class ComponentDependencySettingsChecks
         Console.WriteLine("PASS: Dependency settings: " + message);
     }
 
-    public static async Task RunAsync()
+    public static async Task RunAsync(bool checkView = false)
     {
         var navigations = new List<string>();
         var repository = new DependencyRepository();
@@ -45,10 +45,11 @@ internal static class ComponentDependencySettingsChecks
         });
         var permission = AppPermissionStatus.Granted;
         var permissionPrompts = 0;
+        var permissionUnavailable = false;
         TaskCompletionSource<AppPermissionStatus>? prompt = null;
         var scope = Probe<IAppPermissionScope>((method, _) => method.Name switch
         {
-            "GetStatus" => permission,
+            "GetStatus" => permissionUnavailable ? throw new IOException("store unavailable") : permission,
             "IsGranted" => permission == AppPermissionStatus.Granted,
             "RequestAsync" => AskPermission(),
             _ => throw new NotSupportedException(method.Name)
@@ -56,7 +57,7 @@ internal static class ComponentDependencySettingsChecks
         Task<AppPermissionStatus> AskPermission() { permissionPrompts++; return prompt?.Task ?? Task.FromResult(permission); }
         var lifecycle = Probe<IComponentLifecycleClient>((method, args) => method.Name switch
         {
-            "StateAsync" => repository.Read((string)args![0]!),
+            "StateAsync" => repository.Read((string)args![0]!, (CancellationToken)args[1]!),
             _ => throw new InvalidOperationException("The dependency area never freezes or executes a change: " + method.Name)
         });
 
@@ -85,6 +86,45 @@ internal static class ComponentDependencySettingsChecks
             Check(settings.Components.Single(item => item.ComponentId == "frps").Status.Resolve()
                     == LocalizedText.Get("component_center.dependency.Missing"),
                 "A missing component says it is not installed rather than borrowing the installed alternative's label");
+
+            if (checkView)
+            {
+                var view = new ComponentDependencySettingsView { DataContext = settings };
+                var window = new Avalonia.Controls.Window { Content = view };
+                try
+                {
+                    window.Show();
+                    var beforeTick = repository.Reads;
+                    permission = AppPermissionStatus.Denied;
+                    using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+                    void Stop(object? sender, System.ComponentModel.PropertyChangedEventArgs args)
+                    {
+                        if (settings.Components.All(row => row.State == ComponentAvailabilityKind.NoPermission))
+                            timeout.Cancel();
+                    }
+                    var lastRow = settings.Components.Last();
+                    lastRow.PropertyChanged += Stop;
+                    try { Avalonia.Threading.Dispatcher.UIThread.MainLoop(timeout.Token); }
+                    finally { lastRow.PropertyChanged -= Stop; }
+                    Check(repository.Reads == beforeTick && permissionPrompts == 0
+                        && settings.Components.All(row => row.State == ComponentAvailabilityKind.NoPermission),
+                        "The attached dependency view detects revocation without a server read or dialog.");
+                    window.Content = null;
+                    permission = AppPermissionStatus.Granted;
+                    await settings.RefreshAsync();
+                    permission = AppPermissionStatus.Denied;
+                    using var wait = new CancellationTokenSource(TimeSpan.FromMilliseconds(1500));
+                    Avalonia.Threading.Dispatcher.UIThread.MainLoop(wait.Token);
+                    Check(settings.Components[0].State == ComponentAvailabilityKind.Installed,
+                        "Detaching the dependency view stops its periodic checks.");
+                    window.Content = view;
+                    Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+                    Check(settings.Components.All(row => row.State == ComponentAvailabilityKind.NoPermission),
+                        "Reattaching the dependency view rechecks access before the next timer tick.");
+                    permission = AppPermissionStatus.Granted;
+                }
+                finally { window.Close(); }
+            }
 
             settings.Components[0].ManageCommand.Execute(null);
             settings.Components[1].ManageCommand.Execute(null);
@@ -115,6 +155,32 @@ internal static class ComponentDependencySettingsChecks
             Check(settings.Components.All(item => item.State == ComponentAvailabilityKind.NotRequired),
                 "A component the host cannot provide is reported as not required");
             repository.PlatformUnsupported = false;
+            var passiveReads = repository.Reads;
+            permission = AppPermissionStatus.Undecided;
+            settings.CheckVisibleAccess();
+            permission = AppPermissionStatus.Granted;
+            settings.CheckVisibleAccess();
+            Check(repository.Reads == passiveReads && permissionPrompts == promptsBefore
+                && settings.Components.All(item => item.State == ComponentAvailabilityKind.NoPermission),
+                "Expired grants clear visible facts without prompting or restoring them on regrant.");
+            await settings.RefreshAsync();
+            permissionUnavailable = true;
+            settings.CheckVisibleAccess();
+            permissionUnavailable = false;
+            Check(settings.Components.All(item => item.State == ComponentAvailabilityKind.Unknown),
+                "An unreadable permission store hides the previous component observations.");
+            repository.Pending = new();
+            var delayed = settings.RefreshAsync();
+            passiveReads = repository.Reads;
+            permission = AppPermissionStatus.Denied;
+            settings.CheckVisibleAccess();
+            Check(repository.ReadToken.IsCancellationRequested, "Revocation cancels the outstanding component read.");
+            permission = AppPermissionStatus.Granted;
+            repository.Pending.SetResult(ComponentViewFixture.Create("frpc", null, [], []));
+            await delayed;
+            Check(repository.Reads == passiveReads && settings.Components.All(item => item.State == ComponentAvailabilityKind.NoPermission),
+                "A provider ignoring cancellation cannot publish after a revoke and regrant.");
+            repository.Pending = null;
             repository.Pending = new();
             var before = repository.Reads;
             var revoked = settings.RefreshAsync();
@@ -197,8 +263,10 @@ internal static class ComponentDependencySettingsChecks
 
         public TaskCompletionSource<ComponentStateView>? Pending { get; set; }
         public int Reads { get; private set; }
-        public Task<ComponentStateView> Read(string componentId)
+        public CancellationToken ReadToken { get; private set; }
+        public Task<ComponentStateView> Read(string componentId, CancellationToken token)
         {
+            ReadToken = token;
             Reads++;
             if (Pending is not null) return Pending.Task;
             if (Fail) return Task.FromException<ComponentStateView>(new HttpRequestException("offline"));
