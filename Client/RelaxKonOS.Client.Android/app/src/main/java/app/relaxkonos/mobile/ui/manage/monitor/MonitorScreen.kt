@@ -5,6 +5,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.activity.compose.BackHandler
 import androidx.compose.ui.Alignment
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -245,7 +246,7 @@ private fun PerformanceDetails(resource: PerformanceResource, state: Performance
     val secondLabel = if (secondary != null) stringResource(if (resource.kind == PerformanceKind.Disk) R.string.monitor_write else R.string.monitor_send) else null
     LazyColumn(modifier, state = listState, verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
         item { Text(resourceTitle(resource), style = MaterialTheme.typography.titleLarge) }
-        item { TrendChart(state.history, primary, secondary, firstLabel, secondLabel, rateChart) }
+        item { key(resource.key) { TrendChart(state.history, primary, secondary, firstLabel, secondLabel, rateChart) } }
         item { SectionCard(title = stringResource(R.string.monitor_details), leading = DesktopIcons.system) {
             rows.forEach { (label, value) -> MetricRow(stringResource(label), value) }
         } }
@@ -353,14 +354,19 @@ private fun memoryPercent(memory: MemoryRealtimeMetrics): Double? = capacityPerc
 private fun DrawScope.trendDash() = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 4.dp.toPx()))
 
 @Composable
-private fun TrendLegend(label: String, peak: Double?, rateChart: Boolean, color: Color, dashed: Boolean) {
+private fun TrendLegend(label: String, peak: Double?, rateChart: Boolean, color: Color, dashed: Boolean,
+    selected: Boolean, onToggle: () -> Unit) {
     val value = if (rateChart) rate(peak?.toLong()) else percent(peak)
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+    val action = if (peak == null) Modifier else Modifier.toggleable(selected) { onToggle() }
+    Row(Modifier.fillMaxWidth().then(action).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
         Canvas(Modifier.size(28.dp, 8.dp)) {
             drawLine(color, Offset(0f, center.y), Offset(size.width, center.y), 2.dp.toPx(),
                 pathEffect = if (dashed) trendDash() else null)
         }
-        Text(stringResource(R.string.monitor_trend_peak, label, value), style = MaterialTheme.typography.bodyMedium)
+        Text(stringResource(R.string.monitor_trend_peak, label, value),
+            style = if (selected) MaterialTheme.typography.titleSmall else MaterialTheme.typography.bodyMedium,
+            color = if (selected) color else LocalContentColor.current)
     }
 }
 
@@ -369,8 +375,10 @@ internal fun TrendChart(history: List<PerformanceSnapshot>, primary: (Performanc
     firstLabel: String, secondLabel: String?, rateChart: Boolean) {
     val first = trendPoints(history, primary)
     val second = secondary?.let { trendPoints(history, it) }.orEmpty()
-    val firstPeak = first.mapNotNull { it.value }.maxOrNull()
-    val secondPeak = second.mapNotNull { it.value }.maxOrNull()
+    val firstPeak = latestPeak(first)
+    val secondPeak = latestPeak(second)
+    var inspectSecond by remember(firstPeak != null, secondPeak != null) { mutableStateOf<Boolean?>(null) }
+    val inspected = inspectSecond?.let { if (it) secondPeak else firstPeak }
     val firstColor = MaterialTheme.colorScheme.primary
     val secondColor = MaterialTheme.colorScheme.tertiary
     val grid = MaterialTheme.colorScheme.outlineVariant
@@ -378,9 +386,24 @@ internal fun TrendChart(history: List<PerformanceSnapshot>, primary: (Performanc
     SectionCard(title = stringResource(R.string.monitor_trend), leading = DesktopIcons.system) {
         if (firstPeak == null && secondPeak == null) EmptyHint(stringResource(R.string.monitor_trend_empty))
         else {
-            val ceiling = if (rateChart) maxOf(1.0, firstPeak ?: 0.0, secondPeak ?: 0.0) else 100.0
-            TrendLegend(firstLabel, firstPeak, rateChart, firstColor, false)
-            if (secondLabel != null) TrendLegend(secondLabel, secondPeak, rateChart, secondColor, true)
+            val ceiling = if (rateChart) maxOf(1.0, firstPeak?.value ?: 0.0, secondPeak?.value ?: 0.0) else 100.0
+            TrendLegend(firstLabel, firstPeak?.value, rateChart, firstColor, false, inspectSecond == false) {
+                inspectSecond = if (inspectSecond == false) null else false
+            }
+            if (secondLabel != null) TrendLegend(secondLabel, secondPeak?.value, rateChart, secondColor, true, inspectSecond == true) {
+                inspectSecond = if (inspectSecond == true) null else true
+            }
+            if (inspected != null) {
+                Text(stringResource(R.string.monitor_sample_time, java.text.DateFormat.getTimeInstance(java.text.DateFormat.MEDIUM).format(java.util.Date(inspected.timeMillis))),
+                    style = MaterialTheme.typography.bodySmall)
+                if (secondLabel != null) {
+                    val other = if (inspectSecond == true) first else second
+                    val label = if (inspectSecond == true) firstLabel else secondLabel
+                    val reading = other.firstOrNull { it.timeMillis == inspected.timeMillis }?.value
+                    val value = if (rateChart) rate(reading?.toLong()) else percent(reading)
+                    Text("$label · $value", style = MaterialTheme.typography.bodySmall)
+                }
+            }
             val scale = if (rateChart) rate(ceiling.toLong()) else percent(ceiling)
             Text(stringResource(R.string.monitor_trend_scale, scale), style = MaterialTheme.typography.labelSmall)
             val latest = first.maxOf { it.timeMillis }
@@ -411,6 +434,12 @@ internal fun TrendChart(history: List<PerformanceSnapshot>, primary: (Performanc
                 }
                 series(first, firstColor, false)
                 series(second, secondColor, true)
+                if (inspected != null) {
+                    val at = point(inspected)
+                    val tint = if (inspectSecond == true) secondColor else firstColor
+                    drawLine(tint, Offset(at.x, radius), Offset(at.x, radius + height), 1.dp.toPx())
+                    drawCircle(tint, radius, at, style = Stroke(2.dp.toPx()))
+                }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text(stringResource(R.string.monitor_sixty_seconds), style = MaterialTheme.typography.labelSmall)

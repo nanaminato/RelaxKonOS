@@ -5,6 +5,13 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class MonitorPresentationTest {
+    @Test fun peakUsesNewestMatchingTimeAndSkipsGaps() {
+        val peak = TrendPoint(3000, 9.0)
+        assertEquals(peak, latestPeak(listOf(peak, TrendPoint(1000, 9.0), TrendPoint(4000, null), TrendPoint(5000, 3.0))))
+        assertNull(latestPeak(listOf(TrendPoint(1000, null))))
+        assertEquals(0.0, latestPeak(listOf(TrendPoint(2000, 0.0)))?.value)
+    }
+
     @Test fun `resource identity includes its domain and changes only with the real target`() {
         val info = PerformanceWire.info(PerformanceWireTest.INFO)
         val snapshot = PerformanceWire.snapshot(PerformanceWireTest.SNAPSHOT)

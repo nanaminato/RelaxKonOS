@@ -22,6 +22,9 @@ internal data class TrendPoint(val timeMillis: Long, val value: Double?)
 internal fun trendPoints(history: List<PerformanceSnapshot>, value: (PerformanceSnapshot) -> Double?): List<TrendPoint> = history.map {
     TrendPoint(IsoInstant.requireEpochMillis(it.timestamp), if (it.health.isStale) null else value(it)?.takeIf { n -> n.isFinite() && n >= 0 })
 }
+internal fun latestPeak(points: List<TrendPoint>): TrendPoint? =
+    points.filter { it.value != null }.maxWithOrNull(compareBy<TrendPoint> { it.value }.thenBy { it.timeMillis })
+
 internal fun trendSegments(points: List<TrendPoint>): List<List<TrendPoint>> {
     val segments = mutableListOf<MutableList<TrendPoint>>()
     var current: MutableList<TrendPoint>? = null

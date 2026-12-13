@@ -102,6 +102,36 @@ class MonitorFeedbackFlowTest {
             InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot().compress(Bitmap.CompressFormat.PNG, 100, it)
         }
     }
+    @Test fun switchingPeaksShowsTheOtherSeriesAtTheSelectedSecond() {
+        val read = text(R.string.monitor_read)
+        val write = text(R.string.monitor_write)
+        val later = sample.copy(sequence = 2, timestamp = "2026-10-01T00:00:01Z")
+        val samples = androidx.compose.runtime.mutableStateOf(listOf(sample, later))
+        rule.setContent {
+            MaterialTheme {
+                TrendChart(samples.value, { if (it == sample) 4096.0 else 512.0 },
+                    { if (it == sample) 128.0 else 8192.0 }, read, write, true)
+            }
+        }
+        fun rate(bytes: Long) = context.getString(R.string.monitor_rate, Formatter.formatFileSize(context, bytes))
+        fun time(snapshot: PerformanceSnapshot) = context.getString(R.string.monitor_sample_time,
+            java.text.DateFormat.getTimeInstance(java.text.DateFormat.MEDIUM)
+                .format(java.util.Date(IsoInstant.requireEpochMillis(snapshot.timestamp))))
+        val first = rule.onNodeWithText(context.getString(R.string.monitor_trend_peak, read, rate(4096)))
+        first.performClick().assertIsOn()
+        rule.onNodeWithText(time(sample)).assertIsDisplayed()
+        rule.onNodeWithText("$write · " + rate(128)).assertIsDisplayed()
+        val second = rule.onNodeWithText(context.getString(R.string.monitor_trend_peak, write, rate(8192)))
+        second.performClick().assertIsOn()
+        first.assertIsOff()
+        rule.onNodeWithText(time(later)).assertIsDisplayed()
+        rule.onNodeWithText("$read · " + rate(512)).assertIsDisplayed()
+        rule.runOnIdle { samples.value = listOf(sample) }
+        rule.onNodeWithText(time(later)).assertDoesNotExist()
+        rule.onNodeWithText(time(sample)).assertIsDisplayed()
+        rule.onNodeWithText("$read · " + rate(4096)).assertIsDisplayed()
+    }
+
     @Test fun rateChartSeparatesZeroFromMissingAndKeepsTheLatestPointInsideThePlot() {
         val read = text(R.string.monitor_read)
         val write = text(R.string.monitor_write)
@@ -124,6 +154,13 @@ class MonitorFeedbackFlowTest {
         val chart = rule.onNodeWithContentDescription(context.getString(R.string.monitor_trend_description, 1))
         val pixels = chart.captureToImage().toPixelMap()
         assertEquals(primary, pixels[pixels.width - 3, pixels.height - 3].toArgb())
+        val firstLegend = rule.onNodeWithText(context.getString(R.string.monitor_trend_peak, read, rate(0)))
+        rule.onNodeWithText(context.getString(R.string.monitor_trend_peak, write, text(R.string.monitor_unknown))).assertHasNoClickAction()
+        firstLegend.performClick().assertIsOn()
+        val missing = rule.onNodeWithText("$write · " + text(R.string.monitor_unknown))
+        missing.assertIsDisplayed()
+        firstLegend.performClick().assertIsOff()
+        missing.assertDoesNotExist()
         rule.runOnIdle { samples.value = emptyList() }
         chart.assertDoesNotExist()
         rule.onNodeWithText(text(R.string.monitor_trend_empty)).assertIsDisplayed()
