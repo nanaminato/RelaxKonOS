@@ -386,12 +386,14 @@ public sealed class MacosLikeDesktopShell() : LauncherDesktopShellBase(BuiltInSh
     }
 
     private static void AttachTopMenu(Button button, ContextMenu menu,
-        Func<System.Windows.Input.ICommand?>? preferred = null)
+        Func<System.Windows.Input.ICommand?>? preferred = null, Action? prepare = null)
     {
         button.ContextMenu = menu;
         menu.Placement = PlacementMode.Bottom;
+        if (prepare is not null) menu.Opening += (_, _) => prepare();
         void Open(Key key)
         {
+            prepare?.Invoke();
             menu.Open(button);
             var enabled = menu.Items.OfType<MenuItem>().Where(item => item.IsVisible && item.IsEffectivelyEnabled);
             var target = key switch
@@ -432,8 +434,27 @@ public sealed class MacosLikeDesktopShell() : LauncherDesktopShellBase(BuiltInSh
             vm.CloseStartCommand.Execute(null);
             Actions?.ShowWindowOverview();
         };
+        button.Name = "MacosWindowMenu";
         var menu = new ContextMenu { ItemsSource = new object[] { overviewItem, fullScreenItem } };
-        AttachTopMenu(button, menu);
+        void Populate()
+        {
+            var items = new List<Control> { overviewItem, fullScreenItem };
+            var windows = vm.TaskbarGroups.SelectMany(group => group.Windows)
+                .Select(window => new ShellTaskbarWindow(window.Info.Id, window.Title, window.IsActive)).ToArray();
+            if (windows.Length > 0)
+            {
+                items.Add(new Separator());
+                items.AddRange(TaskbarWindowMenu.CreateWindowItems(windows, id =>
+                {
+                    menu.Close();
+                    var target = vm.TaskbarGroups.SelectMany(group => group.Windows)
+                        .FirstOrDefault(window => window.Info.Id == id);
+                    if (target is not null) vm.ActivateTaskbarWindowCommand.Execute(target);
+                }));
+            }
+            menu.ItemsSource = items;
+        }
+        AttachTopMenu(button, menu, prepare: Populate);
         return button;
     }
 

@@ -55,7 +55,7 @@ public sealed class TaskbarWindowMenu : ContextMenu
         var items = new List<Control>();
         if (current.Count > 1)
         {
-            items.AddRange(WindowItems(current, _activate));
+            items.AddRange(CreateWindowItems(current, id => InvokeWindow(id, _activate)));
             items.Add(new Separator());
         }
         items.Add(_pin());
@@ -70,13 +70,14 @@ public sealed class TaskbarWindowMenu : ContextMenu
                 close.Click += (_, _) => InvokeWindow(id, _close);
             }
             else
-                close.ItemsSource = WindowItems(current, _close, label);
+                close.ItemsSource = CreateWindowItems(current, id => InvokeWindow(id, _close), label);
             items.Add(close);
         }
         ItemsSource = items;
     }
 
-    private MenuItem[] WindowItems(IReadOnlyList<ShellTaskbarWindow> windows, Action<WindowId> action, string? label = null)
+    /// <summary>Build searchable rows for one menu opening. The caller revalidates the selected window ID.</summary>
+    public static MenuItem[] CreateWindowItems(IReadOnlyList<ShellTaskbarWindow> windows, Action<WindowId> action, string? label = null)
     {
         var rows = windows.Select(window => WindowItem(window, action, label)).ToArray();
         var search = new WindowTitleSearch();
@@ -113,7 +114,7 @@ public sealed class TaskbarWindowMenu : ContextMenu
                 {
                     title.Text = search.RevealMatch(windows[index].Title, windows.Select(window => window.Title), title);
                 }
-                UpdateLayout();
+                target.UpdateLayout();
                 target.BringIntoView();
             }
         }
@@ -154,7 +155,7 @@ public sealed class TaskbarWindowMenu : ContextMenu
         }
     }
 
-    private MenuItem WindowItem(ShellTaskbarWindow window, Action<WindowId> action, string? actionLabel = null)
+    private static MenuItem WindowItem(ShellTaskbarWindow window, Action<WindowId> action, string? actionLabel = null)
     {
         var label = new TextBlock
         {
@@ -165,7 +166,7 @@ public sealed class TaskbarWindowMenu : ContextMenu
         AutomationProperties.SetName(item, actionLabel is null ? window.Title : $"{actionLabel} {window.Title}");
         ToolTip.SetTip(item, window.Title);
         item.LostFocus += (_, _) => label.Text = window.Title;
-        item.Click += (_, _) => InvokeWindow(window.Id, action);
+        item.Click += (_, _) => action(window.Id);
         return item;
     }
 

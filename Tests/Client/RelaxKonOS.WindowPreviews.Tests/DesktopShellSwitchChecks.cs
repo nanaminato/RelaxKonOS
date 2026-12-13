@@ -120,6 +120,46 @@ internal static class DesktopShellSwitchChecks
                     Dispatcher.UIThread.RunJobs();
                     host.UpdateLayout();
                 }
+                if (next is MacosLikeDesktopShell)
+                {
+                    var opener = next.View.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "MacosWindowMenu");
+                    var menu = opener.ContextMenu!;
+                    var document = windows.Create(new WindowCreateOptions(first.Info.OwnerAppId, "Project notes", new Border()));
+                    windows.Minimize(document);
+                    SettleTasks();
+                    var previousActive = windows.ActiveWindow;
+                    opener.Focus();
+                    Move(Key.Up, PhysicalKey.ArrowUp);
+                    var entries = menu.Items.OfType<MenuItem>().Where(item => item.Tag is not null).ToArray();
+                    if (entries.Length != 3 || !entries[^1].IsFocused)
+                        throw new InvalidOperationException("The Window menu must include minimized and grouped windows.");
+                    host.KeyTextInput("notes");
+                    SettleTasks();
+                    if (!entries.Single(item => Equals(item.Tag, document.Info.Id)).IsFocused || windows.ActiveWindow != previousActive)
+                        throw new InvalidOperationException("Searching the Window menu should only move menu focus.");
+                    Move(Key.Enter, PhysicalKey.Enter);
+                    if (menu.IsOpen || windows.ActiveWindow != document)
+                        throw new InvalidOperationException("Window menu activation must restore the selected document.");
+                    document.Title = "Revised notes";
+                    opener.Focus();
+                    Move(Key.Up, PhysicalKey.ArrowUp);
+                    var row = menu.Items.OfType<MenuItem>().Single(item => Equals(item.Tag, document.Info.Id));
+                    if (row.Header is not TextBlock { Text: "Revised notes" })
+                        throw new InvalidOperationException("Reopening Window should reflect the renamed document.");
+                    windows.ForceClose(document);
+                    SettleTasks();
+                    var survivor = windows.ActiveWindow;
+                    row.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
+                    SettleTasks();
+                    if (menu.IsOpen || survivor is null || windows.ActiveWindow != survivor || windows.Windows.Count != 2)
+                        throw new InvalidOperationException("A stale Window command must not activate a replacement window.");
+                    opener.Focus();
+                    Move(Key.Up, PhysicalKey.ArrowUp);
+                    if (menu.Items.OfType<MenuItem>().Any(item => Equals(item.Tag, document.Info.Id)))
+                        throw new InvalidOperationException("A closed window remained in the Window menu.");
+                    Move(Key.Escape, PhysicalKey.Escape);
+                    Console.WriteLine("PASS: macOS Window lists, searches and restores running documents.");
+                }
                 var originalTasks = vm.TaskbarGroups.ToArray();
                 var currentTask = originalTasks.First(group => group.IsActive);
                 var currentButton = TaskButton(currentTask);
