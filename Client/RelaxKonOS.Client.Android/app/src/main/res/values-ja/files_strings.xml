@@ -80,6 +80,8 @@
     <string name="files_image_position">%1$d / %2$d</string>
     <string name="files_image_previous">前へ</string>
     <string name="files_image_rotate">90° 回転</string>
+    <string name="files_image_zoom_out">縮小</string>
+    <string name="files_image_zoom_in">拡大</string>
     <string name="files_image_zoom">全体表示の %1$d%%</string>
     <string name="files_invalid_destination">選択した元項目の外にある別のフォルダーを選択してください。</string>
     <string name="files_invalid_path">サーバーがこのパスを拒否しました。確認して別のパスを入力してください。</string>

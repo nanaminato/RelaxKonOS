@@ -80,6 +80,8 @@
     <string name="files_image_position">%1$d / %2$d</string>
     <string name="files_image_previous">上一张</string>
     <string name="files_image_rotate">旋转 90°</string>
+    <string name="files_image_zoom_out">缩小</string>
+    <string name="files_image_zoom_in">放大</string>
     <string name="files_image_zoom">适配的 %1$d%%</string>
     <string name="files_invalid_destination">请选择所选源目录以外的其他目录。</string>
     <string name="files_invalid_path">服务器拒绝了此路径。请检查并输入其他路径。</string>

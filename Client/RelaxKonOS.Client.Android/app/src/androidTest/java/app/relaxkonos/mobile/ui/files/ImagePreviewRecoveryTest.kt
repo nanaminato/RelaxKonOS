@@ -1,6 +1,13 @@
 package app.relaxkonos.mobile.ui.files
 
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -23,6 +30,48 @@ class ImagePreviewRecoveryTest {
     private val context get() = InstrumentationRegistry.getInstrumentation().targetContext
     private fun node(id: Int) = rule.onNodeWithText(context.getString(id))
     @After fun cleanup() { rule.runOnUiThread { scope.cancel() } }
+
+    @Test fun narrowViewerKeepsCommandsVisibleAndRespectsBounds() {
+        var transform by mutableStateOf(ViewerTransform(zoom = 8f))
+        var index by mutableStateOf(0)
+        var count by mutableStateOf(2)
+        var ready by mutableStateOf(true)
+        var closed = false
+        rule.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1.6f)) {
+                MaterialTheme {
+                    Column(Modifier.requiredWidth(320.dp)) {
+                        ViewerCommands("Image".repeat(40), index, count, transform, ready,
+                            { index += it }, { transform = it }, { closed = true })
+                    }
+                }
+            }
+        }
+        fun action(id: Int) = rule.onNodeWithContentDescription(context.getString(id))
+        action(R.string.files_image_previous).assertIsNotEnabled()
+        action(R.string.files_image_zoom_in).assertIsNotEnabled()
+        action(R.string.files_image_zoom_out).performClick()
+        rule.onNodeWithContentDescription(context.getString(R.string.files_image_zoom, 640)).assertIsDisplayed()
+        action(R.string.files_image_fit).performClick().assertIsNotEnabled()
+        action(R.string.files_image_rotate).assertIsDisplayed().performClick()
+        rule.runOnIdle {
+            assertEquals(ViewerTransform(turns = 1), transform)
+            transform = ViewerTransform(zoom = .25f)
+        }
+        action(R.string.files_image_zoom_out).assertIsNotEnabled()
+        action(R.string.files_image_next).performClick().assertIsNotEnabled()
+        rule.runOnIdle { ready = false }
+        action(R.string.files_image_rotate).assertDoesNotExist()
+        action(R.string.files_image_previous).assertIsEnabled()
+        rule.runOnIdle { index = -1 }
+        rule.onNodeWithText(context.getString(R.string.files_image_position, 0, 2)).assertDoesNotExist()
+        action(R.string.files_image_next).assertDoesNotExist()
+        rule.runOnIdle { index = 0; count = 1 }
+        action(R.string.files_image_previous).assertDoesNotExist()
+        action(R.string.files_image_next).assertDoesNotExist()
+        action(R.string.common_close).assertIsDisplayed().performClick()
+        rule.runOnIdle { assertTrue(closed) }
+    }
 
     private fun show(onRead: suspend (Boolean) -> Unit) {
         rule.setContent {

@@ -5,8 +5,18 @@ import app.relaxkonos.mobile.ui.common.ActionLabel
 import app.relaxkonos.mobile.ui.common.ActivityIndicator
 import android.graphics.Bitmap
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.foundation.layout.widthIn
+import kotlin.math.roundToInt
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.ui.draw.clipToBounds
 import kotlin.math.min
@@ -34,6 +44,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
@@ -273,6 +284,54 @@ private fun DownloadProgress(preview: ImagePreview.Downloading) {
  * the shell's navigation is untouched while it is open.
  */
 @Composable
+internal fun ViewerCommands(
+    name: String, index: Int, count: Int, transform: ViewerTransform, ready: Boolean,
+    onSwitch: (Int) -> Unit, onTransform: (ViewerTransform) -> Unit, onClose: () -> Unit,
+) {
+    Row(Modifier.fillMaxWidth().padding(start = Spacing.md), verticalAlignment = Alignment.CenterVertically) {
+        val multiple = count > 1 && index in 0 until count
+        Column(Modifier.weight(1f)) {
+            Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
+            if (multiple) Text(stringResource(R.string.files_image_position, index + 1, count),
+                style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (multiple) {
+            IconButton({ onSwitch(-1) }, Modifier.size(48.dp), enabled = index > 0) {
+                Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, stringResource(R.string.files_image_previous))
+            }
+            IconButton({ onSwitch(1) }, Modifier.size(48.dp), enabled = index < count - 1) {
+                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, stringResource(R.string.files_image_next))
+            }
+        }
+        IconButton(onClose, Modifier.size(48.dp)) {
+            Icon(Icons.Filled.Close, stringResource(R.string.common_close))
+        }
+    }
+    if (!ready) return
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+        IconButton({ onTransform(transform.copy(zoom = (transform.zoom / 1.25f).coerceAtLeast(.25f))) },
+            Modifier.size(48.dp), enabled = transform.zoom > .25f) {
+            Icon(painterResource(R.drawable.ic_viewer_zoom_out), stringResource(R.string.files_image_zoom_out))
+        }
+        val percent = (transform.zoom * 100).roundToInt()
+        val description = stringResource(R.string.files_image_zoom, percent)
+        Text("$percent%", Modifier.widthIn(min = 56.dp * LocalDensity.current.fontScale)
+            .clearAndSetSemantics { contentDescription = description },
+            style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center, maxLines = 1)
+        IconButton({ onTransform(transform.copy(zoom = (transform.zoom * 1.25f).coerceAtMost(8f))) },
+            Modifier.size(48.dp), enabled = transform.zoom < 8f) {
+            Icon(painterResource(R.drawable.ic_viewer_zoom_in), stringResource(R.string.files_image_zoom_in))
+        }
+        IconButton({ onTransform(transform.fit()) }, Modifier.size(48.dp), enabled = transform != transform.fit()) {
+            Icon(painterResource(R.drawable.ic_viewer_fit), stringResource(R.string.files_image_fit))
+        }
+        IconButton({ onTransform(transform.rotate()) }, Modifier.size(48.dp)) {
+            Icon(painterResource(R.drawable.ic_viewer_rotate), stringResource(R.string.files_image_rotate))
+        }
+    }
+}
+
+@Composable
 fun ImagePreviewViewer(viewModel: FilesViewModel) {
     if (!viewModel.viewerOpen) return
     val entry = viewModel.selected ?: return
@@ -284,30 +343,11 @@ fun ImagePreviewViewer(viewModel: FilesViewModel) {
         properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
             Column(Modifier.fillMaxSize()) {
-                Row(Modifier.fillMaxWidth().padding(Spacing.md), verticalAlignment = Alignment.CenterVertically) {
-                    Text(entry.name, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                    TextButton(onClick = viewModel::closeViewer) { Text(stringResource(R.string.common_close)) }
-                }
-                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = { viewModel.switchViewer(-1) }, enabled = index > 0) {
-                        Text(stringResource(R.string.files_image_previous))
-                    }
-                    Text(stringResource(R.string.files_image_position, index + 1, entries.size))
-                    TextButton(onClick = { viewModel.switchViewer(1) }, enabled = index >= 0 && index < entries.lastIndex) {
-                        Text(stringResource(R.string.files_image_next))
-                    }
-                    TextButton(onClick = { viewModel.changeViewerTransform(viewModel.viewerTransform.fit()) }) {
-                        Text(stringResource(R.string.files_image_fit))
-                    }
-                    TextButton(onClick = { viewModel.changeViewerTransform(viewModel.viewerTransform.copy(zoom =
-                        (viewModel.viewerTransform.zoom / 1.25f).coerceAtLeast(.25f))) }) { Text("−") }
-                    Text(stringResource(R.string.files_image_zoom, (viewModel.viewerTransform.zoom * 100).toInt()))
-                    TextButton(onClick = { viewModel.changeViewerTransform(viewModel.viewerTransform.copy(zoom =
-                        (viewModel.viewerTransform.zoom * 1.25f).coerceAtMost(8f))) }) { Text("+") }
-                    TextButton(onClick = { viewModel.changeViewerTransform(viewModel.viewerTransform.rotate()) }) {
-                        Text(stringResource(R.string.files_image_rotate))
-                    }
-                }
+                ViewerCommands(
+                    entry.name, index, entries.size, viewModel.viewerTransform,
+                    preview is ImagePreview.Ready && (preview.image != null || preview.placeholder != null),
+                    viewModel::switchViewer, viewModel::changeViewerTransform, viewModel::closeViewer,
+                )
                 BoxWithConstraints(Modifier.fillMaxWidth().weight(1f).clipToBounds()
                     .background(MaterialTheme.colorScheme.surfaceContainerHigh), contentAlignment = Alignment.Center) {
                     LaunchedEffect(maxWidth, maxHeight) {
