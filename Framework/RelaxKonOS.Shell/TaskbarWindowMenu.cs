@@ -1,4 +1,6 @@
 using Avalonia.Automation;
+using Avalonia.Interactivity;
+using Avalonia.VisualTree;
 using Avalonia.Controls;
 using Avalonia.Media;
 using Avalonia.Input;
@@ -53,7 +55,7 @@ public sealed class TaskbarWindowMenu : ContextMenu
         var items = new List<Control>();
         if (current.Count > 1)
         {
-            items.AddRange(current.Select(window => WindowItem(window, _activate)));
+            items.AddRange(WindowItems(current, _activate));
             items.Add(new Separator());
         }
         items.Add(_pin());
@@ -68,10 +70,36 @@ public sealed class TaskbarWindowMenu : ContextMenu
                 close.Click += (_, _) => InvokeWindow(id, _close);
             }
             else
-                close.ItemsSource = current.Select(window => WindowItem(window, _close, label)).ToArray();
+                close.ItemsSource = WindowItems(current, _close, label);
             items.Add(close);
         }
         ItemsSource = items;
+    }
+
+    private MenuItem[] WindowItems(IReadOnlyList<ShellTaskbarWindow> windows, Action<WindowId> action, string? label = null)
+    {
+        var rows = windows.Select(window => WindowItem(window, action, label)).ToArray();
+        foreach (var row in rows)
+            row.AddHandler(KeyDownEvent, Page, RoutingStrategies.Tunnel);
+        return rows;
+
+        void Page(object? sender, KeyEventArgs e)
+        {
+            if (e.KeyModifiers != KeyModifiers.None || e.Key is not (Key.PageUp or Key.PageDown) ||
+                sender is not MenuItem current || current.FindAncestorOfType<ScrollViewer>() is not { } scroll ||
+                current.Bounds.Height <= 0) return;
+
+            // Keep paging within this window list, away from the pin and close commands.
+            var step = Math.Max(1, (int)(scroll.Viewport.Height / current.Bounds.Height) - 1);
+            var index = Array.IndexOf(rows, current);
+            var target = rows[Math.Clamp(index + (e.Key == Key.PageUp ? -step : step), 0, rows.Length - 1)];
+            e.Handled = true;
+            if (target.Focus(NavigationMethod.Directional))
+            {
+                scroll.UpdateLayout();
+                target.BringIntoView();
+            }
+        }
     }
 
     private MenuItem WindowItem(ShellTaskbarWindow window, Action<WindowId> action, string? actionLabel = null)

@@ -943,6 +943,8 @@ Windows 11 示例开始菜单的固定应用与快捷操作共用方向键导航
 
 Windows、macOS、Ubuntu 内置桌面重新打开启动器时回到列表顶部并聚焦搜索框。Release `--readiness-only` 在中、英、日三种语言和浅深主题下验证了无搜索词时按 End 滚到末尾、Esc 关闭、重新打开的 18 种组合。
 
+共享任务栏窗口菜单及关闭子菜单按可见高度响应 PageUp、PageDown，焦点停在当前列表首末项。Windows 11 示例 Release `--windows11-only` 以 48 个长标题检查翻页、目标可见、退出返回任务栏以及未触发激活和关闭。
+
 任务栏应用区支持 PageUp、PageDown 按可见范围移动焦点，保留一个重叠按钮，窄栏至少移动一项，到边界后停留。Release `--desktop-shell-switch-only` 验证三套内置桌面的往返、首项边界及活动窗口不变。`--windows11-only` 用 18 个应用验证窄栏、宽栏连续翻页与回退，已核对示例包中的 Release 程序集。
 
 内置 Windows、macOS、Ubuntu 启动器在 Release `--readiness-only` 中验证 Ctrl+F 和 Meta+F 从应用结果返回搜索并选中关键词。Alt+← 先清除搜索，再从固定应用返回所有应用。仅输入空格时，三套内置桌面保留当前列表和切换入口，Alt+← 先清空输入并保留焦点。Windows 11 示例在 Release `--windows11-only` 中验证相同的清除顺序，清空后仍在所有应用。四种启动器均验证搜索词全选时按一次 ↓ 即可进入结果。

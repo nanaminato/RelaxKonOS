@@ -1006,9 +1006,36 @@ internal static class Windows11DesktopChecks
         Check(Avalonia.Automation.AutomationProperties.GetName(lastDocument) == documents[^1].Title &&
             Equals(ToolTip.GetTip(lastDocument), documents[^1].Title),
             "Trimming keeps the full document title available to assistive technology and pointer users.");
+        var documentRows = groupMenu.Items.OfType<MenuItem>().Where(item => item.Tag is RelaxKonOS.Core.Windows.WindowId).ToArray();
+        Move(Key.PageUp, PhysicalKey.PageUp);
+        var pageRow = Array.FindIndex(documentRows, item => item.IsFocused);
+        Check(pageRow > 0 && pageRow < documentRows.Length - 2 &&
+            documentRows[pageRow].TranslatePoint(default, windowViewport) is { } pagePoint &&
+            pagePoint.Y >= -1 && pagePoint.Y + documentRows[pageRow].Bounds.Height <= windowScroll.Viewport.Height + 1,
+            $"PageUp reveals a previous page of grouped windows (row {pageRow}).");
+        Move(Key.PageDown, PhysicalKey.PageDown);
+        Move(Key.PageDown, PhysicalKey.PageDown);
+        Check(lastDocument.IsFocused && groupMenu.IsOpen && activated == 20 && closedId == 10,
+            "Paging stops at the last document without entering pin or close actions.");
         Move(Key.Escape, PhysicalKey.Escape);
         Check(!groupMenu.IsOpen && groupButton.IsFocused && activated == 20 && closedId == 10,
             "Escape returns from a crowded window list to the taskbar without changing windows.");
+        Move(Key.Up, PhysicalKey.ArrowUp);
+        var closeGroup = groupMenu.Items.OfType<MenuItem>().Single(item => item.Items.Count == documents.Length);
+        closeGroup.Focus();
+        closeGroup.IsSubMenuOpen = true;
+        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+        var closeRows = closeGroup.Items.OfType<MenuItem>().ToArray();
+        closeRows[0].Focus();
+        Move(Key.PageDown, PhysicalKey.PageDown);
+        Check(closeRows.Skip(2).Any(row => row.IsFocused) && closeGroup.IsSubMenuOpen && closedId == 10,
+            "The close submenu pages through documents without invoking an action.");
+        Move(Key.PageUp, PhysicalKey.PageUp);
+        Move(Key.PageUp, PhysicalKey.PageUp);
+        Check(closeRows[0].IsFocused && closedId == 10 && activated == 20,
+            "Paging back in the close submenu stops at the first document.");
+        Move(Key.Escape, PhysicalKey.Escape);
+        if (groupMenu.IsOpen) Move(Key.Escape, PhysicalKey.Escape);
         var manager = new RelaxKonOS.WindowManager.WindowManager();
         manager.Attach(view.WindowHostSurface);
         manager.AttachFullScreenHost(view.FullScreenHostSurface);
