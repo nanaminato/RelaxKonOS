@@ -185,6 +185,7 @@ public sealed class ProcessGuardianViews(Func<string, string> localize)
         Func<Task> selectExecutable, Func<Task> selectWorkingDirectory)
     {
         var panel = new StackPanel { Spacing = 14, Margin = new Avalonia.Thickness(20), DataContext = vm };
+        panel.Bind(InputElement.IsEnabledProperty, new Avalonia.Data.Binding("!" + nameof(vm.IsLoading)));
         panel.Children.Add(new TextBlock { Text = localize("guardian.editor.intro"), TextWrapping = TextWrapping.Wrap, [!TextBlock.ForegroundProperty] = new DynamicResourceExtension("TextSecondaryBrush") });
         panel.Children.Add(EditorField("guardian.create.name", "guardian.create.name.help", "guardian.create.name.example", nameof(vm.DefinitionName)));
         panel.Children.Add(EditorField("guardian.create.executable", "guardian.create.executable.help", "guardian.create.executable.example", nameof(vm.ExecutablePath), browse: selectExecutable));
@@ -206,7 +207,42 @@ public sealed class ProcessGuardianViews(Func<string, string> localize)
         actions.Children.Add(cancel);
         actions.Children.Add(new Button { Content = localize("guardian.create.submit"), Command = vm.CreateWorkloadCommand, Classes = { "primary" } });
 
-        var root = new Grid { RowDefinitions = new RowDefinitions("*,Auto") };
+        var root = new Grid { RowDefinitions = new RowDefinitions("*,Auto,Auto") };
+        var feedback = new TextBlock
+        {
+            Name = "EditorFeedback", IsVisible = false, TextWrapping = TextWrapping.Wrap,
+            Margin = new Thickness(20, 6, 20, 0),
+            [!TextBlock.ForegroundProperty] = new DynamicResourceExtension("DangerBrush")
+        };
+        AutomationProperties.SetLiveSetting(feedback, AutomationLiveSetting.Polite);
+        var feedbackArea = new ScrollViewer
+        {
+            Content = feedback, MaxHeight = 84, IsVisible = false,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto
+        };
+        TextBox? invalid = null;
+        void ShowFeedback(string? property, string? message)
+        {
+            feedback.Text = message;
+            feedbackArea.IsVisible = feedback.IsVisible = !string.IsNullOrEmpty(message);
+            feedbackArea.Offset = default;
+            invalid = property == null ? null : panel.GetVisualDescendants().OfType<TextBox>()
+                .FirstOrDefault(input => input.Name == property);
+            if (invalid == null) return;
+            root.UpdateLayout();
+            invalid.Focus(NavigationMethod.Directional);
+            invalid.BringIntoView();
+        }
+        panel.AddHandler(TextBox.TextChangedEvent, (_, e) =>
+        {
+            if (invalid != null && e.Source == invalid && !string.IsNullOrWhiteSpace(invalid.Text))
+                ShowFeedback(null, null);
+        });
+        root.AttachedToVisualTree += (_, _) => vm.EditorFeedback += ShowFeedback;
+        root.DetachedFromVisualTree += (_, _) => vm.EditorFeedback -= ShowFeedback;
+        Grid.SetRow(feedbackArea, 1);
+        root.Children.Add(feedbackArea);
         // A horizontally-scrollable ScrollViewer measures its child with unlimited width.
         // That made the StackPanel (and its TextBoxes) grow to the longest help text instead
         // of the dialog width. Keep scrolling vertical-only so the form receives the available
@@ -217,7 +253,7 @@ public sealed class ProcessGuardianViews(Func<string, string> localize)
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
         });
-        Grid.SetRow(actions, 1);
+        Grid.SetRow(actions, 2);
         root.Children.Add(actions);
         return root;
     }
@@ -248,6 +284,7 @@ public sealed class ProcessGuardianViews(Func<string, string> localize)
         field.Children.Add(EditorHelp(helpKey));
         var input = new TextBox
         {
+            Name = property,
             PlaceholderText = localize(exampleKey),
             AcceptsReturn = acceptsReturn,
             MinHeight = acceptsReturn ? 88 : 0,
@@ -255,6 +292,7 @@ public sealed class ProcessGuardianViews(Func<string, string> localize)
             HorizontalAlignment = HorizontalAlignment.Stretch,
             [!TextBox.TextProperty] = new Avalonia.Data.Binding(property) { Mode = Avalonia.Data.BindingMode.TwoWay }
         };
+        AutomationProperties.SetName(input, localize(labelKey));
         if (browse is null)
         {
             field.Children.Add(input);
@@ -264,6 +302,7 @@ public sealed class ProcessGuardianViews(Func<string, string> localize)
         var inputRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 8 };
         inputRow.Children.Add(input);
         var browseButton = new Button { Content = localize("guardian.create.browse") };
+        AutomationProperties.SetName(browseButton, $"{localize("guardian.create.browse")} · {localize(labelKey)}");
         browseButton.Click += async (_, _) => await browse();
         Grid.SetColumn(browseButton, 1);
         inputRow.Children.Add(browseButton);

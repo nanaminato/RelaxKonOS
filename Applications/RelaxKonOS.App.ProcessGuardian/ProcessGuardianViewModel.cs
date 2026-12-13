@@ -226,15 +226,24 @@ public sealed partial class ProcessGuardianViewModel(IServerGuardian client,
         await ReadWorkloadsAsync(feedback, workload.Id);
     }
 
+    public event Action<string?, string?>? EditorFeedback;
+
     [RelayCommand(CanExecute = nameof(CanManage))]
     private async Task CreateWorkloadAsync()
     {
-        if (string.IsNullOrWhiteSpace(DefinitionName) || string.IsNullOrWhiteSpace(ExecutablePath) || string.IsNullOrWhiteSpace(WorkingDirectory) || string.IsNullOrWhiteSpace(RunAs))
+        foreach (var (property, label, value) in new[]
         {
-            SetStatus(Message("guardian.validation.required"));
+            (nameof(DefinitionName), "guardian.create.name", DefinitionName),
+            (nameof(ExecutablePath), "guardian.create.executable", ExecutablePath),
+            (nameof(WorkingDirectory), "guardian.create.working_directory", WorkingDirectory),
+            (nameof(RunAs), "guardian.create.run_as", RunAs)
+        })
+        {
+            if (!string.IsNullOrWhiteSpace(value)) continue;
+            EditorFeedback?.Invoke(property, Message("guardian.validation.required", localize(label))());
             return;
         }
-        var saved = false;
+        EditorFeedback?.Invoke(null, null);
         IsLoading = true;
         try
         {
@@ -245,17 +254,23 @@ public sealed partial class ProcessGuardianViewModel(IServerGuardian client,
                 ? await (SaveWithAdministratorApprovalAsync?.Invoke(definition) ?? Task.FromResult<GuardianAgentResponse?>(null))
                 : await client.UpsertAsync(definition);
             if (result is null) return;
-            SetStatus(result.Success ? Message("guardian.create.succeeded", DefinitionName) : Message("guardian.create.failed", ProblemText(result.ProblemCode)));
-            if (!result.Success) await ShowPrivilegedHelperUnavailableAsyncIfNeeded(result.ProblemCode);
-            saved = result.Success;
+            if (!result.Success)
+            {
+                EditorFeedback?.Invoke(null, Message("guardian.create.failed", ProblemText(result.ProblemCode))());
+                await ShowPrivilegedHelperUnavailableAsyncIfNeeded(result.ProblemCode);
+                return;
+            }
+            await ReadWorkloadsAsync(Message("guardian.create.succeeded", DefinitionName));
         }
-        catch (Exception exception) { SetStatus(Message("guardian.create.failed", exception.Message)); }
+        catch (Exception exception)
+        {
+            EditorFeedback?.Invoke(null, Message("guardian.create.failed", exception.Message)());
+            return;
+        }
         finally
         {
             IsLoading = false;
         }
-        if (!saved) return;
-        await RefreshAsync();
         if (CloseEditorAsync is not null) await CloseEditorAsync();
     }
 

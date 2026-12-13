@@ -488,6 +488,10 @@ Windows x64 Release 下，用 DevCli 将设置应用打包为 `relaxkonos.settin
 
 Windows x64 Release 的 WindowPreviews `--database-only` 在 320 × 210 DIP、默认缩放、中英日和明暗主题下检查目标插入、长文本滚动、取消焦点、键盘浏览和单次回调。已检查三语迁移截图。测试使用模拟目标，未执行数据库变更。
 
+### 进程守护编辑器
+
+2026-12-14 Windows Release 浅色默认缩放 `--guardian-capability-only` 通过。在 360×320 的中英日文编辑器逐项检查名称、程序、工作目录和账户缺失时的焦点与可见性。模拟拒绝、800 字符错误及重试成功，核对保存期间禁用输入、草稿保留及保存按钮可达性，复核 `preview-qa/guardian-editor-*.png`。独立包与 Release 主程序集一致。未连接实际服务器或执行管理员审批。
+
 ### 进程守护列表
 
 2026-12-14 Windows Release 默认缩放浅色无头测试 `--guardian-capability-only` 通过。360×320 下用两条模拟任务从英文切换到中文，核对操作列、运行状态和未知状态原文。选中首行并聚焦第二行按钮，Shift+F10 打开第二行菜单，日志获得焦点，五项管理操作在只读授权下禁用，Esc 返回原按钮。复核 `preview-qa/guardian-compact.png` 并校验 Release 独立包。未验证原生读屏和远端操作。

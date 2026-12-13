@@ -123,7 +123,80 @@ internal static class GuardianCapabilityChecks
                 throw new InvalidOperationException("Restart did not reveal the updated row and localized result.");
         }
         finally { host.Close(); settings.Language = previousLanguage; }
+        VerifyEditor(language, settings, guardian);
         Console.WriteLine("Guardian application workspace and editor checks passed.");
+    }
+
+    private static void VerifyEditor(ISystemLanguage language, ShellSettings settings, IServerGuardian guardian)
+    {
+        var previous = settings.Language;
+        var service = (GuardianCapabilityClient)(object)guardian;
+        try
+        {
+            foreach (var culture in new[] { "zh-CN", "en-US", "ja-JP" })
+            {
+                settings.Language = culture;
+                string Label(string key) => ProcessGuardianLocalization.Resolve(language, key);
+                var model = new ProcessGuardianViewModel(guardian, () => "fixture", () => false, Label, _ => null);
+                var closed = false;
+                model.CloseEditorAsync = () => { closed = true; return Task.CompletedTask; };
+                var editor = new ProcessGuardianViews(Label).CreateEditor(model, () => { }, () => Task.CompletedTask, () => Task.CompletedTask);
+                var host = new Window { Width = 360, Height = 320, Content = editor };
+                host.Show();
+                try
+                {
+                    Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                    var feedback = editor.GetLogicalDescendants().OfType<TextBlock>().Single(t => t.Name == "EditorFeedback");
+                    var save = editor.GetVisualDescendants().OfType<Button>().Single(b => b.Command == model.CreateWorkloadCommand);
+                    void Submit()
+                    {
+                        model.CreateWorkloadCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+                        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                    }
+                    var before = service.Writes;
+                    foreach (var (name, value) in new[] { ("DefinitionName", "Job"), ("ExecutablePath", "/bin/job"),
+                        ("WorkingDirectory", "/work"), ("RunAs", "fixture") })
+                    {
+                        Submit();
+                        var input = editor.GetVisualDescendants().OfType<TextBox>().Single(t => t.Name == name);
+                        if (!input.IsFocused || !feedback.IsEffectivelyVisible || service.Writes != before ||
+                            input.TranslatePoint(default, host) is not { } top || top.Y < 0 ||
+                            top.Y + input.Bounds.Height > feedback.TranslatePoint(default, host)!.Value.Y + 1 ||
+                            save.TranslatePoint(default, host)!.Value.Y + save.Bounds.Height > host.Height)
+                            throw new InvalidOperationException($"Guardian editor {culture} did not reveal {name}, focus={input.IsFocused}.");
+                        input.Text = value;
+                        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                        if (feedback.IsVisible) throw new InvalidOperationException("Corrected field retained an error.");
+                    }
+                    service.RejectSave = true;
+                    service.OnSave = () =>
+                    {
+                        if (editor.GetVisualDescendants().OfType<TextBox>().Any(input => input.IsEffectivelyEnabled))
+                            throw new InvalidOperationException("Guardian editor allowed changes while saving.");
+                    };
+                    Submit();
+                    if (!feedback.IsVisible || feedback.Text?.Contains("rejected") != true || closed ||
+                        model.ExecutablePath != "/bin/job" || service.Writes != before + 1)
+                        throw new InvalidOperationException("Failed save lost the draft or hid the error.");
+                    using var shot = host.CaptureRenderedFrame() ?? throw new InvalidOperationException("Missing Guardian editor preview.");
+                    shot.Save(Path.Combine(System.AppContext.BaseDirectory, "preview-qa", $"guardian-editor-{culture}.png"),
+                        new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
+                    service.LongFailure = true;
+                    Submit();
+                    var area = feedback.GetVisualAncestors().OfType<ScrollViewer>().First();
+                    if (area.Extent.Height <= area.Viewport.Height || save.TranslatePoint(default, host)!.Value.Y + save.Bounds.Height > host.Height)
+                        throw new InvalidOperationException("Long feedback displaced the save action.");
+                    service.LongFailure = false;
+                    service.RejectSave = false;
+                    service.OnSave = null;
+                    Submit();
+                    if (!closed || feedback.IsVisible || service.Writes != before + 3)
+                        throw new InvalidOperationException("Retry should save the draft once and close.");
+                }
+                finally { host.Close(); }
+            }
+        }
+        finally { settings.Language = previous; }
     }
 
     public static void VerifyHostInteraction(ISystemLanguage language, ShellSettings settings)
@@ -291,6 +364,9 @@ public class GuardianCapabilityClient : DispatchProxy
     public IReadOnlyList<GuardianWorkloadDto> Rows { get; set; } = [];
     public GuardianAgentResponse? ActionResult { get; set; } = new(true, "");
     public bool FailList { get; set; }
+    public bool RejectSave { get; set; }
+    public bool LongFailure { get; set; }
+    public Action? OnSave { get; set; }
 
     protected override object Invoke(MethodInfo? method, object?[]? args)
     {
@@ -311,7 +387,9 @@ public class GuardianCapabilityClient : DispatchProxy
                 return Task.FromResult(ActionResult ?? throw new InvalidOperationException("offline"));
             case nameof(IServerGuardian.UpsertAsync):
                 Writes++;
-                return Task.FromResult(new GuardianAgentResponse(true, string.Empty));
+                OnSave?.Invoke();
+                var reason = LongFailure ? new string('x', 800) : "rejected";
+                return Task.FromResult(new GuardianAgentResponse(!RejectSave, RejectSave ? reason : string.Empty));
             case nameof(IServerGuardian.WatchLogsAsync):
                 return WatchAsync((CancellationToken)args![1]!);
             default:
