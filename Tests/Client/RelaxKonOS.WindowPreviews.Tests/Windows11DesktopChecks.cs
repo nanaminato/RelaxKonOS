@@ -217,9 +217,12 @@ internal static class Windows11DesktopChecks
         search.Focus();
         search.Text = "missing";
         Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+        var heading = view.FindControl<TextBlock>("SectionHeading")!;
+        Check(!heading.IsEffectivelyVisible, "Empty search shows only the recovery message.");
         Check(vm.IsSearchEmpty && catalogScroll.Offset.Y == 0, "A new search begins at the top.");
         search.Text = "tool";
         Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+        Check(heading.IsEffectivelyVisible && heading.Text == "Results (26)", "Search reports the visible catalog count.");
         Check(vm.IsSearching && catalogScroll.Offset.Y == 0, "Editing a search starts from the first result.");
         search.Text = "";
         Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
@@ -353,6 +356,7 @@ internal static class Windows11DesktopChecks
         var anotherTerminal = terminal with { Id = new RelaxKonOS.Core.Applications.AppId("test.terminal2"), DisplayName = "Terminal 2" };
         state.PublishDesktop(state.Desktop! with { Applications = [anotherTerminal, .. searchCatalog] });
         Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+        Check(heading.Text == "Results (2)", "The result count updates when the catalog changes without typing.");
         Check(matchingTile.IsFocused && vm.FilteredApplications.Count == 2 && search.Text == "TERMINAL",
             "Adding a matching application keeps focus on the current search result.");
         var readyTerminal = terminal with { Availability = null };

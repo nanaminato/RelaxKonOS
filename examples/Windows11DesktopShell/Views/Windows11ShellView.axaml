@@ -206,7 +206,7 @@
                             <Path Data="M2 2 L14 14 M2 14 L14 2" Stroke="{DynamicResource TextPrimaryBrush}" StrokeThickness="1.5" Width="14" Height="14" Stretch="Uniform" />
                         </Button>
                     </Grid>
-                    <Grid x:Name="SectionRow" Grid.Row="1" ColumnDefinitions="*,Auto" Margin="38,0,38,12">
+                    <Grid x:Name="SectionRow" IsVisible="{Binding ShowStartSection}" Grid.Row="1" ColumnDefinitions="*,Auto" Margin="38,0,38,12">
                         <TextBlock x:Name="SectionHeading" Classes="primary" Text="{Binding StartSectionTitle}" FontSize="15" FontWeight="SemiBold" />
                         <Button x:Name="SwitchLauncherList" Grid.Column="1" IsVisible="{Binding !IsSearching}" Content="{Binding AllAppsButtonText}" Padding="12,5" Command="{Binding ToggleAllAppsCommand}" />
                     </Grid>

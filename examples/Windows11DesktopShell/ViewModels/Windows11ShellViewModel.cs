@@ -82,7 +82,6 @@ public sealed class Windows11ShellViewModel : ObservableObject, IDisposable
             RefreshSearchResults(queryChanged: true);
             OnPropertyChanged(nameof(IsApplicationListOpen));
             OnPropertyChanged(nameof(IsPinnedOpen));
-            OnPropertyChanged(nameof(StartSectionTitle));
         }
     }
     public ObservableCollection<ShellDesktopEntry> DesktopEntries { get; } = new();
@@ -165,7 +164,10 @@ public sealed class Windows11ShellViewModel : ObservableObject, IDisposable
     public string AllApplications => T("start.all_applications", "All apps");
     public ObservableCollection<ShellApplicationEntry> PinnedApplications { get; } = [];
     public bool HasPinnedApplications => PinnedApplications.Count != 0;
-    public string StartSectionTitle => IsSearching ? Search : IsAllAppsOpen ? AllApplications :
+    public bool ShowStartSection => !IsSearching || FilteredApplications.Count > 0;
+    public string StartSectionTitle => IsSearching
+        ? string.Format(T("start.results", "Results ({0})"), FilteredApplications.Count)
+        : IsAllAppsOpen ? AllApplications :
         HasPinnedApplications ? T("start.pinned", "Pinned to taskbar") : QuickActions;
     public string AllAppsButtonText => IsAllAppsOpen ? BackToPinned : AllApps;
     public bool HasSearchText => SearchQuery.Length > 0;
@@ -276,6 +278,8 @@ public sealed class Windows11ShellViewModel : ObservableObject, IDisposable
         }
         else UpdateLauncherItems(FilteredApplications, results);
         OnPropertyChanged(nameof(IsSearching));
+        OnPropertyChanged(nameof(StartSectionTitle));
+        OnPropertyChanged(nameof(ShowStartSection));
         UpdateSearchNotice();
     }
 

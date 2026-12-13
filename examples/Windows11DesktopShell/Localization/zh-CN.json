@@ -18,6 +18,7 @@
     "start.pinned": "已固定到任务栏",
     "start.quick_actions": "快捷操作",
     "start.filtered_apps": "匹配的应用尚未就绪，已被筛选隐藏。",
+    "start.results": "{0} 个匹配应用",
     "start.no_matches": "没有匹配的应用",
     "start.all_apps": "所有应用  ›",
     "quick.open_settings": "打开设置",
