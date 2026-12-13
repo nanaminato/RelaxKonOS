@@ -79,6 +79,7 @@
         "settings.device.reset_accessibility": "恢复辅助功能默认值",
         "settings.device.reset_daily": "恢复通知与启动默认值",
         "settings.device.saved": "已保存在此设备",
+        "settings.device.write_blocked": "设备偏好已被更改或无法读取。已停止保存，请检查文件后重新启动客户端。",
         "settings.device.save_failed": "已在当前窗口生效，但未能保存到此设备。请重试。",
         "settings.device.dismiss": "关闭通知",
         "settings.home.pinned": "已固定",

@@ -39,10 +39,13 @@ public sealed partial class AccessibilityPageContent : ObservableObject, ISettin
 
     private static readonly AccessibilityOptions Defaults = new(100, false, false);
     private bool _retried;
-    private bool CanReset() => _preferences.Accessibility != Defaults;
+    private bool CanReset() => !WriteBlocked && (_preferences.Accessibility != Defaults);
     private bool CanRetry() => SaveFailed;
     public bool SaveFailed => _preferences.SaveFailed;
-    public string SaveStatus => SaveFailed
+    public bool WriteBlocked => _preferences.WriteBlocked;
+    public string SaveStatus => WriteBlocked
+        ? _localize("settings.device.write_blocked", "Device preferences changed or could not be read. Saving is blocked.")
+        : SaveFailed
         ? _localize("settings.device.save_failed", "Could not save these settings. Try again.")
         : _retried ? _localize("settings.device.saved", "Saved on this device") : "";
 

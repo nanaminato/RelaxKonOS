@@ -8,6 +8,8 @@ public interface IAccessibilityPreferences : INotifyPropertyChanged
 {
     IReadOnlyList<int> ScaleChoices { get; }
     AccessibilityOptions Accessibility { get; set; }
+    long Revision { get; }
+    bool WriteBlocked { get; }
     bool SaveFailed { get; }
     void Save();
 }
@@ -19,6 +21,8 @@ public interface IDailySettingsPreferences : INotifyPropertyChanged
 {
     DailySettingsOptions DailySettings { get; set; }
     bool OpenTerminalOnSshLogin { get; set; }
+    long Revision { get; }
+    bool WriteBlocked { get; }
     bool SaveFailed { get; }
     void Save();
 }

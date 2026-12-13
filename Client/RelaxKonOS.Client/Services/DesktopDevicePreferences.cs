@@ -1,4 +1,7 @@
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using RelaxKonOS.Settings.Contracts;
 
@@ -9,6 +12,10 @@ public sealed class DesktopDevicePreferences : ObservableObject, IAccessibilityP
 {
     public static readonly int[] ScaleChoices = [100, 125, 150, 175, 200];
     private readonly string _path;
+    private readonly string _lockName;
+    private string? _fingerprint;
+    public long Revision { get; private set; }
+    public bool WriteBlocked { get; private set; }
     public DesktopDeviceOptions Value { get; private set; } = new();
     public bool SaveFailed { get; private set; }
     public event EventHandler? Changed;
@@ -48,31 +55,80 @@ public sealed class DesktopDevicePreferences : ObservableObject, IAccessibilityP
     public DesktopDevicePreferences(string path)
     {
         _path = Path.GetFullPath(path);
-        try { Value = Normalize(JsonSerializer.Deserialize<DesktopDeviceOptions>(File.ReadAllText(_path)) ?? new DesktopDeviceOptions()); }
-        catch (IOException) { }
-        catch (UnauthorizedAccessException) { }
-        catch (JsonException) { }
+        var key = OperatingSystem.IsWindows() ? _path.ToUpperInvariant() : _path;
+        _lockName = "RelaxKonOS.Device." + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(key)));
+        try
+        {
+            var content = File.ReadAllBytes(_path);
+            var loaded = JsonSerializer.Deserialize<DesktopDeviceOptions>(content, new JsonSerializerOptions
+            {
+                UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
+            });
+            if (loaded is null || loaded.PinnedSettings is null || !Equivalent(loaded, Normalize(loaded)))
+                throw new JsonException("Invalid device preferences.");
+            Value = loaded;
+            _fingerprint = Convert.ToHexString(SHA256.HashData(content));
+        }
+        catch (FileNotFoundException) { }
+        catch (DirectoryNotFoundException) { }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)
+        {
+            WriteBlocked = true;
+        }
     }
 
     public void Update(Func<DesktopDeviceOptions, DesktopDeviceOptions> edit)
     {
+        if (WriteBlocked) return;
         var next = Normalize(edit(Value));
-        if (next with { PinnedSettings = Value.PinnedSettings } == Value
-            && next.PinnedSettings.SequenceEqual(Value.PinnedSettings)) return;
+        if (Equivalent(next, Value)) return;
         Value = next;
+        Revision++;
         Save();
         Changed?.Invoke(this, EventArgs.Empty);
     }
 
+    private static bool Equivalent(DesktopDeviceOptions a, DesktopDeviceOptions b) =>
+        a with { PinnedSettings = b.PinnedSettings } == b && a.PinnedSettings.SequenceEqual(b.PinnedSettings);
+
+    private bool MatchesBaseline()
+    {
+        try
+        {
+            return Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(_path))) == _fingerprint;
+        }
+        catch (FileNotFoundException) { return _fingerprint is null; }
+        catch (DirectoryNotFoundException) { return _fingerprint is null; }
+    }
+
     public void Save()
     {
+        if (WriteBlocked) return;
         var temporary = _path + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
-            File.WriteAllText(temporary, JsonSerializer.Serialize(Value));
-            File.Move(temporary, _path, overwrite: true);
-            SaveFailed = false;
+            using var writer = new Mutex(false, _lockName);
+            try
+            {
+                if (!writer.WaitOne(TimeSpan.Zero)) { SaveFailed = true; return; }
+            }
+            catch (AbandonedMutexException) { /* Ownership transferred. Recheck the file below. */ }
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
+                var bytes = JsonSerializer.SerializeToUtf8Bytes(Value);
+                File.WriteAllBytes(temporary, bytes);
+                if (!MatchesBaseline())
+                {
+                    WriteBlocked = true;
+                    SaveFailed = false;
+                    return;
+                }
+                File.Move(temporary, _path, overwrite: _fingerprint is not null);
+                _fingerprint = Convert.ToHexString(SHA256.HashData(bytes));
+                SaveFailed = false;
+            }
+            finally { writer.ReleaseMutex(); }
         }
         catch (IOException) { SaveFailed = true; }
         catch (UnauthorizedAccessException) { SaveFailed = true; }

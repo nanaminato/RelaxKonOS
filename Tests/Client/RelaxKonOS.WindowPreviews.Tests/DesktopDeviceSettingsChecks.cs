@@ -192,6 +192,10 @@ internal static class DesktopDeviceSettingsChecks
             File.Delete(Path.Combine(blocker, "prefs.json"));
             Directory.Delete(blocker);
             File.WriteAllText(blocker, "not a directory");
+            // A fresh store may retry creation. The previous store observed a file that was deleted.
+            var fresh = new DesktopDevicePreferences(Path.Combine(blocker, "prefs.json"));
+            using var freshPage = new AccessibilityPageViewModel(settings, fresh, presentation);
+            recovery = (AccessibilityPageContent)freshPage.Content;
             recovery.InterfaceScale = 150;
             recovery.InterfaceScale = 125;
             File.Delete(blocker);
@@ -201,6 +205,23 @@ internal static class DesktopDeviceSettingsChecks
                 new DesktopDevicePreferences(saved).Value.InterfaceScale == 125, "Successful retry did not persist the selected scale.");
             recovery.HighContrast = true;
             Check(recovery.SaveStatus == "", "A later edit retained the retry confirmation.");
+            var stale = new DesktopDevicePreferences(path);
+            preferences.Update(p => p with { ReducedMotion = true });
+            var newer = File.ReadAllText(path);
+            stale.Update(p => p with { HighContrast = true });
+            stale.Save();
+            Check(stale.WriteBlocked && File.ReadAllText(path) == newer, "Stale device preferences overwrote another writer.");
+            File.Delete(path);
+            preferences.Update(p => p with { InterfaceScale = 150 });
+            Check(preferences.WriteBlocked && !File.Exists(path), "A deleted preference file was silently recreated.");
+            foreach (var invalid in new[] { "null", "{ invalid", "{\"InterfaceScale\":-1}", "{\"Unknown\":true}" })
+            {
+                File.WriteAllText(path, invalid);
+                var broken = new DesktopDevicePreferences(path);
+                broken.Update(p => p with { InterfaceScale = 125 });
+                broken.Save();
+                Check(broken.WriteBlocked && File.ReadAllText(path) == invalid, "A damaged document was silently replaced.");
+            }
             File.WriteAllText(path, "{ invalid");
             Check(new DesktopDevicePreferences(path).Value.InterfaceScale == 100, "Malformed local preference file uses defaults");
             Console.WriteLine("PASS: Device preference persistence, accessibility resources, grouped reset, notification suppression and search targets.");

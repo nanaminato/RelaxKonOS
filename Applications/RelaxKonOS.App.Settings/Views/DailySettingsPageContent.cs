@@ -55,12 +55,15 @@ public sealed partial class DailySettingsPageContent : ObservableObject, ISettin
 
     public bool SaveFailed => _preferences.SaveFailed || _sshPreferences?.SaveFailed == true;
     private bool _retried;
-    public string SaveStatus => SaveFailed
+    public bool WriteBlocked => _preferences.WriteBlocked || _sshPreferences?.WriteBlocked == true;
+    public string SaveStatus => WriteBlocked
+        ? _localize("settings.device.write_blocked", "Device preferences changed or could not be read. Saving is blocked.")
+        : SaveFailed
         ? _localize("settings.device.save_failed", "Could not save these settings. Try again.")
         : _retried ? _localize("settings.device.saved", "Saved on this device") : "";
 
     private DailySettingsOptions Defaults => new(true, false, IsSshDesktop ? RestoreTerminals : true, false);
-    private bool CanReset() => _preferences.DailySettings != Defaults || !OpenTerminalOnSshLogin;
+    private bool CanReset() => !WriteBlocked && (_preferences.DailySettings != Defaults || !OpenTerminalOnSshLogin);
     private bool CanRetry() => SaveFailed;
 
     public Func<string, string> Labels => Text;
