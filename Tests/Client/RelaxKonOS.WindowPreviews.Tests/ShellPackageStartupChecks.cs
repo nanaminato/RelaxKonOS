@@ -130,6 +130,9 @@ internal static class ShellPackageStartupChecks
                 host.Content is not Control view || AssemblyLoadContext.GetLoadContext(view.GetType().Assembly)?.IsCollectible != true ||
                 !string.Equals(view.GetType().Assembly.Location, entry, StringComparison.OrdinalIgnoreCase))
                 throw new InvalidOperationException("The installed package did not replace the fallback.");
+            Pump();
+            if (!layoutPicker.IsFocused)
+                throw new InvalidOperationException($"Retry did not restore the picker. Focus: {window.FocusManager?.GetFocusedElement()}");
             windows.Close(initialSettings);
             Console.WriteLine("PASS: failed activation kept the fallback and Enter retried the installed desktop once.");
             Capture("installed");
@@ -236,9 +239,12 @@ internal static class ShellPackageStartupChecks
                 var expectedSaves = saves + 1;
                 var choice = picker.Items.OfType<RelaxKonOS.Settings.Contracts.PersonalizationOption>()
                     .Single(option => option.Id == target.Id);
+                if (!picker.Focus()) throw new InvalidOperationException("The layout picker is unreachable.");
                 picker.SelectedItem = choice;
                 WaitForSwitch();
                 Pump();
+                if (!picker.IsFocused)
+                    throw new InvalidOperationException($"{target.Id} lost layout focus: {window.FocusManager?.GetFocusedElement()}");
                 var saved = Wait(store.LoadAsync());
                 if (runtime.ActiveShellId != target.Id || settings.SelectedShellId != target.Id ||
                     !Equals(picker.SelectedValue, target.Id) || saved.ShellId != target.Id ||

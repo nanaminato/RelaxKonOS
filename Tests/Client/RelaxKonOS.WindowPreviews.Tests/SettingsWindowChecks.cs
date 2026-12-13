@@ -488,14 +488,17 @@ internal static class SettingsWindowChecks
                 .First(item => !item.HasUnavailableReason && item.Id != originalShell);
             Check(!resetLayout.IsEffectivelyEnabled, "Default layout offered a redundant reset.");
             layoutAttempt = new TaskCompletionSource<bool>();
+            Check(layoutPicker.Focus(), "Layout selection must accept keyboard focus.");
             layoutPicker.SelectedItem = alternate;
             Pump();
             Check(layoutPending.IsEffectivelyVisible && !retryLayout.IsVisible && !layoutFailure.IsVisible &&
                 !layoutPicker.IsEffectivelyEnabled && !resetLayout.IsEffectivelyEnabled &&
                 settings.SelectedShellId == originalShell, "A pending activation changed the layout preference.");
+            Check(view.SearchBar.SearchBox.Focus(), "Search must remain reachable during a layout switch.");
             layoutAttempt.SetResult(false);
             layoutAttempt = null;
             Pump();
+            Check(view.SearchBar.SearchBox.IsFocused, "A rejected switch stole focus from search.");
             Check(layoutPicker.IsEffectivelyEnabled && Equals(layoutPicker.SelectedValue, originalShell) &&
                 settings.SelectedShellId == originalShell, $"Rejected activation did not restore the layout picker: enabled={layoutPicker.IsEffectivelyEnabled}, choice={layoutPicker.SelectedValue}, expected={originalShell}, settings={settings.SelectedShellId}.");
             Check(!layoutPending.IsVisible && layoutFailure.IsEffectivelyVisible &&
@@ -511,15 +514,18 @@ internal static class SettingsWindowChecks
             layoutAttempt.SetException(new InvalidOperationException("private fixture error"));
             layoutAttempt = null;
             Pump();
+            Check(retryLayout.IsFocused, "A failed keyboard retry must restore focus to retry.");
             Check(layoutFailure.IsVisible && !layoutFailure.Text!.Contains("private fixture") && retryLayout.IsEffectivelyEnabled,
                 "A failed activation must restore safe retry.");
             retryLayout.Command.Execute(null);
             Pump();
             Check(!layoutFailure.IsVisible && !retryLayout.IsVisible && settings.SelectedShellId == alternate.Id && resetLayout.IsEffectivelyEnabled && settings.SystemStyleId == originalStyle,
                 "Layout switch failed or unexpectedly changed the style.");
-            resetLayout.Command!.Execute(null);
+            Check(resetLayout.Focus(), "Reset layout must accept keyboard focus.");
+            window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+            window.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
             Pump();
-            Check(settings.SelectedShellId == originalShell && Equals(layoutPicker.SelectedValue, originalShell)
+            Check(layoutPicker.IsFocused && settings.SelectedShellId == originalShell && Equals(layoutPicker.SelectedValue, originalShell)
                 && !resetLayout.IsEffectivelyEnabled, "Layout reset did not restore the original selection.");
             model.OpenPageCommand.Execute("personalization/style"); Pump();
             var stylePage = view.GetVisualDescendants()
@@ -856,9 +862,10 @@ internal static class SettingsWindowChecks
                     Pump();
                     Check(retry.IsEffectivelyVisible && retry.IsEffectivelyEnabled && error.Text!.Contains(other.SelectionDisplayName)
                         && layout.SelectedShellId == initial, "Installed layout rejection did not expose retry.");
+                    Check(retry.Focus(), "Installed retry must accept keyboard focus.");
                     retry.Command!.Execute(null);
                     Pump();
-                    Check(settings.SelectedShellId == other.Id && !error.IsVisible && !retry.IsVisible,
+                    Check(picker.IsFocused && settings.SelectedShellId == other.Id && !error.IsVisible && !retry.IsVisible,
                         "Installed Settings did not apply the retried choice.");
                     reset.Command!.Execute(null);
                     Pump();
