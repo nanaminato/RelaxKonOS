@@ -34,6 +34,7 @@ public sealed partial class ExplorerViewModel : ObservableObject, IDisposable
     private readonly ExplorerPickerOptions? _pickerOptions;
     private readonly Action<IReadOnlyList<string>>? _selectPaths;
     private bool _isUpdatingPickerText;
+    private bool _typedOpenName;
     private readonly CancellationTokenSource _lifetime = new();
     private bool _pickerInitialized;
     private readonly IUsageMemoryScope? _usageMemory;
@@ -409,6 +410,7 @@ public sealed partial class ExplorerViewModel : ObservableObject, IDisposable
     private bool CanUsePickerListing => IsPickerMode && !_disposed && !IsBusy && HasPickerListing &&
         !HasPendingPickerAddress && (_usageMemory?.IsCurrent ?? true) && FileListCacheScope?.Invoke() == _listingScope;
 
+    public bool IsPickerNameReadOnly => IsFolderPickerMode || (IsBusy && !IsSaveFilePickerMode);
     public bool ShowInvalidSaveName => IsSaveFilePickerMode && !string.IsNullOrEmpty(PickerEntryName) &&
         !IsValidSaveFileName(PickerEntryName);
 
@@ -539,6 +541,13 @@ public sealed partial class ExplorerViewModel : ObservableObject, IDisposable
     {
         if (!IsPickerMode) return;
         ConfirmPickerCommand.Cancel();
+        // A selected file belongs to the current list. A typed name belongs to the directory.
+        if (_typedOpenName && SelectedEntries.Count == 0)
+        {
+            ConfirmPickerCommand.NotifyCanExecuteChanged();
+            return;
+        }
+        _typedOpenName = false;
         _isUpdatingPickerText = true;
         PickerEntryName = IsFolderPickerMode
             ? SelectedEntries.FirstOrDefault(IsFolder)?.Name ?? string.Empty

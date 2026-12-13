@@ -170,6 +170,7 @@ public sealed partial class ExplorerViewModel
     {
         if (IsPickerMode)
         {
+            _typedOpenName = false;
             OnPropertyChanged(nameof(ShowInvalidSaveName));
             OnPropertyChanged(nameof(HasPendingPickerAddress));
             OnPropertyChanged(nameof(ShowPickerEmptyState));
@@ -202,6 +203,7 @@ public sealed partial class ExplorerViewModel
     {
         if (IsPickerMode)
         {
+            OnPropertyChanged(nameof(IsPickerNameReadOnly));
             if (value) ConfirmPickerCommand.Cancel();
             ConfirmPickerCommand.NotifyCanExecuteChanged();
         }
@@ -227,6 +229,7 @@ public sealed partial class ExplorerViewModel
         OnPropertyChanged(nameof(ShowInvalidSaveName));
         if (_pickerLookupFailed && HasPickerListing) ShowPickerCounts();
         if (_isUpdatingPickerText) return;
+        _typedOpenName = IsFilePickerMode && !IsSaveFilePickerMode && !string.IsNullOrEmpty(value);
         ConfirmPickerCommand.Cancel();
         SelectedEntries.Clear();
         ConfirmPickerCommand.NotifyCanExecuteChanged();
@@ -386,6 +389,7 @@ public sealed partial class ExplorerViewModel
 
     private void ClearDirectoryReadings()
     {
+        _typedOpenName = false;
         HasPickerListing = false;
         _listingCache.Clear();
         CancelRename();

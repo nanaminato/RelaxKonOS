@@ -675,6 +675,31 @@ internal static class FusedApplicationChecks
             SubmitName("wrong.png", testFolder with { Name = "wrong.png", Path = "/a/wrong.png", Type = FileSystemEntryType.File });
             Check(picker.PickerStatusText == LocalizedText.Get("explorer.status.file_type_mismatch") &&
                 openName.Text == "wrong.png" && !pickerResult.IsCompleted, "A file type mismatch has its own explanation.");
+            picker.Filters.Add(ExplorerFileFilter.AllFiles);
+            picker.SelectedFilter = ExplorerFileFilter.AllFiles;
+            Pump();
+            Check(openName.Text == "wrong.png" && picker.CanConfirmPicker && openCommits == 0,
+                "Changing file type keeps the manually entered name available for retry.");
+            picker.SelectedFilter = suppliedFilter;
+            filter.Text = "no-such-entry";
+            Pump();
+            Check(openName.Text == "wrong.png" && picker.Entries.Count == 0 && openCommits == 0,
+                "Filtering the same directory preserves a typed name.");
+            filter.Text = "";
+            picker.Filters.Remove(ExplorerFileFilter.AllFiles);
+            Pump();
+            picker.RefreshCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+            Pump();
+            Check(openName.Text == "wrong.png" && openCommits == 0,
+                "A same-directory refresh keeps the typed name without opening it.");
+            var noteEntry = picker.Entries.Single(entry => entry.Name == "note.txt");
+            picker.UpdatePickerSelection([noteEntry]);
+            Pump();
+            Check(openName.Text == "\"note.txt\"", "Selecting a file supersedes the typed draft.");
+            picker.UpdatePickerSelection([]);
+            Pump();
+            Check(string.IsNullOrEmpty(openName.Text) && !picker.CanConfirmPicker,
+                "Clearing a selection does not resurrect the superseded draft.");
             openName.SetCurrentValue(TextBox.TextProperty, "/a/folder");
             Pump();
             Check(picker.PickerStatusText != LocalizedText.Get("explorer.status.file_type_mismatch"),
@@ -684,8 +709,16 @@ internal static class FusedApplicationChecks
             fake.FailPath = null;
             Check(picker.AddressbarPath == "/a" && openName.Text == "/a/folder" && openCommits == 0,
                 "A failed folder read keeps the loaded directory and typed path.");
+            fake.Pending = new();
             SubmitName("/a/folder", testFolder);
-            Check(picker.AddressbarPath == "/a/folder" && string.IsNullOrEmpty(openName.Text) &&
+            Check(openName.IsReadOnly && picker.IsBusy && openName.Text == "/a/folder" && openCommits == 0,
+                "Opening a typed folder protects its name while loading.");
+            host.KeyTextInput("late");
+            Check(openName.Text == "/a/folder", "Input during the read cannot replace the pending path.");
+            fake.Pending.SetResult(HeaderFiles.Directory("/a/folder"));
+            fake.Pending = null;
+            Pump();
+            Check(!openName.IsReadOnly && picker.AddressbarPath == "/a/folder" && string.IsNullOrEmpty(openName.Text) &&
                 ReferenceEquals(picker.SelectedFilter, suppliedFilter) && !pickerResult.IsCompleted && openCommits == 0,
                 "Entering a folder by name navigates without submitting or changing file types.");
             pickerAddress.Focus();
