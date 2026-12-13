@@ -11,13 +11,14 @@ public sealed class WallpaperService(IAuthSession session, IWallpaperClient clie
 {
     internal Func<Stream, string, CancellationToken, Task> CaptureUpload()
     {
-        var (endpoint, sourceGeneration) = sshDesktop.CaptureFileSource();
+        var fileSource = sshDesktop.CaptureFileSource();
+        var endpoint = fileSource.Endpoint;
         var generation = settings.DesktopWriteGeneration;
         var revision = settings.PreferencesRevision;
         var identity = endpoint is null ? session.Tokens : null;
         var service = endpoint is null ? session.ServiceId : null;
         var workspaceId = endpoint is null ? session.CurrentWorkspace?.Id : null;
-        bool Current() => sshDesktop.IsFileSourceCurrent(endpoint, sourceGeneration)
+        bool Current() => sshDesktop.IsFileSourceCurrent(fileSource)
             && settings.DesktopWriteGeneration == generation && settings.PreferencesRevision == revision
             && (endpoint is not null || (identity is not null && service is not null && workspaceId.HasValue
                 && IsCurrent(service, identity.AccessToken, workspaceId.Value)));

@@ -99,9 +99,10 @@ public sealed class SettingsWindow(IServiceProvider services) : ISettingsWindow
         context.WindowManager.WindowClosed += closed;
 
         var resetDesktop = context.Services.GetRequiredService<Services.ServerCenter.SshDesktopSession>();
-        var (endpoint, generation) = resetDesktop.CaptureFileSource();
+        var resetSource = resetDesktop.CaptureFileSource();
+        var endpoint = resetSource.Endpoint;
         var owner = UsageMemoryStore.Capture(context);
-        bool CanResetPreferences() => ReferenceEquals(_window, window) && resetDesktop.IsFileSourceCurrent(endpoint, generation)
+        bool CanResetPreferences() => ReferenceEquals(_window, window) && resetDesktop.IsFileSourceCurrent(resetSource)
             && (endpoint is not null || owner.IsCurrent);
         async Task<bool> ConfirmPreferenceResetAsync(PreferenceResetIntent intent)
         {

@@ -51,7 +51,7 @@ public sealed class ExternalAppContextFactory
     private readonly IExplorerClient _files;
     private readonly SshDesktopSession _sshSession;
     private readonly object _sshFilesGate = new();
-    private (ServerCenterSshEndpoint Endpoint, long Generation, CancellationToken Lifetime, ExternalSshFileSession Session)? _sshFileCapability;
+    private (SshFileSource Source, CancellationToken Lifetime, ExternalSshFileSession Session)? _sshFileCapability;
     private readonly SshExplorerClient _sshFiles;
     private readonly ISettingsNavigation _settingsNavigation;
     private readonly IAppCapabilityClient _capabilities;
@@ -221,8 +221,9 @@ public sealed class ExternalAppContextFactory
         IServerCenterPackageWorkspace? serverCenterWorkspace)
     {
         var appId = manifest.Id;
-        var (sshEndpoint, fileSourceGeneration) = _sshSession.CaptureFileSource();
-        var sshFiles = sshEndpoint is null ? null : _sshFiles.Bind(sshEndpoint);
+        var fileSource = _sshSession.CaptureFileSource();
+        var sshEndpoint = fileSource.Endpoint;
+        var sshFiles = sshEndpoint is null ? null : _sshFiles.Bind(fileSource, lifetime);
         var sshEditor = sshFiles is not null && appId.Value == "relaxkonos.codeeditor";
         var fileSession = _usageMemory.Capture(_session);
         var connection = new ExternalServerConnection(fileSession);
@@ -275,12 +276,12 @@ public sealed class ExternalAppContextFactory
         appId.Value == "relaxkonos.terminal"
             ? new ExternalTerminal(connection.IsCurrent ? connection : null, _sshSession, _diagnostics) : null,
         appId.Value == "relaxkonos.ssh-files" && sshEndpoint is not null
-            ? GetSshFileCapability(sshEndpoint, fileSourceGeneration, lifetime) : null,
+            ? GetSshFileCapability(fileSource, lifetime) : null,
         appId.Value == "relaxkonos.ssh-files" && sshEndpoint is not null
             ? new SshTransferPicker(() => fileSession) : null,
         appId.Value == "relaxkonos.ssh-files" && sshEndpoint is not null && _activations is ApplicationManager applications
             ? new SshFileOpener(applications,
-                () => !lifetime.IsCancellationRequested && _sshSession.IsFileSourceCurrent(sshEndpoint, fileSourceGeneration)) : null,
+                () => !lifetime.IsCancellationRequested && _sshSession.IsFileSourceCurrent(fileSource)) : null,
         new ServerAlertsCapability(appId, permissions, _session, fileSession, _alerts),
         docker,
         docker,
@@ -292,7 +293,7 @@ public sealed class ExternalAppContextFactory
             (path, ct) => (sshFiles as IExplorerClient ?? _files).DownloadAsync(path, ct),
             sshEndpoint is not null, sshEndpoint is not null || _session.CurrentServer?.Platform != RelaxKonOS.Protocol.Common.HostPlatformKind.Windows,
             openedFile, sshEditor ? sshFiles! : _files, fileSession, _windowManager,
-            sshEditor, () => !lifetime.IsCancellationRequested && _sshSession.IsFileSourceCurrent(sshEndpoint, fileSourceGeneration)),
+            sshEditor, () => !lifetime.IsCancellationRequested && _sshSession.IsFileSourceCurrent(fileSource)),
         appId.Value is "relaxkonos.notepad" or "relaxkonos.codeeditor"
             ? new EditorEncodingPreferences(_textEncoding, fileSession, appId.Value == "relaxkonos.codeeditor") : null,
         new ExternalFileApiAccess(appId, permissions, _session, _capabilities),
@@ -304,17 +305,17 @@ public sealed class ExternalAppContextFactory
         new ExternalAppWindowService(manifest, _windowManager, lifetime, onWindowCreated), settingsWindow, componentCenterWorkspace, explorerWorkspace, serverCenterWorkspace);
     }
 
-    private ISshFileSession GetSshFileCapability(ServerCenterSshEndpoint endpoint, long generation, CancellationToken lifetime)
+    private ISshFileSession GetSshFileCapability(SshFileSource source, CancellationToken lifetime)
     {
         lock (_sshFilesGate)
         {
             // Windows from the same installed package share clipboard and drag-and-drop state.
-            if (_sshFileCapability is { } current && current.Generation == generation
-                && ReferenceEquals(current.Endpoint, endpoint) && current.Lifetime == lifetime)
+            if (_sshFileCapability is { } current && current.Source == source
+                && ReferenceEquals(current.Source.Endpoint, source.Endpoint) && current.Lifetime == lifetime)
                 return current.Session;
-            var session = new ExternalSshFileSession(_sshSession, endpoint,
-                () => _sshSession.IsFileSourceCurrent(endpoint, generation), lifetime);
-            _sshFileCapability = (endpoint, generation, lifetime, session);
+            var session = new ExternalSshFileSession(_sshSession, source.Endpoint!,
+                () => _sshSession.IsFileSourceCurrent(source), lifetime);
+            _sshFileCapability = (source, lifetime, session);
             return session;
         }
     }

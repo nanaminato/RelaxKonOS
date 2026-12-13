@@ -26,6 +26,7 @@ internal static class SshFileBrowserLayoutChecks
     public static void Run(ShellSettings settings)
     {
         CheckExternalSessionBinding();
+        Task.Run(SshExplorerBindingChecks.RunAsync).GetAwaiter().GetResult();
         CheckLateResponses();
         CheckRefreshFailures();
         CheckAddressHistory();

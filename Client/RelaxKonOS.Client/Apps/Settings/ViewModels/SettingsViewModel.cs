@@ -87,7 +87,7 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable, I
             var origin = (_session.ServiceId, _session.CurrentWorkspace?.Id, _session.CurrentSession?.Id);
             var revision = settings.PreferencesRevision;
             bool Current() => !_disposed && (source is null ||
-                sshDesktop!.IsFileSourceCurrent(source.Value.Endpoint, source.Value.Generation))
+                sshDesktop!.IsFileSourceCurrent(source.Value))
                 && (IsLocal || (origin == (_session.ServiceId, _session.CurrentWorkspace?.Id, _session.CurrentSession?.Id)
                     && settings.PreferencesRevision == revision));
             // Activation can outlive the confirmation dialog and the originating login.
