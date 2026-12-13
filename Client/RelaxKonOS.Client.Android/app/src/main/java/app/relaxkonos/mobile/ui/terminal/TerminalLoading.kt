@@ -1,7 +1,7 @@
 package app.relaxkonos.mobile.ui.terminal
 
+import app.relaxkonos.mobile.ui.common.WaitingSpinner
 import androidx.compose.foundation.layout.*
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -33,7 +33,7 @@ internal fun TerminalLoading(connecting: Boolean = false) {
     Surface(Modifier.fillMaxSize().testTag("terminal-loading"), color = MaterialTheme.colorScheme.surface) {
         Column(Modifier.fillMaxSize().padding(Spacing.lg), horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(Spacing.md, Alignment.CenterVertically)) {
-            CircularProgressIndicator()
+            WaitingSpinner()
             Text(stringResource(if (connecting) R.string.terminal_connecting else R.string.common_loading))
         }
     }

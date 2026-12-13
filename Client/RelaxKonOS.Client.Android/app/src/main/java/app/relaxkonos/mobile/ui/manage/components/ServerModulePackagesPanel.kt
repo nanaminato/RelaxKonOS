@@ -1,5 +1,6 @@
 package app.relaxkonos.mobile.ui.manage.components
 
+import app.relaxkonos.mobile.ui.common.WaitingBar
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -149,7 +150,7 @@ internal fun ServerModulePackagesPanel(owner: SessionState.Active, onBack: () ->
         ScreenHeader(stringResource(R.string.module_packages_title), onBack = onBack)
         Text(stringResource(R.string.module_packages_install_note))
         Text(owner.serviceId)
-        if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (busy) WaitingBar(Modifier.fillMaxWidth())
         if (status.isNotBlank()) Text(status)
         Button(enabled = !busy && owner.controller, onClick = { pickerSession = owner.sessionInstanceId; picking = true; picker.launch(arrayOf("application/octet-stream", "application/zip", "*/*")) }) { Text(stringResource(R.string.module_packages_upload)) }
         OutlinedButton(enabled = !busy && owner.controller, onClick = { task {

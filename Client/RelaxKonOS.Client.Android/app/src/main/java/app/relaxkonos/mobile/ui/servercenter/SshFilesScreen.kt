@@ -1,5 +1,6 @@
 package app.relaxkonos.mobile.ui.servercenter
 
+import app.relaxkonos.mobile.ui.common.WaitingBar
 import app.relaxkonos.mobile.servercenter.SshFileTransferRules
 
 import app.relaxkonos.mobile.ui.common.rememberUsageCreateDocument
@@ -46,7 +47,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.ui.text.style.TextOverflow
 import app.relaxkonos.mobile.ui.common.EmptyState
 import app.relaxkonos.mobile.ui.common.TransferProgressContent
@@ -516,7 +516,7 @@ internal fun SshFileActivity(state: SshFilesUiState, onCancel: () -> Unit) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
         if (transfer == null) {
-            LinearProgressIndicator(Modifier.weight(1f))
+            WaitingBar(Modifier.weight(1f))
         } else {
             Text(transfer.fileName.ifBlank { stringResource(R.string.ssh_files_transfer_running) },
                 Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)

@@ -1,5 +1,6 @@
 package app.relaxkonos.mobile.ui.servercenter
 
+import app.relaxkonos.mobile.ui.common.WaitingSpinner
 import app.relaxkonos.mobile.ui.common.ActionLabel
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -8,7 +9,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -73,7 +73,7 @@ internal fun ServerInstallRecoveryPanel(hostId: String, knownPlatform: ServerHos
         },
         dismissButton = { TextButton(onClick = { confirmClear = false }) { Text(stringResource(R.string.common_cancel)) } },
     )
-    if (state.loading) CircularProgressIndicator()
+    if (state.loading) WaitingSpinner()
     if (state.needsVerification) Text(stringResource(R.string.ssh_deploy_verify_again), color = MaterialTheme.colorScheme.error)
     if (state.incomplete) Text(stringResource(R.string.ssh_deploy_history_incomplete), color = MaterialTheme.colorScheme.error)
     if (state.clearFailed) Text(stringResource(R.string.server_operation_clear_failed), color = MaterialTheme.colorScheme.error)
@@ -159,7 +159,7 @@ private fun OperationLog(hostId: String, reference: ServerInstallOperationRefere
     }
     when {
         failed -> Text(stringResource(R.string.operations_unverified), color = MaterialTheme.colorScheme.error)
-        log == null -> CircularProgressIndicator()
+        log == null -> WaitingSpinner()
         log!!.isEmpty() -> Text(stringResource(R.string.server_operation_no_log))
         else -> Text(log!!, style = MaterialTheme.typography.bodySmall)
     }

@@ -1,5 +1,6 @@
 package app.relaxkonos.mobile.ui.manage.proxy
 
+import app.relaxkonos.mobile.ui.common.WaitingSpinner
 import app.relaxkonos.mobile.ui.common.ActionLabel
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
@@ -141,7 +142,7 @@ internal enum class ProxySettingsSection(val title: Int) {
                 Text(stringResource(R.string.mihomo_dns_status), Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
                 TextButton(enabled = !state.busy && !state.diagnosticsBusy && overview.controllerReachable, onClick = refreshDns) {
                     if (state.diagnosticsBusy) {
-                        CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                        WaitingSpinner(Modifier.size(16.dp), strokeWidth = 2.dp)
                         Spacer(Modifier.width(Spacing.sm))
                     }
                     ActionLabel(R.string.common_refresh)

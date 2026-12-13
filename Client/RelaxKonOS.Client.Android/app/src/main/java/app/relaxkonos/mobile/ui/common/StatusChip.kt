@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
@@ -60,7 +59,7 @@ fun StatusChip(
         horizontalArrangement = Arrangement.spacedBy(Spacing.xs + 2.dp),
     ) {
         if (busy) {
-            CircularProgressIndicator(Modifier.size(14.dp), color = content, strokeWidth = 2.dp)
+            WaitingSpinner(Modifier.size(14.dp), color = content, strokeWidth = 2.dp)
         } else if (icon != null) {
             Icon(icon, contentDescription = null, tint = content, modifier = Modifier.size(14.dp))
         }

@@ -1,5 +1,6 @@
 package app.relaxkonos.mobile.ui.manage.proxy
 
+import app.relaxkonos.mobile.ui.common.WaitingBar
 import app.relaxkonos.mobile.ui.common.RefreshProgressIndicator
 
 import androidx.compose.foundation.BorderStroke
@@ -62,7 +63,7 @@ internal fun ProxyNodesPanel(state: ProxyState, canManage: Boolean, ready: Boole
         val total = testing?.proxies?.distinct()?.size ?: 0
         Text(stringResource(R.string.mihomo_group_testing, state.testingGroup, total - state.testingProxies.size, total),
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
-        LinearProgressIndicator(Modifier.fillMaxWidth())
+        WaitingBar(Modifier.fillMaxWidth())
     } else RefreshProgressIndicator(visible = state.busy)
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val columns = (maxWidth / 140.dp).toInt().coerceIn(1, 4)

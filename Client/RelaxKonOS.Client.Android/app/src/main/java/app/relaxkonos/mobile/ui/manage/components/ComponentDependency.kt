@@ -1,12 +1,12 @@
 package app.relaxkonos.mobile.ui.manage.components
 
+import app.relaxkonos.mobile.ui.common.WaitingSpinner
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -127,7 +127,7 @@ fun ComponentDependencyAction(route: String, onOpenComponents: () -> Unit, modif
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 val current = rows
                 if (current == null) {
-                    CircularProgressIndicator()
+                    WaitingSpinner()
                 } else {
                     current.forEach { read -> DependencyRow(read) }
                 }

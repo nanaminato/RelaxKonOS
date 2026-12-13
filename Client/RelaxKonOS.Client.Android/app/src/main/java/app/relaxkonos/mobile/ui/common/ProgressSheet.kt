@@ -84,7 +84,7 @@ fun ProgressSheet(
             if (progress != null) {
                 LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
             } else if (actions == null) {
-                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                WaitingBar(modifier = Modifier.fillMaxWidth())
             }
             if (!collapsed && footnote != null) {
                 Text(footnote, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

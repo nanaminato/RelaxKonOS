@@ -222,7 +222,7 @@ internal fun HostSettingsContent(editor: HostSettingsEditor, onBack: (() -> Unit
             if(editor.delete && !owner.serverPlatform.equals("windows",true)) {
                 TextButton(onClick={editor.delete=false},enabled=!editor.busy) { Text(stringResource(R.string.common_edit)) }
             }
-            if(editor.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+            if(editor.busy) WaitingBar(Modifier.fillMaxWidth())
         }
     }
     editor.plan?.let { plan ->

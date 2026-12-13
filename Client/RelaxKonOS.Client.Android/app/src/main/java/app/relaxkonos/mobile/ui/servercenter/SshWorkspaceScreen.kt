@@ -1,4 +1,5 @@
 package app.relaxkonos.mobile.ui.servercenter
+import app.relaxkonos.mobile.ui.common.WaitingBar
 import app.relaxkonos.mobile.ui.common.CheckboxOption
 
 import app.relaxkonos.mobile.ui.common.rememberUsageOpenDocument
@@ -250,7 +251,7 @@ internal fun DeploymentSetupScreen(host: ServerHostTarget?, modifier: Modifier =
                 style = MaterialTheme.typography.titleSmall)
             val transfer = installState.transfer
             if (transfer != null) app.relaxkonos.mobile.ui.common.TransferProgressContent(transfer)
-            else androidx.compose.material3.LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            else WaitingBar(modifier = Modifier.fillMaxWidth())
         }
         Column(
             Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = Spacing.lg),

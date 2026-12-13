@@ -1,5 +1,6 @@
 package app.relaxkonos.mobile.ui.servercenter
 
+import app.relaxkonos.mobile.ui.common.WaitingSpinner
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
 import androidx.compose.foundation.layout.Arrangement
@@ -13,7 +14,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -86,7 +86,7 @@ fun SshSystemScreen(hostId: String, onExit: () -> Unit, modifier: Modifier = Mod
             },
         ) {
             when {
-                state.loading && snapshot == null -> CircularProgressIndicator()
+                state.loading && snapshot == null -> WaitingSpinner()
                 snapshot != null -> {
                     SystemMetrics(snapshot)
                     if (state.problem) Text(stringResource(R.string.ssh_workspace_system_unavailable), color = MaterialTheme.colorScheme.error)

@@ -57,7 +57,7 @@ private class ProxySettingsEditRequest(val section: ProxySettingsSection, val se
                 TextButton(enabled = !state.busy && !state.diagnosticsBusy && overview?.controllerReachable == true,
                     onClick = { model.diagnostics(section) }) {
                     if (state.diagnosticsBusy) {
-                        CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                        WaitingSpinner(Modifier.size(16.dp), strokeWidth = 2.dp)
                         Spacer(Modifier.width(Spacing.sm))
                     }
                     ActionLabel(R.string.common_refresh)

@@ -1,5 +1,7 @@
 package app.relaxkonos.mobile.ui.servercenter
 
+import app.relaxkonos.mobile.ui.common.WaitingBar
+import app.relaxkonos.mobile.ui.common.WaitingSpinner
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
@@ -21,10 +23,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -174,7 +174,7 @@ internal fun ServerMaintenanceContent(host: ServerHostTarget?, model: ServerMain
                         Modifier.fillMaxWidth().padding(horizontal = Spacing.lg, vertical = Spacing.sm),
                         verticalArrangement = Arrangement.spacedBy(Spacing.xs),
                     ) {
-                        LinearProgressIndicator(Modifier.fillMaxWidth())
+                        WaitingBar(Modifier.fillMaxWidth())
                         Text(
                             stringResource(state.progress),
                             style = MaterialTheme.typography.bodySmall,
@@ -422,7 +422,7 @@ private fun MaintenanceHeader(host: ServerHostTarget?, busy: Boolean, onCheck: (
             contentPadding = PaddingValues(horizontal = Spacing.md, vertical = Spacing.sm),
         ) {
             if (busy) {
-                CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                WaitingSpinner(Modifier.size(16.dp), strokeWidth = 2.dp)
             } else {
                 DesktopIcon(DesktopIcons.refresh, size = 18.dp)
             }

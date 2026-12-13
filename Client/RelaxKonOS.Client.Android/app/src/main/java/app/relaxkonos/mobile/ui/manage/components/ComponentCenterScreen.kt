@@ -1,5 +1,6 @@
 package app.relaxkonos.mobile.ui.manage.components
 
+import app.relaxkonos.mobile.ui.common.WaitingSpinner
 import androidx.compose.foundation.layout.Arrangement
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.layout.Box
@@ -12,7 +13,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -263,7 +263,7 @@ internal fun ComponentCenterContent(
         )
         when {
             !state.loaded || (state.loading && state.rows.isEmpty()) -> Box(Modifier.fillMaxWidth().padding(Spacing.xl), Alignment.Center) {
-                CircularProgressIndicator()
+                WaitingSpinner()
             }
             state.error -> EmptyState(
                 text = stringResource(R.string.components_error),
@@ -480,7 +480,7 @@ private fun OfficialUpgradeDialog(choice: ComponentReleaseChoice, busy: Boolean,
                 Text(stringResource(R.string.components_installed_version, choice.reviewed.activeVersion ?: "—"))
                 Text(stringResource(R.string.components_official_versions_note), style = MaterialTheme.typography.bodySmall)
                 when {
-                    choice.loading -> CircularProgressIndicator()
+                    choice.loading -> WaitingSpinner()
                     choice.failed -> Text(stringResource(R.string.components_versions_failed))
                     choice.releases.isEmpty() -> Text(stringResource(R.string.components_versions_empty))
                     else -> choice.releases.forEach { release ->

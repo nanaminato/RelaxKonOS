@@ -35,7 +35,7 @@ fun TransferProgressDialog(title: String, transfer: TransferProgress, onCancel: 
 @Composable
 fun TransferProgressContent(transfer: TransferProgress) {
     val fraction = transfer.fraction
-    if (fraction == null) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+    if (fraction == null) WaitingBar(modifier = Modifier.fillMaxWidth())
     else {
         LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth())
         Text("${(fraction * 100).toInt()}%")

@@ -1,5 +1,6 @@
 package app.relaxkonos.mobile.ui.more
 
+import app.relaxkonos.mobile.ui.common.WaitingBar
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -9,7 +10,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -66,7 +66,7 @@ internal fun DiagnosticsContent(
                 val lines = viewModel.lines
                 when {
                     viewModel.running -> {
-                        LinearProgressIndicator(Modifier.fillMaxWidth())
+                        WaitingBar(Modifier.fillMaxWidth())
                         EmptyHint(stringResource(R.string.common_loading))
                     }
                     lines.isEmpty() -> EmptyHint(stringResource(R.string.diagnostics_not_run))

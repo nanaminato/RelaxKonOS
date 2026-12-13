@@ -1,5 +1,6 @@
 package app.relaxkonos.mobile.ui.files
 
+import app.relaxkonos.mobile.ui.common.WaitingBar
 import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -113,7 +114,7 @@ private fun CloudBrowserContent(container: AppContainer, connection: CloudConnec
         title = { Text("${connection.name} (${connection.protocol})") },
         text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(stringResource(R.string.cloud_files_bound))
-            if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+            if (busy) WaitingBar(Modifier.fillMaxWidth())
             notice?.let { Text(stringResource(it)) }
             Row {
                 TextButton(enabled = !busy && path.size > 1, onClick = {

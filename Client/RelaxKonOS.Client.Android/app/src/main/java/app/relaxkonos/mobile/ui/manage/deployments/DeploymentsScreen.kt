@@ -214,7 +214,7 @@ private fun CatalogInstallDialog(
                         onClick = { preview = null; previewRequested = true },
                         enabled = resumed && supported && parsedHostPort != null && !previewRequested && !submitting,
                     ) { Text(stringResource(R.string.catalog_preview_topology)) }
-                    if (previewRequested) LinearProgressIndicator(Modifier.fillMaxWidth())
+                    if (previewRequested) WaitingBar(Modifier.fillMaxWidth())
                     if (preview != null && topology == null) {
                         Text(stringResource(R.string.catalog_preview_failed), color = MaterialTheme.colorScheme.error)
                     }
@@ -392,7 +392,7 @@ private fun DeploymentCreateDialog(
                                     }
                                 }
                                 if (archiveStaging) {
-                                    LinearProgressIndicator(Modifier.fillMaxWidth())
+                                    WaitingBar(Modifier.fillMaxWidth())
                                     TextButton(onClick = onClearArchive) { Text(stringResource(R.string.common_cancel)) }
                                 }
                                 if (form.archiveName.isNotBlank()) Text(form.archiveName)
@@ -891,7 +891,7 @@ internal fun BackupRecoveryContent(editor: BackupRecoveryEditor) {
         }
         val selected = state.selectedBackupId
         if (selected != null && state.preflight == null) {
-            LinearProgressIndicator(Modifier.fillMaxWidth())
+            WaitingBar(Modifier.fillMaxWidth())
         }
         when (val preflight = state.preflight) {
             is ApiResult.Success -> {

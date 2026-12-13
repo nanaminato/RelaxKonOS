@@ -1,5 +1,6 @@
 package app.relaxkonos.mobile.ui.servercenter
 
+import app.relaxkonos.mobile.ui.common.WaitingSpinner
 import android.text.format.DateFormat
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -14,7 +15,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -201,7 +201,7 @@ private fun ServerCenterContent(
         ManagedHosts(state, onOpenHost = onOpenHost, onManageHost = onManageHost)
         if (state.quickManaging) {
             // 「静默复核」期间表单让位：此刻没有需要用户填的东西，只有一件正在发生的事。
-            CircularProgressIndicator()
+            WaitingSpinner()
         } else {
             HostForm(
                 state = state,
@@ -383,7 +383,7 @@ private fun HostForm(
         ) {
             Button(onSubmit, enabled = state.canSubmit, modifier = Modifier.weight(1f)) {
                 if (state.isVerifying) {
-                    CircularProgressIndicator()
+                    WaitingSpinner()
                 } else {
                     Text(
                         stringResource(

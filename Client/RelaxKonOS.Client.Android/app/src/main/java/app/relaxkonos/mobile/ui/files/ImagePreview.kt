@@ -1,5 +1,6 @@
 package app.relaxkonos.mobile.ui.files
 
+import app.relaxkonos.mobile.ui.common.WaitingBar
 import app.relaxkonos.mobile.ui.common.ActionLabel
 import app.relaxkonos.mobile.ui.common.ActivityIndicator
 import android.graphics.Bitmap
@@ -227,7 +228,7 @@ private fun DownloadProgressBar(preview: ImagePreview.Downloading, modifier: Mod
             modifier = modifier.fillMaxWidth(),
         )
     } else {
-        LinearProgressIndicator(modifier = modifier.fillMaxWidth())
+        WaitingBar(modifier = modifier.fillMaxWidth())
     }
 }
 
