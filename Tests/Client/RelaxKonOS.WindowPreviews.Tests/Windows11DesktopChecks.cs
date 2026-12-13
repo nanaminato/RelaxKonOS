@@ -31,6 +31,7 @@ internal static class Windows11DesktopChecks
         var pasteCalls = 0;
         var propertiesRequests = new List<string>();
         var renamed = new List<string>();
+        var fileActions = new List<DesktopEntryAction>();
         var folderPastes = new List<string>();
         ((DesktopClipboardProxy)(object)actions).Handler = (method, args) =>
         {
@@ -41,6 +42,9 @@ internal static class Windows11DesktopChecks
                 folderPastes.Add((string)args[0]!);
             if (method.Name == nameof(IShellActions.ExecuteDesktopEntryActionAsync) && args![1] is DesktopEntryAction.Properties)
                 propertiesRequests.Add((string)args[0]!);
+            if (method.Name == nameof(IShellActions.ExecuteDesktopEntryActionAsync) &&
+                args![1] is DesktopEntryAction action && action is DesktopEntryAction.Copy or DesktopEntryAction.Cut or DesktopEntryAction.Delete)
+                fileActions.Add(action);
             if (method.Name == nameof(IShellActions.ExecuteDesktopEntryActionAsync) && args![1] is DesktopEntryAction.Rename)
                 renamed.Add((string)args[0]!);
             if (method.Name == nameof(IShellActions.ShowWindowOverview))
@@ -711,6 +715,10 @@ internal static class Windows11DesktopChecks
         host.MouseDown(start, MouseButton.Left); host.MouseMove(end); host.MouseUp(end, MouseButton.Left);
         Move(Key.Enter, PhysicalKey.Enter, RawInputModifiers.Alt);
         Check(propertiesRequests.Count == 0, "A mixed marquee has no single properties target.");
+        fileActions.Clear();
+        Move(Key.C, PhysicalKey.C, RawInputModifiers.Control);
+        Move(Key.X, PhysicalKey.X, RawInputModifiers.Control);
+        Check(fileActions.Count == 0, "Mixed selection cannot send a partial clipboard request.");
         Move(Key.F10, PhysicalKey.F10, RawInputModifiers.Shift);
         Check(buttons[0].ContextMenu!.IsOpen, "Shift+F10 opens the selected icons' menu from wallpaper focus.");
         buttons[0].ContextMenu!.Close();
@@ -812,6 +820,18 @@ internal static class Windows11DesktopChecks
         Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
         var pasteIcons = Icons();
         pasteIcons[0].Focus();
+        fileActions.Clear();
+        Move(Key.A, PhysicalKey.A, RawInputModifiers.Control | RawInputModifiers.Shift);
+        Move(Key.C, PhysicalKey.C, RawInputModifiers.Control | RawInputModifiers.Shift);
+        Move(Key.X, PhysicalKey.X, RawInputModifiers.Control | RawInputModifiers.Alt);
+        Move(Key.Delete, PhysicalKey.Delete, RawInputModifiers.Shift);
+        Check(fileActions.Count == 0 && vm.DesktopEntries.Count(item => item.IsSelected) == 1,
+            "Additional modifiers leave selection and clipboard unchanged.");
+        Move(Key.C, PhysicalKey.C, RawInputModifiers.Control);
+        Move(Key.X, PhysicalKey.X, RawInputModifiers.Meta);
+        Move(Key.Delete, PhysicalKey.Delete);
+        Check(fileActions.SequenceEqual([DesktopEntryAction.Copy, DesktopEntryAction.Cut, DesktopEntryAction.Delete]),
+            "Only the exact copy, cut and delete shortcuts reach the host.");
         Move(Key.F2, PhysicalKey.F2, RawInputModifiers.Control);
         Move(Key.F2, PhysicalKey.F2);
         Check(renamed.SequenceEqual([pasteFolder.Id]), "Only plain F2 renames the single selected folder even when focus moved.");

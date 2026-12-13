@@ -480,7 +480,7 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
                 vm.ClearDesktopSelectionCommand.Execute(null);
                 e.Handled = true;
             }
-            else if ((e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta)) != 0 && e.Key is Key.C or Key.X)
+            else if (e.KeyModifiers is KeyModifiers.Control or KeyModifiers.Meta && e.Key is Key.C or Key.X)
             {
                 var file = vm.DesktopFiles.FirstOrDefault(item => item.IsDesktopSelected);
                 if (file is not null)
@@ -496,11 +496,11 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
                     e.Handled = true;
                     break;
                 }
-                case Key.Delete:
+                case Key.Delete when e.KeyModifiers == KeyModifiers.None:
                     vm.DeleteDesktopItemsCommand.Execute(null);
                     e.Handled = true;
                     break;
-                case Key.F2:
+                case Key.F2 when e.KeyModifiers == KeyModifiers.None:
                 {
                     var selected = vm.DesktopItems.Where(DesktopShellViewModel.IsDesktopItemSelected).ToArray();
                     if (selected.Length == 1 && selected[0] is DesktopFileEntryViewModel file)
@@ -508,7 +508,7 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
                     e.Handled = true;
                     break;
                 }
-                case Key.A when (e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta)) != 0:
+                case Key.A when e.KeyModifiers is KeyModifiers.Control or KeyModifiers.Meta:
                 {
                     if (vm.AreDesktopIconsVisible) vm.SetDesktopSelection(vm.DesktopItems);
                     e.Handled = true;

@@ -945,6 +945,8 @@ Windows、macOS、Ubuntu 内置桌面重新打开启动器时回到列表顶部�
 
 Release `--desktop-clipboard-only` 使用模拟文件服务，在三套内置桌面验证框选单个文件后直接按 Alt+Enter 请求对应属性、Shift+F10 打开文件菜单。Windows 11 示例 `--windows11-only` 另验证单个应用的详情请求和混合选区只打开菜单。
 
+Release `--desktop-clipboard-only` 与 `--windows11-only` 用模拟文件请求验证 Ctrl+F2、Shift+Delete、Ctrl+Shift+A/C、Ctrl+Alt+X 不触发对应桌面命令。三套内置桌面另验证焦点与选区分离时普通 F2 和 Delete 只向选区发出一次请求。Windows 11 示例验证混合框选不向宿主提交部分复制或剪切。未执行真实文件删除。
+
 Release `--desktop-clipboard-only` 验证内置三套桌面隐藏图标时清除选区，迟到的选择请求和全选、复制、剪切无效，模拟粘贴目标为桌面目录，恢复显示后文件夹仍未选中。`--windows11-only` 检查隐藏图标时忽略宿主快照中的旧选中标记，F2、Alt+Enter 与粘贴不使用隐藏文件夹。
 
 四套桌面在 Release `--windows11-only` 和 `--readiness-only` 验证先选第二项、Ctrl 框选第一项、拖回原点保留第二项，再次框入第一项并松手后 Shift 单击第三项，三项均选中。

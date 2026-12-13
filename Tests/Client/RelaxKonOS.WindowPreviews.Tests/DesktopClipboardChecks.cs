@@ -151,6 +151,28 @@ internal static class DesktopClipboardChecks
             Dispatcher.UIThread.RunJobs();
             Check(!keyboardMenu.IsOpen && buttons[0].IsFocused && second.IsDesktopSelected && !icon.IsDesktopSelected,
                 "Escape restores the original focus and keeps the selection.");
+            var renameTargets = new List<FileSystemEntryDto>();
+            var deletePrompts = 0;
+            shell.RequestDesktopRenameAsync = file => { renameTargets.Add(file); return Task.FromResult<string?>(null); };
+            shell.RequestDesktopConfirmAsync = (_, _, _) => { deletePrompts++; return Task.FromResult(false); };
+            void Press(Key key, PhysicalKey physical, RawInputModifiers modifiers)
+            {
+                host.KeyPress(key, modifiers, physical, null);
+                host.KeyRelease(key, modifiers, physical, null);
+                Dispatcher.UIThread.RunJobs();
+            }
+            published = null;
+            Press(Key.F2, PhysicalKey.F2, RawInputModifiers.Control);
+            Press(Key.Delete, PhysicalKey.Delete, RawInputModifiers.Shift);
+            Press(Key.C, PhysicalKey.C, RawInputModifiers.Control | RawInputModifiers.Shift);
+            Press(Key.X, PhysicalKey.X, RawInputModifiers.Control | RawInputModifiers.Alt);
+            Press(Key.A, PhysicalKey.A, RawInputModifiers.Control | RawInputModifiers.Shift);
+            Check(renameTargets.Count == 0 && deletePrompts == 0 && published is null &&
+                !icon.IsDesktopSelected && second.IsDesktopSelected, "Extra modifiers do not invoke desktop file shortcuts.");
+            Press(Key.F2, PhysicalKey.F2, RawInputModifiers.None);
+            Press(Key.Delete, PhysicalKey.Delete, RawInputModifiers.None);
+            Check(renameTargets.SequenceEqual([second.Entry]) && deletePrompts == 1,
+                "Plain F2 and Delete target the selection once even when focus moved.");
             published = null;
             Shortcut(Key.C, PhysicalKey.C);
             Check(published?.Single() == second.Entry && clipboard.Operation == RemoteFileClipboardOperation.Copy,

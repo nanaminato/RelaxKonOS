@@ -139,15 +139,16 @@ public partial class Windows11ShellView : UserControl
         {
             if (IsWindowInput(e.Source) || e.Handled) return;
             if (DataContext is not Windows11ShellViewModel vm) return;
-            if (e.Key == Key.A && (e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta)) != 0)
+            if (e.Key == Key.A && e.KeyModifiers is KeyModifiers.Control or KeyModifiers.Meta)
             {
                 if (vm.AreDesktopIconsVisible) vm.SetDesktopSelection(vm.DesktopEntries.Select(item => item.Id));
                 e.Handled = true;
             }
-            else if (e.Key is Key.C or Key.X && (e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta)) != 0)
+            else if (e.Key is Key.C or Key.X && e.KeyModifiers is KeyModifiers.Control or KeyModifiers.Meta)
             {
-                var entry = vm.DesktopEntries.FirstOrDefault(item => item.IsSelected && item.Kind is ShellDesktopEntryKind.File or ShellDesktopEntryKind.Folder);
-                if (entry is not null) (e.Key == Key.C ? vm.CopyDesktopEntryCommand : vm.CutDesktopEntryCommand).Execute(entry);
+                var selected = vm.DesktopEntries.Where(item => item.IsSelected).ToArray();
+                if (selected.Length > 0 && selected.All(item => item.Kind is ShellDesktopEntryKind.File or ShellDesktopEntryKind.Folder))
+                    (e.Key == Key.C ? vm.CopyDesktopEntryCommand : vm.CutDesktopEntryCommand).Execute(selected[0]);
                 e.Handled = true;
             }
             else if (vm.IsWorkspaceDesktop && e.Key == Key.F2 && e.KeyModifiers == KeyModifiers.None)
@@ -157,7 +158,7 @@ public partial class Windows11ShellView : UserControl
                     vm.RenameDesktopEntryCommand.Execute(entry);
                 e.Handled = true;
             }
-            else if (e.Key == Key.Delete)
+            else if (e.Key == Key.Delete && e.KeyModifiers == KeyModifiers.None)
             {
                 var entry = vm.DesktopEntries.FirstOrDefault(item => item.IsSelected);
                 if (entry is not null) vm.DeleteDesktopEntryCommand.Execute(entry);
