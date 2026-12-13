@@ -540,9 +540,22 @@ internal static class ApplicationReadinessShellChecks
                 LauncherShortcut(Key.Left, PhysicalKey.ArrowLeft, RawInputModifiers.Alt);
                 Check(vm.StartSearchResults.Count == 1 && vm.CanShowAllApps && search.IsFocused,
                     kind + " restores pins after clearing search with Alt+Left.");
+                var clearDraft = shell.View.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "ClearLauncherSearch");
+                search.Text = "   ";
+                Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                Check(clearDraft.IsEffectivelyVisible && vm.CanShowAllApps && vm.StartSearchResults.Count == 1,
+                    kind + " keeps the All apps action and pinned list available for a whitespace draft.");
+                LauncherShortcut(Key.Left, PhysicalKey.ArrowLeft, RawInputModifiers.Alt);
+                Check(!clearDraft.IsVisible && search.IsFocused && vm.CanShowAllApps && vm.StartSearchQuery.Length == 0,
+                    kind + " clears whitespace before leaving pins.");
                 LauncherShortcut(Key.Left, PhysicalKey.ArrowLeft, RawInputModifiers.Alt);
                 Check(vm.IsStartOpen && vm.CanShowPinnedApps && search.IsFocused,
                     kind + " returns from pins to the full launcher with Alt+Left.");
+                search.Text = " ";
+                Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                Check(clearDraft.IsEffectivelyVisible && vm.CanShowPinnedApps && vm.StartSearchResults.SequenceEqual(vm.StartApps),
+                    kind + " keeps the pinned apps action and full list available for a whitespace draft.");
+                LauncherShortcut(Key.Left, PhysicalKey.ArrowLeft, RawInputModifiers.Alt);
                 SwitchList("ShowLauncherPins");
                 SwitchList("ShowAllLauncherApps");
                 Check(vm.StartSearchResults.SequenceEqual(vm.StartApps), kind + " restores full catalog order.");

@@ -136,8 +136,8 @@ public partial class DesktopShellViewModel
 
     private IReadOnlyList<AppEntryViewModel> _launcherPins = [];
     private bool _showPinnedApps;
-    public bool CanShowPinnedApps => !_showPinnedApps && _launcherPins.Count > 0 && StartSearchQuery.Length == 0;
-    public bool CanShowAllApps => _showPinnedApps && StartSearchQuery.Length == 0;
+    public bool CanShowPinnedApps => !_showPinnedApps && _launcherPins.Count > 0 && string.IsNullOrWhiteSpace(StartSearchQuery);
+    public bool CanShowAllApps => _showPinnedApps && string.IsNullOrWhiteSpace(StartSearchQuery);
 
     public void ShowLauncherPins(bool pinned)
     {
