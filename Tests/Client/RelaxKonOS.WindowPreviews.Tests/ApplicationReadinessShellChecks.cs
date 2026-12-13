@@ -1065,6 +1065,38 @@ internal static class ApplicationReadinessShellChecks
                 Check(!vm.IsStartOpen && opener.IsFocused, kind + " Escape returns focus to the original launcher button.");
                 Console.WriteLine($"PASS: narrow launcher {kind} {language} dark={dark}");
                 Check(string.IsNullOrEmpty(vm.StartSearchQuery), kind + " clears the query on dismissal.");
+                if (kind == "windows")
+                {
+                    var taskView = shell.View.GetVisualDescendants().OfType<Button>()
+                        .Single(b => Equals(ToolTip.GetTip(b), LocalizedText.Get("shell.launcher.task_view")));
+                    opener.Focus();
+                    Move(Key.Enter, PhysicalKey.Enter);
+                    search.Text = "notes";
+                    overviewAvailable = false;
+                    taskView.Focus();
+                    Move(Key.Enter, PhysicalKey.Enter);
+                    Check(overviewCalls == 1 && vm.IsStartOpen && search.Text == "notes",
+                        "Unavailable Task View preserves Start search.");
+                    var hint = Avalonia.Controls.Primitives.FlyoutBase.GetAttachedFlyout(taskView) as Flyout;
+                    Check(hint is { IsOpen: true, Content: TextBlock message } &&
+                        message.Text == LocalizedText.Get("shell.overview.empty"),
+                        "Task View explains an empty window list in " + language);
+                    hint!.Hide();
+                    Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                    search.Focus();
+                    var taskPoint = taskView.TranslatePoint(new Point(taskView.Bounds.Width / 2, taskView.Bounds.Height / 2), host)!.Value;
+                    host.MouseDown(taskPoint, MouseButton.Left);
+                    host.MouseUp(taskPoint, MouseButton.Left);
+                    Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                    Check(overviewCalls == 2 && hint.IsOpen && vm.IsStartOpen && search.Text == "notes",
+                        "Clicking empty Task View does not dismiss Start on pointer press.");
+                    hint.Hide();
+                    overviewAvailable = true;
+                    taskView.Focus();
+                    Move(Key.Enter, PhysicalKey.Enter);
+                    Check(overviewCalls == 3 && !hint.IsOpen && !vm.IsStartOpen && string.IsNullOrEmpty(vm.StartSearchQuery),
+                        "Task View dismisses Start once overview opens.");
+                }
                 if (kind == "macos")
                 {
                     var topBar = shell.View.GetVisualDescendants().OfType<Grid>().Single(g => g.Name == "MacosTopBar");

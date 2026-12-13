@@ -183,10 +183,19 @@ public sealed class WindowsLikeDesktopShell() : LauncherDesktopShellBase(BuiltIn
         // Task View sits next to Start, exactly where Windows 11 puts it. The button only asks the
         // host to open the overview: the shell never renders or styles the switcher itself.
         var taskView = WindowsIconButton(ShellIconFactory.Line("M3,7 H16 V20 H3 Z M8,4 H21 V16 H19", 20), "shell.launcher.task_view", null);
+        var emptyOverview = new TextBlock { MaxWidth = 240, TextWrapping = TextWrapping.Wrap };
+        emptyOverview.Bind(TextBlock.TextProperty, LocExtension.CreateBinding("shell.overview.empty"));
+        var overviewHint = new Flyout { Content = emptyOverview };
+        FlyoutBase.SetAttachedFlyout(taskView, overviewHint);
+        // The taskbar normally dismisses Start on press. Wait for the overview result here.
+        taskView.PointerPressed += (_, e) => e.Handled = true;
         taskView.Click += (_, _) =>
         {
-            vm.CloseStartCommand.Execute(null);
-            actions?.ShowWindowOverview();
+            overviewHint.Hide();
+            if (actions?.ShowWindowOverview() == true)
+                vm.CloseStartCommand.Execute(null);
+            else
+                overviewHint.ShowAt(taskView);
         };
         startArea.Children.Add(taskView);
 
