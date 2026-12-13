@@ -1,5 +1,11 @@
 # 内置应用无状态化实施记录
 
+## E0-69 · P2-01 Git 原生样本准备，未放行生产改造
+
+依据 P1-07 第 7 节提前准备[原生工作树样本](../../Tests/Stateless/git_worktree_samples.py)。Windows E0、Python 3.14.6、Git 2.55.0.windows.3，运行 `python -I -B Tests/Stateless/git_worktree_samples.py -v` 六组检查通过。两轮只读检查与无操作对照均未发现文件摘要、实体、修改时间或模式差异。另验证已有索引锁、同路径同 HEAD 替换、共享和独立目录，以及分支、索引、冲突和远端配置变化。
+
+本次只操作临时样本，未调用应用、Server、Helper 或网络远端。未验证 ACL、拒读目录、符号链接或实际产品只读行为。P1 仍未通过，以上不计入 P2 验收通过项。
+
 ## E0-68 · P1-07 扩展离线矩阵复测
 
 候选 86f4c2428 的 12 个 .NET 项目构建通过，45 个测试入口中 43 个通过、1 个有跳过、1 个失败。矩阵退出 1。核对全部 57 条记录及运行器、程序集、Python 脚本摘要，见[复测记录](RelaxKonOS.StatelessApplications.P1-07.E0.md)和[脱敏结果](evidence/P1-07.86f4c2428.json)。本次未改变测试主机权限或放宽失败条件。G1、G2 未通过，P2 尚未放行。
