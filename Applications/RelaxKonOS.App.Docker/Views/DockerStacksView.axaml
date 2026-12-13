@@ -30,14 +30,16 @@
                 <Button Content="{loc:Loc docker.stack.edit}" Command="{Binding EditStackCommand}" Margin="0,0,8,0" />
                 <Button Content="{loc:Loc docker.stack.open_source}" Command="{Binding OpenSelectedStackSourceCommand}" Margin="0,0,8,0" />
                 <Button Content="{loc:Loc docker.logs_timeline}" Command="{Binding OpenStackTimelineCommand}" Margin="0,0,8,0" />
-                <Button Content="{ReflectionBinding #ResourcePage.DataContext.Labels, Converter={x:Static loc:LocExtension.Converter}, ConverterParameter=docker.stack.refresh_services}" Command="{Binding LoadStackServicesCommand}" />
+                <Button x:Name="RefreshDetails" Content="{Binding RefreshDetailsLabel}" Command="{Binding LoadStackServicesCommand}" />
                 <Button Content="{loc:Loc common.delete}" Command="{Binding DeleteStackCommand}" Foreground="{DynamicResource DangerBrush}" />
             </WrapPanel>
             <StackPanel Grid.Row="5" IsVisible="{Binding ShowStackDetails}" Spacing="8">
                 <ProgressBar IsIndeterminate="True" IsVisible="{Binding LoadingStackDetails}" />
-                <TextBlock Text="{loc:Loc docker.stack.details_failed}" IsVisible="{Binding StackDetailsFailed}" TextWrapping="Wrap" />
-                <TextBlock Text="{loc:Loc docker.stack.services}" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondaryBrush}" />
-                <DataGrid x:Name="ServicesTable" Height="180" HorizontalAlignment="Stretch" ItemsSource="{Binding StackServices}" AutoGenerateColumns="False" IsReadOnly="True"
+                <TextBlock x:Name="DetailsFailure" Text="{loc:Loc docker.stack.details_failed}" IsVisible="{Binding StackDetailsFailed}" TextWrapping="Wrap" />
+                <TextBlock Text="{loc:Loc docker.stack.previous_details}" IsVisible="{Binding ShowPreviousDetails}" TextWrapping="Wrap" />
+                <TextBlock x:Name="EmptyServices" Text="{loc:Loc docker.stack.services_empty}" IsVisible="{Binding ShowEmptyServices}" TextWrapping="Wrap" />
+                <TextBlock IsVisible="{Binding !!StackServices.Count}" Text="{loc:Loc docker.stack.services}" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondaryBrush}" />
+                <DataGrid x:Name="ServicesTable" IsVisible="{Binding !!StackServices.Count}" Height="180" HorizontalAlignment="Stretch" ItemsSource="{Binding StackServices}" AutoGenerateColumns="False" IsReadOnly="True"
                           CanUserResizeColumns="True" CanUserReorderColumns="False" HorizontalScrollBarVisibility="Auto" Classes="resource-table">
                     <DataGrid.Columns>
                         <DataGridTextColumn Header="{ReflectionBinding #ResourcePage.DataContext.Labels, Converter={x:Static loc:LocExtension.Converter}, ConverterParameter=docker.table.service}" Binding="{ReflectionBinding Service}" Width="170" />
@@ -48,8 +50,9 @@
                     </DataGrid.Columns>
                 </DataGrid>
             <!-- The durable ledger, not a live event: an operation started from a phone is readable here too. -->
-                <TextBlock Text="{ReflectionBinding #ResourcePage.DataContext.Labels, Converter={x:Static loc:LocExtension.Converter}, ConverterParameter=docker.stack.operations}" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondaryBrush}" />
-                <DataGrid SelectionMode="Single" x:Name="OperationsTable" Height="150" HorizontalAlignment="Stretch" ItemsSource="{Binding StackOperations}" AutoGenerateColumns="False" IsReadOnly="True"
+                <TextBlock x:Name="EmptyOperations" Text="{loc:Loc docker.stack.operations_empty}" IsVisible="{Binding ShowEmptyOperations}" TextWrapping="Wrap" />
+                <TextBlock IsVisible="{Binding !!StackOperations.Count}" Text="{loc:Loc docker.stack.operations}" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondaryBrush}" />
+                <DataGrid SelectionMode="Single" x:Name="OperationsTable" IsVisible="{Binding !!StackOperations.Count}" Height="150" HorizontalAlignment="Stretch" ItemsSource="{Binding StackOperations}" AutoGenerateColumns="False" IsReadOnly="True"
                           CanUserResizeColumns="True" CanUserReorderColumns="False" HorizontalScrollBarVisibility="Auto" Classes="resource-table">
                     <DataGrid.Columns>
                         <DataGridTextColumn Header="{ReflectionBinding #ResourcePage.DataContext.Labels, Converter={x:Static loc:LocExtension.Converter}, ConverterParameter=docker.table.operation}" Binding="{ReflectionBinding Operation}" Width="180" />

@@ -11,7 +11,11 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
 {
     public DockerText Labels => new(text.Get);
 
-    public void RefreshLocalization() => OnPropertyChanged(nameof(Labels));
+    public void RefreshLocalization()
+    {
+        OnPropertyChanged(nameof(Labels));
+        OnPropertyChanged(nameof(RefreshDetailsLabel));
+    }
 
 
     [ObservableProperty]
@@ -505,8 +509,16 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
     }
 
     private long _stackRead;
-    [ObservableProperty] private bool _loadingStackDetails;
-    [ObservableProperty] private bool _stackDetailsFailed;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowEmptyServices), nameof(ShowEmptyOperations))]
+    private bool _loadingStackDetails;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowEmptyServices), nameof(ShowEmptyOperations), nameof(ShowPreviousDetails), nameof(RefreshDetailsLabel))]
+    private bool _stackDetailsFailed;
+    public bool ShowEmptyServices => !LoadingStackDetails && !StackDetailsFailed && StackServices.Count == 0;
+    public bool ShowEmptyOperations => !LoadingStackDetails && !StackDetailsFailed && StackOperations.Count == 0;
+    public string RefreshDetailsLabel => text.Get(StackDetailsFailed ? "docker.stack.retry" : "docker.stack.refresh_details");
+    public bool ShowPreviousDetails => StackDetailsFailed && (StackServices.Count > 0 || StackOperations.Count > 0);
     public bool ShowStackDetails => SelectedStack is not null && !InventoryRefreshFailed;
     private bool CanRefreshStack => HasSelectedStack && !LoadingStackDetails;
 
@@ -529,11 +541,10 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
             Replace(StackOperations, operations.Select(operation =>
                 new StackOperationRow(operation, OperationTextFor(operation.Kind), StateText(operation.State))));
         }
-        catch (Exception exception)
+        catch (Exception)
         {
             if (read != _stackRead) return;
             StackDetailsFailed = true;
-            StatusText = text.Ref("docker.action.failed", text.Get("docker.stack.services"), exception.Message);
         }
         finally
         {

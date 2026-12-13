@@ -548,11 +548,47 @@ internal static class ModalCancellationChecks
                 host.KeyRelease(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
                 Dispatcher.UIThread.RunJobs();
                 Check(operations.IsKeyboardFocusWithin, "Escape returns to the operations table.");
-                stub.History = previousHistory;
-                vm.SelectedStack = new("next", "running", "", "");
+                var retry = page.FindControl<Button>("RefreshDetails")!;
+                var failed = page.FindControl<TextBlock>("DetailsFailure")!;
+                var empty = page.FindControl<TextBlock>("EmptyOperations")!;
+                stub.History = _ => Task.FromException<IReadOnlyList<DockerStackOperationDto>>(new IOException("private detail"));
+                vm.LoadStackServicesCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+                Dispatcher.UIThread.RunJobs();
+                Check(failed.IsEffectivelyVisible && vm.ShowPreviousDetails && operations.IsEffectivelyVisible &&
+                    !empty.IsEffectivelyVisible && Equals(retry.Content, vm.Labels.Get("docker.stack.retry")) &&
+                    !vm.StatusText.Resolve().Contains("private detail"), "A failed refresh identifies previous results and offers retry.");
+                vm.Stacks.Add(new("next", "running", "", ""));
+                page.FindControl<DataGrid>("ProjectTable")!.SelectedIndex = 1;
                 Dispatcher.UIThread.RunJobs();
                 Check(!receipt.IsEffectivelyVisible && string.IsNullOrEmpty(receipt.Text),
                     "Changing project clears the previous receipt.");
+                Check(failed.IsEffectivelyVisible && !vm.ShowPreviousDetails && !empty.IsEffectivelyVisible &&
+                    !services.IsEffectivelyVisible && !operations.IsEffectivelyVisible,
+                    $"Failed read: {vm.SelectedStack?.Name}, failure={failed.IsEffectivelyVisible}, previous={vm.ShowPreviousDetails}, empty={empty.IsEffectivelyVisible}, tables={services.IsEffectivelyVisible}/{operations.IsEffectivelyVisible}.");
+                var pending = new TaskCompletionSource<IReadOnlyList<DockerStackOperationDto>>();
+                stub.History = _ => pending.Task;
+                Check(retry.Focus(), "Retry is keyboard reachable.");
+                host.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+                host.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+                Dispatcher.UIThread.RunJobs();
+                Check(vm.LoadingStackDetails && !retry.IsEffectivelyEnabled && !failed.IsEffectivelyVisible &&
+                    !empty.IsEffectivelyVisible, "Retry suppresses empty and error messages until the read completes.");
+                pending.SetResult([]);
+                Dispatcher.UIThread.RunJobs();
+                Check(!vm.LoadingStackDetails && retry.IsEffectivelyEnabled && services.IsEffectivelyVisible &&
+                    !operations.IsEffectivelyVisible && empty.IsEffectivelyVisible &&
+                    empty.Text == vm.Labels.Get("docker.stack.operations_empty") &&
+                    Equals(retry.Content, vm.Labels.Get("docker.stack.refresh_details")),
+                    "Empty recent operations replace the blank table after retry.");
+                stub.EmptyServices = true;
+                vm.LoadStackServicesCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+                Dispatcher.UIThread.RunJobs();
+                var noServices = page.FindControl<TextBlock>("EmptyServices")!;
+                Check(noServices.IsEffectivelyVisible && noServices.Text == vm.Labels.Get("docker.stack.services_empty") &&
+                    empty.IsEffectivelyVisible && !services.IsEffectivelyVisible && !operations.IsEffectivelyVisible,
+                    "A successful read with no services or operations shows two localized empty states.");
+                stub.EmptyServices = false;
+                stub.History = previousHistory;
                 canvas.Children.Remove(viewport);
                 continue;
             }
