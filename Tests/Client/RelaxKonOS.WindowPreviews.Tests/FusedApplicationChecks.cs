@@ -913,6 +913,12 @@ internal static class FusedApplicationChecks
                 "Switching from refresh to go preserves the address input width.");
             Check(go.IsEffectivelyVisible && !confirm.IsEffectivelyEnabled && !save.CanConfirmPicker,
                 "An uncommitted address cannot save to the previous directory.");
+            nameBox.Focus();
+            PickerKey(Key.Enter, PhysicalKey.Enter, RawInputModifiers.None);
+            Check(saveAddress.IsFocused && saveAddress.SelectedText == "/missing-folder" &&
+                save.PickerEntryName == "report.v2.txt" && save.AddressbarPath == "/a" &&
+                pickerFiles.DirectoryReads == reads && !saveDialog.IsCompleted,
+                "Enter on a name with a pending address selects that address without navigating or saving.");
             fake.FailPath = "/missing-folder";
             PickerKey(Key.Enter, PhysicalKey.Enter, RawInputModifiers.None);
             fake.FailPath = null;
@@ -937,10 +943,28 @@ internal static class FusedApplicationChecks
             Check(save.AddressbarPath == "/b" && !go.IsVisible && confirm.IsEffectivelyEnabled && !saveDialog.IsCompleted,
                 "Go commits the edited folder without submitting the save dialog.");
             nameBox.Focus();
+            var problem = saveView.FindControl<TextBlock>("SaveNameProblem")!;
             nameBox.Text = "bad/name";
+            foreach (var language in new[] { "zh-CN", "en-US", "ja-JP" })
+            {
+                settings.Language = language;
+                foreach (var width in new[] { 960, 320 })
+                {
+                    Resize(saveWindow, width);
+                    Pump(); host.UpdateLayout();
+                    Check(problem.IsEffectivelyVisible && problem.Text == LocalizedText.Get("explorer.status.file_name_invalid") &&
+                        !Overlap(problem, typePicker, saveView) && !Overlap(problem, nameBox, saveView) &&
+                        !Overlap(problem, confirm, saveView) && nameBox.IsFocused && nameBox.Text == "bad/name" &&
+                        problem.TextLayout.TextLines.All(line => !line.HasCollapsed) &&
+                        confirm.TranslatePoint(new Point(0, confirm.Bounds.Height), saveView)!.Value.Y <= saveView.Bounds.Height + 1,
+                        $"Save validation fits at {language}/{width} without losing the draft or focus.");
+                }
+            }
             PickerKey(Key.Enter, PhysicalKey.Enter, RawInputModifiers.None);
             Check(!saveDialog.IsCompleted && !confirm.IsEffectivelyEnabled, "Invalid file names cannot be submitted.");
             nameBox.Text = "new.txt";
+            Pump();
+            Check(!problem.IsVisible && confirm.IsEffectivelyEnabled, "Correcting the name removes its validation message.");
             save.IsBusy = true;
             PickerKey(Key.Enter, PhysicalKey.Enter, RawInputModifiers.None);
             Check(!saveDialog.IsCompleted && !confirm.IsEffectivelyEnabled, "Pending navigation blocks saving to the previous folder.");

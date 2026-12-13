@@ -170,6 +170,7 @@ public sealed partial class ExplorerViewModel
     {
         if (IsPickerMode)
         {
+            OnPropertyChanged(nameof(ShowInvalidSaveName));
             OnPropertyChanged(nameof(HasPendingPickerAddress));
             OnPropertyChanged(nameof(ShowPickerEmptyState));
             ConfirmPickerCommand.NotifyCanExecuteChanged();
@@ -223,6 +224,7 @@ public sealed partial class ExplorerViewModel
 
     partial void OnPickerEntryNameChanged(string value)
     {
+        OnPropertyChanged(nameof(ShowInvalidSaveName));
         if (_isUpdatingPickerText) return;
         ConfirmPickerCommand.Cancel();
         SelectedEntries.Clear();

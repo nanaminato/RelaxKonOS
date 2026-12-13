@@ -79,7 +79,7 @@ public sealed partial class ServerFilePickerView : UserControl
         var compact = width < 520;
         if (compact && PickerFolders.IsKeyboardFocusWithin) PickerAddress.Focus();
         PickerFolders.IsVisible = !compact;
-        Grid.SetRow(PickerType, compact ? 1 : 0);
+        Grid.SetRow(PickerType, compact ? 2 : 0);
         Grid.SetColumn(PickerType, compact ? 0 : 2);
         Grid.SetColumnSpan(PickerType, compact ? 2 : 1);
         PickerType.Width = compact ? double.NaN : 180;
@@ -101,7 +101,12 @@ public sealed partial class ServerFilePickerView : UserControl
     {
         if (PickerName.IsFocused && e.Key == Key.Enter && e.KeyModifiers == KeyModifiers.None && _model is { } model)
         {
-            if (model.ConfirmPickerCommand.CanExecute(null)) model.ConfirmPickerCommand.Execute(null);
+            if (!model.IsBusy && model.HasPendingPickerAddress)
+            {
+                PickerAddress.Focus(NavigationMethod.Directional);
+                PickerAddress.SelectAll();
+            }
+            else if (model.ConfirmPickerCommand.CanExecute(null)) model.ConfirmPickerCommand.Execute(null);
             e.Handled = true;
         }
         else if ((e.KeyModifiers == KeyModifiers.Control && e.Key is Key.F or Key.L) ||

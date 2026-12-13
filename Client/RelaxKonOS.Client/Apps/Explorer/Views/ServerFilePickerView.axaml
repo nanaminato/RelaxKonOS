@@ -82,10 +82,14 @@
         </StackPanel>
         <Border DockPanel.Dock="Bottom" Classes="app-statusbar">
             <Grid RowDefinitions="Auto,Auto" RowSpacing="8">
-                <Grid ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="8">
+                <Grid ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="8">
                     <TextBlock Text="{Binding PickerEntryLabel}" VerticalAlignment="Center" />
                     <TextBox x:Name="PickerName" Grid.Column="1" Text="{Binding PickerEntryName, Mode=TwoWay}"
                              AutomationProperties.Name="{Binding PickerEntryLabel}" IsReadOnly="{Binding IsFolderPickerMode}" />
+                    <TextBlock x:Name="SaveNameProblem" Grid.Row="1" Grid.ColumnSpan="3" Margin="0,4,0,0"
+                               IsVisible="{Binding ShowInvalidSaveName}" Text="{loc:Loc explorer.status.file_name_invalid}"
+                               Foreground="{DynamicResource DangerBrush}" FontSize="12" TextWrapping="Wrap"
+                               AutomationProperties.LiveSetting="Polite" />
                     <ComboBox x:Name="PickerType" Grid.Column="2" AutomationProperties.Name="{loc:Loc common.type}" IsVisible="{Binding IsFilePickerMode}"
                               ItemsSource="{Binding Filters}" SelectedItem="{Binding SelectedFilter, Mode=TwoWay}" HorizontalAlignment="Stretch">
                         <ComboBox.ItemTemplate>

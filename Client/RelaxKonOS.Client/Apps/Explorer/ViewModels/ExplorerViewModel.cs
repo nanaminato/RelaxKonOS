@@ -398,6 +398,9 @@ public sealed partial class ExplorerViewModel : ObservableObject, IDisposable
     private bool CanUsePickerListing => IsPickerMode && !_disposed && !IsBusy && HasPickerListing &&
         !HasPendingPickerAddress && (_usageMemory?.IsCurrent ?? true) && FileListCacheScope?.Invoke() == _listingScope;
 
+    public bool ShowInvalidSaveName => IsSaveFilePickerMode && !string.IsNullOrEmpty(PickerEntryName) &&
+        !IsValidSaveFileName(PickerEntryName);
+
     public bool CanConfirmPicker => CanUsePickerListing && (IsFolderPickerMode
         ? SelectedEntries.Any(IsFolder) || !string.IsNullOrWhiteSpace(AddressbarPath)
         : IsSaveFilePickerMode
