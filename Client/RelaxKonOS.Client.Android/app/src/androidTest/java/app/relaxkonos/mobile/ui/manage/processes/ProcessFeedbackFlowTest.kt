@@ -46,7 +46,7 @@ class ProcessFeedbackFlowTest {
     private var reads = 0
     private var kills = 0
     private fun text(id: Int) = InstrumentationRegistry.getInstrumentation().targetContext.getString(id)
-    private fun show(compact: Boolean = false) {
+    private fun show(compact: Boolean = false, wide: Boolean = false, onBack: (() -> Unit)? = null) {
         val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as RelaxKonApplication
         val gateway = object : RelaxKonGateway by app.container.gateway {
             override suspend fun login(serverUrl: String, identifier: String, password: CharArray) = ApiResult.Success(
@@ -70,7 +70,11 @@ class ProcessFeedbackFlowTest {
             store.put("manage", model)
         }
         rule.setContent { MaterialTheme {
-            if (compact) {
+            if (wide) {
+                CompositionLocalProvider(LocalDensity provides Density(1f, 1f)) {
+                    Box(Modifier.requiredSize(960.dp, 640.dp)) { ProcessesContent(model, onBack) }
+                }
+            } else if (compact) {
                 val density = LocalDensity.current
                 CompositionLocalProvider(LocalDensity provides Density(density.density, 1.6f)) {
                     Box(Modifier.requiredSize(360.dp, 640.dp)) { ProcessesContent(model, null) }
@@ -177,6 +181,51 @@ class ProcessFeedbackFlowTest {
     }
     private fun confirmationSummary() = InstrumentationRegistry.getInstrumentation().targetContext.getString(
         R.string.manage_processes_kill_instance_message, process.name, process.pid, process.startTime)
+    @Test fun returningFromProcessDetailsKeepsTheScrolledListPosition() {
+        failFirstRead = false
+        listedProcesses = (1..20).map { process.copy(pid = it, name = "worker-$it") }
+        show(compact = true)
+        rule.runOnIdle { model.startProcessObserving() }
+        rule.waitUntil(5_000) { model.processItems.size == 20 }
+        rule.onNodeWithContentDescription(text(R.string.manage_processes_filter)).performClick()
+        rule.onNode(hasSetTextAction()).assertIsDisplayed()
+        rule.onNode(hasScrollAction() and hasScrollToIndexAction()).performScrollToNode(hasText("worker-17"))
+        val row = rule.onNodeWithText("worker-17")
+        row.performScrollTo().assertIsDisplayed()
+        val before = row.fetchSemanticsNode().boundsInRoot.top
+        row.performClick()
+        rule.onNodeWithTag("process-details").assertIsDisplayed()
+        rule.runOnIdle { rule.activity.onBackPressedDispatcher.onBackPressed() }
+        row.assertIsDisplayed()
+        assertEquals(before, row.fetchSemanticsNode().boundsInRoot.top, 2f)
+        rule.runOnIdle {
+            assertNull(model.processSelected)
+            assertEquals(0, kills)
+            model.updateProcessFilter("worker")
+        }
+        row.assertIsDisplayed()
+        rule.runOnIdle { model.searchProcesses() }
+        rule.waitUntil(5_000) { !model.processesLoading && model.appliedFilter == "worker" }
+        rule.onNodeWithText("worker-1").assertIsDisplayed()
+        row.assertDoesNotExist()
+    }
+
+    @Test fun splitProcessDetailsStartAtTopAndHeaderBackLeavesWorkspace() {
+        failFirstRead = false
+        listedProcesses = listOf(process, process.copy(pid = 43, name = "another-worker"))
+        var exits = 0
+        show(wide = true, onBack = { exits++ })
+        rule.runOnIdle { model.startProcessObserving() }
+        rule.waitUntil(5_000) { model.processItems.size == 2 }
+        rule.onNodeWithText(process.name).performClick()
+        rule.onNodeWithTag("process-details").performScrollToNode(hasText(text(R.string.manage_processes_kill)))
+        rule.onNodeWithText(text(R.string.taskmanager_back_to_list)).assertIsNotDisplayed()
+        rule.onNodeWithText("another-worker").performClick()
+        rule.onNodeWithText(text(R.string.taskmanager_back_to_list)).assertIsDisplayed()
+        rule.onNodeWithContentDescription(text(R.string.common_back)).performClick()
+        rule.runOnIdle { assertEquals(1, exits); assertEquals(43, model.processSelected?.pid); assertEquals(0, kills) }
+    }
+
     @Test fun listOpensDetailsAndCancellingTerminationReturnsWithoutWriting() {
         checkListDetailsAndCancel(compact = false)
     }

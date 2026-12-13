@@ -26,6 +26,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.key
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -112,6 +116,9 @@ internal fun ProcessesContent(
     modifier: Modifier = Modifier,
     active: Boolean = true,
 ) {
+    var twoPanes by remember { mutableStateOf(false) }
+    val singleDetail = !twoPanes && viewModel.processSelected != null
+    BackHandler(enabled = active && singleDetail) { viewModel.selectProcess(null) }
     var sorting by remember { mutableStateOf(false) }
     var showSearch by rememberSaveable { mutableStateOf(false) }
     val keyboard = LocalSoftwareKeyboardController.current
@@ -125,7 +132,7 @@ internal fun ProcessesContent(
     ) {
         ScreenHeader(
             title = stringResource(R.string.manage_processes_title),
-            onBack = if (viewModel.processSelected != null) ({ viewModel.selectProcess(null) }) else onBack,
+            onBack = if (singleDetail) ({ viewModel.selectProcess(null) }) else onBack,
         )
 
         ProcessFeedback(viewModel.processMessage, viewModel.killMessage,
@@ -225,12 +232,14 @@ internal fun ProcessesContent(
                 icon = DesktopIcons.processes,
             )
         } else {
+            val listState = key(viewModel.appliedFilter, viewModel.processPage, viewModel.processSort, viewModel.processDescending,
+                viewModel.processAdministratorMode) { rememberLazyListState() }
             BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
                 val split = monitorUsesTwoPanes(maxWidth.value, maxHeight.value, LocalDensity.current.fontScale)
-                BackHandler(enabled = active && !split && viewModel.processSelected != null) { viewModel.selectProcess(null) }
+                SideEffect { twoPanes = split }
                 if (split) {
                     Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(Spacing.lg)) {
-                        ProcessList(viewModel, Modifier.width((360 * LocalDensity.current.fontScale).coerceAtMost(460f).dp))
+                        ProcessList(viewModel, listState, Modifier.width((360 * LocalDensity.current.fontScale).coerceAtMost(460f).dp))
                         val selected = viewModel.processSelected
                         if (selected != null) ProcessDetails(selected, viewModel, Modifier.weight(1f))
                         else Text(stringResource(R.string.manage_processes_select_details), modifier = Modifier.weight(1f))
@@ -238,7 +247,7 @@ internal fun ProcessesContent(
                 } else {
                     val selected = viewModel.processSelected
                     if (selected != null) ProcessDetails(selected, viewModel, Modifier.fillMaxSize())
-                    else ProcessList(viewModel, Modifier.fillMaxSize())
+                    else ProcessList(viewModel, listState, Modifier.fillMaxSize())
                 }
             }
 
@@ -315,9 +324,9 @@ private fun processSortLabel(sort: ProcessSort): Int = when (sort) {
 }
 
 @Composable
-private fun ProcessList(model: ManageViewModel, modifier: Modifier) {
+private fun ProcessList(model: ManageViewModel, state: LazyListState, modifier: Modifier) {
     SectionGroup(modifier) {
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+        LazyColumn(state = state, verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
             items(model.processItems, key = { "${it.pid}:${it.startTime}" }) { process ->
                 // Two lines per entry: the name, then the sampled facts. A third line costs ~20dp of
                 // list height for every visible process, and the owner is already in the details.
@@ -345,7 +354,8 @@ private fun ProcessDetails(process: RemoteProcess, model: ManageViewModel, modif
         R.string.monitor_thread_count to stringResource(R.string.monitor_count, process.threadCount.toLong()),
         R.string.manage_processes_started_at to (process.startTime ?: stringResource(R.string.monitor_unknown)),
     )
-    LazyColumn(modifier.testTag("process-details"), verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
+    val detailState = key(process.pid, process.startTime) { rememberLazyListState() }
+    LazyColumn(modifier.testTag("process-details"), state = detailState, verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
         item {
             TextButton(onClick = { model.selectProcess(null) }) { Text(stringResource(R.string.taskmanager_back_to_list)) }
             Text(process.name, style = MaterialTheme.typography.titleLarge)

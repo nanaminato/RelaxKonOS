@@ -46,7 +46,8 @@ class ManageViewModel(private val session: AuthSession, private val system: Syst
     private var killJob: Job? = null
     private var processGeneration = 0
     private var processObserving = false
-    private var appliedFilter: String? = null
+    var appliedFilter by mutableStateOf<String?>(null)
+        private set
     private var killOwner: SessionState.Active? = null
     var processAdministratorMode by mutableStateOf(false)
         private set
