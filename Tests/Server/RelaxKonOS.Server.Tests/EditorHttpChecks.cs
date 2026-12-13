@@ -93,6 +93,51 @@ internal static class EditorHttpChecks
             await Put([], null, HttpStatusCode.Forbidden);
             if (File.Exists(path)) throw new InvalidOperationException("Unauthorized creation");
             client.DefaultRequestHeaders.Remove("X-ReadOnly");
+            async Task<byte?> Race(byte value, string? baseline)
+            {
+                using var response = await client.PutAsJsonAsync(FileApiRoutes.ConditionalContent,
+                    new ConditionalFileWriteRequest(path, [value], baseline));
+                if (response.StatusCode == HttpStatusCode.Conflict &&
+                    (await response.Content.ReadAsStringAsync()).Contains("text-file-changed")) return null;
+                response.EnsureSuccessStatusCode();
+                var receipt = await response.Content.ReadFromJsonAsync<ConditionalFileWriteResult>();
+                if (receipt?.Version != GitTextFileWrite.Version([value]))
+                    throw new InvalidOperationException("Racing writer got the wrong receipt");
+                return value;
+            }
+            async Task<string> RacePair(byte first, byte second, string? baseline)
+            {
+                var results = await Task.WhenAll(Race(first, baseline), Race(second, baseline));
+                if (results.Single(value => value.HasValue) is not { } winner
+                    || !File.ReadAllBytes(path).SequenceEqual(new byte[] { winner })
+                    || root.GetFiles().Length != 1)
+                    throw new InvalidOperationException("Missing winner, wrong bytes or abandoned staging file");
+                return GitTextFileWrite.Version([winner]);
+            }
+            var created = await RacePair(1, 2, null);
+            var replaced = await RacePair(3, 4, created);
+            if (OperatingSystem.IsWindows() || OperatingSystem.IsLinux())
+            {
+                using (File.Open(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+                {
+                    await Put([9], replaced, HttpStatusCode.Conflict);
+                    if (GitTextFileWrite.ReplaceIfVersion(path, [9], replaced))
+                        throw new InvalidOperationException("Git editor accepted a busy target");
+                }
+                if (GitTextFileWrite.Version(File.ReadAllBytes(path)) != replaced)
+                    throw new InvalidOperationException("Busy target changed");
+                Console.WriteLine("PASS busy target rejected before HTTP and Git editor writes");
+            }
+            var outside = Path.Combine(root.FullName, "outside.tmp");
+            File.WriteAllBytes(outside, [7, 8]);
+            File.Move(outside, path, overwrite: true);
+            await Put([9], replaced, HttpStatusCode.Conflict);
+            if (!File.ReadAllBytes(path).SequenceEqual(new byte[] { 7, 8 }))
+                throw new InvalidOperationException("External replacement was overwritten");
+            File.Delete(path);
+            await Put([9], replaced, HttpStatusCode.NotFound);
+            if (File.Exists(path)) throw new InvalidOperationException("Stale save recreated a deleted file");
+            Console.WriteLine("PASS editor create and replace races, external replacement and deletion");
             var initial = await Put([], null, HttpStatusCode.OK);
             await Put([1], null, HttpStatusCode.Conflict);
             var version = initial;

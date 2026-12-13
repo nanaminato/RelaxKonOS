@@ -9,7 +9,7 @@ public static class GitTextFileWrite
 
     public static string Version(ReadOnlySpan<byte> content) => Convert.ToHexString(SHA256.HashData(content)).ToLowerInvariant();
 
-    /// <summary>Returns false when another writer changed the file. Never creates a new file.</summary>
+    /// <summary>Returns false on a version mismatch or exclusive-open conflict. Never creates a new file.</summary>
     public static bool ReplaceIfVersion(string path, byte[] content, string expectedVersion) =>
         Files.ConditionalFileWrite.ReplaceBounded(path, content, expectedVersion, MaximumBytes);
 }

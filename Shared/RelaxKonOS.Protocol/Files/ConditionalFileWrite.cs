@@ -27,7 +27,8 @@ public static class ConditionalFileWrite
         if (content.Length > limit || expectedVersion is null || expectedVersion.Length != 64
             || !expectedVersion.All(Uri.IsHexDigit))
             throw new ArgumentException("Invalid conditional file write.");
-        using var file = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+        using var file = TryOpenExclusive(path);
+        if (file is null) return false;
         if (file.Length > limit) throw new InvalidDataException("File exceeds the editor limit.");
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         var buffer = new byte[8192];
@@ -43,5 +44,18 @@ public static class ConditionalFileWrite
         file.SetLength(content.Length);
         file.Flush(flushToDisk: true);
         return true;
+    }
+
+    private static FileStream? TryOpenExclusive(string path)
+    {
+        // Only a failed open proves that this attempt could not have written any bytes.
+        // A lock error during write, truncate or flush must still propagate for verification.
+        try { return new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None); }
+        catch (IOException error) when (OperatingSystem.IsWindows()
+            ? (error.HResult & 0xffff) is 32 or 33 // sharing or lock violation
+            : OperatingSystem.IsLinux() && error.HResult == 11) // EAGAIN on exclusive lock
+        {
+            return null;
+        }
     }
 }
