@@ -62,7 +62,8 @@ internal static class WindowsPreviewChannelChecks
         }
         var result = await Probe(binding);
         Check(result is { CleanupProgram: Finding.Present, Payload: Finding.Present, Engine: Finding.Absent });
-        Check(result!.Resources.Any(r => r.Resource == ResourceKind.PlatformDatabase));
+        Check(result!.Integrations is { Count: 3 } && result.Integrations.All(i => i.Associated != Finding.Present));
+        Check(result.Resources.Any(r => r.Resource == ResourceKind.PlatformDatabase));
         Check(result.Roots.Single(r => r.Role == RootRole.Data).Path.Logical == dataRoot);
         Check(await Probe(binding with { AccountRef = "other'$(fixture)" }) is null);
         Check(await Probe(binding with { InstallationId = ServerInstallationId.NewId() }) is null);

@@ -114,8 +114,9 @@ public sealed partial class SshNetServerCenterTransport
     }
 
     private sealed record PathRow(string Kind, string Path, string Volume);
+    private sealed record IntegrationRow(string Kind, bool? Installed, bool? Associated, bool? Running);
     private sealed record ProbeResponse(string Mode, string Id, string Version, PathRow[] Roots, PathRow[] Resources,
-        string? Engine, bool? Cleanup, bool? Manifest, bool? Remnants, bool Payload, string Junction);
+        string? Engine, bool? Cleanup, bool? Manifest, bool? Remnants, bool Payload, string Junction, IntegrationRow[] Integrations);
 
     internal static UninstallEvidence ParsePreview(byte[] bytes, PreviewTargetBinding binding, string launcher)
     {
@@ -147,6 +148,22 @@ public sealed partial class SshNetServerCenterTransport
             row is not null && Enum.TryParse<T>(row.Kind, out var kind) && Enum.IsDefined(kind) && kind.ToString() == row.Kind
                 ? kind : throw new InvalidDataException();
         static Finding FindingOf(bool? flag) => flag switch { true => Finding.Present, false => Finding.Absent, _ => Finding.Unknown };
+        ResourceKind[] expected = binding.Mode switch
+        {
+            ServerInstallMode.LinuxUser => [ResourceKind.Server, ResourceKind.Guardian],
+            ServerInstallMode.WindowsUser => [ResourceKind.Server, ResourceKind.Startup],
+            _ => [ResourceKind.Server, ResourceKind.Guardian, ResourceKind.Helper]
+        };
+        if (result.Integrations.Length != expected.Length) throw new InvalidDataException();
+        var integrations = new List<IntegrationFact>();
+        foreach (var kind in expected)
+        {
+            var row = result.Integrations.FirstOrDefault(item => item?.Kind == kind.ToString());
+            if (row is null || row.Installed != true && (row.Running == true || row.Associated == true) ||
+                kind == ResourceKind.Startup && row.Running.HasValue)
+                throw new InvalidDataException();
+            integrations.Add(new(kind, FindingOf(row.Installed), FindingOf(row.Associated), FindingOf(row.Running)));
+        }
         RootRole[] roles = user ? [RootRole.Data, RootRole.State, RootRole.Config, RootRole.Cache] : [RootRole.Data, RootRole.Program];
         if (result.Roots.Length != roles.Length || !roles.ToHashSet().SetEquals(result.Roots.Select(Kind<RootRole>)))
             throw new InvalidDataException();
@@ -157,6 +174,6 @@ public sealed partial class SshNetServerCenterTransport
             binding.Mode, result.Id, Finding.Present, roots, resources, launcher, result.Engine, EngineSource.Installed,
             FindingOf(result.Engine?.Length > 0 ? true : result.Engine is null ? null : false), FindingOf(result.Payload),
             FindingOf(result.Cleanup), MihomoRemnants: FindingOf(result.Remnants), ManifestInScope: FindingOf(result.Manifest),
-            PersonalIdentityMatches: Finding.Present, Junction: junction);
+            PersonalIdentityMatches: Finding.Present, Junction: junction, Integrations: integrations);
     }
 }

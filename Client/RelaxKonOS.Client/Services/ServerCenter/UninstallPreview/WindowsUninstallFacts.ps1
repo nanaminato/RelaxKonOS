@@ -126,9 +126,57 @@ function Get-Links {
     return $seen
 }
 
+function Read-Integration([string] $kind, [string] $name, [string] $suffix) {
+    $row = @{ kind = $kind; installed = $null; associated = $null; running = $null }
+    try {
+        if ($kind -eq 'Startup') {
+            $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Software\Microsoft\Windows\CurrentVersion\Run', $false)
+            if ($null -eq $key) { $row.installed = $false; return $row }
+            try { $cmd = $key.GetValue('RelaxKonOSPersonal', $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames) }
+            finally { $key.Dispose() }
+            $row.installed = $null -ne $cmd
+            if ($row.installed -and $cmd -is [string] -and $cmd.EndsWith('"' + $program + '\Start-PersonalServer.ps1"', [StringComparison]::OrdinalIgnoreCase)) {
+                $row.associated = $true
+            }
+        } elseif ($personal) {
+            $record = Read-Object "$data\runtime.json"
+            Assert-Fact ($record.pid -is [long] -and $record.pid -gt 0)
+            Assert-Fact ($record.executable -eq "$program\versions\$($expected.version)\$suffix" -and (Get-Entry $record.executable) -eq 'file')
+            $process = [Diagnostics.Process]::GetProcessById([int]$record.pid)
+            try {
+                $exe = $process.MainModule.FileName
+                Assert-Fact ($exe -eq "$program\versions\$($expected.version)\$suffix" -and $exe -eq $record.executable)
+                Assert-Fact ($process.StartTime.ToUniversalTime().ToString('O') -ceq $record.startedAtUtc)
+                $row.installed = $true
+                $row.associated = $true
+                $row.running = -not $process.HasExited
+            } finally { $process.Dispose() }
+        } else {
+            $key = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey("SYSTEM\CurrentControlSet\Services\$name", $false)
+            if ($null -eq $key) { $row.installed = $false; return $row }
+            try { $cmd = $key.GetValue('ImagePath', $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames) }
+            finally { $key.Dispose() }
+            $service = Get-Service -Name $name -ErrorAction Stop
+            try {
+                $row.installed = $true
+                if ($service.Status -eq 'Running') { $row.running = $true }
+                if ($service.Status -eq 'Stopped') { $row.running = $false }
+            } finally { $service.Dispose() }
+            if ($cmd -is [string] -and $cmd -match '^"([^"]+)"(?:\s|$)') {
+                $exe = Get-LocalPath $Matches[1]
+                if ($exe -in @("$program\$suffix", "$active\$suffix", "$program\versions\$($expected.version)\$suffix", "$program\runtime\$suffix") -and (Get-Entry $exe) -eq 'file') {
+                    $row.associated = $true
+                }
+            }
+        }
+    } catch { }
+    return $row
+}
+
 function Read-WindowsFacts {
     $personal = $expected.mode -ceq 'WindowsUser'
     Assert-Fact ($personal -or $expected.mode -ceq 'WindowsSystem')
+    Assert-Fact ($expected.version -cmatch '^[0-9a-zA-Z][0-9a-zA-Z._-]{0,63}$')
     $sid = Check-Identity
     $program,$data = Get-Roots
     Assert-Fact ($program -ne $data -and -not $program.StartsWith($data + '\',[StringComparison]::OrdinalIgnoreCase) -and -not $data.StartsWith($program + '\',[StringComparison]::OrdinalIgnoreCase))
@@ -167,10 +215,20 @@ function Read-WindowsFacts {
             foreach ($item in [IO.Directory]::EnumerateFileSystemEntries($versions)) { $remnants = $true; break }
         }
     } catch { $remnants = $null }
+    $integrations = @(
+        Read-Integration 'Server' 'RelaxKonOSServer' 'server\RelaxKonOS.Server.exe'
+        if ($personal) {
+            Read-Integration 'Startup' '' ''
+        } else {
+            Read-Integration 'Guardian' 'RelaxKonOSGuardian' 'guardian\RelaxKonOS.Guardian.Agent.exe'
+            Read-Integration 'Helper' 'RelaxKonOSPrivilegedHelper' 'privileged-helper\RelaxKonOS.PrivilegedHelper.exe'
+        }
+    )
     Check-State
     Assert-Fact ((Check-Identity) -eq $sid -and (Get-Active) -eq $active -and (Get-Digest) -eq $hash)
     if ($links -ne 'Unknown') { Assert-Fact ((Get-Links) -eq $links) }
     return @{ mode = $expected.mode; id = $expected.id; version = $expected.version
+        integrations = $integrations
         roots = @((New-Row 'Data' $data), (New-Row 'Program' $program)); resources = $resources
         engine = $hash; cleanup = $cleanup; manifest = $null; remnants = $remnants; payload = $payload; junction = $links }
 }

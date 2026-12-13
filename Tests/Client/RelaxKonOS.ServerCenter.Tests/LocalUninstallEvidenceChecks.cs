@@ -82,7 +82,8 @@ internal static class LocalUninstallEvidenceChecks
                 if (evidence.Junction != expected)
                     throw new InvalidOperationException($"Expected {expected}, got {evidence.Junction}, issues={string.Join(",", evidence.Observation.Sources.SelectMany(s => s.Issues).Select(i => i.Code))}");
                 Check(new DirectoryInfo(link).LinkTarget is not null);
-                Check(evidence.Integrations?.Single().Kind == ResourceKind.Startup);
+                Check(evidence.Integrations?.Single(i => i.Kind == ResourceKind.Startup).Installed == Finding.Present);
+                Check(evidence.Integrations?.Single(i => i.Kind == ResourceKind.Server).Running == Finding.Unknown);
             }
             finally
             {

@@ -1,5 +1,11 @@
 # 内置应用无状态化实施记录
 
+## E0-48 · P1-06 服务与个人进程证据
+
+Windows E0 运行 ServerCenter.Tests --uninstall-preview-only、python -I -B Tests/Deployment/uninstall_preview_linux_checks.py 通过。两端固定 SSH 检查提供按模式限定的服务、个人进程和启动项证据。Linux 只查询三个指定的 systemd 单元，读取状态、进程归属和自定义配置迹象。Windows 检查固定服务和程序路径。个人模式分别核对进程 ID、启动时间、程序路径和账号。失效或不够确认归属的记录标未知。个人进程不再报告为删除服务注册。客户端严格检查每种模式的证据集合和重复项。
+
+Linux 为模拟 systemd、进程及文件元数据。Windows 系统模式通过本机 PowerShell 临时安装树执行，未控制真实服务。未核验真实 SSH、Windows 个人进程、Linux 活动服务、服务重启影响及业务任务交接，不据此标记完整覆盖。
+
 ## E0-47 · P1-06 06-4 Windows SSH 固定检查
 
 ServerCenter.Tests --uninstall-preview-only、python -I -B Tests/Deployment/uninstall_preview_linux_checks.py 通过。在 Windows E0 通过本机 Windows PowerShell 5.1 标准输入执行实际嵌入检查程序，模拟 SSH 的调用方式，用子进程专用的 ProgramData 和 ProgramFiles 定位临时系统安装。覆盖含中文及特殊字符的改址目录、锁定数据库、不同账号、安装 ID 冲突和重复定位器字段。Windows 使用部署器的严格 JSON 读取函数，核对身份、根、程序标记、安装引擎、个人模式限制和 Junction。Linux 与 Windows 统一按严格响应结构解码。未使用实际 SSH 服务器，未在真实个人登录下执行 WindowsUser 检查，未验证远端服务、启动项、Helper 与任务执行状态，维持部分覆盖。

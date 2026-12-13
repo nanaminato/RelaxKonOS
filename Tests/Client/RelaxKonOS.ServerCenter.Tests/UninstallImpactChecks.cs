@@ -77,6 +77,16 @@ internal static class UninstallImpactChecks
             Resources = [Ref(ResourceKind.PlatformDatabase, "c:/data/server/file")],
             PersonalIdentityMatches = Finding.Present, MihomoRemnants = Finding.Absent, Junction = LinkState.Expected
         };
+        foreach (var sample in new[] { user, windows })
+        {
+            var runtime = Evaluate(sample with { Integrations =
+                [new(ResourceKind.Server, Finding.Present, Finding.Present, Finding.Present)] }, false);
+            var process = runtime.Impacts.Single(i => i.Resource == ResourceKind.Server);
+            Check(process.Effect == ImpactKind.Stop && process.Step == ActionStep.StopPlatform);
+            var stale = Evaluate(sample with { Integrations =
+                [new(ResourceKind.Server, Finding.Present, Finding.Unknown, Finding.Present)] }, false);
+            Check(stale.Impacts.Single(i => i.Resource == ResourceKind.Server).Effect == ImpactKind.Unknown);
+        }
         Check(Evaluate(windows, false).Impacts.Any(i => i.Effect == ImpactKind.Unlink));
         Check(Evaluate(windows, false).Impacts.All(i => i.Effect != ImpactKind.Delete));
         Check(Evaluate(windows).Steps.Single(s => s.Action == ActionStep.Smb).Reach == Reach.Skipped);

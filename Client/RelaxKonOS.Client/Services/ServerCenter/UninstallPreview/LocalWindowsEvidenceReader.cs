@@ -90,7 +90,8 @@ internal sealed class LocalWindowsEvidenceReader : IUninstallEvidenceReader
         var actual = Text("installationId");
         if (!ServerInstallationId.IsValid(actual) || !Same(program, Text("installRoot")) || !Same(data, Text("dataRoot")) ||
             Text("mode") != (personal ? "windowsUser" : "windowsSystem") ||
-            string.IsNullOrWhiteSpace(target.Version) || Text("version") != target.Version)
+            target.Version is not { Length: > 0 and <= 64 } || !char.IsAsciiLetterOrDigit(target.Version[0]) ||
+            target.Version.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not ('.' or '_' or '-')) || Text("version") != target.Version)
             return Stop("uninstall.state.changed");
         if (actual != target.InstallationId)
         {
@@ -198,6 +199,8 @@ internal sealed class LocalWindowsEvidenceReader : IUninstallEvidenceReader
         {
             Gap("uninstall.integration.denied");
         }
+        if (personal)
+            integrations = [.. integrations, ReadPersonalServer(program, data, target.Version!, ct)];
         Gap("uninstall.references.partial");
         ct.ThrowIfCancellationRequested();
         if (_identity() != identity || !DirectoryAt(program) || !DirectoryAt(data) ||
@@ -210,6 +213,33 @@ internal sealed class LocalWindowsEvidenceReader : IUninstallEvidenceReader
             [new(RootRole.Program, Fact(program)), new(RootRole.Data, Fact(data))], resources, launcher, engineHash,
             EngineSource.Installed, engine, payload, cleanup, MihomoRemnants: remnants, Junction: junction,
             PersonalIdentityMatches: Finding.Present, Integrations: integrations);
+    }
+
+    private static IntegrationFact ReadPersonalServer(string program, string data, string version, CancellationToken ct)
+    {
+        var unknown = new IntegrationFact(ResourceKind.Server, Finding.Unknown, Finding.Unknown, Finding.Unknown);
+        try
+        {
+            var path = Path.Combine(data, "runtime.json");
+            var bytes = ReadBounded(path, ct);
+            using var doc = JsonDocument.Parse(bytes.AsMemory(bytes.AsSpan().StartsWith(EncodingPreamble) ? 3 : 0),
+                new JsonDocumentOptions { MaxDepth = 8, AllowDuplicateProperties = false });
+            var record = doc.RootElement;
+            var expected = Path.Combine(program, "versions", version, "server", "RelaxKonOS.Server.exe");
+            if (!record.TryGetProperty("executable", out var exe) || !Same(expected, exe.GetString()) ||
+                !record.TryGetProperty("startedAtUtc", out var start) || !start.TryGetDateTimeOffset(out var time) ||
+                !record.TryGetProperty("pid", out var pid) || !pid.TryGetInt32(out var id) || id <= 0 ||
+                !FileAt(expected)) return unknown;
+            using var process = System.Diagnostics.Process.GetProcessById(id);
+            if (!Same(expected, process.MainModule?.FileName) || process.StartTime.ToUniversalTime() != time.UtcDateTime ||
+                process.HasExited || !bytes.SequenceEqual(ReadBounded(path, ct))) return unknown;
+            return new(ResourceKind.Server, Finding.Present, Finding.Present, Finding.Present);
+        }
+        catch (Exception error) when (error is InvalidDataException or IOException or ArgumentException or JsonException
+            or InvalidOperationException or System.ComponentModel.Win32Exception or UnauthorizedAccessException)
+        {
+            return unknown;
+        }
     }
 
     private static string? LinkTarget(string path)

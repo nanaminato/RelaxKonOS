@@ -112,10 +112,12 @@ internal static class UninstallImpactEvaluator
             }
             if (integration.Running == Finding.Present)
                 impacts.Add(new(integration.Kind, null, null, ImpactKind.Stop, Severity.High,
-                    integration.Kind == ResourceKind.Helper || !cleanup ? ActionStep.Integration : ActionStep.StopPlatform,
+                    integration.Kind == ResourceKind.Helper || !cleanup && !user && !personal ? ActionStep.Integration : ActionStep.StopPlatform,
                     UsePhase.Current, Basis.Rule));
             else if (integration.Running == Finding.Unknown && integration.Kind != ResourceKind.Startup)
                 Gap("uninstall.service.unknown");
+            // A per-user PID record is not a service registration.
+            if (user || personal && integration.Kind == ResourceKind.Server) continue;
             impacts.Add(new(integration.Kind, null, null, ImpactKind.Delete, Severity.High,
                 ActionStep.Integration, UsePhase.Restart, Basis.Rule));
         }

@@ -4,6 +4,9 @@ import json
 import os
 import re
 import stat
+import selectors
+import subprocess
+import time
 import sys
 
 LIMIT = 262144
@@ -120,7 +123,7 @@ def fact(kind, path):
 def optional(function):
     try:
         return function()
-    except (OSError, ValueError, TypeError, KeyError):
+    except (OSError, ValueError, TypeError, IndexError, KeyError):
         return None
 
 
@@ -130,6 +133,90 @@ def exists(path):
         return True
     except FileNotFoundError:
         return False
+
+
+def process_identity(pid):
+    require(re.fullmatch(r"[1-9][0-9]{0,8}", pid))
+    base = "/proc/" + pid
+    owner = os.stat(base, follow_symlinks=False).st_uid
+    with open(base + "/stat", "rb") as stream:
+        raw = stream.read(4096)
+    # comm can contain spaces and parentheses. Field 22 is the start time.
+    started = raw.rsplit(b") ", 1)[1].split()[19].decode("ascii")
+    return owner, started, os.readlink(base + "/exe")
+
+
+def user_process(kind, state, uid, binary):
+    prefix = state + "/run/" + kind.lower()
+
+    def token(suffix):
+        path = prefix + suffix
+        info = inspect(path)
+        require(info.st_uid == uid and info.st_size <= 64)
+        return inspect(path, "read").decode("ascii").strip()
+
+    pid, started = token(".pid"), token(".starttime")
+    observed = process_identity(pid)
+    require(observed == (uid, started, binary) and process_identity(pid) == observed)
+    require(token(".pid") == pid and token(".starttime") == started)
+    return True, True, True
+
+
+def unit_status(unit):
+    command = ["/usr/bin/systemctl", "--no-pager", "--no-ask-password", "show",
+               "--property=LoadState,ActiveState,MainPID,FragmentPath,DropInPaths,NeedDaemonReload", unit]
+    with subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                          env={"LC_ALL": "C", "PATH": "/usr/bin:/bin"}) as child:
+        try:
+            deadline = time.monotonic() + 0.8
+            data = bytearray()
+            with selectors.DefaultSelector() as poll:
+                poll.register(child.stdout, selectors.EVENT_READ)
+                while True:
+                    require(poll.select(max(0, deadline - time.monotonic())))
+                    chunk = os.read(child.stdout.fileno(), 4096)
+                    if not chunk:
+                        break
+                    data.extend(chunk)
+                    require(len(data) <= 16384)
+            require(child.wait(timeout=max(0, deadline - time.monotonic())) == 0)
+            return unique([line.split("=", 1) for line in data.decode().splitlines()])
+        except subprocess.TimeoutExpired:
+            raise ValueError()
+        finally:
+            if child.poll() is None:
+                child.kill()
+
+
+def system_service(unit, binary):
+    status = unit_status(unit)
+    if status["LoadState"] == "not-found":
+        return False, None, None
+    require(status["LoadState"] == "loaded")
+    running = {"active": True, "inactive": False, "failed": False}.get(status["ActiveState"])
+    associated = None
+    if (status["FragmentPath"] == "/etc/systemd/system/" + unit and not status["DropInPaths"]
+            and status["NeedDaemonReload"] == "no" and running):
+        identity = optional(lambda: process_identity(status["MainPID"]))
+        if identity and identity[2] == binary:
+            associated = True
+    return True, associated, running
+
+
+def integrations(personal, state, active, uid):
+    services = [("Server", "server", active + "/server/RelaxKonOS.Server"),
+                ("Guardian", "guardian", active + "/guardian/RelaxKonOS.Guardian.Agent")]
+    if not personal:
+        services.append(("Helper", "privileged-helper", "/usr/local/lib/relaxkonos/privileged-helper/RelaxKonOS.PrivilegedHelper"))
+    result = []
+    for kind, name, binary in services:
+        if personal:
+            row = optional(lambda: user_process(kind, state, uid, binary))
+        else:
+            row = optional(lambda: system_service("relaxkonos-" + name + ".service", binary))
+        installed, associated, running = row or (None, None, None)
+        result.append(dict(kind=kind, installed=installed, associated=associated, running=running))
+    return result
 
 
 def main():
@@ -223,6 +310,7 @@ def main():
         return False
 
     output = dict(mode=request["mode"], id=doc["installationId"], version=version, roots=root_facts,
+                  integrations=integrations(personal, state, active, uid),
                   resources=resources, payload=True, junction="None", engine=engine_hash, cleanup=None if personal else optional(cleanup),
                   manifest=optional(manifest) if personal else None, remnants=None if personal else optional(leftovers))
     require(mounts == mount_boundaries() and roots(personal, uid) == locations and metadata(record, uid) == doc)

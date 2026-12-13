@@ -18,11 +18,17 @@ internal static class SshPreviewChannelChecks
             mode = "LinuxSystem", id = binding.InstallationId, version = "1.0", engine = new string('a', 64),
             roots = new[] { new { kind = "Data", path = "/data", volume = "1" }, new { kind = "Program", path = "/app", volume = "1" } },
             resources = new[] { new { kind = "PostgreSql", path = "/data/pg", volume = "1" } },
+            integrations = new[] { "Server", "Guardian", "Helper" }.Select(kind =>
+                new { kind, installed = true, associated = true, running = kind == "Server" }),
             payload = true, junction = "None", cleanup = true, manifest = (bool?)null, remnants = false
         });
         UninstallEvidence Parse(string json) => SshNetServerCenterTransport.ParsePreview(Encoding.UTF8.GetBytes(json), binding, "unknown");
         Check(Parse(body).Resources.Single().Resource == ResourceKind.PostgreSql);
-        foreach (var bad in new[] { "{}", body.Replace("/data/pg", "/data/../escape"), body.Replace("PostgreSql", "123"),
+        var report = UninstallImpactEvaluator.Evaluate(new(binding, new(ServerDataRetention.Retain,
+            Removal.None, SelectionOrigin.Initial), 1), Parse(body));
+        Check(report.Impacts.Single(i => i.Effect == ImpactKind.Stop).Resource == ResourceKind.Server);
+        Check(report.Impacts.Any(i => i.Resource == ResourceKind.Guardian && i.Effect == ImpactKind.Delete));
+        foreach (var bad in new[] { "{}", body.Replace("Helper", "Server"), body.Replace("/data/pg", "/data/../escape"), body.Replace("PostgreSql", "123"),
                      body.Replace("LinuxSystem", "LinuxUser"), body.Replace(binding.InstallationId!, "other"),
                      body.Insert(1, "\"id\":\"other\","), body.Insert(1, "\"unknown\":1,"), body.Replace("Program", "Data") })
         {

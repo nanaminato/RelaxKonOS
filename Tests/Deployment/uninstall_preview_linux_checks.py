@@ -32,6 +32,8 @@ class PreviewTests(unittest.TestCase):
 
         def inspect(path, operation="stat"):
             observed.append((path, operation))
+            if path.endswith((".pid", ".starttime")):
+                raise FileNotFoundError()
             locator = path.endswith("roots.json")
             if locator and denied:
                 raise PermissionError()
@@ -58,7 +60,8 @@ class PreviewTests(unittest.TestCase):
         result = io.StringIO()
         fake = SimpleNamespace(geteuid=lambda: 123, environ={"HOME": "/home/u", "XDG_STATE_HOME": "/xdg"},
                                access=lambda *args, **kwargs: True, X_OK=1)
-        with patch.dict(world, inspect=inspect, os=fake, mount_boundaries=lambda: set()), \
+        with patch.dict(world, inspect=inspect, os=fake, mount_boundaries=lambda: set(),
+                        unit_status=lambda unit: {"LoadState": "not-found"}), \
                 patch.object(sys, "stdin", io.StringIO(json.dumps(request))), contextlib.redirect_stdout(result):
             main()
         return json.loads(result.getvalue()), observed
@@ -77,6 +80,31 @@ class PreviewTests(unittest.TestCase):
         self.assertNotIn(("/etc/relaxkonos/server.env", "read"), observed)
         self.assertEqual(len([r for r in result["resources"] if r["kind"] == "PostgreSql"]), 2)
         self.assertTrue(result["remnants"])
+
+    def test_integrations(self):
+        api = runpy.run_path(str(SOURCE))
+        world = api["integrations"].__globals__
+        sample = dict(LoadState="loaded", ActiveState="active", MainPID="42", DropInPaths="",
+                      FragmentPath="/etc/systemd/system/relaxkonos-server.service", NeedDaemonReload="no")
+        def inspect(path, operation="stat"):
+            if operation == "read":
+                return b"42" if path.endswith(".pid") else b"1234"
+            return SimpleNamespace(st_uid=123, st_size=4)
+        def identity(pid):
+            return (123, "1234", "/active/server/RelaxKonOS.Server")
+        with patch.dict(world, unit_status=lambda unit: sample, process_identity=identity, inspect=inspect):
+            def collect(personal):
+                return api["integrations"](personal, "/state", "/active", 123)
+            self.assertTrue(collect(True)[0]["running"])
+            self.assertIsNone(collect(True)[1]["associated"])
+            self.assertTrue(collect(False)[0]["associated"])
+            sample["ActiveState"] = "inactive"
+            self.assertFalse(collect(False)[0]["running"])
+            sample["ActiveState"] = "active"
+            sample["DropInPaths"] = "/foreign"
+            self.assertIsNone(collect(False)[0]["associated"])
+            world["process_identity"] = lambda pid: (123, "4321", identity(pid)[2])
+            self.assertIsNone(collect(True)[0]["running"])
 
     def test_incomplete(self):
         for user in (True, False):
