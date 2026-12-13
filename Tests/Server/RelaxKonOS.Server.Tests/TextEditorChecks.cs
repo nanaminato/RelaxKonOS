@@ -12,6 +12,7 @@ public static class TextEditorChecks
     }
     public static async Task RunAsync()
     {
+        await EditorExecutionChecks.RunAsync(new TestSystemModeResolver());
         var count = 0;
         void Check(bool value, string message) { if (!value) throw new Exception(message); Console.WriteLine($"PASS TEXT {++count}: {message}"); }
         void Reject(Action action, string message)

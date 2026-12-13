@@ -14,6 +14,20 @@ public sealed class UserExecutionFileService(LocalFileService direct, IUserExecu
     IUserExecutionTransport transport, IServerModeResolver mode, IHttpContextAccessor http,
     IHostFileAuthorizationService authorizations, IPrivilegedFileService privileged) : IFileService
 {
+    private UserExecutionContext? EditorOwner { get; init; }
+
+    // Staging, publish, probes and cleanup must all use the same ordinary execution identity.
+    internal UserExecutionFileService ForEditorCreation()
+    {
+        var principal = http.HttpContext?.User ?? throw new InvalidOperationException("An authenticated HTTP request is required.");
+        if (mode.Mode == ServerMode.System && IsRootSession(principal))
+            throw new UnauthorizedAccessException("Text editing requires an ordinary host identity.");
+        return new UserExecutionFileService(direct, contexts, transport, mode, http, authorizations, privileged)
+        {
+            EditorOwner = contexts.Resolve(principal)
+        };
+    }
+
     public IReadOnlyList<DriveDto> GetDrives() => direct.GetDrives();
     public IReadOnlyList<SpecialLocationDto> GetSpecialLocations(string? userHomeDirectory = null)
     {
@@ -52,7 +66,7 @@ public sealed class UserExecutionFileService(LocalFileService direct, IUserExecu
     public async Task<byte[]> ReadTextBytesAsync(string path, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var result = await RunAsync<DirectUserExecutionOperations.FileReadResult>(UserExecutionOperationKind.FileReadText, path);
+        var result = await RunAsync<DirectUserExecutionOperations.FileReadResult>(UserExecutionOperationKind.FileReadText, path, cancellationToken: cancellationToken);
         var bytes = Convert.FromBase64String(result.ContentBase64);
         if (bytes.Length > TextFileCodec.MaximumBytes) throw new InvalidDataException("Text file is too large.");
         return bytes;
@@ -64,7 +78,7 @@ public sealed class UserExecutionFileService(LocalFileService direct, IUserExecu
         if (content.Length > ConditionalFileWrite.MaximumBytes)
             throw new ArgumentException("Editor file is too large.", nameof(content));
         return RunAsync<bool>(UserExecutionOperationKind.FileWriteIfMatch, path,
-            content: Convert.ToBase64String(content), expectedSha256: expectedSha256);
+            content: Convert.ToBase64String(content), expectedSha256: expectedSha256, cancellationToken: cancellationToken);
     }
     public FilePropertiesDto? GetProperties(string path) => Run<FilePropertiesDto?>(UserExecutionOperationKind.FileGetProperties, path: path);
     public FilePropertiesDto SetUnixPermissions(string path, int unixMode, bool recursive) => Run<FilePropertiesDto>(UserExecutionOperationKind.FileSetUnixPermissions, path: path, unixMode: unixMode, recursive: recursive);
@@ -82,10 +96,13 @@ public sealed class UserExecutionFileService(LocalFileService direct, IUserExecu
     // the encoded request below UserExecutionProtocol.MaximumFileContentBytes.
 
     public void CreateStagingFile(string stagingPath)
-        => Run<bool>(UserExecutionOperationKind.FileCreateStaging, path: stagingPath);
+    {
+        if (!Run<bool>(UserExecutionOperationKind.FileCreateStaging, path: stagingPath))
+            throw new IOException("Staging file creation was not confirmed.");
+    }
     public async Task<long> AppendStagingAsync(string stagingPath, long offset, long expectedBytes, Stream content, CancellationToken cancellationToken = default)
         => await RunAsync<long>(UserExecutionOperationKind.FileAppendStaging, stagingPath, offset: offset,
-            expectedBytes: expectedBytes, content: await ReadContentAsync(content, cancellationToken));
+            expectedBytes: expectedBytes, content: await ReadContentAsync(content, cancellationToken), cancellationToken: cancellationToken);
     public long StagingLength(string stagingPath)
     {
         try { return Run<long>(UserExecutionOperationKind.FileGetStagingLength, path: stagingPath); }
@@ -116,11 +133,10 @@ public sealed class UserExecutionFileService(LocalFileService direct, IUserExecu
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, http.HttpContext?.RequestAborted ?? CancellationToken.None);
         cancellation.Token.ThrowIfCancellationRequested();
         var principal = http.HttpContext?.User ?? throw new InvalidOperationException("User execution requires an authenticated HTTP request.");
-        if (operation is UserExecutionOperationKind.FileWriteIfMatch or UserExecutionOperationKind.FileReadText
-            && mode.Mode == ServerMode.System && IsRootSession(principal))
-            throw new UnauthorizedAccessException("Text editing requires an ordinary host identity.");
+        var ordinaryOnly = EditorOwner is not null || operation is UserExecutionOperationKind.FileWriteIfMatch or UserExecutionOperationKind.FileReadText;
         if (mode.Mode == ServerMode.System && IsRootSession(principal))
         {
+            if (ordinaryOnly) throw new UnauthorizedAccessException("Text editing requires an ordinary host identity.");
             try
             {
                 return await RunPrivilegedAsync<T>(
@@ -137,6 +153,8 @@ public sealed class UserExecutionFileService(LocalFileService direct, IUserExecu
             }
         }
         var context = contexts.Resolve(principal);
+        if (EditorOwner is not null && context != EditorOwner)
+            throw new UnauthorizedAccessException("The editor execution identity changed.");
         var request = new UserExecutionRequest(context.Identity, operation, path, destinationPath, newName, fileName, overwrite,
             content, UnixMode: unixMode, Recursive: recursive, Offset: offset, ExpectedBytes: expectedBytes, OperationId: Guid.NewGuid(), ExpectedSha256: expectedSha256);
         if (mode.Mode == ServerMode.User)
@@ -144,8 +162,7 @@ public sealed class UserExecutionFileService(LocalFileService direct, IUserExecu
             var validation = new DirectUserExecutionService(mode).Validate(context, request);
             Throw(validation);
             try { return await DirectAsync<T>(request, cancellation.Token); }
-            catch (UnauthorizedAccessException) when (OperatingSystem.IsWindows()
-                && operation is not (UserExecutionOperationKind.FileWriteIfMatch or UserExecutionOperationKind.FileReadText))
+            catch (UnauthorizedAccessException) when (OperatingSystem.IsWindows() && !ordinaryOnly)
             {
                 var source = authorizations.Authorize(principal, Capability(operation), TargetPaths(operation, path, destinationPath, newName));
                 if (source is not { } granted) throw;
@@ -154,8 +171,7 @@ public sealed class UserExecutionFileService(LocalFileService direct, IUserExecu
             }
         }
         var result = await transport.ExecuteAsync(request, cancellation.Token);
-        if (operation is not (UserExecutionOperationKind.FileWriteIfMatch or UserExecutionOperationKind.FileReadText)
-            && !result.Success && result.ProblemCode == UserExecutionProblemCode.AccessDenied)
+        if (!ordinaryOnly && !result.Success && result.ProblemCode == UserExecutionProblemCode.AccessDenied)
         {
             PrivilegedFileAuthorizationSource? source;
             try { source = authorizations.Authorize(principal, Capability(operation),

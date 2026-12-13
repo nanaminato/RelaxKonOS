@@ -11,6 +11,7 @@ internal static class EditorFileCreation
             throw new ArgumentException("An absolute destination path with a valid file name is required.");
 
         cancellationToken.ThrowIfCancellationRequested();
+        if (files is UserExecution.UserExecutionFileService execution) files = execution.ForEditorCreation();
         var staging = Path.Combine(parent, FileUploadNamePolicy.BuildStagingFileName(prefix, Guid.NewGuid().ToString("N")));
         files.CreateStagingFile(staging);
         var cleanup = true;
