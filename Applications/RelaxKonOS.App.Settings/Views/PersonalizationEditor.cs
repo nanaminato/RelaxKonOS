@@ -94,6 +94,7 @@ internal sealed partial class PersonalizationEditor : ObservableObject, ISetting
                 RefreshStyleActions();
                 break;
             case nameof(ISettingsPersonalizationSource.SelectedShellId):
+                SetFailedLayout(null);
                 OnPropertyChanged(nameof(SelectedShellId));
                 OnPropertyChanged(nameof(LayoutName));
                 ResetLayoutCommand.NotifyCanExecuteChanged();
@@ -433,6 +434,29 @@ internal sealed partial class PersonalizationEditor : ObservableObject, ISetting
     public IReadOnlyList<PersonalizationOption> ShellChoices => _shellChoices;
 
     private string? _pendingShellId;
+    private string? _failedShellId;
+    private PersonalizationOption? FailedLayout => ShellChoices.FirstOrDefault(choice => choice.Id == _failedShellId);
+    public string? LayoutError => _failedShellId is null ? null :
+        FailedLayout is { } target
+            ? string.Format(T("settings.shell.switch_failed", "Could not switch to {0}."), target.SelectionDisplayName)
+            : T("settings.shell.not_installed", "This desktop package is not installed on this device.");
+    public bool CanRetryLayout => !IsSwitchingShell && FailedLayout is { HasUnavailableReason: false };
+    System.Windows.Input.ICommand IPersonalizationLayout.RetryLayoutCommand => RetryLayoutCommand;
+
+    private void SetFailedLayout(string? id)
+    {
+        _failedShellId = id;
+        OnPropertyChanged(nameof(LayoutError));
+        OnPropertyChanged(nameof(CanRetryLayout));
+        RetryLayoutCommand.NotifyCanExecuteChanged();
+    }
+
+    [RelayCommand(CanExecute = nameof(CanRetryLayout))]
+    private void RetryLayout()
+    {
+        if (CanRetryLayout && _failedShellId is { } id) SelectedShellId = id;
+    }
+
     private bool _isSwitchingShell;
     public bool IsSwitchingShell
     {
@@ -460,11 +484,17 @@ internal sealed partial class PersonalizationEditor : ObservableObject, ISetting
     private async void ApplyShellAsync(string id)
     {
         IsSwitchingShell = true;
+        SetFailedLayout(null);
+        var applied = false;
         _pendingShellId = id;
         OnPropertyChanged(nameof(SelectedShellId));
         try
         {
-            if (await _source.SelectShellAsync(id) && _source.SelectedShellId == id) Save();
+            applied = await _source.SelectShellAsync(id) && _source.SelectedShellId == id;
+        }
+        catch (Exception error)
+        {
+            System.Diagnostics.Trace.TraceWarning("Desktop layout activation failed: {0}", error.GetType().Name);
         }
         finally
         {
@@ -472,6 +502,8 @@ internal sealed partial class PersonalizationEditor : ObservableObject, ISetting
             OnPropertyChanged(nameof(SelectedShellId));
             IsSwitchingShell = false;
         }
+        if (applied) Save();
+        else if (_source.SelectedShellId != id) SetFailedLayout(id);
     }
 
     private void RefreshShellChoices()
@@ -486,6 +518,7 @@ internal sealed partial class PersonalizationEditor : ObservableObject, ISetting
         if (_shellChoices.SequenceEqual(next)) return;
 
         _shellChoices = next;
+        if (_failedShellId is not null) SetFailedLayout(_failedShellId);
         OnPropertyChanged(nameof(ShellChoices));
         OnPropertyChanged(nameof(LayoutName));
         OnPropertyChanged(nameof(SelectedShellId));

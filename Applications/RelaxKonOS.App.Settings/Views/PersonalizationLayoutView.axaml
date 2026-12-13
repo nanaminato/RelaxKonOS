@@ -27,8 +27,16 @@
                         </DataTemplate>
                     </ComboBox.ItemTemplate>
                 </ComboBox>
+                <TextBlock x:Name="LayoutPending" IsVisible="{Binding IsSwitchingShell}"
+                           Text="{loc:Loc settings.shell.switching}" TextWrapping="Wrap"
+                           AutomationProperties.LiveSetting="Polite" Classes="subtle" />
+                <TextBlock x:Name="LayoutFailure" Text="{Binding LayoutError}" TextWrapping="Wrap"
+                           IsVisible="{Binding LayoutError, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                           AutomationProperties.LiveSetting="Polite" Foreground="{DynamicResource DangerBrush}" />
+                <Button x:Name="RetryLayout" Content="{loc:Loc settings.save.retry}"
+                        Command="{Binding RetryLayoutCommand}" IsVisible="{Binding CanRetryLayout}" />
             </StackPanel>
         </Border>
-        <Button Content="{loc:Loc settings.reset.layout}" Command="{Binding ResetLayoutCommand}" />
+        <Button x:Name="ResetLayout" Content="{loc:Loc settings.reset.layout}" Command="{Binding ResetLayoutCommand}" />
     </StackPanel>
 </UserControl>

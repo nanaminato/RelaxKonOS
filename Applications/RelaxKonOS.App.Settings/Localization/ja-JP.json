@@ -147,6 +147,8 @@
         "settings.page.about": "RelaxKonOS について",
         "settings.title": "設定",
         "settings.shell": "デスクトップ スタイル",
+        "settings.shell.switching": "デスクトップを切り替えています…",
+        "settings.shell.switch_failed": "「{0}」に切り替えられませんでした。",
         "settings.shell.default_format": "{0}（既定）",
         "settings.shell.windows_like": "Windows スタイルのデスクトップ",
         "settings.shell.macos_like": "macOS スタイルのデスクトップ",

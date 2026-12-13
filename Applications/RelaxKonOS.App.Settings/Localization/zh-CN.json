@@ -147,6 +147,8 @@
         "settings.page.about": "关于 RelaxKonOS",
         "settings.title": "设置",
         "settings.shell": "桌面样式",
+        "settings.shell.switching": "正在切换桌面…",
+        "settings.shell.switch_failed": "无法切换到“{0}”。",
         "settings.shell.default_format": "{0}（默认）",
         "settings.shell.windows_like": "Windows 风格桌面",
         "settings.shell.macos_like": "macOS 风格桌面",

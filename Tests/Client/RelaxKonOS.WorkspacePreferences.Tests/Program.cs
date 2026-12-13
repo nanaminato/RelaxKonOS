@@ -151,6 +151,18 @@ using (var provider = new ServiceCollection()
     pendingShell = null;
     Check(!page.IsSwitchingShell && page.SelectedShellId == TestShellCatalog.External.Id && submissions.Count == beforeFailure,
         "A rejected desktop activation must restore the previous choice without submitting.");
+    Check(page.LayoutError != null && page.RetryLayoutCommand.CanExecute(null), "The rejected choice must be retryable.");
+    catalog.SetWindowsAvailable(false);
+    Check(!page.CanRetryLayout && !page.RetryLayoutCommand.CanExecute(null), "Removed layouts cannot be retried.");
+    page.RetryLayoutCommand.Execute(null);
+    Check(submissions.Count == beforeFailure && settings.SelectedShellId == TestShellCatalog.External.Id,
+        "A stale retry must not change the workspace.");
+    catalog.SetWindowsAvailable(true);
+    page.RetryLayoutCommand.Execute(null);
+    Check(page.LayoutError is null && !page.CanRetryLayout && submissions.Count == beforeFailure + 1 &&
+        settings.SelectedShellId == BuiltInShells.Windows.Id, "A successful retry must save only the applied layout.");
+    page.SelectedShellId = BuiltInShells.Windows.Id;
+    Check(page.LayoutError is null && submissions.Count == beforeFailure + 1, "Selecting the active layout is not a failure.");
 
     foreach (var descriptor in BuiltInShells.All)
     {
@@ -355,8 +367,13 @@ sealed class TestShellCatalog : IShellCatalog
 {
     public static readonly ShellDescriptor External = new("example.desktop", "Example desktop", "2.3.4",
         ShellSourceKind.ExternalPackage, ShellCapabilities.All, "example.desktop");
-    public IReadOnlyList<ShellDescriptor> Available { get; } = [.. BuiltInShells.All, External];
-    public event EventHandler? Changed { add { } remove { } }
+    public IReadOnlyList<ShellDescriptor> Available { get; private set; } = [.. BuiltInShells.All, External];
+    public event EventHandler? Changed;
+    public void SetWindowsAvailable(bool available)
+    {
+        Available = [.. BuiltInShells.All.Where(shell => available || shell.Id != BuiltInShells.Windows.Id), External];
+        Changed?.Invoke(this, EventArgs.Empty);
+    }
     public bool TryGet(string id, out ShellDescriptor descriptor)
     {
         descriptor = Available.FirstOrDefault(candidate => candidate.Id == id)!;

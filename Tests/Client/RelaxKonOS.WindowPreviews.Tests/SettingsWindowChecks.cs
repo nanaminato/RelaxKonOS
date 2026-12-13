@@ -478,7 +478,10 @@ internal static class SettingsWindowChecks
             var layoutPicker = layoutPage.GetVisualDescendants().OfType<ComboBox>().Single();
             Check(Equals(layoutPicker.SelectedValue, settings.SelectedShellId),
                 "The layout page lost the selected shell ID.");
-            var resetLayout = layoutPage.GetVisualDescendants().OfType<Button>().Single(b => b.Command != null);
+            var resetLayout = layoutPage.FindControl<Button>("ResetLayout")!;
+            var retryLayout = layoutPage.FindControl<Button>("RetryLayout")!;
+            var layoutPending = layoutPage.FindControl<TextBlock>("LayoutPending")!;
+            var layoutFailure = layoutPage.FindControl<TextBlock>("LayoutFailure")!;
             var originalShell = settings.SelectedShellId;
             var originalStyle = settings.SystemStyleId;
             var alternate = layoutPicker.Items.OfType<RelaxKonOS.Settings.Contracts.PersonalizationOption>()
@@ -487,16 +490,32 @@ internal static class SettingsWindowChecks
             layoutAttempt = new TaskCompletionSource<bool>();
             layoutPicker.SelectedItem = alternate;
             Pump();
-            Check(!layoutPicker.IsEffectivelyEnabled && !resetLayout.IsEffectivelyEnabled &&
+            Check(layoutPending.IsEffectivelyVisible && !retryLayout.IsVisible && !layoutFailure.IsVisible &&
+                !layoutPicker.IsEffectivelyEnabled && !resetLayout.IsEffectivelyEnabled &&
                 settings.SelectedShellId == originalShell, "A pending activation changed the layout preference.");
             layoutAttempt.SetResult(false);
             layoutAttempt = null;
             Pump();
             Check(layoutPicker.IsEffectivelyEnabled && Equals(layoutPicker.SelectedValue, originalShell) &&
                 settings.SelectedShellId == originalShell, $"Rejected activation did not restore the layout picker: enabled={layoutPicker.IsEffectivelyEnabled}, choice={layoutPicker.SelectedValue}, expected={originalShell}, settings={settings.SelectedShellId}.");
-            layoutPicker.SelectedItem = alternate;
+            Check(!layoutPending.IsVisible && layoutFailure.IsEffectivelyVisible &&
+                layoutFailure.Text!.Contains(alternate.SelectionDisplayName) && retryLayout.IsEffectivelyEnabled && retryLayout.IsEffectivelyVisible,
+                "Rejected layout must identify the target and allow retry.");
+            layoutAttempt = new TaskCompletionSource<bool>();
+            Check(retryLayout.Focus(), "The layout retry must be reachable by keyboard.");
+            window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+            window.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
             Pump();
-            Check(settings.SelectedShellId == alternate.Id && resetLayout.IsEffectivelyEnabled && settings.SystemStyleId == originalStyle,
+            Check(layoutPending.IsVisible && !retryLayout.IsVisible && !retryLayout.Command!.CanExecute(null),
+                "Pending retry must not allow another activation.");
+            layoutAttempt.SetException(new InvalidOperationException("private fixture error"));
+            layoutAttempt = null;
+            Pump();
+            Check(layoutFailure.IsVisible && !layoutFailure.Text!.Contains("private fixture") && retryLayout.IsEffectivelyEnabled,
+                "A failed activation must restore safe retry.");
+            retryLayout.Command.Execute(null);
+            Pump();
+            Check(!layoutFailure.IsVisible && !retryLayout.IsVisible && settings.SelectedShellId == alternate.Id && resetLayout.IsEffectivelyEnabled && settings.SystemStyleId == originalStyle,
                 "Layout switch failed or unexpectedly changed the style.");
             resetLayout.Command!.Execute(null);
             Pump();

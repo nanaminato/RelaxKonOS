@@ -147,6 +147,8 @@
         "settings.page.about": "About RelaxKonOS",
         "settings.title": "Settings",
         "settings.shell": "Desktop style",
+        "settings.shell.switching": "Switching desktops…",
+        "settings.shell.switch_failed": "Could not switch to {0}.",
         "settings.shell.default_format": "{0} (Default)",
         "settings.shell.windows_like": "Windows-style desktop",
         "settings.shell.macos_like": "macOS-style desktop",
