@@ -78,6 +78,8 @@ flowchart TD
 
 ### 4.2 LinuxSystem · SSH
 
+系统模式的 deployment 证据分别表示服务器环境文件、Guardian 环境文件、Helper 配置、工具目录、平台 sudo 规则、PAM 文件及其管理标记、数据根下已有服务器环境副本。只对固定 PAM 文件核对卸载脚本要求的整行标记。环境、策略、证书和数据库不读取内容。探测不到的权限范围按未知处理。保留数据时区分复制与覆盖已有副本，删除数据时副本随数据根处理。其他模式的 deployment 为 null。
+
 依据 [Linux 根定位](../../deployment/launcher/src/linux/host-facts.inc.sh#L2)、[引擎选择](../../deployment/launcher/src/linux/engine.inc.sh#L63)、[启动器卸载](../../deployment/launcher/src/linux/actions.inc.sh#L317)及[系统卸载脚本](../../deployment/bootstrap/uninstall-relaxkonos.sh)。
 
 - 根按实际请求已绑定的覆盖值、受信 /var/lib/relaxkonos-deployment-location/roots.json、默认 /opt/relaxkonos 与 /var/lib/relaxkonos 逐级解析。检查定位器链接、root 所有权及组和其他人写权限。定位器拒读或损坏不能默默套默认根。下文 R 表示程序根，D 表示数据根。

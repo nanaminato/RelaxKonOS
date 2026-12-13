@@ -228,7 +228,7 @@ function Read-WindowsFacts {
     Assert-Fact ((Check-Identity) -eq $sid -and (Get-Active) -eq $active -and (Get-Digest) -eq $hash)
     if ($links -ne 'Unknown') { Assert-Fact ((Get-Links) -eq $links) }
     return @{ mode = $expected.mode; id = $expected.id; version = $expected.version
-        mounted = $null; integrations = $integrations
+        mounted = $null; deployment = $null; integrations = $integrations
         roots = @((New-Row 'Data' $data), (New-Row 'Program' $program)); resources = $resources
         engine = $hash; cleanup = $cleanup; manifest = $null; remnants = $remnants; payload = $payload; junction = $links }
 }

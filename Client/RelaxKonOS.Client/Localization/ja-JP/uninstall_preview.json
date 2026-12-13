@@ -99,7 +99,14 @@
     "uninstall_preview.services": "ホストでサービスと自動起動項目を確認してください。",
     "uninstall_preview.ownership": "コンポーネントの所有関係と共有先を確認してください。",
     "uninstall_preview.credentials": "保存アカウントとホスト鍵を個別に確認してください。",
-    "uninstall_preview.HostConfiguration": "ホスト設定",
+    "uninstall_preview.HostConfiguration": "サーバー環境設定",
+    "uninstall_preview.GuardianConfiguration": "Guardian 環境設定",
+    "uninstall_preview.HelperConfiguration": "特権ヘルパー設定",
+    "uninstall_preview.HelperTools": "特権ヘルパーのプログラムディレクトリ",
+    "uninstall_preview.SudoPolicy": "プラットフォームの sudo ルール",
+    "uninstall_preview.PamPolicy": "プラットフォームの PAM 設定",
+    "uninstall_preview.RetainedEnvironment": "データルート内のサーバー環境設定のコピー",
+    "uninstall_preview.Replace": "上書きの可能性あり",
     "uninstall_preview.CopyToData": "データルートへのコピー"
   }
 }

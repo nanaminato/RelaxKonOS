@@ -12,7 +12,8 @@ internal static class SshPreviewChannelChecks
             ServerInstallMode.LinuxSystem, ServerInstallationId.NewId(), Version: "1.0");
         var command = SshNetServerCenterTransport.LinuxPreviewCommand();
         Check(command.StartsWith("/usr/bin/python3 -I -B -S -c '", StringComparison.Ordinal)
-            && !command.Contains("sudo", StringComparison.Ordinal) && !command.Contains(binding.InstallationId!));
+            && !command.Replace("policy=file(\"/etc/sudoers.d/relaxkonos-helpers\")", "", StringComparison.Ordinal)
+                .Contains("sudo", StringComparison.Ordinal) && !command.Contains(binding.InstallationId!));
         var body = JsonSerializer.Serialize(new
         {
             mode = "LinuxSystem", id = binding.InstallationId, version = "1.0", engine = new string('a', 64),
@@ -20,6 +21,8 @@ internal static class SshPreviewChannelChecks
             resources = new[] { new { kind = "PostgreSql", path = "/data/pg", volume = "1" } },
             integrations = new[] { "Server", "Guardian", "Helper" }.Select(kind =>
                 new { kind, installed = true, associated = true, running = kind == "Server" }),
+            deployment = new { server = true, guardian = true, helper = true, tools = true, policy = true,
+                pam = true, pamManaged = false, retained = true },
             mounted = new[] { "Data" }, payload = true, junction = "None", cleanup = true, manifest = (bool?)null, remnants = false
         });
         UninstallEvidence Parse(string json) => SshNetServerCenterTransport.ParsePreview(Encoding.UTF8.GetBytes(json), binding, "unknown");
@@ -29,15 +32,29 @@ internal static class SshPreviewChannelChecks
         Check(report.Impacts.Single(i => i.Effect == ImpactKind.Stop).Resource == ResourceKind.Server);
         Check(report.Impacts.Any(i => i.Resource == ResourceKind.Guardian && i.Effect == ImpactKind.Delete));
         Check(!report.Impacts.Any(i => i.Resource == ResourceKind.NestedMount));
+        Check(report.Impacts.Single(i => i.Effect == ImpactKind.CopyToData).Resource == ResourceKind.HostConfiguration);
+        Check(report.Impacts.Single(i => i.Effect == ImpactKind.Replace).Resource == ResourceKind.RetainedEnvironment);
+        Check(report.Impacts.Single(i => i.Resource == ResourceKind.PamPolicy).Effect == ImpactKind.Retain);
+        var denied = UninstallImpactEvaluator.Evaluate(new(binding, new(ServerDataRetention.Retain,
+            Removal.None, SelectionOrigin.Initial), 3), Parse(body.Replace("\"server\":true", "\"server\":null")
+                .Replace("\"pamManaged\":false", "\"pamManaged\":null")));
+        Check(denied.Issues.Any(i => i.Code == "uninstall.deployment.unknown") &&
+            !denied.Impacts.Any(i => i.Effect is ImpactKind.Replace or ImpactKind.CopyToData) &&
+            denied.Impacts.Single(i => i.Resource == ResourceKind.PamPolicy).Effect == ImpactKind.Unknown);
+        Check(report.Impacts.Count(i => i.Effect == ImpactKind.Delete && i.Resource is ResourceKind.GuardianConfiguration
+            or ResourceKind.HelperConfiguration or ResourceKind.HelperTools or ResourceKind.SudoPolicy) == 4);
         var deleting = UninstallImpactEvaluator.Evaluate(new(binding, new(ServerDataRetention.Delete,
             Removal.None, SelectionOrigin.Initial), 2), Parse(body));
         Check(deleting.Impacts.Any(i => i.Resource == ResourceKind.NestedMount && i.Location == RootRole.Data
             && i.Severity == Severity.Critical && i.Effect == ImpactKind.Unknown));
         Check(deleting.Issues.Any(i => i.Code == "uninstall.root.mount"));
+        Check(!deleting.Impacts.Any(i => i.Effect is ImpactKind.CopyToData or ImpactKind.Replace));
+        Check(deleting.Impacts.Single(i => i.Resource == ResourceKind.RetainedEnvironment).Step == ActionStep.Data);
         foreach (var bad in new[] { "{}", body.Replace("Helper", "Server"), body.Replace("/data/pg", "/data/../escape"), body.Replace("PostgreSql", "123"),
                      body.Replace("[\"Data\"]", "null"), body.Replace("[\"Data\"]", "[\"UserBin\"]"),
                      body.Replace("[\"Data\"]", "[\"Data\",\"Data\"]"), body.Replace("\"mounted\":", "\"missing\":"),
-                     body.Replace("PostgreSql", "NestedMount"),
+                     body.Replace("PostgreSql", "NestedMount"), body.Replace("\"pam\":true", "\"pam\":false"),
+                     body.Replace("\"deployment\":", "\"removed\":"),
                      body.Replace("LinuxSystem", "LinuxUser"), body.Replace(binding.InstallationId!, "other"),
                      body.Insert(1, "\"id\":\"other\","), body.Insert(1, "\"unknown\":1,"), body.Replace("Program", "Data") })
         {

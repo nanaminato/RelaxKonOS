@@ -1,5 +1,11 @@
 # 内置应用无状态化实施记录
 
+## E0-65 · 06-T03、06-T07 Linux 系统配置和证书影响
+
+按 Linux 部署及卸载脚本分别判断服务器环境、Guardian 环境、Helper 配置、工具目录、sudo 规则和 PAM 文件。保留数据时仅原服务器环境文件存在才预测复制，已有副本单列覆盖风险。PAM 标记按完整行核对，无法确认时展示未知。另查当前数据根下的引导证书、受管证书、审计数据库和固定证书、日志、代理配置目录。探测结果不携带配置正文。
+
+Windows E0 运行 Linux 模拟检查 8 项、ServerCenter --uninstall-preview-only 和 WindowPreviews --server-installation-dialogs-only 均通过。三种语言的新增键已核对。SSH 命令检查只允许固定 sudoers 文件的属性查询。尚无 Linux 真实系统安装、受限权限与卸载回执对照，未执行卸载。
+
 ## E0-64 · 06-T04 Linux 用户清单与凭据位置
 
 对照 deployment/user/relaxkon 的 write_install_manifest 和启动环境，纠正凭据目录为配置根下的 secrets。另查状态根下 server/database-secrets、server/security-audit.db 和缓存根。只查存在性与路径属性，不读取业务库和秘密内容。用户安装状态须满足 installRoot 与 dataRoot 一致。清单越界和范围内布局异常分开评估，清单判定在探测结束前再次核对。

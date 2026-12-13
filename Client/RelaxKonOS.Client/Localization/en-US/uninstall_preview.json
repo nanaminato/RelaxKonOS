@@ -99,7 +99,14 @@
     "uninstall_preview.services": "Verify the services and startup entries on the host.",
     "uninstall_preview.ownership": "Check component ownership and shared directory references.",
     "uninstall_preview.credentials": "Check the saved account and host key separately.",
-    "uninstall_preview.HostConfiguration": "Host configuration",
+    "uninstall_preview.HostConfiguration": "Server environment",
+    "uninstall_preview.GuardianConfiguration": "Guardian environment",
+    "uninstall_preview.HelperConfiguration": "Privileged Helper configuration",
+    "uninstall_preview.HelperTools": "Privileged Helper tools directory",
+    "uninstall_preview.SudoPolicy": "Platform sudo rules",
+    "uninstall_preview.PamPolicy": "Platform PAM configuration",
+    "uninstall_preview.RetainedEnvironment": "Server environment copy in the data root",
+    "uninstall_preview.Replace": "May be overwritten",
     "uninstall_preview.CopyToData": "May copy to the data root"
   }
 }

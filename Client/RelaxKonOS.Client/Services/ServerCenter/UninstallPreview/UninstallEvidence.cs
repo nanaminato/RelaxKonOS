@@ -13,12 +13,13 @@ internal enum RootRole { Program, Data, Config, State, Cache, UserServer, UserBi
 internal enum ResourceKind
 {
     PostgreSql, DatabaseBackup, MySql, PlatformDatabase, Credentials, HostConfiguration, Certificate, Share, Site,
-    Container, Deployment, Frp, Nginx, Proxy, Job, Audit, Index, Helper, Guardian, Startup, Program, Server, Other, NestedMount, Cache
+    Container, Deployment, Frp, Nginx, Proxy, Job, Audit, Index, Helper, Guardian, Startup, Program, Server, Other, NestedMount, Cache,
+    GuardianConfiguration, HelperConfiguration, HelperTools, SudoPolicy, PamPolicy, RetainedEnvironment
 }
 internal enum UsePhase { Current, Reload, Restart, Schedule, Recovery }
 internal enum Finding { Unknown, Present, Absent }
 internal enum LinkState { Unknown, Expected, Foreign, Broken, None }
-internal enum ImpactKind { Delete, Retain, Stop, LostReference, PartialTree, Unlink, SharedBackupRoot, CopyToData, Unknown }
+internal enum ImpactKind { Delete, Retain, Stop, LostReference, PartialTree, Unlink, SharedBackupRoot, CopyToData, Replace, Unknown }
 internal enum Severity { Critical, High, Medium, Information, Unknown }
 internal enum Basis { Observed, Rule, History, Unverified }
 internal enum Disposition { ExpectedRefusal, Conditional, Indeterminate }
@@ -31,6 +32,8 @@ internal enum Failure
 }
 
 internal sealed record IntegrationFact(ResourceKind Kind, Finding Installed, Finding Associated, Finding Running);
+internal sealed record LinuxDeploymentFacts(bool? Server, bool? Guardian, bool? Helper, bool? Tools, bool? Policy,
+    bool? Pam, bool? PamManaged, bool? Retained);
 internal sealed record RootEvidence(RootRole Role, PathFact Path);
 internal sealed record ResourceReference(ResourceKind Resource, PathFact Target, ResourceKind? Consumer = null,
     UsePhase Phase = UsePhase.Current, Basis Basis = Basis.Observed, bool PlatformExecutor = false,
@@ -45,7 +48,8 @@ internal sealed record UninstallEvidence(PreviewTargetBinding Target, Observatio
     Finding ShareConflict = Finding.Unknown, Finding MihomoRemnants = Finding.Unknown,
     Finding ManifestInScope = Finding.Unknown, LinkState Junction = LinkState.Unknown,
     Finding PersonalIdentityMatches = Finding.Unknown, bool ReferenceInventoryComplete = false,
-    IReadOnlyList<IntegrationFact>? Integrations = null, IReadOnlySet<RootRole>? MountedScopes = null);
+    IReadOnlyList<IntegrationFact>? Integrations = null, IReadOnlySet<RootRole>? MountedScopes = null,
+    LinuxDeploymentFacts? Deployment = null);
 
 internal interface IUninstallEvidenceReader
 {

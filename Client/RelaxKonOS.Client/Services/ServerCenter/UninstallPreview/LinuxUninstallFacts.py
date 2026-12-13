@@ -287,6 +287,29 @@ def main():
         require(all(manifest_doc[key] == value for key, value in expected.items()))
         return True
 
+    def deployment_files():
+        def present(path, directory=False):
+            try:
+                info = inspect(path)
+            except FileNotFoundError:
+                return False
+            require(stat.S_ISDIR(info.st_mode) if directory else stat.S_ISREG(info.st_mode))
+            return True
+
+        pam = "/etc/pam.d/relaxkonos"
+        marker = b"# Managed by RelaxKonOS PAM authentication service."
+        found = optional(lambda: present(pam))
+        managed = optional(lambda: marker in inspect(pam, "read").split(b"\n")) if found else None
+        def file(path):
+            return optional(lambda: present(path))
+
+        return dict(server=file("/etc/relaxkonos/server.env"),
+                    guardian=file("/etc/relaxkonos/guardian.env"),
+                    helper=file("/etc/relaxkonos/privileged-helper.json"),
+                    tools=optional(lambda: present("/usr/local/lib/relaxkonos", True)),
+                    policy=file("/etc/sudoers.d/relaxkonos-helpers"),
+                    pam=found, pamManaged=managed, retained=file(data + "/deployment/server.env"))
+
     engine_hash = optional(digest)
     resources = []
     def add(kind, path):
@@ -308,7 +331,12 @@ def main():
         add("Deployment", data + "/docker-compose")
         add("Frp", "/var/lib/relaxkonos-components/frp")
         add("Proxy", "/var/lib/relaxkonos/proxy")
-        add("HostConfiguration", "/etc/relaxkonos/server.env")
+        add("Audit", data + "/server/security-audit.db")
+        add("Audit", "/var/log/relaxkonos/runtime")
+        add("Certificate", data + "/server/certificates/bootstrap.pfx")
+        add("Certificate", data + "/server/managed-certificates")
+        add("Certificate", "/var/lib/relaxkonos/certificates")
+        add("Proxy", "/etc/relaxkonos/proxy")
         for base in sorted({data, "/var/lib/relaxkonos"}):
             for kind, subdir in (("PostgreSql", "/databases"), ("DatabaseBackup", "/postgresql-control/backups"),
                                  ("MySql", "/mysql")):
@@ -333,6 +361,7 @@ def main():
 
     output = dict(mode=request["mode"], id=doc["installationId"], version=version, roots=root_facts,
                   mounted=mounted, integrations=integrations(personal, state, active, uid),
+                  deployment=None if personal else deployment_files(),
                   resources=resources, payload=True, junction="None", engine=engine_hash, cleanup=None if personal else optional(cleanup),
                   manifest=optional(manifest) if personal else None, remnants=None if personal else optional(leftovers))
     require(mounts == mount_boundaries() and roots(personal, uid) == locations and metadata(record, uid) == doc)
@@ -340,6 +369,8 @@ def main():
     require(root_facts == [fact(k, v) for k, v in locations.items()])
     if personal:
         require(output["manifest"] == optional(manifest))
+    else:
+        require(output["deployment"] == deployment_files())
     print(json.dumps(output, ensure_ascii=True, separators=(",", ":")))
 
 

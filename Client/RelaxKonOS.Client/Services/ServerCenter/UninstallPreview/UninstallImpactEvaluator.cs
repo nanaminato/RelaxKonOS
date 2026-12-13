@@ -170,6 +170,39 @@ internal static class UninstallImpactEvaluator
                 Severity.Critical, removal.Step, UsePhase.Current, Basis.Observed));
         }
 
+        if (mode == ServerInstallMode.LinuxSystem && evidence.Deployment is { } deployment)
+        {
+            void FileImpact(ResourceKind kind, bool? present, ImpactKind effect, RootRole? location = null)
+            {
+                if (present == false) return;
+                if (present is null || effect == ImpactKind.Unknown)
+                {
+                    Gap("uninstall.deployment.unknown", true);
+                    effect = ImpactKind.Unknown;
+                }
+                impacts.Add(new(kind, null, location, effect,
+                    effect == ImpactKind.Unknown ? Severity.Unknown : effect == ImpactKind.Retain ? Severity.Information :
+                    kind is ResourceKind.HostConfiguration or ResourceKind.RetainedEnvironment ? Severity.Critical : Severity.High,
+                    location == RootRole.Data && delete ? ActionStep.Data : ActionStep.Integration,
+                    UsePhase.Restart, effect == ImpactKind.Unknown ? Basis.Unverified : Basis.Rule));
+            }
+
+            FileImpact(ResourceKind.HostConfiguration, deployment.Server, ImpactKind.Delete);
+            FileImpact(ResourceKind.GuardianConfiguration, deployment.Guardian, ImpactKind.Delete);
+            FileImpact(ResourceKind.HelperConfiguration, deployment.Helper, ImpactKind.Delete);
+            FileImpact(ResourceKind.HelperTools, deployment.Tools, ImpactKind.Delete);
+            FileImpact(ResourceKind.SudoPolicy, deployment.Policy, ImpactKind.Delete);
+            FileImpact(ResourceKind.PamPolicy, deployment.Pam, deployment.PamManaged switch
+            {
+                true => ImpactKind.Delete, false => ImpactKind.Retain, null => ImpactKind.Unknown
+            });
+            if (!delete && deployment.Server == true)
+                FileImpact(ResourceKind.HostConfiguration, true, ImpactKind.CopyToData, RootRole.Data);
+            FileImpact(ResourceKind.RetainedEnvironment, deployment.Retained, delete ? ImpactKind.Delete :
+                deployment.Server switch { true => ImpactKind.Replace, false => ImpactKind.Retain, null => ImpactKind.Unknown },
+                RootRole.Data);
+        }
+
         if (evidence.Resources.Count > 256) Gap("uninstall.references.truncated");
         foreach (var reference in evidence.Resources.OrderBy(r => r.Resource).ThenBy(r => r.Consumer)
                      .ThenBy(r => r.Phase).ThenBy(r => r.ManagedComponent).ThenBy(r => r.PlatformExecutor)
@@ -182,12 +215,6 @@ internal static class UninstallImpactEvaluator
             if (uncertain) Gap("uninstall.reference.unverified");
             if (reference.PlatformExecutor && reference.Basis == Basis.Observed)
                 Add(ImpactKind.Stop, reference.Phase == UsePhase.Schedule ? Severity.Critical : Severity.High, ActionStep.StopPlatform, null);
-            if (!uncertain && mode == ServerInstallMode.LinuxSystem && reference.Resource == ResourceKind.HostConfiguration)
-            {
-                if (!delete) Add(ImpactKind.CopyToData, Severity.High, ActionStep.Integration, RootRole.Data);
-                Add(ImpactKind.Delete, Severity.Critical, ActionStep.Integration, null);
-                continue;
-            }
             var componentStep = reference.ManagedComponent switch
             {
                 Removal.Smb => ActionStep.Smb,

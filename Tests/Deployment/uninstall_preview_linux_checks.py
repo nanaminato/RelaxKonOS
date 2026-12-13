@@ -16,7 +16,7 @@ SOURCE = (Path(__file__).resolve().parents[2] / "Client/RelaxKonOS.Client/Servic
 
 class PreviewTests(unittest.TestCase):
     def collect(self, user=False, *, escape=False, changed=False, denied=False, mounts=(), overrides=None,
-                drift=False, state_fields=None):
+                drift=False, state_fields=None, pam=b"local", private=False):
         main = runpy.run_path(str(SOURCE))["main"]
         world = main.__globals__
         request = dict(mode="LinuxUser" if user else "LinuxSystem", id="rki-" + "1" * 32, version="v1")
@@ -41,7 +41,11 @@ class PreviewTests(unittest.TestCase):
             locator = path.endswith("roots.json")
             if locator and denied:
                 raise PermissionError()
+            if private and path in ("/etc/relaxkonos/server.env", "/etc/pam.d/relaxkonos"):
+                raise PermissionError()
             if operation == "stat":
+                if path == "/usr/local/lib/relaxkonos":
+                    return SimpleNamespace(st_dev=1, st_mode=stat.S_IFDIR | 0o755, st_uid=0)
                 mode = stat.S_IFDIR | 0o700 if path in roots.values() else stat.S_IFREG | 0o700
                 return SimpleNamespace(st_dev=1, st_mode=mode, st_uid=123 if user else 0)
             if operation == "link":
@@ -49,6 +53,8 @@ class PreviewTests(unittest.TestCase):
             if operation == "instances":
                 return ["2" * 32]
             if operation == "read":
+                if path == "/etc/pam.d/relaxkonos":
+                    return pam
                 if locator:
                     return json.dumps(roots).encode()
                 if path.endswith("install-state.json"):
@@ -116,6 +122,24 @@ class PreviewTests(unittest.TestCase):
         self.assertNotIn(("/etc/relaxkonos/server.env", "read"), observed)
         self.assertEqual(len([r for r in result["resources"] if r["kind"] == "PostgreSql"]), 2)
         self.assertTrue(result["remnants"])
+        self.assertTrue(result["deployment"]["tools"])
+        self.assertFalse(result["deployment"]["pamManaged"])
+        resources = {(r["kind"], r["path"]) for r in result["resources"]}
+        self.assertTrue({("Certificate", "/data/server/certificates/bootstrap.pfx"),
+                         ("Certificate", "/var/lib/relaxkonos/certificates"),
+                         ("Certificate", "/data/server/managed-certificates"),
+                         ("Audit", "/data/server/security-audit.db")} <= resources)
+        self.assertFalse(any(op == "read" and path.endswith((".env", ".db", ".pfx", "privileged-helper.json"))
+                             for path, op in observed))
+
+    def test_deployment(self):
+        marker = b"# Managed by RelaxKonOS PAM authentication service."
+        self.assertTrue(self.collect(pam=marker + b"\nlocal")[0]["deployment"]["pamManaged"])
+        self.assertFalse(self.collect(pam=marker + b" suffix")[0]["deployment"]["pamManaged"])
+        result, _ = self.collect(private=True)
+        self.assertIsNone(result["deployment"]["server"])
+        self.assertIsNone(result["deployment"]["pam"])
+        self.assertIsNone(self.collect(True)[0]["deployment"])
 
     def test_integrations(self):
         api = runpy.run_path(str(SOURCE))

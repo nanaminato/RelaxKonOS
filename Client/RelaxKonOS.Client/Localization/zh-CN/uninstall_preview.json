@@ -99,7 +99,14 @@
     "uninstall_preview.services": "请在主机上核实服务和启动项。",
     "uninstall_preview.ownership": "请核实组件归属和共享目录引用。",
     "uninstall_preview.credentials": "请单独核实已保存的账号和主机密钥。",
-    "uninstall_preview.HostConfiguration": "宿主配置",
+    "uninstall_preview.HostConfiguration": "服务器环境配置",
+    "uninstall_preview.GuardianConfiguration": "守护程序环境配置",
+    "uninstall_preview.HelperConfiguration": "特权助手配置",
+    "uninstall_preview.HelperTools": "特权助手程序目录",
+    "uninstall_preview.SudoPolicy": "平台 sudo 规则",
+    "uninstall_preview.PamPolicy": "平台 PAM 配置",
+    "uninstall_preview.RetainedEnvironment": "数据根中的服务器环境配置副本",
+    "uninstall_preview.Replace": "可能被覆盖",
     "uninstall_preview.CopyToData": "可能复制到数据根"
   }
 }
