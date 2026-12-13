@@ -362,7 +362,7 @@ public partial class ComponentCenterViewModel
 
     public bool CanRefreshPackageSources => SelectedDefinition?.ComponentId is "nginx" or "squid" or "samba" or "docker" or "git" or "tailscale" or "sing-box" or "mihomo"
         && SelectedComponentState?.Modes.Any(mode => mode.Platform == "linux" && mode.Mode == ComponentSourceMode.SystemPackage && mode.Available) == true
-        && !SelectedComponentState.Problems.Contains(ComponentProblemCodes.PlatformUnsupported) && Runtime.CanManage && !Runtime.IsInvalidated
+        && MayEnter("repair") && !SelectedComponentState.Problems.Contains(ComponentProblemCodes.PlatformUnsupported) && Runtime.CanManage && !Runtime.IsInvalidated
         && PackageInstallation is not null && !_packageInstallations.Values.Any(task => task.IsActive);
     public LocalizedStatus PackageSourceActionText => LocalizedStatus.Key(SelectedDefinition?.ComponentId is "tailscale" or "sing-box"
         && SelectedComponentState?.Problems.Contains(ComponentProblemCodes.HostPolicyRequired) == true

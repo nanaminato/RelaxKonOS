@@ -1,5 +1,7 @@
 # RelaxKonOS 组件中心设计
 
+Linux 系统包的软件源刷新与官方源配置入口使用 repair 决定。仅缺候选索引时可按权限维护软件源。事务恢复另用 recover，活动、待核对或要求恢复的事务会禁用源维护。
+
 组件状态的必填字段 operationStatus 与 observation、actions 一起返回。none 表示未发现待核对事务。active 要求同产品、同待办 ID、可见的排队或运行记录与存活的执行任务一致。recoveryRequired 要求领域恢复标记、可见的失败、取消或中断记录，且没有冲突任务。其余证据冲突或台账不可读返回 reviewRequired。无权查看的操作引用不下发。该结果只用于展示和控制入口，安装协调器仍负责执行时的冲突检查。
 
 > 2026-11-02：十个桌面宿主组件的编译期目录已改为[随部署携带的本地声明式目录](RelaxKonOS.ComponentCatalog.Design.md)。下文早期切片记录按当时证据保留；当前 provider 接入与计划中边界以该文及实施进度为准。

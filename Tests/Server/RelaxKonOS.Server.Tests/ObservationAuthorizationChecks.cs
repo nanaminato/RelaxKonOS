@@ -136,6 +136,8 @@ internal static class ObservationAuthorizationChecks
             throw new Exception("Component recovery did not respect live execution, ownership or terminal evidence");
         var indexFailure = (external with { Problems = [ComponentProblemCodes.PackageIndexUnavailable] })
             .From("systemPackage").Project("git", time, true);
+        if (!indexFailure.CanEnter("repair", mode) || active.CanEnter("repair", mode) || readOnly.CanEnter("repair", mode))
+            throw new Exception("Package source maintenance ignored permissions or transaction evidence");
         if (!indexFailure.CanEnter("uninstall", mode) || indexFailure.CanEnter("update", mode))
             throw new Exception("Candidate failure must preserve independent removal evidence");
         var wire = System.Text.Json.JsonSerializer.Serialize(view, RelaxKonOsJsonOptions.Default);

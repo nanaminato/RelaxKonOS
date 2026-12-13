@@ -1,5 +1,7 @@
 # 组件中心（Android）
 
+Tailscale 系统包刷新软件源和配置官方源时，界面与提交前均检查本次读取的 repair 决定。恢复未完成的事务仍检查 recover 和原操作 ID。
+
 operationStatus 必填。active 展示运行中并优先于领域恢复标志，reviewRequired 提示核对，recoveryRequired 才展示恢复状态。仅 none 可获得普通变更决定。拒绝缺失该字段或动作与状态矛盾的响应。
 
 状态响应必须携带 observation 与 actions。客户端核对来源唯一性、UTC 采集时间、完整度和每个安装模式的动作决定。缺失或矛盾响应按读取失败处理。partial 保留可见信息，不用它判定组件缺失。卡片分别提示来源不完整、操作待核对和只读权限。pendingOperationId 不单独触发恢复操作。

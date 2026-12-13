@@ -93,6 +93,11 @@ internal static class ComponentActionPolicy
             var pins = !pair || facts.PinnedArchives is { Count: > 0 };
             Add("install", known && complete && candidate && pins,
                 blocked ?? (installed ? ComponentProblemCodes.PackageAlreadyInstalled : null));
+            // Refreshing sources can resolve a missing package index. It never clears a transaction.
+            if (package && facts.ComponentId != ComponentIds.PostgreSql && state?.Target.Os == "linux")
+                Add("repair", complete || summary.Outcome == ObservationOutcome.Partial &&
+                    summary.Sources.All(s => s.Status == ObservationSourceStatus.Succeeded &&
+                        s.Issues.All(i => i.Code == ComponentProblemCodes.PackageIndexUnavailable)), blocked);
             if (canChange)
             {
                 var missing = blocked ?? (state?.Ownership == RuntimeOwnership.Absent ? ComponentProblemCodes.PackageAbsent

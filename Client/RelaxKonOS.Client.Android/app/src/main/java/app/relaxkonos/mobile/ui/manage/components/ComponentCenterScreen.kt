@@ -373,7 +373,7 @@ private fun ComponentCard(
             if (view.externalPackageChange) Text(stringResource(R.string.components_external_package_change,
                 view.recordedPackageVersion ?: "—", view.version ?: "—"), style = MaterialTheme.typography.bodySmall)
         }
-        if (canManage && read.componentId == "tailscale" && view != null && state?.mode == "systemPackage") {
+        if (canManage && read.componentId == "tailscale" && view?.canEnter("repair") == true && state?.mode == "systemPackage") {
             val setup = "component.host_policy_required" in view.problems
             TextButton(enabled = !busy, onClick = { onMaintenance(if (setup) "ConfigureOfficialSource" else "RefreshSources") }) {
                 Text(stringResource(if (setup) R.string.components_tailscale_source_setup else R.string.components_tailscale_refresh))

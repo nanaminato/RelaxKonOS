@@ -358,6 +358,7 @@ class ComponentCenterViewModel(
         val view = mutable.value.rows.firstOrNull { it.componentId == "tailscale" }?.view ?: return
         val component = view.state ?: return
         if (component.revision != expectedRevision) return
+        if (maintenance in setOf("ConfigureOfficialSource", "RefreshSources") && !view.canEnter("repair")) return
         val target = when (maintenance) {
             "ConfigureOfficialSource" -> {
                 if (component.mode != "systemPackage" || "component.host_policy_required" !in view.problems) return
