@@ -80,7 +80,7 @@ internal sealed class UninstallPreviewText(Func<string, string, string> localize
         "uninstall.integration.denied" or "uninstall.integration.unverified" or "uninstall.service.unknown" => "services",
         "uninstall.ownership.unknown" or "uninstall.share.unknown" or "uninstall.mihomo.unknown" => "ownership",
         "uninstall.invalid" or "uninstall.state.changed" or "uninstall.state.invalid" or "uninstall.identity.changed"
-            or "uninstall.identity.unknown" or "uninstall.installation.unknown" => "metadata",
+            or "uninstall.identity.unknown" or "uninstall.installation.unknown" or "uninstall.manifest.unknown" => "metadata",
         _ when code.StartsWith("uninstall.path.", StringComparison.Ordinal) ||
                code.StartsWith("uninstall.root.", StringComparison.Ordinal) ||
                code.StartsWith("uninstall.junction.", StringComparison.Ordinal) => "roots",

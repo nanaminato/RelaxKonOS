@@ -234,7 +234,9 @@ def main():
     doc = metadata(record, uid)
     version = request["version"]
     require(re.fullmatch(r"[0-9A-Za-z][0-9A-Za-z._-]{0,63}", version))
-    require(doc["schemaVersion"] == (1 if personal else 2) and doc["installed"] is True)
+    require(type(doc["schemaVersion"]) is int and doc["schemaVersion"] == (1 if personal else 2)
+            and doc["installed"] is True)
+    require(not personal or doc["installRoot"] == data)
     require(doc["mode"] == ("user" if personal else "linuxSystem"))
     require(doc["installationId"] == request["id"] and doc["version"] == version)
     for role, path in locations.items():
@@ -270,10 +272,19 @@ def main():
             manifest_doc = metadata(state + "/install-manifest.json", uid)
         except FileNotFoundError:
             return False
-        for key in ("programRoot", "configurationRoot", "databaseRoot", "secretsRoot", "logsRoot", "cacheRoot", "stateRoot"):
+        expected = dict(programRoot=program, configurationRoot=locations["Config"],
+                        databaseRoot=state + "/server", secretsRoot=locations["Config"] + "/secrets",
+                        logsRoot=state + "/logs", cacheRoot=locations["Cache"], stateRoot=state)
+        # Scope rejection mirrors assert_manifest_scope. A different layout inside
+        # the roots is a preview uncertainty, not a predicted installer refusal.
+        for key in expected:
             value = manifest_doc.get(key)
-            if not value or not any(value == p or value.startswith(p + "/") for p in locations.values()):
+            if not isinstance(value, str) or not any(value == p or value.startswith(p + "/") for p in locations.values()):
                 return False
+        require(type(manifest_doc.get("schemaVersion")) is int and manifest_doc["schemaVersion"] == 1)
+        require(manifest_doc.get("mode") == "user" and manifest_doc.get("installationId") == doc["installationId"]
+                and manifest_doc.get("version") == version)
+        require(all(manifest_doc[key] == value for key, value in expected.items()))
         return True
 
     engine_hash = optional(digest)
@@ -286,10 +297,13 @@ def main():
 
     add("Program", active)
     add("PlatformDatabase", state + "/server/relaxkonos.db")
-    add("Credentials", state + ("/secrets" if personal else "/server/database-secrets"))
+    add("Credentials", state + "/server/database-secrets")
     if personal:
+        add("Credentials", locations["Config"] + "/secrets")
         add("Program", data + "/bin")
+        add("Cache", locations["Cache"])
         add("Audit", state + "/logs")
+        add("Audit", state + "/server/security-audit.db")
     else:
         add("Deployment", data + "/docker-compose")
         add("Frp", "/var/lib/relaxkonos-components/frp")
@@ -324,6 +338,8 @@ def main():
     require(mounts == mount_boundaries() and roots(personal, uid) == locations and metadata(record, uid) == doc)
     require(inspect(current, "link") == pointer and optional(digest) == engine_hash)
     require(root_facts == [fact(k, v) for k, v in locations.items()])
+    if personal:
+        require(output["manifest"] == optional(manifest))
     print(json.dumps(output, ensure_ascii=True, separators=(",", ":")))
 
 

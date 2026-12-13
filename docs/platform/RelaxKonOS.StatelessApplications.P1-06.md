@@ -89,6 +89,8 @@ Linux 两种模式的固定探测脚本从 /proc/self/mountinfo 按路径段比�
 
 ### 4.3 LinuxUser · SSH
 
+用户模式按引擎实际生成的七个清单字段核对。programRoot 对应数据根下 server，configurationRoot 对应配置根，secretsRoot 对应配置根下 secrets，databaseRoot 和 logsRoot 分别对应状态根下 server 与 logs，cacheRoot 和 stateRoot 分别对应缓存根与状态根。清单缺失或路径明确越界时按已知脚本规则判断删除数据预检失败。路径仍落在某个根下，但字段错位、安装标识或版本不符时提示不确定。保留数据不套用删除专用的清单拒绝条件。
+
 依据 [用户根定位](../../deployment/launcher/src/linux/host-facts.inc.sh#L29)、[用户引擎](../../deployment/launcher/src/linux/engine.inc.sh#L39)和[用户模式卸载](../../deployment/user/relaxkon#L436)。
 
 - 以实际 SSH 非 root 用户的 HOME、XDG 目录和用户定位器 `$XDG_STATE_HOME/relaxkonos-deployment/user-roots.json` 为依据。未设 XDG_STATE_HOME 时用 ~/.local/state。按 launcher 的优先级取得 data、config、state、cache，不能直接使用客户端 HOME 或四个环境默认值。launcher 调用用户引擎时显式传这四个根。

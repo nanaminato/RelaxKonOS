@@ -15,7 +15,8 @@ SOURCE = (Path(__file__).resolve().parents[2] / "Client/RelaxKonOS.Client/Servic
 
 
 class PreviewTests(unittest.TestCase):
-    def collect(self, user=False, *, escape=False, changed=False, denied=False, mounts=()):
+    def collect(self, user=False, *, escape=False, changed=False, denied=False, mounts=(), overrides=None,
+                drift=False, state_fields=None):
         main = runpy.run_path(str(SOURCE))["main"]
         world = main.__globals__
         request = dict(mode="LinuxUser" if user else "LinuxSystem", id="rki-" + "1" * 32, version="v1")
@@ -25,9 +26,12 @@ class PreviewTests(unittest.TestCase):
                    version="v1", installationId=request["id"], **roots)
         if user:
             doc["installRoot"] = "/data"
-        manifest = dict(programRoot="/data/server", configurationRoot="/cfg", databaseRoot="/state/server",
-                        secretsRoot="/state/secrets", logsRoot="/state/logs", cacheRoot="/cache",
+        doc.update(state_fields or {})
+        manifest = dict(schemaVersion=1, mode="user", installationId=request["id"], version="v1",
+                        programRoot="/data/server", configurationRoot="/cfg", databaseRoot="/state/server",
+                        secretsRoot="/cfg/secrets", logsRoot="/state/logs", cacheRoot="/cache",
                         stateRoot="/state-shadow" if escape else "/state")
+        manifest.update(overrides or {})
         observed = []
 
         def inspect(path, operation="stat"):
@@ -52,6 +56,8 @@ class PreviewTests(unittest.TestCase):
                         return json.dumps(dict(doc, version="other")).encode()
                     return json.dumps(doc).encode()
                 if path.endswith("install-manifest.json"):
+                    if drift and observed.count((path, operation)) > 1:
+                        return json.dumps(dict(manifest, version="changed")).encode()
                     return json.dumps(manifest).encode()
                 if path.endswith(("/uninstall-relaxkonos.sh", "/user/relaxkon")):
                     return b"fixture"
@@ -73,6 +79,26 @@ class PreviewTests(unittest.TestCase):
         self.assertIn(("/state/server/relaxkonos.db", "stat"), observed)
         self.assertNotIn(("/state/server/relaxkonos.db", "read"), observed)
         self.assertFalse(self.collect(True, escape=True)[0]["manifest"])
+        resources = {(row["kind"], row["path"]) for row in result["resources"]}
+        self.assertTrue({("Credentials", "/cfg/secrets"), ("Cache", "/cache"),
+                         ("Audit", "/state/server/security-audit.db")} <= resources)
+        self.assertNotIn(("/state/secrets", "stat"), observed)
+        self.assertFalse(any(op == "read" and ("secrets" in path or path.endswith(".db")) for path, op in observed))
+
+    def test_user_state(self):
+        for fields in (dict(schemaVersion=True), dict(installRoot="/other")):
+            with self.subTest(fields=fields), self.assertRaises(ValueError):
+                self.collect(True, state_fields=fields)
+
+    def test_user_manifest(self):
+        for override in (dict(secretsRoot="/state/secrets"), dict(databaseRoot="/state/../outside"),
+                         dict(schemaVersion=True), dict(installationId="different"), dict(mode="system"), dict(version="v0")):
+            with self.subTest(override=override):
+                result, observed = self.collect(True, overrides=override)
+                self.assertIsNone(result["manifest"])
+                self.assertFalse(any(".." in path for path, _ in observed))
+        with self.assertRaises(ValueError):
+            self.collect(True, drift=True)
 
     def test_nested_mounts(self):
         result, observed = self.collect(True, mounts=["/data/other", "/data/bin/private", "/data/server-old",

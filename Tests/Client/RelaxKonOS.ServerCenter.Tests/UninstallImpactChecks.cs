@@ -68,6 +68,18 @@ internal static class UninstallImpactChecks
         Check(Evaluate(user).Steps.All(s => s.Action is not (ActionStep.Smb or ActionStep.Mihomo)));
         Check(Evaluate(user with { ManifestInScope = Finding.Absent }).Steps.First().Failure == Failure.ScopeRejected);
         Check(Evaluate(user with { ManifestInScope = Finding.Absent }, false).Disposition == Disposition.Conditional);
+        var uncertainManifest = Evaluate(user with { ManifestInScope = Finding.Unknown });
+        Check(uncertainManifest.Disposition == Disposition.Indeterminate &&
+            uncertainManifest.Steps.First().Failure == Failure.None &&
+            uncertainManifest.Issues.Any(i => i.Code == "uninstall.manifest.unknown"));
+        var privateData = user with { Resources = [Ref(ResourceKind.Credentials, "/cfg/secrets"),
+            Ref(ResourceKind.Cache, "/cache"), Ref(ResourceKind.Audit, "/state/server/security-audit.db")] };
+        var erase = Evaluate(privateData);
+        Check(erase.Impacts.Any(i => i.Resource == ResourceKind.Credentials && i.Location == RootRole.Config
+            && i.Severity == Severity.Critical && i.Effect == ImpactKind.Delete));
+        Check(erase.Impacts.Any(i => i.Resource == ResourceKind.Cache && i.Location == RootRole.Cache && i.Effect == ImpactKind.Delete));
+        Check(erase.Impacts.Any(i => i.Resource == ResourceKind.Audit && i.Location == RootRole.State && i.Effect == ImpactKind.Delete));
+        Check(Evaluate(privateData, false).Impacts.Count(i => i.Effect == ImpactKind.Retain) == 3);
         var mounts = user with { MountedScopes = new HashSet<RootRole> { RootRole.UserBin, RootRole.State } };
         var keep = Evaluate(mounts, false);
         Check(keep.Disposition == Disposition.Indeterminate &&

@@ -1,5 +1,11 @@
 # 内置应用无状态化实施记录
 
+## E0-64 · 06-T04 Linux 用户清单与凭据位置
+
+对照 deployment/user/relaxkon 的 write_install_manifest 和启动环境，纠正凭据目录为配置根下的 secrets。另查状态根下 server/database-secrets、server/security-audit.db 和缓存根。只查存在性与路径属性，不读取业务库和秘密内容。用户安装状态须满足 installRoot 与 dataRoot 一致。清单越界和范围内布局异常分开评估，清单判定在探测结束前再次核对。
+
+Windows E0 运行 Tests/Deployment/uninstall_preview_linux_checks.py 共 7 项及 ServerCenter --uninstall-preview-only 通过。覆盖四根分离、路径与版本异常、清单判断变化、保留与删除影响。Linux 实机 XDG、权限、SSH 及卸载回执仍未验证。
+
 ## E0-63 · 06-T04、06-T08 Linux 卸载范围内的挂载点
 
 Linux 两种模式从已有挂载表提取受影响的删除范围，即使没有已知资源引用也可提示。仅传回类别，按当前选项标记严重风险和影响未知。用户模式将 server、bin 与其余数据目录区分，避免同名前缀误判。Windows 探测明确返回 null，不推断已完成对应检查。
