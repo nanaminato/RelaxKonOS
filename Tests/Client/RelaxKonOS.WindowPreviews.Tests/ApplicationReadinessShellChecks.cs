@@ -1095,6 +1095,22 @@ internal static class ApplicationReadinessShellChecks
                     overviewAvailable = false;
                     activities.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
                     Check(overviewCalls == 2 && vm.IsStartOpen, "Ubuntu Activities opens applications when the overview is unavailable.");
+                    Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                    search.Text = "notes";
+                    Check(activities.Focus(), "Activities can be reached while searching applications.");
+                    Move(Key.Enter, PhysicalKey.Enter);
+                    Check(overviewCalls == 3 && vm.IsStartOpen && search.IsFocused && search.SelectedText == "notes",
+                        "With no windows, Activities keeps the current query ready for replacement.");
+                    Move(Key.Escape, PhysicalKey.Escape);
+                    Check(!vm.IsStartOpen && activities.IsFocused, "Escape restores the Activities button.");
+                    opener.Focus();
+                    Move(Key.Enter, PhysicalKey.Enter);
+                    search.Text = "files";
+                    overviewAvailable = true;
+                    activities.Focus();
+                    Move(Key.Enter, PhysicalKey.Enter);
+                    Check(overviewCalls == 4 && !vm.IsStartOpen && string.IsNullOrEmpty(vm.StartSearchQuery),
+                        "Once a window is available, Activities switches from applications to overview.");
                 }
             }
             host.Close(); shell.DisposeAsync().GetAwaiter().GetResult(); Dispatcher.UIThread.RunJobs();

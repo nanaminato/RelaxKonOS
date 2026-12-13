@@ -29,7 +29,8 @@ public sealed class UbuntuLikeDesktopShell() : LauncherDesktopShellBase(BuiltInS
     protected override void BuildLayout(DesktopShellViewModel vm)
     {
         var layout = new UbuntuShellLayoutView();
-        layout.Compose(UbuntuTopBar(vm), UbuntuDock(vm), Desktop(vm), UbuntuLauncher(vm));
+        var bar = UbuntuTopBar(vm, out var activities);
+        layout.Compose(bar, UbuntuDock(vm), Desktop(vm), UbuntuLauncher(vm, activities));
         Root.Children.Add(layout);
     }
 
@@ -60,7 +61,7 @@ public sealed class UbuntuLikeDesktopShell() : LauncherDesktopShellBase(BuiltInS
     /// GNOME-style overview opened from the bottom dock button.  It contains only the existing
     /// compatible application catalog, and LaunchCommand closes the overview after activation.
     /// </summary>
-    private static Control UbuntuLauncher(DesktopShellViewModel vm)
+    private static Control UbuntuLauncher(DesktopShellViewModel vm, Button activities)
     {
         var panel = new Border
         {
@@ -91,7 +92,7 @@ public sealed class UbuntuLikeDesktopShell() : LauncherDesktopShellBase(BuiltInS
             FontSize = 14,
             HorizontalAlignment = HorizontalAlignment.Stretch,
         };
-        var searchRow = LauncherSearch(search, panel, vm);
+        var searchRow = LauncherSearch(search, panel, vm, searchButton: activities);
         layout.Children.Add(searchRow);
         var apps = new ItemsControl
         {
@@ -106,7 +107,7 @@ public sealed class UbuntuLikeDesktopShell() : LauncherDesktopShellBase(BuiltInS
         return panel;
     }
 
-    private Control UbuntuTopBar(DesktopShellViewModel vm)
+    private Control UbuntuTopBar(DesktopShellViewModel vm, out Button activities)
     {
         var bar = new Border
         {
@@ -116,21 +117,23 @@ public sealed class UbuntuLikeDesktopShell() : LauncherDesktopShellBase(BuiltInS
         ThemeResources.Bind(bar, Border.BackgroundProperty, "TaskbarBackgroundBrush");
         ThemeResources.Bind(bar, Border.BorderBrushProperty, "BorderSubtleBrush");
         var layout = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto,*") };
-        var activities = new Button
+        activities = new Button
         {
-
             Height = 30, Padding = new Thickness(14, 0),
             BorderThickness = new Thickness(1),
         };
         ThemeResources.Bind(activities, Button.ForegroundProperty, "TaskbarForegroundBrush");
         activities.Bind(ContentControl.ContentProperty, LocExtension.CreateBinding("shell.launcher.activities"));
         BindActionLabel(activities, "shell.overview.title");
-        activities.Click += (_, _) =>
+        activities.Click += (_, e) =>
         {
             if (Actions?.ShowWindowOverview() == true)
                 vm.CloseStartCommand.Execute(null);
-            else
+            else if (!vm.IsStartOpen)
                 vm.ToggleStartCommand.Execute(null);
+            else
+                return; // LauncherSearch refocuses the existing query.
+            e.Handled = true;
         };
         layout.Children.Add(activities);
 
