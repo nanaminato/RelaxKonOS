@@ -259,7 +259,9 @@ class DockerViewModel(private val session: AuthSession, private val repository: 
         }
     }
 
-    fun clearPreview() { state = state.copy(preview = null) }
+    fun clearPreview() {
+        state = state.copy(preview = null, message = state.message?.takeUnless { it.resId == R.string.docker_stack_preview_ready })
+    }
 
     /**
      * Deploys the approved definition. The preview is taken here, immediately before the submission,

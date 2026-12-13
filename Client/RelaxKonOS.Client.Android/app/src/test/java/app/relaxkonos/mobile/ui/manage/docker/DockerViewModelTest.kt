@@ -61,6 +61,18 @@ class DockerViewModelTest {
         base.onLogin = { _, _, _ -> ApiResult.Success(loginSession().let { it.copy(server = it.server.copy(capabilities = setOf(ServerCapabilities.DOCKER), privilegedOperations = true)) }) }
         session.login(ServerConnectionIdentityRules.direct("https://docker-review.invalid"), "review", "test".toCharArray()) {}
     }
+    @Test fun `editing clears only the preview summary and keeps failure feedback`() = runTest {
+        login(); runCurrent()
+        previewRead = { ApiResult.Success(DockerStackPreview("review", "version", emptyList(), emptyList(), emptyList())) }
+        model.preview("review", "services: {}"); runCurrent()
+        assertNotNull(model.state.preview); assertNotNull(model.state.message)
+        model.clearPreview()
+        assertNull(model.state.preview); assertNull(model.state.message)
+        previewRead = { ApiResult.Problem(400, "docker.stack.invalid_yaml", null) }
+        model.preview("review", "services: {}"); runCurrent()
+        model.clearPreview()
+        assertNotNull(model.state.message)
+    }
     @Test fun `cancelled preview releases busy and permits another preview`() = runTest {
         login(); runCurrent()
         previewRead = { throw CancellationException("private cancelled preview") }

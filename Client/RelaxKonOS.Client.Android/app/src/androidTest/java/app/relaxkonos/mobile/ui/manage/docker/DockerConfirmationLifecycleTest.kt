@@ -9,6 +9,9 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.test.espresso.Espresso
 import app.relaxkonos.mobile.R
+import app.relaxkonos.mobile.core.net.DockerStackPreview
+import app.relaxkonos.mobile.ui.common.UiMessage
+import app.relaxkonos.mobile.ui.common.StatusTone
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -62,6 +65,36 @@ class DockerConfirmationLifecycleTest {
         rule.onNodeWithText(text(R.string.common_cancel)).performClick()
         rule.runOnIdle { assertEquals(0, changes) }
     }
+    @Test fun longDraftRevealsPreviewThenFailureWithoutLosingInput() {
+        val yaml = "services:\n" + "  # draft line\n".repeat(100)
+        val preview = mutableStateOf<DockerStackPreview?>(null)
+        val message = mutableStateOf<UiMessage?>(null)
+        val version = "abcdef123456"
+        var attempts = 0
+        rule.setContent { MaterialTheme {
+            DockerComposer(yaml, preview.value, false, { _, _ ->
+                if (++attempts == 1) {
+                    preview.value = DockerStackPreview("demo", version, emptyList(), List(180) { "volume-$it" }, emptyList())
+                    message.value = UiMessage(R.string.docker_stack_preview_ready, listOf(0, 180, 0), tone = StatusTone.Success)
+                } else {
+                    preview.value = null
+                    message.value = UiMessage(R.string.error_connectivity)
+                }
+            }, {}, {}, { _, _ -> error("Unexpected deployment") }, message = message.value)
+        } }
+        val name = rule.onAllNodes(hasSetTextAction())[0]
+        name.performTextInput("demo")
+        val action = rule.onNodeWithText(text(R.string.docker_preview))
+        action.performClick()
+        rule.onNodeWithText(rule.activity.getString(R.string.docker_stack_preview_version, version)).assertIsDisplayed()
+        rule.onNodeWithText(rule.activity.getString(R.string.docker_stack_preview_ready, 0, 180, 0)).assertIsDisplayed()
+        action.performClick()
+        rule.onNodeWithText(text(R.string.error_connectivity)).assertIsDisplayed()
+        rule.onNodeWithText("demo").assertExists()
+        rule.onNodeWithText(yaml).assertExists()
+        assertEquals(2, attempts)
+    }
+
     @Test fun pausedDiscardConfirmationPreservesComposerDraft() {
         observe()
         rule.setContent { MaterialTheme {
