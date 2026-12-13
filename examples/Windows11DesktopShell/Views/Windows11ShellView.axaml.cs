@@ -50,6 +50,7 @@ public partial class Windows11ShellView : UserControl
         string? focusedIcon = null;
         ShellApplicationEntry? focusedApp = null;
         ShellTaskbarEntry? focusedTask = null;
+        RelaxKonOS.Core.Applications.AppId? previousActive = null;
         int taskIndex = -1;
         Windows11ShellViewModel? launcher = null;
         DataContextChanged += (_, _) =>
@@ -114,14 +115,22 @@ public partial class Windows11ShellView : UserControl
 
         void RememberTask()
         {
+            previousActive = launcher?.TaskbarEntries.FirstOrDefault(entry => entry.IsActive)?.Id;
             focusedTask = TaskbarApplications.IsKeyboardFocusWithin
                 ? TaskbarApplications.GetVisualDescendants().OfType<Button>().FirstOrDefault(b => b.IsFocused)?.DataContext as ShellTaskbarEntry
                 : null;
             if (focusedTask is not null) taskIndex = launcher!.TaskbarEntries.IndexOf(focusedTask);
         }
 
+        void RevealActive() => LauncherInteraction.RevealActiveTask(TaskbarApplications,
+            button => button.DataContext is ShellTaskbarEntry { IsActive: true });
+        TaskbarApplications.AttachedToVisualTree += (_, _) => RevealActive();
+
         void RestoreTask()
         {
+            if (launcher?.TaskbarEntries.FirstOrDefault(entry => entry.IsActive) is { } active &&
+                active.Id != previousActive)
+                RevealActive();
             if (focusedTask is not { } previous) return;
             focusedTask = null;
             TaskbarApplications.UpdateLayout();

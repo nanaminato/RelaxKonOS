@@ -696,8 +696,19 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
         _tasks = tasks;
         _launcherButton = launcher;
         var groups = (System.ComponentModel.INotifyPropertyChanged)vm.TaskbarGroups;
-        tasks.AttachedToVisualTree += (_, _) => groups.PropertyChanged += BeforeLayout;
-        tasks.DetachedFromVisualTree += (_, _) => groups.PropertyChanged -= BeforeLayout;
+        void RevealActive() => LauncherInteraction.RevealActiveTask(tasks,
+            button => button.CommandParameter is TaskbarGroupViewModel { IsActive: true });
+        tasks.AttachedToVisualTree += (_, _) =>
+        {
+            groups.PropertyChanged += BeforeLayout;
+            vm.ActiveTaskChanged += RevealActive;
+            RevealActive();
+        };
+        tasks.DetachedFromVisualTree += (_, _) =>
+        {
+            groups.PropertyChanged -= BeforeLayout;
+            vm.ActiveTaskChanged -= RevealActive;
+        };
 
         void BeforeLayout(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
         {

@@ -1362,6 +1362,27 @@ internal static class Windows11DesktopChecks
         Check(strip.Offset.X == 0, "Reverse scrolling returns to the first application.");
         var tasks = strip.GetVisualDescendants().OfType<Button>().Where(b => b.DataContext is ShellTaskbarEntry).ToArray();
         tasks[0].Focus();
+        var activeEntries = taskbarItems.ToArray();
+        activeEntries[^1] = activeEntries[^1] with { IsActive = true, WindowCount = 1 };
+        PublishTasks(activeEntries);
+        Check(tasks[0].IsFocused && strip.Offset.X == 0, "An activation does not interrupt keyboard browsing.");
+        PublishTasks(taskbarItems);
+        quickButton.Focus();
+        PublishTasks(activeEntries);
+        Check(quickButton.IsFocused && strip.Offset.X > 0 &&
+            tasks[^1].TranslatePoint(default, strip)!.Value.X + tasks[^1].Bounds.Width <= strip.Viewport.Width + 1,
+            "Activating an offscreen app reveals its group without moving tray focus.");
+        strip.Offset = default;
+        activeEntries[^1] = activeEntries[^1] with { DisplayName = "Updated title" };
+        PublishTasks(activeEntries);
+        Check(strip.Offset.X == 0 && quickButton.IsFocused, "A renamed active task respects manual scrolling.");
+        host.Content = null;
+        Dispatcher.UIThread.RunJobs();
+        host.Content = view;
+        Dispatcher.UIThread.RunJobs(); host.UpdateLayout(); Dispatcher.UIThread.RunJobs();
+        Check(strip.Offset.X > 0 && !strip.IsKeyboardFocusWithin, "Reattaching Start reveals the already active application.");
+        PublishTasks(taskbarItems);
+        tasks[0].Focus();
         host.KeyTextInput("Item");
         Move(Key.F3, PhysicalKey.F3, RawInputModifiers.Shift);
         Check(tasks[^1].IsFocused && strip.Offset.X > 0, "Shift+F3 reveals the last matching task.");

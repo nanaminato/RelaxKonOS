@@ -13,6 +13,9 @@ public partial class DesktopShellViewModel
     /// <summary>Live, application-grouped taskbar items.</summary>
     public ObservableCollection<TaskbarGroupViewModel> TaskbarGroups { get; } = new();
 
+    private TaskbarGroupViewModel? _activeTask;
+    internal event Action? ActiveTaskChanged;
+
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsTaskbarPreviewOpen))]
     private TaskbarGroupViewModel? _openTaskbarGroup;
@@ -211,6 +214,12 @@ public partial class DesktopShellViewModel
         }).ToArray();
         for (var index = 0; index < ordered.Length; index++)
             if (!ReferenceEquals(TaskbarGroups[index], ordered[index])) TaskbarGroups.Move(TaskbarGroups.IndexOf(ordered[index]), index);
+        var active = TaskbarGroups.FirstOrDefault(group => group.IsActive);
+        if (!ReferenceEquals(active, _activeTask))
+        {
+            _activeTask = active;
+            if (active != null) ActiveTaskChanged?.Invoke();
+        }
         TraceTaskbar("vm.groups.refresh.end", new { pins = _settings.PinnedAppIds.ToArray(), catalog = StartApps.Select(app => app.Id.Value).ToArray(), groups = TaskbarGroups.Select(group => new { app = group.AppId.ToString(), count = group.WindowCount, group.IsPinned }).ToArray() });
     }
 }

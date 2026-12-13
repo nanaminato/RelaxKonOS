@@ -175,6 +175,18 @@ public static class LauncherInteraction
         };
     }
 
+    /// <summary>Reveal the newly active group without moving focus or interrupting keyboard navigation.</summary>
+    public static void RevealActiveTask(ItemsControl tasks, Func<Button, bool> isActive)
+    {
+        Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+        {
+            if (!tasks.IsAttachedToVisualTree() || !tasks.IsEffectivelyVisible ||
+                tasks.FindAncestorOfType<ScrollViewer>() is not { IsKeyboardFocusWithin: false }) return;
+            tasks.UpdateLayout();
+            NavigableButtons(tasks).FirstOrDefault(isActive)?.BringIntoView();
+        }, Avalonia.Threading.DispatcherPriority.Loaded);
+    }
+
     /// <summary>Page a horizontal application strip without activating an app or stealing keyboard focus.</summary>
     public static void AttachTaskbarPaging(DockPanel panel, ScrollViewer strip, Button previous, Button next,
         double minimumViewport)

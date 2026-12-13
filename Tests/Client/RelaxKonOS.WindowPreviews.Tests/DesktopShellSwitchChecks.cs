@@ -257,6 +257,42 @@ internal static class DesktopShellSwitchChecks
                     if (!terminal.IsEffectivelyVisible) throw new Exception("Closing the last Terminal window should restore its shortcut.");
                     Console.WriteLine($"PASS: {next.Descriptor.Id} Dock shows one Terminal entry across pin, unpin, open and close.");
                 }
+                var normalWidth = host.Width;
+                var normalHeight = host.Height;
+                host.Width = host.Height = 320;
+                registry.Surfaces!.InputBackdrop.Focus();
+                var overflow = Enumerable.Range(0, 8).Select(i => windows.Create(new WindowCreateOptions(
+                    new AppId($"test.activation{i}"), $"Overflow {i}", new Border()))).ToArray();
+                SettleTasks();
+                var lastGroup = vm.TaskbarGroups.Single(group => group.AppId == overflow[^1].Info.OwnerAppId);
+                var lastTask = TaskButton(lastGroup);
+                var viewport = lastTask.FindAncestorOfType<ScrollViewer>()!;
+                var position = lastTask.TranslatePoint(default, viewport)!.Value;
+                if (lastTask.IsFocused || viewport.Offset == default || position.X < -1 || position.Y < -1 ||
+                    position.X + lastTask.Bounds.Width > viewport.Viewport.Width + 1 ||
+                    position.Y + lastTask.Bounds.Height > viewport.Viewport.Height + 1)
+                    throw new Exception($"{next.Descriptor.Id}: active group outside strip at {position} in {viewport.Viewport}.");
+                viewport.Offset = default;
+                SettleTasks();
+                if (viewport.Offset != default) throw new Exception("The active task overrode manual scrolling.");
+                host.Content = null;
+                SettleTasks();
+                host.Content = next.View;
+                SettleTasks();
+                if (viewport.Offset == default || viewport.IsKeyboardFocusWithin)
+                    throw new Exception($"{next.Descriptor.Id}: reattaching did not reveal the previously active task.");
+                windows.Focus(first);
+                SettleTasks();
+                windows.Focus(overflow[^1]);
+                SettleTasks();
+                if (viewport.Offset == default || windows.ActiveWindow != overflow[^1] || lastTask.IsFocused)
+                    throw new Exception($"{next.Descriptor.Id}: switching back to a running app did not reveal its task.");
+                foreach (var window in overflow) windows.ForceClose(window);
+                windows.Focus(second);
+                host.Width = normalWidth;
+                host.Height = normalHeight;
+                SettleTasks();
+                Console.WriteLine($"PASS: {next.Descriptor.Id} reveals newly active groups without stealing focus.");
                 var originalTasks = vm.TaskbarGroups.ToArray();
                 var currentTask = originalTasks.First(group => group.IsActive);
                 var currentButton = TaskButton(currentTask);
