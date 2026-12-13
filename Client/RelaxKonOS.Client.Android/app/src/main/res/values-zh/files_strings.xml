@@ -38,7 +38,8 @@
     <string name="files_actions">操作</string>
     <string name="files_back">后退</string>
     <string name="files_batch_completed">成功：%1$s</string>
-    <string name="files_batch_confirm">确认</string>
+    <string name="files_destination_absolute">请输入不含 . 或 .. 路径段的绝对路径。</string>
+    <string name="files_destination_same">目标与源路径相同，请更换目标。</string>
     <string name="files_batch_confirmation">确认对 %1$d 个项目执行此操作。</string>
     <string name="files_batch_failed">未完成：%1$s</string>
     <string name="files_batch_partial_hint">目录操作可能在报错前已部分完成。请检查相关路径；保留已完成操作，不会自动回滚。</string>

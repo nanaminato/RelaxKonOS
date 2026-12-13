@@ -891,7 +891,8 @@ private fun FileNameDialog(path: String, entry: RemoteEntry?, canConfirm: Boolea
 
 @Composable
 internal fun TransferDialog(request: TransferTarget, canConfirm: Boolean, onDismiss: () -> Unit, onConfirm: (String) -> Unit) {
-    var destination by remember { mutableStateOf(request.entry.path) }
+    var destination by remember(request) { mutableStateOf(request.entry.path) }
+    val problem = FileBrowserPolicy.transferProblem(request.entry, destination)
     var browsing by remember { mutableStateOf(false) }
     val title = stringResource(if (request.move) R.string.files_move_title else R.string.files_copy_title)
     AlertDialog(
@@ -901,13 +902,7 @@ internal fun TransferDialog(request: TransferTarget, canConfirm: Boolean, onDism
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                 Text(stringResource(R.string.files_transfer_body, request.entry.path))
-                OutlinedTextField(
-                    value = destination,
-                    onValueChange = { destination = it },
-                    singleLine = true,
-                    label = { Text(stringResource(R.string.files_destination_path)) },
-                    shape = MaterialTheme.shapes.medium,
-                )
+                FileDestinationField(destination, R.string.files_destination_path, problem) { destination = it }
                 OutlinedButton(onClick = { browsing = true }) {
                     Text(stringResource(R.string.remote_path_browse))
                 }
@@ -916,8 +911,7 @@ internal fun TransferDialog(request: TransferTarget, canConfirm: Boolean, onDism
         confirmButton = {
             Button(
                 onClick = { onConfirm(destination) },
-                enabled = canConfirm && FileBrowserPolicy.validRemotePath(destination) && destination != request.entry.path &&
-                    (!request.entry.isDirectory || FileBrowserPolicy.validDestination(listOf(request.entry), destination)),
+                enabled = canConfirm && problem == null,
             ) {
                 Text(stringResource(if (request.move) R.string.files_action_move else R.string.files_action_copy))
             }

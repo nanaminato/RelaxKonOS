@@ -12,6 +12,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.espresso.Espresso
 import androidx.test.platform.app.InstrumentationRegistry
 import app.relaxkonos.mobile.R
+import app.relaxkonos.mobile.data.FileBatchAction
 import app.relaxkonos.mobile.core.net.RemoteEntry
 import app.relaxkonos.mobile.ui.common.ConfirmDangerousDialog
 import app.relaxkonos.mobile.ui.common.UiMessage
@@ -92,6 +93,44 @@ class FileMutationDialogTest {
         rule.runOnIdle { assertEquals("corrected name", submitted); assertFalse(closed) }
     }
 
+    @Test fun pasteExplainsInvalidDestinationsBeforeSubmittingTheCorrectedDirectory() {
+        val entries = (1..40).map { RemoteEntry("/source/item-$it", "item-$it", true, null, null, null) }
+        val target = FileBatchTarget(entries, FileBatchAction.Move)
+        var submitted: String? = null
+        rule.setContent { MaterialTheme {
+            FileBatchConfirmation(target, "/source", true, {}, { submitted = it })
+        } }
+        val field = rule.onNode(hasSetTextAction())
+        val confirm = rule.onNode(hasText(text(R.string.files_action_move)) and hasClickAction())
+        field.assertIsDisplayed()
+        confirm.assertIsNotEnabled()
+        rule.onNodeWithText(text(R.string.files_destination_same)).assertIsDisplayed()
+        field.performTextReplacement("relative")
+        rule.onNodeWithText(text(R.string.files_destination_absolute)).assertExists()
+        confirm.assertIsNotEnabled()
+        field.performTextReplacement("/source/item-40/inside")
+        rule.onNodeWithText(text(R.string.files_invalid_destination)).assertExists()
+        confirm.assertIsNotEnabled()
+        field.performTextReplacement("/source/item-400")
+        rule.onNodeWithText(text(R.string.files_invalid_destination)).assertDoesNotExist()
+        rule.onNodeWithText(entries.last().path).performScrollTo().assertIsDisplayed()
+        rule.runOnIdle { assertNull(submitted) }
+        confirm.assertIsEnabled().performClick()
+        rule.runOnIdle { assertEquals("/source/item-400", submitted) }
+    }
+
+    @Test fun batchDeleteDoesNotRequireDestinationAndUsesExplicitAction() {
+        val entry = RemoteEntry("/source", "source", false, 0, null, null)
+        var confirmed = false
+        rule.setContent { MaterialTheme {
+            FileBatchConfirmation(FileBatchTarget(listOf(entry), FileBatchAction.Delete), "", true, {}, { confirmed = true })
+        } }
+        rule.onNode(hasSetTextAction()).assertDoesNotExist()
+        rule.onNodeWithText(entry.path).assertIsDisplayed()
+        rule.onNode(hasText(text(R.string.common_delete)) and hasClickAction()).assertIsEnabled().performClick()
+        rule.runOnIdle { assertTrue(confirmed) }
+    }
+
     @Test fun directoryCopyBlocksInvalidPathsAndPreservesDestination() = transferContract(false)
     @Test fun directoryMoveBlocksInvalidPathsAndPreservesDestination() = transferContract(true)
 
@@ -106,9 +145,12 @@ class FileMutationDialogTest {
         val field = rule.onNodeWithText(text(R.string.files_destination_path))
         val confirm = rule.onNode(hasText(text(if (move) R.string.files_action_move else R.string.files_action_copy)) and hasClickAction())
         confirm.assertIsNotEnabled()
+        rule.onNodeWithText(text(R.string.files_destination_same)).assertExists()
         field.performScrollTo().performTextReplacement("relative/path")
+        rule.onNodeWithText(text(R.string.files_destination_absolute)).assertExists()
         confirm.assertIsNotEnabled()
         field.performTextReplacement("$path/child")
+        rule.onNodeWithText(text(R.string.files_invalid_destination)).assertExists()
         confirm.assertIsNotEnabled()
         field.performTextReplacement("/tmp/target/source")
         confirm.assertIsEnabled()

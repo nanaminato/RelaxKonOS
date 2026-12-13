@@ -177,9 +177,11 @@ class FilesViewModel(application: Application) : AndroidViewModel(application) {
     fun confirmBatch(directory: String?) {
         val target = batchTarget ?: return
         if (!canMutate) return
-        if (target.action != FileBatchAction.Delete &&
-            !FileBrowserPolicy.validDestination(target.entries, directory.orEmpty())) {
-            message = UiMessage(R.string.files_invalid_destination); return
+        if (target.action != FileBatchAction.Delete) {
+            FileBrowserPolicy.pasteProblem(target.entries, directory.orEmpty())?.let {
+                message = UiMessage(it.messageId())
+                return
+            }
         }
         batchTarget = null
         runBatch(target) { entry -> container.files.childOf(directory!!, entry.name) }
@@ -641,8 +643,7 @@ class FilesViewModel(application: Application) : AndroidViewModel(application) {
 
     fun confirmTransfer(destinationPath: String) {
         val request = transferTarget ?: return
-        if (!canMutate || !FileBrowserPolicy.validRemotePath(destinationPath) || destinationPath == request.entry.path ||
-            (request.entry.isDirectory && !FileBrowserPolicy.validDestination(listOf(request.entry), destinationPath))) return
+        if (!canMutate || FileBrowserPolicy.transferProblem(request.entry, destinationPath) != null) return
         transferTarget = null
         runBatch(FileBatchTarget(listOf(request.entry), if (request.move) FileBatchAction.Move else FileBatchAction.Copy)) { destinationPath }
     }

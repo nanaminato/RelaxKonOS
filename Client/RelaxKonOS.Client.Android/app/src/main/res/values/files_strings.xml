@@ -38,7 +38,8 @@
     <string name="files_actions">Actions</string>
     <string name="files_back">Back</string>
     <string name="files_batch_completed">Succeeded: %1$s</string>
-    <string name="files_batch_confirm">Confirm</string>
+    <string name="files_destination_absolute">Enter an absolute path without . or .. segments.</string>
+    <string name="files_destination_same">Choose a destination different from the source.</string>
     <string name="files_batch_confirmation">Confirm this operation for %1$d entries.</string>
     <string name="files_batch_failed">Not completed: %1$s</string>
     <string name="files_batch_partial_hint">Directory operations can finish partly before an error. Check affected paths; completed work is kept and nothing is rolled back automatically.</string>

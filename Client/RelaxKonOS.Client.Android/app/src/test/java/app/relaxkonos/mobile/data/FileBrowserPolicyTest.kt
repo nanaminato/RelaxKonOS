@@ -26,14 +26,28 @@ class FileBrowserPolicyTest {
         assertTrue(runCatching { FileBrowserPolicy.snapshot(List(501) { entry("$it") }) }.isFailure)
         listOf("/", "C:\\", "D:/").forEach { assertFalse(FileBrowserPolicy.mutable(entry("root", true, it))) }
         assertFalse(FileBrowserPolicy.mutable(entry("drive", true).copy(isDrive = true)))
-        assertFalse(FileBrowserPolicy.validDestination(listOf(entry("a", true)), "/a/b"))
-        assertFalse(FileBrowserPolicy.validDestination(listOf(entry("a", true, "C:\\A")), "c:/a/B"))
-        assertTrue(FileBrowserPolicy.validDestination(listOf(entry("a", true)), "/ab"))
-        assertFalse(FileBrowserPolicy.validDestination(listOf(entry("a", true)), "/other/../a/child"))
-        assertFalse(FileBrowserPolicy.validDestination(listOf(entry("a", true)), "//a//child"))
+        assertNotNull(FileBrowserPolicy.pasteProblem(listOf(entry("a", true)), "/a/b"))
+        assertNotNull(FileBrowserPolicy.pasteProblem(listOf(entry("a", true, "C:\\A")), "c:/a/B"))
+        assertNull(FileBrowserPolicy.pasteProblem(listOf(entry("a", true)), "/ab"))
+        assertNotNull(FileBrowserPolicy.pasteProblem(listOf(entry("a", true)), "/other/../a/child"))
+        assertNotNull(FileBrowserPolicy.pasteProblem(listOf(entry("a", true)), "//a//child"))
         assertFalse(FileBrowserPolicy.validRemotePath("relative/path"))
         assertTrue(FileBrowserPolicy.validRemotePath("C:\\dst\\ 文件 * "))
     }
+    @Test fun `paste compares each final path while a single transfer can rename in place`() {
+        val item = entry("item.txt", path = "/home/item.txt")
+        val drive = entry("Item.txt", path = "C:\\Work\\Item.txt")
+        assertEquals(DestinationProblem.SamePath, FileBrowserPolicy.pasteProblem(listOf(item), "/home/"))
+        assertEquals(DestinationProblem.SamePath, FileBrowserPolicy.pasteProblem(listOf(item), "/home/item.txt"))
+        assertEquals(DestinationProblem.SamePath, FileBrowserPolicy.pasteProblem(listOf(drive), "c:/work"))
+        assertEquals(DestinationProblem.SamePath, FileBrowserPolicy.transferProblem(drive, "c:/WORK/item.txt"))
+        assertEquals(DestinationProblem.InvalidPath, FileBrowserPolicy.transferProblem(item, "../item.txt"))
+        assertEquals(DestinationProblem.InsideSource, FileBrowserPolicy.pasteProblem(listOf(entry("home", true)), "/home"))
+        assertNull(FileBrowserPolicy.transferProblem(item, "/home/Item.txt"))
+        assertNull(FileBrowserPolicy.pasteProblem(listOf(item), "/home-2"))
+        assertNull(FileBrowserPolicy.pasteProblem(listOf(item), "/"))
+    }
+
     @Test fun `names keep leading and trailing spaces and octal input covers special bits`() {
         listOf(".", "..", "", " ", "a/b", "a\\b", "a\u0000b").forEach { assertFalse(FileBrowserPolicy.validName(it)) }
         assertTrue(FileBrowserPolicy.validName(" 文件 * "))

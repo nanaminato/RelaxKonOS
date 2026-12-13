@@ -21,6 +21,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.res.stringResource
 import app.relaxkonos.mobile.R
+import app.relaxkonos.mobile.data.DestinationProblem
 import app.relaxkonos.mobile.data.FileBatchAction
 import app.relaxkonos.mobile.data.FileBrowserPolicy
 import app.relaxkonos.mobile.ui.common.FileSortButton
@@ -118,36 +119,72 @@ internal fun FileClipboardActions(
 @Composable
 fun FileBatchOverlays(vm: FilesViewModel) {
     vm.batchTarget?.let { target ->
-        var directory by remember(target) { mutableStateOf(vm.path) }
-        var browse by remember { mutableStateOf(false) }
-        AlertDialog(onDismissRequest = vm::cancelBatchTarget,
-            title = { Text(stringResource(when (target.action) {
-                FileBatchAction.Copy -> R.string.files_copy_title
-                FileBatchAction.Move -> R.string.files_move_title
-                FileBatchAction.Delete -> R.string.files_delete_title
-            })) }, text = {
-                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                    Text(stringResource(R.string.files_batch_confirmation, target.entries.size))
-                    target.entries.forEach { Text(it.path) }
-                    if (target.action != FileBatchAction.Delete) {
-                        OutlinedTextField(directory, { directory = it }, label = { Text(stringResource(R.string.files_destination_directory)) }, singleLine = true)
-                        OutlinedButton(onClick = { browse = true }) { Text(stringResource(R.string.remote_path_browse)) }
-                        Text(stringResource(R.string.files_no_overwrite))
-                    }
-                }
-            }, confirmButton = {
-                Button(onClick = { vm.confirmBatch(directory) }, enabled = vm.canMutate &&
-                    (target.action == FileBatchAction.Delete || FileBrowserPolicy.validDestination(target.entries, directory))) {
-                    Text(stringResource(R.string.files_batch_confirm))
-                }
-            }, dismissButton = { TextButton(onClick = vm::cancelBatchTarget) { Text(stringResource(R.string.common_cancel)) } })
-        if (browse) RemotePathPicker(kind = RemotePathKind.Directory, initialPath = directory,
-            title = R.string.files_destination_directory, onDismiss = { browse = false },
-            onSelect = { directory = it; browse = false })
+        FileBatchConfirmation(target, vm.path, vm.canMutate, vm::cancelBatchTarget, vm::confirmBatch)
     }
     vm.batchReport?.let { report ->
         FileBatchResultDialog(report, vm::dismissBatchReport, vm::refresh)
     }
+}
+
+internal fun DestinationProblem.messageId() = when (this) {
+    DestinationProblem.InvalidPath -> R.string.files_destination_absolute
+    DestinationProblem.SamePath -> R.string.files_destination_same
+    DestinationProblem.InsideSource -> R.string.files_invalid_destination
+}
+
+@Composable
+internal fun FileDestinationField(value: String, label: Int, problem: DestinationProblem?, onChange: (String) -> Unit) {
+    val hint = problem?.messageId()
+    OutlinedTextField(
+        value, onChange, modifier = Modifier.fillMaxWidth(), singleLine = true,
+        label = { Text(stringResource(label)) },
+        isError = problem != null,
+        supportingText = hint?.let { id -> { Text(stringResource(id)) } },
+        shape = MaterialTheme.shapes.medium,
+    )
+}
+
+@Composable
+internal fun FileBatchConfirmation(
+    target: FileBatchTarget, initialDirectory: String, canConfirm: Boolean,
+    onDismiss: () -> Unit, onConfirm: (String) -> Unit,
+) {
+    var directory by remember(target) { mutableStateOf(initialDirectory) }
+    var browse by remember(target) { mutableStateOf(false) }
+    val deleting = target.action == FileBatchAction.Delete
+    val problem = remember(target, directory) {
+        if (deleting) null else FileBrowserPolicy.pasteProblem(target.entries, directory)
+    }
+    val action = when (target.action) {
+        FileBatchAction.Copy -> R.string.files_action_copy
+        FileBatchAction.Move -> R.string.files_action_move
+        FileBatchAction.Delete -> R.string.common_delete
+    }
+    AlertDialog(
+        modifier = Modifier.imePadding(),
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(action)) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                if (!deleting) {
+                    FileDestinationField(directory, R.string.files_destination_directory, problem) { directory = it }
+                    OutlinedButton(onClick = { browse = true }) { Text(stringResource(R.string.remote_path_browse)) }
+                    Text(stringResource(R.string.files_no_overwrite))
+                }
+                Text(stringResource(R.string.files_batch_confirmation, target.entries.size))
+                target.entries.forEach { Text(it.path) }
+            }
+        },
+        confirmButton = {
+            Button(onClick = { onConfirm(directory) }, enabled = canConfirm && problem == null) {
+                Text(stringResource(action))
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_cancel)) } },
+    )
+    if (browse) RemotePathPicker(kind = RemotePathKind.Directory, initialPath = directory,
+        title = R.string.files_destination_directory, onDismiss = { browse = false },
+        onSelect = { directory = it; browse = false })
 }
 
 @Composable

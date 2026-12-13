@@ -5,6 +5,7 @@ import java.util.Locale
 
 enum class FileSort { Name, Modified, Size, Type }
 enum class FileBatchAction { Copy, Move, Delete }
+enum class DestinationProblem { InvalidPath, SamePath, InsideSource }
 
 object FileBrowserPolicy {
     const val MAX_BATCH = 500
@@ -41,12 +42,36 @@ object FileBrowserPolicy {
     fun validRemotePath(path: String): Boolean = path.isNotBlank() && '\u0000' !in path &&
         (path.startsWith('/') || path.startsWith("\\\\") || (path.length >= 3 && path[0].isLetter() && path[1] == ':' && path[2] in charArrayOf('/', '\\'))) &&
         path.split('/', '\\').none { it == "." || it == ".." }
-    fun validDestination(entries: List<RemoteEntry>, destinationDirectory: String): Boolean = validRemotePath(destinationDirectory) &&
-        entries.none { source -> canonical(source.path) == canonical(destinationDirectory) || (source.isDirectory &&
-            canonical(destinationDirectory).startsWith(canonical(source.path).trimEnd('/') + "/")) }
+    fun transferProblem(entry: RemoteEntry, path: String): DestinationProblem? {
+        if (!validRemotePath(path)) return DestinationProblem.InvalidPath
+        val source = canonical(entry.path).trimEnd('/')
+        val target = canonical(path).trimEnd('/')
+        return when {
+            target == source -> DestinationProblem.SamePath
+            entry.isDirectory && target.startsWith("$source/") -> DestinationProblem.InsideSource
+            else -> null
+        }
+    }
+
+    fun pasteProblem(entries: List<RemoteEntry>, directory: String): DestinationProblem? {
+        if (!validRemotePath(directory)) return DestinationProblem.InvalidPath
+        val parent = canonical(directory).trimEnd('/')
+        val windows = usesWindowsPaths(directory)
+        for (entry in entries) {
+            val source = canonical(entry.path).trimEnd('/')
+            if (entry.isDirectory && (parent == source || parent.startsWith("$source/")))
+                return DestinationProblem.InsideSource
+            val name = if (windows) entry.name.lowercase(Locale.ROOT) else entry.name
+            if (parent == source || "$parent/$name" == source) return DestinationProblem.SamePath
+        }
+        return null
+    }
+
+    private val repeatedSeparators = Regex("/+")
+    private fun usesWindowsPaths(path: String) = path.contains('\\') || (path.length > 1 && path[1] == ':')
     private fun canonical(path: String): String {
-        val windows = path.contains('\\') || (path.length > 1 && path[1] == ':')
-        val separators = path.replace('\\', '/').replace(Regex("/+"), "/")
+        val windows = usesWindowsPaths(path)
+        val separators = path.replace('\\', '/').replace(repeatedSeparators, "/")
         return if (windows) separators.lowercase(Locale.ROOT) else separators
     }
     fun parseMode(value: String): Int? = value.takeIf { it.length in 3..4 && it.all { c -> c in '0'..'7' } }?.toInt(8)

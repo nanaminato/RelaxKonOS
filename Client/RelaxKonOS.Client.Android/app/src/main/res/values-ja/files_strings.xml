@@ -38,7 +38,8 @@
     <string name="files_actions">操作</string>
     <string name="files_back">戻る</string>
     <string name="files_batch_completed">成功：%1$s</string>
-    <string name="files_batch_confirm">確認</string>
+    <string name="files_destination_absolute">「.」や「..」を含まない絶対パスを入力してください。</string>
+    <string name="files_destination_same">元のパスとは異なる移動先またはコピー先を指定してください。</string>
     <string name="files_batch_confirmation">%1$d 件の項目に対する操作を確認してください。</string>
     <string name="files_batch_failed">未完了：%1$s</string>
     <string name="files_batch_partial_hint">フォルダーの操作はエラー前に一部完了する場合があります。関連するパスを確認してください。完了した操作は保持し、自動で戻しません。</string>
