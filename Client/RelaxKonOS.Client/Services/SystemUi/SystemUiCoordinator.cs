@@ -87,6 +87,7 @@ public sealed class SystemUiCoordinator : ObservableObject, IDisposable
 
     private void SelectMatch(int index)
     {
+        _shortRow = null;
         _overview.SelectIndex(index);
         TitleMatched?.Invoke(Cards[index]);
     }
@@ -120,6 +121,8 @@ public sealed class SystemUiCoordinator : ObservableObject, IDisposable
     public int SelectedIndex => _overview.SelectedIndex;
     internal Func<(int Columns, int PageRows)>? MeasureOverviewGrid { get; set; }
 
+    private (int Columns, int Column, WindowId LastWindow)? _shortRow;
+
     private void MoveRow(int direction, bool page = false)
     {
         if (SelectedIndex < 0 || Cards.Count == 0) return;
@@ -128,7 +131,12 @@ public sealed class SystemUiCoordinator : ObservableObject, IDisposable
         var row = page
             ? Math.Clamp(SelectedIndex / columns + direction * pageRows, 0, rows - 1)
             : (SelectedIndex / columns + direction + rows) % rows;
-        _overview.SelectIndex(Math.Min(row * columns + SelectedIndex % columns, Cards.Count - 1));
+        // A partial final row should not change the intended column on the return trip.
+        var column = _shortRow is { } saved && saved.Columns == columns
+            ? saved.Column : SelectedIndex % columns;
+        var target = row * columns + column;
+        _shortRow = target >= Cards.Count ? (columns, column, Cards[^1].WindowId) : null;
+        _overview.SelectIndex(Math.Min(target, Cards.Count - 1));
     }
 
     public bool HasWindows => _cards.Count > 0;
@@ -240,6 +248,8 @@ public sealed class SystemUiCoordinator : ObservableObject, IDisposable
         {
             if (key is Key.Home or Key.End or Key.PageUp or Key.PageDown or Key.Left or Key.Right or Key.Up or Key.Down or Key.Tab or Key.Delete)
                 ResetSearch();
+            if (key is Key.Home or Key.End or Key.Left or Key.Right or Key.Tab or Key.Delete)
+                _shortRow = null;
             switch (key)
             {
                 case Key.F3 when modifiers is KeyModifiers.None or KeyModifiers.Shift:
@@ -330,6 +340,9 @@ public sealed class SystemUiCoordinator : ObservableObject, IDisposable
     private void Sync()
     {
         var items = _overview.Items;
+        if (_shortRow is { } saved && (!IsOverviewVisible || items.Count == 0 || items.Count != _cards.Count ||
+            SelectedIndex != items.Count - 1 || items[^1].WindowId != saved.LastWindow))
+            _shortRow = null;
         var existing = _cards.ToDictionary(card => card.WindowId);
 
         for (var i = 0; i < items.Count; i++)

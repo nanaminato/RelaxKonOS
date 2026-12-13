@@ -423,6 +423,16 @@ static void CheckOverviewKeyboard(string recipe, bool scaled = false)
         var columns = Enumerable.Range(0, 9).TakeWhile(i =>
             Math.Abs(grid.ContainerFromIndex(i)!.Bounds.Y - first.Bounds.Y) < 1).Count();
         Check(columns is > 1 and < 9, $"Multi-row test requires wrapping in {recipe}, got {columns} columns.");
+        // Nine windows can fill a three-column layout exactly. Force an incomplete row as well.
+        if (9 % columns == 0)
+        {
+            var pitchX = grid.ContainerFromIndex(1)!.Bounds.X - first.Bounds.X;
+            window.Width -= pitchX * (scaled ? 2 : 1);
+            Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+            columns = Enumerable.Range(0, 9).TakeWhile(i =>
+                Math.Abs(grid.ContainerFromIndex(i)!.Bounds.Y - first.Bounds.Y) < 1).Count();
+        }
+        Check(columns > 1 && 9 % columns != 0, $"{recipe} has a partial final row at {columns} columns (scaled={scaled}).");
         systemUi.HandleKey(Key.Down, KeyModifiers.None);
         Check(systemUi.SelectedIndex == columns, "Down keeps the visual column.");
         systemUi.HandleKey(Key.Up, KeyModifiers.None);
@@ -431,7 +441,7 @@ static void CheckOverviewKeyboard(string recipe, bool scaled = false)
         systemUi.HandleKey(Key.Up, KeyModifiers.None);
         Check(systemUi.SelectedIndex == 8, "Up wraps to the closest available card on the last row.");
         systemUi.HandleKey(Key.Down, KeyModifiers.None);
-        Check(systemUi.SelectedIndex == 8 % columns, "Down wraps back to the first row in the same column.");
+        Check(systemUi.SelectedIndex == columns - 1, "Down restores the requested column after wrapping through a short row.");
         systemUi.HandleKey(Key.Home, KeyModifiers.None);
         for (var i = 1; i < columns; i++) systemUi.HandleKey(Key.Right, KeyModifiers.None);
         var rowHeight = grid.ContainerFromIndex(columns)!.Bounds.Y - first.Bounds.Y;
@@ -441,6 +451,13 @@ static void CheckOverviewKeyboard(string recipe, bool scaled = false)
             "Paging across a grid keeps the requested column when available.");
         for (var i = 0; i < 9; i++) systemUi.HandleKey(Key.PageDown, KeyModifiers.None);
         Check(systemUi.SelectedIndex == 8, "Paging from the rightmost column clamps to the final card.");
+        systemUi.HandleKey(Key.PageUp, KeyModifiers.None);
+        Check(systemUi.SelectedIndex == Math.Max(0, 8 / columns - pageRows) * columns + columns - 1,
+            "Page Up restores the rightmost column after repeated paging at the bottom.");
+        for (var i = 0; i < 9; i++) systemUi.HandleKey(Key.PageDown, KeyModifiers.None);
+        systemUi.HandleKey(Key.End, KeyModifiers.None);
+        systemUi.HandleKey(Key.Up, KeyModifiers.None);
+        Check(systemUi.SelectedIndex == 8 - columns, "Explicit End starts navigation from the last card's actual column.");
         window.Width = scaled ? 720 : 360;
         Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
         systemUi.HandleKey(Key.Home, KeyModifiers.None);
