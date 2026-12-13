@@ -64,7 +64,7 @@ class UploadResumeJournal(
             it.sourceKey == sourceKey && it.serverKey == serverKey && it.uploadId != match?.uploadId
         }
         if (stale.isNotEmpty()) {
-            write(entries.filterNot { entry -> stale.any { it.uploadId == entry.uploadId } })
+            write(entries - stale.toSet())
         }
         return match
     }
@@ -78,7 +78,7 @@ class UploadResumeJournal(
     fun record(entry: UploadResumeEntry) {
         // Read-modify-write on an immutable list: re-recording the same session replaces its entry rather
         // than appending a second one, which is what keeps "unfinished uploads" from growing duplicates.
-        write(read().filterNot { it.uploadId == entry.uploadId } + entry)
+        write(read().filterNot { it.serverKey == entry.serverKey && it.uploadId == entry.uploadId } + entry)
     }
 
     /** A confirmation applies only to the exact checkpoint that was shown. */
@@ -91,12 +91,15 @@ class UploadResumeJournal(
 
     /** Removes one entry and returns it, so its cache copy can be deleted by the same call site. */
     @Synchronized
-    fun remove(uploadId: String): UploadResumeEntry? {
+    fun remove(serverKey: String, uploadId: String): UploadResumeEntry? {
         val entries = read()
-        val removed = entries.firstOrNull { it.uploadId == uploadId }
-        if (removed != null) write(entries.filterNot { it.uploadId == uploadId })
-        return removed
+        val removed = entries.firstOrNull { it.serverKey == serverKey && it.uploadId == uploadId } ?: return null
+        return removed.takeIf { write(entries - removed) }
     }
+
+    /** Cache files are shared by source signature, even when checkpoints have different owners. */
+    @Synchronized
+    fun references(sourceKey: String): Boolean = read().any { it.sourceKey == sourceKey }
 
     /**
      * Drops every entry that does not belong to [serverKey] and returns them.

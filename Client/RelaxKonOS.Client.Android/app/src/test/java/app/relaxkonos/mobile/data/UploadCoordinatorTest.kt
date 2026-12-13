@@ -128,6 +128,8 @@ class UploadCoordinatorTest {
         session.login(ServerConnectionIdentityRules.direct(SERVER_URL), "nana", "pw".toCharArray()) {}
     }
 
+    private var currentKey = SERVER_KEY
+
     private fun start(
         scope: CoroutineScope,
         dispatcher: CoroutineDispatcher,
@@ -141,7 +143,7 @@ class UploadCoordinatorTest {
             stager = stager,
             documents = documents,
             elevationAnswers = answers,
-            serverKey = { SERVER_KEY },
+            serverKey = { currentKey },
             scope = scope,
             retryDelayMillis = { 0L },
             dispatcher = dispatcher,
@@ -497,6 +499,27 @@ class UploadCoordinatorTest {
     }
 
     @Test
+    fun `an unreadable selection cannot retire the previous stopped upload`() = runTest {
+        signIn()
+        val unavailable = entry(0L).copy(uploadId = "missing", fileName = "gone.mp4", sourceKey = "missing-source")
+        journal.record(unavailable)
+        gateway.onCreateUploadSession = { _, _, _, _, _, _, _ -> ApiResult.Success(remoteSession()) }
+        gateway.onUploadSession = { _, _, _ -> ApiResult.Success(remoteSession()) }
+        gateway.onSendUploadChunk = { _, _, _, _, length, source, _ ->
+            drain(source, length)
+            UploadChunkResult.Unreachable("offline")
+        }
+        val uploads = start(this, StandardTestDispatcher(testScheduler))
+        uploads.start(DIRECTORY, document())
+        advanceUntilIdle()
+        assertEquals(SESSION, uploads.state.value?.uploadId)
+        uploads.resume(unavailable)
+        assertEquals(UploadFailure.SourceUnreadable, uploads.state.value?.failure)
+        assertEquals(unavailable.fileName, uploads.state.value?.fileName)
+        assertEquals(listOf(SESSION), journal.entries(SERVER_KEY).map { it.uploadId })
+    }
+
+    @Test
     fun `a finished upload clears the resume entry and its cache copy together`() = runTest {
         signIn()
         val target = document()
@@ -519,6 +542,29 @@ class UploadCoordinatorTest {
         assertFalse(cacheCopy.exists())
         assertTrue(coordinator!!.resumable.value.isEmpty())
         assertEquals(listOf(SESSION), gateway.committedUploadIds)
+    }
+
+    @Test
+    fun `commit response after workspace change cannot remove a same id checkpoint`() = runTest {
+        signIn()
+        reopenable = document()
+        val saved = entry(confirmedOffset = 0L)
+        val other = saved.copy(serverKey = "other", confirmedOffset = 7L)
+        journal.record(saved)
+        gateway.onUploadSession = { _, _, _ -> ApiResult.Success(remoteSession(offset = payload.length())) }
+        gateway.onCommitUpload = { _, _, _, _ ->
+            currentKey = other.serverKey
+            journal.record(other)
+            ApiResult.Success(Unit)
+        }
+        val uploads = start(this, StandardTestDispatcher(testScheduler))
+        uploads.resume(saved)
+        advanceUntilIdle()
+        assertEquals(listOf(SESSION), gateway.committedUploadIds)
+        assertNull(uploads.state.value)
+        assertEquals(listOf(other), journal.entries(other.serverKey))
+        assertEquals(listOf(other), uploads.resumable.value)
+        assertEquals(listOf(SESSION), journal.entries(SERVER_KEY).map { it.uploadId })
     }
 
     @Test
@@ -737,8 +783,12 @@ class UploadCoordinatorTest {
         journal.record(mine)
         journal.record(mine.copy(uploadId = "theirs", serverKey = "https://other.local|bob|studio|device"))
 
+        val cache = stager.cacheFileFor(mine.sourceKey)
+        cache.parentFile?.mkdirs()
+        cache.writeBytes(byteArrayOf(1))
         val uploads = start(this, StandardTestDispatcher(testScheduler))
         uploads.forgetOtherServers()
+        assertTrue(cache.exists())
 
         assertEquals(listOf(SESSION), uploads.resumable.value.map { it.uploadId })
     }

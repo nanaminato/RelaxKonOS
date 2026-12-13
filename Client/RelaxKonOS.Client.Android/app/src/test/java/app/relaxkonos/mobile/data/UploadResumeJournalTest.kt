@@ -45,6 +45,24 @@ class UploadResumeJournalTest {
     )
 
     @Test
+    fun `identical session ids are scoped for replacement stale cleanup and removal`() {
+        val journal = journal()
+        val mine = entry()
+        val other = mine.copy(serverKey = "other")
+        journal.record(other)
+        journal.record(mine)
+        journal.record(mine.copy(confirmedOffset = 7))
+        assertEquals(listOf(other), journal.entries("other"))
+        assertNull(journal.find(SERVER, mine.sourceKey, 1L))
+        assertEquals(listOf(other), journal.entries("other"))
+        journal.record(mine)
+        assertEquals(mine, journal.remove(SERVER, mine.uploadId))
+        assertNull(journal.remove(SERVER, mine.uploadId))
+        assertTrue(journal.references(mine.sourceKey))
+        assertEquals(listOf(other), journal.entries("other"))
+    }
+
+    @Test
     fun `every field survives a round trip, including a path with separators in it`() {
         val journal = journal()
         val written = entry()
@@ -132,11 +150,11 @@ class UploadResumeJournalTest {
         journal.record(entry(uploadId = "a"))
         journal.record(entry(uploadId = "b"))
 
-        val removed = journal.remove("a")
+        val removed = journal.remove(SERVER, "a")
 
         assertEquals("a", removed?.uploadId)
         assertEquals(listOf("b"), journal.entries(SERVER).map { it.uploadId })
-        assertNull(journal.remove("a"))
+        assertNull(journal.remove(SERVER, "a"))
     }
 
     @Test
