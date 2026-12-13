@@ -80,19 +80,25 @@ public sealed class TaskbarWindowMenu : ContextMenu
     {
         var rows = windows.Select(window => WindowItem(window, action, label)).ToArray();
         foreach (var row in rows)
-            row.AddHandler(KeyDownEvent, Page, RoutingStrategies.Tunnel);
+            row.AddHandler(KeyDownEvent, Navigate, RoutingStrategies.Tunnel);
         return rows;
 
-        void Page(object? sender, KeyEventArgs e)
+        void Navigate(object? sender, KeyEventArgs e)
         {
-            if (e.KeyModifiers != KeyModifiers.None || e.Key is not (Key.PageUp or Key.PageDown) ||
+            if (e.KeyModifiers != KeyModifiers.None || e.Key is not (Key.Home or Key.End or Key.PageUp or Key.PageDown) ||
                 sender is not MenuItem current || current.FindAncestorOfType<ScrollViewer>() is not { } scroll ||
                 current.Bounds.Height <= 0) return;
 
             // Keep paging within this window list, away from the pin and close commands.
             var step = Math.Max(1, (int)(scroll.Viewport.Height / current.Bounds.Height) - 1);
             var index = Array.IndexOf(rows, current);
-            var target = rows[Math.Clamp(index + (e.Key == Key.PageUp ? -step : step), 0, rows.Length - 1)];
+            var target = e.Key switch
+            {
+                Key.Home => rows[0],
+                Key.End => rows[^1],
+                Key.PageUp => rows[Math.Max(0, index - step)],
+                _ => rows[Math.Min(rows.Length - 1, index + step)],
+            };
             e.Handled = true;
             if (target.Focus(NavigationMethod.Directional))
             {

@@ -211,6 +211,11 @@ internal static class DesktopShellSwitchChecks
                     var choice = menu.Items.OfType<MenuItem>().Single(item => Equals(item.Tag, extra.Info.Id));
                     if (Avalonia.Automation.AutomationProperties.GetName(choice) != extra.Title)
                         throw new Exception("The window menu must announce the current title.");
+                    var windowRows = menu.Items.OfType<MenuItem>().Where(item => item.Tag is RelaxKonOS.Core.Windows.WindowId).ToArray();
+                    Move(Key.End, PhysicalKey.End);
+                    if (!windowRows[^1].IsFocused) throw new Exception($"{next.Descriptor.Id}: End left the window list.");
+                    Move(Key.Home, PhysicalKey.Home);
+                    if (!windowRows[0].IsFocused) throw new Exception($"{next.Descriptor.Id}: Home missed the first window.");
                     choice.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
                     if (menu.IsOpen) throw new Exception("Window list stayed open after activation.");
                     Dispatcher.UIThread.RunJobs();

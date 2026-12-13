@@ -12,7 +12,7 @@ Use Left and Right to move between Start, the taskbar applications and the syste
 
 On the taskbar, focus an application with multiple windows and press Up to open its window list. The active window receives focus in the list. Press Enter to activate the selected window.
 
-On the taskbar, use Page Up and Page Down to move focus through applications one page at a time. The same keys page through grouped windows and the Close submenu without activating or closing a window.
+On the taskbar, use Page Up and Page Down to move focus through applications one page at a time. The same keys page through grouped windows and the Close submenu without activating or closing a window. In either list, press Home or End to focus the first or last window.
 
 In Start, press Ctrl+F to select the current search text. Alt+Left clears any text first (including spaces), then returns from All apps to pinned apps. Esc closes Start.
 

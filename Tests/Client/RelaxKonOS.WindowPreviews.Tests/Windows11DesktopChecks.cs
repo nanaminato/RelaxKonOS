@@ -1271,6 +1271,15 @@ internal static class Windows11DesktopChecks
             documentRows[pageRow].TranslatePoint(default, windowViewport) is { } pagePoint &&
             pagePoint.Y >= -1 && pagePoint.Y + documentRows[pageRow].Bounds.Height <= windowScroll.Viewport.Height + 1,
             $"PageUp reveals a previous page of grouped windows (row {pageRow}).");
+        Move(Key.Home, PhysicalKey.Home);
+        Check(documentRows[0].IsFocused && documentRows[0].TranslatePoint(default, windowViewport) is { } firstPoint &&
+            firstPoint.Y >= -1 && firstPoint.Y + documentRows[0].Bounds.Height <= windowScroll.Viewport.Height + 1,
+            "Home reveals the first grouped window.");
+        Move(Key.End, PhysicalKey.End);
+        Check(lastDocument.IsFocused && lastDocument.TranslatePoint(default, windowViewport) is { } endPoint &&
+            endPoint.Y >= -1 && endPoint.Y + lastDocument.Bounds.Height <= windowScroll.Viewport.Height + 1,
+            "End reveals the last grouped window without entering pin or close.");
+        Move(Key.PageUp, PhysicalKey.PageUp);
         Move(Key.PageDown, PhysicalKey.PageDown);
         Move(Key.PageDown, PhysicalKey.PageDown);
         Check(lastDocument.IsFocused && groupMenu.IsOpen && activated == 20 && closedId == 10,
@@ -1285,6 +1294,12 @@ internal static class Windows11DesktopChecks
         Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
         var closeRows = closeGroup.Items.OfType<MenuItem>().ToArray();
         closeRows[0].Focus();
+        Move(Key.End, PhysicalKey.End);
+        Check(closeRows[^1].IsFocused && closeGroup.IsSubMenuOpen && closedId == 10,
+            "End reaches the last close candidate without closing it.");
+        Move(Key.Home, PhysicalKey.Home);
+        Check(closeRows[0].IsFocused && closeGroup.IsSubMenuOpen && closedId == 10,
+            "Home returns to the first close candidate without closing it.");
         Move(Key.PageDown, PhysicalKey.PageDown);
         Check(closeRows.Skip(2).Any(row => row.IsFocused) && closeGroup.IsSubMenuOpen && closedId == 10,
             "The close submenu pages through documents without invoking an action.");
