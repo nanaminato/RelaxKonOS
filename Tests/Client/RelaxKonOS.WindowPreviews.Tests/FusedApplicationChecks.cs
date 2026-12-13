@@ -516,9 +516,12 @@ internal static class FusedApplicationChecks
                     Pump();
                     var cancelled = fake.InfoToken.IsCancellationRequested;
                     Check(lookup.IsCompletedSuccessfully, $"The picker still waits for a cancelled read after {change}.");
-                    fake.PendingInfo.SetResult(note);
+                    var locationBeforeReply = delayed.AddressbarPath;
+                    fake.PendingInfo.SetResult(change == "edit"
+                        ? note with { Type = FileSystemEntryType.Directory, Path = "/late-folder" }
+                        : note);
                     Pump();
-                    Check(cancelled && lookup.IsCompletedSuccessfully && confirmed is null,
+                    Check(cancelled && lookup.IsCompletedSuccessfully && confirmed is null && delayed.AddressbarPath == locationBeforeReply,
                         $"A late lookup cannot confirm the previous path after {change}.");
                 }
                 delayed.PickerEntryName = "next.txt";
@@ -630,8 +633,9 @@ internal static class FusedApplicationChecks
             settings.Language = previousPickerLanguage;
             Pump();
             var suppliedFilter = new ExplorerFileFilter("Project notes (*.txt)", ["*.txt"]);
+            var openCommits = 0;
             using var picker = new ExplorerViewModel(files,
-                new ExplorerPickerOptions(ExplorerPickerMode.OpenFile, Filters: [suppliedFilter]), _ => { });
+                new ExplorerPickerOptions(ExplorerPickerMode.OpenFile, Filters: [suppliedFilter]), _ => openCommits++);
             var pickerView = new ServerFilePickerView { DataContext = picker };
             var pickerResult = manager.ShowDialogAsync<string[]>(explorerWindow, "Choose file", dialog =>
             {
@@ -650,6 +654,40 @@ internal static class FusedApplicationChecks
                 host.KeyRelease(key, modifiers, physical, null);
                 Pump();
             }
+            picker.NavigateToAsync("/a").GetAwaiter().GetResult();
+            Pump();
+            var openName = pickerView.FindControl<TextBox>("PickerName")!;
+            void SubmitName(string name, FileSystemEntryDto? metadata)
+            {
+                fake.PendingInfo = new();
+                fake.PendingInfo.SetResult(metadata);
+                openName.Focus();
+                openName.SetCurrentValue(TextBox.TextProperty, name);
+                Pump();
+                PickerKey(Key.Enter, PhysicalKey.Enter, RawInputModifiers.None);
+                fake.PendingInfo = null;
+            }
+            var testFolder = new FileSystemEntryDto("/a/folder", "folder", null, FileSystemEntryType.Directory,
+                null, null, null, false, false, null);
+            SubmitName("missing.txt", null);
+            Check(picker.PickerStatusText == LocalizedText.Get("explorer.status.file_not_found") &&
+                openName.Text == "missing.txt" && !pickerResult.IsCompleted, $"Missing files keep the entered name for correction: {picker.PickerStatusText}, {picker.PickerEntryName}, {openName.IsFocused}.");
+            SubmitName("wrong.png", testFolder with { Name = "wrong.png", Path = "/a/wrong.png", Type = FileSystemEntryType.File });
+            Check(picker.PickerStatusText == LocalizedText.Get("explorer.status.file_type_mismatch") &&
+                openName.Text == "wrong.png" && !pickerResult.IsCompleted, "A file type mismatch has its own explanation.");
+            openName.SetCurrentValue(TextBox.TextProperty, "/a/folder");
+            Pump();
+            Check(picker.PickerStatusText != LocalizedText.Get("explorer.status.file_type_mismatch"),
+                "Editing a rejected name clears its stale diagnostic.");
+            fake.FailPath = "/a/folder";
+            SubmitName("/a/folder", testFolder);
+            fake.FailPath = null;
+            Check(picker.AddressbarPath == "/a" && openName.Text == "/a/folder" && openCommits == 0,
+                "A failed folder read keeps the loaded directory and typed path.");
+            SubmitName("/a/folder", testFolder);
+            Check(picker.AddressbarPath == "/a/folder" && string.IsNullOrEmpty(openName.Text) &&
+                ReferenceEquals(picker.SelectedFilter, suppliedFilter) && !pickerResult.IsCompleted && openCommits == 0,
+                "Entering a folder by name navigates without submitting or changing file types.");
             pickerAddress.Focus();
             var pickerPath = picker.AddressbarPath;
             FailAddress(pickerAddress);

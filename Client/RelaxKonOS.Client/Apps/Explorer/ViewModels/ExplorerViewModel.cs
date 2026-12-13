@@ -295,7 +295,18 @@ public sealed partial class ExplorerViewModel : ObservableObject, IDisposable
 
     private int _visibleFolderCount;
     private bool _showPickerCounts;
-    partial void OnStatusTextChanged(LocalizedStatus value) => _showPickerCounts = false;
+    private bool _pickerLookupFailed;
+    partial void OnStatusTextChanged(LocalizedStatus value)
+    {
+        _showPickerCounts = false;
+        _pickerLookupFailed = false;
+    }
+
+    private void ReportPickerLookupFailure(LocalizedStatus problem)
+    {
+        StatusText = problem;
+        _pickerLookupFailed = true;
+    }
 
     private void ShowListingStatus(LocalizedStatus directoryStatus)
     {
@@ -480,18 +491,28 @@ public sealed partial class ExplorerViewModel : ObservableObject, IDisposable
             {
                 // A remote provider may finish after cancellation. Release the dialog for a new name immediately.
                 var entry = await _client.GetInfoAsync(path, cancellationToken).WaitAsync(cancellationToken);
-                if (cancellationToken.IsCancellationRequested) return;
-                if (entry is null || !IsSelectableFile(entry))
+                if (cancellationToken.IsCancellationRequested || !CanUsePickerListing) return;
+                if (entry is null)
                 {
-                    StatusText = LocalizedText.Ref("explorer.status.file_not_selectable");
+                    ReportPickerLookupFailure(LocalizedText.Ref("explorer.status.file_not_found"));
+                    return;
+                }
+                if (IsFolder(entry))
+                {
+                    await NavigateToAsync(entry.Path);
+                    return;
+                }
+                if (!IsSelectableFile(entry))
+                {
+                    ReportPickerLookupFailure(LocalizedText.Ref("explorer.status.file_type_mismatch"));
                     return;
                 }
                 selected = [entry.Path];
             }
             catch (Exception ex)
             {
-                if (cancellationToken.IsCancellationRequested) return;
-                StatusText = LocalizedText.Ref("explorer.status.file_select_failed", ex.Message);
+                if (cancellationToken.IsCancellationRequested || !CanUsePickerListing) return;
+                ReportPickerLookupFailure(LocalizedText.Ref("explorer.status.file_select_failed", ex.Message));
                 return;
             }
         }

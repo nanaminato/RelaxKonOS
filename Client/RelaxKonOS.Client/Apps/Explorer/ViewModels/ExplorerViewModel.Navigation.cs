@@ -225,6 +225,7 @@ public sealed partial class ExplorerViewModel
     partial void OnPickerEntryNameChanged(string value)
     {
         OnPropertyChanged(nameof(ShowInvalidSaveName));
+        if (_pickerLookupFailed && HasPickerListing) ShowPickerCounts();
         if (_isUpdatingPickerText) return;
         ConfirmPickerCommand.Cancel();
         SelectedEntries.Clear();
