@@ -248,6 +248,54 @@ class ApplicationCatalogTest {
         org.junit.Assert.assertTrue(before(exact, prefix) && before(prefix, contains) && before(contains, description))
     }
 
+    @OptIn(ExperimentalTestApi::class)
+    @Test fun keyboardReturnFindsTheLaunchedAppByIdOrReturnsToSearch() {
+        lateinit var mode: InputModeManager
+        var visible by mutableStateOf(true)
+        var order by mutableStateOf((1..30).toList())
+        var launches = 0
+        rule.setContent {
+            mode = LocalInputModeManager.current
+            val desktop = rememberDesktopState("login")
+            RelaxKonOSTheme(ColorMode.Dark, false) {
+                if (visible) desktop.SaveableStateProvider("catalog") {
+                    ApplicationCatalog(order.map { id ->
+                        CatalogApplication("$id", "Tool $id", "", DesktopIcons.navFiles) {
+                            check(id == 25)
+                            launches++
+                            visible = false
+                        }
+                    }, Modifier.requiredSize(260.dp, 320.dp))
+                }
+            }
+        }
+        val search = rule.onNode(hasSetTextAction())
+        search.performTextInput("Tool")
+        rule.runOnIdle { mode.requestInputMode(InputMode.Keyboard) }
+        val tile = rule.onNode(hasText("Tool 25") and !hasSetTextAction())
+        tile.performScrollTo().performSemanticsAction(SemanticsActions.RequestFocus)
+        tile.assertIsFocused().performKeyInput { pressKey(Key.Enter) }
+        search.assertDoesNotExist()
+        rule.runOnIdle { order = order.reversed(); visible = true }
+        tile.assertIsFocused().assertIsDisplayed()
+        search.assertTextContains("Tool")
+        tile.performKeyInput { pressKey(Key.Enter) }
+        search.assertDoesNotExist()
+        rule.runOnIdle { order = order - 25; visible = true }
+        search.assertIsFocused().assertTextContains("Tool")
+        rule.runOnIdle { order = order + 25 }
+        search.performTextInput("Tool 25")
+        search.assertTextContains("Tool 25")
+        search.performKeyInput { pressKey(Key.DirectionDown) }
+        tile.assertIsFocused().performKeyInput { pressKey(Key.Enter) }
+        search.assertDoesNotExist()
+        rule.runOnIdle { order = order - 25; visible = true }
+        rule.onNodeWithText(InstrumentationRegistry.getInstrumentation().targetContext.getString(R.string.manage_search_empty)).assertIsDisplayed()
+        search.assertIsFocused().performTextInput("Tool 1")
+        search.assertTextContains("Tool 1")
+        rule.runOnIdle { assertEquals(3, launches) }
+    }
+
     @Test fun navigationRestoresBothScrollPositionsOnlyWithinTheSameLogin() {
         val navigator = MobileNavigator(Routes.MANAGE)
         var login by mutableStateOf("first-login")

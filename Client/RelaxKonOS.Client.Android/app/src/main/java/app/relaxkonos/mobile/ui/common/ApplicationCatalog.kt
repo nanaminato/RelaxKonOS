@@ -9,6 +9,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.TextRange
@@ -79,6 +81,8 @@ internal fun ApplicationCatalog(applications: List<CatalogApplication>, modifier
         )
         return
     }
+    val returnTarget = rememberSaveable { mutableStateOf<String?>(null) }
+    val inputMode = LocalInputModeManager.current
     val focus = LocalFocusManager.current
     BackHandler(enabled = query.isNotEmpty()) {
         keyboard?.hide()
@@ -140,6 +144,10 @@ internal fun ApplicationCatalog(applications: List<CatalogApplication>, modifier
             )
             val body = if (short) Modifier else Modifier.weight(1f).verticalScroll(scroll)
             if (matches.isEmpty()) {
+                LaunchedEffect(Unit) {
+                    if (returnTarget.value != null && inputMode.inputMode == InputMode.Keyboard) focusSearch()
+                    returnTarget.value = null
+                }
                 EmptyState(stringResource(R.string.manage_search_empty), body, icon = DesktopIcons.search)
             } else {
                 val grid = body.onPreviewKeyEvent { event ->
@@ -155,7 +163,10 @@ internal fun ApplicationCatalog(applications: List<CatalogApplication>, modifier
                     if (short) scope.launch { scroll.scrollTo(0) }
                     true
                 }
-                ApplicationTiles(matches, grid, firstResult = results, scroll = scroll) { id, focused ->
+                ApplicationTiles(
+                    matches, grid, firstResult = results, scroll = scroll,
+                    returnTarget = returnTarget, onMissingReturn = ::focusSearch,
+                ) { id, focused ->
                     if (focused) focusedId = id else if (focusedId == id) focusedId = null
                 }
             }
@@ -171,14 +182,26 @@ internal fun ApplicationTiles(
     modifier: Modifier = Modifier,
     firstResult: FocusRequester? = null,
     scroll: ScrollState? = null,
+    returnTarget: MutableState<String?> = rememberSaveable { mutableStateOf(null) },
+    onMissingReturn: (() -> Unit)? = null,
     onTileFocus: ((String, Boolean) -> Unit)? = null,
 ) {
+    val inputMode = LocalInputModeManager.current
+    var returnId by returnTarget
     val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
     BoxWithConstraints(modifier.fillMaxWidth()) {
         val columns = (maxWidth.value / (78 * fontScale)).toInt().coerceIn(1, 8)
         val rowCount = (applications.size + columns - 1) / columns
         val targets = remember(applications.size, firstResult) {
             List(applications.size) { if (it == 0 && firstResult != null) firstResult else FocusRequester() }
+        }
+        // Consume the saved target only when the grid re-enters the composition.
+        LaunchedEffect(Unit) {
+            val id = returnId ?: return@LaunchedEffect
+            returnId = null
+            if (inputMode.inputMode != InputMode.Keyboard) return@LaunchedEffect
+            val index = applications.indexOfFirst { it.id == id }
+            if (index >= 0) targets[index].requestFocus() else onMissingReturn?.invoke()
         }
         val heights = remember(rowCount, columns) { IntArray(rowCount) }
         val gap = with(LocalDensity.current) { Spacing.md.roundToPx() }
@@ -229,7 +252,10 @@ internal fun ApplicationTiles(
                             }
                             .then(if (focused) Modifier.border(2.dp, MaterialTheme.colorScheme.primary,
                                 MaterialTheme.shapes.medium) else Modifier)
-                            .clickable(role = Role.Button, onClick = app.open)
+                            .clickable(role = Role.Button) {
+                                returnId = app.id.takeIf { focused && inputMode.inputMode == InputMode.Keyboard }
+                                app.open()
+                            }
                             .semantics(mergeDescendants = true) {
                                 this[SemanticsProperties.ContentDescription] = listOf(app.title, app.description)
                                     .filter { it.isNotBlank() }.distinct()
