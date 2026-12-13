@@ -646,23 +646,30 @@ public sealed partial class TaskManagerViewModel : ObservableObject, IAsyncDispo
         return rows.OrderBy(row => row, comparer).ThenBy(row => row.Process.Id);
     }
 
-    private static bool Matches(ProcessInfoDto process, string filter) => string.IsNullOrWhiteSpace(filter)
-        || process.Name.Contains(filter, StringComparison.OrdinalIgnoreCase)
-        || process.Id.ToString().Contains(filter, StringComparison.OrdinalIgnoreCase)
-        || (process.UserName?.Contains(filter, StringComparison.OrdinalIgnoreCase) ?? false);
+    private static bool Matches(ProcessInfoDto process, string[] terms)
+    {
+        string? pid = null;
+        foreach (var term in terms)
+        {
+            if (process.Name.Contains(term, StringComparison.OrdinalIgnoreCase) ||
+                process.UserName?.Contains(term, StringComparison.OrdinalIgnoreCase) == true ||
+                (pid ??= process.Id.ToString()).Contains(term, StringComparison.Ordinal)) continue;
+            return false;
+        }
+        return true;
+    }
 
     internal ProcessTreeItemViewModel? VisibleMatch(int direction)
     {
-        var filter = ProcessFilter.Trim();
-        if (direction == 0) return FilteredProcesses.FirstOrDefault(row => Matches(row.Process, filter));
-        if (filter.Length == 0) return null;
+        if (direction == 0) return FilteredProcesses.FirstOrDefault(row => row.IsFilterMatch);
+        if (string.IsNullOrWhiteSpace(ProcessFilter)) return null;
         var count = FilteredProcesses.Count;
         var current = SelectedProcess is null ? -1 : FilteredProcesses.IndexOf(SelectedProcess);
         if (current < 0 && direction < 0) current = count;
         for (var step = 1; step <= count; step++)
         {
             var row = FilteredProcesses[(current + step * direction + count) % count];
-            if (Matches(row.Process, filter)) return row;
+            if (row.IsFilterMatch) return row;
         }
         return null;
     }
@@ -729,15 +736,18 @@ public sealed partial class TaskManagerViewModel : ObservableObject, IAsyncDispo
                 children[id].Add(row);
                 parentIds[row.Process.Id] = id;
             }
-            var filter = ProcessFilter.Trim();
-            ProcessTotalCount = rows.Count(row => Matches(row.Process, filter));
+            var terms = ProcessFilter.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+            var filter = string.Join(' ', terms);
+            foreach (var row in rows)
+                row.IsFilterMatch = Matches(row.Process, terms);
+            ProcessTotalCount = rows.Count(row => row.IsFilterMatch);
             HasNoMatches = rows.Count > 0 && ProcessTotalCount == 0 && filter.Length > 0;
 
             var included = new HashSet<int>();
             if (string.IsNullOrWhiteSpace(filter)) included.UnionWith(byId.Keys);
             else
             {
-                foreach (var row in rows.Where(row => Matches(row.Process, filter)))
+                foreach (var row in rows.Where(row => row.IsFilterMatch))
                 {
                     var id = row.Process.Id;
                     while (included.Add(id) && parentIds.TryGetValue(id, out var parentId)) id = parentId;
@@ -774,7 +784,7 @@ public sealed partial class TaskManagerViewModel : ObservableObject, IAsyncDispo
             foreach (var row in SortProcessRows(rows))
                 if (!reachable.Contains(row.Process.Id)) { MarkSubtree(row); AddVisible(row, 0); }
             UpdateVisibleRows(visible);
-            HasMultipleProcessMatches = filter.Length > 0 && visible.Where(row => Matches(row.Process, filter)).Skip(1).Any();
+            HasMultipleProcessMatches = filter.Length > 0 && visible.Where(row => row.IsFilterMatch).Skip(1).Any();
             SelectedProcess = selectedKey is { } identity
                 ? FilteredProcesses.FirstOrDefault(row => row.Process.Id == identity.Id && row.Process.StartTime == identity.StartTime)
                 : null;

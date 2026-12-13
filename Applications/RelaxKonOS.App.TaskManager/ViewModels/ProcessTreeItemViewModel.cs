@@ -19,6 +19,7 @@ public sealed partial class ProcessTreeItemViewModel(ProcessInfoDto process) : O
     public Thickness Indent => new(Depth * 18, 0, 0, 0);
     [ObservableProperty] private int _groupProcessCount = 1;
     public string DisplayName => GroupProcessCount > 1 ? $"{Process.Name} ({GroupProcessCount})" : Process.Name;
+    internal bool IsFilterMatch { get; set; }
     private string _filter = string.Empty;
     private bool _expandedBeforeFilter;
 

@@ -185,7 +185,16 @@ internal static class TaskManagerSortingChecks
         vm.ProcessFilter = "";
         Check(parent.IsExpanded && vm.FilteredProcesses.Count == 5, "Search collapse does not change the original expanded group.");
         host.Width = 480;
-        vm.ProcessFilter = "40";
+        vm.ProcessFilter = "  ALIce　40  beTa ";
+        Pump();
+        Check(vm.ProcessTotalCount == 2 && vm.HasMultipleProcessMatches &&
+            vm.FilteredProcesses.Select(row => row.Process.Id).SequenceEqual(new[] { 20, 404, 405 }),
+            "All terms match the same process across owner, PID and name. The contextual parent is not counted.");
+        vm.ProcessFilter = "alice 40 gamma";
+        Pump();
+        Check(vm.HasNoMatches && vm.ProcessTotalCount == 0 && vm.FilteredProcesses.Count == 0,
+            "Terms from different processes must not combine into a match.");
+        vm.ProcessFilter = "  ALIce　40  beTa ";
         vm.SelectedProcess = null;
         view.FocusProcessFilter();
         Pump();
@@ -217,6 +226,8 @@ internal static class TaskManagerSortingChecks
         host.MouseUp(nextPoint, MouseButton.Left);
         Pump();
         Check(vm.SelectedProcess == vm.FilteredProcesses[1], "Next wraps without selecting a contextual parent.");
+        vm.ProcessFilter = "40";
+        Pump();
         Check(previousMatch.Focus(), "Keyboard focus can reach the previous match command.");
         processes.RemoveAt(processes.Count - 1);
         vm.SortProcesses("Id");
