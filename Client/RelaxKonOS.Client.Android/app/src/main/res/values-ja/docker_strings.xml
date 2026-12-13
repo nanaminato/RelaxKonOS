@@ -135,6 +135,10 @@
     <string name="docker_service_logs">ログ</string>
     <string name="docker_stack_cancel_requested">キャンセルを要求しました。</string>
     <string name="docker_stack_name">スタック名</string>
+    <string name="docker_stack_details_failed">プロジェクトの詳細を取得できませんでした。</string>
+    <string name="docker_stack_services_failed">サービスを取得できませんでした。</string>
+    <string name="docker_stack_operations_failed">最近の操作を取得できませんでした。</string>
+    <string name="docker_stack_no_services">プロジェクトのサービスはありません</string>
     <string name="docker_stack_no_operations">このプロジェクトに記録された操作はありません。</string>
     <string name="docker_stack_operation_cancelled">%1$s の操作はキャンセルされました。</string>
     <string name="docker_stack_operation_failed">%1$s の操作は失敗しました。</string>

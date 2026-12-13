@@ -135,6 +135,10 @@
     <string name="docker_service_logs">Logs</string>
     <string name="docker_stack_cancel_requested">Cancellation requested.</string>
     <string name="docker_stack_name">Stack name</string>
+    <string name="docker_stack_details_failed">Could not load project details.</string>
+    <string name="docker_stack_services_failed">Could not load services.</string>
+    <string name="docker_stack_operations_failed">Could not load recent operations.</string>
+    <string name="docker_stack_no_services">No project services</string>
     <string name="docker_stack_no_operations">This project has no recorded operations.</string>
     <string name="docker_stack_operation_cancelled">The operation on %1$s was cancelled.</string>
     <string name="docker_stack_operation_failed">The operation on %1$s failed.</string>

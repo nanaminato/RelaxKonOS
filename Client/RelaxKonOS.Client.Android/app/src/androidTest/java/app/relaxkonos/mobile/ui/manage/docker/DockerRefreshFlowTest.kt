@@ -30,6 +30,9 @@ class DockerRefreshFlowTest {
     private var fail = false
     private var cancel = false
     private var reads = 0
+    private var detailReads = 0
+    private var failHistory = false
+    private var failServices = false
     private var previewAttempts = 0
     private var cancelPreview = false
     private var failPreview = false
@@ -88,9 +91,13 @@ class DockerRefreshFlowTest {
             override suspend fun dockerNetworks(serverUrl: String, accessToken: String) = ApiResult.Success(emptyList<DockerNetwork>())
             override suspend fun dockerVolumes(serverUrl: String, accessToken: String) = ApiResult.Success(emptyList<DockerVolume>())
             override suspend fun dockerStacks(serverUrl: String, accessToken: String) = ApiResult.Success(listOf(DockerStack("review-stack", "running", "", "")))
-            override suspend fun dockerStackServices(serverUrl: String, accessToken: String, name: String) = ApiResult.Success(emptyList<DockerStackService>())
-            override suspend fun dockerStackOperations(serverUrl: String, accessToken: String, name: String, limit: Int) =
-                ApiResult.Success(if (observeOperation.get()) listOf(runningOperation()) else emptyList<DockerStackOperation>())
+            override suspend fun dockerStackServices(serverUrl: String, accessToken: String, name: String): ApiResult<List<DockerStackService>> =
+                if (failServices) ApiResult.Transport(null) else ApiResult.Success(emptyList())
+            override suspend fun dockerStackOperations(serverUrl: String, accessToken: String, name: String, limit: Int): ApiResult<List<DockerStackOperation>> {
+                detailReads++
+                if (failHistory) return ApiResult.Transport(null)
+                return ApiResult.Success(if (observeOperation.get()) listOf(runningOperation()) else emptyList())
+            }
             override suspend fun dockerStackOperation(serverUrl: String, accessToken: String, operationId: String): ApiResult<DockerStackOperation> {
                 assertEquals(runningOperation().operationId, operationId)
                 if (operationReads.incrementAndGet() == 1) { operationBlocked.set(true); awaitCancellation() }
@@ -147,6 +154,38 @@ class DockerRefreshFlowTest {
         rule.runOnIdle { assertNull(model.state.preview); assertNotNull(model.state.message); assertEquals(0, deployments) }
     }
     @Test fun cancelledPreviewKeepsDraftAndRestoresEditorActions() = verifyPreviewRecovery(true)
+    @Test fun retryProjectHistoryPreservesSuccessfulServicesAndDoesNotDeploy() {
+        failHistory = true
+        show()
+        rule.onNodeWithText("review-stack").performClick()
+        rule.waitUntil(5_000) { model.state.operations is ApiResult.Transport }
+        rule.onNodeWithText(text(R.string.docker_stack_no_services)).assertExists()
+        rule.onNodeWithText(text(R.string.docker_stack_operations_failed)).assertExists()
+        rule.onNodeWithText(text(R.string.docker_stack_no_operations)).assertDoesNotExist()
+        rule.runOnIdle { failHistory = false }
+        rule.onNodeWithText(text(R.string.common_retry)).performScrollTo().performClick()
+        rule.waitUntil(5_000) { model.state.operations is ApiResult.Success }
+        rule.onNodeWithText(text(R.string.docker_stack_no_operations)).performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText(text(R.string.docker_stack_operations_failed)).assertDoesNotExist()
+        rule.runOnIdle { check(detailReads == 2 && deployments == 0 && reads == 1) }
+    }
+    @Test fun oneRetryRestoresHistoryEvenWhenServicesRemainUnavailable() {
+        failHistory = true
+        failServices = true
+        show()
+        rule.onNodeWithText("review-stack").performClick()
+        rule.waitUntil(5_000) { model.state.operations is ApiResult.Transport }
+        rule.onNodeWithText(text(R.string.docker_stack_details_failed)).assertExists()
+        rule.onNodeWithText(text(R.string.docker_stack_no_services)).assertDoesNotExist()
+        rule.onNodeWithText(text(R.string.docker_stack_no_operations)).assertDoesNotExist()
+        rule.runOnIdle { failHistory = false }
+        rule.onNodeWithText(text(R.string.common_retry)).performScrollTo().performClick()
+        rule.waitUntil(5_000) { model.state.operations is ApiResult.Success }
+        rule.onNodeWithText(text(R.string.docker_stack_details_failed)).assertDoesNotExist()
+        rule.onNodeWithText(text(R.string.docker_stack_services_failed)).assertExists()
+        rule.onNodeWithText(text(R.string.docker_stack_no_operations)).performScrollTo().assertIsDisplayed()
+        rule.runOnIdle { check(detailReads == 2 && deployments == 0 && reads == 1) }
+    }
     @Test fun backgroundStopsPollingAndResumeReadsOriginalOperation() {
         observeOperation.set(true); show()
         rule.onNodeWithText("review-stack").performClick()

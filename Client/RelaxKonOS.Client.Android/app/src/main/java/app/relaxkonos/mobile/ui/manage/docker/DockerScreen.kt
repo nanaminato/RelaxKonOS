@@ -236,25 +236,41 @@ private const val DEFAULT_COMPOSE = "services:\n  app:\n    image: nginx:alpine\
         ListRow(stack.name, subtitle = stack.status, leading = { DesktopIcon(R.drawable.ic_app_docker, size = 22.dp) }, onClick = { viewModel.selectStack(stack) },
             trailing = { Row { TextButton(onClick = { viewModel.stackAction(stack, "restart", confirmed = false) }, enabled = viewModel.canSubmit) { Text(stringResource(R.string.docker_restart)) }; TextButton(onClick = { onDelete(stack) }, enabled = viewModel.canSubmit) { ActionLabel(R.string.common_delete) } } })
         if (state.selectedStack?.name == stack.name) {
-            StackServices(state.services, state.logs, viewModel::loadLogs)
-            StackOperations(state.operations, state.diagnostics, viewModel, stack, onCancel)
+            val services = state.services
+            val operations = state.operations
+            val failed = when {
+                services == null || operations == null -> null
+                services !is ApiResult.Success && operations !is ApiResult.Success -> R.string.docker_stack_details_failed
+                services !is ApiResult.Success -> R.string.docker_stack_services_failed
+                operations !is ApiResult.Success -> R.string.docker_stack_operations_failed
+                else -> null
+            }
+            if (failed != null) {
+                Text(stringResource(failed), color = MaterialTheme.colorScheme.error)
+                TextButton(enabled = !state.busy && !state.loading, onClick = { viewModel.selectStack(stack) }) {
+                    Text(stringResource(R.string.common_retry))
+                }
+            }
+            if (services == null && operations == null) {
+                ActivityIndicator(stringResource(R.string.common_loading))
+            } else {
+                if (services is ApiResult.Success) StackServices(services.value, state.logs, viewModel::loadLogs)
+                if (operations is ApiResult.Success) StackOperations(operations.value, state.diagnostics, viewModel, stack, onCancel)
+            }
         }
     }; null -> ActivityIndicator(stringResource(R.string.common_loading)); else -> Text(stringResource(R.string.docker_list_failed)) }
 }
 
-@Composable private fun StackServices(services: ApiResult<List<DockerStackService>>?, logs: Pair<String, DockerLogs>?, onLogs: (String) -> Unit) {
-    when (services) {
-        is ApiResult.Success -> services.value.forEach { service ->
-            ListRow(service.service, subtitle = "${service.state} · ${service.container}",
-                trailing = { TextButton(onClick = { onLogs(service.container) }) { Text(stringResource(R.string.docker_service_logs)) } })
-            logs?.takeIf { it.first == service.container }?.let { (_, value) ->
-                Text(value.lines.joinToString("\n"), style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.fillMaxWidth().padding(start = Spacing.md))
-                if (value.truncated) Text(stringResource(R.string.docker_logs_truncated), style = MaterialTheme.typography.bodySmall)
-            }
+@Composable private fun StackServices(services: List<DockerStackService>, logs: Pair<String, DockerLogs>?, onLogs: (String) -> Unit) {
+    if (services.isEmpty()) Text(stringResource(R.string.docker_stack_no_services), style = MaterialTheme.typography.bodySmall)
+    else services.forEach { service ->
+        ListRow(service.service, subtitle = "${service.state} · ${service.container}",
+            trailing = { TextButton(onClick = { onLogs(service.container) }) { Text(stringResource(R.string.docker_service_logs)) } })
+        logs?.takeIf { it.first == service.container }?.let { (_, value) ->
+            Text(value.lines.joinToString("\n"), style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.fillMaxWidth().padding(start = Spacing.md))
+            if (value.truncated) Text(stringResource(R.string.docker_logs_truncated), style = MaterialTheme.typography.bodySmall)
         }
-        null -> ActivityIndicator(stringResource(R.string.common_loading))
-        else -> Text(stringResource(R.string.docker_list_failed))
     }
 }
 
@@ -264,37 +280,33 @@ private const val DEFAULT_COMPOSE = "services:\n  app:\n    image: nginx:alpine\
  * path) or stop the project. Nothing here claims a rollback.
  */
 @Composable private fun StackOperations(
-    operations: ApiResult<List<DockerStackOperation>>?, diagnostics: DockerStackOperationDiagnostics?,
+    operations: List<DockerStackOperation>, diagnostics: DockerStackOperationDiagnostics?,
     viewModel: DockerViewModel, stack: DockerStack, onCancel: (String) -> Unit,
 ) = Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
     Text(stringResource(R.string.docker_stack_operations), style = MaterialTheme.typography.labelLarge)
-    when (operations) {
-        is ApiResult.Success -> if (operations.value.isEmpty()) Text(stringResource(R.string.docker_stack_no_operations), style = MaterialTheme.typography.bodySmall)
-        else operations.value.forEach { operation ->
-            ListRow(
-                "${operationKind(operation.kind)} · ${operationState(operation.state)}",
-                subtitle = operation.problemCode,
-                // While running, the stage says where it is. Once it needs attention, the recovery code
-                // says what the server could not do — which is what decides between retrying and
-                // stopping the project.
-                supporting = if (operation.state.active) operation.stage else operation.recoveryProblemCode,
-                trailing = {
-                    Row {
-                        if (operation.state.active && operation.cancellable) TextButton(onClick = { onCancel(operation.operationId) }) { Text(stringResource(R.string.docker_cancel)) }
-                        if (operation.state.needsAttention) {
-                            TextButton(onClick = { viewModel.stackAction(stack, "stop", confirmed = false) }) { Text(stringResource(R.string.docker_stop)) }
-                        }
+    if (operations.isEmpty()) Text(stringResource(R.string.docker_stack_no_operations), style = MaterialTheme.typography.bodySmall)
+    else operations.forEach { operation ->
+        ListRow(
+            "${operationKind(operation.kind)} · ${operationState(operation.state)}",
+            subtitle = operation.problemCode,
+            // While running, the stage says where it is. Once it needs attention, the recovery code
+            // says what the server could not do — which is what decides between retrying and
+            // stopping the project.
+            supporting = if (operation.state.active) operation.stage else operation.recoveryProblemCode,
+            trailing = {
+                Row {
+                    if (operation.state.active && operation.cancellable) TextButton(onClick = { onCancel(operation.operationId) }) { Text(stringResource(R.string.docker_cancel)) }
+                    if (operation.state.needsAttention) {
+                        TextButton(onClick = { viewModel.stackAction(stack, "stop", confirmed = false) }) { Text(stringResource(R.string.docker_stop)) }
                     }
-                },
-            )
-            // The observed services are the outcome of the operation, not a prediction of it.
-            operation.services.forEach { observed ->
-                Text("· ${observed.service} · ${observed.state}", style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.fillMaxWidth().padding(start = Spacing.md))
-            }
+                }
+            },
+        )
+        // The observed services are the outcome of the operation, not a prediction of it.
+        operation.services.forEach { observed ->
+            Text("· ${observed.service} · ${observed.state}", style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.fillMaxWidth().padding(start = Spacing.md))
         }
-        null -> ActivityIndicator(stringResource(R.string.common_loading))
-        else -> Text(stringResource(R.string.docker_list_failed))
     }
     if (diagnostics != null && diagnostics.lines.isNotEmpty()) {
         Text(diagnostics.lines.joinToString("\n"), style = MaterialTheme.typography.bodySmall,
