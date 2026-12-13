@@ -36,6 +36,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Job
 import app.relaxkonos.mobile.data.PendingDockerCompose
+
+data class StackDiagnostics(
+    val projectName: String,
+    val operationId: String,
+    val output: DockerStackOperationDiagnostics,
+)
+
 data class DockerScreenState(
     val owner: SessionState.Active? = null,
     val loading: Boolean = false,
@@ -50,7 +57,7 @@ data class DockerScreenState(
     val services: ApiResult<List<DockerStackService>>? = null,
     val operations: ApiResult<List<DockerStackOperation>>? = null,
     /** Bounded output of the step behind the most recent operation outcome. */
-    val diagnostics: DockerStackOperationDiagnostics? = null,
+    val diagnostics: StackDiagnostics? = null,
     val logs: Pair<String, DockerLogs>? = null,
     val volume: Pair<String, DockerVolumeDetails>? = null,
     /** What the server's Compose parser resolved for the current draft. Null until a preview runs. */
@@ -415,7 +422,9 @@ class DockerViewModel(private val session: AuthSession, private val repository: 
             if (!valid()) return@launch
             val diagnostics = (repository.stackOperationDiagnostics(owner, current.operationId) as? ApiResult.Success)?.value
             if (!valid()) return@launch
-            state = state.copy(diagnostics = diagnostics, message = operationMessage(current),
+            state = state.copy(
+                diagnostics = diagnostics?.let { StackDiagnostics(current.projectName, current.operationId, it) },
+                message = operationMessage(current),
                 recoveredOperation = if (state.recoveredOperation?.operationId == current.operationId) current else state.recoveredOperation)
             if (state.selectedStack?.name == current.projectName) {
                 val services = repository.services(owner, current.projectName)

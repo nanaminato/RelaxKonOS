@@ -57,7 +57,6 @@ import app.relaxkonos.mobile.core.net.ApiResult
 import app.relaxkonos.mobile.core.net.DockerLogs
 import app.relaxkonos.mobile.core.net.DockerStack
 import app.relaxkonos.mobile.core.net.DockerStackOperation
-import app.relaxkonos.mobile.core.net.DockerStackOperationDiagnostics
 import app.relaxkonos.mobile.core.net.DockerStackOperationKind
 import app.relaxkonos.mobile.core.net.DockerStackOperationState
 import app.relaxkonos.mobile.core.net.DockerStackPreview
@@ -290,7 +289,7 @@ private const val DEFAULT_COMPOSE = "services:\n  app:\n    image: nginx:alpine\
  * path) or stop the project. Nothing here claims a rollback.
  */
 @Composable private fun StackOperations(
-    operations: List<DockerStackOperation>, diagnostics: DockerStackOperationDiagnostics?,
+    operations: List<DockerStackOperation>, diagnostics: StackDiagnostics?,
     viewModel: DockerViewModel, stack: DockerStack, onCancel: (String) -> Unit,
 ) = Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
     Text(stringResource(R.string.docker_stack_operations), style = MaterialTheme.typography.labelLarge)
@@ -302,6 +301,9 @@ private const val DEFAULT_COMPOSE = "services:\n  app:\n    image: nginx:alpine\
     }
     if (operations.isEmpty()) Text(stringResource(R.string.docker_stack_no_operations), style = MaterialTheme.typography.bodySmall)
     else operations.forEach { operation ->
+        val output = diagnostics?.takeIf {
+            it.projectName == stack.name && it.operationId == operation.operationId
+        }?.output?.takeIf { it.lines.isNotEmpty() || it.truncated }
         val expanded = expandedId == operation.operationId
         val timestamp = remember(operation.createdAt, formatter) {
             runCatching { formatter.format(Instant.parse(operation.createdAt)) }.getOrNull()
@@ -309,7 +311,8 @@ private const val DEFAULT_COMPOSE = "services:\n  app:\n    image: nginx:alpine\
         val shortId = operation.operationId.take(8)
         ListRow(
             "${operationKind(operation.kind)} · ${operationState(operation.state)}",
-            subtitle = listOfNotNull(timestamp, shortId).joinToString(" · "),
+            subtitle = listOfNotNull(timestamp, shortId, output?.let { stringResource(R.string.docker_service_logs) })
+                .joinToString(" · "),
             selected = expanded,
             onClick = { expandedId = if (expanded) null else operation.operationId },
             // While running, the stage says where it is. Once it needs attention, the recovery code
@@ -334,19 +337,20 @@ private const val DEFAULT_COMPOSE = "services:\n  app:\n    image: nginx:alpine\
             SelectionContainer {
                 Text(operation.operationId, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.fillMaxWidth())
             }
+            if (output != null) {
+                if (output.lines.isNotEmpty()) Text(
+                    output.lines.joinToString("\n"),
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.fillMaxWidth().padding(start = Spacing.md),
+                )
+                if (output.truncated) Text(stringResource(R.string.docker_logs_truncated), style = MaterialTheme.typography.bodySmall)
+            }
         }
         // The observed services are the outcome of the operation, not a prediction of it.
         operation.services.forEach { observed ->
             Text("· ${observed.service} · ${observed.state}", style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.fillMaxWidth().padding(start = Spacing.md))
         }
-    }
-    if (diagnostics != null && diagnostics.lines.isNotEmpty()) {
-        Text(diagnostics.lines.joinToString("\n"), style = MaterialTheme.typography.bodySmall,
-            modifier = Modifier.fillMaxWidth().padding(start = Spacing.md))
-        // Truncation is stated rather than hidden: a cut-off command output that looks complete is
-        // how an operator concludes the wrong cause.
-        if (diagnostics.truncated) Text(stringResource(R.string.docker_logs_truncated), style = MaterialTheme.typography.bodySmall)
     }
 }
 

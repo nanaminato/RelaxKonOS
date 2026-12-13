@@ -32,6 +32,7 @@ class DockerRefreshFlowTest {
     private var reads = 0
     private var detailReads = 0
     private var failHistory = false
+    private var diagnosticOutput = DockerStackOperationDiagnostics(emptyList(), false)
     private var completedHistory = emptyList<DockerStackOperation>()
     private var failServices = false
     private var previewAttempts = 0
@@ -44,6 +45,7 @@ class DockerRefreshFlowTest {
     private val observeOperation = AtomicBoolean()
     private val operationReads = AtomicInteger()
     private val operationBlocked = AtomicBoolean()
+    private var suspendFirstRead = false
     private fun runningOperation() = DockerStackOperation("22222222-2222-2222-2222-222222222222", "review-stack", DockerStackOperationKind.DEPLOY,
         DockerStackOperationState.RUNNING, "running", null, null, "2026-10-15T00:00:00Z", true, emptyList())
     private var submittedKey: String? = null
@@ -101,12 +103,12 @@ class DockerRefreshFlowTest {
             }
             override suspend fun dockerStackOperation(serverUrl: String, accessToken: String, operationId: String): ApiResult<DockerStackOperation> {
                 assertEquals(runningOperation().operationId, operationId)
-                if (operationReads.incrementAndGet() == 1) { operationBlocked.set(true); awaitCancellation() }
+                if (operationReads.incrementAndGet() == 1 && suspendFirstRead) { operationBlocked.set(true); awaitCancellation() }
                 observeOperation.set(false)
                 return ApiResult.Success(runningOperation().copy(state = DockerStackOperationState.SUCCEEDED))
             }
             override suspend fun dockerStackOperationDiagnostics(serverUrl: String, accessToken: String, operationId: String) =
-                ApiResult.Success(DockerStackOperationDiagnostics(emptyList(), false))
+                ApiResult.Success(diagnosticOutput)
         }
         val session = AuthSession(gateway)
         runBlocking { session.login(ServerConnectionIdentityRules.direct("https://docker-review.invalid"), "review", "test".toCharArray()) {} }
@@ -207,7 +209,33 @@ class DockerRefreshFlowTest {
         rule.onNodeWithText(second.operationId).assertDoesNotExist()
         rule.runOnIdle { check(detailReads == 1 && deployments == 0 && operationReads.get() == 0) }
     }
+    @Test fun onlyTrackedReceiptShowsItsTruncatedDiagnostics() {
+        val tracked = runningOperation().copy(state = DockerStackOperationState.SUCCEEDED, cancellable = false)
+        val other = tracked.copy(operationId = "44444444-4444-4444-4444-444444444444")
+        completedHistory = listOf(tracked, other)
+        diagnosticOutput = DockerStackOperationDiagnostics(listOf("tracked output"), true)
+        observeOperation.set(true)
+        show()
+        rule.onNodeWithText("review-stack").performClick()
+        rule.waitUntil(6_000) { model.state.diagnostics != null && detailReads == 2 && !model.state.loading }
+        fun toggle(record: DockerStackOperation) {
+            rule.onNode(hasText(record.operationId.take(8), substring = true) and hasClickAction())
+                .performScrollTo().performClick()
+        }
+        val output = rule.onNodeWithText("tracked output")
+        val truncated = rule.onNodeWithText(text(R.string.docker_logs_truncated))
+        output.assertDoesNotExist()
+        toggle(tracked)
+        output.performScrollTo().assertIsDisplayed()
+        truncated.performScrollTo().assertIsDisplayed()
+        toggle(other)
+        rule.onNodeWithText(other.operationId).performScrollTo().assertIsDisplayed()
+        output.assertDoesNotExist()
+        truncated.assertDoesNotExist()
+        rule.runOnIdle { check(deployments == 0 && operationReads.get() == 1) }
+    }
     @Test fun backgroundStopsPollingAndResumeReadsOriginalOperation() {
+        suspendFirstRead = true
         observeOperation.set(true); show()
         rule.onNodeWithText("review-stack").performClick()
         rule.waitUntil(6_000) { operationBlocked.get() }
