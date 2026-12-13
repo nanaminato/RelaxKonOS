@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using Microsoft.Extensions.DependencyInjection;
 using RelaxKonOS.Client.Services.Developer;
+using RelaxKonOS.Client.Services.AppPermissions;
 using RelaxKonOS.Client.Services.VirtualSystemDrive;
 using RelaxKonOS.Core.Applications;
 using RelaxKonOS.Core.VirtualSystemDrive;
@@ -32,11 +33,15 @@ internal static class PackageDiscoveryChecks
         Directory.CreateDirectory(Path.Combine(version, "lib"));
         var pointer = Path.Combine(root, id, "current.json");
         await drive.WriteJsonAtomicallyAsync(pointer, new ExternalCurrentVersion(1, id, "v1"));
-        var manifest = new DeveloperPackageManifest(id, "Discovery", "1.0.0", "lib/test.dll", typeof(RelaxKonOS.App.SshFiles.SshFilesApp).FullName!, PermissionModelVersion: 2);
+        const string read = AppPermissions.ServerFilesRead;
+        const string write = AppPermissions.ServerFilesWrite;
+        var manifest = new DeveloperPackageManifest(id, "Discovery", "1.0.0", "lib/test.dll", typeof(RelaxKonOS.App.SshFiles.SshFilesApp).FullName!,
+            RequestedPermissions: [read, write], PermissionModelVersion: 2);
         await drive.WriteJsonAtomicallyAsync(Path.Combine(version, "manifest.json"), manifest);
         var descriptor = new ApplicationDescriptor(ApplicationDescriptorValidator.CurrentSchemaVersion, id,
             ApplicationDescriptorKind.Package, manifest.DisplayName, manifest.Version,
-            new ApplicationDescriptorActivation(EntryAssembly: manifest.EntryAssembly, EntryType: manifest.EntryType));
+            new ApplicationDescriptorActivation(EntryAssembly: manifest.EntryAssembly, EntryType: manifest.EntryType),
+            RequestedPermissions: manifest.RequestedPermissions);
         var descriptorPath = Path.Combine(version, "app.relaxkonos.json");
         await drive.WriteJsonAtomicallyAsync(descriptorPath, descriptor);
         var missing = await scanner.ScanAsync(default);
@@ -78,6 +83,12 @@ internal static class PackageDiscoveryChecks
             "Complete observation did not rebuild a damaged index.");
         var owner = (IPackageCapabilityLifetime)registration!;
         var previous = owner.Capabilities;
+        var appId = new AppId(id);
+        var grantRoot = Path.Combine(parent, "discovery-grants");
+        var store = new JsonAppPermissionManager(apps, grantRoot);
+        store.SetGranted(appId, read, true);
+        store.AllowSession(appId, write, TimeSpan.FromHours(1));
+        Check(store.IsGranted(appId, read) && store.IsGranted(appId, write), "Fixture missing approval.");
         Check(!previous.IsCancellationRequested, "New registration blocked.");
         var rebuilt = File.ReadAllBytes(cache);
         File.Delete(cache);
@@ -94,6 +105,32 @@ internal static class PackageDiscoveryChecks
         Check((await manager.RefreshInstalledAsync()).Complete, "Unchanged package identity could not be observed again.");
         Check(previous.IsCancellationRequested && !owner.Capabilities.IsCancellationRequested,
             "A recovered registration must not revive an old context.");
+        Check(store.IsGranted(appId, read) && !store.IsGranted(appId, write), "Recovered context revived session approval.");
+        store.SetGranted(appId, write, false);
+        async Task CheckRestartAsync(bool expectedRead)
+        {
+            var fresh = new ApplicationManager(windows, services);
+            var decisions = new JsonAppPermissionManager(fresh, grantRoot);
+            var restarted = new DeveloperPackageManager(fresh, null!, windows, decisions, new RoappCatalogChecks.Diagnostics(), drive);
+            Check((await restarted.RefreshInstalledAsync()).Complete && fresh.IsRegistered(appId) && !decisions.StoreUnavailable,
+                "Restart did not discover the package or read the permission document.");
+            Check(decisions.IsGranted(appId, read) == expectedRead &&
+                decisions.GetUserDecision(appId, write) == RelaxKonOS.AppSDK.AppPermissionStatus.Denied,
+                "Unexpected grant continuity or lost explicit denial.");
+        }
+        await CheckRestartAsync(true);
+        var extra = Path.Combine(version, "lib", "extra.dll");
+        File.Copy(assemblyPath, extra);
+        await CheckRestartAsync(false);
+        File.Delete(extra);
+        var replacement = Path.Combine(root, id, "versions", "v2");
+        Directory.Move(version, replacement);
+        await drive.WriteJsonAtomicallyAsync(pointer, new ExternalCurrentVersion(1, id, "v2"));
+        await CheckRestartAsync(false);
+        Directory.Move(replacement, version);
+        await drive.WriteJsonAtomicallyAsync(pointer, new ExternalCurrentVersion(1, id, "v1"));
+        await CheckRestartAsync(true);
+        Console.WriteLine("PASS: Installation identity, dependency drift, durable denial and session revocation.");
         File.Move(pointer, pointer + ".held");
         await manager.LoadInstalledAsync();
         Check(File.Exists(pointer + ".held") && File.ReadAllBytes(cache).SequenceEqual(rebuilt) &&

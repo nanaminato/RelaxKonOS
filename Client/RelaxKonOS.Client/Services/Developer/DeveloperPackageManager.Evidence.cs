@@ -164,7 +164,12 @@ public sealed partial class DeveloperPackageManager
 
     private void CheckActivationEvidence(DeveloperAppRecord record, bool committed)
     {
-        if (record.Origin != PackageOrigin.OfficialDistribution) return;
+        if (record.Origin != PackageOrigin.OfficialDistribution)
+        {
+            if (record.LocalDigest != InstalledDigest(record, CancellationToken.None))
+                throw new VirtualSystemDriveException(PayloadMismatch);
+            return;
+        }
         if (committed)
         {
             var pointer = _drive.ReadJson<ExternalCurrentVersion>(CurrentPath(record.Id));
@@ -184,7 +189,8 @@ public sealed partial class DeveloperPackageManager
 
     private async Task<DeveloperAppRecord> VerifyInstalledAsync(DeveloperAppRecord record, CancellationToken ct)
     {
-        if (record.Origin != PackageOrigin.OfficialDistribution) return record;
+        if (record.Origin != PackageOrigin.OfficialDistribution)
+            return record with { LocalDigest = await Task.Run(() => InstalledDigest(record, ct), ct) };
         try
         {
             var digest = await ReadEvidenceAsync(record, ct);

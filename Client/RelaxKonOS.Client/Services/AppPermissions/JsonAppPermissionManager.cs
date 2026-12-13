@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using RelaxKonOS.AppSDK;
+using RelaxKonOS.Client.Services.Developer;
 using RelaxKonOS.Core.Applications;
 using RelaxKonOS.Runtime;
 using CoreAppPermissions = RelaxKonOS.Core.Applications.AppPermissions;
@@ -19,8 +20,8 @@ public sealed class JsonAppPermissionManager : IAppPermissionManager, IAppPermis
     private readonly string _path;
     private readonly bool _useEncryption;
     private readonly object _gate = new();
-    private readonly Dictionary<string, List<PermissionGrant>> _grants;
-    private readonly Dictionary<string, List<PermissionGrant>> _temporary = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, List<BoundGrant>> _grants;
+    private readonly Dictionary<string, List<BoundGrant>> _temporary = new(StringComparer.Ordinal);
     private readonly IAppPolicyProvider _policies;
     private readonly IPermissionEvaluator _evaluator;
 
@@ -89,10 +90,12 @@ public sealed class JsonAppPermissionManager : IAppPermissionManager, IAppPermis
         if (lifetime <= TimeSpan.Zero) throw new ArgumentOutOfRangeException(nameof(lifetime));
         lock (_gate)
         {
+            var subject = RequireSubject(appId);
             var retained = _temporary.TryGetValue(appId.Value, out var existing)
-                ? existing.Where(grant => grant.Capability != permissionId && grant.IsActive(DateTimeOffset.UtcNow)).ToList()
+                ? existing.Where(item => item.Decision.Capability != permissionId && item.Decision.IsActive(DateTimeOffset.UtcNow) && !item.Lifetime.IsCancellationRequested).ToList()
                 : [];
-            retained.Add(new PermissionGrant(appId, permissionId, PermissionScope.None, GrantSource.Temporary, DateTimeOffset.UtcNow.Add(lifetime)));
+            retained.Add(new BoundGrant(subject.Key, new PermissionGrant(appId, permissionId, PermissionScope.None,
+                GrantSource.Temporary, DateTimeOffset.UtcNow.Add(lifetime))) { Lifetime = subject.Lifetime });
             _temporary[appId.Value] = retained;
         }
     }
@@ -149,9 +152,15 @@ public sealed class JsonAppPermissionManager : IAppPermissionManager, IAppPermis
     public IReadOnlyList<PermissionGrant> Get(AppId appId, string capability)
     {
         lock (_gate)
+        {
+            if (CurrentSubject(appId) is not { } subject) return [];
             return (_grants.TryGetValue(appId.Value, out var values) ? values : [])
                 .Concat(_temporary.TryGetValue(appId.Value, out var temporary) ? temporary : [])
+                .Where(item => item.Decision.Source == GrantSource.ExplicitDeny ||
+                    item.Subject == subject.Key && !item.Lifetime.IsCancellationRequested)
+                .Select(item => item.Decision)
                 .Where(grant => grant.Capability == capability && grant.IsActive(DateTimeOffset.UtcNow)).ToArray();
+        }
     }
 
     public void Replace(AppId appId, string capability, IReadOnlyList<PermissionGrant> grants)
@@ -164,10 +173,11 @@ public sealed class JsonAppPermissionManager : IAppPermissionManager, IAppPermis
             throw new ArgumentException("Only durable user decisions can be persisted.", nameof(grants));
         lock (_gate)
         {
+            var subject = RequireSubject(appId);
             var retained = _grants.TryGetValue(appId.Value, out var existing)
-                ? existing.Where(grant => grant.Capability != capability).ToList()
+                ? existing.Where(item => item.Decision.Capability != capability).ToList()
                 : [];
-            retained.AddRange(grants);
+            retained.AddRange(grants.Select(grant => new BoundGrant(subject.Key, grant)));
             if (retained.Count == 0) _grants.Remove(appId.Value);
             else _grants[appId.Value] = retained;
             try { Save(_path, _grants, _useEncryption); }
@@ -178,9 +188,22 @@ public sealed class JsonAppPermissionManager : IAppPermissionManager, IAppPermis
                 throw;
             }
             if (_temporary.TryGetValue(appId.Value, out var temporary))
-                temporary.RemoveAll(grant => grant.Capability == capability);
+                temporary.RemoveAll(item => item.Decision.Capability == capability);
         }
     }
+
+    private readonly record struct Subject(string Key, CancellationToken Lifetime);
+
+    private Subject? CurrentSubject(AppId id)
+    {
+        if (_applications.IsBuiltIn(id)) return new Subject("host:" + id.Value, default);
+        if (_applications.Get(id) is not IPackageCapabilityLifetime package) return null;
+        var lifetime = package.Capabilities;
+        return lifetime.IsCancellationRequested ? null : new Subject(package.PermissionSubject, lifetime);
+    }
+
+    private Subject RequireSubject(AppId id) =>
+        CurrentSubject(id) ?? throw new InvalidOperationException("app.permissions.subject.unavailable");
 
     private PermissionDecision GetDecision(AppId appId, string permissionId)
     {
@@ -214,7 +237,7 @@ public sealed class JsonAppPermissionManager : IAppPermissionManager, IAppPermis
             && !string.IsNullOrWhiteSpace(grant.Scope.Value) && Path.IsPathFullyQualified(grant.Scope.Value)
             && grant.Scope == PermissionScope.Path(grant.Scope.Value)));
 
-    private static Dictionary<string, List<PermissionGrant>> Load(string path, bool encrypted)
+    private static Dictionary<string, List<BoundGrant>> Load(string path, bool encrypted)
     {
         byte[] bytes;
         try { bytes = File.ReadAllBytes(path); }
@@ -222,17 +245,18 @@ public sealed class JsonAppPermissionManager : IAppPermissionManager, IAppPermis
         catch (DirectoryNotFoundException) { return new(StringComparer.Ordinal); }
         if (encrypted && OperatingSystem.IsWindows()) bytes = UnprotectForCurrentUser(bytes);
         var document = JsonSerializer.Deserialize<GrantDocument>(bytes);
-        if (document?.PermissionModelVersion != ModelVersion || document.Grants is null || !document.Grants.All(IsDurable))
+        if (document?.PermissionModelVersion != ModelVersion || document.Grants is null || document.Grants.Any(item =>
+            item is null || string.IsNullOrWhiteSpace(item.Subject) || !IsDurable(item.Decision)))
             throw new InvalidDataException("Invalid permission store.");
-        return document.Grants.GroupBy(grant => grant.AppId.Value, StringComparer.Ordinal)
+        return document.Grants.GroupBy(item => item.Decision.AppId.Value, StringComparer.Ordinal)
             .ToDictionary(group => group.Key, group => group.ToList(), StringComparer.Ordinal);
     }
 
-    private static void Save(string path, Dictionary<string, List<PermissionGrant>> grants, bool encrypted)
+    private static void Save(string path, Dictionary<string, List<BoundGrant>> grants, bool encrypted)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         var document = new GrantDocument(ModelVersion, grants.Values.SelectMany(value => value)
-            .OrderBy(grant => grant.AppId.Value, StringComparer.Ordinal).ThenBy(grant => grant.Capability, StringComparer.Ordinal).ToArray());
+            .OrderBy(item => item.Decision.AppId.Value, StringComparer.Ordinal).ThenBy(item => item.Decision.Capability, StringComparer.Ordinal).ToArray());
         var bytes = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(document, new JsonSerializerOptions { WriteIndented = true }));
         if (encrypted && OperatingSystem.IsWindows()) bytes = ProtectForCurrentUser(bytes);
         var temporaryPath = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
@@ -255,7 +279,13 @@ public sealed class JsonAppPermissionManager : IAppPermissionManager, IAppPermis
     [SupportedOSPlatform("windows")]
     private static byte[] UnprotectForCurrentUser(byte[] bytes) => ProtectedData.Unprotect(bytes, null, DataProtectionScope.CurrentUser);
 
-    private sealed record GrantDocument(int PermissionModelVersion, IReadOnlyList<PermissionGrant> Grants);
+    private sealed record BoundGrant(string Subject, PermissionGrant Decision)
+    {
+        [System.Text.Json.Serialization.JsonIgnore]
+        public CancellationToken Lifetime { get; init; }
+    }
+
+    private sealed record GrantDocument(int PermissionModelVersion, IReadOnlyList<BoundGrant> Grants);
 
     private sealed class BuiltInAppPolicyRegistry(ApplicationManager applications) : IAppPolicyProvider
     {

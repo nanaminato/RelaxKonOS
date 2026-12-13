@@ -68,7 +68,7 @@ public sealed partial class DeveloperPackageManager
                 {
                     // A refresh never closes windows, unloads a running package or upgrades it.
                     var prior = adapter.InstalledRecord;
-                    if (prior.VerifiedDigest != record.VerifiedDigest || !CandidateComparer.SameMetadata(prior, record) ||
+                    if (prior.ContentDigest != record.ContentDigest || !CandidateComparer.SameMetadata(prior, record) ||
                         (_observedPackages.TryGetValue(record.Id, out var previous) &&
                             ReferenceEquals(previous.Record, prior) && !CandidateComparer.Instance.Equals(previous, candidate)))
                     {
@@ -121,7 +121,7 @@ public sealed partial class DeveloperPackageManager
             JsonSerializer.Serialize(x) == JsonSerializer.Serialize(y);
         public bool Equals(PackageCandidate? x, PackageCandidate? y) => x is not null && y is not null
             && x.PointerHash == y.PointerHash && x.EntryHash == y.EntryHash
-            && x.Record.VerifiedDigest == y.Record.VerifiedDigest && SameMetadata(x.Record, y.Record);
+            && x.Record.ContentDigest == y.Record.ContentDigest && SameMetadata(x.Record, y.Record);
         public int GetHashCode(PackageCandidate candidate) => HashCode.Combine(candidate.PointerHash, candidate.EntryHash);
     }
 }

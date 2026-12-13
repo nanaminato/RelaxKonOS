@@ -342,6 +342,8 @@ public sealed partial class DeveloperPackageManager
             Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
             await MoveStagingDirectoryAsync(staging, destination, cancellationToken);
             var record = CreateRecord(destination, manifest, origin);
+            if (origin != PackageOrigin.OfficialDistribution)
+                record = await VerifyInstalledAsync(record, cancellationToken);
             destination = null;
             return record;
         }
@@ -862,6 +864,9 @@ public sealed partial class DeveloperPackageManager
         internal DeveloperAppRecord InstalledRecord => Record;
         private CancellationTokenSource _capabilities = new();
         public CancellationToken Capabilities => _capabilities.Token;
+        public string PermissionSubject => Record.ContentDigest is { } digest
+            ? $"{Record.Origin}:{EvidenceIdentity(Record.Id, Record.Path)}:{digest}"
+            : throw new InvalidOperationException("app.permissions.subject.unavailable");
         internal bool DiscoveryBlocked
         {
             get => Capabilities.IsCancellationRequested;
@@ -1098,6 +1103,11 @@ internal sealed record DeveloperAppRecord(
 {
     [System.Text.Json.Serialization.JsonIgnore]
     internal string? VerifiedDigest { get; init; }
+    // Local identity is a change detector only. It conveys no publisher trust.
+    [System.Text.Json.Serialization.JsonIgnore]
+    internal string? LocalDigest { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    internal string? ContentDigest => VerifiedDigest ?? LocalDigest;
 }
 
 internal sealed record ExternalCurrentVersion(int SchemaVersion, string AppId, string VersionId,

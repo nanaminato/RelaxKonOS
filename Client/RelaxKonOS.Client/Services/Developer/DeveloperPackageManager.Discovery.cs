@@ -18,6 +18,7 @@ internal sealed record PackageScanResult(long Generation, ObservationSummary Sum
 internal interface IPackageCapabilityLifetime
 {
     CancellationToken Capabilities { get; }
+    string PermissionSubject { get; }
 }
 
 internal interface IInstalledPackageScanner
