@@ -316,6 +316,53 @@ internal static class CloudBrowserLayoutChecks
             bitmap.Render(form);
             bitmap.Save(Path.Combine(output, "CloudBrowser-form-baidu.png"), PngBitmapEncoderOptions.Default);
         }
+        host.Width = 320;
+        host.Height = 280;
+        Pump(host);
+        var authorize = form.FindControl<Button>("AuthorizeButton")!;
+        authorize.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        Pump(host);
+        var name = form.FindControl<TextBox>("ConnectionName")!;
+        Check(name.IsFocused && form.FindControl<TextBlock>("Status")!.Text == LocalizedText.Get("explorer.cloud.auth_name_required"),
+            "Missing cloud name focuses the field before starting authorization");
+        name.Text = "Personal";
+        foreach (var language in new[] { "zh-CN", "en-US", "ja-JP" })
+        {
+            settings.Language = language;
+            Pump(host);
+            Invoke(form, "ShowAuthorization");
+            Invoke(form, "SetAuthorizationLink", new Uri("https://example.invalid/authorization"));
+            Pump(host);
+            var cancel = form.FindControl<Button>("AuthorizationCancel")!;
+            var scroll = form.FindControl<ScrollViewer>("AuthorizationScroll")!;
+            Check(cancel.IsFocused && !authorize.IsEffectivelyVisible && scroll.Bounds.Height > 150 &&
+                cancel.TranslatePoint(default, form)!.Value.Y + cancel.Bounds.Height <= form.Bounds.Height,
+                "Authorization isolates its cancel action from the connection form");
+            var link = form.FindControl<TextBox>("AuthorizationLink")!;
+            link.Focus();
+            Pump(host);
+            Check(link.IsFocused && link.TranslatePoint(default, scroll)!.Value.Y + link.Bounds.Height <= scroll.Bounds.Height + 1,
+                "Authorization link scrolls into view");
+            using var image = new RenderTargetBitmap(new PixelSize(320, 280));
+            image.Render(form);
+            image.Save(Path.Combine(output, $"CloudBrowser-authorization-{language}.png"), PngBitmapEncoderOptions.Default);
+            var copy = form.FindControl<Button>("CopyAuthorizationLink")!;
+            copy.Focus();
+            Pump(host);
+            var position = copy.TranslatePoint(default, scroll)!.Value;
+            Check(copy.IsFocused && position.X >= 0 && position.X + copy.Bounds.Width <= scroll.Bounds.Width &&
+                position.Y >= 0 && position.Y + copy.Bounds.Height <= scroll.Bounds.Height + 1,
+                "Copy link is reachable without horizontal scrolling");
+            if (language == "zh-CN") cancel.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            else
+            {
+                host.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+                host.KeyRelease(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+            }
+            Pump(host);
+            Check(!cancel.IsEffectivelyVisible && authorize.IsFocused && name.Text == "Personal" && string.IsNullOrEmpty(link.Text),
+                "Cancellation clears the temporary link and restores the authorization command and draft");
+        }
         host.Content = null;
         Console.WriteLine("PASS: Cloud storage renders accounts, path, entries and the connection form in three languages and both appearances.");
     }

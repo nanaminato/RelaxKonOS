@@ -20,8 +20,8 @@
             <Setter Property="TextWrapping" Value="Wrap" />
         </Style>
     </UserControl.Styles>
-    <Grid RowDefinitions="*,Auto">
-        <DockPanel>
+    <Grid>
+        <DockPanel IsVisible="{Binding !#AuthorizationPanel.IsVisible}">
             <StackPanel DockPanel.Dock="Top" Spacing="4" Margin="16,18,16,10">
                 <TextBlock x:Name="CredentialWarning" IsVisible="False" TextWrapping="Wrap"
                            Text="{loc:Loc explorer.cloud.credentials_rejected}" />
@@ -149,28 +149,30 @@
             </ScrollViewer>
         </DockPanel>
 
-        <Border Grid.Row="1" x:Name="AuthorizationPanel" IsVisible="False"
-                HorizontalAlignment="Stretch" Margin="16" Classes="app-panel" Padding="14">
-            <StackPanel Spacing="8">
-                <TextBlock Classes="section-title" Text="{loc:Loc explorer.cloud.section_authorization_status}" />
-                <TextBlock Text="{loc:Loc explorer.cloud.auth_explanation}" Classes="field-hint" />
-                <TextBlock x:Name="AuthorizationStatus" TextWrapping="Wrap" />
-                <TextBox x:Name="AuthorizationCode" IsReadOnly="True" FontFamily="Consolas,monospace"
-                         HorizontalAlignment="Left" MinWidth="220" />
-                <StackPanel x:Name="AuthorizationLinkActions" IsVisible="False" Spacing="6">
-                    <TextBlock Text="{loc:Loc explorer.cloud.auth_manual_link}" Classes="field-hint" />
-                    <TextBox x:Name="AuthorizationLink" IsReadOnly="True"
-                             AutomationProperties.Name="{loc:Loc explorer.cloud.auth_manual_link}" />
-                    <StackPanel Orientation="Horizontal" Spacing="8">
-                        <Button Height="32" Content="{loc:Loc explorer.cloud.auth_open}" Click="AuthorizationOpen_Click" />
-                        <Button Height="32" Content="{loc:Loc explorer.cloud.auth_copy_link}" Click="AuthorizationCopy_Click" />
+        <Grid x:Name="AuthorizationPanel" KeyDown="Authorization_KeyDown" IsVisible="False" RowDefinitions="*,Auto">
+            <ScrollViewer x:Name="AuthorizationScroll" HorizontalScrollBarVisibility="Disabled">
+                <StackPanel Spacing="8" Margin="16">
+                    <TextBlock Classes="section-title" Text="{loc:Loc explorer.cloud.section_authorization_status}" />
+                    <TextBlock Text="{loc:Loc explorer.cloud.auth_explanation}" Classes="field-hint" />
+                    <TextBlock x:Name="AuthorizationStatus" TextWrapping="Wrap" />
+                    <TextBox x:Name="AuthorizationCode" IsReadOnly="True" FontFamily="Consolas,monospace"
+                             HorizontalAlignment="Stretch" AutomationProperties.Name="{loc:Loc explorer.cloud.section_authorization_status}" />
+                    <StackPanel x:Name="AuthorizationLinkActions" IsVisible="False" Spacing="6">
+                        <TextBlock Text="{loc:Loc explorer.cloud.auth_manual_link}" Classes="field-hint" />
+                        <TextBox x:Name="AuthorizationLink" IsReadOnly="True"
+                                 AutomationProperties.Name="{loc:Loc explorer.cloud.auth_manual_link}" />
+                        <WrapPanel ItemSpacing="8" LineSpacing="8">
+                            <Button Height="32" Content="{loc:Loc explorer.cloud.auth_open}" Click="AuthorizationOpen_Click" />
+                            <Button x:Name="CopyAuthorizationLink" Height="32" Content="{loc:Loc explorer.cloud.auth_copy_link}" Click="AuthorizationCopy_Click" />
+                        </WrapPanel>
+                        <TextBlock x:Name="AuthorizationLinkStatus" Classes="field-hint" />
                     </StackPanel>
-                    <TextBlock x:Name="AuthorizationLinkStatus" Classes="field-hint" />
                 </StackPanel>
-                <StackPanel Orientation="Horizontal">
-                    <Button Height="32" Content="{loc:Loc common.cancel}" Click="AuthorizationCancel_Click" />
-                </StackPanel>
-            </StackPanel>
-        </Border>
+            </ScrollViewer>
+            <Border Grid.Row="1" BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="0,1,0,0" Padding="16,10">
+                <Button x:Name="AuthorizationCancel" Height="32" HorizontalAlignment="Right"
+                        Content="{loc:Loc common.cancel}" Click="AuthorizationCancel_Click" />
+            </Border>
+        </Grid>
     </Grid>
 </UserControl>

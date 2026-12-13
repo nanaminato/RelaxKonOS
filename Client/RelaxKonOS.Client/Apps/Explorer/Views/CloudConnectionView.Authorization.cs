@@ -1,5 +1,6 @@
 using Avalonia.Controls;
 using Avalonia.Interactivity;
+using Avalonia.Input;
 using Avalonia.Input.Platform;
 using RelaxKonOS.Protocol.Files;
 
@@ -33,8 +34,13 @@ public partial class CloudConnectionView
     {
         if (_busy || _client is null || _authorization is not null) return;
         var name = ConnectionName.Text?.Trim();
-        AuthorizationPanel.IsVisible = false;
-        if (string.IsNullOrEmpty(name)) { Status.Text = Text("auth_name_required"); return; }
+        if (string.IsNullOrEmpty(name))
+        {
+            Status.Text = Text("auth_name_required");
+            ConnectionName.Focus();
+            ConnectionName.BringIntoView();
+            return;
+        }
         const string protocol = "baidu-netdisk";
         var client = _client;
         using var source = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
@@ -42,8 +48,7 @@ public partial class CloudConnectionView
         _authorization = source;
         _busy = true;
         UpdateButtons();
-        AuthorizationPanel.IsVisible = true;
-        AuthorizationStatus.Text = Text("auth_starting");
+        ShowAuthorization();
         try
         {
             using var providerTimeout = CancellationTokenSource.CreateLinkedTokenSource(source.Token);
@@ -102,12 +107,14 @@ public partial class CloudConnectionView
         {
             if (ReferenceEquals(_authorization, source))
             {
+                var restoreFocus = AuthorizationPanel.IsKeyboardFocusWithin;
                 SetAuthorizationLink(null);
                 AuthorizationCode.Text = "";
                 AuthorizationCode.IsVisible = false;
                 _authorization = null;
                 _busy = false;
                 UpdateButtons();
+                ReturnToForm(AuthorizationStatus.Text, restoreFocus);
             }
             if (sessionId is { } pendingId) await CancelSessionQuietlyAsync(client, pendingId);
         }
@@ -153,10 +160,33 @@ public partial class CloudConnectionView
         AuthorizationLinkStatus.Text = "";
     }
 
+    private void ShowAuthorization()
+    {
+        AuthorizationStatus.Text = Text("auth_starting");
+        AuthorizationCode.IsVisible = false;
+        AuthorizationPanel.IsVisible = true;
+        AuthorizationScroll.ScrollToHome();
+        AuthorizationCancel.Focus();
+    }
+
+    private void ReturnToForm(string? message, bool restoreFocus)
+    {
+        AuthorizationPanel.IsVisible = false;
+        Status.Text = message;
+        if (restoreFocus && !_lifetime.IsCancellationRequested) AuthorizeButton.Focus();
+    }
+
+    private void Authorization_KeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Escape || e.KeyModifiers != KeyModifiers.None) return;
+        e.Handled = true;
+        AuthorizationCancel_Click(sender, e);
+    }
+
     private void AuthorizationCancel_Click(object? sender, RoutedEventArgs e)
     {
         CancelAuthorization();
-        AuthorizationStatus.Text = Text("auth_cancelled");
+        ReturnToForm(Text("auth_cancelled"), true);
     }
 
     private void CancelAuthorization()
