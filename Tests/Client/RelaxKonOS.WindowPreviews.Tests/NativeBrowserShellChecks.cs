@@ -65,29 +65,8 @@ internal static class NativeBrowserShellChecks
                         button.Name == "StartButton" || ReferenceEquals(button.Command, vm.ToggleStartCommand));
                     if (shell is RelaxKonOS.Client.Views.Shell.WindowsLikeDesktopShell)
                     {
-                        var group = vm.TaskbarGroups.Single(g => g.AppId == owner.Info.OwnerAppId);
-                        var task = shell.View.GetVisualDescendants().OfType<Button>().Single(b => b.CommandParameter == group);
-                        task.BringIntoView();
-                        await Task.Delay(200);
                         probe = layer.PointToScreen(new Point(110, layer.Bounds.Height - 30));
-                        await CheckPage("before preview", false);
-                        if (!task.Focus()) throw new Exception("Taskbar button could not receive focus.");
-                        void Press(Avalonia.Input.Key key) => ((Control)host.FocusManager!.GetFocusedElement()!).RaiseEvent(new Avalonia.Input.KeyEventArgs
-                        {
-                            RoutedEvent = Avalonia.Input.InputElement.KeyDownEvent, Key = key
-                        });
-                        Press(Avalonia.Input.Key.Up);
-                        if (vm.OpenTaskbarGroup != group) throw new Exception("Up did not open the preview.");
-                        await CheckPage("taskbar preview", true);
-                        var card = shell.View.GetVisualDescendants().OfType<Button>().Single(b =>
-                            b.CommandParameter == owner && b.Command == vm.ActivateTaskbarWindowCommand);
-                        if (!new Rect(card.Bounds.Size).Contains(card.PointToClient(probe)))
-                            throw new Exception($"Preview missed probe {card.PointToClient(probe)} in {card.Bounds.Size}");
-                        Press(Avalonia.Input.Key.Escape);
-                        await Task.Delay(100);
-                        if (vm.IsTaskbarPreviewOpen || !task.IsFocused)
-                            throw new Exception("Escape did not restore the taskbar button.");
-                        await CheckPage("taskbar preview dismissed", false);
+                        await NativeShellScaleChecks.CheckNativePreviewAsync(host, shell, vm, owner, probe, CheckPage);
                     }
                     await NativeShellScaleChecks.ClickAsync(host, launcher);
                     var external = shell.View.DataContext as Windows11ShellViewModel;

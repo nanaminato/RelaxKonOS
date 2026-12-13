@@ -31,7 +31,7 @@ try
             var view = new VideoPlayerView { DataContext = model };
             var surface = view.VideoSurface;
             var owner = windows.Create(new WindowCreateOptions(new AppId("test.native"), "Video", view,
-                new RelaxKonOS.Core.Primitives.Rect(8, 8, 650, 392)));
+                new RelaxKonOS.Core.Primitives.Rect(8, 8, 650, 432)));
             using var lifetime = new VideoPlayerWindowLifetime(owner, playback, model, surface, connection, default);
             try
             {
@@ -60,6 +60,11 @@ try
                 }
 
                 await CheckAsync("playback", false);
+                if (shell is RelaxKonOS.Client.Views.Shell.WindowsLikeDesktopShell)
+                {
+                    probe = surface.PointToScreen(new Point(192, surface.Bounds.Height - 12));
+                    await NativeShellScaleChecks.CheckNativePreviewAsync(host, shell, vm, owner, probe, CheckAsync);
+                }
                 await NativeShellScaleChecks.ClickAsync(host, launcher);
                 var external = shell.View.DataContext as Windows11ShellViewModel;
                 if (!(external?.IsStartOpen ?? vm.IsStartOpen)) throw new Exception($"{shell.Descriptor.Id}: launcher did not open");

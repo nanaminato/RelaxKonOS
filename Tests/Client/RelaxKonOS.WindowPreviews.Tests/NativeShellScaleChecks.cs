@@ -71,6 +71,33 @@ internal static class NativeShellScaleChecks
     [DllImport("user32.dll", SetLastError = true)]
     private static extern bool PostMessageW(nint hwnd, uint message, nuint keyState, nint coordinates);
 
+    internal static async Task CheckNativePreviewAsync(Window host, IDesktopShell shell,
+        DesktopShellViewModel vm, ManagedWindow owner, PixelPoint probe, Func<string, bool, Task> check)
+    {
+        var group = vm.TaskbarGroups.Single(g => g.AppId == owner.Info.OwnerAppId);
+        var task = shell.View.GetVisualDescendants().OfType<Button>().Single(b => b.CommandParameter == group);
+        task.BringIntoView();
+        await Task.Delay(200);
+        await check("before preview", false);
+        if (!task.Focus()) throw new Exception("Taskbar button could not receive focus.");
+        void Press(Avalonia.Input.Key key) => ((Control)host.FocusManager!.GetFocusedElement()!).RaiseEvent(new Avalonia.Input.KeyEventArgs
+        {
+            RoutedEvent = Avalonia.Input.InputElement.KeyDownEvent, Key = key
+        });
+        Press(Avalonia.Input.Key.Up);
+        if (vm.OpenTaskbarGroup != group) throw new Exception("Up did not open the preview.");
+        await check("taskbar preview", true);
+        var card = shell.View.GetVisualDescendants().OfType<Button>().Single(b =>
+            b.CommandParameter == owner && b.Command == vm.ActivateTaskbarWindowCommand);
+        if (!new Avalonia.Rect(card.Bounds.Size).Contains(card.PointToClient(probe)))
+            throw new Exception($"Preview missed probe {card.PointToClient(probe)} in {card.Bounds.Size}");
+        Press(Avalonia.Input.Key.Escape);
+        await Task.Delay(100);
+        if (vm.IsTaskbarPreviewOpen || !task.IsFocused)
+            throw new Exception("Escape did not restore the taskbar button.");
+        await check("taskbar preview dismissed", false);
+    }
+
     internal static async Task ClickAsync(TopLevel host, Control control, bool right = false)
     {
         var hwnd = host.TryGetPlatformHandle()!.Handle;
