@@ -47,8 +47,14 @@ internal partial class DockerStackDialogView : UserControl
 
     private async void Deploy_Click(object? sender, RoutedEventArgs e)
     {
+        var hadFocus = Deploy.IsFocused;
         if (await _viewModel.TryDeployStackAsync()) _dialog.Close(true);
-        else RevealFeedback();
+        else
+        {
+            if (hadFocus && _viewModel.NeedsHistoryReview)
+                SubmissionHistory.Focus(Avalonia.Input.NavigationMethod.Tab);
+            RevealFeedback();
+        }
     }
 
     private void RevealFeedback()

@@ -107,6 +107,7 @@
     "docker.stack.validation_failed": "Could not validate the Compose file. Check the connection and try again.",
     "docker.stack.tracking_lost": "Accepted. Progress unavailable. Check Recent operations for the result.",
     "docker.stack.diagnostics_unavailable": "Could not load the operation log.",
+    "docker.stack.last_verified": "Last verified",
     "docker.stack.verify": "Check deployment",
     "docker.stack.this_deployment": "This deployment",
     "docker.stack.history_notice": "No matching receipt. Check these records before deploying again.",

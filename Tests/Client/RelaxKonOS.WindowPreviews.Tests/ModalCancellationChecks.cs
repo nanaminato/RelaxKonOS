@@ -461,6 +461,7 @@ internal static class ModalCancellationChecks
         Check(feedback.Text == vm.Labels.Get("docker.stack.validation_failed") && stub.Submissions == before + 1,
             "A failed preflight sends no deployment.");
         stub.PendingPreview = null;
+        Check(deployButton.Focus(), "Keyboard users can reach Deploy after preflight recovery.");
         deployButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         stub.Pending.SetException(new IOException("private provider detail"));
         Dispatcher.UIThread.RunJobs();
@@ -470,6 +471,7 @@ internal static class ModalCancellationChecks
             vm.ComposeYaml == document && !vm.IsLoading && stub.Submissions == before + 2,
             "A lost receipt directs the user to operation history without retrying.");
         var historyButton = view.FindControl<Button>("SubmissionHistory")!;
+        Check(historyButton.IsFocused && !deployButton.IsVisible, "Focus follows Deploy to the read-only review action.");
         window.View.Width = 320;
         window.View.Height = 260;
         Dispatcher.UIThread.RunJobs();
@@ -533,6 +535,9 @@ internal static class ModalCancellationChecks
         Dispatcher.UIThread.RunJobs();
         Check(!view.FindControl<TextBox>("ProjectName")!.IsReadOnly && !view.FindControl<Button>("Deploy")!.IsEnabled &&
             !view.FindControl<Button>("Validate")!.IsEnabled && vm.ComposeYaml == "", "New deployment starts blank.");
+        window.View.Width = 320;
+        window.View.Height = 260;
+        Dispatcher.UIThread.RunJobs();
         var recent = view.FindControl<Button>("SubmissionHistory")!;
         var submit = view.FindControl<Button>("Deploy")!;
         vm.ComposeYaml = "services: {}";
@@ -577,6 +582,25 @@ internal static class ModalCancellationChecks
             vm.StackPreviewText.Contains(beta.OperationId.ToString("D")) &&
             vm.StackPreviewText.Contains(vm.Labels.Get("docker.stack.this_deployment")) &&
             inspectedProject == "alpha", "Exact lookup identifies a running deployment without consulting unrelated history.");
+        vm.ComposeYaml += "\n# updated draft";
+        Dispatcher.UIThread.RunJobs();
+        Check(!submit.IsVisible && recent.IsVisible && vm.StackPreviewText.Contains(beta.OperationId.ToString("D")) &&
+            vm.StackPreviewText.Contains(vm.Labels.Get("docker.stack.state.running")) &&
+            !vm.StackPreviewText.Contains(vm.Labels.Get("docker.stack.receipt_unknown")),
+            "Editing YAML must not turn a verified running operation back into a missing receipt.");
+        view.FindControl<Button>("Validate")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Dispatcher.UIThread.RunJobs();
+        var reviewAt = recent.TranslatePoint(default, view)!.Value;
+        Check(reviewAt.X >= 0 && reviewAt.X + recent.Bounds.Width <= view.Bounds.Width &&
+            reviewAt.Y + recent.Bounds.Height <= view.Bounds.Height, "The running review action fits the narrow editor.");
+        Check(vm.StackPreviewText.StartsWith(vm.Labels.Get("docker.stack.preview_version")) &&
+            recent.Content?.ToString()?.Contains(vm.Labels.Get("docker.stack.state.running")) == true && !submit.IsVisible,
+            "A new document preview leaves the active operation visible at the review action.");
+        ChangeLanguage(alternate);
+        Check(recent.Content?.ToString()?.Contains(vm.Labels.Get("docker.stack.state.running")) == true,
+            "The review action follows the current language while a preview is shown.");
+        ChangeLanguage(originalLanguage);
+        vm.ComposeYaml = "services: {}";
         stub.Lookup = _ => unrelated;
         recent.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Dispatcher.UIThread.RunJobs();
@@ -585,7 +609,7 @@ internal static class ModalCancellationChecks
         stub.Lookup = _ => beta with { State = DockerStackOperationState.Succeeded };
         recent.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Dispatcher.UIThread.RunJobs();
-        Check(submit.IsEnabled && vm.StackPreviewText.Contains(beta.OperationId.ToString("D")) &&
+        Check(submit.IsVisible && submit.IsEnabled && vm.StackPreviewText.Contains(beta.OperationId.ToString("D")) &&
             stub.Submissions == before + 4, "The terminal receipt can be inspected without submitting again.");
         stub.Lookup = _ => null;
         stub.Pending = new();

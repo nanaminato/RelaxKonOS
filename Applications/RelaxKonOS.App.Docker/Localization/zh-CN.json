@@ -107,6 +107,7 @@
     "docker.stack.validation_failed": "未能验证 Compose 文件。请检查连接后重试。",
     "docker.stack.tracking_lost": "已受理，进度暂不可用。请在“近期操作”查看结果。",
     "docker.stack.diagnostics_unavailable": "暂时无法读取操作日志。",
+    "docker.stack.last_verified": "上次核实",
     "docker.stack.verify": "核实部署",
     "docker.stack.this_deployment": "本次部署",
     "docker.stack.history_notice": "未找到本次回执。请核对以下记录，避免重复部署。",

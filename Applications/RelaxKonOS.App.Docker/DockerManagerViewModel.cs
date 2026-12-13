@@ -15,6 +15,7 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
     {
         OnPropertyChanged(nameof(Labels));
         OnPropertyChanged(nameof(RefreshDetailsLabel));
+        OnPropertyChanged(nameof(ReviewActionText));
         RefreshStackPreview();
         OnPropertyChanged(nameof(StatusText));
         OnPropertyChanged(nameof(OperationStatus));
@@ -107,15 +108,41 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
     public bool HasStackInput => !string.IsNullOrWhiteSpace(StackName) && !string.IsNullOrWhiteSpace(ComposeYaml);
     private long _draftRevision;
     // One editor can submit several project names before it receives a confirmed receipt.
-    private sealed record DeploymentReview(string Key, string Version, bool Reviewed = false, Guid? OperationId = null);
+    private sealed record DeploymentReview(string Key, string Version, bool Reviewed = false,
+        Guid? OperationId = null, DockerStackOperationState? LastState = null);
     private readonly Dictionary<string, DeploymentReview> _deployments = new(StringComparer.Ordinal);
     public bool ShowSubmissionHistory => _deployments.ContainsKey(StackName.Trim());
-    private bool NeedsHistoryReview => _deployments.TryGetValue(StackName.Trim(), out var review) && !review.Reviewed;
+    public bool NeedsHistoryReview => _deployments.TryGetValue(StackName.Trim(), out var review) && !review.Reviewed;
     public bool CanDeployDraft => HasStackInput && !NeedsHistoryReview;
+
+    public string ReviewActionText
+    {
+        get
+        {
+            var action = text.Get("docker.stack.verify");
+            return _deployments.TryGetValue(StackName.Trim(), out var review) &&
+                review.LastState is DockerStackOperationState.Queued or DockerStackOperationState.Running
+                ? $"{StateText(review.LastState.Value)} · {action}" : action;
+        }
+    }
+
+    private DockerLabel ReviewReminder()
+    {
+        if (!_deployments.TryGetValue(StackName.Trim(), out var review) || review.Reviewed) return default;
+        if (review.LastState is not { } state) return text.Ref("docker.stack.receipt_unknown");
+        return new DockerLabel(() => $"{text.Get("docker.stack.last_verified")} · {StateText(state)}\n{review.OperationId:D}");
+    }
 
     private void SetReview(string name, DeploymentReview review)
     {
         _deployments[name] = review;
+        NotifyReviewChanged();
+    }
+
+    private void NotifyReviewChanged()
+    {
+        OnPropertyChanged(nameof(ReviewActionText));
+        OnPropertyChanged(nameof(NeedsHistoryReview));
         OnPropertyChanged(nameof(ShowSubmissionHistory));
         OnPropertyChanged(nameof(CanDeployDraft));
     }
@@ -147,6 +174,7 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
                 SetReview(name, review with
                 {
                     OperationId = receipt.OperationId,
+                    LastState = receipt.State,
                     Reviewed = receipt.State is not (DockerStackOperationState.Queued or DockerStackOperationState.Running)
                 });
                 return;
@@ -183,10 +211,9 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
     private void InvalidatePreview()
     {
         _draftRevision++;
-        SetStackPreview(NeedsHistoryReview ? text.Ref("docker.stack.receipt_unknown") : default);
-        OnPropertyChanged(nameof(ShowSubmissionHistory));
+        SetStackPreview(ReviewReminder());
         OnPropertyChanged(nameof(HasStackInput));
-        OnPropertyChanged(nameof(CanDeployDraft));
+        NotifyReviewChanged();
     }
 
     internal void ClearStackDraft()
@@ -535,7 +562,7 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
         if (IsLoading) return false;
         if (HasStackInput && !CanDeployDraft)
         {
-            SetStackPreview(text.Ref("docker.stack.receipt_unknown"));
+            SetStackPreview(ReviewReminder());
             return false;
         }
         if (!HasStackInput)

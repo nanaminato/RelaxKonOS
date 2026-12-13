@@ -25,8 +25,8 @@
             <ProgressBar IsIndeterminate="True" IsVisible="{Binding IsLoading}" />
             <WrapPanel HorizontalAlignment="Right" ItemSpacing="6" LineSpacing="4" IsEnabled="{Binding !IsLoading}">
                 <Button x:Name="Validate" Content="{loc:Loc docker.stack.validate}" IsEnabled="{Binding HasStackInput}" Click="Validate_Click" />
-                <Button x:Name="SubmissionHistory" Content="{loc:Loc docker.stack.verify}" IsVisible="{Binding ShowSubmissionHistory}" Click="History_Click" />
-                <Button x:Name="Deploy" Classes="primary" Content="{loc:Loc docker.stack.deploy}" IsEnabled="{Binding CanDeployDraft}" Click="Deploy_Click" />
+                <Button x:Name="SubmissionHistory" Content="{Binding ReviewActionText}" Classes.primary="{Binding NeedsHistoryReview}" IsVisible="{Binding ShowSubmissionHistory}" Click="History_Click" />
+                <Button x:Name="Deploy" IsVisible="{Binding !NeedsHistoryReview}" Classes="primary" Content="{loc:Loc docker.stack.deploy}" IsEnabled="{Binding CanDeployDraft}" Click="Deploy_Click" />
                 <Button x:Name="Cancel" Content="{loc:Loc common.cancel}" Click="Cancel_Click" />
             </WrapPanel>
         </StackPanel>
