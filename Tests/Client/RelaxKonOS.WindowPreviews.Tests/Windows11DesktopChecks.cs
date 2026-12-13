@@ -1206,6 +1206,18 @@ internal static class Windows11DesktopChecks
         var time = view.FindControl<TextBlock>("TrayTime")!;
         Check(time.Text == "11:59 PM" && date.Text == longDate && date.Bounds.Width <= 72
             && Equals(ToolTip.GetTip(date), longDate), "The compact tray uses host time and keeps the full custom date accessible.");
+        var clockPoint = date.TranslatePoint(new Point(6, 6), host)!.Value;
+        host.MouseDown(clockPoint, MouseButton.Left); host.MouseUp(clockPoint, MouseButton.Left);
+        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+        var quickDate = view.FindControl<TextBlock>("QuickDate")!;
+        Check(vm.IsQuickSettingsOpen && quickDate.IsEffectivelyVisible && quickDate.Text == longDate &&
+            quickDate.TextLayout.TextLines.All(line => !line.HasCollapsed),
+            "Clicking the compact date exposes the full host date without a hover tooltip.");
+        state.PublishDesktop(state.Desktop! with { DateText = "Thursday, October 1, 2026" });
+        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+        Check(quickDate.Text == "Thursday, October 1, 2026", "An open tray follows host date changes.");
+        Move(Key.Escape, PhysicalKey.Escape);
+        Check(!vm.IsQuickSettingsOpen && quickButton.IsFocused, "Escape restores the shared clock and settings button.");
         var wheelPoint = strip.TranslatePoint(new Point(20, 20), host)!.Value;
         Check(strip.Bounds.Width >= 46 && strip.TranslatePoint(new Point(strip.Bounds.Width, 0), host)!.Value.X <=
             tray.TranslatePoint(default, host)!.Value.X, "The crowded taskbar reserves space for quick settings.");

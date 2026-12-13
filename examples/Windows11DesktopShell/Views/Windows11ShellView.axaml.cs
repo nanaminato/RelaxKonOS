@@ -186,7 +186,8 @@ public partial class Windows11ShellView : UserControl
         {
             var narrowTray = e.NewSize.Width < 460;
             StartButton.Width = SearchButton.Width = TaskViewButton.Width =
-                QuickSettingsButton.Width = TrayShowDesktop.Width = narrowTray ? 36 : 46;
+                TrayShowDesktop.Width = narrowTray ? 36 : 46;
+            QuickIconSlot.Width = TrayShowDesktop.Width - 2;
             TaskbarActions.Spacing = narrowTray ? 0 : 4;
             TrayClock.Margin = new Thickness(narrowTray ? 4 : 8, 0);
             TrayClock.Width = Math.Clamp(e.NewSize.Width - 340, 72, 100);

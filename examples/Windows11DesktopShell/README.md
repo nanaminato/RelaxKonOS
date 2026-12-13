@@ -12,6 +12,8 @@ With focus on the wallpaper or a desktop icon, type a name to reveal a matching 
 
 Press F6 or Shift+F6 to move forward or backward between the desktop, Start, taskbar applications and quick settings. The desktop prefers a selected icon. The taskbar prefers the active application and skips an empty strip. With an application button focused, type part of an app name to reveal it. Press Enter to activate the button. Moving focus does not open a panel or activate an application.
 
+Select the clock or settings icon to see the full host date in Quick settings. Escape returns focus to the shared tray button.
+
 Use Left and Right to move between Start, the taskbar applications and the system tray. Within the application list, Home and End move to the first and last application.
 
 On the taskbar, focus an application with multiple windows and press Up to open its window list. The active window receives focus in the list. Type part of a title, then press F3 or Shift+F3 to cycle through matches. Press Enter to activate the selected window.
