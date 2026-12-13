@@ -278,8 +278,10 @@ class FilesViewModel(application: Application) : AndroidViewModel(application) {
     fun changeViewerTransform(transform: ViewerTransform) { viewerTransform = transform }
     val viewerEntries get() = visibleEntries.filter { it.isDecodableImage() }
     fun switchViewer(delta: Int) {
+        if (!viewerOpen) return
         val entries = viewerEntries
         val index = entries.indexOfFirst { it.path == selected?.path }
+        if (index < 0) return
         val next = entries.getOrNull(index + delta) ?: return
         select(next)
         viewerOpen = true
