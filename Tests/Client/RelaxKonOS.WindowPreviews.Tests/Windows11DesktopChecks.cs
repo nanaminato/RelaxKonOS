@@ -183,6 +183,18 @@ internal static class Windows11DesktopChecks
         var openSettings = view.FindControl<Button>("QuickOpenSettings")!;
         Move(Key.Down, PhysicalKey.ArrowDown);
         Check(personalization.IsFocused, "Down moves to personalization.");
+        Move(Key.PageDown, PhysicalKey.PageDown);
+        Check(openSettings.IsFocused && quickScroll.Offset.Y > 0 && vm.IsQuickSettingsOpen,
+            "PageDown reaches the last quick action without invoking it.");
+        quickScroll.Offset = default;
+        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+        Move(Key.PageDown, PhysicalKey.PageDown);
+        Check(openSettings.IsFocused && openSettings.TranslatePoint(default, quickScroll) is { } quickPagePoint &&
+            quickPagePoint.Y >= 0 && quickPagePoint.Y + openSettings.Bounds.Height <= quickScroll.Viewport.Height + 1,
+            "PageDown reveals the focused action again after manual scrolling.");
+        Move(Key.PageUp, PhysicalKey.PageUp);
+        Check(view.FindControl<Button>("QuickDisplaySettings")!.IsFocused && quickScroll.Offset.Y == 0,
+            "PageUp restores the first quick action and heading.");
         Move(Key.End, PhysicalKey.End);
         Check(openSettings.IsFocused && quickScroll.Offset.Y > 0 &&
             openSettings.TranslatePoint(default, quickScroll) is { } lastPoint &&

@@ -384,22 +384,22 @@ public partial class Windows11ShellView : UserControl
 
     private void NavigateQuickSettings(object? sender, KeyEventArgs e)
     {
-        if (e.KeyModifiers != KeyModifiers.None || e.Key is not (Key.Up or Key.Down or Key.Home or Key.End)) return;
+        if (e.KeyModifiers != KeyModifiers.None || e.Key is not (Key.Up or Key.Down or Key.Home or Key.End or Key.PageUp or Key.PageDown)) return;
         var actions = new[] { QuickDisplaySettings, QuickPersonalization, QuickOpenSettings }
             .Where(button => button.IsEffectivelyVisible && button.IsEffectivelyEnabled).ToArray();
         if (actions.Length == 0) return;
         var current = Array.FindIndex(actions, button => button.IsKeyboardFocusWithin);
         var index = e.Key switch
         {
-            Key.Home => 0,
-            Key.End => actions.Length - 1,
+            Key.Home or Key.PageUp => 0,
+            Key.End or Key.PageDown => actions.Length - 1,
             Key.Up => Math.Max(0, current - 1),
             _ => Math.Min(actions.Length - 1, current + 1)
         };
-        if (!actions[index].Focus(NavigationMethod.Directional)) return;
+        if (!actions[index].IsFocused && !actions[index].Focus(NavigationMethod.Directional)) return;
         e.Handled = true;
         if (index == 0) QuickScroll.Offset = default;
-        else actions[index].BringIntoView();
+        actions[index].BringIntoView();
     }
 
     private void OpenPanel_OnClick(object? sender, RoutedEventArgs e)
