@@ -433,6 +433,7 @@ internal static partial class NotepadWorkspaceChecks
         private AppPermissionStatus Read { get; set; }
         public AppPermissionStatus Write { get; set; } = AppPermissionStatus.Denied;
         public List<string> Requested { get; } = [];
+        public long GetRevision(AppId id, string permission) => 0;
         public AppPermissionStatus GetUserDecision(AppId id, string permission) => AppPermissionStatus.Undecided;
         public AppPermissionStatus GetStatus(AppId id, string permission) =>
             permission == AppPermissions.ServerFilesRead ? Read : Write;

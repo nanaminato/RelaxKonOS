@@ -930,6 +930,7 @@ public sealed class ExternalAppContextFactory
 
     internal sealed class ContextPermissions(IAppPermissionManager store, CancellationToken lifetime) : IAppPermissionManager
     {
+        public long GetRevision(AppId id, string permission) => lifetime.IsCancellationRequested ? -1 : store.GetRevision(id, permission);
         public AppPermissionStatus GetUserDecision(AppId id, string permission) =>
             lifetime.IsCancellationRequested ? AppPermissionStatus.Denied : store.GetUserDecision(id, permission);
         public AppPermissionStatus GetStatus(AppId id, string permission) =>

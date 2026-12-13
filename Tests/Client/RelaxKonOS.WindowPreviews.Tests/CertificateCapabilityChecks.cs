@@ -190,6 +190,7 @@ internal static class CertificateCapabilityChecks
     {
         public HashSet<string> Granted { get; } = [];
         public bool IsGranted(AppId id, string permission) => id.Value == appId && Granted.Contains(permission);
+        public long GetRevision(AppId id, string permission) => 0;
         public AppPermissionStatus GetUserDecision(AppId id, string permission) => AppPermissionStatus.Undecided;
         public AppPermissionStatus GetStatus(AppId id, string permission) =>
             IsGranted(id, permission) ? AppPermissionStatus.Granted : AppPermissionStatus.Denied;

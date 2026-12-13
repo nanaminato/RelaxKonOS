@@ -576,6 +576,7 @@ internal static class ServerMonitorCapabilityChecks
         public bool Granted { get; set; }
         public bool IsGranted(AppId id, string permission) =>
             Granted && id.Value == "relaxkonos.taskmanager" && permission == permitted;
+        public long GetRevision(AppId id, string permission) => 0;
         public AppPermissionStatus GetUserDecision(AppId id, string permission) => AppPermissionStatus.Undecided;
         public AppPermissionStatus GetStatus(AppId id, string permission) =>
             IsGranted(id, permission) ? AppPermissionStatus.Granted : AppPermissionStatus.Denied;

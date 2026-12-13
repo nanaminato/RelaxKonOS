@@ -28,6 +28,31 @@ public sealed class JsonAppPermissionManager : IAppPermissionManager, IAppPermis
     private readonly IAppPolicyProvider _policies;
     private readonly IPermissionEvaluator _evaluator;
 
+    private readonly Dictionary<(string App, string Capability), long> _revisions = [];
+
+    public long GetRevision(AppId appId, string permissionId)
+    {
+        lock (_gate)
+        {
+            if (_disposed) return -1;
+            if (_temporary.Count > 0) ScheduleExpiry();
+            _revisions.TryAdd((appId.Value, permissionId), 0);
+            return _revisions[(appId.Value, permissionId)];
+        }
+    }
+
+    private void Invalidate(string app, string capability)
+    {
+        var key = (app, capability);
+        _revisions[key] = _revisions.GetValueOrDefault(key) + 1;
+    }
+
+    private void InvalidateAll(AppId appId)
+    {
+        foreach (var key in _revisions.Keys.Where(k => k.App == appId.Value).ToArray())
+            Invalidate(key.App, key.Capability);
+    }
+
     internal bool StoreUnavailable { get; }
 
     public JsonAppPermissionManager(ApplicationManager applications) : this(applications, ClientDataPaths.Root) { }
@@ -104,6 +129,7 @@ public sealed class JsonAppPermissionManager : IAppPermissionManager, IAppPermis
                 GrantSource.Temporary, _clock.GetUtcNow().Add(lifetime)))
                 { Lifetime = subject.Lifetime, Started = started, Duration = lifetime });
             _temporary[appId.Value] = retained;
+            Invalidate(appId.Value, permissionId);
             ScheduleExpiry();
         }
     }
@@ -119,10 +145,14 @@ public sealed class JsonAppPermissionManager : IAppPermissionManager, IAppPermis
         {
             items.RemoveAll(item =>
             {
-                if (item.Lifetime.IsCancellationRequested || item.Decision.ExpiresAt is not { } expires) return true;
+                if (item.Lifetime.IsCancellationRequested || item.Decision.ExpiresAt is not { } expires)
+                {
+                    Invalidate(id, item.Decision.Capability);
+                    return true;
+                }
                 var remaining = item.Duration - _clock.GetElapsedTime(item.Started, stamp);
                 if (expires - utc < remaining) remaining = expires - utc;
-                if (remaining <= TimeSpan.Zero) return true;
+                if (remaining <= TimeSpan.Zero) { Invalidate(id, item.Decision.Capability); return true; }
                 if (remaining < next) next = remaining;
                 return false;
             });
@@ -162,6 +192,7 @@ public sealed class JsonAppPermissionManager : IAppPermissionManager, IAppPermis
                 catch { _grants[appId.Value] = prior; throw; }
             }
             _temporary.Remove(appId.Value);
+            InvalidateAll(appId);
             ScheduleExpiry();
         }
     }
@@ -186,6 +217,7 @@ public sealed class JsonAppPermissionManager : IAppPermissionManager, IAppPermis
                 {
                     var candidateHadGrants = _grants.ContainsKey(appId.Value);
                     RestoreInMemory();
+                    InvalidateAll(appId);
                     if (persisted is not null || candidateHadGrants) Save(_path, _grants, _useEncryption);
                 }
             };
@@ -242,6 +274,7 @@ public sealed class JsonAppPermissionManager : IAppPermissionManager, IAppPermis
             }
             if (_temporary.TryGetValue(appId.Value, out var temporary))
                 temporary.RemoveAll(item => item.Decision.Capability == capability);
+            Invalidate(appId.Value, capability);
             ScheduleExpiry();
         }
     }

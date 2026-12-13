@@ -113,10 +113,14 @@ internal static class PackageDiscoveryChecks
         store.AllowSession(appId, write, TimeSpan.FromSeconds(2));
         Check(store.IsGranted(appId, write) && clock.Due == TimeSpan.FromSeconds(2) && !Directory.Exists(grantRoot),
             "An in-memory grant must schedule its expiry without persisting it.");
+        var temporaryRevision = store.GetRevision(appId, write);
+        var readRevision = store.GetRevision(appId, read);
         clock.Utc = clock.Utc.AddHours(-1);
         clock.Ticks += TimeSpan.FromSeconds(2).Ticks;
         clock.Fire!();
         Check(clock.Fire is null && !store.IsGranted(appId, write), "Clock rollback extended a temporary grant.");
+        Check(store.GetRevision(appId, write) != temporaryRevision && store.GetRevision(appId, read) == readRevision,
+            "Temporary expiry must invalidate only the affected permission.");
         store.AllowSession(appId, write, TimeSpan.FromSeconds(1));
         clock.Utc = clock.Utc.AddSeconds(1);
         Check(!store.IsGranted(appId, write), "A grant remained active at its exact deadline.");

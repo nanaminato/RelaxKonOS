@@ -148,6 +148,7 @@ internal static class DockerInventoryCapabilityChecks
         public bool IsGranted(AppId id, string permission) =>
             id.Value == "relaxkonos.docker" && (permission == AppPermissions.ServerDockerRead && Granted
                 || permission == AppPermissions.ServerDockerManage && Manage);
+        public long GetRevision(AppId id, string permission) => 0;
         public AppPermissionStatus GetUserDecision(AppId id, string permission) => AppPermissionStatus.Undecided;
         public AppPermissionStatus GetStatus(AppId id, string permission) =>
             IsGranted(id, permission) ? AppPermissionStatus.Granted : AppPermissionStatus.Denied;

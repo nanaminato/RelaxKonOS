@@ -26,15 +26,25 @@ internal static class PackageGrantChecks
         Check(context.IsGranted(id, Capability), "Live capability should use the host policy.");
         lifetime.Cancel();
         Check(!context.IsGranted(id, Capability) && store.IsGranted(id, Capability), "Revocation must be context-local.");
+        var originalRevision = store.GetRevision(id, Capability);
+        store.SetGranted(id, Capability, false);
+        var deniedRevision = store.GetRevision(id, Capability);
+        store.SetGranted(id, Capability, true);
+        Check(originalRevision != deniedRevision && deniedRevision != store.GetRevision(id, Capability)
+            && store.IsGranted(id, Capability), "A revoke and regrant must invalidate earlier observations.");
+        var grantedRevision = store.GetRevision(id, Capability);
+        store.Clear(id);
+        Check(grantedRevision != store.GetRevision(id, Capability), "Clearing permissions invalidates the application.");
         store.SetGranted(id, Capability, false);
         store = new JsonAppPermissionManager(apps, root);
         store.AllowSession(id, Capability, TimeSpan.FromMinutes(1));
         Check(!store.StoreUnavailable && !store.IsGranted(id, Capability), "A session cannot bypass a durable denial.");
         File.Move(path, path + ".saved");
         Directory.CreateDirectory(path);
+        var beforeFailedSave = store.GetRevision(id, Capability);
         try { store.SetGranted(id, Capability, true); throw new Exception("Unexpected write."); }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
-        Check(!store.IsGranted(id, Capability), "Failed save published a grant.");
+        Check(!store.IsGranted(id, Capability) && beforeFailedSave == store.GetRevision(id, Capability), "Failed save published a grant or revision.");
         Directory.Delete(path);
         foreach (var bad in new[] { "", "{", "{\"PermissionModelVersion\":2,\"Grants\":[null]}" })
         {
