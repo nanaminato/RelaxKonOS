@@ -471,6 +471,31 @@ class ApplicationCatalogTest {
     }
 
     @OptIn(ExperimentalTestApi::class)
+    @Test fun downEntersTheVisiblePageOfTheCatalogAndSearchResults() {
+        lateinit var inputMode: InputModeManager
+        rule.setContent {
+            inputMode = LocalInputModeManager.current
+            RelaxKonOSTheme(ColorMode.Light, false) {
+                ApplicationCatalog((1..40).map {
+                    CatalogApplication("$it", "Tool $it", "", DesktopIcons.navFiles) { error("Unexpected launch") }
+                }, Modifier.requiredSize(260.dp, 320.dp))
+            }
+        }
+        val field = rule.onNode(hasSetTextAction())
+        for (query in listOf("", "Tool")) {
+            field.performSemanticsAction(SemanticsActions.RequestFocus)
+            if (query.isNotEmpty()) field.performTextInput(query)
+            rule.runOnIdle { inputMode.requestInputMode(InputMode.Keyboard) }
+            val last = rule.onNodeWithText("Tool 40")
+            last.performScrollTo().assertIsDisplayed()
+            field.performKeyInput { pressKey(Key.DirectionDown) }
+            rule.onNode(isFocused() and hasClickAction() and hasText("Tool ", substring = true)).assertIsDisplayed()
+            last.assertIsDisplayed()
+            rule.onNodeWithText("Tool 1").assertIsNotDisplayed()
+        }
+    }
+
+    @OptIn(ExperimentalTestApi::class)
     @Test fun hardwareKeysJumpWithinFilteredGridWithoutLaunching() {
         lateinit var inputMode: InputModeManager
         rule.setContent {

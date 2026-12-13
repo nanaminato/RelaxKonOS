@@ -58,7 +58,7 @@ internal fun ApplicationCatalog(applications: List<CatalogApplication>, modifier
     val query = input.text
     val keyboard = LocalSoftwareKeyboardController.current
     val field = remember { FocusRequester() }
-    val results = remember { FocusRequester() }
+    val results = remember { CatalogGridFocus() }
     val terms = remember(query) { searchTerms(query) }
     val term = terms.joinToString(" ")
     val matches = if (terms.isEmpty()) applications else applications.mapNotNull { app ->
@@ -95,13 +95,13 @@ internal fun ApplicationCatalog(applications: List<CatalogApplication>, modifier
         val scope = rememberCoroutineScope()
         val gridGap = with(LocalDensity.current) { Spacing.sm.roundToPx() }
         var fieldHeight by remember { mutableIntStateOf(0) }
-        fun focusFirstResult() {
+        fun focusResults(visiblePage: Boolean = false) {
             keyboard?.hide()
             if (matches.isEmpty()) {
                 if (short) scope.launch { scroll.scrollTo(0) }
                 return
             }
-            results.requestFocus()
+            results.request?.invoke(visiblePage && !short)
             if (short) scope.launch { scroll.scrollTo(fieldHeight + gridGap) }
         }
         fun focusSearch() {
@@ -132,12 +132,12 @@ internal fun ApplicationCatalog(applications: List<CatalogApplication>, modifier
                     if (event.type != KeyEventType.KeyDown || event.key != Key.DirectionDown ||
                         event.isAltPressed || event.isMetaPressed || event.isCtrlPressed || event.isShiftPressed
                     ) return@onPreviewKeyEvent false
-                    focusFirstResult()
+                    focusResults(visiblePage = term.isEmpty() || input.selection.length != query.length)
                     true
                 },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = { focusFirstResult() }),
+                keyboardActions = KeyboardActions(onSearch = { focusResults() }),
                 label = { Text(stringResource(R.string.manage_search_applications)) },
                 leadingIcon = { DesktopIcon(DesktopIcons.search, size = 20.dp) },
                 trailingIcon = searchClearIcon(query, onClear = ::clearSearch),
@@ -172,7 +172,7 @@ internal fun ApplicationCatalog(applications: List<CatalogApplication>, modifier
                     true
                 }
                 ApplicationTiles(
-                    matches, grid, firstResult = results, scroll = scroll,
+                    matches, grid, gridFocus = results, scroll = scroll,
                     returnTarget = returnTarget, onMissingReturn = ::focusSearch, onUpFromFirstRow = ::focusSearch,
                 ) { id, focused ->
                     if (focused) focusedId = id else if (focusedId == id) focusedId = null
@@ -182,13 +182,17 @@ internal fun ApplicationCatalog(applications: List<CatalogApplication>, modifier
     }
 }
 
+internal class CatalogGridFocus {
+    var request: ((visiblePage: Boolean) -> Unit)? = null
+}
+
 /** Readable icon grid shared by home and search; font scaling reduces the column count. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun ApplicationTiles(
     applications: List<CatalogApplication>,
     modifier: Modifier = Modifier,
-    firstResult: FocusRequester? = null,
+    gridFocus: CatalogGridFocus? = null,
     scroll: ScrollState? = null,
     returnTarget: MutableState<String?> = rememberSaveable { mutableStateOf(null) },
     onMissingReturn: (() -> Unit)? = null,
@@ -201,9 +205,7 @@ internal fun ApplicationTiles(
     BoxWithConstraints(modifier.fillMaxWidth()) {
         val columns = (maxWidth.value / (78 * fontScale)).toInt().coerceIn(1, 8)
         val rowCount = (applications.size + columns - 1) / columns
-        val targets = remember(applications.size, firstResult) {
-            List(applications.size) { if (it == 0 && firstResult != null) firstResult else FocusRequester() }
-        }
+        val targets = remember(applications.size) { List(applications.size) { FocusRequester() } }
         // Consume the saved target only when the grid re-enters the composition.
         LaunchedEffect(Unit) {
             val id = returnId ?: return@LaunchedEffect
@@ -214,6 +216,32 @@ internal fun ApplicationTiles(
         }
         val heights = remember(rowCount, columns) { IntArray(rowCount) }
         val gap = with(LocalDensity.current) { Spacing.md.roundToPx() }
+        if (gridFocus != null && scroll != null) {
+            DisposableEffect(gridFocus, scroll, heights, targets, gap) {
+                gridFocus.request = { visiblePage ->
+                    var row = 0
+                    if (visiblePage && scroll.value > 0) {
+                        var top = -scroll.value
+                        var largest = 0
+                        for ((index, height) in heights.withIndex()) {
+                            val visible = minOf(top + height, scroll.viewportSize) - maxOf(top, 0)
+                            if (height > 0 && visible == height) {
+                                row = index
+                                break
+                            }
+                            if (visible > largest) {
+                                row = index
+                                largest = visible
+                            }
+                            top += height + gap
+                            if (top >= scroll.viewportSize) break
+                        }
+                    }
+                    targets.getOrNull(row * columns)?.requestFocus()
+                }
+                onDispose { gridFocus.request = null }
+            }
+        }
         // Preserve the intended column while a short final row forces focus left.
         var clampedColumn by remember(columns, applications.size) { mutableIntStateOf(-1) }
         fun pageRow(index: Int, direction: Int): Int {
