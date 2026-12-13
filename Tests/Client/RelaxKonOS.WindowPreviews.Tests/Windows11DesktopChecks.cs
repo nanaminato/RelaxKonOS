@@ -1006,6 +1006,34 @@ internal static class Windows11DesktopChecks
         Check(tasks[taskPageIndex].IsFocused, "PageUp returns to the previous taskbar page.");
         Move(Key.End, PhysicalKey.End);
         Check(tasks[^1].IsFocused && strip.Offset.X > 0, "End reveals the last taskbar application.");
+        var originalTask = tasks[^1];
+        var additional = taskbarItems[0] with { Id = new RelaxKonOS.Core.Applications.AppId("test.added") };
+        void PublishTasks(IReadOnlyList<ShellTaskbarEntry> entries)
+        {
+            state.PublishDesktop(state.Desktop! with { TaskbarEntries = entries });
+            Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+            Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+            tasks = strip.GetVisualDescendants().OfType<Button>().Where(b => b.DataContext is ShellTaskbarEntry).ToArray();
+        }
+        PublishTasks([additional, .. taskbarItems]);
+        Check(originalTask.IsFocused && ReferenceEquals(tasks[^1], originalTask),
+            "Starting another application retains the focused taskbar button.");
+        var updatedTasks = taskbarItems.ToArray();
+        updatedTasks[^1] = updatedTasks[^1] with { WindowCount = 2, IsActive = true, DisplayName = "Renamed group" };
+        PublishTasks(updatedTasks);
+        Check(tasks[^1].IsFocused && Equals(tasks[^1].CommandParameter, updatedTasks[^1]) &&
+            Equals(ToolTip.GetTip(tasks[^1]), "Renamed group"),
+            "The focused group keeps keyboard focus when its title and window count change.");
+        PublishTasks(taskbarItems[..^1]);
+        Check(tasks[^1].IsFocused, "Removing the focused last task moves focus to its previous neighbor.");
+        PublishTasks(taskbarItems);
+        Check(tasks[^2].IsFocused, "Restoring an application does not steal taskbar focus.");
+        PublishTasks([]);
+        Check(view.FindControl<Button>("StartButton")!.IsFocused, "An empty taskbar returns focus to Start.");
+        PublishTasks(taskbarItems);
+        Check(view.FindControl<Button>("StartButton")!.IsFocused, "Taskbar publication does not steal focus from Start.");
+        tasks[0].Focus();
+        Move(Key.End, PhysicalKey.End);
         host.Width = 320;
         Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
         Dispatcher.UIThread.RunJobs(); host.UpdateLayout();

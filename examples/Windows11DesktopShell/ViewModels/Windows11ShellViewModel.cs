@@ -299,11 +299,7 @@ public sealed class Windows11ShellViewModel : ObservableObject, IDisposable
             OnPropertyChanged(nameof(HasPinnedApplications));
             OnPropertyChanged(nameof(StartSectionTitle));
         }
-        if (!TaskbarEntries.SequenceEqual(taskbar))
-        {
-            TaskbarEntries.Clear();
-            foreach (var entry in taskbar) TaskbarEntries.Add(entry);
-        }
+        if (!TaskbarEntries.SequenceEqual(taskbar)) UpdateTaskbar(taskbar);
 
         if (state is null)
         {
@@ -348,32 +344,45 @@ public sealed class Windows11ShellViewModel : ObservableObject, IDisposable
         DesktopItemLabelForeground = state.DesktopItemLabelForeground;
     }
 
+    internal event Action? TaskbarChanging;
+    internal event Action? TaskbarChanged;
+
+    private void UpdateTaskbar(IReadOnlyList<ShellTaskbarEntry> entries)
+    {
+        TaskbarChanging?.Invoke();
+        AlignItems(TaskbarEntries, entries, entry => entry.Id, entry => entry);
+        for (var i = 0; i < entries.Count; i++)
+            if (TaskbarEntries[i] != entries[i]) TaskbarEntries[i] = entries[i];
+        TaskbarChanged?.Invoke();
+    }
+
+    // Reconcile by host identity so unrelated additions and removals leave controls attached.
+    private static void AlignItems<T, TKey>(ObservableCollection<T> items, IReadOnlyList<T> entries,
+        Func<T, TKey> key, Func<T, T> create) where TKey : notnull
+    {
+        if (items.Count == entries.Count && items.Select(key).SequenceEqual(entries.Select(key))) return;
+        var ids = entries.Select(key).ToHashSet();
+        for (var i = items.Count - 1; i >= 0; i--)
+            if (!ids.Contains(key(items[i]))) items.RemoveAt(i);
+
+        var retained = items.ToDictionary(key);
+        for (var i = 0; i < entries.Count; i++)
+        {
+            var id = key(entries[i]);
+            if (!retained.TryGetValue(id, out var item))
+                items.Insert(i, create(entries[i]));
+            else if (!EqualityComparer<TKey>.Default.Equals(key(items[i]), id))
+                items.Move(items.IndexOf(item), i);
+        }
+    }
+
     private void UpdateDesktopEntries(IReadOnlyList<ShellDesktopEntry> entries, bool visible)
     {
-        // Selection-only snapshots are frequent during a marquee. Reconcile membership
-        // only when a desktop item actually moves, appears or disappears.
-        if (DesktopEntries.Count != entries.Count ||
-            !DesktopEntries.Select(item => item.Id).SequenceEqual(entries.Select(item => item.Id)))
-        {
-            var ids = entries.Select(item => item.Id).ToHashSet(StringComparer.Ordinal);
-            for (var i = DesktopEntries.Count - 1; i >= 0; i--)
-                if (!ids.Contains(DesktopEntries[i].Id)) DesktopEntries.RemoveAt(i);
-        }
+        AlignItems(DesktopEntries, entries, item => item.Id, item => item with { IsSelected = visible && item.IsSelected });
         for (var i = 0; i < entries.Count; i++)
         {
             var incoming = entries[i];
             var selected = visible && incoming.IsSelected;
-            if (i >= DesktopEntries.Count || DesktopEntries[i].Id != incoming.Id)
-            {
-                var match = i + 1;
-                while (match < DesktopEntries.Count && DesktopEntries[match].Id != incoming.Id) match++;
-                if (match >= DesktopEntries.Count)
-                {
-                    DesktopEntries.Insert(i, incoming with { IsSelected = selected });
-                    continue;
-                }
-                DesktopEntries.Move(match, i);
-            }
             var current = DesktopEntries[i];
             if (current.DisplayName == incoming.DisplayName && current.Kind == incoming.Kind &&
                 current.ApplicationId == incoming.ApplicationId && current.IconGlyph == incoming.IconGlyph &&

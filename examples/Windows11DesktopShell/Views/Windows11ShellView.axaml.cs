@@ -39,13 +39,45 @@ public partial class Windows11ShellView : UserControl
         LauncherInteraction.Attach(LauncherSearch, StartHome, QuickActionsScroll, "start-tile");
         QuickPanel.AddHandler(KeyDownEvent, NavigateQuickSettings, RoutingStrategies.Tunnel);
         LauncherInteraction.KeepFocusVisible(QuickPanel, QuickScroll);
+        ShellTaskbarEntry? focusedTask = null;
+        int taskIndex = -1;
         Windows11ShellViewModel? launcher = null;
         DataContextChanged += (_, _) =>
         {
-            if (launcher is not null) launcher.LauncherItemsChanging -= RestoreSearchFocus;
+            if (launcher is not null)
+            {
+                launcher.LauncherItemsChanging -= RestoreSearchFocus;
+                launcher.TaskbarChanging -= RememberTask;
+                launcher.TaskbarChanged -= RestoreTask;
+            }
             launcher = DataContext as Windows11ShellViewModel;
-            if (launcher is not null) launcher.LauncherItemsChanging += RestoreSearchFocus;
+            if (launcher is not null)
+            {
+                launcher.LauncherItemsChanging += RestoreSearchFocus;
+                launcher.TaskbarChanging += RememberTask;
+                launcher.TaskbarChanged += RestoreTask;
+            }
         };
+
+        void RememberTask()
+        {
+            focusedTask = TaskbarApplications.IsKeyboardFocusWithin
+                ? TaskbarApplications.GetVisualDescendants().OfType<Button>().FirstOrDefault(b => b.IsFocused)?.DataContext as ShellTaskbarEntry
+                : null;
+            if (focusedTask is not null) taskIndex = launcher!.TaskbarEntries.IndexOf(focusedTask);
+        }
+
+        void RestoreTask()
+        {
+            if (focusedTask is not { } previous) return;
+            focusedTask = null;
+            TaskbarApplications.UpdateLayout();
+            var buttons = TaskbarApplications.GetVisualDescendants().OfType<Button>()
+                .Where(b => b.DataContext is ShellTaskbarEntry).ToArray();
+            var next = buttons.FirstOrDefault(b => b.DataContext is ShellTaskbarEntry task && task.Id == previous.Id)
+                ?? (buttons.Length == 0 ? StartButton : buttons[Math.Clamp(taskIndex, 0, buttons.Length - 1)]);
+            if (next.IsFocused || next.Focus(NavigationMethod.Directional)) next.BringIntoView();
+        }
 
         void RestoreSearchFocus(bool pinned)
         {
