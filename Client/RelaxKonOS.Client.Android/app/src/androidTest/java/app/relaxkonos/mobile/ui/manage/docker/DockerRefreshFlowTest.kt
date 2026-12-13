@@ -32,6 +32,7 @@ class DockerRefreshFlowTest {
     private var reads = 0
     private var detailReads = 0
     private var failHistory = false
+    private var completedHistory = emptyList<DockerStackOperation>()
     private var failServices = false
     private var previewAttempts = 0
     private var cancelPreview = false
@@ -96,7 +97,7 @@ class DockerRefreshFlowTest {
             override suspend fun dockerStackOperations(serverUrl: String, accessToken: String, name: String, limit: Int): ApiResult<List<DockerStackOperation>> {
                 detailReads++
                 if (failHistory) return ApiResult.Transport(null)
-                return ApiResult.Success(if (observeOperation.get()) listOf(runningOperation()) else emptyList())
+                return ApiResult.Success(if (observeOperation.get()) listOf(runningOperation()) else completedHistory)
             }
             override suspend fun dockerStackOperation(serverUrl: String, accessToken: String, operationId: String): ApiResult<DockerStackOperation> {
                 assertEquals(runningOperation().operationId, operationId)
@@ -185,6 +186,26 @@ class DockerRefreshFlowTest {
         rule.onNodeWithText(text(R.string.docker_stack_services_failed)).assertExists()
         rule.onNodeWithText(text(R.string.docker_stack_no_operations)).performScrollTo().assertIsDisplayed()
         rule.runOnIdle { check(detailReads == 2 && deployments == 0 && reads == 1) }
+    }
+    @Test fun identicalDeploymentsRevealOnlyTheChosenReceipt() {
+        val first = runningOperation().copy(state = DockerStackOperationState.SUCCEEDED, cancellable = false)
+        val second = first.copy(operationId = "33333333-3333-3333-3333-333333333333")
+        completedHistory = listOf(first, second)
+        show()
+        rule.onNodeWithText("review-stack").performClick()
+        rule.waitUntil(5_000) { model.state.operations is ApiResult.Success }
+        fun toggle(record: DockerStackOperation) {
+            rule.onNode(hasText(record.operationId.take(8), substring = true) and hasClickAction())
+                .performScrollTo().performClick()
+        }
+        toggle(first)
+        rule.onNodeWithText(first.operationId).performScrollTo().assertIsDisplayed()
+        toggle(second)
+        rule.onNodeWithText(first.operationId).assertDoesNotExist()
+        rule.onNodeWithText(second.operationId).performScrollTo().assertIsDisplayed()
+        toggle(second)
+        rule.onNodeWithText(second.operationId).assertDoesNotExist()
+        rule.runOnIdle { check(detailReads == 1 && deployments == 0 && operationReads.get() == 0) }
     }
     @Test fun backgroundStopsPollingAndResumeReadsOriginalOperation() {
         observeOperation.set(true); show()

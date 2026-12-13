@@ -17,6 +17,16 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material3.Icon
+import androidx.compose.ui.platform.LocalConfiguration
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -284,24 +294,47 @@ private const val DEFAULT_COMPOSE = "services:\n  app:\n    image: nginx:alpine\
     viewModel: DockerViewModel, stack: DockerStack, onCancel: (String) -> Unit,
 ) = Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
     Text(stringResource(R.string.docker_stack_operations), style = MaterialTheme.typography.labelLarge)
+    var expandedId by remember(stack.name, operations.map { it.operationId }) { mutableStateOf<String?>(null) }
+    val locale = LocalConfiguration.current.locales[0]
+    val zone = ZoneId.systemDefault()
+    val formatter = remember(locale, zone) {
+        DateTimeFormatter.ofLocalizedDateTime(FormatStyle.SHORT, FormatStyle.MEDIUM).withLocale(locale).withZone(zone)
+    }
     if (operations.isEmpty()) Text(stringResource(R.string.docker_stack_no_operations), style = MaterialTheme.typography.bodySmall)
     else operations.forEach { operation ->
+        val expanded = expandedId == operation.operationId
+        val timestamp = remember(operation.createdAt, formatter) {
+            runCatching { formatter.format(Instant.parse(operation.createdAt)) }.getOrNull()
+        }
+        val shortId = operation.operationId.take(8)
         ListRow(
             "${operationKind(operation.kind)} · ${operationState(operation.state)}",
-            subtitle = operation.problemCode,
+            subtitle = listOfNotNull(timestamp, shortId).joinToString(" · "),
+            selected = expanded,
+            onClick = { expandedId = if (expanded) null else operation.operationId },
             // While running, the stage says where it is. Once it needs attention, the recovery code
             // says what the server could not do — which is what decides between retrying and
             // stopping the project.
-            supporting = if (operation.state.active) operation.stage else operation.recoveryProblemCode,
+            supporting = listOfNotNull(operation.problemCode, if (operation.state.active) operation.stage else operation.recoveryProblemCode)
+                .joinToString(" · ").ifBlank { null },
             trailing = {
-                Row {
+                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                     if (operation.state.active && operation.cancellable) TextButton(onClick = { onCancel(operation.operationId) }) { Text(stringResource(R.string.docker_cancel)) }
                     if (operation.state.needsAttention) {
                         TextButton(onClick = { viewModel.stackAction(stack, "stop", confirmed = false) }) { Text(stringResource(R.string.docker_stop)) }
                     }
+                    Icon(
+                        if (expanded) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
+                        contentDescription = stringResource(R.string.docker_stack_operation_id),
+                    )
                 }
             },
         )
+        if (expanded) {
+            SelectionContainer {
+                Text(operation.operationId, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.fillMaxWidth())
+            }
+        }
         // The observed services are the outcome of the operation, not a prediction of it.
         operation.services.forEach { observed ->
             Text("· ${observed.service} · ${observed.state}", style = MaterialTheme.typography.bodySmall,

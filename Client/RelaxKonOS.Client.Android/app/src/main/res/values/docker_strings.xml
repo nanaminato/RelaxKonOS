@@ -146,6 +146,7 @@
     <string name="docker_stack_operation_partial">The operation on %1$s finished, but some services did not reach their target state.</string>
     <string name="docker_stack_operation_pending">The operation on %1$s is still running on the server.</string>
     <string name="docker_stack_operation_succeeded">The operation on %1$s finished.</string>
+    <string name="docker_stack_operation_id">Operation ID</string>
     <string name="docker_stack_operations">Recent operations</string>
     <string name="docker_stack_preview_networks">Networks: %1$s</string>
     <string name="docker_stack_preview_ready">Parsed %1$d service(s), %2$d volume(s) and %3$d network(s). Nothing has been applied.</string>

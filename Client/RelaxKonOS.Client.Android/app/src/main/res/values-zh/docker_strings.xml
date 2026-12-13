@@ -146,6 +146,7 @@
     <string name="docker_stack_operation_partial">%1$s 的操作已结束，但部分服务未达到目标状态。</string>
     <string name="docker_stack_operation_pending">%1$s 的操作仍在服务器上执行。</string>
     <string name="docker_stack_operation_succeeded">%1$s 的操作已完成。</string>
+    <string name="docker_stack_operation_id">操作编号</string>
     <string name="docker_stack_operations">近期操作</string>
     <string name="docker_stack_preview_networks">网络：%1$s</string>
     <string name="docker_stack_preview_ready">已解析 %1$d 个服务、%2$d 个卷、%3$d 个网络，尚未执行。</string>
