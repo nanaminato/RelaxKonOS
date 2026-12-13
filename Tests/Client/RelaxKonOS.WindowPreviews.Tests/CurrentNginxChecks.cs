@@ -9,6 +9,8 @@ using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Avalonia.Headless;
+using Avalonia.Input.Platform;
+using Avalonia.Input;
 using RelaxKonOS.Client.Apps.WebServers;
 using RelaxKonOS.Client.Apps.ComponentCenter;
 using RelaxKonOS.Client.Apps.Explorer;
@@ -308,6 +310,13 @@ internal static class CurrentNginxChecks
             "/external/nginx", "/external/nginx.conf", "1.28", DateTimeOffset.UtcNow);
         center.IntegrationCandidates.Add(candidate);
         center.SelectedIntegrationCandidate = candidate;
+        var longRoot = "/opt/" + new string('x', 92);
+        var longCandidate = candidate with { ExecutablePath = longRoot + "/bin/nginx", ConfigurationPath = longRoot + "/conf/nginx.conf" };
+        center.IntegrationCandidates.Add(longCandidate);
+        center.SelectedIntegrationCandidate = longCandidate;
+        Capture(new CurrentNginxSelectionView { DataContext = center }, platform + "-selection-320", 320);
+        center.SelectedIntegrationCandidate = candidate;
+        center.IntegrationCandidates.Remove(longCandidate);
         center.RequestIntegrationConfirmationAsync = target =>
         {
             var message = ComponentNginxSelection.IntegrationMessage(target);
@@ -379,6 +388,42 @@ internal static class CurrentNginxChecks
         try
         {
             window.Show(); Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+            if (view is CurrentNginxSelectionView { DataContext: ComponentNginxSelection center })
+            {
+                Check(view.FindControl<StackPanel>("IntegrationOptions")!.IsVisible == (center.IntegrationCandidates.Count > 0),
+                    "Integration controls appear only when there are external candidates.");
+                var paths = view.GetVisualDescendants().OfType<SelectableTextBlock>().Where(x => x.IsEffectivelyVisible).ToArray();
+                Check(view.FindControl<TextBlock>("ManagementModeLabel")!.Text == center.Labels("webservers.enum.management.integrated"),
+                    "The selected instance shows its localized management mode.");
+                Check(paths.Length == (width == 320 ? 4 : 2) && paths.All(path =>
+                    path.TextLayout.Width <= path.Bounds.Width + 1 && path.TextLayout.Height <= path.Bounds.Height + 1 &&
+                    path.Bounds.Width <= width && path.TextLayout.TextLines.All(line => !line.HasCollapsed)),
+                    "Selected program and configuration paths wrap within the picker.");
+                if (width == 320)
+                {
+                    var config = paths.Single(x => x.Text == center.SelectedIntegrationCandidate?.ConfigurationPath);
+                    Check(config.Focus(), "The external configuration path receives keyboard focus.");
+                    foreach (var key in new[] { Avalonia.Input.Key.A, Avalonia.Input.Key.C })
+                    {
+                        var physical = key == Avalonia.Input.Key.A ? Avalonia.Input.PhysicalKey.A : Avalonia.Input.PhysicalKey.C;
+                        window.KeyPress(key, RawInputModifiers.Control, physical, null);
+                        window.KeyRelease(key, RawInputModifiers.Control, physical, null);
+                    }
+                    Dispatcher.UIThread.RunJobs();
+                    Check(window.Clipboard!.TryGetTextAsync().GetAwaiter().GetResult() == config.Text,
+                        "The entire external configuration path copies without visual line breaks.");
+                    var picker = view.GetVisualDescendants().OfType<ComboBox>().Last();
+                    picker.IsDropDownOpen = true;
+                    Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+                    var choice = (ComboBoxItem)picker.ContainerFromIndex(1)!;
+                    Check(choice.GetVisualDescendants().OfType<TextBlock>().Any(label => label.Text == config.Text &&
+                        label.TextLayout.TextLines.Count > 1 && label.Bounds.Width <= width && label.TextLayout.Height <= label.Bounds.Height + 1),
+                        "The open picker distinguishes long configuration paths before selection.");
+                    picker.IsDropDownOpen = false;
+                    picker.Focus();
+                    Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+                }
+            }
             if (view is WebServerSitesPageView { DataContext: WebServerManagerViewModel model })
             {
                 var list = view.GetVisualDescendants().OfType<DataGrid>().Single();

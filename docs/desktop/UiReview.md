@@ -894,7 +894,7 @@ Windows 本机 `--task-manager-package-http` 使用临时回环服务和普通�
 
 | 编号 / 界面 | 结构证据 | 分别审查的重点 | 状态 |
 |---|---|---|---|
-| UI-141 [Nginx 接入确认](../../Client/RelaxKonOS.Client/Apps/ComponentCenter/ComponentNginxSelection.cs) | 组件中心调用共享确认窗口，显示程序和配置路径。Web 服务器应用不再查询接入候选 | 取消、同 ID 路径变化、授权期间身份变化、重复刷新 | Linux 与 Windows 模拟检查及 Web 服务器 Release 包通过，未接入真实实例 |
+| UI-141 [Nginx 接入确认](../../Client/RelaxKonOS.Client/Apps/ComponentCenter/ComponentNginxSelection.cs) | 组件中心调用共享确认窗口，显示程序和配置路径。Web 服务器应用不再查询接入候选 | 取消、同 ID 路径变化、授权期间身份变化、重复刷新 | Windows Release 无头测试使用 Linux 与 Windows 模拟实例，在 320 DIP 验证下拉选项及已选路径换行、配置路径复制、管理方式显示，在 520 和 1060 DIP 验证无候选项时收起集成操作。已核对组件中心和 Web 服务器 Release 包，未接入真实实例 |
 | UI-142 [WebServerInstancesPageView](../../Applications/RelaxKonOS.App.WebServers/Views/WebServerInstancesPageView.axaml) | 当前实例显示版本与可复制路径。状态未知禁用启停，停止和重启需确认，提交前核对实例 | 窄窗口、状态与目标一致性 | 320、520、1060 宽预览，Linux 和 Windows 模拟启停、响应丢失、取消及目标变化与 Release 包通过，未操作真实服务 |
 | UI-143 [WebServerLoginRequiredView](../../Applications/RelaxKonOS.App.WebServers/Views/WebServerLoginRequiredView.axaml) | 区分登录、连接失效、能力与权限，跳转应用权限，授权后原窗继续，登录后重试重新激活 | 窄窗口、状态与目标一致性 | SDK 模拟登录重试、无能力、拒绝与授权恢复、设置跳转及失败反馈和 Release 包通过，未实测真实登录 |
 | UI-144 [WebServerManagerWorkspace](../../Applications/RelaxKonOS.App.WebServers/Views/WebServerManagerWorkspace.axaml) | 保留页面与输入，紧凑菜单显示当前页，F6 切换焦点，区分请求取消、已取消和结果未确认 | 窄窗口、状态与目标一致性 | 920 与 320 宽切换、实际菜单、设置测试控件、模拟取消与重试、身份变化清理和 Release 包通过，未取消真实服务操作 |
