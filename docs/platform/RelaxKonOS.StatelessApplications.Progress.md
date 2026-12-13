@@ -1,5 +1,9 @@
 # 内置应用无状态化实施记录
 
+## E0-46 · P1-06 远端管理弹窗与预览失效
+
+Windows E0 ServerCenter.Tests --uninstall-preview-only、WindowPreviews --server-installation-dialogs-only 通过。真实视图模型和模拟 SSH 传输覆盖初始不连接、首次检查与两次刷新、改变选项、两次取消、读取中切换主机、专用连接释放和主机及信任文件不变。真实管理弹窗验证停止服务的历史快照仍可使用独立检查命令、关闭与丢弃草稿保持原流程。纠正中英日文案对容器依赖不受影响的过度保证。尚无远端实机验收。
+
 ## E0-45 · P1-06 06-4 Linux SSH 固定检查与通道限额
 
 Windows E0 运行 ServerCenter.Tests --uninstall-preview-only 和 python -I -B Tests/Deployment/uninstall_preview_linux_checks.py 通过。SSH.NET 独立检查分支只执行嵌入的固定 Python 程序，身份预期由标准输入传递。测试以双内存流核对合计 1 MiB 上限和错误输出隔离，拒绝重复字段、未知字段、错误身份、越界路径和错误根集合。Python 测试直接加载生产源码，模拟文件属性和读取，覆盖两种模式、定位器拒读、XDG 覆盖、清单越界、改址后的默认路径、版本中途变化、数据库与环境文件仅查属性。

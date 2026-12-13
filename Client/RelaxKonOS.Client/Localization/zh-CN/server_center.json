@@ -311,7 +311,7 @@
     "server_center.firewall_help": "仅用于网络访问。若宿主防火墙未开启，将提醒您且不添加规则。",
     "server_center.firewall_disabled": "宿主防火墙未开启，未添加防火墙规则。",
     "server_center.firewall_added": "已在防火墙中放行服务器 TCP 端口。",
-    "server_center.components_note": "选择要移除的组件。默认保留数据，Docker 容器和卷不受影响。删除数据会移除部署记录和配置。",
+    "server_center.components_note": "默认保留数据，仍可能移除勾选的组件。删除数据可能同时移除数据库、备份及容器依赖的文件。",
     "server_center.remove_smb": "移除受管 SMB 共享",
     "server_center.remove_nginx": "移除受管 Nginx",
     "server_center.remove_frp": "移除受管 FRP",

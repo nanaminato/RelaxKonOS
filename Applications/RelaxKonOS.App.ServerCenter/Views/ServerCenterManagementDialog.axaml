@@ -99,14 +99,27 @@
                     <TextBox Text="{Binding RepairCertificateIdentities}" IsVisible="{Binding RepairLanCertificate}"/>
                 </StackPanel></Border>
                 <Border Classes="management-section" x:Name="UninstallPanelCard"><StackPanel Spacing="12" x:Name="UninstallPanel" IsEnabled="{Binding !IsBusy}"><TextBlock Text="{Binding UninstallText}" FontSize="15" FontWeight="SemiBold" TextWrapping="Wrap"/>
-                    <TextBlock Text="{Binding ComponentSelectionText}" TextWrapping="Wrap"/>
-                    <CheckBox IsChecked="{Binding RemoveSmb}"><TextBlock Text="{Binding RemoveSmbText}" TextWrapping="Wrap"/></CheckBox>
-                    <CheckBox IsChecked="{Binding RemoveNginx}"><TextBlock Text="{Binding RemoveNginxText}" TextWrapping="Wrap"/></CheckBox>
-                    <CheckBox IsChecked="{Binding RemoveFrp}"><TextBlock Text="{Binding RemoveFrpText}" TextWrapping="Wrap"/></CheckBox>
-                    <CheckBox IsChecked="{Binding RemoveMihomo}"><TextBlock Text="{Binding RemoveMihomoText}" TextWrapping="Wrap"/></CheckBox>
+                    <StackPanel Spacing="8" IsVisible="{Binding ShowUninstallComponents}">
+                        <TextBlock Text="{Binding ComponentSelectionText}" TextWrapping="Wrap"/>
+                        <CheckBox IsChecked="{Binding RemoveSmb}"><TextBlock Text="{Binding RemoveSmbText}" TextWrapping="Wrap"/></CheckBox>
+                        <CheckBox IsChecked="{Binding RemoveNginx}"><TextBlock Text="{Binding RemoveNginxText}" TextWrapping="Wrap"/></CheckBox>
+                        <CheckBox IsChecked="{Binding RemoveFrp}"><TextBlock Text="{Binding RemoveFrpText}" TextWrapping="Wrap"/></CheckBox>
+                        <CheckBox IsChecked="{Binding RemoveMihomo}"><TextBlock Text="{Binding RemoveMihomoText}" TextWrapping="Wrap"/></CheckBox>
+                    </StackPanel>
                     <CheckBox IsChecked="{Binding DeleteServerData}">
                         <TextBlock Text="{Binding DeleteServerDataText}" TextWrapping="Wrap"/>
                     </CheckBox>
+                    <WrapPanel>
+                        <Button x:Name="CheckUninstallImpact" Command="{Binding CheckUninstallCommand}"
+                                AutomationProperties.Name="{Binding CheckUninstallText}" Content="{Binding CheckUninstallText}" Margin="0,0,8,4"/>
+                        <Button x:Name="CancelUninstallPreview" Command="{Binding CancelPreviewCommand}"
+                                AutomationProperties.Name="{Binding CancelPreviewText}" Content="{Binding CancelPreviewText}"
+                                IsVisible="{Binding ReadingUninstallPreview}"/>
+                    </WrapPanel>
+                    <TextBlock Text="{Binding UninstallPreviewSummary}" TextWrapping="Wrap"/>
+                    <Expander Header="{Binding PreviewDetailsText}" IsVisible="{Binding HasUninstallPreview}">
+                        <TextBlock Text="{Binding UninstallPreviewDetails}" TextWrapping="Wrap"/>
+                    </Expander>
                 </StackPanel></Border>
             </StackPanel>
         </ScrollViewer>

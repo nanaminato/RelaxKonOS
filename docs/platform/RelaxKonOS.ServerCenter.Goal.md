@@ -142,6 +142,12 @@ Windows 桌面登录页提供独立的「管理本机」入口，无需服务端
 3. 部署引擎先验证安装标识、路径所有权与删除范围，再停止服务、移除服务注册和程序文件。删除数据须由同一受控引擎完成，且仅限安装清单记载的根。当前 User Mode 卸载逻辑必须增加保留数据路径，再接入此流程。
 4. 由于 Server 已不存在，完成证明由 SSH 侧服务状态和安装清单检查给出；客户端记录本地回执。保留数据时宿主详情显示「已卸载 · 数据已保留」，可从该状态重新安装。已有登录记录不应被服务端卸载动作静默删除；客户端可在完成页提供逐项清理本机登录资料的明确操作，同一服务器的其他账号分别处理。
 
+### 桌面卸载前检查
+
+本机维护窗口和服务器中心的卸载面板提供独立的只读检查。桌面包通过 IServerCenterManagementPresentation 的 CheckUninstallCommand、CancelPreviewCommand、UninstallPreviewSummary 和 UninstallPreviewDetails 展示结果。打开面板不发起预览。用户主动检查后，变更目标、凭据或选项会使结果失效。检查不会代替维护确认，也不要求 Server 正在运行。SSH 需要之前核实过的安装身份和已固定的主机密钥。Linux 用户模式隐藏不适用的组件选择。
+
+风险报告说明当前检查覆盖范围和可能发生的步骤。保留数据仍可能移除已选择的组件。删除数据可能影响同根备份和容器挂载。显示部分覆盖时应在主机上核实未覆盖的引用。参见[规则基线](RelaxKonOS.StatelessApplications.P1-06.Baseline.md)和[验证记录](RelaxKonOS.StatelessApplications.Progress.md)。
+
 ## 5. 组件与职责
 
 ```text

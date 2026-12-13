@@ -28,6 +28,9 @@ internal static class ServerCenterDialogChecks
             var vm = new ServerCenterViewModel(null!, null!, null!, null!, null!, null!, null!,
                 new LoginLocalizationService(new LocalLanguageStore()));
             var target = ServerHostTargetRules.Create("192.168.1.7", 22, "admin", null, DateTimeOffset.UtcNow);
+            if (section == "uninstall")
+                target = ServerHostTargetRules.ApplyVerifiedState(target, new(true, ServerInstallMode.LinuxSystem,
+                    "rki-26691ddcd2e74b6080ee10052cddbe11", "0.1.0-dev20261014-05", null, false, DateTimeOffset.UtcNow), DateTimeOffset.UtcNow);
             vm.SelectedHost = target;
             var snapshot = new ServerHostSnapshotDto("rki-26691ddcd2e74b6080ee10052cddbe11", true, ServerInstallMode.LinuxSystem,
                 "0.1.0-dev20261014-05", "0.1.0-dev20261012-03", "/opt/relaxkonos", "/var/lib/relaxkonos", "http://127.0.0.1:5201", true, null, [], DateTimeOffset.UtcNow, GuardianEnabled: false);
@@ -55,6 +58,13 @@ internal static class ServerCenterDialogChecks
             var output = Path.Combine(AppContext.BaseDirectory, "preview-qa", "server-center");
             Directory.CreateDirectory(output);
             var page = (Control)handle!.Window!.View.Content!;
+            if (section == "uninstall")
+            {
+                var button = page.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "CheckUninstallImpact");
+                Check(button.IsEnabled && button.Command == vm.CheckUninstallCommand &&
+                    button.Command != vm.UninstallCommand && !vm.HasUninstallPreview && !vm.ReadingUninstallPreview,
+                    "The preview is available without a running server and is independent of the uninstall command.");
+            }
             if (section == "components")
             {
                 var badges = page.GetVisualDescendants().OfType<ServerStatusBadge>().Select(b => b.DataContext).OfType<ServerInstallationDetail>().ToArray();

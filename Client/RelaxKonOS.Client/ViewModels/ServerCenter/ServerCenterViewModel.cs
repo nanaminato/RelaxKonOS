@@ -190,7 +190,7 @@ public partial class ServerCenterViewModel : ObservableObject, IServerCenterWork
     [ObservableProperty] private bool _removeNginx;
     [ObservableProperty] private bool _removeFrp;
     [ObservableProperty] private bool _removeMihomo;
-    public string ComponentSelectionText => T("server_center.components_note", "Select components to remove. Data is kept by default. Deleting data removes deployment records and configuration. Docker containers and volumes are unaffected.");
+    public string ComponentSelectionText => T("server_center.components_note", "Data is kept by default. Selected components can still be removed. Deleting data may also remove databases, backups and files used by containers.");
     public string RemoveSmbText => T("server_center.remove_smb", "Remove managed SMB shares");
     public string RemoveNginxText => T("server_center.remove_nginx", "Remove managed Nginx");
     public string RemoveFrpText => T("server_center.remove_frp", "Remove managed FRP");
@@ -406,6 +406,7 @@ public partial class ServerCenterViewModel : ObservableObject, IServerCenterWork
 
     partial void OnSelectedHostChanged(ServerHostTarget? value)
     {
+        CloseUninstallPreview();
         // A selector may briefly clear its selection while its current item is replaced.
         // Refreshing the same SSH target must not reset its detected platform or trust state.
         OnPropertyChanged(nameof(HasSelectedHost));
@@ -457,6 +458,7 @@ public partial class ServerCenterViewModel : ObservableObject, IServerCenterWork
     }
     partial void OnIsBusyChanged(bool value)
     {
+        InvalidatePreview();
         if (!value) MaintenanceSudoPassword = string.Empty;
         UpdateCommand.NotifyCanExecuteChanged();
         OnPropertyChanged(nameof(ShowWorkspaceProgress));
@@ -480,7 +482,11 @@ public partial class ServerCenterViewModel : ObservableObject, IServerCenterWork
         OnPropertyChanged(nameof(HasError));
         OnPropertyChanged(nameof(HasManagementStatus));
     }
-    partial void OnNeedsHostKeyConfirmationChanged(bool value) => ConfirmHostKeyCommand.NotifyCanExecuteChanged();
+    partial void OnNeedsHostKeyConfirmationChanged(bool value)
+    {
+        InvalidatePreview();
+        ConfirmHostKeyCommand.NotifyCanExecuteChanged();
+    }
     partial void OnHostKeyReplacesPinnedKeyChanged(bool value)
     {
         OnPropertyChanged(nameof(ConfirmHostKeyText));
@@ -489,6 +495,7 @@ public partial class ServerCenterViewModel : ObservableObject, IServerCenterWork
     }
     partial void OnHostKeyChangedChanged(bool value)
     {
+        InvalidatePreview();
         ProbeHostCommand.NotifyCanExecuteChanged();
         OpenInstallationWizardCommand.NotifyCanExecuteChanged();
         RecoverCommand.NotifyCanExecuteChanged();
@@ -502,6 +509,7 @@ public partial class ServerCenterViewModel : ObservableObject, IServerCenterWork
     }
     partial void OnSelectedPlatformChanged(HostPlatformOption? value)
     {
+        InvalidatePreview();
         OnPropertyChanged(nameof(SelectedPlatformText));
         OnPropertyChanged(nameof(ShowMaintenanceSudoPassword));
         ProbeHostCommand.NotifyCanExecuteChanged();
@@ -544,6 +552,7 @@ public partial class ServerCenterViewModel : ObservableObject, IServerCenterWork
             else if (!value) DeleteServerData = false;
         }
         finally { _linkingSelection = false; }
+        InvalidatePreview();
         UninstallCommand.NotifyCanExecuteChanged();
     }
     partial void OnSelectedOperationChanged(ServerCenterOperationRecord? value)

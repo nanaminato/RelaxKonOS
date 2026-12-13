@@ -1,3 +1,5 @@
+using RelaxKonOS.Client.Services;
+using RelaxKonOS.Client.ViewModels.ServerCenter;
 using RelaxKonOS.Client.Services.ServerCenter;
 using RelaxKonOS.Client.Services.ServerCenter.UninstallPreview;
 using RelaxKonOS.Protocol.Common;
@@ -10,6 +12,7 @@ internal static class SshUninstallEvidenceChecks
         public required ServerCenterHostKeyObservation Key;
         public Action? DuringRead;
         public int Connections, Reads, Closed;
+        public TaskCompletionSource? Released;
         public IServerCenterSshTransport Create() => new Transport(this);
     }
     private sealed class Transport(Factory owner) : IServerCenterSshTransport, IUninstallProbeTransport
@@ -38,7 +41,7 @@ internal static class SshUninstallEvidenceChecks
         public Task UploadAsync(Stream content, string path, IProgress<double>? progress, CancellationToken ct) => throw new Exception("Upload");
         public Task DownloadAsync(string path, Stream destination, CancellationToken ct) => throw new Exception("Download");
         public IServerCenterSshTunnel OpenLoopbackTunnel(int port, string? path = null) => throw new Exception("Tunnel");
-        public ValueTask DisposeAsync() { owner.Closed++; IsConnected = false; return ValueTask.CompletedTask; }
+        public ValueTask DisposeAsync() { owner.Closed++; IsConnected = false; owner.Released?.TrySetResult(); return ValueTask.CompletedTask; }
     }
 
     public static async Task RunAsync()
@@ -75,6 +78,36 @@ internal static class SshUninstallEvidenceChecks
             Check((await reader.ReadAsync(bound, default)).Installed == Finding.Unknown && factory.Reads == 2);
             Check(factory.Connections == 3 && factory.Closed == 3 && before.SequenceEqual(Snapshot()));
             Check((await targets.FindAsync(host.HostId)) == host);
+            factory.DuringRead = null;
+            var vm = new ServerCenterViewModel(targets, resolver, keys, new SshCredentialStore(fixture.FullName),
+                null!, null!, null!, new LoginLocalizationService(new LocalLanguageStore()))
+                { SelectedHost = host, SshPassword = input };
+            Check(!vm.ShowUninstallComponents && !vm.HasUninstallPreview && factory.Reads == 2);
+            for (var i = 0; i < 3; i++)
+            {
+                await vm.CheckUninstallCommand.ExecuteAsync(null);
+                Check(vm.HasUninstallPreview && !vm.ReadingUninstallPreview && !vm.IsBusy &&
+                    vm.UninstallPreviewSummary.Contains(host.InstallationId![..12]) && !vm.DeleteServerData);
+            }
+            vm.DeleteServerData = true;
+            Check(!vm.HasUninstallPreview && vm.UninstallPreviewDetails == "");
+            for (var i = 0; i < 2; i++)
+            {
+                factory.Released = new(TaskCreationOptions.RunContinuationsAsynchronously);
+                factory.DuringRead = () => vm.CancelPreviewCommand.Execute(null);
+                await vm.CheckUninstallCommand.ExecuteAsync(null);
+                Check(!vm.HasUninstallPreview);
+                Check(!vm.ReadingUninstallPreview);
+                Check(vm.DeleteServerData);
+                await factory.Released.Task.WaitAsync(TimeSpan.FromSeconds(3));
+            }
+            factory.Released = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            factory.DuringRead = () => vm.SelectedHost = null;
+            await vm.CheckUninstallCommand.ExecuteAsync(null);
+            Check(!vm.HasUninstallPreview && !vm.UninstallPreviewSummary.Contains(host.InstallationId![..12]));
+            await factory.Released.Task.WaitAsync(TimeSpan.FromSeconds(3));
+            Check(factory.Reads == 8 && factory.Connections == factory.Closed && before.SequenceEqual(Snapshot()));
+            Console.WriteLine("PASS: Remote preview initial state, refresh, option invalidation, two cancellations and target change.");
             Console.WriteLine("PASS: SSH preview requires existing trust, rejects changed key and credential, preserves target and trust files.");
         }
         finally { fixture.Delete(recursive: true); }
