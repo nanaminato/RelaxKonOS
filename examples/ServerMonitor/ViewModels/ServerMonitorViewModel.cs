@@ -352,13 +352,13 @@ public sealed partial class ServerMonitorViewModel : ObservableObject
         CpuPercentText = Percent(snapshot.CpuPercent);
         MemoryPercentText = Percent(MemoryPercent(snapshot));
         UptimeText = string.Format(Labels.Uptime, snapshot.CpuCoreCount, FormatUptime(snapshot.UptimeSeconds));
-        Replace(CpuCores, snapshot.CpuPerCorePercent.Select((value, index) => new MetricRow($"CPU {index}", Percent(value))));
-        Replace(Disks, snapshot.Disks.Select(disk => new MetricRow(disk.Name,
+        UpdateRows(CpuCores, snapshot.CpuPerCorePercent.Select((value, index) => ($"CPU {index}", Percent(value))));
+        UpdateRows(Disks, snapshot.Disks.Select(disk => (disk.Name,
             disk.TotalBytes <= 0 || disk.UsedBytes < 0 || disk.UsedBytes > disk.TotalBytes || ValidPercent(disk.Percent) is null
                 ? "—" : $"{disk.Percent:0}% · {FormatBytes(disk.UsedBytes)} / {FormatBytes(disk.TotalBytes)}")));
-        Replace(Networks, snapshot.Networks.Select(network => new MetricRow(network.Name,
+        UpdateRows(Networks, snapshot.Networks.Select(network => (network.Name,
             $"↓ {FormatRate(network.ReceiveRateBytesPerSecond)}    ↑ {FormatRate(network.SendRateBytesPerSecond)}")));
-        Replace(Gpus, snapshot.Gpus.Select(gpu => new MetricRow(gpu.Name,
+        UpdateRows(Gpus, snapshot.Gpus.Select(gpu => (gpu.Name,
             $"{(ValidPercent(gpu.UsagePercent) is { } usage ? $"{usage:0}%" : "—")}" +
             (gpu.TemperatureCelsius is { } temperature && double.IsFinite(temperature) ? $" · {temperature:0}°C" : string.Empty))));
         GpuHint = Gpus.Count == 0 ? Labels.NoGpu : string.Empty;
@@ -386,10 +386,24 @@ public sealed partial class ServerMonitorViewModel : ObservableObject
             history.RemoveAt(0);
     }
 
-    private static void Replace<T>(ObservableCollection<T> destination, IEnumerable<T> source)
+    private static void UpdateRows(ObservableCollection<MetricRow> rows, IEnumerable<(string Name, string Value)> readings)
     {
-        destination.Clear();
-        foreach (var item in source) destination.Add(item);
+        // Keep selection and focus on the existing device while its reading changes.
+        // Match duplicate names in order without assuming a device name is unique.
+        var index = 0;
+        foreach (var (name, value) in readings)
+        {
+            var match = index;
+            while (match < rows.Count && rows[match].Name != name) match++;
+            if (match == rows.Count) rows.Insert(index, new MetricRow(name, value));
+            else
+            {
+                if (match != index) rows.Move(match, index);
+                rows[index].Value = value;
+            }
+            index++;
+        }
+        while (rows.Count > index) rows.RemoveAt(rows.Count - 1);
     }
 
     private static string FormatBytes(double value)
@@ -419,4 +433,9 @@ public sealed partial class HistoryOption(int samples) : ObservableObject
     [ObservableProperty] private string _label = string.Empty;
 }
 
-public sealed record MetricRow(string Name, string Value);
+public sealed class MetricRow(string name, string value) : ObservableObject
+{
+    public string Name { get; } = name;
+    private string _value = value;
+    public string Value { get => _value; internal set => SetProperty(ref _value, value); }
+}

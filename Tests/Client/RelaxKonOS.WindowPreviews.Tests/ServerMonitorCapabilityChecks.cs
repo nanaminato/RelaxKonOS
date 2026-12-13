@@ -307,11 +307,12 @@ internal static class ServerMonitorCapabilityChecks
             model.SelectLanguage("en-US");
             var gpuHint = view.FindControl<TextBlock>("GpuEmpty")!;
             Check(gpuHint.IsEffectivelyVisible && gpuHint.Text == model.Labels.NoGpu, "Missing GPU data has a visible explanation.");
-            Read(new(AppCapabilityResult.Succeeded, new ServerMetricsSnapshot(DateTimeOffset.Now, 10, 1, [10],
+            var devices = new ServerMetricsSnapshot(DateTimeOffset.Now, 10, 1, [10],
                 100, 10, 90, 10,
                 [new("/mnt/远程存储/プロジェクト/" + new string('x', 65), 122L << 40, 112L << 40, 10L << 40, 92)],
                 [new("eth0", 1048576, 3145728), new("Virtual Ethernet Adapter for Workspace", 895798476, 1074266112)],
-                [new("GPU 0", 75, null, null, 68)], 42)));
+                [new("GPU 0", 75, null, null, 68)], 42);
+            Read(new(AppCapabilityResult.Succeeded, devices));
             Check(!gpuHint.IsVisible && model.Gpus.Count == 1, "GPU readings replace the empty state.");
             var charts = view.FindControl<Grid>("ChartsGrid")!;
             foreach (var width in new[] { 960, 340, 420, 680, 960 })
@@ -352,6 +353,28 @@ internal static class ServerMonitorCapabilityChecks
                 Check(charts.Bounds.Width <= window.ClientSize.Width && charts.Children.All(card => card.Bounds.Right <= charts.Bounds.Width + 1),
                     "All charts fit the visible window width.");
             }
+
+            var diskRow = model.Disks.Single();
+            var adapter = model.Networks[0];
+            var path = view.GetVisualDescendants().OfType<SelectableTextBlock>().Single(t => t.DataContext == diskRow);
+            path.Focus();
+            path.SelectionStart = 0;
+            path.SelectionEnd = 7;
+            var next = devices with
+            {
+                Timestamp = devices.Timestamp.AddSeconds(1),
+                Disks = [new(diskRow.Name, 1000, 500, 500, 50)],
+                Networks = [devices.Networks[1], new("eth0", 512, 1024), new("eth0", 1024, 2048)],
+                Gpus = []
+            };
+            Read(new(AppCapabilityResult.Succeeded, next));
+            window.UpdateLayout();
+            Check(ReferenceEquals(model.Disks.Single(), diskRow) && path.IsFocused && path.SelectedText == diskRow.Name[..7] &&
+                diskRow.Value.Contains("50%") && Avalonia.Automation.AutomationProperties.GetHelpText(path) == diskRow.Value,
+                "Changing a disk reading keeps its selected path and updates its accessible value.");
+            Check(model.Networks.Count == 3 && ReferenceEquals(adapter, model.Networks[1]) &&
+                adapter.Value != model.Networks[2].Value && model.Gpus.Count == 0 && gpuHint.IsVisible,
+                "Reordering adapters, duplicate names and removed devices keep distinct current readings.");
 
             var fixture = (MonitorSampleFixture)(object)monitor;
             var joined = new ServerMonitorViewModel(monitor, connection, new MonitorSettings(10000, 60),

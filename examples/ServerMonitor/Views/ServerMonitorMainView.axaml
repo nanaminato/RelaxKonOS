@@ -6,7 +6,8 @@
   <UserControl.Resources>
     <DataTemplate x:Key="MetricTemplate">
       <charts:MetricRowPanel Margin="0,4">
-        <TextBlock Text="{Binding Name}" TextWrapping="Wrap" ToolTip.Tip="{Binding Name}" />
+        <SelectableTextBlock Text="{Binding Name}" TextWrapping="Wrap" ToolTip.Tip="{Binding Name}"
+                             AutomationProperties.Name="{Binding Name}" AutomationProperties.HelpText="{Binding Value}" />
         <TextBlock Text="{Binding Value}" Classes="muted" />
       </charts:MetricRowPanel>
     </DataTemplate>
