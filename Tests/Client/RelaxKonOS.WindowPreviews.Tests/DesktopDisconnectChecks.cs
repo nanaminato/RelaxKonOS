@@ -1,4 +1,6 @@
 using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Input;
 using Avalonia.Automation;
 using Avalonia.VisualTree;
 using System.Reflection;
@@ -72,14 +74,29 @@ static class DesktopDisconnectChecks
             var status = window.FindControl<TextBlock>("DisconnectStatus")!;
             var overlay = window.FindControl<Border>("DisconnectingOverlay")!;
             if (stallSave) window.FindControl<Button>("DisconnectButton")!.Focus();
+            if (stallSave || throwNotification)
+            {
+                manager.Attach(new Canvas { Width = 800, Height = 600 });
+                manager.Create(new WindowCreateOptions(new RelaxKonOS.Core.Applications.AppId("preview.tests"),
+                    "Session window", new TextBox()));
+                if (!coordinator.ShowOverview() || !coordinator.IsOverviewVisible)
+                    throw new Exception("Expected an open overview before disconnect.");
+            }
             var disconnect = (Task)typeof(MainWindow).GetMethod("DisconnectAsync",
                 BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(window, null)!;
+            if (coordinator.IsOverviewVisible)
+                throw new Exception("Disconnect left the previous workspace overview open.");
             if (stallSave && (!overlay.IsFocused || status.Text != provider.GetRequiredService<LocalizationService>()
                     .Get("shell.connection.disconnecting.saving", "Saving desktop layout…")))
                 throw new Exception("Pending layout save must take focus and announce its current stage.");
             if (stallSave)
             {
                 Dispatcher.UIThread.RunJobs();
+                window.KeyPress(Key.Tab, RawInputModifiers.Meta, PhysicalKey.Tab, null);
+                window.KeyRelease(Key.Tab, RawInputModifiers.Meta, PhysicalKey.Tab, null);
+                Dispatcher.UIThread.RunJobs();
+                if (coordinator.IsOverviewVisible)
+                    throw new Exception("Win+Tab reopened the workspace during sign-out.");
                 var disconnectButton = window.FindControl<Button>("DisconnectButton")!;
                 var progress = overlay.GetVisualDescendants().OfType<ProgressBar>().Single();
                 if (disconnectButton.IsEffectivelyEnabled || disconnectButton.Focus() || !overlay.IsFocused ||

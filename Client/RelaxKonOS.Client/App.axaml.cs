@@ -106,7 +106,7 @@ public partial class App : Application
                         replacingMainWindow = true;
                         // The singleton window manager survives the shell window. End the old
                         // workspace before another Server or SSH session can attach to it.
-                        Services.GetRequiredService<RelaxKonOS.Client.Services.SystemUi.SystemUiCoordinator>().HideOverview();
+                        Services.GetRequiredService<RelaxKonOS.Client.Services.SystemUi.SystemUiCoordinator>().DismissOverviewForSessionEnd();
                         var windows = Services.GetRequiredService<RelaxKonOS.WindowManager.IWindowManager>();
                         foreach (var window in windows.Windows.ToArray())
                             windows.ForceClose(window);

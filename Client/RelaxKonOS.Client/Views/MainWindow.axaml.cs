@@ -396,6 +396,7 @@ public partial class MainWindow : Window
             return;
 
         _isDisconnecting = true;
+        _systemUi?.DismissOverviewForSessionEnd();
         ConnectionInfo.IsVisible = false;
         var sshDesktop = App.Services.GetRequiredService<SshDesktopSession>();
         if (sshDesktop.IsConnected)

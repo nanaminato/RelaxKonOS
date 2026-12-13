@@ -105,6 +105,13 @@ public sealed class SystemUiCoordinator : ObservableObject, IDisposable
         return true;
     }
 
+    // A departing workspace has no usable focus target, even while its layout is being saved.
+    internal void DismissOverviewForSessionEnd()
+    {
+        _focusReturn = null;
+        if (_overview.IsOverviewVisible) _overview.HideOverview();
+    }
+
     /// <summary>Closes the overview and restores the focus it borrowed.</summary>
     public void HideOverview()
     {
