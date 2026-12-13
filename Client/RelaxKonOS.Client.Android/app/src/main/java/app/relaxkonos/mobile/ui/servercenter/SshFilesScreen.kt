@@ -18,6 +18,10 @@ import android.provider.OpenableColumns
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.ImeAction
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.lazy.LazyColumn
@@ -217,6 +221,7 @@ private fun SshFilesContent(hostId: String, modifier: Modifier) {
     var pendingDownload by remember(hostId, workspaceRevision) { mutableStateOf<Pair<SshDownloadIntent, Uri?>?>(null) }
     var launchedDownload by remember(hostId, workspaceRevision) { mutableStateOf<SshDownloadIntent?>(null) }
     var showTransferHelp by remember(hostId) { mutableStateOf(false) }
+    val directoryButton = remember { FocusRequester() }
     var editAddress by remember(hostId, state.path) { mutableStateOf(false) }
     val fileListState = rememberFileListState(state.path, state.search.orEmpty(), hostId)
     var fileActions by remember(hostId) { mutableStateOf(false) }
@@ -276,7 +281,7 @@ private fun SshFilesContent(hostId: String, modifier: Modifier) {
                     IconButton(onClick = model::up, enabled = state.path != "/" && !state.busy) {
                         DesktopIcon(DesktopIcons.parentDirectory, contentDescription = stringResource(R.string.ssh_files_up))
                     }
-                    DirectoryButton(state.path, enabled = !state.busy, modifier = Modifier.weight(1f)) {
+                    DirectoryButton(state.path, enabled = !state.busy, modifier = Modifier.weight(1f).focusRequester(directoryButton)) {
                         editAddress = !editAddress
                     }
                     IconButton(onClick = model::backDirectory, enabled = !state.busy && state.historyIndex > 0) {
@@ -293,7 +298,10 @@ private fun SshFilesContent(hostId: String, modifier: Modifier) {
                         canForward = state.historyIndex < state.history.lastIndex,
                         onNavigate = { model.navigate(it) },
                         onForward = model::forwardDirectory,
-                        onDismiss = { editAddress = false },
+                        onDismiss = {
+                            editAddress = false
+                            if (!state.busy) directoryButton.requestFocus()
+                        },
                     )
                 }
                 state.search?.let { query ->
@@ -657,8 +665,18 @@ internal fun SshDirectoryEditor(
     onForward: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    var address by remember(path) { mutableStateOf(path) }
-    val target = remember(address) { SshFileTransferRules.directoryPath(address) }
+    var address by remember(path) { mutableStateOf(TextFieldValue(path, TextRange(0, path.length))) }
+    val field = remember { FocusRequester() }
+    LaunchedEffect(path) { if (!busy) field.requestFocus() }
+    val target = remember(address.text) { SshFileTransferRules.directoryPath(address.text) }
+    val dismissKeys = Modifier.onPreviewKeyEvent { event ->
+        if (event.type == KeyEventType.KeyDown && event.key == Key.Escape &&
+            !event.isCtrlPressed && !event.isMetaPressed && !event.isAltPressed && !event.isShiftPressed
+        ) {
+            onDismiss()
+            true
+        } else false
+    }
     fun go() {
         if (busy || target == null) return
         onNavigate(target)
@@ -676,10 +694,10 @@ internal fun SshDirectoryEditor(
         keyboardActions = KeyboardActions(onGo = { go() }),
         enabled = !busy,
         singleLine = true,
-        modifier = Modifier.fillMaxWidth(),
+        modifier = dismissKeys.fillMaxWidth().focusRequester(field),
         label = { Text(stringResource(R.string.ssh_files_address)) },
     )
-    FlowRow {
+    FlowRow(modifier = dismissKeys) {
         TextButton(onClick = { go() }, enabled = !busy && target != null) { Text(stringResource(R.string.ssh_files_go)) }
         TextButton(onForward, enabled = !busy && canForward) { Text(stringResource(R.string.ssh_files_forward)) }
         TextButton(onDismiss) { Text(stringResource(R.string.common_cancel)) }

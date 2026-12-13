@@ -144,6 +144,7 @@ class FilesNavigationTest {
         rule.runOnIdle { assertEquals(1, dismissed); assertEquals(listOf("/archive"), visits) }
     }
 
+    @OptIn(ExperimentalTestApi::class)
     @Test fun longDirectoryKeepsItsTailAndDismissedAddressIsDiscarded() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val path = "/projects/archive/reports/2026/december"
@@ -167,8 +168,13 @@ class FilesNavigationTest {
         assertEquals(true, layouts.single().isLineEllipsized(0))
         fun edit() {
             rule.onNodeWithText(path).performClick()
-            rule.onNode(hasSetTextAction() and hasText(path)).performTextReplacement("/other")
+            rule.onNode(hasSetTextAction() and hasText(path)).assertIsFocused().performTextInput("/other")
+            rule.onNode(hasSetTextAction() and hasText("/other")).assertIsFocused()
         }
+        edit()
+        rule.onNode(hasSetTextAction()).performKeyInput { pressKey(Key.Escape) }
+        rule.onNode(hasSetTextAction()).assertDoesNotExist()
+        rule.runOnIdle { assertEquals(emptyList<String>(), visits) }
         edit()
         rule.onNodeWithText(context.getString(R.string.common_cancel)).performClick()
         edit()
