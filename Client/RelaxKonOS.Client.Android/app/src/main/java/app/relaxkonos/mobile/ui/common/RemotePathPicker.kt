@@ -13,6 +13,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.input.key.*
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -20,6 +22,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import app.relaxkonos.mobile.core.net.DirectoryListing
@@ -218,11 +221,31 @@ internal fun ColumnScope.RemotePathResults(
 ) {
     var query by remember(path) { mutableStateOf("") }
     val keyboard = LocalSoftwareKeyboardController.current
-    FileSearchField(query, { query = it }, stringResource(R.string.common_search), Modifier.fillMaxWidth())
-    RefreshProgressIndicator(visible = listing == null && error == null)
+    val focus = LocalFocusManager.current
+    val search = remember(path) { FileSearchFocus() }
+    val shortcuts = search.shortcuts(Modifier, query) { query = it }
+    BackHandler(enabled = query.isNotEmpty()) {
+        keyboard?.hide()
+        focus.clearFocus()
+        query = ""
+    }
     val term = query.trim()
+    val entries = listing?.entries.orEmpty().filter {
+        (it.isDirectory || (kind == RemotePathKind.File && fileFilter(it.name))) &&
+            it.name.contains(term, ignoreCase = true)
+    }.sortedWith(compareByDescending<RemoteEntry> { it.isDirectory }.thenBy(String.CASE_INSENSITIVE_ORDER) { it.name })
+    FileSearchField(query, { query = it }, stringResource(R.string.common_search),
+        shortcuts.fillMaxWidth().onPreviewKeyEvent { event ->
+            if (event.type != KeyEventType.KeyDown || event.key != Key.DirectionDown ||
+                event.isAltPressed || event.isMetaPressed || event.isCtrlPressed || event.isShiftPressed
+            ) return@onPreviewKeyEvent false
+            keyboard?.hide()
+            if (error == null && entries.isNotEmpty()) focus.moveFocus(FocusDirection.Down)
+            true
+        }, search = search)
+    RefreshProgressIndicator(visible = listing == null && error == null)
     val listState = rememberFileListState(path, term)
-    Box(Modifier.weight(1f).fillMaxWidth()) {
+    Box(shortcuts.weight(1f).fillMaxWidth()) {
         if (error != null) {
             EmptyState(
                 text = error.text(),
@@ -232,10 +255,6 @@ internal fun ColumnScope.RemotePathResults(
             return@Box
         }
         if (listing == null) return@Box
-        val entries = listing.entries.filter {
-            (it.isDirectory || (kind == RemotePathKind.File && fileFilter(it.name))) &&
-                it.name.contains(term, ignoreCase = true)
-        }.sortedWith(compareByDescending<RemoteEntry> { it.isDirectory }.thenBy(String.CASE_INSENSITIVE_ORDER) { it.name })
         if (entries.isEmpty()) {
             Text(stringResource(if (term.isEmpty()) emptyMessage else R.string.remote_path_no_matches),
                 modifier = Modifier.align(Alignment.Center), color = MaterialTheme.colorScheme.onSurfaceVariant)

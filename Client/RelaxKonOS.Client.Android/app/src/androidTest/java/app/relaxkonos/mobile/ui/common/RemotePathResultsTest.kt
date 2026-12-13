@@ -1,5 +1,9 @@
 package app.relaxkonos.mobile.ui.common
 
+import androidx.activity.OnBackPressedDispatcher
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
+import androidx.compose.ui.input.key.Key
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.platform.LocalDensity
@@ -131,6 +135,53 @@ class RemotePathResultsTest {
         rule.onNodeWithContentDescription(context.getString(R.string.catalog_clear_search)).performClick()
         field.assertIsFocused()
         rule.onNodeWithText("item-140").assertIsDisplayed()
+    }
+
+    @Test fun backClearsPickerFilterBeforeParentNavigationAndRestoresScroll() {
+        lateinit var back: OnBackPressedDispatcher
+        var parents = 0
+        val entries = (100..179).map { RemoteEntry("/home/item-$it", "item-$it", true, null, null, null) }
+        rule.setContent {
+            RelaxKonOSTheme(ColorMode.Light, false) {
+                Dialog(onDismissRequest = { error("Unexpected dismissal") }) {
+                    back = checkNotNull(LocalOnBackPressedDispatcherOwner.current).onBackPressedDispatcher
+                    BackHandler { parents++ }
+                    Column(Modifier.size(310.dp, 300.dp)) {
+                        RemotePathResults("/home", DirectoryListing("/home", "/home", entries), null,
+                            RemotePathKind.Directory, { true }, R.string.remote_path_empty,
+                            { error("Unexpected navigation") }, { error("Unexpected selection") }, {})
+                    }
+                }
+            }
+        }
+        rule.onNode(hasScrollToIndexAction()).performScrollToIndex(40)
+        val field = rule.onNode(hasSetTextAction())
+        field.performTextInput("missing")
+        rule.onNodeWithText(context.getString(R.string.remote_path_no_matches)).assertIsDisplayed()
+        rule.runOnIdle { back.onBackPressed() }
+        rule.onNodeWithText("item-140").assertIsDisplayed()
+        rule.runOnIdle { assertEquals(0, parents); back.onBackPressed() }
+        rule.runOnIdle { assertEquals(1, parents) }
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test fun keyboardReplacesPickerFilterFromResultAndEscapeKeepsDirectory() {
+        show(RemotePathKind.File)
+        val field = rule.onNode(hasSetTextAction())
+        field.performTextInput("photo")
+        val result = rule.onNodeWithText("photo.png")
+        field.performKeyInput { pressKey(Key.DirectionDown) }
+        result.assertIsFocused().performKeyInput { withKeyDown(Key.CtrlLeft) { pressKey(Key.F) } }
+        field.assertIsFocused().performTextInput("Pictures")
+        rule.onNode(hasText("Pictures") and !hasSetTextAction()).assertIsDisplayed()
+        field.performTextReplacement("missing")
+        field.performKeyInput { pressKey(Key.DirectionDown) }
+        field.assertIsFocused()
+        field.performKeyInput { pressKey(Key.Escape) }
+        field.assertIsFocused()
+        result.assertIsDisplayed()
+        rule.onNodeWithText("notes.txt").assertDoesNotExist()
+        rule.runOnIdle { assertEquals("/home", path.value); assertEquals(null, selected) }
     }
 
     @Test fun clearingNoMatchesPreservesAllowedTypes() {
