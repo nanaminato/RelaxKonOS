@@ -184,7 +184,7 @@ public partial class Windows11ShellView : UserControl
         };
         AddHandler(KeyDownEvent, (_, e) =>
         {
-            if (e.Key == Key.Escape && DataContext is Windows11ShellViewModel vm && (vm.IsStartOpen || vm.IsQuickSettingsOpen))
+            if (e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None && DataContext is Windows11ShellViewModel vm && (vm.IsStartOpen || vm.IsQuickSettingsOpen))
             {
                 DismissPanel(vm);
                 e.Handled = true;
@@ -260,7 +260,7 @@ public partial class Windows11ShellView : UserControl
                 else vm.PasteDesktopCommand.Execute(null);
                 e.Handled = true;
             }
-            else if (e.Key == Key.Escape)
+            else if (e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None)
             {
                 marquee.Finish();
                 vm.ClearDesktopSelection();

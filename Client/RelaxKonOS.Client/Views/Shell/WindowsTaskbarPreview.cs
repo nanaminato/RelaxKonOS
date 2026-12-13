@@ -44,6 +44,7 @@ internal sealed class WindowsTaskbarPreview : IDisposable
     private readonly DispatcherTimer _close = new() { Interval = TimeSpan.FromMilliseconds(250) };
     private readonly DispatcherTimer _refresh = new() { Interval = TimeSpan.FromMilliseconds(350) };
     private Button? _pending;
+    private Button? _hoveredButton;
     private Button? _anchor;
     private Window? _window;
     private readonly Stopwatch _traceClock = Stopwatch.StartNew();
@@ -116,10 +117,13 @@ internal sealed class WindowsTaskbarPreview : IDisposable
         {
             Trace("icon.detached", new { app = group.AppId.ToString(), button = Describe(button) });
             _buttons.Remove(button);
+            if (_hoveredButton == button) _hoveredButton = null;
             if (ReferenceEquals(_pending, button) || ReferenceEquals(_anchor, button)) Dismiss("anchor.detached");
         };
-        button.PointerEntered += (_, args) =>
+        void EnterIcon(object? sender, PointerEventArgs args)
         {
+            if (_hoveredButton == button) return;
+            _hoveredButton = button;
             if (_keyboardMode && _panel.IsKeyboardFocusWithin) return;
             TracePointer("icon.enter", args, new { app = group.AppId.ToString(), button = Describe(button) });
             _close.Stop();
@@ -128,12 +132,21 @@ internal sealed class WindowsTaskbarPreview : IDisposable
             if (_vm.OpenTaskbarGroup is not null) OpenPending();
             else _open.Start();
             Trace("open.scheduled");
+        }
+        button.PointerEntered += EnterIcon;
+        // After a delayed exit the next hit may deliver only a move on the button's content.
+        // Keep the same hover until leave so movement cannot restart the delay or undo Escape.
+        button.PointerMoved += (_, args) =>
+        {
+            if (_hoveredButton != button && args.Pointer.Captured is null && args.Pointer.Type == PointerType.Mouse)
+                EnterIcon(button, args);
         };
         button.PointerExited += (_, args) =>
         {
             TracePointer("icon.exit", args, new { app = group.AppId.ToString(), button = Describe(button), button.IsPointerOver });
             // A delayed leave from a previous preview must not cancel a fresh re-entry.
             if (button.IsPointerOver) { Trace("icon.exit.ignored"); return; }
+            if (_hoveredButton == button) _hoveredButton = null;
             if (ReferenceEquals(_pending, button))
             {
                 _pending = null;
@@ -416,7 +429,7 @@ internal sealed class WindowsTaskbarPreview : IDisposable
         }
 
         if (!_panel.IsVisible) return;
-        if (e.Key == Key.Escape)
+        if (e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None)
         {
             var openerToRestore = _panel.IsKeyboardFocusWithin ? _anchor : null;
             Dismiss("key.escape");
@@ -539,6 +552,7 @@ internal sealed class WindowsTaskbarPreview : IDisposable
         // position alive. A subsequent in-window move will establish it again.
         _pointerPositionKnown = true;
         _pointerPosition = null;
+        _hoveredButton = null;
         TracePointer("host.pointerExit", e);
         ScheduleClose("host.pointerExit");
     }

@@ -197,6 +197,9 @@ internal static class DesktopClipboardChecks
             host.KeyPress(Key.A, RawInputModifiers.Control, PhysicalKey.A, null);
             host.KeyRelease(Key.A, RawInputModifiers.Control, PhysicalKey.A, null);
             Check(icon.IsDesktopSelected && second.IsDesktopSelected, presentation.Descriptor.Id + ": Ctrl+A selects every desktop entry.");
+            host.KeyPress(Key.Escape, RawInputModifiers.Control, PhysicalKey.Escape, null);
+            host.KeyRelease(Key.Escape, RawInputModifiers.Control, PhysicalKey.Escape, null);
+            Check(icon.IsDesktopSelected && second.IsDesktopSelected, presentation.Descriptor.Id + ": Ctrl+Escape preserves desktop selection.");
             host.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
             host.KeyRelease(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
             Check(!icon.IsDesktopSelected && !second.IsDesktopSelected, presentation.Descriptor.Id + ": Escape clears desktop selection.");

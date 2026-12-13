@@ -116,6 +116,9 @@ internal static class Windows11DesktopChecks
             opener.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             host.UpdateLayout();
             Check(view.FindControl<Control>(focusName)!.IsFocused, openerName + " focuses its first action.");
+            host.KeyPress(Key.Escape, RawInputModifiers.Control, PhysicalKey.Escape, null);
+            host.KeyRelease(Key.Escape, RawInputModifiers.Control, PhysicalKey.Escape, null);
+            Check(view.FindControl<Control>(focusName)!.IsFocused, openerName + " leaves Ctrl+Escape to the system.");
             host.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
             host.KeyRelease(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
             Check(opener.IsFocused && !vm.IsStartOpen && !vm.IsQuickSettingsOpen, "Escape restores focus to " + openerName + ".");
@@ -817,6 +820,9 @@ internal static class Windows11DesktopChecks
         Check(!vm.DesktopEntries[0].IsSelected && vm.DesktopEntries[1].IsSelected, "Ctrl-click toggles without clearing another selection.");
         host.KeyPress(Key.A, RawInputModifiers.Control, PhysicalKey.A, null); host.KeyRelease(Key.A, RawInputModifiers.Control, PhysicalKey.A, null);
         Check(vm.DesktopEntries.All(entry => entry.IsSelected), "Ctrl+A works from the desktop.");
+        host.KeyPress(Key.Escape, RawInputModifiers.Control, PhysicalKey.Escape, null);
+        host.KeyRelease(Key.Escape, RawInputModifiers.Control, PhysicalKey.Escape, null);
+        Check(vm.DesktopEntries.All(entry => entry.IsSelected), "Ctrl+Escape preserves desktop selection.");
         host.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null); host.KeyRelease(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
         Check(vm.DesktopEntries.All(entry => !entry.IsSelected), "Escape clears selection.");
         Check(vm.DesktopEntries[0].IsShortcut && !vm.DesktopEntries[1].IsShortcut, "shortcut badges exclude real files.");

@@ -533,7 +533,7 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
         workspace.KeyDown += (_, e) =>
         {
             if (e.Handled || e.Source is Visual source && (ReferenceEquals(source, _windowHost) || source.GetVisualAncestors().Contains(_windowHost))) return;
-            if (e.Key == Key.Escape)
+            if (e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None)
             {
                 marquee.Finish();
                 vm.ClearDesktopSelectionCommand.Execute(null);
