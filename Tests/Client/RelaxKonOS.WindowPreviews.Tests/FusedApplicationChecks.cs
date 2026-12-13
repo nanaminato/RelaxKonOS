@@ -611,7 +611,10 @@ internal static class FusedApplicationChecks
                         && fake.DirectoryReads == before, "Clearing search restores filtered counts locally.");
                 }
                 fake.Pending = new();
+                Check(types.IsEnabled, "The loaded picker allows file type changes.");
                 var pendingNavigation = packages.NavigateToAsync("/late-package-list");
+                Pump();
+                Check(!types.IsEnabled, "A pending directory read locks the file type until the listing is ready.");
                 var token = fake.DirectoryToken;
                 Check(token.CanBeCanceled && !token.IsCancellationRequested && !pendingNavigation.IsCompleted,
                     "The picker owns the pending directory request.");

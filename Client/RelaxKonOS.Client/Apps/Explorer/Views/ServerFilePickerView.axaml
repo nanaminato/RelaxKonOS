@@ -90,7 +90,7 @@
                                IsVisible="{Binding ShowInvalidSaveName}" Text="{loc:Loc explorer.status.file_name_invalid}"
                                Foreground="{DynamicResource DangerBrush}" FontSize="12" TextWrapping="Wrap"
                                AutomationProperties.LiveSetting="Polite" />
-                    <ComboBox x:Name="PickerType" Grid.Column="2" AutomationProperties.Name="{loc:Loc common.type}" IsVisible="{Binding IsFilePickerMode}"
+                    <ComboBox x:Name="PickerType" IsEnabled="{Binding !IsBusy}" Grid.Column="2" AutomationProperties.Name="{loc:Loc common.type}" IsVisible="{Binding IsFilePickerMode}"
                               ItemsSource="{Binding Filters}" SelectedItem="{Binding SelectedFilter, Mode=TwoWay}" HorizontalAlignment="Stretch">
                         <ComboBox.ItemTemplate>
                             <DataTemplate>
