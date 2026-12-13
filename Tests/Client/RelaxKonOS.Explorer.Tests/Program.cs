@@ -213,6 +213,13 @@ using (var protectedPicker = new ExplorerViewModel(client, new(Mode: ExplorerPic
     using (var filterPicker = new ExplorerViewModel(client, new(Filters: [new("Text", ["*.txt"]), new("Images", ["*.png"])]), _ => { }))
     {
         await filterPicker.NavigateToAsync("/filtered");
+        fake.Denied = "/filtered";
+        filterPicker.SelectedFilter = filterPicker.Filters[1];
+        Check(filterPicker.Entries.Single().Name == "folder" && !filterPicker.CanConfirmPicker,
+            "A failed type refresh retains folders without showing files from the previous type");
+        fake.Denied = null;
+        filterPicker.SelectedFilter = filterPicker.Filters[0];
+        Check(filterPicker.Entries.Any(entry => entry.Name == "note.txt"), "Returning to Text restores matching files");
         fake.ProtectedDirectory = "/filtered";
         filterPicker.RequestFileElevationAsync = protectedPicker.RequestFileElevationAsync;
         filterPicker.SelectedFilter = filterPicker.Filters[1];

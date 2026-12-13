@@ -220,8 +220,9 @@ public sealed partial class ExplorerViewModel
 
     partial void OnSelectedFilterChanged(ExplorerFileFilter? value)
     {
-        if (_pickerInitialized && IsFilePickerMode && !IsBusy)
-            _ = ReloadCurrentDirectoryAsync();
+        if (!_pickerInitialized || !IsFilePickerMode || _disposed) return;
+        ApplyEntryFilter();
+        if (!IsBusy) _ = ReloadCurrentDirectoryAsync();
     }
 
     partial void OnPickerEntryNameChanged(string value)
@@ -311,7 +312,7 @@ public sealed partial class ExplorerViewModel
                 if (FileListCacheEnabled) _listingCache.Put(dir.Path, dir, dir.Directories.Count + dir.Files.Count);
                 loaded.AddRange(dir.Directories);
                 if (!IsFolderPickerMode)
-                    loaded.AddRange(dir.Files.Where(f => !IsFilePickerMode || MatchesSelectedFilter(f.Name, dir.Path))
+                    loaded.AddRange(dir.Files
                         .Select(f => new FileSystemEntryDto(f.Path, f.Name, f.Size, FileSystemEntryType.File,
                             f.Created, f.Modified, f.Accessed, f.IsHidden, f.IsSystem, f.MimeType)));
                 confirmedPath = dir.Path;
@@ -354,7 +355,6 @@ public sealed partial class ExplorerViewModel
         var changed = !PathEquals(AddressbarPath, confirmedPath);
         CancelRename(); _directoryEntries.Clear(); _directoryEntries.AddRange(directory.Directories);
         if (!IsFolderPickerMode) _directoryEntries.AddRange(directory.Files
-            .Where(file => !IsFilePickerMode || MatchesSelectedFilter(file.Name, directory.Path))
             .Select(file => new FileSystemEntryDto(file.Path, file.Name, file.Size, FileSystemEntryType.File,
                 file.Created, file.Modified, file.Accessed, file.IsHidden, file.IsSystem, file.MimeType)));
         AddressbarPath = AddressInput = confirmedPath; IsEditingAddress = false;
@@ -410,7 +410,7 @@ public sealed partial class ExplorerViewModel
         }
         else
         {
-            StatusText = LocalizedText.Ref(sameLocation && _directoryEntries.Count > 0
+            StatusText = LocalizedText.Ref(sameLocation && _directoryEntries.Any(IsVisibleEntry)
                 ? "explorer.cache.refresh_failed" : "explorer.status.load_failed");
         }
     }

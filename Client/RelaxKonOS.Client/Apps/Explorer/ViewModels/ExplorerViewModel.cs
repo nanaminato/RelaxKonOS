@@ -216,7 +216,7 @@ public sealed partial class ExplorerViewModel : ObservableObject, IDisposable
     public bool ShowPickerEmptyState => HasPickerListing && IsEmpty && !HasPendingPickerAddress;
     public bool HasEntryFilter => !string.IsNullOrWhiteSpace(SearchText);
     public bool HasFilteredOutEntries => Entries.Count == 0 && HasEntryFilter &&
-        _directoryEntries.Any(entry => ShowHiddenFiles || !entry.IsHidden);
+        _directoryEntries.Any(IsVisibleEntry);
 
     public bool IsEmpty => !IsBusy && Entries.Count == 0;
     public string SelectionSummary => LocalizedText.Format("explorer.status.selection", Entries.Count, SelectedEntries.Count);
@@ -255,6 +255,10 @@ public sealed partial class ExplorerViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(CutEntryPaths));
     }
 
+    private bool IsVisibleEntry(FileSystemEntryDto entry)
+        => (ShowHiddenFiles || !entry.IsHidden)
+            && (!IsFilePickerMode || entry.Type != FileSystemEntryType.File || MatchesSelectedFilter(entry.Name));
+
     private void ApplyEntryFilter()
     {
         SelectedEntry = null;
@@ -262,7 +266,7 @@ public sealed partial class ExplorerViewModel : ObservableObject, IDisposable
         Entries.Clear();
         var folderCount = 0;
         var matches = FileName.CreateFilter(SearchText);
-        foreach (var entry in _directoryEntries.Where(e => (ShowHiddenFiles || !e.IsHidden) && matches(e.Name))
+        foreach (var entry in _directoryEntries.Where(e => IsVisibleEntry(e) && matches(e.Name))
                      .OrderBy(e => e, new ExplorerEntryComparer(SortField, SortDescending)))
         {
             if (entry.Type == FileSystemEntryType.Directory) folderCount++;
@@ -531,10 +535,10 @@ public sealed partial class ExplorerViewModel : ObservableObject, IDisposable
     private static bool IsFolder(FileSystemEntryDto entry)
         => entry.Type is FileSystemEntryType.Directory or FileSystemEntryType.Drive;
 
-    private bool MatchesSelectedFilter(string name, string? directory = null)
+    private bool MatchesSelectedFilter(string name)
         => SelectedFilter is { } filter
             && (filter.Patterns.Any(pattern => FileSystemName.MatchesSimpleExpression(pattern, name,
-                    ignoreCase: ExplorerPath.IsWindows(directory ?? AddressbarPath)))
+                    ignoreCase: ExplorerPath.IsWindows(AddressbarPath)))
                 || (filter.IncludeExtensionlessFiles && FileName.Extension(name).Length == 0));
 
     private void UpdatePickerEntryName()
