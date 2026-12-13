@@ -162,6 +162,10 @@ public sealed partial class ApplicationAvailabilityService : IApplicationLaunchG
             && _session.ServiceId == server && _session.CurrentUser?.Id == user;
         var request = new object();
         lock (_cacheLock) _componentRequests[context.AppId.Value] = request;
+        bool Latest()
+        {
+            lock (_cacheLock) return _componentRequests.GetValueOrDefault(context.AppId.Value) == request;
+        }
         using var lifetime = new CancellationTokenSource();
         EventHandler<AuthSessionStateChangedEventArgs> changed = (_, _) => { if (!Current()) lifetime.Cancel(); };
         _session.StateChanged += changed;
@@ -173,7 +177,7 @@ public sealed partial class ApplicationAvailabilityService : IApplicationLaunchG
             var permission = context.Permissions.GetStatus(AppPermissions.ServerComponentsRead);
             if (requestPermission && permission == AppPermissionStatus.Undecided)
                 permission = await context.Permissions.RequestAsync(AppPermissions.ServerComponentsRead, lifetime.Token);
-            if (!Current()) return null;
+            if (!Current() || !Latest()) return null;
             if (permission != AppPermissionStatus.Granted
                 || context.Permissions.GetStatus(AppPermissions.ServerComponentsRead) != AppPermissionStatus.Granted)
                 result = new ApplicationAvailability(context.AppId, null, gate.ComponentIds[0], ComponentAvailabilityKind.NoPermission);
@@ -183,7 +187,11 @@ public sealed partial class ApplicationAvailabilityService : IApplicationLaunchG
                 lifetime.CancelAfter(TimeSpan.FromSeconds(15));
                 var lifecycle = _services.GetRequiredService<IComponentLifecycleClient>();
                 var readings = await Task.WhenAll(gate.ComponentIds.Select(componentId =>
-                    ComponentAvailabilityProbe.ReadAsync(lifecycle, componentId, lifetime.Token)));
+                {
+                    if (!Current() || !Latest() || lifetime.IsCancellationRequested || !CanRead(context.AppId))
+                        return Task.FromResult(new ComponentAvailabilityReading(componentId, ComponentAvailabilityKind.Unknown));
+                    return ComponentAvailabilityProbe.ReadAsync(lifecycle, componentId, lifetime.Token);
+                }));
                 if (!Current() || lifetime.IsCancellationRequested) return null;
                 result = Combine(context.AppId, server, readings);
             }
@@ -198,7 +206,7 @@ public sealed partial class ApplicationAvailabilityService : IApplicationLaunchG
             result = new ApplicationAvailability(context.AppId, server, gate.ComponentIds[0], ComponentAvailabilityKind.Unknown);
         }
         finally { _session.StateChanged -= changed; }
-        if (!Current() || result.ServerIdentity is not null && !CanRead(context.AppId)) return null;
+        if (!Current() || !Latest() || result.ServerIdentity is not null && !CanRead(context.AppId)) return null;
         bool didChange;
         lock (_cacheLock)
         {

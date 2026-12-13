@@ -26,17 +26,26 @@ internal static class ComponentDependencySettingsChecks
     {
         var navigations = new List<string>();
         var repository = new DependencyRepository();
+        EventHandler<AuthSessionStateChangedEventArgs>? changed = null;
+        object? Subscribe(EventHandler<AuthSessionStateChangedEventArgs> callback) { changed += callback; return null; }
+        object? Unsubscribe(EventHandler<AuthSessionStateChangedEventArgs> callback) { changed -= callback; return null; }
+        var workspace = new WorkspaceDto(Guid.NewGuid(), repository.User.Id, "one", default, DateTimeOffset.UtcNow, null);
+        var device = new DeviceDto(Guid.NewGuid(), "test", "Windows", "test", null);
         var session = Probe<IAuthSession>((method, args) => method.Name switch
         {
             "get_State" => AuthSessionState.Authenticated,
             "get_ServiceId" => repository.Server,
             "get_CurrentSession" => repository.Session,
             "get_CurrentUser" => repository.User,
-            "add_StateChanged" or "remove_StateChanged" => null,
+            "get_CurrentWorkspace" => workspace,
+            "get_CurrentDevice" => device,
+            "add_StateChanged" => Subscribe((EventHandler<AuthSessionStateChangedEventArgs>)args![0]!),
+            "remove_StateChanged" => Unsubscribe((EventHandler<AuthSessionStateChangedEventArgs>)args![0]!),
             _ => throw new NotSupportedException(method.Name)
         });
         var permission = AppPermissionStatus.Granted;
         var permissionPrompts = 0;
+        TaskCompletionSource<AppPermissionStatus>? prompt = null;
         var scope = Probe<IAppPermissionScope>((method, _) => method.Name switch
         {
             "GetStatus" => permission,
@@ -44,7 +53,7 @@ internal static class ComponentDependencySettingsChecks
             "RequestAsync" => AskPermission(),
             _ => throw new NotSupportedException(method.Name)
         });
-        Task<AppPermissionStatus> AskPermission() { permissionPrompts++; return Task.FromResult(permission); }
+        Task<AppPermissionStatus> AskPermission() { permissionPrompts++; return prompt?.Task ?? Task.FromResult(permission); }
         var lifecycle = Probe<IComponentLifecycleClient>((method, args) => method.Name switch
         {
             "StateAsync" => repository.Read((string)args![0]!),
@@ -106,6 +115,53 @@ internal static class ComponentDependencySettingsChecks
             Check(settings.Components.All(item => item.State == ComponentAvailabilityKind.NotRequired),
                 "A component the host cannot provide is reported as not required");
             repository.PlatformUnsupported = false;
+            repository.Pending = new();
+            var before = repository.Reads;
+            var revoked = settings.RefreshAsync();
+            permission = AppPermissionStatus.Denied;
+            repository.Pending.SetResult(ComponentViewFixture.Create("frpc", null, [], []));
+            await revoked;
+            Check(repository.Reads == before + 1 && settings.Components.All(item => item.State == ComponentAvailabilityKind.NoPermission),
+                "Revocation drops the first reply, clears old evidence and stops the second read.");
+            repository.Pending = null;
+            permission = AppPermissionStatus.Granted;
+            await settings.RefreshAsync();
+            repository.Server = "service-b";
+            changed?.Invoke(session, new(AuthSessionState.Authenticated));
+            Check(settings.Components.All(item => item.State == ComponentAvailabilityKind.Unknown),
+                "A host switch clears already displayed dependency states.");
+            before = repository.Reads;
+            await settings.RefreshAsync();
+            Check(repository.Reads == before, "A stale settings window cannot retarget its reads.");
+        }
+        Check(changed is null, "Disposal releases the settings login subscription.");
+        using (var settings = new ComponentDependencySettingsViewModel("relaxkonos.tunnels", session, lifecycle, scope, navigations.Add))
+        {
+            permission = AppPermissionStatus.Undecided;
+            prompt = new();
+            var before = repository.Reads;
+            var pending = settings.RefreshAsync();
+            repository.Server = "service-c";
+            permission = AppPermissionStatus.Granted;
+            prompt.SetResult(permission);
+            await pending;
+            Check(repository.Reads == before && settings.Components.All(item => item.State == ComponentAvailabilityKind.Unknown),
+                "Permission approval after host replacement cannot authorize reads against the new host.");
+        }
+
+        foreach (var switchDevice in new[] { false, true })
+        {
+            using var settings = new ComponentDependencySettingsViewModel("relaxkonos.tunnels", session, lifecycle, scope, navigations.Add);
+            var before = repository.Reads;
+            repository.Pending = new();
+            var pending = settings.RefreshAsync();
+            if (switchDevice) device = device with { Id = Guid.NewGuid() };
+            else workspace = workspace with { Id = Guid.NewGuid() };
+            repository.Pending.SetResult(ComponentViewFixture.Create("frpc", null, [], []));
+            await pending;
+            Check(repository.Reads == before + 1 && settings.Components.All(item => item.State == ComponentAvailabilityKind.Unknown),
+                $"Late dependency reads cannot follow a changed {(switchDevice ? "device" : "workspace")}.");
+            repository.Pending = null;
         }
 
         using (var signedOut = new ComponentDependencySettingsViewModel("relaxkonos.tunnels",
@@ -139,8 +195,12 @@ internal static class ComponentDependencySettingsChecks
         public bool PlatformUnsupported { get; set; }
         public int Plans { get; private set; }
 
+        public TaskCompletionSource<ComponentStateView>? Pending { get; set; }
+        public int Reads { get; private set; }
         public Task<ComponentStateView> Read(string componentId)
         {
+            Reads++;
+            if (Pending is not null) return Pending.Task;
             if (Fail) return Task.FromException<ComponentStateView>(new HttpRequestException("offline"));
             var kind = States.GetValueOrDefault(componentId, ComponentAvailabilityKind.Unknown);
             if (PlatformUnsupported)

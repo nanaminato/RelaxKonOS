@@ -128,12 +128,13 @@ internal static class ApplicationAvailabilityChecks
         object? Remove(EventHandler<AuthSessionStateChangedEventArgs> handler) { changed -= handler; return null; }
         var permission = AppPermissionStatus.Granted;
         var permissionPrompts = 0;
+        TaskCompletionSource<AppPermissionStatus>? prompt = null;
         var permissionApi = Probe<IAppPermissionRequestService>((method, _) => method.Name switch
         {
             "GetStatus" => permission, "RequestAsync" => AskPermission(),
             _ => throw new NotSupportedException(method.Name)
         });
-        Task<AppPermissionStatus> AskPermission() { permissionPrompts++; return Task.FromResult(permission); }
+        Task<AppPermissionStatus> AskPermission() { permissionPrompts++; return prompt?.Task ?? Task.FromResult(permission); }
         var observed = View("sing-box", RuntimeOwnership.Managed);
         var reads = 0;
         var fail = false;
@@ -251,6 +252,16 @@ internal static class ApplicationAvailabilityChecks
             "A host that cannot provide the component never blocks its application");
         Check(guard.RequiresCheck(manifest) && guard.RequiresCheck(dockerManifest),
             "Every catalog-backed application asks the same host question");
+        permission = AppPermissionStatus.Undecided;
+        prompt = new();
+        var waiting = guard.CheckAsync(context, null);
+        Check(!waiting.IsCompleted, "The launch request waits for an explicit grant.");
+        permission = AppPermissionStatus.Granted;
+        var latest = await guard.RefreshAsync(manifest);
+        var beforeLateGrant = reads;
+        prompt.SetResult(permission);
+        Check(!await waiting && reads == beforeLateGrant && latest is not null && ReferenceEquals(latest, guard.GetCached(app)),
+            "A superseded permission prompt neither reads the host nor invalidates the newer result.");
         Check(planned == 0, "Availability never freezes or executes a component change");
         VerifyRuntimeGate();
     }

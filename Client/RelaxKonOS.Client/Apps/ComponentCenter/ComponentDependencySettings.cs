@@ -39,6 +39,7 @@ public sealed partial class ComponentDependencySettingsViewModel : ObservableObj
     private readonly IComponentLifecycleClient? _lifecycle;
     private readonly IAppPermissionScope _permissions;
     private readonly CancellationTokenSource _lifetime = new();
+    private readonly Func<bool> _current;
     private bool _loading;
     private bool _disposed;
 
@@ -49,8 +50,18 @@ public sealed partial class ComponentDependencySettingsViewModel : ObservableObj
         this._session = session;
         this._lifecycle = lifecycle;
         this._permissions = permissions;
+        var login = session?.CurrentSession;
+        var host = session?.ServiceId;
+        var user = session?.CurrentUser?.Id;
+        var workspace = session?.CurrentWorkspace?.Id;
+        var device = session?.CurrentDevice?.Id;
+        _current = () => !_disposed && login is not null && host is not null && user is not null
+            && session?.State == AuthSessionState.Authenticated && ReferenceEquals(login, session.CurrentSession)
+            && session.ServiceId == host && session.CurrentUser?.Id == user && session.CurrentWorkspace?.Id == workspace
+            && session.CurrentDevice?.Id == device;
         Components = (ComponentCatalog.LaunchGate(applicationId)?.ComponentIds ?? [])
             .Select(componentId => new ComponentDependencyItem(componentId, navigate)).ToArray();
+        if (_session is not null) _session.StateChanged += SessionChanged;
     }
 
     public string ApplicationId { get; }
@@ -61,6 +72,32 @@ public sealed partial class ComponentDependencySettingsViewModel : ObservableObj
     [ObservableProperty] private LocalizedStatus _notice = LocalizedStatus.Literal("");
     [ObservableProperty] private bool _isRefreshing;
 
+    private void ClearRows(bool denied = false)
+    {
+        Notice = LocalizedStatus.Key(denied ? "component_center.dependency.no_permission" : "component_center.dependency.unavailable");
+        foreach (var item in Components)
+            item.State = denied ? ComponentAvailabilityKind.NoPermission : ComponentAvailabilityKind.Unknown;
+    }
+
+    private void SessionChanged(object? sender, AuthSessionStateChangedEventArgs args)
+    {
+        if (_current() || _disposed) return;
+        try { _lifetime.Cancel(); }
+        catch (ObjectDisposedException) { return; }
+        var dispatcher = Avalonia.Threading.Dispatcher.UIThread;
+        if (dispatcher.CheckAccess()) ClearRows();
+        else dispatcher.Post(() => { if (!_disposed) ClearRows(); });
+    }
+
+    private bool CanPublish()
+    {
+        if (_disposed) return false;
+        if (!_current() || _lifetime.IsCancellationRequested) { ClearRows(); return false; }
+        if (_permissions.GetStatus(AppPermissions.ServerComponentsRead) == AppPermissionStatus.Granted) return true;
+        ClearRows(denied: true);
+        return false;
+    }
+
     /// <summary>Reads every declared component once; the area is observation only.</summary>
     [RelayCommand]
     public async Task RefreshAsync()
@@ -69,30 +106,19 @@ public sealed partial class ComponentDependencySettingsViewModel : ObservableObj
         _loading = true; IsRefreshing = true;
         try
         {
-            if (_session?.State != AuthSessionState.Authenticated || _session.ServiceId is null || _lifecycle is null)
-            {
-                Notice = LocalizedStatus.Key("component_center.dependency.unavailable");
-                return;
-            }
+            ClearRows();
+            if (!_current() || _lifetime.IsCancellationRequested || _lifecycle is null) return;
             var permission = _permissions.GetStatus(AppPermissions.ServerComponentsRead);
             if (permission == AppPermissionStatus.Undecided)
                 permission = await _permissions.RequestAsync(AppPermissions.ServerComponentsRead, _lifetime.Token);
-            if (permission != AppPermissionStatus.Granted)
-            {
-                Notice = LocalizedStatus.Key("component_center.dependency.no_permission");
-                foreach (var item in Components) item.State = ComponentAvailabilityKind.NoPermission;
-                return;
-            }
-            // A read that started before a login or host change must not publish the old host's facts.
-            var login = _session.CurrentSession;
-            var host = _session.ServiceId;
-            bool Current() => !_disposed && _session.State == AuthSessionState.Authenticated
-                && ReferenceEquals(login, _session.CurrentSession) && _session.ServiceId == host;
+            if (!CanPublish()) return;
+            if (permission != AppPermissionStatus.Granted) { ClearRows(denied: true); return; }
             Notice = LocalizedStatus.Literal("");
             foreach (var item in Components)
             {
+                if (!CanPublish()) return;
                 var reading = await ComponentAvailabilityProbe.ReadAsync(_lifecycle, item.ComponentId, _lifetime.Token);
-                if (!Current()) { foreach (var stale in Components) stale.State = ComponentAvailabilityKind.Unknown; return; }
+                if (!CanPublish()) return;
                 item.State = reading.State;
             }
         }
@@ -100,7 +126,9 @@ public sealed partial class ComponentDependencySettingsViewModel : ObservableObj
         catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or InvalidDataException
             or FormatException or System.Text.Json.JsonException)
         {
-            Notice = LocalizedStatus.Key("component_center.dependency.read_failed");
+            if (_disposed) return;
+            ClearRows();
+            if (_current()) Notice = LocalizedStatus.Key("component_center.dependency.read_failed");
         }
         finally { _loading = false; IsRefreshing = false; }
     }
@@ -109,6 +137,7 @@ public sealed partial class ComponentDependencySettingsViewModel : ObservableObj
     {
         if (_disposed) return;
         _disposed = true;
+        if (_session is not null) _session.StateChanged -= SessionChanged;
         _lifetime.Cancel();
         _lifetime.Dispose();
     }
