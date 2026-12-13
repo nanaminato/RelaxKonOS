@@ -233,6 +233,12 @@ public partial class WindowOverviewView : UserControl
         }, DispatcherPriority.Render);
     }
 
+    private void CycleMatch_OnClick(object? sender, RoutedEventArgs e)
+    {
+        Coordinator?.CycleMatch(sender == PreviousOverviewMatch ? -1 : 1);
+        Focus();
+    }
+
     private void ClearSearch_OnClick(object? sender, RoutedEventArgs e)
     {
         Coordinator?.ResetSearch();

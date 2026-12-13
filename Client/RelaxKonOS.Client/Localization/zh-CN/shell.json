@@ -53,6 +53,8 @@
         "shell.overview.edit": "未找到窗口 · 退格键修改 · Ctrl+退格键清除",
         "shell.overview.matches": "F3 下一项 · Shift+F3 上一项 · Enter 切换 · Esc 退出",
         "shell.overview.hint": "输入标题定位 · 方向键选择 · Enter 切换 · Delete 关闭窗口 · Esc 退出",
+        "shell.overview.previous_match": "上一匹配窗口",
+        "shell.overview.next_match": "下一匹配窗口",
         "shell.overview.close": "关闭窗口",
         "shell.desktop_display.save_failed": "无法保存桌面设置。请检查连接后重试。",
         "shell.desktop_display.title": "桌面显示设置",

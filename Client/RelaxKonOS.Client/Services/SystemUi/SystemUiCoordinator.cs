@@ -128,7 +128,7 @@ public sealed class SystemUiCoordinator : ObservableObject, IDisposable
         TitleMatched?.Invoke(Cards[index]);
     }
 
-    private void CycleMatch(int direction)
+    internal void CycleMatch(int direction)
     {
         if (_windows.IsSystemModalOpen || !CanCycleMatches) return;
         var index = _titleSearch.FindNext(Cards, static card => card.Item.Title, SelectedIndex, direction < 0);

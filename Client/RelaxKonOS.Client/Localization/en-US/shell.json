@@ -53,6 +53,8 @@
         "shell.overview.edit": "No windows found · Backspace to edit · Ctrl+Backspace to clear",
         "shell.overview.matches": "F3 next match · Shift+F3 previous match · Enter to switch · Esc to exit",
         "shell.overview.hint": "Type to find · Arrows to select · Enter to switch · Delete to close · Esc to exit",
+        "shell.overview.previous_match": "Previous matching window",
+        "shell.overview.next_match": "Next matching window",
         "shell.overview.close": "Close window",
         "shell.desktop_display.save_failed": "Could not save desktop settings. Check your connection and try again.",
         "shell.desktop_display.title": "Desktop display settings",

@@ -137,12 +137,26 @@
             </Border>
 
             <Border Classes="overview-label" Grid.Row="0" IsVisible="{Binding IsSearching}">
-                <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+                <Grid ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="6">
                     <TextBlock VerticalAlignment="Center" x:Name="OverviewQuery" Text="{Binding SearchText}" FontWeight="SemiBold"
                                TextTrimming="CharacterEllipsis" Foreground="{DynamicResource TextPrimaryBrush}" />
                     <TextBlock x:Name="OverviewPosition" Grid.Column="1" Text="{Binding MatchPosition}"
                                VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite" Foreground="{DynamicResource TextPrimaryBrush}" />
-                    <Button x:Name="ClearOverviewQuery" Grid.Column="2" Width="32" Height="32" Padding="0"
+                    <StackPanel Grid.Column="2" IsVisible="{Binding CanCycleMatches}" Orientation="Horizontal" Spacing="2">
+                        <Button x:Name="PreviousOverviewMatch" Width="32" Height="32" Padding="0" Focusable="False"
+                                AutomationProperties.Name="{loc:Loc shell.overview.previous_match}"
+                                ToolTip.Tip="{loc:Loc shell.overview.previous_match}" Click="CycleMatch_OnClick">
+                            <Path Width="12" Height="6" Stretch="Uniform" StrokeThickness="1.5"
+                                  Stroke="{DynamicResource TextPrimaryBrush}" Data="M0,6 L6,0 L12,6" />
+                        </Button>
+                        <Button x:Name="NextOverviewMatch" Width="32" Height="32" Padding="0" Focusable="False"
+                                AutomationProperties.Name="{loc:Loc shell.overview.next_match}"
+                                ToolTip.Tip="{loc:Loc shell.overview.next_match}" Click="CycleMatch_OnClick">
+                            <Path Width="12" Height="6" Stretch="Uniform" StrokeThickness="1.5"
+                                  Stroke="{DynamicResource TextPrimaryBrush}" Data="M0,0 L6,6 L12,0" />
+                        </Button>
+                    </StackPanel>
+                    <Button x:Name="ClearOverviewQuery" Grid.Column="3" Width="32" Height="32" Padding="0"
                             Focusable="False" Click="ClearSearch_OnClick" Background="Transparent"
                             AutomationProperties.Name="{loc:Loc shell.launcher.clear_search}"
                             ToolTip.Tip="{loc:Loc shell.launcher.clear_search}">

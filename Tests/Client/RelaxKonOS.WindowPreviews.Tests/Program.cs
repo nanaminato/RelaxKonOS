@@ -567,6 +567,24 @@ static void CheckOverviewKeyboard(string recipe, bool scaled = false)
         }
         Check(counter.Text == "2 / 2" && systemUi.HasMultipleMatches && hint.GetVisualDescendants().OfType<TextBlock>()
             .Single(t => t.IsVisible).Text!.Contains("Shift+F3"), "A renamed match exposes title navigation.");
+        var previousMatch = switcher.FindControl<Button>("PreviousOverviewMatch")!;
+        var nextMatch = switcher.FindControl<Button>("NextOverviewMatch")!;
+        void ClickMatch(Button button)
+        {
+            var point = button.TranslatePoint(new Point(16, 16), window)!.Value;
+            Check(button.IsEffectivelyVisible && point.X > 0 && point.X < window.Bounds.Width &&
+                !string.IsNullOrEmpty(Avalonia.Automation.AutomationProperties.GetName(button)),
+                "A visible overview match action has an accessible name.");
+            window.MouseDown(point, MouseButton.Left);
+            window.MouseUp(point, MouseButton.Left);
+            Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+        }
+        ClickMatch(nextMatch);
+        Check(counter.Text == "1 / 2" && controller.SelectedWindowId == otherCard.WindowId && switcher.IsFocused,
+            "Pointer navigation wraps to the first matching window and retains typing focus.");
+        ClickMatch(previousMatch);
+        Check(counter.Text == "2 / 2" && controller.SelectedWindowId == titleTarget.WindowId && windows.ActiveWindow == activeBeforeSearch,
+            "Previous match returns without activating the window.");
         Check(systemUi.HandleKey(Key.F3, KeyModifiers.None), "F3 is consumed by the overview.");
         Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
         Check(counter.Text == "1 / 2" && controller.SelectedWindowId == otherCard.WindowId && otherCard.DisplayTitle == "…月报 2" &&
@@ -621,6 +639,8 @@ static void CheckOverviewKeyboard(string recipe, bool scaled = false)
             systemUi.HasUnmatchedSelection && !systemUi.ShowDefaultHint, "Unmatched queries cannot close the selected window.");
         systemUi.HandleKey(Key.Back, KeyModifiers.None);
         Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+        Check(!previousMatch.IsEffectivelyVisible && !nextMatch.IsEffectivelyVisible,
+            "A sole selected match needs no cycling actions.");
         Check(queryDisplay.Text == "月报" && counter.Text == "1 / 1" && editor.Text == "draft",
             "Backspace must remove one complete character and restore the title match.");
         window.KeyTextInput("missing");
