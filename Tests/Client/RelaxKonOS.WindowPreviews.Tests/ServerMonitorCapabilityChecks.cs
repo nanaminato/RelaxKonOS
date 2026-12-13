@@ -171,6 +171,12 @@ internal static class ServerMonitorCapabilityChecks
             Check(model.CpuHistory.Last() == 0 && model.MemoryHistory.Last() == null && model.NetworkHistory.Last() == null
                 && model.MemoryPercentText == "—" && model.NetworkRateText == "—" && model.StatusText.Length == 0,
                 "Zero CPU is a real reading but missing capacity and adapters are not zero.");
+            historyCharts[0].Focus();
+            Inspect(Key.End, PhysicalKey.End);
+            Inspect(Key.Enter, PhysicalKey.Enter);
+            Check(historyCharts.All(chart => chart.SampleIndex == 0) && model.NetworkChartText.EndsWith("4 MB/s"),
+                "Enter locates the CPU peak across a gap and synchronizes the other readings.");
+            Inspect(Key.Escape, PhysicalKey.Escape);
             var sample = new ServerMetricsSnapshot(DateTimeOffset.Now.AddMinutes(1), 35, 1, [35],
                 100, 10, 90, 10, [], [new("eth0", 1024, 2048)], [], 42);
             Read(new(AppCapabilityResult.Succeeded, sample));
@@ -239,7 +245,12 @@ internal static class ServerMonitorCapabilityChecks
             Check(model.SampleIndex == -1 && model.CpuChartText == model.CpuPeakText,
                 "An evicted selection returns to the current peak.");
             Inspect(Key.Home, PhysicalKey.Home);
+            Inspect(Key.Enter, PhysicalKey.Enter, RawInputModifiers.Control);
+            Check(model.SampleIndex == 0, "Modified Enter leaves chart inspection unchanged.");
+            Inspect(Key.Enter, PhysicalKey.Enter);
+            Check(model.SampleIndex == limit - 1, "Repeated peaks select the latest timestamp.");
             model.ClearHistoryCommand.Execute(null);
+            Inspect(Key.Enter, PhysicalKey.Enter);
             Check(model.SampleIndex == -1 && model.CpuChartText == model.Labels.NoSamples, "Clear discards the inspected sample.");
             Read(new(AppCapabilityResult.Succeeded, sample));
             Check(model.CpuHistory.Single() == 35

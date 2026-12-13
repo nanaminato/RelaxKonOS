@@ -102,6 +102,7 @@ public sealed class HistoryChart : Control
             var last = Values.Count() - 1;
             var next = e.Key switch
             {
+                Key.Enter => LatestPeakIndex(Values),
                 Key.Home => 0,
                 Key.End => last,
                 Key.Left => SampleIndex < 0 ? last : Math.Max(0, SampleIndex - 1),
@@ -114,6 +115,23 @@ public sealed class HistoryChart : Control
             SetCurrentValue(SampleIndexProperty, next.Value);
             e.Handled = true;
         };
+    }
+
+    private static int? LatestPeakIndex(IEnumerable<double?> history)
+    {
+        int? peakIndex = null;
+        var peak = double.NegativeInfinity;
+        var index = 0;
+        foreach (var sample in history)
+        {
+            if (sample is double value && double.IsFinite(value) && value >= peak)
+            {
+                peak = value;
+                peakIndex = index;
+            }
+            index++;
+        }
+        return peakIndex;
     }
 
     public override void Render(DrawingContext context)

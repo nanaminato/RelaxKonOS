@@ -57,7 +57,7 @@ public sealed class MonitorText(string language)
     public string Seconds => Pick("{0} 秒", "{0} s", "{0} 秒");
     public string Peak => Pick("峰值 {0}", "Peak: {0}", "ピーク {0}");
     public string MissingSample => Pick("本次采样缺失", "Missing sample", "サンプル欠損");
-    public string Inspect => Pick("点击或按方向键查看读数，Esc 返回峰值", "Click or use arrow keys to inspect. Esc shows peaks.", "クリックまたは方向キーで値を確認。Esc でピークに戻ります。");
+    public string Inspect => Pick("点击或按左右键查看读数，Enter 定位峰值，Esc 返回概览", "Click or use ← → to inspect. Enter finds the peak. Esc returns to the summary.", "クリックまたは左右キーで値を確認。Enter でピークに移動、Esc で概要に戻ります。");
     public string NoSamples => Pick("暂无有效样本", "No valid samples yet", "有効なサンプルはまだありません");
     public string Maximum => Pick("上限 {0}", "Scale limit: {0}", "上限 {0}");
 }
