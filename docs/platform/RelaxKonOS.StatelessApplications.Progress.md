@@ -1,5 +1,9 @@
 # 内置应用无状态化实施记录
 
+## E0-44 · P1-06 06-4 SSH 连接隔离
+
+ServerCenter.Tests --uninstall-preview-only 使用真实 HostTargetStore、SshHostKeyTrustStore、ServerCenterConnectionResolver 与假 SSH 传输通过。未固定密钥和过期信任绑定均不连接，密钥不符不读取，读取中一次性凭据变化不发布。三次连接各释放一次。临时目录文件名、内容摘要、修改时间和 LastUsedAtUtc 未变。接口只对预览开放固定检查，未调用通用命令、上传、下载和隧道。真实 SSH 执行和输出限额仍需单独核验。
+
 ## E0-43 · P1-06 06-5 本机维护窗口
 
 Windows E0 WindowPreviews --server-installation-dialogs-only 通过。打开真实 Avalonia 本机卸载窗口并绑定临时系统安装快照，确认初始不自动读、默认保留、修改后失效、两次刷新显示隐式四项、两次取消、删除二次确认不被勾选、无操作 ID、无明文路径进入摘要。运行时部署会话工厂、历史仓储均为空，测试不执行维护。预览通过当前身份查询固定服务名，未操作服务。中英日各 97 个文本键一致且非空，未做三种语言实机视觉验收。远端入口与跨平台验收仍待接入。
