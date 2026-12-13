@@ -45,6 +45,11 @@ if (args.Contains("--desktop-live-review") || args.Contains("--fused-live-review
 
 try
 {
+if (args is ["--example-packages-only", var imageArchive, var monitorArchive])
+{
+    ExamplePackageChecks.RunIsolated(imageArchive, monitorArchive);
+    return;
+}
 LanguageSwitchDiagnostics.Initialize(Path.Combine(AppContext.BaseDirectory, "preview-qa", "logs"));
 TaskbarPreviewDiagnostics.Initialize(Path.Combine(AppContext.BaseDirectory, "preview-qa", "logs"));
 if (args is ["--native-browser-shells", var address, var mode])
@@ -639,6 +644,11 @@ if (args.Contains("--docker-inventory-only"))
         await DockerInventoryCapabilityChecks.RunAsync();
         DockerSubmissionChecks.Run(localization);
     }).GetAwaiter().GetResult();
+    return;
+}
+if (args is ["--example-packages-worker", var packageRoot, var imagePackage, var monitorPackage])
+{
+    ExamplePackageChecks.Run(settings, localization, packageRoot, imagePackage, monitorPackage);
     return;
 }
 if (args is ["--official-roapp-only", var artifact]) { OfficialRoappChecks.Run(artifact, settings, localization); return; }
