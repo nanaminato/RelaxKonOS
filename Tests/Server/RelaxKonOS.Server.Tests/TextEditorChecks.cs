@@ -1,3 +1,4 @@
+using System.Reflection;
 using RelaxKonOS.Server.Files;
 using RelaxKonOS.Protocol.Git;
 
@@ -40,7 +41,9 @@ public static class TextEditorChecks
         Directory.CreateDirectory(root);
         try
         {
-            var editor = new TextFileEditor(new LocalFileService(new TestSystemModeResolver()));
+            var direct = new LocalFileService(new TestSystemModeResolver());
+            var editor = new TextFileEditor(direct);
+            await VerifyCreationAsync(Directory.CreateDirectory(Path.Combine(root, "faults")).FullName, direct, Check);
             var largePath = Path.Combine(root, "large.txt");
             await File.WriteAllTextAsync(largePath, new string('a', TextFileCodec.MaximumBytes + 1));
             var tooLarge = false;
@@ -129,5 +132,58 @@ public static class TextEditorChecks
         Check(UserExecutionRequestPolicy.IsValid(readRequest, false)
             && !UserExecutionRequestPolicy.IsValid(readRequest with { ContentBase64 = "eA==" }, false)
             && !UserExecutionRequestPolicy.IsValid(readRequest with { ExpectedBytes = 9999999 }, false), "Helper text read has a fixed closed request shape");
+    }
+
+    private static async Task VerifyCreationAsync(string root, IFileService direct, Action<bool, string> check)
+    {
+        foreach (var text in new[] { true, false })
+        foreach (var fault in new[] { "reuse", "lost", "lost-reuse", "short", "cancel" })
+        {
+            var path = Path.Combine(root, $"create-{text}-{fault}.txt");
+            var files = DispatchProxy.Create<IFileService, CreationProbe>();
+            var probe = (CreationProbe)(object)files;
+            probe.Direct = direct;
+            probe.Fault = fault;
+            using var lifetime = new CancellationTokenSource();
+            if (fault == "cancel") lifetime.Cancel();
+            try
+            {
+                if (text) await new TextFileEditor(files).CreateAsync(path, new("draft", "utf-8", false), lifetime.Token);
+                else if (await new ConditionalFileEditor(files).SaveAsync(new(path, "draft"u8.ToArray(), null), lifetime.Token) is null)
+                    throw new Exception("An unconfirmed creation was reported as a conflict");
+                if (fault != "reuse") throw new Exception($"Unexpected success for {fault}");
+            }
+            catch (IOException) when (fault is "lost" or "lost-reuse" or "short") { }
+            catch (OperationCanceledException) when (fault == "cancel") { }
+            check(fault switch
+            {
+                "reuse" or "lost-reuse" => File.ReadAllText(path) == "draft" && File.ReadAllText(probe.Staging!) == "other" && probe.Deletes == 0,
+                "lost" => File.ReadAllText(path) == "draft" && probe.Deletes == 0,
+                "short" => !File.Exists(path) && !File.Exists(probe.Staging) && probe.Deletes == 1,
+                _ => probe.Staging is null && !File.Exists(path)
+            }, $"Exclusive creation text={text} preserves ownership and outcome for {fault}");
+        }
+    }
+
+    public class CreationProbe : DispatchProxy
+    {
+        public IFileService Direct = null!;
+        public string Fault = "";
+        public string? Staging;
+        public int Deletes;
+
+        protected override object? Invoke(MethodInfo? method, object?[]? args)
+        {
+            if (method!.Name == nameof(IFileService.CreateStagingFile)) Staging = (string)args![0]!;
+            if (method.Name == nameof(IFileService.DeleteStagingFile)) Deletes++;
+            if (method.Name == nameof(IFileService.AppendStagingAsync) && Fault == "short") return Task.FromResult(0L);
+            var result = method.Invoke(Direct, args);
+            if (method.Name == nameof(IFileService.Move))
+            {
+                if (Fault is "reuse" or "lost-reuse") File.WriteAllText(Staging!, "other");
+                if (Fault is "lost" or "lost-reuse") throw new IOException("Lost move receipt");
+            }
+            return result;
+        }
     }
 }
