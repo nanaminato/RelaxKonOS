@@ -121,8 +121,10 @@ public sealed class MacosLikeDesktopShell() : LauncherDesktopShellBase(BuiltInSh
         date.TextTrimming = TextTrimming.CharacterEllipsis;
         date.Bind(ToolTip.TipProperty, new Binding(nameof(vm.DateText)));
         date.Bind(TextBlock.TextProperty, new Binding(nameof(vm.DateText)));
-        status.Children.Add(clock);
-        status.Children.Add(date);
+        status.Children.Add(ClockButton(vm, new StackPanel
+        {
+            Orientation = Orientation.Horizontal, Spacing = status.Spacing, Children = { clock, date }
+        }));
         status.Children.Add(MacosStatusButton(ShellIconFactory.Power("TextPrimaryBrush", 20), "shell.launcher.power", vm.ShutdownCommand));
         var collapsible = new[] { settings, files, desktop, help };
         layout.Name = "MacosTopBar";

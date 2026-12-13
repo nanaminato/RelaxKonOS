@@ -259,8 +259,9 @@ public sealed class WindowsLikeDesktopShell() : LauncherDesktopShellBase(BuiltIn
         };
         clock.Children.Add(time);
         clock.Children.Add(date);
-        Grid.SetColumn(clock, 1);
-        systemArea.Children.Add(clock);
+        var clockButton = ClockButton(vm, clock);
+        Grid.SetColumn(clockButton, 1);
+        systemArea.Children.Add(clockButton);
         var showDesktop = WindowsIconButton(ShellIconFactory.Line(ShellIconFactory.Desktop, 18),
             "shell.launcher.show_desktop", vm.ShowDesktopCommand);
         Grid.SetColumn(showDesktop, 2);

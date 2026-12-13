@@ -148,8 +148,9 @@ public sealed class UbuntuLikeDesktopShell() : LauncherDesktopShellBase(BuiltInS
         time.Bind(TextBlock.TextProperty, new Binding(nameof(vm.Clock)));
         clock.Children.Add(date);
         clock.Children.Add(time);
-        Grid.SetColumn(clock, 1);
-        layout.Children.Add(clock);
+        var clockButton = ClockButton(vm, clock);
+        Grid.SetColumn(clockButton, 1);
+        layout.Children.Add(clockButton);
 
         var right = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Spacing = 3, Margin = new Thickness(0, 0, 9, 0) };
         right.Children.Add(UbuntuTopButton(ShellIconFactory.Line(ShellIconFactory.Desktop, 18, "TaskbarForegroundBrush"), "shell.launcher.show_desktop", vm.ShowDesktopCommand));

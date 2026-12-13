@@ -420,6 +420,24 @@ internal static class ApplicationReadinessShellChecks
             bitmap.Save(Path.Combine(directory, kind + "-" + language + (dark ? "-dark.png" : "-light.png")), new PngBitmapEncoderOptions());
             {
                 vm.IsStartOpen = false;
+                void CheckClock()
+                {
+                    var button = shell.View.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "HostClockButton");
+                    Check(button.Focus() && Avalonia.Automation.AutomationProperties.GetName(button) == $"{vm.Clock} · {vm.DateText}",
+                        $"{kind} exposes the full host time and date in {language}.");
+                    LauncherShortcut(Key.Enter, PhysicalKey.Enter, RawInputModifiers.None);
+                    var flyout = (Flyout)button.Flyout!;
+                    var fields = ((StackPanel)flyout.Content!).Children.OfType<TextBlock>().ToArray();
+                    Check(flyout.IsOpen && fields[0].Text == vm.Clock && fields[1].Text == vm.DateText,
+                        kind + " opens the full date from the compact clock.");
+                    var savedDate = vm.DateText;
+                    vm.DateText = "—";
+                    Dispatcher.UIThread.RunJobs();
+                    Check(fields[1].Text == "—", kind + " drops stale host dates while open.");
+                    vm.DateText = savedDate;
+                    flyout.Hide();
+                    Dispatcher.UIThread.RunJobs();
+                }
                 if (kind == "windows")
                 {
                     var previousDate = vm.DateText;
@@ -443,6 +461,7 @@ internal static class ApplicationReadinessShellChecks
                         if (width == 320)
                             Check(!audio.Flyout!.IsOpen && controls.Single(b => b.Command == vm.OpenNetworkSettingsCommand).IsFocused,
                                 "Windows closes the hidden audio hint and keeps focus in the tray.");
+                        if (width == 320) CheckClock();
                         Check(audio.IsVisible == (width >= 420) && strip.Bounds.Width >= 80 &&
                             date.Bounds.Width <= 140 && Equals(ToolTip.GetTip(date), vm.DateText)
                             && date.TranslatePoint(new Point(date.Bounds.Width, 0), host)!.Value.X <= width,
@@ -475,8 +494,13 @@ internal static class ApplicationReadinessShellChecks
                         var buttons = bar.GetVisualDescendants().OfType<Button>().Where(b => b.IsEffectivelyVisible).ToArray();
                         var labels = bar.GetVisualDescendants().OfType<TextBlock>()
                             .Where(b => b.IsEffectivelyVisible && b.Name is "TopBarTime" or "TopBarDate").ToArray();
+                        if (width == 320) CheckClock();
                         Check(labels.Length == (width >= 520 ? 2 : 1), kind + " prioritizes time on compact screens.");
-                        var bounds = buttons.Cast<Control>().Concat(labels).Select(control =>
+                        var face = buttons.Single(b => b.Name == "HostClockButton");
+                        Check(labels.All(label => label.TranslatePoint(default, face) is { } origin && origin.X >= -1 &&
+                            origin.X + label.Bounds.Width <= face.Bounds.Width + 1 && label.Bounds.Height <= face.Bounds.Height + 1),
+                            $"{kind} time and date stay inside the clock button at {width}.");
+                        var bounds = buttons.Select(control =>
                         {
                             var left = control.TranslatePoint(default, bar)!.Value.X;
                             return (Left: left, Right: left + control.Bounds.Width);

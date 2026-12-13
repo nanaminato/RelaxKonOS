@@ -32,6 +32,34 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
 {
     protected readonly Grid Root = new();
 
+    protected static Button ClockButton(DesktopShellViewModel vm, Control face)
+    {
+        var time = new TextBlock { FontSize = 24, FontWeight = FontWeight.SemiBold };
+        var date = new TextBlock { MaxWidth = 232, TextWrapping = TextWrapping.Wrap };
+        time.Bind(TextBlock.TextProperty, new Binding(nameof(vm.Clock)) { Source = vm });
+        date.Bind(TextBlock.TextProperty, new Binding(nameof(vm.DateText)) { Source = vm });
+        ThemeResources.Bind(time, TextBlock.ForegroundProperty, "TextPrimaryBrush");
+        ThemeResources.Bind(date, TextBlock.ForegroundProperty, "TextPrimaryBrush");
+        var button = new Button
+        {
+            Name = "HostClockButton",
+            Content = face,
+            Padding = new Thickness(0),
+            MinWidth = 0,
+            MinHeight = 27,
+            BorderThickness = new Thickness(1),
+            Background = Brushes.Transparent,
+            VerticalAlignment = VerticalAlignment.Center,
+            Flyout = new Flyout { Content = new StackPanel { Spacing = 4, Children = { time, date } } }
+        };
+        button.Bind(AutomationProperties.NameProperty, new MultiBinding
+        {
+            StringFormat = "{0} · {1}",
+            Bindings = { new Binding(nameof(vm.Clock)), new Binding(nameof(vm.DateText)) }
+        });
+        return button;
+    }
+
     protected static void BindActionLabel(Button button, string key)
     {
         button.Bind(AutomationProperties.NameProperty, LocExtension.CreateBinding(key));
