@@ -958,10 +958,8 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
             if ((!extend && !focusOnly && args.KeyModifiers != KeyModifiers.None) ||
                 args.Key is not (Key.Up or Key.Down or Key.Left or Key.Right or Key.Home or Key.End or Key.PageUp or Key.PageDown)) return;
             args.Handled = true;
-            var index = panel.Neighbor(vm.DesktopItems.IndexOf(item), args.Key);
+            var index = panel.MoveFocus(vm.DesktopItems.IndexOf(item), args.Key);
             if (index < 0 || index >= vm.DesktopItems.Count) return;
-            var target = panel.Children[index].GetVisualDescendants().OfType<Button>().FirstOrDefault();
-            if (target?.Focus(NavigationMethod.Directional) != true) return;
             if (extend)
                 vm.SetDesktopSelection(panel.SelectionRange.Extend(vm.DesktopItems, item, vm.DesktopItems[index],
                     DesktopShellViewModel.IsDesktopItemSelected));

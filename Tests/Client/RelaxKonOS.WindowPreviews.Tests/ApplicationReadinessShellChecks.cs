@@ -270,6 +270,10 @@ internal static class ApplicationReadinessShellChecks
                 Check(icons[2].IsFocused && VisibleIcon(2) && lastFile.IsDesktopSelected &&
                     vm.DesktopItems.Count(DesktopShellViewModel.IsDesktopItemSelected) == 2,
                     "Shift+PageDown extends through a partial last column.");
+                PressIconKey(Key.PageUp, PhysicalKey.PageUp, RawInputModifiers.Control);
+                Check(icons[1].IsFocused && lastFile.IsDesktopSelected &&
+                    vm.DesktopItems.Count(DesktopShellViewModel.IsDesktopItemSelected) == 2,
+                    "Ctrl+PageUp restores the row without changing the extended selection.");
                 PressIconKey(Key.Home, PhysicalKey.Home);
                 PressIconKey(Key.Down, PhysicalKey.ArrowDown);
                 Across(mirrored);
@@ -277,7 +281,8 @@ internal static class ApplicationReadinessShellChecks
                 Across(mirrored);
                 Check(icons[2].IsFocused, "The final column stops horizontal navigation.");
                 Across(!mirrored);
-                Check(icons[0].IsFocused, "Returning from the short column preserves the new row.");
+                Check(icons[1].IsFocused, "Returning from the short column restores the original row.");
+                PressIconKey(Key.Home, PhysicalKey.Home);
                 PressIconKey(Key.End, PhysicalKey.End, RawInputModifiers.Shift);
                 Check(icons[2].IsFocused && VisibleIcon(2) && vm.DesktopItems.All(DesktopShellViewModel.IsDesktopItemSelected),
                     "Shift+End extends selection through the short column.");

@@ -827,6 +827,13 @@ internal static class Windows11DesktopChecks
         Move(Key.Right, PhysicalKey.ArrowRight);
         Check(buttons[7].IsFocused && InDesktop(7) && vm.DesktopEntries[7].IsSelected,
             "The last short column selects its closest row.");
+        Move(Key.Left, PhysicalKey.ArrowLeft, RawInputModifiers.Control);
+        Check(buttons[5].IsFocused && vm.DesktopEntries[7].IsSelected,
+            "Ctrl+Left restores the original row without moving the selection.");
+        Move(Key.PageDown, PhysicalKey.PageDown);
+        Move(Key.PageUp, PhysicalKey.PageUp);
+        Check(buttons[5].IsFocused, "PageUp returns to the original row above the short column.");
+        Move(Key.Right, PhysicalKey.ArrowRight);
         iconSurface.Height = 110;
         Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
         Dispatcher.UIThread.RunJobs(); host.UpdateLayout();

@@ -33,24 +33,10 @@ internal sealed class DesktopIconPanel(bool fromRight) : Panel
         return finalSize;
     }
 
-    public int Neighbor(int index, Key key)
-    {
-        var rows = Rows(Bounds.Height);
-        var nextColumn = (index / rows + 1) * rows;
-        var forward = nextColumn < Children.Count ? Math.Min(index + rows, Children.Count - 1) : -1;
-        var next = key switch
-        {
-            Key.PageUp or Key.PageDown => LauncherInteraction.DesktopPageIndex(this, index, key),
-            Key.Home => 0,
-            Key.End => Children.Count - 1,
-            Key.Up when index % rows > 0 => index - 1,
-            Key.Down when index % rows < rows - 1 => index + 1,
-            Key.Left => fromRight ? forward : index - rows,
-            Key.Right => fromRight ? index - rows : forward,
-            _ => -1
-        };
-        return next >= 0 && next < Children.Count ? next : -1;
-    }
+    private DesktopIconNavigation? _navigation;
+
+    public int MoveFocus(int index, Key key) =>
+        (_navigation ??= new DesktopIconNavigation(this)).Move(this, index, key, fromRight);
 
     private int Rows(double height) => double.IsFinite(height)
         ? Math.Max(1, (int)(height / CellHeight)) : Math.Max(1, Children.Count);
