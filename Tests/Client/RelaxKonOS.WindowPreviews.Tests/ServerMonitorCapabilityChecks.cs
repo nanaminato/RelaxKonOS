@@ -111,6 +111,26 @@ internal static class ServerMonitorCapabilityChecks
             Check(historyCharts.All(chart => chart.SampleIndex == 0) && model.NetworkChartText.EndsWith("4 MB/s")
                 && model.CpuChartText.Contains("10"), "Inspecting one sample synchronizes all three charts.");
             var firstReading = model.CpuChartText;
+            void CheckChartVisible(HistoryChart target)
+            {
+                var chartCard = target.GetVisualAncestors().OfType<Border>().First(border => border.Classes.Contains("card"));
+                var viewport = target.GetVisualAncestors().OfType<ScrollViewer>().First();
+                var top = chartCard.TranslatePoint(default, viewport)!.Value.Y;
+                Check(top >= -1 && top + chartCard.Bounds.Height <= viewport.Bounds.Height + 1,
+                    $"Keyboard inspection reveals the chart and its timestamp together at {window.Width} DIP ({top}, {chartCard.Bounds.Height}, {viewport.Bounds.Height}).");
+            }
+            Inspect(Key.Tab, PhysicalKey.Tab);
+            Inspect(Key.Tab, PhysicalKey.Tab);
+            foreach (var width in new[] { 340, 960 })
+            {
+                window.Width = width;
+                Dispatcher.UIThread.RunJobs();
+                window.UpdateLayout();
+                Check(historyCharts[2].IsFocused && model.CpuChartText == firstReading,
+                    "Changing columns preserves the focused network chart and sample.");
+                CheckChartVisible(historyCharts[2]);
+            }
+            historyCharts[0].Focus();
             window.Width = 340;
             Dispatcher.UIThread.RunJobs();
             window.UpdateLayout();
@@ -124,11 +144,7 @@ internal static class ServerMonitorCapabilityChecks
                 window.UpdateLayout();
                 Check(target.IsFocused && historyCharts.All(chart => chart.SampleIndex == 0) &&
                     model.CpuChartText == firstReading, "Tab preserves the inspected sample across monitor charts.");
-                var chartCard = target.GetVisualAncestors().OfType<Border>().First(border => border.Classes.Contains("card"));
-                var viewport = target.GetVisualAncestors().OfType<ScrollViewer>().First();
-                var top = chartCard.TranslatePoint(default, viewport)!.Value.Y;
-                Check(top >= -1 && top + chartCard.Bounds.Height <= viewport.Bounds.Height + 1,
-                    $"Keyboard inspection reveals the chart and its timestamp together at 340 DIP ({top}, {chartCard.Bounds.Height}, {viewport.Bounds.Height}).");
+                CheckChartVisible(target);
             }
             view.FindControl<Button>("RefreshMetrics")!.Focus();
             Dispatcher.UIThread.RunJobs();

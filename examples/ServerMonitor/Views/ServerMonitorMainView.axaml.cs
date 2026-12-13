@@ -27,6 +27,14 @@ public partial class ServerMonitorMainView : UserControl
             if (e.Source is not HistoryChart chart || e.NavigationMethod == NavigationMethod.Pointer) return;
             chart.GetVisualAncestors().OfType<Border>().FirstOrDefault(border => border.Classes.Contains("card"))?.BringIntoView();
         };
+        ChartsGrid.SizeChanged += (_, change) =>
+        {
+            if (!change.WidthChanged || !ChartsGrid.IsKeyboardFocusWithin) return;
+            // The scroll extent still reflects the previous layout during SizeChanged.
+            Dispatcher.UIThread.Post(() =>
+                ChartsGrid.Children.FirstOrDefault(card => card.IsKeyboardFocusWithin)?.BringIntoView(),
+                DispatcherPriority.Loaded);
+        };
         SizeChanged += (_, change) =>
         {
             var narrow = change.NewSize.Width < 680;
