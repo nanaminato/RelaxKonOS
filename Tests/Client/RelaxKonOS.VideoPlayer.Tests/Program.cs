@@ -13,6 +13,12 @@ using RelaxKonOS.Examples.VideoPlayer.Services;
 using RelaxKonOS.Examples.VideoPlayer.ViewModels;
 using RelaxKonOS.Examples.VideoPlayer.Views;
 
+if (args is ["--native-video"])
+{
+    NativeVideoChecks.Run();
+    return;
+}
+
 AppBuilder.Configure<Application>().UseHeadless(new AvaloniaHeadlessPlatformOptions()).SetupWithoutStarting();
 Application.Current!.Styles.Add(new Avalonia.Themes.Fluent.FluentTheme());
 var path = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.wav");
