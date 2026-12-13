@@ -25,6 +25,7 @@
         "code_editor.status.save_unconfirmed": "保存結果を確認できません。再試行する前に {0} を確認してください。",
         "code_editor.status.save_verified": "{0} の内容が送信したデータと一致することを確認しました。",
         "code_editor.status.saved": "{0} を {1} で保存しました",
+        "code_editor.status.invalid_encoding": "現在の文字コードでは読み取れないバイトがあります。正しい文字コードを選んで開き直してください。",
         "code_editor.status.unrepresentable": "{0} で表せない文字があります。UTF-8 で保存してください。",
         "code_editor.status.project_limit": "エンコード後のサイズがプロジェクトエディターの上限 {0} KiB を超えたため、保存できませんでした。",
         "code_editor.status.invalid_baseline": "内容とバージョンが一致しません。ファイルを開き直してください。",

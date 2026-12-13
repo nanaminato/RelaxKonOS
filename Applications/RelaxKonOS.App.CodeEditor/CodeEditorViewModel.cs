@@ -486,13 +486,14 @@ public sealed partial class CodeEditorViewModel : ObservableObject, IDisposable
             }
             // A missing file leaves every open tab untouched instead of clearing the editor.
             if (bytes is null) { SetStatus("code_editor.status.file_missing"); return; }
-            var encoding = requestedEncoding ?? existing?.EncodingName ?? EditorFileContent.DetectEncoding(bytes, DefaultEncodingName);
+            var encoding = requestedEncoding ?? EditorFileContent.DetectEncoding(bytes, existing?.EncodingName ?? DefaultEncodingName);
             IImage? image = null;
             var text = string.Empty;
             var contentKind = CodeEditorContentKind.Text;
             if (EditorFileContent.IsImage(path))
             {
                 var svg = string.Equals(Path.GetExtension(path), ".svg", StringComparison.OrdinalIgnoreCase);
+                if (svg) text = TextFileEncodings.Decode(bytes, encoding);
                 try
                 {
                     image = ImageDecoder.Load(path, bytes);
@@ -503,7 +504,10 @@ public sealed partial class CodeEditorViewModel : ObservableObject, IDisposable
                     // Invalid SVG remains editable; unreadable raster files get the binary card.
                     contentKind = svg ? CodeEditorContentKind.Text : CodeEditorContentKind.Binary;
                 }
-                if (svg) text = TextFileEncodings.Decode(bytes, encoding);
+            }
+            else if (EditorFileContent.IsBinary(path, string.Empty))
+            {
+                contentKind = CodeEditorContentKind.Binary;
             }
             else
             {
@@ -539,6 +543,10 @@ public sealed partial class CodeEditorViewModel : ObservableObject, IDisposable
                 SetStatus("code_editor.status.opened", Path.GetFileName(path), encoding);
             else
                 SetStatus("code_editor.preview.opened", Path.GetFileName(path));
+        }
+        catch (System.Text.DecoderFallbackException)
+        {
+            if (!_disposed && revision == _openRevision) SetStatus("code_editor.status.invalid_encoding");
         }
         catch (Exception ex)
         {
@@ -855,10 +863,12 @@ public sealed partial class CodeEditorViewModel : ObservableObject, IDisposable
                 document.HasExternalChanges = true;
                 if (bytes is not null && !document.IsDirty && document.ContentKind == CodeEditorContentKind.Text)
                 {
-                    var text = TextFileEncodings.Decode(bytes, document.EncodingName);
+                    var encoding = EditorFileContent.DetectEncoding(bytes, document.EncodingName);
+                    var text = TextFileEncodings.Decode(bytes, encoding);
                     if (EditorFileContent.IsBinary(path, text)) document.IsReadOnly = true;
                     else
                     {
+                        document.EncodingName = encoding;
                         document.SavedText = text;
                         document.Text = text;
                         document.Version = version;
@@ -870,6 +880,7 @@ public sealed partial class CodeEditorViewModel : ObservableObject, IDisposable
                 if (ReferenceEquals(document, ActiveDocument)) ActivateDocument(document);
             }
             catch (OperationCanceledException) when (_disposed) { return; }
+            catch (System.Text.DecoderFallbackException) { SetStatus("code_editor.status.invalid_encoding"); }
             catch (Exception ex) { SetStatus("code_editor.status.open_failed", ex.Message); }
         }
     }

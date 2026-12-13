@@ -1,5 +1,19 @@
 # 内置应用无状态化实施记录
 
+## E0-96 · 04-T04 非法字节与外部编码变化
+
+Windows AMD64，Release --notepad-only、--editor-capacity-only、--project-editor-only 均通过。新用例使用截断的 UTF-8、UTF-16 LE、UTF-32 BE。记事本拒绝用解码失败的文件替换草稿。代码编辑器外部刷新和强制重新打开均保留原文本、版本和外部变化标记。换成有效 UTF-16 BE 后恢复刷新，保留合法的 U+FFFD。严格解码只能检测当前编码下的非法字节，不能发现所有误选编码。
+
+重新生成三个 Release 包，SHA-256 如下。
+
+| 应用 | SHA-256 |
+| --- | --- |
+| Notepad | `74EF363E2F4F92CD214D9D30C52800DFAD1D17F581E5B3F3B12C22625AF6D1DC` |
+| CodeEditor | `0EFBBE1B02663EAC3CEEA6445E7282211324BA11BC9934EF97DAFAAE1E5A6E3E` |
+| Git | `EEEC679092776733537750C313E798DE12E98C96749AD9E2546A98F15DB37EFF` |
+
+--installed-editor-loopback 三包回归、两轮双进程共享文件与独占另存、CodeEditor 的 verify-ssh-files-sftp.py 通过。回环断连产生两次预期的 10053。非法输入用例在视图模型层执行，包级回归覆盖正常文本和传输故障。
+
 ## E0-95 · 04-T02 放弃草稿的确认范围
 
 Windows AMD64，WindowPreviews Release --notepad-only、--editor-capacity-only、--project-editor-only 退出 0。EditorContextChecks 分别挂起重新加载、关闭标签、删除父目录的草稿确认，在等待期间修改文本再返回同意。三次均保留较新的草稿，目录删除未生效。继续验证拒绝、删除失败和成功分支。使用测试文件服务，未对真实主机执行删除。

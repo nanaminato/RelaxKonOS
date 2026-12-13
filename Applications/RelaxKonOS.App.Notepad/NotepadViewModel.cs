@@ -173,6 +173,10 @@ public sealed partial class NotepadViewModel : ObservableObject, IDisposable
             SetStatus("notepad.status.opened", FileName(path), encoding);
         }
         catch (OperationCanceledException) when (_closed.IsCancellationRequested) { }
+        catch (System.Text.DecoderFallbackException)
+        {
+            if (revision == _documentRevision && !_closed.IsCancellationRequested) SetStatus("notepad.status.invalid_encoding");
+        }
         catch (UnauthorizedAccessException) when (revision == _documentRevision) { SetStatus("notepad.permission_denied"); }
         catch (Exception error)
         {

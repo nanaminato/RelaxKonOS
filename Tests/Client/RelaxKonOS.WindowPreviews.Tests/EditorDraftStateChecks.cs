@@ -28,6 +28,7 @@ internal static class EditorDraftStateChecks
 {
     public static void Run()
     {
+        InvalidEditorBytes();
         NotepadEncodings();
         Notepad();
         NotepadSearch();
@@ -348,6 +349,40 @@ internal static class EditorDraftStateChecks
                 "New document starts with fresh search and undo state.");
         }
         finally { host.Close(); }
+    }
+
+    private static void InvalidEditorBytes()
+    {
+        const string path = "/remote/encoding.txt";
+        var files = new RecordingExplorerClient { ReadResult = "original"u8.ToArray() };
+        using var note = new NotepadViewModel(new NotepadText(RelaxKonOS.Client.App.Services.GetRequiredService<LocalizationService>()),
+            async (target, ct) => Versioned(await files.ReadFileAsync(target, ct)), new DraftWriter(files))
+        {
+            RequestDocumentChoiceAsync = () => Task.FromResult(DocumentCloseChoice.Discard),
+        };
+        using var code = new CodeEditorViewModel(key => key, ExplorerEditorWorkspaceFiles.Wrap(files));
+        note.OpenPathAsync(path).GetAwaiter().GetResult();
+        note.Text = "draft";
+        code.OpenPathAsync(path).GetAwaiter().GetResult();
+        var tab = code.ActiveDocument!;
+        var version = tab.Version;
+        foreach (var invalid in new byte[][] { [0xe4, 0xb8], [0xff, 0xfe, 0x41], [0, 0, 0xfe, 0xff, 1] })
+        {
+            files.ReadResult = invalid;
+            note.OpenPathAsync("/remote/other.txt").GetAwaiter().GetResult();
+            code.RefreshOpenDocumentsAsync().GetAwaiter().GetResult();
+            code.OpenPathAsync(path, forceReload: true).GetAwaiter().GetResult();
+            Check(note.CurrentPath == path && note.Text == "draft" && note.IsDirty && files.WriteCount == 0,
+                "A malformed file must not replace the Notepad draft.");
+            Check(tab.HasExternalChanges && tab.Version == version && tab.Text == "original" && code.Text == tab.Text
+                && code.EncodingName == "UTF-8" && code.StatusText.Contains("invalid_encoding"),
+                "Malformed external bytes must not become an editable baseline.");
+        }
+        files.ReadResult = TextFileEncodings.Encode("更新\uFFFD", "UTF-16 BE");
+        code.RefreshOpenDocumentsAsync().GetAwaiter().GetResult();
+        Check(code.Text == "更新\uFFFD" && code.EncodingName == "UTF-16 BE" && !tab.HasExternalChanges
+            && tab.Version == RelaxKonOS.Protocol.Git.GitTextFileWrite.Version(files.ReadResult),
+            "A valid BOM change and a literal replacement character must reload normally.");
     }
 
     private static void NotepadEncodings()
