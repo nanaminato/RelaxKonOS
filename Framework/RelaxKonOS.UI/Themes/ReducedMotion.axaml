@@ -1,0 +1,20 @@
+<Styles xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <!-- Keep the progress control and its automation peer, without suggesting a completion percentage. -->
+  <Style Selector="ProgressBar[IsIndeterminate=True]">
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Border Background="{TemplateBinding Background}" CornerRadius="{TemplateBinding CornerRadius}">
+          <Grid>
+            <Border x:Name="PART_Indicator" />
+            <StackPanel x:Name="StaticWaitMark" Orientation="Horizontal" Spacing="4"
+                        HorizontalAlignment="Center" VerticalAlignment="Center">
+              <Border Background="{TemplateBinding Foreground}" Width="6" Height="3" CornerRadius="1.5" />
+              <Border Background="{TemplateBinding Foreground}" Width="6" Height="3" CornerRadius="1.5" />
+              <Border Background="{TemplateBinding Foreground}" Width="6" Height="3" CornerRadius="1.5" />
+            </StackPanel>
+          </Grid>
+        </Border>
+      </ControlTemplate>
+    </Setter>
+  </Style>
+</Styles>

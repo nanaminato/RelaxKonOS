@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
+using Avalonia.Markup.Xaml.Styling;
 using Avalonia.Styling;
 using Avalonia.Threading;
 using RelaxKonOS.Protocol.Desktop;
@@ -28,6 +29,10 @@ public sealed class AppearanceService : IDisposable
     private readonly Application _application;
     private readonly ISystemStyleRegistry _styles;
 
+    private readonly StyleInclude _staticProgress = new(new Uri("avares://RelaxKonOS.UI/"))
+    {
+        Source = new Uri("avares://RelaxKonOS.UI/Themes/ReducedMotion.axaml")
+    };
     private ResourceDictionary _paletteResources = new();
     private ResourceDictionary _styleResources = new();
     private AppearancePreferencesDto _appearance = AppearancePreferencesDto.Default;
@@ -147,6 +152,11 @@ public sealed class AppearanceService : IDisposable
         _application.Resources.MergedDictionaries.Remove(previousPalette);
         _application.Resources.MergedDictionaries.Remove(previousStyle);
 
+        if (ReducedMotion && !_application.Styles.Contains(_staticProgress))
+            _application.Styles.Add(_staticProgress);
+        else if (!ReducedMotion)
+            _application.Styles.Remove(_staticProgress);
+
         _paletteResources = palette;
         _styleResources = style;
         Changed?.Invoke(this, EventArgs.Empty);
@@ -160,5 +170,6 @@ public sealed class AppearanceService : IDisposable
     public void Dispose()
     {
         _application.ActualThemeVariantChanged -= OnActualThemeVariantChanged;
+        _application.Styles.Remove(_staticProgress);
     }
 }

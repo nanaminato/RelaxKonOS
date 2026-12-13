@@ -45,12 +45,15 @@ internal static class DesktopDeviceSettingsChecks
             using var diagnostics = new NetworkDiagnosticsService(developer, () => inspectorSession);
             using var inspector = new NetworkInspectorView(diagnostics,
                 (LocalizationService)RelaxKonOS.Client.App.Services.GetService(typeof(LocalizationService))!);
+            var waiting = new ProgressBar { Width = 80, Height = 3, IsIndeterminate = true };
+            Avalonia.Automation.AutomationProperties.SetName(waiting, "Loading");
+            var transfer = new ProgressBar { Value = 42 };
             var motionWindow = new Window
             {
                 Width = 1200, Height = 800,
                 Content = new Grid { Children = { inspector, ApplicationDeploymentsWorkspaceChecks.BusyWorkspace(),
                     new RelaxKonOS.App.ImageViewer.ImageViewerView(),
-                    new RelaxKonOS.App.ProxyManager.Views.ProxyOverviewView() } }
+                    new RelaxKonOS.App.ProxyManager.Views.ProxyOverviewView(), waiting, transfer } }
             };
             try
             {
@@ -61,9 +64,17 @@ internal static class DesktopDeviceSettingsChecks
                 var indicators = new[] { "loading-pulse", "runtime-pulse", "rec-dot", "deployment-spin" }
                     .Select(name => motionWindow.GetVisualDescendants().OfType<Control>().First(b => b.Classes.Contains(name)))
                     .ToArray();
+                var originalTemplate = waiting.Template;
+                var transferTemplate = transfer.Template;
                 void CheckMotion(bool enabled)
                 {
                     Dispatcher.UIThread.RunJobs();
+                    motionWindow.UpdateLayout();
+                    var mark = waiting.GetVisualDescendants().OfType<StackPanel>().SingleOrDefault(panel => panel.Name == "StaticWaitMark");
+                    Check((enabled ? mark == null && waiting.Template == originalTemplate : mark is { Bounds.Width: > 0 }) &&
+                        waiting.IsIndeterminate && Avalonia.Automation.AutomationProperties.GetName(waiting) == "Loading" &&
+                        transfer.Value == 42 && transfer.Template == transferTemplate,
+                        $"Motion setting updates pending progress without changing measured progress ({enabled}).");
                     Check(indicators.All(b => b.Classes.Contains("motion") == enabled) && indicators[2].Classes.Contains("recording"),
                         $"All four indicators follow looping motion ({enabled}) without stopping recording.");
                     if (!enabled)
@@ -73,6 +84,15 @@ internal static class DesktopDeviceSettingsChecks
                 }
                 CheckMotion(true);
                 accessibility.ReducedMotion = true;
+                CheckMotion(false);
+                waiting.Value = 65;
+                waiting.IsIndeterminate = false;
+                Dispatcher.UIThread.RunJobs();
+                motionWindow.UpdateLayout();
+                Check(waiting.Template == transferTemplate && waiting.Value == 65 &&
+                    !waiting.GetVisualDescendants().OfType<StackPanel>().Any(panel => panel.Name == "StaticWaitMark"),
+                    "A task reporting its first percentage restores measured progress while motion stays reduced.");
+                waiting.IsIndeterminate = true;
                 CheckMotion(false);
                 accessibility.ReducedMotion = false;
                 CheckMotion(true);
