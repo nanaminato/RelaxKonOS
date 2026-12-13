@@ -83,6 +83,17 @@ dotnet run --project Tests/Client/RelaxKonOS.ServerCenter.Tests -- --uninstall-p
 
 ### 3.3 示例命令
 
+07-T07 可先执行两组独立的 E0 SFTP 检查。使用装有 Paramiko 的 Python 3.11 以上解释器。第一组需要本机已有 OpenSSH sftp-server，直接使用子进程管道和独立临时根，不启动 sshd。第二组需要 Release 测试宿主和本次可信源码构建的应用包及摘要，使用随机回环端口和临时生成的主机密钥。不得将两组结果拼接为实机 E5 验收。
+
+```powershell
+python -I -B Tests/Stateless/openssh_sftp_checks.py -v
+$runner = 'Tests/Client/RelaxKonOS.WindowPreviews.Tests/bin/Release/net10.0/RelaxKonOS.WindowPreviews.Tests.dll'
+python -I -B Tests/Client/verify-ssh-files-sftp.py $runner <包目录>/relaxkonos.codeeditor.roapp
+python -I -B Tests/Client/verify-ssh-files-sftp.py $runner <包目录>/relaxkonos.ssh-files.roapp
+```
+
+核对独占创建竞争、已存在目标保护、部分上传断开后的实际残留、协商版本与扩展。握手必须拒绝不匹配的主机密钥。普通覆盖成功不代表支持按版本提交。
+
 07-T06 可在 E0 单独验证安装包到回环端点的保存链。按[实施记录 E0-81](RelaxKonOS.StatelessApplications.Progress.md)在隔离目录准备本次可信源码生成的 relaxkonos.notepad.roapp、relaxkonos.codeeditor.roapp、relaxkonos.git.roapp 和各自的 .sha256 文件。不要使用来源不明的包，测试会加载其中的代码。使用默认 bin 输出布局。
 
 ```powershell
