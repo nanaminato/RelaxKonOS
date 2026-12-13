@@ -29,6 +29,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.platform.LocalContext
 import app.relaxkonos.mobile.RelaxKonApplication
 import app.relaxkonos.mobile.R
+import app.relaxkonos.mobile.data.FileBrowserPolicy
 import app.relaxkonos.mobile.ui.theme.Spacing
 import app.relaxkonos.mobile.core.auth.SessionState
 import app.relaxkonos.mobile.data.UsageMemoryScope
@@ -108,6 +109,7 @@ internal fun SshBundlePickerContent(
         val keyboard = LocalSoftwareKeyboardController.current
         var query by remember(state.path) { mutableStateOf("") }
         val term = query.trim()
+        val matches = remember(term) { FileBrowserPolicy.nameFilter(term) }
         val listState = rememberFileListState(state.path, term)
         val canGoUp = state.path != "/" && !state.busy
         fun up() {
@@ -145,7 +147,7 @@ internal fun SshBundlePickerContent(
                     if (state.connected && !state.busy && state.problem == null) {
                         val entries = state.entries.filter {
                             !it.isSymbolicLink && (it.isDirectory || it.name.endsWith(".zip", ignoreCase = true)) &&
-                                it.name.contains(term, ignoreCase = true)
+                                matches(it.name)
                         }
                         if (entries.isEmpty()) item {
                             Text(stringResource(if (term.isEmpty()) R.string.ssh_bundle_folder_empty else R.string.remote_path_no_matches))

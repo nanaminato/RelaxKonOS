@@ -193,7 +193,10 @@ class RemotePathResultsTest {
         field.assertIsFocused()
         rule.onNodeWithText("notes.txt").assertDoesNotExist()
         rule.onNodeWithText("Pictures").assertIsDisplayed()
-        field.performTextInput(" PHOTO ")
+        field.performTextInput(" notes　.TXT ")
+        rule.onNodeWithText("notes.txt").assertDoesNotExist()
+        rule.onNodeWithText(context.getString(R.string.remote_path_no_matches)).assertIsDisplayed()
+        field.performTextReplacement(" .PNG　PHOTO ")
         rule.onNodeWithText("photo.png").performClick()
         rule.runOnIdle { assertEquals("/home/photo.png", selected) }
     }

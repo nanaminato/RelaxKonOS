@@ -9,6 +9,14 @@ enum class DestinationProblem { InvalidPath, SamePath, InsideSource }
 
 object FileBrowserPolicy {
     const val MAX_BATCH = 500
+    private val spaces = Regex("""[\s\p{Z}]+""")
+
+    internal fun nameFilter(query: String): (String) -> Boolean {
+        if (query.isBlank()) return { true }
+        val terms = query.split(spaces).filter(String::isNotEmpty)
+        return { name -> terms.all { name.contains(it, ignoreCase = true) } }
+    }
+
     fun validName(name: String): Boolean = name.isNotBlank() && name !in setOf(".", "..") &&
         name.none { it == '/' || it == '\\' || it == '\u0000' }
     fun isRoot(path: String): Boolean = path == "/" || path == "\\" ||
@@ -30,7 +38,8 @@ object FileBrowserPolicy {
                 }
             }
         }
-        return entries.filter { (hidden || !it.isHidden) && it.name.contains(query, ignoreCase = true) }.sortedWith(order)
+        val matches = nameFilter(query)
+        return entries.filter { (hidden || !it.isHidden) && matches(it.name) }.sortedWith(order)
     }
     fun snapshot(entries: List<RemoteEntry>): List<RemoteEntry> {
         require(entries.isNotEmpty() && entries.size <= MAX_BATCH && entries.all(::mutable))

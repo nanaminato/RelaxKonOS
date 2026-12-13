@@ -30,6 +30,7 @@ import app.relaxkonos.mobile.core.net.RemoteEntry
 import androidx.compose.ui.platform.LocalDensity
 import app.relaxkonos.mobile.data.ElevationAnswerProvider
 import app.relaxkonos.mobile.R
+import app.relaxkonos.mobile.data.FileBrowserPolicy
 import app.relaxkonos.mobile.core.net.ApiResult
 import app.relaxkonos.mobile.ui.theme.Spacing
 import app.relaxkonos.mobile.ui.icons.DesktopIcon
@@ -230,9 +231,10 @@ internal fun ColumnScope.RemotePathResults(
         query = ""
     }
     val term = query.trim()
+    val matches = remember(term) { FileBrowserPolicy.nameFilter(term) }
     val entries = listing?.entries.orEmpty().filter {
         (it.isDirectory || (kind == RemotePathKind.File && fileFilter(it.name))) &&
-            it.name.contains(term, ignoreCase = true)
+            matches(it.name)
     }.sortedWith(compareByDescending<RemoteEntry> { it.isDirectory }.thenBy(String.CASE_INSENSITIVE_ORDER) { it.name })
     FileSearchField(query, { query = it }, stringResource(R.string.common_search),
         shortcuts.fillMaxWidth().onPreviewKeyEvent { event ->

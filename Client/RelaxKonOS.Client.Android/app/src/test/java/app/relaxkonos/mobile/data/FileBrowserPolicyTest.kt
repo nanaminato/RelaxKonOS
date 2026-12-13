@@ -15,6 +15,17 @@ class FileBrowserPolicyTest {
         assertEquals(listOf("a.txt"), FileBrowserPolicy.visible(entries, "A.T", true, FileSort.Name, false).map { it.name })
         assertEquals(listOf("a.txt", "b.png"), FileBrowserPolicy.visible(entries.filterNot { it.isDirectory || it.name.startsWith('.') || it.isHidden }, "", true, FileSort.Size, true).map { it.name })
     }
+    @Test fun nameFragmentsMatchOneVisibleEntryWithoutUsingParentNames() {
+        val entries = listOf(entry("report.csv"), entry("report 2.txt"), entry("report 1.txt", hidden = true),
+            entry("other.txt", path = "/report/other.txt"))
+        fun matches(query: String, hidden: Boolean = false) =
+            FileBrowserPolicy.visible(entries, query, hidden, FileSort.Name, false).map { it.name }
+        assertEquals(listOf("report 2.txt"), matches(" .TXT　REPORT  "))
+        assertEquals(listOf("report 1.txt", "report 2.txt"), matches("report  .txt", true))
+        assertTrue(matches("csv txt").isEmpty())
+        assertEquals(matches(""), matches(" 　"))
+    }
+
     @Test fun `batch snapshot removes descendants and duplicates but keeps prefix siblings`() {
         val entries = listOf(entry("a", true), entry("child", path = "/a/child"), entry("sibling", path = "/ab/child"), entry("a", true))
         assertEquals(listOf("/a", "/ab/child"), FileBrowserPolicy.snapshot(entries).map { it.path })

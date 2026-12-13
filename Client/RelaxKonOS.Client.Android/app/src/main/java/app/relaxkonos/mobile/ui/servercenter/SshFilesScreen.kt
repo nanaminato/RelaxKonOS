@@ -85,6 +85,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.platform.LocalContext
 import app.relaxkonos.mobile.R
+import app.relaxkonos.mobile.data.FileBrowserPolicy
 import app.relaxkonos.mobile.RelaxKonApplication
 import app.relaxkonos.mobile.servercenter.SshCredential
 import app.relaxkonos.mobile.servercenter.SshCredentialKind
@@ -155,7 +156,8 @@ data class SshFilesUiState(
             FileSort.Type -> compareBy { if (it.isSymbolicLink) "link" else it.name.substringAfterLast('.', "").lowercase(java.util.Locale.ROOT) }
             FileSort.Size -> compareBy { it.size ?: -1 }
         }
-        return entries.filter { it.name.contains(search.orEmpty(), ignoreCase = true) }
+        val matches = FileBrowserPolicy.nameFilter(search.orEmpty())
+        return entries.filter { matches(it.name) }
             .sortedWith(compareByDescending<SshFileEntry> { it.isDirectory && !it.isSymbolicLink }.then(if (descending) comparator.reversed() else comparator))
     }
 }
