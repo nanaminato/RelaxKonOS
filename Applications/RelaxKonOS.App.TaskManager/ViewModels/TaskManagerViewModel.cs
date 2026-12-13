@@ -543,7 +543,7 @@ public sealed partial class TaskManagerViewModel : ObservableObject, IAsyncDispo
             case PerformanceResourceKind.Cpu:
                 var cpu = snapshot.Cpu;
                 var load = ValidPercent(cpu.TotalPercent);
-                item.Update(load, 100, FormatPercent(load), $"{FormatPercent(load)}  {FormatFrequency(cpu.CurrentFrequencyMHz)}",
+                item.Update(load, FormatPercent(load), $"{FormatPercent(load)}  {FormatFrequency(cpu.CurrentFrequencyMHz)}",
                     _text.Get("task_manager.metric.utilization"), FormatPercent(load), _text.Get("task_manager.metric.speed"), FormatFrequency(cpu.CurrentFrequencyMHz),
                     _text.Get("task_manager.metric.processes"), FormatCount(cpu.ProcessCount), _text.Get("task_manager.threads"), FormatCount(cpu.ThreadCount));
                 item.SetAdditionalDetails(
@@ -562,7 +562,7 @@ public sealed partial class TaskManagerViewModel : ObservableObject, IAsyncDispo
                 var memory = snapshot.Memory;
                 double? percent = memory.TotalBytes > 0 && memory.UsedBytes >= 0 && memory.UsedBytes <= memory.TotalBytes
                     ? memory.UsedBytes * 100d / memory.TotalBytes : null;
-                item.Update(percent, 100, percent is null ? "—" : $"{FormatBytes(memory.UsedBytes)} / {FormatBytes(memory.TotalBytes)}", FormatPercent(percent),
+                item.Update(percent, percent is null ? "—" : $"{FormatBytes(memory.UsedBytes)} / {FormatBytes(memory.TotalBytes)}", FormatPercent(percent),
                     _text.Get("task_manager.metric.used"), FormatBytes(memory.UsedBytes), _text.Get("task_manager.metric.available"), FormatBytes(memory.AvailableBytes),
                     _text.Get("task_manager.metric.cached"), FormatBytes(memory.CachedBytes), _text.Get("task_manager.metric.swap_used"), FormatBytes(memory.SwapUsedBytes));
                 item.SetAdditionalDetails(
@@ -575,7 +575,7 @@ public sealed partial class TaskManagerViewModel : ObservableObject, IAsyncDispo
                 if (disk is not null)
                 {
                     var rate = disk.ReadBytesPerSecond + disk.WriteBytesPerSecond;
-                    item.Update(rate, Math.Max(1_048_576, rate * 1.25), _text.Format("task_manager.metric.read", FormatRate(disk.ReadBytesPerSecond)), _text.Format("task_manager.metric.write", FormatRate(disk.WriteBytesPerSecond)), _text.Get("task_manager.metric.read_speed"), FormatRate(disk.ReadBytesPerSecond), _text.Get("task_manager.metric.write_speed"), FormatRate(disk.WriteBytesPerSecond), _text.Get("task_manager.metric.active_time"), FormatPercent(disk.ActivityPercent), _text.Get("task_manager.metric.average_response_time"), FormatLatency(disk.LatencyMs));
+                    item.Update(rate, _text.Format("task_manager.metric.read", FormatRate(disk.ReadBytesPerSecond)), _text.Format("task_manager.metric.write", FormatRate(disk.WriteBytesPerSecond)), _text.Get("task_manager.metric.read_speed"), FormatRate(disk.ReadBytesPerSecond), _text.Get("task_manager.metric.write_speed"), FormatRate(disk.WriteBytesPerSecond), _text.Get("task_manager.metric.active_time"), FormatPercent(disk.ActivityPercent), _text.Get("task_manager.metric.average_response_time"), FormatLatency(disk.LatencyMs));
                 }
                 else item.MarkUnavailable();
                 break;
@@ -584,7 +584,7 @@ public sealed partial class TaskManagerViewModel : ObservableObject, IAsyncDispo
                 if (network is not null)
                 {
                     var rate = network.ReceiveBytesPerSecond + network.SendBytesPerSecond;
-                    item.Update(rate, Math.Max(1_048_576, rate * 1.25), _text.Format("task_manager.metric.send", FormatRate(network.SendBytesPerSecond)), _text.Format("task_manager.metric.receive", FormatRate(network.ReceiveBytesPerSecond)), _text.Get("task_manager.metric.sent"), FormatRate(network.SendBytesPerSecond), _text.Get("task_manager.metric.received"), FormatRate(network.ReceiveBytesPerSecond), _text.Get("task_manager.metric.bytes_sent"), FormatBytes(network.BytesSent), _text.Get("task_manager.metric.bytes_received"), FormatBytes(network.BytesReceived));
+                    item.Update(rate, _text.Format("task_manager.metric.send", FormatRate(network.SendBytesPerSecond)), _text.Format("task_manager.metric.receive", FormatRate(network.ReceiveBytesPerSecond)), _text.Get("task_manager.metric.sent"), FormatRate(network.SendBytesPerSecond), _text.Get("task_manager.metric.received"), FormatRate(network.ReceiveBytesPerSecond), _text.Get("task_manager.metric.bytes_sent"), FormatBytes(network.BytesSent), _text.Get("task_manager.metric.bytes_received"), FormatBytes(network.BytesReceived));
                 }
                 else item.MarkUnavailable();
                 break;
@@ -896,7 +896,7 @@ public sealed partial class PerformanceResourceItem : ObservableObject
     public ObservableCollection<double?> History { get; }
     [ObservableProperty] private TaskManagerLabel _metric;
     [ObservableProperty] private string _sideDetail = string.Empty;
-    [ObservableProperty] private double _chartMaximum = 100;
+    public double ChartMaximum => IsCpu || IsMemory ? 100 : Math.Max(1_048_576, (History.Max() ?? 0) * 1.25);
     [ObservableProperty] private TaskManagerLabel _detail1Label;
     [ObservableProperty] private string _detail1Value = "—";
     [ObservableProperty] private TaskManagerLabel _detail2Label;
@@ -926,19 +926,24 @@ public sealed partial class PerformanceResourceItem : ObservableObject
     [ObservableProperty] private TaskManagerLabel _detail14Label;
     [ObservableProperty] private string _detail14Value = "—";
 
-    public void ClearHistory() => History.Clear();
+    public void ClearHistory()
+    {
+        History.Clear();
+        OnPropertyChanged(nameof(ChartMaximum));
+    }
     public void MarkUnavailable()
     {
-        Update(null, ChartMaximum, "—", "—", Detail1Label, "—", Detail2Label, "—", Detail3Label, "—", Detail4Label, "—");
+        Update(null, "—", "—", Detail1Label, "—", Detail2Label, "—", Detail3Label, "—", Detail4Label, "—");
         SetAdditionalDetails();
     }
 
-    public void Update(double? value, double maximum, string metric, string sideDetail, string l1, string v1, string l2, string v2, string l3, string v3, string l4, string v4)
+    public void Update(double? value, string metric, string sideDetail, string l1, string v1, string l2, string v2, string l3, string v3, string l4, string v4)
     {
-        Metric = metric; SideDetail = sideDetail; ChartMaximum = Math.Max(maximum, 1);
+        Metric = metric; SideDetail = sideDetail;
         Detail1Label = l1; Detail1Value = v1; Detail2Label = l2; Detail2Value = v2; Detail3Label = l3; Detail3Value = v3; Detail4Label = l4; Detail4Value = v4;
         History.Add(value is >= 0 and <= double.MaxValue ? value : null);
         while (History.Count > TaskManagerViewModel.HistoryCapacity) History.RemoveAt(0);
+        if (!IsCpu && !IsMemory) OnPropertyChanged(nameof(ChartMaximum));
     }
 
     public void SetAdditionalDetails(params (string Label, string Value)[] details)

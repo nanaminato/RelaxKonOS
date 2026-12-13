@@ -1118,6 +1118,8 @@ Windows Release `--squid-only` 使用模拟网关验证运行中的 Squid 停止
 
 ### TaskManager
 
+Windows Release `--task-manager-only` 使用间隔两秒的模拟采样验证最近 60 个采样点的时间轴。磁盘和网络纵轴保留历史峰值上方的余量，流量降至零或采样缺失时不截断旧峰值，峰值移出历史后重新缩放。CPU 和内存保持 0 到 100% 刻度。已核对本地生成的 TaskManager.roapp 入口程序集与 Release 构建一致。
+
 Windows Release 无头测试 `--task-manager-only` 使用模拟进程树，验证从性能页调用查找入口后选中原筛选词、向下键聚焦匹配的子进程、480 宽度无匹配时保留输入焦点。已核验 Release 包内程序集。
 
 Windows 本机 `--task-manager-package-http` 使用临时回环服务和普通权限，读取真实主机内存及进程列表。Release 安装包在 Avalonia 无头窗口内从性能页接收 Ctrl+F，输入测试进程 PID 后验证筛选绑定和进程返回，按 ↓ 选中匹配行，再按 Ctrl+F 全选原查询，Esc 清空并保持焦点。未测试实体键盘、异地主机或特权进程操作。

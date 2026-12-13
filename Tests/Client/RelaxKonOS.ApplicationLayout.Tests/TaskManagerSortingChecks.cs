@@ -204,11 +204,14 @@ internal static class TaskManagerSortingChecks
             vm.PerformanceItems.Add(new PerformanceResourceItem(kind, "test", "Test", "", Avalonia.Media.Colors.Blue, ""));
         var apply = typeof(TaskManagerViewModel).GetMethod("ApplySnapshot", BindingFlags.NonPublic | BindingFlags.Instance)!;
         var origin = DateTimeOffset.UnixEpoch;
-        void Sample(long sequence, double cpu, long total, bool stale = false, bool reset = false)
+        void Sample(long sequence, double cpu, long total, bool stale = false, bool reset = false, long? rate = null)
         {
             var snapshot = new PerformanceRealtimeSnapshotDto(sequence, origin.AddSeconds(sequence * 2),
                 new(cpu, null, null, null, null, [], null), new(total, 0, 0, null, null, null, null),
-                [], [], [], 10, new(stale, null, null));
+                [],
+                rate is long read ? [new("test", read, read, 0, 0, null, null, null)] : [],
+                rate is long rx ? [new("test", 0, 0, rx, 0, 0, 0, null, null, null, null)] : [],
+                10, new(stale, null, null));
             apply.Invoke(vm, [snapshot, reset]);
         }
         Sample(1, 50, 100);
@@ -255,6 +258,20 @@ internal static class TaskManagerSortingChecks
         Sample(1, 50, 100, reset: true);
         Check(history.Count == 1 && vm.AxisStart.Length == 0 && vm.AxisEnd == Time(1),
             "A new series starts with one timestamp.");
+        const long mib = 1_048_576;
+        var disk = vm.PerformanceItems.Single(item => item.Kind == PerformanceResourceKind.Disk);
+        var network = vm.PerformanceItems.Single(item => item.Kind == PerformanceResourceKind.Network);
+        Sample(2, 50, 100, rate: 8 * mib);
+        Sample(3, 50, 100, rate: 0);
+        Check(disk.ChartMaximum == 20 * mib && network.ChartMaximum == 10 * mib,
+            "A quiet sample cannot clip earlier disk or network peaks.");
+        for (var i = 4; i <= 61; i++) Sample(i, 50, 100);
+        Check(disk.ChartMaximum == 20 * mib && network.ChartMaximum == 10 * mib,
+            "Missing samples preserve the scale while the peak remains visible.");
+        Sample(62, 50, 100);
+        Check(disk.ChartMaximum == mib && network.ChartMaximum == mib && vm.PerformanceItems
+            .Where(item => item.IsCpu || item.IsMemory).All(item => item.ChartMaximum == 100),
+            "Evicted peaks no longer affect rate charts and percentages retain their fixed scale.");
         foreach (var percent in new[] { 0, 50, 100 })
         {
             chart.Values = new double?[] { percent };
