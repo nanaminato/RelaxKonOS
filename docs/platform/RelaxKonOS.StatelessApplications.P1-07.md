@@ -83,6 +83,15 @@ dotnet run --project Tests/Client/RelaxKonOS.ServerCenter.Tests -- --uninstall-p
 
 ### 3.3 示例命令
 
+07-T06 可在 E0 单独验证安装包到回环端点的保存链。按[实施记录 E0-81](RelaxKonOS.StatelessApplications.Progress.md)在隔离目录准备本次可信源码生成的 relaxkonos.notepad.roapp、relaxkonos.codeeditor.roapp、relaxkonos.git.roapp 和各自的 .sha256 文件。不要使用来源不明的包，测试会加载其中的代码。使用默认 bin 输出布局。
+
+```powershell
+dotnet build Tests/Client/RelaxKonOS.WindowPreviews.Tests -c Release -m:1
+dotnet run --project Tests/Server/RelaxKonOS.Server.Tests -- --installed-editor-loopback <包目录>
+```
+
+[回环测试](../../Tests/Server/RelaxKonOS.Server.Tests/InstalledEditorHttpChecks.cs)只监听随机 IPv4 回环端口，通过子进程标准输入发送临时测试凭据。三个安装包分别运行，每个只允许读取分配的临时路径并提交两次指定条件写。要求各自首次保存成功，外部修改后冲突且保留草稿，磁盘未被覆盖，没有普通写入和残留暂存文件。该入口独立于默认离线矩阵，不能代替 E1–E5。
+
 以下仅是已有入口的调用范例，未在编写本文时执行。仅在准备好的隔离工作副本运行。正式批次按上表补齐并在每条命令失败时记录，不以最后一条的退出码覆盖前面的失败。
 
 ```powershell

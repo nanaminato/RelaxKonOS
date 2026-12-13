@@ -1,5 +1,13 @@
 # 内置应用无状态化实施记录
 
+## E0-83 · 04-T01、04-T02、07-T06 安装包到用户模式文件端点
+
+Windows AMD64、.NET SDK 10.0.400，测试提交 eb8e9d1a5，沿用 E0-81 三个编辑器包。按 [P1-07](RelaxKonOS.StatelessApplications.P1-07.md#33-示例命令)运行 --installed-editor-loopback，退出 0。Server.Tests Debug 程序集 SHA-256 为 `77DC2967E0CD144591ADA1C505B4A3385B8A56006BA74E057682845DB79532F3`，WindowPreviews Release 测试宿主为 `880BAF6E5838360DEF6BDF941AFC5594E8FF1F940342CD4694E2C136729AAE9C`。
+
+记事本、独立代码编辑器和 Git 安装包嵌入编辑器各用一个临时文件。三个应用首次保存均以 base 摘要提交 first，HTTP 200。各自第二次请求携带 first 摘要和 draft，端点过滤器在正式写入判定前将磁盘内容改为 external，均返回 409。客户端保留草稿，磁盘保留 external，无普通写、重试或遗留暂存文件。Git 明确丢弃后再次 GET。Server --text-editor-only、四包离线生命周期、44 行容量对照与四组双窗口冲突回归通过。
+
+使用实际 Kestrel、正式文件路由、用户执行文件服务与本地磁盘。测试身份和授权由夹具提供，不覆盖完整部署登录、系统模式 Helper、真实 Git 仓库、SSH 或四模式实机。G1、G2 仍未放行。
+
 ## E0-82 · 04-T01、04-T02、07-T06 Git 安装包嵌入编辑器
 
 沿用 E0-81 的四份包和命令。Release 测试宿主 SHA-256 为 `A2D18A0BF0EFF586AAD4209F71E4797767BAA9A31A111DBBE1C771C494A609C9`。四包生命周期、记事本和独立代码编辑器条件保存、44 行容量基线及四种双窗口冲突均复测通过。
