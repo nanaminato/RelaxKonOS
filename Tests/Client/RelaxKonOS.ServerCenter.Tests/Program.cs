@@ -45,6 +45,7 @@ if (args.Length == 0 || args is ["--uninstall-preview-only"])
     UninstallPreviewChecks.Run();
     UninstallImpactChecks.Run();
     await UninstallPreviewCoordinatorChecks.RunAsync();
+    if (OperatingSystem.IsWindows()) await LocalUninstallEvidenceChecks.RunAsync();
 }
 if (args is ["--uninstall-preview-only"])
 {

@@ -5,7 +5,7 @@ namespace RelaxKonOS.Client.Services.ServerCenter.UninstallPreview;
 
 internal sealed record PreviewTargetBinding(PreviewEntry Entry, string HostRef, long ConnectionGeneration,
     string AccountRef, string TrustRevision, ServerInstallMode Mode, string? InstallationId,
-    string? ProgramRoot = null, string? DataRoot = null);
+    string? ProgramRoot = null, string? DataRoot = null, string? Version = null);
 
 internal sealed record UninstallPreviewRequest(PreviewTargetBinding Target, UninstallSelection Selection, long Generation);
 
@@ -13,7 +13,7 @@ internal enum RootRole { Program, Data, Config, State, Cache, UserServer, UserBi
 internal enum ResourceKind
 {
     PostgreSql, DatabaseBackup, MySql, PlatformDatabase, Credentials, Certificate, Share, Site,
-    Container, Deployment, Frp, Nginx, Proxy, Job, Audit, Index, Helper, Guardian, Startup, Program, Other
+    Container, Deployment, Frp, Nginx, Proxy, Job, Audit, Index, Helper, Guardian, Startup, Program, Server, Other
 }
 internal enum UsePhase { Current, Reload, Restart, Schedule, Recovery }
 internal enum Finding { Unknown, Present, Absent }
@@ -30,6 +30,7 @@ internal enum Failure
     ShareConflict, MissingOwnership, ForeignLink, UnrecognizedPayload, PersonalIdentity
 }
 
+internal sealed record IntegrationFact(ResourceKind Kind, Finding Installed, Finding Associated, Finding Running);
 internal sealed record RootEvidence(RootRole Role, PathFact Path);
 internal sealed record ResourceReference(ResourceKind Resource, PathFact Target, ResourceKind? Consumer = null,
     UsePhase Phase = UsePhase.Current, Basis Basis = Basis.Observed, bool PlatformExecutor = false,
@@ -43,7 +44,8 @@ internal sealed record UninstallEvidence(PreviewTargetBinding Target, Observatio
     Finding Engine = Finding.Unknown, Finding Payload = Finding.Unknown, Finding CleanupProgram = Finding.Unknown,
     Finding ShareConflict = Finding.Unknown, Finding MihomoRemnants = Finding.Unknown,
     Finding ManifestInScope = Finding.Unknown, LinkState Junction = LinkState.Unknown,
-    Finding PersonalIdentityMatches = Finding.Unknown, bool ReferenceInventoryComplete = false);
+    Finding PersonalIdentityMatches = Finding.Unknown, bool ReferenceInventoryComplete = false,
+    IReadOnlyList<IntegrationFact>? Integrations = null);
 
 internal interface IUninstallEvidenceReader
 {

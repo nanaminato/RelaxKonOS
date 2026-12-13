@@ -100,6 +100,26 @@ internal static class UninstallImpactEvaluator
             evidence.Junction == LinkState.Foreign ? Failure.ForeignLink : Failure.None);
         Step(ActionStep.Data);
 
+        foreach (var integration in evidence.Integrations ?? [])
+        {
+            if (integration.Installed == Finding.Absent) continue;
+            if (integration.Installed != Finding.Present || integration.Associated != Finding.Present)
+            {
+                Gap("uninstall.integration.unverified");
+                impacts.Add(new(integration.Kind, null, null, ImpactKind.Unknown, Severity.Unknown,
+                    ActionStep.Integration, UsePhase.Restart, Basis.Unverified));
+                continue;
+            }
+            if (integration.Running == Finding.Present)
+                impacts.Add(new(integration.Kind, null, null, ImpactKind.Stop, Severity.High,
+                    integration.Kind == ResourceKind.Helper || !cleanup ? ActionStep.Integration : ActionStep.StopPlatform,
+                    UsePhase.Current, Basis.Rule));
+            else if (integration.Running == Finding.Unknown && integration.Kind != ResourceKind.Startup)
+                Gap("uninstall.service.unknown");
+            impacts.Add(new(integration.Kind, null, null, ImpactKind.Delete, Severity.High,
+                ActionStep.Integration, UsePhase.Restart, Basis.Rule));
+        }
+
         var roots = new Dictionary<RootRole, PathFact>();
         foreach (var group in evidence.Roots.GroupBy(r => r.Role))
         {

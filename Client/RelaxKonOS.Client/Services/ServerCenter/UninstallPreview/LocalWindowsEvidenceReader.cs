@@ -1,0 +1,266 @@
+using System.Runtime.Versioning;
+using System.Security.Cryptography;
+using System.Security.Principal;
+using System.Text.Json;
+using RelaxKonOS.Protocol.Common;
+using RelaxKonOS.Protocol.ServerCenter;
+
+namespace RelaxKonOS.Client.Services.ServerCenter.UninstallPreview;
+
+[SupportedOSPlatform("windows")]
+internal sealed record WindowsPreviewIdentity(string Sid, bool Elevated, string LocalData, string CommonData, string Programs)
+{
+    public static WindowsPreviewIdentity Capture()
+    {
+        using var identity = WindowsIdentity.GetCurrent();
+        return new(identity.User?.Value ?? throw new UnauthorizedAccessException(),
+            new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator),
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolderOption.DoNotVerify),
+            Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData, Environment.SpecialFolderOption.DoNotVerify),
+            Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles, Environment.SpecialFolderOption.DoNotVerify));
+    }
+}
+
+// No deployment session, process invocation, elevation broker or writable store is available to this reader.
+[SupportedOSPlatform("windows")]
+internal sealed class LocalWindowsEvidenceReader : IUninstallEvidenceReader
+{
+    private readonly Func<WindowsPreviewIdentity> _identity;
+    private readonly Func<bool, string, IReadOnlyList<IntegrationFact>> _integrations;
+    public LocalWindowsEvidenceReader() : this(WindowsPreviewIdentity.Capture, WindowsIntegrationProbe.Read) { }
+    internal LocalWindowsEvidenceReader(Func<WindowsPreviewIdentity> identity,
+        Func<bool, string, IReadOnlyList<IntegrationFact>> integrations) => (_identity, _integrations) = (identity, integrations);
+
+    internal static PreviewTargetBinding Bind(ServerHostSnapshotDto snapshot, long generation) =>
+        new(PreviewEntry.LocalWindows, LocalWindowsServerInstaller.JournalHostId, generation,
+            WindowsPreviewIdentity.Capture().Sid, "local", snapshot.Mode ?? throw new InvalidDataException(),
+            snapshot.InstallationId, snapshot.InstallRoot, snapshot.DataRoot, snapshot.Version);
+
+    public Task<UninstallEvidence> ReadAsync(PreviewTargetBinding target, CancellationToken ct) =>
+        Task.Run(async () =>
+        {
+            using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            budget.CancelAfter(TimeSpan.FromSeconds(5));
+            var tools = await new FileServerCenterReleaseSource().ResolveToolsAsync(HostPlatformKind.Windows, budget.Token);
+            using var launcher = tools?.OpenLauncher() ?? throw new InvalidDataException();
+            var hash = Convert.ToHexString(await SHA256.HashDataAsync(launcher, budget.Token));
+            return Inspect(target, hash, budget.Token);
+        }, ct);
+
+    private UninstallEvidence Inspect(PreviewTargetBinding target, string launcher, CancellationToken ct)
+    {
+        const string source = "windows.local";
+        var issues = new HashSet<ObservationIssue>();
+        void Gap(string code) => issues.Add(new(source, code, true));
+        ObservationSummary Summary(bool failed = false) => ObservationSummary.Create(DateTimeOffset.UtcNow,
+            [new(source, failed ? ObservationSourceStatus.Failed : ObservationSourceStatus.Succeeded,
+                issues.OrderBy(i => i.Code, StringComparer.Ordinal).ToArray())]);
+        UninstallEvidence Stop(string code)
+        {
+            Gap(code);
+            return new(target, Summary(true), null, null, Finding.Unknown, [], []);
+        }
+
+        ct.ThrowIfCancellationRequested();
+        var identity = _identity();
+        if (target.Entry != PreviewEntry.LocalWindows || target.HostRef != LocalWindowsServerInstaller.JournalHostId ||
+            target.Mode is not (ServerInstallMode.WindowsSystem or ServerInstallMode.WindowsUser) ||
+            !ServerInstallationId.IsValid(target.InstallationId) || target.AccountRef != identity.Sid ||
+            target.ProgramRoot is not { } program || target.DataRoot is not { } data)
+            return Stop("uninstall.identity.unknown");
+        var personal = target.Mode == ServerInstallMode.WindowsUser;
+        if (personal && (identity.Elevated || !Same(program, Path.Combine(identity.LocalData, @"RelaxKonOS-Personal\program"))
+            || !Same(data, Path.Combine(identity.LocalData, @"RelaxKonOS-Personal\data"))))
+            return Stop("uninstall.account.mismatch");
+        if (ImpactPaths.CompareNames(program, data, true) != PathRelation.Separate) return Stop("uninstall.root.invalid");
+        if (!DirectoryAt(program) || !DirectoryAt(data)) return Stop("uninstall.root.missing");
+        program = Path.TrimEndingDirectorySeparator(Path.GetFullPath(program));
+        data = Path.TrimEndingDirectorySeparator(Path.GetFullPath(data));
+        var statePath = Path.Combine(data, "install-state.json");
+        var state = ReadBounded(statePath, ct);
+        using var document = JsonDocument.Parse(state.AsMemory(state.AsSpan().StartsWith(EncodingPreamble) ? 3 : 0),
+            new JsonDocumentOptions { MaxDepth = 16 });
+        var root = document.RootElement;
+        if (root.ValueKind != JsonValueKind.Object || root.EnumerateObject().Select(p => p.Name)
+            .Distinct(StringComparer.OrdinalIgnoreCase).Count() != root.EnumerateObject().Count() ||
+            !root.TryGetProperty("schemaVersion", out var schema) || !schema.TryGetInt32(out var number) || number != 1 ||
+            !root.TryGetProperty("installed", out var installed) || installed.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+            return Stop("uninstall.state.invalid");
+        string? Text(string key) => root.TryGetProperty(key, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+        var actual = Text("installationId");
+        if (!ServerInstallationId.IsValid(actual) || !Same(program, Text("installRoot")) || !Same(data, Text("dataRoot")) ||
+            Text("mode") != (personal ? "windowsUser" : "windowsSystem") ||
+            string.IsNullOrWhiteSpace(target.Version) || Text("version") != target.Version)
+            return Stop("uninstall.state.changed");
+        if (actual != target.InstallationId)
+        {
+            Gap("uninstall.identity.changed");
+            return new(target, Summary(true), target.Mode, actual, Finding.Unknown, [], []);
+        }
+        if (!installed.GetBoolean()) return Stop("uninstall.not.installed");
+
+        var resources = new List<ResourceReference>();
+        static PathFact Fact(string path) => new(path, path, Path.GetPathRoot(path), PathKind.Verified);
+        static bool ReadError(Exception e) => e is IOException or UnauthorizedAccessException or InvalidDataException;
+        Finding Observe(string code, Func<bool> inspect)
+        {
+            ct.ThrowIfCancellationRequested();
+            try { return inspect() ? Finding.Present : Finding.Absent; }
+            catch (Exception e) when (ReadError(e)) { Gap(code); return Finding.Unknown; }
+        }
+        void Resource(ResourceKind kind, string path, bool file = false)
+        {
+            if (Observe("uninstall.resource.denied", () => file ? FileAt(path) : DirectoryAt(path)) == Finding.Present)
+                resources.Add(new(kind, Fact(path)));
+        }
+
+        var enginePath = Path.Combine(program, @"deployment\bootstrap\Uninstall-RelaxKonOS.ps1");
+        string? engineHash = null;
+        var engine = Observe("uninstall.engine.unreadable", () =>
+        {
+            if (!FileAt(enginePath)) return false;
+            engineHash = Convert.ToHexString(SHA256.HashData(ReadBounded(enginePath, ct)));
+            return true;
+        });
+        var versions = Path.Combine(program, "versions");
+        var current = Path.Combine(program, "current");
+        var payload = Observe("uninstall.payload.unreadable", () => DirectoryAt(versions) || Attributes(current, true) != null ||
+            FileAt(Path.Combine(program, @"server\RelaxKonOS.Server.exe")) ||
+            FileAt(Path.Combine(program, @"guardian\RelaxKonOS.Guardian.Agent.exe")) ||
+            FileAt(Path.Combine(program, @"privileged-helper\RelaxKonOS.PrivilegedHelper.exe")));
+        if (payload == Finding.Present) resources.Add(new(ResourceKind.Program, Fact(program)));
+        var active = current;
+        var junction = LinkState.None;
+        var links = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
+        try
+        {
+            if (Attributes(current, true)?.HasFlag(FileAttributes.ReparsePoint) == true)
+            {
+                var dest = links[current] = LinkTarget(current);
+                if (dest is null || !Same(versions, Path.GetDirectoryName(dest)) || !DirectoryAt(dest))
+                    throw new InvalidDataException();
+                active = dest;
+            }
+            var payloads = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { program, active, Path.Combine(program, "runtime") };
+            if (DirectoryAt(versions))
+            {
+                foreach (var version in Directory.EnumerateDirectories(versions))
+                {
+                    ct.ThrowIfCancellationRequested();
+                    if (payloads.Count >= 64) throw new InvalidDataException();
+                    payloads.Add(version);
+                }
+            }
+            foreach (var folder in payloads)
+            {
+                ct.ThrowIfCancellationRequested();
+                var link = Path.Combine(folder, @"server\data");
+                if (Attributes(link, true)?.HasFlag(FileAttributes.ReparsePoint) != true) continue;
+                var dest = links[link] = LinkTarget(link);
+                if (!Same(Path.Combine(data, "server"), dest))
+                {
+                    // Do not follow an arbitrary target to determine if the script's Test-Path would succeed.
+                    var within = ImpactPaths.CompareNames(data, dest, true) == PathRelation.Contains ||
+                        ImpactPaths.CompareNames(program, dest, true) == PathRelation.Contains;
+                    junction = within && DirectoryAt(dest!) ? LinkState.Foreign : LinkState.Unknown;
+                    if (junction == LinkState.Unknown) Gap("uninstall.junction.foreign");
+                    break;
+                }
+                junction = DirectoryAt(dest!) ? LinkState.Expected : LinkState.Broken;
+                if (junction == LinkState.Broken) break;
+            }
+        }
+        catch (Exception e) when (ReadError(e))
+        {
+            junction = LinkState.Unknown;
+            Gap("uninstall.junction.unverified");
+        }
+        var cleanup = Observe("uninstall.cleanup.unreadable", () =>
+            FileAt(Path.Combine(program, @"server\RelaxKonOS.Server.exe")) ||
+            FileAt(Path.Combine(program, @"runtime\server\RelaxKonOS.Server.exe")) ||
+            FileAt(Path.Combine(active, @"server\RelaxKonOS.Server.exe")));
+        Resource(ResourceKind.PlatformDatabase, Path.Combine(data, @"server\relaxkonos.db"), true);
+        Resource(ResourceKind.Credentials, Path.Combine(data, @"server\database-secrets"));
+        Resource(ResourceKind.Deployment, Path.Combine(data, personal ? "compose" : "docker-compose"));
+        Resource(ResourceKind.Helper, personal ? Path.Combine(identity.Programs, "RelaxKonOS-Personal", identity.Sid, "helper.json")
+            : Path.Combine(data, @"privileged-helper\helper.json"), true);
+        var proxy = personal ? Path.Combine(data, "Proxy") : Path.Combine(identity.CommonData, @"RelaxKonOS\Proxy");
+        Resource(ResourceKind.Proxy, proxy);
+        var remnants = Observe("uninstall.proxy.unreadable", () =>
+        {
+            var legacy = Path.Combine(proxy, @"engines\mihomo\versions");
+            return FileAt(Path.Combine(proxy, @"state\mihomo-runtime.json")) ||
+                DirectoryAt(legacy) && Directory.EnumerateFileSystemEntries(legacy).Any();
+        });
+        IReadOnlyList<IntegrationFact> integrations = [];
+        try { integrations = _integrations(personal, program); }
+        catch (Exception e) when (ReadError(e) || e is System.Security.SecurityException)
+        {
+            Gap("uninstall.integration.denied");
+        }
+        Gap("uninstall.references.partial");
+        ct.ThrowIfCancellationRequested();
+        if (_identity() != identity || !DirectoryAt(program) || !DirectoryAt(data) ||
+            links.Any(pair => Attributes(pair.Key, true)?.HasFlag(FileAttributes.ReparsePoint) != true ||
+                LinkTarget(pair.Key) != pair.Value) ||
+            !state.SequenceEqual(ReadBounded(statePath, ct)) ||
+            engineHash is not null && engineHash != Convert.ToHexString(SHA256.HashData(ReadBounded(enginePath, ct))))
+            return Stop("uninstall.state.changed");
+        return new(target, Summary(), target.Mode, actual, Finding.Present,
+            [new(RootRole.Program, Fact(program)), new(RootRole.Data, Fact(data))], resources, launcher, engineHash,
+            EngineSource.Installed, engine, payload, cleanup, MihomoRemnants: remnants, Junction: junction,
+            PersonalIdentityMatches: Finding.Present, Integrations: integrations);
+    }
+
+    private static string? LinkTarget(string path)
+    {
+        // Windows PowerShell junctions can report the NT global drive prefix in .NET.
+        // Accept only an absolute drive path; UNC, device and relative targets remain unknown.
+        var value = new DirectoryInfo(path).LinkTarget;
+        const string prefix = @"Global\";
+        if (value?.StartsWith(prefix, StringComparison.Ordinal) == true && Same(value[prefix.Length..], value[prefix.Length..]))
+            return value[prefix.Length..];
+        return value;
+    }
+
+    private static ReadOnlySpan<byte> EncodingPreamble => [0xef, 0xbb, 0xbf];
+    private static bool Same(string a, string? b) => ImpactPaths.CompareNames(a, b, true) == PathRelation.Same;
+    private static bool DirectoryAt(string path) => Attributes(path)?.HasFlag(FileAttributes.Directory) == true;
+    private static bool FileAt(string path) => Attributes(path)?.HasFlag(FileAttributes.Directory) == false;
+
+    // Refuse UNC, mapped network drives and every intermediate reparse point. Never resolve a link recursively.
+    private static FileAttributes? Attributes(string path, bool allowLeafLink = false)
+    {
+        if (!Same(path, path)) throw new InvalidDataException();
+        var full = Path.GetFullPath(path);
+        var drive = Path.GetPathRoot(full)!;
+        if (new DriveInfo(drive).DriveType != DriveType.Fixed) throw new InvalidDataException();
+        var cursor = drive;
+        try
+        {
+            foreach (var part in full[drive.Length..].Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries))
+            {
+                cursor = Path.Combine(cursor, part);
+                var attributes = File.GetAttributes(cursor);
+                if (attributes.HasFlag(FileAttributes.ReparsePoint) && !(allowLeafLink && Same(cursor, full)))
+                    throw new InvalidDataException();
+                if (Same(cursor, full)) return attributes;
+            }
+        }
+        catch (FileNotFoundException) { return null; }
+        catch (DirectoryNotFoundException) { return null; }
+        throw new InvalidDataException();
+    }
+
+    private static byte[] ReadBounded(string path, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        if (!FileAt(path)) throw new InvalidDataException();
+        using var file = File.OpenRead(path);
+        if (file.Length is <= 0 or > 262144) throw new InvalidDataException();
+        var bytes = new byte[(int)file.Length];
+        file.ReadExactly(bytes);
+        ct.ThrowIfCancellationRequested();
+        return bytes;
+    }
+}
