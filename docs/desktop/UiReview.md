@@ -452,6 +452,10 @@ Windows 11 示例桌面同进程补验（2026-12-13）：`--native-video` 在 80
 
 ## 实施与验证记录
 
+### 动态窗口标题与布局保存
+
+Windows Release 无头测试 `--desktop-shell-switch-only` 在三套内置桌面中验证文档重命名后最小化、还原和最大化往返不会回退标题。拖动窗口边角保存尺寸时沿用创建窗口时的布局键。Windows 单屏原生 `--native-shell-close` 验证三套内置桌面和 Windows 11 示例桌面中，文档全屏往返及最小化后任务菜单关闭项的辅助名称包含新标题。未实测读屏播报。
+
 ### 循环动画与减少动态效果
 
 宿主开启减少动态效果后，共享主题将不定进度条显示为三个静态短标记，保留进度控件及其辅助名称。Windows Release 无头测试 `--device-settings-only` 验证已打开窗口即时切换、等待转为 65% 再回到等待，以及另一条 42% 进度不受影响。另通过 `--host-titlebar-only`、`--component-center-only`、`--deployments-only` 回归。未逐一实测每个进度条的读屏播报。

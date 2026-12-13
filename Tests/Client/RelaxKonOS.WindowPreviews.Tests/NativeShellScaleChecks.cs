@@ -257,8 +257,16 @@ internal static class NativeShellScaleChecks
                 throw new InvalidOperationException("Task view cancellation did not resume editing.");
         }
 
+        const string renamed = "月报 · Draft";
+        owner.Title = renamed;
+        windows.EnterFullScreen(owner);
+        if (!owner.IsFullScreen || owner.Title != renamed)
+            throw new InvalidOperationException("Entering full screen lost the document title.");
+        windows.ExitFullScreen(owner);
         windows.Minimize(owner);
         await Task.Delay(180);
+        if (owner.Title != renamed || owner.Info.Title != renamed)
+            throw new InvalidOperationException("Minimizing after full screen lost the current title.");
         var taskbar = host.GetVisualDescendants().OfType<Button>().Single(b =>
             b.CommandParameter is TaskbarGroupViewModel group && group.AppId == owner.Info.OwnerAppId ||
             b.CommandParameter is ShellTaskbarEntry entry && entry.Id == owner.Info.OwnerAppId);
@@ -266,6 +274,9 @@ internal static class NativeShellScaleChecks
         await Task.Delay(180);
         if (taskbar.ContextMenu is not TaskbarWindowMenu { IsOpen: true } menu || menu.Items.Count != 2)
             throw new InvalidOperationException($"Missing taskbar close command: {taskbar.ContextMenu?.Items.Count}");
+        if (Avalonia.Automation.AutomationProperties.GetName((MenuItem)menu.Items[1]!)?.Contains(renamed) != true)
+            throw new InvalidOperationException("Taskbar close did not announce the renamed document.");
+        Console.WriteLine($"PASS: {shell.Descriptor.Id} preserves a renamed draft across full screen and minimization.");
         dismissDesktop();
         await Task.Delay(120);
         if (menu.IsOpen || windows.Windows.Single() != owner)

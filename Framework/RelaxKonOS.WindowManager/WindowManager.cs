@@ -175,7 +175,8 @@ public sealed class WindowManager : IWindowManager
         managed.TaskbarToggleRequested += (_, _) => ToggleTaskbar(managed);
 
         view.DragRequested += (_, e) => OnDrag(managed, e);
-        view.ResizeRequested += (_, e) => OnResize(managed, e);
+        // Persist under the same key used at creation, even if the caption now names a document.
+        view.ResizeRequested += (_, e) => OnResize(managed, layoutKey, e);
         view.FocusRequested += (_, _) => Focus(managed);
 
         _host.Children.Add(view);
@@ -754,7 +755,7 @@ public sealed class WindowManager : IWindowManager
         UpdateDialogs(window);
     }
 
-    private void OnResize(ManagedWindow window, ResizeBoundsEventArgs e)
+    private void OnResize(ManagedWindow window, string layoutKey, ResizeBoundsEventArgs e)
     {
         if (window.Info.State != WindowState.Normal)
             return;
@@ -763,7 +764,7 @@ public sealed class WindowManager : IWindowManager
         window.Info.Bounds = resized;
         window.Info.RestoreBounds = resized;
         window.View.ApplyBounds(resized);
-        LayoutStore?.RecordSize(GetLayoutKey(window.Info.OwnerAppId, window.Info.Title), resized.Size);
+        LayoutStore?.RecordSize(layoutKey, resized.Size);
         UpdateDialogs(window);
     }
 

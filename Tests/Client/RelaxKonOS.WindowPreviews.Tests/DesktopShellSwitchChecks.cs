@@ -17,6 +17,14 @@ using RelaxKonOS.WindowManager;
 
 internal static class DesktopShellSwitchChecks
 {
+    private sealed class LayoutProbe : IWindowLayoutStore
+    {
+        public string? ReadKey { get; private set; }
+        public string? WrittenKey { get; private set; }
+        public RelaxKonOS.Core.Primitives.Size? GetSize(string key) { ReadKey = key; return null; }
+        public void RecordSize(string key, RelaxKonOS.Core.Primitives.Size size) => WrittenKey = key;
+    }
+
     public static async Task RunAsync(ShellSettings settings, LocalizationService localization, IServiceProvider services)
     {
         var windows = new RelaxKonOS.WindowManager.WindowManager();
@@ -182,6 +190,8 @@ internal static class DesktopShellSwitchChecks
                 try
                 {
                     settings.ShowTaskbarWindowPreviews = false;
+                    var layout = new LayoutProbe();
+                    windows.LayoutStore = layout;
                     var extra = windows.Create(new WindowCreateOptions(first.Info.OwnerAppId, "Second document", new Border()));
                     windows.Minimize(extra);
                     var groupButton = next.View.GetVisualDescendants().OfType<Button>()
@@ -225,6 +235,22 @@ internal static class DesktopShellSwitchChecks
                     Dispatcher.UIThread.RunJobs();
                     if (!extra.IsOnScreen || !extra.IsActive) throw new Exception("The chosen window was not restored.");
                     extra.Title = "Renamed document";
+                    windows.Minimize(extra);
+                    windows.Restore(extra);
+                    windows.ToggleMaximize(extra);
+                    windows.ToggleMaximize(extra);
+                    windows.Focus(extra);
+                    Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                    if (extra.Title != "Renamed document" || extra.Info.Title != extra.Title)
+                        throw new Exception($"{next.Descriptor.Id}: window state changes reverted the document title.");
+                    var grip = extra.View.GetVisualDescendants().OfType<Border>().Single(border => border.Name == "PART_ResizeSE");
+                    var start = grip.TranslatePoint(new Point(grip.Bounds.Width / 2, grip.Bounds.Height / 2), host)!.Value;
+                    host.MouseDown(start, MouseButton.Left);
+                    host.MouseMove(start - new Vector(24, 18));
+                    host.MouseUp(start - new Vector(24, 18), MouseButton.Left);
+                    if (layout.ReadKey is null || layout.WrittenKey != layout.ReadKey)
+                        throw new Exception($"Resize must use the initial layout key: {layout.ReadKey} / {layout.WrittenKey}.");
+                    windows.LayoutStore = null;
                     groupButton.Focus();
                     Move(Key.Enter, PhysicalKey.Enter);
                     var renamed = menu.Items.OfType<MenuItem>().Single(item => Equals(item.Tag, extra.Info.Id));
