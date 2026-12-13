@@ -1254,12 +1254,12 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
 
     protected static ContextMenu ApplicationPinMenu(DesktopShellViewModel vm, AppId id)
     {
-        var menu = new ContextMenu();
-        menu.Opening += (_, _) => menu.ItemsSource = new object[]
+        return LauncherInteraction.PinMenu(() => new MenuItem
         {
-            new MenuItem { Header = LocalizedText.Get(vm.IsTaskbarPinned(id) ? "shell.taskbar.unpin" : "shell.taskbar.pin"), Command = vm.ToggleTaskbarPinCommand, CommandParameter = id },
-        };
-        return menu;
+            Header = LocalizedText.Get(vm.IsTaskbarPinned(id) ? "shell.taskbar.unpin" : "shell.taskbar.pin"),
+            Command = vm.ToggleTaskbarPinCommand,
+            CommandParameter = id,
+        });
     }
 
     protected static void AttachTaskbarMenu(Button button, DesktopShellViewModel vm, TaskbarGroupViewModel group,

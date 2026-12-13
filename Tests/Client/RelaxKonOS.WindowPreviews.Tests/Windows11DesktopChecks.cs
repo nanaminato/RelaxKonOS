@@ -527,6 +527,14 @@ internal static class Windows11DesktopChecks
         state.PublishDesktop(state.Desktop! with { TaskbarEntries = [pin] });
         Dispatcher.UIThread.RunJobs();
         Check(pinTile.IsFocused, "Unrelated taskbar changes preserve keyboard focus on a pin.");
+        Move(Key.F10, PhysicalKey.F10, RawInputModifiers.Shift);
+        var pinAction = pinTile.ContextMenu?.Items.OfType<MenuItem>().SingleOrDefault();
+        Check(pinTile.ContextMenu is { IsOpen: true } && pinAction is { IsFocused: true } &&
+            Equals(pinAction.Header, vm.UnpinFromTaskbar) && Equals(pinAction.CommandParameter, terminal),
+            $"Shift+F10 focuses Unpin for the selected Start tile (open={pinTile.ContextMenu?.IsOpen}, focused={pinAction?.IsFocused}).");
+        Move(Key.Escape, PhysicalKey.Escape);
+        Check(vm.IsStartOpen && pinTile.IsFocused && !pinTile.ContextMenu!.IsOpen,
+            "Escape leaves the pin menu and restores the Start tile.");
         var otherPin = pin with { Id = anotherTerminal.Id, DisplayName = anotherTerminal.DisplayName };
         state.PublishDesktop(state.Desktop! with { Applications = [terminal, anotherTerminal], TaskbarEntries = [otherPin, pin] });
         Dispatcher.UIThread.RunJobs(); host.UpdateLayout();

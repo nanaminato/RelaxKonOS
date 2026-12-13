@@ -435,12 +435,12 @@ public partial class Windows11ShellView : UserControl
     private void AllApplication_OnAttachedToVisualTree(object? sender, VisualTreeAttachmentEventArgs e)
     {
         if (sender is not Control { DataContext: ShellApplicationEntry entry } control || DataContext is not Windows11ShellViewModel vm) return;
-        var menu = new ContextMenu();
-        menu.Opening += (_, _) => menu.ItemsSource = new object[]
+        control.ContextMenu = LauncherInteraction.PinMenu(() => new MenuItem
         {
-            new MenuItem { Header = vm.TaskbarEntries.Any(item => item.Id == entry.Id && item.IsPinned) ? vm.UnpinFromTaskbar : vm.PinToTaskbar, Command = vm.ToggleApplicationPinCommand, CommandParameter = entry },
-        };
-        control.ContextMenu = menu;
+            Header = vm.TaskbarEntries.Any(item => item.Id == entry.Id && item.IsPinned) ? vm.UnpinFromTaskbar : vm.PinToTaskbar,
+            Command = vm.ToggleApplicationPinCommand,
+            CommandParameter = entry,
+        });
     }
 
     private void TaskbarApplication_OnAttachedToVisualTree(object? sender, VisualTreeAttachmentEventArgs e)

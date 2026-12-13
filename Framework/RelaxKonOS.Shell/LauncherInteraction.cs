@@ -2,6 +2,7 @@ using System.Globalization;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
@@ -11,6 +12,34 @@ namespace RelaxKonOS.Shell;
 /// <summary>Search and keyboard behavior shared by desktop application launchers.</summary>
 public static class LauncherInteraction
 {
+    public static ContextMenu PinMenu(Func<MenuItem> action) => new LauncherPinMenu(action);
+
+    private sealed class LauncherPinMenu : ContextMenu
+    {
+        protected override Type StyleKeyOverride => typeof(ContextMenu);
+        private readonly Func<MenuItem> _action;
+
+        public LauncherPinMenu(Func<MenuItem> action)
+        {
+            _action = action;
+            Opening += (_, _) => Populate();
+        }
+
+        private void Populate() => ItemsSource = new[] { _action() };
+
+        public void OpenFromKeyboard(Button tile)
+        {
+            tile.BringIntoView();
+            // Open(tile) skips Opening. Resolve the current pin state for every invocation.
+            Populate();
+            var previous = Placement;
+            Placement = PlacementMode.Bottom;
+            try { Open(tile); }
+            finally { Placement = previous; }
+            Items.OfType<MenuItem>().First().Focus(NavigationMethod.Tab);
+        }
+    }
+
     /// <summary>Preserves catalog order within each match group and for empty queries.</summary>
     public static IEnumerable<T> Search<T>(IEnumerable<T> apps, string text,
         Func<T, string> name, Func<T, string> id, Func<T, string?> description)
@@ -309,6 +338,14 @@ public static class LauncherInteraction
 
         void NavigateTiles(object? sender, KeyEventArgs e)
         {
+            if (e.Key == Key.F10 && e.KeyModifiers == KeyModifiers.Shift &&
+                ResultButtons().FirstOrDefault(button => button.IsKeyboardFocusWithin) is
+                    { ContextMenu: LauncherPinMenu menu } tile)
+            {
+                e.Handled = true;
+                menu.OpenFromKeyboard(tile);
+                return;
+            }
             if (e.Key == Key.Back && e.KeyModifiers == KeyModifiers.None &&
                 search.Text is { Length: > 0 } query && ResumeSearch(e.Source))
             {
