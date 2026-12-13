@@ -15,8 +15,8 @@ public sealed partial class CodeEditorViewModel
     private bool _treeOperation;
     public bool IsTreeOperationPending => _treeOperation;
     private bool _closingDocuments;
-    private readonly bool _allowExclusiveCreation;
-    public bool CanCreateWorkspaceFile => _allowExclusiveCreation && (_conditionalWriter is not null || _files is IEditorFileWriter);
+
+    public bool CanCreateWorkspaceFile => _files is not null && _conditionalWriter is not null;
     public Func<string, string, Task<string?>>? RequestEntryNameAsync { get; set; }
     public Func<string, Task<bool>>? RequestDeleteEntryAsync { get; set; }
     public Func<string, Task>? ShowTreeOperationErrorAsync { get; set; }
@@ -139,7 +139,7 @@ public sealed partial class CodeEditorViewModel
                     else
                     {
                         // Exclusive creation uses the same conditional writer as project saves.
-                        var writer = _conditionalWriter ?? _files as IEditorFileWriter;
+                        var writer = _conditionalWriter;
                         if (writer is null) throw new InvalidOperationException(_localize("code_editor.context.creation_unavailable"));
                         await writer.WriteEditorFileAsync(path, [], null, _lifetime.Token);
                         createdPath = path;

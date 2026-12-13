@@ -70,6 +70,8 @@ public sealed partial class CodeEditorDocument : ObservableObject, IDisposable
 
     partial void OnPathChanged(string? value)
     {
+        // A rename (including a move away and back) invalidates outstanding picker results.
+        BaselineGeneration++;
         OnPropertyChanged(nameof(DisplayName));
         OnPropertyChanged(nameof(Kind));
     }

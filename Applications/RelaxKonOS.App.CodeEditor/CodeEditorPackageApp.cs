@@ -38,8 +38,7 @@ public sealed class CodeEditorPackageApp : IExternalRemoteApplication, IExternal
         var preferences = context.TextEditorPreferences;
         var model = new CodeEditorViewModel(Label, files, context.ServerFiles.IsPathCaseSensitive,
             preferences?.DefaultEncoding ?? "UTF-8",
-            conditionalWriter: context.ServerFiles.IsSshSession ? null : files,
-            allowExclusiveCreation: !context.ServerFiles.IsSshSession);
+            conditionalWriter: context.ServerFiles.IsSshSession ? null : files);
         if (preferences is not null) model.SaveDefaultEncodingAsync = preferences.SetDefaultEncodingAsync;
         IExternalAppWindowHandle owner;
         var view = new CodeEditorView { DataContext = model };

@@ -50,6 +50,14 @@ internal static class EditorContextChecks
         var files = DispatchProxy.Create<IExplorerClient, ProjectFiles>();
         var store = (ProjectFiles)(object)files;
         store.Files["/work/app.cs"] = Encoding.UTF8.GetBytes("initial");
+        using (var noWriter = new CodeEditorViewModel(LocalizedText.Get, ExplorerEditorWorkspaceFiles.Wrap(files)))
+        {
+            await noWriter.AddWorkspaceRootAsync("/work");
+            noWriter.RequestEntryNameAsync = (_, _) => Task.FromResult<string?>("implicit.cs");
+            await noWriter.PerformTreeActionAsync(noWriter.WorkspaceRoots.Single(), EditorTreeAction.NewFile);
+            Check(!noWriter.CanCreateWorkspaceFile && store.Writes == 0,
+                "A workspace implementing the writer interface cannot grant exclusive creation implicitly.");
+        }
         using var vm = new CodeEditorViewModel(LocalizedText.Get, ExplorerEditorWorkspaceFiles.Wrap(files), conditionalWriter: store);
         await vm.AddWorkspaceRootAsync("/work");
         var root = vm.WorkspaceRoots.Single();
@@ -81,8 +89,17 @@ internal static class EditorContextChecks
         vm.RequestEntryNameAsync = (_, _) => Task.FromResult<string?>("../outside");
         await vm.PerformTreeActionAsync(folder, EditorTreeAction.NewFolder);
         Check(!store.Directories.Any(path => path.Contains("..")), "Names cannot traverse outside their selected folder.");
+        var picker = new TaskCompletionSource<string?>();
+        vm.RequestSavePathAsync = _ => picker.Task;
+        var pendingCopy = vm.SaveAsCommand.ExecuteAsync(null);
+        Check(!pendingCopy.IsCompleted, "Save As is waiting for the target before the folder moves.");
+        var writesBeforeRename = store.Writes;
         vm.RequestEntryNameAsync = (_, _) => Task.FromResult<string?>("renamed");
         await vm.PerformTreeActionAsync(folder, EditorTreeAction.Rename);
+        picker.SetResult("/work/stale-copy.cs");
+        await pendingCopy;
+        Check(store.Writes == writesBeforeRename && !store.Files.ContainsKey("/work/stale-copy.cs"),
+            "A Save As picker opened before the parent rename cannot write a stale copy.");
         Check(draft.Path == "/work/renamed/new.cs" && vm.CurrentPath == draft.Path && draft.IsDirty && draft.Text == "unsaved",
             "Renaming a folder updates open descendant paths without losing drafts.");
         Check(vm.RelativeWorkspacePath(draft.Path!) == "renamed/new.cs" && vm.RelativeWorkspacePath("/work-other/a") == "/work-other/a",

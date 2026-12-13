@@ -29,13 +29,13 @@ public sealed partial class CodeEditorViewModel : ObservableObject, IDisposable
     private readonly IEditorFileWriter? _conditionalWriter;
 
     public CodeEditorViewModel(Func<string, string> text, IEditorWorkspaceFiles? files, bool pathCaseSensitive = true, string defaultEncodingName = "UTF-8",
-        IEditorFileWriter? conditionalWriter = null, bool allowExclusiveCreation = true)
+        IEditorFileWriter? conditionalWriter = null)
     {
         _files = files;
         _localize = text;
         Labels = new CodeEditorLabels(text);
         _conditionalWriter = conditionalWriter;
-        _allowExclusiveCreation = allowExclusiveCreation;
+
         _pathComparer = pathCaseSensitive ? StringComparer.Ordinal : StringComparer.OrdinalIgnoreCase;
         DefaultEncodingName = TextFileEncodings.IsSupported(defaultEncodingName) ? defaultEncodingName : "UTF-8";
         EncodingName = DefaultEncodingName;
@@ -647,8 +647,8 @@ public sealed partial class CodeEditorViewModel : ObservableObject, IDisposable
                 document.Version = version;
                 document.SavedText = submittedText;
                 document.IsDirty = !string.Equals(document.Text, submittedText, StringComparison.Ordinal);
+                document.HasExternalChanges = false;
             }
-            document.HasExternalChanges = false;
             // An edit made while the write was in flight keeps its dirty flag.
             if (document.Revision == revision)
             {

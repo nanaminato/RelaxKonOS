@@ -1,5 +1,11 @@
 # 内置应用无状态化实施记录
 
+## E0-55 · 04-T03、04-T07 代码编辑器路径变化与另存
+
+父目录重命名使旧的另存选址结果失效。写入副本期间修改草稿时，副本回执不会清除原文件的外部冲突提示。文件树新建仅使用显式提供的条件写入器，移除依据工作区对象类型补选写入器的逻辑及重复开关。
+
+Windows E0 的 WindowPreviews --project-editor-only 编译、执行均退出 0。测试验证改名后旧选址零写入、未注入写入器时不能独占新建、另存期间编辑保留路径与冲突。详见[代码编辑器](../applications/RelaxKonOS.CodeEditor.md)。使用内存工作区和可控回执，未验证原生文件系统并发或 SSH 条件写入。
+
 ## E0-54 · 03-T09、MR-11 Windows Helper 事实边界
 
 按 Windows 管道使用的 PrivilegedOperationFrame.Completed 和默认 JSON 选项测试 UTF-8 载荷。覆盖已提交、带安装版本、另有待办和无提交四组快照，每组拒绝旧 View、混合 View、空 Facts、用户动作、观察摘要、错误组件、错误目标、空模式、恢复矛盾和错误回执。详见 [Tailscale 管理器](../applications/RelaxKonOS.Tailscale.Design.md)。

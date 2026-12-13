@@ -148,6 +148,17 @@ internal static class EditorDraftStateChecks
         doc.Version = null;
         Check(!model.SaveDocumentAsync(doc).GetAwaiter().GetResult() && writer.Calls == 4 && files.WriteCount == 0,
             "An existing document without a version cannot be submitted as a creation.");
+
+        doc.Version = latest;
+        model.RequestSavePathAsync = _ => Task.FromResult<string?>("/project/copy.cs");
+        writer.Reply = new();
+        var copy = model.SaveAsCommand.ExecuteAsync(null);
+        doc.Text = "newer draft";
+        writer.Reply.SetResult(RelaxKonOS.Protocol.Git.GitTextFileWrite.Version("new draft"u8));
+        Pump(() => copy.IsCompleted);
+        Check(copy.IsCompletedSuccessfully && writer.Calls == 5 && doc.Path == "/project/test.cs"
+            && doc.Version == latest && doc.Text == "newer draft" && doc.IsDirty && doc.HasExternalChanges,
+            "A completed copy cannot clear the original file conflict when the draft changed during Save As.");
     }
 
     private sealed class ReceiptWriter : RelaxKonOS.AppSDK.IEditorFileWriter
