@@ -12,7 +12,17 @@ public sealed class WindowTitleSearch
     private string _query = string.Empty;
     private long _lastInput;
 
+    public string Query => _query;
+    public bool KeepUnmatched { get; init; }
+
     public void Reset() => _query = string.Empty;
+
+    public void RemoveLastElement()
+    {
+        if (_query.Length == 0) return;
+        _query = _query[..StringInfo.ParseCombiningCharacters(_query)[^1]];
+        _lastInput = Environment.TickCount64;
+    }
 
     internal void ResetOnNavigation(Control items)
     {
@@ -37,7 +47,7 @@ public sealed class WindowTitleSearch
             if (value.StartsWith(_query, StringComparison.CurrentCultureIgnoreCase)) return index;
             if (partial < 0 && value.Contains(_query, StringComparison.CurrentCultureIgnoreCase)) partial = index;
         }
-        if (partial < 0) Reset();
+        if (partial < 0 && !KeepUnmatched) Reset();
         return partial;
     }
 

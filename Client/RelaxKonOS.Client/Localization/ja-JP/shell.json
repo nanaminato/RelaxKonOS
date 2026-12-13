@@ -50,6 +50,7 @@
         "shell.full_screen.exit": "全画面表示を終了",
         "shell.overview.title": "ウィンドウの概要",
         "shell.overview.empty": "開いているウィンドウはありません。",
+        "shell.overview.edit": "Backspace で修正 · 矢印で選択 · Esc で終了",
         "shell.overview.matches": "F3 で次の候補 · Shift+F3 で前の候補 · Enter で切り替え · Esc で終了",
         "shell.overview.hint": "タイトル入力で検索 · 矢印で選択 · Enter で切り替え · Delete で閉じる · Esc で終了",
         "shell.overview.close": "ウィンドウを閉じる",

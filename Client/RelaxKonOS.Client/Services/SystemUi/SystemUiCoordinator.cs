@@ -59,7 +59,38 @@ public sealed class SystemUiCoordinator : ObservableObject, IDisposable
         (WeakReference<string> Text, int Start, int End)? Selection);
     private FocusReturn? _focusReturn;
     private bool _disposed;
-    private readonly WindowTitleSearch _titleSearch = new();
+    private readonly WindowTitleSearch _titleSearch = new() { KeepUnmatched = true };
+
+    public string SearchText => _titleSearch.Query;
+    public bool IsSearching => IsOverviewVisible && SearchText.Length != 0;
+    public bool HasUnmatchedSelection => IsSearching && SelectedMatch is null;
+    public bool ShowDefaultHint => !HasUnmatchedSelection && !HasMultipleMatches;
+    public string MatchPosition
+    {
+        get
+        {
+            if (!IsSearching) return "";
+            var count = 0;
+            var position = 0;
+            for (var i = 0; i < Cards.Count; i++)
+            {
+                if (!_titleSearch.Matches(Cards[i].Item.Title)) continue;
+                count++;
+                if (i == SelectedIndex) position = count;
+            }
+            return $"{position} / {count}";
+        }
+    }
+
+    private void NotifySearch()
+    {
+        OnPropertyChanged(nameof(SearchText));
+        OnPropertyChanged(nameof(IsSearching));
+        OnPropertyChanged(nameof(MatchPosition));
+        OnPropertyChanged(nameof(HasMultipleMatches));
+        OnPropertyChanged(nameof(HasUnmatchedSelection));
+        OnPropertyChanged(nameof(ShowDefaultHint));
+    }
 
     internal event Action<WindowOverviewCard>? TitleMatched;
     public bool HasMultipleMatches => IsOverviewVisible &&
@@ -69,20 +100,21 @@ public sealed class SystemUiCoordinator : ObservableObject, IDisposable
     {
         _titleSearch.Reset();
         if (SelectedIndex >= 0 && SelectedIndex < Cards.Count) Cards[SelectedIndex].MatchedTitle = null;
-        OnPropertyChanged(nameof(HasMultipleMatches));
+        NotifySearch();
     }
 
     internal void FindWindow(string text)
     {
         if (!IsOverviewVisible || _windows.IsSystemModalOpen || string.IsNullOrWhiteSpace(text) || text.Any(char.IsControl)) return;
         var index = _titleSearch.Find(text, Cards, static card => card.Item.Title);
-        if (index < 0)
-        {
-            ResetSearch();
-            return;
-        }
-        OnPropertyChanged(nameof(HasMultipleMatches));
-        SelectMatch(index);
+        ShowSearchResult(index);
+    }
+
+    private void ShowSearchResult(int index)
+    {
+        if (index >= 0) SelectMatch(index);
+        else if (SelectedIndex >= 0 && SelectedIndex < Cards.Count) Cards[SelectedIndex].MatchedTitle = null;
+        NotifySearch();
     }
 
     private void SelectMatch(int index)
@@ -246,6 +278,18 @@ public sealed class SystemUiCoordinator : ObservableObject, IDisposable
 
         if (_overview.IsOverviewVisible)
         {
+            if (IsSearching && key == Key.Back && modifiers == KeyModifiers.None)
+            {
+                _titleSearch.RemoveLastElement();
+                var match = SelectedMatch != null ? SelectedIndex : -1;
+                if (match < 0 && IsSearching)
+                    for (var i = 0; i < Cards.Count; i++)
+                        if (_titleSearch.Matches(Cards[i].Item.Title)) { match = i; break; }
+                ShowSearchResult(match);
+                return true;
+            }
+            if (HasUnmatchedSelection && key is Key.Enter or Key.Space or Key.Delete)
+                return true;
             if (key is Key.Home or Key.End or Key.PageUp or Key.PageDown or Key.Left or Key.Right or Key.Up or Key.Down or Key.Tab or Key.Delete)
                 ResetSearch();
             if (key is Key.Home or Key.End or Key.Left or Key.Right or Key.Tab or Key.Delete)
@@ -380,7 +424,7 @@ public sealed class SystemUiCoordinator : ObservableObject, IDisposable
         OnPropertyChanged(nameof(IsOverviewVisible));
         OnPropertyChanged(nameof(SelectedIndex));
         OnPropertyChanged(nameof(HasWindows));
-        OnPropertyChanged(nameof(HasMultipleMatches));
+        NotifySearch();
         Changed?.Invoke(this, EventArgs.Empty);
     }
 

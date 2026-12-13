@@ -545,17 +545,25 @@ static void CheckOverviewKeyboard(string recipe, bool scaled = false)
             matchTop >= -1 && matchTop + match.Bounds.Height <= scroll.Bounds.Height + 1 &&
             windows.ActiveWindow == activeBeforeSearch && editor.Text == "draft",
             "Typing a hidden title suffix reveals the card without activating it or editing the draft.");
-        Check(!systemUi.HasMultipleMatches, "Single results keep the standard overview hint.");
+        var queryDisplay = switcher.FindControl<TextBlock>("OverviewQuery")!;
+        var counter = switcher.FindControl<TextBlock>("OverviewPosition")!;
+        Check(!systemUi.HasMultipleMatches && queryDisplay.IsEffectivelyVisible && queryDisplay.Text == "月报" &&
+            counter.Text == "1 / 1", "Single results show the title query and its position.");
         var otherCard = systemUi.Cards[1];
         var otherWindow = windows.Windows.Single(item => item.Info.Id == otherCard.WindowId);
         var originalTitle = otherWindow.Title;
         otherWindow.Title = new string('Z', 100) + "月报 2";
         Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
-        Check(systemUi.HasMultipleMatches && hint.GetVisualDescendants().OfType<TextBlock>()
+        using (var frame = window.CaptureRenderedFrame() ?? throw new Exception("No overview frame."))
+        {
+            var directory = Directory.CreateDirectory(Path.Combine(System.AppContext.BaseDirectory, "preview-qa"));
+            frame.Save(Path.Combine(directory.FullName, $"overview-find-{recipe}-{scaled}.png"));
+        }
+        Check(counter.Text == "2 / 2" && systemUi.HasMultipleMatches && hint.GetVisualDescendants().OfType<TextBlock>()
             .Single(t => t.IsVisible).Text!.Contains("Shift+F3"), "A renamed match exposes title navigation.");
         Check(systemUi.HandleKey(Key.F3, KeyModifiers.None), "F3 is consumed by the overview.");
         Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
-        Check(controller.SelectedWindowId == otherCard.WindowId && otherCard.DisplayTitle == "…月报 2" &&
+        Check(counter.Text == "1 / 2" && controller.SelectedWindowId == otherCard.WindowId && otherCard.DisplayTitle == "…月报 2" &&
             titleTarget.DisplayTitle == targetWindow.Title, "F3 wraps and reveals the other hidden suffix.");
         systemUi.HandleKey(Key.F3, KeyModifiers.Shift);
         Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
@@ -580,6 +588,16 @@ static void CheckOverviewKeyboard(string recipe, bool scaled = false)
         Dispatcher.UIThread.RunJobs();
         Check(!systemUi.HasMultipleMatches && titleTarget.DisplayTitle == "…月报",
             "Renaming away removes the match navigation hint and extra prefix.");
+        window.KeyTextInput("👩‍💻");
+        Check(counter.Text == "0 / 0" && systemUi.HandleKey(Key.Enter, KeyModifiers.None) &&
+            systemUi.IsOverviewVisible && windows.ActiveWindow == activeBeforeSearch, "Unmatched queries must not switch windows.");
+        var beforeDelete = windows.Windows.Count;
+        Check(systemUi.HandleKey(Key.Delete, KeyModifiers.None) && windows.Windows.Count == beforeDelete &&
+            systemUi.HasUnmatchedSelection && !systemUi.ShowDefaultHint, "Unmatched queries cannot close the selected window.");
+        systemUi.HandleKey(Key.Back, KeyModifiers.None);
+        Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+        Check(queryDisplay.Text == "月报" && counter.Text == "1 / 1" && editor.Text == "draft",
+            "Backspace must remove one complete character and restore the title match.");
         window.KeyTextInput("missing");
         Check(controller.SelectedWindowId == titleTarget.WindowId && titleTarget.DisplayTitle == targetWindow.Title,
             "Unmatched input preserves the overview selection and removes the old suffix.");
