@@ -460,6 +460,15 @@ internal static class NativeShellScaleChecks
                          new MacosLikeDesktopShell(), new UbuntuLikeDesktopShell(), new Windows11ShellFactory().Create() })
             {
                 await using var lifetime = shell;
+                void CaptureScale(string stage)
+                {
+                    var target = (Control)host.Content!;
+                    var output = Path.Combine(AppContext.BaseDirectory, "preview-qa", "native-scale", theme.ToString());
+                    Directory.CreateDirectory(output);
+                    using var frame = new RenderTargetBitmap(PixelSize.FromSize(target.Bounds.Size, 1));
+                    frame.Render(target);
+                    frame.Save(Path.Combine(output, $"{shell.Descriptor.Id}-{stage}.png"), PngBitmapEncoderOptions.Default);
+                }
                 appearance.Apply(theme, AppearancePreferencesDto.Default with { Mode = theme }, shell switch
                 {
                     MacosLikeDesktopShell => SystemStyleIds.MacOsLike,
@@ -507,7 +516,7 @@ internal static class NativeShellScaleChecks
                 else vm.IsStartOpen = true;
                 foreach (var scale in DesktopDevicePreferences.ScaleChoices)
                 {
-                    preferences.Update(p => p with { InterfaceScale = scale });
+                    preferences.Update(p => p with { InterfaceScale = scale, ReducedMotion = theme == ThemeKind.Dark });
                     await Task.Delay(120);
                     host.UpdateLayout();
                     var search = shell.View.GetVisualDescendants().OfType<TextBox>().Single(b => b.IsEffectivelyVisible);
@@ -535,6 +544,7 @@ internal static class NativeShellScaleChecks
                         throw new InvalidOperationException($"Missing keyboard title tip in {shell.Descriptor.Id} at {scale}%. " +
                             $"Focused={tile.IsFocused}, open={ToolTip.GetIsOpen(tile)}, text={ToolTip.GetTip(tile)}, " +
                             $"clipped={tile.GetVisualDescendants().OfType<TextBlock>().Any(b => b.TextLayout.TextLines.Any(line => line.HasCollapsed))}");
+                    if (scale is 100 or 200) CaptureScale($"launcher-{scale}");
                     search.Focus(NavigationMethod.Directional);
                     await Task.Delay(50);
                     if (ToolTip.GetIsOpen(tile)) throw new InvalidOperationException("Launcher tip remained after focus moved.");
@@ -564,6 +574,7 @@ internal static class NativeShellScaleChecks
                     var quick = shell.View.FindControl<ScrollViewer>("QuickScroll")!;
                     foreach (var name in new[] { "QuickDisplaySettings", "QuickPersonalization", "QuickOpenSettings" })
                         CheckVisible(shell.View.FindControl<Button>(name)!, quick);
+                    CaptureScale("quick-settings-200");
                     var top = quick.TranslatePoint(default, host)!.Value;
                     var bottom = quick.TranslatePoint(new Point(quick.Bounds.Width, quick.Bounds.Height), host)!.Value;
                     if (top.Y < title.Bounds.Height || top.X < 0 || bottom.X > host.ClientSize.Width || bottom.Y > host.ClientSize.Height)

@@ -72,7 +72,7 @@ if (args is ["--native-squid"])
     NativeShellScaleChecks.RunNative(SquidWorkspaceChecks.VerifyNativeAsync);
     return;
 }
-if (args is ["--native-shell-scale" or "--native-shell-close"] or ["--native-shell-close", "--dark"])
+if (args is ["--native-shell-scale" or "--native-shell-close"] or ["--native-shell-scale" or "--native-shell-close", "--dark"])
 {
     NativeShellScaleChecks.Run(args[0] == "--native-shell-close", args.Length == 2);
     return;
