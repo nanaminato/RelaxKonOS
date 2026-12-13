@@ -814,15 +814,15 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
             Header = selected.Any(value => value is DesktopFileEntryViewModel)
                 ? LocalizedText.Get("common.delete", "Delete")
                 : LocalizedText.Get("shell.desktop.remove", "Remove from desktop"),
-            Command = vm.DeleteDesktopItemsCommand, CommandParameter = item,
+            InputGesture = new KeyGesture(Key.Delete), Command = vm.DeleteDesktopItemsCommand, CommandParameter = item,
         };
         if (selected.Length > 1)
         {
             var multiple = new List<object>();
             if (selected.All(value => value is DesktopFileEntryViewModel) && item is DesktopFileEntryViewModel first)
             {
-                multiple.Add(new MenuItem { Header = LocalizedText.Get("common.cut", "Cut"), Command = vm.CutDesktopEntryCommand, CommandParameter = first });
-                multiple.Add(new MenuItem { Header = LocalizedText.Get("common.copy", "Copy"), Command = vm.CopyDesktopEntryCommand, CommandParameter = first });
+                multiple.Add(new MenuItem { Header = LocalizedText.Get("common.cut", "Cut"), InputGesture = new KeyGesture(Key.X, KeyModifiers.Control), Command = vm.CutDesktopEntryCommand, CommandParameter = first });
+                multiple.Add(new MenuItem { Header = LocalizedText.Get("common.copy", "Copy"), InputGesture = new KeyGesture(Key.C, KeyModifiers.Control), Command = vm.CopyDesktopEntryCommand, CommandParameter = first });
                 multiple.Add(new Separator());
             }
             multiple.Add(RemoveSelection());
@@ -842,7 +842,7 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
                     {
                         new MenuItem { Header = LocalizedText.Get("common.open", "Open"), Command = vm.OpenDesktopAppCommand, CommandParameter = app },
                         new Separator(),
-                        new MenuItem { Header = LocalizedText.Get("shell.desktop.context.app_details", "App details"), Command = vm.ShowDesktopAppDetailsCommand, CommandParameter = app },
+                        new MenuItem { Header = LocalizedText.Get("shell.desktop.context.app_details", "App details"), InputGesture = new KeyGesture(Key.Enter, KeyModifiers.Alt), Command = vm.ShowDesktopAppDetailsCommand, CommandParameter = app },
                         Pin(app.Id), RemoveSelection(),
                     },
                 };
@@ -865,16 +865,16 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
         if (!file.IsDirectory)
             items.Add(new MenuItem { Header = LocalizedText.Get("explorer.open_with", "Open with..."), Command = vm.OpenDesktopEntryWithCommand, CommandParameter = file });
         items.Add(new Separator());
-        items.Add(new MenuItem { Header = LocalizedText.Get("common.cut", "Cut"), Command = vm.CutDesktopEntryCommand, CommandParameter = file });
-        items.Add(new MenuItem { Header = LocalizedText.Get("common.copy", "Copy"), Command = vm.CopyDesktopEntryCommand, CommandParameter = file });
+        items.Add(new MenuItem { Header = LocalizedText.Get("common.cut", "Cut"), InputGesture = new KeyGesture(Key.X, KeyModifiers.Control), Command = vm.CutDesktopEntryCommand, CommandParameter = file });
+        items.Add(new MenuItem { Header = LocalizedText.Get("common.copy", "Copy"), InputGesture = new KeyGesture(Key.C, KeyModifiers.Control), Command = vm.CopyDesktopEntryCommand, CommandParameter = file });
         if (file.IsDirectory)
-            items.Add(new MenuItem { Header = LocalizedText.Get("common.paste", "Paste"), IsVisible = vm.IsWorkspaceDesktop, Command = vm.PasteDesktopCommand, CommandParameter = file });
+            items.Add(new MenuItem { Header = LocalizedText.Get("common.paste", "Paste"), IsVisible = vm.IsWorkspaceDesktop, InputGesture = new KeyGesture(Key.V, KeyModifiers.Control), Command = vm.PasteDesktopCommand, CommandParameter = file });
         items.Add(new Separator());
         items.Add(RemoveSelection());
-        items.Add(new MenuItem { Header = LocalizedText.Get("common.rename", "Rename"), Command = vm.RenameDesktopEntryCommand, CommandParameter = file });
+        items.Add(new MenuItem { Header = LocalizedText.Get("common.rename", "Rename"), InputGesture = new KeyGesture(Key.F2), Command = vm.RenameDesktopEntryCommand, CommandParameter = file });
         items.Add(new Separator());
         items.Add(new MenuItem { Header = LocalizedText.Get("shell.desktop.context.show_in_explorer", "Show in File Explorer"), Command = vm.ShowDesktopEntryInExplorerCommand, CommandParameter = file });
-        items.Add(new MenuItem { Header = LocalizedText.Get("explorer.properties", "Properties"), Command = vm.ShowDesktopEntryPropertiesCommand, CommandParameter = file });
+        items.Add(new MenuItem { Header = LocalizedText.Get("explorer.properties", "Properties"), InputGesture = new KeyGesture(Key.Enter, KeyModifiers.Alt), Command = vm.ShowDesktopEntryPropertiesCommand, CommandParameter = file });
         return new ContextMenu { ItemsSource = items };
     }
 

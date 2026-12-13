@@ -140,6 +140,9 @@ internal static class DesktopClipboardChecks
             Check(buttons[1].ContextMenu!.IsOpen && !buttons[0].ContextMenu!.IsOpen &&
                 !icon.IsDesktopSelected && second.IsDesktopSelected, "Shift+F10 targets the selection, not Ctrl focus.");
             var keyboardMenu = buttons[1].ContextMenu!;
+            var hints = keyboardMenu.Items.OfType<MenuItem>().Select(item => item.InputGesture).ToArray();
+            Check(new[] { "Ctrl+C", "Ctrl+X", "Delete", "F2", "Alt+Enter" }.All(key =>
+                hints.Contains(KeyGesture.Parse(key))), "A file menu advertises clipboard, rename, delete and properties shortcuts.");
             var available = keyboardMenu.Items.OfType<MenuItem>().Where(item => item.IsEffectivelyEnabled && item.IsVisible).ToArray();
             Check(available.Length >= 2 && available[0].IsFocused, $"Shift+F10 focuses the first available command. Count {available.Length}, focus {host.FocusManager?.GetFocusedElement()}");
             host.KeyPress(Key.Down, RawInputModifiers.None, PhysicalKey.ArrowDown, null);

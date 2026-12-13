@@ -65,7 +65,7 @@
                                                   Command="{Binding ToggleDesktopIconsCommand}" />
                                     </MenuItem>
                                     <MenuItem Header="{Binding RefreshDesktop}" Command="{Binding RefreshDesktopCommand}" />
-                                    <MenuItem Header="{Binding Paste}" IsVisible="{Binding IsWorkspaceDesktop}" Command="{Binding PasteDesktopCommand}" />
+                                    <MenuItem Header="{Binding Paste}" InputGesture="Ctrl+V" IsVisible="{Binding IsWorkspaceDesktop}" Command="{Binding PasteDesktopCommand}" />
                                     <Separator />
                                     <MenuItem Header="{Binding ConfigureDesktopDisplay}" IsVisible="{Binding IsWorkspaceDesktop}" Command="{Binding OpenDisplaySettingsCommand}" />
                                     <Separator IsVisible="{Binding IsWorkspaceDesktop}" />

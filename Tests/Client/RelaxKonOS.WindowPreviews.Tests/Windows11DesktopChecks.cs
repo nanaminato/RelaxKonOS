@@ -819,6 +819,22 @@ internal static class Windows11DesktopChecks
         vm.SetDesktopSelection([pasteFolder.Id]);
         Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
         var pasteIcons = Icons();
+        void VerifyFolderHints(bool workspace, bool multiple)
+        {
+            pasteIcons[1].Focus();
+            Move(Key.F10, PhysicalKey.F10, RawInputModifiers.Shift);
+            var menu = pasteIcons[1].ContextMenu!;
+            var options = menu.Items.OfType<MenuItem>().Where(item => item.IsVisible).ToArray();
+            bool Has(string key) => options.Any(item => Equals(item.InputGesture, KeyGesture.Parse(key)));
+            Check(menu.IsOpen && Has("Ctrl+C") && Has("Ctrl+X") && Has("Delete") &&
+                Has("F2") == (workspace && !multiple) && Has("Alt+Enter") == !multiple &&
+                Has("Ctrl+V") == (workspace && !multiple) &&
+                options.Any(item => item.Command == vm.PasteDesktopEntryCommand) == (workspace && !multiple),
+                $"Folder actions and gesture hints match workspace={workspace}, multiple={multiple}.");
+            menu.Close();
+            Dispatcher.UIThread.RunJobs();
+        }
+        VerifyFolderHints(true, false);
         pasteIcons[0].Focus();
         fileActions.Clear();
         Move(Key.A, PhysicalKey.A, RawInputModifiers.Control | RawInputModifiers.Shift);
@@ -845,6 +861,7 @@ internal static class Windows11DesktopChecks
             "Keyboard paste uses the selected folder even when another icon has focus.");
         pasteIcons[1].Focus();
         vm.SetDesktopSelection([entries[1].Id, pasteFolder.Id]);
+        VerifyFolderHints(true, true);
         Move(Key.V, PhysicalKey.V, RawInputModifiers.Control);
         Move(Key.F2, PhysicalKey.F2);
         Move(Key.Enter, PhysicalKey.Enter, RawInputModifiers.Alt);
@@ -863,7 +880,10 @@ internal static class Windows11DesktopChecks
         Check(renamed.Count == 1 && propertiesRequests.Count == 1 && folderPastes.Count == 1 && pasteCalls == beforePaste + 2,
             "A hidden folder cannot be renamed, inspected or used as a paste target.");
         actions.ClearDesktopSelection();
-        state.PublishDesktop(state.Desktop! with { AreDesktopIconsVisible = true });
+        state.PublishDesktop(state.Desktop! with { AreDesktopIconsVisible = true, IsWorkspaceDesktop = false });
+        vm.SetDesktopSelection([pasteFolder.Id]);
+        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+        VerifyFolderHints(false, false);
         state.PublishDesktop(state.Desktop! with { DesktopEntries = previousEntries });
         state.PublishDesktop(state.Desktop! with { IsWorkspaceDesktop = false });
         VerifyDesktopCommands(false);

@@ -164,11 +164,11 @@ public partial class DesktopShortcutsView : UserControl
             var batch = new List<object>();
             if (selected.All(item => item.Kind is ShellDesktopEntryKind.File or ShellDesktopEntryKind.Folder))
             {
-                batch.Add(new MenuItem { Header = viewModel.Copy, Command = viewModel.CopyDesktopEntryCommand, CommandParameter = entry });
-                batch.Add(new MenuItem { Header = viewModel.Cut, Command = viewModel.CutDesktopEntryCommand, CommandParameter = entry });
+                batch.Add(new MenuItem { Header = viewModel.Copy, InputGesture = new KeyGesture(Key.C, KeyModifiers.Control), Command = viewModel.CopyDesktopEntryCommand, CommandParameter = entry });
+                batch.Add(new MenuItem { Header = viewModel.Cut, InputGesture = new KeyGesture(Key.X, KeyModifiers.Control), Command = viewModel.CutDesktopEntryCommand, CommandParameter = entry });
                 batch.Add(new Separator());
             }
-            batch.Add(new MenuItem { Header = selected.All(item => item.IsShortcut) ? viewModel.RemoveFromDesktop : viewModel.Delete, Command = viewModel.DeleteDesktopEntryCommand, CommandParameter = entry });
+            batch.Add(new MenuItem { Header = selected.All(item => item.IsShortcut) ? viewModel.RemoveFromDesktop : viewModel.Delete, InputGesture = new KeyGesture(Key.Delete), Command = viewModel.DeleteDesktopEntryCommand, CommandParameter = entry });
             return new ContextMenu { ItemsSource = batch };
         }
         var items = new List<object>
@@ -180,22 +180,22 @@ public partial class DesktopShortcutsView : UserControl
         if (entry.Kind is ShellDesktopEntryKind.File or ShellDesktopEntryKind.Folder)
         {
             items.Add(new Separator());
-            items.Add(new MenuItem { Header = viewModel.Copy, Command = viewModel.CopyDesktopEntryCommand, CommandParameter = entry });
-            items.Add(new MenuItem { Header = viewModel.Cut, Command = viewModel.CutDesktopEntryCommand, CommandParameter = entry });
-            if (entry.Kind == ShellDesktopEntryKind.Folder)
-                items.Add(new MenuItem { Header = viewModel.Paste, Command = viewModel.PasteDesktopEntryCommand, CommandParameter = entry });
+            items.Add(new MenuItem { Header = viewModel.Copy, InputGesture = new KeyGesture(Key.C, KeyModifiers.Control), Command = viewModel.CopyDesktopEntryCommand, CommandParameter = entry });
+            items.Add(new MenuItem { Header = viewModel.Cut, InputGesture = new KeyGesture(Key.X, KeyModifiers.Control), Command = viewModel.CutDesktopEntryCommand, CommandParameter = entry });
+            if (viewModel.IsWorkspaceDesktop && entry.Kind == ShellDesktopEntryKind.Folder)
+                items.Add(new MenuItem { Header = viewModel.Paste, InputGesture = new KeyGesture(Key.V, KeyModifiers.Control), Command = viewModel.PasteDesktopEntryCommand, CommandParameter = entry });
             items.Add(new Separator());
             if (viewModel.IsWorkspaceDesktop)
                 items.Add(new MenuItem { Header = viewModel.Rename, Command = viewModel.RenameDesktopEntryCommand, CommandParameter = entry, InputGesture = new KeyGesture(Key.F2) });
             items.Add(new MenuItem { Header = viewModel.ShowInExplorer, Command = viewModel.ShowDesktopEntryInExplorerCommand, CommandParameter = entry });
-            items.Add(new MenuItem { Header = viewModel.Properties, Command = viewModel.ShowDesktopEntryPropertiesCommand, CommandParameter = entry });
+            items.Add(new MenuItem { Header = viewModel.Properties, InputGesture = new KeyGesture(Key.Enter, KeyModifiers.Alt), Command = viewModel.ShowDesktopEntryPropertiesCommand, CommandParameter = entry });
             items.Add(new Separator());
-            items.Add(new MenuItem { Header = viewModel.Delete, Command = viewModel.DeleteDesktopEntryCommand, CommandParameter = entry });
+            items.Add(new MenuItem { Header = viewModel.Delete, InputGesture = new KeyGesture(Key.Delete), Command = viewModel.DeleteDesktopEntryCommand, CommandParameter = entry });
         }
         else if (entry.Kind == ShellDesktopEntryKind.Application)
         {
             items.Add(new Separator());
-            items.Add(new MenuItem { Header = viewModel.AppDetails, Command = viewModel.ShowDesktopEntryPropertiesCommand, CommandParameter = entry });
+            items.Add(new MenuItem { Header = viewModel.AppDetails, InputGesture = new KeyGesture(Key.Enter, KeyModifiers.Alt), Command = viewModel.ShowDesktopEntryPropertiesCommand, CommandParameter = entry });
         }
         if (entry.IsShortcut)
         {
@@ -203,7 +203,7 @@ public partial class DesktopShortcutsView : UserControl
             if (entry.ApplicationId is not null)
                 items.Add(new MenuItem { Header = entry.IsTaskbarPinned ? viewModel.UnpinFromTaskbar : viewModel.PinToTaskbar,
                     Command = entry.IsTaskbarPinned ? viewModel.UnpinDesktopEntryCommand : viewModel.PinDesktopEntryCommand, CommandParameter = entry });
-            items.Add(new MenuItem { Header = viewModel.RemoveFromDesktop, Command = viewModel.DeleteDesktopEntryCommand, CommandParameter = entry });
+            items.Add(new MenuItem { Header = viewModel.RemoveFromDesktop, InputGesture = new KeyGesture(Key.Delete), Command = viewModel.DeleteDesktopEntryCommand, CommandParameter = entry });
         }
         return new ContextMenu { ItemsSource = items };
     }
