@@ -25,6 +25,7 @@
         "terminal.status.local_fallback": "ローカルターミナル（サインインしていません）",
         "terminal.status.connected": "接続済み",
         "terminal.status.start_failed": "起動に失敗しました：{0}",
+        "terminal.status.restore_failed": "元の端末が存在しないか、アクセスできません。新しい端末は起動していません。セッションを新規作成してください。",
         "terminal.status.process_exited": "プロセスが終了しました",
         "terminal.status.process_exited_with_code": "プロセスが終了しました（終了コード {0}）",
         "terminal.close_tab.message": "このタブを閉じると、対応するサーバーのターミナルセッションが終了します。",

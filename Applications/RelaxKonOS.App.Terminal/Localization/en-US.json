@@ -25,6 +25,7 @@
         "terminal.status.local_fallback": "Local terminal (not signed in)",
         "terminal.status.connected": "Connected",
         "terminal.status.start_failed": "Failed to start: {0}",
+        "terminal.status.restore_failed": "The original terminal is missing or inaccessible. No shell was started. Open a new session to continue.",
         "terminal.status.process_exited": "Process exited",
         "terminal.status.process_exited_with_code": "Process exited (code {0})",
         "terminal.close_tab.message": "Closing this tab ends its terminal session on the server.",

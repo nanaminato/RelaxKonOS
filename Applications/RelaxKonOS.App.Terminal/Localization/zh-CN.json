@@ -25,6 +25,7 @@
         "terminal.status.local_fallback": "本地终端（未登录）",
         "terminal.status.connected": "已连接",
         "terminal.status.start_failed": "启动失败：{0}",
+        "terminal.status.restore_failed": "原终端已不存在或无法访问。未启动新终端，请手动新建会话。",
         "terminal.status.process_exited": "进程已退出",
         "terminal.status.process_exited_with_code": "进程已退出（代码 {0}）",
         "terminal.close_tab.message": "关闭此标签页会结束它对应的服务器终端会话。",

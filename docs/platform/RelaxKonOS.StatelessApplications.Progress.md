@@ -1,5 +1,9 @@
 # 内置应用无状态化实施记录
 
+## E0-19 · P1-04 A07 桌面终端恢复
+
+Windows E0 运行 WindowPreviews --terminal-disconnect-only、--terminal-tabs-only 通过。回环 SignalR 测试记录首次创建一次，重连附加一次，模拟原终端消失后拒绝恢复且未增加创建次数。身份失效后旧界面不能输入，未发送远程关闭。补充中英日恢复失败提示。测试 Hub 使用内存会话替身，不代表真实设备重启或跨平台管理员登录验收。
+
 ## E0-18 · P1-04 A07 终端服务端
 
 Windows E0 的 Server.Tests --terminal-lifecycle-only 通过 17 项驻留检查、Hub 契约、登录过期和管理员权限检查。模拟在途输出受阻，替换连接后丢弃旧队列，旧输入、缩放与迟到断开不能影响新连接。模拟系统执行身份变化后拒绝重新附加与列举。退出登录中止本次连接，其他登录不受影响。WindowPreviews --terminal-disconnect-only、--terminal-tabs-only 通过。未验证真实 Linux Helper 或远程重启。
