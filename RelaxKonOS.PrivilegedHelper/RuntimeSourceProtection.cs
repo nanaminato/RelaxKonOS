@@ -21,13 +21,17 @@ internal static class RuntimeSourceProtection
         return new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator);
     }
 
-    internal static void Protect(string directory)
+    internal static void Protect(string directory) => CheckDirectory(directory, create: true);
+
+    internal static void VerifyExisting(string directory) => CheckDirectory(directory, create: false);
+
+    private static void CheckDirectory(string directory, bool create)
     {
         if (!IsAdministrator()) throw new UnauthorizedAccessException();
         RuntimeSourceStore.RequireNoLinks(directory);
         if (OperatingSystem.IsWindows())
         {
-            if (!Directory.Exists(directory)) WindowsComponentService.ProtectDirectory(directory);
+            if (create && !Directory.Exists(directory)) WindowsComponentService.ProtectDirectory(directory);
             foreach (var path in Directory.EnumerateFileSystemEntries(directory).Prepend(directory))
             {
                 RuntimeSourceStore.RequireNoLinks(path);
@@ -46,9 +50,9 @@ internal static class RuntimeSourceProtection
         }
         if (!OperatingSystem.IsLinux()) throw new PlatformNotSupportedException();
         var parent = Path.GetDirectoryName(directory)!;
-        if (!Directory.Exists(parent)) Directory.CreateDirectory(parent, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        if (create && !Directory.Exists(parent)) Directory.CreateDirectory(parent, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         RequireRootOwned(parent);
-        if (!Directory.Exists(directory)) Directory.CreateDirectory(directory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        if (create && !Directory.Exists(directory)) Directory.CreateDirectory(directory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         foreach (var path in Directory.EnumerateFileSystemEntries(directory).Prepend(directory)) RequireRootOwned(path);
     }
 

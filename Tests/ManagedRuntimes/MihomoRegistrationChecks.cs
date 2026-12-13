@@ -174,9 +174,24 @@ internal static class MihomoRegistrationChecks
             }
             const string version = "v1.19.30";
             var release = Directory.CreateDirectory(System.IO.Path.Combine(paths.GetEngineVersionsDirectory(MihomoEngine.Id), version + "-" + MihomoRuntimeManifest.CurrentRid()));
-            File.WriteAllText(System.IO.Path.Combine(release.FullName, OperatingSystem.IsWindows() ? "mihomo.exe" : "mihomo"), "");
-            File.WriteAllText(System.IO.Path.Combine(paths.GetStateDirectory(), "mihomo-runtime.json"),
+            var binary = System.IO.Path.Combine(release.FullName, OperatingSystem.IsWindows() ? "mihomo.exe" : "mihomo");
+            var pointer = System.IO.Path.Combine(paths.GetStateDirectory(), "mihomo-runtime.json");
+            var reader = (MihomoRuntimeStatusReader)manager;
+            File.WriteAllText(binary, "fixture");
+            File.WriteAllText(pointer,
                 System.Text.Json.JsonSerializer.Serialize(new { ActiveVersion = version, ActivatedAt = DateTimeOffset.UtcNow }));
+            var unverified = await reader.ObserveOfficialComponentAsync(default);
+            Check(unverified is { Ownership: RelaxKonOS.Protocol.ManagedRuntimes.RuntimeOwnership.Unknown, Version: version },
+                "An unverified official pointer cannot establish management ownership.");
+            var digest = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(binary)));
+            var evidence = System.Text.Json.JsonSerializer.Serialize(new { ActiveVersion = version, ActivatedAt = DateTimeOffset.UtcNow, ExecutableSha256 = digest });
+            File.WriteAllText(pointer, evidence);
+            Check((await reader.ObserveOfficialComponentAsync(default)).Ownership == RelaxKonOS.Protocol.ManagedRuntimes.RuntimeOwnership.Managed,
+                "A matching official executable is observed without querying the controller.");
+            File.WriteAllText(binary, "changed");
+            Check((await reader.ObserveOfficialComponentAsync(default)).Ownership == RelaxKonOS.Protocol.ManagedRuntimes.RuntimeOwnership.Unknown
+                && File.ReadAllText(pointer) == evidence, "A changed executable never repairs its own evidence.");
+            File.WriteAllText(binary, "fixture");
             var status = manager.GetAsync(MihomoEngine.Id, default);
             var statusHandler = await NextHandlerAsync();
             await statusHandler.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5));

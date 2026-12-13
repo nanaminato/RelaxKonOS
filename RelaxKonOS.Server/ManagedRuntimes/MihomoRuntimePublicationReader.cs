@@ -13,6 +13,9 @@ public sealed class MihomoRuntimePublicationReader(MihomoPublicationStore store,
     public Task<RuntimeInstallationSnapshot> ObserveAsync(CancellationToken ct) =>
         ProjectAsync(MihomoRuntimeReceiptReader.QueryAsync(helper, mode, ct, null), ct);
 
+    internal Task<RuntimeInstallationSnapshot> ObserveComponentAsync(CancellationToken ct) =>
+        ProjectAsync(CallAsync<RuntimeInstallationSnapshot>(new PrivilegedOperationRequest(PrivilegedOperationKind.MihomoComponentObservation), ct), ct);
+
     /// <summary>Public observation includes unresolved Server publication work, even after root commits.
     /// It never upgrades ownership from an encrypted file or reads controller credentials.</summary>
     public Task<RuntimeInstallationSnapshot> QueryAsync(CancellationToken ct) =>

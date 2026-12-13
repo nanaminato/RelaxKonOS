@@ -8,10 +8,10 @@ public static partial class PrivilegedOperationExecutor
     private static string PgLedgerPath(Guid? instance) =>
         instance is { } id ? $"{PgRoot}/instance-{id:N}.json" : PgRoot + "/state.json";
 
-    private static PgLedger[] PgReadAdditional() =>
+    private static PgLedger[] PgReadAdditional(bool flush = true) =>
         Directory.EnumerateFiles(PgRoot, "instance-*.json")
             .Select(path => Guid.TryParseExact(Path.GetFileNameWithoutExtension(path)["instance-".Length..], "N", out var id)
-                            && id != Guid.Empty ? PgRead(id) : throw new PgFailure("database.state_invalid"))
+                            && id != Guid.Empty ? PgRead(id, flush) : throw new PgFailure("database.state_invalid"))
             .ToArray();
 
     private static Guid? PgTarget(PostgreSqlInstallationRequest? request) =>

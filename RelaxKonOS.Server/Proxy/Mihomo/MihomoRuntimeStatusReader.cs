@@ -14,6 +14,32 @@ internal sealed class MihomoRuntimeStatusReader(IServiceScopeFactory scopes, Mih
     public Task<ProxyRuntimeDto> GetAsync(string engineId, CancellationToken cancellationToken) =>
         GetCoreAsync(engineId, ObserveControllerAsync, cancellationToken);
 
+    // The component adapter already measured the archive ledger. Do not fall back to
+    // a second lifecycle query or contact the credentialed controller in this branch.
+    internal async Task<(RuntimeOwnership Ownership, string? Version)> ObserveOfficialComponentAsync(CancellationToken ct)
+    {
+        await official.Gate.WaitAsync(ct);
+        try
+        {
+            RuntimeSourceStore.RequireNoLinks(official.PointerPath);
+            try { _ = File.GetAttributes(official.PointerPath); }
+            catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+            {
+                return (RuntimeOwnership.Absent, null);
+            }
+            var state = await official.ReadAsync(ct);
+            if (state is null || string.IsNullOrWhiteSpace(state.ActiveVersion)
+                || !state.ActiveVersion.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '-' or '_'))
+                return (RuntimeOwnership.Unknown, null);
+            var digest = await official.MeasureExecutableAsync(state.ActiveVersion, ct);
+            if (state != await official.ReadAsync(ct)) return (RuntimeOwnership.Unknown, null);
+            return (digest == state.ExecutableSha256 ? RuntimeOwnership.Managed : RuntimeOwnership.Unknown, state.ActiveVersion);
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or RuntimePolicyException)
+        { return (RuntimeOwnership.Unknown, null); }
+        finally { official.Gate.Release(); }
+    }
+
     internal async Task<MihomoRuntimeObservation> GetObservedAsync(Func<CancellationToken, Task<ControllerResult<bool>>> observeController,
         CancellationToken cancellationToken)
     {

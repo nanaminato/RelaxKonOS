@@ -174,27 +174,59 @@ internal sealed class SingBoxRuntimeLifecycle(string root, RuntimeArchiveStateSt
         new SingBoxArchiveAdapter(root, states, sources, new RuntimeArchiveTransport(), downloadProxy, host,
             new Authorization(channel), protect, progress, _environment), progress);
 
-    private async Task<RuntimeArchiveState> EnsureStateAsync(CancellationToken ct)
+    internal async Task<RuntimeInstallationSnapshot> ObserveComponentAsync(CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        var state = await EnsureStateAsync(ct, observeOnly: true);
+        var installation = state.Installation;
+        var problem = state.Pending?.RecoveryProblemCode ?? state.Pending?.ProblemCode
+            ?? state.Removal?.RecoveryProblemCode ?? state.Removal?.ProblemCode
+            ?? state.Configuration?.RecoveryProblemCode ?? state.Configuration?.ProblemCode;
+        if (state.Active is null && state.Pending is null && state.Removal is null && state.Configuration is null
+            && installation.InstallationId != Guid.Empty)
+            installation = installation with { Ownership = await ObserveUnmanagedAsync(ct) };
+        ct.ThrowIfCancellationRequested();
+        return new(installation, installation.Ownership == RuntimeOwnership.Managed ? state.Active?.MeasuredVersion : null,
+            state.Active?.RevisionId, state.ConfigurationIdentity,
+            state.Pending?.OperationId ?? state.Removal?.OperationId ?? state.Configuration?.OperationId,
+            state.Pending?.Stage ?? state.Removal?.Stage ?? state.Configuration?.Stage, problem);
+    }
+
+    private async Task<RuntimeArchiveState> EnsureStateAsync(CancellationToken ct, bool observeOnly = false)
     {
         if (SingBoxManifest.Current is null) throw new RuntimePolicyException("runtime.platform_unsupported");
         var target = new RuntimeTarget(SingBoxManifest.PlatformName, SingBoxManifest.ArchitectureName, null, null,
             RuntimeInstallMode.Archive, OperatingSystem.IsWindows() ? "scm" : "systemd");
         var hostId = HostIdentity();
-        var existing = states.Read();
+        var existing = observeOnly ? states.ObserveExisting(RuntimeSourceProtection.VerifyExisting) : states.Read();
         if (existing is not null)
         {
             if (existing.Installation.HostId != hostId || existing.Installation.RuntimeId != "sing-box" || existing.Installation.Target != target)
                 throw new RuntimePolicyException("runtime.installation_mismatch");
             return existing;
         }
-        protect(root);
+        if (!observeOnly) protect(root);
+        var ownership = await ObserveUnmanagedAsync(ct);
+        if (observeOnly)
+        {
+            // An unregistered observation cannot be submitted as an installation identity.
+            if (states.ObserveExisting(RuntimeSourceProtection.VerifyExisting) is not null)
+                throw new RuntimePolicyException("runtime.instance_busy");
+            return new(new RuntimeInstallation(Guid.Empty, hostId, "sing-box", 0, ownership, target, null, false),
+                null, null, [], null, []);
+        }
+        return states.Initialize(new RuntimeInstallation(Guid.NewGuid(), hostId, "sing-box", 0, ownership, target, null, false), null);
+    }
+
+    private async Task<RuntimeOwnership> ObserveUnmanagedAsync(CancellationToken ct)
+    {
         var ownership = RuntimeOwnership.Absent;
         try { if ((await host.ObserveAsync(ct)).Exists) ownership = RuntimeOwnership.External; }
         catch (RuntimePolicyException ex) when (ex.ProblemCode == "runtime.external_installation") { ownership = RuntimeOwnership.External; }
         if (ownership == RuntimeOwnership.Absent && (File.Exists(Path.Combine(root, "config.json"))
             || File.Exists(Path.Combine(root, OperatingSystem.IsWindows() ? "sing-box.exe" : "sing-box"))
             || File.Exists(Path.Combine(root, "installed.json")))) ownership = RuntimeOwnership.Unknown;
-        return states.Initialize(new RuntimeInstallation(Guid.NewGuid(), hostId, "sing-box", 0, ownership, target, null, false), null);
+        return ownership;
     }
 
     private static string HostIdentity()

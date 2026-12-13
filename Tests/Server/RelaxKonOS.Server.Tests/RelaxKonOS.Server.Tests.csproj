@@ -40,6 +40,7 @@
     <Compile Include="../../../RelaxKonOS.PrivilegedHelper/LinuxHostAdministratorPolicy.cs" Link="LinuxHostAdministratorPolicy.cs" />
     <Compile Include="../../../RelaxKonOS.PrivilegedHelper/LinuxUnixSocketPrivilegedServer.cs" Link="LinuxUnixSocketPrivilegedServer.cs" />
     <Compile Include="../../../RelaxKonOS.PrivilegedHelper/PrivilegedOperationReplayPolicy.cs" Link="PrivilegedOperationReplayPolicy.cs" />
+    <Compile Include="../../../RelaxKonOS.PrivilegedHelper/ReadOnlyControlGate.cs" Link="ReadOnlyControlGate.cs" />
     <Compile Include="../../../RelaxKonOS.PrivilegedHelper/WindowsFeatureInstallationState.cs" Link="WindowsFeatureInstallationState.cs" />
     <ProjectReference Include="../../../Applications/RelaxKonOS.App.ProcessGuardian/RelaxKonOS.App.ProcessGuardian.csproj" />
     <ProjectReference Include="../../../Applications/RelaxKonOS.App.Git/RelaxKonOS.App.Git.csproj" />

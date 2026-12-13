@@ -49,13 +49,13 @@ public static partial class PrivilegedOperationExecutor
                       || request.ContentBase64 is not null || request.UnixMode is not null || request.Overwrite
                       || request.Offset is not null || request.ReadCount is not null):
                 return Fail(64, PrivilegedProblemCode.InvalidRequest, "invalid ownership operation shape");
-            case PrivilegedOperationKind.SingBoxRuntimeQuery or PrivilegedOperationKind.SingBoxRuntimePlan
+            case PrivilegedOperationKind.SingBoxComponentObservation or PrivilegedOperationKind.SingBoxRuntimeQuery or PrivilegedOperationKind.SingBoxRuntimePlan
                 or PrivilegedOperationKind.SingBoxRuntimeExecute or PrivilegedOperationKind.SingBoxRuntimeRecover
                 or PrivilegedOperationKind.SingBoxRuntimeCancel
                 or PrivilegedOperationKind.SingBoxRuntimeRecoveryQuery or PrivilegedOperationKind.SingBoxRuntimeRecoveryStop
                 or PrivilegedOperationKind.SingBoxRuntimeRecoveryClose:
                 return await SingBoxRuntimeOperations.ExecuteAsync(request, report: progress);
-            case PrivilegedOperationKind.MihomoRuntimeQuery or PrivilegedOperationKind.MihomoRuntimeInventoryQuery
+            case PrivilegedOperationKind.MihomoComponentObservation or PrivilegedOperationKind.MihomoRuntimeQuery or PrivilegedOperationKind.MihomoRuntimeInventoryQuery
                 or PrivilegedOperationKind.MihomoRuntimeResponsibilityQuery
                 or PrivilegedOperationKind.MihomoRuntimePlan
                 or PrivilegedOperationKind.MihomoRuntimeExecute or PrivilegedOperationKind.MihomoRuntimeRecover

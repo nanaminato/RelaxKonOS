@@ -34,6 +34,22 @@ public sealed partial class RuntimeArchiveStateStore(string directory, Action<st
         return ReadConfirmed();
     }
 
+    /// <summary>Observe an existing ledger without invoking the mutating directory preparation policy.</summary>
+    public RuntimeArchiveState? ObserveExisting(Action<string> verifyExisting)
+    {
+        RuntimeSourceStore.RequireNoLinks(directory);
+        try
+        {
+            if ((File.GetAttributes(directory) & FileAttributes.Directory) == 0)
+                throw new RuntimePolicyException("runtime.transaction_state_invalid");
+        }
+        catch (FileNotFoundException) { return null; }
+        catch (DirectoryNotFoundException) { return null; }
+        verifyExisting(directory);
+        RuntimeSourceStore.RequireNoLinks(directory);
+        return ReadConfirmed();
+    }
+
     public Session Acquire()
     {
         Prepare();
