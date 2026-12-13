@@ -1,7 +1,9 @@
 using System.Globalization;
 using System.Text;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using RelaxKonOS.AppSDK;
@@ -18,6 +20,11 @@ public sealed class ArchiveBrowserView : UserControl, IExplorerArchiveView
     private readonly string _archivePath;
     private readonly CancellationTokenSource _lifetime = new();
     private CancellationTokenSource? _preview;
+    private readonly Button _up = new()
+    {
+        Content = new PathIcon { Data = Geometry.Parse("M11 20 V6.5 L6.7 10.8 L5.3 9.4 L12 2.7 L18.7 9.4 L17.3 10.8 L13 6.5 V20 Z"), Width = 16, Height = 16 },
+        Margin = new Thickness(0, 0, 8, 0), IsEnabled = false
+    };
     private readonly ListBox _list = new();
     private readonly TextBlock _address = new() { VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap };
     private readonly ContentControl _content = new();
@@ -36,22 +43,38 @@ public sealed class ArchiveBrowserView : UserControl, IExplorerArchiveView
         _label = label;
         var root = new Grid { RowDefinitions = new RowDefinitions("Auto,*"), Margin = new Thickness(12), RowSpacing = 8 };
         var header = new DockPanel { LastChildFill = true };
-        var up = new Button { Content = "↑", Margin = new Thickness(0, 0, 10, 0) };
-        up.Click += (_, _) => { var parent = _prefix.TrimEnd('/'); var slash = parent.LastIndexOf('/'); Navigate(slash < 0 ? "" : parent[..(slash + 1)]); };
-        header.Children.Add(up); header.Children.Add(_address); root.Children.Add(header);
+        var upLabel = _label("explorer.up");
+        AutomationProperties.SetName(_up, upLabel);
+        ToolTip.SetTip(_up, upLabel);
+        _up.Click += (_, _) => GoUp();
+        header.Children.Add(_up); header.Children.Add(_address); root.Children.Add(header);
         var panes = new Grid { ColumnDefinitions = new ColumnDefinitions("2*,3*"), ColumnSpacing = 12 };
         panes.Children.Add(_list); Grid.SetColumn(_content, 1); panes.Children.Add(_content);
         Grid.SetRow(panes, 1); root.Children.Add(panes); Content = root;
         _list.DoubleTapped += (_, _) => { if (_list.SelectedItem is Row { Directory: true } row) Navigate(row.Path + "/"); };
+        root.AddHandler(KeyDownEvent, (_, e) =>
+        {
+            if (e.Key == Key.Up && e.KeyModifiers == KeyModifiers.Alt && _up.IsEnabled)
+            {
+                GoUp();
+                e.Handled = true;
+            }
+        }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
         _list.KeyDown += (_, e) =>
         {
-            if (e.Key == Avalonia.Input.Key.Enter && _list.SelectedItem is Row { Directory: true } row)
+            if (e.KeyModifiers != KeyModifiers.None) return;
+            if (e.Key == Key.Back && _up.IsEnabled)
+            {
+                GoUp();
+                e.Handled = true;
+            }
+            else if (e.Key == Key.Enter && _list.SelectedItem is Row { Directory: true } row)
             { Navigate(row.Path + "/"); e.Handled = true; }
         };
         _list.SelectionChanged += async (_, _) =>
         {
             if (_list.SelectedItem is Row { Directory: false } row) await PreviewAsync(row);
-            else { _preview?.Cancel(); ClearImage(); _content.Content = null; }
+            else { _preview?.Cancel(); ClearImage(); _content.Content = Message("explorer.archive.preview_hint"); }
         };
     }
 
@@ -68,9 +91,20 @@ public sealed class ArchiveBrowserView : UserControl, IExplorerArchiveView
         catch (Exception ex) { if (!_lifetime.IsCancellationRequested) _content.Content = Error(ex); }
     }
 
+    private void GoUp()
+    {
+        if (_prefix.Length == 0) return;
+        var child = _prefix.TrimEnd('/');
+        Navigate(child[..(child.LastIndexOf('/') + 1)]);
+        _list.SelectedItem = _list.Items.OfType<Row>().FirstOrDefault(row => row.Directory && row.Path == child);
+        if (_list.SelectedIndex >= 0) _list.ScrollIntoView(_list.SelectedIndex);
+        _list.Focus();
+    }
+
     private void Navigate(string path)
     {
-        _preview?.Cancel(); ClearImage(); _content.Content = Message("explorer.archive.preview_hint");
+        _preview?.Cancel(); ClearImage();
+        _up.IsEnabled = path.Length > 0;
         _prefix = path; _address.Text = _archivePath + "/" + _prefix;
         var rows = new Dictionary<string, Row>(StringComparer.Ordinal);
         foreach (var entry in _entries.Where(e => e.Name.StartsWith(_prefix, StringComparison.Ordinal)))
@@ -82,6 +116,7 @@ public sealed class ArchiveBrowserView : UserControl, IExplorerArchiveView
             rows[name] = new Row(_prefix + name, name, directory, directory ? 0 : entry.Size);
         }
         _list.ItemsSource = rows.Values.OrderByDescending(r => r.Directory).ThenBy(r => r.Name, StringComparer.CurrentCultureIgnoreCase).ToArray();
+        _content.Content = Message("explorer.archive.preview_hint");
     }
 
     private async Task PreviewAsync(Row row)

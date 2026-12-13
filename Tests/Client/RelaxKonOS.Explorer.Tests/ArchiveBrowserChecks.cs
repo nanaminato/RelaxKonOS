@@ -18,6 +18,9 @@ public static class ArchiveBrowserChecks
         var panes = (Grid)root.Children[1];
         var list = (ListBox)panes.Children[0];
         var preview = (ContentControl)panes.Children[1];
+        var up = (Button)((DockPanel)root.Children[0]).Children[0];
+        check(!up.IsEnabled && Avalonia.Automation.AutomationProperties.GetName(up) == LocalizedText.Get("explorer.up"),
+            "Archive root disables and labels the parent command");
         check(list.Items.Count == 3 && list.Items[0]!.ToString()!.Contains("folder"), "Archive browser synthesizes parent directories and sorts them first");
         list.SelectedItem = list.Items[0];
         list.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
@@ -25,9 +28,18 @@ public static class ArchiveBrowserChecks
         list.SelectedItem = list.Items[0];
         Avalonia.Threading.Dispatcher.UIThread.RunJobs();
         check(fake.Reads.SequenceEqual(new[] { "folder/note.txt" }) && preview.Content is TextBox { IsReadOnly: true, Text: "<script>plain text</script>" }, "Archive text is shown read-only without executing markup");
-        var header = (DockPanel)root.Children[0];
-        ((Button)header.Children[0]).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        check(list.Items.Count == 3, "Archive parent button returns to the package root");
+        check(up.IsEnabled, "Archive parent command becomes available inside a folder");
+        up.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        check(list.Items.Count == 3 && list.SelectedIndex == 0 && !up.IsEnabled, "Archive parent restores the previous folder");
+        foreach (var (key, modifiers) in new[] { (Key.Back, KeyModifiers.None), (Key.Up, KeyModifiers.Alt) })
+        {
+            list.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
+            check(up.IsEnabled && list.SelectedIndex == -1, "Opening a folder does not fetch the first member");
+            var back = new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = key, KeyModifiers = modifiers };
+            list.RaiseEvent(back);
+            check(back.Handled && !up.IsEnabled && list.SelectedIndex == 0 && fake.Reads.Count == 1,
+                $"{key} restores the archive folder without fetching any member");
+        }
         list.SelectedItem = list.Items.Cast<object>().Single(item => item.ToString()!.Contains("large.txt"));
         check(fake.Reads.Count == 1, "Oversize archive entries are rejected before requesting content");
         list.SelectedItem = list.Items.Cast<object>().Single(item => item.ToString()!.Contains("app.exe"));
