@@ -1,5 +1,18 @@
 # P1-07 离线验收与缺口索引
 
+## 候选 2226cfec7 · 未放行
+
+Windows AMD64、.NET SDK 10.0.400、Python 3.14.6，干净工作区执行 `python -I -B Tests/Stateless/run_p1_offline.py`。[完整结果](evidence/P1-07.2226cfec7.json)记录 completed 和 fullMatrix 为 true，passed 为 false，运行器退出 1。按本次候选清单逐一核对 65 条记录的路径、参数和顺序，复算运行器、51 次 .NET 测试入口程序集与一个 Python 脚本的 SHA-256，全部匹配。
+
+| 项目 | 本次结果 |
+| --- | --- |
+| 构建 | 13 个项目全部通过 |
+| 测试通过 | 50 个入口。新增 ApplicationLayout 的注册表、任务管理器、文件进度及 WindowPreviews 的设置交互、整窗、设备偏好和工作空间环境变量全部通过。Linux 预览模拟脚本执行 9 个用例 |
+| 跳过 | Server --components-only 退出 0，Windows 缺少目录符号链接创建权限，跳过 1 处 |
+| 失败 | Tailscale --quiescence-only 退出 3762504530，启动临时进程遇到 Win32Exception (5)。--offline-contracts 通过 |
+
+两个环境缺口仍需在具备相应能力的隔离测试机上复测。此次没有更改本机权限或执行实机部署。离线矩阵不覆盖独立发布包、Android、部署选择脚本、四模式主机和恢复对照，不能凭单项结果放行 P2。
+
 ## 候选 86f4c2428 · 未放行
 
 在 Windows AMD64、.NET SDK 10.0.400、Python 3.14.6 的干净工作区执行 `python -I -B Tests/Stateless/run_p1_offline.py`。本次[完整进程记录](evidence/P1-07.86f4c2428.json)的 completed 与 fullMatrix 为 true，passed 为 false。运行器退出 1。按固定清单核对全部 57 条记录的路径、顺序和参数，逐项复算运行器、44 次 .NET 测试程序集和 1 个 Python 测试源文件的 SHA-256，均一致。
