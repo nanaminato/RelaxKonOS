@@ -12,8 +12,9 @@
     <string name="smb_confirm">SMB の変更を確認</string>
     <string name="smb_conflict">ホストの共有設定が変更されました。更新してから続行してください。</string>
     <string name="smb_connect">他の端末から接続</string>
-    <string name="smb_connect_help">同じネットワークで Windows アドレスをエクスプローラーに貼り付けるか、SMB 対応アプリで SMB アドレスを使います。ログインにはサーバーのアカウントを使用します。アドレスの表示は接続を保証しません。</string>
-    <string name="smb_copy_address">アドレスをコピー</string>
+    <string name="smb_connect_help">同じネットワークでサーバーのアカウントを使用します。共有を選ぶと完全なアドレスを確認できます。接続にはネットワークへのアクセスが必要です。</string>
+    <string name="smb_copy_windows">Windows アドレスをコピー</string>
+    <string name="smb_copy_uri">SMB アドレスをコピー</string>
     <string name="smb_create">共有を作成</string>
     <string name="smb_credential_failed">Samba アカウントを更新できません。ホストアカウントの適格性を確認してください。</string>
     <string name="smb_delete_note">管理対象の共有とアクセス設定を削除します。ディレクトリ内のファイルは残ります。</string>

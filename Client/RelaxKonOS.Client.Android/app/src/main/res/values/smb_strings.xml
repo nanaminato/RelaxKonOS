@@ -12,8 +12,9 @@
     <string name="smb_confirm">Confirm SMB change</string>
     <string name="smb_conflict">Host sharing configuration changed. Refresh before continuing.</string>
     <string name="smb_connect">Connect from another device</string>
-    <string name="smb_connect_help">On the same network, paste the Windows address into File Explorer, or use the SMB address in a compatible file manager. Sign in with a server account when asked. An address does not guarantee network reachability.</string>
-    <string name="smb_copy_address">Copy address</string>
+    <string name="smb_connect_help">Use a server account on the same network. Select a share for its full address. Connection depends on network access.</string>
+    <string name="smb_copy_windows">Copy Windows address</string>
+    <string name="smb_copy_uri">Copy SMB address</string>
     <string name="smb_create">Create share</string>
     <string name="smb_credential_failed">The Samba account could not be updated. Check host account eligibility.</string>
     <string name="smb_delete_note">This removes the managed share and access entry. Files in the directory remain.</string>

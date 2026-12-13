@@ -12,8 +12,9 @@
     <string name="smb_confirm">确认 SMB 变更</string>
     <string name="smb_conflict">主机共享配置已变化，请刷新后继续。</string>
     <string name="smb_connect">从其他设备连接</string>
-    <string name="smb_connect_help">在同一网络中，将 Windows 地址粘贴到文件资源管理器地址栏，或在支持 SMB 的文件管理器中使用 SMB 地址。需要登录时使用服务器账户。显示地址不代表网络一定可达。</string>
-    <string name="smb_copy_address">复制地址</string>
+    <string name="smb_connect_help">在同一网络下使用服务器账户登录。选择共享可查看完整地址，能否连接取决于网络访问权限。</string>
+    <string name="smb_copy_windows">复制 Windows 地址</string>
+    <string name="smb_copy_uri">复制 SMB 地址</string>
     <string name="smb_create">创建共享</string>
     <string name="smb_credential_failed">无法更新 Samba 账户，请检查主机账户资格。</string>
     <string name="smb_delete_note">这会移除 RelaxKonOS 管理的共享和访问入口，目录内文件保留。</string>

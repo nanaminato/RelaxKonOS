@@ -26,6 +26,8 @@ import app.relaxkonos.mobile.ui.manage.components.ComponentDependencyAction
 import app.relaxkonos.mobile.ui.manage.operations.*
 import app.relaxkonos.mobile.ui.nav.Routes
 import app.relaxkonos.mobile.ui.theme.Spacing
+import app.relaxkonos.mobile.ui.icons.DesktopIcon
+import app.relaxkonos.mobile.ui.icons.DesktopIcons
 import java.text.DateFormat
 import java.util.Date
 
@@ -149,7 +151,9 @@ WorkspaceSection(section == "overview") {
                 }
             }
             }
-            SmbConnectionCard(facts.connection)
+            SmbConnectionCard(facts.connection) {
+                currentInteraction() && section == "overview" && model.state.facts === facts
+            }
             if (facts.shares != null || facts.users != null) SmbPanel {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                     facts.shares?.let { shares ->
@@ -230,6 +234,12 @@ WorkspaceSection(section == "overview") {
                                 Text(stringResource(if (chosen.enabled) R.string.smb_enabled else R.string.smb_disabled))
                                 Text(stringResource(if (chosen.readOnly) R.string.smb_read_only else R.string.smb_read_write))
                                 Text(stringResource(if (chosen.guestAllowed) R.string.smb_guest else R.string.smb_guest_disabled))
+                                key(interactionVersion, chosen.id, facts.connection) {
+                                    SmbAddresses(facts.connection, chosen.name) {
+                                        currentInteraction() && section == "shares" && selected == chosen.id &&
+                                            draft == null && model.state.facts === facts
+                                    }
+                                }
                                 chosen.permissions.forEach { Text(it.principal + " · " + smbAccessLabel(it.access)) }
                                 if (!chosen.managed || chosen.drifted) Text(stringResource(if (chosen.drifted) R.string.smb_drifted else R.string.smb_external), color = MaterialTheme.colorScheme.error)
                                 FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
@@ -308,17 +318,33 @@ WorkspaceSection(section == "overview") {
     }
 }
 
-@Suppress("DEPRECATION")
-@Composable private fun SmbConnectionCard(connection: SmbConnection) {
-    val clipboard = LocalClipboardManager.current
+@Composable private fun SmbConnectionCard(connection: SmbConnection, current: () -> Boolean) {
     OutlinedCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(Spacing.md), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
             Text(stringResource(R.string.smb_connect), style = MaterialTheme.typography.titleMedium)
             Text(stringResource(R.string.smb_connect_help), style = MaterialTheme.typography.bodySmall)
-            listOf(R.string.smb_windows_address to connection.windowsUncPrefix, R.string.smb_uri_address to connection.smbUriPrefix).forEach { (label, address) ->
+            SmbAddresses(connection, null, current)
+        }
+    }
+}
+
+@Suppress("DEPRECATION")
+@Composable private fun SmbAddresses(connection: SmbConnection, share: String?, current: () -> Boolean) {
+    val clipboard = LocalClipboardManager.current
+    val segment = share?.let {
+        java.net.URLEncoder.encode(it, "UTF-8").replace("+", "%20").replace("*", "%2A").replace("%7E", "~")
+    }.orEmpty()
+    listOf(
+        Triple(R.string.smb_windows_address, R.string.smb_copy_windows, connection.windowsUncPrefix + share.orEmpty()),
+        Triple(R.string.smb_uri_address, R.string.smb_copy_uri, connection.smbUriPrefix + segment),
+    ).forEach { (label, copy, address) ->
+        Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
                 Text(stringResource(label), style = MaterialTheme.typography.labelLarge)
                 SelectionContainer { Text(address) }
-                OutlinedButton(onClick = { clipboard.setText(AnnotatedString(address)) }) { Text(stringResource(R.string.smb_copy_address)) }
+            }
+            IconButton(onClick = { if (current()) clipboard.setText(AnnotatedString(address)) }) {
+                DesktopIcon(DesktopIcons.copy, contentDescription = stringResource(copy))
             }
         }
     }

@@ -6,6 +6,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.CompositionLocalProvider
+import app.relaxkonos.mobile.ui.common.LocalAppContainer
 import androidx.compose.ui.test.*
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.test.espresso.Espresso
@@ -55,7 +57,7 @@ class SmbCancellationFlowTest {
     }
     private val facts = SmbFacts(SmbCapabilities(true, true, true, true, false, null),
         SmbStatus(SmbRuntimeState.Running, "4", true, true, null), emptyList(), emptyList(),
-        SmbConnection("review-host", 445, "prefix", "smb://review-host"))
+        SmbConnection("review-host", 445, "\\\\review-host\\", "smb://review-host/"))
     private fun show(includeUser: Boolean = false, notInstalled: Boolean = false) {
         val app = context.applicationContext as RelaxKonApplication
         val gateway = object : RelaxKonGateway by app.container.gateway {
@@ -117,11 +119,42 @@ class SmbCancellationFlowTest {
                 InstallationRepository(gateway, session, elevation, index, InstallationRequestJournal(Storage())), index, ElevationAnswerProvider.Declines)
             store.put("smb", model)
         }
-        rule.setContent { MaterialTheme { if (visible.value) SmbContent(model, owner, { visible.value = false }) else Text("Other page") } }
+        rule.setContent {
+            CompositionLocalProvider(LocalAppContainer provides app.container) {
+                MaterialTheme { if (visible.value) SmbContent(model, owner, { visible.value = false }) else Text("Other page") }
+            }
+        }
         rule.waitUntil(5_000) { model.state.facts != null && !model.state.busy }
     }
     @After fun cleanup() { rule.runOnUiThread { store.clear() } }
     private fun refresh() = rule.onNodeWithText(text(R.string.common_refresh)).performScrollTo().performClick()
+    @Test fun shareCopiesCompleteAddressesAndRejectsCallbacksAfterClose() {
+        val name = "共享 #1%+"
+        currentShares = listOf(SmbShare("id", name, "/srv/share", null, false, true, false, emptyList(), false, false))
+        show()
+        rule.onNodeWithText(text(R.string.workspace_shares)).performClick()
+        rule.onNodeWithText(name).performScrollTo().performClick()
+        val windows = "\\\\review-host\\" + name
+        val smb = "smb://review-host/%E5%85%B1%E4%BA%AB%20%231%25%2B"
+        fun checkClipboard(expected: String) = rule.runOnIdle {
+            val manager = rule.activity.getSystemService(android.content.ClipboardManager::class.java)
+            assertEquals(expected, manager.primaryClip?.getItemAt(0)?.text?.toString())
+        }
+        rule.onNodeWithText(windows).assertExists()
+        val copyWindows = rule.onNodeWithContentDescription(text(R.string.smb_copy_windows))
+        copyWindows.performScrollTo().performClick()
+        checkClipboard(windows)
+        val stale = requireNotNull(copyWindows.fetchSemanticsNode().config[SemanticsActions.OnClick].action)
+        rule.onNodeWithText(smb).assertExists()
+        rule.onNodeWithContentDescription(text(R.string.smb_copy_uri)).performScrollTo().performClick()
+        checkClipboard(smb)
+        rule.onNodeWithText(text(R.string.common_close)).performScrollTo().performClick()
+        rule.onNodeWithText(smb).assertDoesNotExist()
+        rule.runOnIdle { stale() }
+        checkClipboard(smb)
+        assertEquals(0, writes)
+    }
+
     @Test fun pausedPasswordConfirmationClearsInputsAndRejectsOldCallback() {
         show(includeUser = true)
         rule.onNodeWithText(text(R.string.workspace_users)).performClick()
