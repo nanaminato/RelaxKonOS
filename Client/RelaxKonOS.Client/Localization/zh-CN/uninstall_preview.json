@@ -26,6 +26,7 @@
     "uninstall_preview.steps": "预计步骤",
     "uninstall_preview.details": "依据与依赖",
     "uninstall_preview.partial": "请在主机上核实剩余引用、归属与任务执行情况。",
+    "uninstall_preview.truncated": "检查已达到数量上限，部分资源未核实。请在主机上核对完整清单。",
     "uninstall_preview.backup": "主库与备份可能同时删除",
     "uninstall_preview.Critical": "严重",
     "uninstall_preview.High": "高",

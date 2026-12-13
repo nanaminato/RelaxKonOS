@@ -21,7 +21,7 @@ internal static class SshPreviewChannelChecks
             resources = new[] { new { kind = "PostgreSql", path = "/data/pg", volume = "1" } },
             integrations = new[] { "Server", "Guardian", "Helper" }.Select(kind =>
                 new { kind, installed = true, associated = true, running = kind == "Server" }),
-            windowsConfiguration = (object?)null,
+            windowsConfiguration = (object?)null, unverified = new[] { "MySql" }, truncated = true,
             deployment = new { server = true, guardian = true, helper = true, tools = true, policy = true,
                 pam = true, pamManaged = false, retained = true },
             mounted = new[] { "Data" }, payload = true, junction = "None", cleanup = true, manifest = (bool?)null, remnants = false
@@ -33,6 +33,9 @@ internal static class SshPreviewChannelChecks
         Check(report.Impacts.Single(i => i.Effect == ImpactKind.Stop).Resource == ResourceKind.Server);
         Check(report.Impacts.Any(i => i.Resource == ResourceKind.Guardian && i.Effect == ImpactKind.Delete));
         Check(!report.Impacts.Any(i => i.Resource == ResourceKind.NestedMount));
+        Check(report.Issues.Any(i => i.Code == "uninstall.references.truncated"));
+        Check(report.Impacts.Single(i => i.Resource == ResourceKind.MySql) is
+            { Effect: ImpactKind.Unknown, Basis: Basis.Unverified, Location: null });
         Check(report.Impacts.Single(i => i.Effect == ImpactKind.CopyToData).Resource == ResourceKind.HostConfiguration);
         Check(report.Impacts.Single(i => i.Effect == ImpactKind.Replace).Resource == ResourceKind.RetainedEnvironment);
         Check(report.Impacts.Single(i => i.Resource == ResourceKind.PamPolicy).Effect == ImpactKind.Retain);
@@ -55,6 +58,7 @@ internal static class SshPreviewChannelChecks
                      body.Replace("[\"Data\"]", "null"), body.Replace("[\"Data\"]", "[\"UserBin\"]"),
                      body.Replace("[\"Data\"]", "[\"Data\",\"Data\"]"), body.Replace("\"mounted\":", "\"missing\":"),
                      body.Replace("PostgreSql", "NestedMount"), body.Replace("\"pam\":true", "\"pam\":false"),
+                     body.Replace("MySql", "PamPolicy"), body.Replace("[\"MySql\"]", "[\"MySql\",\"MySql\"]"),
                      body.Replace("\"deployment\":", "\"removed\":"),
                      body.Replace("LinuxSystem", "LinuxUser"), body.Replace(binding.InstallationId!, "other"),
                      body.Insert(1, "\"id\":\"other\","), body.Insert(1, "\"unknown\":1,"), body.Replace("Program", "Data") })

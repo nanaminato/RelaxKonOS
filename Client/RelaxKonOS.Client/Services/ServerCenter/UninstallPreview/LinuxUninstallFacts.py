@@ -72,7 +72,8 @@ def inspect(path, operation="stat"):
                         return next(entries, None) is not None
                     ids = []
                     for index, entry in enumerate(entries):
-                        require(index < 256)
+                        if index >= 256:
+                            raise OverflowError()
                         if re.fullmatch(r"[0-9a-fA-F]{32}", entry.name):
                             ids.append(entry.name)
                     return sorted(ids)
@@ -312,11 +313,24 @@ def main():
 
     engine_hash = optional(digest)
     resources = []
-    def add(kind, path):
-        if len(resources) < 256:
-            item = optional(lambda: fact(kind, path))
-            if item:
-                resources.append(item)
+    unverified = set()
+    truncated = False
+
+    def add(kind, path, directory=False):
+        nonlocal truncated
+        if len(resources) >= 256:
+            truncated = True
+            unverified.add(kind)
+            return
+        try:
+            info = inspect(path)
+            if directory:
+                require(stat.S_ISDIR(info.st_mode))
+            resources.append(dict(kind=kind, path=path, volume=str(info.st_dev)))
+        except FileNotFoundError:
+            pass
+        except (OSError, ValueError):
+            unverified.add(kind)
 
     add("Program", active)
     add("PlatformDatabase", state + "/server/relaxkonos.db")
@@ -339,12 +353,29 @@ def main():
         add("Proxy", "/etc/relaxkonos/proxy")
         for base in sorted({data, "/var/lib/relaxkonos"}):
             for kind, subdir in (("PostgreSql", "/databases"), ("DatabaseBackup", "/postgresql-control/backups"),
-                                 ("MySql", "/mysql")):
+                                 ("MySql", "/mysql"), ("DatabaseBackup", "/mysql-control/backups")):
                 parent = base + subdir
-                for instance in optional(lambda: inspect(parent, "instances")) or []:
-                    if len(resources) == 256:
+                try:
+                    instances = inspect(parent, "instances")
+                except FileNotFoundError:
+                    continue
+                except (OSError, ValueError, OverflowError) as error:
+                    truncated |= isinstance(error, OverflowError)
+                    unverified.add(kind)
+                    if kind == "MySql":
+                        unverified.add("Certificate")
+                    continue
+                for instance in instances:
+                    if len(resources) >= 256:
+                        truncated = True
+                        unverified.add(kind)
+                        if kind == "MySql":
+                            unverified.add("Certificate")
                         break
-                    add(kind, parent + "/" + instance + ("" if kind == "DatabaseBackup" else "/data"))
+                    folder = parent + "/" + instance
+                    add(kind, folder if kind == "DatabaseBackup" else folder + "/data", True)
+                    if kind == "MySql":
+                        add("Certificate", folder + "/remote-tls", True)
 
     def leftovers():
         proxy = "/var/lib/relaxkonos/proxy"
@@ -361,6 +392,7 @@ def main():
 
     output = dict(mode=request["mode"], id=doc["installationId"], version=version, roots=root_facts,
                   mounted=mounted, integrations=integrations(personal, state, active, uid),
+                  unverified=sorted(unverified), truncated=truncated,
                   deployment=None if personal else deployment_files(), windowsConfiguration=None,
                   resources=resources, payload=True, junction="None", engine=engine_hash, cleanup=None if personal else optional(cleanup),
                   manifest=optional(manifest) if personal else None, remnants=None if personal else optional(leftovers))

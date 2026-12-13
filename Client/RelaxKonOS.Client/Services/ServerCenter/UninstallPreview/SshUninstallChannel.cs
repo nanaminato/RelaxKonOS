@@ -117,7 +117,8 @@ public sealed partial class SshNetServerCenterTransport
     private sealed record IntegrationRow(string Kind, bool? Installed, bool? Associated, bool? Running);
     private sealed record ProbeResponse(string Mode, string Id, string Version, PathRow[] Roots, PathRow[] Resources,
         string? Engine, bool? Cleanup, bool? Manifest, bool? Remnants, bool Payload, string Junction, IntegrationRow[] Integrations,
-        string[]? Mounted, LinuxDeploymentFacts? Deployment, WindowsConfigurationFacts? WindowsConfiguration);
+        string[]? Mounted, LinuxDeploymentFacts? Deployment, WindowsConfigurationFacts? WindowsConfiguration,
+        string[] Unverified, bool Truncated);
 
     internal static UninstallEvidence ParsePreview(byte[] bytes, PreviewTargetBinding binding, string launcher)
     {
@@ -178,16 +179,22 @@ public sealed partial class SshNetServerCenterTransport
                 || !scopes.Contains(role) || !mounted.Add(role)) throw new InvalidDataException();
         var roots = result.Roots.Select(row => new RootEvidence(Kind<RootRole>(row), ConvertPath(row))).ToArray();
         var resources = result.Resources.Select(row => new ResourceReference(Kind<ResourceKind>(row), ConvertPath(row))).ToArray();
-        if (resources.Any(r => r.Resource is ResourceKind.NestedMount or ResourceKind.HostConfiguration
-            or ResourceKind.GuardianConfiguration or ResourceKind.HelperConfiguration or ResourceKind.HelperTools
-            or ResourceKind.SudoPolicy or ResourceKind.PamPolicy or ResourceKind.RetainedEnvironment))
-            throw new InvalidDataException();
+        static bool PathResource(ResourceKind kind) => kind is ResourceKind.Program or ResourceKind.PlatformDatabase
+            or ResourceKind.Credentials or ResourceKind.Deployment or ResourceKind.Certificate or ResourceKind.Audit
+            or ResourceKind.Proxy or ResourceKind.Helper or ResourceKind.Cache or ResourceKind.Frp
+            or ResourceKind.PostgreSql or ResourceKind.MySql or ResourceKind.DatabaseBackup;
+        var unverified = new HashSet<ResourceKind>();
+        if (resources.Any(r => !PathResource(r.Resource)) || result.Unverified.Length > 13) throw new InvalidDataException();
+        foreach (var value in result.Unverified)
+            if (!Enum.TryParse<ResourceKind>(value, out var kind) || kind.ToString() != value
+                || !PathResource(kind) || !unverified.Add(kind)) throw new InvalidDataException();
         return new(binding, ObservationSummary.Create(DateTimeOffset.UtcNow,
             [new("ssh", ObservationSourceStatus.Succeeded, [new("ssh", "uninstall.references.partial", true)])]),
             binding.Mode, result.Id, Finding.Present, roots, resources, launcher, result.Engine, EngineSource.Installed,
             FindingOf(result.Engine?.Length > 0 ? true : result.Engine is null ? null : false), FindingOf(result.Payload),
             FindingOf(result.Cleanup), MihomoRemnants: FindingOf(result.Remnants), ManifestInScope: FindingOf(result.Manifest),
             PersonalIdentityMatches: Finding.Present, Junction: junction, Integrations: integrations, MountedScopes: mounted,
-            Deployment: result.Deployment, WindowsConfiguration: result.WindowsConfiguration);
+            Deployment: result.Deployment, WindowsConfiguration: result.WindowsConfiguration,
+            UnverifiedResources: unverified, ReferencesTruncated: result.Truncated);
     }
 }

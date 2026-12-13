@@ -16,7 +16,7 @@ SOURCE = (Path(__file__).resolve().parents[2] / "Client/RelaxKonOS.Client/Servic
 
 class PreviewTests(unittest.TestCase):
     def collect(self, user=False, *, escape=False, changed=False, denied=False, mounts=(), overrides=None,
-                drift=False, state_fields=None, pam=b"local", private=False):
+                drift=False, state_fields=None, pam=b"local", private=False, database_error=None, count=1):
         main = runpy.run_path(str(SOURCE))["main"]
         world = main.__globals__
         request = dict(mode="LinuxUser" if user else "LinuxSystem", id="rki-" + "1" * 32, version="v1")
@@ -44,14 +44,16 @@ class PreviewTests(unittest.TestCase):
             if private and path in ("/etc/relaxkonos/server.env", "/etc/pam.d/relaxkonos"):
                 raise PermissionError()
             if operation == "stat":
-                if path == "/usr/local/lib/relaxkonos":
+                if path == "/usr/local/lib/relaxkonos" or path.endswith(("/data", "/remote-tls")) or "/backups/" in path:
                     return SimpleNamespace(st_dev=1, st_mode=stat.S_IFDIR | 0o755, st_uid=0)
                 mode = stat.S_IFDIR | 0o700 if path in roots.values() else stat.S_IFREG | 0o700
                 return SimpleNamespace(st_dev=1, st_mode=mode, st_uid=123 if user else 0)
             if operation == "link":
                 return "versions/v1"
             if operation == "instances":
-                return ["2" * 32]
+                if database_error and path == "/data/mysql-control/backups":
+                    raise database_error()
+                return [f"{i + 1:032x}" for i in range(count)]
             if operation == "read":
                 if path == "/etc/pam.d/relaxkonos":
                     return pam
@@ -131,6 +133,25 @@ class PreviewTests(unittest.TestCase):
                          ("Audit", "/data/server/security-audit.db")} <= resources)
         self.assertFalse(any(op == "read" and path.endswith((".env", ".db", ".pfx", "privileged-helper.json"))
                              for path, op in observed))
+
+        for base in ("/data", "/var/lib/relaxkonos"):
+            instance = "0" * 31 + "1"
+            self.assertIn(("DatabaseBackup", base + "/mysql-control/backups/" + instance), resources)
+            self.assertIn(("DatabaseBackup", base + "/postgresql-control/backups/" + instance), resources)
+            self.assertIn(("Certificate", base + "/mysql/" + instance + "/remote-tls"), resources)
+        self.assertFalse(result["truncated"])
+        self.assertFalse(result["unverified"])
+
+    def test_database_coverage(self):
+        for error in (FileNotFoundError, PermissionError, OverflowError):
+            result, _ = self.collect(database_error=error)
+            self.assertEqual("DatabaseBackup" in result["unverified"], error != FileNotFoundError)
+            self.assertEqual(result["truncated"], error == OverflowError)
+        result, _ = self.collect(count=256)
+        self.assertEqual(len(result["resources"]), 256)
+        self.assertTrue(result["truncated"])
+        self.assertIn("DatabaseBackup", result["unverified"])
+        self.assertIn("MySql", result["unverified"])
 
     def test_deployment(self):
         marker = b"# Managed by RelaxKonOS PAM authentication service."

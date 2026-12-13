@@ -224,6 +224,7 @@ function Read-WindowsFacts {
     if ($payload) { $locations.Program = $program }
     $configuration = Get-Configuration
     $resources = @()
+    $unverified = @()
     $logs = if ($personal) { "$data\logs" } else { "$data\logs\runtime" }
     foreach ($item in @(
         @{ kind = 'Certificate'; path = "$data\server\certificates\bootstrap.pfx"; type = 'file' },
@@ -231,10 +232,19 @@ function Read-WindowsFacts {
         @{ kind = 'Audit'; path = "$data\server\security-audit.db"; type = 'file' },
         @{ kind = 'Audit'; path = $logs; type = 'directory' }
     )) {
-        try { if ((Get-Entry $item.path) -eq $item.type) { $resources += New-Row $item.kind $item.path } } catch { }
+        try {
+            $entry = Get-Entry $item.path
+            if ($entry -eq $item.type) { $resources += New-Row $item.kind $item.path }
+            elseif ($entry) { $unverified += $item.kind }
+        } catch { $unverified += $item.kind }
     }
     foreach ($key in $locations.Keys) {
-        try { if (Get-Entry $locations[$key]) { $resources += New-Row $key $locations[$key] } } catch { }
+        try {
+            $entry = Get-Entry $locations[$key]
+            $type = if ($key -in @('PlatformDatabase', 'Helper')) { 'file' } else { 'directory' }
+            if ($entry -eq $type) { $resources += New-Row $key $locations[$key] }
+            elseif ($entry) { $unverified += $key }
+        } catch { $unverified += $key }
     }
     $proxy = $locations.Proxy
     try {
@@ -260,6 +270,7 @@ function Read-WindowsFacts {
     Assert-Fact ($after.source -eq $configuration.source -and $after.retained -eq $configuration.retained)
     return @{ mode = $expected.mode; id = $expected.id; version = $expected.version
         windowsConfiguration = $configuration
+        unverified = @($unverified | Sort-Object -Unique); truncated = $false
         mounted = $null; deployment = $null; integrations = $integrations
         roots = @((New-Row 'Data' $data), (New-Row 'Program' $program)); resources = $resources
         engine = $hash; cleanup = $cleanup; manifest = $null; remnants = $remnants; payload = $payload; junction = $links }

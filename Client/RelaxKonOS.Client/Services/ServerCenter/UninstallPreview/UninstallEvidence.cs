@@ -50,7 +50,8 @@ internal sealed record UninstallEvidence(PreviewTargetBinding Target, Observatio
     Finding ManifestInScope = Finding.Unknown, LinkState Junction = LinkState.Unknown,
     Finding PersonalIdentityMatches = Finding.Unknown, bool ReferenceInventoryComplete = false,
     IReadOnlyList<IntegrationFact>? Integrations = null, IReadOnlySet<RootRole>? MountedScopes = null,
-    LinuxDeploymentFacts? Deployment = null, WindowsConfigurationFacts? WindowsConfiguration = null);
+    LinuxDeploymentFacts? Deployment = null, WindowsConfigurationFacts? WindowsConfiguration = null,
+    IReadOnlySet<ResourceKind>? UnverifiedResources = null, bool ReferencesTruncated = false);
 
 internal interface IUninstallEvidenceReader
 {

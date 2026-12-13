@@ -75,7 +75,10 @@ internal static class WindowsPreviewChannelChecks
             result.Resources.Any(r => r.Resource == ResourceKind.Audit));
         Check(result.Roots.Single(r => r.Role == RootRole.Data).Path.Logical == dataRoot);
         Directory.CreateDirectory(Path.Combine(installRoot, @"runtime\server\appsettings.host.json"));
-        Check((await Probe(binding))?.WindowsConfiguration is { Source: null, Retained: true });
+        File.WriteAllText(Path.Combine(storage.FullName, "database-secrets"), "not a directory");
+        var ambiguous = await Probe(binding);
+        Check(ambiguous?.WindowsConfiguration is { Source: null, Retained: true });
+        Check(ambiguous?.UnverifiedResources?.Contains(ResourceKind.Credentials) == true);
         Check(await Probe(binding with { AccountRef = "other'$(fixture)" }) is null);
         Check(await Probe(binding with { InstallationId = ServerInstallationId.NewId() }) is null);
         File.WriteAllText(config, "{\"dataRoot\":\"x\",\"dataRoot\":\"y\"}");

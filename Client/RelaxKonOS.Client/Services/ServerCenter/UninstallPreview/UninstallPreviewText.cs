@@ -75,6 +75,8 @@ internal sealed class UninstallPreviewText(Func<string, string, string> localize
     private static string? Advice(string code) => code switch
     {
         "uninstall.timeout" or "uninstall.read.failed" => "retry",
+        "uninstall.references.truncated" => "truncated",
+        "uninstall.reference.unverified" => "roots",
         "uninstall.denied" or "uninstall.resource.denied" or "uninstall.engine.unreadable" or "uninstall.deployment.unknown" => "permissions",
         "uninstall.account.mismatch" or "uninstall.trust" or "uninstall.credential" => "credentials",
         "uninstall.integration.denied" or "uninstall.integration.unverified" or "uninstall.service.unknown" => "services",

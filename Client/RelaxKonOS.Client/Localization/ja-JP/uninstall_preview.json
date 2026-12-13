@@ -26,6 +26,7 @@
     "uninstall_preview.steps": "予測される手順",
     "uninstall_preview.details": "根拠と依存関係",
     "uninstall_preview.partial": "ホスト上で残りの参照、所有関係、タスク実行状況を確認してください。",
+    "uninstall_preview.truncated": "確認件数が上限に達しました。ホスト上で未確認のリソースを確認してください。",
     "uninstall_preview.backup": "データベースとバックアップが同じ削除範囲内",
     "uninstall_preview.Critical": "重大",
     "uninstall_preview.High": "高",

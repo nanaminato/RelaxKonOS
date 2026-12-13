@@ -26,6 +26,7 @@
     "uninstall_preview.steps": "Predicted sequence",
     "uninstall_preview.details": "Evidence and dependencies",
     "uninstall_preview.partial": "Verify remaining references, ownership and task execution on the host.",
+    "uninstall_preview.truncated": "The inspection limit was reached. Verify the remaining resources on the host.",
     "uninstall_preview.backup": "Database and backup share a deletion root",
     "uninstall_preview.Critical": "Critical",
     "uninstall_preview.High": "High",

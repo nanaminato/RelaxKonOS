@@ -69,7 +69,10 @@ internal static class LocalUninstallEvidenceChecks
         }
         Check(original.SequenceEqual(Snapshot()));
         Directory.CreateDirectory(Path.Combine(data, @"deployment\appsettings.host.json"));
-        Check((await reader.ReadAsync(target, default)).WindowsConfiguration is { Source: true, Retained: null });
+        File.WriteAllText(Path.Combine(server.FullName, "database-secrets"), "not a directory");
+        var ambiguous = await reader.ReadAsync(target, default);
+        Check(ambiguous.WindowsConfiguration is { Source: true, Retained: null });
+        Check(ambiguous.UnverifiedResources?.Contains(ResourceKind.Credentials) == true);
         var link = Path.Combine(exe.FullName, "data");
         async Task CheckJunctionAsync(string destination, LinkState expected, bool broken = false)
         {

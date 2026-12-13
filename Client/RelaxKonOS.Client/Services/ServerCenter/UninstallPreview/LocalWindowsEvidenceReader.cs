@@ -101,6 +101,7 @@ internal sealed class LocalWindowsEvidenceReader : IUninstallEvidenceReader
         if (!installed.GetBoolean()) return Stop("uninstall.not.installed");
 
         var resources = new List<ResourceReference>();
+        var unverified = new HashSet<ResourceKind>();
         static PathFact Fact(string path) => new(path, path, Path.GetPathRoot(path), PathKind.Verified);
         static bool ReadError(Exception e) => e is IOException or UnauthorizedAccessException or InvalidDataException;
         Finding Observe(string code, Func<bool> inspect)
@@ -111,8 +112,14 @@ internal sealed class LocalWindowsEvidenceReader : IUninstallEvidenceReader
         }
         void Resource(ResourceKind kind, string path, bool file = false)
         {
-            if (Observe("uninstall.resource.denied", () => file ? FileAt(path) : DirectoryAt(path)) == Finding.Present)
-                resources.Add(new(kind, Fact(path)));
+            var result = Observe("uninstall.resource.denied", () =>
+            {
+                if (Attributes(path) is not { } attributes) return false;
+                if (attributes.HasFlag(FileAttributes.Directory) == file) throw new InvalidDataException();
+                return true;
+            });
+            if (result == Finding.Present) resources.Add(new(kind, Fact(path)));
+            else if (result == Finding.Unknown) unverified.Add(kind);
         }
 
         var enginePath = Path.Combine(program, @"deployment\bootstrap\Uninstall-RelaxKonOS.ps1");
@@ -238,7 +245,8 @@ internal sealed class LocalWindowsEvidenceReader : IUninstallEvidenceReader
         return new(target, Summary(), target.Mode, actual, Finding.Present,
             [new(RootRole.Program, Fact(program)), new(RootRole.Data, Fact(data))], resources, launcher, engineHash,
             EngineSource.Installed, engine, payload, cleanup, MihomoRemnants: remnants, Junction: junction,
-            PersonalIdentityMatches: Finding.Present, Integrations: integrations, WindowsConfiguration: configuration);
+            PersonalIdentityMatches: Finding.Present, Integrations: integrations, WindowsConfiguration: configuration,
+            UnverifiedResources: unverified);
     }
 
     private static IntegrationFact ReadPersonalServer(string program, string data, string version, CancellationToken ct)

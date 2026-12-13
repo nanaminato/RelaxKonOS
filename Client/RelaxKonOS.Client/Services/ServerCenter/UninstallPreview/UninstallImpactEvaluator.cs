@@ -218,7 +218,14 @@ internal static class UninstallImpactEvaluator
                 RootRole.Data);
         }
 
-        if (evidence.Resources.Count > 256) Gap("uninstall.references.truncated");
+        if (evidence.Resources.Count > 256 || evidence.ReferencesTruncated) Gap("uninstall.references.truncated", true);
+        if (evidence.UnverifiedResources is { Count: > 0 } unverified)
+        {
+            Gap("uninstall.reference.unverified");
+            foreach (var kind in unverified)
+                impacts.Add(new(kind, null, null, ImpactKind.Unknown, Severity.Unknown, ActionStep.Data,
+                    UsePhase.Current, Basis.Unverified));
+        }
         foreach (var reference in evidence.Resources.OrderBy(r => r.Resource).ThenBy(r => r.Consumer)
                      .ThenBy(r => r.Phase).ThenBy(r => r.ManagedComponent).ThenBy(r => r.PlatformExecutor)
                      .ThenBy(r => r.Basis).ThenBy(r => r.Target.Kind).ThenBy(r => r.Target.Logical, StringComparer.Ordinal)
