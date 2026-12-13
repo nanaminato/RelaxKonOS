@@ -190,6 +190,33 @@ internal static class ApplicationAvailabilityChecks
             && ui.Shown.Last() is { State: ComponentAvailabilityKind.NoPermission, ServerIdentity: null },
             "Denied component read permission sends no observation and exposes no host detail");
         permission = AppPermissionStatus.Granted;
+        await guard.RefreshAsync(manifest);
+        permission = AppPermissionStatus.Denied;
+        Check(guard.GetCached(app) is null, "Revocation hides cached component details");
+        permission = AppPermissionStatus.Granted;
+        Check(guard.GetCached(app) is null, "Regrant requires fresh component evidence");
+        held = new();
+        var older = held;
+        var previousRead = guard.RefreshAsync(manifest);
+        held = null;
+        await guard.RefreshAsync(manifest);
+        older.SetResult(View("sing-box", RuntimeOwnership.Managed));
+        Check(await previousRead is null && guard.GetCached(app)?.State == ComponentAvailabilityKind.Missing,
+            "A late result cannot replace newer evidence for the same application");
+        held = new();
+        var beforeRevocation = ui.Shown.Count;
+        var revoked = guard.CheckAsync(context, null);
+        permission = AppPermissionStatus.Denied;
+        held.SetResult(View("sing-box", RuntimeOwnership.Managed));
+        Check(!await revoked && ui.Shown.Count == beforeRevocation && guard.GetCached(app) is null,
+            "A late installed response cannot open the app after revocation");
+        permission = AppPermissionStatus.Granted;
+        held = null;
+        ui.OnShown = () => permission = AppPermissionStatus.Denied;
+        Check(!await guard.CheckAsync(context, null) && activations.Count == 1 && guard.GetCached(app) is null,
+            "Revocation in the dialog prevents management navigation");
+        ui.OnShown = null;
+        permission = AppPermissionStatus.Granted;
         held = new();
         var staleAfterLifecycle = guard.CheckAsync(context, null);
         guard.Clear();
@@ -260,7 +287,8 @@ internal sealed class AvailabilityUiProbe : IApplicationAvailabilityUi
 {
     public List<ApplicationAvailability> Shown { get; } = [];
     public bool OpenCenter { get; set; }
-    public Task<bool> ShowAsync(ApplicationAvailability result) { Shown.Add(result); return Task.FromResult(OpenCenter); }
+    public Action? OnShown { get; set; }
+    public Task<bool> ShowAsync(ApplicationAvailability result) { Shown.Add(result); OnShown?.Invoke(); return Task.FromResult(OpenCenter); }
 }
 internal sealed class LaunchGuardProbe : IApplicationLaunchGuard
 {

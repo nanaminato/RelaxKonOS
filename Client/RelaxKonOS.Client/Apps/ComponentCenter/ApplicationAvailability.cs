@@ -59,6 +59,7 @@ public sealed partial class ApplicationAvailabilityService : IApplicationLaunchG
     }
     private void SessionChanged(object? sender, AuthSessionStateChangedEventArgs e) => Clear();
     private long _generation;
+    private readonly Dictionary<string, object> _componentRequests = [];
     private readonly object _cacheLock = new();
     private readonly Dictionary<(string Server, Guid User, string Application), ApplicationAvailability> _observations = [];
     public event EventHandler? Changed;
@@ -70,7 +71,28 @@ public sealed partial class ApplicationAvailabilityService : IApplicationLaunchG
         if (_session.State != AuthSessionState.Authenticated
             || _session.ServiceId is not { } server || _session.CurrentUser is not { } user)
             return ReadOfflinePackageAvailability(app);
-        lock (_cacheLock) return _observations.GetValueOrDefault((server, user.Id, app.Value));
+        var key = (server, user.Id, app.Value);
+        ApplicationAvailability? cached;
+        lock (_cacheLock) cached = _observations.GetValueOrDefault(key);
+        if (cached is { PackageKind: null, ServerIdentity: not null } && !CanRead(app)) return null;
+        lock (_cacheLock) return ReferenceEquals(cached, _observations.GetValueOrDefault(key)) ? cached : null;
+    }
+
+    private bool CanRead(AppId app)
+    {
+        if (_services.GetService<IAppPermissionRequestService>()?.GetStatus(app, AppPermissions.ServerComponentsRead)
+            == AppPermissionStatus.Granted) return true;
+        if (_session.ServiceId is { } server && _session.CurrentUser is { } user)
+        {
+            var key = (server, user.Id, app.Value);
+            lock (_cacheLock)
+            {
+                _componentRequests.Remove(app.Value);
+                if (_observations.GetValueOrDefault(key) is { PackageKind: null })
+                    _observations.Remove(key);
+            }
+        }
+        return false;
     }
 
     public async Task<bool> CheckAsync(AppContext context, ManagedWindow? existingWindow)
@@ -103,10 +125,11 @@ public sealed partial class ApplicationAvailabilityService : IApplicationLaunchG
             if (ComponentCatalog.LaunchGate(context.AppId.Value) is null) return true;
         }
         var result = await ObserveAsync(context, requestPermission: true);
-        if (result is null || !Current()) return false;
+        if (result is null || !Current() || !ReferenceEquals(result, GetCached(context.AppId))) return false;
         if (result.CanOpen) return true;
         var openCenter = await _ui.ShowAsync(result);
-        if (openCenter && Current() && result.State is ComponentAvailabilityKind.Missing or ComponentAvailabilityKind.External
+        if (openCenter && Current() && ReferenceEquals(result, GetCached(context.AppId))
+            && result.State is ComponentAvailabilityKind.Missing or ComponentAvailabilityKind.External
             or ComponentAvailabilityKind.Recovery or ComponentAvailabilityKind.Busy)
             ComponentCenterEntry.OpenManagement(ComponentCenterNavigation.Component(server!, context.AppId.Value, result.ComponentId,
                 result.State is ComponentAvailabilityKind.Recovery or ComponentAvailabilityKind.Busy ? ComponentCenterPage.Tasks : ComponentCenterPage.All),
@@ -137,8 +160,8 @@ public sealed partial class ApplicationAvailabilityService : IApplicationLaunchG
         if (_session.State != AuthSessionState.Authenticated || login is null || server is null || user is null) return null;
         bool Current() => ReferenceEquals(login, _session.CurrentSession) && _session.State == AuthSessionState.Authenticated
             && _session.ServiceId == server && _session.CurrentUser?.Id == user;
-        long generation;
-        lock (_cacheLock) generation = _generation;
+        var request = new object();
+        lock (_cacheLock) _componentRequests[context.AppId.Value] = request;
         using var lifetime = new CancellationTokenSource();
         EventHandler<AuthSessionStateChangedEventArgs> changed = (_, _) => { if (!Current()) lifetime.Cancel(); };
         _session.StateChanged += changed;
@@ -151,7 +174,8 @@ public sealed partial class ApplicationAvailabilityService : IApplicationLaunchG
             if (requestPermission && permission == AppPermissionStatus.Undecided)
                 permission = await context.Permissions.RequestAsync(AppPermissions.ServerComponentsRead, lifetime.Token);
             if (!Current()) return null;
-            if (permission != AppPermissionStatus.Granted)
+            if (permission != AppPermissionStatus.Granted
+                || context.Permissions.GetStatus(AppPermissions.ServerComponentsRead) != AppPermissionStatus.Granted)
                 result = new ApplicationAvailability(context.AppId, null, gate.ComponentIds[0], ComponentAvailabilityKind.NoPermission);
             else
             {
@@ -174,11 +198,11 @@ public sealed partial class ApplicationAvailabilityService : IApplicationLaunchG
             result = new ApplicationAvailability(context.AppId, server, gate.ComponentIds[0], ComponentAvailabilityKind.Unknown);
         }
         finally { _session.StateChanged -= changed; }
-        if (!Current()) return null;
+        if (!Current() || result.ServerIdentity is not null && !CanRead(context.AppId)) return null;
         bool didChange;
         lock (_cacheLock)
         {
-            if (generation != _generation) return null;
+            if (_componentRequests.GetValueOrDefault(context.AppId.Value) != request) return null;
             var key = (server, user.Value, context.AppId.Value);
             didChange = !_observations.TryGetValue(key, out var previous) || previous != result;
             _observations[key] = result;
@@ -229,7 +253,7 @@ public sealed partial class ApplicationAvailabilityService : IApplicationLaunchG
 
     public void Clear()
     {
-        lock (_cacheLock) { _generation++; _observations.Clear(); }
+        lock (_cacheLock) { _generation++; _componentRequests.Clear(); _observations.Clear(); }
         Changed?.Invoke(this, EventArgs.Empty);
     }
     public void Dispose() { _session.StateChanged -= SessionChanged; Clear(); }
