@@ -39,6 +39,34 @@ class ApplicationCatalogTest {
     @get:Rule val rule = createComposeRule()
 
     @OptIn(ExperimentalTestApi::class)
+    @Test fun focusedApplicationFollowsReorderingAndResizeWithCurrentAction() {
+        lateinit var inputMode: InputModeManager
+        var opened = ""
+        var width by mutableStateOf(260.dp)
+        fun tile(id: Int, status: String) =
+            CatalogApplication("$id", "Tool $id", status, DesktopIcons.navFiles) { opened = "$id $status" }
+        var apps by mutableStateOf((1..6).map { tile(it, "old") })
+        rule.setContent {
+            inputMode = LocalInputModeManager.current
+            RelaxKonOSTheme(ColorMode.Light, false) {
+                ApplicationCatalog(apps, Modifier.requiredSize(width, 420.dp))
+            }
+        }
+        rule.onNode(hasSetTextAction()).performTextInput("tool")
+        rule.runOnIdle { inputMode.requestInputMode(InputMode.Keyboard) }
+        val target = rule.onNodeWithText("Tool 3")
+        target.performSemanticsAction(SemanticsActions.RequestFocus)
+        rule.runOnIdle { apps = (0..6).map { tile(it, "new") } }
+        target.assertIsFocused()
+        rule.runOnIdle { width = 180.dp }
+        target.assertIsFocused()
+        assertEquals(listOf("Tool 3", "new"), target.fetchSemanticsNode().config[SemanticsProperties.ContentDescription])
+        assertEquals("", opened)
+        target.performKeyInput { pressKey(Key.Enter) }
+        rule.runOnIdle { assertEquals("3 new", opened) }
+    }
+
+    @OptIn(ExperimentalTestApi::class)
     @Test fun largeTextTilesExposeOneNamedActionAndAdaptGridPositions() {
         val title = "サーバーのファイルとストレージの管理"
         lateinit var inputMode: InputModeManager

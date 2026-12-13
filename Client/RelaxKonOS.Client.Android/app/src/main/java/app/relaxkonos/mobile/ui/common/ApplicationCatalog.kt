@@ -136,6 +136,7 @@ internal fun ApplicationCatalog(applications: List<CatalogApplication>, modifier
 }
 
 /** Readable icon grid shared by home and search; font scaling reduces the column count. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun ApplicationTiles(
     applications: List<CatalogApplication>,
@@ -145,10 +146,10 @@ internal fun ApplicationTiles(
     val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
     BoxWithConstraints(modifier.fillMaxWidth()) {
         val columns = (maxWidth.value / (78 * fontScale)).toInt().coerceIn(1, 8)
-        val rows = applications.chunked(columns)
+        val rowCount = (applications.size + columns - 1) / columns
         val first = firstResult ?: remember { FocusRequester() }
         val last = remember { FocusRequester() }
-        Column(
+        FlowRow(
             Modifier.onPreviewKeyEvent { event ->
                 if (event.type != KeyEventType.KeyDown || event.isAltPressed || event.isMetaPressed ||
                     event.isCtrlPressed || event.isShiftPressed || applications.isEmpty()
@@ -158,38 +159,40 @@ internal fun ApplicationTiles(
                     Key.MoveEnd -> if (applications.size == 1) first.requestFocus() else last.requestFocus()
                     else -> false
                 }
-            }.semantics { collectionInfo = CollectionInfo(rows.size, minOf(columns, applications.size)) },
+            }.semantics { collectionInfo = CollectionInfo(rowCount, minOf(columns, applications.size)) },
+            maxItemsInEachRow = columns,
+            horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
             verticalArrangement = Arrangement.spacedBy(Spacing.md),
         ) {
-            rows.forEachIndexed { rowIndex, row ->
-                Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-                    row.forEachIndexed { columnIndex, app ->
-                        val target = when (rowIndex * columns + columnIndex) {
-                            0 -> Modifier.focusRequester(first)
-                            applications.lastIndex -> Modifier.focusRequester(last)
-                            else -> Modifier
-                        }
-                        Column(
-                            target.weight(1f).fillMaxHeight().clip(MaterialTheme.shapes.medium)
-                                .clickable(role = Role.Button, onClick = app.open)
-                                .semantics(mergeDescendants = true) {
-                                    this[SemanticsProperties.ContentDescription] = listOf(app.title, app.description)
-                                        .filter { it.isNotBlank() }.distinct()
-                                    collectionItemInfo = CollectionItemInfo(rowIndex, 1, columnIndex, 1)
-                                }
-                                .padding(vertical = Spacing.sm),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(Spacing.sm),
-                        ) {
-                            Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLowest) {
-                                Box(Modifier.size(56.dp), contentAlignment = Alignment.Center) { DesktopIcon(app.icon, size = 32.dp) }
-                            }
-                            Text(app.title, style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center)
-                        }
+            applications.forEachIndexed { index, app ->
+                key(app.id) {
+                    val rowIndex = index / columns
+                    val columnIndex = index % columns
+                    val target = when (index) {
+                        0 -> Modifier.focusRequester(first)
+                        applications.lastIndex -> Modifier.focusRequester(last)
+                        else -> Modifier
                     }
-                    repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+                    Column(
+                        target.weight(1f).fillMaxRowHeight().clip(MaterialTheme.shapes.medium)
+                            .clickable(role = Role.Button, onClick = app.open)
+                            .semantics(mergeDescendants = true) {
+                                this[SemanticsProperties.ContentDescription] = listOf(app.title, app.description)
+                                    .filter { it.isNotBlank() }.distinct()
+                                collectionItemInfo = CollectionItemInfo(rowIndex, 1, columnIndex, 1)
+                            }
+                            .padding(vertical = Spacing.sm),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(Spacing.sm),
+                    ) {
+                        Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLowest) {
+                            Box(Modifier.size(56.dp), contentAlignment = Alignment.Center) { DesktopIcon(app.icon, size = 32.dp) }
+                        }
+                        Text(app.title, style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center)
+                    }
                 }
             }
+            repeat(rowCount * columns - applications.size) { Spacer(Modifier.weight(1f)) }
         }
     }
 }
