@@ -1,5 +1,20 @@
 # 内置应用无状态化实施记录
 
+## E0-81 · 04-T01、04-T02、07-T06 独立编辑器发布包
+
+Windows AMD64、.NET SDK 10.0.400，应用源码 f56d4bc36，测试代码 763e6eda8。使用 DevCli 的 `pack Applications/RelaxKonOS.App.<名称> --configuration Release --output <临时目录>/<应用ID>.roapp`，未指定 RID。在临时目录为各包计算小写 SHA-256 并写入同名 .sha256 旁文件，未使用生产签名。清除子进程 RK_TEST_ 等实机开关，逐包运行 `dotnet run -c Release --no-build --project Tests/Client/RelaxKonOS.WindowPreviews.Tests -- --official-roapp-only <包路径>`。测试宿主程序集 SHA-256 为 `E19E3FA973F40B5F4D850A563BC52758E155FFE0BF181108C72AAE028620E7D2`。
+
+| 包 | 字节数 | SHA-256 |
+| --- | ---: | --- |
+| relaxkonos.notepad | 7659552 | 884F647915DEB95402B55C109AE0077BC9DD1A881980DDE23344B92C5BE0635E |
+| relaxkonos.codeeditor | 7702686 | 98CFD3A7437365C5F2E80838CCF4A3CEADABEA018E67CCA6AFEFAB8486025BE6 |
+| relaxkonos.registry | 7738284 | 7DDF43E65FA3A19166A22A81D8A705EEE7EA3AD6CEAD6E51BE1810635AA0E2F4 |
+| relaxkonos.git | 8125826 | 004871D8D89EF71DFE236571A201A67A160E568F891A0BB8833A27C795A66977 |
+
+四个进程均退出 0，覆盖临时虚拟系统盘中的包完整性、安装、更新、失败安装、重建运行时及卸载。记事本和代码编辑器各从安装后的独立加载上下文打开文件，首次条件写携带 base 的摘要并保存 first。外部内容变更后第二次请求携带 first 的摘要，冲突后保留 draft 和外部内容。每包两次条件请求，普通写零次。
+
+另跑 Release 宿主 `--editor-capacity-only`，直接创建包入口类，44 行与[条件写基线](evidence/P1-04-E0-editor-conditional.csv)逐行一致，四种双窗口组合均发生预期冲突。以上文件传输均为内存 HTTP 替身。未验证独立包间跨进程并发、Git 嵌入保存、真实 Server、SSH、Linux 桌面或生产分发信任。
+
 ## E0-80 · 06-T01、06-T02、07-T13 卸载选择分层核对
 
 Windows E0，在提交 f5c928cb1 前执行[选择验证](RelaxKonOS.StatelessApplications.P1-07.md#33-示例命令)。Build-Launchers.ps1 -Check 通过。ServerCenter --uninstall-preview-only 通过 128 组组合及联动、非法输入、四模式源码摘要等检查。PowerShell 实际请求解析函数通过 64 组、引擎选择片段通过 32 组、非法请求通过 5 组。Git Bash 下 Python 四项测试全部通过（406.980 秒），包含临时 JSON 请求 64 组、系统引擎选择 32 组、非法请求 6 组及非法引擎参数 4 组。
