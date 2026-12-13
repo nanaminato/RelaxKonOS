@@ -118,6 +118,9 @@ internal static class Windows11DesktopChecks
             opener.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             host.UpdateLayout();
             Check(view.FindControl<Control>(focusName)!.IsFocused, openerName + " focuses its first action.");
+            host.KeyPress(Key.F6, RawInputModifiers.None, PhysicalKey.F6, null);
+            host.KeyRelease(Key.F6, RawInputModifiers.None, PhysicalKey.F6, null);
+            Check(view.FindControl<Control>(focusName)!.IsFocused, "F6 stays inside " + openerName + ".");
             host.KeyPress(Key.Escape, RawInputModifiers.Control, PhysicalKey.Escape, null);
             host.KeyRelease(Key.Escape, RawInputModifiers.Control, PhysicalKey.Escape, null);
             Check(view.FindControl<Control>(focusName)!.IsFocused, openerName + " leaves Ctrl+Escape to the system.");
@@ -1126,12 +1129,32 @@ internal static class Windows11DesktopChecks
         Check(tasks[^1].IsFocused && Equals(tasks[^1].CommandParameter, updatedTasks[^1]) &&
             Equals(ToolTip.GetTip(tasks[^1]), "Renamed group"),
             "The focused group keeps keyboard focus when its title and window count change.");
+        var cycleDesktop = view.FindControl<Grid>("DesktopArea")!;
+        var cycleStart = view.FindControl<Button>("StartButton")!;
+        var cycleTray = view.FindControl<Button>("QuickSettingsButton")!;
+        cycleDesktop.Focus();
+        Move(Key.F6, PhysicalKey.F6);
+        Check(cycleStart.IsFocused, "F6 reaches Start directly from the desktop.");
+        Move(Key.F6, PhysicalKey.F6);
+        Check(tasks[^1].IsFocused && strip.Offset.X > 0, "F6 reveals the active application group.");
+        Move(Key.F6, PhysicalKey.F6);
+        Check(cycleTray.IsFocused && !vm.IsQuickSettingsOpen, "F6 focuses the tray without opening it.");
+        Move(Key.F6, PhysicalKey.F6);
+        Check(cycleDesktop.IsKeyboardFocusWithin, "F6 wraps back to the desktop.");
+        Move(Key.F6, PhysicalKey.F6, RawInputModifiers.Shift);
+        Check(cycleTray.IsFocused, "Shift+F6 wraps back to the tray.");
+        Move(Key.F6, PhysicalKey.F6, RawInputModifiers.Shift);
+        Check(tasks[^1].IsFocused, "Shift+F6 returns to the active task.");
         PublishTasks(taskbarItems[..^1]);
         Check(tasks[^1].IsFocused, "Removing the focused last task moves focus to its previous neighbor.");
         PublishTasks(taskbarItems);
         Check(tasks[^2].IsFocused, "Restoring an application does not steal taskbar focus.");
         PublishTasks([]);
         Check(view.FindControl<Button>("StartButton")!.IsFocused, "An empty taskbar returns focus to Start.");
+        Move(Key.F6, PhysicalKey.F6);
+        Check(cycleTray.IsFocused, "F6 skips an empty application strip.");
+        Move(Key.F6, PhysicalKey.F6, RawInputModifiers.Shift);
+        Check(cycleStart.IsFocused, "Shift+F6 skips an empty application strip.");
         PublishTasks(taskbarItems);
         Check(view.FindControl<Button>("StartButton")!.IsFocused, "Taskbar publication does not steal focus from Start.");
         tasks[0].Focus();
@@ -1144,6 +1167,12 @@ internal static class Windows11DesktopChecks
             "Narrowing the taskbar keeps the focused application visible.");
         Move(Key.Right, PhysicalKey.ArrowRight);
         Check(view.FindControl<Button>("QuickSettingsButton")!.IsFocused, "Right reaches quick settings at 320 DIP.");
+        Move(Key.F6, PhysicalKey.F6, RawInputModifiers.Shift);
+        var narrowTask = tasks.Single(task => task.IsFocused);
+        var narrowX = narrowTask.TranslatePoint(default, strip)!.Value.X;
+        Check(narrowX >= -1 && narrowX + narrowTask.Bounds.Width <= strip.Viewport.Width + 1,
+            "Shift+F6 reveals the application group at 320 DIP.");
+        Move(Key.F6, PhysicalKey.F6);
         Move(Key.Left, PhysicalKey.ArrowLeft);
         Check(tasks[^1].IsFocused, "Left returns from quick settings to the last application.");
         Move(Key.Home, PhysicalKey.Home);
@@ -1377,6 +1406,13 @@ internal static class Windows11DesktopChecks
         manager.SetHostBounds(new RelaxKonOS.Core.Primitives.Rect(0, 0, 1000, 650));
         manager.SetFullScreenHostBounds(new RelaxKonOS.Core.Primitives.Rect(0, 0, 1000, 700));
         var owner = manager.Create(new RelaxKonOS.WindowManager.WindowCreateOptions(new RelaxKonOS.Core.Applications.AppId("test.external.owner"), "Owner", new TextBox { Text = "editable" }));
+        host.UpdateLayout();
+        var applicationField = (TextBox)owner.View.Content!;
+        var appKey = false;
+        applicationField.KeyDown += (_, e) => appKey |= e.Key == Key.F6;
+        applicationField.Focus();
+        Move(Key.F6, PhysicalKey.F6);
+        Check(appKey && applicationField.IsFocused, "The application keeps its F6 shortcut.");
         Check(quickButton.Focus(), "taskbar opener can receive keyboard focus.");
         var shellInput = new TextBox { Text = "shell dialog text", Margin = new Thickness(20) };
         RelaxKonOS.WindowManager.ModalDialog<bool>? shellModal = null;
@@ -1390,6 +1426,8 @@ internal static class Windows11DesktopChecks
         Check(shellHit is not null && (ReferenceEquals(shellHit, shellInput) || shellHit.GetVisualAncestors().Contains(shellInput)), "shell dialog is above the desktop blocker.");
         host.MouseDown(shellPoint, MouseButton.Left); host.MouseUp(shellPoint, MouseButton.Left);
         Check(shellInput.IsKeyboardFocusWithin, "shell dialog field keeps focus after a pointer click.");
+        Move(Key.F6, PhysicalKey.F6, RawInputModifiers.Shift);
+        Check(shellInput.IsKeyboardFocusWithin, "Shift+F6 cannot leave the shell dialog.");
         var nestedField = new TextBox();
         var nestedAction = new Button { Content = "Continue" };
         RelaxKonOS.WindowManager.ModalDialog<bool>? nestedSystem = null;

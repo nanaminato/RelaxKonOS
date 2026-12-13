@@ -156,6 +156,7 @@ public partial class Windows11ShellView : UserControl
         LauncherInteraction.KeepFocusVisible(DesktopShortcuts, DesktopScroller);
         LauncherInteraction.EnableHorizontalWheel(DesktopScroller, 102);
         LauncherInteraction.AttachButtonNavigation(TaskbarRow, arrowsOnly: true);
+        AddHandler(KeyDownEvent, CycleShellFocus, RoutingStrategies.Tunnel);
         LauncherInteraction.AttachTaskbarNavigation(TaskbarApplications, TaskbarApplicationScroller);
         LauncherInteraction.AttachTaskbarNavigation(StyleChoices, StyleScroller, vertical: true);
         void AlignTaskbar()
@@ -286,6 +287,40 @@ public partial class Windows11ShellView : UserControl
         vm.CloseFlyoutsCommand.Execute(null);
         _panelOpener?.Focus();
         _panelOpener = null;
+    }
+
+    private void CycleShellFocus(object? sender, KeyEventArgs e)
+    {
+        if (e.Handled || e.Key != Key.F6 || e.KeyModifiers is not (KeyModifiers.None or KeyModifiers.Shift) ||
+            DataContext is not Windows11ShellViewModel { IsStartOpen: false, IsQuickSettingsOpen: false }) return;
+
+        // The desktop also hosts application windows. Only shell controls own this shortcut.
+        var current = DesktopArea.IsFocused || DesktopShortcuts.IsKeyboardFocusWithin ? 0
+            : TaskbarActions.IsKeyboardFocusWithin ? 1
+            : TaskbarApplications.IsKeyboardFocusWithin ? 2
+            : SystemTray.IsKeyboardFocusWithin ? 3 : -1;
+        if (current < 0) return;
+
+        static Button? Preferred(Control group, Func<Button, bool> preferred) =>
+            group.GetVisualDescendants().OfType<Button>()
+                .Where(button => button.IsEffectivelyVisible && button.IsEffectivelyEnabled && button.Focusable)
+                .OrderByDescending(preferred).FirstOrDefault();
+
+        var step = e.KeyModifiers == KeyModifiers.Shift ? -1 : 1;
+        for (var i = 1; i < 4; i++)
+        {
+            Control? target = ((current + step * i + 4) % 4) switch
+            {
+                0 => (Control?)Preferred(DesktopShortcuts, b => b.DataContext is ShellDesktopEntry { IsSelected: true }) ?? DesktopArea,
+                1 => StartButton,
+                2 => Preferred(TaskbarApplications, b => b.DataContext is ShellTaskbarEntry { IsActive: true }),
+                _ => QuickSettingsButton
+            };
+            if (target is null || !target.Focus(NavigationMethod.Directional)) continue;
+            target.BringIntoView();
+            e.Handled = true;
+            return;
+        }
     }
 
     private void NavigateStart(object? sender, KeyEventArgs e)
