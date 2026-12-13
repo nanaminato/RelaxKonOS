@@ -1436,13 +1436,39 @@ internal static class Windows11DesktopChecks
             "the desktop context menu surface sits outside the window host.");
         var desktopMenusOpened = 0;
         desktopBackdrop.ContextMenu!.Opening += (_, _) => desktopMenusOpened++;
-        var probeContent = new TextBlock { Text = "content", Margin = new Thickness(24) };
+        var probeContent = new TextBlock { Text = "content", Margin = new Thickness(24), Focusable = true };
         var menuProbe = manager.Create(new RelaxKonOS.WindowManager.WindowCreateOptions(
             new RelaxKonOS.Core.Applications.AppId("test.window.menu"), "Window menu", probeContent));
         host.UpdateLayout(); Dispatcher.UIThread.RunJobs();
         var titleBar = menuProbe.View.GetVisualDescendants().OfType<Border>().Single(border => border.Name == "PART_TitleBar");
         var windowMenu = titleBar.ContextMenu;
         Check(windowMenu is not null, "the title bar offers the window menu.");
+        void CheckKeyboardMenu(string action)
+        {
+            host.UpdateLayout(); Dispatcher.UIThread.RunJobs();
+            Check(probeContent.Focus(), "The document accepts focus before opening the window menu.");
+            Move(Key.Space, PhysicalKey.Space, RawInputModifiers.Alt);
+            var currentMenu = menuProbe.IsFullScreen
+                ? (host.FocusManager?.GetFocusedElement() as MenuItem)?.FindAncestorOfType<ContextMenu>()
+                : windowMenu;
+            Check(currentMenu is { IsOpen: true } && currentMenu.Items.OfType<MenuItem>().Any(item =>
+                    item.IsFocused && item.IsEffectivelyVisible && Equals(item.Header, action)),
+                $"Alt+Space focuses {action} in {menuProbe.State}.");
+            Move(Key.Escape, PhysicalKey.Escape);
+            Check(!currentMenu!.IsOpen && probeContent.IsFocused, "Escape returns to the document after the window menu.");
+        }
+        var captions = RelaxKonOS.WindowManager.WindowCaptionLabels.Current;
+        CheckKeyboardMenu(captions.Maximize);
+        manager.ToggleMaximize(menuProbe);
+        CheckKeyboardMenu(captions.Restore);
+        manager.ToggleMaximize(menuProbe);
+        manager.EnterFullScreen(menuProbe);
+        CheckKeyboardMenu(captions.Restore);
+        Move(Key.Space, PhysicalKey.Space, RawInputModifiers.Alt);
+        Move(Key.Enter, PhysicalKey.Enter);
+        Check(!menuProbe.IsFullScreen && !menuProbe.IsMaximized && menuProbe.IsActive,
+            "Enter on Restore exits full screen and keeps the same window active.");
+        CheckKeyboardMenu(captions.Maximize);
         var contentPoint = menuProbe.View.TranslatePoint(new Point(400, 300), host)!.Value;
         host.MouseDown(contentPoint, MouseButton.Right); host.MouseUp(contentPoint, MouseButton.Right);
         host.UpdateLayout(); Dispatcher.UIThread.RunJobs();

@@ -454,6 +454,8 @@ Windows 11 示例桌面同进程补验（2026-12-13）：`--native-video` 在 80
 
 ### 动态窗口标题与布局保存
 
+Windows Release 无头测试 `--windows11-only` 验证首次及连续按 Alt+Space、普通与最大化和全屏三态的菜单焦点、Esc 返回原控件、Enter 还原全屏窗口，以及后续右键菜单。另通过 `--desktop-shell-switch-only` 和 `--host-titlebar-only`。
+
 应用标题栏的最小化、最大化或还原、关闭按钮使用当前辅助名称作为悬停提示。Windows Release 无头测试 `--fused-apps-only` 检查三种标题栏风格的提示绑定、最大化和还原往返，以及窗口打开时更新本地化标签。另通过宿主标题栏与 Windows 11 示例桌面回归。未实测系统读屏。
 
 Windows Release 无头测试 `--desktop-shell-switch-only` 在三套内置桌面中验证文档重命名后最小化、还原和最大化往返不会回退标题。拖动窗口边角保存尺寸时沿用创建窗口时的布局键。Windows 单屏原生 `--native-shell-close` 验证三套内置桌面和 Windows 11 示例桌面中，文档全屏往返及最小化后任务菜单关闭项的辅助名称包含新标题。未实测读屏播报。

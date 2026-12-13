@@ -148,6 +148,7 @@ public class RemoteWindow : TemplatedControl
     private Grid? _resizeLayer;
     private ContentPresenter? _contentHost;
     private ContextMenu? _windowMenu;
+    private ContextMenu? _fullScreenMenu;
 
     private readonly Dictionary<ResizeEdge, Border> _resizeBorders = new();
 
@@ -227,6 +228,7 @@ public class RemoteWindow : TemplatedControl
         {
             _keyReleaseRoot?.RemoveHandler(KeyUpEvent, OnHostKeyReleased);
             _keyReleaseRoot = null;
+            _fullScreenMenu?.Close();
             _pressedKeys.Clear();
         };
     }
@@ -331,7 +333,13 @@ public class RemoteWindow : TemplatedControl
     private ContextMenu CreateWindowMenu()
     {
         var menu = new ContextMenu();
-        menu.Opening += (_, _) => menu.ItemsSource = BuildWindowMenuItems();
+        // Alt+Space can transfer focus to a separate popup before Space is released.
+        menu.AddHandler(KeyUpEvent, OnHostKeyReleased, RoutingStrategies.Tunnel, handledEventsToo: true);
+        menu.Opening += (_, _) =>
+        {
+            menu.Placement = PlacementMode.Pointer;
+            menu.ItemsSource = BuildWindowMenuItems();
+        };
         return menu;
     }
 
@@ -347,20 +355,25 @@ public class RemoteWindow : TemplatedControl
 
         if (_titleDrag is { IsEffectivelyVisible: true } titleBar)
         {
-            OpenWindowMenuAt(titleBar, PlacementMode.BottomEdgeAlignedLeft);
+            OpenWindowMenuAt(_windowMenu, titleBar, PlacementMode.BottomEdgeAlignedLeft);
             return;
         }
 
-        if (_contentHost is { } content)
-            OpenWindowMenuAt(content, PlacementMode.TopEdgeAlignedLeft);
-        else
-            OpenWindowMenuAt(this, PlacementMode.BottomEdgeAlignedLeft);
+        // The caption menu is attached to the title bar and cannot be opened on a different control.
+        _fullScreenMenu ??= CreateWindowMenu();
+        OpenWindowMenuAt(_fullScreenMenu, (Control?)_contentHost ?? this, PlacementMode.TopEdgeAlignedLeft);
     }
 
-    private void OpenWindowMenuAt(Control anchor, PlacementMode placement)
+    private void OpenWindowMenuAt(ContextMenu menu, Control anchor, PlacementMode placement)
     {
-        _windowMenu!.Placement = placement;
-        _windowMenu.Open(anchor);
+        // Programmatic Open skips the context-request Opening event.
+        if (menu.IsOpen) return;
+        menu.ItemsSource = BuildWindowMenuItems();
+        menu.Placement = placement;
+        menu.Open(anchor);
+        // Leave focus on the menu itself when the only available command is Close.
+        menu.Items.OfType<MenuItem>().FirstOrDefault(item =>
+            item.IsVisible && item.IsEnabled && item.Command != ViewModel?.CloseCommand)?.Focus(NavigationMethod.Tab);
     }
 
     private object[] BuildWindowMenuItems()
@@ -368,17 +381,18 @@ public class RemoteWindow : TemplatedControl
         if (ViewModel is not { } window) return [];
 
         var labels = WindowCaptionLabels.Current;
+        var restore = window.IsMaximized || window.IsFullScreen;
         return
         [
             new MenuItem
             {
                 Header = labels.Restore, Command = window.ToggleMaximizeCommand,
-                IsVisible = window.IsMaximized, IsEnabled = window.CanMaximize,
+                IsVisible = restore, IsEnabled = window.IsFullScreen || window.CanMaximize,
             },
             new MenuItem
             {
                 Header = labels.Maximize, Command = window.ToggleMaximizeCommand,
-                IsVisible = !window.IsMaximized, IsEnabled = window.CanMaximize,
+                IsVisible = !restore, IsEnabled = window.CanMaximize,
             },
             new MenuItem { Header = labels.Minimize, Command = window.MinimizeCommand, IsEnabled = window.CanMinimize },
             new Separator(),
