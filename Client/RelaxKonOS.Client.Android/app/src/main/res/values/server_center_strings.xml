@@ -73,7 +73,6 @@
     <string name="server_center_add">Add host</string>
     <string name="server_center_add_and_verify">Add and verify SSH</string>
     <string name="server_center_add_host">Add host</string>
-    <string name="server_center_add_host_hint">Enter the SSH connection once. RelaxKonOS adds the host and verifies it in the same step.</string>
     <string name="server_center_close_form">Cancel</string>
     <string name="server_center_connect">Connect</string>
     <string name="server_center_connections_hint">SSH host records are managed separately from saved server logins.</string>
@@ -86,7 +85,6 @@
     <string name="server_center_empty">No managed hosts have been added on this device.</string>
     <string name="server_center_forget_password">Forget saved password</string>
     <string name="server_center_forget_password_message">Delete the SSH password saved on this device for %1$s? Host details, the pinned host key and the current connection all stay.</string>
-    <string name="server_center_host_key_changed">The SSH host key no longer matches the saved one. Review and accept it before continuing: %1$s</string>
     <string name="server_center_host_key_confirm_title">Confirm SSH host key</string>
     <string name="server_center_host_key_replace_confirm">Replace saved fingerprint</string>
     <string name="server_center_host_key_replace_message">This address may now point to another host. Verify the new fingerprint with the administrator before replacing the saved fingerprint.</string>
@@ -133,7 +131,7 @@
     <string name="server_center_status_ssh_verified">SSH verified</string>
     <string name="server_center_status_unhealthy_cached">Previously verified service problem</string>
     <string name="server_center_status_unverified">Not yet verified</string>
-    <string name="server_center_subtitle">Manage trusted SSH hosts and their files. SSH credentials are kept separate from your server login.</string>
+    <string name="server_center_subtitle">SSH credentials are stored separately from your server login.</string>
     <string name="server_center_switch_host">Switch host</string>
     <string name="server_center_switch_host_hint">Picking another host switches the workspace. A host with no saved password returns to Server centre to type it.</string>
     <string name="server_center_switch_host_title">Choose a host</string>

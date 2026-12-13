@@ -50,6 +50,34 @@ class SshHostSwitcherTest {
         rule.runOnIdle { assertTrue(cancelled) }
     }
 
+    @Test fun manageOpensDirectlyAndBackRestoresTheScrolledHostList() {
+        val hosts = (1..20).map { index ->
+            ServerHostTarget("host-$index", "Host $index", "review-$index.invalid", 22, "review", null, null, null, 0, 0)
+        }
+        val list = ServerCenterUiState(hosts = hosts)
+        val state = mutableStateOf(list)
+        rule.setContent { MaterialTheme {
+            ServerCenterContent(
+                state.value, {}, {}, {}, {}, {}, {},
+                onOpenHost = { error("Management must not connect") },
+                onManageHost = { id ->
+                    val host = hosts.single { it.hostId == id }
+                    state.value = list.copy(formMode = ServerCenterFormMode.Manage, selectedHostId = id,
+                        host = host.sshHost, user = host.sshUserName, name = host.displayName)
+                },
+                onAddAndVerify = {}, onVerifyAndOpen = {}, onLeaveManage = { state.value = list },
+                onRequestDelete = {}, onRequestForgetPassword = {}, onDismissMessage = {},
+                onClose = { error("Back must return to hosts") },
+            )
+        } }
+        val manage = rule.onAllNodesWithText(text(R.string.server_center_manage_host))[19]
+        manage.performScrollTo().assertIsDisplayed().performClick()
+        rule.onNodeWithText("review@review-20.invalid:22").assertIsDisplayed()
+        rule.onNodeWithText(text(R.string.server_center_managed_hosts)).assertDoesNotExist()
+        Espresso.pressBack()
+        rule.onAllNodesWithText(text(R.string.server_center_manage_host))[19].assertIsDisplayed()
+    }
+
     private fun keyReviewContract(changed: Boolean) {
         val observation = ServerCenterHostKeyObservation("review.invalid", 22, "ssh-ed25519", byteArrayOf(9, 8, 7))
         val previous = ServerHostKeyRecord("review.invalid", 22, "ssh-ed25519", "AQID",

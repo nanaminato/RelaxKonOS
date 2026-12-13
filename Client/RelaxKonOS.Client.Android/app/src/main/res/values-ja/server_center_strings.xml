@@ -73,7 +73,6 @@
     <string name="server_center_add">ホストを追加</string>
     <string name="server_center_add_and_verify">追加して SSH を検証</string>
     <string name="server_center_add_host">ホストを追加</string>
-    <string name="server_center_add_host_hint">SSH 接続情報を一度入力すると、RelaxKonOS が追加と検証を同じ手順で行います。</string>
     <string name="server_center_close_form">キャンセル</string>
     <string name="server_center_connect">接続</string>
     <string name="server_center_connections_hint">SSH ホストの記録は、保存済みサーバーログインとは別に管理されます。</string>
@@ -86,7 +85,6 @@
     <string name="server_center_empty">このデバイスには管理対象ホストがまだ追加されていません。</string>
     <string name="server_center_forget_password">保存済みパスワードを破棄</string>
     <string name="server_center_forget_password_message">%1$s のためにこの端末に保存した SSH パスワードを削除しますか？ホスト情報、固定済みホスト鍵、現在の接続はいずれも影響を受けません。</string>
-    <string name="server_center_host_key_changed">SSH ホストキーが保存済みのものと一致しません。確認して承認すると続行できます：%1$s</string>
     <string name="server_center_host_key_confirm_title">SSH ホストキーを確認</string>
     <string name="server_center_host_key_replace_confirm">保存済みの指紋を置き換える</string>
     <string name="server_center_host_key_replace_message">このアドレスは別のホストを指している可能性があります。保存済みの指紋を置き換える前に、新しい指紋を管理者に確認してください。</string>
@@ -133,7 +131,7 @@
     <string name="server_center_status_ssh_verified">SSH 検証済み</string>
     <string name="server_center_status_unhealthy_cached">前回の検証ではサービスに問題あり</string>
     <string name="server_center_status_unverified">未検証</string>
-    <string name="server_center_subtitle">信頼済み SSH ホストとそのファイルを管理します。SSH 資格情報はサーバーログインとは別に保管されます。</string>
+    <string name="server_center_subtitle">SSH 資格情報はサーバーのログイン情報とは別に保存されます。</string>
     <string name="server_center_switch_host">ホストを切り替え</string>
     <string name="server_center_switch_host_hint">別のホストを選ぶとワークスペースを切り替えます。パスワードを保存していないホストはサーバーセンターに戻って入力します。</string>
     <string name="server_center_switch_host_title">接続するホストを選択</string>

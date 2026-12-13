@@ -239,6 +239,7 @@ class ServerCenterViewModel(application: Application) : AndroidViewModel(applica
         copy(
             formMode = ServerCenterFormMode.Manage,
             selectedHostId = target.hostId,
+            verification = null,
             hasSessionPassword = coordinator.hasSessionPassword(target.hostId),
             password = "",
             host = target.sshHost,

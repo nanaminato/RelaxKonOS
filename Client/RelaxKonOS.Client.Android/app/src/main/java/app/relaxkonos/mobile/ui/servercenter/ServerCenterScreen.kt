@@ -72,7 +72,6 @@ fun ServerCenterScreen(onClose: () -> Unit) {
         viewModel.clearSession()
         onClose()
     }
-    androidx.activity.compose.BackHandler(onBack = close)
 
     ServerCenterContent(
         state = state,
@@ -131,7 +130,7 @@ internal fun SshHostKeyReviewDialog(verification: ServerCenterSshVerification?, 
 }
 
 @Composable
-private fun ServerCenterContent(
+internal fun ServerCenterContent(
     state: ServerCenterUiState,
     onHostChanged: (String) -> Unit,
     onPortChanged: (String) -> Unit,
@@ -149,14 +148,19 @@ private fun ServerCenterContent(
     onDismissMessage: () -> Unit,
     onClose: () -> Unit,
 ) {
+    val managing = state.formMode == ServerCenterFormMode.Manage
+    val listScroll = rememberScrollState()
+    val scroll = if (managing) rememberScrollState() else listScroll
+    val back = if (managing && !state.isVerifying && !state.quickManaging) onLeaveManage else onClose
+    androidx.activity.compose.BackHandler(onBack = back)
     Column(
-        Modifier.fillMaxSize().safeDrawingPadding().imePadding().verticalScroll(rememberScrollState()).padding(Spacing.lg),
+        Modifier.fillMaxSize().safeDrawingPadding().imePadding().verticalScroll(scroll).padding(Spacing.lg),
         verticalArrangement = Arrangement.spacedBy(Spacing.lg),
     ) {
         ScreenHeader(
             title = stringResource(R.string.server_center_title),
-            subtitle = stringResource(R.string.server_center_subtitle),
-            onBack = onClose,
+            subtitle = if (managing) null else stringResource(R.string.server_center_subtitle),
+            onBack = back,
         )
         state.message?.let { message ->
             ActionFeedback(
@@ -167,7 +171,7 @@ private fun ServerCenterContent(
                 reminders = appContainer().notices,
             )
         }
-        ManagedHosts(state, onOpenHost = onOpenHost, onManageHost = onManageHost)
+        if (!managing) ManagedHosts(state, onOpenHost = onOpenHost, onManageHost = onManageHost)
         if (state.quickManaging) {
             // 「静默复核」期间表单让位：此刻没有需要用户填的东西，只有一件正在发生的事。
             WaitingSpinner()
@@ -186,7 +190,6 @@ private fun ServerCenterContent(
                 onRequestForgetPassword = onRequestForgetPassword,
             )
         }
-        VerificationNotice(state.verification)
     }
 }
 
@@ -249,7 +252,6 @@ private fun HostForm(
         } else {
             stringResource(R.string.server_center_add_host)
         },
-        subtitle = if (managing) null else stringResource(R.string.server_center_add_host_hint),
         leading = DesktopIcons.credentials,
     ) {
         if (managing) {
@@ -346,6 +348,7 @@ private fun HostForm(
                 color = MaterialTheme.colorScheme.error,
             )
         }
+        VerificationNotice(state.verification)
         Row(
             horizontalArrangement = Arrangement.spacedBy(Spacing.md),
             verticalAlignment = Alignment.CenterVertically,
@@ -412,14 +415,7 @@ private fun VerificationNotice(verification: ServerCenterSshVerification?) = whe
         color = MaterialTheme.colorScheme.primary,
     )
 
-    is ServerCenterSshVerification.NeedsTrust -> Unit
-
-    // 对话框被关掉之后留下的结论。它必须说清「还能做什么」：密钥变更在 DHCP 地址漂移或重装/
-    // 克隆出来的主机上是常态，不是终点——再点一次这台主机就会重新弹出核对对话框。
-    is ServerCenterSshVerification.KeyChanged -> Text(
-        stringResource(R.string.server_center_host_key_changed, verification.observation.groupedFingerprint),
-        color = MaterialTheme.colorScheme.error,
-    )
+    is ServerCenterSshVerification.NeedsTrust, is ServerCenterSshVerification.KeyChanged -> Unit
 
     is ServerCenterSshVerification.Failed -> Text(
         stringResource(sshFailureMessage(verification.reason)),

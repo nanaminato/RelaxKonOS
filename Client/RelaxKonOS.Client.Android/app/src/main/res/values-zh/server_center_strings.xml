@@ -73,7 +73,6 @@
     <string name="server_center_add">添加主机</string>
     <string name="server_center_add_and_verify">添加并验证 SSH</string>
     <string name="server_center_add_host">添加主机</string>
-    <string name="server_center_add_host_hint">一次输入 SSH 连接信息；RelaxKonOS 会在添加主机时立即验证。</string>
     <string name="server_center_close_form">取消</string>
     <string name="server_center_connect">连接</string>
     <string name="server_center_connections_hint">SSH 主机记录与保存的服务器登录资料分开管理。</string>
@@ -86,7 +85,6 @@
     <string name="server_center_empty">此设备尚未添加服务器。</string>
     <string name="server_center_forget_password">忘记已保存密码</string>
     <string name="server_center_forget_password_message">要删除本机为 %1$s 保存的 SSH 密码吗？主机资料、已固定的主机密钥和当前连接都不受影响。</string>
-    <string name="server_center_host_key_changed">SSH 主机密钥与已保存的不一致，核对并接受后才能继续：%1$s</string>
     <string name="server_center_host_key_confirm_title">确认 SSH 主机密钥</string>
     <string name="server_center_host_key_replace_confirm">替换已保存的指纹</string>
     <string name="server_center_host_key_replace_message">此地址可能已指向另一台主机。请向管理员核对新指纹后再替换本机记录。</string>
@@ -133,7 +131,7 @@
     <string name="server_center_status_ssh_verified">SSH 已验证</string>
     <string name="server_center_status_unhealthy_cached">上次验证时服务异常</string>
     <string name="server_center_status_unverified">尚未验证</string>
-    <string name="server_center_subtitle">管理已信任的 SSH 主机及其文件。SSH 凭据与服务器登录凭据分开保存。</string>
+    <string name="server_center_subtitle">SSH 凭据与服务器登录凭据分开保存。</string>
     <string name="server_center_switch_host">切换主机</string>
     <string name="server_center_switch_host_hint">选另一台主机即切换工作区；未保存密码的主机会回到服务器中心输入密码。</string>
     <string name="server_center_switch_host_title">选择要连接的主机</string>
