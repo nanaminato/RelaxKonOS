@@ -22,12 +22,14 @@ namespace RelaxKonOS.Server.Hubs;
 public sealed class TerminalHub : Hub<ITerminalHubClient>
 {
     private const string SidKey = "sid";
+    private sealed record Attachment(string Id, long Generation);
 
     private readonly TerminalSessionManager _manager;
 
     private readonly IHostAccountPrivilegeService _privileges;
-    public TerminalHub(TerminalSessionManager manager, IHostAccountPrivilegeService privileges)
-    { _manager = manager; _privileges = privileges; }
+    private readonly IUserExecutionContextResolver _identities;
+    public TerminalHub(TerminalSessionManager manager, IHostAccountPrivilegeService privileges, IUserExecutionContextResolver identities)
+    { _manager = manager; _privileges = privileges; _identities = identities; }
 
     public Task<AttachTerminalResponse> StartAdministrator(StartTerminalRequest req, string? sessionId)
     {
@@ -74,9 +76,7 @@ public sealed class TerminalHub : Hub<ITerminalHubClient>
         }
 
         // 附加当前连接并回放缓冲快照（恢复历史输出）。失败则不留下半附加状态。
-        GetCurrentSession()?.Detach(Context.ConnectionId);
-        await session.AttachAsync(Context.ConnectionId, Context.Abort).ConfigureAwait(false);
-        Context.Items[SidKey] = session.SessionId;
+        await BindAsync(session);
 
         return new AttachTerminalResponse(session.SessionId, created);
     }
@@ -88,27 +88,29 @@ public sealed class TerminalHub : Hub<ITerminalHubClient>
             session.UserId != userId || session.HasExited)
             throw new HubException("terminal.session_not_found");
         if (session.IsAdministrator) RequireAdministrator();
-        GetCurrentSession()?.Detach(Context.ConnectionId);
-        await session.AttachAsync(Context.ConnectionId, Context.Abort).ConfigureAwait(false);
-        Context.Items[SidKey] = session.SessionId;
+        await BindAsync(session);
         return new AttachTerminalResponse(session.SessionId, false);
     }
 
     /// <summary>向当前会话的 PTY 写入用户输入字节。</summary>
     public Task Input(byte[] data)
     {
-        if (GetCurrentSession()?.IsAdministrator == true) RequireAdministrator();
-        if (GetCurrentSession() is { } session && data.Length > 0)
-            session.Write(data);
+        if (GetCurrentSession() is { } active && data.Length > 0)
+        {
+            if (active.Session.IsAdministrator) RequireAdministrator();
+            active.Session.Write(Context.ConnectionId, active.Generation, data);
+        }
         return Task.CompletedTask;
     }
 
     /// <summary>调整当前会话 PTY 的尺寸。</summary>
     public Task Resize(int columns, int rows, int widthPixels, int heightPixels)
     {
-        if (GetCurrentSession()?.IsAdministrator == true) RequireAdministrator();
-        if (GetCurrentSession() is { } session)
-            session.Resize(columns, rows, widthPixels, heightPixels);
+        if (GetCurrentSession() is { } active)
+        {
+            if (active.Session.IsAdministrator) RequireAdministrator();
+            active.Session.Resize(Context.ConnectionId, active.Generation, columns, rows, widthPixels, heightPixels);
+        }
         return Task.CompletedTask;
     }
 
@@ -126,8 +128,13 @@ public sealed class TerminalHub : Hub<ITerminalHubClient>
         if (!_manager.TryGet(sessionId, out var session) || session is null || session.UserId != userId)
             throw new HubException("terminal.session_not_found");
 
-        if (Context.Items.TryGetValue(SidKey, out var sid) && sid is string current && current == sessionId)
+        if (session.IsAdministrator) RequireAdministrator();
+        RequireExecutionOwner(session);
+        if (GetCurrentSession() is { } active && active.Session == session)
+        {
+            session.RequireAttachment(Context.ConnectionId, active.Generation);
             Context.Items.Remove(SidKey);
+        }
 
         await _manager.RemoveAsync(sessionId);
     }
@@ -139,29 +146,72 @@ public sealed class TerminalHub : Hub<ITerminalHubClient>
         var list = userId is null
             ? new List<TerminalSessionInfo>()
             : _manager.ListForUser(userId);
+        if (list.Count > 0)
+        {
+            var owner = ResolveOwner();
+            list.RemoveAll(item => !_manager.TryGet(item.SessionId, out var session)
+                || session?.Pty is not ITerminalExecutionOwner backend || backend.ExecutionOwner != owner);
+        }
+        if (list.Any(item => item.IsAdministrator) && !CanAdminister())
+            list.RemoveAll(item => item.IsAdministrator);
         return Task.FromResult(list);
     }
 
     /// <summary>连接断开：仅 detach，保留 PTY 供再次登录恢复。</summary>
     public override Task OnDisconnectedAsync(Exception? exception)
     {
-        if (GetCurrentSession() is { } session)
-            session.Detach(Context.ConnectionId);
+        DetachCurrent();
         return base.OnDisconnectedAsync(exception);
     }
 
-    private TerminalSession? GetCurrentSession()
+    private UserExecutionContext ResolveOwner()
     {
-        if (Context.Items.TryGetValue(SidKey, out var sid) && sid is string id
-            && _manager.TryGet(id, out var s))
-            return s;
+        try { return _identities.Resolve(Context.User ?? throw new HubException("terminal.session_not_found")); }
+        catch (UserExecutionException) { throw new HubException("terminal.session_not_found"); }
+    }
+
+    private void RequireExecutionOwner(TerminalSession session)
+    {
+        if (session.Pty is not ITerminalExecutionOwner backend || backend.ExecutionOwner != ResolveOwner())
+            throw new HubException("terminal.session_not_found");
+    }
+
+    private async Task BindAsync(TerminalSession session)
+    {
+        RequireExecutionOwner(session);
+        DetachCurrent();
+        var generation = await session.AttachAsync(Context.ConnectionId, Context.Abort).ConfigureAwait(false);
+        if (Context.ConnectionAborted.IsCancellationRequested)
+        {
+            session.Detach(Context.ConnectionId, generation);
+            throw new HubException("terminal.session_not_attached");
+        }
+        Context.Items[SidKey] = new Attachment(session.SessionId, generation);
+    }
+
+    private void DetachCurrent()
+    {
+        if (GetCurrentSession() is { } active)
+            active.Session.Detach(Context.ConnectionId, active.Generation);
+        Context.Items.Remove(SidKey);
+    }
+
+    private (TerminalSession Session, long Generation)? GetCurrentSession()
+    {
+        if (Context.Items.TryGetValue(SidKey, out var sid) && sid is Attachment binding
+            && _manager.TryGet(binding.Id, out var session) && session is not null && session.UserId == Context.UserIdentifier)
+            return (session, binding.Generation);
         return null;
     }
 
+    private bool CanAdminister() => OperatingSystem.IsWindows() && Context.User is not null
+        && _privileges.Classify(Context.User) == HostAccountPrivilege.HostAdministrator;
+
     private void RequireAdministrator()
     {
-        if (!OperatingSystem.IsWindows() || Context.User is null
-            || _privileges.Classify(Context.User) != HostAccountPrivilege.HostAdministrator)
-            throw new HubException("terminal.administrator_required: Sign in with the Windows administrator account and its system password.");
+        if (CanAdminister()) return;
+        if (GetCurrentSession() is { Session.IsAdministrator: true } active)
+            active.Session.Detach(Context.ConnectionId, active.Generation);
+        throw new HubException("terminal.administrator_required: Sign in with the Windows administrator account and its system password.");
     }
 }

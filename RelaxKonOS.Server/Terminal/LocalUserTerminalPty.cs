@@ -8,6 +8,11 @@ using RoyalTerminal.Terminal;
 
 namespace RelaxKonOS.Server.Terminal;
 
+public interface ITerminalExecutionOwner
+{
+    UserExecutionContext ExecutionOwner { get; }
+}
+
 public interface IWorkspaceTerminalPty
 {
     TerminalEnvironmentOverrides? WorkspaceEnvironment { get; set; }
@@ -15,7 +20,7 @@ public interface IWorkspaceTerminalPty
 }
 
 /// <summary>Local identity backend, with a freshly constructed target-user environment at each spawn.</summary>
-public sealed class LocalUserTerminalPty : IPty, IWorkspaceTerminalPty, IDisposable, ITerminalPtyLifetime
+public sealed class LocalUserTerminalPty : IPty, ITerminalExecutionOwner, IWorkspaceTerminalPty, IDisposable, ITerminalPtyLifetime
 {
     private readonly IPty _inner;
     private readonly UserExecutionContext _context;
@@ -32,6 +37,7 @@ public sealed class LocalUserTerminalPty : IPty, IWorkspaceTerminalPty, IDisposa
     private void OnInnerExited(int code)
     { _exited.TrySetResult(code); if (Interlocked.Exchange(ref _exitSignaled, 1) == 0) ProcessExited?.Invoke(code); }
     public TerminalEnvironmentOverrides? WorkspaceEnvironment { get; set; }
+    public UserExecutionContext ExecutionOwner => _context;
     public string DefaultWorkingDirectory => _context.Identity.HomeDirectory;
     public bool IsRunning => _inner.IsRunning;
     public int ChildPid => _inner.ChildPid;

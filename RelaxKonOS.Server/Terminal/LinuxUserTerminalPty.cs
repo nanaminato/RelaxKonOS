@@ -11,7 +11,7 @@ using RoyalTerminal.Terminal;
 namespace RelaxKonOS.Server.Terminal;
 
 /// <summary>Bridges the dedicated Helper-owned user shell PTY to the existing Terminal session.</summary>
-public sealed class LinuxUserTerminalPty(UserExecutionContext context, PrivilegedHelperOptions options) : IPty, IWorkspaceTerminalPty, IDisposable, ITerminalPtyLifetime
+public sealed class LinuxUserTerminalPty(UserExecutionContext context, PrivilegedHelperOptions options) : IPty, ITerminalExecutionOwner, IWorkspaceTerminalPty, IDisposable, ITerminalPtyLifetime
 {
     public RelaxKonOS.Protocol.Settings.TerminalEnvironmentOverrides? WorkspaceEnvironment { get; set; }
     private bool _localWorker;
@@ -26,6 +26,7 @@ public sealed class LinuxUserTerminalPty(UserExecutionContext context, Privilege
     private bool _terminalExitConfirmed;
     private int _terminalExitCode = -1;
     /// <summary>Default directory for a terminal whose authenticated identity owns this PTY.</summary>
+    public UserExecutionContext ExecutionOwner => context;
     public string DefaultWorkingDirectory => context.Identity.HomeDirectory;
     public bool IsRunning { get; private set; }
     public int ChildPid { get; set; }

@@ -184,7 +184,7 @@ internal static class TerminalTreeChecks
                     }
                     Check(handles.All(process => !process.HasExited) && coordinator.HasBackgroundWork(RelaxKonOS.Server.Startup.ServerModules.TerminalId),
                         $"{(natural ? "root-first" : "close")}: real root, child and detached grandchild are alive under a real resident lease");
-                    session.Detach("not-attached");
+                    session.Detach("not-attached", 0);
                     Check(handles.All(process => !process.HasExited) && !session.Completion.IsCompleted,
                         "Detach leaves the actual terminal tree and its responsibility alive");
                     if (natural) await File.WriteAllTextAsync(Path.Combine(directory, "release"), "exit");

@@ -25,7 +25,8 @@ internal static class TerminalResidencyChecks
         {
             var first = await f.CreateAsync(); var session = first.Session; var pty = f.Factory.Last!;
             Check(first.Created && f.Active == 1 && pty.Starts == 1, "Actual manager starts one PTY under a real continuous work lease");
-            await session.AttachAsync("first", () => { }); session.Detach("first");
+            var initial = await session.AttachAsync("first", () => { });
+            session.Detach("first", initial);
             var restored = await f.CreateAsync(session.SessionId);
             Check(!restored.Created && ReferenceEquals(restored.Session, session) && f.Active == 1 && pty.Stops == 0, "Detach and reconnect preserve the same protected PTY instead of terminating it");
             pty.Emit([1, 2, 3]);
@@ -33,6 +34,31 @@ internal static class TerminalResidencyChecks
             Check(f.Client.Payloads.Single().SequenceEqual(new byte[] { 1, 2, 3 }), "Reconnect replays detached output through the tracked sender");
             await f.Manager.RemoveAsync(session.SessionId);
             Check(f.Active == 0 && pty.Stops == 1 && pty.Subscribers == 0 && !f.Manager.TryGet(session.SessionId, out _), "Confirmed close drains sends, unsubscribes and removes its owner before releasing protection");
+        }
+        await using (var f = new Fixture())
+        {
+            var session = (await f.CreateAsync()).Session; var pty = f.Factory.Last!;
+            var old = await session.AttachAsync("original", () => { });
+            var waiting = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            f.Client.Block = waiting;
+            pty.Emit([1]);
+            await UntilAsync(() => f.Client.Sends == 1);
+            pty.Emit([2]);
+            var replacement = session.AttachAsync("replacement", () => { }).AsTask();
+            waiting.SetResult();
+            var current = await replacement.WaitAsync(TimeSpan.FromSeconds(5));
+            session.Detach("original", old);
+            try { session.Write("original", old, [3]); throw new Exception("Stale input reached PTY"); }
+            catch (HubException error) when (error.Message == "terminal.session_not_attached") { }
+            try { session.Resize("original", old, 90, 30, 0, 0); throw new Exception("Stale resize reached PTY"); }
+            catch (HubException error) when (error.Message == "terminal.session_not_attached") { }
+            session.Write("replacement", current, [4]);
+            session.Resize("replacement", current, 80, 24, 0, 0);
+            Check(pty.Writes == 1 && pty.Resizes == 1 && session.IsAttached,
+                "Only the replacement attachment controls the PTY after a late disconnect");
+            Check(f.Client.Sends == 2 && f.Client.Payloads.Last().SequenceEqual(new byte[] { 1, 2 }),
+                "Queued frames of the previous attachment are discarded and replayed once to its replacement");
+            await f.Manager.RemoveAsync(session.SessionId);
         }
         await using (var f = new Fixture())
         {
@@ -130,10 +156,11 @@ internal static class TerminalResidencyChecks
         internal void Emit(byte[] data) => _data?.Invoke(data, data.Length);
         public void Start(string? shell, int columns, int rows, string? directory, Dictionary<string, string>? environment, IReadOnlyList<string>? arguments)
         { Starts++; if (FailStart) throw new IOException("test start"); IsRunning = true; }
-        public void Write(byte[] data, int offset, int count) { }
+        internal int Writes, Resizes;
+        public void Write(byte[] data, int offset, int count) => Writes++;
         public void Write(string text) { }
         public void Resize(int columns, int rows) { }
-        public void Resize(int columns, int rows, int width, int height) { }
+        public void Resize(int columns, int rows, int width, int height) => Resizes++;
         public void Stop() { IsRunning = false; }
         public void Dispose() => Stop();
         public async Task StopAsync() { Stops++; if (StopFailure is { } error) throw error; if (StopGate is { } gate) await gate.Task; Stop(); _exit?.Invoke(0); }

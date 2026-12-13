@@ -1,5 +1,9 @@
 # 内置应用无状态化实施记录
 
+## E0-18 · P1-04 A07 终端服务端
+
+Windows E0 的 Server.Tests --terminal-lifecycle-only 通过 17 项驻留检查、Hub 契约、登录过期和管理员权限检查。模拟在途输出受阻，替换连接后丢弃旧队列，旧输入、缩放与迟到断开不能影响新连接。模拟系统执行身份变化后拒绝重新附加与列举。退出登录中止本次连接，其他登录不受影响。WindowPreviews --terminal-disconnect-only、--terminal-tabs-only 通过。未验证真实 Linux Helper 或远程重启。
+
 ## E0-17 · P1-04 A08 端口转发归属
 
 Windows E0 运行 WindowPreviews --forward-submission-only。保留三语界面和提交回归，新增隔离子进程检查。初次撤权检查因界面计时器未触发超时，改为独立计时器投递权限复核后通过。独立进程句柄确认管理窗口关闭后原进程继续、换用户终止、启动中换服务取消、撤权终止、替换失败保留原转发、重复停止不影响其他进程。退出时即使不再处理界面回调，已注册和启动中的进程均停止。

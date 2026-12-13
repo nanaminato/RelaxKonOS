@@ -1,5 +1,7 @@
 # RelaxKonOS Terminal 模块设计
 
+每次附加拥有独立代次。替换连接后，旧连接的输入和缩放被拒绝，尚未发送的旧帧不再投递，原 PTY 环形历史供新连接回放。已经交给传输层的数据仍须由客户端过滤。重新附加、列举及关闭均核验用户与启动时的系统执行身份，管理员会话还需要当前管理员资格。退出登录中止该登录的连接，断开本身不结束 PTY。
+
 标准 Server 发行默认启用 Terminal。精简发行可将本地 PTY 工厂移至独立签名 `.rkmodule`，并默认禁用 Terminal。安装和启用后，通过 Core 重启加载该版本。Core 负责 Hub 授权和会话驻留，Core 与 Helper 的发行物提供 PTY 原语和用户执行 worker。桌面端启动和自动恢复要求 Server 公布 `server.terminal`。参见[模块包格式](../architecture/RelaxKonOS.ServerModulePackage.Format.md)。
 
 2026-11-04 Terminal-T1 实现：Terminal 以 resident 工作 owner 接入同一模块协调器，保持 KeepLoaded/不可释放。每个服务端会话从创建到 PTY 清理与输出发送实际完成持续持有工作租约，Hub 断连只 detach，继续保留 PTY 和 1 MiB 恢复环形缓冲。新建/关闭直接采用 `GetOrCreateAsync` / `RemoveAsync` 当前接口，没有同步兼容入口；Host Stop 关闭新建准入并等待真实清理，等待预算取消不把在途工作清零。

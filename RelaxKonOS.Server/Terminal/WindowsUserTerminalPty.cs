@@ -10,7 +10,7 @@ namespace RelaxKonOS.Server.Terminal;
 
 /// <summary>Persistent connection to a Helper-owned ConPTY running as the authenticated OS user.</summary>
 public sealed class WindowsUserTerminalPty(UserExecutionContext context,
-    WindowsNamedPipeUserExecutionTransport transport) : IPty, IWorkspaceTerminalPty, IDisposable, ITerminalPtyLifetime
+    WindowsNamedPipeUserExecutionTransport transport) : IPty, ITerminalExecutionOwner, IWorkspaceTerminalPty, IDisposable, ITerminalPtyLifetime
 {
     public RelaxKonOS.Protocol.Settings.TerminalEnvironmentOverrides? WorkspaceEnvironment { get; set; }
     private readonly object _writeLock = new();
@@ -19,6 +19,7 @@ public sealed class WindowsUserTerminalPty(UserExecutionContext context,
     private Task _reader = Task.CompletedTask;
     private Task? _stop;
     private bool _startupUnknown;
+    public UserExecutionContext ExecutionOwner => context;
     public string DefaultWorkingDirectory => context.Identity.HomeDirectory;
     public bool IsAdministrator { get; set; }
     public bool IsRunning { get; private set; }
