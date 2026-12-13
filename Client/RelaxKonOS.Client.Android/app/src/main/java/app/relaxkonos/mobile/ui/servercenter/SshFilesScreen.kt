@@ -31,6 +31,7 @@ import androidx.compose.foundation.lazy.items
 import app.relaxkonos.mobile.ui.common.rememberFileListState
 import app.relaxkonos.mobile.ui.common.FileSearchField
 import app.relaxkonos.mobile.ui.common.FileSearchFocus
+import app.relaxkonos.mobile.ui.common.NoFileMatches
 import app.relaxkonos.mobile.ui.common.searchShortcuts
 import androidx.compose.ui.input.key.*
 import androidx.compose.foundation.layout.Spacer
@@ -369,7 +370,7 @@ private fun SshFilesContent(hostId: String, modifier: Modifier) {
         }
     }) { listModifier ->
         LazyColumn(listModifier, state = fileListState, verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-            if (visibleEntries.isEmpty()) item { SshEmptyFileList(state) }
+            if (visibleEntries.isEmpty()) item { SshEmptyFileList(state) { search.clear(model::search) } }
             items(visibleEntries, key = { it.path }) { entry ->
                 ListRow(
                     title = entry.name,
@@ -540,9 +541,10 @@ internal fun SshFileActivity(state: SshFilesUiState, onCancel: () -> Unit) {
 }
 
 @Composable
-internal fun SshEmptyFileList(state: SshFilesUiState) {
+internal fun SshEmptyFileList(state: SshFilesUiState, onClear: () -> Unit) {
     if (!state.connected || state.busy || state.showingCachedFiles || state.problem != null || state.unknown) return
-    EmptyState(stringResource(if (state.entries.isEmpty()) R.string.files_empty else R.string.files_search_empty))
+    if (state.entries.isEmpty()) EmptyState(stringResource(R.string.files_empty))
+    else if (!state.search.isNullOrBlank()) NoFileMatches(onClear)
 }
 
 @Composable

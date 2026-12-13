@@ -12,6 +12,7 @@ import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.test.ExperimentalTestApi
 import app.relaxkonos.mobile.ui.common.FileSearchFocus
+import app.relaxkonos.mobile.ui.common.NoFileMatches
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.requiredSize
@@ -213,6 +214,8 @@ class FilesNavigationTest {
         Espresso.closeSoftKeyboard()
         rule.waitForIdle()
         Espresso.pressBack()
+        // Back is dispatched by the activity outside the Compose test clock.
+        rule.waitUntil(timeoutMillis = 5_000) { !editing.value }
         rule.onNode(hasSetTextAction()).assertDoesNotExist()
         edit()
         rule.onNodeWithText(context.getString(R.string.ssh_files_go)).performClick()
@@ -352,11 +355,13 @@ class FilesNavigationTest {
         val query = mutableStateOf("")
         val path = mutableStateOf("/home")
         val host = mutableStateOf("first")
+        val search = FileSearchFocus()
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         rule.setContent {
             RelaxKonOSTheme(ColorMode.Light, false) {
                 Column(Modifier.width(300.dp)) {
-                    FileSearchField(query.value, { query.value = it }, "Files", focusOnOpen = true)
+                    FileSearchField(query.value, { query.value = it }, "Files", focusOnOpen = true, search = search)
+                    if (query.value == "missing") NoFileMatches(onClear = { search.clear { query.value = it } })
                     LazyColumn(Modifier.height(120.dp).testTag("entries"),
                         state = rememberFileListState(path.value, query.value, host.value)) {
                         items(80, key = { it }) { Text("file-$it", Modifier.height(48.dp)) }
@@ -375,6 +380,11 @@ class FilesNavigationTest {
         rule.onNodeWithContentDescription(context.getString(R.string.catalog_clear_search)).performClick()
         field.assertIsFocused()
         rule.runOnIdle { assertEquals("", query.value) }
+        rule.onNodeWithText("file-40").assertIsDisplayed()
+        field.performTextInput("missing")
+        field.performImeAction()
+        rule.onNodeWithText(context.getString(R.string.catalog_clear_search)).performClick()
+        field.assertIsFocused()
         rule.onNodeWithText("file-40").assertIsDisplayed()
         rule.runOnIdle { host.value = "second" }
         rule.onNodeWithText("file-0").assertIsDisplayed()

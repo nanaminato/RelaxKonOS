@@ -736,18 +736,25 @@ class SshFilesControllerTest {
     @Test fun emptyFolderAndNoMatchesRequireAConfirmedListing() {
         val folder = SshFilesUiState(connected = true)
         val state = androidx.compose.runtime.mutableStateOf(folder)
-        rule.setContent { MaterialTheme { SshEmptyFileList(state.value) } }
+        rule.setContent { MaterialTheme {
+            SshEmptyFileList(state.value) { state.value = state.value.copy(search = "") }
+        } }
+        val clear = rule.activity.getString(R.string.catalog_clear_search)
+        rule.onNodeWithText(clear).assertDoesNotExist()
         val empty = rule.activity.getString(R.string.files_empty)
         val missing = rule.activity.getString(R.string.files_search_empty)
         rule.onNodeWithText(empty).assertIsDisplayed()
         val filtered = folder.copy(search = "missing", entries = listOf(SshFileEntry("/a", "a", false, false, 1)))
         rule.runOnIdle { state.value = filtered }
         rule.onNodeWithText(missing).assertIsDisplayed()
+        rule.onNodeWithText(clear).performClick()
+        rule.runOnIdle { assertEquals("", state.value.search) }
         for (pending in listOf(folder.copy(connected = false), folder.copy(busy = true),
             filtered.copy(showingCachedFiles = true), filtered.copy(problem = "offline"), folder.copy(unknown = true))) {
             rule.runOnIdle { state.value = pending }
             rule.onNodeWithText(empty).assertDoesNotExist()
             rule.onNodeWithText(missing).assertDoesNotExist()
+            rule.onNodeWithText(clear).assertDoesNotExist()
         }
     }
 

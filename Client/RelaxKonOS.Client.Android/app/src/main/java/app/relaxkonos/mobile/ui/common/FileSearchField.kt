@@ -3,7 +3,10 @@ package app.relaxkonos.mobile.ui.common
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.ui.res.stringResource
+import app.relaxkonos.mobile.R
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -31,15 +34,24 @@ internal class FileSearchFocus {
     val field = FocusRequester()
     var draft by mutableStateOf(TextFieldValue())
 
+    fun clear(onQuery: (String) -> Unit) {
+        draft = TextFieldValue()
+        onQuery("")
+        field.requestFocus()
+    }
+
     fun shortcuts(modifier: Modifier, query: String, onQuery: (String) -> Unit) =
         modifier.searchShortcuts(query, focus = {
             field.requestFocus()
             draft = TextFieldValue(query, TextRange(0, query.length))
-        }, clear = {
-            onQuery("")
-            draft = TextFieldValue()
-            field.requestFocus()
-        })
+        }, clear = { clear(onQuery) })
+}
+
+@Composable
+internal fun NoFileMatches(onClear: () -> Unit, modifier: Modifier = Modifier) {
+    EmptyState(stringResource(R.string.files_search_empty), modifier, action = {
+        Button(onClick = onClear) { Text(stringResource(R.string.catalog_clear_search)) }
+    })
 }
 
 @Composable
@@ -65,9 +77,6 @@ internal fun FileSearchField(
         enabled = enabled, singleLine = true, label = { Text(label) },
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
         keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
-        trailingIcon = searchClearIcon(query, enabled) {
-            onQuery("")
-            field.requestFocus()
-        },
+        trailingIcon = searchClearIcon(query, enabled) { search.clear(onQuery) },
     )
 }

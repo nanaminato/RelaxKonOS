@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import app.relaxkonos.mobile.ui.common.FileSearchFocus
+import app.relaxkonos.mobile.ui.common.NoFileMatches
 import app.relaxkonos.mobile.ui.common.FileBrowserLayout
 import app.relaxkonos.mobile.ui.common.rememberFileListState
 import androidx.compose.foundation.lazy.LazyColumn
@@ -221,12 +222,19 @@ fun FilesScreen(
             Text(stringResource(R.string.files_listing_stale), color = MaterialTheme.colorScheme.error)
         }
     }) { listModifier ->
-        if (listing == null || visible.isEmpty()) {
+        if (visible.isEmpty() && !viewModel.loading && !viewModel.directoryReadFailed &&
+            !viewModel.showingCachedFiles && viewModel.query.isNotBlank() &&
+            listing?.entries?.any { viewModel.showHidden || !it.isHidden } == true
+        ) {
+            NoFileMatches(
+                onClear = { search.clear { viewModel.query = it } },
+                modifier = listModifier.verticalScroll(rememberScrollState()),
+            )
+        } else if (listing == null || visible.isEmpty()) {
             EmptyState(
                 text = stringResource(when {
-                    viewModel.loading -> R.string.common_loading
+                    viewModel.loading || viewModel.showingCachedFiles -> R.string.common_loading
                     viewModel.directoryReadFailed || listing == null -> R.string.files_read_failed
-                    viewModel.query.isNotBlank() -> R.string.files_search_empty
                     else -> R.string.files_empty
                 }),
                 icon = DesktopIcons.notice,
