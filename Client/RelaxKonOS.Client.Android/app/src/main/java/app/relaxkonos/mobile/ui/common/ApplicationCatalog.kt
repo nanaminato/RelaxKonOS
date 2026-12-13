@@ -8,6 +8,7 @@ import androidx.compose.ui.input.key.*
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.TextRange
@@ -103,6 +104,13 @@ internal fun ApplicationCatalog(applications: List<CatalogApplication>, modifier
             field.requestFocus()
             if (short) scope.launch { directory.scrollTo(0) }
         }
+        var focusedId by remember { mutableStateOf<String?>(null) }
+        if (focusedId != null && matches.none { it.id == focusedId }) {
+            SideEffect {
+                focusedId = null
+                focusSearch()
+            }
+        }
         val keys = Modifier.searchShortcuts(query, ::focusSearch, ::clearSearch)
         Column(
             if (short) keys.verticalScroll(scroll) else keys,
@@ -129,7 +137,9 @@ internal fun ApplicationCatalog(applications: List<CatalogApplication>, modifier
             if (matches.isEmpty()) {
                 EmptyState(stringResource(R.string.manage_search_empty), body, icon = DesktopIcons.search)
             } else {
-                ApplicationTiles(matches, body, firstResult = results)
+                ApplicationTiles(matches, body, firstResult = results) { id, focused ->
+                    if (focused) focusedId = id else if (focusedId == id) focusedId = null
+                }
             }
         }
     }
@@ -142,6 +152,7 @@ internal fun ApplicationTiles(
     applications: List<CatalogApplication>,
     modifier: Modifier = Modifier,
     firstResult: FocusRequester? = null,
+    onTileFocus: ((String, Boolean) -> Unit)? = null,
 ) {
     val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
     BoxWithConstraints(modifier.fillMaxWidth()) {
@@ -175,6 +186,7 @@ internal fun ApplicationTiles(
                     }
                     Column(
                         target.weight(1f).fillMaxRowHeight().clip(MaterialTheme.shapes.medium)
+                            .onFocusChanged { onTileFocus?.invoke(app.id, it.isFocused) }
                             .clickable(role = Role.Button, onClick = app.open)
                             .semantics(mergeDescendants = true) {
                                 this[SemanticsProperties.ContentDescription] = listOf(app.title, app.description)

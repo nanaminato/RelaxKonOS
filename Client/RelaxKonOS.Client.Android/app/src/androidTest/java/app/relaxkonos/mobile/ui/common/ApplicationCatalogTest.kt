@@ -39,6 +39,32 @@ class ApplicationCatalogTest {
     @get:Rule val rule = createComposeRule()
 
     @OptIn(ExperimentalTestApi::class)
+    @Test fun losingFocusedResultReturnsToSearchWithoutOpeningItsReplacement() {
+        lateinit var inputMode: InputModeManager
+        var apps by mutableStateOf((1..3).map {
+            CatalogApplication("$it", "Tool $it", "", DesktopIcons.navFiles) { error("Unexpected launch") }
+        })
+        rule.setContent {
+            inputMode = LocalInputModeManager.current
+            RelaxKonOSTheme(ColorMode.Light, false) {
+                ApplicationCatalog(apps, Modifier.requiredSize(260.dp, 320.dp))
+            }
+        }
+        val field = rule.onNode(hasSetTextAction())
+        field.performTextInput("tool")
+        rule.runOnIdle { inputMode.requestInputMode(InputMode.Keyboard) }
+        field.performKeyInput { pressKey(Key.DirectionDown) }
+        rule.onNodeWithText("Tool 1").assertIsFocused()
+        rule.runOnIdle { apps = apps.drop(1) }
+        field.assertIsFocused().assertTextContains("tool")
+        field.performKeyInput { pressKey(Key.DirectionDown) }
+        rule.onNodeWithText("Tool 2").assertIsFocused()
+        rule.runOnIdle { apps = apps.map { it.copy(title = "Other") } }
+        field.assertIsFocused().performTextInput("other")
+        field.assertTextContains("other")
+    }
+
+    @OptIn(ExperimentalTestApi::class)
     @Test fun focusedApplicationFollowsReorderingAndResizeWithCurrentAction() {
         lateinit var inputMode: InputModeManager
         var opened = ""
