@@ -72,12 +72,14 @@ fun componentVerdict(read: ComponentRead): ComponentDependencyVerdict {
 fun dependencyVerdict(reads: List<ComponentRead>): ComponentDependencyVerdict {
     if (reads.isEmpty()) return ComponentDependencyVerdict.Ready
     val verdicts = reads.map(::componentVerdict)
-    if (verdicts.any { it == ComponentDependencyVerdict.Ready }) return ComponentDependencyVerdict.Ready
-    for (kind in listOf(ComponentDependencyVerdict.Recovery, ComponentDependencyVerdict.Busy,
-        ComponentDependencyVerdict.Missing, ComponentDependencyVerdict.Unknown)) {
-        if (verdicts.any { it == kind }) return kind
-    }
-    return ComponentDependencyVerdict.Ready
+    // An unsupported provider does not block entry on its own or establish a usable sibling.
+    if (reads.all { it.view?.unsupported == true && it.view.operationStatus == "none" } ||
+        reads.indices.any { verdicts[it] == ComponentDependencyVerdict.Ready && reads[it].view?.unsupported == false }
+    ) return ComponentDependencyVerdict.Ready
+    if (ComponentDependencyVerdict.Recovery in verdicts) return ComponentDependencyVerdict.Recovery
+    if (ComponentDependencyVerdict.Busy in verdicts) return ComponentDependencyVerdict.Busy
+    return if (verdicts.all { it == ComponentDependencyVerdict.Missing }) ComponentDependencyVerdict.Missing
+    else ComponentDependencyVerdict.Unknown
 }
 
 /** A blocked entry; [rows] keeps the host answer so the prompt can name the decisive component. */

@@ -96,6 +96,19 @@ internal static class ApplicationAvailabilityChecks
             new("frpc", ComponentAvailabilityKind.NotRequired), new("frps", ComponentAvailabilityKind.NotRequired)
         ]).CanOpen, "Alternatives the host cannot provide never block the application");
 
+        var unsupported = ComponentViewFixture.Create("frpc", null, [], [ComponentProblemCodes.PlatformUnsupported]);
+        Check(ApplicationAvailabilityService.Classify(unsupported with { OperationStatus = ComponentOperationStatus.Active,
+            PendingOperationId = Guid.NewGuid() }) == ComponentAvailabilityKind.Busy,
+            "A known active operation remains busy without an installation snapshot.");
+        foreach (var left in Enum.GetValues<ComponentAvailabilityKind>())
+        foreach (var right in Enum.GetValues<ComponentAvailabilityKind>())
+        {
+            var verdict = ApplicationAvailabilityService.Combine(tunnels, "server-a", [new("frpc", left), new("frps", right)]);
+            Check((verdict.State == ComponentAvailabilityKind.Missing) ==
+                (left == ComponentAvailabilityKind.Missing && right == ComponentAvailabilityKind.Missing),
+                $"Missing guidance needs two measured absences ({left}, {right}).");
+        }
+
         var app = new AppId("relaxkonos.proxy-server");
         var server = "server-a";
         var user = new UserDto(Guid.NewGuid(), "operator", HostPlatformKind.Linux, "operator", DateTimeOffset.UtcNow, null);

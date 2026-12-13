@@ -218,10 +218,12 @@ public sealed partial class ApplicationAvailabilityService : IApplicationLaunchG
     /// </summary>
     public static ComponentAvailabilityKind Classify(ComponentStateView view)
     {
-        if (view.State is not { } state || state.ComponentId != view.ComponentId)
-            return view.Observation.Outcome == RelaxKonOS.Protocol.Common.ObservationOutcome.Unsupported
-                ? ComponentAvailabilityKind.NotRequired : ComponentAvailabilityKind.Unknown;
+        if (view.State is { } measured && measured.ComponentId != view.ComponentId) return ComponentAvailabilityKind.Unknown;
         if (view.OperationStatus == ComponentOperationStatus.Active) return ComponentAvailabilityKind.Busy;
+        if (view.State is not { } state)
+            return view.OperationStatus == ComponentOperationStatus.None
+                && view.Observation.Outcome == RelaxKonOS.Protocol.Common.ObservationOutcome.Unsupported
+                ? ComponentAvailabilityKind.NotRequired : ComponentAvailabilityKind.Unknown;
         if (view.OperationStatus == ComponentOperationStatus.RecoveryRequired) return ComponentAvailabilityKind.Recovery;
         if (view.OperationStatus == ComponentOperationStatus.ReviewRequired) return ComponentAvailabilityKind.Unknown;
         if (view.Observation.Outcome != RelaxKonOS.Protocol.Common.ObservationOutcome.Complete)
@@ -248,6 +250,8 @@ public sealed partial class ApplicationAvailabilityService : IApplicationLaunchG
                     ComponentAvailabilityKind.NotRequired }
                 .Select(kind => readings.FirstOrDefault(reading => reading.State == kind))
                 .First(reading => reading is not null)!;
+        if (chosen.State == ComponentAvailabilityKind.Missing && readings.Any(r => r.State != ComponentAvailabilityKind.Missing))
+            return new ApplicationAvailability(app, server, chosen.ComponentId, ComponentAvailabilityKind.Unknown);
         return new ApplicationAvailability(app, server, chosen.ComponentId, chosen.State, chosen.ActualHostId, chosen.InstallationId);
     }
 

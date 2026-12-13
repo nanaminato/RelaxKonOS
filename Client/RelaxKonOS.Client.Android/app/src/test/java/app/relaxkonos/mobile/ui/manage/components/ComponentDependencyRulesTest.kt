@@ -53,6 +53,33 @@ class ComponentDependencyRulesTest {
     }
 
     @Test
+    fun `both alternatives must be measured absent in either order`() {
+        fun alternatives(id: String): List<ComponentRead> = listOf(
+            read(id, state(id, "absent")),
+            read(id, state(id, "managed")),
+            read(id, state(id, "absent", pending = "task")),
+            read(id, state(id, "managed", recovery = true, pending = "task")),
+            read(id, state(id, "absent").copy(operationStatus = "reviewRequired")),
+            read(id, state(id, "absent").copy(outcome = "partial")),
+            read(id, state(id, "absent").copy(state = null, outcome = "unsupported")),
+            read(id, null, "component.unavailable"),
+        )
+        for ((i, left) in alternatives("frpc").withIndex()) {
+            for ((j, right) in alternatives("frps").withIndex()) {
+                val expected = when {
+                    i == 1 || j == 1 -> ComponentDependencyVerdict.Ready
+                    i == 3 || j == 3 -> ComponentDependencyVerdict.Recovery
+                    i == 2 || j == 2 -> ComponentDependencyVerdict.Busy
+                    i == 0 && j == 0 -> ComponentDependencyVerdict.Missing
+                    i == 6 && j == 6 -> ComponentDependencyVerdict.Ready
+                    else -> ComponentDependencyVerdict.Unknown
+                }
+                assertEquals("alternatives $i and $j", expected, dependencyVerdict(listOf(left, right)))
+            }
+        }
+    }
+
+    @Test
     fun `an empty or unreadable answer never blocks`() {
         assertEquals(ComponentDependencyVerdict.Ready, dependencyVerdict(emptyList()))
     }
