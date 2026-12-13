@@ -3,6 +3,12 @@ package app.relaxkonos.mobile.ui.common
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.Button
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.material3.Text
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.runtime.Composable
@@ -11,6 +17,21 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import app.relaxkonos.mobile.R
 import androidx.compose.ui.input.key.*
+
+@Composable
+internal fun ClearSearchButton(onClear: (refocus: Boolean) -> Unit) {
+    val input = LocalInputModeManager.current
+    val focus = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    Button(onClick = {
+        val refocus = input.inputMode == InputMode.Keyboard
+        if (!refocus) {
+            keyboard?.hide()
+            focus.clearFocus()
+        }
+        onClear(refocus)
+    }) { Text(stringResource(R.string.catalog_clear_search)) }
+}
 
 private val UnicodeSpaces = Regex("""[\s\p{Z}]+""")
 

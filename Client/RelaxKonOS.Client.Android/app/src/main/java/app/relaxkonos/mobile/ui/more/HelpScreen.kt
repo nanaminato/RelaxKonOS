@@ -2,6 +2,8 @@ package app.relaxkonos.mobile.ui.more
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -61,6 +63,7 @@ internal fun HelpContent(
     val terms = remember(query) { searchTerms(query) }
     val term = terms.joinToString(" ")
     val focus = LocalFocusManager.current
+    val inputMode = LocalInputModeManager.current
     val field = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     val directory = rememberScrollState()
@@ -92,7 +95,11 @@ internal fun HelpContent(
         var fieldTop by remember { mutableIntStateOf(0) }
         fun focusSearch(target: androidx.compose.foundation.ScrollState) {
             field.requestFocus()
-            if (short) scope.launch { target.scrollTo(fieldTop) }
+            if (short) scope.launch {
+                // Clearing swaps the filtered scroll state for the previously scrolled guide.
+                if (target !== scroll) withFrameNanos { }
+                target.scrollTo(fieldTop)
+            }
         }
         fun clearSearch() {
             input = TextFieldValue()
@@ -113,7 +120,7 @@ internal fun HelpContent(
                 keyboardActions = KeyboardActions(onSearch = {
                     keyboard?.hide()
                     if (short && term.isNotEmpty()) scope.launch {
-                        scroll.scrollTo(if (noMatches) fieldTop else resultTop)
+                        scroll.scrollTo(if (noMatches && inputMode.inputMode == InputMode.Keyboard) fieldTop else resultTop)
                     }
                 }),
                 trailingIcon = searchClearIcon(query, onClear = ::clearSearch),
@@ -121,7 +128,15 @@ internal fun HelpContent(
             val results = if (short) Modifier else Modifier.weight(1f).verticalScroll(scroll)
             Column(results.onPlaced { resultTop = it.positionInParent().y.toInt() }.padding(bottom = Spacing.lg),
                 verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
-                if (noMatches) EmptyHint(stringResource(R.string.help_no_match))
+                if (noMatches && short) {
+                    Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                        Text(stringResource(R.string.help_no_match), style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        ClearSearchButton { refocus ->
+                            if (refocus) clearSearch() else input = TextFieldValue()
+                        }
+                    }
+                } else if (noMatches) EmptyHint(stringResource(R.string.help_no_match))
                 if (connect) SectionCard(stringResource(R.string.help_connect_title)) {
                     Text(stringResource(R.string.help_connect_body))
                     TextButton(onClick = onOpenServerCenter) { Text(stringResource(R.string.server_center_open)) }

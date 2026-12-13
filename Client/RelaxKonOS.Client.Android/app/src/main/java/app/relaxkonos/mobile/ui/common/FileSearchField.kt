@@ -3,7 +3,6 @@ package app.relaxkonos.mobile.ui.common
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.ui.res.stringResource
 import app.relaxkonos.mobile.R
@@ -20,9 +19,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.input.InputMode
-import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.input.ImeAction
 
@@ -52,18 +48,8 @@ internal class FileSearchFocus {
 
 @Composable
 internal fun NoFileMatches(onClear: (refocus: Boolean) -> Unit, modifier: Modifier = Modifier) {
-    val input = LocalInputModeManager.current
-    val focus = LocalFocusManager.current
-    val keyboard = LocalSoftwareKeyboardController.current
     EmptyState(stringResource(R.string.files_search_empty), modifier, action = {
-        Button(onClick = {
-            val refocus = input.inputMode == InputMode.Keyboard
-            if (!refocus) {
-                keyboard?.hide()
-                focus.clearFocus()
-            }
-            onClear(refocus)
-        }) { Text(stringResource(R.string.catalog_clear_search)) }
+        ClearSearchButton(onClear)
     })
 }
 

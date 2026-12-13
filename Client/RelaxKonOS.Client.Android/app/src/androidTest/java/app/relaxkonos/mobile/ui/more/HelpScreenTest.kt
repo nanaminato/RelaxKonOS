@@ -83,6 +83,11 @@ class HelpScreenTest {
         field.performImeAction()
         rule.onNodeWithText(label(R.string.help_no_match)).assertIsDisplayed()
         field.assertIsFocused().assertIsDisplayed()
+        val clear = rule.onNodeWithText(label(R.string.catalog_clear_search))
+        clear.performScrollTo().performSemanticsAction(SemanticsActions.RequestFocus)
+        clear.assertIsFocused().performKeyInput { pressKey(Key.Enter) }
+        field.assertIsFocused().assertIsDisplayed()
+        rule.onNodeWithText(label(R.string.help_no_match)).assertDoesNotExist()
         field.performKeyInput { withKeyDown(Key.CtrlLeft) { pressKey(Key.F) } }
         field.performTextInput(label(R.string.nav_files))
         field.performImeAction()
@@ -94,6 +99,27 @@ class HelpScreenTest {
         field.performKeyInput { pressKey(Key.Escape) }
         field.assertIsFocused().assertIsDisplayed()
         files.performScrollTo().assertIsDisplayed()
+    }
+
+    @Test fun shortTouchSearchClearsFromResultsWithoutReopeningKeyboard() {
+        androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().setInTouchMode(true)
+        rule.setContent {
+            MaterialTheme {
+                CompositionLocalProvider(LocalDensity provides Density(1f, 1.5f)) {
+                    Box(Modifier.requiredSize(460.dp, 160.dp)) {
+                        HelpContent({}, {}, capabilities = null) { error("Unexpected navigation") }
+                    }
+                }
+            }
+        }
+        val field = rule.onNode(hasSetTextAction())
+        field.performTouchInput { click() }.performTextInput("absent-123")
+        field.performImeAction()
+        rule.onNodeWithText(label(R.string.help_no_match)).assertIsDisplayed()
+        rule.onNodeWithText(label(R.string.catalog_clear_search)).assertIsDisplayed().performTouchInput { click() }
+        field.assertIsNotFocused()
+        rule.onNodeWithText(label(R.string.help_no_match)).assertDoesNotExist()
+        rule.onNodeWithText(label(R.string.help_guides_title)).performScrollTo().assertIsDisplayed()
     }
 
     @Test fun backRestoresReadingPositionBeforeLeavingMultiTermSearch() {
