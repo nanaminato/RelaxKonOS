@@ -238,6 +238,26 @@ internal static class SettingsWindowChecks
             Check(Math.Abs(scroll.Offset.Y - rememberedOffset) < 1, "Returning to a page lost its scroll offset.");
             model.SearchQuery = "region"; Pump();
             var region = model.SearchResults.Single(entry => entry.SettingId == "workspace.region");
+            var ranking = new RelaxKonOS.App.Settings.SettingsNavigationState();
+            ranking.ReplaceSearchEntries([
+                region with { SettingId = "alias", Title = "Other", Category = "A", SearchText = "time zone" },
+                region with { SettingId = "prefix", Title = "Time zone format", Category = "B" },
+                region with { SettingId = "exact", Title = "Time zone", Category = "System › Clock" },
+            ]);
+            Check(ranking.Search("TIME　 zone").Select(item => item.SettingId).SequenceEqual(["exact", "prefix", "alias"]),
+                "An exact setting must precede a prefix and a keyword in earlier categories.");
+            Check(ranking.Search("System zone").Single().SettingId == "exact",
+                "A visible parent category can narrow the setting title.");
+            var targetQuery = $"{region.Category}　{region.SettingId}";
+            model.SearchQuery = targetQuery;
+            view.SearchBar.FocusSearch(); Pump();
+            Check(model.SearchResults.First().SettingId == region.SettingId, "Category and setting ID missed the target.");
+            window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null); Pump();
+            Check(!model.HasSearch && model.SearchLocationStatus.Length > 0 && scroll.Offset.Y > rememberedOffset,
+                "Enter did not reveal the setting matched across category and ID.");
+            model.BackCommand.Execute(null); Pump();
+            Check(model.SearchQuery == targetQuery, "Back lost the original multi-term query.");
+            model.SearchQuery = "region"; Pump();
             var searchResults = view.GetVisualDescendants().OfType<SettingsSearchResultsView>().Single();
             var resultList = searchResults.GetVisualDescendants().OfType<ListBox>().Single();
             view.SearchBar.FocusSearch(); Pump();

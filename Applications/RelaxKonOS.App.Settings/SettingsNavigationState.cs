@@ -17,9 +17,29 @@ public sealed class SettingsNavigationState : ISettingsNavigationState
     {
         var terms = query.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         if (terms.Length == 0) return Array.Empty<SettingsSearchEntry>();
-        return _entries.Where(entry => terms.All(term => entry.SearchText.Contains(term, StringComparison.OrdinalIgnoreCase)))
-            .OrderByDescending(entry => entry.Title.StartsWith(query.Trim(), StringComparison.OrdinalIgnoreCase))
-            .ThenBy(entry => entry.Category, StringComparer.CurrentCulture)
-            .ThenBy(entry => entry.Title, StringComparer.CurrentCulture).ToArray();
+        const StringComparison comparison = StringComparison.OrdinalIgnoreCase;
+        var phrase = string.Join(' ', terms);
+        int Rank(SettingsSearchEntry entry)
+        {
+            if (entry.Title.Equals(phrase, comparison) || entry.SettingId.Equals(phrase, comparison)) return 0;
+            if (entry.Title.StartsWith(phrase, comparison)) return 1;
+            if (entry.Title.Contains(phrase, comparison)) return 2;
+            var rank = 3;
+            foreach (var term in terms)
+            {
+                if (entry.Title.Contains(term, comparison)) continue;
+                if (entry.Category.Contains(term, comparison)) rank = Math.Max(rank, 4);
+                else if (entry.SearchText.Contains(term, comparison)) rank = 5;
+                else return -1;
+            }
+            return rank;
+        }
+
+        return _entries.Select(entry => (Entry: entry, Rank: Rank(entry)))
+            .Where(item => item.Rank >= 0)
+            .OrderBy(item => item.Rank)
+            .ThenBy(item => item.Entry.Category, StringComparer.CurrentCulture)
+            .ThenBy(item => item.Entry.Title, StringComparer.CurrentCulture)
+            .Select(item => item.Entry).ToArray();
     }
 }
