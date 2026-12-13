@@ -252,6 +252,12 @@ public sealed class MacosLikeDesktopShell() : LauncherDesktopShellBase(BuiltInSh
         };
         ThemeResources.Bind(search, TextBox.CornerRadiusProperty, "OverlayCornerRadius");
         var searchRow = LauncherSearch(search, overlay, vm, primaryLauncher);
+        // The clear and list buttons share this column. Keep their hover and focus styles
+        // above an opaque surface so neither text nor icons depend on wallpaper contrast.
+        var actionSurface = new Border { Name = "LaunchpadActionSurface", IsHitTestVisible = false };
+        ThemeResources.BindSurface(actionSurface, "SurfaceRaisedBrush", cornerRadiusKey: "OverlayCornerRadius");
+        Grid.SetColumn(actionSurface, 1);
+        searchRow.Children.Insert(0, actionSurface);
         search.PointerPressed += (_, eventArgs) => eventArgs.Handled = true;
         layout.Children.Add(searchRow);
         var apps = new ItemsControl

@@ -380,6 +380,16 @@ internal static class ApplicationReadinessShellChecks
                 Check(names.Max() - names.Min() < 1, kind + " keeps names aligned with and without status labels.");
             }
             var field = shell.View.GetVisualDescendants().OfType<TextBox>().Single(box => box.IsEffectivelyVisible);
+            if (kind == "macos")
+            {
+                var surface = shell.View.GetVisualDescendants().OfType<Border>()
+                    .Single(border => border.Name == "LaunchpadActionSurface");
+                var action = shell.View.GetVisualDescendants().OfType<Button>()
+                    .Single(button => button.Name == "ShowLauncherPins");
+                Check(!surface.IsHitTestVisible && surface.Background is Avalonia.Media.ISolidColorBrush { Color.A: 255, Opacity: 1 }
+                    && action.IsEffectivelyVisible && surface.Bounds.Contains(action.Bounds),
+                    $"Launchpad keeps the {language} list switch readable above the wallpaper.");
+            }
             CheckPlaceholder(field, $"{kind} {language} {(dark ? "dark" : "light")}");
             using var bitmap = new RenderTargetBitmap(new PixelSize(1000, 720)); bitmap.Render(host);
             bitmap.Save(Path.Combine(directory, kind + "-" + language + (dark ? "-dark.png" : "-light.png")), new PngBitmapEncoderOptions());
