@@ -41,6 +41,7 @@ AppBuilder.Configure<Application>().UseSkia().UseHeadless(new AvaloniaHeadlessPl
 SynchronizationContext.SetSynchronizationContext(null);
 using var appearance = new RelaxKonOS.Client.Services.Theming.AppearanceService(Application.Current!, new RelaxKonOS.Client.Services.Theming.SystemStyleRegistry());
 UninstallPreviewChecks.Run();
+UninstallImpactChecks.Run();
 if (args is ["--uninstall-preview-only"])
 {
     UninstallPreviewChecks.VerifyArtifacts();

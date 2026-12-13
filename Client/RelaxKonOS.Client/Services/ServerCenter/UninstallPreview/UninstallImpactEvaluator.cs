@@ -1,0 +1,213 @@
+using RelaxKonOS.Protocol.Common;
+using RelaxKonOS.Protocol.ServerCenter;
+
+namespace RelaxKonOS.Client.Services.ServerCenter.UninstallPreview;
+
+internal static class UninstallImpactEvaluator
+{
+    public static UninstallReport Evaluate(UninstallPreviewRequest request, UninstallEvidence evidence)
+    {
+        var target = request.Target;
+        var mode = target.Mode;
+        var windows = mode is ServerInstallMode.WindowsSystem or ServerInstallMode.WindowsUser;
+        var personal = mode == ServerInstallMode.WindowsUser;
+        var user = mode == ServerInstallMode.LinuxUser;
+        var delete = request.Selection.Retention == ServerDataRetention.Delete;
+        var plan = UninstallSelection.Inspect(mode, request.Selection.Retention, request.Selection.RequestComponents(mode), true);
+        var rules = UninstallRules.Resolve(target.Entry, mode, evidence.LauncherHash, evidence.EngineHash, evidence.Source);
+        var issues = new HashSet<ObservationIssue>();
+        var steps = new List<PreviewStep>();
+        var impacts = new List<ResourceImpact>();
+        var blocked = false;
+        var unknown = false;
+        var coverage = evidence.Observation.Outcome;
+        void Gap(string code, bool key = false)
+        {
+            issues.Add(new("uninstall", code, true));
+            unknown |= key;
+        }
+        void Step(ActionStep action, Failure failure = Failure.None, bool skip = false)
+        {
+            var reach = skip ? Reach.Skipped : blocked ? Reach.Blocked :
+                action == ActionStep.Preflight ? Reach.Applicable : Reach.Conditional;
+            steps.Add(new(action, reach, skip || blocked ? Failure.None : failure));
+            if (failure != Failure.None && !skip && !blocked)
+            {
+                blocked = true;
+                issues.Add(new("uninstall", "uninstall." + failure, false));
+            }
+        }
+        UninstallReport Result() => new(plan,
+            coverage == ObservationOutcome.Complete && issues.Any(i => i.Retryable) ? ObservationOutcome.Partial : coverage,
+            blocked ? Disposition.ExpectedRefusal : unknown ? Disposition.Indeterminate : Disposition.Conditional,
+            steps, impacts.OrderBy(i => i.Step).ThenBy(i => i.Resource).ThenBy(i => i.Consumer).ThenBy(i => i.Phase)
+                .ThenBy(i => i.Location).ThenBy(i => i.Effect).ThenBy(i => i.Basis).ThenBy(i => i.Severity).ToArray(),
+            issues.OrderBy(i => i.SourceId, StringComparer.Ordinal).ThenBy(i => i.Code, StringComparer.Ordinal)
+                .ThenBy(i => i.Retryable).ToArray());
+
+        if (target != evidence.Target || evidence.Mode is { } actual && actual != mode ||
+            target.InstallationId is { } expected && evidence.InstallationId is { } observed && expected != observed)
+        {
+            coverage = ObservationOutcome.Unavailable;
+            Step(ActionStep.Preflight, Failure.IdentityChanged);
+            return Result();
+        }
+        foreach (var source in evidence.Observation.Sources) issues.UnionWith(source.Issues);
+        if (coverage is ObservationOutcome.Unavailable or ObservationOutcome.Unsupported || rules.Id == "unsupported")
+        {
+            if (rules.Id == "unsupported") coverage = ObservationOutcome.Unsupported;
+            Gap("uninstall.unavailable", true);
+            return Result();
+        }
+        if (!rules.Known) Gap("uninstall.rules.unknown", true);
+        if (evidence.Mode is null || !ServerInstallationId.IsValid(evidence.InstallationId)
+            || !ServerInstallationId.IsValid(target.InstallationId)) Gap("uninstall.identity.unknown", true);
+        if (evidence.Installed == Finding.Unknown || evidence.Engine == Finding.Unknown) Gap("uninstall.installation.unknown", true);
+        if (!evidence.ReferenceInventoryComplete) Gap("uninstall.references.partial");
+        if ((user || personal) && evidence.PersonalIdentityMatches == Finding.Unknown)
+            Gap("uninstall.account.unknown", true);
+        if (user && delete && evidence.ManifestInScope == Finding.Unknown) Gap("uninstall.manifest.unknown", true);
+        if (!user && evidence.Payload == Finding.Unknown) Gap("uninstall.payload.unknown", true);
+
+        var preflight = plan.Error != SelectionError.None ? Failure.InvalidSelection :
+            (user || personal) && evidence.PersonalIdentityMatches == Finding.Absent ? Failure.PersonalIdentity :
+            evidence.Installed == Finding.Absent ? Failure.NotInstalled :
+            evidence.Engine == Finding.Absent ? Failure.NoEngine :
+            !rules.Known ? Failure.None :
+            mode == ServerInstallMode.LinuxSystem && evidence.Payload == Finding.Absent ? Failure.UnrecognizedPayload :
+            user && delete && evidence.ManifestInScope == Finding.Absent ? Failure.ScopeRejected : Failure.None;
+        Step(ActionStep.Preflight, preflight);
+        if (preflight == Failure.PersonalIdentity || (user || personal) && evidence.PersonalIdentityMatches != Finding.Present)
+            return Result();
+
+        var cleanup = plan.Engine != Removal.None;
+        if (cleanup && evidence.CleanupProgram == Finding.Unknown) Gap("uninstall.cleanup.unknown");
+        Step(ActionStep.StopPlatform, rules.Known && cleanup && evidence.CleanupProgram == Finding.Absent
+            ? Failure.NoCleanupProgram : Failure.None);
+        if (!user)
+        {
+            var smb = (plan.Engine & ~plan.Skipped).HasFlag(Removal.Smb);
+            var mihomo = plan.Engine.HasFlag(Removal.Mihomo);
+            if (smb && evidence.ShareConflict == Finding.Unknown) Gap("uninstall.share.unknown");
+            if (mihomo && evidence.MihomoRemnants == Finding.Unknown) Gap("uninstall.mihomo.unknown");
+            Step(ActionStep.Smb, rules.Known && evidence.ShareConflict == Finding.Present ? Failure.ShareConflict : Failure.None, !smb);
+            Step(ActionStep.Nginx, skip: !plan.Engine.HasFlag(Removal.Nginx));
+            Step(ActionStep.Frp, skip: !plan.Engine.HasFlag(Removal.Frp));
+            Step(ActionStep.Mihomo, rules.Known && evidence.MihomoRemnants == Finding.Present ? Failure.MissingOwnership : Failure.None, !mihomo);
+        }
+        if (windows && evidence.Junction is LinkState.Unknown or LinkState.Broken) Gap("uninstall.junction.unknown");
+        Step(ActionStep.Integration, rules.Known && windows && evidence.Payload == Finding.Present &&
+            evidence.Junction == LinkState.Foreign ? Failure.ForeignLink : Failure.None);
+        Step(ActionStep.Data);
+
+        var roots = new Dictionary<RootRole, PathFact>();
+        foreach (var group in evidence.Roots.GroupBy(r => r.Role))
+        {
+            if (group.Count() != 1) { Gap("uninstall.root.ambiguous", true); continue; }
+            var path = group.Single().Path;
+            roots.Add(group.Key, path);
+            if (ImpactPaths.Problem(path, windows) is var problem && problem != PathProblem.None)
+                Gap("uninstall.root." + problem, true);
+        }
+        RootRole[] required = user ? [RootRole.Data, RootRole.Config, RootRole.State, RootRole.Cache] :
+            [RootRole.Program, RootRole.Data];
+        if (required.Any(role => !roots.ContainsKey(role))) Gap("uninstall.root.missing", true);
+        foreach (var a in required)
+        foreach (var b in required.Where(b => b > a))
+            if (roots.TryGetValue(a, out var x) && roots.TryGetValue(b, out var y) &&
+                ImpactPaths.Compare(x, y, windows).Relation != PathRelation.Separate)
+                Gap("uninstall.root.overlap");
+
+        var removals = new List<(RootRole Role, PathFact Path, ActionStep Step)>();
+        if (user)
+        {
+            if (roots.TryGetValue(RootRole.Data, out var data))
+            {
+                removals.Add((RootRole.UserServer, data.Child("server"), ActionStep.Integration));
+                removals.Add((RootRole.UserBin, data.Child("bin"), ActionStep.Integration));
+            }
+            if (delete)
+                foreach (var role in required.Where(r => r != RootRole.Data))
+                    if (roots.TryGetValue(role, out var path)) removals.Add((role, path, ActionStep.Data));
+        }
+        else
+        {
+            if (roots.TryGetValue(RootRole.Program, out var program) && evidence.Payload == Finding.Present)
+                removals.Add((RootRole.Program, program, ActionStep.Integration));
+            if (delete && roots.TryGetValue(RootRole.Data, out var data)) removals.Add((RootRole.Data, data, ActionStep.Data));
+            if (windows && evidence.Junction == LinkState.Expected && evidence.Payload == Finding.Present)
+                impacts.Add(new(ResourceKind.Program, null, RootRole.Program, ImpactKind.Unlink,
+                    Severity.Information, ActionStep.Integration, UsePhase.Current, Basis.Rule));
+        }
+
+        if (evidence.Resources.Count > 256) Gap("uninstall.references.truncated");
+        foreach (var reference in evidence.Resources.OrderBy(r => r.Resource).ThenBy(r => r.Consumer)
+                     .ThenBy(r => r.Phase).ThenBy(r => r.ManagedComponent).ThenBy(r => r.PlatformExecutor)
+                     .ThenBy(r => r.Basis).ThenBy(r => r.Target.Kind).ThenBy(r => r.Target.Logical, StringComparer.Ordinal)
+                     .ThenBy(r => r.Target.Physical, StringComparer.Ordinal).ThenBy(r => r.Target.Volume, StringComparer.Ordinal).Take(256))
+        {
+            void Add(ImpactKind kind, Severity level, ActionStep step, RootRole? location, Basis basis = Basis.Rule) =>
+                impacts.Add(new(reference.Resource, reference.Consumer, location, kind, level, step, reference.Phase, basis));
+            var uncertain = reference.Basis != Basis.Observed || ImpactPaths.Problem(reference.Target, windows) != PathProblem.None;
+            if (uncertain) Gap("uninstall.reference.unverified");
+            if (reference.PlatformExecutor && reference.Basis == Basis.Observed)
+                Add(ImpactKind.Stop, reference.Phase == UsePhase.Schedule ? Severity.Critical : Severity.High, ActionStep.StopPlatform, null);
+            var componentStep = reference.ManagedComponent switch
+            {
+                Removal.Smb => ActionStep.Smb,
+                Removal.Frp => ActionStep.Frp,
+                Removal.Nginx => ActionStep.Nginx,
+                _ => (ActionStep?)null
+            };
+            var selected = componentStep.HasValue && (plan.Engine & ~plan.Skipped).HasFlag(reference.ManagedComponent);
+            if (selected && reference.Basis == Basis.Observed)
+                Add(ImpactKind.Delete, Severity.High, componentStep!.Value, null);
+            var hit = selected;
+            foreach (var removal in removals)
+            {
+                var relation = ImpactPaths.Compare(removal.Path, reference.Target, windows);
+                if (relation.Relation == PathRelation.Unknown)
+                {
+                    Gap("uninstall.path." + relation.Problem);
+                    uncertain = true;
+                    continue;
+                }
+                if (relation.Relation == PathRelation.Separate || reference.Basis != Basis.Observed) continue;
+                hit = true;
+                var level = reference.Resource switch
+                {
+                    ResourceKind.PostgreSql or ResourceKind.MySql or ResourceKind.DatabaseBackup or ResourceKind.PlatformDatabase
+                        or ResourceKind.Credentials or ResourceKind.Certificate => Severity.Critical,
+                    ResourceKind.Audit or ResourceKind.Index => Severity.Medium,
+                    ResourceKind.Program => Severity.Information,
+                    _ => Severity.High
+                };
+                if (relation.Relation == PathRelation.Inside)
+                    Add(ImpactKind.PartialTree, level, removal.Step, removal.Role);
+                else
+                {
+                    Add(ImpactKind.Delete, level, removal.Step, removal.Role);
+                    if (reference.Consumer is not null) Add(ImpactKind.LostReference, level, removal.Step, removal.Role);
+                }
+            }
+            if (!hit && reference.Resource is ResourceKind.Frp or ResourceKind.Nginx or ResourceKind.Share &&
+                reference.ManagedComponent == Removal.None && cleanup)
+            {
+                uncertain = true;
+                Gap("uninstall.ownership.unknown");
+            }
+            if (uncertain || !hit && (unknown || !rules.Known ||
+                !user && evidence.Payload == Finding.Unknown))
+                Add(ImpactKind.Unknown, Severity.Unknown, ActionStep.Data, null, Basis.Unverified);
+            else if (!hit) Add(ImpactKind.Retain, Severity.Information, ActionStep.Data, null);
+        }
+        foreach (var removal in removals)
+        {
+            var deleted = impacts.Where(i => i.Location == removal.Role && i.Effect == ImpactKind.Delete).Select(i => i.Resource).ToArray();
+            if (deleted.Contains(ResourceKind.DatabaseBackup) && deleted.Any(k => k is ResourceKind.PostgreSql or ResourceKind.MySql))
+                impacts.Add(new(ResourceKind.DatabaseBackup, null, removal.Role, ImpactKind.SharedBackupRoot,
+                    Severity.Critical, removal.Step, UsePhase.Recovery, Basis.Rule));
+        }
+        return Result();
+    }
+}

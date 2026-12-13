@@ -1,5 +1,9 @@
 # 内置应用无状态化实施记录
 
+## E0-40 · P1-06 06-2、06-3 离线影响评估
+
+ServerCenter.Tests --uninstall-preview-only 在 Windows E0 通过。纯计算检查目标平台路径段、大小写与卷、挂载和链接异常、物理别名、上级共享、同根数据库与备份、D 外受管 FRP、重载与计划触发、缺少清理程序、SMB 与 Mihomo 失败顺序、LinuxUser 删根差异、WindowsUser 跳过 SMB、外来 Junction 和未识别程序。逆序资源输入得到相同影响排序。步骤可达性与条件影响分列，拒绝前的停服等动作仍有风险。规则不匹配不确认引擎特定失败。输入均为合成事实，未验证宿主路径采集、真实执行身份和引用清单完整性。
+
 ## E0-39 · P1-06 06-1、06-2 脚本与选择基线
 
 见[四模式样本及脚本摘要](RelaxKonOS.StatelessApplications.P1-06.Baseline.md)。Windows E0 运行 Build-Launchers.ps1 -Check、ServerCenter.Tests --uninstall-preview-only 与 WindowPreviews --server-installation-dialogs-only 通过。覆盖 128 组选择、异常输入、界面联动、摘要和弹窗回归。未执行卸载。尚未接入只读现场检查和结果界面，未获得发布包及实机回执，不能认定 06-1 实机基线达标。
