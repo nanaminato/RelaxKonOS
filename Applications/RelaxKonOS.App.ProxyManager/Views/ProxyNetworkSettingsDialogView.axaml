@@ -21,7 +21,11 @@
                 <Grid Classes="adaptive-field" ColumnDefinitions="*,Auto"><TextBlock Text="{loc:Loc proxy.runtime_state}" Classes="fact-label" /><TextBlock Grid.Column="1" Text="{Binding SystemProxyState}" Classes="fact-value" /></Grid>
               </Border>
               <Border Classes="row">
-                <Grid Classes="adaptive-field" ColumnDefinitions="*,Auto"><TextBlock Text="{loc:Loc proxy.system_proxy_address}" Classes="fact-label" /><TextBlock Grid.Column="1" Text="{Binding SystemProxyEndpoint}" Classes="fact-value" /></Grid>
+                <StackPanel Spacing="4">
+                <TextBlock Text="{loc:Loc proxy.system_proxy_address}" Classes="fact-label" />
+                <SelectableTextBlock Text="{Binding SystemProxyEndpoint}" TextWrapping="Wrap" FontWeight="SemiBold"
+                                     AutomationProperties.Name="{loc:Loc proxy.system_proxy_address}" />
+              </StackPanel>
               </Border>
             </StackPanel>
           </Border>

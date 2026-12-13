@@ -5,6 +5,7 @@ using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Input.Raw;
+using Avalonia.Input.Platform;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -51,7 +52,8 @@ internal static class ProxyWorkspaceChecks
 
                 // A fresh workspace per appearance: a window reused across a theme switch can capture
                 // its own re-layout, which says nothing about what a user sees.
-                var model = new ProxyManagerViewModel(new ProxyRepositoryFixture(), (key, fallback) => ProxyManagerLocalization.Resolve(localization, key, fallback), canManage: true, canManageTun: true);
+                const string proxyHost = "gateway.production-long-hostname.example.invalid";
+                var model = new ProxyManagerViewModel(new ProxyRepositoryFixture { ProxyHost = proxyHost }, (key, fallback) => ProxyManagerLocalization.Resolve(localization, key, fallback), canManage: true, canManageTun: true);
                 model.RefreshCommand.ExecuteAsync(null).GetAwaiter().GetResult();
                 Check(model.Runtime?.State == ProxyRuntimeState.Running, "The fixture runtime is running, so the overview renders the live state.");
                 Check(model.Groups.Count == 2 && model.Subscriptions.Count == 3 && model.Connections.Count == 4, "The fixture exposes groups, subscriptions, connections and logs.");
@@ -109,10 +111,35 @@ internal static class ProxyWorkspaceChecks
                 window.Width = 320;
                 Pump();
                 Check(hero.ColumnDefinitions.Count == 1, "The runtime control stacks again on a small window.");
+                void CheckAddress(Control root, int count)
+                {
+                    var address = $"http://{proxyHost}:7890";
+                    var fields = root.GetVisualDescendants().OfType<SelectableTextBlock>()
+                        .Where(field => field.IsEffectivelyVisible && field.Text == address).ToArray();
+                    Check(fields.Length == count && fields.All(field => field.Bounds.Width > 0 &&
+                        field.TextLayout.Width <= field.Bounds.Width + 1 && field.TextLayout.Height <= field.Bounds.Height + 1 &&
+                        field.TextLayout.TextLines.All(line => !line.HasCollapsed)),
+                        $"Expected {count} selectable, complete saved addresses in {root.GetType().Name} ({suffix}), found {fields.Length}.");
+                    foreach (var field in fields)
+                    {
+                        var owner = (Window)TopLevel.GetTopLevel(field)!;
+                        owner.Clipboard!.ClearAsync().GetAwaiter().GetResult();
+                        Check(field.Focus(), "The saved endpoint is keyboard accessible.");
+                        owner.KeyPress(Key.A, RawInputModifiers.Control, PhysicalKey.A, null);
+                        owner.KeyRelease(Key.A, RawInputModifiers.Control, PhysicalKey.A, null);
+                        owner.KeyPress(Key.C, RawInputModifiers.Control, PhysicalKey.C, null);
+                        owner.KeyRelease(Key.C, RawInputModifiers.Control, PhysicalKey.C, null);
+                        Pump();
+                        Check(owner.Clipboard.TryGetTextAsync().GetAwaiter().GetResult() == address,
+                            "Copy preserves the entire saved endpoint without visual line breaks.");
+                    }
+                }
                 Capture(directory, $"proxy-overview-small-{suffix}", window);
+                CheckAddress(workspace, 2);
                 Select(workspace, "settings");
                 Pump();
                 var form = workspace.GetVisualDescendants().OfType<ProxySettingsView>().Single();
+                CheckAddress(form, 1);
                 form.FindControl<ScrollViewer>("FormScroll")!.ScrollToEnd();
                 Pump();
                 Capture(directory, $"proxy-settings-small-{suffix}", window);
@@ -220,7 +247,7 @@ internal static class ProxyWorkspaceChecks
                 {
                     // The footer handle is only dereferenced by the save/cancel commands, which this
                     // render does not invoke; the view itself renders from the view model alone.
-                    var dialogModel = new ProxyManagerViewModel(new ProxyRepositoryFixture(), (key, fallback) => ProxyManagerLocalization.Resolve(localization, key, fallback), canManage: true, canManageTun: true);
+                    var dialogModel = new ProxyManagerViewModel(new ProxyRepositoryFixture { ProxyHost = proxyHost }, (key, fallback) => ProxyManagerLocalization.Resolve(localization, key, fallback), canManage: true, canManageTun: true);
                     dialogModel.RefreshCommand.ExecuteAsync(null).GetAwaiter().GetResult();
                     dialogModel.SelectNetworkSettingsPageForDialog(tun);
                     var dialogWindow = new Window { Width = 600, Height = tun ? 700 : 650, Content = new ProxyNetworkSettingsDialogView(dialogModel, null, () => Task.FromResult(false)) };
@@ -238,6 +265,7 @@ internal static class ProxyWorkspaceChecks
                         dialogPage.FindControl<ScrollViewer>("FormScroll")!.Bounds.Height > 150,
                         "A compact settings dialog keeps its footer visible and unchanged drafts cannot save.");
                     Capture(directory, $"proxy-network-compact-{(tun ? "tun" : "system")}-{suffix}", dialogWindow);
+                    if (!tun) CheckAddress(dialogPage, 1);
                     dialogWindow.Close();
                     Pump();
                 }
@@ -742,12 +770,13 @@ internal static class ProxyWorkspaceChecks
                 new(Now.AddSeconds(-30), "info", "Subscription refresh completed"),
             ]);
 
+        public string ProxyHost { get; init; } = "127.0.0.1";
         public string ServerLogLevel { get; set; } = "warning";
         public UpdateProxySettingsRequest? LastWrite { get; private set; }
         public bool FailSettingsRead { get; set; }
         public Task<ProxySettingsDto> GetSettingsAsync(CancellationToken cancellationToken = default) =>
             FailSettingsRead ? Task.FromException<ProxySettingsDto>(new HttpRequestException("offline")) :
-            Task.FromResult(new ProxySettingsDto(true, false, true, false, true, ServerLogLevel, 7890, false, "127.0.0.1",
+            Task.FromResult(new ProxySettingsDto(true, false, true, false, true, ServerLogLevel, 7890, false, ProxyHost,
                 ProxyTunSettingsDto.Default, ProxySystemProxyOptionsDto.Default));
 
         public int Writes { get; private set; }

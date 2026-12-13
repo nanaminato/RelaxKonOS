@@ -162,7 +162,8 @@
                 <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="10">
                   <StackPanel Spacing="2" VerticalAlignment="Center">
                     <TextBlock Text="{loc:Loc proxy.system_proxy}" FontWeight="SemiBold" FontSize="13" />
-                    <TextBlock Text="{Binding SystemProxyEndpoint}" Classes="section-hint" TextTrimming="CharacterEllipsis" />
+                    <SelectableTextBlock Text="{Binding SystemProxyEndpoint}" TextWrapping="Wrap" FontSize="12"
+                    Foreground="{DynamicResource TextSecondaryBrush}" AutomationProperties.Name="{loc:Loc proxy.system_proxy_address}" />
                   </StackPanel>
                   <Button Grid.Column="1" Classes="icon-action" Command="{Binding ShowSystemProxySettingsDialogCommand}"
                           ToolTip.Tip="{loc:Loc proxy.system_proxy_settings}" AutomationProperties.Name="{loc:Loc proxy.system_proxy_settings}">
@@ -289,7 +290,11 @@
                 <TextBlock Grid.Column="1" Text="{loc:Loc proxy.runtime_information}" Classes="section-title" VerticalAlignment="Center" />
               </Grid>
               <Border Classes="row first"><Grid ColumnDefinitions="*,Auto"><TextBlock Text="{loc:Loc proxy.runtime_core_version}" Classes="fact-label" /><TextBlock Grid.Column="1" Text="{Binding RuntimeVersion}" Classes="fact-value" /></Grid></Border>
-              <Border Classes="row"><Grid ColumnDefinitions="*,Auto"><TextBlock Text="{loc:Loc proxy.system_proxy_address}" Classes="fact-label" /><TextBlock Grid.Column="1" Text="{Binding SystemProxyEndpoint}" Classes="fact-value" /></Grid></Border>
+              <Border Classes="row"><StackPanel Spacing="4">
+                <TextBlock Text="{loc:Loc proxy.system_proxy_address}" Classes="fact-label" />
+                <SelectableTextBlock Text="{Binding SystemProxyEndpoint}" TextWrapping="Wrap" FontWeight="SemiBold"
+                                     AutomationProperties.Name="{loc:Loc proxy.system_proxy_address}" />
+              </StackPanel></Border>
               <Border Classes="row"><Grid ColumnDefinitions="*,Auto"><TextBlock Text="{loc:Loc proxy.mixed_proxy_port}" Classes="fact-label" /><TextBlock Grid.Column="1" Text="{Binding SavedPort}" Classes="fact-value" /></Grid></Border>
             </StackPanel>
           </Border>
