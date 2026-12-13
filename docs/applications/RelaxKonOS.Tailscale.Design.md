@@ -1,5 +1,7 @@
 # Tailscale 管理器
 
+接收 Windows 安装快照时，快照和 Facts 两层均拒绝未声明的字段，包括旧 View、用户动作和观察摘要。Facts 必须给出 Tailscale 的 Windows MSI 模式、目标、宿主、正修订号及问题列表。恢复标记与待办引用必须一致，非空 VerifiedOperationId 必须对应已提交操作。用户可执行的动作由 Server 在读取事实后按当前权限计算。
+
 Windows MSI 安装状态查询使用 Helper 协议 1.2 的 TailscaleInstallerSnapshot.Facts，返回原生状态、模式、问题、提交与待办引用。VerifiedOperationId 只证明所查操作，不能用当前版本或一次新的查询号替代。查询不创建控制目录或 native.lock，不删除 pending.json。待办与已验证提交并存时分别上报，仅授权写入或恢复流程可关闭待办。此路径独立于节点登录和网络控制。
 
 桌面工作区由可选官方包 `relaxkonos.tailscale` 提供，包清单要求同 ID 的服务端模块。工作区通过应用 SDK 读取状态、执行控制、处理登录并保存操作引用。Windows Release 已验证官方包生命周期和 SDK 授权。真实设备验收另行记录。

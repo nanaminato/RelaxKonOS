@@ -1,6 +1,8 @@
 using RelaxKonOS.PrivilegedHelper;
 using RelaxKonOS.Protocol.ManagedRuntimes;
+using RelaxKonOS.Protocol.Privileged;
 using RelaxKonOS.Protocol.Tailscale;
+using System.Text.Json.Nodes;
 using System.Text.Json;
 
 internal static class ReadOnlyControlGateChecks
@@ -50,14 +52,55 @@ internal static class ReadOnlyControlGateChecks
                 ComponentSourceMode.NativeInstaller, new("windows", "x64", null, null, RuntimeInstallMode.NativeInstaller, "scm"),
                 null, false);
             var id = Guid.NewGuid();
-            var snapshot = new TailscaleInstallerSnapshot(new(state, [], [], id, id), id);
-            var json = JsonSerializer.SerializeToElement(snapshot);
-            if (json.TryGetProperty("View", out _) || json.Deserialize<TailscaleInstallerSnapshot>() is not { } decoded
-                || decoded.Facts.State != state || decoded.VerifiedOperationId != id || decoded.Facts.PendingOperationId != id)
-                throw new Exception("Helper facts lost their original receipt.");
+            var snapshot = new TailscaleInstallerSnapshot(new(state,
+                [new(ComponentSourceMode.NativeInstaller, "windows", true, null, "msi")], [], id, null), id);
+            CheckSnapshot(snapshot);
+            CheckSnapshot(snapshot with
+            {
+                Facts = snapshot.Facts with { State = state with { Ownership = RuntimeOwnership.Managed, ActiveVersion = "1.2.3" } },
+                InstalledRelease = new("1.2.3", "win-x64", "https://example.invalid/test.msi", "test.msi", "msi", new string('a', 64))
+            });
+            CheckSnapshot(snapshot with { Facts = snapshot.Facts with
+            {
+                State = state with { RecoveryRequired = true }, PendingOperationId = Guid.NewGuid()
+            } });
+            CheckSnapshot(new(snapshot.Facts with { CommittedOperationId = null }));
             Console.WriteLine("Read-only control root, exclusion, evidence and installer contract checks passed.");
         }
         finally { root.Delete(true); }
+    }
+
+    private static void CheckSnapshot(TailscaleInstallerSnapshot snapshot)
+    {
+        var frame = PrivilegedOperationFrame.Completed(new PrivilegedOperationResult(true, TailscaleInstallerSnapshot: snapshot));
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(frame);
+        var received = JsonSerializer.Deserialize<PrivilegedOperationFrame>(bytes);
+        if (received?.IsValid() != true) throw new Exception("Invalid Helper result frame.");
+        var decoded = received.Result?.TailscaleInstallerSnapshot;
+        if (decoded is null || decoded.Facts.State != snapshot.Facts.State || decoded.VerifiedOperationId != snapshot.VerifiedOperationId
+            || decoded.Facts.PendingOperationId != snapshot.Facts.PendingOperationId
+            || decoded.Facts.CommittedOperationId != snapshot.Facts.CommittedOperationId
+            || decoded.InstalledRelease != snapshot.InstalledRelease)
+            throw new Exception("Helper facts lost their original receipt.");
+
+        void Invalid(string name, Action<JsonObject> edit)
+        {
+            var body = JsonNode.Parse(bytes)!;
+            edit(body["Result"]!["tailscaleInstallerSnapshot"]!.AsObject());
+            try { body.Deserialize<PrivilegedOperationFrame>(); }
+            catch (JsonException) { return; }
+            throw new Exception($"Accepted invalid installer snapshot: {name}");
+        }
+        Invalid("legacy view", s => { s.Remove("Facts"); s["View"] = new JsonObject(); });
+        Invalid("mixed view", s => s["View"] = new JsonObject());
+        Invalid("null facts", s => s["Facts"] = null);
+        Invalid("authorization", s => s["Facts"]!["Actions"] = new JsonArray());
+        Invalid("summary", s => s["Facts"]!["Observation"] = new JsonObject());
+        Invalid("component", s => s["Facts"]!["State"]!["ComponentId"] = "git");
+        Invalid("target", s => s["Facts"]!["State"]!["Target"]!["Os"] = "linux");
+        Invalid("modes", s => s["Facts"]!["Modes"] = new JsonArray());
+        Invalid("recovery", s => s["Facts"]!["State"]!["RecoveryRequired"] = !snapshot.Facts.State.RecoveryRequired);
+        Invalid("receipt", s => s["VerifiedOperationId"] = Guid.NewGuid());
     }
 
     private static void Reject(Action action)

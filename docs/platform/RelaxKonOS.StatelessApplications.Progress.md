@@ -1,5 +1,11 @@
 # 内置应用无状态化实施记录
 
+## E0-54 · 03-T09、MR-11 Windows Helper 事实边界
+
+按 Windows 管道使用的 PrivilegedOperationFrame.Completed 和默认 JSON 选项测试 UTF-8 载荷。覆盖已提交、带安装版本、另有待办和无提交四组快照，每组拒绝旧 View、混合 View、空 Facts、用户动作、观察摘要、错误组件、错误目标、空模式、恢复矛盾和错误回执。详见 [Tailscale 管理器](../applications/RelaxKonOS.Tailscale.Design.md)。
+
+Windows E0 的 Server --observations-only、--components-only、--postgresql-only 与 Tailscale --offline-contracts 均退出 0。目录符号链接仍跳过。此处仅验证协议载荷，未连接真实命名管道、运行 MSI 事务或重验 --quiescence-only，MR-11 实机验收仍待完成。
+
 ## E0-53 · 02-T11、03-T09 组件状态跨端反例
 
 桌面和 Android 共同对 [合法响应](../../Tests/Protocol/Fixtures/Components/partial-package.json) 应用 [14 组变体](../../Tests/Protocol/Fixtures/Components/invalid-state-cases.json)，先确认替换命中且 JSON 可解析，再检查协议层拒绝。覆盖必填字段、内部标识、空宿主、重复动作、确认原因、伪造完整度、未知状态及来源错配。共享 ComponentState 要求 revision、ownership、mode、recoveryRequired 显式传入。服务端现有输出包含这些字段。移动端规则见[组件中心](../../Client/RelaxKonOS.Client.Android/docs/features/ComponentCenter.md)。
