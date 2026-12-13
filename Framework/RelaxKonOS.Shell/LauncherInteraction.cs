@@ -274,7 +274,9 @@ public static class LauncherInteraction
         Button? EntryButton()
         {
             var buttons = ResultButtons();
-            if (scroller.Offset.Y <= 0 || !string.IsNullOrWhiteSpace(search.Text))
+            // Ctrl+F selects the entire query so Down can return to the best match.
+            if (scroller.Offset.Y <= 0 || (!string.IsNullOrWhiteSpace(search.Text)
+                && Math.Abs(search.SelectionEnd - search.SelectionStart) == search.Text.Length))
                 return buttons.FirstOrDefault();
 
             // Prefer a complete row. A very short viewport may show only fragments of two rows.

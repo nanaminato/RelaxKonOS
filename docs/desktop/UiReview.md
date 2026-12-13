@@ -1133,7 +1133,7 @@ Windows 单屏原生窗口使用 `--native-shell-scale` 和 `--native-shell-clos
 
 宿主任务视图每次按下 Delete 只关闭一个窗口。松键前的重复事件在退出任务视图后仍由宿主拦截，宿主失活时重置按键状态。Windows Release 无头测试 `--host-titlebar-only` 在 Windows 11 示例桌面打开三个编辑器，验证按住、松开重按、切回编辑器保护选区及恢复正常删除。`--overview-keyboard-only` 验证相邻窗口选择和滚动可见性。
 
-四种桌面启动器从空搜索框按 ↓ 时优先聚焦当前页面首个完整可见的应用，输入查询后按 ↓ 则进入最佳匹配。Windows Release 无头测试 `--readiness-only` 验证内置三种桌面清空查询后按 ↓ 保留滚动位置，`--windows11-only` 核对示例桌面的具体焦点项及完整查询选中后返回精确匹配。已核验示例包内 Release 程序集。
+四种桌面启动器从搜索框按 ↓ 时优先聚焦当前页首个完整可见的应用。修改查询后列表回到顶部，按 ↓ 进入最佳匹配。滚动搜索结果后按 ↓ 保持阅读位置，Ctrl+F 全选查询后按 ↓ 可回到最佳匹配。Windows Release 无头测试 `--readiness-only` 验证内置三种桌面在搜索结果页和清空查询后按 ↓ 均保留滚动位置，`--windows11-only` 核对示例桌面的具体焦点项及完整查询选中后返回精确匹配。已核验示例包内 Release 程序集。
 
 四种桌面启动器的结果区支持 Page Up 和 Page Down。焦点按可见高度移动，优先落在同列，末行不足时选择最近的可用项。Windows Release 无头测试 `--readiness-only` 覆盖 Windows、macOS、Ubuntu 样式的首行边界及往返翻页，`--windows11-only` 验证示例桌面跨多行滚动、保持列和查询。已核对示例包内的桌面与共享 Shell 程序集。
 

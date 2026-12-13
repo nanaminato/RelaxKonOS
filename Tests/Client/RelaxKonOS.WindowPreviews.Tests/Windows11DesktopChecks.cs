@@ -239,11 +239,20 @@ internal static class Windows11DesktopChecks
         Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
         Check(heading.IsEffectivelyVisible && heading.Text == "Results (26)", "Search reports the visible catalog count.");
         Check(vm.IsSearching && catalogScroll.Offset.Y == 0, "Editing a search starts from the first result.");
+        catalogScroll.ScrollToEnd();
+        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+        var filteredOffset = catalogScroll.Offset.Y;
+        var visibleMatch = FirstVisibleTile();
+        Move(Key.Down, PhysicalKey.ArrowDown);
+        Check(filteredOffset > 0 && visibleMatch.IsFocused && Math.Abs(catalogScroll.Offset.Y - filteredOffset) < 1,
+            "Down enters the visible filtered page without jumping back to the first match.");
+        search.Focus();
         search.Text = "";
         Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
         Check(vm.IsAllAppsOpen && Math.Abs(catalogScroll.Offset.Y - previousOffset) < 1,
             "Clearing search restores the All apps reading position.");
-        var visibleTile = catalogScroll.GetVisualDescendants().OfType<Button>().First(button =>
+        var visibleTile = FirstVisibleTile();
+        Button FirstVisibleTile() => catalogScroll.GetVisualDescendants().OfType<Button>().First(button =>
             button.Classes.Contains("start-tile") && button.TranslatePoint(default, catalogScroll) is { } point
             && point.Y >= 0 && point.Y + button.Bounds.Height <= catalogScroll.Viewport.Height);
         Move(Key.Down, PhysicalKey.ArrowDown);

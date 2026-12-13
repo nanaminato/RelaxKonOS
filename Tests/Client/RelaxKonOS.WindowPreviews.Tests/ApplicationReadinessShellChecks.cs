@@ -925,6 +925,17 @@ internal static class ApplicationReadinessShellChecks
                 search.Text = "no-match-in-catalog";
                 Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
                 Check(vm.HasNoSearchMatches && listScroll.Offset.Y == 0, kind + " resets the filtered viewport.");
+                search.Text = vm.StartApps.SelectMany(app => app.Id.ToString().ToCharArray().Distinct())
+                    .GroupBy(character => character).MaxBy(group => group.Count())!.Key.ToString();
+                search.ClearSelection();
+                Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                listScroll.ScrollToEnd();
+                Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                var filteredPosition = listScroll.Offset.Y;
+                Move(Key.Down, PhysicalKey.ArrowDown);
+                Check(filteredPosition > 0 && listScroll.IsKeyboardFocusWithin && Math.Abs(listScroll.Offset.Y - filteredPosition) < 1,
+                    kind + $" Down enters the visible search results after scrolling ({filteredPosition} -> {listScroll.Offset.Y}).");
+                LauncherShortcut(Key.F, PhysicalKey.F, RawInputModifiers.Control);
                 search.Text = "relaxkonos.proxy-server";
                 Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
                 LauncherShortcut(Key.Left, PhysicalKey.ArrowLeft, RawInputModifiers.Alt);
