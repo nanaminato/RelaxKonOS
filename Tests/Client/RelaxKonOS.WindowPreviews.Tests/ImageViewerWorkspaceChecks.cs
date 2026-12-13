@@ -74,6 +74,22 @@ internal static class ImageViewerWorkspaceChecks
             var compact = officialView.FindControl<TextBlock>("CompactZoomLabel")!;
             Check(compact.IsEffectivelyVisible && compact.Text == model.ZoomText && model.ZoomPercent < 400,
                 "Narrow view lost the current zoom.");
+            var fitted = model.ZoomPercent;
+            void DoubleClickImage()
+            {
+                var point = viewport.TranslatePoint(center, host)!.Value;
+                for (var click = 0; click < 2; click++)
+                {
+                    host.MouseDown(point, MouseButton.Left);
+                    host.MouseMove(point + new Vector(1, 1));
+                    host.MouseUp(point + new Vector(1, 1), MouseButton.Left);
+                }
+                Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+            }
+            DoubleClickImage();
+            Check(model.ZoomPercent == 100, "Double-click switches a fitted image to actual size.");
+            DoubleClickImage();
+            Check(model.ZoomPercent == fitted, "Double-click restores fit mode.");
             officialView.Height = 215;
             host.UpdateLayout();
             KeyPress(officialWindow, Key.D0, KeyModifiers.Control);
@@ -178,6 +194,15 @@ internal static class ImageViewerWorkspaceChecks
             host.MouseMove(cursor);
             host.MouseUp(cursor, MouseButton.Left);
             Check(model.ZoomPercent < 400 && viewport.Offset == afterZoom, "Zoom ends dragging at the new scale.");
+            Wheel(-0.5);
+            model.OpenPathAsync("/test/second.svg").GetAwaiter().GetResult();
+            Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+            var secondFit = model.ZoomPercent;
+            Wheel(-0.5);
+            Check(model.ZoomPercent == secondFit && fixture.ReadPath == "/test/second.svg",
+                "Switching images discards fractional wheel input from the previous image.");
+            Wheel(-0.5);
+            Check(model.ZoomPercent < secondFit, "The new image accumulates its own wheel input.");
             CheckFit(model);
             settings.Language = "ja-JP";
             Dispatcher.UIThread.RunJobs();

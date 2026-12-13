@@ -30,7 +30,7 @@ public partial class ImageViewerView : UserControl
         };
         viewModel.ManualZoomChanged += () =>
         {
-            if (!_wheelZoom)
+            if (!_pointerZoom)
                 RestoreZoomAnchor(new Point(ImageViewport.Bounds.Width / 2, ImageViewport.Bounds.Height / 2));
         };
         window.KeyDown += (_, e) =>
@@ -107,6 +107,10 @@ public partial class ImageViewerView : UserControl
         var move = new Cursor(StandardCursorType.SizeAll);
         IPointer? dragging = null;
         Point previous = default;
+        bool toggleOnRelease = false;
+        bool previousClick = false;
+        bool moved = false;
+        bool WithinClickTolerance(Point point) => new Vector(point.X - previous.X, point.Y - previous.Y).Length <= 3;
         bool CanPan() => ImageViewport.Extent.Width > ImageViewport.Viewport.Width ||
                          ImageViewport.Extent.Height > ImageViewport.Viewport.Height;
 
@@ -124,12 +128,18 @@ public partial class ImageViewerView : UserControl
         };
         PreviewImage.PropertyChanged += (_, e) =>
         {
-            if (e.Property == Image.SourceProperty) Stop();
+            if (e.Property != Image.SourceProperty) return;
+            previousClick = false;
+            _wheelRemainder = 0;
+            Stop();
         };
         PreviewImage.PointerPressed += (_, e) =>
         {
-            if (e.Pointer.Type != PointerType.Mouse || !CanPan() ||
+            if (e.Pointer.Type != PointerType.Mouse ||
                 e.GetCurrentPoint(PreviewImage).Properties.PointerUpdateKind != PointerUpdateKind.LeftButtonPressed) return;
+            toggleOnRelease = previousClick && e.ClickCount > 1 && e.KeyModifiers == KeyModifiers.None;
+            previousClick = false;
+            moved = false;
             previous = e.GetPosition(ImageViewport);
             e.Pointer.Capture(PreviewImage);
             dragging = e.Pointer;
@@ -139,6 +149,8 @@ public partial class ImageViewerView : UserControl
         {
             if (e.Pointer != dragging) return;
             var current = e.GetPosition(ImageViewport);
+            if (!moved && WithinClickTolerance(current)) return;
+            moved = true;
             ImageViewport.Offset += new Vector(previous.X - current.X, previous.Y - current.Y);
             previous = current;
             e.Handled = true;
@@ -146,14 +158,30 @@ public partial class ImageViewerView : UserControl
         PreviewImage.PointerReleased += (_, e) =>
         {
             if (e.Pointer != dragging || e.InitialPressMouseButton != MouseButton.Left) return;
+            var click = !moved && e.KeyModifiers == KeyModifiers.None &&
+                WithinClickTolerance(e.GetPosition(ImageViewport));
+            var toggle = click && toggleOnRelease;
+            previousClick = click && !toggle;
             Stop();
+            if (toggle && DataContext is ImageViewerViewModel { HasImage: true } model)
+            {
+                _wheelRemainder = 0;
+                if (model.ZoomPercent == 100) model.FitToViewCommand.Execute(null);
+                else
+                {
+                    _pointerZoom = true;
+                    try { model.ResetZoomCommand.Execute(null); }
+                    finally { _pointerZoom = false; }
+                    RestoreZoomAnchor(previous);
+                }
+            }
             e.Handled = true;
         };
         PreviewImage.PointerCaptureLost += (_, _) => dragging = null;
     }
 
     private double _wheelRemainder;
-    private bool _wheelZoom;
+    private bool _pointerZoom;
 
     private void ZoomAtPointer(object? sender, PointerWheelEventArgs e)
     {
@@ -174,12 +202,12 @@ public partial class ImageViewerView : UserControl
         if (!command.CanExecute(null)) return;
         var anchor = e.GetPosition(ImageViewport);
         // Accumulate high-resolution wheel steps before laying out the final size once.
-        _wheelZoom = true;
+        _pointerZoom = true;
         try
         {
             for (var step = 0; step < steps && command.CanExecute(null); step++) command.Execute(null);
         }
-        finally { _wheelZoom = false; }
+        finally { _pointerZoom = false; }
         RestoreZoomAnchor(anchor);
     }
 
