@@ -8,6 +8,7 @@
   <ItemGroup>
     <Compile Include="../ComponentViewFixture.cs" />
     <EmbeddedResource Include="../../Protocol/Fixtures/Components/partial-package.json" LogicalName="partial-package.json" />
+    <EmbeddedResource Include="../../Protocol/Fixtures/Components/invalid-state-cases.json" LogicalName="invalid-state-cases.json" />
     <PackageReference Include="Avalonia.Desktop" />
     <PackageReference Include="Avalonia.Headless" />
     <ProjectReference Include="../../../Applications/RelaxKonOS.App.ComponentCenter/RelaxKonOS.App.ComponentCenter.csproj" />

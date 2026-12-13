@@ -1,0 +1,16 @@
+[
+  {"id":"missing-observation","find":"\"observation\":","replace":"\"missing\":"},
+  {"id":"missing-actions","find":"\"actions\":","replace":"\"missing\":"},
+  {"id":"missing-operationStatus","find":"\"operationStatus\":","replace":"\"missing\":"},
+  {"id":"missing-revision","find":"\"revision\":","replace":"\"missing\":"},
+  {"id":"missing-recoveryRequired","find":"\"recoveryRequired\":","replace":"\"missing\":"},
+  {"id":"missing-ownership","find":"\"ownership\":","replace":"\"missing\":"},
+  {"id":"missing-problems","find":"\"problems\":","replace":"\"missing\":"},
+  {"id":"inner-id","find":"\"componentId\": \"git\",\n    \"hostId\"","replace":"\"componentId\": \"docker\",\n    \"hostId\""},
+  {"id":"blank-host","find":"\"hostId\": \"fixture\"","replace":"\"hostId\": \" \""},
+  {"id":"duplicate-action","find":"\"action\": \"update\"","replace":"\"action\": \"uninstall\""},
+  {"id":"missing-reason","find":"\"reasonCode\": \"observation.confirmationRequired\"","replace":"\"reasonCode\": null"},
+  {"id":"false-complete","find":"\"partial\"","replace":"\"complete\""},
+  {"id":"unknown-status","find":"\"succeeded\"","replace":"\"invented\""},
+  {"id":"wrong-source","find":"\"sourceId\": \"systemPackage\", \"code\"","replace":"\"sourceId\": \"other\", \"code\""}
+]

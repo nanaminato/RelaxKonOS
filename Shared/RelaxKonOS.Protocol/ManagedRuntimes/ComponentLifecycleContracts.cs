@@ -79,8 +79,9 @@ public sealed record ComponentFrozenTarget(ComponentSourceMode Mode, RuntimeRele
 /// has no ledger, so its revision is derived from the observed installed and candidate identities;
 /// it therefore still changes when the host changes.
 /// </summary>
-public sealed record ComponentState(string ComponentId, string HostId, long Revision, RuntimeOwnership Ownership,
-    ComponentSourceMode Mode, RuntimeTarget Target, string? ActiveVersion, bool RecoveryRequired);
+public sealed record ComponentState(string ComponentId, string HostId, [property: JsonRequired] long Revision,
+    [property: JsonRequired] RuntimeOwnership Ownership, [property: JsonRequired] ComponentSourceMode Mode,
+    RuntimeTarget Target, string? ActiveVersion, [property: JsonRequired] bool RecoveryRequired);
 
 /// <summary>
 /// A component's declared modes plus its state, or why the state is not available. The modes are

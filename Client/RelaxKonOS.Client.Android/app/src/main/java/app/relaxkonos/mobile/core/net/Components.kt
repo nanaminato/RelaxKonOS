@@ -168,7 +168,7 @@ object ComponentWire {
             val target = stateValue.getJSONObject("target")
             ComponentState(
                 componentId = expectedComponentId,
-                hostId = stateValue.getString("hostId"),
+                hostId = stateValue.getString("hostId").also { require(it.isNotBlank()) },
                 revision = stateValue.getLong("revision"),
                 ownership = componentOwnership(stateValue.getString("ownership")),
                 mode = componentMode(stateValue.getString("mode")),
@@ -192,7 +192,7 @@ object ComponentWire {
             )
         }
 
-        val problemArray = value.optJSONArray("problems") ?: JSONArray()
+        val problemArray = value.getJSONArray("problems")
         val problems = (0 until problemArray.length()).map { problemArray.getString(it) }
 
         val pinArray = value.optJSONArray("pinnedArchives") ?: JSONArray()

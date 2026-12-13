@@ -1,5 +1,11 @@
 # 内置应用无状态化实施记录
 
+## E0-53 · 02-T11、03-T09 组件状态跨端反例
+
+桌面和 Android 共同对 [合法响应](../../Tests/Protocol/Fixtures/Components/partial-package.json) 应用 [14 组变体](../../Tests/Protocol/Fixtures/Components/invalid-state-cases.json)，先确认替换命中且 JSON 可解析，再检查协议层拒绝。覆盖必填字段、内部标识、空宿主、重复动作、确认原因、伪造完整度、未知状态及来源错配。共享 ComponentState 要求 revision、ownership、mode、recoveryRequired 显式传入。服务端现有输出包含这些字段。移动端规则见[组件中心](../../Client/RelaxKonOS.Client.Android/docs/features/ComponentCenter.md)。
+
+Windows E0 的 Installation 五组均通过，生命周期入口 39 项。Android 离线 Component 六套 46 项通过且无跳过，使用 JDK 21 临时副本，两份 Kotlin 文件与两份样本 SHA-256 和工作区一致。项目指定 JDK 25 报目录不可写，未验证该环境。Server 的 observations、components、postgresql 均退出 0，目录符号链接仍因权限跳过。此证据不覆盖全部 Helper 快照和真实跨端联机。
+
 ## E0-52 · 桌面组件启动权限复核
 
 组件读取在授权确认后、发布含主机信息的结果前、查询缓存及管理跳转前检查读取权限。观察到撤权后丢弃组件缓存，重新授权需要重新读取。按应用区分在途请求，后发请求取代旧请求，生命周期清理同时失效全部在途请求。包依赖检查保持独立。

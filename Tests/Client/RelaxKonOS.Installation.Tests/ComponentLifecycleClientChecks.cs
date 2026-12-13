@@ -17,6 +17,29 @@ internal static class ComponentLifecycleClientChecks
     {
         var session = DispatchProxy.Create<IAuthSession, PreviewSession>();
         var auth = (PreviewSession)(object)session;
+        using (var template = new StreamReader(typeof(ComponentLifecycleClientChecks).Assembly.GetManifestResourceStream("partial-package.json")!))
+        using (var cases = JsonDocument.Parse(typeof(ComponentLifecycleClientChecks).Assembly.GetManifestResourceStream("invalid-state-cases.json")!))
+        {
+            var source = template.ReadToEnd().ReplaceLineEndings("\n");
+            Check(cases.RootElement.GetArrayLength() > 0, "Shared negative cases exist");
+            foreach (var item in cases.RootElement.EnumerateArray())
+            {
+                var id = item.GetProperty("id").GetString();
+                var body = source.Replace(item.GetProperty("find").GetString()!, item.GetProperty("replace").GetString());
+                if (body == source) throw new InvalidDataException($"Stale component fixture: {id}");
+                using var parsed = JsonDocument.Parse(body);
+                using var client = new HttpClient(new Handler(_ => new(HttpStatusCode.OK) { Content = new StringContent(body) }));
+                try
+                {
+                    await new ComponentLifecycleClient(client, session).StateAsync("git", default);
+                    throw new Exception($"Accepted invalid component state: {id}");
+                }
+                catch (Exception ex) when (ex is InvalidDataException or JsonException)
+                {
+                    Check(true, $"Rejected shared invalid component state: {id}");
+                }
+            }
+        }
         using (var fixture = typeof(ComponentLifecycleClientChecks).Assembly.GetManifestResourceStream("partial-package.json")!)
         using (var http = new HttpClient(new Handler(_ => new(HttpStatusCode.OK) { Content = new StreamContent(fixture) })))
         {

@@ -17,6 +17,24 @@ class ComponentWireTest {
         assertFalse(view.canEnter("register"))
     }
 
+    @Test
+    fun `shared invalid states cannot expose actions`() {
+        fun resource(name: String) = requireNotNull(javaClass.getResourceAsStream("/$name"))
+            .bufferedReader().use { it.readText().replace("\r\n", "\n") }
+        val wire = resource("partial-package.json")
+        val cases = org.json.JSONArray(resource("invalid-state-cases.json"))
+        assertTrue(cases.length() > 0)
+        repeat(cases.length()) { index ->
+            val case = cases.getJSONObject(index)
+            val id = case.getString("id")
+            val body = wire.replace(case.getString("find"), case.getString("replace"))
+            assertTrue(id, body != wire)
+            org.json.JSONObject(body)
+            val error = runCatching { ComponentWire.stateView(body, "git") }.exceptionOrNull()
+            assertTrue(id, error is IllegalArgumentException || error is org.json.JSONException)
+        }
+    }
+
     private val complete = """"operationStatus":"none","observation":{"outcome":"complete","observedAtUtc":"2026-12-13T00:00:00Z","sources":[{"sourceId":"fixture","status":"succeeded","issues":[]}]},"actions":[]"""
     private val unavailable = """"operationStatus":"none","observation":{"outcome":"unavailable","observedAtUtc":"2026-12-13T00:00:00Z","sources":[{"sourceId":"fixture","status":"failed","issues":[{"sourceId":"fixture","code":"observation.timeout","retryable":true}]}]},"actions":[]"""
     private val unsupported = unavailable.replace("unavailable", "unsupported").replace("failed", "unsupported")
