@@ -219,10 +219,12 @@ public interface IShellActions
     Task ExecuteDesktopEntryActionAsync(string entryId, DesktopEntryAction action, CancellationToken cancellationToken = default);
 }
 
+public enum DesktopSetupResult { Cancelled, Skipped, Saved }
+
 public interface IShellOverlayService
 {
     Task ShowDesktopDisplaySettingsAsync(CancellationToken cancellationToken = default);
-    Task<bool> ShowFirstRunDesktopSetupAsync(CancellationToken cancellationToken = default);
+    Task<DesktopSetupResult> ShowFirstRunDesktopSetupAsync(CancellationToken cancellationToken = default);
 }
 
 public interface ILocalizationSnapshot

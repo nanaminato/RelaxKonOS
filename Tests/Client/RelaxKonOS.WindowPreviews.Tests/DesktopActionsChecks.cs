@@ -29,7 +29,7 @@ internal static class DesktopActionsChecks
         var settings = new ShellSettings(null!) { ShowBuiltInApps = true, ShowServerDesktopFiles = true };
         var pending = new TaskCompletionSource<bool>();
         var calls = 0;
-        var closed = new List<bool>();
+        var closed = new List<DesktopSetupResult>();
         var view = new DesktopDisplayDialogs(settings, applications, draft =>
         {
             calls++;
@@ -69,7 +69,7 @@ internal static class DesktopActionsChecks
             check(calls == 2 && error.IsVisible && closed.Count == 0 && settings.ShowServerDesktopFiles,
                 "A failed display write stays open for retry.");
             Click(save);
-            check(calls == 3 && closed.SequenceEqual([true]) && !settings.ShowServerDesktopFiles && settings.VisibleAppIds.Count == 2,
+            check(calls == 3 && closed.SequenceEqual([DesktopSetupResult.Saved]) && !settings.ShowServerDesktopFiles && settings.VisibleAppIds.Count == 2,
                 "Only a successful retry applies the selected display settings.");
         }
         finally { window.Close(); }
@@ -77,7 +77,7 @@ internal static class DesktopActionsChecks
         var first = new DesktopDisplayDialogs(settings, applications, _ => throw new InvalidOperationException(), closed.Add, true);
         first.FindControl<CheckBox>("ShowFilesToggle")!.IsChecked = true;
         Click(first.FindControl<Button>("CancelOrSkipButton")!);
-        check(!settings.ShowServerDesktopFiles && closed.SequenceEqual([true, false]), "Skipping setup discards changes.");
+        check(!settings.ShowServerDesktopFiles && closed.SequenceEqual([DesktopSetupResult.Saved, DesktopSetupResult.Skipped]), "Skipping setup discards changes.");
     }
 
     public static async Task RunAsync(ShellSettings settings, LocalizationService localization, IServiceProvider services)
@@ -90,6 +90,7 @@ internal static class DesktopActionsChecks
         var secondApp = new ActionApplication("actions.second");
         applications.Register(firstApp); applications.Register(secondApp);
         VerifyDisplayDialog(applications, Check);
+        await DesktopWelcomeChecks.RunAsync();
         var session = DispatchProxy.Create<IAuthSession, SettingsWindowSession>();
         var auth = (SettingsWindowSession)(object)session;
         auth.State = AuthSessionState.Authenticated;
@@ -98,8 +99,10 @@ internal static class DesktopActionsChecks
         var displayVm = new DesktopShellViewModel(manager, applications, displaySettings, localization, session,
             new SshDesktopSession(null!, displaySettings), () => { }, null!, null!, null!, new DefaultAppRegistry(),
             prefs, null!, null!, null!, null!, null!, null!, null!, null);
-        var saveDisplay = displayVm.CreateDisplaySave(true);
+        var saveDisplay = displayVm.CreateDisplaySave(() => Task.FromResult(true));
         var draft = new RelaxKonOS.Protocol.Desktop.DesktopDisplaySettingsDto { ShowBuiltInApps = false };
+        var reject = displayVm.CreateDisplaySave(() => Task.FromResult(false));
+        Check(!await reject(draft) && prefs.Submitted is null, "Unverified setup identity cannot issue a workspace write.");
         var saving = saveDisplay(draft);
         Check(prefs.Submitted?.DesktopDisplay is { ShowBuiltInApps: false, HasCompletedFirstTimeSetup: true } submitted
             && submitted.PinnedAppIds.SequenceEqual(["kept"]) && displaySettings.ShowBuiltInApps,
