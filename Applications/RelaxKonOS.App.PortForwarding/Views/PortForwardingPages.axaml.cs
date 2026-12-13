@@ -1,10 +1,14 @@
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Input.Platform;
 
 namespace RelaxKonOS.App.PortForwarding.Views;
 
 public partial class PortForwardingForwardsView : UserControl
 {
+    private IDisposable? _copyLabel;
+
     public PortForwardingForwardsView()
     {
         InitializeComponent();
@@ -17,13 +21,42 @@ public partial class PortForwardingForwardsView : UserControl
             }
             else NewButton.Focus();
         };
+        CopyAddress.Click += async (_, _) => await CopyAddressAsync();
+        ForwardList.SelectionChanged += (_, _) => CopyFeedback.IsVisible = false;
         ForwardList.AddHandler(KeyDownEvent, (_, e) =>
         {
-            if (e.Key != Key.Enter || DataContext is not PortForwardingViewModel { IsBusy: false } model ||
+            if (e.Key == Key.C && e.KeyModifiers is KeyModifiers.Control or KeyModifiers.Meta)
+            {
+                e.Handled = true;
+                _ = CopyAddressAsync();
+                return;
+            }
+            if (e.KeyModifiers != KeyModifiers.None || e.Key != Key.Enter || DataContext is not PortForwardingViewModel { IsBusy: false } model ||
                 !model.OpenEditForwardCommand.CanExecute(null)) return;
             e.Handled = true;
             model.OpenEditForwardCommand.Execute(null);
         }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
+    }
+
+    private async Task CopyAddressAsync()
+    {
+        if (DataContext is not PortForwardingViewModel { IsBusy: false, SelectedForward: { } selected } model ||
+            !ReferenceEquals(ForwardList.SelectedItem, selected) || !CopyAddress.IsEffectivelyVisible) return;
+        var copied = false;
+        try
+        {
+            if (TopLevel.GetTopLevel(this)?.Clipboard is { } clipboard)
+            {
+                await clipboard.SetTextAsync(selected.LocalUri.AbsoluteUri);
+                copied = true;
+            }
+        }
+        catch (Exception) { /* Clipboard access may be unavailable on the host. */ }
+        if (!ReferenceEquals(DataContext, model) || !ReferenceEquals(model.SelectedForward, selected) || !IsEffectivelyVisible) return;
+        _copyLabel?.Dispose();
+        _copyLabel = CopyFeedback.Bind(TextBlock.TextProperty,
+            LocExtension.CreateBinding(this, copied ? "port_forwarding.copied" : "port_forwarding.copy_failed"));
+        CopyFeedback.IsVisible = true;
     }
 }
 

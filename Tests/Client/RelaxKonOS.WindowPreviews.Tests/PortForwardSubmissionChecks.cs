@@ -9,6 +9,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
+using Avalonia.Input.Platform;
 using Avalonia.VisualTree;
 using Avalonia.Media.Imaging;
 using RelaxKonOS.Client.Services;
@@ -291,7 +292,7 @@ internal static class PortForwardSubmissionChecks
             if (!model.ShowEmptyList || actions.IsVisible)
                 throw new Exception($"Empty={model.ShowEmptyList}, actions={actions.IsVisible}, bound={page.DataContext == model}, list={list.Items.Count}, selected={model.HasSelectedForward}");
             var first = new PortForwardInfo(Guid.NewGuid(), "localhost", 7000, 7300, "http",
-                "/" + new string('a', 170), DateTimeOffset.UtcNow, model.Labels("port_forwarding.status.running"));
+                "/" + new string('a', 170) + "?page=2&mode=wide", DateTimeOffset.UtcNow, model.Labels("port_forwarding.status.running"));
             var other = first with { Id = Guid.NewGuid(), RemotePort = 81, LocalPort = 7301, PathAndQuery = "/" };
             fake.Items = [first, other];
             model.RefreshCommand.Execute(null);
@@ -305,6 +306,26 @@ internal static class PortForwardSubmissionChecks
             using var bitmap = new RenderTargetBitmap(new PixelSize(320, 460));
             bitmap.Render(window);
             bitmap.Save(Path.Combine(output, $"list-{language.CurrentLanguage}.png"), PngBitmapEncoderOptions.Default);
+            var copy = page.FindControl<Button>("CopyAddress")!;
+            var feedback = page.FindControl<TextBlock>("CopyFeedback")!;
+            var copyPoint = copy.TranslatePoint(new Point(copy.Bounds.Width / 2, copy.Bounds.Height / 2), window)!.Value;
+            window.MouseDown(copyPoint, MouseButton.Left);
+            window.MouseUp(copyPoint, MouseButton.Left);
+            Layout();
+            if (window.Clipboard!.TryGetTextAsync().GetAwaiter().GetResult() != first.LocalUri.AbsoluteUri ||
+                !feedback.IsEffectivelyVisible || feedback.Text != model.Labels("port_forwarding.copied"))
+                throw new Exception("Copy must preserve the full local URL and show feedback.");
+            list.SelectedIndex = 1;
+            Layout();
+            if (feedback.IsVisible) throw new Exception("Copy feedback followed another selection.");
+            list.ContainerFromIndex(1)!.Focus();
+            window.KeyPress(Key.C, RawInputModifiers.Control, PhysicalKey.C, null);
+            window.KeyRelease(Key.C, RawInputModifiers.Control, PhysicalKey.C, null);
+            Layout();
+            if (window.Clipboard.TryGetTextAsync().GetAwaiter().GetResult() != other.LocalUri.AbsoluteUri)
+                throw new Exception("Ctrl+C did not copy the newly selected address.");
+            list.SelectedIndex = 0;
+            Layout();
             var replacement = first with { RemotePort = 7001 };
             fake.Items = [other, replacement];
             model.RefreshCommand.Execute(null);

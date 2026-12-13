@@ -38,11 +38,21 @@
         </ListBox>
         <TextBlock Grid.Row="1" x:Name="EmptyState" IsVisible="{Binding ShowEmptyList}" Text="{loc:Loc port_forwarding.empty}"
                    TextWrapping="Wrap" VerticalAlignment="Center" HorizontalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}" />
-        <WrapPanel Grid.Row="2" x:Name="SelectionActions" IsVisible="{Binding HasSelectedForward}" IsEnabled="{Binding !IsBusy}"
-                   ItemSpacing="8" LineSpacing="6" HorizontalAlignment="Right">
-            <Button Content="{loc:Loc port_forwarding.test}" Command="{Binding TestSelectedCommand}" />
-            <Button Content="{loc:Loc port_forwarding.edit}" Command="{Binding OpenEditForwardCommand}" />
-            <Button Content="{loc:Loc port_forwarding.stop}" Command="{Binding RemoveSelectedCommand}" Foreground="{DynamicResource DangerBrush}" />
-        </WrapPanel>
+        <StackPanel Grid.Row="2" Spacing="6">
+            <TextBlock x:Name="CopyFeedback" IsVisible="False" TextWrapping="Wrap"
+                       AutomationProperties.LiveSetting="Polite" Foreground="{DynamicResource TextSecondaryBrush}" />
+            <WrapPanel x:Name="SelectionActions" IsVisible="{Binding HasSelectedForward}" IsEnabled="{Binding !IsBusy}"
+                       ItemSpacing="8" LineSpacing="6" HorizontalAlignment="Right">
+                <Button x:Name="CopyAddress" Width="36" Padding="0" HorizontalContentAlignment="Center"
+                        AutomationProperties.Name="{loc:Loc port_forwarding.copy_address}"
+                        ToolTip.Tip="{loc:Loc port_forwarding.copy_address}">
+                    <Path Width="16" Height="16" Stretch="Uniform" Stroke="{DynamicResource TextPrimaryBrush}"
+                          StrokeThickness="1.5" Data="M5,4 H15 V15 H5 Z M11,2 V1 H1 V12 H3" />
+                </Button>
+                <Button Content="{loc:Loc port_forwarding.test}" Command="{Binding TestSelectedCommand}" />
+                <Button Content="{loc:Loc port_forwarding.edit}" Command="{Binding OpenEditForwardCommand}" />
+                <Button Content="{loc:Loc port_forwarding.stop}" Command="{Binding RemoveSelectedCommand}" Foreground="{DynamicResource DangerBrush}" />
+            </WrapPanel>
+        </StackPanel>
     </Grid>
 </UserControl>
