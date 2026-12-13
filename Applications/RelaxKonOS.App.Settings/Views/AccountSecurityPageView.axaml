@@ -1,4 +1,5 @@
-<UserControl xmlns="https://github.com/avaloniaui"
+<UserControl xmlns:conv="using:Avalonia.Data.Converters"
+             xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:loc="clr-namespace:RelaxKonOS.App.Settings.Views"
              xmlns:contracts="clr-namespace:RelaxKonOS.Settings.Contracts;assembly=RelaxKonOS.Settings.Contracts"
@@ -23,7 +24,7 @@
           <SelectableTextBlock Text="{Binding SystemLogin}" TextWrapping="Wrap" AutomationProperties.Name="{loc:Loc settings.account.system_login}" />
         </StackPanel>
         <TextBlock Text="{loc:Loc settings.account.description}" TextWrapping="Wrap" />
-        <TextBlock Text="{Binding Capability}" IsVisible="{Binding !!Capability}" TextWrapping="Wrap" />
+        <TextBlock Text="{Binding Capability}" IsVisible="{Binding Capability, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}" TextWrapping="Wrap" />
         <WrapPanel>
           <Button Margin="0,0,8,6" Content="{loc:Loc settings.account.create}" Command="{Binding OperateCommand}" CommandParameter="create"
                   IsVisible="{Binding !HasAlias}" IsEnabled="{Binding CanCreate}" />

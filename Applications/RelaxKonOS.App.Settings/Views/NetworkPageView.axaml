@@ -1,4 +1,5 @@
-<UserControl xmlns="https://github.com/avaloniaui"
+<UserControl xmlns:conv="using:Avalonia.Data.Converters"
+             xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:loc="clr-namespace:RelaxKonOS.App.Settings.Views"
              xmlns:contracts="clr-namespace:RelaxKonOS.Settings.Contracts;assembly=RelaxKonOS.Settings.Contracts"
@@ -47,8 +48,8 @@
                     <Button Content="{loc:Loc common.save}" Command="{Binding SaveCommand}" />
                     <Button Content="{loc:Loc common.refresh}" Command="{Binding RefreshCommand}" />
                 </StackPanel>
-                <TextBlock AutomationProperties.LiveSetting="Polite" x:Name="ProxyStatus" IsVisible="{Binding !!StatusText}" Text="{Binding StatusText}" FontSize="12" Opacity="0.75" TextWrapping="Wrap" />
-                <TextBlock AutomationProperties.LiveSetting="Polite" IsVisible="{Binding !!ProblemText}" Text="{Binding ProblemText}" FontSize="12" Foreground="{DynamicResource DangerBrush}" TextWrapping="Wrap" />
+                <TextBlock AutomationProperties.LiveSetting="Polite" x:Name="ProxyStatus" IsVisible="{Binding StatusText, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}" Text="{Binding StatusText}" FontSize="12" Opacity="0.75" TextWrapping="Wrap" />
+                <TextBlock AutomationProperties.LiveSetting="Polite" IsVisible="{Binding ProblemText, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}" Text="{Binding ProblemText}" FontSize="12" Foreground="{DynamicResource DangerBrush}" TextWrapping="Wrap" />
             </StackPanel>
         </Border>
 

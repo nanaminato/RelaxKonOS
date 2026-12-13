@@ -254,6 +254,11 @@ internal static class SettingsInteractionChecks
         var window = new Window { Width = 320, Height = 480, Content = scroll };
         window.Show();
         Dispatcher.UIThread.RunJobs();
+        var feedback = view.GetVisualDescendants().OfType<TextBlock>()
+            .Where(t => t.DataContext is AboutLink && AutomationProperties.GetLiveSetting(t) == Avalonia.Automation.AutomationLiveSetting.Polite)
+            .ToArray();
+        Check(feedback.Length == model.Links.Count() && feedback.All(t => !t.IsEffectivelyVisible),
+            "About links should reserve no space for missing feedback.");
         string? copied = null;
         Uri? opened = null;
         model.RequestCopyTextAsync = text => { copied = text; return Task.CompletedTask; };
@@ -274,6 +279,9 @@ internal static class SettingsInteractionChecks
         Check(model.Links[0].Status == localization.Get("settings.about_page.open_failed", "") &&
             model.Links[1].Status == localization.Get("settings.about_page.copy_failed", "") &&
             model.Links[2].Status == "", "About link failures were not isolated.");
+        Check(feedback.Count(t => t.IsEffectivelyVisible) == 2 &&
+            feedback.All(t => t.IsEffectivelyVisible == (((AboutLink)t.DataContext!).Status.Length > 0)),
+            "Only affected links display feedback after a failed action.");
         var buttons = view.GetVisualDescendants().OfType<Button>().Where(b => b.IsVisible).ToArray();
         Check(buttons.Length >= 8 && buttons.All(b => b.TranslatePoint(default, window)!.Value.X + b.Bounds.Width <= 320),
             $"{culture} About actions exceed the narrow viewport.");

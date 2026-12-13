@@ -1,4 +1,5 @@
-<UserControl xmlns="https://github.com/avaloniaui"
+<UserControl xmlns:conv="using:Avalonia.Data.Converters"
+             xmlns="https://github.com/avaloniaui"
              xmlns:nav="clr-namespace:RelaxKonOS.App.Settings.Views"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:loc="clr-namespace:RelaxKonOS.App.Settings.Views"
@@ -12,7 +13,7 @@
                 <TextBlock Text="{loc:Loc settings.mapping.type}" FontWeight="SemiBold" TextWrapping="Wrap" />
                 <AutoCompleteBox x:Name="TypeInput" ItemsSource="{Binding AvailableSchemes}" Text="{Binding Scheme, Mode=TwoWay}"
                                  AutomationProperties.Name="{loc:Loc settings.mapping.type}" FilterMode="ContainsOrdinal" />
-                <TextBlock Text="{Binding Hint}" IsVisible="{Binding !!Hint}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+                <TextBlock Text="{Binding Hint}" IsVisible="{Binding Hint, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
                 <ComboBox x:Name="Choice" IsEnabled="{Binding CanChoose}" ItemsSource="{Binding CompatibleApps}" HorizontalAlignment="Stretch"
                           PlaceholderText="{loc:Loc settings.mapping.choose}" AutomationProperties.Name="{loc:Loc settings.mapping.choose}"
                           SelectedItem="{Binding SelectedApp, Mode=TwoWay}">

@@ -1,4 +1,5 @@
-<UserControl nav:SettingsSearchTarget.Id="relaxkonos.about" xmlns="https://github.com/avaloniaui"
+<UserControl xmlns:conv="using:Avalonia.Data.Converters"
+             nav:SettingsSearchTarget.Id="relaxkonos.about" xmlns="https://github.com/avaloniaui"
              xmlns:nav="clr-namespace:RelaxKonOS.App.Settings.Views"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:loc="clr-namespace:RelaxKonOS.App.Settings.Views"
@@ -32,7 +33,7 @@
                                     <Button Content="{Binding CopyLabel}" Command="{Binding CopyCommand}" Margin="0,0,0,4"
                                             AutomationProperties.Name="{Binding CopyName}" />
                                 </WrapPanel>
-                                <TextBlock IsVisible="{Binding !!Status}" Text="{Binding Status}" TextWrapping="Wrap"
+                                <TextBlock IsVisible="{Binding Status, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}" Text="{Binding Status}" TextWrapping="Wrap"
                                            AutomationProperties.LiveSetting="Polite" />
                             </StackPanel>
                         </DataTemplate>

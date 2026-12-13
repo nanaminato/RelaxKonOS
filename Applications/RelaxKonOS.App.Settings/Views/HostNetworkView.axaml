@@ -1,4 +1,5 @@
-<UserControl xmlns="https://github.com/avaloniaui"
+<UserControl xmlns:conv="using:Avalonia.Data.Converters"
+             xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:loc="clr-namespace:RelaxKonOS.App.Settings.Views"
              xmlns:contracts="clr-namespace:RelaxKonOS.Settings.Contracts;assembly=RelaxKonOS.Settings.Contracts"
@@ -8,7 +9,7 @@
         <StackPanel Spacing="16" IsVisible="{Binding !IsAdapterDetailPage, ElementName=NetworkView}">
         <StackPanel Spacing="4">
             <TextBlock Text="{loc:Loc settings.network.remote_title}" FontSize="18" FontWeight="SemiBold" TextWrapping="Wrap" />
-            <SelectableTextBlock IsVisible="{Binding !!Target}" Text="{Binding Target}" TextWrapping="Wrap" Classes="subtle" />
+            <SelectableTextBlock IsVisible="{Binding Target, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}" Text="{Binding Target}" TextWrapping="Wrap" Classes="subtle" />
         </StackPanel>
         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
             <TextBlock Text="{loc:Loc settings.network.adapters}" TextWrapping="Wrap" FontWeight="SemiBold" VerticalAlignment="Center" />

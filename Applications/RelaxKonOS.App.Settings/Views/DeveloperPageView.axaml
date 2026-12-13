@@ -1,4 +1,5 @@
-<UserControl xmlns="https://github.com/avaloniaui"
+<UserControl xmlns:conv="using:Avalonia.Data.Converters"
+             xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:loc="clr-namespace:RelaxKonOS.App.Settings.Views"
              xmlns:contracts="clr-namespace:RelaxKonOS.Settings.Contracts;assembly=RelaxKonOS.Settings.Contracts"
@@ -37,7 +38,7 @@
                     </StackPanel>
                     <TextBlock Text="{loc:Loc settings.developer_mode.note}" Opacity="0.8" FontSize="12" TextWrapping="Wrap" />
                 </StackPanel>
-                <TextBlock Text="{Binding DeveloperMode.Status}" IsVisible="{Binding !!DeveloperMode.Status}"
+                <TextBlock Text="{Binding DeveloperMode.Status}" IsVisible="{Binding DeveloperMode.Status, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}"
                            AutomationProperties.LiveSetting="Polite" TextWrapping="Wrap" />
             </StackPanel>
         </Border>
