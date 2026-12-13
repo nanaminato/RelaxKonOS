@@ -194,10 +194,11 @@ internal static class OfficialRoappChecks
         }
     }
 
-    public static void Run(string artifact, ShellSettings settings, RelaxKonOS.AppSDK.ISystemLanguage language, Uri? nativeBrowserPage = null)
+    public static void Run(string artifact, ShellSettings settings, RelaxKonOS.AppSDK.ISystemLanguage language, Uri? nativeBrowserPage = null,
+        NotepadWorkspaceChecks.LoopbackTarget? loopback = null)
     {
         if (DeveloperProfile.IsDebug) throw new InvalidOperationException("Build this check in Release.");
-        var task = RunAsync(Path.GetFullPath(artifact), settings, language, nativeBrowserPage);
+        var task = RunAsync(Path.GetFullPath(artifact), settings, language, nativeBrowserPage, loopback);
         if (nativeBrowserPage is not null)
         {
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));
@@ -214,7 +215,8 @@ internal static class OfficialRoappChecks
         task.GetAwaiter().GetResult();
     }
 
-    private static async Task RunAsync(string artifact, ShellSettings settings, RelaxKonOS.AppSDK.ISystemLanguage language, Uri? nativeBrowserPage)
+    private static async Task RunAsync(string artifact, ShellSettings settings, RelaxKonOS.AppSDK.ISystemLanguage language, Uri? nativeBrowserPage,
+        NotepadWorkspaceChecks.LoopbackTarget? loopback)
     {
         var applicationId = Path.GetFileNameWithoutExtension(artifact);
         if (nativeBrowserPage is not null && (!OperatingSystem.IsWindows() || !nativeBrowserPage.IsLoopback
@@ -249,8 +251,8 @@ internal static class OfficialRoappChecks
         var sftpRoot = Environment.GetEnvironmentVariable("RK_TEST_SFTP_ROOT") ?? "/";
         string SftpFixturePath(string relative) => sftpRoot.TrimEnd('/') + "/" + relative;
         using var editorFixture = (isNotepad || isCodeEditor) && sftpPort is null
-            ? new NotepadWorkspaceChecks.InstalledEditorFixture() : null;
-        using var gitEditor = isGit ? new NotepadWorkspaceChecks.InstalledEditorFixture() : null;
+            ? new NotepadWorkspaceChecks.InstalledEditorFixture(loopback) : null;
+        using var gitEditor = isGit ? new NotepadWorkspaceChecks.InstalledEditorFixture(loopback) : null;
         var opensFiles = isCodeEditor || applicationId is "relaxkonos.notepad" or "relaxkonos.imageviewer";
         var samplePath = isCodeEditor ? "/files/sample.cs" : isNotepad ? "/files/README" : "/images/test.JFIF";
         var parent = Path.GetFullPath(Path.Combine(System.AppContext.BaseDirectory, "preview-qa"));

@@ -29,7 +29,7 @@ internal static class EditorHttpChecks
             principal.Identity?.IsAuthenticated == true ? _context : throw new UnauthorizedAccessException();
     }
 
-    public static async Task RunAsync()
+    public static async Task RunAsync(string? packageDirectory = null)
     {
         var builder = WebApplication.CreateSlimBuilder(new WebApplicationOptions { EnvironmentName = "Testing" });
         builder.Configuration.Sources.Clear();
@@ -61,7 +61,9 @@ internal static class EditorHttpChecks
             await next(ctx);
         });
         app.UseAuthorization();
-        FileEndpoints.MapEditorContent(app);
+        var installed = packageDirectory is null ? null : new InstalledEditorHttpChecks();
+        if (installed is null) FileEndpoints.MapEditorContent(app);
+        else FileEndpoints.MapEditorContent(app.MapGroup("").AddEndpointFilter(installed));
         await app.StartAsync();
         using var client = new HttpClient(new HttpClientHandler { UseProxy = false, AllowAutoRedirect = false })
         {
@@ -73,6 +75,11 @@ internal static class EditorHttpChecks
                 ".rk-editor-http-" + Guid.NewGuid().ToString("N")));
         try
         {
+            if (installed is not null)
+            {
+                await installed.RunAsync(packageDirectory!, root, client.BaseAddress.Port, secret);
+                return;
+            }
             var path = Path.Combine(root.FullName, "test.txt");
             var url = FileApiRoutes.Content + "?path=" + Uri.EscapeDataString(path);
             async Task<string?> Put(byte[] bytes, string? version, HttpStatusCode expected)

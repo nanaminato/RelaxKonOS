@@ -573,6 +573,12 @@ if (args.Contains("--docker-inventory-only"))
     }).GetAwaiter().GetResult();
     return;
 }
+if (args is ["--editor-loopback-client", var editorArtifact])
+{
+    var target = System.Text.Json.JsonSerializer.Deserialize<NotepadWorkspaceChecks.LoopbackTarget>(Console.ReadLine()!)!;
+    OfficialRoappChecks.Run(editorArtifact, settings, localization, loopback: target);
+    return;
+}
 if (args is ["--official-roapp-only", var artifact]) { OfficialRoappChecks.Run(artifact, settings, localization); return; }
 if (args is ["--desktop-distribution-only", var distribution]) { DesktopDistributionChecks.Run(distribution); return; }
 if (args is ["--direct-dependencies-only", var directArtifact]) { DirectDeployDependencyChecks.Run(directArtifact); return; }

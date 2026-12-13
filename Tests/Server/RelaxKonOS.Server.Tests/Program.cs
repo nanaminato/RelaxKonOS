@@ -668,6 +668,11 @@ if (args.Contains("--media-leases-only"))
     await MediaLeaseChecks.CheckHttpAsync();
     return;
 }
+if (args is ["--installed-editor-loopback", var editorPackages])
+{
+    await EditorHttpChecks.RunAsync(Path.GetFullPath(editorPackages));
+    return;
+}
 if (args.Contains("--text-editor-only"))
 {
     await TextEditorChecks.RunAsync();

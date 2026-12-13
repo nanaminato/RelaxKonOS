@@ -18,16 +18,35 @@ using System.Runtime.Loader;
 
 internal static partial class NotepadWorkspaceChecks
 {
+    internal sealed record LoopbackTarget(int Port, string Secret, string Path);
+
+    private sealed class LoopbackHandler(LoopbackTarget target) : DelegatingHandler(
+        new HttpClientHandler { AllowAutoRedirect = false, UseProxy = false })
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            var uri = request.RequestUri!;
+            if (uri.AbsolutePath is not (RelaxKonOS.Protocol.Files.FileApiRoutes.Content or RelaxKonOS.Protocol.Files.FileApiRoutes.ConditionalContent))
+                throw new InvalidOperationException("Unexpected file request.");
+            request.RequestUri = new UriBuilder("http", "127.0.0.1", target.Port, uri.AbsolutePath) { Query = uri.Query }.Uri;
+            request.Headers.Add("X-Test", target.Secret);
+            return base.SendAsync(request, ct);
+        }
+    }
+
     internal sealed class InstalledEditorFixture : IDisposable
     {
         private readonly Dictionary<string, byte[]> _files = [];
         private readonly FileTransport _transport;
         private readonly HttpClient _http;
 
-        public InstalledEditorFixture()
+        private readonly LoopbackTarget? _loopback;
+
+        public InstalledEditorFixture(LoopbackTarget? loopback)
         {
+            _loopback = loopback;
             _transport = new FileTransport { CapacityFiles = _files };
-            _http = new HttpClient(_transport);
+            _http = new HttpClient(loopback is null ? _transport : new LoopbackHandler(loopback));
         }
 
         public ExternalAppContextFactory CreateContext(WindowManager manager, ShellSettings settings,
@@ -51,7 +70,8 @@ internal static partial class NotepadWorkspaceChecks
                 settings.NotepadDefaultEncoding = settings.CodeEditorDefaultEncoding = "UTF-8";
                 windows.Attach(new Canvas { Width = 1100, Height = 800 });
                 windows.SetHostBounds(new Rect(0, 0, 1100, 800));
-                _files[path] = "base"u8.ToArray();
+                if (_loopback is null) _files[path] = "base"u8.ToArray();
+                else path = _loopback.Path;
                 Check(apps.OpenFile(id, path), "Installed application declined the fixture file.");
                 for (var i = 0; i < 200 && windows.Windows.Count == 0; i++) await Task.Delay(20);
                 var window = windows.Windows.Single();
@@ -67,8 +87,8 @@ internal static partial class NotepadWorkspaceChecks
 
         public async Task CheckGitAsync(Control workspace)
         {
-            const string path = "/files/embedded.cs";
-            _files[path] = "base"u8.ToArray();
+            var path = _loopback?.Path ?? "/files/embedded.cs";
+            if (_loopback is null) _files[path] = "base"u8.ToArray();
             var model = workspace.FindControl<Control>("EditorPane")?.DataContext
                 ?? throw new InvalidOperationException("Installed Git workspace has no editor.");
             var type = model.GetType();
@@ -87,6 +107,7 @@ internal static partial class NotepadWorkspaceChecks
             Check(Equals(text.GetValue(model), "external") && Equals(dirty.GetValue(model), false),
                 "Explicit discard must reload the external bytes before another edit.");
 
+            if (_loopback is not null) return;
             var limit = GitTextFileWrite.MaximumBytes;
             var exact = new string('汉', limit / 3) + new string('x', limit % 3);
             text.SetValue(model, exact + "x");
@@ -122,6 +143,15 @@ internal static partial class NotepadWorkspaceChecks
                 "Installed editor did not load the requested bytes.");
             text.SetValue(model, "first");
             await SubmitAsync(model);
+            if (_loopback is not null)
+            {
+                Check(Equals(dirty.GetValue(model), false), "Loopback save did not complete.");
+                text.SetValue(model, "draft");
+                await SubmitAsync(model);
+                Check(Equals(dirty.GetValue(model), true) && Equals(text.GetValue(model), "draft"),
+                    "Loopback conflict did not preserve the draft.");
+                return;
+            }
             Check(Equals(dirty.GetValue(model), false) && _files[path].AsSpan().SequenceEqual("first"u8)
                 && _transport.LastCondition == (path, GitTextFileWrite.Version("base"u8.ToArray()))
                 && _transport.PlainRequests == 0 && _transport.ConditionalRequests == 1,
