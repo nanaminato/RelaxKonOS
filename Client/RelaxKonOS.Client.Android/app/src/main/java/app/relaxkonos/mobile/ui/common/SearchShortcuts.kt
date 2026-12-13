@@ -12,6 +12,10 @@ import androidx.compose.ui.unit.dp
 import app.relaxkonos.mobile.R
 import androidx.compose.ui.input.key.*
 
+private val UnicodeSpaces = Regex("""[\s\p{Z}]+""")
+
+internal fun searchTerms(query: String) = query.split(UnicodeSpaces).filter(String::isNotEmpty)
+
 internal fun Modifier.searchShortcuts(query: String, focus: () -> Unit, clear: () -> Unit): Modifier =
     onPreviewKeyEvent { event ->
         if (event.type != KeyEventType.KeyDown || event.isAltPressed || event.isMetaPressed || event.isShiftPressed)

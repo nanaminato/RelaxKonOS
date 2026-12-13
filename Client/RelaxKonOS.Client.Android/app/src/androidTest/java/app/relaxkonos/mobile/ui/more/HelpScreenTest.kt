@@ -96,6 +96,34 @@ class HelpScreenTest {
         files.performScrollTo().assertIsDisplayed()
     }
 
+    @Test fun backRestoresReadingPositionBeforeLeavingMultiTermSearch() {
+        var exits = 0
+        rule.setContent {
+            androidx.activity.compose.BackHandler { exits++ }
+            MaterialTheme {
+                Box(Modifier.requiredSize(320.dp, 480.dp)) {
+                    HelpContent(null, {}, capabilities = null) { error("Unexpected navigation") }
+                }
+            }
+        }
+        val guides = rule.onNodeWithText(label(R.string.help_guides_title))
+        guides.performScrollTo().assertIsDisplayed()
+        val search = rule.onNode(hasSetTextAction())
+        search.performTextInput("sSh　 " + label(R.string.help_connect_title))
+        search.performImeAction()
+        rule.onNodeWithText(label(R.string.help_connect_title)).assertIsDisplayed()
+        guides.assertDoesNotExist()
+        search.performTextReplacement("SSH Docker " + label(R.string.help_connect_title))
+        rule.onNodeWithText(label(R.string.help_no_match)).assertIsDisplayed()
+        rule.runOnIdle { rule.activity.onBackPressedDispatcher.onBackPressed() }
+        guides.assertIsDisplayed()
+        rule.runOnIdle {
+            assertEquals(0, exits)
+            rule.activity.onBackPressedDispatcher.onBackPressed()
+            assertEquals(1, exits)
+        }
+    }
+
     @Test fun clearingBodySearchReturnsToThePreviousGuide() {
         rule.setContent { MaterialTheme { HelpContent(null, {}, capabilities = null) {} } }
         val guides = rule.onNodeWithText(label(R.string.help_guides_title))

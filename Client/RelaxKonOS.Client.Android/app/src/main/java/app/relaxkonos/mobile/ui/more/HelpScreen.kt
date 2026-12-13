@@ -1,5 +1,7 @@
 package app.relaxkonos.mobile.ui.more
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -56,22 +58,32 @@ internal fun HelpContent(
 ) {
     var input by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue()) }
     val query = input.text
-    val term = query.trim()
+    val terms = remember(query) { searchTerms(query) }
+    val term = terms.joinToString(" ")
+    val focus = LocalFocusManager.current
     val field = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     val directory = rememberScrollState()
     val scroll = if (term.isEmpty()) directory else key(term) { rememberScrollState() }
-    @Composable fun matches(vararg ids: Int) = ids.any { stringResource(it).contains(term, ignoreCase = true) }
+    BackHandler(enabled = query.isNotEmpty()) {
+        keyboard?.hide()
+        focus.clearFocus()
+        input = TextFieldValue()
+    }
+    @Composable fun matches(vararg ids: Int): Boolean {
+        if (terms.isEmpty()) return true
+        val labels = ids.map { stringResource(it) }
+        return terms.all { word -> labels.any { it.contains(word, ignoreCase = true) } }
+    }
 
     val connect = matches(R.string.help_connect_title, R.string.help_connect_body, R.string.server_center_open)
     val install = matches(R.string.help_install_title, R.string.help_install_body, R.string.help_packages_body)
     val recovery = matches(R.string.help_recovery_title, R.string.help_recovery_body)
     val guides = matches(R.string.help_guides_title, R.string.help_guides_body)
-    val allTasks = matches(R.string.help_tasks_title)
     val features = if (capabilities == null) emptyList() else MobileFeatureCatalog.entries.filter {
-        it.available(capabilities) && (allTasks || matches(it.title, it.description))
+        it.available(capabilities) && matches(R.string.help_tasks_title, it.title, it.description)
     }
-    val tasks = features.isNotEmpty() || (capabilities == null && (allTasks || matches(R.string.help_sign_in)))
+    val tasks = features.isNotEmpty() || (capabilities == null && matches(R.string.help_tasks_title, R.string.help_sign_in))
     val noMatches = !connect && !install && !tasks && !recovery && !guides
     BoxWithConstraints(modifier.fillMaxSize()) {
         val short = maxHeight < 240.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
