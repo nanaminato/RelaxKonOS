@@ -33,6 +33,8 @@ internal sealed class ServerProcessesCapability(AppId appId, IAppPermissionManag
         bool administratorMode, CancellationToken cancellationToken)
     {
         EnsureAccess(cancellationToken);
+        if (processId <= 0 || expectedStartTime == default)
+            throw new ArgumentException("Process identity is incomplete.");
         return ProcessTerminationFlow.ExecuteAsync(administratorMode,
             elevated => ExecuteAsync(() => client.KillProcessAsync(processId, expectedStartTime, elevated, cancellationToken), cancellationToken),
             operation =>
@@ -40,7 +42,7 @@ internal sealed class ServerProcessesCapability(AppId appId, IAppPermissionManag
                 EnsureAccess(cancellationToken);
                 return Elevation.ExecuteAsync(HostElevationCapability.ProcessManage, "host/processes", operation, cancellationToken);
             },
-            () => !cancellationToken.IsCancellationRequested && connection.IsCurrent);
+            () => !cancellationToken.IsCancellationRequested && connection.IsCurrent, HostElevationBroker.IsGrantRequired);
     }
 
     private async Task<T> ExecuteAsync<T>(Func<Task<T>> operation, CancellationToken cancellationToken)

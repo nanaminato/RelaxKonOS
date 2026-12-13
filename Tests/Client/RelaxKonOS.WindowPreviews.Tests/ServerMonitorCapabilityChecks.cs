@@ -537,6 +537,10 @@ internal static class ServerMonitorCapabilityChecks
             "Denied process calls must reach neither transport nor the host authorization broker.");
 
         permissions.Granted = true;
+        await RejectAsync<ArgumentException>(() => processes.TerminateAsync(123, default, true));
+        await RejectAsync<ArgumentException>(() => processes.TerminateAsync(0, start, true));
+        Check(broker.Requests == 0 && transport.Terminations.Count == 0,
+            "Incomplete process identity must never prompt or submit.");
         await processes.QueryAsync(page: 2, pageSize: 50);
         await processes.GetIconAsync(123, start);
         await processes.AuthorizeAdministratorAsync();

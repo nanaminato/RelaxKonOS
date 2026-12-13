@@ -1,5 +1,9 @@
 # 内置应用无状态化实施记录
 
+## E0-20 · P1-04 A06 结束任务确认
+
+Windows E0 通过 TaskManager.Tests、ApplicationLayout --task-manager-only、WindowPreviews --server-monitor-only。覆盖取消、确认期间 PID 复用、默认启动时间、换连接、矛盾权限回执、授权过期重试及阻止已完成操作重放。使用测试替身，未终止真实主机进程，04-T12 设备验收待执行。
+
 ## E0-19 · P1-04 A07 桌面终端恢复
 
 Windows E0 运行 WindowPreviews --terminal-disconnect-only、--terminal-tabs-only 通过。回环 SignalR 测试记录首次创建一次，重连附加一次，模拟原终端消失后拒绝恢复且未增加创建次数。身份失效后旧界面不能输入，未发送远程关闭。补充中英日恢复失败提示。测试 Hub 使用内存会话替身，不代表真实设备重启或跨平台管理员登录验收。

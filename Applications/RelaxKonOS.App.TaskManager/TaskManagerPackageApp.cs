@@ -54,6 +54,7 @@ public sealed class TaskManagerPackageApp : IExternalRemoteApplication
         var model = new TaskManagerViewModel(context.ServerProcesses, context.ServerMonitor, context.ServerConnection, language);
         var view = new TaskManagerMainView { DataContext = model };
         var owner = context.Windows.ShowWindow(Label(TitleKey), view, new Rect(70, 55, 1080, 720), Manifest.IconGlyph);
+        model.ConfirmTerminationAsync = owner.ConfirmAsync;
         view.AttachWindowHeader(owner.Window);
         ObserveLanguage(owner, language, () => owner.Window.Title = Label(TitleKey));
         owner.Closed.Register(model.Stop);

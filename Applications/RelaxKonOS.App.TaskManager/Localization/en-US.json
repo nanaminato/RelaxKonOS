@@ -34,6 +34,7 @@
         "task_manager.process.refresh_failed": "The process list may be out of date. Refresh before ending a process.",
         "task_manager.process.mode_failed": "Could not switch process mode. Check your permissions.",
         "task_manager.process.terminating": "Ending process {0} (PID {1})…",
+        "task_manager.process.confirm_end": "End {0} (PID {1}, started {2})? Unsaved data may be lost.",
         "task_manager.process.terminated": "Ended process {0} (PID {1}).",
         "task_manager.process.elevation_required": "Permission denied; could not end {0} (PID {1}). {2}",
         "task_manager.process.termination_failed": "Could not end process: {0}",

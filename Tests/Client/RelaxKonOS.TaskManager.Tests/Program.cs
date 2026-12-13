@@ -102,4 +102,48 @@ result = await ProcessTerminationFlow.ExecuteAsync(false, elevated =>
 Check(result == denied && attempts.SequenceEqual(new[] { false, true }) && grants == 1,
     "Elevated permission failure must not loop.");
 
-Console.WriteLine("Task manager termination checks passed (10 scenarios).");
+Reset();
+result = await ProcessTerminationFlow.ExecuteAsync(false, elevated =>
+{
+    attempts.Add(elevated);
+    return Task.FromResult(new KillProcessResultDto(false, true, "process.instance_changed", null));
+}, Elevate, () => current);
+Check(grants == 0 && attempts.SequenceEqual([false]), "Contradictory receipt elevated a changed instance.");
+Reset();
+try
+{
+    await ProcessTerminationFlow.ExecuteAsync(false, elevated =>
+    {
+        current = false;
+        return Terminate(elevated);
+    }, Elevate, () => current);
+    throw new Exception("Expired receipt was accepted.");
+}
+catch (OperationCanceledException) { }
+Check(grants == 0 && attempts.SequenceEqual([false]), "Changed connection opened a grant dialog.");
+Reset();
+try
+{
+    await ProcessTerminationFlow.ExecuteAsync(true, Terminate, async operation =>
+    {
+        await operation();
+        return await operation();
+    }, () => current);
+    throw new Exception("Grant broker replay succeeded.");
+}
+catch (InvalidOperationException) { }
+Check(attempts.SequenceEqual([true]), "Grant broker must not replay a submitted termination.");
+Reset();
+var expired = new UnauthorizedAccessException();
+result = await ProcessTerminationFlow.ExecuteAsync(true, elevated =>
+{
+    attempts.Add(elevated);
+    if (attempts.Count == 1) throw expired;
+    return Task.FromResult(success);
+}, async operation =>
+{
+    try { return await operation(); }
+    catch (UnauthorizedAccessException) { return await operation(); }
+}, () => current, error => error == expired);
+Check(result.Success && attempts.SequenceEqual([true, true]), "Explicit grant expiration prevented renewal.");
+Console.WriteLine("Task manager termination checks passed.");

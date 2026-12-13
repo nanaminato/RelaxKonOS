@@ -143,7 +143,7 @@ public sealed class HostElevationBroker(HttpClient http, IAuthSession session, I
         }, new RelaxKonOS.Core.Primitives.Size(460, 260));
     }
 
-    private static bool IsGrantRequired(Exception exception) => exception switch
+    internal static bool IsGrantRequired(Exception exception) => exception switch
     {
         RelaxKonOsAuthException error => error.Status == (int)HttpStatusCode.Forbidden && HasProblem(error, "elevation-required"),
         HttpRequestException { StatusCode: HttpStatusCode.Forbidden } error => error.Message is "webserver.elevation_required" or "elevation-required",

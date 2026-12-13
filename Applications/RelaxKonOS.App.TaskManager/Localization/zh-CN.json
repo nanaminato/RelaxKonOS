@@ -34,6 +34,7 @@
         "task_manager.process.refresh_failed": "刷新失败，进程列表可能已过期。请刷新后再结束进程。",
         "task_manager.process.mode_failed": "无法切换进程模式，请检查权限。",
         "task_manager.process.terminating": "正在结束进程 {0} (PID {1})…",
+        "task_manager.process.confirm_end": "结束进程 {0}（PID {1}，启动于 {2}）？未保存的数据可能丢失。",
         "task_manager.process.terminated": "已结束进程 {0} (PID {1})。",
         "task_manager.process.elevation_required": "权限不足；无法结束 {0} (PID {1})。{2}",
         "task_manager.process.termination_failed": "无法结束进程：{0}",
