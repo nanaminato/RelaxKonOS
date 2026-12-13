@@ -1,5 +1,14 @@
 package app.relaxkonos.mobile.ui.connect
 
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.runtime.key
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
+import app.relaxkonos.mobile.ui.common.searchTerms
+import app.relaxkonos.mobile.ui.common.searchClearIcon
+import app.relaxkonos.mobile.ui.common.searchShortcuts
 import app.relaxkonos.mobile.ui.common.ActionLabel
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -174,6 +183,19 @@ fun ConnectionListScreen(
         if (deleteTarget != null && currentRecord(deleteTarget) == null) dismissActions()
     }
 
+    var query by remember { mutableStateOf(TextFieldValue()) }
+    val field = remember { FocusRequester() }
+    val terms = remember(query.text) { searchTerms(query.text) }
+    fun matches(vararg fields: String?) = terms.all { term ->
+        fields.any { it?.contains(term, ignoreCase = true) == true }
+    }
+    val devices = ownerDeviceServiceIds.filter { matches(it) }
+    val accounts = logins.filter { matches(it.displayName, it.serviceId, it.identifier) }
+    val searchable = logins.size + ownerDeviceServiceIds.size >= 5 || query.text.isNotEmpty()
+    fun clearQuery() {
+        query = TextFieldValue()
+        field.requestFocus()
+    }
     AlertDialog(
         onDismissRequest = { leave(onDismiss) },
         title = { Text(stringResource(R.string.connections_title)) },
@@ -181,12 +203,26 @@ fun ConnectionListScreen(
             if (logins.isEmpty() && ownerDeviceServiceIds.isEmpty()) {
                 EmptyState(text = stringResource(R.string.connections_empty))
             } else {
+                val scroll = rememberScrollState()
+                LaunchedEffect(query.text) { scroll.scrollTo(0) }
+                val shortcuts = if (searchable) Modifier.searchShortcuts(query.text, focus = {
+                    field.requestFocus()
+                    query = query.copy(selection = TextRange(0, query.text.length), composition = null)
+                }, clear = ::clearQuery) else Modifier
                 Column(
-                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    modifier = shortcuts.verticalScroll(scroll),
                     verticalArrangement = Arrangement.spacedBy(Spacing.sm),
                 ) {
-                    PlatformTrademarkLegend()
-                    ownerDeviceServiceIds.forEach { serviceId ->
+                    if (searchable) OutlinedTextField(
+                        value = query, onValueChange = { query = it }, singleLine = true,
+                        modifier = Modifier.fillMaxWidth().focusRequester(field),
+                        label = { Text(stringResource(R.string.connections_search)) },
+                        trailingIcon = searchClearIcon(query.text, onClear = ::clearQuery),
+                    )
+                    if (devices.isEmpty() && accounts.isEmpty()) {
+                        EmptyState(text = stringResource(R.string.connections_no_matches))
+                    } else PlatformTrademarkLegend()
+                    devices.forEach { serviceId ->
                         OwnerDeviceEntry(serviceId = serviceId,
                             onSelect = { if (serviceId in currentOwnerDeviceServiceIds) leave { onOwnerDeviceSelected(serviceId) } },
                             onRemove = {
@@ -197,13 +233,15 @@ fun ConnectionListScreen(
                                 }
                             })
                     }
-                    logins.forEach { login ->
-                        SwipeableSavedLoginEntry(
-                            login = login,
-                            statusLabel = credentialStatusLabel(credentialStatus(login)),
-                            onSelect = { currentRecord(login)?.let { current -> leave { onSelected(current) } } },
-                            onManage = { if (canAct()) { dismissActions(); actionTarget = currentRecord(login) } },
-                        )
+                    accounts.forEach { login ->
+                        key(login.serviceId, login.identifier) {
+                            SwipeableSavedLoginEntry(
+                                login = login,
+                                statusLabel = credentialStatusLabel(credentialStatus(login)),
+                                onSelect = { currentRecord(login)?.let { current -> leave { onSelected(current) } } },
+                                onManage = { if (canAct()) { dismissActions(); actionTarget = currentRecord(login) } },
+                            )
+                        }
                     }
                 }
             }

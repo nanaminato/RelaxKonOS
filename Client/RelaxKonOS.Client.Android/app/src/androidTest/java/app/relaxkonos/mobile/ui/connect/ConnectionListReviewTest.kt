@@ -98,6 +98,31 @@ class ConnectionListReviewTest {
         rule.onNodeWithText(text(R.string.common_cancel)).assertIsEnabled().performClick()
         rule.runOnIdle { assertEquals(0, forgotten) }
     }
+    @Test fun searchCombinesNameHostAndAccountWithoutSelectingOrChangingCredentials() {
+        val records = (1..5).map { SavedLogin("https://team.invalid", "user$it", it.toLong(), "Office $it") }
+        var selected: SavedLogin? = null
+        var writes = 0
+        val container = (InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as RelaxKonApplication).container
+        rule.setContent { CompositionLocalProvider(LocalAppContainer provides container) {
+            MaterialTheme { ConnectionListScreen(records, listOf("https://paired.invalid"), { CredentialStatus.None },
+                { selected = it }, { error("Unexpected pairing") }, { writes++ }, { writes++ }, {}, { writes++ }) }
+        } }
+        val search = rule.onNode(hasSetTextAction())
+        search.performTextInput("paired")
+        rule.onNodeWithText("https://paired.invalid").assertExists()
+        rule.onNodeWithText("Office 1").assertDoesNotExist()
+        search.performTextReplacement("absent")
+        rule.onNodeWithText(text(R.string.connections_no_matches)).assertExists()
+        rule.onNodeWithContentDescription(text(R.string.catalog_clear_search)).performClick()
+        rule.onNodeWithText("Office 1").assertExists()
+        search.assertIsFocused().performTextInput("USER5　team  office")
+        rule.onNodeWithText("Office 1").assertDoesNotExist()
+        rule.onNodeWithText("https://paired.invalid").assertDoesNotExist()
+        rule.runOnIdle { assertNull(selected); assertEquals(0, writes) }
+        rule.onNodeWithText("Office 5").performScrollTo().performClick()
+        rule.runOnIdle { assertEquals(records.last(), selected); assertEquals(0, writes) }
+    }
+
     @Test fun manyRecordsCanScrollToAndSelectTheLastAccount() {
         val logins = (0 until 25).map { SavedLogin("https://test.invalid", "user-$it", 1L, "Record $it") }
         var selected: SavedLogin? = null
