@@ -33,7 +33,7 @@ using RelaxKonOS.UI.TextEditing;
 using RelaxKonOS.WindowManager;
 using WindowManager = RelaxKonOS.WindowManager.WindowManager;
 
-internal static class NotepadWorkspaceChecks
+internal static partial class NotepadWorkspaceChecks
 {
     public static void Run(ShellSettings settings, ISystemLanguage language)
     {
@@ -460,6 +460,9 @@ internal static class NotepadWorkspaceChecks
         public List<string> TreeRequests { get; } = [];
         public Action? OnConditional { get; set; }
         public int ConditionalRequests { get; private set; }
+        public Dictionary<string, byte[]>? CapacityFiles { get; init; }
+        public int PlainRequests { get; private set; }
+        public int Reads { get; private set; }
         private readonly Dictionary<string, string> _versions = new()
         {
             ["/remote/notes.txt"] = GitTextFileWrite.Version(TextFileEncodings.Encode(Original, "UTF-16 LE")),
@@ -469,6 +472,18 @@ internal static class NotepadWorkspaceChecks
             Check(request.Headers.Authorization?.Parameter == "fixture-token", "File API receives the current session identity.");
             var route = request.RequestUri!.AbsolutePath;
             var path = Uri.UnescapeDataString(request.RequestUri.Query.Replace("?path=", "", StringComparison.Ordinal));
+            if (CapacityFiles is { } data && route == FileApiRoutes.Content)
+            {
+                if (request.Method == HttpMethod.Get)
+                {
+                    Reads++;
+                    return new(HttpStatusCode.OK) { Content = new ByteArrayContent(data[path]) };
+                }
+                if (request.Method != HttpMethod.Put) throw new InvalidOperationException("Unexpected content method.");
+                PlainRequests++;
+                data[path] = await request.Content!.ReadAsByteArrayAsync(ct);
+                return Json(Entry(path) with { Size = data[path].Length });
+            }
             if (route == FileApiRoutes.Content && request.Method == HttpMethod.Put)
             {
                 var bytes = await request.Content!.ReadAsByteArrayAsync(ct);
@@ -484,11 +499,14 @@ internal static class NotepadWorkspaceChecks
                 ConditionalRequests++;
                 OnConditional?.Invoke();
                 var write = (await request.Content!.ReadFromJsonAsync<ConditionalFileWriteRequest>(cancellationToken: ct))!;
-                if (_versions.GetValueOrDefault(write.Path) != write.ExpectedVersion)
+                var current = CapacityFiles is null ? _versions.GetValueOrDefault(write.Path)
+                    : CapacityFiles.TryGetValue(write.Path, out var previous) ? GitTextFileWrite.Version(previous) : null;
+                if (current != write.ExpectedVersion)
                     return new(HttpStatusCode.Conflict) { Content = JsonContent.Create(new ProblemDetails(
                         "https://relaxkonos.app/problems/text-file-changed", "text-file-changed", 409, null, null)) };
                 var version = GitTextFileWrite.Version(write.Content);
                 _versions[write.Path] = version;
+                if (CapacityFiles is not null) CapacityFiles[write.Path] = write.Content;
                 return Json(new ConditionalFileWriteResult(version));
             }
             if (route == FileApiRoutes.List)
