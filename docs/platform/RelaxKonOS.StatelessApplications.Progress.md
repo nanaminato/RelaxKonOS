@@ -1,0 +1,67 @@
+# 内置应用无状态化实施记录
+
+## E0-05 · P1-03 软件源维护
+
+31e872a8b 将系统包维护入口接入 repair 决定。针对只读账号、任务活动、单一索引缺失补充判断。Windows E0 重跑 E0-03 所列 Server 三组、Installation 四组、WindowPreviews 两组（37 项安装入口、三种语言与两种主题）和 Android Component 单测，均通过。目录符号链接用例仍跳过。未执行真实软件源配置或刷新，未验证设备上撤权和任务竞争。
+
+当前代码检查点依次为 03c7f610c 公共观察、f4a3b212c Helper 只读探测、aa47705c7 组件协议及客户端、31e872a8b 软件源授权。各项依赖此前提交。下列记录按时间倒序保留，阶段放行仍受文末环境缺口约束。
+
+## E0-04 · P1-03 任务状态核对
+
+组件观察读取同服务安装记录及执行任务快照。服务端专项覆盖运行与恢复重叠、记录缺失、无权查看、执行任务与终态冲突、成功记录与待办冲突。没有匹配待办的同服务活动会阻止普通变更，不把该活动归到当前实例。未实现跨进程快照，读取后仍可能发生新任务。
+
+Windows E0 上 Server 的 observations、components、postgresql 专项通过，目录符号链接仍因权限跳过。Installation 首次生命周期检查发现夹具同时授予恢复和普通动作，修正后四组专项通过。Android 离线 Component 单测通过。仍需核对独立维护入口及真实设备任务中断、重启行为。
+
+## E0-03 · P1-03 组件协议、独立归档观察及客户端
+
+同一工作区，E0 Windows x64。下列为各自筛选入口的实际执行结果，不能据此关闭 P1-03。
+
+- 组件 GET 使用 [ComponentObservationService](../../RelaxKonOS.Server/Components/ComponentObservationService.cs) 聚合事实，复核 RuntimeManage 和产品授权，返回必填 observation 与 actions。客户端按模式、动作、当前许可和修订取交集。选择组件不自动请求管理许可、加载发布列表或调用计划。旧响应缺字段时拒绝解析。Android 协议与交互说明见[组件中心](../../Client/RelaxKonOS.Client.Android/docs/features/ComponentCenter.md)。
+- [归档状态存储](../../Shared/RelaxKonOS.ManagedRuntimes/RuntimeArchiveStateStore.cs) 增加只读检查。组件读取使用 SingBoxComponentObservation、MihomoComponentObservation。无台账时返回内存观察，空安装标识不进入正式计划。Mihomo 官方指针独立读取，不再经控制器回查。新激活版本保存程序摘要，未核实的已有目录不能直接复用。
+- Server Debug 的 --observations-only、--components-only 和 --postgresql-only 通过，符号链接分支仍跳过。覆盖只读账号、包身份错配、缺候选与独立卸载判断、待办和动作往返。ManagedRuntimes 的 runtime-lifecycle-only、mihomo-registration-only、mihomo-installation-publication-only、mihomo-runtime-http-only 分别通过 34、38、88、61 项。mihomo-lifecycle-only 在本机输出 0 项，Linux 专项未执行。
+- Installation 的 --component-refresh-only、--component-lifecycle-only、--component-selection-only、--application-availability-only 通过。WindowPreviews 的 --component-installs-only 通过 37 项。--component-center-only 初次通过，新增提示后出现宿主拒绝文本断言失败，恢复本地化提示前缀后，三种语言和两种主题复测通过。Android 离线 :app:testDebugUnitTest --tests '*Component*' 首次发现旧断言把未知归属判作已就绪，改正并扩展测试后 6 个测试集共 45 项通过。两端共同读取 [partial-package.json](../../Tests/Protocol/Fixtures/Components/partial-package.json)，均拒绝更新和未声明的登记，保留需要确认的独立卸载入口。
+- 还需完成按操作回执区分活动与待核对、全量来源与只读副作用审计、有效权限到期及四模式实机回归。上述结果不证明 Windows MSI、Linux 归档、跨主机正式制品和卸载重装已通过。未发布设备制品。
+
+## E0-02 · P1-03 适配器与控制目录
+
+同一工作区的后续改动。P1-03 尚未放行，以下只覆盖代码及本地验证。
+
+- IComponentLifecycleAdapter 统一改为 ReadFactsAsync，适配器返回 [ComponentObservationFacts](../../RelaxKonOS.Server/Components/ComponentObservationFacts.cs)。组件状态 GET 在服务端投影。Linux Nginx 复用包身份诊断，FRP 在目录失败时仍读取两端版本，sing-box 和 Mihomo 叠加前序来源缺口。不能把归档读取失败加上包缺失当作可信 Absent。
+- Helper 协议从 1.1 切换到 1.2。Windows MSI 返回安装事实和独立回执。TailscaleInstallerQuery 在 PrepareRoot 及待办清理之前分派，PostgreSqlQuery 和 PostgreSqlBackupScheduleQuery 在创建目录、修改权限和创建锁之前分派。两端共用 [ReadOnlyControlGate](../../RelaxKonOS.PrivilegedHelper/ReadOnlyControlGate.cs) 检查原有锁与证据集合。部署须同时更新 Server 与 Helper，未向设备发布。
+- 通过 Helper Debug 构建，114 个警告、零错误。Server Debug 构建和 --observations-only、--components-only、--postgresql-only 均返回 0。PostgreSQL 自动化输出 20 项，Windows 目录符号链接仍跳过。新增 [控制目录测试](../../Tests/Server/RelaxKonOS.Server.Tests/ReadOnlyControlGateChecks.cs) 在临时目录验证缺根、锁争用、同长度内容变化、文件集合变化、无锁拒绝和回执序列化。测试未调用生产安装器。
+- 尚须实测系统身份下的权限和真实安装回执。归档查询仍需处理 SingBoxRuntimeLifecycle、MihomoRuntimeLifecycle 的 EnsureStateAsync 及 RuntimeArchiveStateStore.Read 的 Prepare 调用。须区分原生调查与获授权初始化。公开状态的 observation 和 actions、桌面与移动消费仍待同步切换。E0-01 的环境与回收测试缺口继续保留。
+
+## E0-01 · 2026-12-13
+
+起点为 stateless 分支 ffcc42bed，Windows 10.0.20348 win-x64，.NET SDK 10.0.400。以下结果来自工作区的本地测试程序，没有安装或卸载系统服务。按 [P1-01](RelaxKonOS.StatelessApplications.P1-01.md) 和 [P1-07](RelaxKonOS.StatelessApplications.P1-07.md) 记录，**尚未满足 P1 放行条件**。
+
+### 改动前基线
+
+Server 的 --components-only 在 ComponentCatalogChecks 检查 10 个清单时失败。对照 [catalog.json](../../Shared/RelaxKonOS.ManagedRuntimes/ComponentCatalog/catalog.json) 实有 11 个组件。测试改为逐个验证 ID 集合与唯一性。Windows 创建目录符号链接返回缺少特权的 IOException，按既有跳过策略仅补充该错误码，未验证此分支。
+
+### 已接入的路径
+
+- [共享协议](../../Shared/RelaxKonOS.Protocol/Common/ObservationContracts.cs) 定义观察摘要、来源、问题、动作和资源。新增 --observations-only 覆盖空结果、部分失败、来源顺序、冲突隔离、契约反例和授权撤回。组件归档读取失败和 PostgreSQL 不支持使用真实适配器及模拟数据源区分。来源投影目前只在测试验证，尚未完成 P1-03 线上协议切换。
+- [授权作用域](../../RelaxKonOS.Server/Observations/ObservationScope.cs) 已用于组件状态 GET，在提供者调用前与返回前复核身份和策略。文件读取策略在独立测试中覆盖 list 令牌，尚未替换文件端点。未引入新授权令牌。
+- [桌面请求协调](../../Client/RelaxKonOS.Client/Services/ObservationRequestCoordinator.cs) 接入组件状态请求与宿主观察。刷新中失去读权限时取消请求并清除已知状态，恢复权限不接纳旧结果。传输客户端复核登录、主体、角色、服务和实际连接地址。
+
+### 执行结果
+
+以下筛选项分别执行。可在仓库根使用 dotnet run --project Tests/Server/RelaxKonOS.Server.Tests -- --observations-only 复测新增入口。桌面使用 Tests/Client/RelaxKonOS.Installation.Tests。Release 运行另加 -c Release。构建需要 Avalonia 的本地日志写入权限，测试临时目录使用独立可写根。
+
+| 编号 | 测试程序与筛选项 | 结果 |
+| --- | --- | --- |
+| E0-01-A | Server Debug --observations-only | 通过。固定夹具，未连接真实 Helper |
+| E0-01-B | Server Debug --components-only | 退出码 0，目录符号链接一项跳过 |
+| E0-01-C | Server Debug --session-valid-only、--user-execution-only、--registry-access-only | 分别通过。有效用户筛选已移到全量模块测试之前，默认全量检查仍保留 |
+| E0-01-D | Installation Debug --component-refresh-only、--component-lifecycle-only、--component-selection-only、--application-availability-only | 分别通过，含撤权后迟到响应及传输地址变更 |
+| E0-01-E | Server Debug --tailscale-boundary-only、--uploads-only | Tailscale 对象回收断言失败。上传筛选在到达目标检查前也触发了该断言，不能据此判断上传功能 |
+| E0-01-F | Server Release --tailscale-boundary-only | 34 项通过。与 Debug 差异尚待定位 |
+| E0-01-G | Server Release --observations-only、--uploads-only | 观察通过。调整上传入口前的 Release 运行遇到 CryptographicException 拒绝访问，未定位具体原因 |
+| E0-01-H | Server Debug --uploads-only、--observations-only | 将上传筛选移到无关模块检查前，重新构建后两项均退出 0。没有移除默认套件中的模块测试 |
+
+构建曾报告 Microsoft.Bcl.Cryptography 10.0.2 的 NU1903 及 NuGet 漏洞源不可用的 NU1900。本轮未更换依赖，未据此作安全放行。
+
+### 缺口
+
+E1–E4 的 S0、S1 快照、恢复实证和 T0–T3 尚未取得。Linux 用户模式默认与改址、独立 SSH、跨端制品、故障副本、容量测量与真实重装均未验收。需使用改动前提交的制品采集环境基线，不能用改动后工作区结果替代。未在当前开发主机执行破坏性试验。P1-02 仍需补齐应用许可到期、授权矩阵和端到端证据。P1-03 及以后均未放行。

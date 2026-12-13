@@ -25,6 +25,7 @@ RelaxKonOS 在客户端本地渲染界面，通过共享协议与服务端同步
 | 设计 SMB 原生共享探测、权限分离与卸载保护 | [P2-03 SMB 原生共享与管理权限分离](platform/RelaxKonOS.StatelessApplications.P2-03.md) |
 | 执行 Git、Nginx、SMB 集成验收并核对 P3 准入条件 | [P2-04 集成测试与验收方案](platform/RelaxKonOS.StatelessApplications.P2-04.md) |
 | 规划 Docker、Firewall、Tailscale、Squid、Tunnels 和 Databases 的原生管理改造 | [P3 原生管理推广实施方案](platform/RelaxKonOS.StatelessApplications.P3.md) |
+| 核对无状态化代码接入范围、测试结果与验收缺口 | [内置应用无状态化实施记录](platform/RelaxKonOS.StatelessApplications.Progress.md) |
 | 规划受限网络中的应用安装与模块更新 | [桌面应用与服务端模块离线分发设计](platform/RelaxKonOS.OfflineSoftwareBundle.Design.md) |
 | 修改桌面外壳、设置、主题或本地化 | [桌面端文档](desktop/README.md) |
 | 查看 OS 外壳与内置应用的现代界面方案 | [现代界面设计](desktop/RelaxKonOS.ModernUI.Design.md) |
