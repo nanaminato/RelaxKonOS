@@ -6,6 +6,13 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.input.ImeAction
+import app.relaxkonos.mobile.ui.common.ClearSearchButton
 import app.relaxkonos.mobile.ui.common.searchTerms
 import app.relaxkonos.mobile.ui.common.searchClearIcon
 import app.relaxkonos.mobile.ui.common.searchShortcuts
@@ -320,6 +327,13 @@ internal fun ConnectionDirectory(
     if (logins.isEmpty() && ownerDeviceServiceIds.isEmpty()) {
         EmptyState(text = stringResource(R.string.connections_empty))
     } else {
+        val keyboard = LocalSoftwareKeyboardController.current
+        val focus = LocalFocusManager.current
+        BackHandler(enabled = query.text.isNotEmpty()) {
+            keyboard?.hide()
+            focus.clearFocus()
+            query = TextFieldValue()
+        }
         val directory = rememberScrollState()
         val scroll = if (terms.isEmpty()) directory else key(terms) { rememberScrollState() }
         val shortcuts = if (searchable) Modifier.searchShortcuts(query.text, focus = {
@@ -336,6 +350,8 @@ internal fun ConnectionDirectory(
                     value = query, onValueChange = { query = it }, singleLine = true,
                     modifier = Modifier.fillMaxWidth().focusRequester(field),
                     label = { Text(stringResource(R.string.connections_search)) },
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
                     trailingIcon = searchClearIcon(query.text, onClear = ::clearQuery),
                 )
                 Column(
@@ -343,7 +359,11 @@ internal fun ConnectionDirectory(
                     verticalArrangement = Arrangement.spacedBy(Spacing.sm),
                 ) {
                     if (devices.isEmpty() && accounts.isEmpty()) {
-                        EmptyState(text = stringResource(R.string.connections_no_matches))
+                        EmptyState(text = stringResource(R.string.connections_no_matches), action = if (short) {
+                            { ClearSearchButton { refocus ->
+                                if (refocus) clearQuery() else query = TextFieldValue()
+                            } }
+                        } else null)
                     } else PlatformTrademarkLegend()
                     content(devices, accounts)
                 }

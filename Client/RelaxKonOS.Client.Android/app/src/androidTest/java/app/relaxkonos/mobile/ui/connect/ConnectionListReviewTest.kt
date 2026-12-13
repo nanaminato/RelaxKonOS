@@ -128,6 +128,29 @@ class ConnectionListReviewTest {
         rule.runOnIdle { assertEquals(records.last(), selected); assertEquals(0, writes) }
     }
 
+    @Test fun backClearsSearchBeforeClosingWithoutConnecting() {
+        val records = List(6) { SavedLogin("https://test.invalid", "user-$it", 1L, "Record $it") }
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val container = (instrumentation.targetContext.applicationContext as RelaxKonApplication).container
+        var dismissals = 0
+        rule.setContent { CompositionLocalProvider(LocalAppContainer provides container) {
+            MaterialTheme { ConnectionListScreen(records, emptyList(), { CredentialStatus.None },
+                { error("Unexpected connection") }, { error("Unexpected pairing") },
+                { error("Unexpected forget") }, { error("Unexpected delete") }, { dismissals++ },
+                { error("Unexpected unpair") }) }
+        } }
+        val field = rule.onNode(hasSetTextAction())
+        field.performTextInput("absent")
+        field.performImeAction()
+        rule.onNodeWithText(text(R.string.connections_no_matches)).assertExists()
+        instrumentation.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+        rule.waitUntil(5000) { rule.onAllNodesWithText("Record 0").fetchSemanticsNodes().isNotEmpty() }
+        field.assertIsNotFocused()
+        rule.runOnIdle { assertEquals(0, dismissals) }
+        instrumentation.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+        rule.waitUntil(5000) { dismissals == 1 }
+    }
+
     @Test fun filteringFromTheLastRecordKeepsSearchVisibleAndRestoresTheList() {
         val records = List(25) { SavedLogin("https://test.invalid", "user-$it", 1L, "Record $it") }
         val container = (InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as RelaxKonApplication).container
@@ -150,6 +173,7 @@ class ConnectionListReviewTest {
     }
 
     @Test fun shortDialogScrollsBetweenLargeTextSearchAndAccounts() {
+        InstrumentationRegistry.getInstrumentation().setInTouchMode(true)
         val records = List(8) { SavedLogin("https://test.invalid", "user-$it", 1L, "Record $it") }
         rule.setContent {
             val density = LocalDensity.current
@@ -170,6 +194,11 @@ class ConnectionListReviewTest {
         rule.onNodeWithText("Record 0").assertDoesNotExist()
         last.performScrollTo().assertIsDisplayed()
         search.performScrollTo().assertIsDisplayed().assertTextContains("user-7")
+        search.performTextReplacement("absent")
+        search.performImeAction()
+        rule.onNodeWithText(text(R.string.catalog_clear_search)).performScrollTo().performTouchInput { click() }
+        search.assertIsNotFocused()
+        rule.onNodeWithText("Record 0").performScrollTo().assertIsDisplayed()
     }
 
     @Test fun manyRecordsCanScrollToAndSelectTheLastAccount() {
