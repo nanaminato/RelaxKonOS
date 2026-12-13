@@ -6,17 +6,17 @@
     <KeyBinding Gesture="Ctrl+O" Command="{Binding OpenCommand}" />
   </UserControl.KeyBindings>
   <ScrollViewer HorizontalScrollBarVisibility="Disabled">
-    <StackPanel Margin="24" Spacing="14" VerticalAlignment="Center" MaxWidth="380">
-      <Path Width="48" Height="48" Stretch="Uniform" HorizontalAlignment="Center"
+    <StackPanel Margin="16" Spacing="10" VerticalAlignment="Center" MaxWidth="380">
+      <Path IsVisible="{Binding !#HomeFeedback.IsVisible}" Width="48" Height="48" Stretch="Uniform" HorizontalAlignment="Center"
             Stroke="{DynamicResource AccentBrush}" StrokeThickness="2"
             Data="M24,2 A22,22 0 1 1 24,46 A22,22 0 1 1 24,2 M19,14 L34,24 L19,34 Z" />
-      <TextBlock Text="{Binding HintText}" TextWrapping="Wrap" TextAlignment="Center"
+      <TextBlock x:Name="HomeFeedback" AutomationProperties.LiveSetting="Polite" Text="{Binding HintText}" TextWrapping="Wrap" TextAlignment="Center"
                  IsVisible="{Binding HintText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
                  Foreground="{DynamicResource TextSecondaryBrush}" />
       <Button x:Name="OpenVideo" Content="{Binding OpenText}" Command="{Binding OpenCommand}"
-              Background="{DynamicResource AccentBrush}" Foreground="{DynamicResource TextOnAccentBrush}"
+              Classes.primary="{Binding !NeedsPermission}"
               HorizontalAlignment="Center" Padding="20,8" />
-      <Button Content="{Binding SettingsText}" Command="{Binding SettingsCommand}"
+      <Button x:Name="OpenPermissions" Classes="primary" Content="{Binding SettingsText}" Command="{Binding SettingsCommand}"
               IsVisible="{Binding NeedsPermission}" HorizontalAlignment="Center" />
     </StackPanel>
   </ScrollViewer>

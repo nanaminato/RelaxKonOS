@@ -45,6 +45,11 @@ if (args.Contains("--desktop-live-review") || args.Contains("--fused-live-review
 
 try
 {
+if (args is ["--video-package-only", var videoArchive])
+{
+    ExamplePackageChecks.RunIsolated(videoArchive);
+    return;
+}
 if (args is ["--example-packages-only", var imageArchive, var monitorArchive, var helpArchive])
 {
     ExamplePackageChecks.RunIsolated(imageArchive, monitorArchive, helpArchive);
@@ -701,9 +706,9 @@ if (args.Contains("--docker-inventory-only"))
     }).GetAwaiter().GetResult();
     return;
 }
-if (args is ["--example-packages-worker", var packageRoot, var imagePackage, var monitorPackage, var helpPackage])
+if (args is ["--example-packages-worker", var packageRoot, .. var archives] && archives.Length is 1 or 3)
 {
-    ExamplePackageChecks.Run(settings, localization, packageRoot, imagePackage, monitorPackage, helpPackage);
+    ExamplePackageChecks.Run(settings, localization, packageRoot, archives);
     return;
 }
 if (args is ["--official-roapp-only", var artifact]) { OfficialRoappChecks.Run(artifact, settings, localization); return; }

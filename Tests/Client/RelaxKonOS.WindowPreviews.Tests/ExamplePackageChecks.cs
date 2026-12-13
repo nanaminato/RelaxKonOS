@@ -1,7 +1,9 @@
 using System.Diagnostics;
 using System.Reflection;
 using System.Runtime.Loader;
+using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Media.Imaging;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.VisualTree;
@@ -21,6 +23,16 @@ using WindowManager = RelaxKonOS.WindowManager.WindowManager;
 
 internal static class ExamplePackageChecks
 {
+    private sealed class DeniedPermissions : IAppPermissionRequestService
+    {
+        public AppId? Opened { get; private set; }
+        public AppPermissionStatus GetStatus(AppId id, string permission) => AppPermissionStatus.Denied;
+        public Task<AppPermissionStatus> RequestAsync(AppId id, string permission, CancellationToken token = default) =>
+            Task.FromResult(AppPermissionStatus.Denied);
+        public Task RequestUndecidedAsync(AppId id, CancellationToken token = default) => Task.CompletedTask;
+        public Task OpenSettingsAsync(AppId id) { Opened = id; return Task.CompletedTask; }
+    }
+
     private sealed class OfflineHandler : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token) =>
@@ -28,7 +40,7 @@ internal static class ExamplePackageChecks
     }
 
     // Windows keeps loaded DLLs locked until the preview host exits.
-    public static void RunIsolated(string image, string monitor, string help)
+    public static void RunIsolated(params string[] archives)
     {
         var executable = Environment.ProcessPath ?? throw new InvalidOperationException("Missing test host.");
         var start = new ProcessStartInfo(executable) {
@@ -41,9 +53,7 @@ internal static class ExamplePackageChecks
         {
             start.ArgumentList.Add("--example-packages-worker");
             start.ArgumentList.Add(root.FullName);
-            start.ArgumentList.Add(Path.GetFullPath(image));
-            start.ArgumentList.Add(Path.GetFullPath(monitor));
-            start.ArgumentList.Add(Path.GetFullPath(help));
+            foreach (var archive in archives) start.ArgumentList.Add(Path.GetFullPath(archive));
             using var process = Process.Start(start) ?? throw new InvalidOperationException("Cannot start the preview host.");
             var output = process.StandardOutput.ReadToEndAsync();
             var errors = process.StandardError.ReadToEndAsync();
@@ -56,9 +66,9 @@ internal static class ExamplePackageChecks
         Console.WriteLine("PASS: removed the temporary package drive after host exit.");
     }
 
-    public static void Run(ShellSettings settings, ISystemLanguage language, string root, string image, string monitor, string help)
+    public static void Run(ShellSettings settings, ISystemLanguage language, string root, string[] archives)
     {
-        var task = CheckAsync(settings, language, root, image, monitor, help);
+        var task = CheckAsync(settings, language, root, archives);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         _ = task.ContinueWith(_ => timeout.Cancel(), CancellationToken.None,
             TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
@@ -67,7 +77,7 @@ internal static class ExamplePackageChecks
         task.GetAwaiter().GetResult();
     }
 
-    private static async Task CheckAsync(ShellSettings settings, ISystemLanguage language, string root, string image, string monitor, string help)
+    private static async Task CheckAsync(ShellSettings settings, ISystemLanguage language, string root, string[] archives)
     {
         using var services = new ServiceCollection().BuildServiceProvider();
         var windows = new WindowManager();
@@ -77,7 +87,8 @@ internal static class ExamplePackageChecks
         var memory = new UsageMemoryStore(Path.Combine(root, "memory.json"));
         var ssh = new SshDesktopSession(null!, settings, root);
         using var http = new HttpClient(new OfflineHandler());
-        var context = new ExternalAppContextFactory(permissions, null!, language, settings, null!, auth, null!,
+        var requests = new DeniedPermissions();
+        var context = new ExternalAppContextFactory(permissions, requests, language, settings, null!, auth, null!,
             windows, new RelaxKonOS.Client.Apps.TaskManager.TaskManagerClient(http, auth), new ExplorerClient(http, auth, memory), ssh, new SshExplorerClient(ssh),
             DispatchProxy.Create<ISettingsNavigation, UnusedPreviewServices>(), null!, null!, apps, memory,
             null!, null!, null!, null!);
@@ -90,9 +101,15 @@ internal static class ExamplePackageChecks
             host.Show();
             windows.Attach(canvas);
             windows.SetHostBounds(new RelaxKonOS.Core.Primitives.Rect(0, 0, 1100, 800));
-            await Verify(image, "com.relaxkonos.example.image-viewer", "EmptyHint");
-            await Verify(monitor, "com.relaxkonos.example.server-monitor", "OpenPermissions");
-            await Verify(help, "com.relaxkonos.example.help-center", "GuideBack");
+            if (archives.Length == 1)
+            {
+                settings.Language = "zh-CN";
+                await Verify(archives[0], "com.relaxkonos.example.video-player", "OpenVideo");
+                return;
+            }
+            await Verify(archives[0], "com.relaxkonos.example.image-viewer", "EmptyHint");
+            await Verify(archives[1], "com.relaxkonos.example.server-monitor", "OpenPermissions");
+            await Verify(archives[2], "com.relaxkonos.example.help-center", "GuideBack");
             if (apps.Activate(new AppActivationRequest(new Uri("help://guide/docker/install"))).Status != AppActivationStatus.NoHandler ||
                 windows.Windows.Count != 0)
                 throw new InvalidOperationException("Uninstalled Help Center retained a URI handler.");
@@ -115,6 +132,8 @@ internal static class ExamplePackageChecks
             await Dispatcher.UIThread.InvokeAsync(host.UpdateLayout, DispatcherPriority.Background);
             var window = windows.Windows.Single();
             var view = (Control)window.View.Content!;
+            if (expected == "OpenVideo")
+                view = view.GetVisualDescendants().OfType<UserControl>().Single(control => control.GetType().Name == "VideoPlayerHomeView");
             var assembly = view.GetType().Assembly;
             if (AssemblyLoadContext.GetLoadContext(assembly)?.IsCollectible != true ||
                 !LocalPath(assembly.Location).StartsWith(Path.TrimEndingDirectorySeparator(LocalPath(installed.InstallationPath))
@@ -127,6 +146,52 @@ internal static class ExamplePackageChecks
                 throw new InvalidOperationException("Expected the current image viewer with rotation and an empty-state message.");
             if (expected == "OpenPermissions" && view.FindControl<Button>(expected)?.IsEffectivelyEnabled != true)
                 throw new InvalidOperationException("Permission recovery is disabled.");
+            if (expected == "OpenVideo")
+            {
+                view.Width = 320;
+                view.Height = 180;
+                host.UpdateLayout();
+                var open = view.FindControl<Button>("OpenVideo")!;
+                if (!Equals(open.Content, "打开视频") || !open.Classes.Contains("primary") || !open.Focus())
+                    throw new InvalidOperationException($"Installed player cannot open a video: {open.Content}, enabled={open.IsEffectivelyEnabled}.");
+                host.KeyPress(Key.O, RawInputModifiers.Control, PhysicalKey.O, null);
+                host.KeyRelease(Key.O, RawInputModifiers.Control, PhysicalKey.O, null);
+                await Dispatcher.UIThread.InvokeAsync(host.UpdateLayout, DispatcherPriority.Background);
+                var recovery = view.FindControl<Button>("OpenPermissions")!;
+                var hint = view.FindControl<TextBlock>("HomeFeedback")!;
+                if (hint.Text != "请允许读取服务器文件。" || !hint.IsEffectivelyVisible || !recovery.IsEffectivelyVisible || !recovery.IsEffectivelyEnabled ||
+                    !Equals(recovery.Content, "应用权限") || requests.Opened != null ||
+                    open.Classes.Contains("primary") || !recovery.Classes.Contains("primary"))
+                    throw new InvalidOperationException("Denied video access must offer explicit permission recovery.");
+                void CheckCompact(string culture)
+                {
+                    host.UpdateLayout();
+                    foreach (var control in new Control[] { hint, open, recovery })
+                    {
+                        var start = control.TranslatePoint(default, view)!.Value;
+                        if (start.X < 0 || start.Y < 0 || start.X + control.Bounds.Width > view.Bounds.Width + 1 ||
+                            start.Y + control.Bounds.Height > view.Bounds.Height + 1)
+                            throw new InvalidOperationException($"Clipped video recovery in {culture}: {start} {control.Bounds} in {view.Bounds}.");
+                    }
+                    var output = Directory.CreateDirectory(Path.Combine(System.AppContext.BaseDirectory, "preview-qa"));
+                    using var frame = new RenderTargetBitmap(new PixelSize(320, 180));
+                    frame.Render(view);
+                    frame.Save(Path.Combine(output.FullName, $"video-recovery-{culture}.png"), PngBitmapEncoderOptions.Default);
+                }
+                CheckCompact("zh-CN");
+                settings.Language = "en-US";
+                await Dispatcher.UIThread.InvokeAsync(host.UpdateLayout, DispatcherPriority.Background);
+                CheckCompact("en-US");
+                settings.Language = "ja-JP";
+                await Dispatcher.UIThread.InvokeAsync(host.UpdateLayout, DispatcherPriority.Background);
+                CheckCompact("ja-JP");
+                if (hint.Text != "サーバー ファイルの読み取りを許可してください。" || !Equals(open.Content, "動画を開く") ||
+                    !Equals(recovery.Content, "アプリの権限") || !recovery.Focus())
+                    throw new InvalidOperationException("Permission recovery did not follow the installed player language.");
+                host.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+                host.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+                if (requests.Opened != new AppId(id)) throw new InvalidOperationException("Permission recovery targeted another app.");
+            }
             if (expected == "GuideBack")
             {
                 Button Action(string name) => view.GetVisualDescendants().OfType<Button>().Single(item => item.Name == name);
