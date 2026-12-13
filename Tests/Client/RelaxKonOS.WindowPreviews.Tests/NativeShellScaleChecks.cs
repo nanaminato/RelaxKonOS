@@ -630,6 +630,25 @@ internal static class NativeShellScaleChecks
                 if (buttons.Length != groups.Length) throw new InvalidOperationException($"Found {buttons.Length} groups.");
                 var strip = buttons[0].FindAncestorOfType<ScrollViewer>()!;
                 Console.WriteLine($"Taskbar: {shell.Descriptor.Id} {strip.Bounds}, content {strip.Extent}");
+                if (shell is WindowsLikeDesktopShell or MacosLikeDesktopShell)
+                {
+                    var arrows = shell.View.GetVisualDescendants().OfType<Button>();
+                    var previous = arrows.Single(b => b.Name == "PreviousTaskbarPage");
+                    var next = arrows.Single(b => b.Name == "NextTaskbarPage");
+                    if (!next.IsEffectivelyVisible || !next.IsEnabled || previous.IsEnabled || strip.Viewport.Width < 48)
+                        throw new InvalidOperationException($"Unexpected taskbar overflow controls at {strip.Bounds}.");
+                    var clipped = buttons.First(b => b.TranslatePoint(default, strip)!.Value.X + b.Bounds.Width >
+                        strip.Viewport.Width + 0.5);
+                    CaptureScale("taskbar-200");
+                    await ClickAsync(host, next);
+                    if (strip.Offset.X <= 0 || !previous.IsEnabled || next.IsFocused)
+                        throw new InvalidOperationException("Next apps did not move the taskbar.");
+                    CheckVisible(clipped, strip);
+                    await ClickAsync(host, previous);
+                    if (strip.Offset.X > 0.5 || previous.IsEnabled || previous.IsFocused)
+                        throw new InvalidOperationException("Previous apps did not return to the first page.");
+                    Console.WriteLine($"PASS: {shell.Descriptor.Id} pages by pointer at 200%.");
+                }
                 foreach (var button in new[] { buttons[^1], buttons[0] })
                 {
                     button.BringIntoView();

@@ -95,6 +95,8 @@
     "shell.launcher.clear_search": "Clear search",
     "shell.launcher.search_applications": "Search apps",
         "shell.launcher.show_applications": "Show Applications",
+        "shell.launcher.previous_apps": "Previous apps",
+        "shell.launcher.next_apps": "Next apps",
         "shell.launcher.show_desktop": "Show desktop",
         "shell.launcher.start": "Start",
         "shell.launcher.system_settings": "System Settings",

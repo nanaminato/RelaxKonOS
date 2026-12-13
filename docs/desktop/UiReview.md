@@ -698,6 +698,8 @@ Windows Release 无头测试使用模拟数据检查三张图表同步定位、�
 
 ### 启动器焦点与悬停
 
+2026-12-14 Windows 单屏 800×520，浅色与深色减少动态效果模式分别运行 `--native-shell-scale`，各通过 38 项。Windows 和 macOS 风格下以 18 个模拟应用验证 200% 时点击箭头显示被截断的下一项，再返回首屏。截图位于 `preview-qa/native-scale` 下的 `taskbar-200` 文件。无头 `--desktop-shell-switch-only` 覆盖动态增减应用与焦点保留，`--readiness-only` 通过。
+
 2026-12-14 Windows 单屏、渲染比例 1，`--native-shell-scale --dark` 使用临时偏好启用深色和减少动态效果。800×520 原生窗口下四套 Shell 完成 100% 至 200% 缩放检查，100% 与 200% 客户区图像保存在测试输出 `preview-qa/native-scale/Dark`。图像不包含独立弹出窗口，提示开关与焦点由控件检查验证。初次 200% 截图中 Ubuntu Dock 第四个图标仅露出顶部。改用整行视口与独立滚动条后，复核浅深色原生截图，200% 时可见三个完整快捷方式和底部启动器。两种主题的 `--native-shell-scale` 各通过 36 项，检查滚动条与图标不重叠、首尾任务可见、全屏还原。无头 `--desktop-shell-switch-only` 和 `--readiness-only` 均通过，320×600 英文浅色截图中少量应用无需滚动条。
 
 2026-12-14 Windows 单屏、浅色、系统渲染比例 1。原生窗口 800×520，四种 Shell 在应用缩放 100%、125%、150%、175%、200% 下验证键盘长名称提示和离焦关闭。无头 `--readiness-only` 覆盖 Windows 启动器 320→640→320 宽度变化时提示收起与恢复，另通过 `--windows11-only` 和 `--desktop-shell-switch-only`。原生运行发现 Windows 11 示例 200% 快捷设置按钮被裁切。矮窗口取消日期下方额外的 6 DIP 留白后，重跑 `--native-shell-scale`，36 项检查通过，含三个按钮完整显示、任务栏首尾和全屏还原。`--windows11-only` 453 项通过，已校验 Windows 11 示例包的 Release 程序集。

@@ -334,6 +334,24 @@ internal static class DesktopShellSwitchChecks
                 foreach (var originalTask in originalTasks) vm.TaskbarGroups.Add(originalTask);
                 SettleTasks();
                 if (!launcher.IsFocused) throw new Exception("Restored tasks stole focus from the launcher.");
+                if (next is WindowsLikeDesktopShell or MacosLikeDesktopShell)
+                {
+                    var arrows = next.View.GetVisualDescendants().OfType<Button>()
+                        .Where(b => b.Name is "PreviousTaskbarPage" or "NextTaskbarPage").ToArray();
+                    if (arrows.Length != 2 || arrows.Any(b => b.IsVisible))
+                        throw new Exception("Page controls should be hidden when the desktop can show every app.");
+                    var moreTasks = Enumerable.Range(0, 18)
+                        .Select(i => new TaskbarGroupViewModel(new AppId($"test.pages{i}"), $"Task {i}", [])).ToArray();
+                    foreach (var task in moreTasks) vm.TaskbarGroups.Add(task);
+                    SettleTasks();
+                    if (arrows.Any(b => !b.IsEffectivelyVisible || b.Focusable))
+                        throw new Exception("Crowded strips need pointer paging without extra keyboard stops.");
+                    foreach (var task in moreTasks) vm.TaskbarGroups.Remove(task);
+                    SettleTasks();
+                    if (arrows.Any(b => b.IsVisible) || !launcher.IsFocused || !second.IsActive)
+                        throw new Exception("Removing overflow should restore the strip without activating a window.");
+                    Console.WriteLine($"PASS: {next.Descriptor.Id} paging appears and disappears with overflow.");
+                }
                 TaskButton(originalTasks[0]).Focus();
                 vm.TaskbarGroups.RemoveAt(0);
                 SettleTasks();
