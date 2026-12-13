@@ -267,6 +267,9 @@ public partial class ServerCenterViewModel : ObservableObject, IServerCenterWork
     public string HistoryMessageHeader => T("server_center.history.message", "Message");
     public string HistoryPageTitle => T("server_center.page.history", "Operation history");
     public string SelectHostHint => T("server_center.select_host_hint", "Select a server in the hosts list.");
+    public string SearchHostsLabel => T("server_center.search_hosts", "Search hosts");
+    public string NoMatchingHostsText => T("server_center.no_matching_hosts", "No matching hosts");
+    public string ClearHostSearchLabel => T("server_center.clear_host_search", "Clear search");
     public string HostsLabel => T("server_center.hosts", "Managed hosts");
     public string EmptyHostsText => T("server_center.empty", "No managed hosts have been added on this device.");
     public string AddHostLabel => T("server_center.add_host", "Add host");

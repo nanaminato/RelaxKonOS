@@ -1001,7 +1001,50 @@ internal static class SettingsWindowChecks
                 Pump();
                 Check(HostLines().Contains(alias.DisplayName) && HostLines().Contains("operator@[2001:db8::1]:2222"),
                     "Named hosts retain the alias and distinguish IPv6 from the SSH port.");
+                var search = hostsPage.FindControl<TextBox>("HostSearch")!;
+                var matches = hostsPage.FindControl<ItemsControl>("Matches")!;
+                var original = model.SelectedHost;
+                var others = Enumerable.Range(1, 3).Select(i => ServerHostTargetRules.Create(
+                    $"test-{i}.example", 22, "operator", $"Lab {i}", DateTimeOffset.UnixEpoch)).ToArray();
+                foreach (var host in others) model.Hosts.Add(host);
+                Pump();
+                Check(search.IsEffectivelyVisible && search.Focus(), "Five hosts expose the local search.");
+                search.Text = "absent";
+                Pump();
+                Check(hostsPage.FindControl<TextBlock>("NoMatches")!.IsEffectivelyVisible &&
+                    !hostList.IsVisible && model.SelectedHost == original, "Empty search keeps the active target.");
+                void SearchKey(Key key)
+                {
+                    search.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = key });
+                    Pump();
+                }
+                SearchKey(Key.Escape);
+                Check(hostList.IsVisible && model.SelectedHost == original && search.IsFocused,
+                    "Escape restores the host list without changing targets.");
+                search.Text = "OFFICE　operator [2001:db8::1]:2222";
+                Pump();
+                Check(matches.Items.Count == 1 && Equals(matches.Items[0], alias) && model.SelectedHost == original,
+                    "Search matches alias, user and IPv6 endpoint without selecting.");
+                frame.Render(hostsPage);
+                frame.Save(Path.Combine(output, "host-search-compact.png"), PngBitmapEncoderOptions.Default);
+                SearchKey(Key.Down);
+                var result = matches.GetVisualDescendants().OfType<Button>().Single();
+                Check(result.IsFocused && model.SelectedHost == original, "Down previews a host without selecting it.");
+                result.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Up });
+                Pump();
+                Check(search.IsFocused, "Up from the first host returns to search.");
+                SearchKey(Key.Enter);
+                Check(model.SelectedHost == alias && hostList.IsVisible && string.IsNullOrEmpty(search.Text),
+                    "Enter selects the matching host and restores the list.");
+                search.Text = "fixture.example";
+                Pump();
+                matches.GetVisualDescendants().OfType<Button>().Single().RaiseEvent(
+                    new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                Pump();
+                Check(model.SelectedHost == original && hostList.IsVisible, "Clicking a match selects that host.");
+                foreach (var host in others) model.Hosts.Remove(host);
                 model.Hosts.Remove(alias);
+                Check(!search.IsEffectivelyVisible, "Small inventories hide host search.");
                 Pump();
                 var remove = model.RemoveHostCommand.ExecuteAsync(null);
                 PumpUntil(() => windows.Windows.Any(item => item.IsModalDialog));

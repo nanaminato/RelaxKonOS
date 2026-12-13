@@ -5,56 +5,73 @@
              xmlns:vm="clr-namespace:RelaxKonOS.AppSDK;assembly=RelaxKonOS.App.SDK"
              x:Class="RelaxKonOS.App.ServerCenter.Views.ServerCenterHostsPage"
              x:DataType="vm:IServerCenterHostsPresentation" Classes="builtin-app" Background="{DynamicResource AppBackgroundBrush}">
+    <UserControl.Resources>
+        <DataTemplate x:Key="HostRow" x:DataType="protocol:ServerHostTarget">
+            <StackPanel Margin="4" Spacing="3">
+                <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold" TextWrapping="Wrap"
+                           IsVisible="{Binding ., Converter={x:Static views:ServerCenterHostsPage.HasAlias}}" />
+                <TextBlock Text="{Binding ., Converter={x:Static views:ServerCenterHostsPage.LoginAddress}}"
+                           TextWrapping="Wrap" />
+            </StackPanel>
+        </DataTemplate>
+    </UserControl.Resources>
     <ScrollViewer x:Name="HostScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
     <StackPanel Spacing="12" Margin="0,0,10,10">
         <TextBlock Text="{Binding HostsPageTitle}" FontSize="21" FontWeight="SemiBold" />
         <Border Classes="card" Padding="14">
             <StackPanel Spacing="12">
-                <TextBlock Text="{Binding HostsLabel}" IsVisible="{Binding HasHosts}" FontWeight="SemiBold" />
-                <ListBox x:Name="HostsList" ItemsSource="{Binding Hosts}" SelectedItem="{Binding SelectedHost}" IsEnabled="{Binding !IsBusy}" IsVisible="{Binding HasHosts}" MaxHeight="240" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
-                    <ListBox.ItemTemplate>
-                        <DataTemplate x:DataType="protocol:ServerHostTarget">
-                            <StackPanel Margin="4" Spacing="3">
-                                <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold" TextWrapping="Wrap"
-                                           IsVisible="{Binding ., Converter={x:Static views:ServerCenterHostsPage.HasAlias}}" />
-                                <TextBlock Text="{Binding ., Converter={x:Static views:ServerCenterHostsPage.LoginAddress}}"
-                                           TextWrapping="Wrap" />
-                            </StackPanel>
-                        </DataTemplate>
-                    </ListBox.ItemTemplate>
-                </ListBox>
+                <Grid x:Name="SearchRow" ColumnDefinitions="*,Auto" ColumnSpacing="4" IsVisible="False" IsEnabled="{Binding !IsBusy}">
+                    <TextBox x:Name="HostSearch" PlaceholderText="{Binding SearchHostsLabel}" AutomationProperties.Name="{Binding SearchHostsLabel}" />
+                    <Button x:Name="ClearSearch" Grid.Column="1" Content="×" MinWidth="32" HorizontalContentAlignment="Center"
+                            AutomationProperties.Name="{Binding ClearHostSearchLabel}" ToolTip.Tip="{Binding ClearHostSearchLabel}" />
+                </Grid>
+                <TextBlock x:Name="NoMatches" Text="{Binding NoMatchingHostsText}" TextWrapping="Wrap" IsVisible="False" />
+                <ScrollViewer x:Name="MatchScroll" MaxHeight="240" IsVisible="False" HorizontalScrollBarVisibility="Disabled" IsEnabled="{Binding !IsBusy}">
+                    <ItemsControl x:Name="Matches">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="protocol:ServerHostTarget">
+                                <Button Content="{Binding}" ContentTemplate="{StaticResource HostRow}" Click="SelectMatch"
+                                        HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" />
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </ScrollViewer>
+                <ListBox x:Name="HostsList" AutomationProperties.Name="{Binding HostsLabel}" ItemsSource="{Binding Hosts}" SelectedItem="{Binding SelectedHost}" IsEnabled="{Binding !IsBusy}"
+                         ItemTemplate="{StaticResource HostRow}" MaxHeight="240" ScrollViewer.HorizontalScrollBarVisibility="Disabled" />
                 <TextBlock Text="{Binding EmptyHostsText}" TextWrapping="Wrap" IsVisible="{Binding !HasHosts}" />
-                <StackPanel IsVisible="{Binding HasSelectedHost}" Spacing="7">
-                    <TextBlock Text="{Binding VerifiedStateText}" IsVisible="{Binding HasVerifiedState}" TextWrapping="Wrap" />
-                    <!-- 首次固定与替换已固定的密钥共用同一张核对卡片，区别只在是否需要并排展示被取代的
-                         旧指纹：只看新指纹无法分辨「重装/重建过的同一台机器」和「这个地址被另一台机器接管」。 -->
-                    <Border IsVisible="{Binding NeedsHostKeyConfirmation}" BorderBrush="{DynamicResource BorderDefaultBrush}"
-                            BorderThickness="1" Padding="12">
-                        <StackPanel Spacing="8">
-                            <TextBlock Text="{Binding HostKeyReviewTitle}" FontWeight="SemiBold" TextWrapping="Wrap" />
-                            <TextBlock Text="{Binding HostKeyReviewText}" TextWrapping="Wrap" />
-                            <Grid x:Name="Fingerprints" ColumnDefinitions="*,*" ColumnSpacing="10" RowSpacing="8">
-                                <Border x:Name="PinnedKey" Grid.Column="0" IsVisible="{Binding HostKeyReplacesPinnedKey}"
-                                        BorderBrush="{DynamicResource BorderDefaultBrush}" BorderThickness="1" Padding="8">
-                                    <StackPanel Spacing="4">
-                                        <TextBlock Text="{Binding PinnedFingerprintLabel}" FontSize="12" TextWrapping="Wrap" />
-                                        <SelectableTextBlock Text="{Binding PreviousHostKeyFingerprint}" FontFamily="Consolas" TextWrapping="Wrap" />
-                                        <TextBlock Text="{Binding PreviousHostKeyConfirmedText}" FontSize="12" TextWrapping="Wrap" />
-                                    </StackPanel>
-                                </Border>
-                                <Border x:Name="ObservedKey" Grid.Column="1" BorderBrush="{DynamicResource BorderDefaultBrush}"
-                                        BorderThickness="1" Padding="8">
-                                    <StackPanel Spacing="4">
-                                        <TextBlock Text="{Binding ObservedFingerprintLabel}" FontSize="12" TextWrapping="Wrap" />
-                                        <SelectableTextBlock Text="{Binding HostKeyFingerprint}" FontFamily="Consolas" TextWrapping="Wrap" />
-                                    </StackPanel>
-                                </Border>
-                            </Grid>
-                            <Button Command="{Binding ConfirmHostKeyCommand}" Content="{Binding ConfirmHostKeyText}" HorizontalAlignment="Left" />
-                        </StackPanel>
-                    </Border>
-                    <Button Command="{Binding RemoveHostCommand}" Content="{Binding RemoveText}" HorizontalAlignment="Left" />
-                </StackPanel>
+                <Border x:Name="ActionBody">
+                    <StackPanel Spacing="7" IsVisible="{Binding HasSelectedHost}">
+                        <TextBlock Text="{Binding VerifiedStateText}" IsVisible="{Binding HasVerifiedState}" TextWrapping="Wrap" />
+                        <!-- 首次固定与替换已固定的密钥共用同一张核对卡片，区别只在是否需要并排展示被取代的
+                             旧指纹：只看新指纹无法分辨「重装/重建过的同一台机器」和「这个地址被另一台机器接管」。 -->
+                        <Border IsVisible="{Binding NeedsHostKeyConfirmation}" BorderBrush="{DynamicResource BorderDefaultBrush}"
+                                BorderThickness="1" Padding="12">
+                            <StackPanel Spacing="8">
+                                <TextBlock Text="{Binding HostKeyReviewTitle}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding HostKeyReviewText}" TextWrapping="Wrap" />
+                                <Grid x:Name="Fingerprints" ColumnDefinitions="*,*" ColumnSpacing="10" RowSpacing="8">
+                                    <Border x:Name="PinnedKey" Grid.Column="0" IsVisible="{Binding HostKeyReplacesPinnedKey}"
+                                            BorderBrush="{DynamicResource BorderDefaultBrush}" BorderThickness="1" Padding="8">
+                                        <StackPanel Spacing="4">
+                                            <TextBlock Text="{Binding PinnedFingerprintLabel}" FontSize="12" TextWrapping="Wrap" />
+                                            <SelectableTextBlock Text="{Binding PreviousHostKeyFingerprint}" FontFamily="Consolas" TextWrapping="Wrap" />
+                                            <TextBlock Text="{Binding PreviousHostKeyConfirmedText}" FontSize="12" TextWrapping="Wrap" />
+                                        </StackPanel>
+                                    </Border>
+                                    <Border x:Name="ObservedKey" Grid.Column="1" BorderBrush="{DynamicResource BorderDefaultBrush}"
+                                            BorderThickness="1" Padding="8">
+                                        <StackPanel Spacing="4">
+                                            <TextBlock Text="{Binding ObservedFingerprintLabel}" FontSize="12" TextWrapping="Wrap" />
+                                            <SelectableTextBlock Text="{Binding HostKeyFingerprint}" FontFamily="Consolas" TextWrapping="Wrap" />
+                                        </StackPanel>
+                                    </Border>
+                                </Grid>
+                                <Button Command="{Binding ConfirmHostKeyCommand}" Content="{Binding ConfirmHostKeyText}" HorizontalAlignment="Left" />
+                            </StackPanel>
+                        </Border>
+                        <Button Command="{Binding RemoveHostCommand}" Content="{Binding RemoveText}" HorizontalAlignment="Left" />
+                    </StackPanel>
+                </Border>
             </StackPanel>
         </Border>
         <Border Classes="card" Padding="14">

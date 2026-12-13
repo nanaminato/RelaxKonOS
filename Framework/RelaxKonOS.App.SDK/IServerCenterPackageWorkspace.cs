@@ -46,6 +46,9 @@ public interface IServerCenterHostsPresentation : INotifyPropertyChanged
 {
     string HostsPageTitle { get; }
     string HostsLabel { get; }
+    string SearchHostsLabel { get; }
+    string NoMatchingHostsText { get; }
+    string ClearHostSearchLabel { get; }
     bool HasSelectedHost { get; }
     bool IsBusy { get; }
     Func<string, string, string, Task<bool>>? ConfirmRemoveHostAsync { get; set; }

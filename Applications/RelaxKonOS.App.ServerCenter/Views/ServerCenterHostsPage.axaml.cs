@@ -1,4 +1,8 @@
+using System.Collections.Specialized;
 using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.VisualTree;
 using Avalonia.Data.Converters;
 using RelaxKonOS.Protocol.ServerCenter;
 using RelaxKonOS.AppSDK;
@@ -9,17 +13,93 @@ public partial class ServerCenterHostsPage : UserControl
     public static readonly IValueConverter HasAlias = new FuncValueConverter<ServerHostTarget, bool>(target =>
         target is not null && target.DisplayName != ServerHostTargetRules.EndpointIdentity(target.SshHost, target.SshPort));
 
-    public static readonly IValueConverter LoginAddress = new FuncValueConverter<ServerHostTarget, string>(target =>
+    public static readonly IValueConverter LoginAddress = new FuncValueConverter<ServerHostTarget, string>(Address);
+
+    private static string Address(ServerHostTarget? target)
     {
         if (target is null) return string.Empty;
         var host = target.SshHost.Contains(':') ? $"[{target.SshHost}]" : target.SshHost;
         return FormattableString.Invariant($"{target.SshUserName}@{host}:{target.SshPort}");
-    });
+    }
+
+    private void SelectMatch(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Button { DataContext: ServerHostTarget host }) SelectHost(host);
+    }
+
+    private void SelectHost(ServerHostTarget host)
+    {
+        if (DataContext is not IServerCenterHostsPresentation { IsBusy: false } model || !model.Hosts.Contains(host)) return;
+        model.SelectedHost = host;
+        HostSearch.Text = string.Empty;
+        HostsList.ScrollIntoView(host);
+        HostsList.Focus();
+    }
+
+    private void FilterHosts()
+    {
+        if (DataContext is not IServerCenterHostsPresentation model) return;
+        var hosts = model.Hosts.ToArray();
+        SearchRow.IsVisible = hosts.Length >= 5;
+        if (!SearchRow.IsVisible) HostSearch.Text = string.Empty;
+        ClearSearch.IsVisible = !string.IsNullOrEmpty(HostSearch.Text);
+        var terms = (HostSearch.Text ?? "").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        var searching = terms.Length > 0;
+        HostsList.IsVisible = hosts.Length > 0 && !searching;
+        ActionBody.IsVisible = !searching;
+        var results = searching ? hosts.Where(host => terms.All(term =>
+            host.DisplayName.Contains(term, StringComparison.OrdinalIgnoreCase) ||
+            Address(host).Contains(term, StringComparison.OrdinalIgnoreCase))).ToArray() : [];
+        Matches.ItemsSource = results;
+        MatchScroll.IsVisible = results.Length > 0;
+        MatchScroll.Offset = default;
+        NoMatches.IsVisible = searching && results.Length == 0;
+    }
 
     public ServerCenterHostsPage(IServerCenterHostsPresentation presentation)
     {
         InitializeComponent();
         DataContext = presentation;
+        void InventoryChanged(object? sender, NotifyCollectionChangedEventArgs args) => FilterHosts();
+        AttachedToVisualTree += (_, _) =>
+        {
+            if (presentation.Hosts is INotifyCollectionChanged hosts) hosts.CollectionChanged += InventoryChanged;
+            FilterHosts();
+        };
+        DetachedFromVisualTree += (_, _) =>
+        {
+            if (presentation.Hosts is INotifyCollectionChanged hosts) hosts.CollectionChanged -= InventoryChanged;
+        };
+        HostSearch.TextChanging += (_, _) => FilterHosts();
+        ClearSearch.Click += (_, _) => { HostSearch.Text = string.Empty; HostSearch.Focus(); };
+        AddHandler(KeyDownEvent, (_, e) =>
+        {
+            if (!SearchRow.IsVisible || presentation.IsBusy) return;
+            if (e.KeyModifiers == KeyModifiers.Control && e.Key == Key.F)
+            {
+                HostSearch.Focus();
+                HostSearch.SelectAll();
+            }
+            else if (e.KeyModifiers != KeyModifiers.None) return;
+            else if (e.Key == Key.Escape && ClearSearch.IsVisible)
+            {
+                HostSearch.Text = string.Empty;
+                HostSearch.Focus();
+            }
+            else if (HostSearch.IsFocused && e.Key == Key.Enter && Matches.Items.OfType<ServerHostTarget>().FirstOrDefault() is { } first)
+                SelectHost(first);
+            else if (e.Key is Key.Down or Key.Up && MatchScroll.IsVisible)
+            {
+                var buttons = Matches.GetVisualDescendants().OfType<Button>().ToArray();
+                var index = Array.FindIndex(buttons, button => button.IsFocused);
+                if (index < 0 && (!HostSearch.IsFocused || e.Key == Key.Up)) return;
+                var next = index + (e.Key == Key.Down ? 1 : -1);
+                if (next < 0) HostSearch.Focus();
+                else if (next < buttons.Length) buttons[next].Focus(NavigationMethod.Directional);
+            }
+            else return;
+            e.Handled = true;
+        }, RoutingStrategies.Tunnel);
         void ArrangeKeys()
         {
             var stacked = HostScroll.Bounds.Width < 530;
