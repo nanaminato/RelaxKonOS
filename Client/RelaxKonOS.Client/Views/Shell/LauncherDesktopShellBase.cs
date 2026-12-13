@@ -766,10 +766,9 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
             });
             if (item is AppEntryViewModel { HasComponentDependency: true } app)
             {
-                var dependency = new Border { HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top,
-                    CornerRadius = new CornerRadius(6), Padding = new Thickness(3, 0),
-                    Child = new TextBlock { Text = "•", FontSize = 14 } };
-                ThemeResources.BindSurface(dependency, "SurfaceRaisedBrush");
+                var dependency = new DesktopAvailabilityBadge();
+                ThemeResources.BindSurface(dependency, "SurfaceRaisedBrush", "TextPrimaryBrush");
+                dependency.Bind(DesktopAvailabilityBadge.CanOpenProperty, new Binding(nameof(app.IsReady)) { Source = app });
                 dependency.Bind(Visual.IsVisibleProperty, new Binding(nameof(app.HasAvailabilityBadge)) { Source = app });
                 dependency.Bind(ToolTip.TipProperty, new Binding(nameof(app.AvailabilityLabel)) { Source = app });
                 badge.Children.Add(dependency);

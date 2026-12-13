@@ -566,10 +566,12 @@ internal static class Windows11DesktopChecks
             Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
             buttons = Icons();
             var fullName = status is null ? "App shortcut" : $"App shortcut · {status.Label}";
+            var marker = buttons[0].GetVisualDescendants().OfType<DesktopAvailabilityBadge>()
+                .SingleOrDefault(item => item.IsVisible);
             Check(buttons[0].IsFocused && Equals(ToolTip.GetTip(buttons[0]), fullName) &&
                 Avalonia.Automation.AutomationProperties.GetName(buttons[0]) == fullName &&
-                buttons[0].GetVisualDescendants().OfType<Border>().Any(border => border.IsVisible &&
-                    border.Child is TextBlock { Text: "•" }) == (status != null),
+                (marker != null) == (status != null) &&
+                (marker == null || (marker.CanOpen == status?.IsReady && marker.Bounds.Size == new Size(16, 16))),
                 $"Desktop readiness updates focus, badge and full label for {fullName}.");
         }
         var desktopBeforeRetarget = state.Desktop!;

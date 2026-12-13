@@ -742,10 +742,12 @@ internal static class ApplicationReadinessShellChecks
                         Check(focusedResult.GetVisualDescendants().OfType<TextBlock>().Any(block =>
                             block.Text == proxy.DisplayName && block.MaxLines == (badge ? 1 : 2)),
                             $"{kind} reserves a line only while the status is visible for {readiness}.");
+                    var marker = desktopIcon.GetVisualDescendants().OfType<DesktopAvailabilityBadge>()
+                        .SingleOrDefault(item => item.IsVisible);
                     Check(Equals(ToolTip.GetTip(desktopIcon), caption) &&
                         Avalonia.Automation.AutomationProperties.GetName(desktopIcon) == caption &&
-                        desktopIcon.GetVisualDescendants().OfType<Border>().Any(border => border.IsVisible &&
-                            border.Child is TextBlock { Text: "•" }) == badge,
+                        (marker != null) == badge &&
+                        (marker == null || (marker.CanOpen == proxy.IsReady && marker.Bounds.Size == new Size(16, 16))),
                         $"{kind} updates the desktop badge and tooltip for {readiness}.");
                 }
                 vm.StartSearchQuery = "no-matching-application-in-this-catalog";
