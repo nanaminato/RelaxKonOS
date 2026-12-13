@@ -172,7 +172,7 @@ internal fun NginxManager(onChanged: () -> Unit, section: String, onRecords: () 
             ManagementCard {
             Text(stringResource(R.string.nginx_operation, operation.operationId, if (state.installationVerified) installationStateLabel(operation.state) else stringResource(R.string.tunnels_unknown)))
             if (state.installationVerified) {
-                Text(installationStageLabel(operation.stage))
+                installationStageDetail(operation)?.let { Text(it) }
                 operation.progress?.let { Text(stringResource(R.string.installation_stage_progress, it)) }
                 operation.problemCode?.let { Text(nginxProblemLabel(it), color = MaterialTheme.colorScheme.error) }
             }

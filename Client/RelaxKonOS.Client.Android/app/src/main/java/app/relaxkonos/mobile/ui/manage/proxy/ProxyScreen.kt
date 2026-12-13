@@ -174,7 +174,8 @@ WorkspaceSection(section == "overview") {
             ManagementCard {
             Text(operation.operationId, style = MaterialTheme.typography.bodySmall)
             if (state.installationVerified) {
-                Text(installationKindLabel(operation.kind) + " · " + installationStateLabel(operation.state)); Text(installationStageLabel(operation.stage))
+                Text(installationKindLabel(operation.kind) + " · " + installationStateLabel(operation.state))
+                installationStageDetail(operation)?.let { Text(it) }
                 operation.progress?.let { Text(stringResource(R.string.installation_stage_progress, it)) }
                 operation.problemCode?.takeIf(String::isNotBlank)?.let { Text(proxyProblemLabel(it)) }
             } else Text(stringResource(R.string.mihomo_unverified))

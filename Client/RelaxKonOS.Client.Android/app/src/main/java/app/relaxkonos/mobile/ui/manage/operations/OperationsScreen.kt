@@ -291,7 +291,9 @@ internal fun OperationsContent(
             val installation = selected.installation
             if (installation != null) {
                 Text(stringResource(R.string.installation_action, installationKindLabel(installation.kind)))
-                Text(stringResource(R.string.operations_stage, installationStageLabel(installation.stage)))
+                installationStageDetail(installation, selected.check == OperationCheck.Verified)?.let {
+                    Text(stringResource(R.string.operations_stage, it))
+                }
                 installation.progress?.let { Text(stringResource(R.string.installation_stage_progress, it)) }
                 installation.problemCode?.let { Text(installationProblemLabel(it), color = MaterialTheme.colorScheme.error) }
             } else if (selected.certificate != null) {

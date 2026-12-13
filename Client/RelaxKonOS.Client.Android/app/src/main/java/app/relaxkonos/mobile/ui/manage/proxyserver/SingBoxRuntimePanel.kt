@@ -135,7 +135,8 @@ import org.json.JSONObject
     }
     operation?.let { current ->
         Text(current.operationId)
-        Text(installationKindLabel(current.kind) + " · " + installationStateLabel(current.state) + " · " + installationStageLabel(current.stage))
+        Text(listOfNotNull(installationKindLabel(current.kind), installationStateLabel(current.state),
+            installationStageDetail(current)).joinToString(" · "))
         current.problemCode?.let { Text(it) }
         current.progress?.let { LinearProgressIndicator(progress = { it / 100f }, modifier = Modifier.fillMaxWidth()) }
         if (model.operationVerified && current.state.active && current.cancellable) TextButton(enabled = canManage && !model.busy, onClick = { decision = { model.cancel(current) } }) { Text(stringResource(R.string.common_cancel)) }

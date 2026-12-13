@@ -36,8 +36,21 @@ internal fun installationStateLabel(value: InstallationState): String = stringRe
     InstallationState.Interrupted -> R.string.installation_state_interrupted
 })
 
+internal fun InstallationStage.addsDetailTo(state: InstallationState?): Boolean = when (state) {
+    InstallationState.Queued -> this != InstallationStage.Queued
+    InstallationState.Succeeded -> this != InstallationStage.Completed
+    InstallationState.Failed -> this != InstallationStage.Failed
+    InstallationState.Cancelled -> this != InstallationStage.Cancelled
+    InstallationState.Interrupted -> this != InstallationStage.Interrupted
+    InstallationState.Running, null -> true
+}
+
 @Composable
-internal fun installationStageLabel(value: InstallationStage): String = stringResource(when (value) {
+internal fun installationStageDetail(operation: InstallationOperation, verified: Boolean = true): String? =
+    if (operation.stage.addsDetailTo(operation.state.takeIf { verified })) installationStageLabel(operation.stage) else null
+
+@Composable
+private fun installationStageLabel(value: InstallationStage): String = stringResource(when (value) {
     InstallationStage.Queued -> R.string.installation_stage_queued
     InstallationStage.Preflight -> R.string.installation_stage_preflight
     InstallationStage.Preparing -> R.string.installation_stage_preparing

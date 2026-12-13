@@ -139,7 +139,8 @@ WorkspaceSection(section in setOf("overview", "runtime")) {
             if (state.installationVerified) {
                 Text(installationKindLabel(operation.kind), style = MaterialTheme.typography.titleMedium)
                 ExecutionStatusChip(installationStateLabel(operation.state), operation.state.wire)
-                Text(installationStageLabel(operation.stage)); operation.progress?.let { Text(stringResource(R.string.installation_stage_progress, it)) }
+                installationStageDetail(operation)?.let { Text(it) }
+                operation.progress?.let { Text(stringResource(R.string.installation_stage_progress, it)) }
                 operation.problemCode?.takeIf(String::isNotBlank)?.let { Text(tunnelProblemLabel(it)) }
             } else Text(stringResource(R.string.tunnels_unknown))
             PageActionRow(refresh = {

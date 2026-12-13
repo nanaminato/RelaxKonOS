@@ -182,7 +182,8 @@ WorkspaceSection(!mirrorsOnly && !recordsOnly) {
             ManagementCard {
             Text(operation.operationId, style = MaterialTheme.typography.bodySmall)
             if (state.installationVerified) {
-                ExecutionStatusChip(installationStateLabel(operation.state), operation.state.wire); Text(installationStageLabel(operation.stage))
+                ExecutionStatusChip(installationStateLabel(operation.state), operation.state.wire)
+                installationStageDetail(operation)?.let { Text(it) }
                 operation.progress?.let { Text(stringResource(R.string.installation_stage_progress, it)) }
                 operation.problemCode?.let { Text(installationProblemLabel(it)) }
                 if (operation.state.active && operation.cancellable && manage) OutlinedButton(enabled = !state.busy, onClick = { owner?.let { model.requestInstallationCancellation(it, operation) } }) { Text(stringResource(R.string.operations_request_cancel)) }

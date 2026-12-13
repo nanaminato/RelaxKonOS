@@ -177,10 +177,8 @@ WorkspaceSection(section == "overview") {
             Text(stringResource(R.string.smb_install), style = MaterialTheme.typography.titleMedium)
             Text(operation.operationId, style = MaterialTheme.typography.bodySmall)
             if (state.installationVerified) {
-                val status = installationStateLabel(operation.state)
-                val stage = installationStageLabel(operation.stage)
-                ExecutionStatusChip(status, operation.state.wire)
-                if (stage != status) Text(stage)
+                ExecutionStatusChip(installationStateLabel(operation.state), operation.state.wire)
+                installationStageDetail(operation)?.let { Text(it) }
                 operation.progress?.let { Text(stringResource(R.string.installation_stage_progress, it)) }
                 operation.problemCode?.let { Text(installationProblemLabel(it)) }
                 if (operation.state.active && operation.cancellable && canManage) OutlinedButton(enabled = !state.busy, onClick = { model.requestInstallationCancellation(requireNotNull(owner), operation) }) { Text(stringResource(R.string.operations_request_cancel)) }
