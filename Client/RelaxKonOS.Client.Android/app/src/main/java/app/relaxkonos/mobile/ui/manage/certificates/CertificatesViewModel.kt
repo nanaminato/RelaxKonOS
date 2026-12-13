@@ -52,6 +52,11 @@ internal class CertificatesViewModel(private val session: AuthSession, private v
         private set
     var state by mutableStateOf(CertificatesState())
         private set
+    var orderEvidence by mutableStateOf<CertificateRecoveryEvidence?>(null)
+        private set
+    private var orderReadGeneration = 0L
+    private var orderOriginal: CertificateOperation? = null
+
     init { viewModelScope.launch { session.state.collect { next ->
         if (next !== owner) { dismissCancellation(); dismissOrderEvidence(); owner = next as? SessionState.Active; state = CertificatesState(); sessionEpoch++ }
     } } }
@@ -177,10 +182,6 @@ internal class CertificatesViewModel(private val session: AuthSession, private v
             observe(active, result, writeResult = true)
         }
     }
-    var orderEvidence by mutableStateOf<CertificateRecoveryEvidence?>(null)
-        private set
-    private var orderReadGeneration = 0L
-    private var orderOriginal: CertificateOperation? = null
 
     fun dismissOrderEvidence() {
         orderReadGeneration++
