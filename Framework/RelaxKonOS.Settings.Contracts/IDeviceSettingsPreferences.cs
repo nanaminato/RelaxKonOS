@@ -27,12 +27,12 @@ public interface IDailySettingsPreferences : INotifyPropertyChanged
     void Save();
 }
 
-public enum DeviceResetGroup { Accessibility, Daily, SshStartup }
+public enum PreferenceResetGroup { Accessibility, Daily, SshStartup, Background, Colors, Accent, Style, Layout }
 
 public sealed record PreferenceResetChange(string LabelKey, string Before, string After);
 
 /// <summary>Display-only differences. Only the originating page can apply its typed settings.</summary>
-public sealed record PreferenceResetIntent(DeviceResetGroup Group, long Revision, IReadOnlyList<PreferenceResetChange> Changes);
+public sealed record PreferenceResetIntent(PreferenceResetGroup Group, long? Revision, IReadOnlyList<PreferenceResetChange> Changes);
 
 public interface ISettingsDevicePageContent : IDisposable
 {

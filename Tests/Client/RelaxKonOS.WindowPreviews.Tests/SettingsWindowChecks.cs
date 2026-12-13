@@ -498,6 +498,17 @@ internal static class SettingsWindowChecks
             Pump();
             Check(settings.SelectedShellId == alternate.Id && resetLayout.IsEffectivelyEnabled && settings.SystemStyleId == originalStyle,
                 "Layout switch failed or unexpectedly changed the style.");
+            var resetEditor = model.Pages.OfType<PersonalizationPageViewModel>().Single().Editor;
+            resetEditor.ConfirmResetAsync = _ => Task.FromResult(false);
+            resetLayout.Command!.Execute(null);
+            Pump();
+            Check(settings.SelectedShellId == alternate.Id, "Cancelled layout reset changed the active shell.");
+            resetEditor.ConfirmResetAsync = intent => Task.FromResult(intent.Group switch
+            {
+                PreferenceResetGroup.Layout => intent.Changes.Single().LabelKey == "settings.shell",
+                PreferenceResetGroup.Style => intent.Changes.Single().LabelKey == "settings.system_style",
+                _ => false
+            });
             resetLayout.Command!.Execute(null);
             Pump();
             Check(settings.SelectedShellId == originalShell && Equals(layoutPicker.SelectedValue, originalShell)

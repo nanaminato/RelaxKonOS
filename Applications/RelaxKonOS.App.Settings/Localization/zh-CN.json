@@ -90,6 +90,8 @@
         "settings.home.pinned": "已固定",
         "settings.home.pin": "固定到首页",
         "settings.home.pin_hint": "将此页固定到设置首页，再次点击取消固定。",
+        "settings.reset.workspace_scope": "仅更改当前工作空间的以下设置",
+        "settings.reset.palette_accent": "使用调色板颜色",
         "settings.reset.colors": "恢复颜色默认值",
         "settings.reset.style": "恢复默认系统风格",
         "settings.reset.layout": "恢复默认桌面布局",

@@ -90,6 +90,8 @@
         "settings.home.pinned": "Pinned settings",
         "settings.home.pin": "Pin to Home",
         "settings.home.pin_hint": "Pin this page to Settings Home. Click again to unpin.",
+        "settings.reset.workspace_scope": "Only these settings in the current workspace will change",
+        "settings.reset.palette_accent": "Use palette colour",
         "settings.reset.colors": "Reset colours",
         "settings.reset.style": "Reset system style",
         "settings.reset.layout": "Reset desktop layout",

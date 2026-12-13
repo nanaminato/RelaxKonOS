@@ -28,6 +28,7 @@ internal sealed class DesktopPersonalizationSource : ISettingsPersonalizationSou
     }
 
     public event PropertyChangedEventHandler? PropertyChanged;
+    public long? Revision => _settings.PreferencesRevision;
     public AppearancePreferencesDto Appearance { get => _settings.Appearance; set => _settings.Appearance = value; }
     public Avalonia.Media.IBrush CurrentWallpaper => _settings.CurrentWallpaper;
     public int WallpaperIndex { get => _settings.WallpaperIndex; set => _settings.WallpaperIndex = value; }

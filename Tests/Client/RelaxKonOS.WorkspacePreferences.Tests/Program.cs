@@ -143,7 +143,13 @@ using (var provider = new ServiceCollection()
     settings.SelectShell(TestShellCatalog.External);
     pendingShell = new TaskCompletionSource<bool>();
     var beforeFailure = submissions.Count;
-    page.SelectedShellId = BuiltInShells.Windows.Id;
+    page.ConfirmResetAsync = _ => Task.FromResult(false);
+    page.ResetLayoutCommand.Execute(null);
+    Check(!page.IsSwitchingShell && page.SelectedShellId == TestShellCatalog.External.Id && submissions.Count == beforeFailure,
+        "Cancelling layout reset started an activation.");
+    page.ConfirmResetAsync = intent => Task.FromResult(intent.Group == PreferenceResetGroup.Layout &&
+        intent.Changes.Single().LabelKey == "settings.shell" && intent.Revision == settings.PreferencesRevision);
+    page.ResetLayoutCommand.Execute(null);
     Check(page.IsSwitchingShell && !page.ResetLayoutCommand.CanExecute(null) &&
         settings.SelectedShellId == TestShellCatalog.External.Id && submissions.Count == beforeFailure,
         "A pending desktop activation must not publish an unverified layout.");
@@ -189,6 +195,18 @@ using (var provider = new ServiceCollection()
     Check(!page.HasAccentError && page.PalettePreview.AccentValue == "#123456"
         && submissions.Count == beforeAccent + 1 && settings.Appearance.AccentOverride == "#123456",
         "The corrected accent did not update the preview and the host preference together.");
+    settings.HasCompletedFirstTimeSetup = true;
+    settings.PinnedAppIds = ["sample.app"];
+    var previousPalette = settings.Appearance.PaletteId;
+    page.ConfirmResetAsync = intent => Task.FromResult(intent.Group == PreferenceResetGroup.Accent &&
+        intent.Changes.Single() is { LabelKey: "settings.accent", Before: "#123456" });
+    page.ResetAccentCommand.Execute(null);
+    var reset = submissions.Last();
+    Check(submissions.Count == beforeAccent + 2 && reset.DesktopExperience!.Appearance.AccentOverride is null &&
+        reset.DesktopExperience.Appearance.PaletteId == previousPalette && reset.DesktopDisplay!.HasCompletedFirstTimeSetup &&
+        reset.DesktopDisplay.PinnedAppIds.SequenceEqual(["sample.app"]), "Accent reset changed unrelated preferences.");
+    page.ResetAccentCommand.Execute(null);
+    Check(submissions.Count == beforeAccent + 2, "Resetting a default accent wrote another revision.");
 }
 typeof(RelaxKonOS.Client.App).GetProperty(nameof(RelaxKonOS.Client.App.Services))!.SetValue(null, previousServices);
 

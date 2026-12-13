@@ -101,20 +101,31 @@ public sealed class SettingsWindow(IServiceProvider services) : ISettingsWindow
         var resetDesktop = context.Services.GetRequiredService<Services.ServerCenter.SshDesktopSession>();
         var (endpoint, generation) = resetDesktop.CaptureFileSource();
         var owner = UsageMemoryStore.Capture(context);
-        bool CanResetDevice() => ReferenceEquals(_window, window) && resetDesktop.IsFileSourceCurrent(endpoint, generation)
+        bool CanResetPreferences() => ReferenceEquals(_window, window) && resetDesktop.IsFileSourceCurrent(endpoint, generation)
             && (endpoint is not null || owner.IsCurrent);
-        async Task<bool> ConfirmDeviceResetAsync(PreferenceResetIntent intent)
+        async Task<bool> ConfirmPreferenceResetAsync(PreferenceResetIntent intent)
         {
-            if (!CanResetDevice() || intent.Changes.Count == 0) return false;
+            var personal = intent.Group is PreferenceResetGroup.Background or PreferenceResetGroup.Colors
+                or PreferenceResetGroup.Accent or PreferenceResetGroup.Style or PreferenceResetGroup.Layout;
+            bool Current() => CanResetPreferences() && (!personal || endpoint is not null ||
+                (intent.Revision.HasValue && settings.PreferencesRevision == intent.Revision && !settings.IsDesktopWritePending));
+            if (!Current() || intent.Changes.Count == 0) return false;
             var title = LocalizedText.Get(intent.Group switch
             {
-                DeviceResetGroup.Accessibility => "settings.device.reset_accessibility",
-                DeviceResetGroup.Daily => "settings.device.reset_daily",
-                DeviceResetGroup.SshStartup => "settings.device.ssh_terminal",
+                PreferenceResetGroup.Accessibility => "settings.device.reset_accessibility",
+                PreferenceResetGroup.Daily => "settings.device.reset_daily",
+                PreferenceResetGroup.SshStartup => "settings.device.ssh_terminal",
+                PreferenceResetGroup.Background => "settings.reset.background",
+                PreferenceResetGroup.Colors => "settings.reset.colors",
+                PreferenceResetGroup.Accent => "settings.accent",
+                PreferenceResetGroup.Style => "settings.reset.style",
+                PreferenceResetGroup.Layout => "settings.reset.layout",
                 _ => throw new ArgumentOutOfRangeException(nameof(intent)),
             });
-            var message = LocalizedText.Get(intent.Group == DeviceResetGroup.SshStartup
-                ? "settings.device.reset_ssh_scope" : "settings.device.reset_scope") + "\n\n" +
+            var scope = personal && endpoint is null ? "settings.reset.workspace_scope"
+                : intent.Group == PreferenceResetGroup.SshStartup || personal ? "settings.device.reset_ssh_scope"
+                : "settings.device.reset_scope";
+            var message = LocalizedText.Get(scope) + "\n\n" +
                 string.Join("\n", intent.Changes.Select(field => $"{LocalizedText.Get(field.LabelKey)}  {field.Before} → {field.After}"));
             var approved = false;
             await context.ShowDialogAsync<bool>(window, title, dialog => new ConfirmDialogView
@@ -122,10 +133,10 @@ public sealed class SettingsWindow(IServiceProvider services) : ISettingsWindow
                 DataContext = new ConfirmDialogViewModel(message, result => { approved = result; dialog.Close(result); },
                     LocalizedText.Get("settings.device.reset_confirm")),
             });
-            return approved && CanResetDevice();
+            return approved && Current();
         }
-        viewModel.Pages.OfType<AccessibilityPageViewModel>().Single().Content.ConfirmResetAsync = ConfirmDeviceResetAsync;
-        viewModel.Pages.OfType<DailySettingsPageViewModel>().Single().Content.ConfirmResetAsync = ConfirmDeviceResetAsync;
+        viewModel.Pages.OfType<AccessibilityPageViewModel>().Single().Content.ConfirmResetAsync = ConfirmPreferenceResetAsync;
+        viewModel.Pages.OfType<DailySettingsPageViewModel>().Single().Content.ConfirmResetAsync = ConfirmPreferenceResetAsync;
 
         var outboundProxy = viewModel.Pages.OfType<NetworkPageViewModel>().Single().OutboundProxy;
         outboundProxy.RequestConfirmationAsync = async message =>
@@ -415,6 +426,7 @@ public sealed class SettingsWindow(IServiceProvider services) : ISettingsWindow
                     key => LocalizedText.Get(key)), new Size(500, 440));
         var appsPage = viewModel.Pages.OfType<AppsPageViewModel>().Single().Editor;
         var personalizationPage = viewModel.Pages.OfType<PersonalizationPageViewModel>().Single().Editor;
+        personalizationPage.ConfirmResetAsync = ConfirmPreferenceResetAsync;
         personalizationPage.RequestCustomWallpaperAsync = async () =>
         {
             var topLevel = AvaloniaApplication.Current?.ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop

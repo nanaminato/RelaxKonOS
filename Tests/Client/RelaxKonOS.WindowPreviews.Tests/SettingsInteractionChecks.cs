@@ -704,6 +704,11 @@ internal static class SettingsInteractionChecks
             Check(list.SelectedIndex == -1 && editor.WallpaperName == labels.Get("settings.wallpaper.custom", "") &&
                 ReferenceEquals(view.FindControl<Border>("CurrentPreview")!.Background, settings.CurrentWallpaper),
                 "Custom image was replaced by a preset.");
+            editor.ConfirmResetAsync = _ => Task.FromResult(false);
+            editor.ResetBackgroundCommand.Execute(null);
+            Check(saves == 1 && editor.WallpaperIndex == -1, "Cancelled reset discarded a custom wallpaper.");
+            editor.ConfirmResetAsync = intent => Task.FromResult(intent.Group == PreferenceResetGroup.Background &&
+                intent.Changes.Single().LabelKey == "settings.wallpaper" && intent.Changes.Single().Before == editor.WallpaperName);
             editor.ResetBackgroundCommand.Execute(null);
             Dispatcher.UIThread.RunJobs();
             Check(saves == 2 && !editor.ResetBackgroundCommand.CanExecute(null) && editor.WallpaperIndex == 0,
@@ -828,6 +833,16 @@ internal static class SettingsInteractionChecks
             box.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
             Dispatcher.UIThread.RunJobs();
             Check(!editor.HasAccentError && box.Text == "#123456" && saves == 2, $"Escape lost the applied accent: {editor.HasAccentError}, {box.Text}, {saves}, {editor.PaletteId}.");
+            var decision = new TaskCompletionSource<bool>();
+            editor.ConfirmResetAsync = _ => decision.Task;
+            editor.ResetColorsCommand.Execute(null);
+            editor.AccentInput = "#bad";
+            editor.AccentInput = "#123456";
+            decision.SetResult(true);
+            Dispatcher.UIThread.RunJobs();
+            Check(saves == 2 && editor.PaletteId == "builtin:nord", "An obsolete colour reset changed the latest edit.");
+            editor.ConfirmResetAsync = intent => Task.FromResult(intent.Group == PreferenceResetGroup.Colors &&
+                intent.Changes.Select(change => change.LabelKey).SequenceEqual(["settings.palette", "settings.accent"]));
             editor.ResetColorsCommand.Execute(null);
             Check(saves == 3 && !editor.ResetColorsCommand.CanExecute(null), "Reset did not restore color defaults.");
             Check(!editor.TryImportCustomPalette(null, out var problem) && !string.IsNullOrEmpty(problem) && saves == 3,
@@ -862,6 +877,12 @@ internal static class SettingsInteractionChecks
             editor.DeleteThemeCommand.Execute(null);
             Dispatcher.UIThread.RunJobs();
             Check(settings.Appearance.CustomPalettes.Single().Id == exported, "Confirmed delete affected the wrong theme.");
+            editor.PaletteId = selected;
+            editor.ConfirmResetAsync = intent => Task.FromResult(intent.Group == PreferenceResetGroup.Colors);
+            editor.ResetColorsCommand.Execute(null);
+            Check(settings.Appearance.CustomPalettes.Single().Id == exported &&
+                editor.PaletteId == RelaxKonOS.Protocol.Workspace.AppearancePreferencesDto.DefaultPaletteId,
+                "Restoring default colours deleted an imported palette.");
         }
         finally { window.Close(); settings.Appearance = original; }
     }

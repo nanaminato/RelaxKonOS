@@ -119,19 +119,19 @@ internal static class DesktopDeviceSettingsChecks
                 Check(sshDaily.ResetDailySettingsCommand.CanExecute(null), "SSH change did not enable reset.");
                 Check(!new DesktopDevicePreferences(sshPath).Value.OpenTerminalOnSshLogin && preferences.Value.OpenTerminalOnSshLogin,
                     "Disabling SSH terminal autostart persists independently from device settings.");
-                var scopes = new List<DeviceResetGroup>();
+                var scopes = new List<PreferenceResetGroup>();
                 sshDaily.ConfirmResetAsync = intent =>
                 {
                     scopes.Add(intent.Group);
                     Check(intent.Changes.All(field => field.LabelKey != "settings.device.restore"),
                         "SSH preview included server terminal restoration.");
-                    return Task.FromResult(intent.Group == DeviceResetGroup.Daily);
+                    return Task.FromResult(intent.Group == PreferenceResetGroup.Daily);
                 };
                 daily.DoNotDisturb = true;
                 sshDaily.ResetDailySettingsCommand.ExecuteAsync(null).GetAwaiter().GetResult();
-                Check(scopes.SequenceEqual([DeviceResetGroup.Daily, DeviceResetGroup.SshStartup]) &&
+                Check(scopes.SequenceEqual([PreferenceResetGroup.Daily, PreferenceResetGroup.SshStartup]) &&
                     !daily.DoNotDisturb && !sshDaily.OpenTerminalOnSshLogin, "Independent SSH confirmation was bypassed.");
-                sshDaily.ConfirmResetAsync = intent => Task.FromResult(intent.Group == DeviceResetGroup.SshStartup &&
+                sshDaily.ConfirmResetAsync = intent => Task.FromResult(intent.Group == PreferenceResetGroup.SshStartup &&
                     intent.Changes.Single().LabelKey == "settings.device.ssh_terminal");
                 sshDaily.ResetDailySettingsCommand.ExecuteAsync(null).GetAwaiter().GetResult();
                 Check(!daily.RestoreTerminals && !sshDaily.ResetDailySettingsCommand.CanExecute(null) &&
@@ -192,7 +192,7 @@ internal static class DesktopDeviceSettingsChecks
                 "A stale reset applied after intervening edits.");
             accessibility.ConfirmResetAsync = intent =>
             {
-                Check(intent.Group == DeviceResetGroup.Accessibility && intent.Revision == preferences.Revision &&
+                Check(intent.Group == PreferenceResetGroup.Accessibility && intent.Revision == preferences.Revision &&
                     intent.Changes.Count == 3 && intent.Changes[0] == new PreferenceResetChange("settings.device.scale", "150%", "100%"),
                     "Accessibility preview did not describe the selected fields.");
                 return Task.FromResult(true);
@@ -201,7 +201,7 @@ internal static class DesktopDeviceSettingsChecks
             Check(preferences.Value.InterfaceScale == 100 && !appearance.HighContrast && !appearance.ReducedMotion
                 && !preferences.Value.RestoreTerminals, "Accessibility reset leaves startup settings alone");
             Check(!accessibility.ResetAccessibilityCommand.CanExecute(null), "Reset stayed enabled at default values.");
-            daily.ConfirmResetAsync = intent => Task.FromResult(intent.Group == DeviceResetGroup.Daily &&
+            daily.ConfirmResetAsync = intent => Task.FromResult(intent.Group == PreferenceResetGroup.Daily &&
                 intent.Changes.All(field => field.LabelKey is "settings.device.notifications" or "settings.device.dnd"
                     or "settings.device.restore" or "settings.device.connection_bar"));
             daily.ResetDailySettingsCommand.ExecuteAsync(null).GetAwaiter().GetResult();

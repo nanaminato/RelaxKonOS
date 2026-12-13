@@ -66,7 +66,7 @@ public sealed partial class AccessibilityPageContent : ObservableObject, ISettin
             changes.Add(new("settings.device.motion", Text("settings.device.enabled"), Text("settings.device.disabled")));
         if (before.HighContrast)
             changes.Add(new("settings.device.contrast", Text("settings.device.enabled"), Text("settings.device.disabled")));
-        if (await confirm(new(DeviceResetGroup.Accessibility, revision, changes)) &&
+        if (await confirm(new(PreferenceResetGroup.Accessibility, revision, changes)) &&
             CanReset() && _preferences.Revision == revision)
             _preferences.Accessibility = Defaults;
     }

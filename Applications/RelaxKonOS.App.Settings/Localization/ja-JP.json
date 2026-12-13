@@ -90,6 +90,8 @@
         "settings.home.pinned": "固定した設定",
         "settings.home.pin": "ホームに固定",
         "settings.home.pin_hint": "このページを設定ホームに固定します。もう一度クリックすると解除します。",
+        "settings.reset.workspace_scope": "現在のワークスペースの次の設定のみを変更します",
+        "settings.reset.palette_accent": "パレットの色を使用",
         "settings.reset.colors": "色を既定値に戻す",
         "settings.reset.style": "システムスタイルを既定値に戻す",
         "settings.reset.layout": "デスクトップレイアウトを既定値に戻す",

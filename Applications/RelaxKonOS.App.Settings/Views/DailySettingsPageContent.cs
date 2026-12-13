@@ -90,13 +90,13 @@ public sealed partial class DailySettingsPageContent : ObservableObject, ISettin
         Compare("settings.device.connection_bar", before.KeepConnectionBarVisible, defaults.KeepConnectionBarVisible);
         if (changes.Count > 0)
         {
-            if (!await confirm(new(DeviceResetGroup.Daily, revision, changes)) ||
+            if (!await confirm(new(PreferenceResetGroup.Daily, revision, changes)) ||
                 !CanReset() || _preferences.Revision != revision) return;
             _preferences.DailySettings = defaults;
         }
         if (sshRevision is { } original && _sshPreferences?.Revision == original && !OpenTerminalOnSshLogin && CanReset())
         {
-            var ssh = new PreferenceResetIntent(DeviceResetGroup.SshStartup, original,
+            var ssh = new PreferenceResetIntent(PreferenceResetGroup.SshStartup, original,
                 [new("settings.device.ssh_terminal", State(false), State(true))]);
             if (await confirm(ssh) && CanReset() && _sshPreferences.Revision == original)
                 OpenTerminalOnSshLogin = true;
