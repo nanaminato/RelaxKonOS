@@ -254,6 +254,24 @@ internal static class ImageViewerWorkspaceChecks
             Check(viewport.Offset == limit && model.ZoomPercent == 400, "The zoom limit does not pan.");
             Wheel(-1, RawInputModifiers.None);
             Check(viewport.Offset.Y > limit.Y && model.ZoomPercent == 400, "Plain wheel still scrolls.");
+            var beforeShift = viewport.Offset;
+            Wheel(-1, RawInputModifiers.Shift);
+            Check(viewport.Offset.X > beforeShift.X && viewport.Offset.Y == beforeShift.Y && model.ZoomPercent == 400,
+                "Shift+wheel pans horizontally without changing zoom or vertical position.");
+            Wheel(-0.5);
+            KeyPress(officialWindow, Key.OemMinus, KeyModifiers.Control);
+            Wheel(-0.5);
+            Check(model.ZoomPercent == 375, "Keyboard zoom discards the previous fractional wheel gesture.");
+            Wheel(-0.5);
+            Check(model.ZoomPercent == 350, "A new wheel gesture still accumulates both half steps.");
+            Wheel(1.5);
+            Wheel(0.5);
+            Check(model.ZoomPercent == 400, "Wheel zoom retains the fraction after a complete step.");
+            Wheel(-0.5);
+            KeyPress(officialWindow, Key.R, KeyModifiers.Control);
+            KeyPress(officialWindow, Key.R, KeyModifiers.Control | KeyModifiers.Shift);
+            Wheel(-0.5);
+            Check(model.ZoomPercent == 400, "Rotation starts a separate wheel gesture.");
             viewport.Offset = new Vector(70, 60);
             host.UpdateLayout();
             host.MouseDown(cursor, MouseButton.Left);
@@ -266,6 +284,8 @@ internal static class ImageViewerWorkspaceChecks
             Check(released.X > 70 && released.Y > 60, "Pointer capture continues outside the viewport.");
             host.MouseMove(cursor);
             Check(viewport.Offset == released && model.ZoomPercent == 400, "Releasing outside ends pan without zooming.");
+            Wheel(-0.5);
+            Check(model.ZoomPercent == 400, "Dragging discards the fractional wheel input from before the pan.");
             viewport.Offset = new Vector(70, 60);
             host.UpdateLayout();
             host.MouseDown(cursor, MouseButton.Middle);

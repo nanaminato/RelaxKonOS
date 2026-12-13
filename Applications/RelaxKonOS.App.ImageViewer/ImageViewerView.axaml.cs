@@ -27,6 +27,8 @@ public partial class ImageViewerView : UserControl
         viewModel.PropertyChanged += (_, e) =>
         {
             if (e.PropertyName == nameof(ImageViewerViewModel.ViewerTitle)) window.Title = viewModel.ViewerTitle;
+            if (!_pointerZoom && e.PropertyName is nameof(ImageViewerViewModel.ZoomPercent) or nameof(ImageViewerViewModel.Rotation))
+                _wheelRemainder = 0;
         };
         viewModel.ManualZoomChanged += () =>
         {
@@ -184,6 +186,7 @@ public partial class ImageViewerView : UserControl
                 e.KeyModifiers == KeyModifiers.None;
             previousClick = false;
             moved = false;
+            _wheelRemainder = 0;
             origin = ImageViewport.Offset;
             previous = e.GetPosition(ImageViewport);
             e.Pointer.Capture(PreviewImage);

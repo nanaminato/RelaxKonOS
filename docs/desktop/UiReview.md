@@ -1093,7 +1093,7 @@ SSH 文件内联重命名在 Windows Release `--ssh-files-only` 使用 Avalonia 
 
 | 编号 / 界面 | 结构证据 | 分别审查的重点 | 状态 |
 |---|---|---|---|
-| UI-068 [ImageViewerView](../../Applications/RelaxKonOS.App.ImageViewer/ImageViewerView.axaml) | ScrollViewer；入口：ZoomOutCommand、ZoomInCommand、FitToViewCommand | 主要任务与状态；窄窗口/长文本；键盘/无障碍；刷新与身份切换 | 官方外置应用与试点共用视图。Ctrl + 滚轮以指针为中心缩放，图像边缘受可滚动范围限制。Release 无头测试验证指针位置、半格累积、多档输入、缩放上限及普通滚动，已核对两份包的查看器程序集。实际触控板待验。 |
+| UI-068 [ImageViewerView](../../Applications/RelaxKonOS.App.ImageViewer/ImageViewerView.axaml) | ScrollViewer；入口：ZoomOutCommand、ZoomInCommand、FitToViewCommand | 主要任务与状态；窄窗口/长文本；键盘/无障碍；刷新与身份切换 | 官方外置应用与试点共用视图。Ctrl + 滚轮以指针为中心缩放，图像边缘受可滚动范围限制。Shift + 滚轮横向平移。连续滚动保留不足一格的输入，切换到键盘缩放、旋转或拖动后重新累积。Release 无头测试验证指针位置、半格累积、操作切换、多档输入、缩放上限及普通滚动，已核对两份包的查看器程序集。实际触控板待验。 |
 
 ### Notepad
 
