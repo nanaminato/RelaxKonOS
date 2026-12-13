@@ -20,7 +20,7 @@
     <string name="appearance_language_english">English</string>
     <string name="appearance_language_follow_system">Follow the system</string>
     <string name="appearance_language_japanese">日本語</string>
-    <string name="appearance_language_note">Changing the language keeps you signed in. Unsupported system languages use English.</string>
+    <string name="appearance_language_note">You stay signed in. Unsupported system languages use English.</string>
     <!-- Appearance and language -->
     <string name="appearance_title">Appearance and language</string>
 </resources>

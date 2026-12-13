@@ -38,7 +38,7 @@ class SettingsGroupsTest {
         rule.setContent {
             MaterialTheme {
                 CompositionLocalProvider(LocalAppContainer provides container, LocalDensity provides Density(1f, 1.6f)) {
-                    Box(Modifier.requiredSize(320.dp, 360.dp)) { AppearanceScreen(null) }
+                    Box(Modifier.requiredSize(320.dp, 360.dp)) { AppearanceScreen({}) }
                 }
             }
         }
@@ -62,6 +62,35 @@ class SettingsGroupsTest {
         rule.onNodeWithText(label(R.string.appearance_language_note)).performScrollTo().assertIsDisplayed()
         rule.onNodeWithText(label(R.string.terminal_type_xterm)).performScrollTo().assertIsDisplayed()
             .assertHeightIsAtLeast(56.dp)
+        rule.onNodeWithContentDescription(label(R.string.common_back)).assertIsDisplayed()
+    }
+
+    @Test fun appearanceUsesAvailableWidthAndKeepsBackVisibleAfterReflow() {
+        val container = (rule.activity.application as RelaxKonApplication).container
+        val scale = mutableStateOf(1f)
+        var backs = 0
+        rule.setContent {
+            MaterialTheme {
+                CompositionLocalProvider(LocalAppContainer provides container, LocalDensity provides Density(1f, scale.value)) {
+                    Box(Modifier.requiredSize(780.dp, 480.dp)) { AppearanceScreen({ backs++ }) }
+                }
+            }
+        }
+        fun node(id: Int) = rule.onNodeWithText(rule.activity.getString(id))
+        val colour = node(R.string.appearance_color_mode)
+        val language = node(R.string.appearance_language)
+        val left = colour.assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val right = language.assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        check(left.right < right.left && left.top == right.top)
+        val selected = isSelectable() and isSelected()
+        val before = rule.onAllNodes(selected).fetchSemanticsNodes().map { it.config[SemanticsProperties.Text] }.toSet()
+        rule.runOnIdle { scale.value = 1.6f }
+        language.performScrollTo().assertIsDisplayed()
+        check(language.fetchSemanticsNode().boundsInRoot.left == left.left)
+        node(R.string.terminal_type_xterm).performScrollTo().assertIsDisplayed()
+        assertEquals(before, rule.onAllNodes(selected).fetchSemanticsNodes().map { it.config[SemanticsProperties.Text] }.toSet())
+        rule.onNodeWithContentDescription(rule.activity.getString(R.string.common_back)).assertIsDisplayed().performClick()
+        rule.runOnIdle { assertEquals(1, backs) }
     }
 
     @Test fun citySearchReturnsTheOriginalServerIdOnlyAfterSelection() {
