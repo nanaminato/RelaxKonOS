@@ -63,7 +63,12 @@ public partial class NotepadView : UserControl
         HeaderIcon.Source = Icon.Value;
         AddHandler(KeyDownEvent, HandleSearchKeys, RoutingStrategies.Tunnel);
         Query.TextChanging += (_, _) => UpdateSearch();
-        Document.TextChanging += (_, _) => NoMatches.IsVisible = false;
+        Document.TextChanging += (_, _) => ResetMatches();
+        Document.PropertyChanged += (_, change) =>
+        {
+            if (change.Property == TextBox.SelectionStartProperty || change.Property == TextBox.SelectionEndProperty)
+                MatchPosition.IsVisible = false;
+        };
         Previous.Click += (_, _) => Find(true);
         NextMatch.Click += (_, _) => Find(false);
         CloseSearch.Click += (_, _) => HideSearch();
@@ -91,9 +96,31 @@ public partial class NotepadView : UserControl
         Document.Focus();
     }
 
+    private List<int>? _matches;
+
+    private void ResetMatches()
+    {
+        _matches = null;
+        MatchPosition.IsVisible = NoMatches.IsVisible = false;
+    }
+
+    private static List<int> FindMatches(string text, string term)
+    {
+        var matches = new List<int>();
+        var offset = 0;
+        while (offset <= text.Length - term.Length)
+        {
+            var at = text.IndexOf(term, offset, StringComparison.OrdinalIgnoreCase);
+            if (at < 0) break;
+            matches.Add(at);
+            offset = at + term.Length;
+        }
+        return matches;
+    }
+
     private void UpdateSearch()
     {
-        NoMatches.IsVisible = false;
+        ResetMatches();
         Previous.IsEnabled = NextMatch.IsEnabled = ReplaceOne.IsEnabled = !string.IsNullOrEmpty(Query.Text);
     }
 
@@ -127,20 +154,23 @@ public partial class NotepadView : UserControl
         var text = Document.Text ?? "";
         var start = Math.Min(Document.SelectionStart, Document.SelectionEnd);
         var end = Math.Max(Document.SelectionStart, Document.SelectionEnd);
-        const StringComparison comparison = StringComparison.OrdinalIgnoreCase;
-        var match = backwards
-            ? text.AsSpan(0, start).LastIndexOf(term, comparison)
-            : text.IndexOf(term, end, comparison);
-        if (match < 0)
-            match = backwards ? text.LastIndexOf(term, comparison) : text.IndexOf(term, comparison);
-        NoMatches.IsVisible = match < 0;
-        if (match < 0)
+        var matches = _matches ??= FindMatches(text, term);
+        NoMatches.IsVisible = matches.Count == 0;
+        if (matches.Count == 0)
         {
             if (!FindBar.IsVisible) ShowSearch(false, useSelection: false);
             return;
         }
+        // Both directions use the same non-overlapping occurrences, including at wraparound.
+        var index = matches.BinarySearch(backwards ? start - term.Length : end);
+        if (index < 0) index = backwards ? ~index - 1 : ~index;
+        if (index < 0) index = matches.Count - 1;
+        if (index == matches.Count) index = 0;
+        var match = matches[index];
         Document.SelectionStart = match;
         Document.SelectionEnd = match + term.Length;
+        MatchPosition.Text = $"{index + 1} / {matches.Count}";
+        MatchPosition.IsVisible = true;
         // The query keeps keyboard focus, so the inactive editor does not scroll its caret.
         var presenter = Document.GetVisualDescendants().OfType<TextPresenter>().FirstOrDefault();
         if (presenter != null)

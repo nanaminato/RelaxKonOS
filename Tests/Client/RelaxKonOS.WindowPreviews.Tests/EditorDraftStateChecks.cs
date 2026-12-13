@@ -205,11 +205,16 @@ internal static class EditorDraftStateChecks
             Check(query.IsFocused && query.SelectedText == "Sun", "Find uses the document selection.");
             Press(Key.Enter, PhysicalKey.Enter);
             Check(editor.SelectedText == "SUN" && query.IsFocused, "Enter finds the next match without moving input focus.");
+            var position = view.FindControl<TextBlock>("MatchPosition")!;
+            Check(position.IsEffectivelyVisible && position.Text == "2 / 2" && query.Bounds.Width >= 100,
+                "A narrow search shows the current occurrence without crowding out the query.");
             Press(Key.F3, PhysicalKey.F3);
-            Check(editor.SelectedText == "Sun", "Find wraps at the end.");
+            Check(editor.SelectedText == "Sun" && position.Text == "1 / 2", "Find wraps at the end.");
             Press(Key.Enter, PhysicalKey.Enter, RawInputModifiers.Shift);
             Check(editor.SelectedText == "SUN" && !model.IsDirty, "Reverse search wraps without changing the file.");
+            Check(position.Text == "2 / 2", "Reverse search reports the last occurrence.");
             query.Text = "invalid";
+            Check(!position.IsVisible, "Editing the query removes the previous count.");
             Press(Key.Enter, PhysicalKey.Enter);
             Check(view.FindControl<TextBlock>("NoMatches")!.IsEffectivelyVisible, "A missing term has inline feedback.");
             Press(Key.Escape, PhysicalKey.Escape);
@@ -222,6 +227,8 @@ internal static class EditorDraftStateChecks
             Check(editor.SelectedText == "moon" && !model.IsDirty, "Replace first finds the term when the selection differs.");
             Press(Key.Enter, PhysicalKey.Enter);
             Check(model.Text == "Sun star SUN" && model.IsDirty, "Replacement edits just the current match.");
+            Check(!position.IsVisible && view.FindControl<TextBlock>("NoMatches")!.IsEffectivelyVisible,
+                "Replacing the last match removes the count and reports no results.");
             Press(Key.Escape, PhysicalKey.Escape);
             Press(Key.Z, PhysicalKey.Z, RawInputModifiers.Control);
             Check(model.Text == "Sun moon SUN" && !model.IsDirty, "Undo restores the saved text without a discard prompt.");
@@ -244,6 +251,17 @@ internal static class EditorDraftStateChecks
             Press(Key.F3, PhysicalKey.F3, RawInputModifiers.Shift);
             Dispatcher.UIThread.RunJobs();
             Check(editor.SelectedText == "first" && scroller.Offset.Y < 16, "Reverse search reveals the first line.");
+            model.Text = "aaaaa";
+            Dispatcher.UIThread.RunJobs();
+            Check(!position.IsVisible, "Editing the document invalidates the result index.");
+            query.Text = "aa";
+            editor.SelectionStart = editor.SelectionEnd = 0;
+            Press(Key.F3, PhysicalKey.F3, RawInputModifiers.Shift);
+            Check(position.Text == "2 / 2" && editor.SelectionStart == 2, "Reverse search uses the same non-overlapping pairs.");
+            Press(Key.F3, PhysicalKey.F3);
+            Check(position.Text == "1 / 2" && editor.SelectionStart == 0, "Forward navigation returns to the first pair.");
+            editor.SelectionStart = editor.SelectionEnd = 1;
+            Check(!position.IsVisible, "A manual selection cannot retain an unrelated result number.");
             query.Text = "";
             Check(!view.FindControl<Button>("ReplaceOne")!.IsEffectivelyEnabled &&
                 !view.FindControl<Button>("NextMatch")!.IsEffectivelyEnabled, "Empty search disables navigation and replacement.");

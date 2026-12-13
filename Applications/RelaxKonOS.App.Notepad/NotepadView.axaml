@@ -45,8 +45,13 @@
 
         <StackPanel x:Name="FindBar" Grid.Row="1" IsVisible="False" Margin="8,6" Spacing="4">
             <Grid ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="4">
-                <TextBox x:Name="Query" PlaceholderText="{ReflectionBinding Labels[notepad.find]}"
-                         AutomationProperties.Name="{ReflectionBinding Labels[notepad.find]}" />
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="4">
+                    <TextBox x:Name="Query" PlaceholderText="{ReflectionBinding Labels[notepad.find]}"
+                             AutomationProperties.Name="{ReflectionBinding Labels[notepad.find]}" />
+                    <TextBlock x:Name="MatchPosition" Grid.Column="1" VerticalAlignment="Center" IsVisible="False"
+                               FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}"
+                               AutomationProperties.LiveSetting="Polite" />
+                </Grid>
                 <Button x:Name="Previous" Grid.Column="1" Content="↑" Width="32" Padding="0"
                         AutomationProperties.Name="{ReflectionBinding Labels[notepad.previous]}" ToolTip.Tip="{ReflectionBinding Labels[notepad.previous]}" />
                 <Button x:Name="NextMatch" Grid.Column="2" Content="↓" Width="32" Padding="0"
