@@ -8,19 +8,21 @@
              MinWidth="0"
              MinHeight="0" Classes="builtin-app">
     <Grid MaxWidth="1440" HorizontalAlignment="Stretch" Margin="16"
-          RowDefinitions="Auto,*" RowSpacing="8" MinWidth="0" MinHeight="0" ClipToBounds="True">
-        <StackPanel Spacing="6">
-            <WrapPanel ItemHeight="40">
-                <Button Classes="primary" Margin="0,0,6,0" Content="{loc:Loc webservers.site.new}" Command="{Binding NewSiteCommand}" />
-                <Button Content="{loc:Loc webservers.site.edit}" Command="{Binding EditSiteCommand}" Margin="0,0,6,0" />
-                <Button Content="{loc:Loc webservers.site.delete}" Command="{Binding DeleteSiteCommand}" Margin="0,0,6,0" />
-                <Button Content="{loc:Loc web_servers.logs_timeline}" Command="{Binding OpenSiteTimelineCommand}" Margin="0,0,6,0" />
-                <Button Content="{loc:Loc webservers.refresh}" Command="{Binding RefreshSitesCommand}" Margin="0,0,6,0" />
-                <Button Content="{loc:Loc webservers.site.reload}" Command="{Binding ReloadCommand}" Margin="0,0,6,0"
-                            ToolTip.Tip="{loc:Loc webservers.site.reload_tooltip}" />
-            </WrapPanel>
-            <TextBlock Text="{Binding SiteStatusText}" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}" />
-        </StackPanel>
+          RowDefinitions="Auto,*,Auto" RowSpacing="8" MinWidth="0" MinHeight="0" ClipToBounds="True">
+        <ScrollViewer x:Name="SiteCommands" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+            <StackPanel Spacing="6">
+                <WrapPanel ItemHeight="40">
+                    <Button Classes="primary" Margin="0,0,6,0" Content="{loc:Loc webservers.site.new}" Command="{Binding NewSiteCommand}" />
+                    <Button Content="{loc:Loc webservers.site.edit}" Command="{Binding EditSiteCommand}" Margin="0,0,6,0" />
+                    <Button Content="{loc:Loc webservers.site.delete}" Command="{Binding DeleteSiteCommand}" Margin="0,0,6,0" />
+                    <Button Content="{loc:Loc web_servers.logs_timeline}" Command="{Binding OpenSiteTimelineCommand}" Margin="0,0,6,0" />
+                    <Button Content="{loc:Loc webservers.refresh}" Command="{Binding RefreshSitesCommand}" Margin="0,0,6,0" />
+                    <Button Content="{loc:Loc webservers.site.reload}" Command="{Binding ReloadCommand}" Margin="0,0,6,0"
+                                ToolTip.Tip="{loc:Loc webservers.site.reload_tooltip}" />
+                </WrapPanel>
+                <TextBlock Text="{Binding SiteStatusText}" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}" />
+            </StackPanel>
+        </ScrollViewer>
         <Border Grid.Row="1" Padding="4" Classes="app-panel">
             <DataGrid x:Name="SiteList" AutomationProperties.Name="{loc:Loc webservers.sites}" ItemsSource="{Binding Sites}" SelectedItem="{Binding SelectedSite, Mode=TwoWay}"
                       AutoGenerateColumns="False" IsReadOnly="True" CanUserResizeColumns="True" CanUserReorderColumns="False" SelectionMode="Single" HorizontalScrollBarVisibility="Auto"
@@ -49,5 +51,21 @@
                 </DataGrid.Columns>
             </DataGrid>
         </Border>
+        <ScrollViewer x:Name="CompactSiteDetails" Grid.Row="2" IsVisible="False"
+                      HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+            <StackPanel Spacing="4">
+                <TextBlock Text="{loc:Loc webservers.site.column.domain}" Classes="muted" />
+                <SelectableTextBlock x:Name="SiteDomains" Text="{Binding SelectedSite.DomainsDisplay}" TextWrapping="Wrap"
+                                     AutomationProperties.Name="{loc:Loc webservers.site.column.domain}" />
+                <TextBlock Text="{loc:Loc webservers.site.column.routing}" Classes="muted" />
+                <SelectableTextBlock Text="{Binding SelectedSite.RoutingDisplay}" TextWrapping="Wrap"
+                                     AutomationProperties.Name="{loc:Loc webservers.site.column.routing}" />
+                <TextBlock Text="{loc:Loc webservers.site.column.service_address}" Classes="muted" />
+                <SelectableTextBlock x:Name="SiteAddress" Text="{Binding SelectedSite.ServiceAddress}" TextWrapping="Wrap"
+                                     AutomationProperties.Name="{loc:Loc webservers.site.column.service_address}" />
+                <Button Content="{loc:Loc webservers.site.service_address_tooltip}" IsVisible="{Binding SelectedSite.HasRootPath}"
+                        Tag="{Binding SelectedSite.RootPath}" Click="ServiceAddress_Click" HorizontalAlignment="Left" />
+            </StackPanel>
+        </ScrollViewer>
     </Grid>
 </UserControl>

@@ -428,6 +428,39 @@ internal static class CurrentNginxChecks
             {
                 var list = view.GetVisualDescendants().OfType<DataGrid>().Single();
                 list.SelectedItem = model.Sites.Single();
+                Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+                var details = view.FindControl<ScrollViewer>("CompactSiteDetails")!;
+                Check(list.Columns[1].IsVisible == (width >= 920) && details.IsVisible == (width < 920),
+                    "The narrow site list moves secondary columns below the selected row.");
+                if (details.IsVisible)
+                {
+                    var domains = view.FindControl<SelectableTextBlock>("SiteDomains")!;
+                    var address = view.FindControl<SelectableTextBlock>("SiteAddress")!;
+                    Check(domains.Text == "docs.example.test, documentation.example.test:8080" &&
+                        domains.TextLayout.Width <= domains.Bounds.Width + 1 && address.Text == "/var/www/docs" &&
+                        list.Columns[0].ActualWidth + list.Columns[4].ActualWidth <= list.Bounds.Width,
+                        "The compact list fits both columns and exposes full selectable site values.");
+                    window.Height = 320;
+                    Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+                    Check(list.Bounds.Height >= 84 && details.Bounds.Height >= 60 &&
+                        view.FindControl<ScrollViewer>("SiteCommands")!.Bounds.Height >= 40,
+                        $"Short windows reserve room for commands, a row and details ({list.Bounds}, {details.Bounds}).");
+                    Check(domains.Focus(), "The selected domains are keyboard accessible.");
+                    window.KeyPress(Key.A, RawInputModifiers.Control, PhysicalKey.A, null);
+                    window.KeyRelease(Key.A, RawInputModifiers.Control, PhysicalKey.A, null);
+                    window.KeyPress(Key.C, RawInputModifiers.Control, PhysicalKey.C, null);
+                    window.KeyRelease(Key.C, RawInputModifiers.Control, PhysicalKey.C, null);
+                    Dispatcher.UIThread.RunJobs();
+                    Check(window.Clipboard!.TryGetTextAsync().GetAwaiter().GetResult() == domains.Text,
+                        "The domain list copies with all non-default ports.");
+                    window.Width = 1060;
+                    Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+                    Check(!details.IsVisible && list.Columns.All(column => column.IsVisible) &&
+                        list.IsKeyboardFocusWithin && list.SelectedItem == model.Sites.Single(), "Widening restores columns without changing the selected site.");
+                    window.Width = width;
+                    window.Height = 760;
+                    Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+                }
                 var edited = false;
                 model.ShowSiteEditorAsync = edit => { edited = edit; return Task.CompletedTask; };
                 list.RaiseEvent(new Avalonia.Input.KeyEventArgs { RoutedEvent = Avalonia.Input.InputElement.KeyDownEvent,
