@@ -55,6 +55,7 @@ public partial class Windows11ShellView : UserControl
         {
             if (launcher is not null)
             {
+                launcher.PropertyChanged -= LauncherChanged;
                 launcher.SearchChanging -= FocusSearch;
                 launcher.LauncherItemsChanging -= RememberApp;
                 launcher.LauncherItemsChanged -= RestoreApp;
@@ -66,6 +67,7 @@ public partial class Windows11ShellView : UserControl
             launcher = DataContext as Windows11ShellViewModel;
             if (launcher is not null)
             {
+                launcher.PropertyChanged += LauncherChanged;
                 launcher.SearchChanging += FocusSearch;
                 launcher.LauncherItemsChanging += RememberApp;
                 launcher.LauncherItemsChanged += RestoreApp;
@@ -74,7 +76,21 @@ public partial class Windows11ShellView : UserControl
                 launcher.DesktopIconsChanged += RestoreIcon;
                 launcher.TaskbarChanged += RestoreTask;
             }
+            UpdateFooter();
         };
+
+        void LauncherChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+        {
+            if (e.PropertyName == nameof(Windows11ShellViewModel.HasConnectionUser)) UpdateFooter();
+        }
+
+        void UpdateFooter()
+        {
+            var visible = Bounds.Height >= 470 && launcher?.HasConnectionUser == true;
+            if (!visible && StartFooter.IsKeyboardFocusWithin && LauncherSearch.IsEffectivelyVisible)
+                LauncherSearch.Focus(NavigationMethod.Directional);
+            StartFooter.IsVisible = visible;
+        }
 
         void RememberIcon()
         {
@@ -184,9 +200,8 @@ public partial class Windows11ShellView : UserControl
             var narrow = e.NewSize.Width < 400;
             SearchRow.Margin = compact ? new Thickness(12, 8) :
                 narrow ? new Thickness(14, 16, 14, 10) : new Thickness(32, 28, 32, 18);
-            if (compact && StartFooter.IsKeyboardFocusWithin && LauncherSearch.IsEffectivelyVisible)
-                LauncherSearch.Focus(NavigationMethod.Directional);
-            SectionHeading.IsVisible = StartFooter.IsVisible = !compact;
+            SectionHeading.IsVisible = !compact;
+            UpdateFooter();
             Grid.SetRow(SectionRow, compact ? 0 : 1);
             Grid.SetColumn(SectionRow, compact ? 1 : 0);
             SectionRow.Margin = compact ? new Thickness(0, 8, 12, 8) :

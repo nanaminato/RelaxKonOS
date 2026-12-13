@@ -1133,7 +1133,7 @@ Windows Release 无头测试 `--desktop-shell-switch-only` 验证三套内置桌
 
 Windows 单屏原生窗口使用 `--native-shell-scale` 和 `--native-shell-close` 验证三套内置桌面及 Windows 11 示例桌面。调用宿主断开时的界面清理方法后，启动器和任务菜单均收起，草稿窗口保留。另验证 macOS 风格的“更多”菜单与 Windows 11 快捷设置收起。测试直接加载各桌面实现，未模拟网络中断。
 
-启动时外部桌面包加载失败的回归使用 `--shell-package-startup artifacts/modern-ui/windows11-verified.roapp`。Windows 无头宿主在隔离虚拟盘安装 Release 包，发现后独占锁定入口程序集。800 × 520、默认语言和缩放、浅色下验证内置桌面可用、重试目标仍为已安装包且原偏好保留。释放锁并调用切换操作后验证视图来自安装目录的独立加载上下文。回退与重试渲染见 `preview-qa/startup/fallback.png` 和 `installed.png`。安装后点击开始按钮，输入应用 ID 片段，按 ↓ 进入结果。开始菜单与快捷设置按 Esc 返回对应任务栏按钮。点击任务视图时宿主预选上一窗口，向宿主协调器发送 Enter 后激活该窗口。缩至 320 × 360 后从任务栏搜索进入结果，确认焦点卡片完整位于列表视口，Esc 返回搜索按钮。已复核同目录的 `installed-start.png`、`installed-results.png`、`installed-quick.png` 和 `installed-compact.png`。测试从宿主选择初始样式开始，未连接远程登录服务。
+启动时外部桌面包加载失败的回归使用 `--shell-package-startup artifacts/modern-ui/windows11-verified.roapp`。Windows 无头宿主在隔离虚拟盘安装 Release 包，发现后独占锁定入口程序集。800 × 520、默认语言和缩放、浅色下验证内置桌面可用、重试目标仍为已安装包且原偏好保留。释放锁并调用切换操作后验证视图来自安装目录的独立加载上下文。回退与重试渲染见 `preview-qa/startup/fallback.png` 和 `installed.png`。未提供连接用户名时收起开始菜单底栏，任务栏仍可显示桌面。安装测试在截图前发布固定时间和日期，验证任务栏随宿主更新。安装后点击开始按钮，输入应用 ID 片段，按 ↓ 进入结果。开始菜单与快捷设置按 Esc 返回对应任务栏按钮。点击任务视图时宿主预选上一窗口，向宿主协调器发送 Enter 后激活该窗口。缩至 320 × 360 后从任务栏搜索进入结果，确认焦点卡片完整位于列表视口，Esc 返回搜索按钮。已复核同目录的 `installed-start.png`、`installed-results.png`、`installed-quick.png` 和 `installed-compact.png`。测试从宿主选择初始样式开始，未连接远程登录服务。
 
 桌面样式快捷入口在 Windows 无头宿主运行 `--host-titlebar-only`。以默认语言、主题和缩放在宿主标题栏测试窗口中注入两次工厂失败，确认原内容和原偏好保留、错误可关闭、相同目标可重试。第三次聚焦提示中的重试按钮，按 Enter 使用进程内 Windows 11 示例工厂激活成功，检查提示消失、视图和选择更新。测试使用隔离目录，未验证外部包磁盘加载或远端偏好同步。
 

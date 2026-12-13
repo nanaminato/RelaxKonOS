@@ -56,6 +56,17 @@ internal static class ShellPackageStartupChecks
             if (!host.GetVisualDescendants().OfType<Button>().Any(button =>
                     button.IsEffectivelyVisible && button.Bounds.Width > 0 && button.Bounds.Height > 0))
                 throw new InvalidOperationException("No desktop controls were laid out.");
+            // The offline clock timer resets to placeholders. Publish the sample after pumping it.
+            if (stage.StartsWith("installed", StringComparison.Ordinal))
+            {
+                workspace.Clock = "09:41";
+                workspace.DateText = "2026/12/13";
+                window.UpdateLayout();
+                var shell = (Control)host.Content!;
+                if (shell.FindControl<TextBlock>("TrayTime")!.Text != "09:41" ||
+                    shell.FindControl<TextBlock>("TrayDate")!.Text != "2026/12/13")
+                    throw new InvalidOperationException("The installed taskbar missed a clock update.");
+            }
             using var frame = new RenderTargetBitmap(new PixelSize((int)host.Bounds.Width, (int)host.Bounds.Height));
             frame.Render(host);
             frame.Save(Path.Combine(AppContext.BaseDirectory, "preview-qa", "startup", stage + ".png"),
@@ -108,6 +119,8 @@ internal static class ShellPackageStartupChecks
             Click("StartButton");
             var search = view.FindControl<TextBox>("LauncherSearch")!;
             if (!search.IsFocused) throw new InvalidOperationException("Installed Start did not focus search.");
+            if (view.FindControl<Border>("StartFooter")!.IsEffectivelyVisible)
+                throw new InvalidOperationException("The account footer should collapse when disconnected.");
             Capture("installed-start");
             window.KeyTextInput("proxy-server");
             Pump();

@@ -381,12 +381,26 @@ internal static class Windows11DesktopChecks
             && userLabel.Bounds.Right <= footerAction.Bounds.Left && footerAction.Bounds.Width == 40,
             "A long connection username leaves room for Show desktop and exposes its full text.");
         state.PublishDesktop(state.Desktop! with { ConnectionUser = null });
-        Check(!userLabel.IsVisible, "Disconnecting clears the previous username.");
+        Check(!userLabel.IsVisible && !footerAction.IsEffectivelyVisible,
+            "Disconnecting clears the username and removes the redundant footer.");
         Check(tiles[2].IsFocused && vm.SearchQuery == "tool", "Resizing to two columns retains focus and changes the row stride.");
         host.Width = 1000;
         Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
         Move(Key.Up, PhysicalKey.ArrowUp);
         Check(search.IsFocused, "Widening the grid restores three-column navigation.");
+        Tab(true);
+        Check(tiles[^1].IsFocused, "Reverse Tab skips the absent footer and reaches the last matching application.");
+        Move(Key.Home, PhysicalKey.Home);
+        Move(Key.Up, PhysicalKey.ArrowUp);
+        Check(search.IsFocused, "Return from the first tile to the search field before reconnecting.");
+        state.PublishDesktop(state.Desktop! with { ConnectionUser = longUser });
+        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+        Tab(true);
+        Check(footerAction.IsFocused, "Reverse navigation reaches the connected footer.");
+        state.PublishDesktop(state.Desktop! with { ConnectionUser = null });
+        Check(search.IsFocused && vm.SearchQuery == "tool", "Disconnecting a focused footer returns to the existing query.");
+        state.PublishDesktop(state.Desktop! with { ConnectionUser = longUser });
+        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
         Tab(true);
         Check(footerAction.IsFocused, "Reverse navigation reaches Show desktop before compacting Start.");
         host.Height = 360;
@@ -397,7 +411,8 @@ internal static class Windows11DesktopChecks
         Check(tiles[0].IsFocused, "Compact search still reaches the first result.");
         host.Height = 700;
         Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
-        Check(tiles[0].IsFocused, "Restoring the footer does not steal result focus.");
+        Check(tiles[0].IsFocused && footerAction.IsEffectivelyVisible, "Restoring the footer does not steal result focus.");
+        state.PublishDesktop(state.Desktop! with { ConnectionUser = null });
         host.KeyTextInput(" ");
         Check(tiles[0].IsFocused && vm.SearchQuery == "tool", "Space does not redirect tile activation to search.");
         host.KeyTextInput("终端");
