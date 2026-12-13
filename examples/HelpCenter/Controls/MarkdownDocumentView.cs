@@ -17,6 +17,35 @@ public sealed class MarkdownDocumentView : UserControl
 
     public MarkdownDocumentView() => Content = _content;
 
+    internal readonly record struct ReadingPosition(int Block, double Fraction, double Offset, double Width, bool AtEnd);
+
+    internal ReadingPosition Capture(ScrollViewer reader)
+    {
+        var offset = reader.Offset.Y;
+        var end = offset > 0 && offset >= reader.Extent.Height - reader.Viewport.Height - 1;
+        var y = offset - Margin.Top;
+        for (var i = 0; i < _content.Children.Count; i++)
+        {
+            var bounds = _content.Children[i].Bounds;
+            if (bounds.Bottom <= y) continue;
+            return new(i, Math.Max(0, y - bounds.Y) / Math.Max(1, bounds.Height), offset, Bounds.Width, end);
+        }
+        return new(-1, 0, offset, Bounds.Width, end);
+    }
+
+    internal void Restore(ScrollViewer reader, ReadingPosition position)
+    {
+        var bottom = Math.Max(0, reader.Extent.Height - reader.Viewport.Height);
+        var y = position.Offset;
+        if (position.AtEnd) y = bottom;
+        else if (y > 0 && position.Width != Bounds.Width && position.Block >= 0 && position.Block < _content.Children.Count)
+        {
+            var bounds = _content.Children[position.Block].Bounds;
+            y = Margin.Top + bounds.Y + bounds.Height * position.Fraction;
+        }
+        reader.Offset = new Vector(0, Math.Clamp(y, 0, bottom));
+    }
+
     public void SetDocument(HelpDocument? document)
     {
         _content.Children.Clear();

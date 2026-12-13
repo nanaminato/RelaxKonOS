@@ -111,6 +111,22 @@ public sealed class HelpCenterView : UserControl
         grid.Children.Add(left);
         Grid.SetColumn(right, 1);
         grid.Children.Add(right);
+        var readingPositions = new Dictionary<HelpDocument, MarkdownDocumentView.ReadingPosition>();
+        var displayed = viewModel.CurrentDocument;
+        var changingDocument = false;
+        reader.ScrollChanged += (_, change) =>
+        {
+            if (changingDocument || displayed is null || !reader.IsEffectivelyVisible) return;
+            if ((change.ViewportDelta != default || change.ExtentDelta != default) &&
+                readingPositions.TryGetValue(displayed, out var position))
+                _document.Restore(reader, position);
+            else SaveReadingPosition();
+        };
+        void SaveReadingPosition()
+        {
+            if (displayed is not null && reader.IsEffectivelyVisible && reader.Extent.Height > reader.Viewport.Height)
+                readingPositions[displayed] = _document.Capture(reader);
+        }
         var compact = false;
         var browsing = false;
         static Button NavigationButton(string name, string path) => new()
@@ -139,8 +155,9 @@ public sealed class HelpCenterView : UserControl
         back.Click += (_, _) => Move(false);
         forward.Click += (_, _) => Move(true);
         UpdateHistory();
-        void ShowContents(bool show)
+        void ShowContents(bool show, bool resizing = false)
         {
+            if (!resizing && compact && show && !browsing) SaveReadingPosition();
             browsing = show;
             toggle.IsVisible = compact;
             toggle.Content = show ? viewModel.Labels.Read : viewModel.Labels.Contents;
@@ -267,7 +284,7 @@ public sealed class HelpCenterView : UserControl
             Grid.SetColumn(right, narrow ? 0 : 1);
             _document.Margin = narrow ? new Thickness(16) : new Thickness(30, 24);
             var restoreFocus = toggle.IsFocused;
-            ShowContents(narrow && left.IsKeyboardFocusWithin);
+            ShowContents(narrow && left.IsKeyboardFocusWithin, resizing: true);
             if (restoreFocus) search.Focus(NavigationMethod.Directional);
         };
         Loaded += (_, _) =>
@@ -281,8 +298,6 @@ public sealed class HelpCenterView : UserControl
         Translate();
         Filter();
 
-        var readingPositions = new Dictionary<HelpDocument, Vector>();
-        var displayed = viewModel.CurrentDocument;
         viewModel.PropertyChanged += (_, change) =>
         {
             if (change.PropertyName == nameof(HelpCenterViewModel.SelectedLanguage))
@@ -294,6 +309,7 @@ public sealed class HelpCenterView : UserControl
             }
             if (change.PropertyName == nameof(HelpCenterViewModel.CurrentDocument))
             {
+                SaveReadingPosition();
                 UpdateHistory();
                 if (compact && browsing)
                 {
@@ -310,11 +326,15 @@ public sealed class HelpCenterView : UserControl
                 else _tree.SelectedItem = current;
                 if (displayed != viewModel.CurrentDocument)
                 {
-                    if (displayed is not null) readingPositions[displayed] = reader.Offset;
-                    displayed = viewModel.CurrentDocument;
-                    _document.SetDocument(displayed);
-                    reader.UpdateLayout();
-                    reader.Offset = displayed is null ? default : readingPositions.GetValueOrDefault(displayed);
+                    changingDocument = true;
+                    try
+                    {
+                        displayed = viewModel.CurrentDocument;
+                        _document.SetDocument(displayed);
+                        reader.UpdateLayout();
+                        _document.Restore(reader, displayed is null ? default : readingPositions.GetValueOrDefault(displayed));
+                    }
+                    finally { changingDocument = false; }
                 }
             }
             if (change.PropertyName == nameof(HelpCenterViewModel.Status))

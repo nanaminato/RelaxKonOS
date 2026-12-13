@@ -156,9 +156,47 @@ internal static class HelpCenterChecks
             Dispatcher.UIThread.RunJobs();
             var saved = scroll.Offset;
             Check(saved.Y > 0, "the initial guide scrolls");
+            void Resize(double width)
+            {
+                host.Width = width;
+                Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+            }
+            scroll.Focus(NavigationMethod.Tab);
+            var blocks = (StackPanel)reader.Content!;
+            var anchorIndex = Enumerable.Range(1, blocks.Children.Count - 1)
+                .First(i => blocks.Children[i].Bounds.Y > 200 && blocks.Children[i].Bounds.Height > 10);
+            var anchor = blocks.Children[anchorIndex];
+            scroll.Offset = new Vector(0, reader.Margin.Top + anchor.Bounds.Y + 3);
+            Dispatcher.UIThread.RunJobs();
+            model.Navigate(new Uri("help://guide/docker/uninstall"));
+            Dispatcher.UIThread.RunJobs();
+            Resize(920);
+            Check(model.MoveInHistory(false), "Back opens the previously narrow guide.");
+            Dispatcher.UIThread.RunJobs();
+            Check(Math.Abs(scroll.Offset.Y - reader.Margin.Top - blocks.Children[anchorIndex].Bounds.Y) <= 6,
+                "Wide reader preserves the current paragraph.");
+            scroll.Focus(NavigationMethod.Tab);
+            Resize(400);
+            Check(Math.Abs(scroll.Offset.Y - reader.Margin.Top - blocks.Children[anchorIndex].Bounds.Y) <= 6,
+                "Narrow reader preserves the current paragraph.");
+            Check(reader.IsEffectivelyVisible && scroll.IsFocused, "Resizing keeps the reader active.");
+            scroll.Offset = saved;
+            Dispatcher.UIThread.RunJobs();
             host.KeyPress(Key.F, RawInputModifiers.Control, PhysicalKey.F, null);
             Dispatcher.UIThread.RunJobs();
             Check(search.IsFocused && tree.IsEffectivelyVisible, "Ctrl+F opens contents");
+            Resize(920);
+            Resize(400);
+            Check(search.IsFocused && !reader.IsEffectivelyVisible, "Resizing while searching keeps compact contents active.");
+            host.KeyPress(Key.F6, RawInputModifiers.None, PhysicalKey.F6, null);
+            host.KeyRelease(Key.F6, RawInputModifiers.None, PhysicalKey.F6, null);
+            Dispatcher.UIThread.RunJobs();
+            Check(scroll.IsFocused && Math.Abs(scroll.Offset.Y - saved.Y) <= 1,
+                $"Reading position after resizing contents: {scroll.Offset.Y} instead of {saved.Y}.");
+            host.KeyPress(Key.F, RawInputModifiers.Control, PhysicalKey.F, null);
+            host.KeyRelease(Key.F, RawInputModifiers.Control, PhysicalKey.F, null);
+            Dispatcher.UIThread.RunJobs();
             var initialGuide = model.CurrentDocument;
             host.KeyPress(Key.Down, RawInputModifiers.None, PhysicalKey.ArrowDown, null);
             Dispatcher.UIThread.RunJobs();
@@ -195,6 +233,9 @@ internal static class HelpCenterChecks
             Check(scroll.Offset.Y == 0, "Page Up returns to the previous page");
             Press(Key.End, PhysicalKey.End);
             var bottom = scroll.Offset;
+            Resize(920);
+            Resize(400);
+            Check(scroll.Offset == bottom, "The last line stays visible after reflowing back to one column.");
             Check(bottom.Y > 0 && bottom.Y >= scroll.Extent.Height - scroll.Viewport.Height - 1, "End reaches the final line");
             Press(Key.F6, PhysicalKey.F6);
             Check(search.IsFocused && search.Text == " Docker   UNINSTALL ", "F6 restores compact search without clearing the filter");
@@ -206,7 +247,7 @@ internal static class HelpCenterChecks
             host.KeyPress(Key.Left, RawInputModifiers.Alt, PhysicalKey.ArrowLeft, null);
             host.KeyRelease(Key.Left, RawInputModifiers.Alt, PhysicalKey.ArrowLeft, null);
             Dispatcher.UIThread.RunJobs();
-            Check(scroll.Offset == saved && scroll.IsFocused && forward.IsEnabled, "Back restores the previous guide and offset.");
+            Check(scroll.Offset == saved && scroll.IsFocused && forward.IsEnabled, $"Back restores the previous guide and offset. {scroll.Offset} vs {saved} focus={scroll.IsFocused} forward={forward.IsEnabled}");
             forward.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
             Dispatcher.UIThread.RunJobs();
             Check(scroll.Offset == bottom && scroll.IsFocused && !forward.IsEnabled, "Forward restores the final line.");
