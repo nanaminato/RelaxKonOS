@@ -35,6 +35,7 @@ public sealed class WindowManager : IWindowManager
     private int _nextId;
     private int _nextCascadeSlot;
     private ManagedWindow? _active;
+    private WindowId? _detachedFocus;
     private bool _showWindowShadows = true;
     private bool _showWindowContentsWhileDragging = true;
 
@@ -75,8 +76,8 @@ public sealed class WindowManager : IWindowManager
     /// </summary>
     public void Detach()
     {
-        foreach (var window in _windows)
-            _windowHosts.TryGetValue(window.Info.Id, out var host);
+        _detachedFocus = _active?.View.IsKeyboardFocusWithin == true ? _active.Info.Id : null;
+        _active?.View.RememberSelection();
         foreach (var host in _windowHosts.Values.Distinct().ToList())
             foreach (var window in _windows.Where(w => ReferenceEquals(GetWindowHost(w), host)))
                 host.Children.Remove(window.View);
@@ -94,6 +95,13 @@ public sealed class WindowManager : IWindowManager
         _fullScreenHost = host;
         ReattachVisuals();
         UpdateFullScreenHostInteractivity();
+
+        // Both canvases are now in place. Keep any focus already claimed by the new shell.
+        var previous = _detachedFocus;
+        _detachedFocus = null;
+        if (_active is { } active && previous == active.Info.Id &&
+            TopLevel.GetTopLevel(active.View)?.FocusManager?.GetFocusedElement() is null)
+            active.View.FocusContent();
     }
 
     public void SetHostBounds(Rect bounds)
@@ -891,6 +899,8 @@ public sealed class WindowManager : IWindowManager
         if (ReferenceEquals(source, destination))
             return;
 
+        // Detaching the visual clears the editor selection before Focus runs.
+        window.View.RememberSelection();
         source.Children.Remove(window.View);
         destination.Children.Add(window.View);
         _windowHosts[window.Info.Id] = destination;

@@ -269,6 +269,15 @@ static void CheckWindowStackFallback()
         windows.Minimize(first);
         windows.ToggleTaskbar(first);
         Check(editor.IsFocused, "Restoring from the taskbar resumes keyboard input.");
+        void CheckDraft(string stage) =>
+            Check(editor.IsFocused && editor.SelectionStart == 2 && editor.SelectionEnd == 5,
+                $"The selected draft survives {stage}.");
+        editor.SelectionStart = 2;
+        editor.SelectionEnd = 5;
+        windows.EnterFullScreen(first);
+        CheckDraft("entering full screen");
+        windows.ExitFullScreen(first);
+        CheckDraft("leaving full screen");
         windows.EnterFullScreen(first);
         using var overview = new WindowOverviewController(windows);
         Check(overview.CycleApplication(1) && newest.IsActive && !overlay.IsHitTestVisible &&
@@ -277,6 +286,27 @@ static void CheckWindowStackFallback()
         overview.ShowOverview();
         Check(overview.Activate(first.Info.Id) && first.IsActive && first.View.IsEffectivelyVisible &&
             overlay.IsHitTestVisible, "Task view restores the full-screen surface and its input.");
+        CheckDraft("switching back through task view");
+        windows.Detach();
+        windows.Attach(desktop);
+        windows.AttachFullScreenHost(overlay);
+        CheckDraft("reattaching the full-screen desktop");
+        windows.ExitFullScreen(first);
+        windows.Detach();
+        windows.Attach(desktop);
+        windows.AttachFullScreenHost(overlay);
+        CheckDraft("reattaching the regular desktop");
+        windows.Detach();
+        var launcher = new Button { Content = "Launcher" };
+        desktop.Children.Add(launcher);
+        Check(launcher.Focus(), "The new shell claims focus before the windows attach.");
+        windows.Attach(desktop);
+        windows.AttachFullScreenHost(overlay);
+        Check(launcher.IsFocused, "Reattaching windows preserves the new shell's keyboard focus.");
+        desktop.Children.Remove(launcher);
+        windows.Focus(first);
+        CheckDraft("returning from the new launcher");
+        windows.EnterFullScreen(first);
         ModalDialog<bool>? prompt = null;
         var result = windows.ShowDialogAsync<bool>(first, "Unsaved", dialog =>
         {
