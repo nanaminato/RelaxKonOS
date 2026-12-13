@@ -82,10 +82,14 @@ public sealed class DesktopDevicePreferences : ObservableObject, IAccessibilityP
         if (WriteBlocked) return;
         var next = Normalize(edit(Value));
         if (Equivalent(next, Value)) return;
-        Value = next;
-        Revision++;
-        Save();
-        Changed?.Invoke(this, EventArgs.Empty);
+        SaveCore(next);
+        if (!WriteBlocked)
+        {
+            Value = next;
+            Revision++;
+        }
+        OnPropertyChanged(string.Empty);
+        if (!WriteBlocked) Changed?.Invoke(this, EventArgs.Empty);
     }
 
     private static bool Equivalent(DesktopDeviceOptions a, DesktopDeviceOptions b) =>
@@ -104,6 +108,12 @@ public sealed class DesktopDevicePreferences : ObservableObject, IAccessibilityP
     public void Save()
     {
         if (WriteBlocked) return;
+        SaveCore(Value);
+        OnPropertyChanged(string.Empty);
+    }
+
+    private void SaveCore(DesktopDeviceOptions next)
+    {
         var temporary = _path + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {
@@ -116,7 +126,7 @@ public sealed class DesktopDevicePreferences : ObservableObject, IAccessibilityP
             try
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
-                var bytes = JsonSerializer.SerializeToUtf8Bytes(Value);
+                var bytes = JsonSerializer.SerializeToUtf8Bytes(next);
                 File.WriteAllBytes(temporary, bytes);
                 if (!MatchesBaseline())
                 {
@@ -137,7 +147,6 @@ public sealed class DesktopDevicePreferences : ObservableObject, IAccessibilityP
             try { if (File.Exists(temporary)) File.Delete(temporary); }
             catch (IOException) { }
             catch (UnauthorizedAccessException) { }
-            OnPropertyChanged(string.Empty);
         }
     }
 

@@ -39,7 +39,9 @@ public sealed partial class AccessibilityPageContent : ObservableObject, ISettin
 
     private static readonly AccessibilityOptions Defaults = new(100, false, false);
     private bool _retried;
-    private bool CanReset() => !WriteBlocked && (_preferences.Accessibility != Defaults);
+    public Func<PreferenceResetIntent, Task<bool>>? ConfirmResetAsync { get; set; }
+    private bool _disposed;
+    private bool CanReset() => !_disposed && !WriteBlocked && !SaveFailed && _preferences.Accessibility != Defaults;
     private bool CanRetry() => SaveFailed;
     public bool SaveFailed => _preferences.SaveFailed;
     public bool WriteBlocked => _preferences.WriteBlocked;
@@ -52,7 +54,22 @@ public sealed partial class AccessibilityPageContent : ObservableObject, ISettin
     public Func<string, string> Labels => Text;
 
     [RelayCommand(CanExecute = nameof(CanReset))]
-    private void ResetAccessibility() => _preferences.Accessibility = Defaults;
+    private async Task ResetAccessibilityAsync()
+    {
+        if (!CanReset() || ConfirmResetAsync is not { } confirm) return;
+        var revision = _preferences.Revision;
+        var before = _preferences.Accessibility;
+        var changes = new List<PreferenceResetChange>();
+        if (before.InterfaceScale != Defaults.InterfaceScale)
+            changes.Add(new("settings.device.scale", $"{before.InterfaceScale}%", $"{Defaults.InterfaceScale}%"));
+        if (before.ReducedMotion)
+            changes.Add(new("settings.device.motion", Text("settings.device.enabled"), Text("settings.device.disabled")));
+        if (before.HighContrast)
+            changes.Add(new("settings.device.contrast", Text("settings.device.enabled"), Text("settings.device.disabled")));
+        if (await confirm(new(DeviceResetGroup.Accessibility, revision, changes)) &&
+            CanReset() && _preferences.Revision == revision)
+            _preferences.Accessibility = Defaults;
+    }
 
     [RelayCommand(CanExecute = nameof(CanRetry))]
     private void RetrySave()
@@ -64,7 +81,12 @@ public sealed partial class AccessibilityPageContent : ObservableObject, ISettin
     }
 
     public void RefreshLanguage() => OnPropertyChanged(string.Empty);
-    public void Dispose() => _preferences.PropertyChanged -= OnPreferencesChanged;
+    public void Dispose()
+    {
+        _disposed = true;
+        ConfirmResetAsync = null;
+        _preferences.PropertyChanged -= OnPreferencesChanged;
+    }
 
     private string Text(string key) => _localize(key, key);
     private void OnPreferencesChanged(object? sender, PropertyChangedEventArgs e)

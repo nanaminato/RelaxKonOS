@@ -27,7 +27,15 @@ public interface IDailySettingsPreferences : INotifyPropertyChanged
     void Save();
 }
 
+public enum DeviceResetGroup { Accessibility, Daily, SshStartup }
+
+public sealed record PreferenceResetChange(string LabelKey, string Before, string After);
+
+/// <summary>Display-only differences. Only the originating page can apply its typed settings.</summary>
+public sealed record PreferenceResetIntent(DeviceResetGroup Group, long Revision, IReadOnlyList<PreferenceResetChange> Changes);
+
 public interface ISettingsDevicePageContent : IDisposable
 {
+    Func<PreferenceResetIntent, Task<bool>>? ConfirmResetAsync { get; set; }
     void RefreshLanguage();
 }

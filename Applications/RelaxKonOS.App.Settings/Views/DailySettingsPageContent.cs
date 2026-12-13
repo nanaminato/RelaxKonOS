@@ -63,16 +63,44 @@ public sealed partial class DailySettingsPageContent : ObservableObject, ISettin
         : _retried ? _localize("settings.device.saved", "Saved on this device") : "";
 
     private DailySettingsOptions Defaults => new(true, false, IsSshDesktop ? RestoreTerminals : true, false);
-    private bool CanReset() => !WriteBlocked && (_preferences.DailySettings != Defaults || !OpenTerminalOnSshLogin);
+    public Func<PreferenceResetIntent, Task<bool>>? ConfirmResetAsync { get; set; }
+    private bool _disposed;
+    private bool CanReset() => !_disposed && !WriteBlocked && !SaveFailed && (_preferences.DailySettings != Defaults || !OpenTerminalOnSshLogin);
     private bool CanRetry() => SaveFailed;
 
     public Func<string, string> Labels => Text;
 
     [RelayCommand(CanExecute = nameof(CanReset))]
-    private void ResetDailySettings()
+    private async Task ResetDailySettingsAsync()
     {
-        _preferences.DailySettings = Defaults;
-        if (IsSshDesktop) OpenTerminalOnSshLogin = true;
+        if (!CanReset() || ConfirmResetAsync is not { } confirm) return;
+        var revision = _preferences.Revision;
+        var sshRevision = _sshPreferences?.Revision;
+        var before = _preferences.DailySettings;
+        var defaults = Defaults;
+        string State(bool value) => Text(value ? "settings.device.enabled" : "settings.device.disabled");
+        var changes = new List<PreferenceResetChange>();
+        void Compare(string key, bool value, bool target)
+        {
+            if (value != target) changes.Add(new(key, State(value), State(target)));
+        }
+        Compare("settings.device.notifications", before.NotificationsEnabled, defaults.NotificationsEnabled);
+        Compare("settings.device.dnd", before.DoNotDisturb, defaults.DoNotDisturb);
+        Compare("settings.device.restore", before.RestoreTerminals, defaults.RestoreTerminals);
+        Compare("settings.device.connection_bar", before.KeepConnectionBarVisible, defaults.KeepConnectionBarVisible);
+        if (changes.Count > 0)
+        {
+            if (!await confirm(new(DeviceResetGroup.Daily, revision, changes)) ||
+                !CanReset() || _preferences.Revision != revision) return;
+            _preferences.DailySettings = defaults;
+        }
+        if (sshRevision is { } original && _sshPreferences?.Revision == original && !OpenTerminalOnSshLogin && CanReset())
+        {
+            var ssh = new PreferenceResetIntent(DeviceResetGroup.SshStartup, original,
+                [new("settings.device.ssh_terminal", State(false), State(true))]);
+            if (await confirm(ssh) && CanReset() && _sshPreferences.Revision == original)
+                OpenTerminalOnSshLogin = true;
+        }
     }
 
     [RelayCommand(CanExecute = nameof(CanRetry))]
@@ -88,6 +116,8 @@ public sealed partial class DailySettingsPageContent : ObservableObject, ISettin
     public void RefreshLanguage() => OnPropertyChanged(string.Empty);
     public void Dispose()
     {
+        _disposed = true;
+        ConfirmResetAsync = null;
         _preferences.PropertyChanged -= OnPreferencesChanged;
         if (_sshPreferences is not null) _sshPreferences.PropertyChanged -= OnPreferencesChanged;
     }

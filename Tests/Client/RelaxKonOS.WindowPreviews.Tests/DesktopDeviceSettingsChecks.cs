@@ -6,6 +6,7 @@ using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using RelaxKonOS.AppSDK;
+using RelaxKonOS.Settings.Contracts;
 using RelaxKonOS.Client.Apps.Settings.ViewModels;
 using RelaxKonOS.Client.Apps.Settings.Views;
 using RelaxKonOS.Client.Apps.Settings.Views.Pages;
@@ -118,7 +119,21 @@ internal static class DesktopDeviceSettingsChecks
                 Check(sshDaily.ResetDailySettingsCommand.CanExecute(null), "SSH change did not enable reset.");
                 Check(!new DesktopDevicePreferences(sshPath).Value.OpenTerminalOnSshLogin && preferences.Value.OpenTerminalOnSshLogin,
                     "Disabling SSH terminal autostart persists independently from device settings.");
-                sshDaily.ResetDailySettingsCommand.Execute(null);
+                var scopes = new List<DeviceResetGroup>();
+                sshDaily.ConfirmResetAsync = intent =>
+                {
+                    scopes.Add(intent.Group);
+                    Check(intent.Changes.All(field => field.LabelKey != "settings.device.restore"),
+                        "SSH preview included server terminal restoration.");
+                    return Task.FromResult(intent.Group == DeviceResetGroup.Daily);
+                };
+                daily.DoNotDisturb = true;
+                sshDaily.ResetDailySettingsCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+                Check(scopes.SequenceEqual([DeviceResetGroup.Daily, DeviceResetGroup.SshStartup]) &&
+                    !daily.DoNotDisturb && !sshDaily.OpenTerminalOnSshLogin, "Independent SSH confirmation was bypassed.");
+                sshDaily.ConfirmResetAsync = intent => Task.FromResult(intent.Group == DeviceResetGroup.SshStartup &&
+                    intent.Changes.Single().LabelKey == "settings.device.ssh_terminal");
+                sshDaily.ResetDailySettingsCommand.ExecuteAsync(null).GetAwaiter().GetResult();
                 Check(!daily.RestoreTerminals && !sshDaily.ResetDailySettingsCommand.CanExecute(null) &&
                     sshDaily.OpenTerminalOnSshLogin && new DesktopDevicePreferences(sshPath).Value.OpenTerminalOnSshLogin,
                     "Resetting SSH startup settings restores and persists the default.");
@@ -161,11 +176,35 @@ internal static class DesktopDeviceSettingsChecks
                     && SettingsSearchTarget.Find(window, "client.restoreTerminals") is not null, "Daily settings controls and search targets");
             }
             finally { window.Close(); }
-            accessibility.ResetAccessibilityCommand.Execute(null);
+            var beforeCancel = File.ReadAllBytes(path);
+            accessibility.ConfirmResetAsync = _ => Task.FromResult(false);
+            accessibility.ResetAccessibilityCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+            Check(beforeCancel.SequenceEqual(File.ReadAllBytes(path)), "Cancellation changed preferences.");
+            var decision = new TaskCompletionSource<bool>();
+            accessibility.ConfirmResetAsync = _ => decision.Task;
+            var pending = accessibility.ResetAccessibilityCommand.ExecuteAsync(null);
+            accessibility.InterfaceScale = 175;
+            accessibility.InterfaceScale = 150;
+            decision.SetResult(true);
+            Dispatcher.UIThread.RunJobs();
+            pending.GetAwaiter().GetResult();
+            Check(preferences.Value.InterfaceScale == 150 && preferences.Value.HighContrast,
+                "A stale reset applied after intervening edits.");
+            accessibility.ConfirmResetAsync = intent =>
+            {
+                Check(intent.Group == DeviceResetGroup.Accessibility && intent.Revision == preferences.Revision &&
+                    intent.Changes.Count == 3 && intent.Changes[0] == new PreferenceResetChange("settings.device.scale", "150%", "100%"),
+                    "Accessibility preview did not describe the selected fields.");
+                return Task.FromResult(true);
+            };
+            accessibility.ResetAccessibilityCommand.ExecuteAsync(null).GetAwaiter().GetResult();
             Check(preferences.Value.InterfaceScale == 100 && !appearance.HighContrast && !appearance.ReducedMotion
                 && !preferences.Value.RestoreTerminals, "Accessibility reset leaves startup settings alone");
             Check(!accessibility.ResetAccessibilityCommand.CanExecute(null), "Reset stayed enabled at default values.");
-            daily.ResetDailySettingsCommand.Execute(null);
+            daily.ConfirmResetAsync = intent => Task.FromResult(intent.Group == DeviceResetGroup.Daily &&
+                intent.Changes.All(field => field.LabelKey is "settings.device.notifications" or "settings.device.dnd"
+                    or "settings.device.restore" or "settings.device.connection_bar"));
+            daily.ResetDailySettingsCommand.ExecuteAsync(null).GetAwaiter().GetResult();
             Check(preferences.Value.RestoreTerminals && preferences.Value.NotificationsEnabled && !preferences.Value.DoNotDisturb
                 && !preferences.Value.KeepConnectionBarVisible && preferences.Value.PinnedSettings.Length == 1, "Daily reset leaves pins alone");
 
@@ -210,7 +249,18 @@ internal static class DesktopDeviceSettingsChecks
             var newer = File.ReadAllText(path);
             stale.Update(p => p with { HighContrast = true });
             stale.Save();
-            Check(stale.WriteBlocked && File.ReadAllText(path) == newer, "Stale device preferences overwrote another writer.");
+            Check(stale.WriteBlocked && !stale.Value.HighContrast && File.ReadAllText(path) == newer,
+                "Stale device preferences applied a rejected change or overwrote another writer.");
+            using var closing = new AccessibilityPageViewModel(settings, preferences, presentation);
+            var closingPage = (AccessibilityPageContent)closing.Content;
+            var approval = new TaskCompletionSource<bool>();
+            closingPage.ConfirmResetAsync = _ => approval.Task;
+            var late = closingPage.ResetAccessibilityCommand.ExecuteAsync(null);
+            closing.Dispose();
+            approval.SetResult(true);
+            Dispatcher.UIThread.RunJobs();
+            late.GetAwaiter().GetResult();
+            Check(preferences.Value.ReducedMotion && File.ReadAllText(path) == newer, "Closed settings page applied a late reset.");
             File.Delete(path);
             preferences.Update(p => p with { InterfaceScale = 150 });
             Check(preferences.WriteBlocked && !File.Exists(path), "A deleted preference file was silently recreated.");

@@ -98,6 +98,35 @@ public sealed class SettingsWindow(IServiceProvider services) : ISettingsWindow
         };
         context.WindowManager.WindowClosed += closed;
 
+        var resetDesktop = context.Services.GetRequiredService<Services.ServerCenter.SshDesktopSession>();
+        var (endpoint, generation) = resetDesktop.CaptureFileSource();
+        var owner = UsageMemoryStore.Capture(context);
+        bool CanResetDevice() => ReferenceEquals(_window, window) && resetDesktop.IsFileSourceCurrent(endpoint, generation)
+            && (endpoint is not null || owner.IsCurrent);
+        async Task<bool> ConfirmDeviceResetAsync(PreferenceResetIntent intent)
+        {
+            if (!CanResetDevice() || intent.Changes.Count == 0) return false;
+            var title = LocalizedText.Get(intent.Group switch
+            {
+                DeviceResetGroup.Accessibility => "settings.device.reset_accessibility",
+                DeviceResetGroup.Daily => "settings.device.reset_daily",
+                DeviceResetGroup.SshStartup => "settings.device.ssh_terminal",
+                _ => throw new ArgumentOutOfRangeException(nameof(intent)),
+            });
+            var message = LocalizedText.Get(intent.Group == DeviceResetGroup.SshStartup
+                ? "settings.device.reset_ssh_scope" : "settings.device.reset_scope") + "\n\n" +
+                string.Join("\n", intent.Changes.Select(field => $"{LocalizedText.Get(field.LabelKey)}  {field.Before} → {field.After}"));
+            var approved = false;
+            await context.ShowDialogAsync<bool>(window, title, dialog => new ConfirmDialogView
+            {
+                DataContext = new ConfirmDialogViewModel(message, result => { approved = result; dialog.Close(result); },
+                    LocalizedText.Get("settings.device.reset_confirm")),
+            });
+            return approved && CanResetDevice();
+        }
+        viewModel.Pages.OfType<AccessibilityPageViewModel>().Single().Content.ConfirmResetAsync = ConfirmDeviceResetAsync;
+        viewModel.Pages.OfType<DailySettingsPageViewModel>().Single().Content.ConfirmResetAsync = ConfirmDeviceResetAsync;
+
         var outboundProxy = viewModel.Pages.OfType<NetworkPageViewModel>().Single().OutboundProxy;
         outboundProxy.RequestConfirmationAsync = async message =>
         {
