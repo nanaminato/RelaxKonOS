@@ -5,6 +5,16 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.runtime.key
+import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
+import app.relaxkonos.mobile.ui.common.searchShortcuts
+import app.relaxkonos.mobile.ui.common.searchTerms
+import app.relaxkonos.mobile.ui.icons.DesktopIcon
+import app.relaxkonos.mobile.ui.icons.DesktopIcons
 import app.relaxkonos.mobile.ui.common.searchClearIcon
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
@@ -100,7 +110,41 @@ fun GuardianScreen(owner: SessionState.Active, onBack: () -> Unit, modifier: Mod
 @Composable
 internal fun GuardianContent(owner: SessionState.Active, onBack: () -> Unit, model: GuardianViewModel, modifier: Modifier = Modifier) {
     val state by model.state.collectAsStateWithLifecycle()
-    val listState = key(owner.sessionInstanceId) { rememberLazyListState() }
+    var searching by remember(owner.sessionInstanceId) { mutableStateOf(false) }
+    var input by remember(owner.sessionInstanceId) { mutableStateOf(TextFieldValue()) }
+    var splitLayout by remember { mutableStateOf(false) }
+    var requestSearchFocus by remember { mutableStateOf(false) }
+    val terms = remember(input.text) { searchTerms(input.text) }
+    val results = remember(state.workloads, terms) {
+        if (terms.isEmpty()) state.workloads else state.workloads.filter { row ->
+            val fields = listOfNotNull(row.id, row.name, row.processId?.toString(), row.runAs,
+                row.executablePath, row.workingDirectory)
+            terms.all { term -> fields.any { it.contains(term, ignoreCase = true) } }
+        }
+    }
+    val allRows = key(owner.sessionInstanceId) { rememberLazyListState() }
+    val listState = if (terms.isEmpty()) allRows else key(owner.sessionInstanceId, terms) { rememberLazyListState() }
+    val field = remember { FocusRequester() }
+    val focus = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    fun closeSearch() {
+        focus.clearFocus()
+        input = TextFieldValue()
+        searching = false
+    }
+    fun openSearch() {
+        if (searching) {
+            input = input.copy(selection = TextRange(0, input.text.length), composition = null)
+            field.requestFocus()
+        } else {
+            requestSearchFocus = true
+            searching = true
+        }
+    }
+    fun clearQuery() {
+        input = TextFieldValue()
+        field.requestFocus()
+    }
     val detailScroll = key(owner.sessionInstanceId, state.selectedId) { rememberScrollState() }
     val editing = model.editing
     val liveLogs by model.logObserver.state.collectAsStateWithLifecycle()
@@ -137,20 +181,51 @@ internal fun GuardianContent(owner: SessionState.Active, onBack: () -> Unit, mod
                 ) { Text(label) }
             }, dismissButton = { TextButton(onClick = { model.dismissAction(review) }) { Text(stringResource(R.string.common_cancel)) } })
     }
-    BackHandler(enabled = editing == null && state.selectedId != null) { model.select(null) }
+    fun back() {
+        when {
+            state.selectedId != null -> model.select(null)
+            searching -> closeSearch()
+            else -> onBack()
+        }
+    }
+    BackHandler(enabled = editing == null && (state.selectedId != null || searching)) { back() }
     if (editing != null) {
         GuardianEditor(owner, editing, state, model::cancelEdit, model::readEditor, { definition, approval -> model.save(editing, definition, approval) }, modifier)
         return
     }
-    Column(modifier.fillMaxSize().padding(Spacing.lg), verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
-        ScreenHeader(title = stringResource(R.string.guardian_title), onBack = { if (state.selectedId != null) model.select(null) else onBack() })
+    val canSearch = (state.selectedId == null || splitLayout) && (state.workloads.isNotEmpty() || searching)
+    val shortcuts = if (canSearch) Modifier.searchShortcuts(input.text, ::openSearch, ::clearQuery,
+        if (searching) ::closeSearch else null) else Modifier
+    Column(modifier.then(shortcuts).fillMaxSize().padding(Spacing.lg), verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
+        ScreenHeader(title = stringResource(R.string.guardian_title), onBack = ::back)
         if (state.loading && !state.polling) ActivityIndicator(stringResource(R.string.guardian_loading))
         state.status?.let { status -> ExecutionStatusChip(stringResource(if (status.running) R.string.guardian_running else R.string.guardian_unavailable), if (status.running) "running" else null, task = false) }
         if (state.stale) Text(stringResource(R.string.guardian_stale), color = MaterialTheme.colorScheme.error)
         OperationMessageDialog(if (state.unknown) stringResource(R.string.guardian_unknown) else if (state.error) stringResource(guardianProblemLabel(state.problemCode)) else null, tone = if (state.unknown) StatusTone.Warning else StatusTone.Danger)
-        PageActionRow(refresh = {
+        if (searching && canSearch) {
+            OutlinedTextField(
+                value = input, onValueChange = { input = it },
+                modifier = Modifier.fillMaxWidth().focusRequester(field), singleLine = true,
+                label = { Text(stringResource(R.string.guardian_search_workloads)) },
+                leadingIcon = {
+                    IconButton(onClick = ::closeSearch) {
+                        Icon(Icons.Default.Close, contentDescription = stringResource(R.string.taskmanager_close_filter))
+                    }
+                },
+                trailingIcon = searchClearIcon(input.text, onClear = ::clearQuery),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search, autoCorrectEnabled = false),
+                keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
+            )
+            LaunchedEffect(Unit) {
+                if (requestSearchFocus) field.requestFocus()
+                requestSearchFocus = false
+            }
+        } else PageActionRow(refresh = {
             OutlinedButton(onClick = { model.load(owner) }, enabled = !state.loading) { ActionLabel(R.string.common_refresh) }
         }, actions = {
+            if (canSearch) IconButton(onClick = ::openSearch) {
+                DesktopIcon(DesktopIcons.search, size = 22.dp, contentDescription = stringResource(R.string.common_search))
+            }
             Button(onClick = { model.beginEdit(GuardianDefinition(UUID.randomUUID().toString(), "", "", emptyList(), "", false, 15, 3, null, owner.userName, null), true) },
                 enabled = state.status?.running == true && !state.loading && !state.unknown && !state.stale) { Text(stringResource(R.string.guardian_create)) }
         })
@@ -159,22 +234,34 @@ internal fun GuardianContent(owner: SessionState.Active, onBack: () -> Unit, mod
         }
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
             val split = maxWidth >= 840.dp && maxHeight >= 240.dp
+            SideEffect { splitLayout = split }
+            val excluded = split && state.selectedId != null && terms.isNotEmpty() &&
+                results.none { it.id == state.selectedId }
+            LaunchedEffect(excluded, state.selectedId) {
+                if (excluded) model.select(null)
+            }
             Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(Spacing.lg)) {
                 if (split || state.selectedId == null) {
                     LazyColumn(
                         modifier = if (split) Modifier.width(280.dp) else Modifier.fillMaxWidth(),
                         state = listState, verticalArrangement = Arrangement.spacedBy(Spacing.sm),
                     ) {
-                        items(state.workloads, key = { it.id }) {
-                            GuardianWorkloadRow(it, it.id == state.selectedId, model::select)
+                        if (results.isEmpty() && state.workloads.isNotEmpty()) {
+                            item { Text(stringResource(R.string.manage_search_empty)) }
+                        }
+                        items(results, key = { it.id }) { row ->
+                            GuardianWorkloadRow(row, row.id == state.selectedId) { id ->
+                                focus.clearFocus()
+                                model.select(id)
+                            }
                         }
                     }
                 }
-                if (state.selectedId != null) {
+                if (state.selectedId != null && !excluded) {
                     Column(Modifier.weight(1f).verticalScroll(detailScroll)) {
                         GuardianDetails(owner, state, liveLogs, model) { model.requestAction(owner, it.first, it.second) }
                     }
-                } else if (split && state.workloads.isNotEmpty()) {
+                } else if (split && results.isNotEmpty()) {
                     app.relaxkonos.mobile.ui.common.EmptyHint(stringResource(R.string.guardian_select_workload))
                 }
             }

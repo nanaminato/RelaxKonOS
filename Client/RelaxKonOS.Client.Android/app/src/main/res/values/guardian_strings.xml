@@ -17,6 +17,7 @@
     <string name="guardian_definition_changed">The saved definition changed. Read the current configuration before saving.</string>
     <string name="guardian_delete_message">This will stop “%1$s” (ID %2$s) and delete its configuration. This cannot be undone.</string>
     <string name="guardian_delete_title">Delete workload</string>
+    <string name="guardian_search_workloads">Find a workload</string>
     <string name="guardian_select_workload">Select a workload to see details.</string>
     <string name="guardian_detail">Restarts: %1$d · Health failures: %2$d · PID: %3$s</string>
     <string name="guardian_directory">Working directory</string>

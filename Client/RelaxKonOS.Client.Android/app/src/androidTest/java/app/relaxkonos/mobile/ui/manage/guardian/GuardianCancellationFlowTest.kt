@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
@@ -92,6 +93,32 @@ class GuardianCancellationFlowTest {
         } }
         rule.waitUntil(5_000) { !model.state.value.loading && !model.state.value.stale }
     }
+    @OptIn(ExperimentalTestApi::class)
+    @Test fun workloadSearchReturnsToResultsThenRestoresTheOriginalList() {
+        show(jobs = 30)
+        val anchor = rule.onNodeWithText("Job 20")
+        rule.onNode(hasScrollAction()).performScrollToNode(hasText("Job 20"))
+        anchor.performScrollTo().assertIsDisplayed()
+        val top = anchor.fetchSemanticsNode().boundsInRoot.top
+        rule.onNodeWithContentDescription(text(R.string.common_search)).performClick()
+        val field = rule.onNode(hasSetTextAction())
+        field.assertIsFocused().performTextInput("missing")
+        rule.onNodeWithText(text(R.string.manage_search_empty)).assertIsDisplayed()
+        field.performKeyInput { withKeyDown(Key.CtrlLeft) { pressKey(Key.F) } }
+        field.performTextInput("JOB29  /bin  review 10")
+        field.performImeAction()
+        rule.onNodeWithText("Job 29").assertIsDisplayed().performClick()
+        rule.waitUntil(5_000) { model.state.value.definition?.id == "job29" }
+        rule.onNodeWithContentDescription(text(R.string.common_back)).performClick()
+        field.assertTextContains("JOB29  /bin  review 10")
+        rule.onNodeWithText("Job 29").assertIsDisplayed()
+        rule.onNodeWithContentDescription(text(R.string.catalog_clear_search)).performClick()
+        field.assertIsFocused().performKeyInput { pressKey(Key.Escape) }
+        field.assertDoesNotExist()
+        Assert.assertEquals(top, anchor.assertIsDisplayed().fetchSemanticsNode().boundsInRoot.top, 2f)
+        rule.runOnIdle { Assert.assertEquals(0, actions); Assert.assertTrue(deletions.isEmpty()) }
+    }
+
     @Test fun detailBackRestoresScrolledWorkloadForBothBackActions() {
         show(jobs = 30)
         val target = rule.onNodeWithText("Job 20")
@@ -129,6 +156,13 @@ class GuardianCancellationFlowTest {
         row(1).assertIsNotSelected()
         row(2).assertIsSelected()
         Assert.assertEquals(initial, title(2).assertIsDisplayed().fetchSemanticsNode().positionInRoot.y, 2f)
+        rule.onNodeWithContentDescription(text(R.string.common_search)).performClick()
+        rule.onNodeWithText(text(R.string.guardian_search_workloads)).performTextInput("job3")
+        rule.waitUntil(5_000) { model.state.value.selectedId == null }
+        title(2).assertDoesNotExist()
+        row(3).assertIsDisplayed().assertIsNotSelected()
+        rule.onNodeWithText(text(R.string.guardian_restart)).assertDoesNotExist()
+        rule.onNodeWithText(text(R.string.guardian_select_workload)).assertIsDisplayed()
     }
 
     @Test fun healthChipsPreserveTargetsAndExplainInvalidLimits() {
