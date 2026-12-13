@@ -144,6 +144,7 @@ internal static class Windows11DesktopChecks
         Check(view.FindControl<Button>("QuickOpenSettings")!.IsFocused, "Shift+Tab wraps to the last quick setting.");
         Tab(false);
         Check(view.FindControl<Button>("QuickDisplaySettings")!.IsFocused, "Tab stays in the quick settings panel.");
+        DesktopShellSwitchChecks.CheckLauncherFeedback(host, view.FindControl<Button>("QuickDisplaySettings")!);
         var quickScroll = view.FindControl<ScrollViewer>("QuickScroll")!;
         var personalization = view.FindControl<Button>("QuickPersonalization")!;
         var openSettings = view.FindControl<Button>("QuickOpenSettings")!;
@@ -286,6 +287,7 @@ internal static class Windows11DesktopChecks
             .Where(button => button.Classes.Contains("start-tile")).ToArray();
         Move(Key.Down, PhysicalKey.ArrowDown);
         Check(tiles[0].IsFocused, "Down from search focuses the best match.");
+        DesktopShellSwitchChecks.CheckLauncherFeedback(host, tiles[0]);
         Move(Key.Right, PhysicalKey.ArrowRight);
         Check(tiles[1].IsFocused, "Right moves to the next tile.");
         Move(Key.PageDown, PhysicalKey.PageDown);
@@ -432,6 +434,7 @@ internal static class Windows11DesktopChecks
         var quickTiles = actionGrid.GetVisualDescendants().OfType<Button>().ToArray();
         Move(Key.Down, PhysicalKey.ArrowDown);
         Check(quickTiles[0].IsFocused, "Down enters quick actions when there are no pins.");
+        DesktopShellSwitchChecks.CheckLauncherFeedback(host, quickTiles[0]);
         Move(Key.Down, PhysicalKey.ArrowDown);
         using (var frame = new Avalonia.Media.Imaging.RenderTargetBitmap(new PixelSize(320,420)))
         {
@@ -490,6 +493,7 @@ internal static class Windows11DesktopChecks
             "Scrolling without resizing does not snap back to keyboard focus.");
         Move(Key.Home, PhysicalKey.Home);
         Check(pins.IsKeyboardFocusWithin, "Home moves from quick actions to the first pin.");
+        DesktopShellSwitchChecks.CheckLauncherFeedback(host, pins.GetVisualDescendants().OfType<Button>().Single(b => b.IsFocused));
         Move(Key.Down, PhysicalKey.ArrowDown);
         Check(quickTiles[0].IsFocused, "Down moves from the last pin row into quick actions.");
         state.PublishDesktop(state.Desktop! with { TaskbarEntries = [] });

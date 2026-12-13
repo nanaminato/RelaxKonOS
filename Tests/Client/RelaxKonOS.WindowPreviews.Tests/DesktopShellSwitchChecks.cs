@@ -17,6 +17,23 @@ using RelaxKonOS.WindowManager;
 
 internal static class DesktopShellSwitchChecks
 {
+    internal static void CheckLauncherFeedback(Window host, Button action)
+    {
+        var presenter = action.GetVisualDescendants().OfType<Avalonia.Controls.Presenters.ContentPresenter>()
+            .First(part => part.TemplatedParent == action);
+        var bounds = action.Bounds;
+        if (!action.IsFocused || presenter.BorderThickness != new Thickness(1) ||
+            !ReferenceEquals(presenter.BorderBrush, action.FindResource("FocusRingBrush")))
+            throw new Exception($"Missing launcher focus border on {action.Name} ({presenter.BorderThickness}, {presenter.BorderBrush}).");
+        var center = action.TranslatePoint(new Point(bounds.Width / 2, bounds.Height / 2), host)!.Value;
+        host.MouseMove(center);
+        host.UpdateLayout();
+        var hover = action.Classes.Contains("wallpaper-app") ? "DesktopIconHoverBrush" : "SurfaceHoverBrush";
+        if (!action.IsPointerOver || !ReferenceEquals(presenter.Background, action.FindResource(hover)) ||
+            !ReferenceEquals(presenter.BorderBrush, action.FindResource("FocusRingBrush")) || action.Bounds != bounds)
+            throw new Exception($"Launcher hover or focus changed unexpectedly at {center} ({presenter.Background}).");
+    }
+
     internal static void CheckBarPointer(Window host, Button button)
     {
         var presenter = button.GetVisualDescendants().OfType<Avalonia.Controls.Presenters.ContentPresenter>()

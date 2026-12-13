@@ -776,6 +776,7 @@ internal static class ApplicationReadinessShellChecks
                 Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
                 Check(focusedResult is { IsFocused: true } && focusedResult.Classes.Contains("launcher-app"),
                     kind + " keeps the focused result when the catalog refresh leaves matches unchanged.");
+                DesktopShellSwitchChecks.CheckLauncherFeedback(host, focusedResult!);
                 var proxy = vm.StartSearchResults.First();
                 var desktopIcon = shell.View.GetVisualDescendants().OfType<Button>().Single(button =>
                     button.Classes.Contains("desktop-shortcut") && ReferenceEquals(button.DataContext, proxy));
