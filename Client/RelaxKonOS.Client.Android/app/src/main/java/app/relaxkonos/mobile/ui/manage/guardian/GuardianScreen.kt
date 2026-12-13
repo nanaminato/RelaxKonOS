@@ -113,6 +113,7 @@ internal fun GuardianContent(owner: SessionState.Active, onBack: () -> Unit, mod
     var searching by remember(owner.sessionInstanceId) { mutableStateOf(false) }
     var input by remember(owner.sessionInstanceId) { mutableStateOf(TextFieldValue()) }
     var splitLayout by remember { mutableStateOf(false) }
+    var browsingResults by remember(owner.sessionInstanceId) { mutableStateOf(false) }
     var requestSearchFocus by remember { mutableStateOf(false) }
     val terms = remember(input.text) { searchTerms(input.text) }
     val results = remember(state.workloads, terms) {
@@ -133,6 +134,7 @@ internal fun GuardianContent(owner: SessionState.Active, onBack: () -> Unit, mod
         searching = false
     }
     fun openSearch() {
+        browsingResults = true
         if (searching) {
             input = input.copy(selection = TextRange(0, input.text.length), composition = null)
             field.requestFocus()
@@ -142,6 +144,7 @@ internal fun GuardianContent(owner: SessionState.Active, onBack: () -> Unit, mod
         }
     }
     fun clearQuery() {
+        browsingResults = true
         input = TextFieldValue()
         field.requestFocus()
     }
@@ -193,7 +196,7 @@ internal fun GuardianContent(owner: SessionState.Active, onBack: () -> Unit, mod
         GuardianEditor(owner, editing, state, model::cancelEdit, model::readEditor, { definition, approval -> model.save(editing, definition, approval) }, modifier)
         return
     }
-    val canSearch = (state.selectedId == null || splitLayout) && (state.workloads.isNotEmpty() || searching)
+    val canSearch = (state.selectedId == null || splitLayout || (searching && browsingResults)) && (state.workloads.isNotEmpty() || searching)
     val shortcuts = if (canSearch) Modifier.searchShortcuts(input.text, ::openSearch, ::clearQuery,
         if (searching) ::closeSearch else null) else Modifier
     Column(modifier.then(shortcuts).fillMaxSize().padding(Spacing.lg), verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
@@ -204,7 +207,11 @@ internal fun GuardianContent(owner: SessionState.Active, onBack: () -> Unit, mod
         OperationMessageDialog(if (state.unknown) stringResource(R.string.guardian_unknown) else if (state.error) stringResource(guardianProblemLabel(state.problemCode)) else null, tone = if (state.unknown) StatusTone.Warning else StatusTone.Danger)
         if (searching && canSearch) {
             OutlinedTextField(
-                value = input, onValueChange = { input = it },
+                value = input,
+                onValueChange = {
+                    if (input.text != it.text) browsingResults = true
+                    input = it
+                },
                 modifier = Modifier.fillMaxWidth().focusRequester(field), singleLine = true,
                 label = { Text(stringResource(R.string.guardian_search_workloads)) },
                 leadingIcon = {
@@ -235,13 +242,14 @@ internal fun GuardianContent(owner: SessionState.Active, onBack: () -> Unit, mod
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
             val split = maxWidth >= 840.dp && maxHeight >= 240.dp
             SideEffect { splitLayout = split }
-            val excluded = split && state.selectedId != null && terms.isNotEmpty() &&
-                results.none { it.id == state.selectedId }
+            // Narrowing a search must not open the old selection or dismiss an action review.
+            val excluded = state.selectedId != null && actionReview == null && searching &&
+                ((!split && browsingResults) || (split && terms.isNotEmpty() && results.none { it.id == state.selectedId }))
             LaunchedEffect(excluded, state.selectedId) {
                 if (excluded) model.select(null)
             }
             Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(Spacing.lg)) {
-                if (split || state.selectedId == null) {
+                if (split || state.selectedId == null || excluded) {
                     LazyColumn(
                         modifier = if (split) Modifier.width(280.dp) else Modifier.fillMaxWidth(),
                         state = listState, verticalArrangement = Arrangement.spacedBy(Spacing.sm),
@@ -252,6 +260,7 @@ internal fun GuardianContent(owner: SessionState.Active, onBack: () -> Unit, mod
                         items(results, key = { it.id }) { row ->
                             GuardianWorkloadRow(row, row.id == state.selectedId) { id ->
                                 focus.clearFocus()
+                                browsingResults = false
                                 model.select(id)
                             }
                         }

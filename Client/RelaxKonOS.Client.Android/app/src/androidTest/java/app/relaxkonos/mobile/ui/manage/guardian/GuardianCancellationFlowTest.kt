@@ -42,6 +42,7 @@ class GuardianCancellationFlowTest {
     private val workload = GuardianWorkload("job", "Job", "running", "running", 10, 0, null, 0,
         "/bin/job", "/tmp", false, "review", null, null)
     private val visible = mutableStateOf(true)
+    private val compact = mutableStateOf(false)
     private var delayWorkloads = false
     private var pendingWorkloads: kotlin.coroutines.Continuation<ApiResult<List<GuardianWorkload>>>? = null
     private val definition = GuardianDefinition("job", "Job", "/bin/job", emptyList(), "/tmp", false, 15, 3, null, "review", "uid:1000")
@@ -88,7 +89,7 @@ class GuardianCancellationFlowTest {
         rule.setContent { MaterialTheme {
             if (!visible.value) Text("Other page")
             else if (wide) CompositionLocalProvider(LocalDensity provides Density(1f, 1f)) {
-                GuardianContent(owner, {}, model, Modifier.width(960.dp).height(540.dp))
+                GuardianContent(owner, {}, model, Modifier.width(if (compact.value) 360.dp else 960.dp).height(540.dp))
             } else GuardianContent(owner, {}, model)
         } }
         rule.waitUntil(5_000) { !model.state.value.loading && !model.state.value.stale }
@@ -134,6 +135,52 @@ class GuardianCancellationFlowTest {
             target.assertIsDisplayed().assertIsNotSelected()
             Assert.assertEquals(top, target.fetchSemanticsNode().boundsInRoot.top, 2f)
         }
+    }
+
+    @Test fun resizingDuringSearchKeepsTheConfirmationBoundToTheOriginalTask() {
+        show(jobs = 3, wide = true)
+        rule.onNodeWithText("Job 1").performClick()
+        rule.waitUntil(5_000) { model.state.value.definition?.id == "job1" }
+        rule.onNodeWithContentDescription(text(R.string.common_search)).performClick()
+        val field = rule.onNode(hasSetTextAction())
+        field.performTextInput("job")
+        openAction(R.string.guardian_restart)
+        val review = requireNotNull(model.actionReview)
+        rule.runOnIdle { compact.value = true }
+        rule.onNode(isDialog()).assertIsDisplayed()
+        rule.runOnIdle {
+            Assert.assertSame(review, model.actionReview)
+            Assert.assertEquals("job1", review.target.id)
+        }
+        rule.onNode(hasText(text(R.string.common_cancel)) and hasAnyAncestor(isDialog())).performClick()
+        field.assertTextContains("job")
+        rule.waitUntil(5_000) { model.state.value.selectedId == null }
+        rule.runOnIdle { Assert.assertNull(model.actionReview); Assert.assertEquals(0, actions) }
+    }
+
+    @Test fun resizingKeepsActiveSearchButHonorsAnExplicitResultChoice() {
+        show(jobs = 4, wide = true)
+        fun row(i: Int) = rule.onNode(hasText("Job $i") and hasClickAction())
+        row(1).performClick()
+        rule.waitUntil(5_000) { model.state.value.definition?.id == "job1" }
+        rule.onNodeWithContentDescription(text(R.string.common_search)).performClick()
+        val field = rule.onNode(hasSetTextAction())
+        field.performTextInput("job")
+        rule.runOnIdle { compact.value = true }
+        field.assertIsDisplayed().assertTextContains("job")
+        row(1).assertIsNotSelected()
+        rule.onNodeWithText(text(R.string.guardian_restart)).assertDoesNotExist()
+        field.performTextReplacement("job2")
+        rule.runOnIdle { compact.value = false }
+        row(2).assertIsDisplayed().performClick()
+        rule.waitUntil(5_000) { model.state.value.definition?.id == "job2" }
+        rule.runOnIdle { compact.value = true }
+        field.assertDoesNotExist()
+        rule.onNodeWithText("Job 2").assertIsDisplayed()
+        rule.onNodeWithContentDescription(text(R.string.common_back)).performClick()
+        field.assertTextContains("job2")
+        row(2).assertIsDisplayed()
+        rule.runOnIdle { Assert.assertEquals(0, actions); Assert.assertTrue(deletions.isEmpty()) }
     }
 
     @Test fun wideWorkloadSelectionStartsEachTaskAtTheTop() {
