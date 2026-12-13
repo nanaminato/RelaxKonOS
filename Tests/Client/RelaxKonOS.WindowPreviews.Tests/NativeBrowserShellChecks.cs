@@ -39,7 +39,7 @@ internal static class NativeBrowserShellChecks
                     var tab = model.SelectedTab;
                     if (tab?.Source != destination || tab.IsLoading) throw new Exception("Browser did not finish navigation.");
                     var layer = view.GetVisualDescendants().OfType<RelaxKonOS.UI.NativeSurfaceLayer>().Single();
-                    var probe = layer.PointToScreen(new Point(layer.Bounds.Width * 0.42, layer.Bounds.Height / 2));
+                    var probe = layer.PointToScreen(new Point(layer.Bounds.Width / 2, layer.Bounds.Height * 0.2));
                     model.AddressText = "unsubmitted address";
                     async Task CheckPage(string stage, bool covered)
                     {
@@ -61,6 +61,7 @@ internal static class NativeBrowserShellChecks
                     }
 
                     await CheckPage("page", false);
+                    await NativeShellScaleChecks.CheckConnectionPanelAsync(host, probe, CheckPage);
                     var launcher = shell.View.GetVisualDescendants().OfType<Button>().Last(button =>
                         button.Name == "StartButton" || ReferenceEquals(button.Command, vm.ToggleStartCommand));
                     if (shell is RelaxKonOS.Client.Views.Shell.WindowsLikeDesktopShell)

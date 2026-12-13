@@ -36,7 +36,7 @@ try
             try
             {
                 await Task.Delay(700);
-                var probe = surface.PointToScreen(new Point(surface.Bounds.Width * 0.42, surface.Bounds.Height / 2));
+                var probe = surface.PointToScreen(new Point(surface.Bounds.Width / 2, surface.Bounds.Height * 0.2));
                 async Task CheckAsync(string stage, bool covered)
                 {
                     await Task.Delay(220);
@@ -60,6 +60,7 @@ try
                 }
 
                 await CheckAsync("playback", false);
+                await NativeShellScaleChecks.CheckConnectionPanelAsync(host, probe, CheckAsync);
                 if (shell is RelaxKonOS.Client.Views.Shell.WindowsLikeDesktopShell)
                 {
                     probe = surface.PointToScreen(new Point(192, surface.Bounds.Height - 12));

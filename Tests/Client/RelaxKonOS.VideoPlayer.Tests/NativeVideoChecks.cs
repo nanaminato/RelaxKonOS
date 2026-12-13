@@ -212,13 +212,13 @@ internal static class NativeVideoChecks
                 await Task.Delay(300);
                 if (surface.IsEffectivelyVisible || Sample(center) != 0xff0000 || !managed.IsActive)
                     throw new Exception("An active player obscured the launcher");
-                RelaxKonOS.UI.NativeSurfaceLayer.SetOverviewOpen(window, true);
+                RelaxKonOS.UI.NativeSurfaceLayer.SetHostOverlayOpen(window, true);
                 RelaxKonOS.UI.NativeSurfaceLayer.SetFlyoutOpen(canvas, false);
                 await Task.Delay(300);
                 if (surface.IsEffectivelyVisible || Sample(center) != 0xff0000)
                     throw new Exception("Dismissing the launcher exposed video above overview");
                 cover.IsVisible = false;
-                RelaxKonOS.UI.NativeSurfaceLayer.SetOverviewOpen(window, false);
+                RelaxKonOS.UI.NativeSurfaceLayer.SetHostOverlayOpen(window, false);
                 await CheckFrames(800, 480);
                 if (media.Requests != 1) throw new Exception("Overlay dismissal restarted playback");
                 Console.WriteLine("PASS overlapping desktop layers hide video without restarting playback");

@@ -1194,13 +1194,13 @@ internal static class OfficialRoappChecks
                             await ExpectPixel(0xff0000);
                             Check(!surface.IsEffectivelyVisible && surface.IsVisible && ReachedDestination(),
                                 "The launcher covers the selected WebView without closing the tab.");
-                            RelaxKonOS.UI.NativeSurfaceLayer.SetOverviewOpen(host, true);
+                            RelaxKonOS.UI.NativeSurfaceLayer.SetHostOverlayOpen(host, true);
                             RelaxKonOS.UI.NativeSurfaceLayer.SetFlyoutOpen(host, false);
                             await Task.Delay(150);
                             await ExpectPixel(0xff0000);
                             Check(!surface.IsEffectivelyVisible, "Overview keeps the WebView hidden after Start closes.");
                             cover.IsVisible = false;
-                            RelaxKonOS.UI.NativeSurfaceLayer.SetOverviewOpen(host, false);
+                            RelaxKonOS.UI.NativeSurfaceLayer.SetHostOverlayOpen(host, false);
                             await ExpectPixel(0x00ff00);
                             await Task.Delay(150);
                             Check(surface.IsEffectivelyVisible && ReferenceEquals(pages.Children.Single(), surface)

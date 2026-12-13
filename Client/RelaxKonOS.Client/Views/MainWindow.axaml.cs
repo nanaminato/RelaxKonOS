@@ -1,6 +1,8 @@
 using Avalonia;
 using Avalonia.Animation;
 using Avalonia.Controls;
+using Avalonia.Data;
+using Avalonia.Data.Converters;
 using Avalonia.Automation;
 using Avalonia.VisualTree;
 using Avalonia.Input;
@@ -103,6 +105,10 @@ public partial class MainWindow : Window
         }, RoutingStrategies.Tunnel, handledEventsToo: true);
         Deactivated += (_, _) => _closeKeyHeld = _overviewDeleteHeld = false;
         HostSurface.AddHandler(InputElement.PointerPressedEvent, DismissConnectionInfo, RoutingStrategies.Tunnel);
+        var overlays = new MultiBinding { Converter = BoolConverters.Or };
+        foreach (var overlay in new Control[] { ConnectionInfo, WindowOverview, DesktopLoadingOverlay, DisconnectingOverlay })
+            overlays.Bindings.Add(new Binding(nameof(IsVisible)) { Source = overlay });
+        this.Bind(RelaxKonOS.UI.NativeSurfaceLayer.HostOverlayOpenProperty, overlays);
         AttachSystemUi();
         // The host opens maximized (see the markup), so the caption has to start in its restore form
         // rather than waiting for the first click to correct itself.
@@ -121,11 +127,7 @@ public partial class MainWindow : Window
     }
 
     private void OnLanguageChanged(object? sender, RelaxKonOS.AppSDK.SystemLanguageChangedEventArgs e) => RefreshLocalizedText();
-    private void OnSystemUiChanged(object? sender, EventArgs e)
-    {
-        WindowOverview.IsVisible = _systemUi!.IsOverviewVisible;
-        RelaxKonOS.UI.NativeSurfaceLayer.SetOverviewOpen(this, WindowOverview.IsVisible);
-    }
+    private void OnSystemUiChanged(object? sender, EventArgs e) => WindowOverview.IsVisible = _systemUi!.IsOverviewVisible;
 
     private void OnClosed(object? sender, EventArgs e)
     {

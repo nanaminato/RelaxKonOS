@@ -71,6 +71,21 @@ internal static class NativeShellScaleChecks
     [DllImport("user32.dll", SetLastError = true)]
     private static extern bool PostMessageW(nint hwnd, uint message, nuint keyState, nint coordinates);
 
+    internal static async Task CheckConnectionPanelAsync(Window host, PixelPoint probe, Func<string, bool, Task> check)
+    {
+        var opener = host.FindControl<Button>("InfoButton")!;
+        var panel = host.FindControl<Border>("ConnectionInfo")!;
+        var close = host.FindControl<Button>("CloseConnectionInfo")!;
+        await ClickAsync(host, opener);
+        if (!panel.IsEffectivelyVisible || !close.IsFocused ||
+            !new Avalonia.Rect(panel.Bounds.Size).Contains(panel.PointToClient(probe)))
+            throw new Exception($"Connection info missed {panel.PointToClient(probe)} in {panel.Bounds.Size}");
+        await check("connection info", true);
+        await ClickAsync(host, close);
+        if (panel.IsVisible || !opener.IsFocused) throw new Exception("Connection info did not restore focus");
+        await check("connection info dismissed", false);
+    }
+
     internal static async Task CheckNativePreviewAsync(Window host, IDesktopShell shell,
         DesktopShellViewModel vm, ManagedWindow owner, PixelPoint probe, Func<string, bool, Task> check)
     {

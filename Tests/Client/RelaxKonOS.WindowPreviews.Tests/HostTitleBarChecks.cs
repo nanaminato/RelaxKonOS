@@ -101,8 +101,20 @@ internal static class HostTitleBarChecks
                 Check(!failure.IsVisible, "The desktop switch error can be dismissed.");
             }
             var loading = Control<Border>(window, "DesktopLoadingOverlay");
+            var disconnecting = Control<Border>(window, "DisconnectingOverlay");
+            loading.IsVisible = true;
+            Pump();
+            Check(RelaxKonOS.UI.NativeSurfaceLayer.GetHostOverlayOpen(shellHost),
+                "Loading covers native desktop content.");
+            disconnecting.IsVisible = true;
             loading.IsVisible = false;
             Pump();
+            Check(RelaxKonOS.UI.NativeSurfaceLayer.GetHostOverlayOpen(shellHost),
+                "Disconnecting still covers native content after loading ends.");
+            disconnecting.IsVisible = false;
+            Pump();
+            Check(!RelaxKonOS.UI.NativeSurfaceLayer.GetHostOverlayOpen(shellHost),
+                "Dismissing the final blocking overlay releases native content.");
             var retry = Control<Button>(window, "RetryShellButton");
             Check(retry.Focus(NavigationMethod.Tab), "Retry can receive keyboard focus.");
             window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
