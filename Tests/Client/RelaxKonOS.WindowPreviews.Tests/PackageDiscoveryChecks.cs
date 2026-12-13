@@ -10,6 +10,29 @@ using RelaxKonOS.Runtime;
 
 internal static class PackageDiscoveryChecks
 {
+    private sealed class GrantClock : TimeProvider
+    {
+        public DateTimeOffset Utc = DateTimeOffset.UnixEpoch;
+        public long Ticks;
+        public override DateTimeOffset GetUtcNow() => Utc;
+        public override long GetTimestamp() => Ticks;
+        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+        public Action? Fire;
+        public TimeSpan Due;
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            Fire = () => callback(state);
+            return new Alarm(this);
+        }
+
+        private sealed class Alarm(GrantClock owner) : ITimer
+        {
+            public bool Change(TimeSpan dueTime, TimeSpan period) { owner.Due = dueTime; return true; }
+            public void Dispose() => owner.Fire = null;
+            public ValueTask DisposeAsync() { Dispose(); return ValueTask.CompletedTask; }
+        }
+    }
+
     internal static async Task RunAsync(string parent)
     {
         var drive = new VirtualSystemDrive(Path.Combine(parent, "discovery"));
@@ -85,7 +108,20 @@ internal static class PackageDiscoveryChecks
         var previous = owner.Capabilities;
         var appId = new AppId(id);
         var grantRoot = Path.Combine(parent, "discovery-grants");
-        var store = new JsonAppPermissionManager(apps, grantRoot);
+        var clock = new GrantClock();
+        using var store = new JsonAppPermissionManager(apps, grantRoot, clock);
+        store.AllowSession(appId, write, TimeSpan.FromSeconds(2));
+        Check(store.IsGranted(appId, write) && clock.Due == TimeSpan.FromSeconds(2) && !Directory.Exists(grantRoot),
+            "An in-memory grant must schedule its expiry without persisting it.");
+        clock.Utc = clock.Utc.AddHours(-1);
+        clock.Ticks += TimeSpan.FromSeconds(2).Ticks;
+        clock.Fire!();
+        Check(clock.Fire is null && !store.IsGranted(appId, write), "Clock rollback extended a temporary grant.");
+        store.AllowSession(appId, write, TimeSpan.FromSeconds(1));
+        clock.Utc = clock.Utc.AddSeconds(1);
+        Check(!store.IsGranted(appId, write), "A grant remained active at its exact deadline.");
+        clock.Utc = clock.Utc.AddSeconds(-1);
+        Check(!store.IsGranted(appId, write), "An expired grant revived after clock rollback.");
         store.SetGranted(appId, read, true);
         store.AllowSession(appId, write, TimeSpan.FromHours(1));
         Check(store.IsGranted(appId, read) && store.IsGranted(appId, write), "Fixture missing approval.");

@@ -2,6 +2,8 @@ using RelaxKonOS.Protocol.Proxy;
 if (args is ["--observations-only"])
 {
     ObservationContractChecks.Run();
+    ServerCoreChecks.VerifyAppPermissionEvaluator();
+    Console.WriteLine("PASS: Permission identity, scope, explicit denial and temporary grant expiration.");
     ReadOnlyControlGateChecks.Run();
     await ObservationAuthorizationChecks.RunAsync();
     return;

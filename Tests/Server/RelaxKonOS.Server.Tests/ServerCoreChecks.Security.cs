@@ -214,6 +214,17 @@ internal static void VerifyAppPermissionEvaluator()
     TestAssert.Assert(evaluator.Evaluate(development, manifest, AppPermissions.ServerFilesRead) == PermissionDecision.Prompt,
         "Expired temporary grant was treated as active.");
 
+    var instant = DateTimeOffset.UnixEpoch;
+    var temporary = new PermissionGrant(appId, AppPermissions.ServerFilesRead, PermissionScope.None, GrantSource.Temporary);
+    TestAssert.Assert(!temporary.IsActive(instant) && !(temporary with { ExpiresAt = instant }).IsActive(instant)
+        && (temporary with { ExpiresAt = instant.AddTicks(1) }).IsActive(instant),
+        "Temporary approvals require an explicit, strictly future expiration.");
+    store.Replace(appId, AppPermissions.ServerFilesRead,
+        [temporary, temporary with { Source = GrantSource.User, AppId = new("other.app") },
+            temporary with { Source = GrantSource.User, Capability = AppPermissions.ServerFilesWrite }]);
+    TestAssert.Assert(evaluator.Evaluate(development, manifest, AppPermissions.ServerFilesRead) == PermissionDecision.Prompt,
+        "A grant from another subject or capability must not authorize this request.");
+
     var scope = PermissionScope.Path(Path.Combine(Path.GetTempPath(), "relaxkonos-permission-root"));
     TestAssert.Assert(scope.Matches(PermissionScope.Path(Path.Combine(Path.GetTempPath(), "relaxkonos-permission-root", "nested", "file.txt"))),
         "Path scope did not match a descendant.");
