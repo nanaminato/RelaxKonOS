@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -13,7 +14,7 @@ internal sealed class ObservationEnumConverter<T>() : JsonStringEnumConverter<T>
 
 internal static class ObservationGuard
 {
-    internal static void Require(bool condition)
+    internal static void Require([DoesNotReturnIf(false)] bool condition)
     {
         if (!condition) throw new JsonException("Invalid observation contract.");
     }
