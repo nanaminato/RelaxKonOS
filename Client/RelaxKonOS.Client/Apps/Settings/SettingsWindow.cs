@@ -391,6 +391,7 @@ public sealed class SettingsWindow(IServiceProvider services) : ISettingsWindow
             var topLevel = AvaloniaApplication.Current?.ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop
                 ? desktop.MainWindow : null;
             if (topLevel is null) return;
+            var upload = wallpapers.CaptureUpload();
             var selected = await UsageFilePicker.OpenFilePickerAsync(topLevel.StorageProvider, new FilePickerOpenOptions
             {
                 Title = LocalizedText.Get("settings.wallpaper.choose_image"),
@@ -420,7 +421,7 @@ public sealed class SettingsWindow(IServiceProvider services) : ISettingsWindow
                         break;
                 }
 
-                await wallpapers.UploadAndApplyAsync(stream, file.Name);
+                await upload(stream, file.Name, CancellationToken.None);
             }
             catch (OperationCanceledException)
             {

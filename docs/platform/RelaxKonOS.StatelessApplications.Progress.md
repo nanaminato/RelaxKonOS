@@ -1,5 +1,9 @@
 # 内置应用无状态化实施记录
 
+## E0-25 · P1-05 05-3 壁纸上传修订
+
+Windows E0 运行 Server.Tests --settings-only，使用桌面 WorkspaceWallpaperClient 和回环 Kestrel，缺少 If-Match 返回 428，弱 ETag、通配符、负值返回 400，成功后旧修订返回 409，仍可读回原字节。采用带 PNG 文件头的测试字节，仅验证传输。Wallpaper.Tests 和 WorkspacePreferences.Tests 通过。服务端延迟刷盘期间的旧图保护另项验证。
+
 ## E0-24 · P1-05 05-2 受管配置只读默认值
 
 Windows E0 对照 16991fb6b。移除登录预填和查询初始化，字段、键树、桌面偏好、Explorer、Terminal、WindowManager、Browser 读取共用受管默认定义。旧数据不做清理。内存和 SQLite 缓存分别运行 Server.Tests --registry-access-only，五个采样点均为 0。两次遍历八个受管根、读取键树、Explorer 默认文档及未知键后，仓储无记录且 Changed 事件为 0。Desktop 两个字段同时携修订 0 首次保存，恰好一个 HTTP 200、一个 409，仅一个根修订为 1。损坏 JSON 的读取与字段编辑返回 409，原文保留。

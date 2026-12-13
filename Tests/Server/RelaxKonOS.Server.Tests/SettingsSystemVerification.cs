@@ -1,3 +1,5 @@
+extern alias desktopclient;
+
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using RelaxKonOS.Protocol.Workspace;
@@ -269,6 +271,7 @@ internal static class SettingsSystemVerification
                 }
             }, RelaxKonOsJsonOptions.Default);
             Check(paletteSaved.IsSuccessStatusCode, "A full imported palette could not be saved through the preference endpoint.");
+            await VerifyWallpaperHttpAsync(http, workspace.Id, route);
             await SettingsNotificationsVerification.RunAsync(address, owner, workspace.Id, async () =>
             {
                 var current = (await http.GetFromJsonAsync<WorkspacePreferencesDto>(route, RelaxKonOsJsonOptions.Default))!;
@@ -305,6 +308,33 @@ internal static class SettingsSystemVerification
         {
             DesktopExperience = experience with { Appearance = experience.Appearance with { Mode = mode } },
         };
+    }
+
+    private static async Task VerifyWallpaperHttpAsync(HttpClient http, Guid workspaceId, string preferencesRoute)
+    {
+        var route = WorkspaceApiRoutes.Wallpaper.Replace("{id}", workspaceId.ToString());
+        byte[] bytes = [137, 80, 78, 71, 13, 10, 26, 10, 1, 2, 3, 4];
+        async Task<int> Post(string? tag)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Post, route);
+            if (tag is not null) request.Headers.TryAddWithoutValidation("If-Match", tag);
+            request.Content = new MultipartFormDataContent { { new ByteArrayContent(bytes), "file", "test.png" } };
+            using var response = await http.SendAsync(request);
+            return (int)response.StatusCode;
+        }
+
+        Check(await Post(null) == 428 && await Post("*") == 400 && await Post("W/\"1\"") == 400 &&
+            await Post("\"-1\"") == 400, "Wallpaper replacement accepted a missing or invalid precondition.");
+        var snapshot = (await http.GetFromJsonAsync<WorkspacePreferencesDto>(preferencesRoute, RelaxKonOsJsonOptions.Default))!;
+        var client = new desktopclient::RelaxKonOS.Client.Services.WorkspaceSettings.WorkspaceWallpaperClient(http);
+        var server = http.BaseAddress!.AbsoluteUri;
+        var saved = await client.UploadAsync(server, "test", workspaceId, snapshot.Revision!.Value, new MemoryStream(bytes), "test.png");
+        Check(saved.Revision == snapshot.Revision + 1 && saved.WallpaperKey.StartsWith(WorkspacePreferencesDto.CustomWallpaperPrefix),
+            "Wallpaper upload did not return its own revision.");
+        Check(await Post($"\"{snapshot.Revision}\"") == 409, "Stale upload replaced a newer wallpaper.");
+        var id = saved.WallpaperKey[WorkspacePreferencesDto.CustomWallpaperPrefix.Length..];
+        Check((await client.DownloadAsync(server, "test", workspaceId, id)).SequenceEqual(bytes),
+            "A conflict damaged the active image.");
     }
 
     private static Workspace Verify(IRegistryRepository registry, bool concurrent = true)

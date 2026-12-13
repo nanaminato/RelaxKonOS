@@ -1,5 +1,9 @@
 # RelaxKonOS Workspace 模型设计文档
 
+## 自定义壁纸上传
+
+桌面端打开文件选择器前捕获登录、工作空间和 Desktop 偏好修订。POST 壁纸时以 multipart/form-data 提交 file，并使用强 ETag 格式的 If-Match，例如初次保存为 `"0"`。缺失、格式非法和修订冲突分别返回 428、400 和 409。服务端在读取表单前检查修订，以同一修订有条件地保存新引用。成功响应为这次提交的偏好快照，不能据此推断 SQLite 已刷盘。
+
 > 本文档定义 RelaxKonOS 的用户环境模型：User、Workspace、Device、Session、Controller / Observer、Workspace 生命周期、多设备连接模型。
 >
 > 本文档描述 RelaxKonOS 作为**云操作系统**时的运行模型。**落地状态**：Workspace 持久化已实现（EF Core + SQLite，User/Workspace(含 TerminalSettings)/Device 落库）；终端 PTY 会话由 `TerminalSessionManager` 持有，断开仅 detach 保留、再次登录 `Start(Attach)` 回放 1MB 缓冲恢复；多设备 Controller/Observer 协调、Workspace 生命周期（Idle/Sleep）等待后续实现。详见 [`RelaxKonOS.Storage.md`](../platform/RelaxKonOS.Storage.md) 与 [`RelaxKonOS.Terminal.md`](../applications/RelaxKonOS.Terminal.md)。

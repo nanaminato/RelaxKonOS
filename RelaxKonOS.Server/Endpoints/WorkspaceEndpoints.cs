@@ -115,21 +115,33 @@ public static class WorkspaceEndpoints
             if (!context.Request.HasFormContentType)
                 return Results.BadRequest(new { message = "Wallpaper upload must be multipart/form-data." });
 
+            if (!context.Request.Headers.TryGetValue("If-Match", out var values))
+                return Results.Problem(statusCode: 428, title: "settings.revision_required");
+            if (values.Count != 1 || values[0] is not { Length: >= 3 } tag || tag[0] != '"' || tag[^1] != '"'
+                || !long.TryParse(tag.AsSpan(1, tag.Length - 2), System.Globalization.NumberStyles.None,
+                    System.Globalization.CultureInfo.InvariantCulture, out var expected))
+                return Results.Problem(statusCode: 400, title: "settings.invalid_revision");
+
+            WorkspacePreferencesDto currentPreferences;
+            try { currentPreferences = preferencesService.Read(workspace); }
+            catch (InvalidDataException) { return Results.Problem(statusCode: 409, title: "settings.invalid_document"); }
+            if (currentPreferences.Revision != expected)
+                return Results.Problem(statusCode: 409, title: "settings.revision_conflict");
+
             var form = await context.Request.ReadFormAsync(context.RequestAborted);
             var file = form.Files.FirstOrDefault();
             if (file is null)
                 return Results.BadRequest(new { message = "No wallpaper image was provided." });
             try
             {
-                WorkspacePreferencesDto currentPreferences;
-                try { currentPreferences = preferencesService.Read(workspace); }
-                catch (InvalidDataException) { return Results.Problem(statusCode: 409, title: "settings.invalid_document"); }
                 var stored = await wallpapers.SaveAsync(id, file, context.RequestAborted);
+                WorkspacePreferencesDto? saved;
                 var previousKey = currentPreferences.WallpaperKey;
                 try
                 {
                     var updated = currentPreferences with { WallpaperKey = WorkspacePreferencesDto.CustomWallpaperPrefix + stored.Id };
-                    if (preferencesService.Save(workspace, updated, workspace.UserId.ToString("D")) is null)
+                    saved = preferencesService.Save(workspace, updated, workspace.UserId.ToString("D"));
+                    if (saved is null)
                     {
                         await wallpapers.DeleteAsync(id, stored.Id);
                         return Results.Problem(statusCode: 409, title: "settings.revision_conflict");
@@ -149,7 +161,7 @@ public static class WorkspaceEndpoints
                     try { await wallpapers.DeleteAsync(id, previousId); }
                     catch { /* best-effort orphan cleanup */ }
                 }
-                return Results.Ok(preferencesService.Read(workspace));
+                return Results.Ok(saved);
             }
             catch (InvalidWallpaperException ex)
             {
