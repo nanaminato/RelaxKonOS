@@ -32,8 +32,14 @@ public sealed class HelpCenterViewModel : INotifyPropertyChanged
     public IReadOnlyList<HelpTreeNode> Search(string? query)
     {
         if (string.IsNullOrWhiteSpace(query)) return Tree;
-        var term = query.Trim();
-        return _content.Documents.Values.Where(doc => doc.Title.Contains(term, StringComparison.OrdinalIgnoreCase))
+        var terms = query.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        var phrase = string.Join(' ', terms);
+        const StringComparison comparison = StringComparison.OrdinalIgnoreCase;
+        return _content.Documents.Values
+            .Where(doc => terms.All(term => doc.Title.Contains(term, comparison)))
+            .OrderByDescending(doc => doc.Title.Equals(phrase, comparison))
+            .ThenByDescending(doc => doc.Title.StartsWith(phrase, comparison))
+            .ThenByDescending(doc => doc.Title.Contains(phrase, comparison))
             .Select(doc => new HelpTreeNode(doc.Title, doc, [])).ToArray();
     }
 

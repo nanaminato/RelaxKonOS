@@ -166,21 +166,21 @@ internal static class HelpCenterChecks
             host.KeyPress(Key.Up, RawInputModifiers.None, PhysicalKey.ArrowUp, null);
             Dispatcher.UIThread.RunJobs();
             Check(search.IsFocused && model.CurrentDocument == initialGuide, "Up returns from contents without opening a guide");
-            search.Text = "absent";
+            search.Text = "Docker absent";
             Dispatcher.UIThread.RunJobs();
             Check(tree.ItemCount == 0 && view.GetVisualDescendants().OfType<TextBlock>()
                 .Any(b => b.IsEffectivelyVisible && b.Text == model.Labels.NoMatches), "empty search");
             host.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
             Dispatcher.UIThread.RunJobs();
             Check(string.IsNullOrEmpty(search.Text) && search.IsFocused, "Escape clears search");
-            search.Text = " UNINSTALL ";
+            search.Text = " Docker   UNINSTALL ";
             Dispatcher.UIThread.RunJobs();
             host.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
             Dispatcher.UIThread.RunJobs();
             Check(model.CurrentDocument?.Route == "docker/uninstall" && reader.IsEffectivelyVisible, "Enter opens match");
             host.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
             Dispatcher.UIThread.RunJobs();
-            Check(search.Text == " UNINSTALL ", "reading does not clear a hidden filter");
+            Check(search.Text == " Docker   UNINSTALL ", "reading does not clear a hidden filter");
             Check(scroll.Offset.Y == 0, "new guide starts at the top");
             void Press(Key key, PhysicalKey physical)
             {
@@ -197,7 +197,7 @@ internal static class HelpCenterChecks
             var bottom = scroll.Offset;
             Check(bottom.Y > 0 && bottom.Y >= scroll.Extent.Height - scroll.Viewport.Height - 1, "End reaches the final line");
             Press(Key.F6, PhysicalKey.F6);
-            Check(search.IsFocused && search.Text == " UNINSTALL ", "F6 restores compact search without clearing the filter");
+            Check(search.IsFocused && search.Text == " Docker   UNINSTALL ", "F6 restores compact search without clearing the filter");
             Press(Key.F6, PhysicalKey.F6);
             Check(scroll.IsFocused && scroll.Offset == bottom, "F6 resumes compact reading at the same position");
             Press(Key.Home, PhysicalKey.Home);
@@ -282,7 +282,10 @@ internal static class HelpCenterChecks
             Check(search.IsFocused && reader.IsEffectivelyVisible, "F6 reaches search without hiding the wide reader");
             Press(Key.F6, PhysicalKey.F6);
             Check(scroll.IsFocused && tree.IsEffectivelyVisible, "F6 returns to the wide reader");
-            search.Text = "卸载";
+            search.Text = "DOCKER　卸载";
+            Dispatcher.UIThread.RunJobs();
+            Check(tree.ItemCount == 1 && tree.Items[0] is HelpTreeNode { Document.Route: "docker/uninstall" },
+                "Reordered title terms support full-width spaces and ignore case.");
             Dispatcher.UIThread.RunJobs();
             model.Navigate(new Uri("help://guide/docker/install"));
             Dispatcher.UIThread.RunJobs();
@@ -292,6 +295,8 @@ internal static class HelpCenterChecks
             Dispatcher.UIThread.RunJobs();
             Check(tree.SelectedItem is HelpTreeNode { Document.Route: "docker/install" } &&
                 search.PlaceholderText == "ガイドを検索", "deep link selection");
+            Check(model.Search("アンインストール Docker").Single().Document?.Route == "docker/uninstall",
+                "Japanese title terms match in reverse order.");
             model.Navigate(new Uri("help://guide/absent"));
             Check(model.Status == "ガイドが見つかりません", "localized missing guide");
         }
