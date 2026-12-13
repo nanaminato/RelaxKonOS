@@ -18,6 +18,15 @@ public partial class FirewallWorkspace : UserControl
         InitializeComponent();
         RelaxKonOS.WindowManager.CompactWorkspaceNavigation.Install(this, WorkspaceBody,
             LocExtension.CreateBinding(this, "common.view"));
+        ProtectionHeader.SizeChanged += (_, e) =>
+        {
+            var stacked = e.NewSize.Width < 360;
+            Grid.SetColumnSpan(ProtectionInfo, stacked ? 2 : 1);
+            Grid.SetRow(ProtectionActions, stacked ? 1 : 0);
+            Grid.SetColumn(ProtectionActions, stacked ? 0 : 1);
+            ProtectionHeader.RowSpacing = stacked ? 8 : 0;
+        };
+        PolicyFields.SizeChanged += (_, e) => PolicyFields.Columns = e.NewSize.Width < 400 ? 1 : 2;
         WorkspaceBody.SizeChanged += (_, e) =>
         {
             var compact = e.NewSize.Height < 360;

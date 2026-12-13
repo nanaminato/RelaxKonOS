@@ -152,6 +152,41 @@ internal static class FirewallWorkspaceChecks
                 Check(menu is { IsVisible: true },
                     language + ": a narrow window keeps the page navigation reachable from one menu button.");
                 Capture(narrow, Path.Combine(output, language + "-compact.png"), 560, 720);
+                var incoming = compact.FindControl<ComboBox>("IncomingPolicyBox")!;
+                var outgoing = compact.FindControl<ComboBox>("OutgoingPolicyBox")!;
+                var overview = compact.FindControl<ScrollViewer>("Page0")!;
+                var defaults = (FirewallViewModel)compact.DataContext!;
+                defaults.SelectedIncomingPolicy = defaults.Policies.First(option => option.Value == "allow");
+                foreach (var width in new[] { 400, 320, 560 })
+                {
+                    narrow.Width = width;
+                    narrow.Height = 320;
+                    Dispatcher.UIThread.RunJobs();
+                    narrow.UpdateLayout();
+                    var from = incoming.TranslatePoint(default, compact)!.Value;
+                    var to = outgoing.TranslatePoint(default, compact)!.Value;
+                    Check(to.X + outgoing.Bounds.Width <= width - 40 && incoming.Bounds.Width >= 170 &&
+                        (width == 560 ? from.Y == to.Y : to.Y >= from.Y + incoming.Bounds.Height),
+                        $"{language}: both policy fields fit the card at {width} DIP.");
+                    var save = compact.FindControl<Button>("SaveDefaultsButton")!;
+                    Check(save.Focus(), $"{language}: keyboard focus reaches Save at {width} DIP.");
+                    save.BringIntoView();
+                    Dispatcher.UIThread.RunJobs();
+                    narrow.UpdateLayout();
+                    var y = save.TranslatePoint(default, overview)!.Value.Y;
+                    Check(y >= 0 && y + save.Bounds.Height <= overview.Bounds.Height && defaults.HasDefaultChanges,
+                        $"{language}: saving remains reachable with a pending draft at {width} DIP.");
+                    Capture(narrow, Path.Combine(output, $"{language}-policies-{width}.png"), width, 320);
+                    overview.Offset = default;
+                    Dispatcher.UIThread.RunJobs();
+                    narrow.UpdateLayout();
+                    var info = compact.FindControl<StackPanel>("ProtectionInfo")!;
+                    var actions = compact.FindControl<StackPanel>("ProtectionActions")!;
+                    Check(actions.Bounds.Right <= info.GetVisualParent()!.Bounds.Width &&
+                        (width == 560 ? actions.Bounds.Left >= info.Bounds.Right : actions.Bounds.Top >= info.Bounds.Bottom),
+                        $"{language}: protection controls stay clear of the heading at {width} DIP.");
+                    if (width == 320) Capture(narrow, Path.Combine(output, language + "-protection.png"), width, 320);
+                }
                 compact.FindControl<Button>("PageButton1")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 var rules = (FirewallViewModel)compact.DataContext!;
                 rules.RuleFilter = "1";
