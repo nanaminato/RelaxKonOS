@@ -1,3 +1,5 @@
+using RelaxKonOS.Protocol.Files;
+
 namespace RelaxKonOS.Server.Files;
 
 internal static class EditorFileCreation
@@ -24,7 +26,8 @@ internal static class EditorFileCreation
 
             // A completed move releases the staging name. Never delete its next occupant.
             cleanup = false;
-            try { files.Move(staging, path, overwrite: false); }
+            FileSystemEntryDto? moved;
+            try { moved = files.Move(staging, path, overwrite: false); }
             catch (IOException error)
             {
                 // The move may have committed before the reply failed. A destination alone
@@ -40,6 +43,12 @@ internal static class EditorFileCreation
                 }
                 throw;
             }
+            // A returned move already released the staging name. A malformed receipt is
+            // an uncertain outcome, never a reason to delete or retry the destination.
+            if (moved is not { Type: FileSystemEntryType.File } || moved.Size != length
+                || !string.Equals(moved.Path, Path.GetFullPath(path),
+                    OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
+                throw new IOException("Editor move receipt did not confirm the requested file.");
             return true;
         }
         finally

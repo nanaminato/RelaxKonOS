@@ -138,7 +138,7 @@ public static class TextEditorChecks
     private static async Task VerifyCreationAsync(string root, IFileService direct, Action<bool, string> check)
     {
         foreach (var text in new[] { true, false })
-        foreach (var fault in new[] { "reuse", "lost", "lost-reuse", "short", "cancel" })
+        foreach (var fault in new[] { "reuse", "lost", "lost-reuse", "short", "cancel", "missing", "wrong-path", "wrong-size", "wrong-type" })
         {
             var path = Path.Combine(root, $"create-{text}-{fault}.txt");
             var files = DispatchProxy.Create<IFileService, CreationProbe>();
@@ -154,12 +154,13 @@ public static class TextEditorChecks
                     throw new Exception("An unconfirmed creation was reported as a conflict");
                 if (fault != "reuse") throw new Exception($"Unexpected success for {fault}");
             }
-            catch (IOException) when (fault is "lost" or "lost-reuse" or "short") { }
+            catch (IOException) when (fault is "lost" or "lost-reuse" or "short" or "missing" or "wrong-path" or "wrong-size" or "wrong-type") { }
             catch (OperationCanceledException) when (fault == "cancel") { }
             check(fault switch
             {
                 "reuse" or "lost-reuse" => File.ReadAllText(path) == "draft" && File.ReadAllText(probe.Staging!) == "other" && probe.Deletes == 0,
-                "lost" => File.ReadAllText(path) == "draft" && probe.Deletes == 0,
+                "lost" or "missing" or "wrong-path" or "wrong-size" or "wrong-type" =>
+                    File.ReadAllText(path) == "draft" && !File.Exists(probe.Staging) && probe.Deletes == 0,
                 "short" => !File.Exists(path) && !File.Exists(probe.Staging) && probe.Deletes == 1,
                 _ => probe.Staging is null && !File.Exists(path)
             }, $"Exclusive creation text={text} preserves ownership and outcome for {fault}");
@@ -183,6 +184,15 @@ public static class TextEditorChecks
             {
                 if (Fault is "reuse" or "lost-reuse") File.WriteAllText(Staging!, "other");
                 if (Fault is "lost" or "lost-reuse") throw new IOException("Lost move receipt");
+                var receipt = (FileSystemEntryDto)result!;
+                return Fault switch
+                {
+                    "missing" => null,
+                    "wrong-path" => receipt with { Path = receipt.Path + ".other" },
+                    "wrong-size" => receipt with { Size = 0 },
+                    "wrong-type" => receipt with { Type = FileSystemEntryType.Directory },
+                    _ => receipt
+                };
             }
             return result;
         }

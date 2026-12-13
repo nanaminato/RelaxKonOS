@@ -1,5 +1,13 @@
 # 内置应用无状态化实施记录
 
+## E0-84 · 04-T03、04-T08 编辑器新建文件的执行身份和回执
+
+05eaec364 将两种编辑器新建路径中的暂存、追加、移动、探测及清理固定在首次解析出的普通用户上下文。拒绝时不再尝试管理员路径，系统模式 root 不能进入该流程。拒绝暂存创建的否定回执，文本读取、版本写入和追加传递调用方取消。另核对移动返回的目标路径、文件类型和长度，回执异常时不报告成功，不再触碰已释放的暂存名或删除目标。
+
+Windows E0 Server.Tests --text-editor-only、--uploads-only、--user-execution-only 和 E0-83 的 --installed-editor-loopback 通过。系统模式传输替身覆盖 root、各阶段拒绝、主体切换、暂存否定回执和传输中取消。两类新建接口在真实临时文件移动后分别注入回执缺失、路径错配、长度错配和类型错配，均保留已写文件且不报告成功。三个安装包复测用户模式回环覆盖及冲突。
+
+未运行真实 LocalSystem、Linux Helper、磁盘满或强制中断。身份变化及移动结果未知时可能遗留暂存文件，不使用其他身份补删。回执检查不证明同路径同长度的对象身份。
+
 ## E0-83 · 04-T01、04-T02、07-T06 安装包到用户模式文件端点
 
 Windows AMD64、.NET SDK 10.0.400，测试提交 eb8e9d1a5，沿用 E0-81 三个编辑器包。按 [P1-07](RelaxKonOS.StatelessApplications.P1-07.md#33-示例命令)运行 --installed-editor-loopback，退出 0。Server.Tests Debug 程序集 SHA-256 为 `77DC2967E0CD144591ADA1C505B4A3385B8A56006BA74E057682845DB79532F3`，WindowPreviews Release 测试宿主为 `880BAF6E5838360DEF6BDF941AFC5594E8FF1F940342CD4694E2C136729AAE9C`。
