@@ -185,6 +185,36 @@ class ApplicationCatalogTest {
     }
 
     @OptIn(ExperimentalTestApi::class)
+    @Test fun multiTermSearchRanksTitlesAndWaitsForExplicitActivation() {
+        lateinit var inputMode: InputModeManager
+        val opened = mutableListOf<String>()
+        rule.setContent {
+            inputMode = LocalInputModeManager.current
+            RelaxKonOSTheme(ColorMode.Light, false) {
+                ApplicationCatalog(listOf(
+                    CatalogApplication("storage", "Storage", "Files remote", DesktopIcons.navFiles) { opened.add("storage") },
+                    CatalogApplication("files", "Remote Files", "服务器", DesktopIcons.navFiles) { opened.add("files") },
+                    CatalogApplication("local", "Local Files", "", DesktopIcons.navFiles) { error("Partial match") },
+                ))
+            }
+        }
+        val field = rule.onNode(hasSetTextAction())
+        field.performTextInput("Files　 REMOTE")
+        rule.onNodeWithText("Local Files").assertDoesNotExist()
+        rule.onNodeWithText("Storage").assertExists()
+        rule.runOnIdle { inputMode.requestInputMode(InputMode.Keyboard) }
+        field.performImeAction()
+        val first = rule.onNodeWithText("Remote Files")
+        first.assertIsFocused().performKeyInput { withKeyDown(Key.CtrlLeft) { pressKey(Key.F) } }
+        field.performTextReplacement("服务器   files")
+        rule.onNodeWithText("Storage").assertDoesNotExist()
+        field.performImeAction()
+        rule.runOnIdle { org.junit.Assert.assertTrue(opened.isEmpty()) }
+        first.assertIsFocused().performClick()
+        rule.runOnIdle { assertEquals(listOf("files"), opened) }
+    }
+
+    @OptIn(ExperimentalTestApi::class)
     @Test fun searchPrioritizesTitlesAndDoesNotLaunchOnSubmit() {
         var opened = 0
         lateinit var inputMode: InputModeManager
@@ -336,7 +366,7 @@ class ApplicationCatalogTest {
         rule.runOnIdle { inputMode.requestInputMode(InputMode.Keyboard) }
         field.performKeyInput { pressKey(Key.DirectionDown) }
         val first = rule.onNodeWithText("Tool 1")
-        val last = rule.onNodeWithText("Tool 19")
+        val last = rule.onNodeWithText("Tool 31")
         first.assertIsFocused().performKeyInput { pressKey(Key.MoveEnd) }
         last.assertIsFocused().assertIsDisplayed().performKeyInput { pressKey(Key.MoveHome) }
         first.assertIsFocused().assertIsDisplayed()

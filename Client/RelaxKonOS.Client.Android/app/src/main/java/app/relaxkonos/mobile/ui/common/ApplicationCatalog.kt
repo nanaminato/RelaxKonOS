@@ -46,6 +46,8 @@ internal data class CatalogApplication(
     @param:DrawableRes val icon: Int, val open: () -> Unit,
 )
 
+private val UnicodeSpaces = Regex("""[\s\p{Z}]+""")
+
 /** Search is local; capability-filtered applications are the only entries supplied by the caller. */
 @Composable
 internal fun ApplicationCatalog(applications: List<CatalogApplication>, modifier: Modifier = Modifier) {
@@ -54,13 +56,15 @@ internal fun ApplicationCatalog(applications: List<CatalogApplication>, modifier
     val keyboard = LocalSoftwareKeyboardController.current
     val field = remember { FocusRequester() }
     val results = remember { FocusRequester() }
-    val term = query.trim()
-    val matches = if (term.isEmpty()) applications else applications.mapNotNull { app ->
+    val terms = remember(query) { query.split(UnicodeSpaces).filter(String::isNotEmpty) }
+    val term = terms.joinToString(" ")
+    val matches = if (terms.isEmpty()) applications else applications.mapNotNull { app ->
         val rank = when {
             app.title.equals(term, ignoreCase = true) -> 0
             app.title.startsWith(term, ignoreCase = true) -> 1
             app.title.contains(term, ignoreCase = true) -> 2
-            app.description.contains(term, ignoreCase = true) -> 3
+            terms.all { app.title.contains(it, ignoreCase = true) } -> 3
+            terms.all { app.title.contains(it, ignoreCase = true) || app.description.contains(it, ignoreCase = true) } -> 4
             else -> return@mapNotNull null
         }
         rank to app
