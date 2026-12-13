@@ -1,5 +1,9 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.VisualTree;
+using Avalonia.Automation;
 using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
 using Avalonia.Layout;
@@ -15,19 +19,20 @@ public sealed class ProcessGuardianViews(Func<string, string> localize)
     {
         var root = new DockPanel { Classes = { "builtin-app" }, Margin = new Avalonia.Thickness(18), LastChildFill = true, DataContext = vm };
         var toolbar = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), Margin = new Avalonia.Thickness(0, 0, 0, 10) };
-        toolbar.Children.Add(new Button { Content = localize("guardian.create.open"), Command = vm.OpenCreateWorkloadCommand, Classes = { "primary" } });
-        var refresh = new Button { Content = localize("common.refresh"), Command = vm.RefreshCommand, MinWidth = 38 };
+        var create = new Button { Command = vm.OpenCreateWorkloadCommand, Classes = { "primary" } };
+        toolbar.Children.Add(create);
+        var refresh = new Button { Command = vm.RefreshCommand, MinWidth = 38 };
         Grid.SetColumn(refresh, 2); toolbar.Children.Add(refresh);
         DockPanel.SetDock(toolbar, Dock.Top); root.Children.Add(toolbar);
-
-        var notice = new Border
+        void Translate()
         {
-            Classes = { "app-panel" },
-            Padding = new Avalonia.Thickness(14, 10),
-            Margin = new Avalonia.Thickness(0, 0, 0, 12),
-            Child = new TextBlock { Text = localize("guardian.info"), TextWrapping = TextWrapping.Wrap }
-        };
-        DockPanel.SetDock(notice, Dock.Top); root.Children.Add(notice);
+            create.Content = localize("guardian.create.open");
+            refresh.Content = localize("common.refresh");
+            ToolTip.SetTip(create, localize("guardian.info"));
+            AutomationProperties.SetHelpText(create, localize("guardian.info"));
+        }
+        Translate();
+        vm.PropertyChanged += (_, e) => { if (string.IsNullOrEmpty(e.PropertyName)) Translate(); };
 
         var status = new TextBlock { Margin = new Avalonia.Thickness(0, 0, 0, 10), TextWrapping = TextWrapping.Wrap, [!TextBlock.ForegroundProperty] = new DynamicResourceExtension("TextSecondaryBrush") };
         status.Bind(TextBlock.TextProperty, new Avalonia.Data.Binding(nameof(vm.StatusText)));
@@ -56,45 +61,118 @@ public sealed class ProcessGuardianViews(Func<string, string> localize)
         // Avalonia DataGrid owns its item source property; binding the base ItemsControl
         // property leaves the grid visually empty even though Workloads is populated.
         table.ItemsSource = vm.Workloads;
-        table.Columns.Add(TextColumn("guardian.table.name", nameof(GuardianWorkloadDto.Name), 140));
-        table.Columns.Add(TextColumn("guardian.table.command", nameof(GuardianWorkloadDto.ExecutablePath), 220));
-        table.Columns.Add(TextColumn("guardian.table.working_directory", nameof(GuardianWorkloadDto.WorkingDirectory), 180));
-        table.Columns.Add(TextColumn("guardian.table.run_as", nameof(GuardianWorkloadDto.RunAs), 140));
-        table.Columns.Add(TextColumn("guardian.table.pid", nameof(GuardianWorkloadDto.ProcessId), 80));
-        table.Columns.Add(TextColumn("guardian.table.restarts", nameof(GuardianWorkloadDto.RestartCount), 80));
-        table.Columns.Add(TextColumn("guardian.table.state", nameof(GuardianWorkloadDto.ActualState), 100));
-        table.Columns.Add(new DataGridTemplateColumn
+        var headers = new List<(DataGridColumn Column, string Key)>();
+        void Add(DataGridColumn column, string key)
         {
-            Header = localize("guardian.table.actions"),
-            Width = new DataGridLength(1, DataGridLengthUnitType.Auto),
-            CellTemplate = new FuncDataTemplate<GuardianWorkloadDto>((_, _) => CreateActionButtons(vm))
-        });
+            headers.Add((column, key));
+            table.Columns.Add(column);
+        }
+        void TextColumn(string key, string property, int width) => Add(new DataGridTextColumn
+        {
+            Binding = new Avalonia.Data.Binding(property),
+            Width = new DataGridLength(width)
+        }, key);
+
+        TextColumn("guardian.table.name", nameof(GuardianWorkloadDto.Name), 140);
+        Add(new DataGridTemplateColumn
+        {
+            Width = DataGridLength.Auto,
+            CellTemplate = new FuncDataTemplate<GuardianWorkloadDto>((_, _) => CreateActions(vm))
+        }, "guardian.table.actions");
+        void TranslateState(TextBlock text)
+        {
+            if (text.DataContext is not GuardianWorkloadDto row) return;
+            text.Text = row.ActualState switch
+            {
+                "Starting" or "Running" or "Stopping" or "Stopped" or "Failed" or "Degraded" or "Backoff" or "CrashLoop"
+                    => localize("guardian.state." + row.ActualState),
+                _ => row.ActualState
+            };
+        }
+        Add(new DataGridTemplateColumn
+        {
+            Width = new DataGridLength(120),
+            SortMemberPath = nameof(GuardianWorkloadDto.ActualState),
+            CellTemplate = new FuncDataTemplate<GuardianWorkloadDto>((_, _) =>
+            {
+                var text = new TextBlock { Name = "WorkloadState", VerticalAlignment = VerticalAlignment.Center,
+                    Margin = new Thickness(8, 0), TextTrimming = TextTrimming.CharacterEllipsis };
+                text.DataContextChanged += (_, _) => TranslateState(text);
+                return text;
+            })
+        }, "guardian.table.state");
+        TextColumn("guardian.table.pid", nameof(GuardianWorkloadDto.ProcessId), 80);
+        TextColumn("guardian.table.restarts", nameof(GuardianWorkloadDto.RestartCount), 80);
+        TextColumn("guardian.table.command", nameof(GuardianWorkloadDto.ExecutablePath), 220);
+        TextColumn("guardian.table.working_directory", nameof(GuardianWorkloadDto.WorkingDirectory), 180);
+        TextColumn("guardian.table.run_as", nameof(GuardianWorkloadDto.RunAs), 140);
+        void Translate()
+        {
+            foreach (var (column, key) in headers) column.Header = localize(key);
+            foreach (var state in table.GetVisualDescendants().OfType<TextBlock>().Where(t => t.Name == "WorkloadState"))
+                TranslateState(state);
+            foreach (var button in table.GetVisualDescendants().OfType<Button>().Where(b => b.Name == "WorkloadActions"))
+                LabelActions(button);
+        }
+        Translate();
+        vm.PropertyChanged += (_, e) => { if (string.IsNullOrEmpty(e.PropertyName)) Translate(); };
+        table.AddHandler(InputElement.KeyDownEvent, (_, e) =>
+        {
+            if (e.Key != Key.F10 || e.KeyModifiers != KeyModifiers.Shift) return;
+            var buttons = table.GetVisualDescendants().OfType<Button>().Where(b => b.Name == "WorkloadActions");
+            var button = buttons.FirstOrDefault(b => b.IsFocused) ??
+                buttons.FirstOrDefault(b => ReferenceEquals(b.DataContext, table.SelectedItem));
+            if (button is null) return;
+            button.BringIntoView();
+            button.Focus(NavigationMethod.Directional);
+            button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            e.Handled = true;
+        }, RoutingStrategies.Tunnel);
         return table;
     }
 
-    private DataGridTextColumn TextColumn(string headerKey, string property, double width) => new()
+    private void LabelActions(Button button)
     {
-        Header = localize(headerKey),
-        Binding = new Avalonia.Data.Binding(property),
-        Width = new DataGridLength(width, DataGridLengthUnitType.Pixel)
-    };
-
-    private Control CreateActionButtons(ProcessGuardianViewModel vm)
-    {
-        var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Margin = new Avalonia.Thickness(4, 2) };
-        actions.Children.Add(ActionButton("guardian.action.edit", vm.EditWorkloadCommand));
-        actions.Children.Add(ActionButton("guardian.logs.show", vm.OpenLogsCommand));
-        actions.Children.Add(ActionButton("guardian.action.start", vm.StartWorkloadCommand));
-        actions.Children.Add(ActionButton("guardian.action.stop", vm.StopWorkloadCommand));
-        actions.Children.Add(ActionButton("guardian.action.restart", vm.RestartWorkloadCommand));
-        actions.Children.Add(ActionButton("guardian.action.delete", vm.DeleteWorkloadCommand));
-        return actions;
+        var label = localize("guardian.table.actions");
+        ToolTip.SetTip(button, label);
+        AutomationProperties.SetName(button, button.DataContext is GuardianWorkloadDto row ? $"{label} · {row.Name}" : label);
     }
 
-    private Button ActionButton(string textKey, System.Windows.Input.ICommand command)
+    private Button CreateActions(ProcessGuardianViewModel vm)
     {
-        var button = new Button { Content = localize(textKey), Command = command, Padding = new Avalonia.Thickness(4, 2) };
-        button.Bind(Button.CommandParameterProperty, new Avalonia.Data.Binding());
+        var button = new Button { Name = "WorkloadActions", Content = "…", MinWidth = 38 };
+        var menu = new ContextMenu { Placement = PlacementMode.Bottom };
+        button.ContextMenu = menu;
+        button.DataContextChanged += (_, _) =>
+        {
+            if (menu.IsOpen) menu.Close();
+            LabelActions(button);
+        };
+        button.DetachedFromVisualTree += (_, _) => { if (menu.IsOpen) menu.Close(); };
+        void Populate()
+        {
+            if (button.DataContext is not GuardianWorkloadDto row) return;
+            MenuItem Action(string key, System.Windows.Input.ICommand command) =>
+                new() { Header = localize(key), Command = command, CommandParameter = row };
+            menu.ItemsSource = new object[]
+            {
+                Action("guardian.logs.show", vm.OpenLogsCommand),
+                Action("guardian.action.edit", vm.EditWorkloadCommand),
+                new Separator(),
+                Action("guardian.action.start", vm.StartWorkloadCommand),
+                Action("guardian.action.stop", vm.StopWorkloadCommand),
+                Action("guardian.action.restart", vm.RestartWorkloadCommand),
+                new Separator(),
+                Action("guardian.action.delete", vm.DeleteWorkloadCommand)
+            };
+        }
+        menu.Opening += (_, _) => Populate();
+        button.Click += (_, _) =>
+        {
+            Populate();
+            menu.Open(button);
+            menu.Items.OfType<MenuItem>().FirstOrDefault()?.Focus(NavigationMethod.Tab);
+        };
         return button;
     }
 

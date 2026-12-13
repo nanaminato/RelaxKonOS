@@ -1,6 +1,11 @@
 using RelaxKonOS.Client.Services.ServerCenter;
 using RelaxKonOS.Client.Apps.Explorer;
+using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Input;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
 using Avalonia.LogicalTree;
 using RelaxKonOS.App.ProcessGuardian;
 using System.Runtime.CompilerServices;
@@ -14,7 +19,7 @@ using RelaxKonOS.Protocol.ProcessGuardian;
 
 internal static class GuardianCapabilityChecks
 {
-    public static void VerifyViews()
+    public static void VerifyViews(ISystemLanguage language, ShellSettings settings)
     {
         var guardian = DispatchProxy.Create<IServerGuardian, GuardianCapabilityClient>();
         var views = new ProcessGuardianViews(key => key);
@@ -57,6 +62,53 @@ internal static class GuardianCapabilityChecks
             || !readOnly.OpenLogsCommand.CanExecute(null))
             throw new InvalidOperationException("Guardian did not disable management commands for a read-only grant.");
 
+        var previousLanguage = settings.Language;
+        settings.Language = "en-US";
+        string Label(string key) => ProcessGuardianLocalization.Resolve(language, key);
+        var rows = new ProcessGuardianViewModel(guardian, () => "fixture", () => true, Label, _ => null, () => false);
+        var list = new ProcessGuardianViews(Label).CreateWorkspace(rows);
+        var grid = list.GetLogicalDescendants().OfType<DataGrid>().Single();
+        var chosen = new GuardianWorkloadDto("second", "Worker", "Running", "Running", 42, 0);
+        rows.Workloads.Add(chosen with { Id = "first", Name = "Other", ActualState = "Future" });
+        rows.Workloads.Add(chosen);
+        var host = new Window { Width = 360, Height = 320, Content = list };
+        host.Show();
+        try
+        {
+            Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+            grid.SelectedItem = rows.Workloads[0];
+            grid.Focus();
+            settings.Language = "zh-CN";
+            rows.OnLanguageChanged(null, new SystemLanguageChangedEventArgs("en-US", "zh-CN"));
+            Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+            var target = grid.GetVisualDescendants().OfType<Button>().Single(b =>
+                b.Name == "WorkloadActions" && ReferenceEquals(b.DataContext, chosen));
+            if (!Equals(grid.Columns[1].Header, "操作") ||
+                target.TranslatePoint(default, host) is not { } point || point.X + target.Bounds.Width > 360 ||
+                point.Y + target.Bounds.Height > 320 || !target.Focus())
+                throw new InvalidOperationException("Narrow Guardian action was clipped or not translated.");
+            var states = grid.GetVisualDescendants().OfType<TextBlock>().Where(t => t.Name == "WorkloadState").Select(t => t.Text).ToArray();
+            if (!states.Contains("运行中") || !states.Contains("Future"))
+                throw new InvalidOperationException("Guardian state translation or unknown state fallback failed.");
+            var directory = Directory.CreateDirectory(Path.Combine(System.AppContext.BaseDirectory, "preview-qa"));
+            using var frame = host.CaptureRenderedFrame() ?? throw new InvalidOperationException("Missing Guardian frame.");
+            frame.Save(Path.Combine(directory.FullName, "guardian-compact.png"), new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
+            host.KeyPress(Key.F10, RawInputModifiers.Shift, PhysicalKey.F10, null);
+            host.KeyRelease(Key.F10, RawInputModifiers.Shift, PhysicalKey.F10, null);
+            Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+            var options = target.ContextMenu!.Items.OfType<MenuItem>().ToArray();
+            if (!target.ContextMenu.IsOpen || options.Length != 6 || !options[0].IsFocused ||
+                !Equals(options[0].Header, "查看日志") ||
+                options.Any(option => !ReferenceEquals(option.CommandParameter, chosen)) ||
+                options.Skip(1).Any(option => option.IsEffectivelyEnabled))
+                throw new InvalidOperationException("Guardian keyboard menu lost the target, language, or access checks.");
+            host.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+            host.KeyRelease(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+            Dispatcher.UIThread.RunJobs();
+            if (!target.IsFocused || target.ContextMenu.IsOpen)
+                throw new InvalidOperationException("Escape did not return to the workload.");
+        }
+        finally { host.Close(); settings.Language = previousLanguage; }
         Console.WriteLine("Guardian application workspace and editor checks passed.");
     }
 
