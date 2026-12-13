@@ -3,6 +3,7 @@ using RelaxKonOS.AppSDK;
 using RelaxKonOS.Core.Applications;
 using RelaxKonOS.Core.Primitives;
 using RelaxKonOS.Protocol.Common;
+using RelaxKonOS.Protocol.Databases;
 using RelaxKonOS.Protocol.Installations;
 
 namespace RelaxKonOS.App.Databases;
@@ -116,7 +117,22 @@ public sealed class DatabasePackageApp : IExternalRemoteApplication
             InstallationServiceId.PostgreSqlMaintenance,false,model.RefreshAsync,
             () => AuthorizeInstallationAsync(InstallationServiceId.PostgreSqlMaintenance),"maintenance-installation");
         model.MaintenanceManager=new PostgreSqlMaintenanceViewModel(context.PostgreSql,maintenanceTask)
-        {CanManage=model.CanManage,ConfirmAsync=command=>Confirm(command?.Action==RelaxKonOS.Protocol.Databases.PostgreSqlMaintenanceAction.DeleteInstance?"database.delete_instance_confirm":command?.Action==RelaxKonOS.Protocol.Databases.PostgreSqlMaintenanceAction.MigrateMajor?"database.migration_confirm":command?.Action==RelaxKonOS.Protocol.Databases.PostgreSqlMaintenanceAction.DeleteBackup?"database.backup_delete_confirm":"database.maintenance_confirm",command is null?Text("database.recover"):Text("database.maintenance_action."+command.Action)+" · "+(command.Target?.Version??command.BackupId?.ToString()??command.InstanceId.ToString())),
+        {
+            CanManage = model.CanManage,
+            ConfirmAsync = command => command?.Action switch
+            {
+                null => Confirm("database.maintenance_confirm", Text("database.recover")),
+                PostgreSqlMaintenanceAction.DeleteInstance =>
+                    Confirm("database.delete_instance_confirm", command.InstanceId == Guid.Empty ? null : command.InstanceId.ToString()),
+                PostgreSqlMaintenanceAction.MigrateMajor =>
+                    Confirm("database.migration_confirm", command.InstanceId == Guid.Empty || string.IsNullOrWhiteSpace(command.Target?.Version)
+                        ? null : $"{command.InstanceId} → {command.Target.Version}"),
+                PostgreSqlMaintenanceAction.DeleteBackup =>
+                    Confirm("database.backup_delete_confirm", command.InstanceId == Guid.Empty || command.BackupId is not { } backup || backup == Guid.Empty
+                        ? null : $"{command.InstanceId} · {backup}"),
+                _ => Confirm("database.maintenance_confirm", Text("database.maintenance_action." + command.Action)
+                    + " · " + (command.Target?.Version ?? command.BackupId?.ToString() ?? command.InstanceId.ToString()))
+            },
             OtherBusy=()=>model.Busy||model.CanResume||model.Installation.IsActive||model.AdminRecoveryInstallation.IsActive||model.CanResumeAdminRecovery||model.RemoteManager.Busy||model.RemoteManager.HasPending||remoteTask.IsActive||model.AccountManager.Busy||model.AccountManager.HasPendingRequest||accountsTask.IsActive};
         maintenanceTask.PropertyChanged+=(_,_)=>{model.MaintenanceManager.Notify();model.NotifyState();model.AccountManager.Notify();model.RemoteManager.Notify();};
         model.MaintenanceManager.PropertyChanged+=(_,_)=>{model.NotifyState();model.AccountManager.Notify();model.RemoteManager.Notify();};

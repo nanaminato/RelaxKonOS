@@ -14,6 +14,8 @@ using RelaxKonOS.Client.Services.Installation;
 using RelaxKonOS.Protocol.Common;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
@@ -23,10 +25,97 @@ using RelaxKonOS.Protocol.Installations;
 
 internal static class DatabaseWorkspaceChecks
 {
+    private static void CheckConfirmationLayout(ShellSettings settings, LocalizationService language)
+    {
+        var appearance = settings.Appearance;
+        var original = settings.Language;
+        var output = Directory.CreateDirectory(Path.Combine(System.AppContext.BaseDirectory, "preview-qa"));
+        const string instance = "a922cb03-b9b7-4cb5-85cf-07e4c14825de";
+        var host = new Window { Width = 320, Height = 210 };
+        host.Show();
+        try
+        {
+            foreach (var mode in new[] { RelaxKonOS.Protocol.Desktop.ThemeKind.Light, RelaxKonOS.Protocol.Desktop.ThemeKind.Dark })
+            foreach (var culture in new[] { "zh-CN", "en-US", "ja-JP" })
+            {
+                settings.Appearance = appearance with { Mode = mode };
+                settings.Language = culture;
+                foreach (var (key, detail, label) in new[]
+                {
+                    ("database.delete_instance_confirm", instance, "database.dialog_delete"),
+                    ("database.migration_confirm", instance + " → 18", "database.dialog_migrate"),
+                    ("database.accounts_confirm", new string('x', 360), "database.dialog_confirm")
+                })
+                {
+                    var results = new List<bool>();
+                    var view = new DatabaseConfirmDialog(language, key, detail, results.Add);
+                    host.Content = view;
+                    Dispatcher.UIThread.RunJobs();
+                    host.UpdateLayout();
+                    var cancel = view.FindControl<Button>("CancelButton")!;
+                    var confirm = view.FindControl<Button>("ConfirmButton")!;
+                    var scroll = view.FindControl<ScrollViewer>("MessageScroll")!;
+                    var message = view.FindControl<TextBlock>("Message")!.Text!;
+                    if (!cancel.IsFocused || !message.Contains(detail) || message.Contains("{0}") ||
+                        !Equals(confirm.Content, DatabaseLocalization.Resolve(language, label, "missing")) ||
+                        scroll.Extent.Width > scroll.Viewport.Width + 1)
+                        throw new Exception($"Invalid confirmation for {key}, {culture}: {message}");
+                    foreach (var button in new[] { cancel, confirm })
+                    {
+                        var corner = button.TranslatePoint(new Point(button.Bounds.Width, button.Bounds.Height), host)!.Value;
+                        if (corner.X > host.Width || corner.Y > host.Height || button.Bounds.Width < 80)
+                            throw new Exception("Confirmation action outside compact window.");
+                    }
+                    if (key == "database.accounts_confirm")
+                    {
+                        void Navigate(Key key, PhysicalKey physical)
+                        {
+                            host.KeyPress(key, RawInputModifiers.None, physical, null);
+                            host.KeyRelease(key, RawInputModifiers.None, physical, null);
+                            Dispatcher.UIThread.RunJobs();
+                        }
+                        Navigate(Key.PageDown, PhysicalKey.PageDown);
+                        if (scroll.Offset.Y <= 0 || !cancel.IsFocused) throw new Exception("Page Down lost focus or did not scroll.");
+                        Navigate(Key.End, PhysicalKey.End);
+                        if (scroll.Offset.Y + scroll.Viewport.Height < scroll.Extent.Height - 1)
+                            throw new Exception("End must reveal the final line.");
+                        Navigate(Key.Home, PhysicalKey.Home);
+                        if (scroll.Offset.Y != 0 || results.Count != 0) throw new Exception("Navigation submitted the dialog.");
+                    }
+                    if (key == "database.migration_confirm")
+                    {
+                        using var frame = host.CaptureRenderedFrame() ?? throw new Exception("Missing confirmation preview.");
+                        frame.Save(Path.Combine(output.FullName, $"database-confirm-{culture}-{mode}.png"));
+                    }
+                    if (key == "database.delete_instance_confirm")
+                    {
+                        host.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+                        host.KeyRelease(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+                    }
+                    confirm.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    confirm.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    if (results.Count != 1 || results[0] != (key != "database.delete_instance_confirm"))
+                        throw new Exception("Incorrect or repeated confirmation result.");
+                }
+                var missing = new DatabaseConfirmDialog(language, "database.delete_instance_confirm", null,
+                    _ => throw new Exception("Missing target was accepted."));
+                missing.FindControl<Button>("ConfirmButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Console.WriteLine($"PASS Database confirmation layout, target and cancellation {culture} {mode}");
+            }
+        }
+        finally
+        {
+            host.Close();
+            settings.Appearance = appearance;
+            settings.Language = original;
+        }
+    }
+
     public static void Run(ShellSettings settings, LocalizationService localization)
     {
         void Check(bool ok,string label) { if(!ok)throw new Exception(label);Console.WriteLine("PASS Database "+label); }
         settings.Language = "en-US";
+        CheckConfirmationLayout(settings, localization);
         int? port = null;
         bool? confirmed = null;
         var initialize = new DatabaseInitializeDialog(localization, value => port = value);
