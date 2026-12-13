@@ -12,6 +12,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelStore
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.platform.app.InstrumentationRegistry
@@ -183,6 +185,34 @@ class ProcessFeedbackFlowTest {
     }
     private fun confirmationSummary() = InstrumentationRegistry.getInstrumentation().targetContext.getString(
         R.string.manage_processes_kill_instance_message, process.name, process.pid, process.startTime)
+    @OptIn(ExperimentalTestApi::class)
+    @Test fun keyboardSearchOpensRefocusesAndClearsFromTheToolbar() {
+        failFirstRead = false
+        show(wide = true)
+        rule.runOnIdle { model.startProcessObserving() }
+        rule.waitUntil(5_000) { model.processItems.isNotEmpty() }
+        val refresh = rule.onNodeWithContentDescription(text(R.string.common_refresh))
+        val field = rule.onNode(hasSetTextAction())
+        fun find() {
+            refresh.performSemanticsAction(SemanticsActions.RequestFocus)
+            refresh.assertIsFocused().performKeyInput { withKeyDown(Key.CtrlLeft) { pressKey(Key.F) } }
+            field.assertIsFocused()
+        }
+        find()
+        field.performTextInput("app")
+        find()
+        field.performKeyInput { pressKey(Key.Escape) }
+        rule.runOnIdle { assertEquals("", model.processFilter); assertEquals(1, reads) }
+        field.performTextInput("worker")
+        field.performImeAction()
+        rule.waitUntil(5_000) { reads == 2 && !model.processesLoading }
+        refresh.performSemanticsAction(SemanticsActions.RequestFocus)
+        refresh.performKeyInput { pressKey(Key.Escape) }
+        rule.waitUntil(5_000) { reads == 3 && !model.processesLoading }
+        field.assertIsFocused()
+        rule.runOnIdle { assertEquals(listOf(null, "worker", null), queries) }
+    }
+
     @Test fun closingSearchDropsDraftAndOnlyReloadsAppliedFilters() {
         failFirstRead = false
         show(compact = true)

@@ -16,6 +16,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import app.relaxkonos.mobile.ui.common.searchClearIcon
+import app.relaxkonos.mobile.ui.common.searchShortcuts
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -135,12 +136,25 @@ internal fun ProcessesContent(
         if (viewModel.appliedFilter != null) viewModel.searchProcesses()
     }
     val keyboard = LocalSoftwareKeyboardController.current
+    val searchText = viewModel.processFilter.ifEmpty { viewModel.appliedFilter.orEmpty() }
+    fun clearSearch() {
+        resetSearch()
+        searchFocus.requestFocus()
+        keyboard?.show()
+    }
+    val shortcuts = if (active && viewModel.processesAvailable && !viewModel.processesLoading) {
+        Modifier.searchShortcuts(
+            query = if (showSearch) searchText else "",
+            focus = { if (showSearch) searchFocus.requestFocus() else showSearch = true },
+            clear = ::clearSearch,
+        )
+    } else Modifier
 
     // The list is the page: every row of chrome above it costs a process entry on a phone, so the
     // search field is expanded only on request (or while a filter is applied), and the sorting bar,
     // the sample time and the execution mode share compact rows.
     Column(
-        modifier = modifier.fillMaxSize().padding(horizontal = Spacing.lg, vertical = Spacing.md),
+        modifier = modifier.then(shortcuts).fillMaxSize().padding(horizontal = Spacing.lg, vertical = Spacing.md),
         verticalArrangement = Arrangement.spacedBy(Spacing.sm),
     ) {
         ScreenHeader(
@@ -175,13 +189,10 @@ internal fun ProcessesContent(
                         if (!viewModel.processesLoading) { keyboard?.hide(); viewModel.searchProcesses() }
                     }),
                     trailingIcon = searchClearIcon(
-                        viewModel.processFilter.ifEmpty { viewModel.appliedFilter.orEmpty() },
+                        searchText,
                         enabled = !viewModel.processesLoading,
-                    ) {
-                        resetSearch()
-                        searchFocus.requestFocus()
-                        keyboard?.show()
-                    },
+                        onClear = ::clearSearch,
+                    ),
                     label = { Text(stringResource(R.string.manage_processes_filter)) },
                     leadingIcon = { DesktopIcon(icon = DesktopIcons.search, size = 20.dp) },
                     shape = MaterialTheme.shapes.medium,
