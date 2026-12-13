@@ -200,6 +200,16 @@ internal static class HelpCenterChecks
             Check(search.IsFocused && search.Text == " Docker   UNINSTALL ", "F6 restores compact search without clearing the filter");
             Press(Key.F6, PhysicalKey.F6);
             Check(scroll.IsFocused && scroll.Offset == bottom, "F6 resumes compact reading at the same position");
+            var back = view.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "GuideBack");
+            var forward = view.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "GuideForward");
+            Check(back.IsEnabled && !forward.IsEnabled, "New guide can go back only.");
+            host.KeyPress(Key.Left, RawInputModifiers.Alt, PhysicalKey.ArrowLeft, null);
+            host.KeyRelease(Key.Left, RawInputModifiers.Alt, PhysicalKey.ArrowLeft, null);
+            Dispatcher.UIThread.RunJobs();
+            Check(scroll.Offset == saved && scroll.IsFocused && forward.IsEnabled, "Back restores the previous guide and offset.");
+            forward.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            Dispatcher.UIThread.RunJobs();
+            Check(scroll.Offset == bottom && scroll.IsFocused && !forward.IsEnabled, "Forward restores the final line.");
             Press(Key.Home, PhysicalKey.Home);
             Check(scroll.Offset.Y == 0, "Home returns to the beginning");
             scroll.Offset = new Vector(0, 80);
@@ -291,10 +301,20 @@ internal static class HelpCenterChecks
             Dispatcher.UIThread.RunJobs();
             Check(string.IsNullOrEmpty(search.Text) && tree.SelectedItem is HelpTreeNode { Document.Route: "docker/install" },
                 "external navigation clears conflicting filter");
+            back.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            Dispatcher.UIThread.RunJobs();
+            Check(model.CurrentDocument?.Route == "docker/uninstall" && forward.IsEnabled, "Back follows deep links.");
+            model.Open(model.CurrentDocument!);
+            Check(forward.IsEnabled, "Reopening the same guide preserves forward navigation.");
+            model.Navigate(new Uri("help://guide/docker/install"));
+            Dispatcher.UIThread.RunJobs();
+            Check(!forward.IsEnabled && back.IsEnabled, "Opening a guide after Back replaces the forward branch.");
             model.Navigate(new Uri("help://guide/docker/install?lang=ja-JP"));
             Dispatcher.UIThread.RunJobs();
             Check(tree.SelectedItem is HelpTreeNode { Document.Route: "docker/install" } &&
                 search.PlaceholderText == "ガイドを検索", "deep link selection");
+            Check(!back.IsEnabled && !forward.IsEnabled && Avalonia.Automation.AutomationProperties.GetName(back) == "戻る",
+                "Switching languages resets and translates guide history.");
             Check(model.Search("アンインストール Docker").Single().Document?.Route == "docker/uninstall",
                 "Japanese title terms match in reverse order.");
             model.Navigate(new Uri("help://guide/absent"));

@@ -7,6 +7,8 @@ public sealed class HelpCenterViewModel : INotifyPropertyChanged
     private readonly HelpContentCatalog _catalog;
     private LocalizedHelpContent _content;
     private HelpDocument? _currentDocument;
+    private readonly List<HelpDocument> _history = [];
+    private int _position = -1;
     private string _status = string.Empty;
 
     public HelpCenterViewModel(HelpContentCatalog catalog, string systemLanguage)
@@ -14,6 +16,7 @@ public sealed class HelpCenterViewModel : INotifyPropertyChanged
         _catalog = catalog;
         _content = catalog.ResolveLanguage(systemLanguage);
         _currentDocument = _content.Documents.Values.FirstOrDefault();
+        ResetHistory();
     }
 
     public event PropertyChangedEventHandler? PropertyChanged;
@@ -24,9 +27,9 @@ public sealed class HelpCenterViewModel : INotifyPropertyChanged
     public string Status => _status;
     public HelpLabels Labels => _content.Code switch
     {
-        "zh-CN" => new("帮助中心", "目录", "返回正文", "搜索指南", "清除搜索", "没有匹配的指南", "指南语言", "找不到此指南"),
-        "ja-JP" => new("ヘルプセンター", "目次", "本文に戻る", "ガイドを検索", "検索をクリア", "該当するガイドはありません", "ガイドの言語", "ガイドが見つかりません"),
-        _ => new("Help Center", "Contents", "Back to guide", "Search guides", "Clear search", "No matching guides", "Guide language", "Guide not found"),
+        "zh-CN" => new("帮助中心", "目录", "返回正文", "搜索指南", "清除搜索", "没有匹配的指南", "指南语言", "找不到此指南", "后退", "前进"),
+        "ja-JP" => new("ヘルプセンター", "目次", "本文に戻る", "ガイドを検索", "検索をクリア", "該当するガイドはありません", "ガイドの言語", "ガイドが見つかりません", "戻る", "進む"),
+        _ => new("Help Center", "Contents", "Back to guide", "Search guides", "Clear search", "No matching guides", "Guide language", "Guide not found", "Back", "Forward"),
     };
 
     public IReadOnlyList<HelpTreeNode> Search(string? query)
@@ -53,6 +56,7 @@ public sealed class HelpCenterViewModel : INotifyPropertyChanged
             ? translated
             : _content.Documents.Values.FirstOrDefault();
         _status = string.Empty;
+        ResetHistory();
         Notify(nameof(Labels));
         Notify(nameof(Tree));
         Notify(nameof(SelectedLanguage));
@@ -60,7 +64,37 @@ public sealed class HelpCenterViewModel : INotifyPropertyChanged
         Notify(nameof(Status));
     }
 
+    private void ResetHistory()
+    {
+        _history.Clear();
+        if (_currentDocument is not null) _history.Add(_currentDocument);
+        _position = _history.Count - 1;
+    }
+
+    public bool CanGoBack => _position > 0;
+    public bool CanGoForward => _position + 1 < _history.Count;
+
+    public bool MoveInHistory(bool forward)
+    {
+        if (forward ? !CanGoForward : !CanGoBack) return false;
+        _position += forward ? 1 : -1;
+        Display(_history[_position]);
+        return true;
+    }
+
     public void Open(HelpDocument document)
+    {
+        if (_currentDocument != document)
+        {
+            _history.RemoveRange(_position + 1, _history.Count - _position - 1);
+            _history.Add(document);
+            if (_history.Count > 64) _history.RemoveAt(0);
+            _position = _history.Count - 1;
+        }
+        Display(document);
+    }
+
+    private void Display(HelpDocument document)
     {
         _currentDocument = document;
         _status = string.Empty;
@@ -102,4 +136,4 @@ public sealed class HelpCenterViewModel : INotifyPropertyChanged
 
 
 public sealed record HelpLabels(string Title, string Contents, string Read, string Search, string ClearSearch, string NoMatches,
-    string Language, string Unavailable);
+    string Language, string Unavailable, string Back, string Forward);

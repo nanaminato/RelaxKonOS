@@ -111,11 +111,34 @@ public sealed class HelpCenterView : UserControl
         grid.Children.Add(left);
         Grid.SetColumn(right, 1);
         grid.Children.Add(right);
-        var toggle = new Button { Margin = new Thickness(12, 8, 12, 0) };
-        DockPanel.SetDock(toggle, Dock.Top);
-        Content = new DockPanel { Children = { toggle, grid } };
         var compact = false;
         var browsing = false;
+        static Button NavigationButton(string name, string path) => new()
+        {
+            Name = name, Width = 36, Height = 36, Padding = default,
+            Content = new PathIcon { Width = 16, Height = 16, Data = Geometry.Parse(path) }
+        };
+        var back = NavigationButton("GuideBack", "M 8,1 L 9,2 3.75,7.25 15,7.25 15,8.75 3.75,8.75 9,14 8,15 1,8 Z");
+        var forward = NavigationButton("GuideForward", "M 8,1 L 7,2 12.25,7.25 1,7.25 1,8.75 12.25,8.75 7,14 8,15 15,8 Z");
+        var toggle = new Button();
+        var navigation = new WrapPanel
+        {
+            Margin = new Thickness(12, 8, 12, 0), ItemSpacing = 4, Children = { back, forward, toggle }
+        };
+        DockPanel.SetDock(navigation, Dock.Top);
+        Content = new DockPanel { Children = { navigation, grid } };
+        void UpdateHistory()
+        {
+            back.IsEnabled = viewModel.CanGoBack;
+            forward.IsEnabled = viewModel.CanGoForward;
+        }
+        void Move(bool next)
+        {
+            if (viewModel.MoveInHistory(next)) FocusReader();
+        }
+        back.Click += (_, _) => Move(false);
+        forward.Click += (_, _) => Move(true);
+        UpdateHistory();
         void ShowContents(bool show)
         {
             browsing = show;
@@ -132,6 +155,10 @@ public sealed class HelpCenterView : UserControl
         void Translate()
         {
             var labels = viewModel.Labels;
+            AutomationProperties.SetName(back, labels.Back);
+            AutomationProperties.SetName(forward, labels.Forward);
+            ToolTip.SetTip(back, $"{labels.Back} (Alt+←)");
+            ToolTip.SetTip(forward, $"{labels.Forward} (Alt+→)");
             search.PlaceholderText = labels.Search;
             AutomationProperties.SetName(search, labels.Search);
             AutomationProperties.SetName(clear, labels.ClearSearch);
@@ -165,6 +192,10 @@ public sealed class HelpCenterView : UserControl
                 ShowContents(true);
                 search.Focus();
                 search.SelectAll();
+            }
+            else if (e.KeyModifiers == KeyModifiers.Alt && e.Key is Key.Left or Key.Right && !languagePicker.IsDropDownOpen)
+            {
+                Move(e.Key == Key.Right);
             }
             else if (e.KeyModifiers != KeyModifiers.None || languagePicker.IsDropDownOpen) return;
             else if (e.Key == Key.F6)
@@ -263,6 +294,7 @@ public sealed class HelpCenterView : UserControl
             }
             if (change.PropertyName == nameof(HelpCenterViewModel.CurrentDocument))
             {
+                UpdateHistory();
                 if (compact && browsing)
                 {
                     ShowContents(false);
