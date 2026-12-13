@@ -612,16 +612,33 @@ internal static class SettingsInteractionChecks
     public class EnvironmentFixture : DispatchProxy
     {
         public bool Linux;
+        public bool Current = true;
+        public bool WrongScope;
+        public string NativeValue = "example";
+        public int UnexpectedOperations;
+        public int Previews;
+        public List<SettingsScope> Reads = [];
         protected override object? Invoke(MethodInfo? method, object?[]? args)
         {
             if (method!.Name == "CaptureConnection") return new HostSettingsConnection("demo", Guid.Empty, Guid.Empty);
-            if (method.Name == "IsCurrent") return true;
-            if (method.Name != "ReadAsync") throw new InvalidOperationException(method.Name);
+            if (method.Name == "IsCurrent") return Current;
+            if (method.Name == "PreviewAsync")
+            {
+                Previews++;
+                var request = (EnvironmentPreviewRequest)args![1]!;
+                return Task.FromResult(new SettingsPlan(Guid.NewGuid(), new("demo", request.Scope), request.ExpectedRevision,
+                    DateTimeOffset.UtcNow.AddMinutes(1), [], RelaxKonOS.Protocol.Privileged.HostElevationCapability.HostEnvironmentChange,
+                    "foreign-target", SettingsEffectiveState.NewProcess, "test"));
+            }
+            if (method.Name != "ReadAsync") { UnexpectedOperations++; throw new InvalidOperationException(method.Name); }
             var scope = (SettingsScope)args![1]!;
+            Reads.Add(scope);
+            if (WrongScope && (Linux || scope == SettingsScope.HostUser))
+                scope = Linux ? SettingsScope.HostUser : SettingsScope.HostMachine;
             return Task.FromResult(new HostEnvironmentSnapshot(new("demo", scope), "1", DateTimeOffset.UtcNow,
                 new(SettingsCapabilityState.Available), Linux ? SettingsEffectiveState.NewLogin : SettingsEffectiveState.NewProcess,
                 Linux ? "linux-pam-environment" : "windows", Linux, Linux ? ":" : ";",
-                [new("APP_HOME", "example", null, EnvironmentValueKind.String, scope, false, false, []),
+                [new("APP_HOME", NativeValue, null, EnvironmentValueKind.String, scope, false, false, []),
                  new("LANG", "test", null, EnvironmentValueKind.String, scope, false, false, [])]));
         }
     }
@@ -631,10 +648,32 @@ internal static class SettingsInteractionChecks
         foreach (var linux in new[] { false, true })
         {
             var service = DispatchProxy.Create<IHostEnvironmentService, EnvironmentFixture>();
-            ((EnvironmentFixture)service).Linux = linux;
+            var fixture = (EnvironmentFixture)service;
+            fixture.Linux = linux;
+            var changeRequests = 0;
             using var page = new EnvironmentPageViewModel(settings, service, DispatchProxy.Create<IAuthSession, SettingsWindowSession>())
-            { RequestAuthorizationAsync = (_, _, _) => Task.FromResult(true) };
+            {
+                RequestAuthorizationAsync = (_, _, capability) =>
+                {
+                    if (capability != RelaxKonOS.Protocol.Privileged.HostElevationCapability.HostEnvironmentRead) changeRequests++;
+                    return Task.FromResult(true);
+                }
+            };
             page.InitializeAsync().GetAwaiter().GetResult();
+            fixture.NativeValue = "changed";
+            fixture.Reads.Clear();
+            page.LoadCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+            Check(fixture.Reads.SequenceEqual(linux ? [SettingsScope.HostMachine] : new[] { SettingsScope.HostMachine, SettingsScope.HostUser }) &&
+                (linux ? page.Variables : page.SystemVariables.Concat(page.UserVariables)).Where(v => v.Name == "APP_HOME")
+                    .Count(v => v.RawValue == "changed") == (linux ? 1 : 2), "Refresh must update all native environment stores.");
+            fixture.WrongScope = true;
+            page.LoadCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+            Check(!page.HasLoadedEnvironment && !page.CanEdit && page.Variables.Count + page.UserVariables.Count + page.SystemVariables.Count == 0 &&
+                page.ProblemCode == "settings.environment.identity_mismatch", "A partial or foreign refresh must clear all environment scopes.");
+            fixture.WrongScope = false;
+            page.LoadCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+            Check(page.CanEdit && changeRequests == 0 && fixture.Previews == 0 && fixture.UnexpectedOperations == 0,
+                "Opening and refreshing must not ask for a change or create a plan.");
             var view = new EnvironmentPageView { DataContext = page };
             var window = new Window { Width = 360, Height = 520, Content = view };
             window.Show();
@@ -666,6 +705,26 @@ internal static class SettingsInteractionChecks
             Check(page.Filter.Length == 0 && filter.IsFocused && (linux ? page.Variables.Count : page.UserVariables.Count) == 2,
                 "Escape failed to restore environment rows.");
             window.Close();
+            page.RequestEnvironmentMutationAsync = (_, _) => Task.FromResult<EnvironmentMutation?>(
+                new("APP_HOME", EnvironmentMutationKind.Set, "draft"));
+            if (linux)
+            {
+                page.NewVariableCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+                Check(page.CanApply && !page.CanLoad, "A staged environment draft must prevent reloading.");
+                page.ApplyCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+            }
+            else page.NewSystemVariableCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+            Check(page.ProblemCode == "settings.environment.identity_mismatch" && fixture.Previews == 1 &&
+                fixture.UnexpectedOperations == 0, "A plan for a different authorization target must never reach Apply.");
+            page.RequestEnvironmentMutationAsync = (_, _) =>
+            {
+                fixture.Current = false;
+                return Task.FromResult<EnvironmentMutation?>(new("APP_HOME", EnvironmentMutationKind.Set, "stale"));
+            };
+            if (linux) page.NewVariableCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+            else page.NewSystemVariableCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+            Check(!page.HasLoadedEnvironment && !page.CanApply && fixture.Previews == 1 && fixture.UnexpectedOperations == 0,
+                "An editor returning after disconnection must clear the old session and never stage or preview.");
         }
     }
 
