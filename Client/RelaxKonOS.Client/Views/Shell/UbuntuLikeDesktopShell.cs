@@ -120,7 +120,7 @@ public sealed class UbuntuLikeDesktopShell() : LauncherDesktopShellBase(BuiltInS
         {
 
             Height = 30, Padding = new Thickness(14, 0),
-            Background = Brushes.Transparent, BorderBrush = Brushes.Transparent,
+            BorderThickness = new Thickness(1),
         };
         ThemeResources.Bind(activities, Button.ForegroundProperty, "TaskbarForegroundBrush");
         activities.Bind(ContentControl.ContentProperty, LocExtension.CreateBinding("shell.launcher.activities"));
@@ -264,8 +264,7 @@ public sealed class UbuntuLikeDesktopShell() : LauncherDesktopShellBase(BuiltInS
             Height = 48,
             HorizontalAlignment = HorizontalAlignment.Center,
             Padding = new Thickness(0),
-            Background = Brushes.Transparent,
-            BorderBrush = Brushes.Transparent,
+            BorderThickness = new Thickness(1),
         };
         AttachTaskbarMenu(button, vm, group, vertical: true);
         ToolTip.SetTip(button, group.DisplayName);
@@ -293,8 +292,7 @@ public sealed class UbuntuLikeDesktopShell() : LauncherDesktopShellBase(BuiltInS
             HorizontalContentAlignment = HorizontalAlignment.Center,
             VerticalContentAlignment = VerticalAlignment.Center,
             Padding = new Thickness(0),
-            Background = Brushes.Transparent,
-            BorderBrush = Brushes.Transparent,
+            BorderThickness = new Thickness(1),
         };
         button.Width = 48;
         button.Height = 48;
@@ -313,8 +311,7 @@ public sealed class UbuntuLikeDesktopShell() : LauncherDesktopShellBase(BuiltInS
             Width = 34,
             Height = 30,
             Padding = new Thickness(0),
-            Background = Brushes.Transparent,
-            BorderBrush = Brushes.Transparent,
+            BorderThickness = new Thickness(1),
         };
         BindActionLabel(button, labelKey);
         return button;

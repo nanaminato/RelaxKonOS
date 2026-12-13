@@ -17,6 +17,35 @@ using RelaxKonOS.WindowManager;
 
 internal static class DesktopShellSwitchChecks
 {
+    internal static void CheckBarPointer(Window host, Button button)
+    {
+        var presenter = button.GetVisualDescendants().OfType<Avalonia.Controls.Presenters.ContentPresenter>()
+            .First(part => part.TemplatedParent == button);
+        var point = button.TranslatePoint(new Point(button.Bounds.Width / 2, button.Bounds.Height / 2), host)!.Value;
+        var bounds = button.Bounds;
+        host.MouseMove(point);
+        host.UpdateLayout();
+        if (!ReferenceEquals(presenter.Background, button.FindResource("SurfaceHoverBrush")))
+            throw new Exception($"Launcher button has no hover feedback at {point}: {presenter.Background}.");
+        host.MouseDown(point, MouseButton.Left);
+        host.UpdateLayout();
+        if (!ReferenceEquals(presenter.Background, button.FindResource("SurfacePressedBrush")) || button.Bounds != bounds)
+            throw new Exception($"Launcher press is missing feedback or shifts the layout: {presenter.Background}.");
+        var outside = new Point(host.Bounds.Width / 2, host.Bounds.Height / 2);
+        host.MouseMove(outside);
+        host.MouseUp(outside, MouseButton.Left);
+    }
+
+    internal static void CheckBarFocus(Button button)
+    {
+        var presenter = button.GetVisualDescendants().OfType<Avalonia.Controls.Presenters.ContentPresenter>()
+            .First(part => part.TemplatedParent == button);
+        var ring = button.FindResource("FocusRingBrush");
+        if (!button.IsFocused || ring is null || !ReferenceEquals(presenter.BorderBrush, ring) ||
+            presenter.BorderThickness == default)
+            throw new Exception($"Missing taskbar focus ring on {button.Name ?? button.CommandParameter?.GetType().Name}: {presenter.BorderBrush}.");
+    }
+
     private sealed class LayoutProbe : IWindowLayoutStore
     {
         public string? ReadKey { get; private set; }
@@ -90,13 +119,18 @@ internal static class DesktopShellSwitchChecks
                 Cycle();
                 if (host.FocusManager?.GetFocusedElement() is not Button cycleStart || cycleStart.Command != vm.ToggleStartCommand)
                     throw new Exception($"{next.Descriptor.Id}: F6 did not reach the launcher.");
+                CheckBarFocus(cycleStart);
+                CheckBarPointer(host, cycleStart);
+                cycleStart.Focus(NavigationMethod.Directional);
                 Cycle();
                 if (!TaskButton(originalTasks.First(group => group.IsActive)).IsFocused)
                     throw new Exception($"{next.Descriptor.Id}: F6 did not reach the active application.");
+                CheckBarFocus(TaskButton(originalTasks.First(group => group.IsActive)));
                 Cycle();
                 if (host.FocusManager?.GetFocusedElement() is not Button system || system == cycleStart ||
                     system.CommandParameter is TaskbarGroupViewModel || vm.IsStartOpen)
                     throw new Exception($"{next.Descriptor.Id}: F6 did not reach the system bar.");
+                CheckBarFocus(system);
                 Cycle();
                 if (!backdrop.IsFocused) throw new Exception($"{next.Descriptor.Id}: F6 did not wrap to wallpaper.");
                 Cycle(true);

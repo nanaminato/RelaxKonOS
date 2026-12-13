@@ -285,8 +285,7 @@ public sealed class WindowsLikeDesktopShell() : LauncherDesktopShellBase(BuiltIn
             Command = vm.ToggleTaskbarGroupCommand,
             CommandParameter = group,
             Padding = new Thickness(2),
-            Background = Brushes.Transparent,
-            BorderBrush = Brushes.Transparent,
+            BorderThickness = new Thickness(1),
         };
         ThemeResources.Bind(button, Control.WidthProperty, "TaskbarIconSize");
         ThemeResources.Bind(button, Control.HeightProperty, "TaskbarIconSize");
@@ -304,8 +303,7 @@ public sealed class WindowsLikeDesktopShell() : LauncherDesktopShellBase(BuiltIn
             Content = icon,
             Command = command,
             Padding = new Thickness(0),
-            Background = Brushes.Transparent,
-            BorderBrush = Brushes.Transparent,
+            BorderThickness = new Thickness(1),
             HorizontalContentAlignment = HorizontalAlignment.Center,
             VerticalContentAlignment = VerticalAlignment.Center,
         };

@@ -1146,10 +1146,15 @@ internal static class Windows11DesktopChecks
         cycleDesktop.Focus();
         Move(Key.F6, PhysicalKey.F6);
         Check(cycleStart.IsFocused, "F6 reaches Start directly from the desktop.");
+        DesktopShellSwitchChecks.CheckBarFocus(cycleStart);
+        DesktopShellSwitchChecks.CheckBarPointer(host, cycleStart);
+        cycleStart.Focus(NavigationMethod.Directional);
         Move(Key.F6, PhysicalKey.F6);
         Check(tasks[^1].IsFocused && strip.Offset.X > 0, "F6 reveals the active application group.");
+        DesktopShellSwitchChecks.CheckBarFocus(tasks[^1]);
         Move(Key.F6, PhysicalKey.F6);
         Check(cycleTray.IsFocused && !vm.IsQuickSettingsOpen, "F6 focuses the tray without opening it.");
+        DesktopShellSwitchChecks.CheckBarFocus(cycleTray);
         Move(Key.F6, PhysicalKey.F6);
         Check(cycleDesktop.IsKeyboardFocusWithin, "F6 wraps back to the desktop.");
         Move(Key.F6, PhysicalKey.F6, RawInputModifiers.Shift);

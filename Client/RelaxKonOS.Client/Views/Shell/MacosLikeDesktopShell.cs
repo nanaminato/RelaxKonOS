@@ -358,8 +358,7 @@ public sealed class MacosLikeDesktopShell() : LauncherDesktopShellBase(BuiltInSh
             Command = command,
             CommandParameter = parameter,
             Padding = new Thickness(0),
-            Background = Brushes.Transparent,
-            BorderBrush = Brushes.Transparent,
+            BorderThickness = new Thickness(1),
         };
         button.Width = 48;
         button.Height = 48;
@@ -375,8 +374,7 @@ public sealed class MacosLikeDesktopShell() : LauncherDesktopShellBase(BuiltInSh
             Padding = new Thickness(8, 0),
             FontSize = 14,
             FontWeight = literal is not null ? FontWeight.SemiBold : FontWeight.Normal,
-            Background = Brushes.Transparent,
-            BorderBrush = Brushes.Transparent,
+            BorderThickness = new Thickness(1),
             VerticalAlignment = VerticalAlignment.Center,
             VerticalContentAlignment = VerticalAlignment.Center,
             HorizontalContentAlignment = HorizontalAlignment.Center,
@@ -450,8 +448,7 @@ public sealed class MacosLikeDesktopShell() : LauncherDesktopShellBase(BuiltInSh
             Height = 27,
             Padding = new Thickness(0),
             FontSize = 20,
-            Background = Brushes.Transparent,
-            BorderBrush = Brushes.Transparent,
+            BorderThickness = new Thickness(1),
             VerticalContentAlignment = VerticalAlignment.Center,
             HorizontalContentAlignment = HorizontalAlignment.Center,
         };
