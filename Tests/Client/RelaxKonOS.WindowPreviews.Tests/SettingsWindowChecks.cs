@@ -1018,6 +1018,16 @@ internal static class SettingsWindowChecks
                     search.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = key });
                     Pump();
                 }
+                hostInput.Text = "draft.example";
+                Check(hostInput.Focus(), "Host address remains editable while search is open.");
+                hostInput.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
+                Pump();
+                Check(hostInput.IsFocused && search.Text == "absent" && model.Host == "draft.example",
+                    "Escape in the add form leaves both drafts and focus alone.");
+                hostInput.RaiseEvent(new KeyEventArgs
+                    { RoutedEvent = InputElement.KeyDownEvent, Key = Key.F, KeyModifiers = KeyModifiers.Control });
+                Pump();
+                Check(search.IsFocused && search.SelectedText == "absent", "Ctrl+F resumes the existing search from the add form.");
                 SearchKey(Key.Escape);
                 Check(hostList.IsVisible && model.SelectedHost == original && search.IsFocused,
                     "Escape restores the host list without changing targets.");
@@ -1030,6 +1040,26 @@ internal static class SettingsWindowChecks
                 SearchKey(Key.Down);
                 var result = matches.GetVisualDescendants().OfType<Button>().Single();
                 Check(result.IsFocused && model.SelectedHost == original, "Down previews a host without selecting it.");
+                var extra = ServerHostTargetRules.Create("other.example", 22, "operator", "Other", DateTimeOffset.UnixEpoch);
+                model.Hosts.Add(extra);
+                Pump();
+                Check(result.IsFocused && model.SelectedHost == original, "An unrelated addition preserves the focused match.");
+                var inventory = model.Hosts.ToArray();
+                model.Hosts.Clear();
+                foreach (var host in inventory) model.Hosts.Add(host);
+                model.SelectedHost = original;
+                Pump();
+                Check(result.IsFocused && search.Text == "OFFICE　operator [2001:db8::1]:2222" && matches.Items.Count == 1,
+                    "A clear-and-refill inventory update preserves the active query and unchanged match.");
+                model.Hosts.Remove(alias);
+                Pump();
+                Check(search.IsFocused && matches.Items.Count == 0 && model.SelectedHost == original,
+                    "Removing the focused match returns to search without switching targets.");
+                model.Hosts.Add(alias);
+                model.Hosts.Remove(extra);
+                Pump();
+                SearchKey(Key.Down);
+                result = matches.GetVisualDescendants().OfType<Button>().Single();
                 result.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Up });
                 Pump();
                 Check(search.IsFocused, "Up from the first host returns to search.");
@@ -1044,8 +1074,8 @@ internal static class SettingsWindowChecks
                 Check(model.SelectedHost == original && hostList.IsVisible, "Clicking a match selects that host.");
                 foreach (var host in others) model.Hosts.Remove(host);
                 model.Hosts.Remove(alias);
-                Check(!search.IsEffectivelyVisible, "Small inventories hide host search.");
                 Pump();
+                Check(!search.IsEffectivelyVisible, "Small inventories hide host search.");
                 var remove = model.RemoveHostCommand.ExecuteAsync(null);
                 PumpUntil(() => windows.Windows.Any(item => item.IsModalDialog));
                 windows.Close(windows.Windows.Single(item => item.IsModalDialog));

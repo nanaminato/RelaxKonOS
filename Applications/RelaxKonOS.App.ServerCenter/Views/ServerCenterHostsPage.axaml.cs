@@ -2,6 +2,7 @@ using System.Collections.Specialized;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Avalonia.Data.Converters;
 using RelaxKonOS.Protocol.ServerCenter;
@@ -40,6 +41,7 @@ public partial class ServerCenterHostsPage : UserControl
     {
         if (DataContext is not IServerCenterHostsPresentation model) return;
         var hosts = model.Hosts.ToArray();
+        var hadSearchFocus = SearchRow.IsKeyboardFocusWithin || MatchScroll.IsKeyboardFocusWithin;
         SearchRow.IsVisible = hosts.Length >= 5;
         if (!SearchRow.IsVisible) HostSearch.Text = string.Empty;
         ClearSearch.IsVisible = !string.IsNullOrEmpty(HostSearch.Text);
@@ -50,9 +52,17 @@ public partial class ServerCenterHostsPage : UserControl
         var results = searching ? hosts.Where(host => terms.All(term =>
             host.DisplayName.Contains(term, StringComparison.OrdinalIgnoreCase) ||
             Address(host).Contains(term, StringComparison.OrdinalIgnoreCase))).ToArray() : [];
-        Matches.ItemsSource = results;
+        if (!Matches.Items.OfType<ServerHostTarget>().SequenceEqual(results))
+        {
+            if (MatchScroll.IsKeyboardFocusWithin && SearchRow.IsVisible) HostSearch.Focus();
+            Matches.ItemsSource = results;
+            MatchScroll.Offset = default;
+        }
         MatchScroll.IsVisible = results.Length > 0;
-        MatchScroll.Offset = default;
+        if (hadSearchFocus && !SearchRow.IsVisible && !model.IsBusy)
+        {
+            if (hosts.Length == 0 || !HostsList.Focus()) HostInput.Focus();
+        }
         NoMatches.IsVisible = searching && results.Length == 0;
     }
 
@@ -60,7 +70,19 @@ public partial class ServerCenterHostsPage : UserControl
     {
         InitializeComponent();
         DataContext = presentation;
-        void InventoryChanged(object? sender, NotifyCollectionChangedEventArgs args) => FilterHosts();
+        // The host reloads the collection with Clear followed by Add for each row.
+        // Filter the final inventory once so a transient empty list cannot erase the query.
+        var refreshPending = false;
+        void InventoryChanged(object? sender, NotifyCollectionChangedEventArgs args)
+        {
+            if (refreshPending) return;
+            refreshPending = true;
+            Dispatcher.UIThread.Post(() =>
+            {
+                refreshPending = false;
+                if (this.IsAttachedToVisualTree()) FilterHosts();
+            });
+        }
         AttachedToVisualTree += (_, _) =>
         {
             if (presentation.Hosts is INotifyCollectionChanged hosts) hosts.CollectionChanged += InventoryChanged;
@@ -80,7 +102,8 @@ public partial class ServerCenterHostsPage : UserControl
                 HostSearch.Focus();
                 HostSearch.SelectAll();
             }
-            else if (e.KeyModifiers != KeyModifiers.None) return;
+            else if (e.KeyModifiers != KeyModifiers.None ||
+                     (!SearchRow.IsKeyboardFocusWithin && !MatchScroll.IsKeyboardFocusWithin)) return;
             else if (e.Key == Key.Escape && ClearSearch.IsVisible)
             {
                 HostSearch.Text = string.Empty;
