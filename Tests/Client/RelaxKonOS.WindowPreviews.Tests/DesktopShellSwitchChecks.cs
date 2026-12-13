@@ -254,9 +254,29 @@ internal static class DesktopShellSwitchChecks
                         Move(Key.Up, PhysicalKey.ArrowUp);
                         Move(Key.Home, PhysicalKey.Home);
                         ExpectPreview(first);
+                        more[6].Title = new string('W', 80) + "报告";
+                        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                        host.KeyTextInput("报告");
+                        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                        ExpectPreview(more[6]);
+                        var matchTitle = next.View.GetVisualDescendants().OfType<TextBlock>()
+                            .Single(block => block.Name == "PreviewTitle" && block.Text == "…报告");
+                        var matchStrip = matchTitle.GetVisualAncestors().OfType<ScrollViewer>().First();
+                        var matchCard = matchTitle.GetVisualAncestors().OfType<ItemsControl>().First().ContainerFromItem(more[6])!;
+                        if (matchCard.TranslatePoint(default, matchStrip) is not { } matchOrigin || matchOrigin.X < -1 ||
+                            matchOrigin.X + matchCard.Bounds.Width > matchStrip.Viewport.Width + 1)
+                            throw new Exception("Typing did not reveal the full matching preview.");
+                        if (!more[^1].IsActive) throw new Exception("Typing activated the preview.");
+                        Move(Key.Home, PhysicalKey.Home);
+                        ExpectPreview(first);
+                        if (matchTitle.Text != more[6].Title) throw new Exception("Preview title was not restored.");
+                        more[6].Title = "Renamed report";
+                        Dispatcher.UIThread.RunJobs();
+                        if (matchTitle.Text != more[6].Title) throw new Exception("Preview lost the title binding.");
                         Move(Key.PageDown, PhysicalKey.PageDown);
                         ExpectPreview(more[1]);
                         Move(Key.Tab, PhysicalKey.Tab);
+                        host.KeyTextInput("Renamed report");
                         var closeFocus = (Button)host.FocusManager!.GetFocusedElement()!;
                         if (!ReferenceEquals(closeFocus.CommandParameter, more[1]) ||
                             !ReferenceEquals(closeFocus.Command, vm.CloseTaskbarWindowCommand))

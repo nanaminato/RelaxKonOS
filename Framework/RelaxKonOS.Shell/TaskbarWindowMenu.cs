@@ -79,8 +79,7 @@ public sealed class TaskbarWindowMenu : ContextMenu
     private MenuItem[] WindowItems(IReadOnlyList<ShellTaskbarWindow> windows, Action<WindowId> action, string? label = null)
     {
         var rows = windows.Select(window => WindowItem(window, action, label)).ToArray();
-        var query = string.Empty;
-        long lastInput = 0;
+        var search = new WindowTitleSearch();
         foreach (var row in rows)
         {
             row.AddHandler(KeyDownEvent, Navigate, RoutingStrategies.Tunnel);
@@ -94,46 +93,25 @@ public sealed class TaskbarWindowMenu : ContextMenu
             if (sender is not MenuItem { IsFocused: true } || string.IsNullOrWhiteSpace(e.Text) ||
                 e.Text.Any(char.IsControl)) return;
             e.Handled = true;
-            var now = Environment.TickCount64;
-            query = now - lastInput > 1000 ? e.Text : query + e.Text;
-            lastInput = now;
-            var index = Match(query);
-            if (index < 0)
-            {
-                query = string.Empty;
-                return;
-            }
+            var index = search.Find(e.Text, windows, static window => window.Title);
+            if (index < 0) return;
             var target = rows[index];
             if (target.Focus(NavigationMethod.Directional))
             {
                 // A matching filename can be beyond the ellipsis of a long shared path.
                 if (target.Header is TextBlock title && title.TextLayout.TextLines.Any(line => line.HasCollapsed))
                 {
-                    var full = windows[index].Title;
-                    var start = full.IndexOf(query, StringComparison.CurrentCultureIgnoreCase);
-                    if (start > 0) title.Text = "…" + full[start..];
+                    title.Text = search.RevealMatch(windows[index].Title);
                 }
                 UpdateLayout();
                 target.BringIntoView();
             }
         }
 
-        int Match(string text)
-        {
-            var partial = -1;
-            for (var index = 0; index < windows.Count; index++)
-            {
-                var title = windows[index].Title;
-                if (title.StartsWith(text, StringComparison.CurrentCultureIgnoreCase)) return index;
-                if (partial < 0 && title.Contains(text, StringComparison.CurrentCultureIgnoreCase)) partial = index;
-            }
-            return partial;
-        }
-
         void Navigate(object? sender, KeyEventArgs e)
         {
             if (e.Key is Key.Home or Key.End or Key.Up or Key.Down or Key.PageUp or Key.PageDown)
-                query = string.Empty;
+                search.Reset();
             if (e.KeyModifiers != KeyModifiers.None || e.Key is not (Key.Home or Key.End or Key.PageUp or Key.PageDown) ||
                 sender is not MenuItem current || current.FindAncestorOfType<ScrollViewer>() is not { } scroll ||
                 current.Bounds.Height <= 0) return;

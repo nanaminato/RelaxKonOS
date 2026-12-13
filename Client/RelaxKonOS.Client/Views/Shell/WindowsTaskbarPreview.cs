@@ -19,6 +19,7 @@ using RelaxKonOS.Client.Localization;
 using RelaxKonOS.Client.Services.Diagnostics;
 using RelaxKonOS.Client.ViewModels.Shell;
 using RelaxKonOS.UI.Themes;
+using RelaxKonOS.Shell;
 using RelaxKonOS.WindowManager;
 
 namespace RelaxKonOS.Client.Views.Shell;
@@ -55,6 +56,7 @@ internal sealed class WindowsTaskbarPreview : IDisposable
     private Point? _pointerPosition;
     private bool _pointerPositionKnown;
     private bool _keyboardMode;
+    private readonly WindowTitleSearch _titleSearch = new();
     private ManagedWindow? _pendingClose;
 
     public Canvas Host { get; } = new() { ClipToBounds = true };
@@ -198,10 +200,25 @@ internal sealed class WindowsTaskbarPreview : IDisposable
 
         var title = new TextBlock
         {
-            FontSize = 12, TextTrimming = TextTrimming.CharacterEllipsis,
+            Name = "PreviewTitle", FontSize = 12, TextTrimming = TextTrimming.CharacterEllipsis,
             VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 4, 0),
         };
         title.Bind(TextBlock.TextProperty, new Binding(nameof(window.Title)) { Source = window });
+        activate.LostFocus += (_, _) => title.SetCurrentValue(TextBlock.TextProperty, window.Title);
+        activate.TextInput += (_, e) =>
+        {
+            if (!activate.IsFocused || string.IsNullOrWhiteSpace(e.Text) || e.Text.Any(char.IsControl) ||
+                _vm.OpenTaskbarGroup is not { } group) return;
+            e.Handled = true;
+            var index = _titleSearch.Find(e.Text, group.Windows, static item => item.Title);
+            if (index < 0) return;
+            var target = group.Windows[index];
+            FocusCard(target, _vm.ActivateTaskbarWindowCommand);
+            var label = _cards.ContainerFromItem(target)?.GetVisualDescendants().OfType<TextBlock>()
+                .FirstOrDefault(block => block.Name == "PreviewTitle");
+            if (label != null && label.TextLayout.TextLines.Any(line => line.HasCollapsed))
+                label.SetCurrentValue(TextBlock.TextProperty, _titleSearch.RevealMatch(target.Title));
+        };
         ThemeResources.Bind(title, TextBlock.ForegroundProperty, "TextPrimaryBrush");
         var mark = new ShapePath { Classes = { "caption-glyph" }, IsHitTestVisible = false };
         ThemeResources.Bind(mark, ShapePath.DataProperty, "WindowCaptionCloseGlyph");
@@ -277,6 +294,7 @@ internal sealed class WindowsTaskbarPreview : IDisposable
         if (e.PropertyName == nameof(_vm.IsStartOpen) && _vm.IsStartOpen) Dismiss("start.open");
         if (e.PropertyName != nameof(_vm.OpenTaskbarGroup)) return;
         Trace("group.changed.begin");
+        _titleSearch.Reset();
         _pendingClose = null;
         if (_cards.ItemsSource is INotifyCollectionChanged previous)
             previous.CollectionChanged -= OnPreviewWindowsChanged;
@@ -446,6 +464,8 @@ internal sealed class WindowsTaskbarPreview : IDisposable
         }
 
         if (!_panel.IsKeyboardFocusWithin || _vm.OpenTaskbarGroup is not { } current) return;
+        if (e.Key is Key.Left or Key.Right or Key.Home or Key.End or Key.PageUp or Key.PageDown or Key.Tab)
+            _titleSearch.Reset();
         _keyboardMode = true;
         if (e.KeyModifiers != KeyModifiers.None || e.Source is not Button { CommandParameter: ManagedWindow window } button)
             return;
