@@ -101,6 +101,7 @@ class SshFilesController(
         when {
             snapshot.detailEntry != null -> snapshot.detailIntent?.let(::closeDetail)
             snapshot.selecting -> mutable.update { it.copy(selecting = false, selectedPaths = emptySet()) }
+            snapshot.search != null -> search(null)
             snapshot.path != "/" -> up()
         }
     }
@@ -111,13 +112,20 @@ class SshFilesController(
         val normalized = SshFileTransferRules.directoryPath(path) ?: run { problem("invalid-path"); return }
         mutable.update { old ->
             val history = if (historyIndex == null) (old.history.take(old.historyIndex + 1) + normalized).takeLast(64) else old.history
-            old.copy(uploadIntent = null, downloadIntent = null, downloadLaunchPending = false, path = normalized, entries = emptyList(), connected = false, detailEntry = null, selected = null, preview = SshPreview.None,
+            old.copy(search = old.search.takeIf { old.path == normalized },
+                uploadIntent = null, downloadIntent = null, downloadLaunchPending = false, path = normalized, entries = emptyList(), connected = false, detailEntry = null, selected = null, preview = SshPreview.None,
                 selectedPaths = emptySet(), history = history, historyIndex = historyIndex ?: history.lastIndex, pasteIntent = null, adoptIntent = null, detailIntent = null, discardIntent = null)
         }; reload(force = false)
     }
     fun backDirectory() { val s = state.value; if (s.historyIndex > 0) navigate(s.history[s.historyIndex - 1], s.historyIndex - 1) }
     fun forwardDirectory() { val s = state.value; if (s.historyIndex < s.history.lastIndex) navigate(s.history[s.historyIndex + 1], s.historyIndex + 1) }
-    fun search(value: String) { if (!state.value.busy) mutable.update { it.copy(search = value.take(256), selectedPaths = emptySet()) } }
+    fun search(value: String?) {
+        if (!currentWorkspace() || state.value.busy) return
+        val query = value?.take(256)
+        mutable.update { old ->
+            old.copy(search = query, selectedPaths = if (old.search.orEmpty() == query.orEmpty()) old.selectedPaths else emptySet())
+        }
+    }
     fun sort(value: SshFileSort) { if (!state.value.busy) mutable.update { it.copy(sort = value) } }
     fun reverseSort() { if (!state.value.busy) mutable.update { it.copy(descending = !it.descending) } }
     fun selectAllVisible() { if (!state.value.busy) mutable.update { it.copy(selecting = true, selectedPaths = it.visibleEntries.map(SshFileEntry::path).toSet()) } }

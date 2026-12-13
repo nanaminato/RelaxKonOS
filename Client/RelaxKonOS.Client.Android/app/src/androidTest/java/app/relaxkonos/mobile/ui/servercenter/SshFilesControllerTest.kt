@@ -641,6 +641,44 @@ class SshFilesControllerTest {
         rule.runOnIdle { assertEquals(2, connects); assertEquals(0, writes); assertCleared() }
     }
 
+    @Test fun searchBackStaysInDirectoryAndNavigationDropsThePreviousFilter() {
+        model.resume("isolated-host"); dispatcher.drain()
+        model.navigate("/first"); dispatcher.drain()
+        model.search("missing")
+        model.selectMode()
+        var exits = 0
+        rule.setContent {
+            androidx.activity.compose.BackHandler { exits++ }
+            val state by model.state.collectAsState()
+            SshFilesBackHandler(state, model)
+        }
+        fun back() { rule.runOnIdle { rule.activity.onBackPressedDispatcher.onBackPressed() }; rule.waitForIdle() }
+        val before = connects
+        back()
+        assertFalse(model.state.value.selecting)
+        assertEquals("missing", model.state.value.search)
+        back()
+        assertNull(model.state.value.search)
+        assertEquals("/first", model.state.value.path)
+        assertEquals(before, connects)
+        rule.runOnIdle {
+            model.search("child")
+            model.navigate("/first/child"); dispatcher.drain()
+            assertNull(model.state.value.search)
+            model.search("other")
+            model.backDirectory(); dispatcher.drain()
+            assertNull(model.state.value.search)
+            model.navigate("/"); dispatcher.drain()
+            model.search("")
+        }
+        back()
+        assertNull(model.state.value.search)
+        assertEquals(0, exits)
+        back()
+        assertEquals(1, exits)
+        assertEquals(0, writes)
+    }
+
     @Test fun systemBackExitsSelectionThenTraversesParentsBeforeWorkspace() {
         model.resume("isolated-host"); dispatcher.drain()
         model.navigate("/history"); dispatcher.drain()

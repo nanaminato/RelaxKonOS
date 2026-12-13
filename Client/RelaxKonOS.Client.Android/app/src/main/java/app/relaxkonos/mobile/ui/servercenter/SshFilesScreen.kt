@@ -125,7 +125,8 @@ data class SshFilesUiState(
     val detailIntent: SshDetailIntent? = null,
     val discardIntent: SshDiscardIntent? = null,
     val writesSettling: Boolean = false,
-    val search: String = "",
+    // null closes the field. An empty string keeps it open for typing.
+    val search: String? = null,
     val sort: SshFileSort = SshFileSort.Name,
     val descending: Boolean = false,
     val history: List<String> = listOf("/"),
@@ -138,7 +139,7 @@ data class SshFilesUiState(
             SshFileSort.Type -> compareBy { if (it.isSymbolicLink) "link" else it.name.substringAfterLast('.', "").lowercase(java.util.Locale.ROOT) }
             SshFileSort.Size -> compareBy { it.size ?: -1 }
         }
-        return entries.filter { it.name.contains(search, ignoreCase = true) }
+        return entries.filter { it.name.contains(search.orEmpty(), ignoreCase = true) }
             .sortedWith(compareByDescending<SshFileEntry> { it.isDirectory && !it.isSymbolicLink }.then(if (descending) comparator.reversed() else comparator))
     }
 }
@@ -159,7 +160,7 @@ internal val SshFileEntry.isImage: Boolean get() = name.substringAfterLast('.', 
 
 @Composable
 internal fun SshFilesBackHandler(state: SshFilesUiState, model: SshFilesController) {
-    BackHandler(enabled = state.detailEntry != null || !state.busy && (state.selecting || state.path != "/")) {
+    BackHandler(enabled = state.detailEntry != null || !state.busy && (state.selecting || state.search != null || state.path != "/")) {
         model.backFromFiles()
     }
 }
@@ -187,8 +188,7 @@ private fun SshFilesContent(hostId: String, modifier: Modifier) {
     var launchedDownload by remember(hostId, workspaceRevision) { mutableStateOf<SshDownloadIntent?>(null) }
     var showTransferHelp by remember(hostId) { mutableStateOf(false) }
     var editAddress by remember(hostId, state.path) { mutableStateOf(false) }
-    val fileListState = rememberFileListState(state.path, state.search, hostId)
-    var showSearch by remember(hostId) { mutableStateOf(state.search.isNotEmpty()) }
+    val fileListState = rememberFileListState(state.path, state.search.orEmpty(), hostId)
     var showSort by remember(hostId) { mutableStateOf(false) }
     var fileActions by remember(hostId) { mutableStateOf(false) }
     val pickUpload = rememberLauncherForActivityResult(rememberUsageOpenMultipleDocuments("SshFilesScreen.upload-files.$hostId")) { uris ->
@@ -272,10 +272,9 @@ private fun SshFilesContent(hostId: String, modifier: Modifier) {
                         onDismiss = { editAddress = false },
                     )
                 }
-                val searching = showSearch || state.search.isNotEmpty()
-                if (searching) {
-                    FileSearchField(state.search, model::search, stringResource(R.string.ssh_files_search),
-                        Modifier.fillMaxWidth(), enabled = !state.busy, focusOnOpen = showSearch)
+                state.search?.let { query ->
+                    FileSearchField(query, model::search, stringResource(R.string.ssh_files_search),
+                        Modifier.fillMaxWidth(), enabled = !state.busy, focusOnOpen = true)
                 }
                 if (showSort) {
                 FlowRow {
@@ -287,10 +286,8 @@ private fun SshFilesContent(hostId: String, modifier: Modifier) {
                 }
                 Text(stringResource(R.string.ssh_files_counts, state.visibleEntries.size, state.entries.size, state.selectedPaths.size), style = MaterialTheme.typography.bodySmall)
                 Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = {
-                        if (state.search.isNotEmpty()) model.search("")
-                        showSearch = !searching
-                    }, enabled = !state.busy) {
+                    val searching = state.search != null
+                    TextButton(onClick = { model.search(if (searching) null else "") }, enabled = !state.busy) {
                         Text(stringResource(if (searching) R.string.common_close else R.string.files_search))
                     }
                     Spacer(Modifier.weight(1f))
