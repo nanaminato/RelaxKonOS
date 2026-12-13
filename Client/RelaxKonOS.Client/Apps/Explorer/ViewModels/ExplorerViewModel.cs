@@ -284,6 +284,7 @@ public sealed partial class ExplorerViewModel : ObservableObject, IDisposable
 
     public void CancelAddressEdit()
     {
+        _addressRead?.Cancel();
         AddressInput = AddressbarPath;
         IsEditingAddress = false;
     }

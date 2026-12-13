@@ -486,6 +486,28 @@ internal static class FusedApplicationChecks
                 host.KeyRelease(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
                 Pump();
             }
+            explorer.SearchText = "note";
+            var priorBack = explorer.GoBackCommand.CanExecute(null);
+            var priorForward = explorer.GoForwardCommand.CanExecute(null);
+            address.Text = "/delayed-folder";
+            var lateDirectory = fake.Pending = new();
+            host.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+            host.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+            Pump();
+            Check(explorer.IsBusy && address.IsFocused, "Address lookup starts before cancellation.");
+            host.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+            host.KeyRelease(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+            Pump();
+            fake.Pending = null;
+            Check(!explorer.IsBusy && explorer.SearchText == "note" &&
+                priorBack == explorer.GoBackCommand.CanExecute(null) && priorForward == explorer.GoForwardCommand.CanExecute(null),
+                "Escape unlocks the filtered location before the directory provider replies.");
+            lateDirectory.SetResult(HeaderFiles.Directory("/delayed-folder"));
+            Pump();
+            Check(!explorer.IsBusy && !explorer.IsEditingAddress && explorer.AddressbarPath == committed &&
+                explorer.AddressInput == committed, "Escape prevents a delayed address response from replacing the location.");
+            explorer.SearchText = "";
+            explorerView.FocusAddressBox(); Pump();
             FailAddress(address);
             Check(!explorer.IsEditingAddress && explorer.AddressInput == committed && explorer.AddressbarPath == committed,
                 "Escape must restore the committed Explorer path.");
@@ -726,10 +748,24 @@ internal static class FusedApplicationChecks
                 "Entering a folder by name navigates without submitting or changing file types.");
             pickerAddress.Focus();
             var pickerPath = picker.AddressbarPath;
+            var lateDrives = fake.PendingDrives = new();
+            pickerAddress.Text = "";
+            host.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+            host.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+            Pump();
+            Check(picker.IsBusy, "Empty picker address starts a drive lookup.");
+            host.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+            host.KeyRelease(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+            Pump();
+            fake.PendingDrives = null;
+            Check(!picker.IsBusy && pickerAddress.IsFocused && picker.AddressInput == pickerPath && !pickerResult.IsCompleted,
+                "Cancelling the drive lookup keeps the picker ready for the next address.");
             FailAddress(pickerAddress);
             Check(picker.AddressInput == pickerPath && picker.AddressbarPath == pickerPath && !pickerResult.IsCompleted,
                 "Escape in the picker address must restore the path without dismissing the dialog.");
             FailAddress(pickerAddress, "/corrected");
+            lateDrives.SetResult([]);
+            Pump();
             Check(picker.AddressbarPath == "/corrected" && pickerAddress.IsFocused && !pickerResult.IsCompleted,
                 "Correcting the selected address should navigate without accepting the picker.");
             pickerAddress.Text = pickerPath;

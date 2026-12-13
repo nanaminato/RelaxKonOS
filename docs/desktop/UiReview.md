@@ -969,6 +969,8 @@ Windows Release 无头 `--notepad-only` 和 `--project-editor-only` 通过。使
 
 ### Explorer
 
+地址栏提交后，在目录或盘符读取完成前按 Esc 可取消等待并恢复已确认路径。Windows Release `--fused-apps-only` 用延迟响应验证资源管理器保留筛选和前进、后退可用状态，文件选择器保持打开并允许立即更正地址。已取消请求的迟到响应不会覆盖新目录。另通过 `--explorer-dialogs-only` 三语弹窗检查与 535 项资源管理器回归检查。
+
 Windows Release `--explorer-package-only` 用应用安装器载入本地 Explorer 包，在 Avalonia headless 下模拟重命名延迟。提交中的名称只读，Esc 和重复 Enter 不取消或重复写入。切换到另一应用后原请求失败，焦点保留在新窗口，返回文件管理器仍可取消草稿。前台成功路径保持窗口内的键盘导航。另通过 Explorer 的 492 项回归。未执行真实服务器写入。
 
 SSH 文件内联重命名在 Windows Release `--ssh-files-only` 使用 Avalonia headless 和模拟连接验证。960×640、默认主题和缩放下，F2 进入编辑，移出浏览器不提交，Enter 或转到当前浏览器搜索框提交一次。四种视图均在请求期间锁定名称，Esc 和重复 Enter 不取消或重复写入。拒绝后保留可编辑草稿，迟到拒绝不抢外部焦点。切换连接后旧草稿不能写入新服务器，旧请求的成功回执也不刷新新连接的目录。另验证四种视图下扩展名选区、非法名称和 Esc，以及 `relaxkonos.ssh-files` 的 Release 包生命周期。未执行真实 SSH 写入。

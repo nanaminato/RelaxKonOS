@@ -433,7 +433,11 @@ public partial class ExplorerMainView : UserControl, IExplorerBrowserView
         if (sender is Button button) _ = ViewModel?.NavigateToAsync(button.Tag as string);
     }
 
-    private void AddressBox_LostFocus(object? sender, RoutedEventArgs e) => ViewModel?.CancelAddressEdit();
+    private void AddressBox_LostFocus(object? sender, RoutedEventArgs e)
+    {
+        // Opening a permission prompt moves focus without cancelling the submitted address.
+        if (ViewModel is { IsBusy: false } model) model.CancelAddressEdit();
+    }
 
     private void SearchBox_KeyDown(object? sender, KeyEventArgs e)
     {

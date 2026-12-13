@@ -238,10 +238,14 @@ public sealed partial class ExplorerViewModel
 
     // ---- 导航 ----
 
-    public async Task NavigateToAsync(string? path)
+    private CancellationTokenSource? _addressRead;
+
+    public Task NavigateToAsync(string? path) => NavigateLocationAsync(path, fromAddress: false);
+
+    private async Task NavigateLocationAsync(string? path, bool fromAddress)
     {
         if (_isSwitchingTabs) return;
-        var navigated = await NavigateToAsyncCore(path, interactive: true);
+        var navigated = await NavigateToAsyncCore(path, interactive: true, fromAddress: fromAddress);
         if (!navigated) return;
         if (_historyIndex >= 0 && PathEquals(_history[_historyIndex], AddressbarPath)) return;
         if (_historyIndex < _history.Count - 1)
@@ -252,7 +256,7 @@ public sealed partial class ExplorerViewModel
     }
 
     private async Task<bool> NavigateToAsyncCore(string? path, bool batchRefresh = false, bool tabSwitch = false, bool forceRefresh = false, bool interactive = false,
-        IReadOnlyList<DriveDto>? initialDrives = null)
+        IReadOnlyList<DriveDto>? initialDrives = null, bool fromAddress = false)
     {
         // Keep the committed location and listing intact until the server accepts navigation.
         // Ignore overlapping navigation while a request (including tree synchronization) is active.
@@ -271,6 +275,11 @@ public sealed partial class ExplorerViewModel
             _cacheRefreshTask = RevalidateDirectoryAsync(path, generation);
             return true;
         }
+        using var addressRead = fromAddress ? CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token) : null;
+        _addressRead = addressRead;
+        var token = addressRead?.Token ?? _lifetime.Token;
+        // Some providers finish a read even after cancellation. Detach only address lookups.
+        Task<T> AwaitRead<T>(Task<T> read) => addressRead is null ? read : read.WaitAsync(token);
         _isNavigating = true;
         var wasBusy = IsBusy;
         IsBusy = true;
@@ -281,8 +290,8 @@ public sealed partial class ExplorerViewModel
             LocalizedStatus status;
             if (path is null)
             {
-                var drives = initialDrives ?? GetNavigationDrives(await _client.GetDrivesAsync(_lifetime.Token));
-                if (_disposed || (IsPickerMode && generation != _listingGeneration) || FileListCacheScope?.Invoke() != scope) return false;
+                var drives = initialDrives ?? GetNavigationDrives(await AwaitRead(_client.GetDrivesAsync(token)));
+                if (token.IsCancellationRequested || _disposed || (IsPickerMode && generation != _listingGeneration) || FileListCacheScope?.Invoke() != scope) return false;
                 loaded.AddRange(drives.Select(ToDriveEntry));
                 if (FileListCacheEnabled) _listingCache.Put("\0roots", new DirectoryDto("", "", FileSystemEntryType.Drive,
                     loaded.ToArray(), [], null, null), loaded.Count);
@@ -291,12 +300,12 @@ public sealed partial class ExplorerViewModel
             }
             else
             {
-                bool StillCurrent() => !_disposed && generation == _listingGeneration &&
+                bool StillCurrent() => !token.IsCancellationRequested && !_disposed && generation == _listingGeneration &&
                     FileListCacheScope?.Invoke() == scope && (_usageMemory?.IsCurrent ?? true);
                 DirectoryDto dir;
                 try
                 {
-                    dir = await _client.GetDirectoryAsync(path, _lifetime.Token);
+                    dir = await AwaitRead(_client.GetDirectoryAsync(path, token));
                 }
                 catch (RelaxKonOsAuthException ex) when (interactive &&
                     ex.Type.EndsWith("/elevation-required", StringComparison.Ordinal))
@@ -306,7 +315,7 @@ public sealed partial class ExplorerViewModel
                     if (RequestFileElevationAsync is null || !await RequestFileElevationAsync(path, FileElevationCapability.Read))
                         throw;
                     if (!StillCurrent()) return false;
-                    dir = await _client.GetDirectoryAsync(path, _lifetime.Token);
+                    dir = await AwaitRead(_client.GetDirectoryAsync(path, token));
                 }
                 if (!StillCurrent()) return false;
                 if (FileListCacheEnabled) _listingCache.Put(dir.Path, dir, dir.Directories.Count + dir.Files.Count);
@@ -319,6 +328,7 @@ public sealed partial class ExplorerViewModel
                 status = LocalizedText.Ref("explorer.status.directory_ready", dir.Directories.Count, dir.Files.Count);
             }
             if (_usageMemory is not null && !_usageMemory.IsCurrent) return false;
+            _addressRead = null;
             IsShowingCachedFiles = false;
             var locationChanged = !PathEquals(AddressbarPath, confirmedPath);
             CancelRename();
@@ -338,12 +348,13 @@ public sealed partial class ExplorerViewModel
         }
         catch (Exception ex)
         {
-            if (!_disposed && generation == _listingGeneration && FileListCacheScope?.Invoke() == scope)
+            if (!token.IsCancellationRequested && !_disposed && generation == _listingGeneration && FileListCacheScope?.Invoke() == scope)
                 ReportDirectoryFailure(path, ex);
             return false;
         }
         finally
         {
+            _addressRead = null;
             _isNavigating = false;
             IsBusy = wasBusy;
         }
@@ -534,12 +545,12 @@ public sealed partial class ExplorerViewModel
     /// <summary>地址栏回车跳转。</summary>
     public async Task AddressbarGoAsync(string? path)
     {
-        if (string.IsNullOrWhiteSpace(path)) { await NavigateToAsync(null); return; }
+        if (string.IsNullOrWhiteSpace(path)) { await NavigateLocationAsync(null, fromAddress: true); return; }
         path = path.Trim();
         if (ExplorerPath.IsWindows(path) && path.Length == 2) path += "\\";
         if (!ExplorerPath.IsAbsolute(path) && !string.IsNullOrEmpty(AddressbarPath))
             path = ExplorerPath.Resolve(AddressbarPath, path);
-        await NavigateToAsync(path);
+        await NavigateLocationAsync(path, fromAddress: true);
     }
 
     private void RefreshHistoryCommands()
