@@ -47,12 +47,19 @@ public partial class AppEntryViewModel : ObservableObject, IDisposable
     public LocalizedStatus AvailabilityText => HasComponentDependency
         ? LocalizedStatus.Key("component_center.badge." + (_availability?.State ?? ComponentAvailabilityKind.Unknown))
         : LocalizedStatus.Literal("");
+    public string AvailabilityLabel => AvailabilityText.Resolve();
+    public string AccessibleName => HasAvailabilityBadge ? $"{DisplayName} · {AvailabilityLabel}" : DisplayName;
+    public int LauncherNameLines => HasAvailabilityBadge ? 1 : 2;
+
     public void RefreshAvailability(ApplicationAvailability? availability)
     {
         if (_disposed) return;
         _availability = availability;
         OnPropertyChanged(nameof(IsReady)); OnPropertyChanged(nameof(HasAvailabilityBadge));
         OnPropertyChanged(nameof(AvailabilityText)); OnPropertyChanged(nameof(AvailabilityState));
+        OnPropertyChanged(nameof(AvailabilityLabel));
+        OnPropertyChanged(nameof(AccessibleName));
+        OnPropertyChanged(nameof(LauncherNameLines));
     }
     [ObservableProperty] private bool _isDesktopSelected;
 

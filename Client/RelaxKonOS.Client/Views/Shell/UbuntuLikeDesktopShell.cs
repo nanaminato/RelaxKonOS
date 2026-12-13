@@ -219,7 +219,7 @@ public sealed class UbuntuLikeDesktopShell() : LauncherDesktopShellBase(BuiltInS
         {
             Text = app.DisplayName,
             FontSize = 12,
-            MaxLines = app.HasAvailabilityBadge ? 1 : 2,
+            MaxLines = 2,
             MaxWidth = 110,
             TextAlignment = TextAlignment.Center,
             TextTrimming = TextTrimming.CharacterEllipsis,

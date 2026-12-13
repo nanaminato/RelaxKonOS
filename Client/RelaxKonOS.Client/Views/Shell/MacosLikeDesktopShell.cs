@@ -279,7 +279,7 @@ public sealed class MacosLikeDesktopShell() : LauncherDesktopShellBase(BuiltInSh
         {
             Text = app.DisplayName,
             FontSize = 12,
-            MaxLines = app.HasAvailabilityBadge ? 1 : 2,
+            MaxLines = 2,
             MaxWidth = 100,
             TextAlignment = TextAlignment.Center,
             TextTrimming = TextTrimming.CharacterEllipsis,

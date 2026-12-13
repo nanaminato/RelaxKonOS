@@ -125,7 +125,7 @@ internal static class ApplicationReadinessShellChecks
             identity.ChangeAddress(null);
             Dispatcher.UIThread.RunJobs();
             Check(!vm.CanCopyServer, "Clearing a session removes its copy target.");
-            Render(vm, settings, state, windows);
+            Render(vm, settings, state, windows, availability);
             typeof(SshDesktopSession).GetProperty(nameof(SshDesktopSession.Endpoint))!.SetValue(ssh,
                 ServerCenterSshEndpoint.Create("fixture.invalid", 22, "fixture"));
             Check(vm.CanCopyServer && vm.CanCopyUser && vm.ConnectionUser == "fixture" &&
@@ -341,7 +341,7 @@ internal static class ApplicationReadinessShellChecks
         finally { settings.Apply(previous); Dispatcher.UIThread.RunJobs(); }
     }
     private static void Render(DesktopShellViewModel vm, ShellSettings settings, ShellStateStore state,
-        RelaxKonOS.WindowManager.WindowManager windows)
+        RelaxKonOS.WindowManager.WindowManager windows, ReadinessProvider availability)
     {
         var directory = Path.Combine(System.AppContext.BaseDirectory, "preview-qa", "readiness"); Directory.CreateDirectory(directory);
         foreach (var language in new[] { "zh-CN", "en-US", "ja-JP" })
@@ -714,6 +714,30 @@ internal static class ApplicationReadinessShellChecks
                 Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
                 Check(focusedResult is { IsFocused: true } && focusedResult.Classes.Contains("launcher-app"),
                     kind + " keeps the focused result when the catalog refresh leaves matches unchanged.");
+                var proxy = vm.StartSearchResults.First();
+                var desktopIcon = shell.View.GetVisualDescendants().OfType<Button>().Single(button =>
+                    button.Classes.Contains("desktop-shortcut") && ReferenceEquals(button.DataContext, proxy));
+                foreach (var readiness in new[] { ComponentAvailabilityKind.Installed, ComponentAvailabilityKind.NotRequired, ComponentAvailabilityKind.Missing })
+                {
+                    availability.Set(readiness);
+                    Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                    var badge = readiness != ComponentAvailabilityKind.NotRequired;
+                    var caption = badge ? $"{proxy.DisplayName} · {proxy.AvailabilityText.Resolve()}" : proxy.DisplayName;
+                    Check(focusedResult!.IsFocused && Equals(ToolTip.GetTip(focusedResult), caption) &&
+                        Avalonia.Automation.AutomationProperties.GetName(focusedResult) == caption &&
+                        focusedResult.GetVisualDescendants().OfType<TextBlock>().Any(block =>
+                            block.IsEffectivelyVisible && block.Text == proxy.AvailabilityText.Resolve()) == badge,
+                        $"{kind} updates the focused result and its accessible label for {readiness}.");
+                    if (kind != "windows")
+                        Check(focusedResult.GetVisualDescendants().OfType<TextBlock>().Any(block =>
+                            block.Text == proxy.DisplayName && block.MaxLines == (badge ? 1 : 2)),
+                            $"{kind} reserves a line only while the status is visible for {readiness}.");
+                    Check(Equals(ToolTip.GetTip(desktopIcon), caption) &&
+                        Avalonia.Automation.AutomationProperties.GetName(desktopIcon) == caption &&
+                        desktopIcon.GetVisualDescendants().OfType<Border>().Any(border => border.IsVisible &&
+                            border.Child is TextBlock { Text: "•" }) == badge,
+                        $"{kind} updates the desktop badge and tooltip for {readiness}.");
+                }
                 vm.StartSearchQuery = "no-matching-application-in-this-catalog";
                 Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
                 Check(search.IsFocused && search.Text == vm.StartSearchQuery && vm.HasNoSearchMatches,

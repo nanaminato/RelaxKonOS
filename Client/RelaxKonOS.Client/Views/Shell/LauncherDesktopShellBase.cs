@@ -629,17 +629,21 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
     protected static void ConfigureLauncherApp(Button button, AppEntryViewModel app)
     {
         button.Classes.Add("launcher-app");
-        var label = app.HasAvailabilityBadge
-            ? $"{app.DisplayName} · {app.AvailabilityText.Resolve()}"
-            : app.DisplayName;
-        AutomationProperties.SetName(button, label);
-        ToolTip.SetTip(button, label);
+        BindApplicationName(button, app);
+    }
+
+    private static void BindApplicationName(Button button, AppEntryViewModel app)
+    {
+        button.Bind(AutomationProperties.NameProperty, new Binding(nameof(app.AccessibleName)) { Source = app });
+        button.Bind(ToolTip.TipProperty, new Binding(nameof(app.AccessibleName)) { Source = app });
     }
 
     protected static Control AppLabelWithAvailability(TextBlock name, AppEntryViewModel app, double width = double.PositiveInfinity)
     {
-        if (!app.HasAvailabilityBadge) return name;
-        var status = new TextBlock { Text = app.AvailabilityText.Resolve(), FontSize = 10, MaxWidth = width,
+        if (!app.HasComponentDependency) return name;
+        if (double.IsFinite(width))
+            name.Bind(TextBlock.MaxLinesProperty, new Binding(nameof(app.LauncherNameLines)) { Source = app });
+        var status = new TextBlock { FontSize = 10, MaxWidth = width,
             TextTrimming = TextTrimming.CharacterEllipsis, HorizontalAlignment = name.HorizontalAlignment };
         if (name.Classes.Contains("desktop-label"))
         {
@@ -647,7 +651,9 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
             ThemeResources.Bind(status, TextBlock.ForegroundProperty, "DesktopItemLabelForegroundBrush");
         }
         else ThemeResources.Bind(status, TextBlock.ForegroundProperty, "TextSecondaryBrush");
-        ToolTip.SetTip(status, app.AvailabilityText.Resolve());
+        status.Bind(TextBlock.TextProperty, new Binding(nameof(app.AvailabilityLabel)) { Source = app });
+        status.Bind(Visual.IsVisibleProperty, new Binding(nameof(app.HasAvailabilityBadge)) { Source = app });
+        status.Bind(ToolTip.TipProperty, new Binding(nameof(app.AvailabilityLabel)) { Source = app });
         return new StackPanel { Spacing = 1, VerticalAlignment = VerticalAlignment.Center, Children = { name, status } };
     }
 
@@ -752,15 +758,16 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
                 HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Bottom,
                 Child = new TextBlock { Text = "↗", Foreground = Brushes.Black, FontSize = 13, Margin = new Thickness(1, 0) },
             });
-            if (item is AppEntryViewModel { HasAvailabilityBadge: true } app)
+            if (item is AppEntryViewModel { HasComponentDependency: true } app)
             {
                 var dependency = new Border { HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top,
                     CornerRadius = new CornerRadius(6), Padding = new Thickness(3, 0),
                     Child = new TextBlock { Text = "•", FontSize = 14 } };
                 ThemeResources.BindSurface(dependency, "SurfaceRaisedBrush");
-                ToolTip.SetTip(dependency, app.AvailabilityText.Resolve());
+                dependency.Bind(Visual.IsVisibleProperty, new Binding(nameof(app.HasAvailabilityBadge)) { Source = app });
+                dependency.Bind(ToolTip.TipProperty, new Binding(nameof(app.AvailabilityLabel)) { Source = app });
                 badge.Children.Add(dependency);
-                ToolTip.SetTip(label, name + "\n" + app.AvailabilityText.Resolve());
+                label.Bind(ToolTip.TipProperty, new Binding(nameof(app.AccessibleName)) { Source = app });
             }
             content.Children.Insert(0, badge);
         }
@@ -769,8 +776,12 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
             HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center,
             Tag = DesktopEntryMarker };
         button.Classes.Add("desktop-shortcut");
-        AutomationProperties.SetName(button, name);
-        ToolTip.SetTip(button, name);
+        if (item is AppEntryViewModel application) BindApplicationName(button, application);
+        else
+        {
+            AutomationProperties.SetName(button, name);
+            ToolTip.SetTip(button, name);
+        }
         button.BorderThickness = new Thickness(1);
         button.Padding = new Thickness(5);
         void UpdateSelection() => button.Classes.Set("selected", DesktopShellViewModel.IsDesktopItemSelected(item));
