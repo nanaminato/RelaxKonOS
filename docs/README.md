@@ -9,6 +9,22 @@ RelaxKonOS 在客户端本地渲染界面，通过共享协议与服务端同步
 | 构建、调试和验证 .NET 项目 | [开发调试指南](development/RelaxKonOS.Develop.md) · [本地调试](development/RelaxKonOS.LocalDebugging.md) |
 | 部署服务端或分发客户端 | [部署指南](../deployment/README.md) · [客户端分发](../deployment/ClientDistribution.md) |
 | 查看桌面首装应用与体积目标 | [桌面内置应用与首装分发设计](platform/RelaxKonOS.DesktopApplicationDistribution.Design.md) |
+| 规划内置应用无状态化、独立运行与卸载重装验收 | [内置应用无状态化与独立运行设计](platform/RelaxKonOS.StatelessApplications.Design.md) |
+| 核对内置应用的存储位置、读写方和卸载影响 | [P0 状态清单与卸载基线](platform/RelaxKonOS.StatelessApplications.P0.md) |
+| 实施授权发现、修订校验与只读卸载预览 | [P1 公共边界实施方案](platform/RelaxKonOS.StatelessApplications.P1.md) |
+| 准备四种安装模式的保留数据重装与只读测试 | [P1-01 基线与测试夹具](platform/RelaxKonOS.StatelessApplications.P1-01.md) |
+| 设计授权范围内的观察结果、动作限制和请求失效 | [P1-02 公共观察结果与权限边界](platform/RelaxKonOS.StatelessApplications.P1-02.md) |
+| 将组件中心接入公共观察结果与逐产品授权 | [P1-03 组件中心接入设计](platform/RelaxKonOS.StatelessApplications.P1-03.md) |
+| 规划文件条件写入、冲突恢复与会话隔离 | [P1-04 文件与会话实施设计](platform/RelaxKonOS.StatelessApplications.P1-04.md) |
+| 隔离注册表、个人设置、应用包索引和首次引导状态 | [P1-05 平台状态隔离设计](platform/RelaxKonOS.StatelessApplications.P1-05.md) |
+| 设计服务器中心的四模式卸载影响预览 | [P1-06 只读卸载影响预览](platform/RelaxKonOS.StatelessApplications.P1-06.md) |
+| 执行 P1 集成验收并核对 P2 试点条件 | [P1-07 集成测试与验收方案](platform/RelaxKonOS.StatelessApplications.P1-07.md) |
+| 规划 Git、Nginx、SMB 的原生资源管理改造 | [P2 三个试点实施方案](platform/RelaxKonOS.StatelessApplications.P2.md) |
+| 设计 Git 工作树直接打开、独立收藏与并发保护 | [P2-01 Git 工作树与登记解耦](platform/RelaxKonOS.StatelessApplications.P2-01.md) |
+| 设计 Nginx 原生配置探测、局部编辑与发布恢复 | [P2-02 Nginx 原生配置发现与管理解耦](platform/RelaxKonOS.StatelessApplications.P2-02.md) |
+| 设计 SMB 原生共享探测、权限分离与卸载保护 | [P2-03 SMB 原生共享与管理权限分离](platform/RelaxKonOS.StatelessApplications.P2-03.md) |
+| 执行 Git、Nginx、SMB 集成验收并核对 P3 准入条件 | [P2-04 集成测试与验收方案](platform/RelaxKonOS.StatelessApplications.P2-04.md) |
+| 规划 Docker、Firewall、Tailscale、Squid、Tunnels 和 Databases 的原生管理改造 | [P3 原生管理推广实施方案](platform/RelaxKonOS.StatelessApplications.P3.md) |
 | 规划受限网络中的应用安装与模块更新 | [桌面应用与服务端模块离线分发设计](platform/RelaxKonOS.OfflineSoftwareBundle.Design.md) |
 | 修改桌面外壳、设置、主题或本地化 | [桌面端文档](desktop/README.md) |
 | 查看 OS 外壳与内置应用的现代界面方案 | [现代界面设计](desktop/RelaxKonOS.ModernUI.Design.md) |
