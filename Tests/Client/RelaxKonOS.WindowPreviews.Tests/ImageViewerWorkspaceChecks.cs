@@ -62,6 +62,23 @@ internal static class ImageViewerWorkspaceChecks
             Check(model.ZoomPercent == 100, "Ctrl+- did not zoom out.");
             KeyPress(officialWindow, Key.F, KeyModifiers.None);
             Check(model.ZoomPercent > 100 && model.DisplayWidth > 120, "F did not fit the image to the viewer.");
+            void ClickZoom(Button button)
+            {
+                Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                Check(button.IsEffectivelyVisible && button.IsEffectivelyEnabled &&
+                    Avalonia.Automation.AutomationProperties.GetName(button) == model.ToggleZoomText,
+                    "The percentage announces the current scale and next operation.");
+                var point = button.TranslatePoint(new Point(button.Bounds.Width / 2, button.Bounds.Height / 2), host)!.Value;
+                host.MouseDown(point, MouseButton.Left);
+                host.MouseUp(point, MouseButton.Left);
+                Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+            }
+            var wideZoom = ((StackPanel)officialWindow.View.HeaderTrailing!).GetVisualDescendants()
+                .OfType<Button>().Single(button => button.Name == "ZoomLabel");
+            ClickZoom(wideZoom);
+            Check(model.ZoomPercent == 100, "The title bar percentage locks actual size.");
+            ClickZoom(wideZoom);
+            Check(model.ZoomPercent > 100, "The title bar percentage restores fit.");
             officialView.Width = 360;
             officialView.Height = 320;
             host.UpdateLayout();
@@ -71,8 +88,8 @@ internal static class ImageViewerWorkspaceChecks
             var center = image.TranslatePoint(new Avalonia.Point(image.Bounds.Width / 2, image.Bounds.Height / 2), viewport)!.Value;
             Check(Math.Abs(center.X - viewport.Bounds.Width / 2) <= 1 && Math.Abs(center.Y - viewport.Bounds.Height / 2) <= 1,
                 $"Fitted image is not centered: {center} in {viewport.Bounds}.");
-            var compact = officialView.FindControl<TextBlock>("CompactZoomLabel")!;
-            Check(compact.IsEffectivelyVisible && compact.Text == model.ZoomText && model.ZoomPercent < 400,
+            var compact = officialView.FindControl<Button>("CompactZoomLabel")!;
+            Check(compact.IsEffectivelyVisible && Equals(compact.Content, model.ZoomText) && model.ZoomPercent < 400,
                 "Narrow view lost the current zoom.");
             var fitted = model.ZoomPercent;
             void DoubleClickImage()
@@ -90,6 +107,17 @@ internal static class ImageViewerWorkspaceChecks
             Check(model.ZoomPercent == 100, "Double-click switches a fitted image to actual size.");
             DoubleClickImage();
             Check(model.ZoomPercent == fitted, "Double-click restores fit mode.");
+            model.SetViewportSize(192, 132);
+            Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+            Check(model.ZoomPercent == 100 && model.ToggleZoomText.Contains(model.ResetZoomText),
+                "Exact fit must still offer a fixed actual size.");
+            DoubleClickImage();
+            model.SetViewportSize(312, 192);
+            Check(model.ZoomPercent == 100 && model.ToggleZoomText.Contains(model.FitText),
+                "Double-click locks actual size even at an exact fit.");
+            ClickZoom(compact);
+            Check(model.ZoomPercent == 200 && model.ToggleZoomText.Contains(model.ResetZoomText),
+                "The compact percentage resumes automatic fit.");
             officialView.Height = 215;
             host.UpdateLayout();
             KeyPress(officialWindow, Key.D0, KeyModifiers.Control);

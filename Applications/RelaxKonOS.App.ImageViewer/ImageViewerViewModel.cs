@@ -112,6 +112,7 @@ public sealed partial class ImageViewerViewModel : ObservableObject, IDisposable
     {
         UpdateDisplaySize();
         OnPropertyChanged(nameof(ZoomText));
+        OnPropertyChanged(nameof(ToggleZoomText));
         ZoomInCommand.NotifyCanExecuteChanged();
         ZoomOutCommand.NotifyCanExecuteChanged();
     }
@@ -122,6 +123,7 @@ public sealed partial class ImageViewerViewModel : ObservableObject, IDisposable
         ZoomInCommand.NotifyCanExecuteChanged();
         ZoomOutCommand.NotifyCanExecuteChanged();
         ResetZoomCommand.NotifyCanExecuteChanged();
+        ToggleZoomCommand.NotifyCanExecuteChanged();
         FitToViewCommand.NotifyCanExecuteChanged();
     }
 
@@ -137,13 +139,27 @@ public sealed partial class ImageViewerViewModel : ObservableObject, IDisposable
     [RelayCommand(CanExecute = nameof(HasImage))]
     private void ResetZoom() => SetManualZoom(100);
 
+    private bool IsActualSize => !_fitToViewport && ZoomPercent == 100;
+    public string ToggleZoomText => $"{ZoomText} · {(IsActualSize ? FitText : ResetZoomText)}";
+
+    [RelayCommand(CanExecute = nameof(HasImage))]
+    private void ToggleZoom()
+    {
+        if (IsActualSize) FitToView();
+        else ResetZoom();
+    }
+
     internal event Action? ManualZoomChanged;
 
     private void SetManualZoom(double percent)
     {
         _fitToViewport = false;
         var next = Math.Clamp(percent, Math.Min(1, ZoomPercent), 400);
-        if (next == ZoomPercent) return;
+        if (next == ZoomPercent)
+        {
+            OnPropertyChanged(nameof(ToggleZoomText));
+            return;
+        }
         ZoomPercent = next;
         ManualZoomChanged?.Invoke();
     }
@@ -151,7 +167,9 @@ public sealed partial class ImageViewerViewModel : ObservableObject, IDisposable
     [RelayCommand(CanExecute = nameof(HasImage))]
     private void FitToView()
     {
+        var wasActualSize = IsActualSize;
         _fitToViewport = true;
+        if (wasActualSize) OnPropertyChanged(nameof(ToggleZoomText));
         if (PixelWidth <= 0 || PixelHeight <= 0 || _viewportWidth <= 0 || _viewportHeight <= 0) return;
 
         // Match the canvas padding. Large images may need less than one percent to fit.
@@ -351,7 +369,7 @@ public sealed partial class ImageViewerViewModel : ObservableObject, IDisposable
         if (_disposed) return;
         foreach (var property in new[] { nameof(ViewerTitle), nameof(DocumentName), nameof(DimensionsText), nameof(SessionText),
                      nameof(RetryText), nameof(PermissionsText), nameof(OpenText), nameof(ImageFilterText), nameof(ZoomInText), nameof(ZoomOutText), nameof(MoreText), nameof(FitText), nameof(ResetZoomText),
-                     nameof(ShortcutsText), nameof(StatusText) })
+                     nameof(ShortcutsText), nameof(ToggleZoomText), nameof(StatusText) })
             OnPropertyChanged(property);
     }
 

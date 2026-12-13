@@ -166,14 +166,10 @@ public partial class ImageViewerView : UserControl
             if (toggle && DataContext is ImageViewerViewModel { HasImage: true } model)
             {
                 _wheelRemainder = 0;
-                if (model.ZoomPercent == 100) model.FitToViewCommand.Execute(null);
-                else
-                {
-                    _pointerZoom = true;
-                    try { model.ResetZoomCommand.Execute(null); }
-                    finally { _pointerZoom = false; }
-                    RestoreZoomAnchor(previous);
-                }
+                _pointerZoom = true;
+                try { model.ToggleZoomCommand.Execute(null); }
+                finally { _pointerZoom = false; }
+                RestoreZoomAnchor(previous);
             }
             e.Handled = true;
         };

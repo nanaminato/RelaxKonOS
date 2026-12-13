@@ -33,7 +33,9 @@
             <wm:WorkspaceWindowHeader x:Name="Header" Title="{Binding DocumentName}" Subtitle="{Binding DimensionsText}" />
             <StackPanel x:Name="HeaderActions" Grid.Column="1" Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
                 <Button Classes="header-action" Content="−" Command="{Binding ZoomOutCommand}" ToolTip.Tip="{Binding ZoomOutText}" AutomationProperties.Name="{Binding ZoomOutText}" />
-                <TextBlock x:Name="ZoomLabel" Text="{Binding ZoomText}" MinWidth="43" VerticalAlignment="Center" />
+                <Button x:Name="ZoomLabel" MinWidth="43" VerticalAlignment="Center" Classes="viewer-tool" Padding="5,2"
+                        Content="{Binding ZoomText}" Command="{Binding ToggleZoomCommand}"
+                        ToolTip.Tip="{Binding ToggleZoomText}" AutomationProperties.Name="{Binding ToggleZoomText}" />
                 <Button Classes="header-action" Content="+" Command="{Binding ZoomInCommand}" ToolTip.Tip="{Binding ZoomInText}" AutomationProperties.Name="{Binding ZoomInText}" />
                 <Button Classes="header-action" Content="⋯" ToolTip.Tip="{Binding MoreText}" AutomationProperties.Name="{Binding MoreText}">
                     <Button.Flyout><MenuFlyout>
@@ -80,7 +82,9 @@
                 <Button x:Name="RetryReplacement" Grid.Column="2" Content="{Binding RetryText}" Padding="8,2"
                         Command="{Binding RetryCommand}" IsVisible="{Binding CanRetry}" />
                 <TextBlock Text="{Binding StatusText}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" TextTrimming="CharacterEllipsis" />
-                <TextBlock x:Name="CompactZoomLabel" Grid.Column="1" Text="{Binding ZoomText}" IsVisible="False" />
+                <Button x:Name="CompactZoomLabel" Grid.Column="1" IsVisible="False" Classes="viewer-tool" Padding="5,2"
+                        Content="{Binding ZoomText}" Command="{Binding ToggleZoomCommand}"
+                        ToolTip.Tip="{Binding ToggleZoomText}" AutomationProperties.Name="{Binding ToggleZoomText}" />
                 <TextBlock x:Name="ShortcutHint" Grid.Column="1" Text="{Binding ShortcutsText}" FontSize="11" Foreground="{DynamicResource TextTertiaryBrush}" />
             </Grid>
         </Border>
