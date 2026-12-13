@@ -26,6 +26,9 @@ import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsNotEnabled
 import app.relaxkonos.mobile.core.net.RemoteEntry
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotFocused
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
@@ -378,6 +381,7 @@ class FilesNavigationTest {
     }
 
     @Test fun fileSearchReturnsToFirstRowAndKeepsTypingFocusWhenCleared() {
+        InstrumentationRegistry.getInstrumentation().setInTouchMode(true)
         val query = mutableStateOf("")
         val path = mutableStateOf("/home")
         val host = mutableStateOf("first")
@@ -387,7 +391,7 @@ class FilesNavigationTest {
             RelaxKonOSTheme(ColorMode.Light, false) {
                 Column(Modifier.width(300.dp)) {
                     FileSearchField(query.value, { query.value = it }, "Files", focusOnOpen = true, search = search)
-                    if (query.value == "missing") NoFileMatches(onClear = { search.clear { query.value = it } })
+                    if (query.value == "missing") NoFileMatches(onClear = { refocus -> search.clear(refocus) { query.value = it } })
                     LazyColumn(Modifier.height(120.dp).testTag("entries"),
                         state = rememberFileListState(path.value, query.value, host.value)) {
                         items(80, key = { it }) { Text("file-$it", Modifier.height(48.dp)) }
@@ -409,8 +413,8 @@ class FilesNavigationTest {
         rule.onNodeWithText("file-40").assertIsDisplayed()
         field.performTextInput("missing")
         field.performImeAction()
-        rule.onNodeWithText(context.getString(R.string.catalog_clear_search)).performClick()
-        field.assertIsFocused()
+        rule.onNodeWithText(context.getString(R.string.catalog_clear_search)).performTouchInput { click() }
+        field.assertIsNotFocused()
         rule.onNodeWithText("file-40").assertIsDisplayed()
         rule.runOnIdle { host.value = "second" }
         rule.onNodeWithText("file-0").assertIsDisplayed()

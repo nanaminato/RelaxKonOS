@@ -262,7 +262,7 @@ internal fun ColumnScope.RemotePathResults(
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         } else if (entries.isEmpty()) {
             NoFileMatches(
-                onClear = { search.clear { query = it } },
+                onClear = { refocus -> search.clear(refocus) { query = it } },
                 modifier = Modifier.align(Alignment.Center).verticalScroll(rememberScrollState()),
             )
         } else {

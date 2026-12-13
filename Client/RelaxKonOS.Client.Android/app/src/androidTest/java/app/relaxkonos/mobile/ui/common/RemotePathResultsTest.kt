@@ -3,6 +3,9 @@ package app.relaxkonos.mobile.ui.common
 import androidx.activity.OnBackPressedDispatcher
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.InputModeManager
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.input.key.Key
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.SideEffect
@@ -85,12 +88,15 @@ class RemotePathResultsTest {
     }
 
     @Test fun openingFolderDismissesSystemKeyboardAndShowsChild() {
+        InstrumentationRegistry.getInstrumentation().setInTouchMode(true)
+        lateinit var mode: InputModeManager
         val bottom = AtomicInteger(-1)
         rule.setContent {
             RelaxKonOSTheme(ColorMode.Light, false) {
                 Dialog(onDismissRequest = {}, properties = DialogProperties(
                     usePlatformDefaultWidth = false, decorFitsSystemWindows = false,
                 )) {
+                    mode = LocalInputModeManager.current
                     val ime = WindowInsets.ime.getBottom(LocalDensity.current)
                     SideEffect { bottom.set(ime) }
                     Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
@@ -107,6 +113,15 @@ class RemotePathResultsTest {
         val field = rule.onNode(hasSetTextAction())
         field.performTouchInput { click() }
         rule.waitUntil(15_000) { bottom.get() > 0 }
+        rule.runOnIdle { assertEquals(InputMode.Touch, mode.inputMode) }
+        field.performTextInput("absent")
+        rule.onNodeWithText(context.getString(R.string.catalog_clear_search)).performScrollTo().performTouchInput { click() }
+        rule.onNodeWithText(context.getString(R.string.files_search_empty)).assertDoesNotExist()
+        field.assertIsNotFocused()
+        rule.waitUntil(15_000) { bottom.get() == 0 }
+        rule.onNodeWithText("Pictures").assertIsDisplayed()
+        field.performTouchInput { click() }
+        rule.waitUntil(15_000) { bottom.get() > 0 }
         field.performTextInput("pic")
         rule.onNodeWithText("Pictures").assertIsDisplayed().performTouchInput { click() }
         rule.waitUntil(15_000) { bottom.get() == 0 }
@@ -114,7 +129,9 @@ class RemotePathResultsTest {
         rule.runOnIdle { assertEquals("/home/Pictures", path.value) }
     }
 
+    @OptIn(ExperimentalTestApi::class)
     @Test fun clearingEmptySearchRestoresScrolledFolderWithoutSelecting() {
+        InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
         val entries = (100..179).map { RemoteEntry("/home/item-$it", "item-$it", true, null, null, null) }
         rule.setContent {
             RelaxKonOSTheme(ColorMode.Light, false) {
@@ -134,7 +151,8 @@ class RemotePathResultsTest {
         list.performScrollToIndex(20)
         field.performTextReplacement("missing")
         rule.onNodeWithText(context.getString(R.string.files_search_empty)).assertIsDisplayed()
-        rule.onNodeWithText(context.getString(R.string.catalog_clear_search)).performScrollTo().performClick()
+        rule.onNodeWithText(context.getString(R.string.catalog_clear_search)).performScrollTo().requestFocus()
+            .performKeyInput { pressKey(Key.Enter) }
         field.assertIsFocused()
         rule.onNodeWithText("item-140").assertIsDisplayed()
     }
@@ -168,6 +186,7 @@ class RemotePathResultsTest {
 
     @OptIn(ExperimentalTestApi::class)
     @Test fun keyboardReplacesPickerFilterFromResultAndEscapeKeepsDirectory() {
+        InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
         show(RemotePathKind.File)
         val field = rule.onNode(hasSetTextAction())
         field.performTextInput("photo")

@@ -371,7 +371,7 @@ private fun SshFilesContent(hostId: String, modifier: Modifier) {
         }
     }) { listModifier ->
         LazyColumn(listModifier, state = fileListState, verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-            if (visibleEntries.isEmpty()) item { SshEmptyFileList(state) { search.clear(model::search) } }
+            if (visibleEntries.isEmpty()) item { SshEmptyFileList(state) { search.clear(it, model::search) } }
             items(visibleEntries, key = { it.path }) { entry ->
                 ListRow(
                     title = entry.name,
@@ -542,7 +542,7 @@ internal fun SshFileActivity(state: SshFilesUiState, onCancel: () -> Unit) {
 }
 
 @Composable
-internal fun SshEmptyFileList(state: SshFilesUiState, onClear: () -> Unit) {
+internal fun SshEmptyFileList(state: SshFilesUiState, onClear: (Boolean) -> Unit) {
     if (!state.connected || state.busy || state.showingCachedFiles || state.problem != null || state.unknown) return
     if (state.entries.isEmpty()) EmptyState(stringResource(R.string.files_empty))
     else if (!state.search.isNullOrBlank()) NoFileMatches(onClear)

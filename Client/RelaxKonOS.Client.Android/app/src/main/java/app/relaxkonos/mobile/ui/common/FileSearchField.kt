@@ -20,6 +20,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.input.ImeAction
 
@@ -34,23 +37,33 @@ internal class FileSearchFocus {
     val field = FocusRequester()
     var draft by mutableStateOf(TextFieldValue())
 
-    fun clear(onQuery: (String) -> Unit) {
+    fun clear(refocus: Boolean = true, onQuery: (String) -> Unit) {
         draft = TextFieldValue()
         onQuery("")
-        field.requestFocus()
+        if (refocus) field.requestFocus()
     }
 
     fun shortcuts(modifier: Modifier, query: String, onQuery: (String) -> Unit) =
         modifier.searchShortcuts(query, focus = {
             field.requestFocus()
             draft = TextFieldValue(query, TextRange(0, query.length))
-        }, clear = { clear(onQuery) })
+        }, clear = { clear(onQuery = onQuery) })
 }
 
 @Composable
-internal fun NoFileMatches(onClear: () -> Unit, modifier: Modifier = Modifier) {
+internal fun NoFileMatches(onClear: (refocus: Boolean) -> Unit, modifier: Modifier = Modifier) {
+    val input = LocalInputModeManager.current
+    val focus = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
     EmptyState(stringResource(R.string.files_search_empty), modifier, action = {
-        Button(onClick = onClear) { Text(stringResource(R.string.catalog_clear_search)) }
+        Button(onClick = {
+            val refocus = input.inputMode == InputMode.Keyboard
+            if (!refocus) {
+                keyboard?.hide()
+                focus.clearFocus()
+            }
+            onClear(refocus)
+        }) { Text(stringResource(R.string.catalog_clear_search)) }
     })
 }
 
@@ -77,6 +90,6 @@ internal fun FileSearchField(
         enabled = enabled, singleLine = true, label = { Text(label) },
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
         keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
-        trailingIcon = searchClearIcon(query, enabled) { search.clear(onQuery) },
+        trailingIcon = searchClearIcon(query, enabled) { search.clear(onQuery = onQuery) },
     )
 }

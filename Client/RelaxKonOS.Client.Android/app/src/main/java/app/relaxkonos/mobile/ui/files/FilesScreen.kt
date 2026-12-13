@@ -227,7 +227,7 @@ fun FilesScreen(
             listing?.entries?.any { viewModel.showHidden || !it.isHidden } == true
         ) {
             NoFileMatches(
-                onClear = { search.clear { viewModel.query = it } },
+                onClear = { refocus -> search.clear(refocus) { viewModel.query = it } },
                 modifier = listModifier.verticalScroll(rememberScrollState()),
             )
         } else if (listing == null || visible.isEmpty()) {

@@ -82,6 +82,7 @@ class SshBundlePickerTest {
     }
 
     @Test fun searchingBundlesResetsOnNavigationAndBackReturnsToParent() {
+        InstrumentationRegistry.getInstrumentation().setInTouchMode(true)
         val folder = SshFileEntry("/releases", "releases", true, false)
         val bundle = SshFileEntry("/releases/app.ZIP", "app.ZIP", false, false)
         val state = mutableStateOf(SshFilesUiState(path = "/", connected = true, entries = listOf(folder)))
@@ -101,8 +102,8 @@ class SshBundlePickerTest {
         fun search(value: String) = rule.onNode(hasSetTextAction()).performTextReplacement(value)
         search("missing")
         rule.onNodeWithText(text(R.string.files_search_empty)).assertIsDisplayed()
-        rule.onNodeWithText(text(R.string.catalog_clear_search)).performScrollTo().performClick()
-        rule.onNode(hasSetTextAction()).assertIsFocused()
+        rule.onNodeWithText(text(R.string.catalog_clear_search)).performScrollTo().performTouchInput { click() }
+        rule.onNode(hasSetTextAction()).assertIsNotFocused()
         rule.runOnIdle {
             assertTrue(selected.isEmpty())
             state.value = state.value.copy(entries = listOf(

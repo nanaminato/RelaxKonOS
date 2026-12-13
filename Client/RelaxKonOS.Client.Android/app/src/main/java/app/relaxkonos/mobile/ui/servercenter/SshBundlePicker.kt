@@ -163,7 +163,7 @@ internal fun SshBundlePickerContent(
                         if (candidates.isEmpty()) item {
                             Text(stringResource(R.string.ssh_bundle_folder_empty))
                         } else if (entries.isEmpty()) item {
-                            NoFileMatches(onClear = { search.clear { query = it } })
+                            NoFileMatches(onClear = { refocus -> search.clear(refocus) { query = it } })
                         }
                         items(entries, key = { it.path }) { entry ->
                             ListRow(
