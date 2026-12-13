@@ -20,6 +20,12 @@ public sealed class LibVlcPlaybackService : IAsyncDisposable
     public long Duration => Math.Max(0, _player?.Length ?? 0);
     public bool CanSeek => _player?.IsSeekable == true && Duration > 0;
 
+    public int Volume
+    {
+        get => _player?.Volume ?? -1;
+        set { if (_player is { } player) player.Volume = Math.Clamp(value, 0, 100); }
+    }
+
     public void Seek(long milliseconds)
     {
         if (_player is { } player && CanSeek)
@@ -31,15 +37,16 @@ public sealed class LibVlcPlaybackService : IAsyncDisposable
 
     public void Attach(VideoView videoView) => _videoView = videoView;
 
-    public void Start(Uri playbackUri, IExternalMediaLease lease)
+    public void Start(Uri playbackUri, IExternalMediaLease lease, int volume)
     {
         if (_videoView is null)
             throw new InvalidOperationException("A video surface must be attached before playback starts.");
 
         _lease = lease;
         InitializeCore();
-        _libVlc = new LibVLC("--no-video-title-show");
+        _libVlc = new LibVLC("--no-video-title-show", "--aout=directsound");
         _player = new MediaPlayer(_libVlc) { EnableHardwareDecoding = true };
+        Volume = volume;
         _player.Playing += (_, _) => Publish(VLCState.Playing);
         _player.Paused += (_, _) => Publish(VLCState.Paused);
         _player.Stopped += (_, _) => Publish(VLCState.Stopped);

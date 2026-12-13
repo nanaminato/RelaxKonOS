@@ -2,6 +2,9 @@
   "culture": "zh-CN",
   "strings": {
     "app.name": "视频播放器",
+    "command.volume": "音量",
+    "command.mute": "静音",
+    "command.unmute": "取消静音",
     "command.open": "打开视频",
     "command.permissions": "应用权限",
     "home.filter": "视频",

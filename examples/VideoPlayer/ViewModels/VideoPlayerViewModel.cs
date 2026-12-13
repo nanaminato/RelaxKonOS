@@ -90,6 +90,35 @@ public sealed partial class VideoPlayerViewModel : ObservableObject, IDisposable
         }
     }
 
+    public sealed class WindowAudio
+    {
+        internal int Level = 100;
+        internal int AudibleLevel = 100;
+    }
+
+    public WindowAudio Audio { get; init; } = new();
+
+    public int Volume
+    {
+        get => Audio.Level;
+        set
+        {
+            var level = Math.Clamp(value, 0, 100);
+            if (!CanControlPlayback || !SetProperty(ref Audio.Level, level)) return;
+            if (level > 0) Audio.AudibleLevel = level;
+            _playback.Volume = level;
+            OnPropertyChanged(nameof(MuteText));
+        }
+    }
+
+    public string VolumeLabel => _localizer.Get("command.volume", "Volume");
+    public string MuteText => Volume == 0
+        ? _localizer.Get("command.unmute", "Unmute")
+        : _localizer.Get("command.mute", "Mute");
+
+    [RelayCommand(CanExecute = nameof(CanControlPlayback))]
+    private void ToggleMute() => Volume = Volume == 0 ? Audio.AudibleLevel : 0;
+
     private static string FormatTime(double seconds)
     {
         var time = TimeSpan.FromSeconds(seconds);
@@ -151,7 +180,7 @@ public sealed partial class VideoPlayerViewModel : ObservableObject, IDisposable
             }
 
             SetStatus(PlaybackStatus.Starting);
-            _playback.Start(result.Lease.PlaybackUri, result.Lease);
+            _playback.Start(result.Lease.PlaybackUri, result.Lease, Volume);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }
         catch (Exception)
@@ -206,6 +235,7 @@ public sealed partial class VideoPlayerViewModel : ObservableObject, IDisposable
         else _clock.Stop();
         ReadTimeline(null, EventArgs.Empty);
         CanControlPlayback = _playbackStatus != PlaybackStatus.Failed;
+        if (IsPlaying) _playback.Volume = Volume;
         StopCommand.NotifyCanExecuteChanged();
     }
 
@@ -226,6 +256,7 @@ public sealed partial class VideoPlayerViewModel : ObservableObject, IDisposable
     partial void OnCanControlPlaybackChanged(bool value)
     {
         TogglePlayPauseCommand.NotifyCanExecuteChanged();
+        ToggleMuteCommand.NotifyCanExecuteChanged();
         StopCommand.NotifyCanExecuteChanged();
     }
 
@@ -250,6 +281,8 @@ public sealed partial class VideoPlayerViewModel : ObservableObject, IDisposable
     private void RefreshLocalizedText()
     {
         OnPropertyChanged(nameof(RetryText));
+        OnPropertyChanged(nameof(VolumeLabel));
+        OnPropertyChanged(nameof(MuteText));
         PlayPauseText = _playbackStatus == PlaybackStatus.Playing
             ? _localizer.Get("command.pause", "Pause")
             : _localizer.Get("command.play", "Play");

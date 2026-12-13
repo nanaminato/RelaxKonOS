@@ -2,6 +2,9 @@
   "culture": "en-US",
   "strings": {
     "app.name": "Video Player",
+    "command.volume": "Volume",
+    "command.mute": "Mute",
+    "command.unmute": "Unmute",
     "command.open": "Open video",
     "command.permissions": "App permissions",
     "home.filter": "Videos",

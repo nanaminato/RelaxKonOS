@@ -7,6 +7,7 @@
     <KeyBinding Gesture="Ctrl+O" Command="{Binding Picker.OpenCommand}" />
     <KeyBinding Gesture="Ctrl+Left" Command="{Binding SkipBackwardCommand}" />
     <KeyBinding Gesture="Ctrl+Right" Command="{Binding SkipForwardCommand}" />
+    <KeyBinding Gesture="Ctrl+M" Command="{Binding ToggleMuteCommand}" />
     <KeyBinding Gesture="Ctrl+P" Command="{Binding TogglePlayPauseCommand}" />
     <KeyBinding Gesture="MediaPlayPause" Command="{Binding TogglePlayPauseCommand}" />
     <KeyBinding Gesture="MediaStop" Command="{Binding StopCommand}" />
@@ -34,7 +35,7 @@
       <vlc:VideoView x:Name="PlayerSurface" />
     </Border>
     <Border Grid.Row="2" IsVisible="{Binding CanControlPlayback}" Background="{DynamicResource SurfaceBrush}" Padding="14,10">
-      <Grid RowDefinitions="Auto,Auto" RowSpacing="6">
+      <Grid RowDefinitions="Auto,Auto,Auto" RowSpacing="4">
         <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
           <TextBlock Text="{Binding ElapsedText}" VerticalAlignment="Center" />
           <Slider Grid.Column="1" x:Name="Timeline" Minimum="0" Maximum="{Binding Duration}"
@@ -97,6 +98,14 @@
             </Grid>
           </Button>
         </StackPanel>
+        <Grid Grid.Row="2" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8" MaxWidth="360">
+          <Button x:Name="MuteVideo" Content="{Binding MuteText}" Command="{Binding ToggleMuteCommand}"
+                  Padding="6,0" HorizontalContentAlignment="Center" ToolTip.Tip="{Binding MuteText, StringFormat='{}{0} (Ctrl+M)'}" />
+          <Slider x:Name="VideoVolume" Grid.Column="1" Minimum="0" Maximum="100" Value="{Binding Volume, Mode=TwoWay}"
+                  SmallChange="5" LargeChange="10" TickFrequency="1" IsSnapToTickEnabled="True"
+                  AutomationProperties.Name="{Binding VolumeLabel}" />
+          <TextBlock Grid.Column="2" Text="{Binding Volume, StringFormat='{}{0}%'}" VerticalAlignment="Center" />
+        </Grid>
       </Grid>
     </Border>
   </Grid>

@@ -228,6 +228,19 @@ try
                     throw new Exception("Permission recovery did not reopen the same file");
             }
             Expect("Playing", "Pause");
+            if (uri == path)
+            {
+                await using var other = new LibVlcPlaybackService();
+                other.Attach(new VideoPlayerView().VideoSurface);
+                other.Start(new Uri(path), new LocalMedia(path), 100);
+                Thread.Sleep(350);
+                var initial = other.Volume;
+                player.Volume = 35;
+                Thread.Sleep(150);
+                if (initial < 0 || other.Volume != initial || Math.Abs(player.Volume - 35) > 1)
+                    throw new Exception($"Volume isolation failed: {initial} -> {other.Volume}, target {player.Volume}");
+                Console.WriteLine("PASS separate playback volumes");
+            }
             await picker.OpenCommand.ExecuteAsync(null);
             if (source.Releases != 0 || !model.CanControlPlayback || model.StatusText != "Playing" || picker.ShowPickerFeedback)
                 throw new Exception("Cancelling selection interrupted playback");
@@ -257,6 +270,10 @@ try
                 hostWindow.Width = width;
                 Dispatcher.UIThread.RunJobs();
                 hostWindow.UpdateLayout();
+                var sound = view.FindControl<Slider>("VideoVolume")!;
+                var origin = sound.TranslatePoint(default, hostWindow)!.Value;
+                if (sound.Bounds.Width < 48 || origin.Y + sound.Bounds.Height > hostWindow.ClientSize.Height)
+                    throw new Exception($"Volume layout {sound.Bounds} in {width}");
                 var compact = width < 540;
                 if (playIcon.IsEffectivelyVisible != compact || pauseIcon.IsEffectivelyVisible)
                     throw new Exception($"Wrong paused icon at {width}");
@@ -269,6 +286,17 @@ try
                         throw new Exception($"Playback action {caption.Text} visible={caption.IsEffectivelyVisible} name={Avalonia.Automation.AutomationProperties.GetName(button)} at {x} size={button.Bounds.Width} in {width}");
                 }
             }
+            var volume = view.FindControl<Slider>("VideoVolume")!;
+            var mute = view.FindControl<Button>("MuteVideo")!;
+            bool AtVolume(int target) => SpinWait.SpinUntil(() => player.Volume == target, 1000);
+            volume.SetCurrentValue(Slider.ValueProperty, 40d);
+            if (!AtVolume(40) || model.Volume != 40 || !volume.Focus()) throw new Exception($"Volume {player.Volume}");
+            Press(Key.M, RawInputModifiers.Control);
+            if (!AtVolume(0) || !Equals(mute.Content, "Unmute") || !volume.IsFocused)
+                throw new Exception($"Mute failed: {player.Volume} {mute.Content}");
+            Press(Key.M, RawInputModifiers.Control);
+            if (!AtVolume(40) || volume.Value != 40) throw new Exception("Unmute lost volume");
+            Console.WriteLine("PASS paused volume and mute");
             CheckControls(540);
             CheckControls(260);
             hostWindow.Width = 320;
@@ -298,8 +326,11 @@ try
             CheckControls(540);
             CheckControls(320);
             if (!slider.IsFocused) throw new Exception("Pause moved focus off the timeline");
+            Press(Key.M, RawInputModifiers.Control);
+            if (!Equals(mute.Content, "取消静音") || !AtVolume(0)) throw new Exception("Localized mute failed");
             Press(Key.MediaPlayPause);
             Expect("正在播放", "暂停");
+            if (!AtVolume(0)) throw new Exception("Resume lost mute");
             if (!pauseIcon.IsEffectivelyVisible || playIcon.IsEffectivelyVisible)
                 throw new Exception("Playing state did not swap the compact icon");
             language.Change("en-US");
@@ -308,6 +339,31 @@ try
             if (slider.IsEnabled || slider.Value != 0) throw new Exception("Stopped timeline still active");
             model.TogglePlayPauseCommand.Execute(null);
             Expect("Playing", "Pause");
+            if (!AtVolume(0)) throw new Exception("Restart lost mute");
+            if (!mute.Focus()) throw new Exception("Mute button unavailable on restart");
+            Press(Key.M, RawInputModifiers.Control);
+            if (!AtVolume(40)) throw new Exception($"Restart lost previous volume {model.Volume}/{player.Volume}");
+            Console.WriteLine("PASS muted resume and restart");
+            if (uri == path)
+            {
+                model.Volume = 0;
+                await using var replacement = new LibVlcPlaybackService();
+                replacement.Attach(new VideoPlayerView().VideoSurface);
+                using var next = new VideoPlayerViewModel(new LocalMedia(path), path, replacement, localizer)
+                    { Audio = model.Audio };
+                await next.OpenAsync(connection, default);
+                var timeout = Environment.TickCount64 + 3000;
+                while (!next.IsPlaying && Environment.TickCount64 < timeout)
+                {
+                    Dispatcher.UIThread.RunJobs();
+                    Thread.Sleep(10);
+                }
+                if (!next.IsPlaying || replacement.Volume != 0) throw new Exception("Replacement lost mute");
+                next.ToggleMuteCommand.Execute(null);
+                if (!SpinWait.SpinUntil(() => replacement.Volume == 40, 1000))
+                    throw new Exception("Replacement lost previous volume");
+                Console.WriteLine("PASS replacement remembers muted volume");
+            }
             var deadline = Environment.TickCount64 + 3000;
             while (!forward.IsEffectivelyEnabled && Environment.TickCount64 < deadline)
             {

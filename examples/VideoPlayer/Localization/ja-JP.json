@@ -2,6 +2,9 @@
   "culture": "ja-JP",
   "strings": {
     "app.name": "ビデオ プレーヤー",
+    "command.volume": "音量",
+    "command.mute": "ミュート",
+    "command.unmute": "ミュート解除",
     "command.open": "動画を開く",
     "command.permissions": "アプリの権限",
     "home.filter": "動画",
