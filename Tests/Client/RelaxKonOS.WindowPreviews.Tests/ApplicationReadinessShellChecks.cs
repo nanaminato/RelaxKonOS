@@ -149,8 +149,17 @@ internal static class ApplicationReadinessShellChecks
                 shell.InitializeAsync(new ShellPresentationContext(state, null!, null!, surfaces, null!), default).GetAwaiter().GetResult();
                 var host = new Window { Width = 800, Height = 600, Content = shell.View };
                 host.Show(); Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
-                var commands = shell.View.GetVisualDescendants().OfType<Button>().Where(b => b.IsEffectivelyVisible).Select(b => b.Command).ToList();
-                Check(!commands.Contains(vm.OpenTaskManagerCommand) && commands.Contains(vm.OpenSettingsCommand),
+                var buttons = shell.View.GetVisualDescendants().OfType<Button>().Where(b => b.IsEffectivelyVisible).ToList();
+                Check(buttons.All(b => b.Command != vm.OpenTaskManagerCommand),
+                    shell.GetType().Name + " omits Task Manager on the SSH desktop.");
+                var start = buttons.First(b => b.Command == vm.ToggleStartCommand);
+                Check(start.Focus(), "SSH users can reach the application launcher.");
+                host.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+                host.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+                Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                var commands = shell.View.GetVisualDescendants().OfType<Button>()
+                    .Where(b => b.IsEffectivelyVisible && b.IsEffectivelyEnabled).Select(b => b.Command).ToList();
+                Check(vm.IsStartOpen && !commands.Contains(vm.OpenTaskManagerCommand) && commands.Contains(vm.OpenSettingsCommand),
                     shell.GetType().Name + " keeps settings and omits the unavailable SSH task manager.");
                 Check(!shell.View.GetVisualDescendants().OfType<Control>().SelectMany(control => control.KeyBindings)
                     .Any(binding => binding.Command == vm.PasteDesktopCommand || binding.Command == vm.OpenDesktopDisplaySettingsCommand),
