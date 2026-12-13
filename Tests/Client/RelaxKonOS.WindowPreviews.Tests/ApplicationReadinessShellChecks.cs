@@ -155,6 +155,20 @@ internal static class ApplicationReadinessShellChecks
                 Check(!shell.View.GetVisualDescendants().OfType<Control>().SelectMany(control => control.KeyBindings)
                     .Any(binding => binding.Command == vm.PasteDesktopCommand || binding.Command == vm.OpenDesktopDisplaySettingsCommand),
                     shell.GetType().Name + " omits workspace desktop gestures on SSH.");
+                if (shell is UbuntuLikeDesktopShell)
+                {
+                    var filesShortcut = shell.View.GetVisualDescendants().OfType<Button>()
+                        .Single(button => button.Command == vm.OpenFileExplorerCommand);
+                    var explorerGroup = new TaskbarGroupViewModel(new AppId("relaxkonos.explorer"), "Explorer", []);
+                    var sshGroup = new TaskbarGroupViewModel(new AppId("relaxkonos.ssh-files"), "SSH Files", []);
+                    vm.TaskbarGroups.Add(explorerGroup);
+                    Check(filesShortcut.IsEffectivelyVisible, "Workspace Explorer must not replace SSH Files in the Dock.");
+                    vm.TaskbarGroups.Add(sshGroup);
+                    Check(!filesShortcut.IsEffectivelyVisible, "SSH Files takes over its own Dock shortcut.");
+                    vm.TaskbarGroups.Remove(sshGroup);
+                    vm.TaskbarGroups.Remove(explorerGroup);
+                    Check(filesShortcut.IsEffectivelyVisible, "The SSH Files shortcut returns after removing its group.");
+                }
                 vm.IsStartOpen = false;
                 vm.DesktopItems.Clear();
                 var installer = vm.AllApplications.Single(a => a.Id.Value == installerId);

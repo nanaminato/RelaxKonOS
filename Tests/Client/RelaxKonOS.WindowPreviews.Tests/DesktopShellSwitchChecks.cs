@@ -160,6 +160,31 @@ internal static class DesktopShellSwitchChecks
                     Move(Key.Escape, PhysicalKey.Escape);
                     Console.WriteLine("PASS: macOS Window lists, searches and restores running documents.");
                 }
+                if (next is UbuntuLikeDesktopShell)
+                {
+                    var terminal = next.View.GetVisualDescendants().OfType<Button>()
+                        .Single(button => button.Command == vm.OpenTerminalCommand);
+                    var pin = new TaskbarGroupViewModel(new AppId("relaxkonos.terminal"), "Terminal", []);
+                    pin.SetApplication(null, true);
+                    if (!terminal.Focus()) throw new Exception("The default Terminal shortcut must take focus.");
+                    vm.TaskbarGroups.Add(pin);
+                    SettleTasks();
+                    if (terminal.IsEffectivelyVisible || !TaskButton(pin).IsFocused)
+                        throw new Exception("Pinning Terminal should replace its shortcut and retain Dock focus.");
+                    vm.TaskbarGroups.Remove(pin);
+                    SettleTasks();
+                    if (!terminal.IsEffectivelyVisible || !terminal.IsFocused)
+                        throw new Exception("Unpinning Terminal should restore the focused shortcut.");
+                    var running = windows.Create(new WindowCreateOptions(pin.AppId, "Terminal", new Border()));
+                    SettleTasks();
+                    var group = vm.TaskbarGroups.Single(item => item.AppId == pin.AppId);
+                    if (terminal.IsEffectivelyVisible || !TaskButton(group).IsEffectivelyVisible || windows.ActiveWindow != running)
+                        throw new Exception("The running Terminal group must replace the default shortcut without stealing activation.");
+                    windows.ForceClose(running);
+                    SettleTasks();
+                    if (!terminal.IsEffectivelyVisible) throw new Exception("Closing the last Terminal window should restore its shortcut.");
+                    Console.WriteLine("PASS: Ubuntu Dock shows one Terminal entry across pin, unpin, open and close.");
+                }
                 var originalTasks = vm.TaskbarGroups.ToArray();
                 var currentTask = originalTasks.First(group => group.IsActive);
                 var currentButton = TaskButton(currentTask);

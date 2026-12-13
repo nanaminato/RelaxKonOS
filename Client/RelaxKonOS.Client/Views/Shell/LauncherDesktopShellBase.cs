@@ -550,7 +550,8 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
         }
     }
 
-    protected void KeepTaskbarFocus(ItemsControl tasks, Button launcher, DesktopShellViewModel vm)
+    protected void KeepTaskbarFocus(ItemsControl tasks, Button launcher, DesktopShellViewModel vm,
+        Func<TaskbarGroupViewModel, Button?>? fallbackShortcut = null)
     {
         _tasks = tasks;
         _launcherButton = launcher;
@@ -572,6 +573,7 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
                     host.FocusManager?.GetFocusedElement() is not null) return;
                 var buttons = Buttons();
                 var target = buttons.FirstOrDefault(button => ReferenceEquals(button.CommandParameter, group))
+                    ?? fallbackShortcut?.Invoke(group)
                     ?? (buttons.Length == 0 ? launcher : buttons[Math.Min(index, buttons.Length - 1)]);
                 if (target.Focus(NavigationMethod.Directional)) target.BringIntoView();
             }, Avalonia.Threading.DispatcherPriority.Loaded);
