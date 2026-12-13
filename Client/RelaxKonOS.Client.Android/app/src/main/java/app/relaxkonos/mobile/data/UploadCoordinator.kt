@@ -9,6 +9,7 @@ import app.relaxkonos.mobile.core.net.RelaxKonGateway
 import app.relaxkonos.mobile.core.net.UploadChunkResult
 import app.relaxkonos.mobile.core.net.UploadProblemCodes
 import app.relaxkonos.mobile.core.net.UploadProtocol
+import app.relaxkonos.mobile.core.net.UploadSession
 import app.relaxkonos.mobile.core.net.isSessionExpired
 import java.util.UUID
 import java.util.concurrent.ThreadLocalRandom
@@ -398,6 +399,12 @@ class UploadCoordinator(
             checkLogin()
             val source = staged.source
             val length = source.length
+            if (resume != null && (resume.sourceKey != document.sourceKey || resume.totalLength != length)) {
+                failWith(document.displayName, UploadFailure.SourceChanged)
+                if (journal.removeMatching(resume)) discardUnusedCache(resume.sourceKey)
+                refreshResumable()
+                return
+            }
             updateCard { it.copy(fileName = source.displayName, totalBytes = length) }
 
             // A remembered session is asked about first, and only a session the server confirms is gone
@@ -411,7 +418,10 @@ class UploadCoordinator(
             checkLogin()
             uploadId = adopted.uploadId
             activeUploadId = adopted.uploadId
-            recordEntry(key, targetDirectoryPath, document, length, adopted.uploadId, adopted.offset)
+            if (!recordEntry(key, targetDirectoryPath, document, length, adopted.uploadId, adopted.offset, resume)) {
+                failWith(document.displayName, UploadFailure.LocalCache)
+                return
+            }
             updateCard { it.copy(stage = UploadStage.Uploading, uploadId = adopted.uploadId) }
 
             // The commit phase can send more data (an incomplete session answers with a lower offset), so
@@ -485,7 +495,7 @@ class UploadCoordinator(
      * floor for shrinking is therefore the *smaller* of our preference and the server's ceiling — halving
      * a chunk that is already too large would keep being refused until the retry budget ran out.
      */
-    private class ActiveSession(uploadId: String, offset: Long, ceiling: Int) {
+    private class ActiveSession(uploadId: String, offset: Long, ceiling: Int, val length: Long) {
         val uploadId: String = uploadId
         var offset: Long = offset
 
@@ -521,7 +531,7 @@ class UploadCoordinator(
      *
      *  - [Adoption.Adopted] — the session is alive and its offset is the truth;
      *  - [Adoption.Gone] — the server no longer has it (expired, swept, or owned by another identity).
-     *    The entry is dropped first so the dead session cannot be offered again, and a fresh one is opened;
+     *    The checkpoint continues to own the staged source until a new session replaces it;
      *  - [Adoption.Failed] — nothing was decided. A transport failure is *not* [Adoption.Gone]: opening a
      *    second session for the same document while the first may still be alive would leave a staging
      *    file nobody owns, so the transfer stops and the entry is kept for the next attempt.
@@ -537,17 +547,19 @@ class UploadCoordinator(
         val result = gateway.uploadSession(url, token, entry.uploadId)
         checkLogin()
         return when (result) {
-            is ApiResult.Success -> Adoption.Adopted(
-                ActiveSession(
-                    uploadId = result.value.uploadId,
-                    offset = result.value.offset,
-                    ceiling = result.value.chunkSize.coerceAtLeast(1),
-                ),
-            )
+            is ApiResult.Success -> {
+                val active = result.value.validated(entry.totalLength, entry.uploadId)
+                if (active != null) Adoption.Adopted(active) else {
+                    failWith(entry.fileName, UploadFailure.Server)
+                    Adoption.Failed
+                }
+            }
 
             is ApiResult.Problem -> {
-                journal.remove(entry.serverKey, entry.uploadId)?.let { discardUnusedCache(it.sourceKey) }
-                refreshResumable()
+                if (!UploadProblemCodes.isSessionLost(result.code, result.status)) {
+                    failWith(entry.fileName, failureFor(result.code, result.status))
+                    return Adoption.Failed
+                }
                 Adoption.Gone
             }
 
@@ -556,6 +568,12 @@ class UploadCoordinator(
                 Adoption.Failed
             }
         }
+    }
+
+    private fun UploadSession.validated(expectedLength: Long, expectedId: String? = null): ActiveSession? {
+        if (uploadId.isBlank() || (expectedId != null && uploadId != expectedId)
+            || length != expectedLength || offset !in 0L..length || chunkSize <= 0) return null
+        return ActiveSession(uploadId, offset, chunkSize, length)
     }
 
     /** What asking the server about a remembered session established. */
@@ -603,12 +621,9 @@ class UploadCoordinator(
             )
         }
         return when (result) {
-            is ApiResult.Success -> ActiveSession(
-                uploadId = result.value.uploadId,
-                // A fresh session may already hold bytes: the server answers with the truth, not with zero.
-                offset = result.value.offset,
-                ceiling = result.value.chunkSize.coerceAtLeast(1),
-            )
+            is ApiResult.Success -> result.value.validated(length).also {
+                if (it == null) failWith(document.displayName, UploadFailure.Server)
+            }
 
             is ApiResult.Problem -> {
                 failWith(document.displayName, failureFor(result.code, result.status))
@@ -669,6 +684,10 @@ class UploadCoordinator(
             checkLogin()
             when (result) {
                 is UploadChunkResult.Confirmed -> {
+                    if (result.offset > active.offset + length) {
+                        failWith(source.displayName, UploadFailure.Server)
+                        return false
+                    }
                     if (result.offset <= active.offset) {
                         // The server named no new byte. Counting a chunk it cannot prove arrived is the one
                         // thing resumption exists to prevent, so this resynchronises — and shares the retry
@@ -717,7 +736,7 @@ class UploadCoordinator(
                         }
                     }
 
-                    UploadProblemCodes.isSessionLost(result.code) -> {
+                    UploadProblemCodes.isSessionLost(result.code, result.status) -> {
                         failWith(source.displayName, UploadFailure.SessionLost)
                         return false
                     }
@@ -784,11 +803,12 @@ class UploadCoordinator(
      */
     private suspend fun resynchronise(active: ActiveSession, hint: Long?): Boolean {
         if (hint != null) {
+            if (hint !in 0L..active.length) return false
             active.offset = hint
             return true
         }
         updateCard { it.copy(resynchronising = true) }
-        val resolved = resolveOffset(active.uploadId)
+        val resolved = resolveOffset(active.uploadId, active.length)
         updateCard { it.copy(resynchronising = false) }
         if (resolved == null) return false
         active.offset = resolved
@@ -796,14 +816,14 @@ class UploadCoordinator(
     }
 
     /** The server's own number, or `null` when it cannot be asked. Never a local guess. */
-    private suspend fun resolveOffset(uploadId: String): Long? {
+    private suspend fun resolveOffset(uploadId: String, length: Long): Long? {
         val url = session.effectiveBaseUrl ?: return null
         val token = session.accessToken ?: return null
         checkLogin()
         val result = gateway.uploadSession(url, token, uploadId)
         checkLogin()
         return when (result) {
-            is ApiResult.Success -> result.value.offset
+            is ApiResult.Success -> result.value.validated(length, uploadId)?.offset
             // Unreadable for now. Reporting the local estimate here would be the one thing the whole
             // design forbids, so "no answer" stays distinguishable from "an answer".
             else -> null
@@ -886,9 +906,10 @@ class UploadCoordinator(
         length: Long,
         uploadId: String,
         confirmed: Long,
-    ) {
+        replacing: UploadResumeEntry? = null,
+    ): Boolean {
         checkLogin()
-        journal.record(
+        val recorded = journal.record(
             UploadResumeEntry(
                 serverKey = key,
                 uploadId = uploadId,
@@ -900,8 +921,10 @@ class UploadCoordinator(
                 totalLength = length,
                 recordedAtMillis = System.currentTimeMillis(),
             ),
+            replacing,
         )
         refreshResumable()
+        return recorded
     }
 
     private suspend fun abortSession(uploadId: String, owner: String, key: String) {
@@ -954,7 +977,7 @@ class UploadCoordinator(
         code == UploadProblemCodes.INSUFFICIENT_STORAGE || status == 507 -> UploadFailure.ServerStorage
         code == ProblemCodes.ELEVATION_REQUIRED || status == 403 -> UploadFailure.ElevationRequired
         code == UploadProblemCodes.INVALID_FILE_NAME -> UploadFailure.NameUnusable
-        UploadProblemCodes.isSessionLost(code) -> UploadFailure.SessionLost
+        UploadProblemCodes.isSessionLost(code, status) -> UploadFailure.SessionLost
         else -> UploadFailure.Server
     }
 

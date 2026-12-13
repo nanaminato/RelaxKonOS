@@ -189,7 +189,8 @@ object UploadProblemCodes {
     const val TOO_LARGE_FOR_SINGLE_SHOT = "upload-too-large-for-single-shot"
 
     /** The session is gone or expired, so the only correct action is a fresh start. */
-    fun isSessionLost(code: String): Boolean = code == SESSION_NOT_FOUND || code == SESSION_EXPIRED
+    fun isSessionLost(code: String, status: Int): Boolean =
+        (status == 404 && code == SESSION_NOT_FOUND) || (status == 410 && code == SESSION_EXPIRED)
 
     /**
      * True when the answer means "resynchronise and keep going" rather than "give up": the server is

@@ -74,8 +74,9 @@ class SeekUnsupported : Exception("source is not seekable")
 ```text
 ensureSession()
   ├─ 续传日志命中（serverKey + uri + length + lastModified 全部一致）→ GET /files/uploads/{id}
-  │     ├─ 200 → offset = 权威偏移（可能小于本地记忆：信任服务端）
-  │     └─ 404/410 → 丢掉条目，新建会话
+  │     ├─ 200 → 核对会话 ID、总长度、偏移范围及正数块大小后采用服务端偏移
+  │     ├─ 404 upload-session-not-found 或 410 upload-session-expired → 尝试新建，收到有效回执后替换原记录
+  │     └─ 其他错误或无法核对的回执 → 停止并保留续传记录与缓存
   └─ POST /files/uploads（Idempotency-Key 由服务器键、目标目录和源签名稳定生成；创建响应丢失后重试仍用同一个键）
         └─ 403 elevation-required → container.elevationAnswers 弹窗 → 重试创建（只重试创建）
 
@@ -83,7 +84,7 @@ loop:
   if offset == length → commit
   openAt(offset) → 读 chunk = min(chunkSize, length - offset) → PATCH（Upload-Offset: offset）
     ├─ 204 → offset = 响应 Upload-Offset；失败计数归零；chunkSize 向服务端下发的上限升回
-    ├─ 会话丢失（not-found / expired）→ 丢弃条目，新建会话（只重建一次）
+    ├─ 明确的会话丢失或过期 → 停止当前分块传输并清理失效记录
     ├─ 401 → 刷新 token（session.authenticated 的既有机制），GET 权威偏移，继续
     ├─ offset-mismatch / concurrent-chunk / chunk-too-large / length-required
     │     → offset = 响应携带的权威偏移，继续（chunk-too-large 额外把 chunkSize 减半，下限被上限夹住）
@@ -141,7 +142,7 @@ commit:
 
 | 动作 | 行为 |
 | --- | --- |
-| 用户取消 | 停止循环 → `DELETE /files/uploads/{id}` → 删除缓存文件 → 删除续传条目 → 通知消失 → 目标目录无残留（目标文件只由提交产生） |
+| 用户取消 | 等待传输停止，清理本地续传记录和不再使用的缓存，再请求 `DELETE /files/uploads/{id}` |
 | 取消时 `DELETE` 失败 | 不阻塞用户；条目保留在服务端并在 TTL 后被清理；本地条目标记为已放弃，不再自动续传 |
 | 可继续失败（网络、服务端/本地空间、暂时拒绝或授权未取得） | 已有会话及续传条目保留，用户处理后继续；以 `UploadFailure.keepsResumeEntry` 判定，不仅按 HTTP 码判断 |
 | 文件名被拒绝（`400 invalid-file-name`） | 不保留条目、无会话可删（服务端在建会话前就拒绝了）；提示重命名后重试 |
@@ -150,7 +151,7 @@ commit:
 | 传输期间用户重新选择同一文件 | 视为新任务；旧条目由 TTL 自然淘汰，不并发两个传输 |
 | 源在传输中被移除（云盘取消下载/SD 卡拔出） | 分片读失败 → 视为可重试；连续失败进入终态并提示"源文件不可读" |
 
-缓存文件的删除要与续传条目同生命周期：**条目删除即缓存删除**，反之亦然（避免 20 GB 缓存无人认领）。这是一个必须在代码里成对出现的不变量，测试要覆盖。
+多个续传条目可引用同一来源缓存，最后一个引用移除后才清理。查询确认过期后，若新会话创建失败，保留原条目和缓存以便手动重试。
 
 ---
 

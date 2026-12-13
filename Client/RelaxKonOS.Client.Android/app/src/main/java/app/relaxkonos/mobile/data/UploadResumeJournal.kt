@@ -75,10 +75,13 @@ class UploadResumeJournal(
         read().filter { it.serverKey == serverKey }.sortedByDescending { it.recordedAtMillis }
 
     @Synchronized
-    fun record(entry: UploadResumeEntry) {
-        // Read-modify-write on an immutable list: re-recording the same session replaces its entry rather
-        // than appending a second one, which is what keeps "unfinished uploads" from growing duplicates.
-        write(read().filterNot { it.serverKey == entry.serverKey && it.uploadId == entry.uploadId } + entry)
+    fun record(entry: UploadResumeEntry, replacing: UploadResumeEntry? = null): Boolean {
+        val entries = read()
+        if (replacing != null) {
+            if (replacing.serverKey != entry.serverKey || !entries.remove(replacing)) return false
+            if (entries.any { it.serverKey == entry.serverKey && it.uploadId == entry.uploadId }) return false
+        }
+        return write(entries.filterNot { it.serverKey == entry.serverKey && it.uploadId == entry.uploadId } + entry)
     }
 
     /** A confirmation applies only to the exact checkpoint that was shown. */
