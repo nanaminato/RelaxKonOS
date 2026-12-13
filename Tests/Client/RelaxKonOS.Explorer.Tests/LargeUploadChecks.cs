@@ -12,6 +12,53 @@ using RelaxKonOS.Protocol.Files;
 /// </summary>
 public static class LargeUploadChecks
 {
+    private static async Task VerifyBindingAsync(string root, Action<bool, string> check)
+    {
+        var (source, length) = WriteFile(root, "binding.bin", 4096);
+        var journal = new UploadResumeJournal(Path.Combine(root, "binding-journal.json"));
+        var modified = File.GetLastWriteTimeUtc(source);
+        var request = new LargeFileUploadRequest(source, "/target", "binding.bin", length, modified);
+        var channel = new FakeUploadChannel();
+        var key = "server-a";
+        var uploader = new LargeFileUploader(channel, journal, () => key, _ => TimeSpan.Zero);
+        var prompts = 0;
+        channel.Rejections.Enqueue(new UploadChannelException(FileUploadProblemCodes.ElevationRequired, 403, null, false, "expired"));
+        await uploader.UploadAsync(request, (paths, capability) =>
+        {
+            prompts++;
+            return Task.FromResult(paths.Single() == "/target" && capability == FileElevationCapability.Upload);
+        }, null);
+        check(prompts == 1 && channel.GetCalls == 1 && channel.CreateCalls == 1 && channel.StoredBytes == length,
+            "Expired elevation rechecks the same upload and resumes once");
+        channel = new FakeUploadChannel();
+        uploader = new LargeFileUploader(channel, journal, () => key, _ => TimeSpan.Zero);
+        try
+        {
+            await uploader.UploadAsync(request, (_, _) => Task.FromResult(false), progress => key = "server-b");
+            throw new Exception("A changed server committed the old request");
+        }
+        catch (UnauthorizedAccessException) { }
+        check(channel.CommittedUploadId is null && !channel.Aborted, "Server switch prevents late commit and cancellation");
+        foreach (var wrongId in new[] { true, false })
+        {
+            key = wrongId ? "server-c" : "server-d";
+            channel = new FakeUploadChannel
+            {
+                ResponseLostAtOffset = 0,
+                AlterResponse = dto => wrongId ? dto with { UploadId = "foreign" } : dto with { Offset = length + 1 }
+            };
+            uploader = new LargeFileUploader(channel, journal, () => key, _ => TimeSpan.Zero);
+            try
+            {
+                await uploader.UploadAsync(request, (_, _) => Task.FromResult(false), null);
+                throw new Exception("An unrelated or invalid session was accepted");
+            }
+            catch (IOException) { }
+            check(channel.GetCalls == 1 && channel.CommittedUploadId is null && !channel.Aborted,
+                "Resynchronization rejects an invalid upload identity or offset without mutating the target");
+        }
+    }
+
     public static async Task RunAsync(Action<bool, string> check)
     {
         var root = Path.Combine(Path.GetTempPath(), $"relaxkonos-upload-{Guid.NewGuid():N}");
@@ -19,6 +66,7 @@ public static class LargeUploadChecks
         try
         {
             await VerifyPumpAsync(root, check);
+            await VerifyBindingAsync(root, check);
             await VerifyCreateResponseLostAsync(root, check);
             await VerifyLostResponseAsync(root, check);
             await VerifyShortCommitAsync(root, check);
@@ -271,14 +319,17 @@ public static class LargeUploadChecks
         var journal = new UploadResumeJournal(path);
         var now = DateTimeOffset.UtcNow;
         journal.Record(new UploadJournalEntry("s1", "server-a", "/target", "a.bin", "/local/a.bin", 10, now, now));
-        check(journal.Find("server-a", "/local/a.bin", 10, now)?.UploadId == "s1", "A recorded entry is found again");
-        check(journal.Find("server-b", "/local/a.bin", 10, now) is null, "Another server never resumes this entry");
-        check(journal.Find("server-a", "/local/a.bin", 11, now) is null, "A changed length is not resumed");
-        check(journal.Find("server-a", "/local/a.bin", 10, now.AddMinutes(-1)) is null, "A changed timestamp is not resumed");
+        check(journal.Find("server-a", "/local/a.bin", "/target", "a.bin", 10, now)?.UploadId == "s1", "A recorded entry is found again");
+        check(journal.Find("server-a", "/local/a.bin", "/other", "a.bin", 10, now) is null
+            && journal.Find("server-a", "/local/a.bin", "/target", "renamed.bin", 10, now) is null,
+            "Resuming one local source requires both the original directory and the destination name");
+        check(journal.Find("server-b", "/local/a.bin", "/target", "a.bin", 10, now) is null, "Another server never resumes this entry");
+        check(journal.Find("server-a", "/local/a.bin", "/target", "a.bin", 11, now) is null, "A changed length is not resumed");
+        check(journal.Find("server-a", "/local/a.bin", "/target", "a.bin", 10, now.AddMinutes(-1)) is null, "A changed timestamp is not resumed");
         check(journal.Snapshot().Count == 0, "An entry that no longer matches the local file is dropped");
 
         journal.Record(new UploadJournalEntry("s2", "server-a", "/target", "b.bin", "/local/b.bin", 10, now, now));
-        check(new UploadResumeJournal(path).Find("server-a", "/local/b.bin", 10, now)?.UploadId == "s2",
+        check(new UploadResumeJournal(path).Find("server-a", "/local/b.bin", "/target", "b.bin", 10, now)?.UploadId == "s2",
             "The journal survives a restart");
 
         journal.Record(new UploadJournalEntry("old", "server-a", "/target", "c.bin", "/local/c.bin", 10, now,
@@ -462,10 +513,11 @@ public static class LargeUploadChecks
             return Task.FromResult(Describe());
         }
 
+        public Func<UploadSessionDto, UploadSessionDto>? AlterResponse { get; init; }
         public Task<UploadSessionDto> GetSessionAsync(string uploadId, CancellationToken ct = default)
         {
             GetCalls++;
-            return Task.FromResult(Describe());
+            return Task.FromResult(AlterResponse?.Invoke(Describe()) ?? Describe());
         }
 
         public async Task<long> SendChunkAsync(string uploadId, long offset, long length, Stream source,
