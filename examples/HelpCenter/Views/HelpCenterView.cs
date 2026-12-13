@@ -130,9 +130,28 @@ public sealed class HelpCenterView : UserControl
         var back = NavigationButton("GuideBack", "M 8,1 L 9,2 3.75,7.25 15,7.25 15,8.75 3.75,8.75 9,14 8,15 1,8 Z");
         var forward = NavigationButton("GuideForward", "M 8,1 L 7,2 12.25,7.25 1,7.25 1,8.75 12.25,8.75 7,14 8,15 15,8 Z");
         var toggle = new Button();
+        var previousMatch = NavigationButton("PreviousGuideMatch", "M1,10 L8,3 15,10 14,11 8,5 2,11 Z");
+        var nextMatch = NavigationButton("NextGuideMatch", "M1,5 L8,12 15,5 14,4 8,10 2,4 Z");
+        var progress = new TextBlock { Name = "GuideMatchPosition", VerticalAlignment = VerticalAlignment.Center };
+        var matches = new StackPanel
+        {
+            Orientation = Orientation.Horizontal, Spacing = 4,
+            Children = { previousMatch, progress, nextMatch }
+        };
+        void UpdateMatches()
+        {
+            matches.IsVisible = right.IsVisible && _document.MatchCount > 1;
+            progress.Text = matches.IsVisible ? $"{_document.MatchNumber} / {_document.MatchCount}" : null;
+        }
+        void MoveMatch(bool previous)
+        {
+            if (_document.MoveMatch(reader, previous)) UpdateMatches();
+        }
+        previousMatch.Click += (_, _) => MoveMatch(true);
+        nextMatch.Click += (_, _) => MoveMatch(false);
         var navigation = new WrapPanel
         {
-            Margin = new Thickness(12, 8, 12, 0), ItemSpacing = 4, Children = { back, forward, toggle }
+            Margin = new Thickness(12, 8, 12, 0), ItemSpacing = 4, Children = { back, forward, toggle, matches }
         };
         DockPanel.SetDock(navigation, Dock.Top);
         Content = new DockPanel { Children = { navigation, grid } };
@@ -156,6 +175,7 @@ public sealed class HelpCenterView : UserControl
             toggle.Content = show ? viewModel.Labels.Read : viewModel.Labels.Contents;
             left.IsVisible = !compact || show;
             right.IsVisible = !compact || !show;
+            UpdateMatches();
         }
         void FocusReader()
         {
@@ -171,6 +191,7 @@ public sealed class HelpCenterView : UserControl
             if (terms.Length == 0) return;
             reader.UpdateLayout();
             _document.RevealMatch(reader, terms);
+            UpdateMatches();
         }
         _tree.Tapped += (_, e) =>
         {
@@ -186,6 +207,10 @@ public sealed class HelpCenterView : UserControl
             AutomationProperties.SetName(forward, labels.Forward);
             ToolTip.SetTip(back, $"{labels.Back} (Alt+←)");
             ToolTip.SetTip(forward, $"{labels.Forward} (Alt+→)");
+            AutomationProperties.SetName(previousMatch, labels.PreviousMatch);
+            AutomationProperties.SetName(nextMatch, labels.NextMatch);
+            ToolTip.SetTip(previousMatch, $"{labels.PreviousMatch} (Shift+F3)");
+            ToolTip.SetTip(nextMatch, $"{labels.NextMatch} (F3)");
             search.PlaceholderText = labels.Search;
             AutomationProperties.SetName(search, labels.Search);
             AutomationProperties.SetName(clear, labels.ClearSearch);
@@ -197,6 +222,7 @@ public sealed class HelpCenterView : UserControl
         void Filter()
         {
             _document.ClearMatch();
+            UpdateMatches();
             clear.IsVisible = !string.IsNullOrEmpty(search.Text);
             var nodes = viewModel.Search(search.Text);
             _tree.ItemsSource = nodes;
@@ -234,14 +260,14 @@ public sealed class HelpCenterView : UserControl
             else if (e.KeyModifiers != KeyModifiers.None || languagePicker.IsDropDownOpen) return;
             else if (e.Key == Key.F6)
             {
-                if (reader.IsKeyboardFocusWithin || (compact && !browsing))
+                if (reader.IsKeyboardFocusWithin || matches.IsKeyboardFocusWithin || (compact && !browsing))
                 {
                     ShowContents(true);
                     search.Focus(NavigationMethod.Directional);
                 }
                 else FocusReader();
             }
-            else if ((reader.IsFocused || (toggle.IsFocused && !browsing))
+            else if ((reader.IsFocused || matches.IsKeyboardFocusWithin || (toggle.IsFocused && !browsing))
                      && e.Key is Key.PageUp or Key.PageDown or Key.Home or Key.End)
             {
                 var page = Math.Max(1, reader.Viewport.Height - 24);
@@ -346,6 +372,7 @@ public sealed class HelpCenterView : UserControl
                     {
                         displayed = viewModel.CurrentDocument;
                         _document.SetDocument(displayed);
+                        UpdateMatches();
                         reader.UpdateLayout();
                         _document.Restore(reader, displayed is null ? default : readingPositions.GetValueOrDefault(displayed));
                     }

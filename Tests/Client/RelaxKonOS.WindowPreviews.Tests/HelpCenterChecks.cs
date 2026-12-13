@@ -374,10 +374,36 @@ internal static class HelpCenterChecks
             var hit = reader.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Classes.Contains("searchMatch"));
             Check(hit.Text!.Contains("systemctl enable") && scroll.Offset.Y > 0 && scroll.IsFocused,
                 "Opening a body result reveals the code block in the current guide.");
+            var position = view.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Name == "GuideMatchPosition");
+            var earlier = view.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "PreviousGuideMatch");
+            var later = view.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "NextGuideMatch");
+            Resize(340);
+            void ClickMatch(Button button, string expected)
+            {
+                host.UpdateLayout();
+                var center = button.TranslatePoint(new Point(button.Bounds.Width / 2, button.Bounds.Height / 2), host)!.Value;
+                host.MouseDown(center, MouseButton.Left);
+                host.MouseUp(center, MouseButton.Left);
+                Dispatcher.UIThread.RunJobs();
+                Check(position.IsEffectivelyVisible && position.Text == expected && button.IsFocused &&
+                    center.X + button.Bounds.Width / 2 <= host.ClientSize.Width,
+                    $"Compact match navigation keeps focus and displays {expected}.");
+            }
+            Check(position.Text == "3 / 3", "The best passage is numbered in document order.");
+            ClickMatch(later, "1 / 3");
+            ClickMatch(earlier, "3 / 3");
+            Press(Key.Home, PhysicalKey.Home);
+            Check(scroll.Offset.Y == 0 && earlier.IsFocused, "Match controls retain keyboard scrolling.");
+            ClickMatch(later, "1 / 3");
+            ClickMatch(earlier, "3 / 3");
+            Press(Key.F6, PhysicalKey.F6);
+            Check(!position.IsEffectivelyVisible, "Compact contents hide passage controls.");
+            Press(Key.F6, PhysicalKey.F6);
+            Check(position.IsEffectivelyVisible && scroll.IsFocused, "Returning to the guide restores passage controls.");
             var codeOffset = scroll.Offset.Y;
             Press(Key.F3, PhysicalKey.F3);
             var previous = reader.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Classes.Contains("searchMatch"));
-            Check(previous != hit && previous.Text!.Contains("enable them") && scroll.Offset.Y < codeOffset,
+            Check(position.Text == "1 / 3" && previous != hit && previous.Text!.Contains("enable them") && scroll.Offset.Y < codeOffset,
                 "F3 wraps from the strongest code match to the first matching paragraph.");
             Press(Key.F3, PhysicalKey.F3);
             Check(reader.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Classes.Contains("searchMatch"))
@@ -390,8 +416,14 @@ internal static class HelpCenterChecks
             search.Clear();
             Dispatcher.UIThread.RunJobs();
             Press(Key.F3, PhysicalKey.F3);
-            Check(!reader.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Classes.Contains("searchMatch")) &&
+            Check(!position.IsEffectivelyVisible && !reader.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Classes.Contains("searchMatch")) &&
                 Math.Abs(scroll.Offset.Y - codeOffset) <= 1, "Clearing search drops passage navigation and keeps the reading position.");
+            Press(Key.F6, PhysicalKey.F6);
+            search.Text = "systemctl";
+            Dispatcher.UIThread.RunJobs();
+            Press(Key.Enter, PhysicalKey.Enter);
+            Check(scroll.IsFocused && hit.Classes.Contains("searchMatch") && !position.IsEffectivelyVisible,
+                "A single matching passage needs no navigation buttons.");
         }
         finally { host.Close(); }
     }

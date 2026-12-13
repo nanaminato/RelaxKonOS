@@ -19,6 +19,8 @@ public sealed class MarkdownDocumentView : UserControl
 
     private readonly List<(Control Block, TextBlock Text)> _matches = [];
     private int _current = -1;
+    internal int MatchCount => _matches.Count;
+    internal int MatchNumber => _current + 1;
 
     public MarkdownDocumentView()
     {
