@@ -197,6 +197,10 @@
         <Setter Property="IsVisible" Value="False" />
     </Style>
 
+    <Style Selector="wm|RemoteWindow /template/ Button.caption">
+        <Setter Property="ToolTip.Tip" Value="{Binding (AutomationProperties.Name), RelativeSource={RelativeSource Self}}" />
+    </Style>
+
     <!-- The maximize button offers two different actions, so it announces the one it currently offers,
          in the host's display language. These are style setters rather than values in the template
          because a value in the template outranks a style, and the state-dependent name has to be able

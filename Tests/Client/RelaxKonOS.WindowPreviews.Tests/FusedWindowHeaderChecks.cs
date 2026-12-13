@@ -129,6 +129,8 @@ internal static class FusedWindowHeaderChecks
                 var styleMarks = WindowCaptionMarks.All.Select(entry => view.FindResource(entry.Key)).ToArray();
                 foreach (var button in new[] { minimize, maximize, close })
                 {
+                    Check(ToolTip.GetTip(button) is string { Length: > 0 } tip && tip == AutomationProperties.GetName(button),
+                        $"{expectation.Recipe}: {button.Name} must describe its action on hover.");
                     Check(!button.GetVisualDescendants().OfType<TextBlock>().Any(),
                         $"{expectation.Recipe}: {button.Name} still draws its mark from text.");
                     var painted = button.GetVisualDescendants().OfType<ShapePath>().ToArray();
@@ -243,13 +245,29 @@ internal static class FusedWindowHeaderChecks
                 // have to follow the window state. It comes after the capture so the fixture's own
                 // screenshot stays the normal-state one.
                 windows.ToggleMaximize(managed); Pump();
-                Check(AutomationProperties.GetName(maximize) == WindowCaptionLabels.Current.Restore,
+                var labels = WindowCaptionLabels.Current;
+                var originalLabels = (labels.Minimize, labels.Maximize, labels.Restore, labels.Close);
+                try
+                {
+                    labels.Apply("最小化", "最大化", "还原", "关闭");
+                    Pump();
+                    Check(Equals(ToolTip.GetTip(maximize), "还原") && Equals(ToolTip.GetTip(close), "关闭") &&
+                        Equals(ToolTip.GetTip(minimize), "最小化"), $"{expectation.Recipe}: open captions follow the language change.");
+                }
+                finally
+                {
+                    labels.Apply(originalLabels.Minimize, originalLabels.Maximize, originalLabels.Restore, originalLabels.Close);
+                    Pump();
+                }
+                Check(Equals(ToolTip.GetTip(maximize), labels.Restore) &&
+                    AutomationProperties.GetName(maximize) == WindowCaptionLabels.Current.Restore,
                     $"{expectation.Recipe}: a maximized caption announces '{AutomationProperties.GetName(maximize)}', expected restore.");
                 Check(maximize.GetVisualDescendants().OfType<ShapePath>().Single(mark => mark.IsVisible).Data is { } shown
                       && ReferenceEquals(shown, view.FindResource(SystemStyleDerivedKeys.WindowCaptionRestoreGlyph)),
                     $"{expectation.Recipe}: a maximized caption still draws the maximize mark.");
                 windows.ToggleMaximize(managed); Pump();
-                Check(AutomationProperties.GetName(maximize) == WindowCaptionLabels.Current.Maximize,
+                Check(Equals(ToolTip.GetTip(maximize), labels.Maximize) &&
+                    AutomationProperties.GetName(maximize) == WindowCaptionLabels.Current.Maximize,
                     $"{expectation.Recipe}: a restored caption announces '{AutomationProperties.GetName(maximize)}', expected maximize.");
             }
 
