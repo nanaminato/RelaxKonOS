@@ -155,10 +155,10 @@ internal static class ApplicationReadinessShellChecks
                 Check(!shell.View.GetVisualDescendants().OfType<Control>().SelectMany(control => control.KeyBindings)
                     .Any(binding => binding.Command == vm.PasteDesktopCommand || binding.Command == vm.OpenDesktopDisplaySettingsCommand),
                     shell.GetType().Name + " omits workspace desktop gestures on SSH.");
-                if (shell is UbuntuLikeDesktopShell)
+                if (shell is UbuntuLikeDesktopShell or MacosLikeDesktopShell)
                 {
                     var filesShortcut = shell.View.GetVisualDescendants().OfType<Button>()
-                        .Single(button => button.Command == vm.OpenFileExplorerCommand);
+                        .Single(button => button.Command == vm.OpenFileExplorerCommand && button.Content is Image);
                     var explorerGroup = new TaskbarGroupViewModel(new AppId("relaxkonos.explorer"), "Explorer", []);
                     var sshGroup = new TaskbarGroupViewModel(new AppId("relaxkonos.ssh-files"), "SSH Files", []);
                     vm.TaskbarGroups.Add(explorerGroup);

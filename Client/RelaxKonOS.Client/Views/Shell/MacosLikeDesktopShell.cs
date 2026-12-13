@@ -183,12 +183,8 @@ public sealed class MacosLikeDesktopShell() : LauncherDesktopShellBase(BuiltInSh
             borderThicknessKey: "ControlBorderThickness", cornerRadiusKey: "LauncherCornerRadius");
         ThemeResources.Bind(dock, Border.BoxShadowProperty, "ElevationShadow");
         var apps = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2 };
-        apps.Children.Add(MacosDockButton("explorer", "shell.launcher.files", vm.OpenFileExplorerCommand));
-        apps.Children.Add(MacosDockButton("terminal", "shell.launcher.terminal", vm.OpenTerminalCommand));
-        if (vm.IsWorkspaceDesktop)
-            apps.Children.Add(MacosDockButton("taskmanager", "shell.launcher.task_manager", vm.OpenTaskManagerCommand));
-        apps.Children.Add(MacosDockButton("settings", "shell.launcher.system_settings", vm.OpenSettingsCommand));
-        var dockDivider1 = new Border { Width = 1, Height = 36, Margin = new Thickness(5, 5) };
+        var defaults = AddDockShortcuts(apps, vm, MacosDockButton, "shell.launcher.system_settings");
+        var dockDivider1 = new Border { Name = "DockGroupDivider", Width = 1, Height = 36, Margin = new Thickness(5, 5) };
         ThemeResources.Bind(dockDivider1, Border.BackgroundProperty, "BorderSubtleBrush");
         apps.Children.Add(dockDivider1);
         var runningApps = new ItemsControl
@@ -212,7 +208,7 @@ public sealed class MacosLikeDesktopShell() : LauncherDesktopShellBase(BuiltInSh
         LauncherInteraction.EnableHorizontalWheel(strip, 48);
         var launchpad = MacosDockButton("launchpad", "shell.launcher.launchpad", vm.ToggleStartCommand);
         Grid.SetColumn(launchpad, 1);
-        KeepTaskbarFocus(runningApps, launchpad, vm);
+        AttachDockGroups(runningApps, launchpad, vm, defaults, dockDivider1);
         var layout = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Children = { strip, launchpad } };
         LauncherInteraction.AttachButtonNavigation(layout, arrowsOnly: true);
         dock.Child = layout;

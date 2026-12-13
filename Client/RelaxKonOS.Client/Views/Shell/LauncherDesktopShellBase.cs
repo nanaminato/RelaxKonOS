@@ -550,6 +550,60 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
         }
     }
 
+    protected static Dictionary<AppId, Button> AddDockShortcuts(Panel shortcuts, DesktopShellViewModel vm,
+        Func<string, string, System.Windows.Input.ICommand, Button> createButton, string settingsLabel)
+    {
+        var defaults = new Dictionary<AppId, Button>();
+        void AddShortcut(string id, string icon, string label, System.Windows.Input.ICommand command)
+        {
+            var button = createButton(icon, label, command);
+            defaults.Add(new AppId(id), button);
+            shortcuts.Children.Add(button);
+        }
+        AddShortcut(vm.IsSshDesktop ? "relaxkonos.ssh-files" : "relaxkonos.explorer",
+            "explorer", "shell.launcher.files", vm.OpenFileExplorerCommand);
+        AddShortcut("relaxkonos.terminal", "terminal", "shell.launcher.terminal", vm.OpenTerminalCommand);
+        if (vm.IsWorkspaceDesktop)
+            AddShortcut("relaxkonos.taskmanager", "taskmanager", "shell.launcher.task_manager", vm.OpenTaskManagerCommand);
+        AddShortcut("relaxkonos.settings", "settings", settingsLabel, vm.OpenSettingsCommand);
+        return defaults;
+    }
+
+    protected void AttachDockGroups(ItemsControl running, Button applications, DesktopShellViewModel vm,
+        Dictionary<AppId, Button> defaults, Border? divider = null)
+    {
+        // A pinned or running group owns the Dock entry, including its window menu and status mark.
+        void SyncShortcuts(object? sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs? args)
+        {
+            foreach (var (id, button) in defaults)
+            {
+                var visible = !vm.TaskbarGroups.Any(group => group.AppId == id);
+                if (button.IsVisible == visible) continue;
+                var transfer = !visible && button.IsFocused;
+                button.IsVisible = visible;
+                if (!transfer) continue;
+                Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+                {
+                    if (!running.IsAttachedToVisualTree() ||
+                        TopLevel.GetTopLevel(running)?.FocusManager?.GetFocusedElement() is not null) return;
+                    var target = button.IsVisible ? button : running.GetVisualDescendants().OfType<Button>()
+                        .FirstOrDefault(item => item.CommandParameter is TaskbarGroupViewModel group && group.AppId == id);
+                    if (target?.Focus(NavigationMethod.Directional) == true) target.BringIntoView();
+                }, Avalonia.Threading.DispatcherPriority.Loaded);
+            }
+            if (divider is not null)
+                divider.IsVisible = vm.TaskbarGroups.Count > 0 && defaults.Values.Any(button => button.IsVisible);
+        }
+        running.AttachedToVisualTree += (_, _) =>
+        {
+            vm.TaskbarGroups.CollectionChanged += SyncShortcuts;
+            SyncShortcuts(null, null);
+        };
+        running.DetachedFromVisualTree += (_, _) => vm.TaskbarGroups.CollectionChanged -= SyncShortcuts;
+        KeepTaskbarFocus(running, applications, vm, group =>
+            defaults.TryGetValue(group.AppId, out var shortcut) && shortcut.IsEffectivelyVisible ? shortcut : null);
+    }
+
     protected void KeepTaskbarFocus(ItemsControl tasks, Button launcher, DesktopShellViewModel vm,
         Func<TaskbarGroupViewModel, Button?>? fallbackShortcut = null)
     {

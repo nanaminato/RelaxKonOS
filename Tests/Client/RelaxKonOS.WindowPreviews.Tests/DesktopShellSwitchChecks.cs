@@ -160,7 +160,7 @@ internal static class DesktopShellSwitchChecks
                     Move(Key.Escape, PhysicalKey.Escape);
                     Console.WriteLine("PASS: macOS Window lists, searches and restores running documents.");
                 }
-                if (next is UbuntuLikeDesktopShell)
+                if (next is UbuntuLikeDesktopShell or MacosLikeDesktopShell)
                 {
                     var terminal = next.View.GetVisualDescendants().OfType<Button>()
                         .Single(button => button.Command == vm.OpenTerminalCommand);
@@ -171,6 +171,24 @@ internal static class DesktopShellSwitchChecks
                     SettleTasks();
                     if (terminal.IsEffectivelyVisible || !TaskButton(pin).IsFocused)
                         throw new Exception("Pinning Terminal should replace its shortcut and retain Dock focus.");
+                    if (next is MacosLikeDesktopShell)
+                    {
+                        var remaining = new[] { "explorer", "taskmanager", "settings" }
+                            .Select(id => new TaskbarGroupViewModel(new AppId("relaxkonos." + id), id, [])).ToArray();
+                        foreach (var item in remaining)
+                        {
+                            item.SetApplication(null, true);
+                            vm.TaskbarGroups.Add(item);
+                        }
+                        SettleTasks();
+                        var divider = next.View.GetVisualDescendants().OfType<Border>()
+                            .Single(border => border.Name == "DockGroupDivider");
+                        if (divider.IsVisible || !TaskButton(pin).IsFocused)
+                            throw new Exception("Pinning all default apps must remove the leading divider and preserve focus.");
+                        foreach (var item in remaining) vm.TaskbarGroups.Remove(item);
+                        SettleTasks();
+                        if (!divider.IsEffectivelyVisible) throw new Exception("Restored shortcuts need a Dock divider.");
+                    }
                     vm.TaskbarGroups.Remove(pin);
                     SettleTasks();
                     if (!terminal.IsEffectivelyVisible || !terminal.IsFocused)
@@ -183,7 +201,7 @@ internal static class DesktopShellSwitchChecks
                     windows.ForceClose(running);
                     SettleTasks();
                     if (!terminal.IsEffectivelyVisible) throw new Exception("Closing the last Terminal window should restore its shortcut.");
-                    Console.WriteLine("PASS: Ubuntu Dock shows one Terminal entry across pin, unpin, open and close.");
+                    Console.WriteLine($"PASS: {next.Descriptor.Id} Dock shows one Terminal entry across pin, unpin, open and close.");
                 }
                 var originalTasks = vm.TaskbarGroups.ToArray();
                 var currentTask = originalTasks.First(group => group.IsActive);
@@ -237,7 +255,13 @@ internal static class DesktopShellSwitchChecks
                 SettleTasks();
                 if (!TaskButton(originalTasks[1]).IsFocused)
                     throw new Exception($"{next.Descriptor.Id}: removing the focused last task did not focus its neighbor.");
+                var groupDivider = next.View.GetVisualDescendants().OfType<Border>()
+                    .SingleOrDefault(border => border.Name == "DockGroupDivider");
+                if (next is MacosLikeDesktopShell && groupDivider?.IsEffectivelyVisible != true)
+                    throw new Exception("The macOS Dock must separate default shortcuts and running groups.");
                 vm.TaskbarGroups.Clear();
+                if (groupDivider?.IsVisible == true)
+                    throw new Exception("The macOS Dock should not leave a divider beside an empty group list.");
                 SettleTasks();
                 if (host.FocusManager?.GetFocusedElement() is not Button launcher || launcher.Command != vm.ToggleStartCommand)
                     throw new Exception($"{next.Descriptor.Id}: emptying the taskbar did not focus its launcher.");

@@ -176,19 +176,7 @@ public sealed class UbuntuLikeDesktopShell() : LauncherDesktopShellBase(BuiltInS
         ThemeResources.Bind(dock, Border.BorderBrushProperty, "BorderSubtleBrush");
         var actions = new Grid { RowDefinitions = new RowDefinitions("*,Auto") };
         var shortcuts = new StackPanel();
-        var defaults = new Dictionary<AppId, Button>();
-        void AddShortcut(string id, string icon, string label, System.Windows.Input.ICommand command)
-        {
-            var button = UbuntuDockButton(icon, label, command);
-            defaults.Add(new AppId(id), button);
-            shortcuts.Children.Add(button);
-        }
-        AddShortcut(vm.IsSshDesktop ? "relaxkonos.ssh-files" : "relaxkonos.explorer",
-            "explorer", "shell.launcher.files", vm.OpenFileExplorerCommand);
-        AddShortcut("relaxkonos.terminal", "terminal", "shell.launcher.terminal", vm.OpenTerminalCommand);
-        if (vm.IsWorkspaceDesktop)
-            AddShortcut("relaxkonos.taskmanager", "taskmanager", "shell.launcher.task_manager", vm.OpenTaskManagerCommand);
-        AddShortcut("relaxkonos.settings", "settings", "common.settings", vm.OpenSettingsCommand);
+        var defaults = AddDockShortcuts(shortcuts, vm, UbuntuDockButton, "common.settings");
 
         var running = new ItemsControl
         {
@@ -209,34 +197,7 @@ public sealed class UbuntuLikeDesktopShell() : LauncherDesktopShellBase(BuiltInS
 
         var applications = UbuntuDockButton("launchpad", "shell.launcher.show_applications", vm.ToggleStartCommand);
         Grid.SetRow(applications, 1);
-        // A pinned or running group owns the Dock entry, including its window menu and status mark.
-        void SyncShortcuts(object? sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs? args)
-        {
-            foreach (var (id, button) in defaults)
-            {
-                var visible = !vm.TaskbarGroups.Any(group => group.AppId == id);
-                if (button.IsVisible == visible) continue;
-                var transfer = !visible && button.IsFocused;
-                button.IsVisible = visible;
-                if (!transfer) continue;
-                Avalonia.Threading.Dispatcher.UIThread.Post(() =>
-                {
-                    if (!running.IsAttachedToVisualTree() ||
-                        TopLevel.GetTopLevel(running)?.FocusManager?.GetFocusedElement() is not null) return;
-                    var target = button.IsVisible ? button : running.GetVisualDescendants().OfType<Button>()
-                        .FirstOrDefault(item => item.CommandParameter is TaskbarGroupViewModel group && group.AppId == id);
-                    if (target?.Focus(NavigationMethod.Directional) == true) target.BringIntoView();
-                }, Avalonia.Threading.DispatcherPriority.Loaded);
-            }
-        }
-        dock.AttachedToVisualTree += (_, _) =>
-        {
-            vm.TaskbarGroups.CollectionChanged += SyncShortcuts;
-            SyncShortcuts(null, null);
-        };
-        dock.DetachedFromVisualTree += (_, _) => vm.TaskbarGroups.CollectionChanged -= SyncShortcuts;
-        KeepTaskbarFocus(running, applications, vm, group =>
-            defaults.TryGetValue(group.AppId, out var shortcut) && shortcut.IsEffectivelyVisible ? shortcut : null);
+        AttachDockGroups(running, applications, vm, defaults);
         actions.Children.Add(applications);
         // Arrow keys cross sections. Home and End stay local to the running application list.
         LauncherInteraction.AttachButtonNavigation(actions, vertical: true, arrowsOnly: true);
