@@ -61,6 +61,11 @@ public sealed class ProcessGuardianViews(Func<string, string> localize)
         // Avalonia DataGrid owns its item source property; binding the base ItemsControl
         // property leaves the grid visually empty even though Workloads is populated.
         table.ItemsSource = vm.Workloads;
+        vm.WorkloadRefreshed += row =>
+        {
+            table.SelectedItem = row;
+            table.ScrollIntoView(row, table.Columns[0]);
+        };
         var headers = new List<(DataGridColumn Column, string Key)>();
         void Add(DataGridColumn column, string key)
         {

@@ -71,9 +71,20 @@ public sealed partial class ProcessGuardianViewModel(IServerGuardian client,
     public Func<ProcessDefinitionDto, Task<GuardianAgentResponse?>>? SaveWithAdministratorApprovalAsync { get; set; }
 
     public async Task StartAsync() => await RefreshAsync();
+    public event Action<GuardianWorkloadDto>? WorkloadRefreshed;
+
     [RelayCommand]
-    private async Task RefreshAsync()
+    private Task RefreshAsync() => ReadWorkloadsAsync();
+
+    private async Task ReadWorkloadsAsync(Func<string>? feedback = null, string? targetId = null)
     {
+        void Report(Func<string> status, bool showBoth = false)
+        {
+            if (feedback is null) SetStatus(status);
+            else if (showBoth) SetStatus(() => feedback() + Environment.NewLine + status());
+            else SetStatus(feedback);
+        }
+
         await _refreshGate.WaitAsync();
         Interlocked.Increment(ref _activeRefreshes);
         IsLoading = true;
@@ -85,19 +96,21 @@ public sealed partial class ProcessGuardianViewModel(IServerGuardian client,
             OnPropertyChanged(nameof(ManagementAction));
             AgentNeedsInstallation = status.ProblemCode is "guardian.agent_not_configured" or "guardian.agent_not_installed";
             var workloads = status.IsInstalled ? await client.ListWorkloadsAsync() : Array.Empty<GuardianWorkloadDto>();
-            SetStatus(status.IsInstalled
+            Report(status.IsInstalled
                 ? Message("guardian.status.available", status.Version ?? "")
                 : helperProblem(status.ProblemCode) is { } helperMessage
                     ? () => helperProblem(status.ProblemCode) ?? helperMessage
                     : status.ProblemCode is "guardian.agent_not_configured" or "guardian.agent_not_installed"
                     ? Message("guardian.status.install_required")
-                    : Message("guardian.status.unavailable", status.ProblemCode));
+                    : Message("guardian.status.unavailable", status.ProblemCode), showBoth: !status.IsInstalled);
             if (!status.IsInstalled) await ShowPrivilegedHelperUnavailableAsyncIfNeeded(status.ProblemCode);
             Workloads.Clear(); foreach (var workload in workloads) Workloads.Add(workload);
+            if (targetId != null && workloads.FirstOrDefault(row => row.Id == targetId) is { } current)
+                WorkloadRefreshed?.Invoke(current);
         }
         catch (Exception exception)
         {
-            SetStatus(Message("guardian.status.failed", exception.Message));
+            Report(Message("guardian.status.failed", exception.Message), showBoth: true);
         }
         finally
         {
@@ -158,7 +171,7 @@ public sealed partial class ProcessGuardianViewModel(IServerGuardian client,
                 return;
             }
             ClearDefinition();
-            SetStatus(Message("guardian.delete.succeeded", workload.Name));
+            await ReadWorkloadsAsync(Message("guardian.delete.succeeded", workload.Name));
         }
         catch (Exception exception)
         {
@@ -166,7 +179,6 @@ public sealed partial class ProcessGuardianViewModel(IServerGuardian client,
             return;
         }
         finally { IsLoading = false; }
-        await RefreshAsync();
     }
 
     [RelayCommand] private async Task OpenLogsAsync(GuardianWorkloadDto? workload)
@@ -195,16 +207,23 @@ public sealed partial class ProcessGuardianViewModel(IServerGuardian client,
     }
     private async Task ApplyActionAsync(string action, GuardianWorkloadDto? workload)
     {
-        if (workload is null) return; IsLoading = true;
+        if (workload is null || !CanManage() || !Workloads.Any(row => ReferenceEquals(row, workload))) return;
+        IsLoading = true;
+        string ActionName() => localize("guardian.action." + action);
+        Func<string> feedback;
         try
         {
             var result = await client.ApplyActionAsync(workload.Id, action);
-            SetStatus(result.Success ? Message("guardian.action.succeeded", action, workload.Name) : Message("guardian.action.failed", action, ProblemText(result.ProblemCode)));
+            feedback = result.Success
+                ? () => Message("guardian.action.succeeded", ActionName(), workload.Name)()
+                : () => Message("guardian.action.failed", ActionName(), workload.Name, ProblemText(result.ProblemCode))();
             if (!result.Success) await ShowPrivilegedHelperUnavailableAsyncIfNeeded(result.ProblemCode);
         }
-        catch (Exception exception) { SetStatus(Message("guardian.action.failed", action, exception.Message)); }
-        finally { IsLoading = false; }
-        await RefreshAsync();
+        catch (Exception)
+        {
+            feedback = () => Message("guardian.action.unconfirmed", ActionName(), workload.Name)();
+        }
+        await ReadWorkloadsAsync(feedback, workload.Id);
     }
 
     [RelayCommand(CanExecute = nameof(CanManage))]

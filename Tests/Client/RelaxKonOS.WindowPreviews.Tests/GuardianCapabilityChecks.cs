@@ -65,7 +65,8 @@ internal static class GuardianCapabilityChecks
         var previousLanguage = settings.Language;
         settings.Language = "en-US";
         string Label(string key) => ProcessGuardianLocalization.Resolve(language, key);
-        var rows = new ProcessGuardianViewModel(guardian, () => "fixture", () => true, Label, _ => null, () => false);
+        var canManage = false;
+        var rows = new ProcessGuardianViewModel(guardian, () => "fixture", () => true, Label, _ => null, () => canManage);
         var list = new ProcessGuardianViews(Label).CreateWorkspace(rows);
         var grid = list.GetLogicalDescendants().OfType<DataGrid>().Single();
         var chosen = new GuardianWorkloadDto("second", "Worker", "Running", "Running", 42, 0);
@@ -107,6 +108,19 @@ internal static class GuardianCapabilityChecks
             Dispatcher.UIThread.RunJobs();
             if (!target.IsFocused || target.ContextMenu.IsOpen)
                 throw new InvalidOperationException("Escape did not return to the workload.");
+            canManage = true;
+            rows.RefreshAccess();
+            var updated = chosen with { ProcessId = 777 };
+            var service = (GuardianCapabilityClient)(object)guardian;
+            service.Rows = [.. Enumerable.Range(1, 30).Select(i => chosen with { Id = $"id-{i}" }), updated];
+            rows.RestartWorkloadCommand.ExecuteAsync(chosen).GetAwaiter().GetResult();
+            Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+            var restored = grid.GetVisualDescendants().OfType<Button>().SingleOrDefault(b =>
+                b.Name == "WorkloadActions" && ReferenceEquals(b.DataContext, updated));
+            if (!ReferenceEquals(grid.SelectedItem, updated) || restored?.TranslatePoint(default, host) is not { } visible ||
+                visible.Y < 0 || visible.Y + restored.Bounds.Height > host.Height ||
+                !rows.StatusText.Contains("重启") || !rows.StatusText.Contains("Worker") || service.Writes != 1)
+                throw new InvalidOperationException("Restart did not reveal the updated row and localized result.");
         }
         finally { host.Close(); settings.Language = previousLanguage; }
         Console.WriteLine("Guardian application workspace and editor checks passed.");
@@ -223,6 +237,41 @@ internal static class GuardianCapabilityChecks
         if (prompts != 4 || calls.Writes != 2 || calls.DeletedId != target.Id || delete.Workloads.Count != 0)
             throw new InvalidOperationException("Confirmed delete must refresh the workload list exactly once.");
 
+        var verb = "重启";
+        var actions = new ProcessGuardianViewModel(client, () => "fixture", () => true, key => key switch
+        {
+            "guardian.action.restart" => verb,
+            "guardian.action.failed" => "{0} {1} {2}",
+            "guardian.action.succeeded" => "{0} {1}",
+            "guardian.action.unconfirmed" => "Unknown {0} {1}",
+            _ => key
+        }, _ => null);
+        actions.Workloads.Add(target);
+        var current = target with { ProcessId = 456 };
+        calls.Rows = [current];
+        var reads = calls.Reads;
+        GuardianWorkloadDto? restored = null;
+        actions.WorkloadRefreshed += row => restored = row;
+        calls.ActionResult = new(false, "denied");
+        await actions.RestartWorkloadCommand.ExecuteAsync(target);
+        if (actions.StatusText != "重启 Worker denied" || !ReferenceEquals(restored, current) || calls.Writes != 3)
+            throw new InvalidOperationException("Refresh replaced the failure or lost the workload.");
+        verb = "Restart";
+        if (actions.StatusText != "Restart Worker denied") throw new InvalidOperationException("Action feedback retained the old language.");
+        calls.ActionResult = new(true, "");
+        calls.FailList = true;
+        await actions.RestartWorkloadCommand.ExecuteAsync(current);
+        if (actions.StatusText != "Restart Worker" + Environment.NewLine + "guardian.status.failed" || calls.Writes != 4)
+            throw new InvalidOperationException("Refresh failure hid the successful action.");
+        calls.FailList = false;
+        calls.ActionResult = null;
+        await actions.RestartWorkloadCommand.ExecuteAsync(current);
+        if (actions.StatusText != "Unknown Restart Worker" || calls.Writes != 5 || actions.IsLoading)
+            throw new InvalidOperationException("Unknown action outcome was lost or repeated.");
+        await actions.RefreshCommand.ExecuteAsync(null);
+        if (actions.StatusText != "guardian.status.available" || calls.Writes != 5 || calls.Reads != reads + 4)
+            throw new InvalidOperationException("Manual refresh must only read current state.");
+
         Console.WriteLine("Guardian SDK permission and lifetime checks passed.");
     }
 
@@ -239,6 +288,9 @@ public class GuardianCapabilityClient : DispatchProxy
     public int Reads { get; private set; }
     public int Writes { get; private set; }
     public string? DeletedId { get; private set; }
+    public IReadOnlyList<GuardianWorkloadDto> Rows { get; set; } = [];
+    public GuardianAgentResponse? ActionResult { get; set; } = new(true, "");
+    public bool FailList { get; set; }
 
     protected override object Invoke(MethodInfo? method, object?[]? args)
     {
@@ -248,13 +300,16 @@ public class GuardianCapabilityClient : DispatchProxy
                 return Task.FromResult(new GuardianStatusDto(true, true, string.Empty, "1.0.0"));
             case nameof(IServerGuardian.ListWorkloadsAsync):
                 Reads++;
-                return Task.FromResult<IReadOnlyList<GuardianWorkloadDto>>([]);
+                if (FailList) throw new InvalidOperationException("offline");
+                return Task.FromResult(Rows);
             case nameof(IServerGuardian.DeleteAsync):
                 DeletedId = (string)args![0]!;
                 Writes++;
                 return Task.FromResult(new GuardianAgentResponse(true, string.Empty));
-            case nameof(IServerGuardian.UpsertAsync):
             case nameof(IServerGuardian.ApplyActionAsync):
+                Writes++;
+                return Task.FromResult(ActionResult ?? throw new InvalidOperationException("offline"));
+            case nameof(IServerGuardian.UpsertAsync):
                 Writes++;
                 return Task.FromResult(new GuardianAgentResponse(true, string.Empty));
             case nameof(IServerGuardian.WatchLogsAsync):

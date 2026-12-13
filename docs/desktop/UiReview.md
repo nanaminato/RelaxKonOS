@@ -492,6 +492,10 @@ Windows x64 Release 的 WindowPreviews `--database-only` 在 320 × 210 DIP、�
 
 2026-12-14 Windows Release 默认缩放浅色无头测试 `--guardian-capability-only` 通过。360×320 下用两条模拟任务从英文切换到中文，核对操作列、运行状态和未知状态原文。选中首行并聚焦第二行按钮，Shift+F10 打开第二行菜单，日志获得焦点，五项管理操作在只读授权下禁用，Esc 返回原按钮。复核 `preview-qa/guardian-compact.png` 并校验 Release 独立包。未验证原生读屏和远端操作。
 
+### 进程守护操作反馈
+
+2026-12-14 Windows Release `--guardian-capability-only` 通过。360×320 浅色默认缩放下，模拟重启后 PID 变化且任务移动到第 31 行，检查目标选中、操作按钮可见及中文结果。另验证拒绝、写入成功后读取失败、响应中断、手动刷新不重复提交。已核对独立包及 Release 主程序集，未操作真实进程。
+
 ### 进程守护页删除确认
 
 2026-12-14 Windows Release `--guardian-capability-only` 使用模拟服务验证确认参数、取消、确认期间管理权限失效、同 ID 任务被替换、有效确认仅删除指定任务一次并刷新列表。已校验独立包与 Release 主程序集。未对真实任务执行删除，未验证原生确认窗口。
