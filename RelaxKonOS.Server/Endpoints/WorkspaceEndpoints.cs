@@ -1,5 +1,8 @@
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
+using System.Text.Json;
+using RelaxKonOS.Protocol.Common;
+using RelaxKonOS.Protocol.Registry;
 using static RelaxKonOS.Server.Settings.WorkspacePreferencesValidator;
 using RelaxKonOS.Server.Settings;
 using RelaxKonOS.Protocol.Desktop;
@@ -155,21 +158,16 @@ public static class WorkspaceEndpoints
         app.MapGet(WorkspaceApiRoutes.WindowLayouts, (Guid id, ClaimsPrincipal principal, IWorkspaceRepository workspaces, IRegistryRepository registry) =>
         {
             var workspace = FindAuthorizedWorkspace(id, principal, workspaces);
-            if (workspace is null) return Results.NotFound();
-            try { return Results.Ok(ReadWindowLayouts(registry, workspace)); }
-            catch (InvalidDataException) { return Results.Problem(statusCode: 409, title: "settings.invalid_document"); }
+            return workspace is null ? Results.NotFound() : ReadRoot<WorkspaceWindowLayoutDto>(registry, workspace,
+                WorkspaceConfigurationRegistry.WindowManagerPath, TryNormalize);
         }).RequireAuthorization().WithTags("Workspace");
 
-        app.MapPut(WorkspaceApiRoutes.WindowLayouts, (Guid id, WorkspaceWindowLayoutDto request, ClaimsPrincipal principal, IWorkspaceRepository workspaces, IRegistryRepository registry) =>
+        app.MapPut(WorkspaceApiRoutes.WindowLayouts, (Guid id, WorkspaceSettingsUpdate<WorkspaceWindowLayoutDto> request,
+            ClaimsPrincipal principal, IWorkspaceRepository workspaces, IRegistryRepository registry) =>
         {
             var workspace = FindAuthorizedWorkspace(id, principal, workspaces);
-            if (workspace is null)
-                return Results.NotFound();
-            if (!TryNormalize(request, out var layouts))
-                return Results.BadRequest(new { message = "Invalid workspace window layouts." });
-
-            WriteWindowLayouts(registry, workspace, layouts, workspace.UserId.ToString("D"));
-            return Results.Ok(layouts);
+            return workspace is null ? Results.NotFound() : SaveRoot(registry, workspace,
+                WorkspaceConfigurationRegistry.WindowManagerPath, request, TryNormalize);
         }).RequireAuthorization().WithTags("Workspace");
 
         return app;
@@ -226,15 +224,35 @@ public static class WorkspaceEndpoints
     private static void WriteTerminalSettings(IRegistryRepository registry, RelaxKonOS.Server.Domain.Workspace workspace, TerminalSettingsDto settings, string updatedBy) =>
         WorkspaceConfigurationRegistry.Write(registry, workspace, WorkspaceConfigurationRegistry.TerminalPath, settings, updatedBy);
 
-    private static WorkspaceWindowLayoutDto ReadWindowLayouts(IRegistryRepository registry, RelaxKonOS.Server.Domain.Workspace workspace)
+    private delegate bool Normalize<T>(T value, out T normalized);
+
+    private static IResult ReadRoot<T>(IRegistryRepository registry, RelaxKonOS.Server.Domain.Workspace workspace,
+        string path, Normalize<T> normalize) where T : class
     {
-        var value = WorkspaceConfigurationRegistry.Read<WorkspaceWindowLayoutDto>(registry, workspace, WorkspaceConfigurationRegistry.WindowManagerPath);
-        if (TryNormalize(value, out var normalized)) return normalized;
-        throw new InvalidDataException("Invalid workspace settings.");
+        var entry = RegistrySettingsReader.Read(registry, workspace.UserId, RegistryScope.Workspace, workspace.Id, path);
+        if (entry is null || JsonSerializer.Deserialize<T>(entry.ValueJson, RelaxKonOsJsonOptions.Default) is not { } value
+            || !normalize(value, out var normalized))
+            return Results.Problem(statusCode: 409, title: "settings.invalid_document");
+        return Results.Ok(new WorkspaceSettingsSnapshot<T>(normalized, entry.Revision, entry.AppliedRevision));
     }
 
-    private static void WriteWindowLayouts(IRegistryRepository registry, RelaxKonOS.Server.Domain.Workspace workspace, WorkspaceWindowLayoutDto layouts, string updatedBy) =>
-        WorkspaceConfigurationRegistry.Write(registry, workspace, WorkspaceConfigurationRegistry.WindowManagerPath, layouts, updatedBy);
+    private static IResult SaveRoot<T>(IRegistryRepository registry, RelaxKonOS.Server.Domain.Workspace workspace,
+        string path, WorkspaceSettingsUpdate<T> request, Normalize<T> normalize) where T : class
+    {
+        if (request.ExpectedRevision is not { } revision)
+            return Results.Problem(statusCode: 428, title: "settings.revision_required");
+        if (revision < 0) return Results.Problem(statusCode: 400, title: "settings.invalid_revision");
+        if (request.Value is null || !normalize(request.Value, out var normalized))
+            return Results.Problem(statusCode: 400, title: "settings.invalid_document");
+        var entry = RegistrySettingsReader.Read(registry, workspace.UserId, RegistryScope.Workspace, workspace.Id, path);
+        if (entry is null) return Results.Problem(statusCode: 409, title: "settings.invalid_document");
+        entry.ValueJson = JsonSerializer.Serialize(normalized, RelaxKonOsJsonOptions.Default);
+        entry.DesiredUpdatedBy = workspace.UserId.ToString("D");
+        entry.DesiredUpdatedAt = DateTimeOffset.UtcNow;
+        var saved = registry.CompareExchange(entry, revision);
+        return saved is null ? Results.Problem(statusCode: 409, title: "settings.revision_conflict")
+            : Results.Ok(new WorkspaceSettingsSnapshot<T>(normalized, saved.Revision, saved.AppliedRevision));
+    }
 
     private static bool IsHexColor(string? color) => color is { Length: 7 }
         && color[0] == '#'
@@ -243,13 +261,14 @@ public static class WorkspaceEndpoints
     public static bool TryNormalize(WorkspaceWindowLayoutDto request, out WorkspaceWindowLayoutDto layouts)
     {
         layouts = WorkspaceWindowLayoutDto.Default;
-        var source = request.Windows ?? Array.Empty<WindowSizeDto>();
-        if (source.Count > 128)
+        var source = request.Windows;
+        if (source is null || source.Count > 128)
             return false;
 
         var normalized = new Dictionary<string, WindowSizeDto>(StringComparer.Ordinal);
         foreach (var entry in source)
         {
+            if (entry is null) return false;
             var key = entry.Key?.Trim();
             if (string.IsNullOrWhiteSpace(key) || key.Length > 256
                 || !double.IsFinite(entry.Width) || !double.IsFinite(entry.Height)

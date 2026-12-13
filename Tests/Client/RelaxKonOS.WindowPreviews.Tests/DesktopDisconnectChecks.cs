@@ -24,6 +24,7 @@ static class DesktopDisconnectChecks
         var previous = RelaxKonOS.Client.App.Services;
         try
         {
+            CheckLayoutSessions();
             RunCase(settings, ssh: true, throwNotification: false);
             RunCase(settings, ssh: true, throwNotification: true);
             RunCase(settings, ssh: false, throwNotification: false);
@@ -47,7 +48,7 @@ static class DesktopDisconnectChecks
         var auth = DispatchProxy.Create<IAuthSession, DisconnectSessionProxy>();
         var identity = (DisconnectSessionProxy)auth;
         var client = new FailingLayoutClient(stallSave);
-        using var layouts = new WindowLayoutStore(auth, client);
+        using var layouts = new WindowLayoutStore(auth, client, sshSession);
         layouts.RecordSize("test", new Size(800, 600));
         var manager = new WindowManager();
         using var overview = new WindowOverviewController(manager);
@@ -154,13 +155,76 @@ static class DesktopDisconnectChecks
     private static void SetServices(IServiceProvider services) =>
         typeof(RelaxKonOS.Client.App).GetProperty(nameof(RelaxKonOS.Client.App.Services))!.SetValue(null, services);
 
+    private static void CheckLayoutSessions()
+    {
+        var auth = DispatchProxy.Create<IAuthSession, DisconnectSessionProxy>();
+        var identity = (DisconnectSessionProxy)auth;
+        var client = new LayoutProbe();
+        var ssh = new SshDesktopSession(null!, new ShellSettings(null!));
+        using var layouts = new WindowLayoutStore(auth, client, ssh);
+        layouts.RecordSize("old", new Size(500, 400));
+        layouts.FlushAsync().GetAwaiter().GetResult();
+        if (client.Writes.Count != 0) throw new Exception("Layout was written before a successful read.");
+        identity.ReplaceLogin();
+        client.Reads[0].SetResult(new(new([new("late", 600, 400)]), 5, 5));
+        layouts.RecordSize("editor", new Size(700, 500));
+        client.Reads[1].SetResult(new(new([new("editor", 300, 300), new("other", 500, 500)]), 7, 6));
+        Dispatcher.UIThread.RunJobs();
+        if (layouts.GetSize("old") != null || layouts.GetSize("late") != null || layouts.GetSize("editor")?.Width != 700)
+            throw new Exception("A delayed read crossed logins or overwrote a resize.");
+        var pending = layouts.FlushAsync();
+        if (client.Writes.Single() is not { ExpectedRevision: 7, Value.Windows.Count: 2 })
+            throw new Exception("Layout write lost the observed revision or unmodified keys.");
+        identity.ReplaceLogin();
+        client.Reads[2].SetResult(new(new([]), 11, 11));
+        layouts.RecordSize("new", new Size(600, 500));
+        client.Reply.SetResult(new(new([]), 8, null));
+        Dispatcher.UIThread.RunJobs();
+        pending.GetAwaiter().GetResult();
+        client.Reply = new();
+        client.Reply.SetException(new HttpRequestException("Conflict", null, System.Net.HttpStatusCode.Conflict));
+        try { layouts.FlushAsync().GetAwaiter().GetResult(); throw new Exception("Missing conflict."); }
+        catch (HttpRequestException) { }
+        layouts.FlushAsync().GetAwaiter().GetResult();
+        if (client.Writes.Count != 2 || client.Writes[1].ExpectedRevision != 11 ||
+            client.Writes[1].Value.Windows.Single().Key != "new" || layouts.GetSize("new") is null)
+            throw new Exception("Stale acknowledgement, conflict replay or discarded layout draft.");
+        identity.ReplaceLogin();
+        client.Reads[3].SetException(new IOException("Unavailable"));
+        Dispatcher.UIThread.RunJobs();
+        layouts.RecordSize("unsynced", new Size(600, 500));
+        layouts.FlushAsync().GetAwaiter().GetResult();
+        if (client.Writes.Count != 2) throw new Exception("Failed GET became a default revision.");
+        Console.WriteLine("PASS: Layout read/write isolation, in-flight resize, conflict and failed baseline.");
+    }
+
+    private sealed class LayoutProbe : IWindowLayoutClient
+    {
+        public List<TaskCompletionSource<WorkspaceSettingsSnapshot<WorkspaceWindowLayoutDto>>> Reads { get; } = [];
+        public List<WorkspaceSettingsUpdate<WorkspaceWindowLayoutDto>> Writes { get; } = [];
+        public TaskCompletionSource<WorkspaceSettingsSnapshot<WorkspaceWindowLayoutDto>> Reply = new();
+        public Task<WorkspaceSettingsSnapshot<WorkspaceWindowLayoutDto>> GetAsync(string url, string token,
+            Guid workspace, CancellationToken ct = default)
+        {
+            Reads.Add(new());
+            return Reads[^1].Task;
+        }
+
+        public Task<WorkspaceSettingsSnapshot<WorkspaceWindowLayoutDto>> SaveAsync(string url, string token,
+            Guid workspace, WorkspaceSettingsUpdate<WorkspaceWindowLayoutDto> update, CancellationToken ct = default)
+        {
+            Writes.Add(update);
+            return Reply.Task;
+        }
+    }
+
     private sealed class FailingLayoutClient(bool stall) : IWindowLayoutClient
     {
         public int SaveCalls { get; private set; }
-        public Task<WorkspaceWindowLayoutDto> GetAsync(string url, string token, Guid workspace, CancellationToken ct = default)
-            => Task.FromResult(new WorkspaceWindowLayoutDto([]));
-        public async Task<WorkspaceWindowLayoutDto> SaveAsync(string url, string token, Guid workspace,
-            WorkspaceWindowLayoutDto layouts, CancellationToken ct = default)
+        public Task<WorkspaceSettingsSnapshot<WorkspaceWindowLayoutDto>> GetAsync(string url, string token, Guid workspace, CancellationToken ct = default)
+            => Task.FromResult(new WorkspaceSettingsSnapshot<WorkspaceWindowLayoutDto>(new([]), 0, null));
+        public async Task<WorkspaceSettingsSnapshot<WorkspaceWindowLayoutDto>> SaveAsync(string url, string token, Guid workspace,
+            WorkspaceSettingsUpdate<WorkspaceWindowLayoutDto> layouts, CancellationToken ct = default)
         {
             SaveCalls++;
             if (stall) await Task.Delay(Timeout.Infinite, ct);
@@ -174,6 +238,14 @@ public class DisconnectSessionProxy : DispatchProxy
     public int LogoutCalls { get; private set; }
     private readonly WorkspaceDto _workspace = new(Guid.NewGuid(), Guid.NewGuid(), "test",
         WorkspaceState.Running, DateTimeOffset.UtcNow, null);
+    private Guid _login = Guid.NewGuid();
+    private readonly Guid _device = Guid.NewGuid();
+    private EventHandler<AuthSessionStateChangedEventArgs>? _changed;
+    public void ReplaceLogin()
+    {
+        _login = Guid.NewGuid();
+        _changed?.Invoke(this, new AuthSessionStateChangedEventArgs(AuthSessionState.Authenticated));
+    }
     protected override object? Invoke(MethodInfo? method, object?[]? args)
     {
         switch (method!.Name)
@@ -182,7 +254,11 @@ public class DisconnectSessionProxy : DispatchProxy
             case "get_EffectiveBaseUrl": return "http://localhost/";
             case "get_Tokens": return new AuthTokens("access", "refresh", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow.AddDays(1));
             case "get_CurrentWorkspace": return _workspace;
-            case "add_StateChanged": case "remove_StateChanged": return null;
+            case "get_ServiceId": return "test-service";
+            case "get_CurrentSession": return new SessionDto(_login, _workspace.Id, _device, default, default,
+                SessionStatus.Active, _workspace.UserId, "test", default);
+            case "add_StateChanged": _changed += (EventHandler<AuthSessionStateChangedEventArgs>)args![0]!; return null;
+            case "remove_StateChanged": _changed -= (EventHandler<AuthSessionStateChangedEventArgs>)args![0]!; return null;
             case "LogoutAsync": LogoutCalls++; return Task.CompletedTask;
             default: throw new NotSupportedException(method.Name);
         }

@@ -272,6 +272,7 @@ internal static class SettingsSystemVerification
                 }
             }, RelaxKonOsJsonOptions.Default);
             Check(paletteSaved.IsSuccessStatusCode, "A full imported palette could not be saved through the preference endpoint.");
+            await VerifyWindowLayoutsAsync(http, workspace.Id);
             await VerifyWallpaperHttpAsync(http, workspace.Id, route);
             await WallpaperPersistenceChecks.RunAsync(root, app.Services.GetRequiredService<WorkspaceWallpaperStore>());
             await SettingsNotificationsVerification.RunAsync(address, owner, workspace.Id, async () =>
@@ -310,6 +311,32 @@ internal static class SettingsSystemVerification
         {
             DesktopExperience = experience with { Appearance = experience.Appearance with { Mode = mode } },
         };
+    }
+
+    private static async Task VerifyWindowLayoutsAsync(HttpClient http, Guid id)
+    {
+        var client = new desktopclient::RelaxKonOS.Client.Services.WindowLayout.WindowLayoutClient(http);
+        var server = http.BaseAddress!.AbsoluteUri;
+        var route = WorkspaceApiRoutes.WindowLayouts.Replace("{id}", id.ToString());
+        var initial = await client.GetAsync(server, "test", id);
+        Check(initial is { Revision: 0, PersistedRevision: null, Value.Windows.Count: 0 }, "Missing layout did not project.");
+        var value = new WorkspaceWindowLayoutDto([new("editor", 800.2, 600.1)]);
+        async Task<int> Put(long? revision, WorkspaceWindowLayoutDto data)
+        {
+            using var result = await http.PutAsJsonAsync(route, new WorkspaceSettingsUpdate<WorkspaceWindowLayoutDto>(data, revision),
+                RelaxKonOsJsonOptions.Default);
+            return (int)result.StatusCode;
+        }
+        Check(await Put(null, value) == 428 && await Put(-1, value) == 400 &&
+            await Put(0, new([new("bad", -1, 1)])) == 400, "Invalid layout write passed validation.");
+        var first = await client.SaveAsync(server, "test", id, new(value, initial.Revision));
+        Check(first.Revision == 1 && first.Value.Windows.Single().Width == 800, "Layout was not normalized.");
+        Check(await Put(0, new([])) == 409, "Stale layout replaced a current root.");
+        var second = await client.GetAsync(server, "test", id);
+        Check(second.Revision == 1 && second.Value.Windows.Single().Key == "editor", "Layout conflict lost the first write.");
+        var writes = await Task.WhenAll(Put(second.Revision, new([])), Put(second.Revision, value));
+        Check(writes.Order().SequenceEqual([200, 409]), "Concurrent layout writes did not serialize.");
+        Console.WriteLine("PASS: Window layout default, required revision, normalization and competing writers.");
     }
 
     private static async Task VerifyWallpaperHttpAsync(HttpClient http, Guid workspaceId, string preferencesRoute)

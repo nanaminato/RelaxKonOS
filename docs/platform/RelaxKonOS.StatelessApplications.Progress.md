@@ -1,5 +1,9 @@
 # 内置应用无状态化实施记录
 
+## E0-27 · P1-05 05-3 窗口布局条件写入
+
+Windows E0 运行 Server.Tests --settings-only 通过。使用桌面 HTTP 客户端和回环 Kestrel 验证缺失根修订 0、缺少前提 428、负数和非法尺寸 400、归一化后首次保存修订 1、旧请求 409 与并发写入一胜一冲突。WindowPreviews --host-titlebar-only 通过，覆盖同工作空间更换登录、读取和保存迟到、读取期间调整尺寸、读取失败不写入、冲突后不重放以及限时断开和 SSH 断开。未在真实多设备上验证。冲突后的尺寸仅留在当前会话，重新登录按服务端状态恢复。
+
 ## E0-26 · P1-05 05-3 壁纸延迟清理
 
 Windows E0 通过 Server.Tests --settings-only 和 --registry-access-only。WallpaperPersistenceChecks 使用临时目录、真实 SQLite 与手动刷盘，先持久化 A，再选择 B 并用 SQLite 触发器拒绝更新。旧修订保存冲突，刷盘失败后 A、B 均保留，重新加载数据库得到 A 且可读取。切回 A 后成功刷盘，仅移除 B。用同名目录模拟删除失败，不影响偏好持久化修订，后续同根刷盘重试成功。此测试未模拟进程崩溃、真实设备或多平台文件锁。
