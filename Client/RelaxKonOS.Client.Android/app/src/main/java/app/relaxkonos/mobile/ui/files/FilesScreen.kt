@@ -170,7 +170,7 @@ fun FilesScreen(
     if (locationOpen) FileLocationDialog(
         initialPath = viewModel.path,
         enabled = canNavigate,
-        onOpen = viewModel::open,
+        onOpen = viewModel::openAddress,
         onClose = { locationOpen = false },
     )
 

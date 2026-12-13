@@ -33,6 +33,8 @@ import app.relaxkonos.mobile.ui.common.FileSortButton
 import app.relaxkonos.mobile.ui.common.FileMenuToggle
 import app.relaxkonos.mobile.ui.common.failureMessage
 import app.relaxkonos.mobile.ui.common.text
+import app.relaxkonos.mobile.ui.common.UiMessage
+import kotlinx.coroutines.launch
 import app.relaxkonos.mobile.ui.common.RemotePathKind
 import app.relaxkonos.mobile.ui.common.RemotePathPicker
 import app.relaxkonos.mobile.ui.theme.Spacing
@@ -293,7 +295,7 @@ internal fun FilePermissionEditor(
 internal fun FileLocationDialog(
     initialPath: String,
     enabled: Boolean,
-    onOpen: (String) -> Unit,
+    onOpen: suspend (String) -> UiMessage?,
     onClose: () -> Unit,
 ) {
     var path by remember(initialPath) {
@@ -301,40 +303,58 @@ internal fun FileLocationDialog(
     }
     var browse by remember(initialPath) { mutableStateOf(false) }
     val focus = remember { FocusRequester() }
-    fun go() {
-        if (!enabled || browse) return
-        onOpen(path.text)
+    val scope = rememberCoroutineScope()
+    var pending by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    var error by remember { mutableStateOf<UiMessage?>(null) }
+    val busy = pending?.isActive == true
+    fun close() {
+        pending?.cancel()
         onClose()
     }
+    fun go() {
+        if (!enabled || browse || pending?.isActive == true) return
+        error = null
+        pending = scope.launch {
+            try {
+                error = onOpen(path.text)
+                if (error == null) onClose()
+            } finally {
+                pending = null
+            }
+        }
+    }
     AlertDialog(
-        onDismissRequest = onClose,
-        modifier = Modifier.imePadding().dismissDirectoryOnEscape { if (!browse) onClose() },
+        onDismissRequest = ::close,
+        modifier = Modifier.imePadding().dismissDirectoryOnEscape { if (!browse) close() },
         title = { Text(stringResource(R.string.files_go_directory)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                 OutlinedTextField(
                     value = path,
-                    onValueChange = { path = it },
+                    onValueChange = { path = it; error = null },
+                    readOnly = busy,
+                    isError = error != null,
                     modifier = Modifier.fillMaxWidth().focusRequester(focus),
                     singleLine = true,
                     enabled = enabled,
                     label = { Text(stringResource(R.string.files_label_path)) },
-                    supportingText = { Text(stringResource(R.string.files_location_scope)) },
+                    supportingText = { Text(error?.text() ?: stringResource(R.string.files_location_scope)) },
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go, autoCorrectEnabled = false),
                     keyboardActions = KeyboardActions(onGo = { go() }),
                 )
-                LaunchedEffect(initialPath, enabled, browse) {
-                    if (enabled && !browse) focus.requestFocus()
+                if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                LaunchedEffect(initialPath, enabled, browse, busy) {
+                    if (enabled && !browse && !busy) focus.requestFocus()
                 }
-                OutlinedButton(onClick = { browse = true }, enabled = enabled) {
+                OutlinedButton(onClick = { browse = true }, enabled = enabled && !busy) {
                     Text(stringResource(R.string.remote_path_browse))
                 }
             }
         },
         confirmButton = {
-            Button(onClick = { go() }, enabled = enabled && !browse) { Text(stringResource(R.string.files_location_go)) }
+            Button(onClick = { go() }, enabled = enabled && !browse && !busy) { Text(stringResource(R.string.files_location_go)) }
         },
-        dismissButton = { TextButton(onClick = onClose) { Text(stringResource(R.string.common_cancel)) } },
+        dismissButton = { TextButton(onClick = ::close) { Text(stringResource(R.string.common_cancel)) } },
     )
     if (browse) RemotePathPicker(
         kind = RemotePathKind.Directory,
@@ -342,6 +362,7 @@ internal fun FileLocationDialog(
         title = R.string.files_go_directory,
         onDismiss = { browse = false },
         onSelect = {
+            error = null
             path = TextFieldValue(it, TextRange(it.length))
             browse = false
         },

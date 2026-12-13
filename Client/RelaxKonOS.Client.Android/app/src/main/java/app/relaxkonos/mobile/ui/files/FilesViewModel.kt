@@ -45,6 +45,8 @@ import app.relaxkonos.mobile.ui.common.StatusTone
 import app.relaxkonos.mobile.ui.common.UiMessage
 import app.relaxkonos.mobile.ui.common.failureMessage
 import app.relaxkonos.mobile.ui.common.fileReadFailureMessage
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import app.relaxkonos.mobile.ui.common.withDebugDetail
 import java.io.File
 import kotlinx.coroutines.NonCancellable
@@ -479,9 +481,44 @@ class FilesViewModel(application: Application) : AndroidViewModel(application) {
 
     fun open(nextPath: String) {
         if (batchRunning || mutationBusy || nextPath == path) return
+        recordVisit()
+        navigate(nextPath)
+    }
+
+    private fun recordVisit() {
         backPaths.add(path); if (backPaths.size > 100) backPaths.removeAt(0)
         forwardPaths.clear(); updateHistory()
-        navigate(nextPath)
+    }
+
+    suspend fun openAddress(target: String): UiMessage? {
+        if (target == path && listing != null && !directoryReadFailed) return null
+        val owner = container.activeSession
+        val request = directoryRequest
+        val failed = UiMessage(R.string.files_read_failed)
+        if (owner == null || batchRunning || mutationBusy) return failed
+        val result = try {
+            container.files.list(target, container.elevationAnswers)
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            return failed
+        }
+        currentCoroutineContext().ensureActive()
+        if (owner !== container.activeSession || request != directoryRequest || batchRunning || mutationBusy) return failed
+        if (result !is ApiResult.Success) return result.fileReadFailureMessage()
+        directoryRequest++
+        directoryJob?.cancel()
+        directoryJob = null
+        val directory = result.value
+        if (directory.path != path) {
+            recordVisit()
+            changeDirectory(directory.path)
+        }
+        loading = false
+        directoryReadFailed = false
+        message = null
+        applyListing(directory)
+        return null
     }
     fun goBack() {
         if (!canGoBack || batchRunning || mutationBusy) return
@@ -493,6 +530,11 @@ class FilesViewModel(application: Application) : AndroidViewModel(application) {
     }
     private fun updateHistory() { canGoBack = backPaths.isNotEmpty(); canGoForward = forwardPaths.isNotEmpty() }
     private fun navigate(nextPath: String) {
+        changeDirectory(nextPath)
+        reload(force = false)
+    }
+
+    private fun changeDirectory(nextPath: String) {
         approvals.clear()
         nameRequest = null
         path = nextPath
@@ -500,7 +542,6 @@ class FilesViewModel(application: Application) : AndroidViewModel(application) {
         query = ""
         selection.paths = emptySet()
         select(null)
-        reload(force = false)
     }
 
     fun goUp() {
@@ -1115,6 +1156,18 @@ class FilesViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private fun applyListing(directory: DirectoryListing) {
+        if (fileListCacheEnabled) directoryCache.put(directory.path, directory, directory.entries.size)
+        showingCachedFiles = false
+        listing = directory
+        path = directory.path
+        selection.paths = checkedPaths.intersect(directory.entries.map { it.path }.toSet())
+        selected?.let { old ->
+            val current = directory.entries.firstOrNull { it.path == old.path }
+            if (current != old) select(current)
+        }
+    }
+
     private fun reload(force: Boolean = true) {
         if (force) directoryCache.clear()
         val request = ++directoryRequest
@@ -1130,15 +1183,7 @@ class FilesViewModel(application: Application) : AndroidViewModel(application) {
                 when (val result = container.files.list(requestedPath, container.elevationAnswers)) {
                     is ApiResult.Success -> if (request == directoryRequest) {
                         if (mutationBusy || batchRunning) return@launch
-                        if (fileListCacheEnabled) directoryCache.put(result.value.path, result.value, result.value.entries.size)
-                        showingCachedFiles = false
-                        listing = result.value
-                        path = result.value.path
-                        selection.paths = checkedPaths.intersect(result.value.entries.map { it.path }.toSet())
-                        selected?.let { old ->
-                            val current = result.value.entries.firstOrNull { it.path == old.path }
-                            if (current != old) select(current)
-                        }
+                        applyListing(result.value)
                     }
 
                     else -> if (request == directoryRequest) {

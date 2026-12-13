@@ -127,7 +127,7 @@ class FilesNavigationTest {
         val open = mutableStateOf(true)
         rule.setContent {
             RelaxKonOSTheme(ColorMode.Light, false) {
-                if (open.value) FileLocationDialog("/shared/photos", enabled.value, { visits.add(it) }, { open.value = false })
+                if (open.value) FileLocationDialog("/shared/photos", enabled.value, { visits.add(it); null }, { open.value = false })
             }
         }
         fun field() = rule.onNode(hasSetTextAction())
@@ -149,6 +149,31 @@ class FilesNavigationTest {
         rule.onNodeWithText(context.getString(R.string.remote_path_browse)).assertIsNotEnabled()
         rule.onNodeWithText(context.getString(R.string.common_cancel)).performClick()
         rule.runOnIdle { assertEquals(2, visits.size); assertEquals(false, open.value) }
+    }
+
+    @OptIn(androidx.compose.ui.test.ExperimentalTestApi::class)
+    @Test fun addressFailureAllowsCorrectionAndEscapeCancelsRetry() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val open = mutableStateOf(true)
+        val cancelled = kotlinx.coroutines.CompletableDeferred<Unit>()
+        rule.setContent {
+            RelaxKonOSTheme(ColorMode.Light, false) {
+                if (open.value) FileLocationDialog("/home", true, { target ->
+                    if (target == "/missing") UiMessage(R.string.files_read_failed)
+                    else try { kotlinx.coroutines.awaitCancellation() } finally { cancelled.complete(Unit) }
+                }, { open.value = false })
+            }
+        }
+        val field = rule.onNode(hasSetTextAction())
+        field.performTextReplacement("/missing")
+        field.performImeAction()
+        rule.onNodeWithText(context.getString(R.string.files_read_failed)).assertExists()
+        field.performTextReplacement("/corrected")
+        field.performImeAction()
+        rule.onNodeWithText(context.getString(R.string.files_location_go)).assertIsNotEnabled()
+        rule.onNodeWithText("/corrected").performKeyInput { pressKey(Key.Escape) }
+        rule.onNodeWithText("/corrected").assertDoesNotExist()
+        rule.runOnIdle { assertEquals(true, cancelled.isCompleted) }
     }
 
     @Test fun invalidDirectoryStaysEditableAndImeGoSubmitsOnlyCorrectedAddress() {
