@@ -1,5 +1,18 @@
 # P1-07 离线验收与缺口索引
 
+## 候选 e2b49e515 · 未放行
+
+Windows AMD64，.NET SDK 10.0.400，Python 3.14.6。干净提交运行 `python -I -B Tests/Stateless/run_p1_offline.py`，退出 1。[脱敏报告](evidence/P1-07.e2b49e515.json)记录 completed 和 fullMatrix 为 true，dirty 和 passed 为 false。核对 66 条记录的项目与参数顺序、运行器、52 个 .NET 执行入口的程序集、Python 脚本和 QuiescenceProbe 四个文件摘要，均匹配。
+
+| 项目 | 实测 |
+| --- | --- |
+| 构建 | 13 项通过 |
+| 测试 | 53 个入口中 51 个通过，含编辑器容量 44 行、并发冲突 4 组和 Linux 预览模拟 11 项 |
+| 跳过 | Server --components-only 缺 Windows 目录符号链接权限，跳过 1 处 |
+| 失败 | Tailscale --offline-contracts 通过，--quiescence-only 启动独立测试进程返回 Win32Exception (5)，生产守卫未执行 |
+
+另行执行 `deployment/launcher/Build-Launchers.ps1 -Check` 和 `python -I -B Tests/Deployment/selective_uninstall_validation_checks.py` 均退出 0，后者 4 项通过，覆盖 64 组 Linux 启动器选择及 32 组系统引擎参数。未执行卸载。本次未合并此前的 Android、独立包或 SFTP 结果。仍缺四模式隔离还原及实测证据。
+
 ## 候选 ad5b78ad2 · 未放行
 
 Windows AMD64、.NET SDK 10.0.400、Python 3.14.6。干净工作区执行 `python -I -B Tests/Stateless/run_p1_offline.py` 退出 1。[脱敏报告](evidence/P1-07.ad5b78ad2.json)的 completed、fullMatrix 为 true，dirty、passed 为 false。按候选运行器清单核对 66 条记录的项目路径和参数顺序，复算运行器、52 次 .NET 测试入口程序集及一个 Python 脚本的 SHA-256，全部匹配。
