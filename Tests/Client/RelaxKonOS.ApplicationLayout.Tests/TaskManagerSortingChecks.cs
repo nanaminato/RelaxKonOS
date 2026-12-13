@@ -235,6 +235,48 @@ internal static class TaskManagerSortingChecks
         host.Width = 1300;
         Pump();
         Console.WriteLine("PASS: Process group mouse toggles, matching process navigation, PID filtering, sort and clear.");
+        processes.AddRange(Enumerable.Range(1000, 100).Select(id => processes[0] with { Id = id, Name = $"worker-{id}" }));
+        vm.SortProcesses("Id");
+        Pump();
+        var last = vm.FilteredProcesses.Last();
+        grid.ScrollIntoView(last, null);
+        Pump();
+        bool InView(ProcessTreeItemViewModel item) => grid.GetVisualDescendants().OfType<DataGridRow>()
+            .Any(row => row.DataContext == item && row.IsEffectivelyVisible &&
+                row.TranslatePoint(default, grid) is { } p && p.Y > 0 && p.Y < grid.Bounds.Height);
+        Check(InView(last), "The final process is visible before filtering.");
+        vm.SelectedProcess = null;
+        filter.Focus();
+        vm.ProcessFilter = "missing-process";
+        Pump();
+        void EscapeFilter()
+        {
+            host.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+            host.KeyRelease(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+            Pump();
+        }
+        EscapeFilter();
+        Check(InView(last) && vm.SelectedProcess == null && filter.IsFocused,
+            "Escape after an empty search restores the browsed rows without selecting a process.");
+        vm.ProcessFilter = "worker-1001";
+        Pump();
+        vm.ProcessFilter = "worker-1002";
+        Pump();
+        var clearAfterSearch = clear.TranslatePoint(new Point(clear.Bounds.Width / 2, clear.Bounds.Height / 2), host)!.Value;
+        host.MouseDown(clearAfterSearch, MouseButton.Left);
+        host.MouseUp(clearAfterSearch, MouseButton.Left);
+        Pump();
+        Check(InView(last) && vm.ProcessFilter == "" && filter.IsFocused,
+            "Clearing successive queries restores the original viewport, not the last result.");
+        vm.ProcessFilter = "worker-1080";
+        Pump();
+        Cycle(RawInputModifiers.None);
+        var found = vm.SelectedProcess;
+        Check(grid.IsKeyboardFocusWithin && found?.Process.Id == 1080, "F3 selects the filtered worker.");
+        EscapeFilter();
+        Check(filter.IsFocused && vm.ProcessFilter == "" && vm.SelectedProcess == found && InView(found!),
+            "Escape from the grid clears the search and reveals the same selected process.");
+        Console.WriteLine("PASS: Process search restores browsing position and selected identity on Escape.");
         CheckMetricGaps(host, language);
         CheckPerformanceRecovery(language);
         CheckInvalidation(host, language);

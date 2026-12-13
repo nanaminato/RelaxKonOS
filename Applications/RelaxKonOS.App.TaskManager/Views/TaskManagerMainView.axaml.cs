@@ -108,6 +108,7 @@ public partial class TaskManagerMainView : UserControl
 
     private TaskManagerViewModel? ViewModel => DataContext as TaskManagerViewModel;
     private TaskManagerViewModel? _observedModel;
+    private ProcessTreeItemViewModel? _beforeSearch;
 
     private void ObserveModel(TaskManagerViewModel? model)
     {
@@ -116,6 +117,7 @@ public partial class TaskManagerMainView : UserControl
             _observedModel.PropertyChanged -= OnModelChanged;
             _observedModel.PropertyChanging -= OnModelChanging;
         }
+        _beforeSearch = null;
         _observedModel = model;
         if (_observedModel is not null)
         {
@@ -127,6 +129,21 @@ public partial class TaskManagerMainView : UserControl
 
     private void OnModelChanging(object? sender, PropertyChangingEventArgs args)
     {
+        if (args.PropertyName == nameof(TaskManagerViewModel.ProcessFilter) &&
+            sender is TaskManagerViewModel model && string.IsNullOrWhiteSpace(model.ProcessFilter))
+        {
+            // Keep the row object, not a PID that could be reused by a different process.
+            _beforeSearch = null;
+            var bottom = 0d;
+            foreach (var row in ProcessesGrid.GetVisualDescendants().OfType<DataGridRow>())
+            {
+                if (!row.IsEffectivelyVisible || row.DataContext is not ProcessTreeItemViewModel item ||
+                    row.TranslatePoint(default, ProcessesGrid) is not { } point || point.Y < bottom ||
+                    row.Bounds.Height <= 0 || point.Y + row.Bounds.Height > ProcessesGrid.Bounds.Height) continue;
+                bottom = point.Y;
+                _beforeSearch = item;
+            }
+        }
         if (args.PropertyName == nameof(TaskManagerViewModel.HasMultipleProcessMatches) &&
             (PreviousMatch.IsFocused || NextMatch.IsFocused) && FilterBox.IsEffectivelyEnabled)
             FilterBox.Focus(NavigationMethod.Directional);
@@ -134,6 +151,14 @@ public partial class TaskManagerMainView : UserControl
 
     private void OnModelChanged(object? sender, PropertyChangedEventArgs args)
     {
+        if (args.PropertyName == nameof(TaskManagerViewModel.ProcessFilter) &&
+            sender is TaskManagerViewModel model && string.IsNullOrWhiteSpace(model.ProcessFilter))
+        {
+            var target = model.SelectedProcess ?? _beforeSearch;
+            _beforeSearch = null;
+            if (target != null && ProcessesGrid.IsEffectivelyVisible && model.FilteredProcesses.Contains(target))
+                ProcessesGrid.ScrollIntoView(target, null);
+        }
         if (string.IsNullOrEmpty(args.PropertyName) || args.PropertyName == nameof(TaskManagerViewModel.Labels))
             UpdateSortIndicator();
     }
@@ -222,7 +247,14 @@ public partial class TaskManagerMainView : UserControl
 
     private void Match_KeyDown(object? sender, KeyEventArgs e)
     {
-        if (e.Key == Key.F3 && e.KeyModifiers is KeyModifiers.None or KeyModifiers.Shift)
+        if (e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None &&
+            ViewModel is { CanInteract: true, ProcessFilter.Length: > 0 } model)
+        {
+            FilterBox.Focus(NavigationMethod.Directional);
+            model.ClearFilterCommand.Execute(null);
+            e.Handled = true;
+        }
+        else if (e.Key == Key.F3 && e.KeyModifiers is KeyModifiers.None or KeyModifiers.Shift)
             e.Handled = FocusMatch(e.KeyModifiers == KeyModifiers.Shift ? -1 : 1);
     }
 
@@ -239,12 +271,6 @@ public partial class TaskManagerMainView : UserControl
         if (e.Key == Key.Down && e.KeyModifiers == KeyModifiers.None)
         {
             e.Handled = FocusMatch(0);
-            return;
-        }
-        if (e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None && ViewModel is { ProcessFilter.Length: > 0 })
-        {
-            ViewModel.ProcessFilter = string.Empty;
-            e.Handled = true;
         }
     }
 
