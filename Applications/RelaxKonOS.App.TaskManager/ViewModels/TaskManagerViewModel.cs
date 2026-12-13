@@ -107,7 +107,7 @@ public sealed partial class TaskManagerViewModel : ObservableObject, IAsyncDispo
     [ObservableProperty] private string _killFeedback = string.Empty;
     [ObservableProperty] private TaskManagerTab _activeTab = TaskManagerTab.Performance;
     [ObservableProperty] private string _processFilter = string.Empty;
-    [ObservableProperty] private int _processTotalCount;
+    [ObservableProperty] private string _processCountText = "0";
     [ObservableProperty] private bool _hasMultipleProcessMatches;
     [ObservableProperty] private bool _hasNoMatches;
     [ObservableProperty] private bool _isAdministratorMode;
@@ -303,7 +303,7 @@ public sealed partial class TaskManagerViewModel : ObservableObject, IAsyncDispo
     {
         _readingsExpired = Snapshot is not null;
         ConnectionStatus = _text.Ref(key);
-        StatusText = _readingsExpired ? _text.Ref("task_manager.status.stale", ProcessTotalCount) : default(TaskManagerLabel);
+        StatusText = _readingsExpired ? _text.Ref("task_manager.status.stale") : default(TaskManagerLabel);
     }
 
     private async Task RefreshPerformanceAsync()
@@ -385,7 +385,7 @@ public sealed partial class TaskManagerViewModel : ObservableObject, IAsyncDispo
         _allProcesses.Clear();
         FilteredProcesses.Clear();
         SelectedProcess = null;
-        ProcessTotalCount = 0;
+        ProcessCountText = "0";
         HasNoMatches = false;
         HasMultipleProcessMatches = false;
         KillFeedback = string.Empty;
@@ -740,8 +740,9 @@ public sealed partial class TaskManagerViewModel : ObservableObject, IAsyncDispo
             var filter = string.Join(' ', terms);
             foreach (var row in rows)
                 row.IsFilterMatch = Matches(row.Process, terms);
-            ProcessTotalCount = rows.Count(row => row.IsFilterMatch);
-            HasNoMatches = rows.Count > 0 && ProcessTotalCount == 0 && filter.Length > 0;
+            var matches = rows.Count(row => row.IsFilterMatch);
+            ProcessCountText = filter.Length == 0 ? rows.Count.ToString() : $"{matches} / {rows.Count}";
+            HasNoMatches = rows.Count > 0 && matches == 0 && filter.Length > 0;
 
             var included = new HashSet<int>();
             if (string.IsNullOrWhiteSpace(filter)) included.UnionWith(byId.Keys);
@@ -866,9 +867,9 @@ public sealed partial class TaskManagerViewModel : ObservableObject, IAsyncDispo
     private static string FormatPercent(double? percent) => ValidPercent(percent) is { } value ? $"{value:0}%" : "—";
     private TaskManagerLabel UpdatedStatus(DateTimeOffset time, PerformanceRealtimeSnapshotDto? sample) =>
         _readingsExpired || sample?.Health.IsStale == true
-            ? _text.Ref("task_manager.status.stale", ProcessTotalCount)
+            ? _text.Ref("task_manager.status.stale")
             : _text.Ref("task_manager.status.updated", time.LocalDateTime,
-                ValidPercent(sample?.Cpu.TotalPercent) is { } value ? $"{value:0.0}%" : "—", ProcessTotalCount);
+                ValidPercent(sample?.Cpu.TotalPercent) is { } value ? $"{value:0.0}%" : "—");
     private static string FormatLatency(double? milliseconds) => milliseconds is null ? "—" : $"{milliseconds.Value:0.0} ms";
     private string DiskSortKey(DiskInfoDto disk)
     {

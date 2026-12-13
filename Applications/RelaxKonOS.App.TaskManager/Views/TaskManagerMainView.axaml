@@ -186,7 +186,7 @@
                             </Button>
                         </Grid>
                         <WrapPanel x:Name="ProcessOptions" Grid.Column="1" VerticalAlignment="Center">
-                            <TextBlock VerticalAlignment="Center" Margin="4,0" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}"><Run Text="{Binding ProcessTotalCount}" /><Run Text="{loc:Loc task_manager.process_count_suffix}" /></TextBlock>
+                            <TextBlock VerticalAlignment="Center" Margin="4,0" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}"><Run Text="{Binding ProcessCountText}" /><Run Text="{loc:Loc task_manager.process_count_suffix}" /></TextBlock>
                             <CheckBox IsEnabled="{Binding CanInteract}" Content="{loc:Loc task_manager.auto_refresh}" IsChecked="{Binding IsAutoRefresh, Mode=TwoWay}" VerticalAlignment="Center" Margin="8,0" />
                             <Button Content="{Binding ProcessModeLabel}" Command="{Binding ToggleProcessModeCommand}" IsEnabled="{Binding !IsLoading}" Padding="12,6" Margin="6,0,0,0" />
                         </WrapPanel>

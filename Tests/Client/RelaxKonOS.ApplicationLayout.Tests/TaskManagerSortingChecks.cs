@@ -177,6 +177,7 @@ internal static class TaskManagerSortingChecks
         Check(!parent.HasChildren && !parent.ToggleExpandedCommand.CanExecute(null), "A parent-only match offers no empty expansion.");
         vm.ProcessFilter = "";
         Pump();
+        Check(vm.ProcessCountText == "5", "Clearing search counts all processes, including collapsed children.");
         Check(!parent.IsExpanded && parent.GroupProcessCount == 3, "Clear restores the collapsed full group.");
         ToggleGroup();
         vm.ProcessFilter = "404";
@@ -187,12 +188,12 @@ internal static class TaskManagerSortingChecks
         host.Width = 480;
         vm.ProcessFilter = "  ALIce　40  beTa ";
         Pump();
-        Check(vm.ProcessTotalCount == 2 && vm.HasMultipleProcessMatches &&
+        Check(vm.ProcessCountText == "2 / 5" && vm.HasMultipleProcessMatches &&
             vm.FilteredProcesses.Select(row => row.Process.Id).SequenceEqual(new[] { 20, 404, 405 }),
             "All terms match the same process across owner, PID and name. The contextual parent is not counted.");
         vm.ProcessFilter = "alice 40 gamma";
         Pump();
-        Check(vm.HasNoMatches && vm.ProcessTotalCount == 0 && vm.FilteredProcesses.Count == 0,
+        Check(vm.HasNoMatches && vm.ProcessCountText == "0 / 5" && vm.FilteredProcesses.Count == 0,
             "Terms from different processes must not combine into a match.");
         vm.ProcessFilter = "  ALIce　40  beTa ";
         vm.SelectedProcess = null;
@@ -312,6 +313,9 @@ internal static class TaskManagerSortingChecks
             apply.Invoke(vm, [snapshot, reset]);
         }
         Sample(1, 50, 100);
+        Check(!TaskManagerLocalization.Resolve(language, "task_manager.status.updated").Contains("{2}") &&
+            !TaskManagerLocalization.Resolve(language, "task_manager.status.stale").Contains("{0}"),
+            "Sampling status does not repeat a potentially outdated filter count.");
         Sample(2, 80, 100);
         Sample(3, double.NaN, 0);
         Check(vm.PerformanceItems.All(item => item.History.Last() == null && item.Metric.ToString() == "—"),

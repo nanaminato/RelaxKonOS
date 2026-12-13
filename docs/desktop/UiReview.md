@@ -1172,6 +1172,8 @@ Windows Release `--squid-only` 使用模拟网关验证运行中的 Squid 停止
 
 ### TaskManager
 
+2026-12-14 Windows Release 运行 `--task-manager-only`，模拟多词跨字段搜索、全角空格、大小写、父子进程计数及 F3 循环。筛选栏集中显示匹配数与总数，采样状态不重复计数。已校验 TaskManager.roapp 主程序集与 Release 构建一致。
+
 2026-12-14 进程表格和工具栏支持 Esc 清除筛选并聚焦搜索框。清除后优先显示仍可见的选中进程，否则尝试显示筛选前浏览的行。按行对象恢复，进程退出或 PID 复用时不按编号重新选择。Windows Release 下运行 `--task-manager-only`，覆盖空结果、连续改词后鼠标清除、F3 选中后从表格按 Esc。已核对 TaskManager.roapp 内的 Release 主程序集，测试使用模拟进程。
 
 进程表为横向滚动区预留至少 160 DIP，在剩余空间内依次固定名称和 PID。Windows Release 无头测试 `--task-manager-only` 使用模拟进程检查 480 DIP 下固定两列、360 DIP 下固定名称，并确认滚动到线程数列时仍能辨认进程。手动加宽名称列使其无法固定后，F3 会将匹配行的名称滚回视野。
