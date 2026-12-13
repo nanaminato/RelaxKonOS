@@ -200,6 +200,7 @@ public sealed class UbuntuLikeDesktopShell() : LauncherDesktopShellBase(BuiltInS
 
         var applications = UbuntuDockButton("launchpad", "shell.launcher.show_applications", vm.ToggleStartCommand);
         Grid.SetRow(applications, 1);
+        KeepTaskbarFocus(running, applications, vm);
         actions.Children.Add(applications);
         // Arrow keys cross sections. Home and End stay local to the running application list.
         LauncherInteraction.AttachButtonNavigation(actions, vertical: true, arrowsOnly: true);

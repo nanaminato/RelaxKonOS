@@ -211,6 +211,7 @@ public sealed class MacosLikeDesktopShell() : LauncherDesktopShellBase(BuiltInSh
         LauncherInteraction.EnableHorizontalWheel(strip, 48);
         var launchpad = MacosDockButton("launchpad", "shell.launcher.launchpad", vm.ToggleStartCommand);
         Grid.SetColumn(launchpad, 1);
+        KeepTaskbarFocus(runningApps, launchpad, vm);
         var layout = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Children = { strip, launchpad } };
         LauncherInteraction.AttachButtonNavigation(layout, arrowsOnly: true);
         dock.Child = layout;

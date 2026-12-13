@@ -202,6 +202,7 @@ public sealed class WindowsLikeDesktopShell() : LauncherDesktopShellBase(BuiltIn
             VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
         };
         LauncherInteraction.AttachTaskbarNavigation(groups, runningApps);
+        KeepTaskbarFocus(groups, start, vm);
         LauncherInteraction.EnableHorizontalWheel(runningApps, 48);
         Grid.SetColumn(runningApps, 1);
         layout.Children.Add(runningApps);

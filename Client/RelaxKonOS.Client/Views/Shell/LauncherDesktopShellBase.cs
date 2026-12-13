@@ -423,6 +423,35 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
         }
     }
 
+    protected static void KeepTaskbarFocus(ItemsControl tasks, Button launcher, DesktopShellViewModel vm)
+    {
+        var groups = (System.ComponentModel.INotifyPropertyChanged)vm.TaskbarGroups;
+        tasks.AttachedToVisualTree += (_, _) => groups.PropertyChanged += BeforeLayout;
+        tasks.DetachedFromVisualTree += (_, _) => groups.PropertyChanged -= BeforeLayout;
+
+        void BeforeLayout(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+        {
+            // ObservableCollection raises Item[] before the ItemsControl receives CollectionChanged.
+            if (e.PropertyName != "Item[]" || !tasks.IsKeyboardFocusWithin ||
+                TopLevel.GetTopLevel(tasks) is not { } host ||
+                host.FocusManager?.GetFocusedElement() is not Button { CommandParameter: TaskbarGroupViewModel group } current) return;
+            var index = Array.IndexOf(Buttons(), current);
+            if (index < 0) return;
+            Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+            {
+                if (!tasks.IsAttachedToVisualTree() || !tasks.IsEffectivelyVisible ||
+                    host.FocusManager?.GetFocusedElement() is not null) return;
+                var buttons = Buttons();
+                var target = buttons.FirstOrDefault(button => ReferenceEquals(button.CommandParameter, group))
+                    ?? (buttons.Length == 0 ? launcher : buttons[Math.Min(index, buttons.Length - 1)]);
+                if (target.Focus(NavigationMethod.Directional)) target.BringIntoView();
+            }, Avalonia.Threading.DispatcherPriority.Loaded);
+        }
+
+        Button[] Buttons() => tasks.GetVisualDescendants().OfType<Button>()
+            .Where(button => button.CommandParameter is TaskbarGroupViewModel).ToArray();
+    }
+
     private static void ShowSelectedProperties(DesktopShellViewModel vm)
     {
         var selection = vm.DesktopItems.Where(DesktopShellViewModel.IsDesktopItemSelected).Take(2).ToArray();

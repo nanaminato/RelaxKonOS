@@ -58,6 +58,46 @@ internal static class DesktopShellSwitchChecks
                     host.KeyRelease(key, RawInputModifiers.None, physical, null);
                     Dispatcher.UIThread.RunJobs();
                 }
+                Button TaskButton(TaskbarGroupViewModel group) => next.View.GetVisualDescendants().OfType<Button>()
+                    .Single(button => ReferenceEquals(button.CommandParameter, group));
+                void SettleTasks()
+                {
+                    host.UpdateLayout();
+                    Dispatcher.UIThread.RunJobs();
+                    host.UpdateLayout();
+                }
+                var originalTasks = vm.TaskbarGroups.ToArray();
+                TaskButton(originalTasks[0]).Focus();
+                vm.TaskbarGroups.Move(0, 1);
+                SettleTasks();
+                if (!TaskButton(originalTasks[0]).IsFocused)
+                    throw new Exception($"{next.Descriptor.Id}: reordering a focused task lost keyboard focus.");
+                vm.TaskbarGroups.RemoveAt(1);
+                SettleTasks();
+                if (!TaskButton(originalTasks[1]).IsFocused)
+                    throw new Exception($"{next.Descriptor.Id}: removing the focused last task did not focus its neighbor.");
+                vm.TaskbarGroups.Clear();
+                SettleTasks();
+                if (host.FocusManager?.GetFocusedElement() is not Button launcher || launcher.Command != vm.ToggleStartCommand)
+                    throw new Exception($"{next.Descriptor.Id}: emptying the taskbar did not focus its launcher.");
+                foreach (var originalTask in originalTasks) vm.TaskbarGroups.Add(originalTask);
+                SettleTasks();
+                if (!launcher.IsFocused) throw new Exception("Restored tasks stole focus from the launcher.");
+                TaskButton(originalTasks[0]).Focus();
+                vm.TaskbarGroups.RemoveAt(0);
+                SettleTasks();
+                if (!TaskButton(originalTasks[1]).IsFocused)
+                    throw new Exception("Removing the first task did not focus its successor.");
+                vm.TaskbarGroups.Insert(0, originalTasks[0]);
+                SettleTasks();
+                TaskButton(originalTasks[0]).Focus();
+                vm.TaskbarGroups.Move(0, 1);
+                launcher.Focus();
+                SettleTasks();
+                if (!launcher.IsFocused) throw new Exception("A queued taskbar update stole the user's new focus.");
+                vm.TaskbarGroups.Move(1, 0);
+                SettleTasks();
+                Console.WriteLine($"PASS: {next.Descriptor.Id} taskbar focus follows moves, removals and empty state.");
                 var tasks = next.View.GetVisualDescendants().OfType<Button>()
                     .Where(button => button.CommandParameter is TaskbarGroupViewModel).ToArray();
                 var vertical = next is UbuntuLikeDesktopShell;
