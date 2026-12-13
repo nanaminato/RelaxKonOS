@@ -34,15 +34,8 @@ public sealed class MacosLikeDesktopShell() : LauncherDesktopShellBase(BuiltInSh
         // the user's icon visibility preference. Hiding the surface also prevents click-through.
         desktop.Bind(Visual.IsVisibleProperty, new Binding("!" + nameof(vm.IsStartOpen)));
         var dock = MacosDock(vm);
-        var search = new TextBox
-        {
-            MaxWidth = 430,
-            Height = 38,
-            FontSize = 14,
-            HorizontalAlignment = HorizontalAlignment.Stretch,
-        };
-        var bar = MacosMenuBar(vm, search, out var launcher);
-        layout.Compose(bar, desktop, dock, MacosLaunchpad(vm, dock, launcher, search));
+        var bar = MacosMenuBar(vm, out var launcher, out var find);
+        layout.Compose(bar, desktop, dock, MacosLaunchpad(vm, dock, launcher, find));
         Root.Children.Add(layout);
     }
 
@@ -68,7 +61,7 @@ public sealed class MacosLikeDesktopShell() : LauncherDesktopShellBase(BuiltInSh
         return menu;
     }
 
-    private Control MacosMenuBar(DesktopShellViewModel vm, TextBox search, out Button primaryLauncher)
+    private Control MacosMenuBar(DesktopShellViewModel vm, out Button primaryLauncher, out Button searchButton)
     {
         var bar = new Border
         {
@@ -116,13 +109,7 @@ public sealed class MacosLikeDesktopShell() : LauncherDesktopShellBase(BuiltInSh
         shortcuts.Children.Add(MacosStatusButton(ShellIconFactory.Line(ShellIconFactory.Desktop, 18), "shell.launcher.show_desktop", vm.ShowDesktopCommand));
         var find = MacosStatusButton(ShellIconFactory.Line(ShellIconFactory.Search, 18), "shell.launcher.search_applications", vm.ToggleStartCommand);
         find.Name = "MacosSearch";
-        find.Click += (_, e) =>
-        {
-            if (!vm.IsStartOpen) return;
-            e.Handled = true;
-            search.Focus(NavigationMethod.Directional);
-            search.SelectAll();
-        };
+        searchButton = find;
         shortcuts.Children.Add(find);
         shortcuts.Children.Add(MacosStatusButton(ShellIconFactory.Line(ShellIconFactory.Settings, 18), "shell.launcher.system_settings", vm.OpenSettingsCommand));
         status.Children.Add(shortcuts);
@@ -233,7 +220,7 @@ public sealed class MacosLikeDesktopShell() : LauncherDesktopShellBase(BuiltInSh
         return dock;
     }
 
-    private static Control MacosLaunchpad(DesktopShellViewModel vm, Control dock, Button primaryLauncher, TextBox search)
+    private static Control MacosLaunchpad(DesktopShellViewModel vm, Control dock, Button primaryLauncher, Button find)
     {
         var overlay = new Border
         {
@@ -257,8 +244,15 @@ public sealed class MacosLikeDesktopShell() : LauncherDesktopShellBase(BuiltInSh
         {
             if (change.Property == Visual.IsVisibleProperty) FitLaunchpad();
         };
+        var search = new TextBox
+        {
+            MaxWidth = 430,
+            Height = 38,
+            FontSize = 14,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+        };
         ThemeResources.Bind(search, TextBox.CornerRadiusProperty, "OverlayCornerRadius");
-        var searchRow = LauncherSearch(search, overlay, vm, primaryLauncher);
+        var searchRow = LauncherSearch(search, overlay, vm, primaryLauncher, find);
         // The clear and list buttons share this column. Keep their hover and focus styles
         // above an opaque surface so neither text nor icons depend on wallpaper contrast.
         var actionSurface = new Border { Name = "LaunchpadActionSurface", IsHitTestVisible = false };

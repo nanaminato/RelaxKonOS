@@ -188,7 +188,8 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
         return mark;
     }
 
-    protected static Grid LauncherSearch(TextBox search, Control launcher, DesktopShellViewModel vm, Control? alternateOpener = null)
+    protected static Grid LauncherSearch(TextBox search, Control launcher, DesktopShellViewModel vm,
+        Control? alternateOpener = null, Button? searchButton = null)
     {
         search.Bind(TextBox.TextProperty, new Binding(nameof(vm.StartSearchQuery)) { Mode = BindingMode.TwoWay });
         search.Bind(TextBox.PlaceholderTextProperty, LocExtension.CreateBinding("shell.launcher.search_applications"));
@@ -288,6 +289,17 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
         };
 
         Control? opener = null;
+        if (searchButton != null)
+        {
+            searchButton.Click += (_, e) =>
+            {
+                if (!vm.IsStartOpen) return;
+                e.Handled = true;
+                opener = searchButton;
+                search.Focus(NavigationMethod.Directional);
+                search.SelectAll();
+            };
+        }
         launcher.AddHandler(InputElement.KeyDownEvent, (_, e) =>
         {
             if (e.Handled || !vm.IsStartOpen) return;

@@ -140,6 +140,31 @@ internal static class DesktopShellSwitchChecks
                     if (query.Text != "files") throw new Exception("Typing should replace the selected search.");
                     Move(Key.Escape, PhysicalKey.Escape);
                     if (vm.IsStartOpen || !find.IsFocused) throw new Exception("Escape should return to menu bar search.");
+                    var dockLauncher = next.View.GetVisualDescendants().OfType<Button>()
+                        .Single(b => b.Command == vm.ToggleStartCommand &&
+                            b.GetVisualAncestors().OfType<ContentControl>().Any(c => c.Name == "DockHost"));
+                    foreach (var narrow in new[] { false, true })
+                    {
+                        dockLauncher.Focus();
+                        Move(Key.Enter, PhysicalKey.Enter);
+                        SettleTasks();
+                        if (!query.IsFocused) throw new Exception("Dock should open Launchpad.");
+                        find.Focus();
+                        Move(Key.Enter, PhysicalKey.Enter);
+                        SettleTasks();
+                        if (narrow)
+                        {
+                            host.Width = 480;
+                            SettleTasks();
+                        }
+                        Move(Key.Escape, PhysicalKey.Escape);
+                        var expected = narrow ? next.View.GetVisualDescendants().OfType<Button>()
+                            .Single(b => b.IsEffectivelyVisible && b.Command == vm.ToggleStartCommand && b != dockLauncher) : find;
+                        if (vm.IsStartOpen || !expected.IsFocused)
+                            throw new Exception("Escape should restore the latest visible search entry or the primary launcher.");
+                        host.Width = 1000;
+                        SettleTasks();
+                    }
                     Console.WriteLine("PASS: macOS menu bar search accepts a replacement query and restores focus.");
                     var opener = next.View.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "MacosWindowMenu");
                     var menu = opener.ContextMenu!;
