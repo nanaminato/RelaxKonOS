@@ -40,6 +40,15 @@ public sealed class MonitorText(string language)
     public string OlderSample => Pick("收到较早的样本，仍显示上次读数。", "Older sample received. Showing the last reading.", "古いサンプルを受信したため、前回の値を表示しています。");
     public string Updated => Pick("更新于 {0:HH:mm:ss}", "Updated {0:HH:mm:ss}", "{0:HH:mm:ss} 更新");
     public string Uptime => Pick("{0} 核 · 已运行 {1}", "Cores: {0} · Uptime: {1}", "{0} コア · 稼働時間 {1}");
+    public string HistoryDuration(int samples, int intervalSeconds)
+    {
+        var seconds = samples * intervalSeconds;
+        var duration = seconds < 60
+            ? string.Format(Seconds, seconds)
+            : string.Format(Pick("{0:0.#} 分钟", "{0:0.#} min", "{0:0.#} 分"), seconds / 60d);
+        return $"{samples} · {Pick("约 ", "~", "約 ")}{duration}";
+    }
+
     public string Seconds => Pick("{0} 秒", "{0} s", "{0} 秒");
     public string Peak => Pick("峰值 {0}", "Peak: {0}", "ピーク {0}");
     public string NoSamples => Pick("暂无有效样本", "No valid samples yet", "有効なサンプルはまだありません");

@@ -57,6 +57,13 @@ public sealed partial class ServerMonitorViewModel : ObservableObject
     {
         foreach (var option in RefreshOptions)
             option.Label = string.Format(Labels.Seconds, option.Milliseconds / 1000);
+        if (SelectedRefreshOption is { } selected) UpdateHistoryLabels(selected);
+    }
+
+    private void UpdateHistoryLabels(RefreshOption interval)
+    {
+        foreach (var option in HistoryOptions)
+            option.Label = Labels.HistoryDuration(option.Samples, interval.Milliseconds / 1000);
     }
 
     private void SetStatus(Func<MonitorText, string> status)
@@ -203,6 +210,7 @@ public sealed partial class ServerMonitorViewModel : ObservableObject
     partial void OnSelectedRefreshOptionChanged(RefreshOption? value)
     {
         if (value is null) return;
+        UpdateHistoryLabels(value);
         _refreshDelay?.CancelAfter(value.Milliseconds);
         SaveSettings(_settings with { RefreshIntervalMilliseconds = value.Milliseconds });
     }
@@ -377,9 +385,10 @@ public sealed partial class RefreshOption(int milliseconds) : ObservableObject
     [ObservableProperty] private string _label = string.Empty;
 }
 
-public sealed record HistoryOption(int Samples)
+public sealed partial class HistoryOption(int samples) : ObservableObject
 {
-    public override string ToString() => Samples.ToString();
+    public int Samples { get; } = samples;
+    [ObservableProperty] private string _label = string.Empty;
 }
 
 public sealed record MetricRow(string Name, string Value);

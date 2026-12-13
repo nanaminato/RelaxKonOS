@@ -81,6 +81,10 @@ internal static class ServerMonitorCapabilityChecks
             {
                 model.SelectLanguage(language);
                 Dispatcher.UIThread.RunJobs();
+                var minute = language switch { "zh-CN" => "约 1 分钟", "ja-JP" => "約 1 分", _ => "~1 min" };
+                Check(model.SelectedHistoryOption?.Label == $"60 · {minute}" &&
+                    model.HistoryOptions[0].Label.EndsWith(language == "en-US" ? "30 s" : "30 秒", StringComparison.Ordinal),
+                    "History estimates follow language without resetting the sample count.");
                 Check(model.Labels.Title == title && model.SelectedRefreshOption?.Label == interval
                     && model.NetworkHistory.Count == 1 && model.CpuHistory.Count == 1,
                     "Language changes preserve samples and refresh settings.");
@@ -374,6 +378,9 @@ internal static class ServerMonitorCapabilityChecks
             window.UpdateLayout();
             var selector = view.FindControl<Grid>("RefreshSetting")!.Children.OfType<ComboBox>().Single();
             Check(selector.IsEffectivelyVisible, "The interval selector is visible in compact settings.");
+            var history = view.FindControl<Grid>("HistorySetting")!.Children.OfType<ComboBox>().Single();
+            var selected = model.SelectedHistoryOption!;
+            model.SelectLanguage("en-US");
             foreach (var milliseconds in new[] { 10000, 1000, 5000, 2000 })
             {
                 var before = fixture.Reads;
@@ -385,6 +392,11 @@ internal static class ServerMonitorCapabilityChecks
                     Dispatcher.UIThread.RunJobs();
                 }
                 var elapsed = timer.ElapsedMilliseconds;
+                window.UpdateLayout();
+                var estimate = $"{selected.Samples} · ~{selected.Samples * milliseconds / 60000d:0.#} min";
+                Check(ReferenceEquals(history.SelectedItem, selected) &&
+                    history.GetVisualDescendants().OfType<TextBlock>().Any(text => text.IsEffectivelyVisible && text.Text == estimate),
+                    $"Changing the refresh interval updates the visible estimate to {estimate} without changing selection.");
                 Console.WriteLine($"Monitor interval {milliseconds} ms, next sample after {elapsed} ms.");
                 Check(fixture.Reads == before + 1 && elapsed >= milliseconds - 50 && elapsed < milliseconds + 1500
                     && store.Load().RefreshIntervalMilliseconds == milliseconds,
