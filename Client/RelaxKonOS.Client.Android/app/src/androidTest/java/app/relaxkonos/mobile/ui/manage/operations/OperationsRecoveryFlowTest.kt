@@ -59,7 +59,7 @@ class OperationsRecoveryFlowTest {
     private val context get() = InstrumentationRegistry.getInstrumentation().targetContext
     private fun text(id: Int) = context.getString(id)
     @After fun cleanup() { rule.runOnUiThread { store.clear() } }
-    private fun show(includeSecond: Boolean = false) {
+    private fun show(includeSecond: Boolean = false, withDetails: Boolean = false) {
         val app = context.applicationContext as RelaxKonApplication
         val gateway = object : RelaxKonGateway by app.container.gateway {
             override suspend fun login(serverUrl: String, identifier: String, password: CharArray) = ApiResult.Success(
@@ -71,7 +71,9 @@ class OperationsRecoveryFlowTest {
         owner = session.state.value as SessionState.Active
         val item = ObservedOperation(OperationReference(owner.serviceId, owner.userName, OperationDomain.Deployment,
             "22222222-2222-2222-2222-222222222222", "11111111-1111-1111-1111-111111111111", 1),
-            OperationCheck.Verified, "review-operation", state = "running", cancellable = true)
+            OperationCheck.Verified, "review-operation", state = "running", cancellable = true,
+            stage = "review-stage".takeIf { withDetails }, progress = 47.takeIf { withDetails },
+            problemCode = "review-problem".takeIf { withDetails })
         val actions = object : OperationsActions {
             override suspend fun refresh(owner: SessionState.Active): OperationCenterSnapshot {
                 refreshReads.incrementAndGet()
@@ -347,6 +349,33 @@ class OperationsRecoveryFlowTest {
             assertEquals("11111111-1111-1111-1111-111111111111", model.state.items.single().reference.operationId)
         }
     }
+    @Test fun interruptedRefreshWithdrawsDetailsUntilTheSelectedTaskIsVerifiedAgain() {
+        show(withDetails = true)
+        rule.onNodeWithText("review-operation").performScrollTo().performClick()
+        val details = listOf(
+            context.getString(R.string.operations_stage, "review-stage"),
+            context.getString(R.string.operations_progress, 47),
+            context.getString(R.string.operations_problem, "review-problem"),
+        )
+        details.forEach { rule.onNodeWithText(it).assertExists() }
+        val previous = rule.runOnIdle { cancelRead = true; model.state.items.single() }
+        rule.onNodeWithText(text(R.string.common_refresh)).performScrollTo().performClick()
+        rule.waitUntil(5_000) { model.state.error && !model.state.loading }
+        acknowledge()
+        details.forEach { rule.onNodeWithText(it).assertDoesNotExist() }
+        rule.onNodeWithText(text(R.string.operations_request_cancel)).assertDoesNotExist()
+        rule.onNodeWithText(text(R.string.operations_detail)).assertExists()
+        rule.runOnIdle {
+            assertEquals(ObservedOperation(previous.reference, OperationCheck.Unavailable, previous.target),
+                model.state.items.single())
+            cancelRead = false
+        }
+        rule.onNodeWithText(text(R.string.common_refresh)).performScrollTo().performClick()
+        rule.waitUntil(5_000) { !model.state.loading && !model.state.error }
+        details.forEach { rule.onNodeWithText(it).assertExists() }
+        rule.runOnIdle { assertEquals(0, writes) }
+    }
+
     @Test fun cancelledReadEnablesExplicitRefreshAndWithdrawsVerifiedFacts() {
         show()
         rule.runOnIdle { cancelRead = true }

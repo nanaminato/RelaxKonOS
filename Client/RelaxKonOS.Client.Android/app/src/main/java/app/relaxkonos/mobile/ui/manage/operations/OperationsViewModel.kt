@@ -243,7 +243,8 @@ internal class OperationsViewModel(private val session: AuthSession, private val
         diagnosticGeneration++
         state = state.copy(loading = false, cancelling = false, hiding = false, cancelReview = null, hideReview = null,
             error = true, feedbackVersion = ++feedbackSequence, diagnostics = null, diagnosticsLoading = false,
-            items = state.items.map { it.copy(check = OperationCheck.Unavailable, cancellable = false, checkedAtMillis = null) })
+            // Keep the selected identity, but never pair a stale domain payload with an unverified status.
+            items = state.items.map { ObservedOperation(it.reference, OperationCheck.Unavailable, it.target) })
     }
 
     private fun current(owner: SessionState.Active, request: Int) =
