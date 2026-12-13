@@ -2,9 +2,9 @@
   "Culture": "en-US",
   "Strings": {
     "welcome.title": "Get started with RelaxKonOS",
-    "welcome.open_files": "Open File Explorer",
-    "welcome.open_settings": "Open Settings",
-    "welcome.open_notepad": "Open Notebook",
+    "welcome.open_files": "File Explorer",
+    "welcome.open_settings": "Settings",
+    "welcome.open_notepad": "Notebook",
     "welcome.window_title": "Welcome",
     "welcome.retry": "Retry",
     "welcome.dismiss": "Dismiss",

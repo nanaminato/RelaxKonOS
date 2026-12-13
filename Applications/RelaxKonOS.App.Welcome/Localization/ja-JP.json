@@ -2,9 +2,9 @@
   "Culture": "ja-JP",
   "Strings": {
     "welcome.title": "RelaxKonOS を使い始める",
-    "welcome.open_files": "ファイル エクスプローラーを開く",
-    "welcome.open_settings": "設定を開く",
-    "welcome.open_notepad": "メモ帳を開く",
+    "welcome.open_files": "ファイル エクスプローラー",
+    "welcome.open_settings": "設定",
+    "welcome.open_notepad": "メモ帳",
     "welcome.window_title": "ようこそ",
     "welcome.retry": "再試行",
     "welcome.dismiss": "閉じる",

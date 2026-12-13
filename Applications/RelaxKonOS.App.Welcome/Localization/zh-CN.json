@@ -2,9 +2,9 @@
   "Culture": "zh-CN",
   "Strings": {
     "welcome.title": "开始使用 RelaxKonOS",
-    "welcome.open_files": "打开文件管理器",
-    "welcome.open_settings": "打开设置",
-    "welcome.open_notepad": "打开记事本",
+    "welcome.open_files": "文件管理器",
+    "welcome.open_settings": "设置",
+    "welcome.open_notepad": "记事本",
     "welcome.window_title": "欢迎",
     "welcome.retry": "重试",
     "welcome.dismiss": "关闭提示",

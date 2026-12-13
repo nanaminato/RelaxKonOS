@@ -1,6 +1,7 @@
 using System.Reflection;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.VisualTree;
 using Avalonia.Media.Imaging;
 using Avalonia.Headless;
 using Avalonia.Input;
@@ -11,6 +12,7 @@ using RelaxKonOS.AppSDK;
 using RelaxKonOS.Client.Services;
 using RelaxKonOS.Core.Applications;
 using RelaxKonOS.Runtime;
+using RelaxKonOS.Protocol.Desktop;
 
 internal static class WelcomeWorkspaceChecks
 {
@@ -35,29 +37,45 @@ internal static class WelcomeWorkspaceChecks
         window.View.Content = null;
         var narrow = new Window { Width = 320, Height = 360, Content = view };
         narrow.Show();
+        var appearance = settings.Appearance;
         try
         {
+            foreach (var mode in new[] { ThemeKind.Light, ThemeKind.Dark })
+            foreach (var (width, height) in new[] { (320, 360), (720, 480) })
             foreach (var culture in new[] { "zh-CN", "en-US", "ja-JP" })
             {
+                settings.Appearance = appearance with { Mode = mode };
+                narrow.Width = width;
+                narrow.Height = height;
                 settings.Language = culture;
                 button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 Dispatcher.UIThread.RunJobs();
                 narrow.UpdateLayout();
                 var recovery = view.FindControl<Button>("InstallerButton")!;
                 Check(recovery.IsFocused, culture + " failed launch focuses recovery.");
+                foreach (var (name, kind) in new[] { ("OpenExplorerButton", "Folder"), ("OpenNotebookButton", "Edit"), ("OpenSettingsButton", "Settings") })
+                {
+                    var launch = view.FindControl<Button>(name)!;
+                    var icon = launch.GetVisualDescendants().OfType<RelaxKonOS.UI.Imaging.WorkspaceIcon>().Single();
+                    var label = launch.GetVisualDescendants().OfType<TextBlock>().Single();
+                    Check(icon.Kind == kind && icon.Bounds.Width == 20 && label.Text == launch.Content as string &&
+                        label.Bounds.Height <= launch.Bounds.Height && label.TextLayout.TextLines.All(line => !line.HasCollapsed),
+                        culture + " visible launcher icon and full label: " + name);
+                }
                 foreach (var name in new[] { "OpenExplorerButton", "OpenNotebookButton", "OpenSettingsButton", "InstallerButton", "DismissNotice" })
                 {
                     var action = view.FindControl<Button>(name)!;
-                    Check(action.Bounds.Width is > 0 and <= 280 && action.Focus(), culture + " narrow keyboard access: " + name);
+                    Check(action.Bounds.Width > 0 && action.Bounds.Width <= width - 40 && action.Focus(), $"{culture} {width} keyboard access: " + name);
                 }
                 Dispatcher.UIThread.RunJobs();
                 narrow.UpdateLayout();
                 var dismiss = view.FindControl<Button>("DismissNotice")!;
                 var corner = dismiss.TranslatePoint(new Point(dismiss.Bounds.Width, dismiss.Bounds.Height), narrow);
-                Check(corner is { X: <= 320, Y: <= 360 }, culture + " dismiss stays inside the narrow viewport.");
+                Check(corner is { } edge && edge.X <= width && edge.Y <= height, culture + " dismiss stays inside the viewport.");
                 var output = Directory.CreateDirectory(Path.Combine(System.AppContext.BaseDirectory, "preview-qa"));
                 using var frame = narrow.CaptureRenderedFrame() ?? throw new Exception("Missing Welcome preview.");
-                frame.Save(Path.Combine(output.FullName, $"welcome-{culture}.png"));
+                var suffix = mode == ThemeKind.Light && width == 320 ? "" : $"-{mode}-{width}";
+                frame.Save(Path.Combine(output.FullName, $"welcome-{culture}{suffix}.png"), new PngBitmapEncoderOptions());
                 narrow.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
                 narrow.KeyRelease(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
                 Check(button.IsFocused && !recovery.IsEffectivelyVisible, culture + " Escape returns to the original action.");
@@ -68,18 +86,18 @@ internal static class WelcomeWorkspaceChecks
                 Check(files.IsFocused && !recovery.IsEffectivelyVisible, culture + " dismiss restores the latest failed launch.");
             }
         }
-        finally { narrow.Content = null; narrow.Close(); window.View.Content = view; }
+        finally { settings.Appearance = appearance; narrow.Content = null; narrow.Close(); window.View.Content = view; }
 
         foreach (var (culture, title, label) in new[]
         {
-            ("zh-CN", "欢迎", "打开记事本"),
-            ("en-US", "Welcome", "Open Notebook"),
-            ("ja-JP", "ようこそ", "メモ帳を開く"),
+            ("zh-CN", "欢迎", "记事本"),
+            ("en-US", "Welcome", "Notebook"),
+            ("ja-JP", "ようこそ", "メモ帳"),
         })
         {
             settings.Language = culture;
             Dispatcher.UIThread.RunJobs();
-            Check(window.Title == title && Equals(button.Content, label), $"Welcome did not localize to {culture}.");
+            Check(window.Title == title && Equals(button.Content, label) && Avalonia.Automation.AutomationProperties.GetName(button) == label, $"Welcome did not localize to {culture}.");
         }
 
         button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));

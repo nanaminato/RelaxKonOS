@@ -1,16 +1,44 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:icons="clr-namespace:RelaxKonOS.UI.Imaging;assembly=RelaxKonOS.UI"
              x:Class="RelaxKonOS.App.Welcome.WelcomeView"
              Background="{DynamicResource SurfaceBrush}" Classes="builtin-app">
     <ScrollViewer HorizontalScrollBarVisibility="Disabled">
         <StackPanel Margin="20" Spacing="12" MaxWidth="640" HorizontalAlignment="Stretch">
             <TextBlock Tag="welcome.title" Classes="app-title" TextWrapping="Wrap" Margin="0,0,0,4" />
             <Button x:Name="OpenExplorerButton" Tag="welcome.open_files" Classes="primary"
-                    HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" MinHeight="44" />
+                    HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" MinHeight="44">
+                <Button.ContentTemplate>
+                    <DataTemplate>
+                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
+                            <icons:WorkspaceIcon Kind="Folder" Width="20" Height="20" />
+                            <TextBlock Grid.Column="1" Text="{Binding}" VerticalAlignment="Center" TextWrapping="Wrap" />
+                        </Grid>
+                    </DataTemplate>
+                </Button.ContentTemplate>
+            </Button>
             <Button x:Name="OpenNotebookButton" Tag="welcome.open_notepad"
-                    HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" MinHeight="44" />
+                    HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" MinHeight="44">
+                <Button.ContentTemplate>
+                    <DataTemplate>
+                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
+                            <icons:WorkspaceIcon Kind="Edit" Width="20" Height="20" />
+                            <TextBlock Grid.Column="1" Text="{Binding}" VerticalAlignment="Center" TextWrapping="Wrap" />
+                        </Grid>
+                    </DataTemplate>
+                </Button.ContentTemplate>
+            </Button>
             <Button x:Name="OpenSettingsButton" Tag="welcome.open_settings"
-                    HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" MinHeight="44" />
+                    HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" MinHeight="44">
+                <Button.ContentTemplate>
+                    <DataTemplate>
+                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
+                            <icons:WorkspaceIcon Kind="Settings" Width="20" Height="20" />
+                            <TextBlock Grid.Column="1" Text="{Binding}" VerticalAlignment="Center" TextWrapping="Wrap" />
+                        </Grid>
+                    </DataTemplate>
+                </Button.ContentTemplate>
+            </Button>
             <Border x:Name="LaunchNotice" Classes="app-panel" Padding="12" IsVisible="False">
                 <StackPanel Spacing="8">
                     <TextBlock x:Name="LaunchError" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />

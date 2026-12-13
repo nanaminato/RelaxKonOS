@@ -93,6 +93,7 @@ public sealed partial class WelcomeView : UserControl
         var action = errorKey == "welcome.installer_failed" ? "welcome.retry" : "welcome.installer";
         InstallerButton.Tag = action;
         InstallerButton.Content = _strings[action];
+        Avalonia.Automation.AutomationProperties.SetName(InstallerButton, _strings[action]);
         LaunchNotice.IsVisible = errorKey is not null;
         if (errorKey is null) _origin = null;
         else
@@ -123,6 +124,7 @@ public sealed partial class WelcomeView : UserControl
                     break;
                 case Button button:
                     button.Content = value;
+                    Avalonia.Automation.AutomationProperties.SetName(button, value);
                     break;
             }
         }
