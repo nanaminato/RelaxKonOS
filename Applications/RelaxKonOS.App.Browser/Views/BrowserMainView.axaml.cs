@@ -93,7 +93,8 @@ public partial class BrowserMainView : UserControl
             ? "BrowserMainView initialized; Linux will use the system browser process."
             : "BrowserMainView initialized; creating embedded NativeWebView.");
         // Native surfaces are created lazily so an empty tab has no heavyweight adapter.
-        if (!_useExternalBrowser) WebViewHost.Content = _surfaces;
+        if (!_useExternalBrowser)
+            WebViewHost.Content = new RelaxKonOS.UI.NativeSurfaceLayer { Child = _surfaces };
         Loaded += OnLoaded;
         Unloaded += OnUnloaded;
         SidebarPanel.KeyDown += (_, e) =>

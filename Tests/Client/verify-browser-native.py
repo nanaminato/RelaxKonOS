@@ -5,19 +5,19 @@ import os
 import subprocess
 import tempfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from threading import Event, Thread
+from threading import Thread
 
 
 def run(runner, package):
-    completed = Event()
+    completed = []
 
     class Page(BaseHTTPRequestHandler):
         def do_GET(self):
             if self.path == "/":
                 content = b"<script>location.replace('/complete')</script>"
             elif self.path == "/complete":
-                completed.set()
-                content = b"<title>RelaxKonOS native browser acceptance</title>"
+                completed.append(self.path)
+                content = b"<title>RelaxKonOS native browser acceptance</title><style>body{background:#00ff00}</style>"
             else:
                 self.send_error(404)
                 return
@@ -38,8 +38,8 @@ def run(runner, package):
                 env=dict(os.environ, WEBVIEW2_USER_DATA_FOLDER=profile),
                 timeout=60,
             )
-            if result.returncode == 0 and not completed.is_set():
-                raise RuntimeError("The loopback server did not observe the script navigation")
+            if result.returncode == 0 and len(completed) != 1:
+                raise RuntimeError(f"Expected one page load, observed {len(completed)}")
             return result.returncode
         finally:
             server.shutdown()

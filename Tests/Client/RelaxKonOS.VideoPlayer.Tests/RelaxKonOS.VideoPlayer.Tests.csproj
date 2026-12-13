@@ -9,6 +9,7 @@
     <CopyConflictingTransitiveContent>false</CopyConflictingTransitiveContent>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../NativeWindowPixel.cs" />
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <!-- Both examples ship Localization/*.json. Keep the player translations and use Shell's English defaults. -->
     <Content Include="../../../examples/VideoPlayer/Localization/*.json"

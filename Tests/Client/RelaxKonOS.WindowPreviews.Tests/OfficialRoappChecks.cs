@@ -1129,9 +1129,11 @@ internal static class OfficialRoappChecks
                     {
                         var view = (Control)browserWindow.View.Content!;
                         var model = view.DataContext!;
-                        var host = new Window { Width = 1000, Height = 720 };
+                        var host = new Window { Width = 1000, Height = 720, Topmost = true,
+                            WindowStartupLocation = WindowStartupLocation.CenterScreen };
+                        var cover = new Border { Background = Avalonia.Media.Brushes.Blue, IsVisible = false };
                         browserWindow.View.Content = null;
-                        host.Content = view;
+                        host.Content = new Grid { Children = { view, cover } };
                         try
                         {
                             host.Show();
@@ -1148,7 +1150,9 @@ internal static class OfficialRoappChecks
                             for (var attempt = 0; attempt < 150 && !ReachedDestination(); attempt++) await Task.Delay(100);
                             Check(ReachedDestination(), "The native WebView executes the local page's script, follows its redirect and completes navigation.");
                             var webHost = view.FindControl<ContentControl>("WebViewHost")!;
-                            var surface = ((Grid)webHost.Content!).Children.Single();
+                            var layer = (RelaxKonOS.UI.NativeSurfaceLayer)webHost.Content!;
+                            var pages = (Grid)layer.Child!;
+                            var surface = pages.Children.Single();
                             var collection = view.FindControl<Border>("SidebarPanel")!;
                             void ExecuteBrowserCommand(string command) =>
                                 ((System.Windows.Input.ICommand)model.GetType().GetProperty(command)!.GetValue(model)!).Execute(null);
@@ -1172,6 +1176,37 @@ internal static class OfficialRoappChecks
 
                             var address = model.GetType().GetProperty("AddressText")!;
                             address.SetValue(model, "pending page");
+                            var probe = Avalonia.VisualExtensions.PointToScreen(surface,
+                                new Avalonia.Point(surface.Bounds.Width / 2, surface.Bounds.Height / 2));
+                            async Task ExpectPixel(uint expected)
+                            {
+                                for (var attempt = 0; attempt < 40; attempt++)
+                                {
+                                    await Task.Delay(50);
+                                    if (NativeWindowPixel.SampleWindow(host, probe) == expected) return;
+                                }
+                                throw new Exception($"Expected browser test pixel {expected:X}.");
+                            }
+                            await ExpectPixel(0x00ff00);
+                            cover.IsVisible = true;
+                            RelaxKonOS.UI.NativeSurfaceLayer.SetFlyoutOpen(host, true);
+                            await Task.Delay(150);
+                            await ExpectPixel(0xff0000);
+                            Check(!surface.IsEffectivelyVisible && surface.IsVisible && ReachedDestination(),
+                                "The launcher covers the selected WebView without closing the tab.");
+                            RelaxKonOS.UI.NativeSurfaceLayer.SetOverviewOpen(host, true);
+                            RelaxKonOS.UI.NativeSurfaceLayer.SetFlyoutOpen(host, false);
+                            await Task.Delay(150);
+                            await ExpectPixel(0xff0000);
+                            Check(!surface.IsEffectivelyVisible, "Overview keeps the WebView hidden after Start closes.");
+                            cover.IsVisible = false;
+                            RelaxKonOS.UI.NativeSurfaceLayer.SetOverviewOpen(host, false);
+                            await ExpectPixel(0x00ff00);
+                            await Task.Delay(150);
+                            Check(surface.IsEffectivelyVisible && ReferenceEquals(pages.Children.Single(), surface)
+                                && ReachedDestination() && Equals(address.GetValue(model), "pending page"),
+                                "Closing both layers restores the original WebView and address draft.");
+                            Console.WriteLine("Installed Browser preserved its page and draft beneath overlapping desktop layers.");
                             Check(PressBrowserKey(Avalonia.Input.Key.T) && !surface.IsVisible,
                                 "Ctrl+T hides the existing native page.");
                             address.SetValue(model, "second draft");

@@ -1,4 +1,3 @@
-using System.Runtime.InteropServices;
 using System.Reflection;
 using Avalonia.Interactivity;
 using RelaxKonOS.Shell;
@@ -262,13 +261,8 @@ internal static class NativeVideoChecks
         }
     }
 
-    internal static uint? SampleWindow(Window window, PixelPoint point)
-    {
-        if (GetAncestor(WindowFromPoint(point), 2) != window.TryGetPlatformHandle()!.Handle) return null;
-        var dc = GetDC(0);
-        try { return GetPixel(dc, point.X, point.Y); }
-        finally { ReleaseDC(0, dc); }
-    }
+    internal static uint? SampleWindow(Window window, PixelPoint point) => NativeWindowPixel.SampleWindow(window, point);
+
     // Planar 4:2:0 at ten frames per second, alternating solid colors every half second.
     internal static void WriteFrames(string path)
     {
@@ -286,12 +280,6 @@ internal static class NativeVideoChecks
             file.Write(frame);
         }
     }
-
-    [DllImport("user32.dll")] private static extern nint WindowFromPoint(PixelPoint point);
-    [DllImport("user32.dll")] private static extern nint GetAncestor(nint window, uint flags);
-    [DllImport("user32.dll")] private static extern nint GetDC(nint window);
-    [DllImport("user32.dll")] private static extern int ReleaseDC(nint window, nint dc);
-    [DllImport("gdi32.dll")] private static extern uint GetPixel(nint dc, int x, int y);
 }
 
 public class VideoShellProxy : DispatchProxy
