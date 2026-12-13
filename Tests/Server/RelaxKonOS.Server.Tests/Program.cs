@@ -657,6 +657,7 @@ if (args.Contains("--guardian-read-only"))
 if (args.Contains("--text-editor-only"))
 {
     await TextEditorChecks.RunAsync();
+    await EditorHttpChecks.RunAsync();
     return;
 }
 if (args.Length == 3 && args[0] == "--user-execution-copy-worker")

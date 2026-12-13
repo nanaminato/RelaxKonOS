@@ -1,5 +1,11 @@
 # 内置应用无状态化实施记录
 
+## E0-10 · P1-04 用户模式回环 HTTP
+
+Windows E0，Server.Tests --text-editor-only 通过 66 项本地检查和新增的 EditorHttpChecks。测试仅在随机回环端口映射生产文件内容路由，使用一次性凭据、模拟授权声明和当前进程身份解析器。Kestrel、UserExecutionFileService、DirectUserExecutionOperations 与磁盘文件服务走实际代码，未启用 Helper。测试文件放在独立临时目录，结束时清理。
+
+初次只注入 LocalFileService 时普通 PUT 可超过 12 MiB。按 WorkspaceServiceRegistration 改用实际有效用户服务后，普通 PUT 在 12582912 字节成功、12582913 字节失败（现有 HTTP 500）。条件创建空文件成功，碰撞及旧版本返回 409 text-file-changed，262145、1048576、12582912 字节替换后 GET 与磁盘核对成功。内容超出一字节返回 422，JSON 请求体超出 17 MiB 返回 413。只读声明得到 403，未创建目标。未覆盖 JWT 登录、系统模式跨身份、反向代理、Linux 和 SSH。
+
 ## E0-09 · P1-04 通用条件写与 Git 容量分离
 
 通用条件请求原始字节上限采用现有有效用户传输的 12 MiB，JSON 请求体预算 17 MiB。Git 项目保存另按编码后的 256 KiB 限制，Git 冲突文件、TextFileCodec 保留独立上限。通用覆盖在同一排他句柄分块计算 SHA-256 后原位写入，不能保证断电原子性或阻止不遵循协作锁的写入者。

@@ -62,11 +62,7 @@ public static class FileEndpoints
         }).RequireAuthorization()
             .AddEndpointFilter(new ServerModeEndpointFilter(ServerHostFeature.PrivilegedOperations))
             .WithTags("Files");
-        files.MapPut(FileApiRoutes.ConditionalContent, (ConditionalFileWriteRequest request, IFileService fs, CancellationToken ct) =>
-            TextResult(async () => await new ConditionalFileEditor(fs).SaveAsync(request, ct) is { } saved
-                ? Results.Ok(saved) : Problem(409, "text-file-changed", "Reload or save a copy before saving.")))
-            .RequireAuthorization(FileAuthorizationPolicies.Write).WithTags("Files")
-            .WithMetadata(new RequestSizeLimitAttribute(ConditionalFileWrite.MaximumRequestBytes));
+        MapEditorContent(files);
 
         files.MapGet(FileApiRoutes.Text, (string path, IFileService fs, CancellationToken ct) =>
             TextResult(async () => Results.Ok(await new TextFileEditor(fs).ReadAsync(path, ct))))
@@ -163,35 +159,6 @@ public static class FileEndpoints
         .RequireAuthorization(FileAuthorizationPolicies.Read)
         .WithTags("Files");
 
-        files.MapGet(FileApiRoutes.Content, (string path, IFileService fs) =>
-        {
-            try
-            {
-                var result = fs.OpenRead(path);
-                if (result is not (var stream, var contentType, _))
-                    return Problem(404, "not-found", $"Cannot find {path}");
-                return Results.File(stream, contentType);
-            }
-            catch (UnauthorizedAccessException ex) { return Problem(403, "elevation-required", ex.Message); }
-            catch (ArgumentException ex) { return Problem(400, "invalid-path", ex.Message); }
-        })
-        .RequireAuthorization(FileAuthorizationPolicies.Read)
-        .WithTags("Files");
-
-        files.MapPut(FileApiRoutes.Content, async (string path, HttpRequest request, IFileService fs) =>
-        {
-            // The file service owns the one permitted Helper fallback, so the body is consumed once.
-            await using var content = new MemoryStream();
-            await request.Body.CopyToAsync(content, request.HttpContext.RequestAborted);
-            content.Position = 0;
-            try { return Results.Ok(await fs.WriteFileAsync(path, content, request.HttpContext.RequestAborted)); }
-            catch (DirectoryNotFoundException ex) { return Problem(404, "not-found", ex.Message); }
-            catch (UnauthorizedAccessException ex) { return Problem(403, "elevation-required", ex.Message); }
-            catch (IOException ex) { return Problem(500, "io-error", ex.Message); }
-            catch (ArgumentException ex) { return Problem(400, "invalid-path", ex.Message); }
-        })
-        .RequireAuthorization(FileAuthorizationPolicies.Write)
-        .WithTags("Files");
 
         // First call without a password merely probes direct access. When it is denied, the
         // desktop prompts and repeats with the login user's host password. A successful grant
@@ -468,6 +435,45 @@ public static class FileEndpoints
         catch (UnauthorizedAccessException ex) { return Problem(403, "elevation-required", ex.Message); }
         catch (IOException ex) { return Problem(503, "device-unavailable", ex.Message); }
         catch (ArgumentException ex) { return Problem(400, "invalid-path", ex.Message); }
+    }
+
+    internal static void MapEditorContent(IEndpointRouteBuilder files)
+    {
+        files.MapPut(FileApiRoutes.ConditionalContent, (ConditionalFileWriteRequest request, IFileService fs, CancellationToken ct) =>
+            TextResult(async () => await new ConditionalFileEditor(fs).SaveAsync(request, ct) is { } saved
+                ? Results.Ok(saved) : Problem(409, "text-file-changed", "Reload or save a copy before saving.")))
+            .RequireAuthorization(FileAuthorizationPolicies.Write).WithTags("Files")
+            .WithMetadata(new RequestSizeLimitAttribute(ConditionalFileWrite.MaximumRequestBytes));
+
+        files.MapGet(FileApiRoutes.Content, (string path, IFileService fs) =>
+        {
+            try
+            {
+                var result = fs.OpenRead(path);
+                if (result is not (var stream, var contentType, _))
+                    return Problem(404, "not-found", $"Cannot find {path}");
+                return Results.File(stream, contentType);
+            }
+            catch (UnauthorizedAccessException ex) { return Problem(403, "elevation-required", ex.Message); }
+            catch (ArgumentException ex) { return Problem(400, "invalid-path", ex.Message); }
+        })
+        .RequireAuthorization(FileAuthorizationPolicies.Read)
+        .WithTags("Files");
+
+        files.MapPut(FileApiRoutes.Content, async (string path, HttpRequest request, IFileService fs) =>
+        {
+            // The file service owns the one permitted Helper fallback, so the body is consumed once.
+            await using var content = new MemoryStream();
+            await request.Body.CopyToAsync(content, request.HttpContext.RequestAborted);
+            content.Position = 0;
+            try { return Results.Ok(await fs.WriteFileAsync(path, content, request.HttpContext.RequestAborted)); }
+            catch (DirectoryNotFoundException ex) { return Problem(404, "not-found", ex.Message); }
+            catch (UnauthorizedAccessException ex) { return Problem(403, "elevation-required", ex.Message); }
+            catch (IOException ex) { return Problem(500, "io-error", ex.Message); }
+            catch (ArgumentException ex) { return Problem(400, "invalid-path", ex.Message); }
+        })
+        .RequireAuthorization(FileAuthorizationPolicies.Write)
+        .WithTags("Files");
     }
 
     private static async Task<IResult> TextResult(Func<Task<IResult>> action)
