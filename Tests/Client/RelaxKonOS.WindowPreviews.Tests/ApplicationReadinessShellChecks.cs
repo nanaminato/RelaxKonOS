@@ -1118,6 +1118,29 @@ internal static class ApplicationReadinessShellChecks
                         Check(!vm.IsStartOpen && expectedOpener.IsFocused && expectedOpener.IsEffectivelyVisible,
                             $"Escape returns to the visible Launchpad button at width {width}.");
                     }
+                    launchers.First().Focus();
+                    Move(Key.Enter, PhysicalKey.Enter);
+                    search.Text = "notes";
+                    var windowButton = topBar.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "MacosWindowMenu");
+                    void OpenOverview()
+                    {
+                        windowButton.Focus();
+                        Move(Key.Down, PhysicalKey.ArrowDown);
+                        Move(Key.Enter, PhysicalKey.Enter);
+                    }
+                    overviewAvailable = false;
+                    OpenOverview();
+                    var emptyHint = Avalonia.Controls.Primitives.FlyoutBase.GetAttachedFlyout(windowButton) as Flyout;
+                    Check(overviewCalls == 1 && vm.IsStartOpen && search.Text == "notes" &&
+                        !windowButton.ContextMenu!.IsOpen && emptyHint is { IsOpen: true, Content: TextBlock message } &&
+                        message.Text == LocalizedText.Get("shell.overview.empty"),
+                        "Window overview explains an empty list without clearing Launchpad.");
+                    emptyHint!.Hide();
+                    Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                    overviewAvailable = true;
+                    OpenOverview();
+                    Check(overviewCalls == 2 && !vm.IsStartOpen && !emptyHint.IsOpen,
+                        "A successful overview retry dismisses Launchpad.");
                 }
                 if (kind == "ubuntu")
                 {

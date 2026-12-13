@@ -480,6 +480,25 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
     /// </summary>
     protected IShellActions? Actions => _context?.Actions;
 
+    protected void ShowOverviewOrHint(DesktopShellViewModel vm, Button anchor)
+    {
+        var hint = FlyoutBase.GetAttachedFlyout(anchor);
+        hint?.Hide();
+        if (Actions?.ShowWindowOverview() == true)
+        {
+            vm.CloseStartCommand.Execute(null);
+            return;
+        }
+        if (hint is null)
+        {
+            var message = new TextBlock { MaxWidth = 240, TextWrapping = TextWrapping.Wrap };
+            message.Bind(TextBlock.TextProperty, LocExtension.CreateBinding("shell.overview.empty"));
+            hint = new Flyout { Content = message };
+            FlyoutBase.SetAttachedFlyout(anchor, hint);
+        }
+        hint.ShowAt(anchor);
+    }
+
     protected Control Desktop(DesktopShellViewModel vm)
     {
         var workspace = new Grid { ClipToBounds = true };

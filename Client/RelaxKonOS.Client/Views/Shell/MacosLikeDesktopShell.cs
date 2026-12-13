@@ -430,11 +430,7 @@ public sealed class MacosLikeDesktopShell() : LauncherDesktopShellBase(BuiltInSh
         fullScreenItem.Header = label;
         var overviewItem = new MenuItem();
         overviewItem.Bind(MenuItem.HeaderProperty, LocExtension.CreateBinding("shell.overview.title"));
-        overviewItem.Click += (_, _) =>
-        {
-            vm.CloseStartCommand.Execute(null);
-            Actions?.ShowWindowOverview();
-        };
+        overviewItem.Click += (_, _) => ShowOverviewOrHint(vm, button);
         button.Name = "MacosWindowMenu";
         var menu = new ContextMenu { ItemsSource = new object[] { overviewItem, fullScreenItem } };
         void Populate()

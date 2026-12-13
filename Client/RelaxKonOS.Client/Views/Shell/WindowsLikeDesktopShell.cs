@@ -32,7 +32,7 @@ public sealed class WindowsLikeDesktopShell() : LauncherDesktopShellBase(BuiltIn
     {
         _previews = new WindowsTaskbarPreview(Root, vm);
         var layout = new WindowsShellLayoutView();
-        layout.Compose(Desktop(vm), WindowsTaskbar(vm, Actions), WindowsLauncher(vm));
+        layout.Compose(Desktop(vm), WindowsTaskbar(vm), WindowsLauncher(vm));
         Root.Children.Add(layout);
         Root.Children.Add(_previews.Host);
     }
@@ -162,7 +162,7 @@ public sealed class WindowsLikeDesktopShell() : LauncherDesktopShellBase(BuiltIn
         return button;
     }
 
-    private Control WindowsTaskbar(DesktopShellViewModel vm, IShellActions? actions)
+    private Control WindowsTaskbar(DesktopShellViewModel vm)
     {
         var bar = new Border
         {
@@ -183,20 +183,9 @@ public sealed class WindowsLikeDesktopShell() : LauncherDesktopShellBase(BuiltIn
         // Task View sits next to Start, exactly where Windows 11 puts it. The button only asks the
         // host to open the overview: the shell never renders or styles the switcher itself.
         var taskView = WindowsIconButton(ShellIconFactory.Line("M3,7 H16 V20 H3 Z M8,4 H21 V16 H19", 20), "shell.launcher.task_view", null);
-        var emptyOverview = new TextBlock { MaxWidth = 240, TextWrapping = TextWrapping.Wrap };
-        emptyOverview.Bind(TextBlock.TextProperty, LocExtension.CreateBinding("shell.overview.empty"));
-        var overviewHint = new Flyout { Content = emptyOverview };
-        FlyoutBase.SetAttachedFlyout(taskView, overviewHint);
         // The taskbar normally dismisses Start on press. Wait for the overview result here.
         taskView.PointerPressed += (_, e) => e.Handled = true;
-        taskView.Click += (_, _) =>
-        {
-            overviewHint.Hide();
-            if (actions?.ShowWindowOverview() == true)
-                vm.CloseStartCommand.Execute(null);
-            else
-                overviewHint.ShowAt(taskView);
-        };
+        taskView.Click += (_, _) => ShowOverviewOrHint(vm, taskView);
         startArea.Children.Add(taskView);
 
         layout.Children.Add(startArea);
