@@ -329,7 +329,12 @@ internal static class Windows11DesktopChecks
         host.Height = 700;
         Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
         Check(tiles[0].IsFocused, "Restoring the footer does not steal result focus.");
-        Move(Key.Up, PhysicalKey.ArrowUp);
+        host.KeyTextInput(" ");
+        Check(tiles[0].IsFocused && vm.SearchQuery == "tool", "Space does not redirect tile activation to search.");
+        host.KeyTextInput("终端");
+        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+        Check(search.IsFocused && vm.SearchQuery == "tool终端" && search.CaretIndex == 6,
+            "Typing committed Chinese text from a tile resumes search at the end of the query.");
         state.PublishDesktop(state.Desktop! with { Applications = [terminal, new ShellApplicationEntry(new RelaxKonOS.Core.Applications.AppId("test.editor"), "Editor", "E", null)] });
         search.Text = "终端";
         Check(vm.SearchQuery == "终端" && vm.IsApplicationListOpen && !vm.IsPinnedOpen && vm.FilteredApplications.SequenceEqual(new[] { terminal }), "typing in Start searches localized application names.");

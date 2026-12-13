@@ -929,6 +929,8 @@ Windows 本机 `--task-manager-package-http` 使用临时回环服务和普通�
 
 Windows、macOS 和 Ubuntu 内置桌面在 Windows 无头宿主中通过 `--readiness-only` 图标回归。使用 800 × 600、默认缩放、日文深色和模拟 SSH 会话。验证完整提示及无障碍名称、空格选择、上下移动、图标区改为 110 DIP 高后的列边界与左右方向（含 macOS 反向排布），以及 Enter 打开应用安装器测试窗口。将图标视口限制到 164 DIP 宽，确认首列起始位置、滚轮往返、滚动后框选和键盘移动时整列可见。macOS 另检查横向滚动条位于 Dock 预留区上方。未使用屏幕阅读器。
 
+启动器搜索支持从应用图标继续输入。焦点在图标上时，已提交的文本追加到原查询末尾，焦点回到搜索框。单独的空格保留给按钮。无头测试 `--readiness-only` 覆盖三套内置桌面选中旧查询后移至结果再输入的情形，`--windows11-only` 覆盖 Windows 11 示例桌面的中文文本和空格。未验证系统输入法候选窗口。
+
 Windows 单屏原生窗口使用 `--native-shell-scale` 和 `--native-shell-close` 验证三套内置桌面及 Windows 11 示例桌面。调用宿主断开时的界面清理方法后，启动器和任务菜单均收起，草稿窗口保留。另验证 macOS 风格的“更多”菜单与 Windows 11 快捷设置收起。测试直接加载各桌面实现，未模拟网络中断。
 
 启动时外部桌面包加载失败的回归使用 `--shell-package-startup artifacts/modern-ui/packages/Windows11DesktopShell.roapp`。Windows 无头宿主在隔离虚拟盘安装 Release 包，发现后独占锁定入口程序集。800 × 520、默认语言和缩放、浅色下验证内置桌面可用、重试目标仍为已安装包且原偏好保留。释放锁并调用切换操作后验证视图来自安装目录的独立加载上下文。两次渲染见 `preview-qa/startup/fallback.png` 和 `installed.png`。测试从宿主选择初始样式开始，未连接远程登录服务。

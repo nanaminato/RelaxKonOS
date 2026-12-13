@@ -227,6 +227,19 @@ public static class LauncherInteraction
     {
         KeepFocusVisible(items, scroller);
         items.AddHandler(InputElement.KeyDownEvent, NavigateTiles, RoutingStrategies.Tunnel);
+        // Forward committed text only. Space and Enter still activate the focused tile.
+        items.AddHandler(InputElement.TextInputEvent, (_, e) =>
+        {
+            if (e.Source is not Button tile || !tile.Classes.Contains(tileClass) || !tile.IsFocused ||
+                string.IsNullOrWhiteSpace(e.Text) || e.Text.Any(char.IsControl) ||
+                search.IsReadOnly || !search.IsEffectivelyVisible || !search.IsEffectivelyEnabled ||
+                !search.Focus(NavigationMethod.Directional)) return;
+
+            var end = search.Text?.Length ?? 0;
+            search.SelectionStart = search.SelectionEnd = search.CaretIndex = end;
+            search.RaiseEvent(new TextInputEventArgs { RoutedEvent = InputElement.TextInputEvent, Text = e.Text });
+            e.Handled = true;
+        }, RoutingStrategies.Bubble);
         // Handle Down before TextBox consumes it to collapse a selected query.
         search.AddHandler(InputElement.KeyDownEvent, (_, e) =>
         {

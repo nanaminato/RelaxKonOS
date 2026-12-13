@@ -754,7 +754,15 @@ internal static class ApplicationReadinessShellChecks
                 host.KeyPress(Key.Up, RawInputModifiers.None, PhysicalKey.ArrowUp, null);
                 host.KeyRelease(Key.Up, RawInputModifiers.None, PhysicalKey.ArrowUp, null);
                 Check(search.IsFocused, kind + " returns from the first result to search.");
-                search.Text = "SERVER　proxy";
+                search.Text = "SERVER";
+                Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                search.SelectAll();
+                Move(Key.Down, PhysicalKey.ArrowDown);
+                Check(!search.IsFocused, kind + " moves to a result before typing.");
+                host.KeyTextInput("　proxy");
+                Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                Check(search.IsFocused && search.Text == "SERVER　proxy" && search.CaretIndex == search.Text.Length,
+                    kind + " appends committed text from a tile without replacing a previously selected query.");
                 Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
                 Check(vm.StartSearchResults.Any(app => app.Id.Value == "relaxkonos.proxy-server"),
                     kind + " matches reordered keywords in application IDs.");
