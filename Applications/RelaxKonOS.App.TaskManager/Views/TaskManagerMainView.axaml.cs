@@ -78,6 +78,17 @@ public partial class TaskManagerMainView : UserControl
         FilterBox.AddHandler(KeyDownEvent, FilterBox_KeyDown, RoutingStrategies.Tunnel);
         ProcessToolbar.AddHandler(KeyDownEvent, Match_KeyDown, RoutingStrategies.Tunnel);
         ProcessesGrid.AddHandler(KeyDownEvent, Match_KeyDown, RoutingStrategies.Tunnel);
+        ProcessesGrid.LayoutUpdated += (_, _) =>
+        {
+            // Column dragging changes the usable width without resizing the grid.
+            if (!ProcessesGrid.IsEffectivelyVisible || ProcessesGrid.Columns.Count < 2) return;
+            // Leave room for a metric column and the vertical scrollbar.
+            const double minimumScrollableWidth = 160;
+            var available = ProcessesGrid.Bounds.Width - ProcessesGrid.Columns[0].ActualWidth;
+            var frozen = available < minimumScrollableWidth ? 0
+                : available - ProcessesGrid.Columns[1].ActualWidth < minimumScrollableWidth ? 1 : 2;
+            if (ProcessesGrid.FrozenColumnCount != frozen) ProcessesGrid.FrozenColumnCount = frozen;
+        };
         ProcessesGrid.AddHandler(PointerPressedEvent, SortHeaderPressed, RoutingStrategies.Tunnel);
         ProcessesGrid.AddHandler(PointerReleasedEvent, SortHeaderReleased, RoutingStrategies.Tunnel);
         Unloaded += OnUnloaded;
@@ -219,7 +230,7 @@ public partial class TaskManagerMainView : UserControl
     {
         if (ViewModel is not { CanInteract: true } model || model.VisibleMatch(direction) is not { } match) return false;
         ProcessesGrid.SelectedItem = match;
-        ProcessesGrid.ScrollIntoView(match, null);
+        ProcessesGrid.ScrollIntoView(match, ProcessesGrid.FrozenColumnCount == 0 ? ProcessesGrid.Columns[0] : null);
         return ProcessesGrid.Focus(NavigationMethod.Directional);
     }
 

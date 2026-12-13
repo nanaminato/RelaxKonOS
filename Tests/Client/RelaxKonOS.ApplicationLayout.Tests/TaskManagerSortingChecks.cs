@@ -80,6 +80,42 @@ internal static class TaskManagerSortingChecks
             "Resizing must not change sorting.");
         host.Width = 480;
         Pump();
+        var nameHeader = grid.GetVisualDescendants().OfType<DataGridColumnHeader>()
+            .Single(header => Equals(header.Content, grid.Columns[0].Header));
+        var lastHeader = grid.GetVisualDescendants().OfType<DataGridColumnHeader>()
+            .Single(header => Equals(header.Content, grid.Columns.Last().Header));
+        void RevealLastColumn()
+        {
+            grid.ScrollIntoView(vm.FilteredProcesses[0], grid.Columns.Last());
+            Pump();
+            var right = lastHeader.TranslatePoint(new Point(lastHeader.Bounds.Width, 0), grid)!.Value.X;
+            Check(right <= grid.Bounds.Width + 1 && right > 0, $"Last process column remains reachable ({right}).");
+        }
+        RevealLastColumn();
+        Check(Math.Abs(nameHeader.TranslatePoint(default, grid)!.Value.X) <= 1,
+            "The process name stays visible while reviewing the last column.");
+        var pidLeft = resizeHeader.TranslatePoint(default, grid)!.Value.X;
+        Check(grid.FrozenColumnCount == 2 && Math.Abs(pidLeft - nameHeader.Bounds.Width) <= 1,
+            "PID stays next to the process name when enough room remains for metrics.");
+        var nameCell = grid.GetVisualDescendants().OfType<TextBlock>().First(item => item.Text == "alpha");
+        Check(nameCell.TranslatePoint(default, grid)!.Value.X >= 0, "The actual process name stays inside the grid.");
+        host.Width = 360;
+        Pump();
+        RevealLastColumn();
+        Check(grid.FrozenColumnCount == 1 && Math.Abs(nameHeader.TranslatePoint(default, grid)!.Value.X) <= 1,
+            "At 360 DIP only the name stays pinned so the last metric remains reachable.");
+        var nameWidth = grid.Columns[0].Width;
+        grid.Columns[0].Width = new DataGridLength(420);
+        Pump();
+        RevealLastColumn();
+        Check(grid.FrozenColumnCount == 0, "An oversized name column cannot block horizontal scrolling.");
+        grid.Columns[0].Width = nameWidth;
+        Pump();
+        Check(grid.FrozenColumnCount == 1, "Restoring the name width pins it again.");
+        host.Width = 480;
+        Pump();
+        grid.ScrollIntoView(vm.FilteredProcesses[0], grid.Columns[0]);
+        Pump();
         var filter = view.FindControl<TextBox>("FilterBox")!;
         var clear = view.FindControl<Button>("ClearProcessFilter")!;
         var empty = view.FindControl<TextBlock>("NoProcessMatches")!;
@@ -163,7 +199,15 @@ internal static class TaskManagerSortingChecks
             host.KeyRelease(Key.F3, modifiers, PhysicalKey.F3, null);
             Pump();
         }
+        grid.Columns[0].Width = new DataGridLength(420);
+        Pump();
+        RevealLastColumn();
+        Check(nameHeader.TranslatePoint(default, grid)!.Value.X < 0, "The oversized name can scroll out of view.");
         Cycle(RawInputModifiers.None);
+        Check(Math.Abs(nameHeader.TranslatePoint(default, grid)!.Value.X) <= 1,
+            "F3 reveals the matched name after scrolling through an oversized column.");
+        grid.Columns[0].Width = nameWidth;
+        Pump();
         Check(grid.IsKeyboardFocusWithin && vm.SelectedProcess == vm.FilteredProcesses[1],
             "F3 skips the unmatched parent.");
         Cycle(RawInputModifiers.Shift);
