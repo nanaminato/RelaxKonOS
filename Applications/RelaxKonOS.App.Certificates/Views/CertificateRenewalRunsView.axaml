@@ -15,18 +15,19 @@
                   ClipboardCopyMode="IncludeHeader" HorizontalScrollBarVisibility="Auto"
                   AutoGenerateColumns="False" IsReadOnly="True" Classes="resource-table">
             <DataGrid.Columns>
-             <DataGridTextColumn Header="{ReflectionBinding #Renewals.DataContext.CurrentLanguage, Converter={x:Static loc:LocExtension.Converter}, ConverterParameter=certificates.renewal.source}" Binding="{ReflectionBinding Source}" Width="124" />
-             <DataGridTextColumn Header="{ReflectionBinding #Renewals.DataContext.CurrentLanguage, Converter={x:Static loc:LocExtension.Converter}, ConverterParameter=certificates.renewal.started}" Binding="{ReflectionBinding StartedAt, StringFormat={}{0:yyyy-MM-dd HH:mm:ss}}" Width="168" />
-             <DataGridTextColumn Header="{ReflectionBinding #Renewals.DataContext.CurrentLanguage, Converter={x:Static loc:LocExtension.Converter}, ConverterParameter=certificates.renewal.completed}" Binding="{ReflectionBinding CompletedAt, StringFormat={}{0:yyyy-MM-dd HH:mm:ss}}" Width="168" />
-             <DataGridTextColumn Header="{ReflectionBinding #Renewals.DataContext.CurrentLanguage, Converter={x:Static loc:LocExtension.Converter}, ConverterParameter=certificates.renewal.succeeded}" Binding="{ReflectionBinding Succeeded}" Width="104" />
+             <DataGridTextColumn Header="{ReflectionBinding #Renewals.DataContext.CurrentLanguage, Converter={x:Static loc:LocExtension.Converter}, ConverterParameter=certificates.renewal.source}" Binding="{ReflectionBinding Source}" Width="100" />
+             <DataGridTextColumn Header="{ReflectionBinding #Renewals.DataContext.CurrentLanguage, Converter={x:Static loc:LocExtension.Converter}, ConverterParameter=certificates.renewal.started}" Binding="{ReflectionBinding StartedAt, StringFormat={}{0:yyyy-MM-dd HH:mm:ss}}" Width="192" />
+             <DataGridTextColumn Header="{ReflectionBinding #Renewals.DataContext.CurrentLanguage, Converter={x:Static loc:LocExtension.Converter}, ConverterParameter=certificates.renewal.completed}" Binding="{ReflectionBinding CompletedAt, StringFormat={}{0:yyyy-MM-dd HH:mm:ss}}" Width="192" />
+             <DataGridTextColumn Header="{ReflectionBinding #Renewals.DataContext.CurrentLanguage, Converter={x:Static loc:LocExtension.Converter}, ConverterParameter=certificates.renewal.succeeded}" Binding="{ReflectionBinding Succeeded}" Width="128" />
              <DataGridTextColumn Header="{ReflectionBinding #Renewals.DataContext.CurrentLanguage, Converter={x:Static loc:LocExtension.Converter}, ConverterParameter=certificates.renewal.failed}" Binding="{ReflectionBinding Failed}" Width="104" />
-             <DataGridTextColumn Header="{ReflectionBinding #Renewals.DataContext.CurrentLanguage, Converter={x:Static loc:LocExtension.Converter}, ConverterParameter=certificates.renewal.pending}" Binding="{ReflectionBinding Pending}" Width="104" />
-             <DataGridTextColumn Header="{ReflectionBinding #Renewals.DataContext.CurrentLanguage, Converter={x:Static loc:LocExtension.Converter}, ConverterParameter=certificates.renewal.cancelled}" Binding="{ReflectionBinding Cancelled}" Width="104" />
+             <DataGridTextColumn Header="{ReflectionBinding #Renewals.DataContext.CurrentLanguage, Converter={x:Static loc:LocExtension.Converter}, ConverterParameter=certificates.renewal.pending}" Binding="{ReflectionBinding Pending}" Width="112" />
+             <DataGridTextColumn Header="{ReflectionBinding #Renewals.DataContext.CurrentLanguage, Converter={x:Static loc:LocExtension.Converter}, ConverterParameter=certificates.renewal.cancelled}" Binding="{ReflectionBinding Cancelled}" Width="124" />
             </DataGrid.Columns>
         </DataGrid>
         <StackPanel Grid.Row="3" IsVisible="{Binding HasSelectedRun}" Spacing="4">
+            <TextBlock x:Name="RunSummary" Text="{Binding SelectedRunSummary}" TextWrapping="Wrap" />
             <TextBlock Text="{loc:Loc certificates.renewal.run_id}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" />
-            <SelectableTextBlock Text="{Binding SelectedRun.Run.RunId}" TextWrapping="Wrap"
+            <TextBox x:Name="RunIdBox" IsReadOnly="True" Text="{Binding SelectedRun.Run.RunId, Mode=OneWay}" TextWrapping="Wrap"
                                  AutomationProperties.Name="{loc:Loc certificates.renewal.run_id}" />
         </StackPanel>
     </Grid>

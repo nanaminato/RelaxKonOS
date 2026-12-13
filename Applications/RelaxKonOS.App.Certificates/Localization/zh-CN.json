@@ -202,6 +202,8 @@
     "certificates.renewal.failed": "失败",
     "certificates.renewal.pending": "进行中",
     "certificates.renewal.cancelled": "已取消",
+    "certificates.renewal.auto_source": "自动",
+    "certificates.renewal.manual_source": "手动",
     "certificates.renewal.source": "方式"
   }
 }

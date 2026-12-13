@@ -67,9 +67,15 @@ public sealed partial class CertificateManagerViewModel : ObservableObject
     [ObservableProperty] private CertificateStatusText _renewalRunsStatus;
     [ObservableProperty] private bool _isRenewalRunsLoading;
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasSelectedRun))]
+    [NotifyPropertyChangedFor(nameof(HasSelectedRun), nameof(SelectedRunSummary))]
     private CertificateRenewalRunRow? _selectedRun;
     public bool HasSelectedRun => SelectedRun is not null;
+    public string SelectedRunSummary => SelectedRun is { } row
+        ? string.Join("   ", $"{Text("certificates.renewal.succeeded")}\u00a0{row.Succeeded}",
+            $"{Text("certificates.renewal.failed")}\u00a0{row.Failed}",
+            $"{Text("certificates.renewal.pending")}\u00a0{row.Pending}",
+            $"{Text("certificates.renewal.cancelled")}\u00a0{row.Cancelled}")
+        : string.Empty;
 
     [RelayCommand]
     private async Task RefreshRenewalRunsAsync(CancellationToken token)
@@ -728,7 +734,7 @@ public sealed record CertificateRenewalRunRow(CertificateRenewalRunDto Run, ISys
 {
     public DateTimeOffset StartedAt => Run.StartedAt.ToLocalTime();
     public DateTimeOffset? CompletedAt => Run.CompletedAt?.ToLocalTime();
-    public string Source => CertificateLocalization.Resolve(Language, Run.Automatic ? "certificates.renewal.automatic" : "certificates.renewal.manual");
+    public string Source => CertificateLocalization.Resolve(Language, Run.Automatic ? "certificates.renewal.auto_source" : "certificates.renewal.manual_source");
     public int Succeeded => Run.Succeeded;
     public int Failed => Run.Failed;
     public int Pending => Run.Pending;

@@ -202,6 +202,8 @@
     "certificates.renewal.failed": "失敗",
     "certificates.renewal.pending": "処理中",
     "certificates.renewal.cancelled": "キャンセル",
+    "certificates.renewal.auto_source": "自動",
+    "certificates.renewal.manual_source": "手動",
     "certificates.renewal.source": "種別"
   }
 }

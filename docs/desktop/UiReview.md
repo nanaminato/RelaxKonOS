@@ -963,6 +963,8 @@ Windows Release 无头测试覆盖标签双向循环、地址草稿隔离、关�
 
 ### Certificates
 
+2026-12-14 Windows Release 默认缩放，运行 WindowPreviews 与 ApplicationLayout 的 `--certificates-only`。复核 296×340 三语续期任务截图，验证摘要、任务 ID 复制、Esc 返回、刷新和拒绝访问。980 DIP 宽度下验证列宽调整对摘要可见性的影响。使用模拟记录，已核对 Certificates.roapp 的 Release 主程序集。
+
 2026-12-14 Windows Release 默认缩放，ApplicationLayout 与 WindowPreviews 分别运行 `--certificates-only`，覆盖中英日浅深色六组布局和 300、320、800、860 DIP 宽度下的列表操作。复核 300×560 无匹配截图。模拟证书验证多词筛选、Ctrl+F、↓、Esc、刷新后撤下失配目标和概览跳转。已校验 Certificates.roapp 的 Release 主程序集，未访问真实 CA。
 
 | 编号 / 界面 | 结构证据 | 分别审查的重点 | 状态 |

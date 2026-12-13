@@ -300,19 +300,53 @@ internal static class CertificateEditorChecks
             Check(vm.RenewalRunsStatus.Resolve() == Label("renewal.empty"), "An empty renewal response has a distinct status.");
             var now = DateTimeOffset.UtcNow;
             var first = new CertificateRenewalRunDto(Guid.NewGuid(), now, null, true, 0, 0, 1, 0);
-            var earlier = first with { RunId = Guid.NewGuid(), StartedAt = now.AddDays(-1) };
+            var earlier = first with { RunId = Guid.NewGuid(), StartedAt = now.AddDays(-1), Automatic = false };
             stub.Runs = Task.FromResult<IReadOnlyList<CertificateRenewalRunDto>>([earlier, first]);
             Refresh();
             var grid = view.FindControl<DataGrid>("RunsGrid")!;
             grid.SelectedIndex = 0;
             Dispatcher.UIThread.RunJobs();
-            var id = view.GetVisualDescendants().OfType<SelectableTextBlock>().Single();
+            var id = view.FindControl<TextBox>("RunIdBox")!;
+            var summary = view.FindControl<TextBlock>("RunSummary")!;
             Check(vm.SelectedRun?.Run == first && id.Text == first.RunId.ToString() && id.IsEffectivelyVisible
                 && grid.Bounds.Width <= 296 && grid.Bounds.Height > 100, "The narrow renewal table selects the newest run and exposes its ID.");
-            var updated = first with { CompletedAt = now, Pending = 0, Succeeded = 1 };
+            Check(summary.IsEffectivelyVisible && summary.Text!.Contains(Label("renewal.pending") + "\u00a01"),
+                "The narrow renewal summary exposes pending work without horizontal scrolling.");
+            void Press(Key key, PhysicalKey physical, RawInputModifiers modifiers = RawInputModifiers.None)
+            {
+                window.KeyPress(key, modifiers, physical, null);
+                window.KeyRelease(key, modifiers, physical, null);
+                Dispatcher.UIThread.RunJobs();
+            }
+            grid.Focus();
+            Press(Key.Enter, PhysicalKey.Enter);
+            Check(id.IsFocused && id.IsReadOnly && id.SelectedText == first.RunId.ToString("D"),
+                "Enter selects the exact renewal ID.");
+            Press(Key.C, PhysicalKey.C, RawInputModifiers.Control);
+            Check(window.Clipboard!.TryGetTextAsync().GetAwaiter().GetResult() == first.RunId.ToString("D"),
+                "Copy keeps the full ID with no line breaks.");
+            Press(Key.Escape, PhysicalKey.Escape);
+            Check(grid.IsKeyboardFocusWithin && vm.SelectedRun?.Run == first, "Escape returns to the same run.");
+            var updated = first with { CompletedAt = now, Pending = 0, Succeeded = 1, Failed = 2, Cancelled = 3 };
             stub.Runs = Task.FromResult<IReadOnlyList<CertificateRenewalRunDto>>([updated, earlier]);
             Refresh();
             Check(vm.SelectedRun?.Run == updated && grid.SelectedItem == vm.SelectedRun, "Refresh follows a completed renewal by ID.");
+            Check(summary.Text!.Contains(Label("renewal.failed") + "\u00a02") &&
+                summary.Text.Contains(Label("renewal.cancelled") + "\u00a03"), "Refresh updates the selected outcome counts.");
+            using (var capture = new RenderTargetBitmap(new PixelSize(296, 340)))
+            {
+                capture.Render(window);
+                capture.Save(Path.Combine(System.AppContext.BaseDirectory, "preview-qa", "certificates",
+                    $"runs-{language.CurrentLanguage}.png"), PngBitmapEncoderOptions.Default);
+            }
+            window.Width = 980;
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+            Check(!summary.IsEffectivelyVisible && vm.SelectedRun?.Run == updated, "A wide table avoids repeating its counts.");
+            grid.Columns[0].Width = new DataGridLength(220);
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+            Check(summary.IsEffectivelyVisible, "Widening a column restores the summary when counts move offscreen.");
             stub.Runs = Task.FromException<IReadOnlyList<CertificateRenewalRunDto>>(new IOException());
             Refresh();
             Check(vm.SelectedRun?.Run == updated && vm.RenewalRunsStatus.Resolve() == Label("status.stale"),

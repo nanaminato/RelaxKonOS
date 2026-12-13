@@ -202,6 +202,8 @@
     "certificates.renewal.failed": "Failed",
     "certificates.renewal.pending": "Pending",
     "certificates.renewal.cancelled": "Cancelled",
+    "certificates.renewal.auto_source": "Auto",
+    "certificates.renewal.manual_source": "Manual",
     "certificates.renewal.source": "Source"
   }
 }
