@@ -39,7 +39,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.ui.text.style.TextOverflow
+import app.relaxkonos.mobile.ui.common.EmptyState
+import app.relaxkonos.mobile.ui.common.TransferProgressContent
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.IconButton
@@ -216,12 +219,7 @@ private fun SshFilesContent(hostId: String, modifier: Modifier) {
     Column(modifier.fillMaxSize()
         .then(if (state.detailEntry != null || !state.connected) Modifier.verticalScroll(rememberScrollState()) else Modifier)
         .padding(horizontal = Spacing.md, vertical = Spacing.sm), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-        state.transfer?.let { transfer ->
-            Text(transfer.fileName)
-            app.relaxkonos.mobile.ui.common.TransferProgressContent(transfer)
-        }
-        if (state.busy) Text(stringResource(R.string.ssh_files_transfer_note), style = MaterialTheme.typography.bodySmall)
-        if (state.busy) TextButton(model::cancelTransfer) { Text(stringResource(R.string.common_cancel)) }
+        SshFileActivity(state, model::cancelTransfer)
         if (state.unknown) {
             Text(stringResource(R.string.ssh_files_unknown), color = MaterialTheme.colorScheme.error)
             TextButton(model::checkUnknown, enabled = !state.busy) { Text(stringResource(R.string.ssh_files_check_unknown)) }
@@ -234,8 +232,7 @@ private fun SshFilesContent(hostId: String, modifier: Modifier) {
         }
         SshFilesFeedback(state)
         if (!state.connected) {
-            if (state.busy) CircularProgressIndicator()
-            else OutlinedButton(model::reload, modifier = Modifier.fillMaxWidth()) { ActionLabel(R.string.common_retry) }
+            if (!state.busy) OutlinedButton(model::reload, modifier = Modifier.fillMaxWidth()) { ActionLabel(R.string.common_retry) }
         } else {
             val detail = state.detailEntry
             if (detail != null) {
@@ -284,7 +281,11 @@ private fun SshFilesContent(hostId: String, modifier: Modifier) {
                     TextButton(model::reverseSort, enabled = !state.busy) { Text(stringResource(if (state.descending) R.string.ssh_files_sort_descending else R.string.ssh_files_sort_ascending)) }
                 }
                 }
-                Text(stringResource(R.string.ssh_files_counts, state.visibleEntries.size, state.entries.size, state.selectedPaths.size), style = MaterialTheme.typography.bodySmall)
+                val visibleEntries = remember(state.entries, state.search, state.sort, state.descending) { state.visibleEntries }
+                if (state.selecting || state.selectedPaths.isNotEmpty() || !state.search.isNullOrEmpty()) {
+                    Text(stringResource(R.string.ssh_files_counts, visibleEntries.size, state.entries.size, state.selectedPaths.size),
+                        style = MaterialTheme.typography.bodySmall)
+                }
                 Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     val searching = state.search != null
                     TextButton(onClick = { model.search(if (searching) null else "") }, enabled = !state.busy) {
@@ -322,7 +323,7 @@ private fun SshFilesContent(hostId: String, modifier: Modifier) {
                     }
                 }
                 if (state.selecting || state.selectedPaths.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                    if (state.selecting) TextButton(model::selectAllVisible, enabled = !state.busy) { Text(stringResource(R.string.ssh_files_select_all)) }
+                    if (state.selecting) TextButton(model::selectAllVisible, enabled = !state.busy && visibleEntries.isNotEmpty()) { Text(stringResource(R.string.ssh_files_select_all)) }
                     if (state.selectedPaths.isNotEmpty()) {
                         TextButton({ model.clipboard(cut = false) }, enabled = !state.busy && !state.unknown) { Text(stringResource(R.string.ssh_files_copy)) }
                         TextButton({ model.clipboard(cut = true) }, enabled = !state.busy && !state.unknown) { Text(stringResource(R.string.ssh_files_cut)) }
@@ -339,7 +340,8 @@ private fun SshFilesContent(hostId: String, modifier: Modifier) {
                 }
                 if (state.showingCachedFiles) Text(stringResource(R.string.files_cache_refreshing))
                 LazyColumn(Modifier.fillMaxWidth().weight(1f), state = fileListState, verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-                    items(state.visibleEntries, key = { it.path }) { entry ->
+                    if (visibleEntries.isEmpty()) item { SshEmptyFileList(state) }
+                    items(visibleEntries, key = { it.path }) { entry ->
                         ListRow(
                             title = entry.name,
                             subtitle = if (entry.isDirectory) stringResource(R.string.ssh_files_folder) else formatSize(entry.size),
@@ -491,6 +493,29 @@ internal fun NameDialog(title: String, value: String, onValue: (String) -> Unit,
         },
         dismissButton = { TextButton(onDismiss, enabled = !busy) { Text(stringResource(R.string.common_cancel)) } },
     )
+}
+
+@Composable
+internal fun SshFileActivity(state: SshFilesUiState, onCancel: () -> Unit) {
+    if (!state.busy) return
+    val transfer = state.transfer
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+        if (transfer == null) {
+            LinearProgressIndicator(Modifier.weight(1f))
+        } else {
+            Text(transfer.fileName.ifBlank { stringResource(R.string.ssh_files_transfer_running) },
+                Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+        TextButton(onClick = onCancel) { Text(stringResource(R.string.common_cancel)) }
+    }
+    if (transfer != null) TransferProgressContent(transfer)
+}
+
+@Composable
+internal fun SshEmptyFileList(state: SshFilesUiState) {
+    if (!state.connected || state.busy || state.showingCachedFiles || state.problem != null || state.unknown) return
+    EmptyState(stringResource(if (state.entries.isEmpty()) R.string.files_empty else R.string.files_search_empty))
 }
 
 @Composable

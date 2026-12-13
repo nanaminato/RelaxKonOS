@@ -2,6 +2,8 @@ package app.relaxkonos.mobile.ui.servercenter
 
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.Modifier
@@ -623,6 +625,47 @@ class SshFilesControllerTest {
         rule.onNodeWithText(first.path).assertIsDisplayed()
         rule.onNodeWithText(rule.activity.getString(R.string.common_cancel)).performClick()
         rule.runOnIdle { assertTrue(model.state.value.deleteEntries.isEmpty()) }
+    }
+
+    @Test fun fileActivityKeepsCancelReachableWithoutRepeatingTransferHelp() {
+        val state = androidx.compose.runtime.mutableStateOf(SshFilesUiState(busy = true))
+        var cancelled = 0
+        rule.setContent { MaterialTheme {
+            Column(Modifier.requiredSize(260.dp, 200.dp)) { SshFileActivity(state.value) { cancelled++ } }
+        } }
+        val cancel = rule.activity.getString(R.string.common_cancel)
+        val help = rule.activity.getString(R.string.ssh_files_transfer_note)
+        rule.onNodeWithText(help).assertDoesNotExist()
+        rule.onNodeWithText(cancel).assertIsDisplayed()
+        val file = "long-name-".repeat(50) + ".zip"
+        rule.runOnIdle {
+            state.value = state.value.copy(transfer = app.relaxkonos.mobile.ui.common.TransferProgress(file, 5, 10))
+        }
+        rule.onNodeWithText(help).assertDoesNotExist()
+        rule.onNodeWithText(file).assertIsDisplayed()
+        rule.onNodeWithText("50%").assertIsDisplayed()
+        rule.onNodeWithText(cancel).assertIsDisplayed().performClick()
+        rule.runOnIdle { assertEquals(1, cancelled); state.value = state.value.copy(busy = false) }
+        rule.onNodeWithText(cancel).assertDoesNotExist()
+        rule.onNodeWithText("50%").assertDoesNotExist()
+    }
+
+    @Test fun emptyFolderAndNoMatchesRequireAConfirmedListing() {
+        val folder = SshFilesUiState(connected = true)
+        val state = androidx.compose.runtime.mutableStateOf(folder)
+        rule.setContent { MaterialTheme { SshEmptyFileList(state.value) } }
+        val empty = rule.activity.getString(R.string.files_empty)
+        val missing = rule.activity.getString(R.string.files_search_empty)
+        rule.onNodeWithText(empty).assertIsDisplayed()
+        val filtered = folder.copy(search = "missing", entries = listOf(SshFileEntry("/a", "a", false, false, 1)))
+        rule.runOnIdle { state.value = filtered }
+        rule.onNodeWithText(missing).assertIsDisplayed()
+        for (pending in listOf(folder.copy(connected = false), folder.copy(busy = true),
+            filtered.copy(showingCachedFiles = true), filtered.copy(problem = "offline"), folder.copy(unknown = true))) {
+            rule.runOnIdle { state.value = pending }
+            rule.onNodeWithText(empty).assertDoesNotExist()
+            rule.onNodeWithText(missing).assertDoesNotExist()
+        }
     }
 
     @Test fun immediateRepeatedFailureShowsFeedbackAfterDismissal() {
