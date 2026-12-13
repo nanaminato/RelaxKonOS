@@ -148,7 +148,49 @@ internal static class TaskManagerSortingChecks
         ToggleGroup();
         vm.ProcessFilter = "";
         Check(parent.IsExpanded && vm.FilteredProcesses.Count == 5, "Search collapse does not change the original expanded group.");
-        Console.WriteLine("PASS: Process group mouse toggles, PID filtering, sort and clear.");
+        host.Width = 480;
+        vm.ProcessFilter = "40";
+        vm.SelectedProcess = null;
+        view.FocusProcessFilter();
+        Pump();
+        var nextMatch = view.FindControl<Button>("NextMatch")!;
+        var previousMatch = view.FindControl<Button>("PreviousMatch")!;
+        Check(nextMatch.IsEffectivelyVisible && previousMatch.IsEffectivelyVisible && filter.Bounds.Width > 120,
+            "A narrow multi-match filter provides both navigation commands.");
+        void Cycle(RawInputModifiers modifiers)
+        {
+            host.KeyPress(Key.F3, modifiers, PhysicalKey.F3, null);
+            host.KeyRelease(Key.F3, modifiers, PhysicalKey.F3, null);
+            Pump();
+        }
+        Cycle(RawInputModifiers.None);
+        Check(grid.IsKeyboardFocusWithin && vm.SelectedProcess == vm.FilteredProcesses[1],
+            "F3 skips the unmatched parent.");
+        Cycle(RawInputModifiers.Shift);
+        Check(vm.SelectedProcess == vm.FilteredProcesses[2], "Shift+F3 wraps to the last matching child.");
+        var nextPoint = nextMatch.TranslatePoint(new Point(nextMatch.Bounds.Width / 2, nextMatch.Bounds.Height / 2), host)!.Value;
+        host.MouseDown(nextPoint, MouseButton.Left);
+        host.MouseUp(nextPoint, MouseButton.Left);
+        Pump();
+        Check(vm.SelectedProcess == vm.FilteredProcesses[1], "Next wraps without selecting a contextual parent.");
+        Check(previousMatch.Focus(), "Keyboard focus can reach the previous match command.");
+        processes.RemoveAt(processes.Count - 1);
+        vm.SortProcesses("Id");
+        Pump();
+        Check(!previousMatch.IsEffectivelyVisible && filter.IsFocused && filter.Text == "40",
+            "Losing a second match returns keyboard focus to the existing query.");
+        processes.Add(processes[0] with { Id = 405, ParentProcessId = 20 });
+        vm.SortProcesses("Id");
+        Pump();
+        Cycle(RawInputModifiers.None);
+        Check(vm.SelectedProcess == vm.FilteredProcesses[1] && vm.SelectedProcess.Process.Id == 405,
+            "F3 follows descending PID order after a new matching child appears.");
+        ToggleGroup();
+        Check(!nextMatch.IsEffectivelyVisible && vm.FilteredProcesses.Count == 1, "Collapsed matches are not navigation targets.");
+        vm.ProcessFilter = "";
+        host.Width = 1300;
+        Pump();
+        Console.WriteLine("PASS: Process group mouse toggles, matching process navigation, PID filtering, sort and clear.");
         CheckMetricGaps(host, language);
         CheckPerformanceRecovery(language);
         CheckInvalidation(host, language);

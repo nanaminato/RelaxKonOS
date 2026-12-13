@@ -28,6 +28,8 @@ public partial class TaskManagerMainView : UserControl
     {
         InitializeComponent();
         FilterBox.AddHandler(KeyDownEvent, FilterBox_KeyDown, RoutingStrategies.Tunnel);
+        ProcessToolbar.AddHandler(KeyDownEvent, Match_KeyDown, RoutingStrategies.Tunnel);
+        ProcessesGrid.AddHandler(KeyDownEvent, Match_KeyDown, RoutingStrategies.Tunnel);
         ProcessesGrid.AddHandler(PointerPressedEvent, SortHeaderPressed, RoutingStrategies.Tunnel);
         ProcessesGrid.AddHandler(PointerReleasedEvent, SortHeaderReleased, RoutingStrategies.Tunnel);
         Unloaded += OnUnloaded;
@@ -50,10 +52,25 @@ public partial class TaskManagerMainView : UserControl
 
     private void ObserveModel(TaskManagerViewModel? model)
     {
-        if (_observedModel is not null) _observedModel.PropertyChanged -= OnModelChanged;
+        if (_observedModel is not null)
+        {
+            _observedModel.PropertyChanged -= OnModelChanged;
+            _observedModel.PropertyChanging -= OnModelChanging;
+        }
         _observedModel = model;
-        if (_observedModel is not null) _observedModel.PropertyChanged += OnModelChanged;
+        if (_observedModel is not null)
+        {
+            _observedModel.PropertyChanged += OnModelChanged;
+            _observedModel.PropertyChanging += OnModelChanging;
+        }
         UpdateSortIndicator();
+    }
+
+    private void OnModelChanging(object? sender, PropertyChangingEventArgs args)
+    {
+        if (args.PropertyName == nameof(TaskManagerViewModel.HasMultipleProcessMatches) &&
+            (PreviousMatch.IsFocused || NextMatch.IsFocused) && FilterBox.IsEffectivelyEnabled)
+            FilterBox.Focus(NavigationMethod.Directional);
     }
 
     private void OnModelChanged(object? sender, PropertyChangedEventArgs args)
@@ -141,14 +158,28 @@ public partial class TaskManagerMainView : UserControl
 
     private void ClearFilter_Click(object? sender, RoutedEventArgs e) => FilterBox.Focus();
 
+    private void Match_Click(object? sender, RoutedEventArgs e) =>
+        FocusMatch(sender == PreviousMatch ? -1 : 1);
+
+    private void Match_KeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.F3 && e.KeyModifiers is KeyModifiers.None or KeyModifiers.Shift)
+            e.Handled = FocusMatch(e.KeyModifiers == KeyModifiers.Shift ? -1 : 1);
+    }
+
+    private bool FocusMatch(int direction)
+    {
+        if (ViewModel is not { CanInteract: true } model || model.VisibleMatch(direction) is not { } match) return false;
+        ProcessesGrid.SelectedItem = match;
+        ProcessesGrid.ScrollIntoView(match, null);
+        return ProcessesGrid.Focus(NavigationMethod.Directional);
+    }
+
     private void FilterBox_KeyDown(object? sender, KeyEventArgs e)
     {
-        if (e.Key == Key.Down && e.KeyModifiers == KeyModifiers.None &&
-            ViewModel?.FirstVisibleMatch() is { } match)
+        if (e.Key == Key.Down && e.KeyModifiers == KeyModifiers.None)
         {
-            ProcessesGrid.SelectedItem = match;
-            ProcessesGrid.ScrollIntoView(match, null);
-            e.Handled = ProcessesGrid.Focus(NavigationMethod.Directional);
+            e.Handled = FocusMatch(0);
             return;
         }
         if (e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None && ViewModel is { ProcessFilter.Length: > 0 })

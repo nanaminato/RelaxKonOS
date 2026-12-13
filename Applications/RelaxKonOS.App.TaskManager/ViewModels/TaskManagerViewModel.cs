@@ -87,6 +87,7 @@ public sealed partial class TaskManagerViewModel : ObservableObject, IAsyncDispo
     [ObservableProperty] private TaskManagerTab _activeTab = TaskManagerTab.Performance;
     [ObservableProperty] private string _processFilter = string.Empty;
     [ObservableProperty] private int _processTotalCount;
+    [ObservableProperty] private bool _hasMultipleProcessMatches;
     [ObservableProperty] private bool _hasNoMatches;
     [ObservableProperty] private bool _isAdministratorMode;
 
@@ -365,6 +366,7 @@ public sealed partial class TaskManagerViewModel : ObservableObject, IAsyncDispo
         SelectedProcess = null;
         ProcessTotalCount = 0;
         HasNoMatches = false;
+        HasMultipleProcessMatches = false;
         KillFeedback = string.Empty;
     }
 
@@ -626,10 +628,20 @@ public sealed partial class TaskManagerViewModel : ObservableObject, IAsyncDispo
         || process.Id.ToString().Contains(filter, StringComparison.OrdinalIgnoreCase)
         || (process.UserName?.Contains(filter, StringComparison.OrdinalIgnoreCase) ?? false);
 
-    internal ProcessTreeItemViewModel? FirstVisibleMatch()
+    internal ProcessTreeItemViewModel? VisibleMatch(int direction)
     {
         var filter = ProcessFilter.Trim();
-        return FilteredProcesses.FirstOrDefault(row => Matches(row.Process, filter));
+        if (direction == 0) return FilteredProcesses.FirstOrDefault(row => Matches(row.Process, filter));
+        if (filter.Length == 0) return null;
+        var count = FilteredProcesses.Count;
+        var current = SelectedProcess is null ? -1 : FilteredProcesses.IndexOf(SelectedProcess);
+        if (current < 0 && direction < 0) current = count;
+        for (var step = 1; step <= count; step++)
+        {
+            var row = FilteredProcesses[(current + step * direction + count) % count];
+            if (Matches(row.Process, filter)) return row;
+        }
+        return null;
     }
 
     private void RebuildFilteredProcesses(ProcessTreeItemViewModel? selected)
@@ -739,6 +751,7 @@ public sealed partial class TaskManagerViewModel : ObservableObject, IAsyncDispo
             foreach (var row in SortProcessRows(rows))
                 if (!reachable.Contains(row.Process.Id)) { MarkSubtree(row); AddVisible(row, 0); }
             UpdateVisibleRows(visible);
+            HasMultipleProcessMatches = filter.Length > 0 && visible.Where(row => Matches(row.Process, filter)).Skip(1).Any();
             SelectedProcess = selectedKey is { } identity
                 ? FilteredProcesses.FirstOrDefault(row => row.Process.Id == identity.Id && row.Process.StartTime == identity.StartTime)
                 : null;

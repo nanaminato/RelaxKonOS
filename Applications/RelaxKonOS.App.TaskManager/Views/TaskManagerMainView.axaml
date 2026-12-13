@@ -151,10 +151,20 @@
             <Grid IsVisible="{Binding ActiveTab, Converter={x:Static conv:TabVisibilityConverter.Instance}, ConverterParameter=Processes}" RowDefinitions="Auto,Auto,*">
                 <Border Grid.Row="0" BorderBrush="{DynamicResource BorderDefaultBrush}" BorderThickness="0,0,0,1" Padding="8,6">
                     <Grid x:Name="ProcessToolbar" ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="8" SizeChanged="ProcessToolbar_SizeChanged">
-                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+                        <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="6">
                             <TextBox x:Name="FilterBox" IsEnabled="{Binding CanInteract}" Text="{Binding ProcessFilter, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                                      PlaceholderText="{loc:Loc task_manager.filter_placeholder}" AutomationProperties.Name="{loc:Loc task_manager.filter_placeholder}" />
-                            <Button x:Name="ClearProcessFilter" Grid.Column="1" Classes="header-action" IsVisible="{Binding ProcessFilter, Converter={x:Static conv:StringNonEmptyVisibilityConverter.Instance}}"
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" IsVisible="{Binding HasMultipleProcessMatches}">
+                                <Button x:Name="PreviousMatch" Classes="header-action" Click="Match_Click"
+                                        ToolTip.Tip="{loc:Loc task_manager.previous_match}" AutomationProperties.Name="{loc:Loc task_manager.previous_match}">
+                                    <PathIcon Width="12" Height="7" Data="M0,6 L6,0 L12,6 L11,7 L6,2 L1,7 Z" />
+                                </Button>
+                                <Button x:Name="NextMatch" Classes="header-action" Click="Match_Click"
+                                        ToolTip.Tip="{loc:Loc task_manager.next_match}" AutomationProperties.Name="{loc:Loc task_manager.next_match}">
+                                    <PathIcon Width="12" Height="7" Data="M0,1 L1,0 L6,5 L11,0 L12,1 L6,7 Z" />
+                                </Button>
+                            </StackPanel>
+                            <Button x:Name="ClearProcessFilter" Grid.Column="2" Classes="header-action" IsVisible="{Binding ProcessFilter, Converter={x:Static conv:StringNonEmptyVisibilityConverter.Instance}}"
                                     Command="{Binding ClearFilterCommand}" Click="ClearFilter_Click" ToolTip.Tip="{loc:Loc common.clear}" AutomationProperties.Name="{loc:Loc common.clear}">
                                 <PathIcon Width="12" Height="12" Data="{StaticResource ChromeCloseIcon}" />
                             </Button>
