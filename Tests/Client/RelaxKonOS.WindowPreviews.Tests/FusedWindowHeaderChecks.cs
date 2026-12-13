@@ -46,8 +46,9 @@ internal static class FusedWindowHeaderChecks
             var leading = new Border { Width = 90, Height = 26, Background = Brushes.Silver };
             var center = new Border { Height = 26, Background = Brushes.LightSteelBlue };
             var trailing = new Border { Width = 70, Height = 26, Background = Brushes.Khaki };
+            var body = new Border { Background = Brushes.White, Focusable = true };
             var managed = windows.Create(new WindowCreateOptions(new AppId("preview.fused"), "Fused header",
-                new Border { Background = Brushes.White }, new WindowRect(0, 0, 1080, 780)));
+                body, new WindowRect(0, 0, 1080, 780)));
             var view = managed.View;
             view.HeaderLeading = leading;
             view.HeaderCenter = center;
@@ -142,6 +143,25 @@ internal static class FusedWindowHeaderChecks
                     Check(painted.All(mark => Math.Abs(mark.Width - glyphBox) < 0.01 && Math.Abs(mark.Height - glyphBox) < 0.01),
                         $"{expectation.Recipe}: {button.Name}'s mark is not drawn in the style's {glyphBox}px box.");
                 }
+
+                var visualOrder = new[] { minimize, maximize, close }.OrderBy(button => LeftEdge(button, view)).ToArray();
+                void TabTo(Control target, RawInputModifiers modifiers = RawInputModifiers.None)
+                {
+                    host.KeyPress(Key.Tab, modifiers, PhysicalKey.Tab, null);
+                    host.KeyRelease(Key.Tab, modifiers, PhysicalKey.Tab, null);
+                    Pump();
+                    Check(target.IsFocused,
+                        $"{expectation.Recipe}: expected {target.Name ?? "content"}, focused {(host.FocusManager?.GetFocusedElement() as Control)?.Name}.");
+                }
+                Check(visualOrder[0].Focus(NavigationMethod.Tab), "The first caption action accepts keyboard focus.");
+                TabTo(visualOrder[1]);
+                TabTo(visualOrder[2]);
+                TabTo(body);
+                TabTo(visualOrder[2], RawInputModifiers.Shift);
+                TabTo(visualOrder[1], RawInputModifiers.Shift);
+                TabTo(visualOrder[0], RawInputModifiers.Shift);
+                view.Focus();
+                Pump();
 
                 // One button, two actions: a maximized caption offers "restore", a normal one "maximize",
                 // and exactly one of the two marks is showing.

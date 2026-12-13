@@ -259,6 +259,7 @@
          application icon moves to the trailing edge, the host title becomes optically centred and
          the application's blocks start after the cluster instead of under it. -->
     <Style Selector="wm|RemoteWindow:chrome-traffic-lights-left /template/ Grid#PART_WindowControls">
+        <Setter Property="KeyboardNavigation.TabNavigation" Value="Local" />
         <Setter Property="Grid.Column" Value="0" />
         <Setter Property="Margin" Value="12,0,10,0" />
         <Setter Property="HorizontalAlignment" Value="Left" />
@@ -306,14 +307,17 @@
         <Setter Property="Foreground" Value="Transparent" />
     </Style>
     <Style Selector="wm|RemoteWindow:chrome-traffic-lights-left /template/ Button#PART_Close">
+        <Setter Property="TabIndex" Value="0" />
         <Setter Property="Grid.Column" Value="0" />
         <Setter Property="Background" Value="{DynamicResource DangerBrush}" />
     </Style>
     <Style Selector="wm|RemoteWindow:chrome-traffic-lights-left /template/ Button#PART_Minimize">
+        <Setter Property="TabIndex" Value="1" />
         <Setter Property="Grid.Column" Value="1" />
         <Setter Property="Background" Value="{DynamicResource WarningBrush}" />
     </Style>
     <Style Selector="wm|RemoteWindow:chrome-traffic-lights-left /template/ Button#PART_Maximize">
+        <Setter Property="TabIndex" Value="2" />
         <Setter Property="Grid.Column" Value="2" />
         <Setter Property="Background" Value="{DynamicResource SuccessBrush}" />
     </Style>
