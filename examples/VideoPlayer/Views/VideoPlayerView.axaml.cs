@@ -18,7 +18,14 @@ public partial class VideoPlayerView : UserControl
             if (model != null) model.PlaybackStopped += FocusReplay;
         };
         PlaybackActions.Classes.Set("compact", true);
-        SizeChanged += (_, e) => PlaybackActions.Classes.Set("compact", e.NewSize.Width < 540);
+        SizeChanged += (_, e) =>
+        {
+            var shortWindow = e.NewSize.Height < 300;
+            var inline = e.NewSize.Width >= 800 || (shortWindow && e.NewSize.Width >= 480);
+            PlaybackActions.Classes.Set("compact", e.NewSize.Width < 540 || (inline && e.NewSize.Width < 800));
+            Grid.SetColumn(SoundControls, inline ? 1 : 0);
+            Grid.SetRow(SoundControls, inline ? 0 : 1);
+        };
     }
 
     private void FocusReplay()

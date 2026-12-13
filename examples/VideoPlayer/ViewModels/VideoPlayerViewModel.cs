@@ -107,12 +107,14 @@ public sealed partial class VideoPlayerViewModel : ObservableObject, IDisposable
             if (!CanControlPlayback || !SetProperty(ref Audio.Level, level)) return;
             if (level > 0) Audio.AudibleLevel = level;
             _playback.Volume = level;
+            OnPropertyChanged(nameof(IsMuted));
             OnPropertyChanged(nameof(MuteText));
         }
     }
 
     public string VolumeLabel => _localizer.Get("command.volume", "Volume");
-    public string MuteText => Volume == 0
+    public bool IsMuted => Volume == 0;
+    public string MuteText => IsMuted
         ? _localizer.Get("command.unmute", "Unmute")
         : _localizer.Get("command.mute", "Mute");
 

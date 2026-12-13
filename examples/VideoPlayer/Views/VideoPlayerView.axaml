@@ -13,7 +13,7 @@
     <KeyBinding Gesture="MediaStop" Command="{Binding StopCommand}" />
   </UserControl.KeyBindings>
   <Grid RowDefinitions="Auto,*,Auto">
-    <Border Background="{DynamicResource SurfaceBrush}" Padding="14,10">
+    <Border Background="{DynamicResource SurfaceBrush}" Padding="14,4">
       <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10" RowDefinitions="Auto,Auto" RowSpacing="4">
         <TextBlock x:Name="VideoName" Text="{Binding FileName}" TextTrimming="CharacterEllipsis"
                    ToolTip.Tip="{Binding FileName}" VerticalAlignment="Center" FontWeight="SemiBold" />
@@ -34,77 +34,89 @@
     <Border Grid.Row="1" Background="{DynamicResource SurfaceBrush}">
       <vlc:VideoView x:Name="PlayerSurface" />
     </Border>
-    <Border Grid.Row="2" IsVisible="{Binding CanControlPlayback}" Background="{DynamicResource SurfaceBrush}" Padding="14,10">
-      <Grid RowDefinitions="Auto,Auto,Auto" RowSpacing="4">
+    <Border Grid.Row="2" IsVisible="{Binding CanControlPlayback}" Background="{DynamicResource SurfaceBrush}" Padding="14,4">
+      <Grid RowDefinitions="Auto,Auto" RowSpacing="4">
         <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
           <TextBlock Text="{Binding ElapsedText}" VerticalAlignment="Center" />
-          <Slider Grid.Column="1" x:Name="Timeline" Minimum="0" Maximum="{Binding Duration}"
+          <Slider Grid.Column="1" x:Name="Timeline" Height="32" MinHeight="0" Minimum="0" Maximum="{Binding Duration}"
                   Value="{Binding Position, Mode=TwoWay}" SmallChange="5" LargeChange="15"
                   IsEnabled="{Binding CanSeek}" AutomationProperties.Name="{Binding SeekLabel}" />
           <TextBlock Grid.Column="2" Text="{Binding DurationText}" VerticalAlignment="Center" />
         </Grid>
-        <StackPanel x:Name="PlaybackActions" Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Center" Spacing="8">
-          <StackPanel.Styles>
-            <Style Selector="StackPanel#PlaybackActions > Button">
-              <Setter Property="MinWidth" Value="76" />
-              <Setter Property="HorizontalContentAlignment" Value="Center" />
-            </Style>
-            <Style Selector="StackPanel#PlaybackActions.compact > Button">
-              <Setter Property="MinWidth" Value="44" />
-              <Setter Property="Padding" Value="6,0" />
-            </Style>
-            <Style Selector="StackPanel#PlaybackActions.compact TextBlock.caption">
-              <Setter Property="IsVisible" Value="False" />
-            </Style>
-            <Style Selector="StackPanel#PlaybackActions:not(.compact) Grid.symbol">
-              <Setter Property="IsVisible" Value="False" />
-            </Style>
-          </StackPanel.Styles>
-          <Button x:Name="SkipBackward" Command="{Binding SkipBackwardCommand}"
-                  AutomationProperties.Name="{Binding BackwardText}" ToolTip.Tip="{Binding BackwardText, StringFormat='{}{0} (Ctrl+←)'}">
-            <Grid>
-              <TextBlock Classes="caption" Text="{Binding BackwardText}" />
-              <Grid Classes="symbol">
-                <TextBlock Text="−5" />
+        <Grid Grid.Row="1" RowDefinitions="Auto,Auto" ColumnDefinitions="*,Auto">
+          <StackPanel x:Name="PlaybackActions" VerticalAlignment="Center" Orientation="Horizontal" HorizontalAlignment="Center" Spacing="8">
+            <StackPanel.Styles>
+              <Style Selector="StackPanel#PlaybackActions > Button">
+                <Setter Property="MinWidth" Value="76" />
+                <Setter Property="MinHeight" Value="32" />
+                <Setter Property="HorizontalContentAlignment" Value="Center" />
+              </Style>
+              <Style Selector="StackPanel#PlaybackActions.compact > Button">
+                <Setter Property="MinWidth" Value="44" />
+                <Setter Property="Padding" Value="6,0" />
+              </Style>
+              <Style Selector="StackPanel#PlaybackActions.compact TextBlock.caption">
+                <Setter Property="IsVisible" Value="False" />
+              </Style>
+              <Style Selector="StackPanel#PlaybackActions:not(.compact) Grid.symbol">
+                <Setter Property="IsVisible" Value="False" />
+              </Style>
+            </StackPanel.Styles>
+            <Button x:Name="SkipBackward" Command="{Binding SkipBackwardCommand}"
+                    AutomationProperties.Name="{Binding BackwardText}" ToolTip.Tip="{Binding BackwardText, StringFormat='{}{0} (Ctrl+←)'}">
+              <Grid>
+                <TextBlock Classes="caption" Text="{Binding BackwardText}" />
+                <Grid Classes="symbol">
+                  <TextBlock Text="−5" />
+                </Grid>
               </Grid>
-            </Grid>
-          </Button>
-          <Button x:Name="PlayPause" Classes="primary" Command="{Binding TogglePlayPauseCommand}"
-                  AutomationProperties.Name="{Binding PlayPauseText}" ToolTip.Tip="{Binding PlayPauseText, StringFormat='{}{0} (Ctrl+P)'}">
-            <Grid>
-              <TextBlock Classes="caption" Text="{Binding PlayPauseText}" />
-              <Grid Classes="symbol">
-                <PathIcon x:Name="PauseIcon" Width="16" Height="16" IsVisible="{Binding IsPlaying}" Data="M2,0 H7 V16 H2 Z M10,0 H15 V16 H10 Z" />
-                <PathIcon x:Name="PlayIcon" Width="16" Height="16" IsVisible="{Binding !IsPlaying}" Data="M2,0 L16,8 L2,16 Z" />
+            </Button>
+            <Button x:Name="PlayPause" Classes="primary" Command="{Binding TogglePlayPauseCommand}"
+                    AutomationProperties.Name="{Binding PlayPauseText}" ToolTip.Tip="{Binding PlayPauseText, StringFormat='{}{0} (Ctrl+P)'}">
+              <Grid>
+                <TextBlock Classes="caption" Text="{Binding PlayPauseText}" />
+                <Grid Classes="symbol">
+                  <PathIcon x:Name="PauseIcon" Width="16" Height="16" IsVisible="{Binding IsPlaying}" Data="M2,0 H7 V16 H2 Z M10,0 H15 V16 H10 Z" />
+                  <PathIcon x:Name="PlayIcon" Width="16" Height="16" IsVisible="{Binding !IsPlaying}" Data="M2,0 L16,8 L2,16 Z" />
+                </Grid>
               </Grid>
-            </Grid>
-          </Button>
-          <Button x:Name="SkipForward" Command="{Binding SkipForwardCommand}"
-                  AutomationProperties.Name="{Binding ForwardText}" ToolTip.Tip="{Binding ForwardText, StringFormat='{}{0} (Ctrl+→)'}">
-            <Grid>
-              <TextBlock Classes="caption" Text="{Binding ForwardText}" />
-              <Grid Classes="symbol">
-                <TextBlock Text="+5" />
+            </Button>
+            <Button x:Name="SkipForward" Command="{Binding SkipForwardCommand}"
+                    AutomationProperties.Name="{Binding ForwardText}" ToolTip.Tip="{Binding ForwardText, StringFormat='{}{0} (Ctrl+→)'}">
+              <Grid>
+                <TextBlock Classes="caption" Text="{Binding ForwardText}" />
+                <Grid Classes="symbol">
+                  <TextBlock Text="+5" />
+                </Grid>
               </Grid>
-            </Grid>
-          </Button>
-          <Button x:Name="StopVideo" Command="{Binding StopCommand}"
-                  AutomationProperties.Name="{Binding StopText}" ToolTip.Tip="{Binding StopText}">
-            <Grid>
-              <TextBlock Classes="caption" Text="{Binding StopText}" />
-              <Grid Classes="symbol">
-                <PathIcon Width="14" Height="14" Data="M0,0 H14 V14 H0 Z" />
+            </Button>
+            <Button x:Name="StopVideo" Command="{Binding StopCommand}"
+                    AutomationProperties.Name="{Binding StopText}" ToolTip.Tip="{Binding StopText}">
+              <Grid>
+                <TextBlock Classes="caption" Text="{Binding StopText}" />
+                <Grid Classes="symbol">
+                  <PathIcon Width="14" Height="14" Data="M0,0 H14 V14 H0 Z" />
+                </Grid>
               </Grid>
-            </Grid>
-          </Button>
-        </StackPanel>
-        <Grid Grid.Row="2" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8" MaxWidth="360">
-          <Button x:Name="MuteVideo" Content="{Binding MuteText}" Command="{Binding ToggleMuteCommand}"
-                  Padding="6,0" HorizontalContentAlignment="Center" ToolTip.Tip="{Binding MuteText, StringFormat='{}{0} (Ctrl+M)'}" />
-          <Slider x:Name="VideoVolume" Grid.Column="1" Minimum="0" Maximum="100" Value="{Binding Volume, Mode=TwoWay}"
-                  SmallChange="5" LargeChange="10" TickFrequency="1" IsSnapToTickEnabled="True"
-                  AutomationProperties.Name="{Binding VolumeLabel}" />
-          <TextBlock Grid.Column="2" Text="{Binding Volume, StringFormat='{}{0}%'}" VerticalAlignment="Center" />
+            </Button>
+          </StackPanel>
+          <Grid x:Name="SoundControls" Grid.Row="1" ColumnDefinitions="40,*,60" ColumnSpacing="6" Width="228">
+            <Button x:Name="MuteVideo" Command="{Binding ToggleMuteCommand}" AutomationProperties.Name="{Binding MuteText}"
+                    Padding="0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                    ToolTip.Tip="{Binding MuteText, StringFormat='{}{0} (Ctrl+M)'}">
+              <Grid Width="20" Height="20">
+                <PathIcon HorizontalAlignment="Left" Width="10" Height="16" Data="M0,5 H4 L10,0 V16 L4,11 H0 Z" />
+                <PathIcon HorizontalAlignment="Right" Width="8" Height="8" IsVisible="{Binding IsMuted}"
+                          Data="M0,1 L1,0 L4,3 L7,0 L8,1 L5,4 L8,7 L7,8 L4,5 L1,8 L0,7 L3,4 Z" />
+                <PathIcon HorizontalAlignment="Right" Width="8" Height="16" IsVisible="{Binding !IsMuted}"
+                          Data="M0,4 Q4,8 0,12 L1,13 Q6,8 1,3 Z M3,1 Q10,8 3,15 L4,16 Q12,8 4,0 Z" />
+              </Grid>
+            </Button>
+            <Slider x:Name="VideoVolume" Height="32" MinHeight="0" Grid.Column="1" Minimum="0" Maximum="100" Value="{Binding Volume, Mode=TwoWay}"
+                    SmallChange="5" LargeChange="10" TickFrequency="1" IsSnapToTickEnabled="True"
+                    AutomationProperties.Name="{Binding VolumeLabel}" />
+            <TextBlock Grid.Column="2" TextAlignment="Right" Text="{Binding Volume, StringFormat='{}{0}%'}" VerticalAlignment="Center" />
+          </Grid>
         </Grid>
       </Grid>
     </Border>

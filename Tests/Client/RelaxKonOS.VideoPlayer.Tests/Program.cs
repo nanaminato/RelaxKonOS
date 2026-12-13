@@ -265,16 +265,34 @@ try
             var backward = view.FindControl<Button>("SkipBackward")!;
             var playIcon = view.FindControl<PathIcon>("PlayIcon")!;
             var pauseIcon = view.FindControl<PathIcon>("PauseIcon")!;
-            void CheckControls(int width)
+            void CheckControls(int width, int height = 240)
             {
                 hostWindow.Width = width;
+                hostWindow.Height = height;
                 Dispatcher.UIThread.RunJobs();
                 hostWindow.UpdateLayout();
                 var sound = view.FindControl<Slider>("VideoVolume")!;
                 var origin = sound.TranslatePoint(default, hostWindow)!.Value;
                 if (sound.Bounds.Width < 48 || origin.Y + sound.Bounds.Height > hostWindow.ClientSize.Height)
                     throw new Exception($"Volume layout {sound.Bounds} in {width}");
-                var compact = width < 540;
+                var picture = (Border)view.VideoSurface.Parent!;
+                var inline = width >= 800 || (width >= 480 && height < 300);
+                if (picture.Bounds.Height < (inline ? 96 : 64) || picture.Bounds.Width < width - 1)
+                    throw new Exception($"Video area {picture.Bounds} in {hostWindow.ClientSize}");
+                Console.WriteLine($"PASS {width}x{height} video area {picture.Bounds.Height}");
+                var track = sound.Bounds;
+                var playY = forward.TranslatePoint(default, hostWindow)!.Value.Y;
+                if ((playY + forward.Bounds.Height > origin.Y && origin.Y + sound.Bounds.Height > playY) != inline)
+                    throw new Exception($"Sound row {origin.Y} vs {playY} at {width}");
+                foreach (var level in new[] { 100, 7, 0, 40 })
+                {
+                    model.Volume = level;
+                    Dispatcher.UIThread.RunJobs();
+                    hostWindow.UpdateLayout();
+                    if (track != sound.Bounds || sound.TranslatePoint(default, hostWindow) != origin)
+                        throw new Exception($"Volume slider moved at {level}%");
+                }
+                var compact = width < 540 || (height < 300 && width < 800);
                 if (playIcon.IsEffectivelyVisible != compact || pauseIcon.IsEffectivelyVisible)
                     throw new Exception($"Wrong paused icon at {width}");
                 foreach (var button in ((StackPanel)forward.Parent!).Children.OfType<Button>())
@@ -292,12 +310,15 @@ try
             volume.SetCurrentValue(Slider.ValueProperty, 40d);
             if (!AtVolume(40) || model.Volume != 40 || !volume.Focus()) throw new Exception($"Volume {player.Volume}");
             Press(Key.M, RawInputModifiers.Control);
-            if (!AtVolume(0) || !Equals(mute.Content, "Unmute") || !volume.IsFocused)
-                throw new Exception($"Mute failed: {player.Volume} {mute.Content}");
+            if (!AtVolume(0) || !Equals(Avalonia.Automation.AutomationProperties.GetName(mute), "Unmute") || !volume.IsFocused)
+                throw new Exception($"Mute failed: {player.Volume} {Avalonia.Automation.AutomationProperties.GetName(mute)}");
             Press(Key.M, RawInputModifiers.Control);
             if (!AtVolume(40) || volume.Value != 40) throw new Exception("Unmute lost volume");
             Console.WriteLine("PASS paused volume and mute");
+            CheckControls(800);
+            CheckControls(540, 420);
             CheckControls(540);
+            CheckControls(480);
             CheckControls(260);
             hostWindow.Width = 320;
             Dispatcher.UIThread.RunJobs();
@@ -319,15 +340,21 @@ try
             Console.WriteLine("PASS compact player skip shortcuts");
             language.Change("ja-JP");
             Expect("一時停止中", "再生");
+            CheckControls(800);
+            CheckControls(540, 420);
             CheckControls(540);
+            CheckControls(480);
             CheckControls(320);
             language.Change("zh-CN");
             Expect("已暂停", "播放");
+            CheckControls(800);
+            CheckControls(540, 420);
             CheckControls(540);
+            CheckControls(480);
             CheckControls(320);
             if (!slider.IsFocused) throw new Exception("Pause moved focus off the timeline");
             Press(Key.M, RawInputModifiers.Control);
-            if (!Equals(mute.Content, "取消静音") || !AtVolume(0)) throw new Exception("Localized mute failed");
+            if (!Equals(Avalonia.Automation.AutomationProperties.GetName(mute), "取消静音") || !AtVolume(0)) throw new Exception("Localized mute failed");
             Press(Key.MediaPlayPause);
             Expect("正在播放", "暂停");
             if (!AtVolume(0)) throw new Exception("Resume lost mute");
