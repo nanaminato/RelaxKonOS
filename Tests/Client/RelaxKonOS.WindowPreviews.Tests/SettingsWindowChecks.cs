@@ -991,6 +991,18 @@ internal static class SettingsWindowChecks
                 using var frame = new Avalonia.Media.Imaging.RenderTargetBitmap(new Avalonia.PixelSize(300, 600));
                 frame.Render(hostsPage);
                 frame.Save(Path.Combine(output, "hosts-compact.png"), PngBitmapEncoderOptions.Default);
+                var hostList = hostsPage.FindControl<ListBox>("HostsList")!;
+                string[] HostLines() => hostList.GetVisualDescendants().OfType<TextBlock>()
+                    .Where(text => text.IsEffectivelyVisible).Select(text => text.Text ?? "").ToArray();
+                Check(HostLines().SequenceEqual(["fixture-user@fixture.example:22"]),
+                    "The default host row reports the login endpoint once.");
+                var alias = ServerHostTargetRules.Create("2001:db8::1", 2222, "operator", "Office host", DateTimeOffset.UnixEpoch);
+                model.Hosts.Add(alias);
+                Pump();
+                Check(HostLines().Contains(alias.DisplayName) && HostLines().Contains("operator@[2001:db8::1]:2222"),
+                    "Named hosts retain the alias and distinguish IPv6 from the SSH port.");
+                model.Hosts.Remove(alias);
+                Pump();
                 var remove = model.RemoveHostCommand.ExecuteAsync(null);
                 PumpUntil(() => windows.Windows.Any(item => item.IsModalDialog));
                 windows.Close(windows.Windows.Single(item => item.IsModalDialog));

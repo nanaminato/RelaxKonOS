@@ -1,9 +1,21 @@
 using Avalonia.Controls;
+using Avalonia.Data.Converters;
+using RelaxKonOS.Protocol.ServerCenter;
 using RelaxKonOS.AppSDK;
 
 namespace RelaxKonOS.App.ServerCenter.Views;
 public partial class ServerCenterHostsPage : UserControl
 {
+    public static readonly IValueConverter HasAlias = new FuncValueConverter<ServerHostTarget, bool>(target =>
+        target is not null && target.DisplayName != ServerHostTargetRules.EndpointIdentity(target.SshHost, target.SshPort));
+
+    public static readonly IValueConverter LoginAddress = new FuncValueConverter<ServerHostTarget, string>(target =>
+    {
+        if (target is null) return string.Empty;
+        var host = target.SshHost.Contains(':') ? $"[{target.SshHost}]" : target.SshHost;
+        return FormattableString.Invariant($"{target.SshUserName}@{host}:{target.SshPort}");
+    });
+
     public ServerCenterHostsPage(IServerCenterHostsPresentation presentation)
     {
         InitializeComponent();
