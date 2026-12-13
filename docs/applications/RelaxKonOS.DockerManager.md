@@ -171,7 +171,7 @@ IDockerEngineService ── IDockerRuntimeInstaller ── IDockerComposeService
 ### 3.2.1 持久 Stack 操作的语义边界
 
 - **偏移/结果的唯一真相是服务端记录**，客户端不从自己的请求推断“部署成功”。
-- **幂等键绑定请求指纹**：`Idempotency-Key` 相同但请求不同（例如换了一份 YAML）返回 `docker.stack_idempotency_conflict`；不会把一次批准套用到另一份文档。客户端在为同一份文档重试时复用键，请求变了就换键。
+- **幂等键绑定请求指纹**：`Idempotency-Key` 相同但请求不同（例如换了一份 YAML）返回 `docker.stack_idempotency_conflict`；不会把一次批准套用到另一份文档。桌面客户端在回执未知时为同一项目和定义版本的重试复用键，请求变了就换键。直接收到回执或通过原请求查到对应回执后，后续主动发起的新操作使用新键。核实到排队或运行状态时，编辑器保留草稿并等待再次核实，不允许重复提交。
 - **按原请求核实回执**：`GET /api/v1.0/docker/stack-operations/by-request` 携带原 `Idempotency-Key` 请求头，只查询当前认证操作者的现有账本记录，不创建或重放操作。404 不能证明原请求从未提交：请求可能仍在处理，旧终态记录也可能超过账本保留上限。
 - **部署绑定 `definitionVersion`**：`preview` 返回的版本随 `deploy` 回传；服务端重新计算不一致即拒绝（`docker.stack_definition_changed`）。所以“批准”的对象是一份确定的文档，而不是一次点击。
 - **按项目互斥 + 全局并发上限**：同一项目同时只有一个活动操作（`docker.stack_operation_conflict`）；`DockerCompose:MaximumConcurrentOperations`（默认 2）限制不同项目同时执行的数目。

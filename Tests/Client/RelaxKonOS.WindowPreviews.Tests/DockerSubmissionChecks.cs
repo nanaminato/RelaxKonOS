@@ -44,7 +44,33 @@ internal static class DockerSubmissionChecks
             DockerStackOperationState.Succeeded, default, null, null, "test", DateTimeOffset.UtcNow,
             null, DateTimeOffset.UtcNow, false, []));
         Check(submitting.GetAwaiter().GetResult(), "A receipt permits closing the editor.");
+        var acceptedKey = stub.DeploymentKey;
+        stub.Pending = new();
+        var nextDeployment = vm.TryDeployStackAsync();
+        Check(stub.Submissions == 3 && stub.DeploymentKey != acceptedKey,
+            "A deployment after a confirmed receipt starts a distinct operation for the same document.");
+        stub.Pending.SetException(new DockerStackRequestException("docker.test_refused"));
+        Check(!nextDeployment.GetAwaiter().GetResult(), "Refusal keeps the second deployment editable.");
         CheckLostTracking(language);
+        var restartClient = DispatchProxy.Create<IRemoteDockerClient, DockerSubmissionStub>();
+        var restartStub = (DockerSubmissionStub)(object)restartClient;
+        var restarts = new List<string>();
+        restartStub.StackAction = (name, kind, key) =>
+        {
+            restarts.Add(key);
+            return Task.FromResult(new DockerStackOperationDto(Guid.NewGuid(), name, kind,
+                DockerStackOperationState.Succeeded, default, null, null, "test", DateTimeOffset.UtcNow,
+                null, DateTimeOffset.UtcNow, false, []));
+        };
+        var restartModel = new DockerManagerViewModel(restartClient, vm.Labels);
+        for (var i = 0; i < 2; i++)
+        {
+            restartModel.IsDockerAvailable = true;
+            restartModel.SelectedStack = new("draft", "running", "", "");
+            restartModel.RestartStackCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        }
+        Check(restarts.Count == 2 && restarts[0] != restarts[1],
+            "Two explicit restarts after confirmed receipts get independent operation keys.");
         var actions = new DockerManagerViewModel(client, vm.Labels)
         {
             IsDockerAvailable = true,
@@ -199,6 +225,7 @@ public class DockerSubmissionStub : DispatchProxy
     public int DiagnosticReads;
     public int Submissions;
     public int ActionRequests;
+    public Func<string, DockerStackOperationKind, string, Task<DockerStackOperationDto>>? StackAction;
     public TaskCompletionSource<DockerProxyStatusDto> Proxy = new();
     public int ProxyReads;
     public TaskCompletionSource<DockerStatusDto>? StatusCheck;
@@ -222,7 +249,9 @@ public class DockerSubmissionStub : DispatchProxy
 
     protected override object? Invoke(MethodInfo? method, object?[]? args)
     {
-        if (method!.Name is "ApplyContainerActionAsync" or "ApplyStackActionAsync")
+        if (method!.Name == "ApplyStackActionAsync" && StackAction != null)
+            return StackAction((string)args![0]!, (DockerStackOperationKind)args[1]!, (string)args[3]!);
+        if (method.Name is "ApplyContainerActionAsync" or "ApplyStackActionAsync")
         {
             ActionRequests++;
             throw new InvalidOperationException("Unexpected Docker action.");

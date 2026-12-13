@@ -588,6 +588,20 @@ internal static class ModalCancellationChecks
         Check(submit.IsEnabled && vm.StackPreviewText.Contains(beta.OperationId.ToString("D")) &&
             stub.Submissions == before + 4, "The terminal receipt can be inspected without submitting again.");
         stub.Lookup = _ => null;
+        stub.Pending = new();
+        submit.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Check(stub.DeploymentKey != betaKey && stub.Submissions == before + 5,
+            "An explicit deployment after a terminal receipt must not replay the completed operation.");
+        stub.Pending.SetException(new DockerStackRequestException("docker.test_refused"));
+        Dispatcher.UIThread.RunJobs();
+        vm.StackName = "alpha";
+        Dispatcher.UIThread.RunJobs();
+        stub.Pending = new();
+        submit.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Check(stub.DeploymentKey == alphaKey && stub.Submissions == before + 6,
+            "An identical retry with no receipt reuses its original request key across project switches.");
+        stub.Pending.SetException(new DockerStackRequestException("docker.test_refused"));
+        Dispatcher.UIThread.RunJobs();
         stub.History = oldHistory;
         stub.Pending = new();
         vm.StackName = vm.ComposeYaml = string.Empty;

@@ -140,6 +140,7 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
                     SetStackPreview(text.Ref("docker.stack.history_failed"));
                     return;
                 }
+                ForgetConfirmedRequest(review.Key);
                 var row = new StackOperationRow(receipt, this);
                 SetStackPreview(new DockerLabel(() =>
                     $"{name} · {text.Get("docker.stack.this_deployment")} · {row.Result}\n{row.Created} · {row.OperationId:D}"));
@@ -562,10 +563,12 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
             var preview = await resources.PreviewStackAsync(definition);
             AppendOperationLog(Lines(FormatPreview(preview)));
             var version = preview.DefinitionVersion;
-            var key = _deployments.TryGetValue(name, out var prior) && prior.Version == version
+            var key = _deployments.TryGetValue(name, out var prior) && prior.OperationId is null && prior.Version == version
                 ? prior.Key : StackKey(DockerStackOperationKind.Deploy, name, version);
             submitting = new DeploymentReview(key, version);
             var operation = await resources.DeployStackAsync(new DockerStackDeployRequest(definition, version), key);
+            ForgetConfirmedRequest(key);
+            _deployments.Remove(name);
             _ = TrackAcceptedDeploymentAsync(operation);
             return true;
         }
@@ -727,8 +730,9 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
     {
         try
         {
-            var operation = await resources.ApplyStackActionAsync(name, kind, new DockerStackActionRequest(confirmed),
-                StackKey(kind, name, confirmed.ToString()));
+            var key = StackKey(kind, name, confirmed.ToString());
+            var operation = await resources.ApplyStackActionAsync(name, kind, new DockerStackActionRequest(confirmed), key);
+            ForgetConfirmedRequest(key);
             await TrackStackOperationAsync(operation);
         }
         catch (Exception exception) { await FailStackOperationAsync(exception); }
@@ -1013,10 +1017,14 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
         $"{text.Get("docker.stack.preview_networks")}: {string.Join(", ", preview.Networks)}",
     });
 
-    /// <summary>
-    /// The idempotency key is reused only for the immediately preceding identical request. Reusing it for
-    /// a changed request would be rejected as a conflict, and reusing it later would be meaningless.
-    /// </summary>
+    // A receipt ends the retry window. A later explicit action must not replay that receipt.
+    private void ForgetConfirmedRequest(string key)
+    {
+        if (_lastStackKey != key) return;
+        _lastStackRequest = null;
+        _lastStackKey = null;
+    }
+
     private string StackKey(DockerStackOperationKind kind, string name, string reference)
     {
         var request = $"{kind}|{name}|{reference}";
