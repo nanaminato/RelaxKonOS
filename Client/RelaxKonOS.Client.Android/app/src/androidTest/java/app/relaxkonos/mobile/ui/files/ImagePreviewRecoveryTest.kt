@@ -1,6 +1,9 @@
 package app.relaxkonos.mobile.ui.files
 
+import android.graphics.Bitmap
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.material3.MaterialTheme
@@ -31,6 +34,32 @@ class ImagePreviewRecoveryTest {
     private val context get() = InstrumentationRegistry.getInstrumentation().targetContext
     private fun node(id: Int) = rule.onNodeWithText(context.getString(id))
     @After fun cleanup() { rule.runOnUiThread { scope.cancel() } }
+
+    @Test fun switchingImagesReplacesTheThumbnailAndPreservesDownloadProgress() {
+        val bitmap = Bitmap.createBitmap(16, 12, Bitmap.Config.ARGB_8888)
+        var name by mutableStateOf("first.png")
+        var transfer by mutableStateOf(ImagePreview.Downloading(25, 100, bitmap))
+        rule.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(1f, 1.6f)) {
+                MaterialTheme {
+                    Box(Modifier.requiredSize(280.dp, 104.dp)) { DownloadingImage(name, transfer) }
+                }
+            }
+        }
+        rule.onNodeWithContentDescription("first.png").assertIsDisplayed().assertHasNoClickAction()
+        rule.onNode(hasProgressBarRangeInfo(ProgressBarRangeInfo(.25f, 0f..1f))).assertIsDisplayed()
+        rule.runOnIdle {
+            name = "second.png"
+            transfer = ImagePreview.Downloading(0, 200)
+        }
+        rule.onNodeWithContentDescription("first.png").assertDoesNotExist()
+        rule.onNodeWithContentDescription("second.png").assertDoesNotExist()
+        node(R.string.files_preview_loading).performScrollTo().assertIsDisplayed()
+        rule.runOnIdle { transfer = ImagePreview.Downloading(150, 200, bitmap) }
+        rule.onNodeWithContentDescription("second.png").assertIsDisplayed().assertHasNoClickAction()
+        node(R.string.files_preview_loading).assertDoesNotExist()
+        rule.onNode(hasProgressBarRangeInfo(ProgressBarRangeInfo(.75f, 0f..1f))).assertIsDisplayed()
+    }
 
     @Test fun largeTextKeepsAllTransformTargetsAndShortFailuresReachable() {
         var failure by mutableStateOf(false)

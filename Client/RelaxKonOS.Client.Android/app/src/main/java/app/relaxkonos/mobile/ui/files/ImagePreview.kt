@@ -163,21 +163,7 @@ private fun PreviewFrame(viewModel: FilesViewModel, entry: RemoteEntry, preview:
                 }
             }
 
-            is ImagePreview.Downloading -> if (preview.thumbnail == null) {
-                DownloadProgress(preview)
-            } else {
-                // Not clickable while the transfer runs: opening the viewer needs the full-size decode
-                // that has not happened yet, so a tap here would be a button that does nothing.
-                Box(Modifier.fillMaxSize()) {
-                    Image(
-                        bitmap = preview.thumbnail.asImageBitmap(),
-                        contentDescription = entry.name,
-                        contentScale = ContentScale.Fit,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                    DownloadProgressBar(preview, Modifier.align(Alignment.BottomCenter))
-                }
-            }
+            is ImagePreview.Downloading -> DownloadingImage(entry.name, preview)
 
             is ImagePreview.Unavailable -> Text(
                 text = preview.message.text(),
@@ -252,11 +238,30 @@ private fun DownloadProgressBar(preview: ImagePreview.Downloading, modifier: Mod
     }
 }
 
+/** A thumbnail is a loading preview, not an interactive full-size image. */
+@Composable
+internal fun DownloadingImage(name: String, preview: ImagePreview.Downloading) {
+    val thumbnail = preview.thumbnail
+    if (thumbnail == null) {
+        DownloadProgress(preview)
+        return
+    }
+    Box(Modifier.fillMaxSize()) {
+        Image(
+            bitmap = thumbnail.asImageBitmap(),
+            contentDescription = name,
+            contentScale = ContentScale.Fit,
+            modifier = Modifier.fillMaxSize(),
+        )
+        DownloadProgressBar(preview, Modifier.align(Alignment.BottomCenter))
+    }
+}
+
 /** What a transfer shows when there is nothing to look at yet. */
 @Composable
 private fun DownloadProgress(preview: ImagePreview.Downloading) {
     Column(
-        modifier = Modifier.padding(Spacing.lg),
+        modifier = Modifier.verticalScroll(rememberScrollState()).padding(Spacing.md),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(Spacing.sm),
     ) {
@@ -399,7 +404,7 @@ fun ImagePreviewViewer(viewModel: FilesViewModel) {
                                         rotationZ = transform.turns * 90f))
                             }
                         }
-                        is ImagePreview.Downloading -> DownloadProgress(preview)
+                        is ImagePreview.Downloading -> DownloadingImage(entry.name, preview)
                         is ImagePreview.Unavailable -> ViewerFailure(preview, viewModel::reloadPreview)
                         ImagePreview.Hidden -> ActivityIndicator(stringResource(R.string.common_loading))
                     }
