@@ -98,6 +98,8 @@
     <string name="server_center_invalid_password">请输入这台主机的 SSH 密码。</string>
     <string name="server_center_manage_host">管理</string>
     <string name="server_center_manage_host_named">管理 %1$s</string>
+    <string name="server_center_search_hosts">搜索主机</string>
+    <string name="server_center_no_matching_hosts">没有匹配的主机</string>
     <string name="server_center_managed_hosts">已管理主机</string>
     <string name="server_center_managed_hosts_hint">点一台主机即可连接；已保存密码的主机会先解封。</string>
     <string name="server_center_no_lock_screen">未找到可用的指纹或锁屏，本机无法保存 SSH 密码。</string>

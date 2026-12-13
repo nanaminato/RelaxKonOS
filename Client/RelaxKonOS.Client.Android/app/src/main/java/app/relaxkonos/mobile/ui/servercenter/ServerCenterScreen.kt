@@ -20,6 +20,9 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -149,12 +152,15 @@ internal fun ServerCenterContent(
     onClose: () -> Unit,
 ) {
     val managing = state.formMode == ServerCenterFormMode.Manage
+    val search = remember(state.hosts.size >= 5) { HostSearch() }
+    val hostField = remember { FocusRequester() }
     val listScroll = rememberScrollState()
     val scroll = if (managing) rememberScrollState() else listScroll
     val back = if (managing && !state.isVerifying && !state.quickManaging) onLeaveManage else onClose
     androidx.activity.compose.BackHandler(onBack = back)
     Column(
-        Modifier.fillMaxSize().safeDrawingPadding().imePadding().verticalScroll(scroll).padding(Spacing.lg),
+        Modifier.fillMaxSize().safeDrawingPadding().imePadding()
+            .then(search.shortcuts(!managing && !state.isVerifying && state.hosts.size >= 5)).verticalScroll(scroll).padding(Spacing.lg),
         verticalArrangement = Arrangement.spacedBy(Spacing.lg),
     ) {
         ScreenHeader(
@@ -171,13 +177,26 @@ internal fun ServerCenterContent(
                 reminders = appContainer().notices,
             )
         }
-        if (!managing) ManagedHosts(state, onOpenHost = onOpenHost, onManageHost = onManageHost)
+        if (!managing) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                SectionLabel(stringResource(R.string.server_center_managed_hosts), Modifier.weight(1f))
+                if (state.hosts.isNotEmpty()) {
+                    TextButton(onClick = { hostField.requestFocus() }, enabled = !state.isVerifying && !state.quickManaging) {
+                        Text(stringResource(R.string.server_center_add_host))
+                    }
+                }
+            }
+            val matches = search.results(state.hosts, !state.isVerifying)
+            if (matches.isNotEmpty() || state.hosts.isEmpty()) {
+                ManagedHosts(state, matches, onOpenHost, onManageHost)
+            }
+        }
         if (state.quickManaging) {
             // 「静默复核」期间表单让位：此刻没有需要用户填的东西，只有一件正在发生的事。
             WaitingSpinner()
         } else {
             HostForm(
-                state = state,
+                state = state, hostField = hostField,
                 onHostChanged = onHostChanged,
                 onPortChanged = onPortChanged,
                 onUserChanged = onUserChanged,
@@ -197,16 +216,16 @@ internal fun ServerCenterContent(
 @Composable
 private fun ManagedHosts(
     state: ServerCenterUiState,
+    hosts: List<ServerHostTarget>,
     onOpenHost: (String) -> Unit,
     onManageHost: (String) -> Unit,
 ) {
-    SectionLabel(stringResource(R.string.server_center_managed_hosts))
     SectionGroup {
         if (state.hosts.isEmpty()) {
             Text(stringResource(R.string.server_center_empty), color = MaterialTheme.colorScheme.onSurfaceVariant)
             return@SectionGroup
         }
-        state.hosts.forEach { host ->
+        hosts.forEach { host ->
             val credential = state.credentialStates[host.hostId] ?: SavedCredentialState.Absent
             ListRow(
                 title = host.displayName,
@@ -231,6 +250,7 @@ private fun ManagedHosts(
 @Composable
 private fun HostForm(
     state: ServerCenterUiState,
+    hostField: FocusRequester,
     onHostChanged: (String) -> Unit,
     onPortChanged: (String) -> Unit,
     onUserChanged: (String) -> Unit,
@@ -264,7 +284,7 @@ private fun HostForm(
             OutlinedTextField(
                 value = state.host,
                 onValueChange = onHostChanged,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().focusRequester(hostField),
                 label = { Text(stringResource(R.string.server_center_ssh_host)) },
                 isError = state.inputError,
                 singleLine = true,

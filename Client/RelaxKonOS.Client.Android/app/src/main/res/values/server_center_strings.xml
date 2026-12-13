@@ -98,6 +98,8 @@
     <string name="server_center_invalid_password">Enter the SSH password for this host.</string>
     <string name="server_center_manage_host">Manage</string>
     <string name="server_center_manage_host_named">Manage %1$s</string>
+    <string name="server_center_search_hosts">Search hosts</string>
+    <string name="server_center_no_matching_hosts">No matching hosts</string>
     <string name="server_center_managed_hosts">Managed hosts</string>
     <string name="server_center_managed_hosts_hint">Tap a host to connect. A host with a saved password unlocks it first.</string>
     <string name="server_center_no_lock_screen">No usable fingerprint or screen lock was found, so this device cannot save an SSH password.</string>

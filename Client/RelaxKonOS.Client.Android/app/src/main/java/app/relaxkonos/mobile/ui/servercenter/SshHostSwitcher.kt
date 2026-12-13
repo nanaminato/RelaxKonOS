@@ -77,6 +77,7 @@ internal fun SshHostSwitcherContent(currentHostId: String, state: ServerCenterUi
     canSwitch: Boolean, onSwitch: (String) -> Unit, onDismiss: () -> Unit,
     onConfirmHostKey: () -> Unit, onDismissHostKey: () -> Unit,
     feedback: @Composable () -> Unit = {}) {
+    val search = remember(state.hosts.size >= 5) { HostSearch() }
     if (planSshHostKeyReview(state.verification) != null) {
         SshHostKeyReviewDialog(state.verification, state.isVerifying,
             onConfirmHostKey, onDismissHostKey, canConfirm = canSwitch)
@@ -90,7 +91,7 @@ internal fun SshHostSwitcherContent(currentHostId: String, state: ServerCenterUi
         properties = DialogProperties(dismissOnBackPress = !switching, dismissOnClickOutside = !switching),
         title = { Text(stringResource(R.string.server_center_switch_host_title)) },
         text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+            Column(search.shortcuts(!switching && state.hosts.size >= 5).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                 Text(
                     stringResource(R.string.server_center_switch_host_hint),
                     style = MaterialTheme.typography.bodySmall,
@@ -113,8 +114,9 @@ internal fun SshHostSwitcherContent(currentHostId: String, state: ServerCenterUi
                         )
                     }
                 }
+                val matches = search.results(state.hosts, !switching)
                 Column {
-                    state.hosts.forEach { host ->
+                    matches.forEach { host ->
                         val credential = state.credentialStates[host.hostId] ?: SavedCredentialState.Absent
                         val selectable = host.hostId != currentHostId && canSwitch && !switching
                         ListRow(

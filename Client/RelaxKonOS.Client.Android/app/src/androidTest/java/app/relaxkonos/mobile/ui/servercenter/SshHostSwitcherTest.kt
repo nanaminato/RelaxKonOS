@@ -70,6 +70,13 @@ class SshHostSwitcherTest {
                 onClose = { error("Back must return to hosts") },
             )
         } }
+        rule.onAllNodesWithText(text(R.string.server_center_add_host))[0].performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText(text(R.string.server_center_ssh_host)).assertIsFocused().assertIsDisplayed()
+        val search = rule.onNodeWithText(text(R.string.server_center_search_hosts))
+        search.performScrollTo().performTextInput("REVIEW-20　Host 22")
+        rule.onAllNodesWithText(text(R.string.server_center_manage_host)).assertCountEquals(1)
+        rule.onNodeWithContentDescription(text(R.string.catalog_clear_search)).performClick()
         val manage = rule.onAllNodesWithText(text(R.string.server_center_manage_host))[19]
         manage.performScrollTo().assertIsDisplayed().performClick()
         rule.onNodeWithText("review@review-20.invalid:22").assertIsDisplayed()
@@ -133,6 +140,12 @@ class SshHostSwitcherTest {
                 SshHostSwitcherContent("host-1", ServerCenterUiState(hosts), true, { selected = it }, { closed = true }, {}, {})
             } }
         }
+        val search = rule.onNodeWithText(text(R.string.server_center_search_hosts))
+        search.performScrollTo().performTextInput("not-a-host")
+        rule.onNodeWithText(text(R.string.server_center_no_matching_hosts)).performScrollTo().assertIsDisplayed()
+        search.performTextReplacement("REVIEW-25.invalid:22　long")
+        rule.onNodeWithText(hosts.first().displayName).assertDoesNotExist()
+        rule.runOnIdle { assertNull(selected) }
         rule.onNodeWithText(hosts.last().displayName).performScrollTo().performClick()
         rule.runOnIdle { assertEquals("host-25", selected); assertFalse(closed) }
         rule.onNodeWithText(text(R.string.common_cancel)).assertIsDisplayed().performClick()

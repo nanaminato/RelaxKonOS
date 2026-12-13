@@ -98,6 +98,8 @@
     <string name="server_center_invalid_password">このホストの SSH パスワードを入力してください。</string>
     <string name="server_center_manage_host">管理</string>
     <string name="server_center_manage_host_named">%1$s を管理</string>
+    <string name="server_center_search_hosts">ホストを検索</string>
+    <string name="server_center_no_matching_hosts">一致するホストがありません</string>
     <string name="server_center_managed_hosts">管理済みホスト</string>
     <string name="server_center_managed_hosts_hint">ホストをタップすると接続します。保存済みパスワードがあるホストは先に解錠します。</string>
     <string name="server_center_no_lock_screen">利用できる指紋または画面ロックが見つからないため、この端末では SSH パスワードを保存できません。</string>
