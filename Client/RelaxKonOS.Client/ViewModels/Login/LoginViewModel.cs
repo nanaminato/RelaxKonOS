@@ -280,8 +280,14 @@ public partial class LoginViewModel : ObservableObject
     public string HostKeyDialogTitle => HostKeyReplacesPinnedKey
         ? T("login.ssh_host_key_changed_title", "SSH host key changed")
         : T("login.ssh_host_key_title", "Verify SSH host key");
-    public string PinnedFingerprintLabel => T("login.ssh_pinned_fingerprint", "Fingerprint saved on this device");
-    public string ObservedFingerprintLabel => T("login.ssh_observed_fingerprint", "Fingerprint this handshake presented");
+    public string PinnedFingerprintLabel => _localization.SavedFingerprint();
+    public string ObservedFingerprintLabel => _localization.CurrentFingerprint();
+
+    internal string DescribeHostKey(ServerCenterHostKeyObservation observed)
+    {
+        var address = observed.Host.Contains(':') ? $"[{observed.Host}]" : observed.Host;
+        return $"{address}:{observed.Port} · {observed.Algorithm}\n{_localization.HostKeyGuidance(HostKeyReplacesPinnedKey)}";
+    }
     public string CancelText => T("common.cancel", "Cancel");
 
     [NotifyPropertyChangedFor(nameof(HasFeedback))]
@@ -831,12 +837,7 @@ public partial class LoginViewModel : ObservableObject
                     T("login.ssh_pinned_fingerprint_confirmed_at", "Confirmed {0}"),
                     recorded.ConfirmedAtUtc.LocalDateTime.ToString("g"))
                 : string.Empty;
-            var guidance = HostKeyReplacesPinnedKey
-                ? T("login.ssh_host_key_changed", "The SSH host key changed. Confirm the new fingerprint with the host administrator before trusting it.")
-                : T("login.ssh_host_key_unknown", "New SSH host key. Verify this fingerprint with the host administrator before trusting it.");
-            var observed = rejected.Observation;
-            var address = observed.Host.Contains(':') ? $"[{observed.Host}]" : observed.Host;
-            HostKeyMessage = $"{address}:{observed.Port} · {observed.Algorithm}\n{guidance}";
+            HostKeyMessage = DescribeHostKey(rejected.Observation);
             NeedsHostKeyConfirmation = review is not null;
             StatusMessage = string.Empty;
         }

@@ -81,7 +81,7 @@ public partial class LoginView : UserControl
             {
                 if (TopLevel.GetTopLevel(this) is not Window owner) return false;
                 return await new SshHostKeyDialog(viewModel.HostKeyDialogTitle,
-                    $"{rejected.Observation.Host}:{rejected.Observation.Port}\n{viewModel.TunnelVerifyHint}",
+                    viewModel.DescribeHostKey(rejected.Observation),
                     viewModel.ObservedFingerprintLabel, rejected.Observation.GroupedFingerprint,
                     viewModel.PinnedFingerprintLabel, previous ?? "",
                     "", viewModel.ConfirmHostKeyText, viewModel.CancelText).ShowDialog<bool>(owner);

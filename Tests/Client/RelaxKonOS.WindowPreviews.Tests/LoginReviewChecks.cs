@@ -90,6 +90,16 @@ internal static class LoginReviewChecks
             foreach (var language in new[] { "zh-CN", "en-US", "ja-JP" })
             {
                 localization.SetLanguage(language);
+                var key = new ServerCenterHostKeyObservation("2001:db8::5", 2200, "ssh-ed25519", [1, 2, 3]);
+                var endpoint = "[2001:db8::5]:2200 · ssh-ed25519\n";
+                var trust = vm.ConfirmHostKeyText;
+                Check(vm.DescribeHostKey(key) == endpoint + localization.Get("server_center.host_key_review", ""),
+                    language + " SSH review identifies the IPv6 endpoint and algorithm before trust.");
+                vm.HostKeyReplacesPinnedKey = true;
+                Check(vm.DescribeHostKey(key) == endpoint + localization.Get("server_center.host_key_replace_message", "") &&
+                    vm.ConfirmHostKeyText != trust && vm.PinnedFingerprintLabel != vm.ObservedFingerprintLabel,
+                    language + " SSH replacement explains the effect and distinguishes both fingerprints.");
+                vm.HostKeyReplacesPinnedKey = false;
                 foreach (var width in new[] { 320, 680 })
                 foreach (var ssh in new[] { false, true })
                 {

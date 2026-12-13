@@ -1099,7 +1099,7 @@ Windows 本机 `--task-manager-package-http` 使用临时回环服务和普通�
 |---|---|---|---|
 | UI-151 [LoginView](../../Client/RelaxKonOS.Client/Views/Login/LoginView.axaml) | 窄窗上下排列、三语凭据编辑、取消并重试、长错误独立滚动 | 窄窗口、状态与目标一致性 | 320/680 两种登录方式三语渲染共 12 组，已保存与无密码记录切换、折叠遮罩、隧道回归通过，真实服务联测待验 |
 | UI-152 [LoginWindow](../../Client/RelaxKonOS.Client/Views/Login/LoginWindow.axaml) | 最小窗口边界、Esc 和按钮取消连接，关闭窗口与桌面交接区分 | 窄窗口、状态与目标一致性 | 实际 LoginWindow 受控请求取消重试、关闭与交接测试通过，系统原生启动待验 |
-| UI-153 [SshHostKeyDialog](../../Client/RelaxKonOS.Client/Views/Login/SshHostKeyDialog.axaml) | SSH 目标与算法、SSH/TLS 指纹对照，旧确认隔离，默认取消 | 窄窗口、状态与目标一致性 | 320 宽长指纹、Esc、窗口关闭、回车、空指纹与登录回归通过，未连接真实主机 |
+| UI-153 [SshHostKeyDialog](../../Client/RelaxKonOS.Client/Views/Login/SshHostKeyDialog.axaml) | 直接 SSH 与隧道登录共用目标、端口和算法格式，IPv6 地址带方括号。与服务器中心共用首次核对和替换说明。SSH/TLS 指纹对照，旧确认隔离，默认取消 | 窄窗口、状态与目标一致性 | 320 宽长指纹、Esc、窗口关闭、回车、空指纹与登录回归通过，未连接真实主机 |
 
 ### 宿主与服务
 

@@ -292,11 +292,9 @@ public partial class ServerCenterViewModel : ObservableObject, IServerCenterWork
     public string HostKeyReviewTitle => HostKeyReplacesPinnedKey
         ? T("server_center.host_key_replace_title", "SSH host key changed")
         : T("server_center.host_key_review_title", "Confirm SSH host key");
-    public string HostKeyReviewText => HostKeyReplacesPinnedKey
-        ? T("server_center.host_key_replace_message", "This address may now point to another host. Verify the new fingerprint with the administrator. Confirming replaces the fingerprint saved on this device.")
-        : T("server_center.host_key_review", "Verify the fingerprint with the administrator before trusting this host.");
-    public string PinnedFingerprintLabel => T("server_center.pinned_fingerprint", "Saved fingerprint");
-    public string ObservedFingerprintLabel => T("server_center.observed_fingerprint", "Current fingerprint");
+    public string HostKeyReviewText => _localization.HostKeyGuidance(HostKeyReplacesPinnedKey);
+    public string PinnedFingerprintLabel => _localization.SavedFingerprint();
+    public string ObservedFingerprintLabel => _localization.CurrentFingerprint();
     public string PlatformLabel => T("server_center.host_platform", "Host platform");
     public string ProbeText => T("server_center.probe", "Run host preflight");
     public string ProbeHelpText => T("server_center.probe_help", "Preflight uploads the fixed deployment launcher, reads OS, architecture, permissions and current installation status, then saves a timestamped SSH verification.");

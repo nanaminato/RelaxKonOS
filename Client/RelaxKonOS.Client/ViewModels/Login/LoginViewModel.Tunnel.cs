@@ -52,7 +52,6 @@ public partial class LoginViewModel
     public string RememberSshText => T("login.tunnel.remember", "Save SSH credentials securely");
     public string TunnelHintText => T("login.tunnel.hint", "Enter the server address as seen from the SSH host, e.g. http://127.0.0.1:5000.");
     public string TestTunnelText => T("login.tunnel.test", "Test connection");
-    public string TunnelVerifyHint => T("login.tunnel.verify_hint", "Verify this fingerprint with the host administrator. A previous fingerprint means the host key has changed.");
     private string TunnelError(Exception error) => error switch
     {
         LoginTunnelException => error.Message,
