@@ -31,7 +31,7 @@ internal static class PackageDiscoveryChecks
         Directory.CreateDirectory(Path.Combine(version, "lib"));
         var pointer = Path.Combine(root, id, "current.json");
         await drive.WriteJsonAtomicallyAsync(pointer, new ExternalCurrentVersion(1, id, "v1"));
-        var manifest = new DeveloperPackageManifest(id, "Discovery", "1.0.0", "lib/test.dll", "Fixture.App", PermissionModelVersion: 2);
+        var manifest = new DeveloperPackageManifest(id, "Discovery", "1.0.0", "lib/test.dll", typeof(RelaxKonOS.App.SshFiles.SshFilesApp).FullName!, PermissionModelVersion: 2);
         await drive.WriteJsonAtomicallyAsync(Path.Combine(version, "manifest.json"), manifest);
         var descriptor = new ApplicationDescriptor(ApplicationDescriptorValidator.CurrentSchemaVersion, id,
             ApplicationDescriptorKind.Package, manifest.DisplayName, manifest.Version,
@@ -42,6 +42,8 @@ internal static class PackageDiscoveryChecks
         Check(missing.Summary.Outcome == ObservationOutcome.Partial && missing.Candidates.Count == 0, "Missing entry accepted.");
         // Non-executable fixture: discovery must never attempt to load or start it.
         await File.WriteAllTextAsync(Path.Combine(version, "lib", "test.dll"), "metadata fixture");
+        Check((await scanner.ScanAsync(default)).Candidates.Count == 0, "Invalid executable entry accepted.");
+        File.Copy(typeof(RelaxKonOS.App.SshFiles.SshFilesApp).Assembly.Location, Path.Combine(version, "lib", "test.dll"), true);
         var staging = Directory.CreateDirectory(Path.Combine(root, ".staging", "pending"));
         await File.WriteAllTextAsync(Path.Combine(staging.FullName, "part"), "do not clean");
         var cache = drive.ResolveRootChild("System/external-catalog.json");
@@ -64,6 +66,48 @@ internal static class PackageDiscoveryChecks
             !apps.IsRegistered(new AppId(id)) && permissions.Clears == 0, "Observation changed disk, registrations or grants.");
         await drive.WriteJsonAtomicallyAsync(descriptorPath, descriptor with { Version = "2.0.0" });
         Check((await scanner.ScanAsync(default)).Candidates.Count == 0, "Different descriptor version accepted.");
+        var partialCommit = await manager.RefreshInstalledAsync();
+        Check(!partialCommit.Complete && !partialCommit.CacheSaved && File.ReadAllText(cache) == "{damaged",
+            "Partial result overwrote the prior index.");
+        await drive.WriteJsonAtomicallyAsync(descriptorPath, descriptor);
+        Directory.Move(broken.FullName, Path.Combine(parent, "unreadable-fixture"));
+        var complete = await manager.RefreshInstalledAsync();
+        var registration = apps.Get(new AppId(id));
+        Check(complete.Complete && complete.CacheSaved && registration is not null && manager.InstalledRecords.Count == 1,
+            "Complete observation did not rebuild a damaged index.");
+        var rebuilt = File.ReadAllBytes(cache);
+        File.Delete(cache);
+        Check((await manager.RefreshInstalledAsync()).CacheSaved && ReferenceEquals(registration, apps.Get(new AppId(id)))
+            && File.ReadAllBytes(cache).SequenceEqual(rebuilt), "Repeated discovery replaced the registration or changed the index.");
+        var assemblyPath = Path.Combine(version, "lib", "test.dll");
+        var originalEntry = File.ReadAllBytes(assemblyPath);
+        await File.WriteAllBytesAsync(assemblyPath, [.. originalEntry, 0]);
+        var drift = await manager.RefreshInstalledAsync();
+        Check(!drift.Complete && !drift.CacheSaved && manager.FindInstalled(id) is null &&
+            File.ReadAllBytes(cache).SequenceEqual(rebuilt), "Changed entry replayed an existing registration.");
+        await File.WriteAllBytesAsync(assemblyPath, originalEntry);
+        Check((await manager.RefreshInstalledAsync()).Complete, "Unchanged package identity could not be observed again.");
+        File.Move(pointer, pointer + ".held");
+        await manager.LoadInstalledAsync();
+        Check(File.Exists(pointer + ".held") && File.ReadAllBytes(cache).SequenceEqual(rebuilt) &&
+            File.Exists(Path.Combine(staging.FullName, "part")), "Missing pointer triggered cleanup or overwrote the index.");
+        File.Move(pointer + ".held", pointer);
+        Directory.Move(root, root + ".offline");
+        var reopened = new DeveloperPackageManager(new ApplicationManager(windows, services), null!, windows,
+            permissions, new RoappCatalogChecks.Diagnostics(), drive);
+        await reopened.LoadInstalledAsync();
+        Check(!Directory.Exists(root) && reopened.InstalledRecords.Count == 0 && File.ReadAllBytes(cache).SequenceEqual(rebuilt),
+            "Startup recreated a missing root or treated an old index as registration authority.");
+        var offline = await manager.RefreshInstalledAsync();
+        Check(!offline.Published && offline.Observation.Outcome == ObservationOutcome.Unavailable &&
+            File.ReadAllBytes(cache).SequenceEqual(rebuilt), "Unavailable root published an empty cache.");
+        Directory.Move(root + ".offline", root);
+        File.Delete(cache);
+        Directory.CreateDirectory(cache);
+        var volatileOnly = await manager.RefreshInstalledAsync();
+        Check(volatileOnly.Complete && !volatileOnly.CacheSaved && manager.InstalledRecords.Count == 1 &&
+            permissions.Clears == 0, "Cache failure destroyed the in-memory registration or grants.");
+        Console.WriteLine("PASS: Package catalog rebuild, stable registration, partial and unavailable roots, read-only index.");
         Console.WriteLine("PASS: Fixed-root package discovery, empty/unavailable/partial states, cancellation and read-only snapshots.");
     }
 

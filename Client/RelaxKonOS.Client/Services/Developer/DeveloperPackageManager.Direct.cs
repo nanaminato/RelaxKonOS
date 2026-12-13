@@ -107,13 +107,13 @@ public sealed partial class DeveloperPackageManager
         try
         {
             if (!_catalog.TryGetValue(appId, out var current)) return new DeveloperOperationResult("app_not_found", appId);
-            if (IsDesktopShellPackage(current.Path)) return new DeveloperOperationResult("unsupported_package_type", appId);
+            if (current.IsDesktopShell) return new DeveloperOperationResult("unsupported_package_type", appId);
             if (!rollback) return await PromoteAsync(current, launch, writePointer: false, cancellationToken);
 
             var pointer = await ReadPointerAsync(appId, cancellationToken);
             if (pointer.PreviousVersionId is not { } previous) return new DeveloperOperationResult("rollback_unavailable", appId);
             var record = await ReadVersionAsync(appId, previous, cancellationToken);
-            if (IsDesktopShellPackage(record.Path)) return new DeveloperOperationResult("unsupported_package_type", appId);
+            if (record.IsDesktopShell) return new DeveloperOperationResult("unsupported_package_type", appId);
             return await PromoteAsync(record, launch, writePointer: true, cancellationToken, restoreDependency: true);
         }
         finally { _mutations.Release(); }
@@ -281,7 +281,12 @@ public sealed partial class DeveloperPackageManager
 
     private void NotifyPackagesChanged()
     {
-        SaveCatalog(_catalogPath, _catalog);
+        if (_catalogComplete) SaveCatalog(_catalogPath, _catalog);
+        PublishPackagesChanged();
+    }
+
+    private void PublishPackagesChanged()
+    {
         void Notify()
         {
             if (PackagesChanged is not { } handlers) return;
@@ -336,7 +341,7 @@ public sealed partial class DeveloperPackageManager
         manifest.SupportedFileExtensions ?? [], manifest.LocalizedMetadata, manifest.ClientPlatforms ?? [], manifest.ServerRequirements,
         manifest.SupportedFileNames ?? [], manifest.SupportsExtensionlessFiles, ParseInstancePolicy(manifest.InstancePolicy),
         manifest.SupportedUriSchemes ?? [], manifest.PermissionModelVersion, origin, manifest.SupportsTextFiles,
-        manifest.Dependencies);
+        manifest.Dependencies, manifest.PackageType == "desktopShell");
 
     private static DeveloperAppInfo ToInfo(DeveloperAppRecord record) => new(record.Id, record.DisplayName, record.Version, record.Path);
     private static string VersionId(DeveloperAppRecord record) => Path.GetFileName(record.Path);

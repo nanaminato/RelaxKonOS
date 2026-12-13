@@ -1,3 +1,5 @@
+using System.Reflection.Metadata;
+using System.Reflection.PortableExecutable;
 using System.Security.Cryptography;
 using System.Text.Json;
 using RelaxKonOS.Client.Services.VirtualSystemDrive;
@@ -79,7 +81,7 @@ public sealed partial class DeveloperPackageManager
         }
 
         private static bool IsReadError(Exception error) => error is IOException or UnauthorizedAccessException
-            or InvalidOperationException or InvalidDataException or ArgumentException or JsonException or NotSupportedException;
+            or BadImageFormatException or InvalidOperationException or InvalidDataException or ArgumentException or JsonException or NotSupportedException;
     }
 
     private async Task<PackageCandidate> ReadCandidateAsync(string id, CancellationToken ct)
@@ -88,13 +90,18 @@ public sealed partial class DeveloperPackageManager
         var current = await ReadPointerAsync(id, ct);
         var record = await ReadVersionAsync(id, current.VersionId, ct);
         var entryPath = _drive.ResolveUnder(record.Path, record.EntryAssembly);
-        var entryHash = await FingerprintAsync(entryPath, null, ct);
+        await using var assembly = File.OpenRead(entryPath);
+        using var pe = new PEReader(assembly, PEStreamOptions.LeaveOpen);
+        if (!pe.HasMetadata || !pe.GetMetadataReader().IsAssembly)
+            throw new VirtualSystemDriveException(VirtualSystemDriveProblemCode.PackageLayoutInvalid);
+        assembly.Position = 0;
+        var entryHash = Convert.ToHexString(await SHA256.HashDataAsync(assembly, ct));
         if (pointerHash != await FingerprintAsync(CurrentPath(id), VirtualDrive.MaximumJsonBytes, ct))
             throw new VirtualSystemDriveException("vsd.package.pointer.changed");
         return new(record, pointerHash, entryHash);
     }
 
-    private static async Task<string> FingerprintAsync(string path, long? limit, CancellationToken ct)
+    private static async Task<string> FingerprintAsync(string path, long limit, CancellationToken ct)
     {
         await using var input = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read,
             81920, FileOptions.Asynchronous | FileOptions.SequentialScan);
