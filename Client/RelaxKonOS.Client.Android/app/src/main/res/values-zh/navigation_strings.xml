@@ -69,6 +69,7 @@
     <string name="manage_processes_kill_title">结束进程</string>
     <string name="manage_processes_kill_unknown">无法确认结束结果，请刷新进程列表核实；操作不会自动重发。</string>
     <string name="manage_processes_next">下一页</string>
+    <string name="manage_processes_page_failed">第 %1$d 页加载失败。</string>
     <string name="manage_processes_page">第 %1$d 页 · 共 %2$d 条</string>
     <string name="manage_processes_pid">pid %1$d</string>
     <string name="manage_processes_previous">上一页</string>

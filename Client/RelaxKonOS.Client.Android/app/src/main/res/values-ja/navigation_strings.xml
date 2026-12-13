@@ -69,6 +69,7 @@
     <string name="manage_processes_kill_title">プロセスを終了</string>
     <string name="manage_processes_kill_unknown">終了を確認できません。一覧を更新して確認してください。操作は自動で再送されません。</string>
     <string name="manage_processes_next">次へ</string>
+    <string name="manage_processes_page_failed">%1$d ページを読み込めませんでした。</string>
     <string name="manage_processes_page">%1$d ページ · 全 %2$d 件</string>
     <string name="manage_processes_pid">pid %1$d</string>
     <string name="manage_processes_previous">前へ</string>

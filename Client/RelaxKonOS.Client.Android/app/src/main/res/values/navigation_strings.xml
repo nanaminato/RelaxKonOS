@@ -69,6 +69,7 @@
     <string name="manage_processes_kill_title">End process</string>
     <string name="manage_processes_kill_unknown">Termination could not be verified. Refresh the process list to check; the operation will not be replayed automatically.</string>
     <string name="manage_processes_next">Next</string>
+    <string name="manage_processes_page_failed">Could not load page %1$d.</string>
     <string name="manage_processes_page">Page %1$d · %2$d in total</string>
     <string name="manage_processes_pid">pid %1$d</string>
     <string name="manage_processes_previous">Previous</string>

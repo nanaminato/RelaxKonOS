@@ -179,7 +179,10 @@ internal fun ProcessesContent(
             },
         )
 
+        // The feedback dialog dismisses its message before invoking the retry callback.
+        val retryPage = viewModel.failedProcessPage ?: viewModel.processPage
         ProcessFeedback(viewModel.processMessage, viewModel.killMessage,
+            { viewModel.loadProcesses(retryPage) },
             { viewModel.loadProcesses() }, viewModel::dismissProcessMessage, viewModel::dismissKillMessage)
 
         if (!viewModel.processesAvailable) {
@@ -268,7 +271,9 @@ internal fun ProcessesContent(
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             val sampledAt = viewModel.processSampledAt
             if (viewModel.processItems.isNotEmpty() && viewModel.processReadIssue != null) {
-                Text(stringResource(R.string.manage_processes_stale),
+                val failedPage = viewModel.failedProcessPage
+                Text(if (failedPage != null) stringResource(R.string.manage_processes_page_failed, failedPage)
+                    else stringResource(R.string.manage_processes_stale),
                     color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier.weight(1f).padding(horizontal = Spacing.sm))
             } else if (sampledAt != null) {
@@ -372,9 +377,9 @@ internal fun ProcessTerminationConfirmation(viewModel: ManageViewModel) {
 }
 
 @Composable
-internal fun ProcessFeedback(readMessage: UiMessage?, killMessage: UiMessage?, onRead: () -> Unit,
+internal fun ProcessFeedback(readMessage: UiMessage?, killMessage: UiMessage?, onRetryRead: () -> Unit, onRead: () -> Unit,
     onDismissRead: () -> Unit, onDismissKill: () -> Unit) {
-    readMessage?.let { ActionFeedback(it, onRetry = onRead, onDismiss = onDismissRead) }
+    readMessage?.let { ActionFeedback(it, onRetry = onRetryRead, onDismiss = onDismissRead) }
     killMessage?.let { message ->
         if (message.resId == R.string.manage_processes_kill_unknown) {
             Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {

@@ -43,6 +43,8 @@ class ProcessFeedbackFlowTest {
     private val currentOperations get() = recent.entriesFor((session.state.value as SessionState.Active).sessionInstanceId).value
     private val process = RemoteProcess(42, "review-process", 0.0, 10, null, 1, "2026-10-01T00:00:00Z")
     private var listedProcesses = listOf(process)
+    private var total: Int? = null
+    private val pages = mutableListOf<Int>()
     private var failFirstRead = true
     private var readError: Int? = null
     private var reads = 0
@@ -57,11 +59,12 @@ class ProcessFeedbackFlowTest {
                     AuthTokens("test-access", "test-refresh", null, null), workspaceId = "11111111-1111-1111-1111-111111111111"))
             override suspend fun queryProcesses(serverUrl: String, accessToken: String, page: Int, pageSize: Int,
                 filter: String?, sort: ProcessSort, descending: Boolean, elevated: Boolean): ApiResult<ProcessPage> {
+                pages.add(page)
                 queries.add(filter)
                 reads++
                 readError?.let { return ApiResult.Problem(it, "test", null) }
                 if (reads == 1 && failFirstRead) error("private process provider detail")
-                return ApiResult.Success(ProcessPage(listedProcesses, listedProcesses.size, process.startTime!!))
+                return ApiResult.Success(ProcessPage(listedProcesses, total ?: listedProcesses.size, process.startTime!!))
             }
             override suspend fun killProcess(serverUrl: String, accessToken: String, pid: Int, expectedStartTime: String, elevated: Boolean): ApiResult<ProcessKillResult> {
                 assertEquals(42, pid); kills++; error("private process provider detail")
@@ -241,6 +244,43 @@ class ProcessFeedbackFlowTest {
         rule.runOnIdle { assertEquals(0, exits); assertEquals(listOf(null, "worker", null), queries) }
         back.performClick()
         rule.runOnIdle { assertEquals(1, exits); assertEquals(0, kills) }
+    }
+
+    @Test fun retryReadsTheFailedPageAndAnEmptySnapshotDoesNotReload() {
+        failFirstRead = false
+        total = 51
+        show()
+        rule.runOnIdle { model.startProcessObserving() }
+        rule.waitUntil(5_000) { reads == 1 && !model.processesLoading }
+        readError = 503
+        rule.onNodeWithText(text(R.string.manage_processes_next)).performClick()
+        rule.waitUntil(5_000) { reads == 2 && !model.processesLoading }
+        val error = InstrumentationRegistry.getInstrumentation().targetContext.getString(R.string.manage_processes_page_failed, 2)
+        rule.onNodeWithText(error).assertIsDisplayed()
+        rule.runOnIdle {
+            assertEquals(1, model.processPage)
+            assertEquals(listOf(process), model.processItems)
+            readError = null
+            listedProcesses = listOf(process.copy(pid = 81))
+        }
+        rule.onNodeWithText(text(R.string.common_retry)).performClick()
+        rule.waitUntil(5_000) { reads == 3 && !model.processesLoading }
+        rule.onNodeWithText(error).assertDoesNotExist()
+        rule.runOnIdle {
+            assertEquals(listOf(1, 2, 2), pages)
+            assertEquals(2, model.processPage)
+            assertEquals(81, model.processItems.single().pid)
+            total = 0
+            listedProcesses = emptyList()
+            model.loadProcesses()
+        }
+        rule.waitUntil(5_000) { !model.processesLoading }
+        rule.runOnIdle {
+            assertEquals(1, model.processPage)
+            assertEquals(listOf(1, 2, 2, 2), pages)
+            assertEquals(0, kills)
+        }
+        rule.onNodeWithText(text(R.string.manage_processes_empty)).assertIsDisplayed()
     }
 
     @Test fun filteredEmptyResultNamesTheAppliedQueryAndClearsOnlyOnce() {

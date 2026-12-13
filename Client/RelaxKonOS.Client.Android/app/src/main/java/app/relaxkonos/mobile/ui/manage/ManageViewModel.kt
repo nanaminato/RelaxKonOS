@@ -73,6 +73,8 @@ class ManageViewModel(private val session: AuthSession, private val system: Syst
 
     var processPage by mutableStateOf(1)
         private set
+    var failedProcessPage by mutableStateOf<Int?>(null)
+        private set
 
     var processFilter by mutableStateOf("")
         private set
@@ -109,7 +111,7 @@ class ManageViewModel(private val session: AuthSession, private val system: Syst
             stopProcessObserving(); killJob?.cancel(); owner = active
             processAdministratorMode = false
             processSelected = null; appliedFilter = null; processSampledAt = null; processSort = ProcessSort.Cpu; processDescending = true; processItems = emptyList(); processTotalCount = 0; processPage = 1; processFilter = ""
-            processesLoading = false; processMessage = null; processReadIssue = null
+            processesLoading = false; dismissProcessMessage(); processReadIssue = null
             killTarget = null; killOwner = null; killMessage = null
         }
     } } }
@@ -119,6 +121,7 @@ class ManageViewModel(private val session: AuthSession, private val system: Syst
     }
 
     fun dismissProcessMessage() {
+        failedProcessPage = null
         processMessage = null
     }
 
@@ -141,6 +144,7 @@ class ManageViewModel(private val session: AuthSession, private val system: Syst
         processDescending = !processDescending; clearProcessQuery(); loadProcesses(1)
     }
     private fun clearProcessQuery() {
+        dismissProcessMessage()
         processReadIssue = null
         processSelected = null; processItems = emptyList(); processTotalCount = 0; processSampledAt = null; processPage = 1; cancelKill()
     }
@@ -148,6 +152,7 @@ class ManageViewModel(private val session: AuthSession, private val system: Syst
     fun toggleProcessMode() {
         val active = owner ?: return
         if (!current(active) || processesLoading || killJob?.isActive == true) return
+        dismissProcessMessage()
         if (processAdministratorMode) {
             processAdministratorMode = false; clearProcessQuery(); loadProcesses(1); return
         }
@@ -183,7 +188,7 @@ class ManageViewModel(private val session: AuthSession, private val system: Syst
         if (!current(active) || !processesAvailable || !processObserving || processesLoading) return
         val requestedPage = page.coerceAtLeast(1); val filter = appliedFilter
         val sort = processSort; val descending = processDescending; val generation = ++processGeneration
-        processesLoading = true; processMessage = null
+        processesLoading = true; dismissProcessMessage()
         processJob = viewModelScope.launch {
             var reload = false
             try {
@@ -193,9 +198,9 @@ class ManageViewModel(private val session: AuthSession, private val system: Syst
                     is ApiResult.Success -> {
                         processReadIssue = null
                         processPage = minOf(requestedPage, (result.value.totalCount - 1).coerceAtLeast(0) / PAGE_SIZE + 1)
-                        reload = processPage != requestedPage
+                        reload = processPage != requestedPage && result.value.totalCount > 0
                         processSampledAt = if (reload) null else result.value.sampledAt
-                        processItems = result.value.items
+                        processItems = if (reload) emptyList() else result.value.items
                         processSelected = refreshedProcessSelection(processSelected, processItems)
                         if (killTarget != null && refreshedProcessSelection(killTarget, processItems) == null) cancelKill()
                         processTotalCount = result.value.totalCount
@@ -215,6 +220,7 @@ class ManageViewModel(private val session: AuthSession, private val system: Syst
                             processItems.isEmpty() -> R.string.manage_processes_read_failed
                             else -> R.string.manage_processes_stale
                         }
+                        if (!denied && requestedPage != processPage) failedProcessPage = requestedPage
                         processMessage = result.failureMessage()
                     }
                 }
