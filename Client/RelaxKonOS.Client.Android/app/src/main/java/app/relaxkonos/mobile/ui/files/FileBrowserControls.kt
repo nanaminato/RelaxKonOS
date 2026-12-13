@@ -7,6 +7,9 @@ import app.relaxkonos.mobile.ui.common.ActionLabel
 import app.relaxkonos.mobile.ui.common.CheckboxOption
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -191,20 +194,51 @@ internal fun FileBatchConfirmation(
 @Composable
 internal fun FileBatchResultDialog(report: app.relaxkonos.mobile.data.FileBatchReport,
     onClose: () -> Unit, onRefresh: () -> Unit) {
-        AlertDialog(onDismissRequest = {}, title = { Text(stringResource(R.string.files_batch_result)) }, text = {
+    val (unknown, failed) = remember(report) { report.failures.partition { it.unknown } }
+    AlertDialog(
+        onDismissRequest = {},
+        title = { Text(stringResource(R.string.files_batch_result)) },
+        text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                Text(stringResource(R.string.files_batch_summary, report.completed.size, report.failures.size, report.skipped.size))
-                report.completed.forEach { Text(stringResource(R.string.files_batch_completed, it)) }
-                report.failures.forEach { failure ->
-                    Text(stringResource(if (failure.unknown) R.string.files_batch_unknown else R.string.files_batch_failed, failure.path))
-                    if (!failure.unknown) failure.result.failureMessage()?.let { Text(it.text()) }
+                if (unknown.isNotEmpty()) {
+                    ResultHeading(R.string.files_batch_unknown, unknown.size, error = true)
+                    unknown.forEach { SelectionContainer { Text(it.path) } }
+                    Text(stringResource(R.string.files_mutation_unknown), style = MaterialTheme.typography.bodySmall)
                 }
-                if (report.failures.isNotEmpty()) Text(stringResource(R.string.files_batch_partial_hint))
-                report.skipped.forEach { Text(stringResource(R.string.files_batch_skipped, it)) }
-                if (report.failures.any { it.unknown }) Text(stringResource(R.string.files_mutation_unknown))
+                if (failed.isNotEmpty()) {
+                    ResultHeading(R.string.files_batch_failed, failed.size, error = true)
+                    failed.forEach { failure ->
+                        Column {
+                            SelectionContainer { Text(failure.path) }
+                            failure.result.failureMessage()?.let {
+                                Text(it.text(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                            }
+                        }
+                    }
+                }
+                if (report.failures.isNotEmpty()) {
+                    Text(stringResource(R.string.files_batch_partial_hint), style = MaterialTheme.typography.bodySmall)
+                }
+                if (report.skipped.isNotEmpty()) {
+                    ResultHeading(R.string.files_batch_skipped, report.skipped.size)
+                    report.skipped.forEach { SelectionContainer { Text(it) } }
+                }
+                if (report.completed.isNotEmpty()) {
+                    ResultHeading(R.string.files_batch_completed, report.completed.size)
+                    report.completed.forEach { SelectionContainer { Text(it) } }
+                }
             }
-        }, confirmButton = { TextButton(onClick = onClose) { Text(stringResource(R.string.common_close)) } },
-            dismissButton = { TextButton(onClick = onRefresh) { ActionLabel(R.string.common_refresh) } })
+        },
+        confirmButton = { TextButton(onClick = onClose) { Text(stringResource(R.string.common_close)) } },
+        dismissButton = { TextButton(onClick = onRefresh) { ActionLabel(R.string.common_refresh) } },
+    )
+}
+
+@Composable
+private fun ResultHeading(label: Int, count: Int, error: Boolean = false) {
+    Text(stringResource(label, count), modifier = Modifier.semantics { heading() },
+        style = MaterialTheme.typography.titleSmall,
+        color = if (error) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
 }
 
 @Composable

@@ -22,6 +22,36 @@ class FileBatchResultTest {
     @get:Rule val rule = createComposeRule()
     private fun text(id: Int) = InstrumentationRegistry.getInstrumentation().targetContext.getString(id)
 
+    private fun heading(id: Int, count: Int) = rule.onNodeWithText(
+        InstrumentationRegistry.getInstrumentation().targetContext.getString(id, count))
+
+    @Test fun mixedReportPrioritizesUnknownAndKeepsFailureSeparateFromSkippedAndCompleted() {
+        val report = FileBatchReport(5, listOf("/done/a", "/done/b"), listOf(
+            FileBatchFailure("/failed", ApiResult.Problem(409, "conflict", "private trace"), false),
+            FileBatchFailure("/unknown", ApiResult.Transport("private details"), true),
+        ), listOf("/skipped"))
+        rule.setContent { MaterialTheme { FileBatchResultDialog(report, {}, {}) } }
+        fun top(path: String) = rule.onNodeWithText(path).fetchSemanticsNode().positionInRoot.y
+        org.junit.Assert.assertTrue(top("/unknown") < top("/failed") && top("/failed") < top("/skipped") &&
+            top("/skipped") < top("/done/a") && top("/done/a") < top("/done/b"))
+        heading(R.string.files_batch_unknown, 1).assertIsDisplayed()
+        heading(R.string.files_batch_failed, 1).assertExists()
+        heading(R.string.files_batch_skipped, 1).assertExists()
+        heading(R.string.files_batch_completed, 2).assertExists()
+        rule.onNodeWithText("private", substring = true).assertDoesNotExist()
+    }
+
+    @Test fun successfulReportOmitsWarningsAndEmptyGroups() {
+        val report = FileBatchReport(1, listOf("/complete"), emptyList(), emptyList())
+        rule.setContent { MaterialTheme { FileBatchResultDialog(report, {}, {}) } }
+        heading(R.string.files_batch_completed, 1).assertIsDisplayed()
+        rule.onNodeWithText("/complete").assertIsDisplayed()
+        rule.onNodeWithText(text(R.string.files_mutation_unknown)).assertDoesNotExist()
+        rule.onNodeWithText(text(R.string.files_batch_partial_hint)).assertDoesNotExist()
+        heading(R.string.files_batch_failed, 0).assertDoesNotExist()
+        heading(R.string.files_batch_skipped, 0).assertDoesNotExist()
+    }
+
     @Test fun largeFontLongReportKeepsUnknownWarningAndExplicitCloseAndRefreshAccessible() {
         val completed = (1..15).map { "/review/" + "long-directory/".repeat(12) + "completed-$it" }
         val failure = "/review/unknown"
@@ -40,6 +70,8 @@ class FileBatchResultTest {
         }
         rule.onNodeWithText(text(R.string.files_batch_result)).assertIsDisplayed()
         rule.onNodeWithText("private transport details", substring = true).assertDoesNotExist()
+        rule.onNodeWithText(failure).assertIsDisplayed()
+        rule.onNodeWithText(completed.last()).performScrollTo().assertIsDisplayed()
         rule.onNodeWithText(skipped, substring = true).performScrollTo().assertIsDisplayed()
         rule.onNodeWithText(text(R.string.files_mutation_unknown)).performScrollTo().assertIsDisplayed()
         Espresso.pressBackUnconditionally()
