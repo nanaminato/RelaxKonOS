@@ -287,16 +287,16 @@ public partial class ServerCenterViewModel : ObservableObject, IServerCenterWork
     // （判定见 SshHostKeyReviewRules）。密钥变更曾经只是一行红字、没有任何出口——而 DHCP 地址漂移、
     // 克隆虚拟机或重装系统都会让指纹变化，用户必须有办法核对并接受新指纹后再继续。
     public string ConfirmHostKeyText => HostKeyReplacesPinnedKey
-        ? T("server_center.host_key_replace_confirm", "Accept the new fingerprint")
-        : T("server_center.confirm_host_key", "I verified this fingerprint");
+        ? T("server_center.host_key_replace_confirm", "Replace saved fingerprint")
+        : T("server_center.confirm_host_key", "Trust this host");
     public string HostKeyReviewTitle => HostKeyReplacesPinnedKey
         ? T("server_center.host_key_replace_title", "SSH host key changed")
         : T("server_center.host_key_review_title", "Confirm SSH host key");
     public string HostKeyReviewText => HostKeyReplacesPinnedKey
-        ? T("server_center.host_key_replace_message", "The fingerprint this host presented no longer matches the one saved on this device. A host rebuilt with new keys and another machine taking over this address under DHCP look exactly the same here. Accepting replaces the saved fingerprint; it is never replaced silently.")
-        : T("server_center.host_key_review", "Verify this SSH host-key fingerprint with the host administrator before trusting it:");
-    public string PinnedFingerprintLabel => T("server_center.pinned_fingerprint", "Fingerprint saved on this device");
-    public string ObservedFingerprintLabel => T("server_center.observed_fingerprint", "Fingerprint this handshake presented");
+        ? T("server_center.host_key_replace_message", "This address may now point to another host. Verify the new fingerprint with the administrator. Confirming replaces the fingerprint saved on this device.")
+        : T("server_center.host_key_review", "Verify the fingerprint with the administrator before trusting this host.");
+    public string PinnedFingerprintLabel => T("server_center.pinned_fingerprint", "Saved fingerprint");
+    public string ObservedFingerprintLabel => T("server_center.observed_fingerprint", "Current fingerprint");
     public string PlatformLabel => T("server_center.host_platform", "Host platform");
     public string ProbeText => T("server_center.probe", "Run host preflight");
     public string ProbeHelpText => T("server_center.probe_help", "Preflight uploads the fixed deployment launcher, reads OS, architecture, permissions and current installation status, then saves a timestamped SSH verification.");

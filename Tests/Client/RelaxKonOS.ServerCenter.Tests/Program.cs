@@ -40,6 +40,11 @@ if (args.Contains("--ssh-cancellation-only"))
 AppBuilder.Configure<Application>().UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions()).SetupWithoutStarting();
 SynchronizationContext.SetSynchronizationContext(null);
 using var appearance = new RelaxKonOS.Client.Services.Theming.AppearanceService(Application.Current!, new RelaxKonOS.Client.Services.Theming.SystemStyleRegistry());
+if (args.Contains("--host-key-review-only"))
+{
+    await HostKeyReviewChecks.RunAsync();
+    return;
+}
 if (args.Contains("--rollback-only"))
 {
     await RollbackConfirmationChecks.RunAsync();

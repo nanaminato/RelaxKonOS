@@ -66,6 +66,8 @@ static class HostKeyReviewChecks
                 new LoginLocalizationService(new LocalLanguageStore()));
 
             await viewModel.LoadAsync();
+            var initialAction = viewModel.ConfirmHostKeyText;
+            var initialReview = viewModel.HostKeyReviewText;
             Check(viewModel.SelectedHost?.HostId == target.HostId, "主机记录已加载并被选中");
             viewModel.SelectedPlatform = viewModel.Platforms.Single(p => p.Platform == HostPlatformKind.Linux);
             System.Collections.Specialized.NotifyCollectionChangedEventHandler selectorRefresh = (_, _) => viewModel.SelectedHost = null;
@@ -125,6 +127,9 @@ static class HostKeyReviewChecks
 
             Check(viewModel.NeedsHostKeyConfirmation && viewModel.HostKeyReplacesPinnedKey,
                 "握手被拒后界面拿到一次「替换已固定密钥」的核对");
+            Check(viewModel.ConfirmHostKeyText != initialAction && viewModel.HostKeyReviewText != initialReview &&
+                  viewModel.PinnedFingerprintLabel != viewModel.ObservedFingerprintLabel,
+                "替换指纹与首次信任使用不同操作和说明，并区分已保存和当前指纹");
             Check(viewModel.PreviousHostKeyFingerprint == ServerHostTrustRules.GroupedFingerprint(previous.Fingerprint) &&
                   viewModel.HostKeyFingerprint == presented.GroupedFingerprint,
                 "核对卡片并排给出本机保存的指纹与本次握手提供的指纹");
