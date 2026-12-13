@@ -200,8 +200,17 @@ public sealed partial class ServerMonitorViewModel : ObservableObject
         return $"{time.LocalDateTime:HH:mm:ss} · {value}";
     }
 
+    public string ChartAction => SampleIndex < 0 ? Labels.LocatePeak : Labels.ShowPeaks;
+    public bool CanInspectCpu => SampleIndex >= 0 || CpuHistory.Any(value => value.HasValue);
+    public bool CanInspectMemory => SampleIndex >= 0 || MemoryHistory.Any(value => value.HasValue);
+    public bool CanInspectNetwork => SampleIndex >= 0 || NetworkHistory.Any(value => value.HasValue);
+
     private void NotifyChartLabels()
     {
+        OnPropertyChanged(nameof(ChartAction));
+        OnPropertyChanged(nameof(CanInspectCpu));
+        OnPropertyChanged(nameof(CanInspectMemory));
+        OnPropertyChanged(nameof(CanInspectNetwork));
         OnPropertyChanged(nameof(CpuChartText));
         OnPropertyChanged(nameof(MemoryChartText));
         OnPropertyChanged(nameof(NetworkChartText));

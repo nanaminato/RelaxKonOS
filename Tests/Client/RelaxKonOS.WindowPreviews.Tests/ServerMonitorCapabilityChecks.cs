@@ -110,6 +110,20 @@ internal static class ServerMonitorCapabilityChecks
             Inspect(Key.Home, PhysicalKey.Home);
             Check(historyCharts.All(chart => chart.SampleIndex == 0) && model.NetworkChartText.EndsWith("4 MB/s")
                 && model.CpuChartText.Contains("10"), "Inspecting one sample synchronizes all three charts.");
+            var cpuReading = view.FindControl<Button>("CpuReading")!;
+            void ClickReading()
+            {
+                window.UpdateLayout();
+                var at = cpuReading.TranslatePoint(new Point(cpuReading.Bounds.Width / 2, cpuReading.Bounds.Height / 2), window)!.Value;
+                window.MouseDown(at, MouseButton.Left);
+                window.MouseUp(at, MouseButton.Left);
+                Dispatcher.UIThread.RunJobs();
+            }
+            ClickReading();
+            Check(model.SampleIndex == -1 && historyCharts[0].IsFocused, "Clicking a reading restores peaks and focuses the chart.");
+            ClickReading();
+            Check(historyCharts.All(chart => chart.SampleIndex == 0) && historyCharts[0].IsFocused,
+                "Clicking a peak synchronizes all charts and keeps arrow navigation available.");
             var firstReading = model.CpuChartText;
             void CheckChartVisible(HistoryChart target)
             {
@@ -251,6 +265,7 @@ internal static class ServerMonitorCapabilityChecks
             Check(model.SampleIndex == limit - 1, "Repeated peaks select the latest timestamp.");
             model.ClearHistoryCommand.Execute(null);
             Inspect(Key.Enter, PhysicalKey.Enter);
+            Check(!cpuReading.IsEffectivelyEnabled, "Empty chart readings cannot invoke peak inspection.");
             Check(model.SampleIndex == -1 && model.CpuChartText == model.Labels.NoSamples, "Clear discards the inspected sample.");
             Read(new(AppCapabilityResult.Succeeded, sample));
             Check(model.CpuHistory.Single() == 35

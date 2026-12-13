@@ -63,13 +63,31 @@
             </Grid>
 
             <Grid x:Name="ChartsGrid" ColumnDefinitions="*,*" ColumnSpacing="12" RowDefinitions="Auto,Auto" RowSpacing="12">
-              <Border Classes="card"><StackPanel Spacing="8"><TextBlock Text="{Binding Labels.CpuUsage}" FontWeight="SemiBold" /><TextBlock Classes="muted" TextWrapping="Wrap" Text="{Binding CpuChartText}" /><charts:HistoryChart Values="{Binding CpuHistory}"
+              <Border Classes="card"><StackPanel Spacing="8"><TextBlock Text="{Binding Labels.CpuUsage}" FontWeight="SemiBold" />
+                <Button x:Name="CpuReading" IsTabStop="False" MinHeight="32" Padding="8,4"
+                        IsEnabled="{Binding CanInspectCpu}" ToolTip.Tip="{Binding ChartAction}"
+                        AutomationProperties.Name="{Binding CpuChartText}" AutomationProperties.HelpText="{Binding ChartAction}">
+                  <TextBlock TextWrapping="Wrap" Text="{Binding CpuChartText}" />
+                </Button>
+                <charts:HistoryChart x:Name="CpuChart" Values="{Binding CpuHistory}"
                   SampleIndex="{Binding SampleIndex, Mode=TwoWay}" ToolTip.Tip="{Binding Labels.Inspect}"
                   AutomationProperties.Name="{Binding Labels.CpuUsage}" AutomationProperties.HelpText="{Binding CpuChartText}" LineColor="{DynamicResource AccentColor}" /></StackPanel></Border>
-              <Border Grid.Column="1" Classes="card"><StackPanel Spacing="8"><TextBlock Text="{Binding Labels.MemoryUsage}" FontWeight="SemiBold" /><TextBlock Classes="muted" TextWrapping="Wrap" Text="{Binding MemoryChartText}" /><charts:HistoryChart Values="{Binding MemoryHistory}"
+              <Border Grid.Column="1" Classes="card"><StackPanel Spacing="8"><TextBlock Text="{Binding Labels.MemoryUsage}" FontWeight="SemiBold" />
+                <Button x:Name="MemoryReading" IsTabStop="False" MinHeight="32" Padding="8,4"
+                        IsEnabled="{Binding CanInspectMemory}" ToolTip.Tip="{Binding ChartAction}"
+                        AutomationProperties.Name="{Binding MemoryChartText}" AutomationProperties.HelpText="{Binding ChartAction}">
+                  <TextBlock TextWrapping="Wrap" Text="{Binding MemoryChartText}" />
+                </Button>
+                <charts:HistoryChart x:Name="MemoryChart" Values="{Binding MemoryHistory}"
                   SampleIndex="{Binding SampleIndex, Mode=TwoWay}" ToolTip.Tip="{Binding Labels.Inspect}"
                   AutomationProperties.Name="{Binding Labels.MemoryUsage}" AutomationProperties.HelpText="{Binding MemoryChartText}" LineColor="{DynamicResource AccentColor}" /></StackPanel></Border>
-              <Border Grid.Row="1" Classes="card"><StackPanel Spacing="8"><TextBlock Text="{Binding Labels.Throughput}" FontWeight="SemiBold" /><TextBlock Text="{Binding NetworkMaximumText}" Classes="muted" /><TextBlock x:Name="NetworkPeak" Classes="muted" TextWrapping="Wrap" Text="{Binding NetworkChartText}" /><charts:HistoryChart Values="{Binding NetworkHistory}"
+              <Border Grid.Row="1" Classes="card"><StackPanel Spacing="8"><TextBlock Text="{Binding Labels.Throughput}" FontWeight="SemiBold" /><TextBlock Text="{Binding NetworkMaximumText}" Classes="muted" />
+                <Button x:Name="NetworkReading" IsTabStop="False" MinHeight="32" Padding="8,4"
+                        IsEnabled="{Binding CanInspectNetwork}" ToolTip.Tip="{Binding ChartAction}"
+                        AutomationProperties.Name="{Binding NetworkChartText}" AutomationProperties.HelpText="{Binding ChartAction}">
+                  <TextBlock x:Name="NetworkPeak" TextWrapping="Wrap" Text="{Binding NetworkChartText}" />
+                </Button>
+                <charts:HistoryChart x:Name="NetworkChart" Values="{Binding NetworkHistory}"
                   SampleIndex="{Binding SampleIndex, Mode=TwoWay}" ToolTip.Tip="{Binding Labels.Inspect}"
                   AutomationProperties.Name="{Binding Labels.Throughput}" AutomationProperties.HelpText="{Binding NetworkChartText}" LineColor="{DynamicResource AccentColor}" Maximum="{Binding NetworkMaximum}" /></StackPanel></Border>
               <Border Grid.Row="1" Grid.Column="1" Classes="card"><StackPanel Spacing="8"><TextBlock Text="{Binding Labels.Cores}" FontWeight="SemiBold" /><ItemsControl ItemsSource="{Binding CpuCores}"><ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel><ItemsControl.ItemTemplate><DataTemplate><Border Background="{DynamicResource SurfaceBrush}" CornerRadius="4" Padding="8,5" Margin="0,0,6,6"><StackPanel><TextBlock Text="{Binding Name}" Classes="muted" FontSize="11" /><TextBlock Text="{Binding Value}" /></StackPanel></Border></DataTemplate></ItemsControl.ItemTemplate></ItemsControl></StackPanel></Border>

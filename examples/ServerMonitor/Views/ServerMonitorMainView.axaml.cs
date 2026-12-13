@@ -12,6 +12,9 @@ public partial class ServerMonitorMainView : UserControl
     public ServerMonitorMainView()
     {
         InitializeComponent();
+        CpuReading.Click += (_, _) => CpuChart.TogglePeak();
+        MemoryReading.Click += (_, _) => MemoryChart.TogglePeak();
+        NetworkReading.Click += (_, _) => NetworkChart.TogglePeak();
         ClearDeviceFilter.Click += (_, _) =>
         {
             DeviceFilter.Text = string.Empty;

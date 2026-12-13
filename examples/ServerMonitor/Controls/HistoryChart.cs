@@ -117,6 +117,14 @@ public sealed class HistoryChart : Control
         };
     }
 
+    public void TogglePeak()
+    {
+        var next = SampleIndex >= 0 ? -1 : Values is null ? null : LatestPeakIndex(Values);
+        if (next is null) return;
+        Focus(NavigationMethod.Pointer);
+        SetCurrentValue(SampleIndexProperty, next.Value);
+    }
+
     private static int? LatestPeakIndex(IEnumerable<double?> history)
     {
         int? peakIndex = null;
