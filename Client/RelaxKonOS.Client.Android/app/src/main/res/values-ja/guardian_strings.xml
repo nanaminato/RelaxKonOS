@@ -15,8 +15,8 @@
     <string name="guardian_create">処理を作成</string>
     <string name="guardian_empty">処理はまだありません。「処理を作成」から追加できます。</string>
     <string name="guardian_definition_changed">保存済み定義が変更されました。現在の設定を読み込んでから保存してください。</string>
-    <string name="guardian_delete_message">この処理の定義を削除しますか？</string>
-    <string name="guardian_delete_title">処理を削除</string>
+    <string name="guardian_delete_message">「%1$s」（ID %2$s）を停止して構成を削除します。この操作は元に戻せません。</string>
+    <string name="guardian_delete_title">ワークロードを削除</string>
     <string name="guardian_detail">再起動: %1$d · ヘルス失敗: %2$d · PID: %3$s</string>
     <string name="guardian_directory">作業ディレクトリ</string>
     <string name="guardian_discard">未保存の変更を破棄しますか？</string>

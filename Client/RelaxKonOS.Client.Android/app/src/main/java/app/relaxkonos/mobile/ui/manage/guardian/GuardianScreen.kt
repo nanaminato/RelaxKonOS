@@ -33,6 +33,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
@@ -105,11 +106,22 @@ internal fun GuardianContent(owner: SessionState.Active, onBack: () -> Unit, mod
     actionReview?.let { review ->
         val target = review.target; val action = review.action
         val label = stringResource(when (action) { "start" -> R.string.guardian_start; "stop" -> R.string.guardian_stop; "restart" -> R.string.guardian_restart; else -> R.string.common_delete })
-        AlertDialog(onDismissRequest = { model.dismissAction(review) }, title = { Text(label) },
-            text = { Text(stringResource(R.string.guardian_action_confirm, label, target.name, target.id)) },
-            confirmButton = { TextButton(enabled = !state.loading && !state.unknown && !state.stale, onClick = {
-                model.confirmAction(review)
-            }) { Text(label) } }, dismissButton = { TextButton(onClick = { model.dismissAction(review) }) { Text(stringResource(R.string.common_cancel)) } })
+        val deleting = action == "delete"
+        AlertDialog(onDismissRequest = { model.dismissAction(review) },
+            title = { Text(if (deleting) stringResource(R.string.guardian_delete_title) else label) },
+            text = {
+                val message = if (deleting) stringResource(R.string.guardian_delete_message, target.name, target.id)
+                    else stringResource(R.string.guardian_action_confirm, label, target.name, target.id)
+                Text(message, Modifier.verticalScroll(rememberScrollState()))
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !state.loading && !state.unknown && !state.stale,
+                    colors = if (deleting) ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
+                        else ButtonDefaults.textButtonColors(),
+                    onClick = { model.confirmAction(review) },
+                ) { Text(label) }
+            }, dismissButton = { TextButton(onClick = { model.dismissAction(review) }) { Text(stringResource(R.string.common_cancel)) } })
     }
     BackHandler(enabled = editing == null && state.selectedId != null) { model.select(null) }
     if (editing != null) {

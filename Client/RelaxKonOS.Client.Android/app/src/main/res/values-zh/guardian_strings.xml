@@ -15,7 +15,7 @@
     <string name="guardian_create">创建守护程序</string>
     <string name="guardian_empty">暂无守护程序。点击“创建守护程序”添加。</string>
     <string name="guardian_definition_changed">已保存定义发生变化，请读取当前配置后再保存。</string>
-    <string name="guardian_delete_message">删除此守护程序的配置？</string>
+    <string name="guardian_delete_message">将停止“%1$s”（ID %2$s）并删除其配置。此操作无法撤销。</string>
     <string name="guardian_delete_title">删除守护程序</string>
     <string name="guardian_detail">重启次数：%1$d · 健康失败：%2$d · PID：%3$s</string>
     <string name="guardian_directory">工作目录</string>
