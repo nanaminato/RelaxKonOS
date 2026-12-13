@@ -44,8 +44,30 @@ internal data class SquidDraft(val address: String = "127.0.0.1", val port: Stri
 }
 internal data class SquidState(val owner: SessionState.Active? = null, val busy: Boolean = false,
     val snapshot: SquidSnapshot? = null, val accounts: List<SquidAccount> = emptyList(), val accountsKnown: Boolean = false, val draft: SquidDraft = SquidDraft(), val initial: SquidDraft = SquidDraft(),
-    val initialized: Boolean = false, val preview: String = "", val validation: SquidValidation? = null,
+    val preview: String = "", val validation: SquidValidation? = null,
     val pending: PendingSquidRequest? = null, val operation: ProxyOperation? = null, val problem: String? = null)
+
+internal fun SquidState.withDraft(value: SquidDraft) = copy(
+    draft = value, preview = "", validation = null,
+    problem = problem.takeUnless { it == "squid.invalid" || it == "squid.invalid_port" },
+)
+
+internal fun SquidState.withSnapshot(latest: SquidSnapshot): SquidState {
+    val saved = SquidDraft.from(latest.configuration ?: SquidConfiguration())
+    // Compare structured values so a refresh preserves the user's separators and whitespace.
+    val matchesSaved = latest.configuration != null && draft.validPorts && draft.configuration() == latest.configuration
+    val current = when {
+        matchesSaved -> draft.copy(adopt = draft.adopt && !latest.status.managed)
+        draft == initial -> saved
+        else -> draft
+    }
+    return copy(
+        snapshot = latest, draft = current, initial = if (matchesSaved && !current.adopt) current else saved,
+        preview = if (current == draft) preview else "",
+        validation = validation.takeIf { current == draft },
+    )
+}
+
 internal fun SquidState.protects(account: SquidAccount): Boolean =
     account.enabled && accounts.singleOrNull { it.enabled } == account &&
         (snapshot?.configuration?.accessMode != SquidAccessMode.IpWhitelist || draft.accessMode != SquidAccessMode.IpWhitelist)
@@ -71,11 +93,13 @@ internal class SquidViewModel(private val session: AuthSession, private val repo
         if (next !== state.owner) { job?.cancel(); generation++; state = SquidState(owner = next as? SessionState.Active) }
     } } }
     fun stop() { job?.cancel(); generation++; state = state.copy(busy = false) }
-    fun edit(draft: SquidDraft) { if (!state.busy && state.pending == null) state = state.copy(draft = draft, preview = "", validation = null) }
+    fun edit(draft: SquidDraft) {
+        if (!state.busy && state.pending == null) state = state.withDraft(draft)
+    }
     fun refresh() = work { owner -> load(owner) }
     fun loadSaved() { if (!state.busy && state.pending == null) {
         val draft = SquidDraft.from(state.snapshot?.configuration ?: SquidConfiguration())
-        state = state.copy(draft = draft, initial = draft, preview = "", validation = null)
+        state = state.withDraft(draft).copy(initial = draft)
     } }
     fun preview() = work { owner ->
         val result = repository.preview(owner, state.draft.configuration()); verify(owner)
@@ -140,8 +164,7 @@ internal class SquidViewModel(private val session: AuthSession, private val repo
     private suspend fun load(owner: SessionState.Active) {
         val result = repository.snapshot(owner); verify(owner)
         if (result is ApiResult.Success) {
-            val draft = if (state.initialized) state.draft else SquidDraft.from(result.value.configuration ?: SquidConfiguration())
-            state = state.copy(snapshot = result.value, draft = draft, initial = if (state.initialized) state.initial else draft, initialized = true)
+            state = state.withSnapshot(result.value)
             if (result.value.status.installed) {
                 val accounts = repository.accounts(owner); verify(owner)
                 state = if (accounts is ApiResult.Success) state.copy(accounts = accounts.value, accountsKnown = true)

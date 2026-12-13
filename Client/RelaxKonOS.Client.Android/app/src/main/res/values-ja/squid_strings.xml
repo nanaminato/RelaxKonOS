@@ -1,5 +1,7 @@
 <resources>
     <string name="squid_intro">Linux の HTTP/CONNECT プロキシ</string>
+    <string name="squid_draft_listener">下書きの待ち受け先：%1$s:%2$s</string>
+    <string name="squid_saved_listener">保存済みの待ち受け先：%1$s:%2$s</string>
     <string name="squid_bind_address">待ち受け IP アドレス</string>
     <string name="squid_port">待ち受けポート（1024–65535）</string>
     <string name="squid_remote_clients">リモート接続を許可（接続元ネットワークを制限）</string>

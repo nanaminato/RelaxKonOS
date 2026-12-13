@@ -1,5 +1,7 @@
 <resources>
     <string name="squid_intro">Linux HTTP/CONNECT proxy</string>
+    <string name="squid_draft_listener">Draft listener: %1$s:%2$s</string>
+    <string name="squid_saved_listener">Saved listener: %1$s:%2$s</string>
     <string name="squid_bind_address">Listen IP address</string>
     <string name="squid_port">Listen port (1024–65535)</string>
     <string name="squid_remote_clients">Allow remote clients (restrict source networks first)</string>

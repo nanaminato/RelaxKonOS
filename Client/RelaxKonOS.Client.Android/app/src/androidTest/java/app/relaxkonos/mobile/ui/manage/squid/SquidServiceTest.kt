@@ -25,6 +25,36 @@ class SquidServiceTest {
     private val login = mutableStateOf("first")
     private val sent = mutableListOf<SquidAction>()
     private fun label(id: Int) = InstrumentationRegistry.getInstrumentation().targetContext.getString(id)
+    @Test fun refreshSeparatesDraftFromSavedListenerAndClearsSupersededResults() {
+        val saved = SquidConfiguration(bindAddress = "::1", port = 8080)
+        val latest = facts.value.copy(configuration = saved)
+        val draft = SquidDraft(port = "invalid")
+        val beforeRead = SquidState(draft = draft).withSnapshot(latest)
+        assertEquals(draft, beforeRead.draft)
+        assertEquals("8080", beforeRead.initial.port)
+        val state = mutableStateOf(beforeRead)
+        rule.setContent { SquidListenerSummary(state.value) }
+        rule.onNodeWithText("127.0.0.1:invalid", substring = true).assertIsDisplayed()
+        val clean = SquidState(preview = "old", validation = SquidValidation(true, null, "")).withSnapshot(latest)
+        assertEquals("", clean.preview)
+        assertEquals(null, clean.validation)
+        assertEquals(clean.initial, clean.draft)
+        state.value = clean
+        rule.onNodeWithText("[::1]:8080", substring = true).assertIsDisplayed()
+        val changed = clean.copy(draft = clean.draft.copy(port = "8123", allowed = "a.example, b.example"))
+        val refreshed = changed.withSnapshot(latest.copy(configuration = saved.copy(port = 8124)))
+        assertEquals("8123", refreshed.draft.port)
+        assertEquals("8124", refreshed.initial.port)
+        val confirmed = refreshed.withSnapshot(latest.copy(configuration = changed.draft.configuration()))
+        assertEquals(changed.draft, confirmed.draft)
+        assertEquals(confirmed.initial, confirmed.draft)
+        assertEquals(confirmed.draft, confirmed.withSnapshot(requireNotNull(confirmed.snapshot)).draft)
+        assertEquals(null, confirmed.copy(problem = "squid.invalid").withDraft(draft).problem)
+        assertEquals("squid.unavailable", confirmed.copy(problem = "squid.unavailable").withDraft(draft).problem)
+        state.value = confirmed.copy(snapshot = null)
+        rule.onNodeWithText("[::1]:8123", substring = true).assertDoesNotExist()
+    }
+
     @Test fun listenerErrorsReplaceGenericFailureAndPreserveUnknownCodes() {
         val result = mutableStateOf(SquidValidation(false, "squid.listener.port_in_use", ""))
         rule.setContent {

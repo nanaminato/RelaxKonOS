@@ -78,8 +78,8 @@ import app.relaxkonos.mobile.ui.theme.Spacing
                     facts.lastProblemCode?.let { SquidProblem(it) }
                 }
             }
-            if (snapshot == null && !state.busy) Text(stringResource(R.string.squid_unavailable))
-            Text("${draft.address}:${draft.port}")
+            if (snapshot == null && !state.busy && state.problem == null) Text(stringResource(R.string.squid_unavailable))
+            if (visible) SquidListenerSummary(state)
             Button(enabled = manage, onClick = { editor = "configuration" }) { Text(stringResource(R.string.squid_edit_configuration)) }
 
         }
@@ -305,6 +305,19 @@ private fun SquidAction.label(): Int = when (this) {
     SquidAction.Start -> R.string.squid_start; SquidAction.Stop -> R.string.squid_stop; SquidAction.Restart -> R.string.squid_restart
     SquidAction.Install -> R.string.squid_install; SquidAction.Uninstall -> R.string.squid_uninstall
     SquidAction.Reload -> R.string.squid_reload; SquidAction.Enable -> R.string.squid_enable; SquidAction.Disable -> R.string.squid_disable
+}
+
+@Composable
+internal fun SquidListenerSummary(state: SquidState) {
+    val draft = state.draft
+    val source = when {
+        draft != state.initial -> R.string.squid_draft_listener
+        state.snapshot?.configuration != null -> R.string.squid_saved_listener
+        else -> return
+    }
+    val address = draft.address.trim().ifBlank { "—" }
+    val host = if (':' in address && !address.startsWith("[")) "[$address]" else address
+    Text(stringResource(source, host, draft.port.ifBlank { "—" }))
 }
 
 @Composable

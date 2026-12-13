@@ -1,5 +1,7 @@
 <resources>
     <string name="squid_intro">Linux HTTP/CONNECT 代理</string>
+    <string name="squid_draft_listener">草稿监听地址：%1$s:%2$s</string>
+    <string name="squid_saved_listener">已保存的监听地址：%1$s:%2$s</string>
     <string name="squid_bind_address">监听 IP 地址</string>
     <string name="squid_port">监听端口（1024–65535）</string>
     <string name="squid_remote_clients">允许远程客户端（须先限定来源网段）</string>
