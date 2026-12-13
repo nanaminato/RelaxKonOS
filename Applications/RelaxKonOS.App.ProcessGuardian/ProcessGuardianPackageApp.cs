@@ -57,6 +57,8 @@ public sealed class ProcessGuardianPackageApp : IExternalRemoteApplication
             new Rect(80, 60, 1240, 700), Manifest.IconGlyph);
         model.OpenApplication = id => context.Activations.Activate(
             RelaxKonOsActivationUris.LaunchApplication(new AppId(id)));
+        model.ConfirmDeleteAsync = async (title, message, confirm) =>
+            await window.ConfirmAsync(title, message, confirm) && !window.Closed.IsCancellationRequested;
         model.SaveWithAdministratorApprovalAsync = definition => host.SaveWithAdministratorApprovalAsync(window, definition);
         model.ShowPrivilegedHelperUnavailableAsync = _ => window.ShowDialogAsync<bool>(
             Label(HelperKey + ".title"), dialog =>

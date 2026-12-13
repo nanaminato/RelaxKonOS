@@ -146,6 +146,31 @@ internal static class GuardianCapabilityChecks
         if (!approvedDraftWasCaptured || editor.IsLoading || calls.Writes != 1)
             throw new InvalidOperationException("Cancelling Guardian approval submitted a workload.");
 
+        var allowed = true;
+        var delete = new ProcessGuardianViewModel(client, () => "fixture", () => true,
+            key => key == "guardian.delete.confirm" ? "{0} / {1}" : key, _ => null, () => allowed);
+        var target = new GuardianWorkloadDto("worker-1", "Worker", "Running", "Running", 123, 0);
+        delete.Workloads.Add(target);
+        var prompts = 0;
+        delete.ConfirmDeleteAsync = (title, message, action) =>
+        {
+            if (title != "guardian.delete.title" || message != "Worker / worker-1" || action != "guardian.action.delete")
+                throw new InvalidOperationException("Incorrect delete confirmation.");
+            prompts++;
+            if (prompts == 2) allowed = false;
+            if (prompts == 3) delete.Workloads[0] = target with { };
+            return Task.FromResult(prompts != 1);
+        };
+        await delete.DeleteWorkloadCommand.ExecuteAsync(target);
+        await delete.DeleteWorkloadCommand.ExecuteAsync(target);
+        allowed = true;
+        await delete.DeleteWorkloadCommand.ExecuteAsync(target);
+        if (prompts != 3 || calls.Writes != 1 || delete.IsLoading || delete.StatusText != "guardian.delete.changed")
+            throw new InvalidOperationException("Cancelled or stale confirmation must not delete a workload.");
+        await delete.DeleteWorkloadCommand.ExecuteAsync(delete.Workloads.Single());
+        if (prompts != 4 || calls.Writes != 2 || calls.DeletedId != target.Id || delete.Workloads.Count != 0)
+            throw new InvalidOperationException("Confirmed delete must refresh the workload list exactly once.");
+
         Console.WriteLine("Guardian SDK permission and lifetime checks passed.");
     }
 
@@ -161,6 +186,7 @@ public class GuardianCapabilityClient : DispatchProxy
 {
     public int Reads { get; private set; }
     public int Writes { get; private set; }
+    public string? DeletedId { get; private set; }
 
     protected override object Invoke(MethodInfo? method, object?[]? args)
     {
@@ -171,6 +197,10 @@ public class GuardianCapabilityClient : DispatchProxy
             case nameof(IServerGuardian.ListWorkloadsAsync):
                 Reads++;
                 return Task.FromResult<IReadOnlyList<GuardianWorkloadDto>>([]);
+            case nameof(IServerGuardian.DeleteAsync):
+                DeletedId = (string)args![0]!;
+                Writes++;
+                return Task.FromResult(new GuardianAgentResponse(true, string.Empty));
             case nameof(IServerGuardian.UpsertAsync):
             case nameof(IServerGuardian.ApplyActionAsync):
                 Writes++;

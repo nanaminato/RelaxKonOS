@@ -488,6 +488,10 @@ Windows x64 Release 下，用 DevCli 将设置应用打包为 `relaxkonos.settin
 
 Windows x64 Release 的 WindowPreviews `--database-only` 在 320 × 210 DIP、默认缩放、中英日和明暗主题下检查目标插入、长文本滚动、取消焦点、键盘浏览和单次回调。已检查三语迁移截图。测试使用模拟目标，未执行数据库变更。
 
+### 进程守护页删除确认
+
+2026-12-14 Windows Release `--guardian-capability-only` 使用模拟服务验证确认参数、取消、确认期间管理权限失效、同 ID 任务被替换、有效确认仅删除指定任务一次并刷新列表。已校验独立包与 Release 主程序集。未对真实任务执行删除，未验证原生确认窗口。
+
 ### 进程守护页打开服务器中心
 
 2026-12-14 Windows Release `--guardian-capability-only` 通过。模拟应用启动响应，检查暂不可用时重试原目标、等待可用性检查时不跳转、找不到服务器中心时显示安装器入口，以及安装器重试和成功后的入口复位。每次点击只请求一个目标。已核对 ProcessGuardian.roapp 完整性和 Release 主程序集。未执行远端部署或 Agent 安装。

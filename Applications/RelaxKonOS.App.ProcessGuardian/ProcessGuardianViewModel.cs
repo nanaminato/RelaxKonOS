@@ -61,6 +61,7 @@ public sealed partial class ProcessGuardianViewModel(IServerGuardian client,
             : installer ? "guardian.install.installer_failed"
             : _offerInstaller ? "guardian.install.center_missing" : "guardian.install.center_failed"));
     }
+    public Func<string, string, string, Task<bool>>? ConfirmDeleteAsync { get; set; }
     public Func<bool, Task>? ShowEditorAsync { get; set; }
     public Func<GuardianWorkloadDto, Task>? ShowLogsAsync { get; set; }
     public Func<Task>? CloseEditorAsync { get; set; }
@@ -134,25 +135,40 @@ public sealed partial class ProcessGuardianViewModel(IServerGuardian client,
     [RelayCommand(CanExecute = nameof(CanManage))]
     private async Task DeleteWorkloadAsync(GuardianWorkloadDto? workload)
     {
-        workload ??= SelectedWorkload; if (workload is null) return; IsLoading = true;
+        workload ??= SelectedWorkload;
+        if (workload is null || ConfirmDeleteAsync is null || !CanManage()) return;
+        bool Current() => Workloads.Any(row => ReferenceEquals(row, workload));
+        if (!Current()) return;
+        IsLoading = true;
         try
         {
-            var result = await client.DeleteAsync(workload.Id);
-            SetStatus(result.Success ? Message("guardian.delete.succeeded", workload.Name) : Message("guardian.delete.failed", ProblemText(result.ProblemCode)));
-            switch (result.Success)
+            if (!await ConfirmDeleteAsync(localize("guardian.delete.title"),
+                    Message("guardian.delete.confirm", workload.Name, workload.Id)(),
+                    localize("guardian.action.delete"))) return;
+            if (!Current() || mayManage?.Invoke() == false)
             {
-                case false:
-                    await ShowPrivilegedHelperUnavailableAsyncIfNeeded(result.ProblemCode);
-                    break;
-                case true:
-                    ClearDefinition();
-                    break;
+                SetStatus(Message("guardian.delete.changed"));
+                return;
             }
+            var result = await client.DeleteAsync(workload.Id);
+            if (!result.Success)
+            {
+                SetStatus(Message("guardian.delete.failed", ProblemText(result.ProblemCode)));
+                await ShowPrivilegedHelperUnavailableAsyncIfNeeded(result.ProblemCode);
+                return;
+            }
+            ClearDefinition();
+            SetStatus(Message("guardian.delete.succeeded", workload.Name));
         }
-        catch (Exception exception) { SetStatus(Message("guardian.delete.failed", exception.Message)); }
+        catch (Exception exception)
+        {
+            SetStatus(Message("guardian.delete.failed", exception.Message));
+            return;
+        }
         finally { IsLoading = false; }
         await RefreshAsync();
     }
+
     [RelayCommand] private async Task OpenLogsAsync(GuardianWorkloadDto? workload)
     {
         workload ??= SelectedWorkload;
