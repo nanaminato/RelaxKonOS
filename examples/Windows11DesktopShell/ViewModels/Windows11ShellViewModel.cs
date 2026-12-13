@@ -79,7 +79,7 @@ public sealed class Windows11ShellViewModel : ObservableObject, IDisposable
         {
             if (!SetProperty(ref _searchQuery, value ?? string.Empty)) return;
             OnPropertyChanged(nameof(HasSearchText));
-            RefreshSearchResults();
+            RefreshSearchResults(queryChanged: true);
             OnPropertyChanged(nameof(IsApplicationListOpen));
             OnPropertyChanged(nameof(IsPinnedOpen));
             OnPropertyChanged(nameof(StartSectionTitle));
@@ -163,7 +163,7 @@ public sealed class Windows11ShellViewModel : ObservableObject, IDisposable
     public string AllApps => T("start.all_apps", "All apps  ›");
     public string BackToPinned => T("start.back_to_pinned", "‹ Back");
     public string AllApplications => T("start.all_applications", "All apps");
-    public IReadOnlyList<ShellApplicationEntry> PinnedApplications { get; private set; } = [];
+    public ObservableCollection<ShellApplicationEntry> PinnedApplications { get; } = [];
     public bool HasPinnedApplications => PinnedApplications.Count != 0;
     public string StartSectionTitle => IsSearching ? Search : IsAllAppsOpen ? AllApplications :
         HasPinnedApplications ? T("start.pinned", "Pinned to taskbar") : QuickActions;
@@ -249,15 +249,32 @@ public sealed class Windows11ShellViewModel : ObservableObject, IDisposable
         IsQuickSettingsOpen = open;
     }
     private void CloseFlyouts() { IsStartOpen = false; IsAllAppsOpen = false; SearchQuery = string.Empty; IsQuickSettingsOpen = false; }
+    internal event Action? SearchChanging;
     internal event Action<bool>? LauncherItemsChanging;
+    internal event Action<bool>? LauncherItemsChanged;
 
-    private void RefreshSearchResults()
+    private void UpdateLauncherItems(ObservableCollection<ShellApplicationEntry> items, ShellApplicationEntry[] entries)
     {
-        LauncherItemsChanging?.Invoke(false);
-        FilteredApplications.Clear();
-        foreach (var app in LauncherInteraction.Search(Applications, SearchQuery,
-                     app => app.DisplayName, app => app.Id.Value, app => app.Description))
-            FilteredApplications.Add(app);
+        if (items.SequenceEqual(entries)) return;
+        var pinned = ReferenceEquals(items, PinnedApplications);
+        LauncherItemsChanging?.Invoke(pinned);
+        AlignItems(items, entries, entry => entry.Id, entry => entry);
+        for (var i = 0; i < entries.Length; i++)
+            if (items[i] != entries[i]) items[i] = entries[i];
+        LauncherItemsChanged?.Invoke(pinned);
+    }
+
+    private void RefreshSearchResults(bool queryChanged = false)
+    {
+        var results = LauncherInteraction.Search(Applications, SearchQuery,
+            app => app.DisplayName, app => app.Id.Value, app => app.Description).ToArray();
+        if (queryChanged)
+        {
+            SearchChanging?.Invoke();
+            FilteredApplications.Clear();
+            foreach (var app in results) FilteredApplications.Add(app);
+        }
+        else UpdateLauncherItems(FilteredApplications, results);
         OnPropertyChanged(nameof(IsSearching));
         UpdateSearchNotice();
     }
@@ -293,9 +310,7 @@ public sealed class Windows11ShellViewModel : ObservableObject, IDisposable
             .ToArray();
         if (!PinnedApplications.SequenceEqual(pinned))
         {
-            LauncherItemsChanging?.Invoke(true);
-            PinnedApplications = pinned;
-            OnPropertyChanged(nameof(PinnedApplications));
+            UpdateLauncherItems(PinnedApplications, pinned);
             OnPropertyChanged(nameof(HasPinnedApplications));
             OnPropertyChanged(nameof(StartSectionTitle));
         }

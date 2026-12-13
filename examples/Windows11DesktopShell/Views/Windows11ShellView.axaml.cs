@@ -39,6 +39,7 @@ public partial class Windows11ShellView : UserControl
         LauncherInteraction.Attach(LauncherSearch, StartHome, QuickActionsScroll, "start-tile");
         QuickPanel.AddHandler(KeyDownEvent, NavigateQuickSettings, RoutingStrategies.Tunnel);
         LauncherInteraction.KeepFocusVisible(QuickPanel, QuickScroll);
+        ShellApplicationEntry? focusedApp = null;
         ShellTaskbarEntry? focusedTask = null;
         int taskIndex = -1;
         Windows11ShellViewModel? launcher = null;
@@ -46,14 +47,18 @@ public partial class Windows11ShellView : UserControl
         {
             if (launcher is not null)
             {
-                launcher.LauncherItemsChanging -= RestoreSearchFocus;
+                launcher.SearchChanging -= FocusSearch;
+                launcher.LauncherItemsChanging -= RememberApp;
+                launcher.LauncherItemsChanged -= RestoreApp;
                 launcher.TaskbarChanging -= RememberTask;
                 launcher.TaskbarChanged -= RestoreTask;
             }
             launcher = DataContext as Windows11ShellViewModel;
             if (launcher is not null)
             {
-                launcher.LauncherItemsChanging += RestoreSearchFocus;
+                launcher.SearchChanging += FocusSearch;
+                launcher.LauncherItemsChanging += RememberApp;
+                launcher.LauncherItemsChanged += RestoreApp;
                 launcher.TaskbarChanging += RememberTask;
                 launcher.TaskbarChanged += RestoreTask;
             }
@@ -79,10 +84,32 @@ public partial class Windows11ShellView : UserControl
             if (next.IsFocused || next.Focus(NavigationMethod.Directional)) next.BringIntoView();
         }
 
-        void RestoreSearchFocus(bool pinned)
+        void FocusSearch()
+        {
+            if (AppTiles.IsKeyboardFocusWithin && LauncherSearch.IsEffectivelyVisible)
+                LauncherSearch.Focus(NavigationMethod.Directional);
+        }
+
+        void RememberApp(bool pinned)
         {
             var items = pinned ? PinnedTiles : AppTiles;
-            if (items.IsKeyboardFocusWithin && LauncherSearch.IsEffectivelyVisible)
+            focusedApp = items.IsKeyboardFocusWithin
+                ? items.GetVisualDescendants().OfType<Button>().FirstOrDefault(b => b.IsFocused)?.DataContext as ShellApplicationEntry
+                : null;
+        }
+
+        void RestoreApp(bool pinned)
+        {
+            if (focusedApp is not { } previous) return;
+            focusedApp = null;
+            if (!LauncherSearch.IsEffectivelyVisible) return;
+            var items = pinned ? PinnedTiles : AppTiles;
+            items.UpdateLayout();
+            var target = items.GetVisualDescendants().OfType<Button>()
+                .FirstOrDefault(b => b.DataContext is ShellApplicationEntry app && app.Id == previous.Id);
+            if (target != null && (target.IsFocused || target.Focus(NavigationMethod.Directional)))
+                target.BringIntoView();
+            else
                 LauncherSearch.Focus(NavigationMethod.Directional);
         }
 

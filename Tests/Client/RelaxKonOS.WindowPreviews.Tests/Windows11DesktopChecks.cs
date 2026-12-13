@@ -325,6 +325,19 @@ internal static class Windows11DesktopChecks
         Move(Key.Down, PhysicalKey.ArrowDown);
         Check(view.FindControl<ItemsControl>("AppTiles")!.IsKeyboardFocusWithin, "The matching result receives focus.");
         var searchCatalog = state.Desktop!.Applications;
+        var matchingTile = view.FindControl<ItemsControl>("AppTiles")!.GetVisualDescendants()
+            .OfType<Button>().Single(button => button.IsFocused);
+        var anotherTerminal = terminal with { Id = new RelaxKonOS.Core.Applications.AppId("test.terminal2"), DisplayName = "Terminal 2" };
+        state.PublishDesktop(state.Desktop! with { Applications = [anotherTerminal, .. searchCatalog] });
+        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+        Check(matchingTile.IsFocused && vm.FilteredApplications.Count == 2 && search.Text == "TERMINAL",
+            "Adding a matching application keeps focus on the current search result.");
+        var readyTerminal = terminal with { Availability = null };
+        state.PublishDesktop(state.Desktop! with { Applications = [anotherTerminal, readyTerminal] });
+        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+        Check(view.FindControl<ItemsControl>("AppTiles")!.GetVisualDescendants().OfType<Button>()
+            .Any(button => button.IsFocused && Equals(button.DataContext, readyTerminal)),
+            "A readiness change updates the focused result without moving focus to search.");
         state.PublishDesktop(state.Desktop! with { Applications = [] });
         Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
         Check(search.IsFocused && search.Text == "TERMINAL" && vm.IsSearchEmpty,
@@ -358,6 +371,15 @@ internal static class Windows11DesktopChecks
         state.PublishDesktop(state.Desktop! with { TaskbarEntries = [pin] });
         Dispatcher.UIThread.RunJobs();
         Check(pinTile.IsFocused, "Unrelated taskbar changes preserve keyboard focus on a pin.");
+        var otherPin = pin with { Id = anotherTerminal.Id, DisplayName = anotherTerminal.DisplayName };
+        state.PublishDesktop(state.Desktop! with { Applications = [terminal, anotherTerminal], TaskbarEntries = [otherPin, pin] });
+        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+        Check(pinTile.IsFocused && vm.PinnedApplications.Count == 2,
+            "Pinning another application ahead of the current tile preserves focus.");
+        state.PublishDesktop(state.Desktop! with { TaskbarEntries = [pin], Applications = [terminal] });
+        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+        Check(pinTile.IsFocused && vm.PinnedApplications.Count == 1,
+            "Unpinning a neighboring application keeps the remaining tile focused.");
         state.PublishDesktop(state.Desktop! with { TaskbarEntries = [pin with { IsPinned = false }] });
         Dispatcher.UIThread.RunJobs();
         Check(search.IsFocused && !pins.IsVisible && vm.StartSectionTitle == vm.QuickActions,
