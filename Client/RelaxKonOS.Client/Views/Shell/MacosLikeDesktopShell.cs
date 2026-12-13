@@ -213,7 +213,7 @@ public sealed class MacosLikeDesktopShell() : LauncherDesktopShellBase(BuiltInSh
         var launchpad = MacosDockButton("launchpad", "shell.launcher.launchpad", vm.ToggleStartCommand);
         Grid.SetColumn(launchpad, 1);
         AttachDockGroups(runningApps, launchpad, vm, defaults, dockDivider1);
-        var layout = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Children = { HorizontalTaskbar(strip), launchpad } };
+        var layout = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Children = { HorizontalTaskbar(strip, slotWidth: 48, minimumArrow: 24), launchpad } };
         LauncherInteraction.AttachButtonNavigation(layout, arrowsOnly: true);
         dock.Child = layout;
         return dock;

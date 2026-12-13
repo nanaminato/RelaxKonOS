@@ -382,6 +382,51 @@ internal static class DesktopShellSwitchChecks
                     SettleTasks();
                     if (arrows.Any(b => !b.IsEffectivelyVisible || b.Focusable))
                         throw new Exception("Crowded strips need pointer paging without extra keyboard stops.");
+                    if (next is WindowsLikeDesktopShell)
+                    {
+                        var savedClock = vm.Clock;
+                        var savedDate = vm.DateText;
+                        vm.Clock = "11:59 PM";
+                        vm.DateText = "Wednesday, September 30, 2026";
+                        host.Width = 320;
+                        SettleTasks();
+                        var scroller = TaskButton(moreTasks[^1]).FindAncestorOfType<ScrollViewer>()!;
+                        scroller.Offset = default;
+                        SettleTasks();
+                        var forward = arrows.Single(b => b.Name == "NextTaskbarPage");
+                        var backward = arrows.Single(b => b.Name == "PreviousTaskbarPage");
+                        void CheckPages(Button arrow, IEnumerable<TaskbarGroupViewModel> groups)
+                        {
+                            bool FullyVisible(Button item)
+                            {
+                                var x = item.TranslatePoint(default, scroller)!.Value.X;
+                                return x >= -0.5 && x + item.Bounds.Width <= scroller.Bounds.Width + 0.5;
+                            }
+                            foreach (var group in groups)
+                            {
+                                var item = TaskButton(group);
+                                if (FullyVisible(item)) continue;
+                                if (!arrow.IsEffectivelyVisible || !arrow.IsEffectivelyEnabled)
+                                    throw new Exception($"Missing {arrow.Name} at {scroller.Bounds.Width} DIP.");
+                                var center = arrow.TranslatePoint(new Point(arrow.Bounds.Width / 2, arrow.Bounds.Height / 2), host)!.Value;
+                                host.MouseDown(center, MouseButton.Left);
+                                host.MouseUp(center, MouseButton.Left);
+                                SettleTasks();
+                                if (!FullyVisible(item)) throw new Exception($"{arrow.Name} skipped a task.");
+                            }
+                        }
+                        var available = scroller.GetVisualParent()!.Bounds.Width;
+                        if (scroller.Bounds.Width < (available >= 120 ? 80 : 40))
+                            throw new Exception($"Compact bar wastes task space at {available} DIP.");
+                        CheckPages(forward, vm.TaskbarGroups);
+                        if (forward.IsEffectivelyEnabled) throw new Exception("Next enabled on last page.");
+                        CheckPages(backward, vm.TaskbarGroups.Reverse());
+                        if (backward.IsEffectivelyEnabled) throw new Exception("Previous enabled on first page.");
+                        host.Width = previousWidth;
+                        vm.Clock = savedClock;
+                        vm.DateText = savedDate;
+                        SettleTasks();
+                    }
                     foreach (var task in moreTasks) vm.TaskbarGroups.Remove(task);
                     SettleTasks();
                     if (arrows.Any(b => b.IsVisible) || !launcher.IsFocused || !second.IsActive)

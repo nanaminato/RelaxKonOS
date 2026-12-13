@@ -698,6 +698,8 @@ Windows Release 无头测试使用模拟数据检查三张图表同步定位、�
 
 ### 启动器焦点与悬停
 
+内置 Windows 任务栏在 320 DIP 窗口中使用英文长日期和 20 个应用组检查双向点击翻页。按应用区剩余宽度保留完整图标，首尾禁用对应箭头，移除溢出项后检查启动器焦点和活动窗口。Windows 原生窗口另测浅色和深色下 200% 缩放的鼠标翻页。
+
 2026-12-14 Windows Release 无头 `--desktop-shell-switch-only` 在 320×320 下验证内置三套桌面打开窗口、切回已有窗口和重新挂载后的活动图标定位。`--windows11-only` 验证托盘焦点、手动滚动、改名和键盘浏览，`--readiness-only` 通过。单屏浅深色原生缩放回归各 39 项通过，已核对示例桌面包主程序集。
 
 2026-12-14 Windows 单屏 800×520，浅色与深色减少动态效果模式分别运行 `--native-shell-scale`，各通过 38 项。Windows 和 macOS 风格下以 18 个模拟应用验证 200% 时点击箭头显示被截断的下一项，再返回首屏。截图位于 `preview-qa/native-scale` 下的 `taskbar-200` 文件。无头 `--desktop-shell-switch-only` 覆盖动态增减应用与焦点保留，`--readiness-only` 通过。

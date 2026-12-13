@@ -66,7 +66,7 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
         button.Bind(ToolTip.TipProperty, LocExtension.CreateBinding(key));
     }
 
-    protected static DockPanel HorizontalTaskbar(ScrollViewer strip)
+    protected static DockPanel HorizontalTaskbar(ScrollViewer strip, double slotWidth, double minimumArrow)
     {
         var panel = new DockPanel();
         Button CreateArrow(bool forward)
@@ -75,7 +75,7 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
             {
                 Name = forward ? "NextTaskbarPage" : "PreviousTaskbarPage",
                 Content = ShellIconFactory.Line(forward ? "M9,5 L16,12 9,19" : "M15,5 L8,12 15,19", 16),
-                MinWidth = 24, Height = 36, Padding = new Thickness(0),
+                MinWidth = minimumArrow, Height = 36, Padding = new Thickness(0),
                 HorizontalContentAlignment = HorizontalAlignment.Center,
                 VerticalContentAlignment = VerticalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Center,
@@ -89,7 +89,7 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
         var previous = CreateArrow(false);
         var next = CreateArrow(true);
         panel.Children.Add(strip);
-        LauncherInteraction.AttachTaskbarPaging(panel, strip, previous, next, 48);
+        LauncherInteraction.AttachTaskbarPaging(panel, strip, previous, next, slotWidth);
         return panel;
     }
 
