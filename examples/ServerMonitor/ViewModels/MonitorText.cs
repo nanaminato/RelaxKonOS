@@ -12,7 +12,7 @@ public sealed class MonitorText(string language)
     public string Title => Pick("服务器监控", "Server Monitor", "サーバー モニター");
     public string Refreshing => Pick("正在刷新…", "Refreshing…", "更新中…");
     public string Refresh => Pick("刷新", "Refresh", "更新");
-    public string Performance => Pick("性能", "Performance", "パフォーマンス");
+    public string Performance => Pick("性能", "Performance", "性能");
     public string Memory => Pick("内存", "Memory", "メモリ");
     public string Physical => Pick("物理内存", "Physical memory", "物理メモリ");
     public string Network => Pick("网络", "Network", "ネットワーク");
@@ -33,7 +33,7 @@ public sealed class MonitorText(string language)
     public string Reopen => Pick("连接已更改，请重新打开服务器监控。", "Connection changed. Reopen Server Monitor.", "接続が変更されました。サーバー モニターを開き直してください。");
     public string Offline => Pick("无法连接到服务器。", "Can't connect to the server.", "サーバーに接続できません。");
     public string Permissions => Pick("应用权限", "App permissions", "アプリのアクセス許可");
-    public string Denied => Pick("需要读取性能指标的权限。", "Permission to read performance metrics is required.", "パフォーマンス指標の読み取り権限が必要です。");
+    public string Denied => Pick("需要读取性能指标的权限。", "Metrics read permission required.", "性能指標の読み取り権限が必要です。");
     public string PermissionPath => Pick("请在“设置 → 应用程序 → 服务器监控”中允许读取性能指标。", "Allow access to metrics in Settings → Apps → Server Monitor.", "設定 → アプリ → サーバー モニターでメトリックの読み取りを許可してください。");
     public string Unavailable => Pick("暂时无法获取性能指标。", "Metrics are unavailable.", "メトリックを取得できません。");
     public string NoGpu => Pick("没有 GPU 数据", "No GPU data", "GPU データなし");

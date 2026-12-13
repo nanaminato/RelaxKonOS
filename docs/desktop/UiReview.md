@@ -379,6 +379,8 @@ Windows Release 无头 `--server-monitor-only` 验证模拟采样重复、乱序
 
 Windows Release 无头 `--server-monitor-only` 在浅色、默认缩放、英文界面下使用完整模拟采样，验证 340、420、680、960 DIP 宽度的设备列表。长路径含中日文与连续拉丁字符，检查名称换行、读数不重叠、短行右对齐及 GPU 空状态替换。已复查 `preview-qa/monitor-devices-340.png` 和 `monitor-devices-680.png`，核对应用包程序集。未连接真实监控服务。
 
+服务器监控在标题区显示最近采样时间、刷新异常和权限入口。Windows Release 无头测试 `--server-monitor-only` 在 340 × 600 DIP 下模拟刷新期间切换到设置页，验证中英日三种界面的权限提示、性能标签和设置焦点，恢复采样后时间替代警告。截图见 `preview-qa/monitor-permission-{zh-CN,ja-JP,en-US}.png`。
+
 2026-12-13 Windows Release 默认主题与缩放执行 `--server-monitor-only`。自动采样未完成时按 F5 会等待同一次读取，期间保留最近读数和焦点，成功后图表只追加一次。340 DIP 窄窗中英日文刷新反馈、授权拒绝、连接失效后结束等待和忽略迟到结果均通过。使用模拟采样，已校验 ServerMonitor.roapp 完整性和 Release 程序集。
 
 - 刷新间隔改变时重设计时，设置写入失败时保留窗口中的选择并显示“重试保存”。Windows x64 Release 通过 `--server-monitor-only`，临时路径模拟读写失败后重试并回读两项设置，已校验 roapp 内程序集。追加 `--server-monitor-only --measure-intervals` 在 340×600 无头窗口通过下拉框依次改为 10、1、5、2 秒，下一次本地模拟采样分别在 10038、1025、5027、2021 ms 后触发，四次回读均与选择一致。该计时不含真实服务器延迟。

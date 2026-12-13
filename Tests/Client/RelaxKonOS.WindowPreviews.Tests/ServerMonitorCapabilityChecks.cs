@@ -326,12 +326,44 @@ internal static class ServerMonitorCapabilityChecks
                 Check(activeTab.IsFocused && busy.Text == model.Labels.Refreshing && button.Bounds.Right <= window.ClientSize.Width,
                     "Manual refresh preserves tab focus and fits the narrow localized header.");
             }
+            tabs.SelectedIndex = 1;
+            Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+            var settingsTab = (TabItem)tabs.ContainerFromIndex(1)!;
+            Check(settingsTab.Focus(), "Settings receives focus while a refresh is pending.");
             fixture.Pending.SetResult(new ServerMetricsResult(AppCapabilityResult.PermissionDenied, null));
             Dispatcher.UIThread.RunJobs();
             Check(!busy.IsEffectivelyVisible && button.IsEffectivelyEnabled && model.StatusText == model.Labels.Denied,
                 "Denied refresh restores the action and displays the reason.");
+            var status = view.FindControl<TextBlock>("MonitorStatus")!;
+            var timestamp = view.FindControl<TextBlock>("LastReading")!;
+            foreach (var language in new[] { "zh-CN", "ja-JP", "en-US" })
+            {
+                model.SelectLanguage(language);
+                Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+                var performance = activeTab.GetVisualDescendants().OfType<TextBlock>()
+                    .Single(label => label.Text == model.Labels.Performance);
+                Check(performance.TextLayout.Width <= performance.Bounds.Width + 1 &&
+                    performance.TextLayout.TextLines.All(line => !line.HasCollapsed) &&
+                    performance.Bounds.Width <= activeTab.Bounds.Width + 1,
+                    "The localized performance tab fits beside Settings.");
+                Check(settingsTab.IsFocused && status.IsEffectivelyVisible && status.Text == model.Labels.Denied &&
+                    status.TextLayout.Width <= status.Bounds.Width + 1 && permissions.IsEffectivelyVisible &&
+                    !timestamp.IsEffectivelyVisible && tabs.Bounds.Height > 100,
+                    "Settings keeps the localized denial and permission action in view without taking focus.");
+                using var frame = new Avalonia.Media.Imaging.RenderTargetBitmap(
+                    new Avalonia.PixelSize((int)view.Bounds.Width, (int)view.Bounds.Height));
+                frame.Render(view);
+                frame.Save(Path.Combine(System.AppContext.BaseDirectory, "preview-qa", $"monitor-permission-{language}.png"),
+                    Avalonia.Media.Imaging.PngBitmapEncoderOptions.Default);
+            }
             fixture.Pending = null;
             Read(null);
+            Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+            Check(timestamp.IsEffectivelyVisible && timestamp.Text == model.LastUpdatedText &&
+                !status.IsEffectivelyVisible && !permissions.IsEffectivelyVisible && settingsTab.IsFocused,
+                "A recovered reading replaces the warning with its timestamp on Settings.");
+            tabs.SelectedIndex = 0;
+            Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
             fixture.Pending = new();
             using var closed = new CancellationTokenSource();
             var polling = model.StartAsync(closed.Token);
