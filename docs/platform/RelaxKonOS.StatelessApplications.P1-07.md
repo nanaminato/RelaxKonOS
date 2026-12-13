@@ -179,4 +179,4 @@ dotnet run --project Tests/Client/RelaxKonOS.ServerCenter.Tests/RelaxKonOS.Serve
 | B06 [Nginx 站点](../../RelaxKonOS.Server/WebServer/NginxWebServerManager.Sites.cs) | Git 试点结论、真实配置入口与 include 图、同名节点、共享证书、未知指令、ACL 和失败回退副本。对照 [WebServerChecks](../../Tests/Server/RelaxKonOS.Server.Tests/WebServerChecks.cs) | 不依赖 sites.json 发现站点；局部编辑保留未知内容，外部修改拒绝旧提交，校验或重载失败后原 HTTP/HTTPS 请求仍正确 |
 | B05 [SMB 平台适配](../../RelaxKonOS.Server/FileServices/SmbPlatformAdapters.cs) | Nginx 试点结论、Linux include 和 Windows 原生共享、共享权限与文件 ACL、台账缺失及漂移样本。对照 [SmbReadChecks](../../Tests/Server/RelaxKonOS.Server.Tests/SmbReadChecks.cs) | 无旧登记仍能观察授权共享，合法账号可访问、未授权账号仍被拒绝。未知归属不触发接管、自动清理或重置全局安全设置 |
 
-**当前交接判定：未放行。** 本文只给出验收办法。尚无 P1 候选构建、专项执行结果、四模式实测与恢复证据。P2 的原生资源发现、配置编辑和所有权验收属于后续交付，不作为已经完成的 P1 成果。
+**当前交接判定为未放行。** 已有[候选离线复测记录](RelaxKonOS.StatelessApplications.P1-07.E0.md)，仍存在失败和跳过，四模式实测与恢复证据尚未齐备。P2 的原生资源发现、配置编辑和所有权验收属于后续交付。

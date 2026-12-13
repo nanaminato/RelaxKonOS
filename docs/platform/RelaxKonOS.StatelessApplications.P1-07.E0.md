@@ -1,5 +1,19 @@
 # P1-07 离线验收与缺口索引
 
+## 候选 86f4c2428 · 未放行
+
+在 Windows AMD64、.NET SDK 10.0.400、Python 3.14.6 的干净工作区执行 `python -I -B Tests/Stateless/run_p1_offline.py`。本次[完整进程记录](evidence/P1-07.86f4c2428.json)的 completed 与 fullMatrix 为 true，passed 为 false。运行器退出 1。按固定清单核对全部 57 条记录的路径、顺序和参数，逐项复算运行器、44 次 .NET 测试程序集和 1 个 Python 测试源文件的 SHA-256，均一致。
+
+| 项目 | 本次结果 |
+| --- | --- |
+| 构建 | 12 个项目全部通过 |
+| 通过 | 43 个入口，包括新增的 Explorer、媒体租约、PostgreSQL、组件启动与安装、组件中心、SSH 文件浏览、终端标签与断连、服务器监视器和 Linux 预览模拟检查 |
+| 跳过 | Server --components-only 退出 0，Windows 缺少目录符号链接创建权限，1 处跳过 |
+| 失败 | Tailscale --quiescence-only 退出 3762504530，启动临时进程发生 Win32Exception (5)。--offline-contracts 通过 |
+| 证据不足 | 无静默成功入口。测试提示行数不是断言数。未覆盖独立制品、Android、部署选择脚本、四模式实机及恢复对照 |
+
+G1、G2 仍未通过。下一次复测需要能执行对应夹具且有目录符号链接能力的隔离测试机。下方为首次候选的历史缺口索引，此后逐项补证见[实施记录](RelaxKonOS.StatelessApplications.Progress.md) E0-51 至 E0-68。不得将不同候选的结果合并成一次验收通过。
+
 ## 候选 862f9b0cc · 未放行
 
 Windows x64，.NET SDK 10.0.400，Debug，工作区干净。[运行器](../../Tests/Stateless/run_p1_offline.py)在仓库根执行，见[逐进程脱敏记录](evidence/P1-07.862f9b0cc.json)。记录包含 UTC 开始时间、测试程序集 SHA-256、项目路径、单项参数、退出码和诊断标识。程序集摘要只标识该测试入口，未冻结全部发布制品。通过提示行数不等于测试数，缺少提示也不能推定用例未执行。
