@@ -391,8 +391,12 @@ public sealed class Windows11ShellViewModel : ObservableObject, IDisposable
         }
     }
 
+    internal event Action? DesktopIconsChanging;
+    internal event Action? DesktopIconsChanged;
+
     private void UpdateDesktopEntries(IReadOnlyList<ShellDesktopEntry> entries, bool visible)
     {
+        if (visible) DesktopIconsChanging?.Invoke();
         AlignItems(DesktopEntries, entries, item => item.Id, item => item with { IsSelected = visible && item.IsSelected });
         for (var i = 0; i < entries.Count; i++)
         {
@@ -407,6 +411,7 @@ public sealed class Windows11ShellViewModel : ObservableObject, IDisposable
             else
                 DesktopEntries[i] = incoming with { IsSelected = selected };
         }
+        if (visible) DesktopIconsChanged?.Invoke();
     }
 
     private async Task OpenApplicationAsync(ShellApplicationEntry? application)

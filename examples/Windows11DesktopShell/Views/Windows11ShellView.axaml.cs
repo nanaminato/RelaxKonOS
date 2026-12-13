@@ -39,6 +39,7 @@ public partial class Windows11ShellView : UserControl
         LauncherInteraction.Attach(LauncherSearch, StartHome, QuickActionsScroll, "start-tile");
         QuickPanel.AddHandler(KeyDownEvent, NavigateQuickSettings, RoutingStrategies.Tunnel);
         LauncherInteraction.KeepFocusVisible(QuickPanel, QuickScroll);
+        string? focusedIcon = null;
         ShellApplicationEntry? focusedApp = null;
         ShellTaskbarEntry? focusedTask = null;
         int taskIndex = -1;
@@ -51,6 +52,8 @@ public partial class Windows11ShellView : UserControl
                 launcher.LauncherItemsChanging -= RememberApp;
                 launcher.LauncherItemsChanged -= RestoreApp;
                 launcher.TaskbarChanging -= RememberTask;
+                launcher.DesktopIconsChanging -= RememberIcon;
+                launcher.DesktopIconsChanged -= RestoreIcon;
                 launcher.TaskbarChanged -= RestoreTask;
             }
             launcher = DataContext as Windows11ShellViewModel;
@@ -60,9 +63,30 @@ public partial class Windows11ShellView : UserControl
                 launcher.LauncherItemsChanging += RememberApp;
                 launcher.LauncherItemsChanged += RestoreApp;
                 launcher.TaskbarChanging += RememberTask;
+                launcher.DesktopIconsChanging += RememberIcon;
+                launcher.DesktopIconsChanged += RestoreIcon;
                 launcher.TaskbarChanged += RestoreTask;
             }
         };
+
+        void RememberIcon()
+        {
+            focusedIcon = DesktopShortcuts.IsKeyboardFocusWithin &&
+                TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() is Button { DataContext: ShellDesktopEntry entry }
+                ? entry.Id : null;
+        }
+
+        void RestoreIcon()
+        {
+            if (focusedIcon is not { } id) return;
+            focusedIcon = null;
+            // Selection-only publications must not undo deliberate scrolling or steal focus.
+            if (TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() != null) return;
+            DesktopShortcuts.UpdateLayout();
+            var target = DesktopShortcuts.GetVisualDescendants().OfType<Button>()
+                .FirstOrDefault(b => b.DataContext is ShellDesktopEntry entry && entry.Id == id);
+            if (target?.Focus(NavigationMethod.Directional) == true) target.BringIntoView();
+        }
 
         void RememberTask()
         {

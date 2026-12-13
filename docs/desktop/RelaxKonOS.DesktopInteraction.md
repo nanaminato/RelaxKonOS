@@ -94,4 +94,4 @@ Shell API 1.3 增加任务栏条目投影、固定状态和 `SetTaskbarPinnedAsy
 
 ## 应用依赖状态与就绪筛选
 
-桌面应用名称旁的组件状态、桌面图标状态标记和“仅显示已就绪应用”使用 Host 统一观察；交互与交付范围由[组件中心设计](../platform/RelaxKonOS.ComponentCenter.Design.md)拥有。筛选通过工作区 `desktopDisplay.onlyReadyApplications` 保存，不改变应用注册和用户固定入口。外部外壳使用 `ShellApplicationEntry.Availability` / `ShellDesktopEntry.Availability` 的只读 `ShellApplicationAvailability` 渲染状态，不能根据这些字段直接安装组件或绕过公共启动检查。
+桌面应用名称旁的组件状态、桌面图标状态标记和“仅显示已就绪应用”使用 Host 统一观察；交互与交付范围由[组件中心设计](../platform/RelaxKonOS.ComponentCenter.Design.md)拥有。筛选通过工作区 `desktopDisplay.onlyReadyApplications` 保存，不改变应用注册和用户固定入口。外部外壳可将应用和图标的 `AccessibleName` 绑定到辅助功能名称及悬停提示。存在就绪状态文字时，名称中包含宿主提供的本地化说明。外部外壳使用 `ShellApplicationEntry.Availability` / `ShellDesktopEntry.Availability` 的只读 `ShellApplicationAvailability` 渲染状态，不能根据这些字段直接安装组件或绕过公共启动检查。

@@ -327,6 +327,9 @@ internal static class Windows11DesktopChecks
         var searchCatalog = state.Desktop!.Applications;
         var matchingTile = view.FindControl<ItemsControl>("AppTiles")!.GetVisualDescendants()
             .OfType<Button>().Single(button => button.IsFocused);
+        Check(Equals(ToolTip.GetTip(matchingTile), "终端 · Needs components") &&
+            Avalonia.Automation.AutomationProperties.GetName(matchingTile) == "终端 · Needs components",
+            "The result exposes its full name and availability together.");
         var anotherTerminal = terminal with { Id = new RelaxKonOS.Core.Applications.AppId("test.terminal2"), DisplayName = "Terminal 2" };
         state.PublishDesktop(state.Desktop! with { Applications = [anotherTerminal, .. searchCatalog] });
         Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
@@ -336,7 +339,9 @@ internal static class Windows11DesktopChecks
         state.PublishDesktop(state.Desktop! with { Applications = [anotherTerminal, readyTerminal] });
         Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
         Check(view.FindControl<ItemsControl>("AppTiles")!.GetVisualDescendants().OfType<Button>()
-            .Any(button => button.IsFocused && Equals(button.DataContext, readyTerminal)),
+            .Any(button => button.IsFocused && Equals(button.DataContext, readyTerminal) &&
+                Equals(ToolTip.GetTip(button), readyTerminal.DisplayName) &&
+                Avalonia.Automation.AutomationProperties.GetName(button) == readyTerminal.DisplayName),
             "A readiness change updates the focused result without moving focus to search.");
         state.PublishDesktop(state.Desktop! with { Applications = [] });
         Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
@@ -365,6 +370,8 @@ internal static class Windows11DesktopChecks
         var pins = view.FindControl<ItemsControl>("PinnedTiles")!;
         var pinTile = pins.GetVisualDescendants().OfType<Button>().Single();
         Check(Equals(pinTile.DataContext, terminal) && pinTile.IsEffectivelyVisible &&
+            Equals(ToolTip.GetTip(pinTile), "终端 · Needs components") &&
+            Avalonia.Automation.AutomationProperties.GetName(pinTile) == "终端 · Needs components" &&
             pinTile.GetVisualDescendants().OfType<TextBlock>().Any(label => label.Text == "Needs components"),
             "Start shows only catalog pins with their current availability.");
         Move(Key.Down, PhysicalKey.ArrowDown);
@@ -520,6 +527,24 @@ internal static class Windows11DesktopChecks
         Button[] Icons() => view.GetVisualDescendants().OfType<Button>().Where(button => button.DataContext is ShellDesktopEntry).ToArray();
         var buttons = Icons();
         Check(buttons.Length == 2, "application shortcut and file render together.");
+        var stoppedSnapshot = state.Desktop!;
+        buttons[0].Focus();
+        foreach (var status in new ShellApplicationAvailability?[] { null, new("Missing", "Needs components", false), new("Stopped", "Stopped", true) })
+        {
+            state.PublishDesktop(stoppedSnapshot with
+            {
+                DesktopEntries = stoppedSnapshot.DesktopEntries.Select(entry =>
+                    entry.Id == "app" ? entry with { Availability = status } : entry).ToArray()
+            });
+            Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+            buttons = Icons();
+            var fullName = status is null ? "App shortcut" : $"App shortcut · {status.Label}";
+            Check(buttons[0].IsFocused && Equals(ToolTip.GetTip(buttons[0]), fullName) &&
+                Avalonia.Automation.AutomationProperties.GetName(buttons[0]) == fullName &&
+                buttons[0].GetVisualDescendants().OfType<Border>().Any(border => border.IsVisible &&
+                    border.Child is TextBlock { Text: "•" }) == (status != null),
+                $"Desktop readiness updates focus, badge and full label for {fullName}.");
+        }
         var desktopBeforeRetarget = state.Desktop!;
         var unchangedFileButton = buttons[1];
         var changedAppId = new RelaxKonOS.Core.Applications.AppId("test.retarget");

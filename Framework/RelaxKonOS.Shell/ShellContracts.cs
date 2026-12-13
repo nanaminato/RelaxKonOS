@@ -138,6 +138,8 @@ public sealed record ShellApplicationEntry(
     ShellApplicationAvailability? Availability = null)
 {
     public bool HasAvailability => Availability is not null;
+    public string AccessibleName => Availability is { Label.Length: > 0 } status
+        ? $"{DisplayName} · {status.Label}" : DisplayName;
     /// <summary>Whether application artwork is available instead of a glyph fallback.</summary>
     public bool HasIconImage => IconImage is not null;
 }
@@ -160,6 +162,8 @@ public sealed record ShellDesktopEntry(
     ShellApplicationAvailability? Availability = null) : System.ComponentModel.INotifyPropertyChanged
 {
     public bool HasAvailability => Availability is not null;
+    public string AccessibleName => Availability is { Label.Length: > 0 } status
+        ? $"{DisplayName} · {status.Label}" : DisplayName;
     private bool _isSelected = IsSelected;
     public event System.ComponentModel.PropertyChangedEventHandler? PropertyChanged;
     public bool IsSelected
