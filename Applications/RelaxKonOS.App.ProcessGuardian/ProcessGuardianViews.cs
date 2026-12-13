@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Collections;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
@@ -23,9 +24,87 @@ public sealed class ProcessGuardianViews(Func<string, string> localize)
         toolbar.Children.Add(create);
         var refresh = new Button { Command = vm.RefreshCommand, MinWidth = 38 };
         Grid.SetColumn(refresh, 2); toolbar.Children.Add(refresh);
+        var rows = new DataGridCollectionView(vm.Workloads);
+        var table = CreateWorkloadTable(vm, rows);
+        var filter = new TextBox { Name = "WorkloadFilter", MinWidth = 0 };
+        var clear = new Button { Content = "×", Width = 34, Padding = default, IsVisible = false };
+        var search = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 4 };
+        Grid.SetColumn(clear, 1);
+        search.Children.Add(filter);
+        search.Children.Add(clear);
+        toolbar.RowDefinitions = new RowDefinitions("Auto,Auto");
+        toolbar.ColumnSpacing = 8;
+        toolbar.Children.Add(search);
+        void ArrangeSearch(double width)
+        {
+            var narrow = width < 540;
+            Grid.SetColumn(search, narrow ? 0 : 1);
+            Grid.SetColumnSpan(search, narrow ? 3 : 1);
+            Grid.SetRow(search, narrow ? 1 : 0);
+            toolbar.RowSpacing = narrow ? 8 : 0;
+        }
+        ArrangeSearch(0);
+        root.SizeChanged += (_, e) => ArrangeSearch(e.NewSize.Width);
         DockPanel.SetDock(toolbar, Dock.Top); root.Children.Add(toolbar);
+        var empty = new TextBlock { Name = "NoWorkloadMatches", TextWrapping = TextWrapping.Wrap, IsVisible = false };
+        void UpdateEmpty()
+        {
+            empty.IsVisible = rows.Filter != null && vm.Workloads.Count > 0 && rows.Count == 0;
+            if (empty.IsVisible && table.IsKeyboardFocusWithin) filter.Focus(NavigationMethod.Directional);
+            table.IsVisible = !empty.IsVisible;
+        }
+        // A newly read workload that fails the filter raises no filtered collection event.
+        vm.Workloads.CollectionChanged += (_, _) =>
+        {
+            if (!vm.IsLoading) UpdateEmpty();
+        };
+        vm.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(vm.IsLoading) && !vm.IsLoading) UpdateEmpty();
+        };
+        filter.TextChanged += (_, _) =>
+        {
+            var terms = (filter.Text ?? "").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+            clear.IsVisible = !string.IsNullOrEmpty(filter.Text);
+            rows.Filter = terms.Length == 0 ? null : item =>
+            {
+                var row = (GuardianWorkloadDto)item;
+                var fields = new[] { row.Name, row.Id, row.ProcessId?.ToString(), row.RunAs, row.ExecutablePath, row.WorkingDirectory };
+                return terms.All(term => fields.Any(field => field?.Contains(term, StringComparison.OrdinalIgnoreCase) == true));
+            };
+            UpdateEmpty();
+        };
+        void Clear()
+        {
+            filter.Clear();
+            filter.Focus(NavigationMethod.Directional);
+        }
+        clear.Click += (_, _) => Clear();
+        root.AddHandler(InputElement.KeyDownEvent, (_, e) =>
+        {
+            if (e.Key == Key.F && e.KeyModifiers == KeyModifiers.Control)
+            {
+                filter.Focus(NavigationMethod.Directional);
+                filter.SelectAll();
+            }
+            else if (e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None && !string.IsNullOrEmpty(filter.Text))
+                Clear();
+            else if (e.Key == Key.Down && e.KeyModifiers == KeyModifiers.None && filter.IsFocused && rows.Count > 0)
+            {
+                table.SelectedIndex = 0;
+                table.ScrollIntoView(table.SelectedItem, table.Columns[0]);
+                table.Focus(NavigationMethod.Directional);
+            }
+            else return;
+            e.Handled = true;
+        }, RoutingStrategies.Tunnel);
         void Translate()
         {
+            filter.PlaceholderText = localize("guardian.table.search");
+            AutomationProperties.SetName(filter, filter.PlaceholderText);
+            ToolTip.SetTip(clear, localize("guardian.logs.clear"));
+            AutomationProperties.SetName(clear, localize("guardian.logs.clear"));
+            empty.Text = localize("guardian.table.no_match");
             create.Content = localize("guardian.create.open");
             refresh.Content = localize("common.refresh");
             ToolTip.SetTip(create, localize("guardian.info"));
@@ -41,11 +120,11 @@ public sealed class ProcessGuardianViews(Func<string, string> localize)
         manage.Bind(ContentControl.ContentProperty, new Avalonia.Data.Binding(nameof(vm.ManagementAction)));
         manage.Bind(Control.IsVisibleProperty, new Avalonia.Data.Binding(nameof(vm.AgentNeedsInstallation)));
         DockPanel.SetDock(manage, Dock.Top); root.Children.Add(manage);
-        root.Children.Add(CreateWorkloadTable(vm));
+        root.Children.Add(new Grid { Children = { table, empty } });
         return root;
     }
 
-    private DataGrid CreateWorkloadTable(ProcessGuardianViewModel vm)
+    private DataGrid CreateWorkloadTable(ProcessGuardianViewModel vm, DataGridCollectionView rows)
     {
         var table = new DataGrid
         {
@@ -60,9 +139,10 @@ public sealed class ProcessGuardianViews(Func<string, string> localize)
         };
         // Avalonia DataGrid owns its item source property; binding the base ItemsControl
         // property leaves the grid visually empty even though Workloads is populated.
-        table.ItemsSource = vm.Workloads;
+        table.ItemsSource = rows;
         vm.WorkloadRefreshed += row =>
         {
+            if (!rows.Contains(row)) return;
             table.SelectedItem = row;
             table.ScrollIntoView(row, table.Columns[0]);
         };

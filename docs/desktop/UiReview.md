@@ -500,6 +500,8 @@ Windows x64 Release 的 WindowPreviews `--database-only` 在 320 × 210 DIP、�
 
 ### 进程守护列表
 
+2026-12-14 Windows Release 默认缩放浅色无头测试 `--guardian-capability-only` 通过。360×320 下在 31 条模拟任务中用 Ctrl+F 输入名称、ID 和 PID，按 ↓ 聚焦匹配项。刷新后目标仍匹配时保留表格焦点，PID 改变导致无匹配时返回搜索框，按 Esc 显示更新后的列表。复核中文窄窗截图和 Release 独立包，未使用真实服务器。
+
 2026-12-14 Windows Release 默认缩放浅色无头测试 `--guardian-capability-only` 通过。360×320 下用两条模拟任务从英文切换到中文，核对操作列、运行状态和未知状态原文。选中首行并聚焦第二行按钮，Shift+F10 打开第二行菜单，日志获得焦点，五项管理操作在只读授权下禁用，Esc 返回原按钮。复核 `preview-qa/guardian-compact.png` 并校验 Release 独立包。未验证原生读屏和远端操作。
 
 ### 进程守护操作反馈

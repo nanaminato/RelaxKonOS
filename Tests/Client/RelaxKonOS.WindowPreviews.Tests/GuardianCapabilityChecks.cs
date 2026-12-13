@@ -26,7 +26,7 @@ internal static class GuardianCapabilityChecks
         var model = new ProcessGuardianViewModel(guardian, () => "fixture", () => true, key => key, _ => null);
         var workspace = views.CreateWorkspace(model);
         var table = workspace.GetLogicalDescendants().OfType<DataGrid>().Single();
-        if (!ReferenceEquals(table.ItemsSource, model.Workloads) || table.Columns.Count != 8)
+        if (!ReferenceEquals((table.ItemsSource as Avalonia.Collections.DataGridCollectionView)?.SourceCollection, model.Workloads) || table.Columns.Count != 8)
             throw new InvalidOperationException("Guardian workspace did not bind the workload table.");
 
         var destinations = new List<string>();
@@ -121,6 +121,34 @@ internal static class GuardianCapabilityChecks
                 visible.Y < 0 || visible.Y + restored.Bounds.Height > host.Height ||
                 !rows.StatusText.Contains("重启") || !rows.StatusText.Contains("Worker") || service.Writes != 1)
                 throw new InvalidOperationException("Restart did not reveal the updated row and localized result.");
+            var search = list.GetVisualDescendants().OfType<TextBox>().Single(b => b.Name == "WorkloadFilter");
+            void Press(Key key, PhysicalKey physical, RawInputModifiers modifiers = RawInputModifiers.None)
+            {
+                host.KeyPress(key, modifiers, physical, null);
+                host.KeyRelease(key, modifiers, physical, null);
+                Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+            }
+            restored.Focus();
+            Press(Key.F, PhysicalKey.F, RawInputModifiers.Control);
+            if (!search.IsFocused || search.Bounds.Width < 200) throw new InvalidOperationException("Narrow workload search is inaccessible.");
+            host.KeyTextInput("WORKER  second 777");
+            Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+            Press(Key.Down, PhysicalKey.ArrowDown);
+            if (!grid.IsKeyboardFocusWithin || !ReferenceEquals(grid.SelectedItem, updated) || grid.ItemsSource.Cast<object>().Count() != 1)
+                throw new InvalidOperationException("Down did not enter the matching workload.");
+            rows.RefreshCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+            Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+            if (!grid.IsKeyboardFocusWithin || !grid.IsVisible || grid.ItemsSource.Cast<object>().Count() != 1)
+                throw new InvalidOperationException("An intermediate nonmatching row moved focus during refresh.");
+            service.Rows = [updated with { ProcessId = 888 }];
+            rows.RefreshCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+            Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+            if (grid.IsVisible || !list.GetVisualDescendants().OfType<TextBlock>().Single(b => b.Name == "NoWorkloadMatches").IsVisible)
+                throw new InvalidOperationException("A changed PID must leave no matching workload.");
+            if (!search.IsFocused) throw new InvalidOperationException("A disappearing result lost keyboard focus.");
+            Press(Key.Escape, PhysicalKey.Escape);
+            if (!search.IsFocused || !grid.IsVisible || grid.ItemsSource.Cast<GuardianWorkloadDto>().Single().ProcessId != 888 || service.Writes != 1)
+                throw new InvalidOperationException("Clearing search did not restore the refreshed list.");
         }
         finally { host.Close(); settings.Language = previousLanguage; }
         VerifyEditor(language, settings, guardian);

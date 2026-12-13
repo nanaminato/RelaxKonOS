@@ -51,6 +51,8 @@
     "guardian.editor.create_title": "Create guardian workload",
     "guardian.editor.edit_title": "Edit guardian workload",
     "guardian.editor.intro": "Guardian Agent starts and supervises the workload after saving.",
+    "guardian.table.search": "Find a workload",
+    "guardian.table.no_match": "No matching workloads",
     "guardian.table.name": "Name",
     "guardian.table.command": "Launch command",
     "guardian.table.working_directory": "Working directory",

@@ -51,6 +51,8 @@
     "guardian.editor.create_title": "创建守护进程",
     "guardian.editor.edit_title": "编辑守护进程",
     "guardian.editor.intro": "保存后，Guardian Agent 将启动并守护此任务。",
+    "guardian.table.search": "查找任务",
+    "guardian.table.no_match": "没有匹配的任务",
     "guardian.table.name": "名称",
     "guardian.table.command": "启动命令",
     "guardian.table.working_directory": "运行目录",

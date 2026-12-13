@@ -51,6 +51,8 @@
     "guardian.editor.create_title": "ガーディアン ワークロードを作成",
     "guardian.editor.edit_title": "ガーディアン ワークロードを編集",
     "guardian.editor.intro": "保存後、Guardian Agent がワークロードを起動して監視します。",
+    "guardian.table.search": "ワークロードを検索",
+    "guardian.table.no_match": "一致するワークロードはありません",
     "guardian.table.name": "名前",
     "guardian.table.command": "起動コマンド",
     "guardian.table.working_directory": "作業ディレクトリ",
