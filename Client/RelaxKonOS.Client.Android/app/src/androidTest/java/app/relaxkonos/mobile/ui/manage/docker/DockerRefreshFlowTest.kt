@@ -282,12 +282,15 @@ class DockerRefreshFlowTest {
             hasAnyAncestor(isDialog() and hasAnyDescendant(hasText(text(R.string.common_dismiss))))).assertIsDisplayed()
         rule.onNodeWithText(text(R.string.common_dismiss)).performClick()
         rule.onNodeWithText("unsaved-project").assertExists()
-        rule.onNodeWithText(text(R.string.docker_deploy)).assertIsNotEnabled()
-        rule.onNodeWithText(text(R.string.docker_stack_verify_request)).performScrollTo().performClick()
+        rule.onNodeWithText(text(R.string.docker_deploy)).assertDoesNotExist()
+        rule.onAllNodes(hasSetTextAction())[1].performScrollTo()
+        rule.onNodeWithText(text(R.string.docker_stack_show_pending)).performClick()
+        rule.runOnIdle { assertTrue(lookupKeys.isEmpty()); assertEquals(1, deployments) }
+        rule.onNodeWithText(text(R.string.docker_stack_verify_request)).assertIsDisplayed().performClick()
         rule.waitUntil(5_000) { lookupKeys.size == 1 && !model.state.busy }
         rule.onNodeWithText(text(R.string.docker_stack_lookup_unresolved)).assertIsDisplayed()
         rule.onNodeWithText(text(R.string.common_dismiss)).performClick()
-        rule.onNodeWithText(text(R.string.docker_deploy)).assertIsNotEnabled()
+        rule.onNodeWithText(text(R.string.docker_deploy)).assertDoesNotExist()
         rule.runOnIdle { lookupFound = true }
         rule.onNodeWithText(text(R.string.docker_stack_verify_request)).performScrollTo().performClick()
         rule.waitUntil(5_000) { lookupKeys.size == 2 && !model.state.busy }

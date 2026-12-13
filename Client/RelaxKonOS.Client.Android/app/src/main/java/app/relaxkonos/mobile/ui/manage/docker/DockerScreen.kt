@@ -43,6 +43,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -395,6 +398,8 @@ private const val DEFAULT_COMPOSE = "services:\n  app:\n    image: nginx:alpine\
                     modifier = Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.md))
                 val scroll = rememberScrollState()
                 val focus = LocalFocusManager.current
+                val yamlFocus = remember { FocusRequester() }
+                val scope = rememberCoroutineScope()
                 val summary = message?.takeIf { it.resId == R.string.docker_stack_preview_ready }
                 val notice = message?.takeUnless { it == summary }
                 LaunchedEffect(notice, needsVerification) {
@@ -405,7 +410,7 @@ private const val DEFAULT_COMPOSE = "services:\n  app:\n    image: nginx:alpine\
                     recoveryContent()
                     Text(stringResource(R.string.docker_compose_note), style = MaterialTheme.typography.bodySmall)
                     OutlinedTextField(name, { name = it; onClearPreview() }, enabled = !busy, label = { Text(stringResource(R.string.docker_stack_name)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(yaml, { yaml = it; onClearPreview() }, enabled = !busy, label = { Text(stringResource(R.string.docker_compose_yaml)) }, minLines = 8, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(yaml, { yaml = it; onClearPreview() }, enabled = !busy, label = { Text(stringResource(R.string.docker_compose_yaml)) }, minLines = 8, maxLines = 16, modifier = Modifier.fillMaxWidth().focusRequester(yamlFocus))
                     // What the server parsed, shown before anything is applied. It is not a prediction: the preview
                     // is the Composer's own answer, and the deployment sends back the version it returned.
                     preview?.let { value ->
@@ -413,9 +418,14 @@ private const val DEFAULT_COMPOSE = "services:\n  app:\n    image: nginx:alpine\
                         LaunchedEffect(value, previewTop) {
                             if (notice == null && !needsVerification) previewTop?.let { scroll.scrollTo(it) }
                         }
-                        Text(stringResource(R.string.docker_stack_preview_version, value.definitionVersion.take(12)),
-                            modifier = Modifier.onGloballyPositioned { previewTop = it.positionInParent().y.toInt() },
-                            style = MaterialTheme.typography.bodySmall)
+                        Row(Modifier.fillMaxWidth().onGloballyPositioned { previewTop = it.positionInParent().y.toInt() },
+                            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                            Text(stringResource(R.string.docker_stack_preview_version, value.definitionVersion.take(12)),
+                                modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                            TextButton(enabled = !busy, onClick = { yamlFocus.requestFocus() }) {
+                                Text(stringResource(R.string.common_edit))
+                            }
+                        }
                         summary?.let { ActionFeedback(it, onRetry = null, onDismiss = onDismissMessage) }
                         value.services.forEach { service -> Text("· ${service.service} · ${service.image}", style = MaterialTheme.typography.bodySmall) }
                         if (value.volumes.isNotEmpty()) Text(stringResource(R.string.docker_stack_preview_volumes, value.volumes.joinToString(", ")), style = MaterialTheme.typography.bodySmall)
@@ -426,7 +436,17 @@ private const val DEFAULT_COMPOSE = "services:\n  app:\n    image: nginx:alpine\
                 FlowRow(Modifier.fillMaxWidth().padding(Spacing.lg), horizontalArrangement = Arrangement.End, verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
                     TextButton(onClick = leave, enabled = !busy) { Text(stringResource(R.string.common_cancel)) }
                     TextButton(onClick = { focus.clearFocus(); onPreview(name, yaml) }, enabled = !busy && name.isNotBlank() && yaml.isNotBlank()) { Text(stringResource(R.string.docker_preview)) }
-                    Button(onClick = { focus.clearFocus(); onDeploy(name, yaml) }, enabled = !busy && submissionAllowed && name.isNotBlank() && yaml.isNotBlank()) { Text(stringResource(R.string.docker_deploy)) }
+                    if (needsVerification) {
+                        Button(enabled = !busy, onClick = {
+                            focus.clearFocus()
+                            scope.launch { scroll.scrollTo(0) }
+                        }) { Text(stringResource(R.string.docker_stack_show_pending)) }
+                    } else {
+                        Button(onClick = { focus.clearFocus(); onDeploy(name, yaml) },
+                            enabled = !busy && submissionAllowed && name.isNotBlank() && yaml.isNotBlank()) {
+                            Text(stringResource(R.string.docker_deploy))
+                        }
+                    }
                 }
             }
         }
