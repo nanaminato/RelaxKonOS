@@ -2,7 +2,7 @@
 
 Start shares the taskbar pin list. Right-click an application in Start to pin or unpin it. Only applications in the current catalog appear above quick actions.
 
-Drag from empty desktop space to select icons. Hold the pointer near either side to scroll across columns. Release to keep the selection or press Esc to clear it.
+Drag from empty desktop space to select icons. Hold the pointer near either side to scroll across columns. Release to keep the selection or press Esc to clear it. Hold Ctrl, Meta or Shift when starting the drag to keep earlier selections. After a drag, Shift-click extends the range from the first selected icon.
 
 Page Up and Page Down move through desktop icons by visible columns. Hold Ctrl and use the arrow keys, Page Up, Page Down, Home or End to move focus without changing the selection. Press Ctrl+Space to add or remove the focused icon. Press Shift+F10 to open the context menu for the selection. If nothing is selected, this selects the focused icon and opens its menu. Press Alt+Enter to view properties for one selected file or folder, or details for a selected application. On a workspace desktop, select one file or folder and press F2 or choose Rename from its context menu. The shell delegates DesktopEntryAction.Rename to the host for the name prompt and validation. Ctrl+V pastes into the selected folder if it is the only selected item. Otherwise it pastes onto the desktop.
 

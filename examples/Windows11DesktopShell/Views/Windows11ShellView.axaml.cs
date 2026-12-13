@@ -114,7 +114,7 @@ public partial class Windows11ShellView : UserControl
                 .Where(button => button.IsEffectivelyVisible && button.DataContext is ShellDesktopEntry)
                 .Where(button => button.TranslatePoint(default, DesktopArea) is { } point && bounds.Intersects(new Rect(point, button.Bounds.Size)))
                 .Select(button => ((ShellDesktopEntry)button.DataContext!).Id);
-            vm.SetDesktopSelection(_initialSelection.Concat(hits));
+            vm.SetDesktopSelection(_initialSelection.Union(hits));
         });
         DesktopArea.AddHandler(PointerPressedEvent, (_, e) =>
         {
@@ -125,6 +125,7 @@ public partial class Windows11ShellView : UserControl
             for (var control = e.Source as Control; control is not null && control != DesktopArea; control = control.Parent as Control)
                 if (control is Button || control == WindowHost) return;
             if (DataContext is not Windows11ShellViewModel vm) return;
+            DesktopShortcuts.ResetSelectionRange();
             _initialSelection = (e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta | KeyModifiers.Shift)) != 0
                 ? vm.DesktopEntries.Where(item => item.IsSelected).Select(item => item.Id).ToArray() : [];
             vm.SetDesktopSelection(_initialSelection);

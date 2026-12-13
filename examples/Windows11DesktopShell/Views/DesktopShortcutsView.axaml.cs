@@ -12,6 +12,8 @@ public partial class DesktopShortcutsView : UserControl
 {
     private readonly DesktopSelectionRange<ShellDesktopEntry> _selectionRange = new();
 
+    internal void ResetSelectionRange() => _selectionRange.Reset();
+
     public DesktopShortcutsView()
     {
         InitializeComponent();

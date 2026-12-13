@@ -295,6 +295,21 @@ internal static class ApplicationReadinessShellChecks
                     host.MouseUp(point, MouseButton.Left, modifiers);
                     Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
                 }
+                ClickIcon(1, RawInputModifiers.None);
+                var additiveStart = icons[0].TranslatePoint(new Point(40, -5), host)!.Value;
+                var additiveEnd = additiveStart + new Vector(20, 45);
+                host.MouseDown(additiveStart, MouseButton.Left, RawInputModifiers.Control);
+                host.MouseMove(additiveEnd);
+                Check(vm.DesktopItems.Count(DesktopShellViewModel.IsDesktopItemSelected) == 2 && installer.IsDesktopSelected,
+                    "Ctrl marquee adds the first icon to the existing selection.");
+                host.MouseMove(additiveStart);
+                Check(vm.DesktopItems.Count(DesktopShellViewModel.IsDesktopItemSelected) == 1 && !installer.IsDesktopSelected,
+                    "Retracting the marquee restores just the initial selection.");
+                host.MouseMove(additiveEnd);
+                host.MouseUp(additiveEnd, MouseButton.Left);
+                ClickIcon(2, RawInputModifiers.Shift);
+                Check(vm.DesktopItems.Count(DesktopShellViewModel.IsDesktopItemSelected) == 3 && installer.IsDesktopSelected,
+                    "Shift-click after a marquee starts at the first selected icon.");
                 ClickIcon(0, RawInputModifiers.None);
                 ClickIcon(2, RawInputModifiers.Shift);
                 Check(vm.DesktopItems.All(DesktopShellViewModel.IsDesktopItemSelected),

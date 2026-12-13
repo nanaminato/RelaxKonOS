@@ -633,6 +633,21 @@ internal static class Windows11DesktopChecks
             Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
         }
         ClickIcon(1, RawInputModifiers.None);
+        var additiveStart = buttons[0].TranslatePoint(new Point(40, -5), host)!.Value;
+        var additiveEnd = additiveStart + new Vector(20, 45);
+        host.MouseDown(additiveStart, MouseButton.Left, RawInputModifiers.Control);
+        host.MouseMove(additiveEnd);
+        Check(vm.DesktopEntries.Count(item => item.IsSelected) == 2 && vm.DesktopEntries[0].IsSelected,
+            "Ctrl marquee adds the first icon to the existing selection.");
+        host.MouseMove(additiveStart);
+        Check(vm.DesktopEntries.Count(item => item.IsSelected) == 1 && !vm.DesktopEntries[0].IsSelected,
+            "Retracting the marquee restores just the initial selection.");
+        host.MouseMove(additiveEnd);
+        host.MouseUp(additiveEnd, MouseButton.Left);
+        ClickIcon(2, RawInputModifiers.Shift);
+        Check(vm.DesktopEntries.Count(item => item.IsSelected) == 3 && vm.DesktopEntries[0].IsSelected,
+            "Shift-click after a marquee starts at the first selected icon.");
+        ClickIcon(1, RawInputModifiers.None);
         ClickIcon(6, RawInputModifiers.Shift);
         Check(vm.DesktopEntries.Where(x => x.IsSelected).SequenceEqual(vm.DesktopEntries.Skip(1).Take(6)),
             "Shift-click includes intermediate icons across columns.");

@@ -441,7 +441,7 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
                 .Where(button => button.TranslatePoint(default, workspace) is { } point &&
                     bounds.Intersects(new Rect(point, button.Bounds.Size)))
                 .Select(button => button.DataContext).OfType<object>();
-            vm.SetDesktopSelection(initial.Concat(hits));
+            vm.SetDesktopSelection(initial.Union(hits));
         });
         workspace.AddHandler(InputElement.PointerPressedEvent, (_, e) =>
         {
@@ -449,6 +449,7 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
             // Only empty desktop starts a marquee. Windows, menus, and icon presses retain their input.
             if (!ReferenceEquals(e.Source, _backdrop) && !ReferenceEquals(e.Source, icons) &&
                 e.Source is not DesktopIconPanel) return;
+            icons.GetVisualDescendants().OfType<DesktopIconPanel>().FirstOrDefault()?.SelectionRange.Reset();
             initial = vm.DesktopItems.Where(DesktopShellViewModel.IsDesktopItemSelected).ToArray();
             if ((e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta | KeyModifiers.Shift)) == 0)
             {

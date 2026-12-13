@@ -943,6 +943,8 @@ Windows 11 示例开始菜单的固定应用与快捷操作共用方向键导航
 
 Windows、macOS、Ubuntu 内置桌面重新打开启动器时回到列表顶部并聚焦搜索框。Release `--readiness-only` 在中、英、日三种语言和浅深主题下验证了无搜索词时按 End 滚到末尾、Esc 关闭、重新打开的 18 种组合。
 
+四套桌面在 Release `--windows11-only` 和 `--readiness-only` 验证先选第二项、Ctrl 框选第一项、拖回原点保留第二项，再次框入第一项并松手后 Shift 单击第三项，三项均选中。
+
 四套桌面共用框选逻辑，拖到视区左右边缘会自动横向滚动，起点随桌面内容移动。Release 无头 `--readiness-only` 检查内置 Windows、Ubuntu 向右及 macOS 向左滚动跨列选中。`--windows11-only` 检查八列图标中连续框选、松手停止、拖出视区不提前选中隐藏列以及 Esc 取消。尚未验证实体触控板。
 
 桌面图标按列顺序响应 PageUp、PageDown。Release `--readiness-only` 在内置 Windows、macOS、Ubuntu 检查窄视区焦点滚动、Ctrl 保留选择、Shift 跨至不完整末列。`--windows11-only` 用八列图标检查单列和三列视区，连续翻页保留一列重叠，回退恢复单选。
