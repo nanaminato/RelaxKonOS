@@ -437,10 +437,34 @@ internal static class EditorDraftStateChecks
             view.FocusFind();
             Dispatcher.UIThread.RunJobs();
             Check(search.SearchPattern == "gamma", "Refocusing find preserves the current query.");
+            var beforeReplace = editor.Text;
+            host.KeyPress(Key.H, RawInputModifiers.Control, PhysicalKey.H, null);
+            host.KeyRelease(Key.H, RawInputModifiers.Control, PhysicalKey.H, null);
+            Dispatcher.UIThread.RunJobs();
+            Check(search.IsReplaceMode && search.SearchPattern == "gamma" && editor.Text == beforeReplace &&
+                search.GetVisualDescendants().OfType<TextBox>().Count(box => box.IsEffectivelyVisible) >= 2,
+                "Switching to Replace retains the query and exposes both fields without changing the draft.");
+            search.ReplacePattern = "delta";
+            host.KeyPress(Key.H, RawInputModifiers.Control, PhysicalKey.H, null);
+            host.KeyRelease(Key.H, RawInputModifiers.Control, PhysicalKey.H, null);
+            Dispatcher.UIThread.RunJobs();
+            Check(search.IsReplaceMode && search.SearchPattern == "gamma" && search.ReplacePattern == "delta",
+                "Repeating Ctrl+H keeps the replacement draft and the active search.");
+            view.FocusFind();
+            Dispatcher.UIThread.RunJobs();
+            Check(!search.IsReplaceMode && search.SearchPattern == "gamma" && search.ReplacePattern == "delta",
+                "Returning to Find hides the replacement field without losing either input.");
             host.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
             host.KeyRelease(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
             Dispatcher.UIThread.RunJobs();
             Check(search.IsClosed && editor.TextArea.IsKeyboardFocusWithin, "Escape returns to editing.");
+            editor.Select(6, 4);
+            view.FocusReplace();
+            Dispatcher.UIThread.RunJobs();
+            Check(search.IsReplaceMode && search.SearchPattern == "beta" && editor.Text == beforeReplace,
+                "Opening Replace directly uses the selected identifier without modifying the document.");
+            search.SearchPattern = "gamma";
+            search.Close();
 
             editor.Select(2, 7);
             view.FocusFind();

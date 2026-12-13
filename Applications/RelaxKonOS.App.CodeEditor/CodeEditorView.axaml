@@ -79,6 +79,10 @@
                         <MenuItem Header="{loc:Loc common.save}" Command="{Binding SaveCommand}" InputGesture="Ctrl+S" />
                         <MenuItem Header="{loc:Loc common.save_as_ellipsis}" Command="{Binding SaveAsCommand}" InputGesture="Ctrl+Shift+S" />
                     </MenuItem>
+                    <MenuItem Header="{loc:Loc code_editor.search}" IsEnabled="{Binding IsTextDocument}">
+                        <MenuItem Header="{loc:Loc code_editor.find}" Click="Find_Click" />
+                        <MenuItem Header="{loc:Loc code_editor.replace}" IsEnabled="{Binding !IsReadOnly}" Click="Replace_Click" />
+                    </MenuItem>
                     <MenuItem Header="{loc:Loc common.settings}">
                         <MenuItem Header="{loc:Loc common.preferences_ellipsis}" Command="{Binding OpenSettingsCommand}" />
                     </MenuItem>
@@ -94,6 +98,10 @@
                         <Separator />
                         <MenuItem Header="{loc:Loc common.save}" Command="{Binding SaveCommand}" InputGesture="Ctrl+S" />
                         <MenuItem Header="{loc:Loc common.save_as_ellipsis}" Command="{Binding SaveAsCommand}" InputGesture="Ctrl+Shift+S" />
+                    </MenuItem>
+                    <MenuItem Header="{loc:Loc code_editor.search}" IsEnabled="{Binding IsTextDocument}">
+                        <MenuItem Header="{loc:Loc code_editor.find}" Click="Find_Click" />
+                        <MenuItem Header="{loc:Loc code_editor.replace}" IsEnabled="{Binding !IsReadOnly}" Click="Replace_Click" />
                     </MenuItem>
                     <MenuItem Header="{loc:Loc common.settings}">
                         <MenuItem Header="{loc:Loc common.preferences_ellipsis}" Command="{Binding OpenSettingsCommand}" />

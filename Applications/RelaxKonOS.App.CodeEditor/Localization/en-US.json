@@ -1,6 +1,8 @@
 {
     "Culture": "en-US",
     "Strings": {
+        "code_editor.search": "Search",
+        "code_editor.replace": "Replace (Ctrl+H)",
         "code_editor.find": "Find in document (Ctrl+F)",
         "code_editor.settings.title": "Code Editor settings",
         "code_editor.settings.font_size": "Editor font size",

@@ -1,6 +1,8 @@
 {
     "Culture": "zh-CN",
     "Strings": {
+        "code_editor.search": "搜索",
+        "code_editor.replace": "替换 (Ctrl+H)",
         "code_editor.find": "在文档中查找 (Ctrl+F)",
         "code_editor.settings.title": "代码编辑器设置",
         "code_editor.settings.font_size": "编辑器字体大小",

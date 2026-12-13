@@ -1,6 +1,8 @@
 {
     "Culture": "ja-JP",
     "Strings": {
+        "code_editor.search": "検索",
+        "code_editor.replace": "置換 (Ctrl+H)",
         "code_editor.find": "文書内を検索 (Ctrl+F)",
         "code_editor.settings.title": "コード エディターの設定",
         "code_editor.settings.font_size": "フォント サイズ",

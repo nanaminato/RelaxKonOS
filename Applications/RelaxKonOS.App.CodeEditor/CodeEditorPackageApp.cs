@@ -83,6 +83,11 @@ public sealed class CodeEditorPackageApp : IExternalRemoteApplication, IExternal
                     view.CycleDocument(e.Modifiers.HasFlag(RemoteKeyModifiers.Shift) ? -1 : 1);
                     e.Handled = true;
                     return;
+                case false when !e.IsRepeat && e.Key == RemoteKey.Letter('H') && e.Modifiers == RemoteKeyModifiers.Control
+                                    && model.IsTextDocument && !model.IsReadOnly:
+                    view.FocusReplace();
+                    e.Handled = true;
+                    return;
                 case false when !e.IsRepeat && e.Key == RemoteKey.Letter('F') && e.Modifiers == RemoteKeyModifiers.Control:
                     view.FocusFind();
                     e.Handled = true;

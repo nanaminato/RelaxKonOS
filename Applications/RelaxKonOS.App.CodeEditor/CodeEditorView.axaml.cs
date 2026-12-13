@@ -131,9 +131,13 @@ public partial class CodeEditorView : UserControl
         }
     }
 
-    public void FocusFind()
+    public void FocusFind() => OpenSearch(false);
+
+    public void FocusReplace() => OpenSearch(true);
+
+    private void OpenSearch(bool replace)
     {
-        if (_viewModel?.IsTextDocument != true) return;
+        if (_viewModel?.IsTextDocument != true || (replace && _viewModel.IsReadOnly)) return;
         _viewModel.IsCompactFolderOpen = false;
         var selection = Editor.TextArea.Selection;
         if (_searchPanel.IsClosed && !selection.IsEmpty && selection is not RectangleSelection
@@ -145,6 +149,7 @@ public partial class CodeEditorView : UserControl
                 : text;
         }
         _searchPanel.Open();
+        _searchPanel.IsReplaceMode = replace;
         Dispatcher.UIThread.Post(() =>
         {
             if (_searchPanel.IsOpened) _searchPanel.Reactivate();
@@ -162,6 +167,7 @@ public partial class CodeEditorView : UserControl
     }
 
     private void Find_Click(object? sender, RoutedEventArgs e) => FocusFind();
+    private void Replace_Click(object? sender, RoutedEventArgs e) => FocusReplace();
 
     private void OnDataContextChanged(object? sender, EventArgs eventArgs)
     {
@@ -191,6 +197,7 @@ public partial class CodeEditorView : UserControl
             {
                 Editor.IsReadOnly = _viewModel.IsReadOnly || !_viewModel.IsTextDocument;
                 if (!_viewModel.IsTextDocument) _searchPanel.Close();
+                else if (_viewModel.IsReadOnly) _searchPanel.IsReplaceMode = false;
                 break;
             }
             case nameof(CodeEditorViewModel.CurrentPath):

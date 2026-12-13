@@ -927,6 +927,8 @@ Windows Release 无头测试覆盖标签双向循环、地址草稿隔离、关�
 
 ### CodeEditor
 
+桌面菜单和紧凑菜单均提供查找与替换。可编辑文本支持 Ctrl+H，直接打开替换时带入单行选区，已打开查找时保留查询。Windows Release 无头测试 `--notepad-only` 覆盖代码编辑器选区、查找框内连续 Ctrl+H、切回查找时保留替换草稿及 Esc 返回。融合标题栏通过 `--fused-apps-only` 验证。
+
 Windows Release 无头测试使用受控文件服务验证单行选区查找、正则转义、跨行保留查询、重复打开和 Esc 返回编辑区。独立编辑器与 Git 项目共用查找入口。
 
 Windows Release 无头 `--notepad-only` 与 `--project-editor-only` 通过。使用共享编辑视图的标签切换入口验证正向选区及反向跨行选区、Shift+右方向键缩短反向选区、两行矩形选区文字和光标位置，以及模拟外部刷新后清除旧选区。已核对两个官方包的程序集。
