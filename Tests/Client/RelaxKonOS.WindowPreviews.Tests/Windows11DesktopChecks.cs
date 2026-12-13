@@ -345,7 +345,7 @@ internal static class Windows11DesktopChecks
             "A readiness change updates the focused result without moving focus to search.");
         state.PublishDesktop(state.Desktop! with { Applications = [] });
         Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
-        Check(search.IsFocused && search.Text == "TERMINAL" && vm.IsSearchEmpty,
+        Check(search.IsFocused && search.SelectedText == "TERMINAL" && vm.IsSearchEmpty,
             "Removing a focused search result keeps the query ready for editing.");
         state.PublishDesktop(state.Desktop! with { Applications = searchCatalog });
         search.Text = "missing";

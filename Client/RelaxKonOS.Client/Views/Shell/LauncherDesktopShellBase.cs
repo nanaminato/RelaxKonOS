@@ -200,7 +200,8 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
                 button.Classes.Contains("launcher-app") && button.DataContext is AppEntryViewModel app && app.Id == id);
             if (target != null && (target.IsFocused || target.Focus(NavigationMethod.Directional)))
                 target.BringIntoView();
-            else search.Focus(NavigationMethod.Directional);
+            else if (search.Focus(NavigationMethod.Directional))
+                search.SelectAll();
         }
         launcher.AttachedToVisualTree += (_, _) =>
         {

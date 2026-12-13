@@ -819,9 +819,15 @@ internal static class ApplicationReadinessShellChecks
                 Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
                 Check(search.IsFocused && listScroll.Offset.Y == 0,
                     kind + " reopening an unfiltered launcher starts at the top.");
-                settings.OnlyReadyApplications = true;
-                Dispatcher.UIThread.RunJobs();
                 search.Text = "relaxkonos.proxy-server";
+                Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                Move(Key.Down, PhysicalKey.ArrowDown);
+                Check(host.FocusManager?.GetFocusedElement() is Button { DataContext: AppEntryViewModel selected }
+                    && selected.Id == proxy.Id, kind + " focuses the application before filtering.");
+                settings.OnlyReadyApplications = true;
+                Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                Check(search.IsFocused && search.SelectedText == "relaxkonos.proxy-server",
+                    kind + " selects the query when the readiness filter removes the focused application.");
                 Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
                 var configure = shell.View.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "ConfigureLauncherFilter");
                 Check(configure.IsEffectivelyVisible && !vm.HasNoSearchMatches && vm.StartSearchResults.Count == 0,

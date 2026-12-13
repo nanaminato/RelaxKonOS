@@ -133,8 +133,8 @@ public partial class Windows11ShellView : UserControl
                 .FirstOrDefault(b => b.DataContext is ShellApplicationEntry app && app.Id == previous.Id);
             if (target != null && (target.IsFocused || target.Focus(NavigationMethod.Directional)))
                 target.BringIntoView();
-            else
-                LauncherSearch.Focus(NavigationMethod.Directional);
+            else if (LauncherSearch.Focus(NavigationMethod.Directional))
+                LauncherSearch.SelectAll();
         }
 
         LauncherSearch.KeyDown += (_, e) =>
