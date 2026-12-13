@@ -107,6 +107,9 @@ public partial class Windows11ShellView : UserControl
                 e.Handled = true;
             }
         }, RoutingStrategies.Tunnel);
+        DesktopIconMenu.AttachWallpaperShortcuts(DesktopArea, DesktopShortcuts,
+            button => button.DataContext is ShellDesktopEntry { IsSelected: true },
+            () => { if (DataContext is Windows11ShellViewModel vm) DesktopShortcutsView.ShowSelectedProperties(vm); });
         var marquee = new DesktopMarquee(DesktopArea, DesktopScroller, SelectionRectangle, bounds =>
         {
             if (DataContext is not Windows11ShellViewModel vm) return;

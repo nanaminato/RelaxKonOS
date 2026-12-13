@@ -1,6 +1,7 @@
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 
 namespace RelaxKonOS.Shell;
@@ -19,6 +20,24 @@ public sealed class DesktopIconMenu : ContextMenu
 
     private void Populate() => ItemsSource = _entries();
 
+    /// <summary>A marquee leaves focus on the wallpaper, not on any of the selected icons.</summary>
+    public static void AttachWallpaperShortcuts(Control wallpaper, Control icons, Func<Button, bool> selected,
+        Action showProperties)
+    {
+        wallpaper.AddHandler(InputElement.KeyDownEvent, (_, e) =>
+        {
+            if (e.Source != wallpaper || !icons.IsEffectivelyVisible) return;
+            if (e.Key == Key.Enter && e.KeyModifiers == KeyModifiers.Alt)
+            {
+                e.Handled = true;
+                showProperties();
+            }
+            else if (e.Key == Key.F10 && e.KeyModifiers == KeyModifiers.Shift &&
+                     icons.GetVisualDescendants().OfType<Button>().FirstOrDefault(selected) is { } target)
+                OpenMenu(e, target);
+        }, RoutingStrategies.Tunnel);
+    }
+
     public static bool TryOpen(KeyEventArgs args, Control surface, Button focused,
         Func<Button, bool> isSelected, Action selectFocused)
     {
@@ -31,6 +50,11 @@ public sealed class DesktopIconMenu : ContextMenu
             selectFocused();
             target = focused;
         }
+        return OpenMenu(args, target);
+    }
+
+    private static bool OpenMenu(KeyEventArgs args, Button target)
+    {
         if (target.ContextMenu is not DesktopIconMenu menu) return false;
 
         args.Handled = true;

@@ -211,6 +211,18 @@ internal static class DesktopClipboardChecks
             }
             Check(propertiesRequests.SequenceEqual([folder.Entry.Path, icon.Entry.Path]),
                 "Alt+Enter ignores empty and multiple selections and follows single-file selection.");
+            var corner = buttons[0].TranslatePoint(new Point(-5, -5), host)!.Value;
+            host.MouseDown(corner, MouseButton.Left);
+            host.MouseMove(center);
+            host.MouseUp(center, MouseButton.Left);
+            Properties();
+            Check(propertiesRequests.SequenceEqual([folder.Entry.Path, icon.Entry.Path, icon.Entry.Path]),
+                "Alt+Enter reads properties immediately after a single-file marquee.");
+            host.KeyPress(Key.F10, RawInputModifiers.Shift, PhysicalKey.F10, null);
+            host.KeyRelease(Key.F10, RawInputModifiers.Shift, PhysicalKey.F10, null);
+            Dispatcher.UIThread.RunJobs();
+            Check(buttons[0].ContextMenu!.IsOpen, "Shift+F10 targets the marquee selection from the wallpaper.");
+            buttons[0].ContextMenu!.Close();
             propertiesRequests = null;
             shell.DesktopItems.Remove(folder);
             host.Close();

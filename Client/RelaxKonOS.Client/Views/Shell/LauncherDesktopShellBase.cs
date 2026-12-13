@@ -423,6 +423,15 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
         }
     }
 
+    private static void ShowSelectedProperties(DesktopShellViewModel vm)
+    {
+        var selection = vm.DesktopItems.Where(DesktopShellViewModel.IsDesktopItemSelected).Take(2).ToArray();
+        if (selection is [DesktopFileEntryViewModel file])
+            vm.ShowDesktopEntryPropertiesCommand.Execute(file);
+        else if (selection is [AppEntryViewModel app])
+            vm.ShowDesktopAppDetailsCommand.Execute(app);
+    }
+
     private void InstallDesktopSelection(Grid workspace, ItemsControl icons, ScrollViewer viewport, DesktopShellViewModel vm)
     {
         // A non-interactive overlay above icons, below managed windows; coordinates remain local
@@ -433,6 +442,9 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
         ThemeResources.Bind(rectangle, Border.BorderBrushProperty, "AccentBrush");
         overlay.Children.Add(rectangle);
         workspace.Children.Add(overlay);
+        DesktopIconMenu.AttachWallpaperShortcuts(_backdrop, icons,
+            button => button.DataContext is { } data && DesktopShellViewModel.IsDesktopItemSelected(data),
+            () => ShowSelectedProperties(vm));
         object[] initial = [];
         var marquee = new DesktopMarquee(workspace, viewport, rectangle, bounds =>
         {
@@ -754,11 +766,7 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
             if (args.Key == Key.Enter && args.KeyModifiers == KeyModifiers.Alt)
             {
                 args.Handled = true;
-                var selection = vm.DesktopItems.Where(DesktopShellViewModel.IsDesktopItemSelected).Take(2).ToArray();
-                if (selection is [DesktopFileEntryViewModel file])
-                    vm.ShowDesktopEntryPropertiesCommand.Execute(file);
-                else if (selection is [AppEntryViewModel app])
-                    vm.ShowDesktopAppDetailsCommand.Execute(app);
+                ShowSelectedProperties(vm);
                 return;
             }
             if (focusOnly && args.Key == Key.Space)

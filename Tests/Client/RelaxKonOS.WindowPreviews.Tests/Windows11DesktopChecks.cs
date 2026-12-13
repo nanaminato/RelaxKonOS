@@ -703,7 +703,18 @@ internal static class Windows11DesktopChecks
         actions.ClearDesktopSelection();
         var start = buttons[0].TranslatePoint(new Point(-5, -5), host)!.Value;
         var end = buttons[1].TranslatePoint(new Point(103, 105), host)!.Value;
+        var singleEnd = buttons[0].TranslatePoint(new Point(40, 40), host)!.Value;
+        host.MouseDown(start, MouseButton.Left); host.MouseMove(singleEnd); host.MouseUp(singleEnd, MouseButton.Left);
+        Move(Key.Enter, PhysicalKey.Enter, RawInputModifiers.Alt);
+        Check(propertiesRequests.SequenceEqual(["app"]), "Alt+Enter opens details after a single-icon marquee.");
+        propertiesRequests.Clear();
         host.MouseDown(start, MouseButton.Left); host.MouseMove(end); host.MouseUp(end, MouseButton.Left);
+        Move(Key.Enter, PhysicalKey.Enter, RawInputModifiers.Alt);
+        Check(propertiesRequests.Count == 0, "A mixed marquee has no single properties target.");
+        Move(Key.F10, PhysicalKey.F10, RawInputModifiers.Shift);
+        Check(buttons[0].ContextMenu!.IsOpen, "Shift+F10 opens the selected icons' menu from wallpaper focus.");
+        buttons[0].ContextMenu!.Close();
+        Dispatcher.UIThread.RunJobs();
         Check(vm.DesktopEntries.All(entry => entry.IsSelected), "marquee selects shortcuts and files.");
         Check(ReferenceEquals(buttons[0], Icons()[0]), "selection publication preserves icon controls.");
         var center = buttons[0].TranslatePoint(new Point(40, 40), host)!.Value;

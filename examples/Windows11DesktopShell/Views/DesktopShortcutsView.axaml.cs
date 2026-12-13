@@ -65,6 +65,13 @@ public partial class DesktopShortcutsView : UserControl
         await viewModel.OpenDesktopEntryAsync(entry);
     }
 
+    internal static void ShowSelectedProperties(Windows11ShellViewModel vm)
+    {
+        var selection = vm.DesktopEntries.Where(item => item.IsSelected).Take(2).ToArray();
+        if (selection is [{ Kind: ShellDesktopEntryKind.File or ShellDesktopEntryKind.Folder or ShellDesktopEntryKind.Application } selected])
+            vm.ShowDesktopEntryPropertiesCommand.Execute(selected);
+    }
+
     private async void DesktopShortcut_OnKeyDown(object? sender, KeyEventArgs e)
     {
         if (e.Source is not Button { DataContext: ShellDesktopEntry entry } source ||
@@ -78,9 +85,7 @@ public partial class DesktopShortcutsView : UserControl
         if (e.Key == Key.Enter && e.KeyModifiers == KeyModifiers.Alt)
         {
             e.Handled = true;
-            var selection = vm.DesktopEntries.Where(item => item.IsSelected).Take(2).ToArray();
-            if (selection is [{ Kind: ShellDesktopEntryKind.File or ShellDesktopEntryKind.Folder or ShellDesktopEntryKind.Application } selected])
-                vm.ShowDesktopEntryPropertiesCommand.Execute(selected);
+            ShowSelectedProperties(vm);
             return;
         }
         if (focusOnly && e.Key == Key.Space)
