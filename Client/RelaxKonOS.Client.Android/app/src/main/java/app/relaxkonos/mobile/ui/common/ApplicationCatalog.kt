@@ -15,6 +15,8 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
 import kotlinx.coroutines.launch
@@ -153,7 +155,7 @@ internal fun ApplicationCatalog(applications: List<CatalogApplication>, modifier
                     if (short) scope.launch { scroll.scrollTo(0) }
                     true
                 }
-                ApplicationTiles(matches, grid, firstResult = results) { id, focused ->
+                ApplicationTiles(matches, grid, firstResult = results, scroll = scroll) { id, focused ->
                     if (focused) focusedId = id else if (focusedId == id) focusedId = null
                 }
             }
@@ -168,25 +170,32 @@ internal fun ApplicationTiles(
     applications: List<CatalogApplication>,
     modifier: Modifier = Modifier,
     firstResult: FocusRequester? = null,
+    scroll: ScrollState? = null,
     onTileFocus: ((String, Boolean) -> Unit)? = null,
 ) {
     val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
     BoxWithConstraints(modifier.fillMaxWidth()) {
         val columns = (maxWidth.value / (78 * fontScale)).toInt().coerceIn(1, 8)
         val rowCount = (applications.size + columns - 1) / columns
-        val first = firstResult ?: remember { FocusRequester() }
-        val last = remember { FocusRequester() }
+        val targets = remember(applications.size, firstResult) {
+            List(applications.size) { if (it == 0 && firstResult != null) firstResult else FocusRequester() }
+        }
+        val heights = remember(rowCount, columns) { IntArray(rowCount) }
+        val gap = with(LocalDensity.current) { Spacing.md.roundToPx() }
+        fun pageIndex(index: Int, direction: Int): Int {
+            val viewport = scroll?.viewportSize ?: return index
+            val start = index / columns
+            var row = start
+            var distance = 0
+            while (row + direction in heights.indices) {
+                distance += heights[minOf(row, row + direction)] + gap
+                if (distance > viewport && row != start) break
+                row += direction
+            }
+            return (row * columns + index % columns).coerceAtMost(applications.lastIndex)
+        }
         FlowRow(
-            Modifier.onPreviewKeyEvent { event ->
-                if (event.type != KeyEventType.KeyDown || event.isAltPressed || event.isMetaPressed ||
-                    event.isCtrlPressed || event.isShiftPressed || applications.isEmpty()
-                ) return@onPreviewKeyEvent false
-                when (event.key) {
-                    Key.MoveHome -> first.requestFocus()
-                    Key.MoveEnd -> if (applications.size == 1) first.requestFocus() else last.requestFocus()
-                    else -> false
-                }
-            }.semantics { collectionInfo = CollectionInfo(rowCount, minOf(columns, applications.size)) },
+            Modifier.semantics { collectionInfo = CollectionInfo(rowCount, minOf(columns, applications.size)) },
             maxItemsInEachRow = columns,
             horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
             verticalArrangement = Arrangement.spacedBy(Spacing.md),
@@ -195,14 +204,31 @@ internal fun ApplicationTiles(
                 key(app.id) {
                     val rowIndex = index / columns
                     val columnIndex = index % columns
-                    val target = when (index) {
-                        0 -> Modifier.focusRequester(first)
-                        applications.lastIndex -> Modifier.focusRequester(last)
-                        else -> Modifier
-                    }
+                    var focused by remember { mutableStateOf(false) }
                     Column(
-                        target.weight(1f).fillMaxRowHeight().clip(MaterialTheme.shapes.medium)
-                            .onFocusChanged { onTileFocus?.invoke(app.id, it.isFocused) }
+                        Modifier.weight(1f).fillMaxRowHeight().clip(MaterialTheme.shapes.medium)
+                            .onSizeChanged { heights[rowIndex] = it.height }
+                            .focusRequester(targets[index])
+                            .onFocusChanged {
+                                focused = it.isFocused
+                                onTileFocus?.invoke(app.id, it.isFocused)
+                            }
+                            .onPreviewKeyEvent { event ->
+                                if (event.type != KeyEventType.KeyDown || event.isAltPressed || event.isMetaPressed ||
+                                    event.isCtrlPressed || event.isShiftPressed
+                                ) return@onPreviewKeyEvent false
+                                val next = when (event.key) {
+                                    Key.MoveHome -> 0
+                                    Key.MoveEnd -> applications.lastIndex
+                                    Key.PageUp -> pageIndex(index, -1)
+                                    Key.PageDown -> pageIndex(index, 1)
+                                    else -> return@onPreviewKeyEvent false
+                                }
+                                if (next != index) targets[next].requestFocus()
+                                true
+                            }
+                            .then(if (focused) Modifier.border(2.dp, MaterialTheme.colorScheme.primary,
+                                MaterialTheme.shapes.medium) else Modifier)
                             .clickable(role = Role.Button, onClick = app.open)
                             .semantics(mergeDescendants = true) {
                                 this[SemanticsProperties.ContentDescription] = listOf(app.title, app.description)

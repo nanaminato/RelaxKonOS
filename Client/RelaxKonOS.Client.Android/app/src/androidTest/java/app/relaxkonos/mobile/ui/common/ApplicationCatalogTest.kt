@@ -4,6 +4,8 @@ import androidx.activity.OnBackPressedDispatcher
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
@@ -348,6 +350,59 @@ class ApplicationCatalogTest {
         }
         rule.runOnIdle { check(position.value() < beforeSwipe) { "Touch swipe did not move the directory" } }
         rule.onNodeWithText("Tool 1").performScrollTo().assertIsDisplayed()
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test fun largeTextHomeGridPagesOneVisibleRowWithoutLaunching() {
+        lateinit var mode: InputModeManager
+        rule.setContent {
+            mode = LocalInputModeManager.current
+            RelaxKonOSTheme(ColorMode.Light, true) {
+                CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1.6f)) {
+                    val scroll = rememberScrollState()
+                    Column(Modifier.requiredSize(280.dp, 180.dp).verticalScroll(scroll)) {
+                        Spacer(Modifier.height(96.dp))
+                        ApplicationTiles((1..12).map {
+                            CatalogApplication("$it", "App $it", "", DesktopIcons.navFiles) { error("Unexpected launch") }
+                        }, scroll = scroll)
+                    }
+                }
+            }
+        }
+        rule.runOnIdle { mode.requestInputMode(InputMode.Keyboard) }
+        val first = rule.onNodeWithText("App 1")
+        first.performSemanticsAction(SemanticsActions.RequestFocus)
+        first.assertIsFocused().performKeyInput { pressKey(Key.PageDown) }
+        rule.onNodeWithText("App 3").assertIsFocused().assertIsDisplayed().performKeyInput { pressKey(Key.PageUp) }
+        first.assertIsFocused().assertIsDisplayed()
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test fun pageKeysMoveByVisibleRowsAndClampToTheLastTile() {
+        lateinit var inputMode: InputModeManager
+        rule.setContent {
+            inputMode = LocalInputModeManager.current
+            RelaxKonOSTheme(ColorMode.Dark, true) {
+                CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1f)) {
+                    ApplicationCatalog((1..31).map {
+                        CatalogApplication("$it", "Tool $it", "", DesktopIcons.navFiles) { error("Unexpected launch") }
+                    }, Modifier.requiredSize(260.dp, 380.dp))
+                }
+            }
+        }
+        rule.runOnIdle { inputMode.requestInputMode(InputMode.Keyboard) }
+        val second = rule.onNodeWithText("Tool 2")
+        second.performSemanticsAction(SemanticsActions.RequestFocus)
+        second.assertIsFocused().performKeyInput { pressKey(Key.PageDown) }
+        val target = rule.onNode(isFocused()).assertIsDisplayed()
+        val position = target.fetchSemanticsNode().config[SemanticsProperties.CollectionItemInfo]
+        assertEquals(1, position.columnIndex)
+        check(position.rowIndex in 2..3)
+        target.performKeyInput { pressKey(Key.PageUp) }
+        second.assertIsFocused().assertIsDisplayed()
+        second.performKeyInput { repeat(6) { pressKey(Key.PageDown) } }
+        rule.onNodeWithText("Tool 31").assertIsFocused().assertIsDisplayed()
+        rule.onNode(hasSetTextAction()).assertTextContains("")
     }
 
     @OptIn(ExperimentalTestApi::class)

@@ -89,8 +89,9 @@ internal fun HomeContent(
     val recentOperations = androidx.compose.runtime.key(session.sessionInstanceId) {
         viewModel.recentOperations(session).collectAsStateValue()
     }
+    val scroll = rememberScrollState()
     Column(
-        modifier = modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Spacing.lg),
+        modifier = modifier.fillMaxSize().verticalScroll(scroll).padding(Spacing.lg),
         verticalArrangement = Arrangement.spacedBy(Spacing.lg),
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
@@ -183,7 +184,7 @@ internal fun HomeContent(
         if (!session.executionEligibility.available) ExecutionEligibilityNotice(
             reason = session.executionEligibility.reason,
             privilegedFilesAvailable = session.executionEligibility.privilegedFilesAvailable)
-        ApplicationTiles(applications)
+        ApplicationTiles(applications, scroll = scroll)
         if (recentOperations.isNotEmpty()) {
             SectionCard(title = stringResource(R.string.home_recent_title), leading = DesktopIcons.history) {
                 recentOperations.take(3).forEach { RecentOperationRow(it) }
