@@ -1,5 +1,11 @@
 # 内置应用无状态化实施记录
 
+## E0-94 · 04-T04、07-T06 记事本自动识别 BOM
+
+Windows AMD64，Release 记事本包 SHA-256 为 `91F3EEB1103CA632164001DDC2E32CBEC1E1E8A8227DB4D63A4E09F70FDD4EC0`，WindowPreviews Release 为 `51B9F22964F1AA0062DF87558524CBECAE0A5C7D047D9F05CCEC9DAA36451258`。其余沿用 E0-93。--notepad-only、--editor-capacity-only、--project-editor-only 和 --installed-editor-loopback 均退出 0。
+
+记事本按手动选择、文件 BOM、工作区默认编码的优先级读取。视图模型测试覆盖 UTF-8 有无 BOM、UTF-16 和 UTF-32 大小端，核对混合行尾、中文、原始摘要以及追加字符后的字节。另测无 BOM 的 GB18030 默认值和手动重开优先级。安装包回环中两款编辑器均在普通 UTF-8 默认设置下识别 UTF-8 BOM，原路径轮换保存和并发另存通过。未验证无 BOM 的自动推断或非法字节序列保真。
+
 ## E0-93 · 04-T03、07-T06 双进程并发另存
 
 沿用 E0-92 的环境、包和命令，退出 0。Server.Tests Debug SHA-256 为 `F60780C1CF245C60B7F97193A556026A4AD44E63FF6A7834EBD383D039CBB188`，WindowPreviews Release 为 `6DE055D0734371562DD465757CBFE0745D591A99EBAC8C8EA7F8274020D8CB39`。

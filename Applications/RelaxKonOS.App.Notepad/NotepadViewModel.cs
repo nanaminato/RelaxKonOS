@@ -168,7 +168,7 @@ public sealed partial class NotepadViewModel : ObservableObject, IDisposable
             var bytes = ValidateRead(result);
             if (revision != _documentRevision || _closed.IsCancellationRequested || IsSaving) return;
             if (bytes is null) { SetStatus("notepad.status.file_missing"); return; }
-            var encoding = requestedEncoding ?? DefaultEncodingName;
+            var encoding = requestedEncoding ?? EditorFileContent.DetectEncoding(bytes, DefaultEncodingName);
             ApplyDocument(path, TextFileEncodings.Decode(bytes, encoding), encoding, result.Version);
             SetStatus("notepad.status.opened", FileName(path), encoding);
         }

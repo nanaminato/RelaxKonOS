@@ -73,8 +73,7 @@ internal static partial class NotepadWorkspaceChecks
             var original = (settings.NotepadDefaultEncoding, settings.CodeEditorDefaultEncoding);
             try
             {
-                settings.NotepadDefaultEncoding = settings.CodeEditorDefaultEncoding =
-                    _loopback?.FirstWriter is null ? "UTF-8" : "UTF-8 BOM";
+                settings.NotepadDefaultEncoding = settings.CodeEditorDefaultEncoding = "UTF-8";
                 windows.Attach(new Canvas { Width = 1100, Height = 800 });
                 windows.SetHostBounds(new Rect(0, 0, 1100, 800));
                 if (_loopback is null) _files[path] = "base"u8.ToArray();
@@ -152,6 +151,8 @@ internal static partial class NotepadWorkspaceChecks
                 "Installed editor did not load the requested bytes.");
             if (_loopback?.FirstWriter is bool first)
             {
+                Check(Equals(type.GetProperty("EncodingName")!.GetValue(model), "UTF-8 BOM"),
+                    "The installed editor ignored the file BOM under the plain UTF-8 default.");
                 var draft = first ? "保存\r\nwinner" : "草稿\r\npending";
                 text.SetValue(model, draft);
                 await SubmitAsync(model);

@@ -28,6 +28,7 @@ internal static class EditorDraftStateChecks
 {
     public static void Run()
     {
+        NotepadEncodings();
         Notepad();
         NotepadSearch();
         CodeEditor();
@@ -347,6 +348,36 @@ internal static class EditorDraftStateChecks
                 "New document starts with fresh search and undo state.");
         }
         finally { host.Close(); }
+    }
+
+    private static void NotepadEncodings()
+    {
+        const string path = "/remote/notes.txt";
+        const string original = "中文\r\nabc\n行";
+        var files = new RecordingExplorerClient();
+        var writer = new DraftWriter(files);
+        using var model = new NotepadViewModel(new NotepadText(RelaxKonOS.Client.App.Services.GetRequiredService<LocalizationService>()),
+            async (target, ct) => Versioned(await files.ReadFileAsync(target, ct)), writer);
+        foreach (var encoding in new[] { "UTF-8 BOM", "UTF-16 LE", "UTF-16 BE", "UTF-32 LE", "UTF-32 BE", "UTF-8" })
+        {
+            files.ReadResult = TextFileEncodings.Encode(original, encoding);
+            model.OpenPathAsync(path).GetAwaiter().GetResult();
+            Check(model.EncodingName == encoding && model.DefaultEncodingName == "UTF-8" && model.Text == original,
+                $"Notepad must detect {encoding} without changing the workspace preference.");
+            model.Text += "!";
+            model.SaveCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+            Check(!model.IsDirty && writer.ExpectedVersion == RelaxKonOS.Protocol.Git.GitTextFileWrite.Version(files.ReadResult)
+                && writer.Content.SequenceEqual(TextFileEncodings.Encode(original + "!", encoding)),
+                $"Notepad lost the original baseline, BOM or mixed line endings for {encoding}.");
+        }
+        model.DefaultEncodingName = "GB18030";
+        files.ReadResult = TextFileEncodings.Encode(original, "GB18030");
+        model.OpenPathAsync(path).GetAwaiter().GetResult();
+        Check(model.Text == original && model.EncodingName == "GB18030", "No BOM must respect the default.");
+        files.ReadResult = TextFileEncodings.Encode(original, "UTF-8 BOM");
+        model.OpenPathAsync(path, "UTF-8").GetAwaiter().GetResult();
+        Check(model.Text == original && model.EncodingName == "UTF-8" && model.DefaultEncodingName == "GB18030",
+            "Explicit reopen must take precedence over both BOM and default.");
     }
 
     private static void Notepad()
@@ -821,8 +852,12 @@ internal static class EditorDraftStateChecks
 
     private sealed class DraftWriter(RecordingExplorerClient files) : RelaxKonOS.AppSDK.IEditorFileWriter
     {
+        public byte[] Content { get; private set; } = [];
+        public string? ExpectedVersion { get; private set; }
         public async Task<string> WriteEditorFileAsync(string path, byte[] content, string? expectedVersion, CancellationToken ct)
         {
+            ExpectedVersion = expectedVersion;
+            Content = content.ToArray();
             await files.WriteFileAsync(path, content, ct);
             return RelaxKonOS.Protocol.Git.GitTextFileWrite.Version(content);
         }
