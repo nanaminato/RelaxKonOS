@@ -30,6 +30,7 @@ public sealed class CloudEntryRow(CloudEntryDto entry, Func<string, string> labe
         Entry.IsDirectory ? FileSystemEntryType.Directory : FileSystemEntryType.File;
     public string SizeText => Entry.IsDirectory || Entry.Size is not > 0
         ? string.Empty : formatBytes(Entry.Size.Value);
+    public string Summary => string.Join(" · ", new[] { KindText, SizeText, ModifiedText }.Where(value => value.Length > 0));
     public string ModifiedText => Entry.ModifiedAt is { } modified
         ? modified.ToLocalTime().ToString("yyyy/MM/dd HH:mm") : string.Empty;
     public string KindText => label(Entry.IsDirectory

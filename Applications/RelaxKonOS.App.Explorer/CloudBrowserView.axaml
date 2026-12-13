@@ -69,6 +69,12 @@
             <Setter Property="Height" Value="24" />
             <Setter Property="CornerRadius" Value="{DynamicResource ControlCornerRadius}" />
         </Style>
+        <Style Selector="TextBlock.cloud-metadata">
+            <Setter Property="IsVisible" Value="False" />
+        </Style>
+        <Style Selector="DataGrid.narrow TextBlock.cloud-metadata">
+            <Setter Property="IsVisible" Value="True" />
+        </Style>
     </UserControl.Styles>
 
     <Grid RowDefinitions="Auto,*,Auto">
@@ -82,7 +88,7 @@
                             <Path Stroke="{Binding $parent[Button].Foreground}" StrokeThickness="1.2" StrokeLineCap="Round"
                                   StrokeJoin="Round" Stretch="Uniform" Width="14" Height="14" VerticalAlignment="Center"
                                   Data="{StaticResource CloudBackIcon}" />
-                            <TextBlock Text="{loc:Loc explorer.cloud.host_files}" VerticalAlignment="Center" />
+                            <TextBlock x:Name="HostFilesLabel" Text="{loc:Loc explorer.cloud.host_files}" VerticalAlignment="Center" />
                         </StackPanel>
                     </Button>
                     <Border Classes="cloud-divider" />
@@ -92,10 +98,30 @@
                               StrokeJoin="Round" Stretch="Uniform" Width="15" Height="15" Data="{StaticResource CloudRefreshIcon}" />
                     </Button>
                 </StackPanel>
+                <ComboBox Grid.Column="1" x:Name="CompactAccounts" IsVisible="False"
+                          HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" VerticalAlignment="Center" MinWidth="0"
+                          AutomationProperties.Name="{loc:Loc explorer.cloud.accounts}"
+                          ItemsSource="{Binding #Accounts.ItemsSource}"
+                          SelectedItem="{Binding #Accounts.SelectedItem, Mode=TwoWay}"
+                          IsEnabled="{Binding #Accounts.IsEnabled}">
+                    <ComboBox.ItemTemplate>
+                        <DataTemplate>
+                            <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis"
+                                       ToolTip.Tip="{Binding Name}" />
+                        </DataTemplate>
+                    </ComboBox.ItemTemplate>
+                </ComboBox>
                 <TextBlock Grid.Column="1" x:Name="TitleSummary" VerticalAlignment="Center" HorizontalAlignment="Center"
                            FontSize="12" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource TextSecondaryBrush}" />
                 <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                    <Button x:Name="AddButton" Classes="primary" Height="32" Content="{loc:Loc explorer.cloud.add}" Click="Add_Click" />
+                    <Button x:Name="AddButton" Classes="primary" Height="32" Click="Add_Click"
+                            ToolTip.Tip="{loc:Loc explorer.cloud.add}" AutomationProperties.Name="{loc:Loc explorer.cloud.add}">
+                        <Panel>
+                            <TextBlock x:Name="AddLabel" Text="{loc:Loc explorer.cloud.add}" />
+                            <PathIcon x:Name="AddGlyph" Width="14" Height="14" IsVisible="False"
+                                      Data="M7 0 H9 V7 H16 V9 H9 V16 H7 V9 H0 V7 H7 Z" />
+                        </Panel>
+                    </Button>
                     <Button x:Name="ManageButton" Classes="cloud-command icon"
                             ToolTip.Tip="{loc:Loc explorer.cloud.more}" AutomationProperties.Name="{loc:Loc explorer.cloud.more}">
                         <PathIcon Width="15" Height="15" Data="{StaticResource CloudMoreIcon}" />
@@ -120,6 +146,8 @@
                 <Grid ColumnDefinitions="*,Auto" VerticalAlignment="Center">
                     <TextBlock x:Name="StatusHint" Text="{loc:Loc explorer.cloud.status_hint}" FontSize="12"
                                TextTrimming="CharacterEllipsis" Foreground="{DynamicResource TextTertiaryBrush}" />
+                    <TextBlock x:Name="AccountSummary" Text="{Binding #TitleSummary.Text}" IsVisible="False"
+                               FontSize="12" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource TextSecondaryBrush}" />
                     <TextBlock x:Name="Status" FontSize="12" TextTrimming="CharacterEllipsis" IsVisible="False"
                                Foreground="{DynamicResource TextSecondaryBrush}" />
                     <Button Grid.Column="1" x:Name="StopLoadingButton" IsVisible="False"
@@ -130,8 +158,8 @@
         </Border>
 
         <!-- Band 2: accounts, then the folder they are pointed at. -->
-        <Grid Grid.Row="1" ColumnDefinitions="232,Auto,*">
-            <Border Grid.Column="0" Classes="app-sidebar">
+        <Grid Grid.Row="1" ColumnDefinitions="Auto,Auto,*">
+            <Border Grid.Column="0" x:Name="AccountRail" Width="232" Classes="app-sidebar">
                 <DockPanel>
                     <TextBlock DockPanel.Dock="Top" Text="{loc:Loc explorer.cloud.accounts}" Margin="16,12,12,4"
                                FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondaryBrush}" />
@@ -161,7 +189,7 @@
                     </ListBox>
                 </DockPanel>
             </Border>
-            <Border Grid.Column="1" Width="1" Background="{DynamicResource BorderSubtleBrush}" />
+            <Border Grid.Column="1" x:Name="RailDivider" Width="1" Background="{DynamicResource BorderSubtleBrush}" />
 
             <Grid Grid.Column="2" RowDefinitions="Auto,*">
                 <!-- The path is a set of stops, not a sentence: every crumb navigates back to its folder. -->
@@ -223,8 +251,12 @@
                                             <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8" Margin="6,0">
                                                 <fileIcons:ExplorerIcon EntryType="{Binding EntryType}" FileName="{Binding Name}"
                                                                Width="18" Height="18" VerticalAlignment="Center" />
-                                                <TextBlock Grid.Column="1" Text="{Binding Name}" VerticalAlignment="Center"
-                                                           TextTrimming="CharacterEllipsis" MaxLines="1" ToolTip.Tip="{Binding Name}" />
+                                                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                                    <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis"
+                                                               MaxLines="1" ToolTip.Tip="{Binding Name}" />
+                                                    <TextBlock Classes="cloud-metadata" Text="{Binding Summary}" FontSize="11"
+                                                               TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Summary}" />
+                                                </StackPanel>
                                             </Grid>
                                         </DataTemplate>
                                     </DataGridTemplateColumn.CellTemplate>
@@ -253,29 +285,31 @@
                              list, where the reader already is when they pick a row. -->
                         <Border Grid.Row="1" BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="0,1,0,0"
                                 Padding="12,8">
-                            <WrapPanel ItemSpacing="6" LineSpacing="6">
-                                <Button x:Name="OpenButton" Classes="cloud-command" Click="Open_Click"
-                                        Content="{loc:Loc explorer.cloud.open}" />
-                                <Button x:Name="DownloadButton" Classes="cloud-command" Click="Download_Click"
-                                        Content="{loc:Loc common.download}" />
-                                <Button x:Name="CutButton" Classes="cloud-command" Click="Cut_Click"
-                                        Content="{loc:Loc common.cut}" />
-                                <Button x:Name="PasteButton" Classes="cloud-command" Click="Paste_Click"
-                                        Content="{loc:Loc common.paste}" />
-                                <Button x:Name="DeleteButton" Classes="cloud-command" Click="Delete_Click"
-                                        Content="{loc:Loc common.delete}" />
-                                <Border Classes="cloud-divider" />
-                                <TextBox x:Name="FolderName" Width="168" Height="32"
-                                         PlaceholderText="{loc:Loc explorer.cloud.new_folder}" />
-                                <Button x:Name="CreateFolderButton" Classes="cloud-command" Click="CreateFolder_Click"
-                                        Content="{loc:Loc explorer.cloud.create_folder}" />
-                                <Button x:Name="UploadButton" Classes="cloud-command" Click="Upload_Click"
-                                        Content="{loc:Loc common.upload}" />
-                                <Button x:Name="UploadFolderButton" Classes="cloud-command" Click="UploadFolder_Click"
-                                        Content="{loc:Loc explorer.cloud.upload_folder}" />
-                                <Button x:Name="MoreButton" Classes="cloud-command" Click="More_Click"
-                                        Content="{loc:Loc explorer.cloud.more}" />
-                            </WrapPanel>
+                            <ScrollViewer x:Name="EntryActions" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+                                <WrapPanel ItemSpacing="6" LineSpacing="6" Margin="0,0,8,0">
+                                    <Button x:Name="OpenButton" Classes="cloud-command" Click="Open_Click"
+                                            Content="{loc:Loc explorer.cloud.open}" />
+                                    <Button x:Name="DownloadButton" Classes="cloud-command" Click="Download_Click"
+                                            Content="{loc:Loc common.download}" />
+                                    <Button x:Name="CutButton" Classes="cloud-command" Click="Cut_Click"
+                                            Content="{loc:Loc common.cut}" />
+                                    <Button x:Name="PasteButton" Classes="cloud-command" Click="Paste_Click"
+                                            Content="{loc:Loc common.paste}" />
+                                    <Button x:Name="DeleteButton" Classes="cloud-command" Click="Delete_Click"
+                                            Content="{loc:Loc common.delete}" />
+                                    <Border Classes="cloud-divider" />
+                                    <TextBox x:Name="FolderName" Width="168" Height="32"
+                                             PlaceholderText="{loc:Loc explorer.cloud.new_folder}" />
+                                    <Button x:Name="CreateFolderButton" Classes="cloud-command" Click="CreateFolder_Click"
+                                            Content="{loc:Loc explorer.cloud.create_folder}" />
+                                    <Button x:Name="UploadButton" Classes="cloud-command" Click="Upload_Click"
+                                            Content="{loc:Loc common.upload}" />
+                                    <Button x:Name="UploadFolderButton" Classes="cloud-command" Click="UploadFolder_Click"
+                                            Content="{loc:Loc explorer.cloud.upload_folder}" />
+                                    <Button x:Name="MoreButton" Classes="cloud-command" Click="More_Click"
+                                            Content="{loc:Loc explorer.cloud.more}" />
+                                </WrapPanel>
+                            </ScrollViewer>
                         </Border>
                     </Grid>
 

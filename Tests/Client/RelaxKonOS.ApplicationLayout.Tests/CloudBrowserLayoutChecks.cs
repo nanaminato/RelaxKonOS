@@ -209,6 +209,42 @@ internal static class CloudBrowserLayoutChecks
         grid.SelectedItem = entries[2];
         Pump(host);
 
+        var selector = view.FindControl<ComboBox>("CompactAccounts")!;
+        void CheckCompact(string language)
+        {
+            host.Width = 320;
+            host.Height = 360;
+            Pump(host);
+            Check(selector.IsEffectivelyVisible && selector.Bounds.Width >= 90 && selector.SelectedItem == list.SelectedItem &&
+                !list.IsEffectivelyVisible && grid.Bounds.Width >= 300 && grid.Bounds.Height >= 120,
+                $"Narrow cloud layout: selector {selector.Bounds}, table {grid.Bounds}");
+            Check(grid.SelectedItem is CloudEntryRow { Reference: "ref-report" }, "Resizing preserves the cloud selection");
+            Check(grid.Columns.Count(column => column.IsVisible) == 1 &&
+                grid.GetVisualDescendants().OfType<TextBlock>().Any(text => text.IsEffectivelyVisible && text.Text == entries[2].Summary)
+                && view.FindControl<TextBlock>("AccountSummary")!.IsEffectivelyVisible, "Narrow layout keeps metadata and access visible");
+            var selectedRow = grid.GetVisualDescendants().OfType<DataGridRow>().Single(row => row.DataContext == grid.SelectedItem);
+            var top = selectedRow.TranslatePoint(default, grid)!.Value.Y;
+            Check(top >= 33 && top + selectedRow.Bounds.Height <= grid.Bounds.Height + 1,
+                $"Selected cloud row is clipped at {top} in {grid.Bounds}");
+            using var image = new RenderTargetBitmap(new PixelSize(320, 360));
+            image.Render(view);
+            image.Save(Path.Combine(output, $"CloudBrowser-compact-{language}.png"), PngBitmapEncoderOptions.Default);
+            var actions = view.FindControl<ScrollViewer>("EntryActions")!;
+            var upload = view.FindControl<Button>("UploadFolderButton")!;
+            Check(upload.Focus(), "The last cloud upload action accepts keyboard focus");
+            Pump(host);
+            var actionTop = upload.TranslatePoint(default, actions)!.Value.Y;
+            Check(actionTop >= 0 && actionTop + upload.Bounds.Height <= actions.Bounds.Height + 1,
+                $"Focused command lies outside the action band at {actionTop} in {actions.Bounds}");
+            grid.Focus();
+            actions.ScrollToHome();
+            host.Width = 980;
+            host.Height = 640;
+            Pump(host);
+            Check(!selector.IsEffectivelyVisible && list.IsEffectivelyVisible && grid.SelectedItem is CloudEntryRow { Reference: "ref-report" },
+                "Restoring the account rail preserves the selected file");
+        }
+
         // Every language must render the composed strings, not just the bound ones.
         foreach (var language in new[] { "zh-CN", "en-US", "ja-JP" })
         {
@@ -216,6 +252,7 @@ internal static class CloudBrowserLayoutChecks
             Pump(host);
             Check(grid.SelectedItem is CloudEntryRow { Reference: "ref-report" },
                 "Cloud selection survives a language change");
+            CheckCompact(language);
             var localized = view.GetVisualDescendants().OfType<TextBlock>().Where(text => text.IsEffectivelyVisible).ToArray();
             if (localized.Any(text => text.Text?.Contains("[missing:") == true))
                 throw new Exception("Cloud workspace has missing translations: " + language);
@@ -234,6 +271,18 @@ internal static class CloudBrowserLayoutChecks
             bitmap.Render(view);
             bitmap.Save(Path.Combine(output, "CloudBrowser-dark.png"), PngBitmapEncoderOptions.Default);
         }
+        CheckCompact("dark");
+        host.Width = 320;
+        host.Height = 360;
+        Pump(host);
+        selector.SelectedIndex = 1;
+        Pump(host);
+        Check(list.SelectedIndex == 1 && !view.FindControl<Button>("UploadButton")!.IsVisible &&
+            entries.Count == 0, "Compact account selection clears stale rows and hides write actions");
+        host.Width = 980;
+        host.Height = 640;
+        Pump(host);
+        Check(list.SelectedIndex == 1 && list.IsEffectivelyVisible, "The rail keeps the account chosen in compact mode");
         appearance.Apply(ThemeKind.Light, AppearancePreferencesDto.Default, RelaxKonOS.Protocol.Workspace.SystemStyles.SystemStyleIds.WindowsLike);
         Pump(host);
 

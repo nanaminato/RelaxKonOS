@@ -52,6 +52,7 @@ public partial class CloudBrowserView : UserControl, IExplorerCloudBrowser, IExp
     public CloudBrowserView()
     {
         InitializeComponent();
+        SizeChanged += (_, e) => UpdateLayoutMode(e.NewSize);
         CloudEntries.ItemsSource = _entries;
         CloudEntries.AddHandler(KeyDownEvent, Entries_KeyDown, RoutingStrategies.Tunnel);
         // The status band keeps one line: a message replaces the page's own explanation rather
@@ -61,10 +62,47 @@ public partial class CloudBrowserView : UserControl, IExplorerCloudBrowser, IExp
             if (change.Property != TextBlock.TextProperty) return;
             var hasMessage = !string.IsNullOrEmpty(Status.Text);
             Status.IsVisible = hasMessage;
-            StatusHint.IsVisible = !hasMessage;
+            UpdateIdleStatus();
         };
         DetachedFromVisualTree += (_, _) => Reset();
         UpdateButtons();
+    }
+
+    private void UpdateIdleStatus()
+    {
+        var showAccount = CompactAccounts.IsVisible && Current is not null;
+        StatusHint.IsVisible = !Status.IsVisible && !showAccount;
+        AccountSummary.IsVisible = !Status.IsVisible && showAccount;
+    }
+
+    private void UpdateLayoutMode(Size size)
+    {
+        var compact = size.Width < 833;
+        var narrow = size.Width < 600;
+        var reflow = CloudEntries.Classes.Contains("narrow") != narrow;
+        CloudEntries.Classes.Set("narrow", narrow);
+        CloudEntries.RowHeight = narrow ? 46 : 34;
+        foreach (var column in CloudEntries.Columns.Skip(1)) column.IsVisible = !narrow;
+        var moveFocus = compact ? Accounts.IsKeyboardFocusWithin : CompactAccounts.IsKeyboardFocusWithin;
+        AccountRail.IsVisible = RailDivider.IsVisible = TitleSummary.IsVisible = !compact;
+        CompactAccounts.IsVisible = compact;
+        UpdateIdleStatus();
+        HostFilesLabel.IsVisible = AddLabel.IsVisible = !compact;
+        AddGlyph.IsVisible = compact;
+        EntryActions.MaxHeight = Math.Clamp(size.Height * 0.22, 38, 118);
+        if (reflow && CloudEntries.SelectedItem is CloudEntryRow selected)
+        {
+            Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+            {
+                if (ReferenceEquals(CloudEntries.SelectedItem, selected))
+                    CloudEntries.ScrollIntoView(selected, null);
+            }, Avalonia.Threading.DispatcherPriority.Loaded);
+        }
+        if (moveFocus)
+        {
+            if (compact) CompactAccounts.Focus();
+            else Accounts.Focus();
+        }
     }
 
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
@@ -278,6 +316,7 @@ public partial class CloudBrowserView : UserControl, IExplorerCloudBrowser, IExp
             ? Localize("explorer.cloud.item_none")
             : Format(_cursor is null ? "explorer.cloud.item_count" : "explorer.cloud.item_count_more", count);
         // The crumbs already state the path; the toolbar states what kind of account it is.
+        UpdateIdleStatus();
         TitleSummary.Text = Current is null ? "" : Current.KindText + " · " + Current.AccessText;
     }
 
