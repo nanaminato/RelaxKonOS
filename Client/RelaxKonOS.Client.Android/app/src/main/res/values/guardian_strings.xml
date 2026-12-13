@@ -75,5 +75,5 @@
     <string name="guardian_unavailable">Guardian Agent unavailable</string>
     <string name="guardian_unknown">The operation result is unknown. Read the remote state before performing another operation.</string>
     <string name="taskmanager_back_to_list">Back to list</string>
-    <string name="taskmanager_clear_filter">Clear</string>
+    <string name="taskmanager_close_filter">Close search and remove filter</string>
 </resources>

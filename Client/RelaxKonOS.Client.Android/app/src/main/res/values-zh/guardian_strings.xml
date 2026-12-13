@@ -75,5 +75,5 @@
     <string name="guardian_unavailable">Guardian Agent 不可用</string>
     <string name="guardian_unknown">操作结果未知，请先读取远端状态，再执行其他操作。</string>
     <string name="taskmanager_back_to_list">返回进程列表</string>
-    <string name="taskmanager_clear_filter">清空</string>
+    <string name="taskmanager_close_filter">关闭搜索并取消筛选</string>
 </resources>

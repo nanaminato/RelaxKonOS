@@ -10,6 +10,12 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.Icon
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import app.relaxkonos.mobile.ui.common.searchClearIcon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -120,7 +126,14 @@ internal fun ProcessesContent(
     val singleDetail = !twoPanes && viewModel.processSelected != null
     BackHandler(enabled = active && singleDetail) { viewModel.selectProcess(null) }
     var sorting by remember { mutableStateOf(false) }
-    var showSearch by rememberSaveable { mutableStateOf(false) }
+    var showSearch by rememberSaveable {
+        mutableStateOf(viewModel.processFilter.isNotEmpty() || viewModel.appliedFilter != null)
+    }
+    val searchFocus = remember { FocusRequester() }
+    fun resetSearch() {
+        viewModel.updateProcessFilter("")
+        if (viewModel.appliedFilter != null) viewModel.searchProcesses()
+    }
     val keyboard = LocalSoftwareKeyboardController.current
 
     // The list is the page: every row of chrome above it costs a process entry on a phone, so the
@@ -146,7 +159,8 @@ internal fun ProcessesContent(
             return@Column
         }
 
-        if (showSearch || viewModel.processFilter.isNotEmpty()) {
+        if (showSearch) {
+            LaunchedEffect(Unit) { searchFocus.requestFocus() }
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
@@ -154,17 +168,19 @@ internal fun ProcessesContent(
                 OutlinedTextField(
                     value = viewModel.processFilter,
                     onValueChange = { viewModel.updateProcessFilter(it) },
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f).focusRequester(searchFocus),
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                     keyboardActions = KeyboardActions(onSearch = {
                         if (!viewModel.processesLoading) { keyboard?.hide(); viewModel.searchProcesses() }
                     }),
-                    trailingIcon = {
-                        if (viewModel.processFilter.isNotEmpty()) TextButton(onClick = {
-                            viewModel.updateProcessFilter("")
-                            viewModel.searchProcesses()
-                        }, enabled = !viewModel.processesLoading) { Text(stringResource(R.string.taskmanager_clear_filter)) }
+                    trailingIcon = searchClearIcon(
+                        viewModel.processFilter.ifEmpty { viewModel.appliedFilter.orEmpty() },
+                        enabled = !viewModel.processesLoading,
+                    ) {
+                        resetSearch()
+                        searchFocus.requestFocus()
+                        keyboard?.show()
                     },
                     label = { Text(stringResource(R.string.manage_processes_filter)) },
                     leadingIcon = { DesktopIcon(icon = DesktopIcons.search, size = 20.dp) },
@@ -190,8 +206,18 @@ internal fun ProcessesContent(
                 Text(stringResource(if (viewModel.processDescending) R.string.manage_processes_descending else R.string.manage_processes_ascending))
             }
             androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
-            IconButton(onClick = { showSearch = !showSearch }, enabled = !viewModel.processesLoading) {
-                DesktopIcon(DesktopIcons.search, size = 22.dp, contentDescription = stringResource(R.string.manage_processes_filter))
+            IconButton(onClick = {
+                if (showSearch) {
+                    keyboard?.hide()
+                    resetSearch()
+                }
+                showSearch = !showSearch
+            }, enabled = !viewModel.processesLoading) {
+                if (showSearch) {
+                    Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.taskmanager_close_filter))
+                } else {
+                    DesktopIcon(DesktopIcons.search, size = 22.dp, contentDescription = stringResource(R.string.manage_processes_filter))
+                }
             }
             FilledTonalIconButton(onClick = { viewModel.loadProcesses() }, enabled = !viewModel.processesLoading) {
                 DesktopIcon(DesktopIcons.refresh, size = 22.dp, contentDescription = stringResource(R.string.common_refresh))

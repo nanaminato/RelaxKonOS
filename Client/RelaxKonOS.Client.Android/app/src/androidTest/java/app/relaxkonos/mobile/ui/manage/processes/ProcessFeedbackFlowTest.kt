@@ -44,6 +44,7 @@ class ProcessFeedbackFlowTest {
     private var failFirstRead = true
     private var readError: Int? = null
     private var reads = 0
+    private val queries = mutableListOf<String?>()
     private var kills = 0
     private fun text(id: Int) = InstrumentationRegistry.getInstrumentation().targetContext.getString(id)
     private fun show(compact: Boolean = false, wide: Boolean = false, onBack: (() -> Unit)? = null) {
@@ -54,6 +55,7 @@ class ProcessFeedbackFlowTest {
                     AuthTokens("test-access", "test-refresh", null, null), workspaceId = "11111111-1111-1111-1111-111111111111"))
             override suspend fun queryProcesses(serverUrl: String, accessToken: String, page: Int, pageSize: Int,
                 filter: String?, sort: ProcessSort, descending: Boolean, elevated: Boolean): ApiResult<ProcessPage> {
+                queries.add(filter)
                 reads++
                 readError?.let { return ApiResult.Problem(it, "test", null) }
                 if (reads == 1 && failFirstRead) error("private process provider detail")
@@ -181,6 +183,38 @@ class ProcessFeedbackFlowTest {
     }
     private fun confirmationSummary() = InstrumentationRegistry.getInstrumentation().targetContext.getString(
         R.string.manage_processes_kill_instance_message, process.name, process.pid, process.startTime)
+    @Test fun closingSearchDropsDraftAndOnlyReloadsAppliedFilters() {
+        failFirstRead = false
+        show(compact = true)
+        rule.runOnIdle { model.startProcessObserving() }
+        rule.waitUntil(5_000) { model.processItems.isNotEmpty() }
+        val field = rule.onNode(hasSetTextAction())
+        val open = rule.onNodeWithContentDescription(text(R.string.manage_processes_filter))
+        val close = rule.onNodeWithContentDescription(text(R.string.taskmanager_close_filter))
+        open.performClick()
+        field.assertIsFocused().performTextInput("worker")
+        field.performImeAction()
+        rule.waitUntil(5_000) { reads == 2 && !model.processesLoading }
+        field.performTextClearance()
+        rule.onNodeWithContentDescription(text(R.string.catalog_clear_search)).performClick()
+        rule.waitUntil(5_000) { reads == 3 && !model.processesLoading }
+        field.assertIsFocused().performTextInput("draft")
+        close.performClick()
+        field.assertDoesNotExist()
+        rule.runOnIdle { assertEquals("", model.processFilter); assertEquals(3, reads) }
+        open.performClick()
+        field.performTextInput("server")
+        field.performImeAction()
+        rule.waitUntil(5_000) { reads == 4 && !model.processesLoading }
+        close.performClick()
+        rule.waitUntil(5_000) { reads == 5 && !model.processesLoading }
+        field.assertDoesNotExist()
+        rule.runOnIdle {
+            assertEquals(listOf(null, "worker", null, "server", null), queries)
+            assertEquals(0, kills)
+        }
+    }
+
     @Test fun returningFromProcessDetailsKeepsTheScrolledListPosition() {
         failFirstRead = false
         listedProcesses = (1..20).map { process.copy(pid = it, name = "worker-$it") }
