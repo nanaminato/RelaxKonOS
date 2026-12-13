@@ -28,6 +28,55 @@ using WindowManagerService = RelaxKonOS.WindowManager.WindowManager;
 
 internal static class FusedApplicationChecks
 {
+    private sealed class ArchiveSource : RelaxKonOS.AppSDK.IExplorerArchiveSource
+    {
+        public int Reads { get; private set; }
+        public Task<IReadOnlyList<ArchiveEntryDto>> ListAsync(CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyList<ArchiveEntryDto>>([new("Monthly report " + new string('a', 80) + ".txt", false, 12)]);
+        public Task<byte[]> ReadEntryAsync(string member, CancellationToken cancellationToken)
+        {
+            Reads++;
+            return Task.FromResult("Preview text"u8.ToArray());
+        }
+    }
+
+    private static void CheckArchiveLayout(string output, string culture, bool dark)
+    {
+        var source = new ArchiveSource();
+        var path = "/" + string.Concat(Enumerable.Repeat("很长的目录名/projects/", 28)) + "report.zip";
+        using var view = new ArchiveBrowserView(source, path, key => LocalizedText.Get(key));
+        view.LoadAsync().GetAwaiter().GetResult();
+        var host = new Window { Width = 840, Height = 420, Content = view };
+        host.Show();
+        try
+        {
+            Pump();
+            var list = view.GetVisualDescendants().OfType<ListBox>().Single();
+            list.SelectedIndex = 0;
+            Pump();
+            var editor = view.GetVisualDescendants().OfType<TextBox>().Single();
+            var address = view.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Text == "report.zip/");
+            foreach (var width in new[] { 320, 840 })
+            {
+                host.Width = width;
+                Pump();
+                host.UpdateLayout();
+                var files = list.TranslatePoint(default, host)!.Value;
+                var preview = editor.TranslatePoint(default, host)!.Value;
+                Check(address.Bounds.Height < 70 && ToolTip.GetTip(address) as string == path + "/"
+                    && list.Bounds.Width >= 270 && editor.Bounds.Width >= 270 && editor.Bounds.Height >= 120
+                    && (width == 320 ? preview.Y >= files.Y + list.Bounds.Height : preview.X >= files.X + list.Bounds.Width),
+                    $"Archive layout at {width}: address {address.Bounds}, files {list.Bounds}, preview {editor.Bounds}");
+                Check(list.SelectedIndex == 0 && source.Reads == 1 && editor.Text == "Preview text",
+                    "Archive resize lost the selection or reloaded the preview.");
+                using var bitmap = new RenderTargetBitmap(new PixelSize(width, 420));
+                bitmap.Render(host);
+                bitmap.Save(Path.Combine(output, $"archive-{culture}-{dark}-{width}.png"), PngBitmapEncoderOptions.Default);
+            }
+        }
+        finally { host.Close(); }
+    }
+
     private static void CheckEditorSettings(string output, string culture, bool dark)
     {
         var language = RelaxKonOS.Client.App.Services.GetRequiredService<LocalizationService>();
@@ -170,7 +219,10 @@ internal static class FusedApplicationChecks
                 Check(LocalizedText.Get("code_editor.settings.title") == editorSettingsTitle,
                     $"Editor assembly resources must follow the {language} display language.");
                 if (style == SystemStyleIds.WindowsLike && width == 320)
+                {
                     CheckEditorSettings(output, language, dark);
+                    CheckArchiveLayout(output, language, dark);
+                }
                 foreach (var (managed, name) in new[] { (codeWindow, "code"), (explorerWindow, "explorer") })
                 {
                     codeWindow.View.IsVisible = name == "code";

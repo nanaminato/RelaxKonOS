@@ -3,6 +3,7 @@ using System.Text;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Templates;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
@@ -25,9 +26,21 @@ public sealed class ArchiveBrowserView : UserControl, IExplorerArchiveView
         Content = new PathIcon { Data = Geometry.Parse("M11 20 V6.5 L6.7 10.8 L5.3 9.4 L12 2.7 L18.7 9.4 L17.3 10.8 L13 6.5 V20 Z"), Width = 16, Height = 16 },
         Margin = new Thickness(0, 0, 8, 0), IsEnabled = false
     };
-    private readonly ListBox _list = new();
-    private readonly TextBlock _address = new() { VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap };
-    private readonly ContentControl _content = new();
+    private readonly ListBox _list = new()
+    {
+        ItemTemplate = new FuncDataTemplate<Row>((row, _) =>
+        {
+            var label = new TextBlock { Text = row.ToString(), TextTrimming = TextTrimming.CharacterEllipsis };
+            ToolTip.SetTip(label, label.Text);
+            return label;
+        })
+    };
+    private readonly TextBlock _address = new() { VerticalAlignment = VerticalAlignment.Center, MaxLines = 2, TextTrimming = TextTrimming.CharacterEllipsis, TextWrapping = TextWrapping.Wrap };
+    private readonly ContentControl _content = new()
+    {
+        HorizontalContentAlignment = HorizontalAlignment.Stretch,
+        VerticalContentAlignment = VerticalAlignment.Stretch
+    };
     private IReadOnlyList<ArchiveEntryDto> _entries = [];
     private string _prefix = "";
     private IDisposable? _image;
@@ -48,7 +61,17 @@ public sealed class ArchiveBrowserView : UserControl, IExplorerArchiveView
         ToolTip.SetTip(_up, upLabel);
         _up.Click += (_, _) => GoUp();
         header.Children.Add(_up); header.Children.Add(_address); root.Children.Add(header);
-        var panes = new Grid { ColumnDefinitions = new ColumnDefinitions("2*,3*"), ColumnSpacing = 12 };
+        ScrollViewer.SetHorizontalScrollBarVisibility(_list, Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled);
+        var panes = new Grid { ColumnDefinitions = new ColumnDefinitions("2*,3*"), ColumnSpacing = 12, RowSpacing = 12 };
+        panes.SizeChanged += (_, e) =>
+        {
+            var stacked = e.NewSize.Width < 560 && e.NewSize.Height >= 240;
+            if (stacked == (Grid.GetRow(_content) == 1)) return;
+            panes.ColumnDefinitions = new ColumnDefinitions(stacked ? "*" : "2*,3*");
+            panes.RowDefinitions = new RowDefinitions(stacked ? "2*,3*" : "*");
+            Grid.SetColumn(_content, stacked ? 0 : 1);
+            Grid.SetRow(_content, stacked ? 1 : 0);
+        };
         panes.Children.Add(_list); Grid.SetColumn(_content, 1); panes.Children.Add(_content);
         Grid.SetRow(panes, 1); root.Children.Add(panes); Content = root;
         _list.DoubleTapped += (_, _) => { if (_list.SelectedItem is Row { Directory: true } row) Navigate(row.Path + "/"); };
@@ -80,7 +103,7 @@ public sealed class ArchiveBrowserView : UserControl, IExplorerArchiveView
 
     public async Task LoadAsync()
     {
-        _address.Text = _archivePath;
+        UpdateAddress();
         _content.Content = Message("explorer.archive.loading");
         try
         {
@@ -89,6 +112,19 @@ public sealed class ArchiveBrowserView : UserControl, IExplorerArchiveView
         }
         catch (OperationCanceledException) { if (!_lifetime.IsCancellationRequested) _content.Content = Message("explorer.archive.password_cancelled"); }
         catch (Exception ex) { if (!_lifetime.IsCancellationRequested) _content.Content = Error(ex); }
+    }
+
+    private void UpdateAddress()
+    {
+        var path = _archivePath + "/" + _prefix;
+        var archive = _archivePath[(Math.Max(_archivePath.LastIndexOf('/'), _archivePath.LastIndexOf('\\')) + 1)..];
+        var folder = _prefix.TrimEnd('/');
+        var separator = folder.LastIndexOf('/');
+        _address.Text = separator < 0
+            ? archive + "/" + _prefix
+            : archive + "/…/" + folder[(separator + 1)..] + "/";
+        ToolTip.SetTip(_address, path);
+        AutomationProperties.SetName(_address, path);
     }
 
     private void GoUp()
@@ -105,7 +141,8 @@ public sealed class ArchiveBrowserView : UserControl, IExplorerArchiveView
     {
         _preview?.Cancel(); ClearImage();
         _up.IsEnabled = path.Length > 0;
-        _prefix = path; _address.Text = _archivePath + "/" + _prefix;
+        _prefix = path;
+        UpdateAddress();
         var rows = new Dictionary<string, Row>(StringComparer.Ordinal);
         foreach (var entry in _entries.Where(e => e.Name.StartsWith(_prefix, StringComparison.Ordinal)))
         {
