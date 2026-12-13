@@ -981,6 +981,14 @@ internal static class ApplicationReadinessShellChecks
                     .GroupBy(character => character).MaxBy(group => group.Count())!.Key.ToString();
                 search.ClearSelection();
                 Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                var retainedQuery = search.Text;
+                Move(Key.Up, PhysicalKey.ArrowUp);
+                Check(listScroll.GetVisualDescendants().OfType<Button>()
+                    .Last(b => b.Classes.Contains("launcher-app") && b.IsEffectivelyVisible && b.IsEffectivelyEnabled).IsFocused
+                    && listScroll.Offset.Y > 0 && search.Text == retainedQuery,
+                    kind + " Up from search reveals the last match and preserves the query.");
+                LauncherShortcut(Key.F, PhysicalKey.F, RawInputModifiers.Control);
+                search.ClearSelection();
                 listScroll.ScrollToEnd();
                 Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
                 var filteredPosition = listScroll.Offset.Y;

@@ -260,12 +260,17 @@ public static class LauncherInteraction
             search.RaiseEvent(new TextInputEventArgs { RoutedEvent = InputElement.TextInputEvent, Text = e.Text });
             e.Handled = true;
         }, RoutingStrategies.Bubble);
-        // Handle Down before TextBox consumes it to collapse a selected query.
+        // Handle vertical arrows before TextBox collapses a selected query.
         search.AddHandler(InputElement.KeyDownEvent, (_, e) =>
         {
-            if (e.Key == Key.Down && e.KeyModifiers == KeyModifiers.None && scroller.IsEffectivelyVisible
-                && EntryButton() is { } first)
-                e.Handled = FocusResult(first);
+            if (e.KeyModifiers != KeyModifiers.None || !scroller.IsEffectivelyVisible) return;
+            var target = e.Key switch
+            {
+                Key.Down => EntryButton(),
+                Key.Up => ResultButtons().LastOrDefault(),
+                _ => null
+            };
+            if (target != null) e.Handled = FocusResult(target);
         }, RoutingStrategies.Tunnel);
 
         IEnumerable<Button> ResultButtons() => items.GetVisualDescendants().OfType<Button>()

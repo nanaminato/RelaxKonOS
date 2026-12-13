@@ -329,6 +329,10 @@ internal static class Windows11DesktopChecks
         }
         var tiles = view.FindControl<ItemsControl>("AppTiles")!.GetVisualDescendants().OfType<Button>()
             .Where(button => button.Classes.Contains("start-tile")).ToArray();
+        Move(Key.Up, PhysicalKey.ArrowUp);
+        Check(tiles[^1].IsFocused && catalogScroll.Offset.Y > 0 && search.Text == "tool",
+            "Up from search reveals the final match without editing the query.");
+        StartShortcut(Key.F, PhysicalKey.F, RawInputModifiers.Control);
         Move(Key.Down, PhysicalKey.ArrowDown);
         Check(tiles[0].IsFocused, "Down from search focuses the best match.");
         var wideWidth = host.Width;
