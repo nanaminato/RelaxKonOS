@@ -293,6 +293,13 @@ public sealed class HelpCenterView : UserControl
                 search.Focus(NavigationMethod.Directional);
                 search.SelectAll();
             }
+            else if (e.Key == Key.Escape && _document.MatchCount > 0 &&
+                     (reader.IsFocused || matches.IsKeyboardFocusWithin))
+            {
+                reader.Focus(NavigationMethod.Directional);
+                _document.ClearMatch();
+                UpdateMatches();
+            }
             else if (e.Key == Key.Escape && (search.IsFocused || _tree.IsKeyboardFocusWithin)
                      && !string.IsNullOrEmpty(search.Text))
             {

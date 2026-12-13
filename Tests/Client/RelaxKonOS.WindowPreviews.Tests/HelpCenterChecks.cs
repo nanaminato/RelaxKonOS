@@ -421,6 +421,16 @@ internal static class HelpCenterChecks
             Check(hit.Classes.Contains("searchMatch") && !previous.Classes.Contains("searchMatch") &&
                 Math.Abs(scroll.Offset.Y - codeOffset) <= 1 && scroll.IsFocused,
                 "Shift+F3 wraps back to the code without losing reader focus.");
+            var retainedQuery = search.Text;
+            Check(later.Focus(), "Match navigation can receive keyboard focus.");
+            Press(Key.Escape, PhysicalKey.Escape);
+            Check(scroll.IsFocused && !position.IsEffectivelyVisible && !hit.Classes.Contains("searchMatch") &&
+                search.Text == retainedQuery && Math.Abs(scroll.Offset.Y - codeOffset) <= 1,
+                "Escape dismisses passage controls without losing the query or reading position.");
+            Press(Key.F6, PhysicalKey.F6);
+            Press(Key.Enter, PhysicalKey.Enter);
+            Check(hit.Classes.Contains("searchMatch") && position.IsEffectivelyVisible,
+                "Reopening the retained result restores passage navigation.");
             search.Clear();
             Dispatcher.UIThread.RunJobs();
             Press(Key.F3, PhysicalKey.F3);
@@ -432,6 +442,9 @@ internal static class HelpCenterChecks
             Press(Key.Enter, PhysicalKey.Enter);
             Check(scroll.IsFocused && hit.Classes.Contains("searchMatch") && !position.IsEffectivelyVisible,
                 "A single matching passage needs no navigation buttons.");
+            Press(Key.Escape, PhysicalKey.Escape);
+            Check(scroll.IsFocused && !hit.Classes.Contains("searchMatch") && search.Text == "systemctl",
+                "Escape dismisses a single highlight without clearing the filter.");
         }
         finally { host.Close(); }
     }
