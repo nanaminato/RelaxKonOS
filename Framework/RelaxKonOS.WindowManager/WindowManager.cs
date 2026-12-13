@@ -253,6 +253,7 @@ public sealed class WindowManager : IWindowManager
 
         var session = new ModalSession<TResult>(owner, dialogWindow, blocker, dialogHost, dialog);
         _modalSessions.Add(session);
+        Focus(dialogWindow);
         FocusFirstInteractiveControl(dialogWindow, fieldsOnly: true);
         _ = dialog.Result.ContinueWith(_ => Dispatcher.UIThread.Post(() => CloseModalSession(session, opener)),
             TaskScheduler.Default);
@@ -559,6 +560,7 @@ public sealed class WindowManager : IWindowManager
             }
         }
 
+        UpdateFullScreenHostInteractivity();
         foreach (var w in _windows)
         {
             var active = ReferenceEquals(w, target);
@@ -895,30 +897,56 @@ public sealed class WindowManager : IWindowManager
     private void ReattachVisuals()
     {
         if (_host is null) return;
+        // Attach runs before AttachFullScreenHost. The regular canvas can therefore
+        // already own both the full-screen window and its dialog blockers.
+        static void AttachVisual(Control visual, Canvas destination)
+        {
+            if (destination.Children.Contains(visual)) return;
+            if (visual.Parent is Canvas previous) previous.Children.Remove(visual);
+            destination.Children.Add(visual);
+        }
+
         foreach (var window in _windows)
         {
             var destination = window.Info.State == WindowState.FullScreen ? GetFullScreenHost() : _host;
-            if (!destination.Children.Contains(window.View)) destination.Children.Add(window.View);
+            AttachVisual(window.View, destination);
             _windowHosts[window.Info.Id] = destination;
-        }
-        foreach (var session in _modalSessions)
-        {
-            var host = GetWindowHost(session.Owner);
-            session.Rehost(host);
-            if (!host.Children.Contains(session.Blocker)) host.Children.Add(session.Blocker);
         }
         foreach (var session in _shellModalSessions)
         {
             var host = session.CoversFullDesktop ? GetFullScreenHost() : _host;
+            MoveToHost(session.DialogWindow, host);
             session.Rehost(host);
-            if (!host.Children.Contains(session.Blocker)) host.Children.Add(session.Blocker);
+            AttachVisual(session.Blocker, host);
+        }
+        foreach (var session in _modalSessions)
+        {
+            var host = GetWindowHost(session.Owner);
+            MoveToHost(session.DialogWindow, host);
+            session.Rehost(host);
+            AttachVisual(session.Blocker, host);
         }
     }
 
     private void UpdateFullScreenHostInteractivity()
     {
-        if (_fullScreenHost is not null)
-            _fullScreenHost.IsHitTestVisible = _windows.Any(w => w.Info.State == WindowState.FullScreen)
+        // ZIndex orders siblings only. A background full-screen surface must not cover
+        // the newly activated app on the regular canvas, even while a shell dialog is open.
+        var front = _windows.Where(w => w.IsOnScreen && !w.IsModalDialog).MaxBy(w => w.View.ZIndex);
+        foreach (var window in _windows)
+        {
+            if (!window.IsFullScreen) continue;
+            window.View.IsVisible = ReferenceEquals(window, front);
+        }
+        foreach (var session in _modalSessions)
+        {
+            var owner = session.Owner;
+            if (!owner.IsFullScreen && !owner.IsModalDialog) continue;
+            session.Blocker.IsVisible = owner.View.IsVisible;
+            session.DialogWindow.View.IsVisible = owner.View.IsVisible && session.DialogWindow.IsOnScreen;
+        }
+        if (_fullScreenHost is not null && !ReferenceEquals(_fullScreenHost, _host))
+            _fullScreenHost.IsHitTestVisible = front?.IsFullScreen == true
                 || _shellModalSessions.Any(session => session.CoversFullDesktop);
     }
 

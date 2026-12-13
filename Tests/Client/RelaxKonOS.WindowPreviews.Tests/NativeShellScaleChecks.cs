@@ -262,6 +262,20 @@ internal static class NativeShellScaleChecks
         windows.EnterFullScreen(owner);
         if (!owner.IsFullScreen || owner.Title != renamed)
             throw new InvalidOperationException("Entering full screen lost the document title.");
+        var clicks = 0;
+        var regularButton = new Button { Content = "Other window", HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center };
+        regularButton.Click += (_, _) => clicks++;
+        var regular = windows.Create(new WindowCreateOptions(new AppId("test.app0"), "Regular",
+            regularButton, new Rect(24, 24, 360, 240)));
+        await Task.Delay(150);
+        await ClickAsync(host, regularButton);
+        if (clicks != 1 || !regular.IsActive || owner.View.IsEffectivelyVisible || !owner.IsFullScreen)
+            throw new InvalidOperationException("The background full-screen window blocked a regular window.");
+        windows.Close(regular);
+        await Task.Delay(150);
+        if (!owner.IsActive || !owner.View.IsEffectivelyVisible || !owner.IsFullScreen)
+            throw new InvalidOperationException("Closing the regular window did not reveal the full-screen owner.");
+        Console.WriteLine($"PASS: {shell.Descriptor.Id} routes input across full-screen and regular surfaces.");
         windows.ExitFullScreen(owner);
         windows.Minimize(owner);
         await Task.Delay(180);

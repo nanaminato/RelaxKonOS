@@ -245,6 +245,38 @@ static void CheckWindowStackFallback()
         Check(windows.ActiveWindow == first && !second.IsActive && !second.Info.IsFocused,
             "Closing follows stacking order and releases the closed window's focus.");
         windows.EnterFullScreen(first);
+        using var overview = new WindowOverviewController(windows);
+        Check(overview.CycleApplication(1) && newest.IsActive && !overlay.IsHitTestVisible &&
+            first.IsFullScreen && !first.View.IsEffectivelyVisible && newest.View.IsEffectivelyVisible,
+            "Alt+Tab reveals the regular window without discarding the previous full-screen state.");
+        overview.ShowOverview();
+        Check(overview.Activate(first.Info.Id) && first.IsActive && first.View.IsEffectivelyVisible &&
+            overlay.IsHitTestVisible, "Task view restores the full-screen surface and its input.");
+        ModalDialog<bool>? prompt = null;
+        var result = windows.ShowDialogAsync<bool>(first, "Unsaved", dialog =>
+        {
+            prompt = dialog;
+            return new TextBox { Text = "pending" };
+        });
+        var dialogWindow = prompt!.Window!;
+        windows.Focus(newest);
+        Check(!result.IsCompleted && !dialogWindow.View.IsEffectivelyVisible && !overlay.IsHitTestVisible,
+            "Switching away preserves the full-screen dialog without blocking another window.");
+        windows.Detach();
+        windows.Attach(desktop);
+        windows.AttachFullScreenHost(overlay);
+        windows.Focus(first);
+        Check(dialogWindow.IsActive && dialogWindow.View.IsEffectivelyVisible && overlay.Children.Contains(dialogWindow.View)
+            && first.View.IsEffectivelyVisible && overlay.IsHitTestVisible,
+            "Switching back after a shell reattach restores the full-screen owner and its modal.");
+        prompt.Close(false);
+        var deadline = DateTime.UtcNow.AddSeconds(3);
+        while (windows.Windows.Contains(dialogWindow) && DateTime.UtcNow < deadline)
+        {
+            Dispatcher.UIThread.RunJobs();
+            Thread.Sleep(5);
+        }
+        Check(first.IsActive && !windows.Windows.Contains(dialogWindow), "Dismissing the restored dialog returns to its owner.");
         windows.Minimize(first);
         Check(windows.ActiveWindow == newest && !overlay.IsHitTestVisible,
             "Minimizing a full-screen window releases the overlay.");
