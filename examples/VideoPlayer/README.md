@@ -31,6 +31,6 @@ Launch Video Player and select **Open video** or press **Ctrl+O** to choose a se
 
 The example plays the authorized server file through a host-renewed, single-file HTTP media lease. The URL supports HTTP Range requests for seeking and expires automatically when the player closes or the host stops renewing it.
 
-The timeline shows elapsed time and duration. Drag the slider or focus it and use the arrow keys to seek in five-second steps. Seeking is disabled when VLC reports an unknown duration or a non-seekable source, and after playback stops.
+The timeline shows elapsed time and duration. Drag to preview the time, then release to seek. Press Esc during a drag to keep the current playback position. With the timeline focused, the arrow keys seek immediately in five-second steps. Seeking is disabled when VLC reports an unknown duration or a non-seekable source, and after playback stops.
 
 On Windows x64, run `dotnet run --project Tests/Client/RelaxKonOS.VideoPlayer.Tests -c Release` from the repository root. The checks use silent PCM over a local file and a temporary loopback HTTP endpoint. They do not exercise server authorization or lease renewal.

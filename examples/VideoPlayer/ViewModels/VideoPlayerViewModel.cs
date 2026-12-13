@@ -66,6 +66,7 @@ public sealed partial class VideoPlayerViewModel : ObservableObject, IDisposable
 
     partial void OnCanSeekChanged(bool value)
     {
+        if (!value) _previewing = false;
         SkipBackwardCommand.NotifyCanExecuteChanged();
         SkipForwardCommand.NotifyCanExecuteChanged();
     }
@@ -77,6 +78,22 @@ public sealed partial class VideoPlayerViewModel : ObservableObject, IDisposable
     private void SkipForward() => Position += 5;
 
     // Only user input goes through this setter. Clock updates must never seek.
+    private bool _previewing;
+    private double _previewStart;
+    internal void BeginPreview()
+    {
+        _previewStart = Position;
+        _previewing = CanSeek;
+    }
+
+    internal void EndPreview(bool commit)
+    {
+        if (!_previewing) return;
+        _previewing = false;
+        if (commit && CanSeek && Position != _previewStart) _playback.Seek((long)(Position * 1000));
+        else ReadTimeline(null, EventArgs.Empty);
+    }
+
     public double Position
     {
         get => _position;
@@ -86,7 +103,7 @@ public sealed partial class VideoPlayerViewModel : ObservableObject, IDisposable
             var target = Math.Clamp(value, 0, Duration);
             if (!SetProperty(ref _position, target)) return;
             ElapsedText = FormatTime(target);
-            _playback.Seek((long)(target * 1000));
+            if (!_previewing) _playback.Seek((long)(target * 1000));
         }
     }
 
@@ -143,10 +160,11 @@ public sealed partial class VideoPlayerViewModel : ObservableObject, IDisposable
             Duration = _playback.Duration / 1000d;
             DurationText = Duration > 0 ? FormatTime(Duration) : "–:––";
         }
+        CanSeek = active && _playback.CanSeek;
+        if (_previewing) return;
         var seconds = active ? _playback.Time / 1000d : 0;
         SetProperty(ref _position, seconds, nameof(Position));
         ElapsedText = FormatTime(seconds);
-        CanSeek = active && _playback.CanSeek;
     }
 
     public Task OpenAsync(IExternalServerConnection connection, CancellationToken closed)

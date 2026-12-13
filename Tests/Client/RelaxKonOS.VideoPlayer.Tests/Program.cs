@@ -267,6 +267,38 @@ try
             if (slider.Value != 0 || player.Time > 100)
                 throw new Exception($"Keyboard seek did not clamp to start: {slider.Value}, VLC {player.Time}");
             Console.WriteLine("PASS keyboard seek to start");
+            hostWindow.UpdateLayout();
+            var thumb = slider.GetVisualDescendants().OfType<Avalonia.Controls.Primitives.Thumb>().Single();
+            var startPoint = thumb.TranslatePoint(new Point(thumb.Bounds.Width / 2, thumb.Bounds.Height / 2), hostWindow)!.Value;
+            var middle = slider.TranslatePoint(new Point(slider.Bounds.Width / 2, slider.Bounds.Height / 2), hostWindow)!.Value;
+            IPointer? sliderPointer = null;
+            slider.AddHandler(InputElement.PointerPressedEvent, (_, e) => sliderPointer = e.Pointer,
+                Avalonia.Interactivity.RoutingStrategies.Tunnel);
+            void DragTimeline()
+            {
+                hostWindow.MouseDown(startPoint, MouseButton.Left);
+                hostWindow.MouseMove(middle);
+                Thread.Sleep(300);
+                Dispatcher.UIThread.RunJobs();
+                if (Math.Abs(model.Position - 6) > 1 || player.Time > 100)
+                    throw new Exception($"Preview drifted or sought before release: {model.Position}, VLC {player.Time}");
+            }
+            DragTimeline();
+            sliderPointer!.Capture(null);
+            hostWindow.MouseUp(middle, MouseButton.Left);
+            hostWindow.UpdateLayout();
+            if (model.Position > 0.1 || player.Time > 100) throw new Exception("Lost capture committed a preview.");
+            DragTimeline();
+            Press(Key.Escape);
+            hostWindow.MouseUp(middle, MouseButton.Left);
+            hostWindow.UpdateLayout();
+            if (model.Position > 0.1 || player.Time > 100) throw new Exception("Escape committed a preview.");
+            DragTimeline();
+            hostWindow.MouseUp(middle, MouseButton.Left);
+            if (Math.Abs(player.Time - 6000) > 1000) throw new Exception($"Release failed to seek: {player.Time}");
+            slider.SetCurrentValue(Slider.ValueProperty, 0d);
+            Dispatcher.UIThread.RunJobs();
+            Console.WriteLine("PASS timeline preview, capture loss, Escape and release");
             var forward = view.FindControl<Button>("SkipForward")!;
             var backward = view.FindControl<Button>("SkipBackward")!;
             var playIcon = view.FindControl<PathIcon>("PlayIcon")!;
@@ -435,8 +467,21 @@ try
             Expect("Playing", "Pause");
             Console.WriteLine("PASS replay focus and volume focus retention");
 
+            hostWindow.UpdateLayout();
+            var playingThumb = thumb.TranslatePoint(new Point(thumb.Bounds.Width / 2, thumb.Bounds.Height / 2), hostWindow)!.Value;
+            var previewPoint = slider.TranslatePoint(new Point(slider.Bounds.Width * 0.75, slider.Bounds.Height / 2), hostWindow)!.Value;
+            hostWindow.MouseDown(playingThumb, MouseButton.Left);
+            hostWindow.MouseMove(previewPoint);
+            var previewPosition = model.Position;
+            Thread.Sleep(400);
+            Dispatcher.UIThread.RunJobs();
+            if (previewPosition < 7 || model.Position != previewPosition || player.Time >= 7000)
+                throw new Exception($"Playback overwrote the preview: {previewPosition} -> {model.Position}, VLC {player.Time}");
             Task.Run(connection.Expire).GetAwaiter().GetResult();
             Dispatcher.UIThread.RunJobs();
+            hostWindow.MouseUp(previewPoint, MouseButton.Left);
+            if (model.Position != 0) throw new Exception("Expired preview was committed on release.");
+            Console.WriteLine("PASS playing preview survives clock refresh and expires with its connection");
             player.SetSurfaceVisible(true);
             if (view.VideoSurface.IsVisible || model.CanControlPlayback || model.CanSeek || model.Duration != 0
                 || model.FileName.Length != 0 || source.Releases != 1 || !model.StatusText.StartsWith("Connection changed"))
