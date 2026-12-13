@@ -17,6 +17,7 @@ using var services = new ServiceCollection()
     .BuildServiceProvider();
 typeof(RelaxKonOS.Client.App).GetProperty(nameof(RelaxKonOS.Client.App.Services))!.SetValue(null, services);
 await EditorWriteChecks.RunAsync();
+await UploadTransportChecks.RunAsync();
 if (args.Contains("--editor-write-only")) return;
 
 static void Check(bool condition, string message) { if (!condition) throw new Exception(message); }
