@@ -1,6 +1,7 @@
 using Avalonia.Controls;
 using Avalonia.Data;
 using Avalonia.Interactivity;
+using Avalonia.Input;
 using RelaxKonOS.Protocol.Certificates;
 
 namespace RelaxKonOS.App.Certificates.Views;
@@ -17,6 +18,18 @@ public partial class CertificateListView : UserControl
         _showCreateSelfSignedCertificate = showCreateSelfSignedCertificate;
         _showRenewalHistory = showRenewalHistory;
         InitializeComponent();
+        AddHandler(KeyDownEvent, (_, e) =>
+        {
+            if (e.Key == Key.L && e.KeyModifiers is KeyModifiers.Control or KeyModifiers.Meta &&
+                SelectedDomain.IsEffectivelyVisible && SelectedDomain.Focus(NavigationMethod.Directional))
+            {
+                SelectedDomain.SelectAll();
+                e.Handled = true;
+            }
+            else if (e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None &&
+                (SelectedDomain.IsKeyboardFocusWithin || SelectedFingerprint.IsKeyboardFocusWithin))
+                e.Handled = CertificatesGrid.Focus(NavigationMethod.Directional);
+        }, RoutingStrategies.Tunnel);
         // Keep the grid virtualized and let short windows scroll to the selection actions.
         ListScroll.SizeChanged += (_, e) =>
         {

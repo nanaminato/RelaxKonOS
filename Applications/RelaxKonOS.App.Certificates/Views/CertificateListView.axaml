@@ -39,8 +39,10 @@
                 </DataGrid>
             </Grid>
             <StackPanel Grid.Row="3" x:Name="SelectionActions" Spacing="8" IsVisible="{Binding HasSelectedCertificate}">
-                <TextBlock Text="{Binding SelectedCertificate.PrimaryDomain}" FontWeight="SemiBold"
-                           TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding SelectedCertificate.PrimaryDomain}" />
+                <TextBox x:Name="SelectedDomain" Text="{Binding SelectedCertificate.PrimaryDomain, Mode=OneWay}"
+                         FontWeight="SemiBold" TextWrapping="Wrap" IsReadOnly="True" MaxHeight="88"
+                         AutomationProperties.Name="{loc:Loc certificates.column.domain}"
+                         ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Auto" />
                 <WrapPanel ItemSpacing="8" LineSpacing="6">
                     <Button Content="{loc:Loc certificates.action.renew}" Command="{Binding RenewCommand}" />
                     <Button Content="{loc:Loc certificates.renewal.title}" Click="RenewalHistory_Click" />
@@ -50,7 +52,9 @@
                 <Grid RowDefinitions="Auto,Auto" RowSpacing="4" IsVisible="{Binding HasFingerprint}">
                     <TextBlock Text="{loc:Loc certificates.fingerprint.sha256}" FontSize="12"
                                ToolTip.Tip="{loc:Loc certificates.fingerprint.help}" />
-                    <TextBox Grid.Row="1" Text="{Binding SelectedCertificate.FingerprintSha256, Mode=OneWay}"
+                    <TextBox Grid.Row="1" x:Name="SelectedFingerprint" TextWrapping="Wrap" MaxHeight="88"
+                             ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Auto"
+                             Text="{Binding SelectedCertificate.FingerprintSha256, Mode=OneWay}"
                              AutomationProperties.Name="{loc:Loc certificates.fingerprint.sha256}" IsReadOnly="True" />
                 </Grid>
             </StackPanel>

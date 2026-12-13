@@ -6,6 +6,8 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media.Imaging;
 using Avalonia.Headless;
+using Avalonia.Input;
+using Avalonia.Input.Platform;
 using Avalonia.VisualTree;
 using Avalonia.Threading;
 using RelaxKonOS.Client.Apps.Certificates;
@@ -370,6 +372,13 @@ internal static class CertificateEditorChecks
             grid.SelectedItem = target;
             Dispatcher.UIThread.RunJobs();
             Check(vm.SelectedCertificate == target && actions.IsVisible, "Certificate actions follow the table selection.");
+            var domain = view.FindControl<TextBox>("SelectedDomain")!;
+            void Press(Key key, PhysicalKey physical, RawInputModifiers modifiers = RawInputModifiers.None)
+            {
+                window.KeyPress(key, modifiers, physical, null);
+                window.KeyRelease(key, modifiers, physical, null);
+                Dispatcher.UIThread.RunJobs();
+            }
             foreach (var width in new[] { 300, 860 })
             {
                 window.Width = width;
@@ -379,6 +388,26 @@ internal static class CertificateEditorChecks
                     view.GetVisualDescendants().OfType<Button>().Where(b => b.IsEffectivelyVisible)
                         .All(b => b.TranslatePoint(default, view)!.Value.X + b.Bounds.Width <= width + 1),
                     $"Certificate table and actions fit {width} DIP.");
+                Check(domain.IsReadOnly && domain.Text == target.PrimaryDomain && domain.Bounds.Width <= width &&
+                    (width > 300 || domain.Bounds.Height > 40), "Long primary domains wrap above certificate actions.");
+                grid.Focus();
+                Press(Key.L, PhysicalKey.L, RawInputModifiers.Control);
+                Check(domain.IsFocused && domain.SelectedText == target.PrimaryDomain, "Ctrl+L selects the exact certificate domain.");
+                Press(Key.C, PhysicalKey.C, RawInputModifiers.Control);
+                Check(window.Clipboard!.TryGetTextAsync().GetAwaiter().GetResult() == target.PrimaryDomain,
+                    "Copy retains the domain suffix without adding line breaks.");
+                Press(Key.Escape, PhysicalKey.Escape);
+                Check(grid.IsKeyboardFocusWithin && vm.SelectedCertificate == target, "Escape restores the selected certificate.");
+                var fingerprint = view.FindControl<TextBox>("SelectedFingerprint")!;
+                Check(fingerprint.IsReadOnly && fingerprint.Bounds.Width <= width &&
+                    (width > 300 || fingerprint.Bounds.Height > 40), "The SHA-256 fingerprint wraps in compact details.");
+                fingerprint.Focus();
+                Press(Key.A, PhysicalKey.A, RawInputModifiers.Control);
+                Press(Key.C, PhysicalKey.C, RawInputModifiers.Control);
+                Check(window.Clipboard.TryGetTextAsync().GetAwaiter().GetResult() == target.FingerprintSha256,
+                    "Copy preserves the full SHA-256 fingerprint.");
+                Press(Key.Escape, PhysicalKey.Escape);
+                Check(grid.IsKeyboardFocusWithin, "Escape returns from the fingerprint to the list.");
                 var output = Path.Combine(System.AppContext.BaseDirectory, "preview-qa", "certificates");
                 Directory.CreateDirectory(output);
                 using var bitmap = new RenderTargetBitmap(new PixelSize(width, 560));
@@ -389,7 +418,7 @@ internal static class CertificateEditorChecks
             window.KeyPress(Avalonia.Input.Key.Down, default, Avalonia.Input.PhysicalKey.ArrowDown, null);
             window.KeyRelease(Avalonia.Input.Key.Down, default, Avalonia.Input.PhysicalKey.ArrowDown, null);
             Dispatcher.UIThread.RunJobs();
-            Check(vm.SelectedCertificate == other, "Keyboard navigation updates the certificate action target.");
+            Check(vm.SelectedCertificate == other && domain.Text == other.PrimaryDomain, "Keyboard navigation updates the certificate action target and domain.");
             grid.SelectedItem = target;
             stub.ListFailure = new HttpRequestException("offline");
             Refresh();
