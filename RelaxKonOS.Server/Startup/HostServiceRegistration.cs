@@ -113,7 +113,7 @@ internal static class HostServiceRegistration
         builder.Services.AddSingleton<RelaxKonOS.Server.Components.IComponentLifecycleAdapter>(services =>
             new RelaxKonOS.Server.Components.MihomoComponentAdapter(
                 services.GetRequiredService<RelaxKonOS.Server.ManagedRuntimes.MihomoRuntimePublicationReader>(),
-                services.GetRequiredService<RelaxKonOS.Server.Proxy.IProxyRuntimeManager>(),
+                services.GetRequiredService<RelaxKonOS.Server.Proxy.Mihomo.MihomoRuntimeStatusReader>().ObserveOfficialComponentAsync,
                 services.GetRequiredService<RelaxKonOS.Server.Privileged.IPrivilegedOperationTransport>(),
                 (source, request, ct) => services.GetRequiredService<RelaxKonOS.Server.ManagedRuntimes.MihomoRuntimeService>().PlanAsync(source, request, ct)));
         builder.Services.AddSingleton<RelaxKonOS.Server.Components.IComponentLifecycleAdapter, RelaxKonOS.Server.Components.TailscaleComponentAdapter>();
@@ -128,6 +128,7 @@ internal static class HostServiceRegistration
                     services.GetRequiredService<Microsoft.Extensions.Options.IOptions<RelaxKonOS.Server.Runtimes.FrpRuntimeOptions>>(),
                     services.GetRequiredService<RelaxKonOS.Server.Privileged.IPrivilegedOperationTransport>()));
         builder.Services.AddSingleton<RelaxKonOS.Server.Components.ComponentLifecycleRegistry>();
+        builder.Services.AddScoped<RelaxKonOS.Server.Components.ComponentObservationService>();
         // 网站发布事务归 webserver 模块（见 Startup/Modules/WebServerModule.cs）：它依赖证书模块，
         // 而 Nginx 的读状态与集成操作仍留在 Core，供部署与组件中心使用。
 

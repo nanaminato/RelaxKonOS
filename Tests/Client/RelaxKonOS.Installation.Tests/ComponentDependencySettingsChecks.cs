@@ -144,7 +144,7 @@ internal static class ComponentDependencySettingsChecks
             if (Fail) return Task.FromException<ComponentStateView>(new HttpRequestException("offline"));
             var kind = States.GetValueOrDefault(componentId, ComponentAvailabilityKind.Unknown);
             if (PlatformUnsupported)
-                return Task.FromResult(new ComponentStateView(componentId, null,
+                return Task.FromResult(ComponentViewFixture.Create(componentId, null,
                     [new(ComponentSourceMode.SystemPackage, "linux", false, ComponentProblemCodes.PlatformUnsupported, "apt")],
                     [ComponentProblemCodes.PlatformUnsupported]));
             var ownership = kind switch
@@ -154,7 +154,7 @@ internal static class ComponentDependencySettingsChecks
                 ComponentAvailabilityKind.External => RuntimeOwnership.External,
                 _ => RuntimeOwnership.Unknown
             };
-            return Task.FromResult(new ComponentStateView(componentId, new(componentId, "host-a", 3, ownership,
+            return Task.FromResult(ComponentViewFixture.Create(componentId, new(componentId, "host-a", 3, ownership,
                 ComponentSourceMode.SystemPackage, new RuntimeTarget("linux", "x64", null, null, RuntimeInstallMode.SystemPackage, "systemd"),
                 kind == ComponentAvailabilityKind.Installed ? "1.2.3" : null, false),
                 [new(ComponentSourceMode.SystemPackage, "linux", true, null, "apt")], []));

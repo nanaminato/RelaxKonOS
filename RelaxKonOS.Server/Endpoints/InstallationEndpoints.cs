@@ -89,7 +89,7 @@ public static class InstallationEndpoints
     public static bool CanInstall(ClaimsPrincipal user, InstallationServiceId service) =>
         (user.IsInRole("controller") || user.HasClaim("role", "controller"))
         && (!user.HasClaim(x => x.Type == "installation:install") || user.HasClaim("installation:install", Target(service)));
-    private static bool CanObserve(ClaimsPrincipal user, InstallationEntry entry) =>
+    internal static bool CanObserve(ClaimsPrincipal user, InstallationEntry entry) =>
         entry.ActorReference == InstallationOperationStore.Reference(Actor(user)) || CanInstall(user, entry.Operation.Service);
     public static string Actor(ClaimsPrincipal user) => user.FindFirstValue(ClaimTypes.NameIdentifier) ?? user.FindFirstValue("sub") ?? throw new UnauthorizedAccessException();
     private static bool TryEnum<T>(string value, out T result) where T : struct, Enum => Enum.TryParse(value, true, out result)

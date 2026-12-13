@@ -62,6 +62,7 @@ class ComponentRepositoryTest {
             modes = listOf(ComponentModeSupport("systemPackage", "linux-x64", available = true, problemCode = null)),
             problems = emptyList(),
             pendingOperationId = null,
+            outcome = "complete", actions = emptyList(), operationStatus = "none",
         )
 
     private fun operation(kind: InstallationKind) = InstallationOperation(
@@ -130,6 +131,7 @@ class ComponentRepositoryTest {
                     problemCode = "component.platform_unsupported")),
                 problems = listOf("component.platform_unsupported"),
                 pendingOperationId = null,
+                outcome = "unsupported", actions = emptyList(), operationStatus = "none",
             ))
         }
         val rows = (repository.read(owner, listOf("samba")) as ApiResult.Success).value

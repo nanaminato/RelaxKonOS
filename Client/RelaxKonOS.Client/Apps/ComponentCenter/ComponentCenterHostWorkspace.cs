@@ -411,9 +411,8 @@ public sealed class ComponentCenterHostWorkspace(IServiceProvider services) : IC
                 {
                     case "nginx" when model.NginxSelection is { } nginx:
                     {
-                        if (await PermissionAsync(AppPermissions.ServerWebServersRead))
+                        if (HasPermission(AppPermissions.ServerWebServersRead))
                         {
-                            await PermissionAsync(AppPermissions.ServerWebServersManage);
                             await nginx.RefreshCommand.ExecuteAsync(null);
                         }
 
@@ -421,9 +420,9 @@ public sealed class ComponentCenterHostWorkspace(IServiceProvider services) : IC
                     }
                     case "git" when model.GitEngine is { } gitEngine:
                     {
-                        if (await PermissionAsync(AppPermissions.ServerGitRead))
+                        if (HasPermission(AppPermissions.ServerGitRead))
                         {
-                            model.GitCanManage = await PermissionAsync(AppPermissions.ServerGitManage);
+                            model.GitCanManage = HasPermission(AppPermissions.ServerGitManage);
                             await gitEngine.RefreshEngineStatusCommand.ExecuteAsync(null);
                             model.NotifyGit();
                         }
@@ -432,15 +431,8 @@ public sealed class ComponentCenterHostWorkspace(IServiceProvider services) : IC
                     }
                 }
 
-                if (model.CanResolvePackage)
-                    await model.ResolvePackageCommand.ExecuteAsync(null);
-                if (model.ShowOfficialDownloads)
-                {
-                    try { await model.RefreshPackageInstallationAsync(model.SelectedDefinition!.ComponentId); }
-                    catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or InvalidDataException or OperationCanceledException)
-                    { model.OfficialDownloadNotice = LocalizedStatus.Key("component_center.package.problem.state_unavailable"); }
-                    await model.LoadOfficialReleasesAsync(false);
-                }
+                // Selecting a component only reveals observed state. Catalog refresh and
+                // freezing a change are separate, explicit commands.
             }
             finally
             {
@@ -461,24 +453,20 @@ public sealed class ComponentCenterHostWorkspace(IServiceProvider services) : IC
                 if (mihomo is not null) mihomo.OutcomeText = runtime.OutcomeText;
                 return;
             }
-            if (!await PermissionAsync(AppPermissions.ServerComponentsRead))
+            access.Synchronize();
+            if (!runtime.CanRead || runtime.IsInvalidated)
             {
                 runtime.OutcomeText = LocalizedStatus.Key("proxy_server.permission_denied");
                 if (mihomo is not null) mihomo.OutcomeText = runtime.OutcomeText;
                 return;
             }
-            runtime.CanRead = true;
-            runtime.CanManage = session.AssignedRole == RelaxKonOS.Protocol.Workspace.DeviceRole.Controller
-                && await PermissionAsync(AppPermissions.ServerComponentsManage);
-            access.Synchronize();
             await model.RefreshComponentStatesAsync();
             initializing = false;
             selectedDomainChanged?.Invoke(model, new PropertyChangedEventArgs(nameof(model.SelectedDefinition)));
         }
-        async Task<bool> PermissionAsync(string permission)
+        bool HasPermission(string permission)
         {
             var status = context.Permissions.GetStatus(permission);
-            if (status == AppPermissionStatus.Undecided) status = await context.Permissions.RequestAsync(permission);
             return status == AppPermissionStatus.Granted && !runtime.IsInvalidated && session.State == AuthSessionState.Authenticated
                 && ReferenceEquals(login, session.CurrentSession);
         }

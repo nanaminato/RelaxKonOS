@@ -40,7 +40,7 @@ internal static class ApplicationAvailabilityChecks
 
         var target = new RuntimeTarget("linux", "x64", null, null, RuntimeInstallMode.SystemPackage, "systemd");
         static ComponentStateView View(string componentId, RuntimeOwnership ownership,
-            bool recovery = false, Guid? pending = null, RuntimeTarget? target = null) => new(componentId,
+            bool recovery = false, Guid? pending = null, RuntimeTarget? target = null) => ComponentViewFixture.Create(componentId,
             new(componentId, "host-a", 3, ownership, ComponentSourceMode.SystemPackage,
                 target ?? new RuntimeTarget("linux", "x64", null, null, RuntimeInstallMode.SystemPackage, "systemd"),
                 "1.24.0", recovery),
@@ -69,14 +69,14 @@ internal static class ApplicationAvailabilityChecks
             "An absent component is the only state that reports a missing dependency");
         Check(ApplicationAvailabilityService.Classify(View("nginx", RuntimeOwnership.Unknown)) == ComponentAvailabilityKind.Unknown,
             "Unknown ownership is never treated as not installed");
-        Check(ApplicationAvailabilityService.Classify(new("nginx", null,
+        Check(ApplicationAvailabilityService.Classify(ComponentViewFixture.Create("nginx", null,
                 [new(ComponentSourceMode.SystemPackage, "linux", false, ComponentProblemCodes.PlatformUnsupported, "apt")],
                 [ComponentProblemCodes.PlatformUnsupported])) == ComponentAvailabilityKind.NotRequired,
             "A component the host platform cannot provide is not a missing dependency");
-        Check(ApplicationAvailabilityService.Classify(new("nginx", null,
+        Check(ApplicationAvailabilityService.Classify(ComponentViewFixture.Create("nginx", null,
                 [new(ComponentSourceMode.SystemPackage, "linux", true, null, "apt")], [ComponentProblemCodes.StateUnavailable]))
             == ComponentAvailabilityKind.Unknown, "An unreadable state stays unknown rather than missing");
-        Check(ApplicationAvailabilityService.Classify(new("other", null, [], [])) == ComponentAvailabilityKind.Unknown,
+        Check(ApplicationAvailabilityService.Classify(ComponentViewFixture.Create("other", null, [], [])) == ComponentAvailabilityKind.Unknown,
             "A component answer for a different identity is never accepted");
 
         var tunnels = new AppId("relaxkonos.tunnels");
@@ -205,7 +205,7 @@ internal static class ApplicationAvailabilityChecks
             "Switching servers discards the old response and clears readiness without opening anything");
         server = "server-a"; login = Login();
         held = null;
-        observed = new("sing-box", null,
+        observed = ComponentViewFixture.Create("sing-box", null,
             [new(ComponentSourceMode.ManagedArchive, "linux", true, null)], [ComponentProblemCodes.PlatformUnsupported]);
         Check(await guard.CheckAsync(context, null) && ui.Shown.Count == dialogsBeforeSwitch,
             "A host that cannot provide the component never blocks its application");

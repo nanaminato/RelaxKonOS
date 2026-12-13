@@ -67,11 +67,11 @@
     <Button Classes="primary" Content="{local:Loc component_center.native.action.Install}" Command="{Binding InstallPackageCommand}"
             IsEnabled="{Binding CanInstallPackage}" IsVisible="{Binding ShowPackageInstall}" />
     <Button Classes="ghost-action" IsVisible="{Binding ShowPackageChangeActions}" Content="{local:Loc component_center.native.action.Update}"
-            Command="{Binding UpdatePackageCommand}" IsEnabled="{Binding CanChangeInstalledPackage}" />
+            Command="{Binding UpdatePackageCommand}" IsEnabled="{Binding CanUpdatePackage}" />
     <Button Classes="ghost-action" IsVisible="{Binding ShowRegisterPackage}" Content="{Binding RegisterPackageText}"
             Command="{Binding RegisterPackageCommand}" IsEnabled="{Binding CanRegisterPackage}" />
     <Button Classes="ghost-action" IsVisible="{Binding ShowPackageChangeActions}" Content="{local:Loc component_center.native.action.Uninstall}"
-            Command="{Binding UninstallPackageCommand}" IsEnabled="{Binding CanChangeInstalledPackage}" />
+            Command="{Binding UninstallPackageCommand}" IsEnabled="{Binding CanUninstallPackage}" />
    </WrapPanel>
    <Button Classes="ghost-action" IsVisible="{Binding CanRecoverPostgreSql}" Content="{local:Loc database.recover}" Command="{Binding RecoverPostgreSqlCommand}" />
    <Border Classes="inset-block" IsVisible="{Binding CanRecoverPackage}">

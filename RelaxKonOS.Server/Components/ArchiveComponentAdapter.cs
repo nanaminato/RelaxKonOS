@@ -11,25 +11,35 @@ namespace RelaxKonOS.Server.Components;
 public abstract class ArchiveComponentAdapter : IComponentLifecycleAdapter
 {
     private readonly Func<CancellationToken, Task<RuntimeInstallationSnapshot>> _query;
+    private readonly Func<CancellationToken, Task<RuntimeInstallationSnapshot>> _observe;
     private readonly Func<string?, RuntimePlanRequest, CancellationToken, Task<RuntimePlanResult>> _plan;
     public string ComponentId { get; }
 
     protected ArchiveComponentAdapter(string componentId,
         Func<CancellationToken, Task<RuntimeInstallationSnapshot>> query,
-        Func<string?, RuntimePlanRequest, CancellationToken, Task<RuntimePlanResult>> plan)
+        Func<string?, RuntimePlanRequest, CancellationToken, Task<RuntimePlanResult>> plan,
+        Func<CancellationToken, Task<RuntimeInstallationSnapshot>> observe)
     {
         ComponentId = componentId;
         this._query = query;
+        _observe = observe;
         this._plan = plan;
     }
 
     public virtual IReadOnlyList<ComponentModeSupport> Modes { get; } =
         [new(ComponentSourceMode.ManagedArchive, "linux", true, null), new(ComponentSourceMode.ManagedArchive, "windows", true, null)];
 
-    public virtual async Task<ComponentStateView> StateAsync(CancellationToken ct)
+    public virtual async Task<ComponentObservationFacts> ReadFactsAsync(CancellationToken ct)
     {
-        try { return new ComponentStateView(ComponentId, Map(await _query(ct)), Modes, []); }
-        catch (RuntimeLifecycleException) { return new ComponentStateView(ComponentId, null, Modes, [ComponentProblemCodes.StateUnavailable]); }
+        try
+        {
+            var snapshot = await _observe(ct);
+            var state = Map(snapshot);
+            return new ComponentObservationFacts(ComponentId, state, Modes,
+                snapshot.ProblemCode is { } code ? [code] : [],
+                PendingOperationId: snapshot.PendingOperationId).From("runtimeArchive");
+        }
+        catch (RuntimeLifecycleException) { return new ComponentObservationFacts(ComponentId, null, Modes, [ComponentProblemCodes.StateUnavailable]).From("runtimeArchive"); }
     }
 
     public virtual async Task<ComponentPlanResult> PlanAsync(ComponentPlanRequest request, CancellationToken ct)

@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using RelaxKonOS.Protocol.Common;
 
 namespace RelaxKonOS.Protocol.ManagedRuntimes;
 
@@ -88,7 +89,47 @@ public sealed record ComponentState(string ComponentId, string HostId, long Revi
 /// </summary>
 public sealed record ComponentStateView(string ComponentId, ComponentState? State,
     IReadOnlyList<ComponentModeSupport> Modes, IReadOnlyList<string> Problems,
-    IReadOnlyList<ComponentPinnedArchive>? PinnedArchives = null, long PinRevision = 0, Guid? CommittedOperationId = null, Guid? PendingOperationId = null, ComponentInstalledPackage? InstalledPackage = null, bool ExternalPackageChange = false, string? RecordedPackageVersion = null);
+    IReadOnlyList<ComponentPinnedArchive>? PinnedArchives = null, long PinRevision = 0, Guid? CommittedOperationId = null, Guid? PendingOperationId = null, ComponentInstalledPackage? InstalledPackage = null, bool ExternalPackageChange = false, string? RecordedPackageVersion = null) : IJsonOnDeserialized
+{
+    [JsonConverter(typeof(ObservationEnumConverter<ComponentOperationStatus>))]
+    public required ComponentOperationStatus OperationStatus { get; init; }
+    public required ObservationSummary Observation { get; init; }
+    public required IReadOnlyList<ComponentActionDecision> Actions { get; init; }
+
+    public void OnDeserialized()
+    {
+        ObservationGuard.Require(Enum.IsDefined(OperationStatus)
+            && (OperationStatus != ComponentOperationStatus.None || PendingOperationId is null && State?.RecoveryRequired != true)
+            && (OperationStatus != ComponentOperationStatus.RecoveryRequired || PendingOperationId is not null && State?.RecoveryRequired == true)
+            && (OperationStatus != ComponentOperationStatus.Active || PendingOperationId is not null));
+        ObservationGuard.Require(ComponentIds.Known(ComponentId) && Observation is not null
+            && Modes is not null && Modes.All(m => m is not null && Enum.IsDefined(m.Mode))
+            && Problems is not null && Problems.All(ObservationGuard.Identifier)
+            && (State is null || State.ComponentId == ComponentId && State.Target is not null
+                && !string.IsNullOrWhiteSpace(State.HostId) && Enum.IsDefined(State.Mode) && Enum.IsDefined(State.Ownership))
+            && (Observation.Outcome != ObservationOutcome.Complete || State is not null)
+            && (Observation.Outcome is not (ObservationOutcome.Unavailable or ObservationOutcome.Unsupported) || State is null)
+            && Actions is not null && Actions.All(a => a is not null && a.Decision is not null && a.Decision.Action is
+                "install" or "update" or "uninstall" or "register" or "recover" or "repair" or "rollback")
+            && Actions.DistinctBy(a => (a.Mode, a.Decision.Action)).Count() == Actions.Count);
+        foreach (var entry in Actions)
+        {
+            ObservationGuard.Require(entry.Mode is null || Modes.Any(m => m.Mode == entry.Mode));
+            if (entry.Decision.Availability is ActionAvailability.Allowed or ActionAvailability.RequiresConfirmation)
+                ObservationGuard.Require(State is not null && (Observation.Outcome is ObservationOutcome.Complete or ObservationOutcome.Partial)
+                    && OperationStatus == (entry.Decision.Action == "recover"
+                        ? ComponentOperationStatus.RecoveryRequired : ComponentOperationStatus.None));
+        }
+    }
+
+    public bool CanEnter(string action, ComponentSourceMode? mode) =>
+        Actions.Any(a => a.Mode == mode && a.Decision.Action == action
+            && a.Decision.Availability is ActionAvailability.Allowed or ActionAvailability.RequiresConfirmation);
+}
+
+public sealed record ComponentActionDecision(
+    [property: JsonRequired, JsonIgnore(Condition = JsonIgnoreCondition.Never)] ComponentSourceMode? Mode,
+    [property: JsonRequired] ActionDecision Decision);
 
 /// <summary>
 /// A request to freeze one change. Archive changes name a release and its catalog/trust revisions;

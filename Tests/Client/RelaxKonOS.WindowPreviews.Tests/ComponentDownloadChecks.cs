@@ -39,6 +39,7 @@ internal static class ComponentDownloadChecks
             model.AttachPackageInstallation(id, new(DesktopInstallationText.Instance, new InstallationClient(http, DispatchProxy.Create<IAuthSession, EntrySession>(), download), null!, service,
                 true, () => Task.CompletedTask, () => Task.FromResult(false)));
             model.SelectedNode = model.VisibleRoots.SelectMany(root => root.DescendantsAndSelf()).Single(node => node.ComponentId == id);
+            model.RefreshComponentStatesAsync().GetAwaiter().GetResult();
             model.LoadOfficialReleasesAsync(false).GetAwaiter().GetResult();
             Check(model.ShowOfficialDownloads && !model.ShowPackageFreeze && !model.HasRuntimeDetails && model.OfficialReleases.Count == 2,
                 id + " shows a multi-version selector without a signing-source setup or plan screen");
@@ -183,7 +184,7 @@ internal static class ComponentDownloadChecks
         {
             object body;
             if (request.RequestUri!.AbsolutePath.EndsWith("/state"))
-                body = new ComponentStateView("mihomo", new("mihomo", "host", 1, RuntimeOwnership.Absent,
+                body = ComponentViewFixture.Create("mihomo", new("mihomo", "host", 1, RuntimeOwnership.Absent,
                     ComponentSourceMode.SystemPackage, new("linux", architecture, null, null, RuntimeInstallMode.SystemPackage, "systemd"), null, false), [], []);
             else
             {
@@ -227,7 +228,7 @@ internal sealed class OfficialEntryLifecycle : IComponentLifecycleClient, ICompo
             Release(id, id == "nginx" ? "1.28.3" : id == "mihomo" ? "v1.19.29" : "v0.70.0") });
     }
     private static ComponentDownloadRelease Release(string id, string version) => new(version, "win-x64", "https://nginx.org/download/nginx-" + version + ".zip?test=" + new string('x', 180), id + ".zip", "zip");
-    public Task<ComponentStateView> StateAsync(string id, CancellationToken ct) => Task.FromResult(new ComponentStateView(id,
+    public Task<ComponentStateView> StateAsync(string id, CancellationToken ct) => Task.FromResult(ComponentViewFixture.Create(id,
         new(id, "host", 1, RuntimeOwnership.Absent, ComponentSourceMode.ManagedArchive,
             new("windows", "x64", null, null, RuntimeInstallMode.Archive, "scm"), null, false), [], []));
     public Task<ComponentPlanResult> PlanAsync(ComponentPlanRequest request, CancellationToken ct) => throw new Exception("Official installation requested a signing catalog plan");

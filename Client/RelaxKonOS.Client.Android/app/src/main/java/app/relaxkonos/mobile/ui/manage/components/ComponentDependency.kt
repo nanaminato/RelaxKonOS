@@ -60,11 +60,11 @@ enum class ComponentDependencyVerdict { Ready, Missing, Recovery, Busy, Unknown 
  */
 fun componentVerdict(read: ComponentRead): ComponentDependencyVerdict {
     val view = read.view ?: return ComponentDependencyVerdict.Unknown
-    // A pending operation is the live task; ComponentStateView.recoveryRequired already folds it in,
-    // so it must be checked first or a running install would read as a broken transaction.
-    if (view.pendingOperationId != null) return ComponentDependencyVerdict.Busy
     if (view.recoveryRequired) return ComponentDependencyVerdict.Recovery
+    if (view.operationStatus == "active") return ComponentDependencyVerdict.Busy
+    if (view.operationStatus == "reviewRequired") return ComponentDependencyVerdict.Unknown
     val state = view.state ?: return if (view.unsupported) ComponentDependencyVerdict.Ready else ComponentDependencyVerdict.Unknown
+    if (view.outcome != "complete" || state.ownership == "unknown") return ComponentDependencyVerdict.Unknown
     return if (state.ownership == "absent") ComponentDependencyVerdict.Missing else ComponentDependencyVerdict.Ready
 }
 

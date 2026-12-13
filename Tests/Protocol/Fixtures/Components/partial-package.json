@@ -1,0 +1,31 @@
+{
+  "componentId": "git",
+  "operationStatus": "none",
+  "state": {
+    "componentId": "git",
+    "hostId": "fixture",
+    "revision": 7,
+    "ownership": "external",
+    "mode": "systemPackage",
+    "target": { "os": "linux", "architecture": "amd64", "distribution": null, "libc": null, "installMode": "systemPackage", "serviceHost": "none" },
+    "activeVersion": "2.43.0",
+    "recoveryRequired": false
+  },
+  "modes": [{ "mode": "systemPackage", "platform": "linux", "available": true, "problemCode": null, "packageManager": "apt" }],
+  "problems": ["component.package_index_unavailable"],
+  "installedPackage": { "packageName": "git", "version": "2.43.0", "architecture": "amd64", "executableSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" },
+  "pendingOperationId": null,
+  "observation": {
+    "outcome": "partial",
+    "observedAtUtc": "2026-12-13T00:00:00Z",
+    "sources": [{
+      "sourceId": "systemPackage",
+      "status": "succeeded",
+      "issues": [{ "sourceId": "systemPackage", "code": "component.package_index_unavailable", "retryable": true }]
+    }]
+  },
+  "actions": [
+    { "mode": "systemPackage", "decision": { "action": "update", "availability": "unknown", "reasonCode": "observation.insufficientEvidence" } },
+    { "mode": "systemPackage", "decision": { "action": "uninstall", "availability": "requiresConfirmation", "reasonCode": "observation.confirmationRequired" } }
+  ]
+}

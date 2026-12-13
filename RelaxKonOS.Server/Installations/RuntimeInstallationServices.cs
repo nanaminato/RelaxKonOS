@@ -89,7 +89,7 @@ internal sealed class NginxInstallationService(NginxWebServerManager manager, In
     {
         if (OperatingSystem.IsWindows())
         {
-            var view = await components.Require(ComponentIds.Nginx).StateAsync(ct);
+            var view = await components.Require(ComponentIds.Nginx).ReadFactsAsync(ct);
             if (view.CommittedOperationId == operation.OperationId && view.State is { Ownership: RuntimeOwnership.Managed, RecoveryRequired: false }
                 && await manager.CheckInstallationAsync(false, ct))
                 return new InstallationRecovery(InstallationOperationState.Succeeded);

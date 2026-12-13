@@ -95,4 +95,7 @@
     <string name="components_official_versions_note">Official versions are requested through both the server and this phone. The server verifies the selected version before installation. Services may restart.</string>
     <string name="components_versions_failed">Could not load versions. Retry to check again.</string>
     <string name="components_versions_empty">No newer compatible version was found.</string>
+    <string name="components_partial">Some component information could not be verified.</string>
+    <string name="components_pending_check">Check the pending operation before making changes.</string>
+    <string name="components_manage_denied">You can view this component but cannot manage it.</string>
 </resources>

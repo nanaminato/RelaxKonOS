@@ -17,11 +17,21 @@ internal static class ComponentLifecycleClientChecks
     {
         var session = DispatchProxy.Create<IAuthSession, PreviewSession>();
         var auth = (PreviewSession)(object)session;
+        using (var fixture = typeof(ComponentLifecycleClientChecks).Assembly.GetManifestResourceStream("partial-package.json")!)
+        using (var http = new HttpClient(new Handler(_ => new(HttpStatusCode.OK) { Content = new StreamContent(fixture) })))
+        {
+            var shared = await new ComponentLifecycleClient(http, session).StateAsync("git", default);
+            Check(shared.Observation.Outcome == ObservationOutcome.Partial &&
+                !shared.CanEnter("update", ComponentSourceMode.SystemPackage) &&
+                shared.CanEnter("uninstall", ComponentSourceMode.SystemPackage) &&
+                !shared.CanEnter("register", ComponentSourceMode.SystemPackage),
+                "Shared cross-client fixture preserves independent decisions under partial evidence");
+        }
         var package = new ComponentPackageTarget("nginx", "1.26.3-3+deb13u1", "amd64",
             "http://deb.debian.org/debian|trixie|main|amd64", "http://deb.debian.org/debian", "trixie", "main",
             "http://deb.debian.org/debian/pool/main/n/nginx/nginx_1.26.3-3+deb13u1_amd64.deb",
             "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", 540432, []);
-        var state = new ComponentStateView(ComponentIds.Nginx,
+        var state = ComponentViewFixture.Create(ComponentIds.Nginx,
             new ComponentState(ComponentIds.Nginx, "host", 7, RuntimeOwnership.Absent, ComponentSourceMode.SystemPackage,
                 new RuntimeTarget("linux", "amd64", "trixie", null, RuntimeInstallMode.SystemPackage, "systemd"), null, false),
             [new ComponentModeSupport(ComponentSourceMode.SystemPackage, "linux", true, null)], []);
@@ -107,7 +117,11 @@ internal static class ComponentLifecycleClientChecks
             }
         }
 
-        foreach (var body in new[] { "null", "{", new string('x', 300000) })
+        var wire = JsonSerializer.Serialize(state, RelaxKonOsJsonOptions.Default);
+        var duplicate = JsonSerializer.Serialize(state with { Actions = [state.Actions[0], state.Actions[0]] }, RelaxKonOsJsonOptions.Default);
+        foreach (var body in new[] { "null", "{", new string('x', 300000), duplicate,
+            wire.Replace("\"observation\":", "\"missing\":"), wire.Replace("\"actions\":", "\"missing\":"),
+            wire.Replace("\"nginx\"", "\"squid\""), wire.Replace("\"requiresConfirmation\"", "1") })
         {
             using var http = new HttpClient(new Handler(_ => new(HttpStatusCode.OK) { Content = new StringContent(body) }));
             try
@@ -119,6 +133,21 @@ internal static class ComponentLifecycleClientChecks
             { Check(true, "Malformed or oversized component responses fail closed"); }
         }
 
+        using (var http = new HttpClient(new Handler(_ =>
+        {
+            auth.BaseUrl = "http://localhost:1234/";
+            return new(HttpStatusCode.OK) { Content = JsonContent.Create(state, options: RelaxKonOsJsonOptions.Default) };
+        })))
+        {
+            var client = new ComponentLifecycleClient(http, session);
+            try
+            {
+                await client.StateAsync(ComponentIds.Nginx, default);
+                throw new Exception("A late response crossed a transport change");
+            }
+            catch (InvalidOperationException ex)
+            { Check(ex.Message == "component.session_changed", "A changed connection discards the previous response"); }
+        }
         var sentAfterLogin = false;
         using (var http = new HttpClient(new Handler(_ =>
         {

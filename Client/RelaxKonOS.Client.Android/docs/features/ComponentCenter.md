@@ -1,5 +1,11 @@
 # 组件中心（Android）
 
+operationStatus 必填。active 展示运行中并优先于领域恢复标志，reviewRequired 提示核对，recoveryRequired 才展示恢复状态。仅 none 可获得普通变更决定。拒绝缺失该字段或动作与状态矛盾的响应。
+
+状态响应必须携带 observation 与 actions。客户端核对来源唯一性、UTC 采集时间、完整度和每个安装模式的动作决定。缺失或矛盾响应按读取失败处理。partial 保留可见信息，不用它判定组件缺失。卡片分别提示来源不完整、操作待核对和只读权限。pendingOperationId 不单独触发恢复操作。
+
+安装、更新、卸载及已支持的恢复动作均须匹配当前模式的 allowed 或 requiresConfirmation 决定。提交时再次核对登录、角色、当前目标和计划修订。缺少对应动作时禁用，不从另一个安装模式借用授权。
+
 ## 1. 入口与前提
 
 “管理”应用目录中提供“组件中心”入口，与其它应用图标并列。宿主软件分区依赖当前会话的 `server.host.capabilities.privilegedOperations`。认证后的 Core 模块目录独立提供服务端模块分区；已读取该目录时，即使宿主软件能力不可用也保留组件中心入口并直接显示模块分区，不请求不可用的宿主软件页面。

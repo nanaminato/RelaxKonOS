@@ -1,4 +1,11 @@
 using RelaxKonOS.Protocol.Proxy;
+if (args is ["--observations-only"])
+{
+    ObservationContractChecks.Run();
+    ReadOnlyControlGateChecks.Run();
+    await ObservationAuthorizationChecks.RunAsync();
+    return;
+}
 if (args is ["--logs-timeline-only"])
 {
     await LogsTimelineChecks.RunAsync();
@@ -915,6 +922,22 @@ try
     // The only check that needs a Docker host. It is never part of the default sequence: a suite that
     // silently depends on a local Engine fails for reasons that are not about this repository.
     if (args.Contains("--stack-live-only")) { await DockerChecks.VerifyStackOperationsLiveAsync(root); return; }
+    if (args.Contains("--uploads-only")) { await UploadSessionChecks.RunAsync(root); Console.WriteLine("File upload session checks passed."); return; }
+    if (args.Contains("--user-execution-only"))
+    {
+        ServerCoreChecks.VerifyUserExecutionContextContract();
+        ServerCoreChecks.VerifyUserExecutionEligibility();
+        ServerCoreChecks.VerifyXdgUserDirectoryResolution(root);
+        await ServerCoreChecks.VerifyUserExecutionTransportLifecycleAsync(root);
+        ServerCoreChecks.VerifyLinuxUserFileOperationCommit(root);
+        ServerCoreChecks.VerifyLinuxUserStagingOperations(root);
+        await ServerCoreChecks.VerifyUserExecutionFailsClosedAsync();
+        await ServerCoreChecks.VerifyUserExecutionBackendSelectionAsync();
+        await FileDownloadChecks.RunAsync(root);
+        await ServerCoreChecks.VerifyWindowsUserExecutionTransportAsync();
+        Console.WriteLine("User-execution contract checks passed.");
+        return;
+    }
     await FirewallBoundaryChecks.RunAsync();
     await TailscaleBoundaryChecks.RunAsync();
     await ResidentModuleCatalogChecks.RunAsync();
@@ -959,25 +982,9 @@ try
         await ApplicationDeploymentProgressVerification.RunAsync(root);
         return;
     }
-    if (args.Contains("--user-execution-only"))
-    {
-        ServerCoreChecks.VerifyUserExecutionContextContract();
-        ServerCoreChecks.VerifyUserExecutionEligibility();
-        ServerCoreChecks.VerifyXdgUserDirectoryResolution(root);
-        await ServerCoreChecks.VerifyUserExecutionTransportLifecycleAsync(root);
-        ServerCoreChecks.VerifyLinuxUserFileOperationCommit(root);
-        ServerCoreChecks.VerifyLinuxUserStagingOperations(root);
-        await ServerCoreChecks.VerifyUserExecutionFailsClosedAsync();
-        await ServerCoreChecks.VerifyUserExecutionBackendSelectionAsync();
-        await FileDownloadChecks.RunAsync(root);
-        await ServerCoreChecks.VerifyWindowsUserExecutionTransportAsync();
-        Console.WriteLine("User-execution contract checks passed.");
-        return;
-    }
     if (args.Contains("--helper-allowlist-only")) { await DeveloperUserSidAllowListVerification.RunAsync(); return; }
 if (args.Contains("--privileged-helper-socket-only")) { await PrivilegedHelperSocketChecks.RunAsync(); return; }
     if (args.Contains("--host-os-only")) { HostOperatingSystemChecks.Run(); return; }
-    if (args.Contains("--uploads-only")) { await UploadSessionChecks.RunAsync(root); Console.WriteLine("File upload session checks passed."); return; }
     // This verifies the in-memory authorization decision only. Keep it ahead of the Alias HTTP
     // suite so a routing regression can run in constrained environments where opening a loopback
     // listener is deliberately disallowed.

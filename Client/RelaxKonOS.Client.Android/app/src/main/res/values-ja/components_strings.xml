@@ -95,4 +95,7 @@
     <string name="components_official_versions_note">サーバーとこの端末が公式バージョンを同時に取得します。選択後はサーバーが検証してインストールします。サービスが再起動する場合があります。</string>
     <string name="components_versions_failed">バージョンを取得できませんでした。再試行してください。</string>
     <string name="components_versions_empty">対応する新しいバージョンは見つかりませんでした。</string>
+    <string name="components_partial">コンポーネント情報の一部を確認できません。</string>
+    <string name="components_pending_check">変更前に保留中の操作を確認してください。</string>
+    <string name="components_manage_denied">このコンポーネントの閲覧はできますが、管理権限がありません。</string>
 </resources>

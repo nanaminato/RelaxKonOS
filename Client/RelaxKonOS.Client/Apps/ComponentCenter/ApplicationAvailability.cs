@@ -195,10 +195,13 @@ public sealed partial class ApplicationAvailabilityService : IApplicationLaunchG
     public static ComponentAvailabilityKind Classify(ComponentStateView view)
     {
         if (view.State is not { } state || state.ComponentId != view.ComponentId)
-            return view.Problems.Contains(ComponentProblemCodes.PlatformUnsupported)
+            return view.Observation.Outcome == RelaxKonOS.Protocol.Common.ObservationOutcome.Unsupported
                 ? ComponentAvailabilityKind.NotRequired : ComponentAvailabilityKind.Unknown;
-        if (state.RecoveryRequired) return ComponentAvailabilityKind.Recovery;
-        if (view.PendingOperationId is not null) return ComponentAvailabilityKind.Busy;
+        if (view.OperationStatus == ComponentOperationStatus.Active) return ComponentAvailabilityKind.Busy;
+        if (view.OperationStatus == ComponentOperationStatus.RecoveryRequired) return ComponentAvailabilityKind.Recovery;
+        if (view.OperationStatus == ComponentOperationStatus.ReviewRequired) return ComponentAvailabilityKind.Unknown;
+        if (view.Observation.Outcome != RelaxKonOS.Protocol.Common.ObservationOutcome.Complete)
+            return ComponentAvailabilityKind.Unknown;
         return state.Ownership switch
         {
             RuntimeOwnership.Unknown => ComponentAvailabilityKind.Unknown,

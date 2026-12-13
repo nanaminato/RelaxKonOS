@@ -4,6 +4,7 @@ using RelaxKonOS.Protocol.ManagedRuntimes;
 using RelaxKonOS.Server.Components;
 using RelaxKonOS.Server.HostMode;
 using RelaxKonOS.Server.ManagedRuntimes;
+using RelaxKonOS.Server.Observations;
 
 namespace RelaxKonOS.Server.Endpoints;
 
@@ -39,8 +40,11 @@ public static class ComponentEndpoints
             { return ex.ProblemCode.StartsWith("runtime.", StringComparison.Ordinal) ? Problem(ComponentProblemCodes.PackageIndexUnavailable,503) : Problem(ex.ProblemCode,400); }
             catch (RuntimeLifecycleException ex) { return Problem(ex.ProblemCode,503); }
         }).RequireAuthorization(RuntimeCatalogEndpoints.ReadPolicy);
-        group.MapGet(ComponentRoutes.StatePattern, async (string componentId, ComponentLifecycleRegistry registry, CancellationToken ct) =>
-            await RespondAsync(async () => Results.Ok(await registry.Require(componentId).StateAsync(ct))))
+        group.MapGet(ComponentRoutes.StatePattern, (string componentId,
+            [Microsoft.AspNetCore.Mvc.FromServices] ComponentObservationService observations,
+            HttpContext http, [Microsoft.AspNetCore.Mvc.FromServices] ObservationScopeFactory scopes, CancellationToken ct) =>
+            RespondAsync(() => scopes.ReadAsync(http.User, ObservationPolicy.Components,
+                (scope, token) => observations.ReadAsync(componentId, http.User, scope, token), ct)))
             .RequireAuthorization(RuntimeCatalogEndpoints.ReadPolicy);
         group.MapPost(ComponentRoutes.PlanPattern, async (string componentId, ComponentPlanRequest request, HttpContext http,
             ComponentLifecycleRegistry registry, CancellationToken ct) =>
@@ -82,7 +86,7 @@ public static class ComponentEndpoints
             [ComponentIds.Git] = InstallationServiceId.Git
         };
 
-    private static bool CanManage(ClaimsPrincipal user, string componentId) =>
+    internal static bool CanManage(ClaimsPrincipal user, string componentId) =>
         ManageRights.TryGetValue(componentId, out var service) && InstallationEndpoints.CanInstall(user, service);
 
     private static async Task<IResult> RespondAsync(Func<Task<IResult>> action)

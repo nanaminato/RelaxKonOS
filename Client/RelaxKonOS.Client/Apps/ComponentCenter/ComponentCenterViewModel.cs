@@ -328,9 +328,13 @@ public partial class ComponentCenterViewModel : ObservableObject, IDisposable, I
             if (SelectedDefinition is not { } definition) return LocalizedStatus.Literal("");
             if (definition.IsDesktop) return LocalizedStatus.Key(SelectedDesktopVersion is null
                 ? "component_center.desktop.absent" : "component_center.desktop.installed");
+            if (SelectedComponentState?.OperationStatus == ComponentOperationStatus.Active)
+                return LocalizedStatus.Key("component_center.badge.Busy");
+            if (SelectedComponentState?.OperationStatus == ComponentOperationStatus.ReviewRequired)
+                return LocalizedStatus.Key("component_center.observation.pending");
             if (definition.ComponentId == "git" && HostPlatform == "windows") return GitStatusText;
             if (SelectedComponentState?.State is { } packageState)
-                return packageState.RecoveryRequired ? LocalizedStatus.Key("component_center.badge.Recovery")
+                return SelectedComponentState.OperationStatus == ComponentOperationStatus.RecoveryRequired ? LocalizedStatus.Key("component_center.badge.Recovery")
                     : LocalizedStatus.Key("proxy_server.runtime.ownership." + packageState.Ownership);
             var runtime = DetailRuntime;
             if (runtime is null && definition.Integration == ComponentIntegration.Installation && PackageInstallation is not null)
@@ -384,20 +388,31 @@ public partial class ComponentCenterViewModel : ObservableObject, IDisposable, I
     /// <summary>Reads the owning application's own facts. It never installs, plans or approves.</summary>
     [RelayCommand] private async Task ObserveHostAsync()
     {
-        if (SelectedDefinition is not { } definition) return;
+        if (SelectedDefinition is not { } definition || _taskDisposed || Runtime.IsInvalidated || !Runtime.CanRead) return;
         var observer = _observers.FirstOrDefault(item => item.CanObserve(definition.ComponentId));
         if (observer is null || IsObservingHost) return;
+        using var ticket = _stateReads.Begin("host:" + definition.ComponentId, _inspectionLifetime.Token);
+        bool Current() => ticket.IsCurrent && Runtime.CanRead && !Runtime.IsInvalidated
+            && SelectedDefinition?.ComponentId == definition.ComponentId;
         IsObservingHost = true;
         HostObservationNotice = LocalizedStatus.Key("component_center.observation.running");
         NotifyContext();
         try
         {
-            var observation = await observer.ObserveAsync(definition.ComponentId, HostPlatform, _inspectionLifetime.Token);
+            var observation = await observer.ObserveAsync(definition.ComponentId, HostPlatform, ticket.Token);
+            if (!Current()) return;
+            if (observation is not null && observation.ComponentId != definition.ComponentId)
+                throw new InvalidDataException("component.response_invalid");
             if (observation is not null) _hostObservations[definition.ComponentId] = observation;
+            else _hostObservations.Remove(definition.ComponentId);
             HostObservationNotice = LocalizedStatus.Key("component_center.observation.complete");
         }
         catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or InvalidDataException or OperationCanceledException)
-        { HostObservationNotice = LocalizedStatus.Key("component_center.observation.failed"); }
+        {
+            if (!Current()) return;
+            _hostObservations.Remove(definition.ComponentId);
+            HostObservationNotice = LocalizedStatus.Key("component_center.observation.failed");
+        }
         finally { IsObservingHost = false; NotifyContext(); }
     }
     public LocalizedStatus SelectedTitle => SelectedPage == ComponentCenterPage.Tasks ? LocalizedStatus.Key("component_center.page.Tasks")
@@ -462,11 +477,27 @@ public partial class ComponentCenterViewModel : ObservableObject, IDisposable, I
     }
     /// <summary>Secondary runtimes only refresh presentation; task and draft authority stays with sing-box.</summary>
     private void SecondaryRuntimeChanged(object? sender, PropertyChangedEventArgs e) => NotifyContext();
+    private readonly Services.ObservationRequestCoordinator _stateReads = new();
     private void RuntimeChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName is nameof(ProxyServerRuntimeViewModel.CanRead) or nameof(ProxyServerRuntimeViewModel.CanManage)) _taskAccessRevision++;
+        if (!Runtime.CanManage) _componentFreezes.Clear();
         if (!Runtime.CanRead || !Runtime.CanManage || Runtime.IsInvalidated) _driveTask = false;
-        if (!Runtime.CanRead || Runtime.IsInvalidated) { TaskRecovery = null; ClearTaskEvidence(); }
+        if (!Runtime.CanRead || Runtime.IsInvalidated)
+        {
+            _stateReads.Invalidate();
+            _hostObservations.Clear();
+            _officialReleases.Clear();
+            SelectedOfficialRelease = null;
+            SelectedPackageFile = null;
+            OfficialVersion = "";
+            HostObservationNotice = LocalizedStatus.Literal("");
+            _componentStates.Clear();
+            _componentFreezes.Clear();
+            TaskRecovery = null;
+            ClearTaskEvidence();
+            RefreshTree();
+        }
         OnPropertyChanged(nameof(CanPreview)); OnPropertyChanged(nameof(CanInspect)); OnPropertyChanged(nameof(CanPlanDraft)); TaskProperties();
         NotifyContext();
     }
@@ -697,8 +728,10 @@ public partial class ComponentCenterViewModel : ObservableObject, IDisposable, I
     [ObservableProperty] private bool _isRefreshingComponents;
     public async Task RefreshComponentStatesAsync()
     {
+        Runtime.SynchronizeAccess();
         if (IsRefreshingComponents || !Runtime.CanRead || Runtime.IsInvalidated || _inspectionLifetime.IsCancellationRequested) return;
         IsRefreshingComponents = true;
+        var accessRevision = _taskAccessRevision;
         NotifyPackage();
         try
         {
@@ -706,19 +739,31 @@ public partial class ComponentCenterViewModel : ObservableObject, IDisposable, I
             foreach (var definition in ComponentCatalog.Components.Where(component =>
                 !component.IsDesktop && (!HostPlatformKnown || component.Platforms.Contains(HostPlatform))))
             {
-                if (_lifecycle is null || Runtime.IsInvalidated || _inspectionLifetime.IsCancellationRequested) break;
+                if (_lifecycle is null || !Runtime.CanRead || Runtime.IsInvalidated || _inspectionLifetime.IsCancellationRequested
+                    || accessRevision != _taskAccessRevision) break;
+                using var ticket = _stateReads.Begin(definition.ComponentId, _inspectionLifetime.Token);
                 try
                 {
-                    using var timeout = CancellationTokenSource.CreateLinkedTokenSource(_inspectionLifetime.Token);
+                    using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ticket.Token);
                     timeout.CancelAfter(TimeSpan.FromSeconds(20));
                     var view = await _lifecycle.StateAsync(definition.ComponentId, timeout.Token);
-                    if (Runtime.IsInvalidated || !Runtime.CanRead || _inspectionLifetime.IsCancellationRequested) return;
+                    Runtime.SynchronizeAccess();
+                    if (Runtime.IsInvalidated || !Runtime.CanRead || _inspectionLifetime.IsCancellationRequested
+                        || accessRevision != _taskAccessRevision) return;
+                    if (!ticket.IsCurrent) continue;
+                    timeout.Token.ThrowIfCancellationRequested();
                     if (view.ComponentId != definition.ComponentId) throw new InvalidDataException("component.response_invalid");
                     _componentStates[definition.ComponentId] = view;
                 }
                 catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or InvalidDataException or OperationCanceledException)
                 {
-                    _componentStates.Remove(definition.ComponentId);
+                    if (ticket.IsCurrent && ex is InvalidOperationException { Message: "component.permission_denied" or "component.session_changed" })
+                    {
+                        Runtime.CanRead = false;
+                        return;
+                    }
+                    if (ticket.IsCurrent && accessRevision == _taskAccessRevision)
+                        _componentStates.Remove(definition.ComponentId);
                 }
                 RefreshTree();
             }
@@ -778,6 +823,7 @@ public partial class ComponentCenterViewModel : ObservableObject, IDisposable, I
             installation.Dispose();
         }
         _taskDisposed = true; _driveTask = false;
+        _stateReads.Dispose();
         _inspectionLifetime.Cancel(); _inspectionLifetime.Dispose();
         Runtime.StageChange = null;
         Runtime.PropertyChanged -= RuntimeChanged;

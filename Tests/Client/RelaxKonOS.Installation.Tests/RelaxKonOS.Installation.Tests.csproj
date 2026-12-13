@@ -6,6 +6,8 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../ComponentViewFixture.cs" />
+    <EmbeddedResource Include="../../Protocol/Fixtures/Components/partial-package.json" LogicalName="partial-package.json" />
     <PackageReference Include="Avalonia.Desktop" />
     <PackageReference Include="Avalonia.Headless" />
     <ProjectReference Include="../../../Applications/RelaxKonOS.App.ComponentCenter/RelaxKonOS.App.ComponentCenter.csproj" />

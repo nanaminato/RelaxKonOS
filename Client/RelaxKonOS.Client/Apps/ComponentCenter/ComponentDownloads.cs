@@ -79,7 +79,9 @@ public partial class ComponentCenterViewModel
         && ComponentCatalog.Manifest(definition.ComponentId)!.Targets.Any(target =>
                 target.Os == HostPlatform && target.OfficialDownloads && target.Installer.Available);
     public bool CanRefreshOfficial => ShowOfficialDownloads && Runtime.CanRead && !Runtime.IsInvalidated && !IsLoadingOfficialReleases && !IsInstallingOfficial && !IsSelectingPackageFile;
-    public bool CanInstallOfficial => ShowOfficialDownloads && Runtime.CanManage && !Runtime.IsInvalidated && !IsInstallingOfficial && !IsLoadingOfficialReleases && !IsSelectingPackageFile
+    private bool CanChangeOfficial => Runtime.CanRead && Runtime.CanManage && !Runtime.IsInvalidated
+        && MayEnter(SelectedComponentState?.State?.Ownership == RuntimeOwnership.Managed ? "update" : "install");
+    public bool CanInstallOfficial => ShowOfficialDownloads && CanChangeOfficial && !IsInstallingOfficial && !IsLoadingOfficialReleases && !IsSelectingPackageFile
         && !string.IsNullOrWhiteSpace(OfficialVersion) && PackageInstallation is not null && !_packageInstallations.Values.Any(task => task.IsActive)
         && (!IsFileSource || SelectedPackageFile is not null)
         && (SelectedDownloadMethod.Method != ComponentDownloadMethod.ClientDownload || SelectedOfficialRelease?.Version == OfficialVersion.Trim());
@@ -130,13 +132,15 @@ public partial class ComponentCenterViewModel
     {
         if (!CanRefreshOfficial || SelectedDefinition is not { } definition || _lifecycle is not IComponentReleaseClient client) return;
         var component = definition.ComponentId;
+        using var read = _stateReads.Begin("releases:" + component, _inspectionLifetime.Token);
         SelectedOfficialRelease = null;
         if (!IsFileSource) OfficialVersion = "";
         OfficialDownloadNotice = LocalizedStatus.Literal("");
         IsLoadingOfficialReleases = true;
         try
         {
-            var releases = await client.ReleasesAsync(component, refresh, _inspectionLifetime.Token);
+            var releases = await client.ReleasesAsync(component, refresh, read.Token);
+            if (!read.IsCurrent || !Runtime.CanRead || Runtime.IsInvalidated) return;
             _officialReleases[component] = releases;
             if (SelectedDefinition?.ComponentId != component || IsFileSource) return;
             SelectedOfficialRelease = component == "nginx"
@@ -146,6 +150,7 @@ public partial class ComponentCenterViewModel
         }
         catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or IOException or InvalidDataException or OperationCanceledException or System.Text.Json.JsonException)
         {
+            if (!read.IsCurrent) return;
             _officialReleases.Remove(component);
             if (SelectedDefinition?.ComponentId == component) OfficialDownloadNotice = LocalizedStatus.Key(ex switch
                 {
@@ -196,6 +201,7 @@ public partial class ComponentCenterViewModel
         if (!CanInstallOfficial || SelectedDefinition is not { } definition || PackageInstallation is not { } task) return;
         var component = definition.ComponentId;
         var version = OfficialVersion.Trim();
+        var reviewed = SelectedComponentState;
         if (component != "nginx" && !version.StartsWith('v')) version = "v" + version;
         var method = SelectedDownloadMethod.Method;
         var release = SelectedOfficialRelease;
@@ -209,7 +215,7 @@ public partial class ComponentCenterViewModel
                 _ => null
             };
             if (method != ComponentDownloadMethod.ServerDownload && reference is null) return;
-            if (SelectedDefinition?.ComponentId != component || Runtime.IsInvalidated || !Runtime.CanManage) return;
+            if (SelectedDefinition?.ComponentId != component || !CanChangeOfficial || !ReferenceEquals(reviewed, SelectedComponentState)) return;
             object request = component switch
             {
                 "nginx" => new NginxInstallationRequest(true, Version: version, FileReferenceId: reference),

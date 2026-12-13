@@ -19,17 +19,22 @@ public sealed class TailscaleComponentAdapter(IPrivilegedOperationTransport help
     public async Task<TailscaleInstallerSnapshot> ReadInstallerAsync(Guid? operation, CancellationToken ct)
     {
         var result = await helper.ExecuteAsync(new PrivilegedOperationRequest(PrivilegedOperationKind.TailscaleInstallerQuery, OperationId: operation ?? Guid.NewGuid()), ct);
-        return result.Success && result.TailscaleInstallerSnapshot is { } snapshot ? snapshot
+        return result.Success && result.TailscaleInstallerSnapshot is { Facts.State: { ComponentId: ComponentIds.Tailscale,
+            Mode: ComponentSourceMode.NativeInstaller } } snapshot ? snapshot
             : throw new ComponentLifecycleException(ComponentProblemCodes.StateUnavailable);
     }
-    public async Task<ComponentStateView> StateAsync(CancellationToken ct) => OperatingSystem.IsWindows()
-        ? (await ReadInstallerAsync(null, ct)).View : await _linux.StateAsync(ct);
+    public async Task<ComponentObservationFacts> ReadFactsAsync(CancellationToken ct)
+    {
+        if (!OperatingSystem.IsWindows()) return await _linux.ReadFactsAsync(ct);
+        var facts = (await ReadInstallerAsync(null, ct)).Facts;
+        return new ComponentObservationFacts(ComponentId, facts.State, facts.Modes, facts.Problems,
+            CommittedOperationId: facts.CommittedOperationId, PendingOperationId: facts.PendingOperationId).From("windowsInstaller");
+    }
 
     public async Task<ComponentPlanResult> PlanAsync(ComponentPlanRequest request, CancellationToken ct)
     {
         if (!OperatingSystem.IsWindows()) return await _linux.PlanAsync(request, ct);
-        var snapshot = await ReadInstallerAsync(null, ct); var state = snapshot.View.State;
-        if (state is null) return new ComponentPlanResult(null, null, null, snapshot.View.Problems, []);
+        var snapshot = await ReadInstallerAsync(null, ct); var state = snapshot.Facts.State;
         var problems = new List<string>();
         if (request.ComponentId != ComponentId || request.HostId != state.HostId || request.Mode != ComponentSourceMode.NativeInstaller
             || request.Change is not (RuntimeChange.Install or RuntimeChange.Update or RuntimeChange.Uninstall)
@@ -72,7 +77,7 @@ public sealed class TailscaleComponentAdapter(IPrivilegedOperationTransport help
             TailscaleInstaller: request, DownloadProxy: await proxy.ResolveAsync(ct)), CancellationToken.None);
         var snapshot = result.TailscaleInstallerSnapshot;
         return result.Success && snapshot?.VerifiedOperationId == progress.OperationId
-            ? new ComponentExecutionResult(ComponentId, ComponentExecutionOutcome.Succeeded, [], [], snapshot.View.State, snapshot.View.State?.ActiveVersion)
-            : new ComponentExecutionResult(ComponentId, ComponentExecutionOutcome.Failed, [ComponentProblemCodes.RecoveryRequired], [], snapshot?.View.State, null);
+            ? new ComponentExecutionResult(ComponentId, ComponentExecutionOutcome.Succeeded, [], [], snapshot.Facts.State, snapshot.Facts.State.ActiveVersion)
+            : new ComponentExecutionResult(ComponentId, ComponentExecutionOutcome.Failed, [ComponentProblemCodes.RecoveryRequired], [], snapshot?.Facts.State, null);
     }
 }

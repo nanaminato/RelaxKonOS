@@ -29,20 +29,23 @@ public sealed class PostgreSqlComponentAdapter(IPrivilegedOperationTransport hel
         catch (Exception ex) when (ex is JsonException or FormatException) { throw new ComponentLifecycleException("database.state_unavailable"); }
     }
     private ComponentState Map(PostgreSqlState state) => new(ComponentId, Environment.MachineName, state.Revision,
-        state.Managed ? RuntimeOwnership.Managed : state.Installed || state.ProblemCode == "database.external_installation" ? RuntimeOwnership.External : RuntimeOwnership.Absent,
+        state.Managed ? RuntimeOwnership.Managed
+            : state.Installed || state.ProblemCode == "database.external_installation" ? RuntimeOwnership.External
+            : state.ProblemCode is null && state.PendingOperationId is null ? RuntimeOwnership.Absent : RuntimeOwnership.Unknown,
         ComponentSourceMode.SystemPackage, new RuntimeTarget("linux", "amd64", HostCodename(), null, RuntimeInstallMode.SystemPackage, "systemd"),
         state.Version, state.PendingOperationId is not null || state.InstanceId is not null && state.ProblemCode is not null);
 
     private static string? HostCodename() => File.Exists("/etc/os-release")
         ? PostgreSqlPlatform.FromOsRelease(File.ReadLines("/etc/os-release"))?.Codename : null;
 
-    public async Task<ComponentStateView> StateAsync(CancellationToken ct)
+    public async Task<ComponentObservationFacts> ReadFactsAsync(CancellationToken ct)
     {
         var state = await ReadAsync(ct);
-        return new ComponentStateView(ComponentId, state.Supported ? Map(state) : null,
+        return new ComponentObservationFacts(ComponentId, state.Supported ? Map(state) : null,
             [new ComponentModeSupport(ComponentSourceMode.SystemPackage, "linux", state.Supported, state.Supported ? null : ComponentProblemCodes.PlatformUnsupported, "apt")],
             !state.Supported ? [ComponentProblemCodes.PlatformUnsupported]
-                : state.ProblemCode is null ? [] : [state.ProblemCode], PendingOperationId: state.PendingOperationId);
+                : state.ProblemCode is null ? [] : [state.ProblemCode], CommittedOperationId: state.CommittedOperationId,
+            PendingOperationId: state.PendingOperationId).From("postgresql");
     }
     public async Task<ComponentPlanResult> PlanAsync(ComponentPlanRequest request, CancellationToken ct)
     {

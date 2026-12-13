@@ -20,7 +20,7 @@ public interface IComponentLifecycleAdapter
     string ComponentId { get; }
     /// <summary>Declared modes for this host, including modes that are declared but not implemented.</summary>
     IReadOnlyList<ComponentModeSupport> Modes { get; }
-    Task<ComponentStateView> StateAsync(CancellationToken ct);
+    Task<ComponentObservationFacts> ReadFactsAsync(CancellationToken ct);
     Task<ComponentPlanResult> PlanAsync(ComponentPlanRequest request, CancellationToken ct);
     /// <summary>
     /// Carries out exactly the frozen change, or refuses. It must re-measure before acting: the host

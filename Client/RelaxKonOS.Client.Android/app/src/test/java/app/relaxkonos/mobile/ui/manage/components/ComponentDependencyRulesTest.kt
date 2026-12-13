@@ -18,8 +18,10 @@ class ComponentDependencyRulesTest {
         assertEquals(ComponentDependencyVerdict.Missing, componentVerdict(read("nginx", state("nginx", "absent"))))
         assertEquals(ComponentDependencyVerdict.Ready, componentVerdict(read("nginx", state("nginx", "managed"))))
         assertEquals(ComponentDependencyVerdict.Ready, componentVerdict(read("nginx", state("nginx", "external"))))
-        assertEquals(ComponentDependencyVerdict.Ready,
+        assertEquals(ComponentDependencyVerdict.Unknown,
             componentVerdict(read("nginx", state("nginx", "unknown"))))
+        assertEquals(ComponentDependencyVerdict.Unknown,
+            componentVerdict(read("nginx", state("nginx", "absent").copy(outcome = "partial"))))
     }
 
     @Test
@@ -28,9 +30,9 @@ class ComponentDependencyRulesTest {
         assertEquals(ComponentDependencyVerdict.Ready, componentVerdict(read("samba",
             ComponentStateView("samba", null,
                 listOf(ComponentModeSupport("systemPackage", "windows", false, "component.platform_unsupported")),
-                listOf("component.platform_unsupported"), null))))
+                listOf("component.platform_unsupported"), null, "unsupported", emptyList(), "none"))))
         assertEquals(ComponentDependencyVerdict.Unknown, componentVerdict(read("samba",
-            ComponentStateView("samba", null, emptyList(), listOf("component.state_unavailable"), null))))
+            ComponentStateView("samba", null, emptyList(), listOf("component.state_unavailable"), null, "unavailable", emptyList(), "none"))))
     }
 
     @Test
@@ -103,5 +105,6 @@ class ComponentDependencyRulesTest {
     private fun state(componentId: String, ownership: String, recovery: Boolean = false, pending: String? = null) =
         ComponentStateView(componentId,
             ComponentState(componentId, "host-1", 3, ownership, "systemPackage", "linux / x64 / systemd", "1.0", recovery),
-            listOf(ComponentModeSupport("systemPackage", "linux", true, null)), emptyList(), pending)
+            listOf(ComponentModeSupport("systemPackage", "linux", true, null)), emptyList(), pending, "complete", emptyList(),
+            if (recovery) "recoveryRequired" else if (pending != null) "active" else "none")
 }

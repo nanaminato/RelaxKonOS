@@ -1,0 +1,169 @@
+using System.Security.Claims;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.HttpResults;
+using Microsoft.Extensions.DependencyInjection;
+using RelaxKonOS.Protocol.Common;
+using RelaxKonOS.Protocol.Installations;
+using RelaxKonOS.Server.Installations;
+using RelaxKonOS.Protocol.Databases;
+using RelaxKonOS.Protocol.ManagedRuntimes;
+using RelaxKonOS.Protocol.Privileged;
+using RelaxKonOS.Server.Components;
+using RelaxKonOS.Server.ManagedRuntimes;
+using RelaxKonOS.Server.Privileged;
+using RelaxKonOS.Server.Endpoints;
+using RelaxKonOS.Server.Files;
+using RelaxKonOS.Server.Identity;
+using RelaxKonOS.Server.Observations;
+using RelaxKonOS.Server.Storage;
+using RelaxKonOS.Server.UserExecution;
+
+internal static class ObservationAuthorizationChecks
+{
+    internal static async Task RunAsync()
+    {
+        var users = new InMemoryUserRepository();
+        var user = users.Add(new() { Id = Guid.NewGuid(), SecurityVersion = 1 });
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddSingleton<IUserRepository>(users);
+        services.AddSingleton<SessionValidityService>();
+        services.AddAuthorization(options =>
+        {
+            options.AddPolicy(RuntimeCatalogEndpoints.ReadPolicy, p => p.RequireClaim("role", "observer"));
+            foreach (var policy in new[] { FileAuthorizationPolicies.Read, FileAuthorizationPolicies.List })
+                options.AddPolicy(policy, p => p.RequireClaim(RelaxKonOsAuthSchemes.ScopeClaim, FileAuthorizationPolicies.ScopeForPolicy(policy)));
+        });
+        using var provider = services.BuildServiceProvider();
+        var factory = new ObservationScopeFactory(provider.GetRequiredService<IAuthorizationService>(),
+            new UploadSessionChecks.SystemMode(), provider.GetRequiredService<SessionValidityService>(), new Resolver(user.Id));
+        var identity = new ClaimsIdentity("test");
+        var principal = new ClaimsPrincipal(identity);
+        identity.AddClaims([new("sub", user.Id.ToString()), new("workspace_id", Guid.NewGuid().ToString()),
+            new("device_id", Guid.NewGuid().ToString()), new("security_version", "1")]);
+        var reads = 0;
+        Task<IResult> Read(ObservationPolicy policy, bool revoke = false, CancellationToken ct = default) =>
+            factory.ReadAsync(principal, policy, (scope, _) =>
+            {
+                reads++;
+                if (scope.Policy != policy || scope.SubjectId != user.Id || policy.EffectiveUser != (scope.Execution is not null))
+                    throw new Exception("Wrong read scope");
+                if (revoke) { user.SecurityVersion++; users.Update(user); }
+                return Task.FromResult(42);
+            }, ct);
+
+        identity.AddClaims([new(RelaxKonOsAuthSchemes.TokenTypeClaim, RelaxKonOsAuthSchemes.FileCapabilityTokenType),
+            new(RelaxKonOsAuthSchemes.ScopeClaim, FileAuthorizationPolicies.ScopeForPolicy(FileAuthorizationPolicies.List)),
+            new("app_id", "test"), new("role", "observer")]);
+        if (await Read(ObservationPolicy.Components) is not ForbidHttpResult ||
+            await Read(ObservationPolicy.ReadFile) is not ForbidHttpResult || reads != 0)
+            throw new Exception("A file token escaped its scope");
+        if (await Read(ObservationPolicy.ListFiles) is not Ok<int> || reads != 1)
+            throw new Exception("A list-only capability should not require a login sid");
+
+        identity.RemoveClaim(identity.FindFirst(RelaxKonOsAuthSchemes.TokenTypeClaim));
+        identity.AddClaims([new("sid", Guid.NewGuid().ToString()), new("amr", "system"), new("auth_time", "1")]);
+        try
+        {
+            await Read(ObservationPolicy.Components, ct: new CancellationToken(true));
+            throw new Exception("Cancelled observation published");
+        }
+        catch (OperationCanceledException) { }
+        if (await Read(ObservationPolicy.Components) is not Ok<int> ||
+            await Read(ObservationPolicy.Components, revoke: true) is not ForbidHttpResult ||
+            await Read(ObservationPolicy.Components) is not ForbidHttpResult || reads != 3)
+            throw new Exception("Revoked observation disclosed or re-read data");
+        Console.WriteLine("Observation authorization and revocation checks passed.");
+        var archive = await new UnreadableArchive().ReadFactsAsync(default);
+        var postgres = await new PostgreSqlComponentAdapter(new UnsupportedDatabase()).ReadFactsAsync(default);
+        var now = DateTimeOffset.UnixEpoch;
+        if (ObservationSummary.Create(now, archive.Sources).Outcome
+                != ObservationOutcome.Unavailable ||
+            ObservationSummary.Create(now, postgres.Sources).Outcome
+                != ObservationOutcome.Unsupported)
+            throw new Exception("Failed and unsupported component probes were conflated");
+        var package = new ComponentObservationFacts("fixture", new("fixture", "host", 1,
+            RuntimeOwnership.Absent, ComponentSourceMode.SystemPackage,
+            new("linux", "x64", null, null, RuntimeInstallMode.SystemPackage, "systemd"), null, false),
+            [], []).From("systemPackage").After(archive);
+        if (package.State?.Ownership != RuntimeOwnership.Unknown ||
+            ObservationSummary.Create(now, package.Sources).Outcome != ObservationOutcome.Partial)
+            throw new Exception("A failed archive observation was hidden by an empty package query");
+        Console.WriteLine("Component observation projection checks passed.");
+        CheckComponentActions(now);
+    }
+
+    private static void CheckComponentActions(DateTimeOffset time)
+    {
+        const ComponentSourceMode mode = ComponentSourceMode.SystemPackage;
+        var external = new ComponentObservationFacts("git",
+            new("git", Environment.MachineName, 3, RuntimeOwnership.External, mode,
+                new("linux", "x64", null, null, RuntimeInstallMode.SystemPackage, "none"), "1.2.3", false),
+            [new(mode, "linux", true, null)], [], InstalledPackage: new("git", "1.2.3", "amd64", new string('a', 64)))
+            .From("systemPackage");
+        var readOnly = external.Project("git", time, false);
+        if (readOnly.Actions.Count == 0 || readOnly.Actions.Any(a => a.Decision.Availability != ActionAvailability.Denied))
+            throw new Exception("A read-only subject acquired a management action");
+        var view = external.Project("git", time, true);
+        if (view.CanEnter("install", mode) || !view.CanEnter("register", mode) || !view.CanEnter("uninstall", mode)
+            || view.CanEnter("register", ComponentSourceMode.ManagedArchive))
+            throw new Exception("External package decisions escaped the observed installation mode");
+        var wrongPackage = external with { InstalledPackage = external.InstalledPackage! with { PackageName = "squid" } };
+        if (wrongPackage.Project("git", time, true).CanEnter("register", mode))
+            throw new Exception("Registration accepted an unrelated installed package");
+        var pending = external with { PendingOperationId = Guid.NewGuid() };
+        if (pending.Project("git", time, true).CanEnter("recover", mode)
+            || pending.Project("git", time, true).CanEnter("update", mode))
+            throw new Exception("A running operation was mistaken for a recovery grant");
+        var actor = new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", "owner")], "test"));
+        var interrupted = pending with { State = external.State! with { RecoveryRequired = true } };
+        ComponentStateView Inspect(InstallationOperationState state, bool live, string owner = "owner")
+        {
+            var entry = new InstallationEntry(new(pending.PendingOperationId!.Value, InstallationServiceId.Git,
+                InstallationOperationKind.Install, state, InstallationStage.Preflight, null, null, time, null,
+                live ? null : time, false), InstallationOperationStore.Reference(owner), "key", "request", [], null);
+            return ComponentObservationService.Verify(interrupted, [(entry, live)], actor).Project("git", time, true);
+        }
+        var active = Inspect(InstallationOperationState.Running, true);
+        if (active.OperationStatus != ComponentOperationStatus.Active || active.CanEnter("recover", mode)
+            || !Inspect(InstallationOperationState.Interrupted, false).CanEnter("recover", mode)
+            || Inspect(InstallationOperationState.Failed, true).OperationStatus != ComponentOperationStatus.ReviewRequired
+            || Inspect(InstallationOperationState.Running, false).OperationStatus != ComponentOperationStatus.ReviewRequired
+            || Inspect(InstallationOperationState.Succeeded, false).OperationStatus != ComponentOperationStatus.ReviewRequired
+            || Inspect(InstallationOperationState.Interrupted, false, "other").PendingOperationId != null
+            || ComponentObservationService.Verify(interrupted, [], actor).OperationStatus != ComponentOperationStatus.ReviewRequired)
+            throw new Exception("Component recovery did not respect live execution, ownership or terminal evidence");
+        var indexFailure = (external with { Problems = [ComponentProblemCodes.PackageIndexUnavailable] })
+            .From("systemPackage").Project("git", time, true);
+        if (!indexFailure.CanEnter("uninstall", mode) || indexFailure.CanEnter("update", mode))
+            throw new Exception("Candidate failure must preserve independent removal evidence");
+        var wire = System.Text.Json.JsonSerializer.Serialize(view, RelaxKonOsJsonOptions.Default);
+        if (System.Text.Json.JsonSerializer.Deserialize<ComponentStateView>(wire, RelaxKonOsJsonOptions.Default)
+                ?.CanEnter("update", mode) != true)
+            throw new Exception("Component action decision did not round-trip");
+        Console.WriteLine("Component permissions, identity, busy and partial-source checks passed.");
+    }
+
+    private sealed class UnreadableArchive() : ArchiveComponentAdapter("fixture",
+        _ => throw new RuntimeLifecycleException(ComponentProblemCodes.StateUnavailable),
+        (_, _, _) => throw new Exception("An observation requested a plan"),
+        _ => throw new RuntimeLifecycleException(ComponentProblemCodes.StateUnavailable));
+
+    private sealed class UnsupportedDatabase : IPrivilegedOperationTransport
+    {
+        public Task<PrivilegedOperationResult> ExecuteAsync(PrivilegedOperationRequest request, CancellationToken cancellationToken)
+        {
+            if (request.Operation != PrivilegedOperationKind.PostgreSqlQuery) throw new Exception("Unexpected helper operation");
+            var state = new PostgreSqlState(false, false, false, null, 0, null, 0, false, false, null, null, null);
+            return Task.FromResult(new PrivilegedOperationResult(true,
+                OutputBase64: Convert.ToBase64String(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(state))));
+        }
+    }
+
+    private sealed class Resolver(Guid user) : IUserExecutionContextResolver
+    {
+        public UserExecutionContext Resolve(ClaimsPrincipal principal) =>
+            new(user, new(default, "test", "test", "test"));
+    }
+}
