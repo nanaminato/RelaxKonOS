@@ -1,6 +1,18 @@
 package app.relaxkonos.mobile.ui.files
 
+import android.text.format.Formatter
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.espresso.Espresso
 import androidx.test.platform.app.InstrumentationRegistry
@@ -21,6 +33,43 @@ class CloudBrowserDialogTest {
         rule.onNode(hasScrollToIndexAction()).performScrollToNode(hasText(text))
         rule.onNodeWithText(text).performClick()
         rule.waitForIdle()
+    }
+
+    @Test fun longFilesShowTypeAndKnownSizeWithoutChangingTheDownloadTarget() {
+        val stem = "Quarterly report ".repeat(12)
+        val pdf = CloudEntry("pdf-id", stem + ".pdf", false, 2048)
+        val sheet = CloudEntry("sheet-id", stem + ".xlsx", false, null)
+        val size = Formatter.formatFileSize(InstrumentationRegistry.getInstrumentation().targetContext, 2048)
+        var opened: CloudEntry? = null
+        rule.setContent {
+            RelaxKonOSTheme(ColorMode.Light, true) {
+                CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1.6f)) {
+                    Column(Modifier.width(280.dp).verticalScroll(rememberScrollState())) {
+                        CloudEntryRow(pdf, true) { opened = pdf }
+                        CloudEntryRow(sheet, true) { opened = sheet }
+                        CloudEntryRow(CloudEntry("dir", "Reports.v2", true, 2048), false) { error("Busy") }
+                    }
+                }
+            }
+        }
+        val action = label(R.string.cloud_download)
+        rule.onNode(hasText(pdf.name) and hasText("PDF · $size") and hasText(action)).performScrollTo().assertIsDisplayed()
+        for (details in listOf("PDF · $size", "XLSX", action)) {
+            val layouts = mutableListOf<TextLayoutResult>()
+            rule.onAllNodesWithText(details, useUnmergedTree = true)[0]
+                .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+            val layout = layouts.single()
+            assertEquals(details.length, layout.getLineEnd(layout.lineCount - 1))
+            for (line in 0 until layout.lineCount) {
+                assertEquals(false, layout.isLineEllipsized(line))
+                check(layout.getLineLeft(line) >= -1 && layout.getLineRight(line) <= layout.size.width + 1)
+                check(layout.getLineBottom(line) <= layout.size.height + 1)
+            }
+        }
+        rule.onNode(hasText(sheet.name) and hasText("XLSX") and hasText(action)).performScrollTo().performClick()
+        rule.onNode(hasText("Reports.v2") and hasText(label(R.string.cloud_folder))).performScrollTo()
+            .assertIsNotEnabled().assertHasNoClickAction()
+        rule.runOnIdle { assertEquals(sheet, opened) }
     }
 
     @Test fun failedPageRetriesSameCursorAndBackRestoresTheParentPage() {

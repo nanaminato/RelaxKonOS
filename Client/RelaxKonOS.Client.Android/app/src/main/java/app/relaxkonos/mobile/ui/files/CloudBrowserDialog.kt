@@ -1,6 +1,12 @@
 package app.relaxkonos.mobile.ui.files
 
+import app.relaxkonos.mobile.ui.common.IconBadge
+import app.relaxkonos.mobile.ui.common.ListRow
 import app.relaxkonos.mobile.ui.common.WaitingBar
+import app.relaxkonos.mobile.ui.common.formatSize
+import app.relaxkonos.mobile.ui.icons.DesktopIcons
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.semantics
 import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -198,15 +204,9 @@ internal fun CloudDirectoryDialog(
                         item { Text(stringResource(R.string.cloud_empty)) }
                     }
                     items(page?.entries.orEmpty()) { entry ->
-                        TextButton(modifier = Modifier.fillMaxWidth(), enabled = !busy, onClick = {
+                        CloudEntryRow(entry, enabled = !busy) {
                             if (entry.isDirectory) navigate(CloudLocation(entry.name, entry.reference, current))
                             else if (request == null) download(entry)
-                        }) {
-                            Column(Modifier.fillMaxWidth()) {
-                                Text(entry.name, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                Text(stringResource(if (entry.isDirectory) R.string.cloud_folder else R.string.cloud_download),
-                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
                         }
                     }
                     item {
@@ -233,5 +233,24 @@ internal fun CloudDirectoryDialog(
             }
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cloud_close)) } },
+    )
+}
+
+@Composable
+internal fun CloudEntryRow(entry: CloudEntry, enabled: Boolean, onOpen: () -> Unit) {
+    val details = if (entry.isDirectory) null else {
+        val extension = entry.name.substringAfterLast('.', "")
+            .takeIf { it.length in 1..12 && it.all(Char::isLetterOrDigit) && entry.name.lastIndexOf('.') > 0 }
+            ?.uppercase()
+        listOfNotNull(extension, formatSize(entry.size?.takeIf { it >= 0 }))
+            .joinToString(" · ").ifEmpty { null }
+    }
+    ListRow(
+        title = entry.name,
+        subtitle = details,
+        supporting = stringResource(if (entry.isDirectory) R.string.cloud_folder else R.string.cloud_download),
+        leading = { IconBadge(DesktopIcons.fileFor(entry.name, entry.isDirectory)) },
+        modifier = if (enabled) Modifier else Modifier.semantics(mergeDescendants = true) { disabled() },
+        onClick = onOpen.takeIf { enabled },
     )
 }
