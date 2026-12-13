@@ -180,8 +180,9 @@ public partial class Windows11ShellView : UserControl
             vm.OpenApplicationCommand.Execute(entry);
             e.Handled = true;
         };
-        LauncherInteraction.AttachTaskbarPaging(TaskbarPages, TaskbarApplicationScroller, PreviousTaskbarPage, NextTaskbarPage, 46);
-        LauncherInteraction.EnableHorizontalWheel(TaskbarApplicationScroller, 48);
+        const double taskSlotWidth = 46;
+        LauncherInteraction.AttachTaskbarPaging(TaskbarPages, TaskbarApplicationScroller, PreviousTaskbarPage, NextTaskbarPage, taskSlotWidth);
+        LauncherInteraction.EnableHorizontalWheel(TaskbarApplicationScroller, taskSlotWidth);
         LauncherInteraction.KeepFocusVisible(DesktopShortcuts, DesktopScroller);
         LauncherInteraction.EnableHorizontalWheel(DesktopScroller, 102);
         LauncherInteraction.AttachButtonNavigation(TaskbarRow, arrowsOnly: true);

@@ -1563,6 +1563,19 @@ internal static class Windows11DesktopChecks
                 Check(left >= -1 && left + expected.Bounds.Width <= strip.Viewport.Width + 1 &&
                     actionCalls == beforeDesktop, "Compact paging reveals a complete app without activation.");
             }
+            var wheelTarget = strip.TranslatePoint(new Point(strip.Bounds.Width / 2, strip.Bounds.Height / 2), host)!.Value;
+            void WheelToTask(int direction, Button expected)
+            {
+                host.MouseWheel(wheelTarget, new Vector(0, direction), RawInputModifiers.None);
+                Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                var left = expected.TranslatePoint(default, strip)!.Value.X;
+                Check(left >= -0.5 && left + expected.Bounds.Width <= strip.Viewport.Width + 0.5 &&
+                    actionCalls == beforeDesktop, $"Wheel reveals the full compact task at offset {strip.Offset.X} without activation.");
+            }
+            foreach (var task in tasks.Skip(1)) WheelToTask(-1, task);
+            Check(!nextPage.IsEnabled, "Wheel reaches the last compact task.");
+            foreach (var task in tasks.Reverse().Skip(1)) WheelToTask(1, task);
+            Check(!previousPage.IsEnabled, "Wheel returns to the first compact task.");
             foreach (var task in tasks.Skip(1)) PageByMouse(nextPage, task);
             Check(!nextPage.IsEnabled && previousPage.IsEnabled, "Compact paging stops at the last app.");
             foreach (var task in tasks.Reverse().Skip(1)) PageByMouse(previousPage, task);
