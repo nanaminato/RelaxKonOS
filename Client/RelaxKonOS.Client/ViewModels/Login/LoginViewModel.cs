@@ -571,17 +571,8 @@ public partial class LoginViewModel : ObservableObject
             var sshHosts = await _sshTargets.LoadAsync(ct);
             var sshCredentials = await _sshCredentials.LoadAsync(ct);
             SavedProfiles.Clear();
-            // Keep an empty, normal-height item in the editable server picker when there is no history.
-            // Without it Avalonia renders the drop-down as a nearly invisible separator.
-            if (profiles.Count == 0)
-            {
-                SavedProfiles.Add(new SavedLoginProfile(string.Empty, string.Empty, null, DateTimeOffset.MinValue));
-            }
-            else
-            {
-                foreach (var profile in profiles)
-                    SavedProfiles.Add(profile);
-            }
+            foreach (var profile in profiles)
+                SavedProfiles.Add(profile);
             if (!UseSshLogin) ShowOptions = true;
 
             // The store is ordered by LastUsedAt, so the first entry is the last selected server.

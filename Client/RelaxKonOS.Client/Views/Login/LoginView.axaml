@@ -89,7 +89,8 @@
                                   PlaceholderText="{Binding SavedConnectionsText}">
                             <ComboBox.ItemTemplate>
                                 <DataTemplate>
-                                    <TextBlock Text="{Binding DisplayText}" TextTrimming="CharacterEllipsis" MinHeight="32"
+                                    <TextBlock Text="{Binding PickerLabel}" TextTrimming="CharacterEllipsis"
+                                               ToolTip.Tip="{Binding PickerLabel}" AutomationProperties.Name="{Binding PickerLabel}"
                                                VerticalAlignment="Center" />
                                 </DataTemplate>
                             </ComboBox.ItemTemplate>
@@ -100,7 +101,8 @@
                                   IsEditable="True" Text="{Binding ServerUrl, Mode=TwoWay}" MinWidth="0" HorizontalContentAlignment="Stretch" PlaceholderText="host:22">
                             <ComboBox.ItemTemplate>
                                 <DataTemplate>
-                                    <TextBlock Text="{Binding DisplayText}" TextTrimming="CharacterEllipsis" />
+                                    <TextBlock Text="{Binding DisplayText}" TextTrimming="CharacterEllipsis"
+                                               ToolTip.Tip="{Binding DisplayText}" AutomationProperties.Name="{Binding DisplayText}" />
                                 </DataTemplate>
                             </ComboBox.ItemTemplate>
                         </ComboBox>

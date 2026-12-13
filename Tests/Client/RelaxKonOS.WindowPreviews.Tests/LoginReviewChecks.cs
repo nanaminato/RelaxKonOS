@@ -7,6 +7,7 @@ using RelaxKonOS.Client.ViewModels.Login;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using RelaxKonOS.Client.Views.Login;
 
 internal static class LoginReviewChecks
@@ -67,7 +68,7 @@ internal static class LoginReviewChecks
         using var http = new HttpClient(new NoSettingsNetwork());
         var keys = new SshHostKeyTrustStore(directory);
         var targets = new HostTargetStore(directory);
-        var vm = new LoginViewModel(DispatchProxy.Create<IAuthSession, SettingsWindowSession>(), localization,
+        var vm = new LoginViewModel(DispatchProxy.Create<IAuthSession, LoginHistorySession>(), localization,
             new ServerEndpointResolver(http, new ServerCertificateTrust(directory)), new SshDesktopSession(null!, new ShellSettings(null!)),
             targets, keys, new SshCredentialStore(directory),
             new ServerCenterConnectionResolver(keys, targets, new SshNetServerCenterTransportFactory()),
@@ -77,6 +78,15 @@ internal static class LoginReviewChecks
         window.Show();
         try
         {
+            var picker = view.FindControl<ComboBox>("SavedServerPicker")!;
+            var loading = vm.LoadSavedProfilesAsync();
+            for (var i = 0; i < 500 && !loading.IsCompleted; i++)
+            {
+                Dispatcher.UIThread.RunJobs();
+                Thread.Sleep(5);
+            }
+            Check(loading.IsCompletedSuccessfully && vm.SavedProfiles.Count == 0 && !picker.IsEffectivelyVisible,
+                "Empty server history does not create a blank connection.");
             foreach (var language in new[] { "zh-CN", "en-US", "ja-JP" })
             {
                 localization.SetLanguage(language);
@@ -140,6 +150,27 @@ internal static class LoginReviewChecks
                 vm.Password = "";
             }
             window.Width = 320;
+            vm.UseSshLogin = false;
+            var server = "https://preview." + new string('a', 42) + ".example:5000";
+            var first = new SavedLoginProfile(server, "operator", "test-only-value", DateTimeOffset.UtcNow);
+            var second = first with { Identifier = "reviewer", Password = null };
+            vm.SavedProfiles.Add(first);
+            vm.SavedProfiles.Add(second);
+            foreach (var profile in vm.SavedProfiles)
+            {
+                picker.SelectedItem = profile;
+                Dispatcher.UIThread.RunJobs();
+                window.UpdateLayout();
+                var expected = profile.Identifier + " · " + server;
+                var label = picker.GetVisualDescendants().OfType<TextBlock>()
+                    .FirstOrDefault(t => t.IsEffectivelyVisible && t.Text == expected);
+                Check(label is not null && Equals(ToolTip.GetTip(label), expected) &&
+                    Avalonia.Automation.AutomationProperties.GetName(label) == expected &&
+                    vm.Identifier == profile.Identifier && vm.ServerUrl == server && !vm.IsPasswordVisible,
+                    "Accounts sharing one server have distinct, complete labels without passwords.");
+            }
+            Check(vm.Password.Length == 0 && vm.ShowOptions, "Switching to an unsaved password clears the previous one.");
+            window.CaptureRenderedFrame()?.Save(Path.Combine(directory, "saved-account-320.png"));
             window.Height = 400;
             vm.ErrorMessage = new string('X', 800);
             vm.HasError = true;
@@ -157,4 +188,12 @@ internal static class LoginReviewChecks
         if (!condition) throw new InvalidOperationException(message);
         Console.WriteLine("PASS: " + message);
     }
+}
+
+public class LoginHistorySession : SettingsWindowSession
+{
+    protected override object? Invoke(MethodInfo? method, object?[]? args) =>
+        method?.Name == nameof(IAuthSession.GetSavedProfilesAsync)
+            ? Task.FromResult<IReadOnlyList<SavedLoginProfile>>([])
+            : base.Invoke(method, args);
 }

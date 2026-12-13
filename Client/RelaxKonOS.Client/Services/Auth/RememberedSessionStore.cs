@@ -69,6 +69,9 @@ public sealed record SavedLoginProfile(string ServiceId, string Identifier, stri
     /// </summary>
     public string DisplayText => DisplayName ?? DirectServerUrl ?? ServiceId;
 
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string PickerLabel => $"{Identifier} · {DisplayText}";
+
     public override string ToString() => DisplayText;
 
     public static bool SameProfile(string leftServiceId, string leftIdentifier, string rightServiceId, string rightIdentifier)
