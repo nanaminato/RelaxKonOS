@@ -138,8 +138,11 @@
 
             <Border Classes="overview-label" Grid.Row="0" IsVisible="{Binding IsSearching}">
                 <Grid ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="6">
-                    <TextBlock VerticalAlignment="Center" x:Name="OverviewQuery" Text="{Binding SearchText}" FontWeight="SemiBold"
-                               TextTrimming="CharacterEllipsis" Foreground="{DynamicResource TextPrimaryBrush}" />
+                    <ScrollViewer x:Name="QueryViewport" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled"
+                                  Focusable="False" VerticalAlignment="Center" ToolTip.Tip="{Binding SearchText}">
+                        <TextBlock x:Name="OverviewQuery" Text="{Binding SearchText}" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource TextPrimaryBrush}" />
+                    </ScrollViewer>
                     <TextBlock x:Name="OverviewPosition" Grid.Column="1" Text="{Binding MatchPosition}"
                                VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite" Foreground="{DynamicResource TextPrimaryBrush}" />
                     <StackPanel Grid.Column="2" IsVisible="{Binding CanCycleMatches}" Orientation="Horizontal" Spacing="2">

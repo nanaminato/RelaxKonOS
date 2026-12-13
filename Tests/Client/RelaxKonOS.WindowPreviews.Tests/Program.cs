@@ -654,6 +654,39 @@ static void CheckOverviewKeyboard(string recipe, bool scaled = false)
         Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
         Check(!systemUi.IsSearching && switcher.IsFocused && systemUi.IsOverviewVisible && windows.ActiveWindow == activeBeforeSearch,
             "Clear must leave the overview ready for another query.");
+        var longQuery = new string('W', 70) + "月报";
+        targetWindow.Title = longQuery + " A";
+        otherWindow.Title = longQuery + " B";
+        Dispatcher.UIThread.RunJobs();
+        window.KeyTextInput(longQuery);
+        void CheckQueryTail(string expected)
+        {
+            Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+            Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+            var right = queryDisplay.TranslatePoint(new Point(queryDisplay.Bounds.Width, 0), counter)!.Value.X;
+            Check(queryDisplay.Text == expected && !queryDisplay.TextLayout.TextLines.Any(line => line.HasCollapsed) &&
+                right <= 1 && right >= -10 && counter.Bounds.Width > 0 &&
+                clearQuery.TranslatePoint(new Point(clearQuery.Bounds.Width, 0), switcher)!.Value.X <= switcher.Bounds.Width,
+                $"The newest query characters and controls remain visible ({right}, {expected.Length}).");
+        }
+        CheckQueryTail(longQuery);
+        var viewport = switcher.FindControl<ScrollViewer>("QueryViewport")!;
+        Check(Equals(ToolTip.GetTip(viewport), longQuery) && viewport.Viewport.Width >= 60 && viewport.Offset.X > 0,
+            "A clipped query keeps the full title available and leaves space for the typed suffix.");
+        var originalWidth = window.Width;
+        window.Width = scaled ? 1280 : 640;
+        CheckQueryTail(longQuery);
+        window.Width = originalWidth;
+        CheckQueryTail(longQuery);
+        Check(systemUi.HasMultipleMatches && nextMatch.IsEffectivelyVisible, "Long titles retain cycling actions.");
+        window.KeyTextInput("X");
+        CheckQueryTail(longQuery + "X");
+        systemUi.HandleKey(Key.Back, KeyModifiers.None);
+        CheckQueryTail(longQuery);
+        systemUi.HandleKey(Key.Back, KeyModifiers.Control);
+        targetWindow.Title = caption;
+        otherWindow.Title = originalTitle;
+        Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
         window.KeyTextInput("月报");
         Check(systemUi.IsSearching && systemUi.HandleKey(Key.Back, KeyModifiers.Control) && !systemUi.IsSearching,
             "Ctrl+Backspace clears the query without closing the overview.");

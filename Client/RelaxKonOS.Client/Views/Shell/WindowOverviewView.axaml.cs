@@ -63,6 +63,12 @@ public partial class WindowOverviewView : UserControl
             OverviewLayout.RowSpacing = shortWindow ? 4 : 18;
             OverviewHint.IsVisible = !shortWindow;
         };
+        // Typing and changes to the match controls both shift the end of a long query.
+        QueryViewport.ScrollChanged += (_, e) =>
+        {
+            if (e.ExtentDelta.X != 0 || e.ViewportDelta.X != 0)
+                QueryViewport.Offset = new Vector(Math.Max(0, QueryViewport.Extent.Width - QueryViewport.Viewport.Width), 0);
+        };
         OverviewScroll.SizeChanged += (_, e) =>
         {
             // Reserve both card margins and room for the vertical scrollbar.
