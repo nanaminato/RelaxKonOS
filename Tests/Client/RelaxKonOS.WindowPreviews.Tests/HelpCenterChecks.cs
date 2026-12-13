@@ -257,6 +257,38 @@ internal static class HelpCenterChecks
             Dispatcher.UIThread.RunJobs();
             var secondPosition = scroll.Offset;
             Check(secondPosition.Y > 0, "second guide scrolls independently");
+            var historyQuery = search.Text;
+            void SideButton(MouseButton button)
+            {
+                var target = scroll.TranslatePoint(new Point(40, 40), host)!.Value;
+                host.MouseDown(target, button);
+                host.MouseUp(target, button);
+                Dispatcher.UIThread.RunJobs();
+            }
+            SideButton(MouseButton.XButton1);
+            Check(scroll.Offset == saved && scroll.IsFocused && !back.IsEnabled, "Mouse Back restores the first guide.");
+            SideButton(MouseButton.XButton1);
+            Check(scroll.Offset == saved && forward.IsEnabled, "Back at the start keeps forward history.");
+            SideButton(MouseButton.XButton2);
+            Check(scroll.Offset == secondPosition && scroll.IsFocused && !forward.IsEnabled, "Mouse Forward restores the second guide.");
+            Press(Key.BrowserBack, PhysicalKey.BrowserBack);
+            Check(scroll.Offset == saved && !back.IsEnabled, "Browser Back restores the first guide.");
+            Press(Key.BrowserForward, PhysicalKey.BrowserForward);
+            Check(scroll.Offset == secondPosition && !forward.IsEnabled && search.Text == historyQuery,
+                "Browser Forward restores the second guide without changing the search.");
+            var languages = view.GetVisualDescendants().OfType<ComboBox>().Single();
+            Press(Key.F, PhysicalKey.F, RawInputModifiers.Control);
+            Check(languages.IsEffectivelyVisible, "Search opens the contents pane with language selection.");
+            languages.Focus();
+            languages.IsDropDownOpen = true;
+            Dispatcher.UIThread.RunJobs();
+            Press(Key.BrowserBack, PhysicalKey.BrowserBack);
+            Press(Key.F, PhysicalKey.F, RawInputModifiers.Control);
+            Check(languages.IsDropDownOpen && !forward.IsEnabled && !search.IsFocused && !scroll.IsEffectivelyVisible,
+                "Guide shortcuts leave the open language picker in control.");
+            languages.IsDropDownOpen = false;
+            Dispatcher.UIThread.RunJobs();
+            Press(Key.F6, PhysicalKey.F6);
             model.Navigate(new Uri("help://guide/docker/install"));
             Dispatcher.UIThread.RunJobs();
             Check(scroll.Offset == saved, "opening another guide preserves the first reading position");

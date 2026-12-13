@@ -164,6 +164,14 @@ public sealed class HelpCenterView : UserControl
         {
             if (viewModel.MoveInHistory(next)) FocusReader();
         }
+        AddHandler(PointerPressedEvent, (_, e) =>
+        {
+            if (languagePicker.IsDropDownOpen || e.KeyModifiers != KeyModifiers.None) return;
+            var kind = e.GetCurrentPoint(this).Properties.PointerUpdateKind;
+            if (kind is not (PointerUpdateKind.XButton1Pressed or PointerUpdateKind.XButton2Pressed)) return;
+            e.Handled = true;
+            Move(kind == PointerUpdateKind.XButton2Pressed);
+        }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
         back.Click += (_, _) => Move(false);
         forward.Click += (_, _) => Move(true);
         UpdateHistory();
@@ -241,23 +249,28 @@ public sealed class HelpCenterView : UserControl
         };
         AddHandler(KeyDownEvent, (_, e) =>
         {
+            if (languagePicker.IsDropDownOpen) return;
             if (e.Key == Key.F && e.KeyModifiers == KeyModifiers.Control)
             {
                 ShowContents(true);
                 search.Focus();
                 search.SelectAll();
             }
-            else if (e.KeyModifiers == KeyModifiers.Alt && e.Key is Key.Left or Key.Right && !languagePicker.IsDropDownOpen)
+            else if (e.KeyModifiers == KeyModifiers.Alt && e.Key is Key.Left or Key.Right)
             {
                 Move(e.Key == Key.Right);
             }
             else if (e.Key == Key.F3 && e.KeyModifiers is KeyModifiers.None or KeyModifiers.Shift &&
-                     reader.IsEffectivelyVisible && !languagePicker.IsDropDownOpen)
+                     reader.IsEffectivelyVisible)
             {
                 if (!_document.MoveMatch(reader, e.KeyModifiers == KeyModifiers.Shift)) return;
                 FocusReader();
             }
-            else if (e.KeyModifiers != KeyModifiers.None || languagePicker.IsDropDownOpen) return;
+            else if (e.KeyModifiers != KeyModifiers.None) return;
+            else if (e.Key is Key.BrowserBack or Key.BrowserForward)
+            {
+                Move(e.Key == Key.BrowserForward);
+            }
             else if (e.Key == Key.F6)
             {
                 if (reader.IsKeyboardFocusWithin || matches.IsKeyboardFocusWithin || (compact && !browsing))

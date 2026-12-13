@@ -4,7 +4,7 @@ This development package registers the `help` URI scheme and opens offline multi
 
 Press Ctrl+F to search guides in the selected language. If no title matches, search includes the guide text. Open a result to jump to the matching passage. Use the arrows beside the match count, or press F3 for the next matching passage and Shift+F3 for the previous one. Both wrap around. Separate keywords with spaces in any order. For example, “Docker uninstall” finds “Uninstall Docker”. Press Enter to open the first match, or press ↓ to browse results and Enter to read the selected guide. With an empty search box, press ↓ to browse the contents. Press ↑ on the first item to return to the search box and select the query. While reading, press Escape to dismiss highlights and passage controls without losing your search or reading position. In the search box or results, Escape clears the search. In a narrow window, press Escape again to return to the guide. Press Ctrl+F while reading to resume your search. Press F6 to switch between contents and the guide. Use Page Up and Page Down to scroll, or Home and End to jump to the beginning and end.
 
-Use Back and Forward or Alt+Left and Alt+Right to revisit guides. Changing languages clears navigation history.
+Use Back and Forward, Alt+Left and Alt+Right, mouse side buttons, or the browser navigation keys to revisit guides. Your search and reading position in each guide are preserved. Changing languages clears navigation history.
 
 Use the clear button beside the search box to restore the contents. The window remembers a separate reading position for each guide in each language until you close it.
 
