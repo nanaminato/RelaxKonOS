@@ -162,17 +162,22 @@ public static class LinuxUserFileOperations
     /// Removes the staging file. A missing file, a permission failure or a busy file is not an error:
     /// the session sweep retries, and cleanup must never fail the caller's already-final operation.
     /// </summary>
-    public static void DeleteStagingFile(string path)
+    public static bool DeleteStagingFile(string path)
     {
         try
         {
             using var parent = OpenParentDirectory(path, out var name);
-            if (!TryStatAt(parent, name, out var stat) || IsDirectory(stat)) return;
+            if (!TryStatAt(parent, name, out var stat)) return true;
+            if ((stat.Mode & FileTypeMask) != 0x8000) return false;
             UnlinkAt(parent, name, removeDirectory: false);
+            return true;
         }
+        catch (FileNotFoundException) { return true; }
+        catch (DirectoryNotFoundException) { return true; }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
             or ArgumentException)
         {
+            return false;
         }
     }
 

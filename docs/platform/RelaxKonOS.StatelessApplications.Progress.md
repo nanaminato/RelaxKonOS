@@ -1,5 +1,11 @@
 # 内置应用无状态化实施记录
 
+## E0-59 · 04-T10 暂存清理与后台回执
+
+Windows 用户执行 Helper 不再对暂存路径递归删除。直接路径与 Windows Helper 拒绝目录、重解析点及设备，Linux Helper 按父目录句柄检查普通文件。提升取消与后台清理核对删除结果，失败保留索引。见[上传清理规则](../architecture/RelaxKonOS.FileUpload.Design.md)。
+
+Windows E0 的 --uploads-only 123 项和 --text-editor-only 76 项及 HTTP 回环通过。后台服务单轮测试以模拟传输验证原主体、并发占用、提交状态、失败与损坏回执及重试。真实临时目录验证同名目录和子文件不被删除。Helper 独立构建 0 错误，114 个警告。未运行 Linux 新增断言、真实 Helper 通道或定时等待，仍需验证路径在检查后被替换的情况。
+
 ## E0-58 · 04-T10 上传提交中断与提升到期
 
 [大文件上传](../architecture/RelaxKonOS.FileUpload.Design.md)在最终移动前写入提交标记。结果不明时禁止重放，取消和过期仅清索引。索引不可写时阻止移动，提升在分派前过期时保留进度。若进程在标记落盘后、移动前退出，可能遗留暂存文件，需核对目标后处理。

@@ -25,6 +25,7 @@ public static class UploadSessionChecks
         await VerifyAbandonAndSweepAsync(root, Check);
         await VerifyRestartRecoveryAsync(root, Check);
         await VerifyInterruptedCommitAsync(root, Check);
+        await VerifyBackgroundSweepAsync(root, Check);
         await VerifyIndexWriteFailureAsync(root, Check);
         await VerifyConcurrentCreateAsync(root, Check);
         await VerifyExpiredIdempotencyKeyAsync(root, Check);
@@ -368,6 +369,77 @@ public static class UploadSessionChecks
         await service.AbortAsync(user, session.UploadId, default);
     }
 
+    private static async Task VerifyBackgroundSweepAsync(string root, Action<bool, string> check)
+    {
+        var (_, store, _, _, files) = Build(root, "background-sweep");
+        var directory = Directory.CreateDirectory(Path.Combine(root, "background-target")).FullName;
+        var expired = DateTimeOffset.UtcNow.AddDays(-10);
+        UploadSessionRecord Add(bool started)
+        {
+            var id = Guid.NewGuid().ToString("N");
+            var path = Path.Combine(directory, FileUploadNamePolicy.BuildStagingFileName("test.bin", id));
+            var session = new UploadSessionRecord(id, "owner", directory, "test.bin", path, 1, 1,
+                FileUploadProtocol.DefaultChunkSize, null, null, null, expired, expired) { CommitStarted = started };
+            store.Add(session);
+            return session;
+        }
+        var pending = Add(true);
+        var ordinary = Add(false);
+        Directory.CreateDirectory(ordinary.StagingPath);
+        var nested = Path.Combine(ordinary.StagingPath, "keep.txt");
+        File.WriteAllText(nested, "keep");
+        check(!files.DeleteStagingFile(ordinary.StagingPath) && File.ReadAllText(nested) == "keep",
+            "Staging cleanup refuses a replacement directory and preserves its children");
+
+        var transport = new SweepTransport();
+        using var services = new ServiceCollection().AddScoped<IUserExecutionContextResolver, SweepOwner>().BuildServiceProvider();
+        var concurrency = new UploadSessionConcurrency();
+        using var sweeper = new UploadSessionSweeper(store, BuildOptions(), concurrency, files, transport,
+            new SystemMode(), services.GetRequiredService<IServiceScopeFactory>(), NullLogger<UploadSessionSweeper>.Instance);
+        using (concurrency.Enter(ordinary))
+            await sweeper.SweepOnceAsync(default);
+        check(store.Count == 1 && !store.TryGet(pending.SessionId, out _) && transport.Calls.Count == 0,
+            "A sweep forgets an uncertain commit without touching its path and skips an active upload");
+        foreach (var reply in new string?[] { "ZmFsc2U=", null, "!", "e30=" })
+        {
+            transport.Reply = new(true, reply);
+            await sweeper.SweepOnceAsync(default);
+            check(store.TryGet(ordinary.SessionId, out _) && File.Exists(nested),
+                "False, missing or malformed deletion receipts preserve the index for retry");
+        }
+        check(transport.Calls.Count == 4 && transport.Calls.All(call =>
+                call.Operation == UserExecutionOperationKind.FileDeleteStaging && call.Path == ordinary.StagingPath
+                && call.Identity.StableIdentity == "1001"),
+            "The sweeper deletes only through the resolved original owner");
+        transport.Reply = new(true, "dHJ1ZQ==");
+        await sweeper.SweepOnceAsync(default);
+        check(store.Count == 0 && transport.Calls.Count == 5, "Confirmed deletion retires the session");
+        Add(false);
+        transport.Reply = new(false, ProblemCode: UserExecutionProblemCode.NotFound);
+        await sweeper.SweepOnceAsync(default);
+        check(store.Count == 0 && transport.Calls.Count == 6, "Confirmed absence is an idempotent cleanup");
+    }
+
+    private sealed class SweepOwner : IUserExecutionContextResolver
+    {
+        public UserExecutionContext Resolve(ClaimsPrincipal principal)
+        {
+            if (principal.FindFirst("sub")?.Value != "owner") throw new Exception("Wrong upload owner");
+            return new(Guid.NewGuid(), new(HostPlatformKind.Linux, "1001", "owner", "/home/owner"));
+        }
+    }
+
+    private sealed class SweepTransport : IUserExecutionTransport
+    {
+        public List<UserExecutionRequest> Calls { get; } = [];
+        public UserExecutionResult Reply = new(false);
+        public Task<UserExecutionResult> ExecuteAsync(UserExecutionRequest request, CancellationToken cancellationToken = default)
+        {
+            Calls.Add(request);
+            return Task.FromResult(Reply);
+        }
+    }
+
     private static async Task VerifyInterruptedCommitAsync(string root, Action<bool, string> check)
     {
         foreach (var expire in new[] { false, true })
@@ -588,7 +660,13 @@ public static class UploadSessionChecks
             && service.Get(user, opened.UploadId).Offset == 0,
             "An unavailable Helper reports a stable error without confirming bytes");
         privileged.ThrowOnAppend = false;
+        privileged.RefuseCleanup = true;
         await service.AbortAsync(user, opened.UploadId, default);
+        check(store.TryGet(opened.UploadId, out var retained) && File.Exists(retained.StagingPath),
+            "A privileged false deletion receipt leaves the session available for cleanup");
+        privileged.RefuseCleanup = false;
+        await service.AbortAsync(user, opened.UploadId, default);
+        check(store.Count == 0 && !File.Exists(retained.StagingPath), "Privileged cleanup retries the retained session");
     }
 
     private static byte[] Bytes(int length, byte value)
@@ -668,6 +746,7 @@ public static class UploadSessionChecks
     {
         public List<string> Calls { get; } = [];
         public bool ThrowOnAppend { get; set; }
+        public bool RefuseCleanup { get; set; }
 
         protected override object? Invoke(MethodInfo? method, object?[]? args)
         {
@@ -705,6 +784,7 @@ public static class UploadSessionChecks
                         false, false, "application/octet-stream"));
                 }
                 case nameof(IPrivilegedFileService.DeleteStagingAsync):
+                    if (RefuseCleanup) return Task.FromResult(false);
                     if (File.Exists((string)args![1]!)) File.Delete((string)args![1]!);
                     return Task.FromResult(true);
                 default:

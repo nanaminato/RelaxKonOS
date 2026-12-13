@@ -734,13 +734,9 @@ namespace RelaxKonOS.PrivilegedHelper
         static PrivilegedOperationResult DeleteStaging(string? path, IReadOnlyList<string> roots)
         {
             var canonical = ValidateStagingPath(path, roots);
-            if (OperatingSystem.IsLinux())
-            {
-                RelaxKonOS.PrivilegedHelper.LinuxUserFileOperations.DeleteStagingFile(canonical);
-                return FileOutput(true);
-            }
-            if (File.Exists(canonical)) File.Delete(canonical);
-            return FileOutput(true);
+            return FileOutput(OperatingSystem.IsLinux()
+                ? RelaxKonOS.PrivilegedHelper.LinuxUserFileOperations.DeleteStagingFile(canonical)
+                : ResumableUploadStaging.TryDeleteFile(canonical));
         }
 
         static PrivilegedOperationResult CreateStaging(string? path, IReadOnlyList<string> roots)

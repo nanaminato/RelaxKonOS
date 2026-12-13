@@ -129,7 +129,7 @@ public static class UserExecutionExecutor
             UserExecutionOperationKind.FileAppendStaging => AppendStaging(path!, request.Offset!.Value,
                 request.ExpectedBytes!.Value, request.ContentBase64!),
             UserExecutionOperationKind.FileGetStagingLength => LinuxUserFileOperations.StagingLength(path!),
-            UserExecutionOperationKind.FileDeleteStaging => DeleteStaging(path!),
+            UserExecutionOperationKind.FileDeleteStaging => LinuxUserFileOperations.DeleteStagingFile(path!),
             UserExecutionOperationKind.FileCommitStaging => ToFileEntry(LinuxUserFileOperations.CommitStagingFile(path!, destination!)),
             UserExecutionOperationKind.GitExecute => await GitAsync(path!, request.GitArguments, request.GitCredentials),
             _ => throw new ArgumentException(),
@@ -213,7 +213,7 @@ public static class UserExecutionExecutor
     private static bool CreateStaging(string path) => LinuxUserFileOperations.CreateStagingFile(path);
     private static long AppendStaging(string path, long offset, long expectedBytes, string content)
         => LinuxUserFileOperations.AppendStaging(path, offset, expectedBytes, Decode(content));
-    private static bool DeleteStaging(string path) { LinuxUserFileOperations.DeleteStagingFile(path); return true; }
+
     private static async Task<GitResult> GitAsync(string workingDirectory, IReadOnlyList<string>? arguments, GitExecutionCredentials? credentials)
     {
         if (!UserExecutionGitPolicy.IsAllowed(arguments)) throw new ArgumentException();

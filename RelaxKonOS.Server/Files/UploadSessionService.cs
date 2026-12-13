@@ -170,13 +170,18 @@ public sealed class UploadSessionService(
         {
             if (authorization is { } source)
             {
-                try { await privileged.DeleteStagingAsync(source, stagingPath, CancellationToken.None); }
+                try
+                {
+                    if (!await privileged.DeleteStagingAsync(source, stagingPath, CancellationToken.None))
+                        logger.LogWarning("Unindexed staging file cleanup was not confirmed. SessionId={SessionId}", sessionId);
+                }
                 catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidOperationException)
                 {
                     logger.LogWarning(exception, "Failed to clean up an unindexed staging file. SessionId={SessionId}", sessionId);
                 }
             }
-            else _ = files.DeleteStagingFile(stagingPath);
+            else if (!files.DeleteStagingFile(stagingPath))
+                logger.LogWarning("Unindexed staging file cleanup was not confirmed. SessionId={SessionId}", sessionId);
             throw;
         }
         logger.LogInformation(
@@ -392,8 +397,7 @@ public sealed class UploadSessionService(
         {
             try
             {
-                await privileged.DeleteStagingAsync(source, session.StagingPath, cancellationToken);
-                removed = true;
+                removed = await privileged.DeleteStagingAsync(source, session.StagingPath, cancellationToken);
             }
             catch (FileNotFoundException) { removed = true; }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidOperationException)

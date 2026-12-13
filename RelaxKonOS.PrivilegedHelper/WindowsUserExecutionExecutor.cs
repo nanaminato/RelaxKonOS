@@ -355,13 +355,7 @@ internal static class WindowsUserExecutionExecutor
 
     private static bool DeleteStaging(string path)
     {
-        try { if (Exists(path)) DeletePath(path); }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
-            or ArgumentException)
-        {
-            // Cleanup is retried by the session sweep and must never fail the caller's final operation.
-        }
-        return true;
+        return ResumableUploadStaging.TryDeleteFile(path);
     }
 
     private static FileEntryDto CommitStaging(string path, string destination)
