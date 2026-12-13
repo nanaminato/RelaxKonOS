@@ -1,6 +1,7 @@
 package app.relaxkonos.mobile.ui.servercenter
 
 import androidx.activity.ComponentActivity
+import app.relaxkonos.mobile.ui.common.FileBrowserLayout
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.lazy.LazyColumn
@@ -640,7 +641,7 @@ class SshFilesControllerTest {
             val density = LocalDensity.current
             CompositionLocalProvider(LocalDensity provides Density(density.density, 1.6f)) {
                 MaterialTheme {
-                    SshFilesLayout(state.value, Modifier.requiredSize(320.dp, 260.dp), controls = {
+                    FileBrowserLayout(state.value.path, state.value.connected, state.value.busy, Modifier.requiredSize(320.dp, 260.dp), controls = {
                         SshFileActivity(state.value) {}
                         repeat(12) { Text("Action $it", Modifier.height(48.dp)) }
                     }) { modifier ->

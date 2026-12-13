@@ -2,6 +2,10 @@ package app.relaxkonos.mobile.ui.files
 
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.assertHeightIsAtLeast
+import app.relaxkonos.mobile.ui.common.FileBrowserLayout
 import androidx.compose.foundation.layout.height
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsSelected
@@ -331,6 +335,37 @@ class FilesNavigationTest {
         rule.onNodeWithText(label).performClick()
         rule.onNode(hasText(label) and hasAnyAncestor(isDialog())).performClick()
         rule.runOnIdle { assertEquals(entry, discarded) }
+    }
+
+    @Test fun pendingUploadsRemainReachableWithoutPushingFilesOffScreen() {
+        val pending = (1..4).map {
+            UploadResumeEntry("test", "$it", "/Projects/$it", "report-$it.txt", "test", "source", 25, 100, 1)
+        }
+        var resumed: UploadResumeEntry? = null
+        val path = mutableStateOf("/home")
+        rule.setContent {
+            RelaxKonOSTheme(ColorMode.Light, false) {
+                CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1.6f)) {
+                    FileBrowserLayout(path.value, browsing = true, modifier = Modifier.requiredSize(320.dp, 300.dp),
+                        controls = {
+                            Text("Folder", Modifier.height(48.dp))
+                            FileResumableUploads("login", pending, { resumed = it }, {})
+                        }) { modifier ->
+                        LazyColumn(modifier.testTag("files"), state = rememberFileListState(path.value, "")) {
+                            items(60) { Text("Record $it", Modifier.height(48.dp)) }
+                        }
+                    }
+                }
+            }
+        }
+        rule.onNodeWithTag("files").assertHeightIsAtLeast(100.dp).performScrollToIndex(30)
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        rule.onAllNodesWithText(context.getString(R.string.files_upload_resume))[3]
+            .performScrollTo().assertIsDisplayed().performClick()
+        rule.onNodeWithText("Record 30").assertIsDisplayed()
+        rule.runOnIdle { assertEquals(pending.last(), resumed); path.value = "/next" }
+        rule.onNodeWithText("Folder").assertIsDisplayed()
+        rule.onNodeWithText("Record 0").assertIsDisplayed()
     }
 
     @Test fun sameNameUploadConfirmationNeverMovesToAnotherEntryOrLogin() {

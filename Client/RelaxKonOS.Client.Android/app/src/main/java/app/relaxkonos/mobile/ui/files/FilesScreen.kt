@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import app.relaxkonos.mobile.ui.common.FileBrowserLayout
 import app.relaxkonos.mobile.ui.common.rememberFileListState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -166,10 +167,10 @@ fun FilesScreen(
         onClose = { locationOpen = false },
     )
 
-    Column(
-        modifier = modifier.fillMaxSize().padding(horizontal = Spacing.md, vertical = Spacing.sm),
-        verticalArrangement = Arrangement.spacedBy(Spacing.xs),
-    ) {
+    val listing = viewModel.listing
+    val visible = viewModel.visibleEntries
+    val fileListState = rememberFileListState(viewModel.path, viewModel.query, appContainer().activeSession?.sessionInstanceId)
+    FileBrowserLayout(viewModel.path, browsing = true, modifier = modifier, controls = {
         ScreenHeader(title = stringResource(R.string.nav_files))
 
         Row(
@@ -206,12 +207,10 @@ fun FilesScreen(
         if (viewModel.showingCachedFiles) Text(stringResource(R.string.files_cache_refreshing))
         FileResumableUploadsCard(viewModel)
 
-        val listing = viewModel.listing
-        val visible = viewModel.visibleEntries
-        val fileListState = rememberFileListState(viewModel.path, viewModel.query, appContainer().activeSession?.sessionInstanceId)
         if (viewModel.directoryReadFailed && visible.isNotEmpty()) {
             Text(stringResource(R.string.files_listing_stale), color = MaterialTheme.colorScheme.error)
         }
+    }) { listModifier ->
         if (listing == null || visible.isEmpty()) {
             EmptyState(
                 text = stringResource(when {
@@ -221,12 +220,12 @@ fun FilesScreen(
                     else -> R.string.files_empty
                 }),
                 icon = DesktopIcons.notice,
-                modifier = Modifier.weight(1f),
+                modifier = listModifier.verticalScroll(rememberScrollState()),
             )
         } else {
             LazyColumn(
                 state = fileListState,
-                modifier = Modifier.weight(1f),
+                modifier = listModifier,
                 verticalArrangement = Arrangement.spacedBy(Spacing.xs),
             ) {
                 items(visible, key = { it.path }) { entry ->

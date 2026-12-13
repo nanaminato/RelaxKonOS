@@ -29,7 +29,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.BoxWithConstraints
+import app.relaxkonos.mobile.ui.common.FileBrowserLayout
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.fillMaxSize
@@ -218,7 +218,7 @@ private fun SshFilesContent(hostId: String, modifier: Modifier) {
         }
     }
     val visibleEntries = remember(state.entries, state.search, state.sort, state.descending) { state.visibleEntries }
-    SshFilesLayout(state, modifier, controls = {
+    FileBrowserLayout(state.path, state.connected && state.detailEntry == null, state.busy, modifier, controls = {
         SshFileActivity(state, model::cancelTransfer)
         if (state.unknown) {
             Text(stringResource(R.string.ssh_files_unknown), color = MaterialTheme.colorScheme.error)
@@ -379,31 +379,6 @@ private fun SshFilesContent(hostId: String, modifier: Modifier) {
     SshFileApprovals(state, model)
     SshFileNameEditor(state, model)
     if (state.deleteEntries.isNotEmpty()) SshFileDeleteConfirmation(state.deleteEntries, state.busy, model::delete, model::dismissDelete)
-}
-
-@Composable
-internal fun SshFilesLayout(
-    state: SshFilesUiState,
-    modifier: Modifier = Modifier,
-    controls: @Composable () -> Unit,
-    entries: @Composable (Modifier) -> Unit,
-) {
-    val browsing = state.connected && state.detailEntry == null
-    val scroll = key(state.path, browsing) { rememberScrollState() }
-    LaunchedEffect(scroll, state.busy) {
-        if (browsing && state.busy) scroll.scrollTo(0)
-    }
-    BoxWithConstraints(modifier.fillMaxSize().padding(horizontal = Spacing.md, vertical = Spacing.sm)) {
-        // Short windows keep both regions reachable. Roomy windows reserve at least two ordinary rows.
-        val limit = if (browsing) maxHeight - minOf(144.dp, maxHeight * 0.45f) else maxHeight
-        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-            Column(Modifier.fillMaxWidth().heightIn(max = limit).verticalScroll(scroll),
-                verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-                controls()
-            }
-            if (browsing) entries(Modifier.fillMaxWidth().weight(1f))
-        }
-    }
 }
 
 @Composable
