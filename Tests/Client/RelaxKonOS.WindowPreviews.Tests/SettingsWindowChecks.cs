@@ -1856,14 +1856,28 @@ internal static class SettingsWindowChecks
                 (about.ThirdPartyNotices, "# Third-Party Notices"),
             })
             {
+                var label = host.GetRequiredService<LocalizationService>().Get(document == about.ProjectLicense
+                    ? "settings.about_page.view_license" : "settings.about_page.view_third_party", "");
+                var opener = opened.View.GetVisualDescendants().OfType<Button>().Single(b => Equals(b.Content, label));
+                Check(opener.Focus(), "The installed About page must expose its legal actions.");
                 var legal = about.RequestLegalDocumentAsync!(document);
                 PumpUntil(() => windows.Windows.Count == 2 || legal.IsCompleted);
                 Check(windows.Windows.Count == 2 && windows.Windows.Last().View.Content is Control legalView
                     && legalView.GetVisualDescendants().OfType<TextBox>()
                         .Any(text => text.Text?.Contains(marker, StringComparison.Ordinal) == true),
                     "The installed Settings package did not render its embedded legal text.");
-                windows.Close(windows.Windows.Last());
-                PumpUntil(() => legal.IsCompleted);
+                var reader = (Control)windows.Windows.Last().View.Content!;
+                var query = reader.GetVisualDescendants().OfType<TextBox>().Single(box => !box.IsReadOnly);
+                query.Focus();
+                query.Text = marker;
+                Pump();
+                void Escape() => query.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
+                Escape();
+                Pump();
+                Check(windows.Windows.Count == 2 && string.IsNullOrEmpty(query.Text), "Escape closed an active legal search.");
+                Escape();
+                PumpUntil(() => legal.IsCompleted && windows.Windows.Count == 1);
+                Check(opener.IsFocused, "Closing a legal document lost its About page opener.");
                 legal.GetAwaiter().GetResult();
             }
             var home = applications.Activate(new AppActivationRequest(new Uri("relaxkonos://settings/home")));

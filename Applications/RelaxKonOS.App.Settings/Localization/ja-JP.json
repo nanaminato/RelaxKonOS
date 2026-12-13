@@ -202,6 +202,7 @@
         "settings.about_page.source": "ソース リポジトリ",
         "settings.about_page.copy_link": "リンクをコピー",
         "settings.about_page.open_link": "ブラウザーで開く",
+        "settings.legal.clear": "検索をクリア",
         "settings.legal.find": "文書内を検索",
         "settings.legal.previous": "前の一致",
         "settings.legal.next": "次の一致",

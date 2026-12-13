@@ -202,6 +202,7 @@
         "settings.about_page.source": "源代码仓库",
         "settings.about_page.copy_link": "复制链接",
         "settings.about_page.open_link": "在浏览器中打开",
+        "settings.legal.clear": "清除查找",
         "settings.legal.find": "在文中查找",
         "settings.legal.previous": "上一处",
         "settings.legal.next": "下一处",

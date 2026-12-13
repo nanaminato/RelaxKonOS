@@ -202,6 +202,7 @@
         "settings.about_page.source": "Source repository",
         "settings.about_page.copy_link": "Copy link",
         "settings.about_page.open_link": "Open in browser",
+        "settings.legal.clear": "Clear search",
         "settings.legal.find": "Find in text",
         "settings.legal.previous": "Previous match",
         "settings.legal.next": "Next match",

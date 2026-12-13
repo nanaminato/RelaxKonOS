@@ -213,7 +213,7 @@ internal static class SettingsInteractionChecks
     private static void CheckLegalText(string culture, LocalizationService localization)
     {
         var closed = false;
-        var text = "License A\n" + string.Concat(Enumerable.Repeat("Document content\n", 50)) + "LICENSE B";
+        var text = "License A\n" + string.Concat(Enumerable.Repeat("Document content with a long paragraph that wraps only in compact mode.\n", 50)) + "LICENSE B";
         var view = new SettingsPackagePresentation().CreateLegalText("Notices", text,
             key => localization.Get(key, key), () => closed = true);
         var window = new Window { Content = view, Width = 320, Height = 300 };
@@ -228,6 +228,19 @@ internal static class SettingsInteractionChecks
         }
         Press(Key.F, KeyModifiers.Control);
         Check(query.IsFocused, "Ctrl+F did not focus legal search.");
+        var scroll = document.GetVisualDescendants().OfType<ScrollViewer>().Single();
+        scroll.Offset = new Vector(0, 235);
+        Dispatcher.UIThread.RunJobs();
+        var reading = scroll.Offset.Y;
+        query.Text = "license";
+        Dispatcher.UIThread.RunJobs();
+        var clear = view.FindControl<Button>("ClearQuery")!;
+        Check(reading > 0 && clear.IsEffectivelyVisible && query.Bounds.Width >= 120 && scroll.Offset.Y < reading,
+            "Legal search must reveal its first match and keep clear accessible.");
+        clear.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        Dispatcher.UIThread.RunJobs();
+        Check(!clear.IsVisible && query.IsFocused && Math.Abs(scroll.Offset.Y - reading) < 1,
+            $"Clearing legal search lost reading position: {scroll.Offset.Y} vs {reading}.");
         query.Text = "license";
         Dispatcher.UIThread.RunJobs();
         Check(document.IsReadOnly && document.SelectedText == "License", "Legal search missed the first occurrence.");
@@ -246,7 +259,19 @@ internal static class SettingsInteractionChecks
         Check(!view.FindControl<Button>("Next")!.IsEnabled && string.IsNullOrEmpty(document.SelectedText),
             "A missing term retained an old selection.");
         Press(Key.Escape);
-        Check(!closed && string.IsNullOrEmpty(query.Text), "Escape must clear the active query first.");
+        Check(!closed && string.IsNullOrEmpty(query.Text) && Math.Abs(scroll.Offset.Y - reading) < 1, "Escape must restore reading position first.");
+        var presenter = document.GetVisualDescendants().OfType<Avalonia.Controls.Presenters.TextPresenter>().Single();
+        var anchor = presenter.TextLayout.HitTestPoint(new Point(0, reading)).TextPosition;
+        var inset = reading - presenter.TextLayout.HitTestTextPosition(anchor).Y;
+        query.Text = "LICENSE B";
+        Dispatcher.UIThread.RunJobs();
+        window.Width = 760;
+        Dispatcher.UIThread.RunJobs();
+        window.UpdateLayout();
+        var expected = presenter.TextLayout.HitTestTextPosition(anchor).Y + inset;
+        Press(Key.Escape);
+        Check(expected < reading && Math.Abs(scroll.Offset.Y - expected) < 1,
+            $"Wider legal view lost the reading line: {scroll.Offset.Y} vs {expected}, original {reading}.");
         Press(Key.Escape);
         Check(closed && document.Text == text, "Closing the legal view changed the document.");
         window.Close();

@@ -1,6 +1,8 @@
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Presenters;
 using Avalonia.VisualTree;
+using Avalonia.Threading;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 
@@ -10,17 +12,18 @@ public partial class LegalTextDialogView : UserControl
 {
     private readonly List<int> _matches = [];
     private int _index;
+    private (int Position, double LineOffset)? _readingAnchor;
 
     public LegalTextDialogView()
     {
         InitializeComponent();
-        Query.TextChanged += (_, _) => Find();
+        Query.TextChanging += (_, _) => Find();
         AddHandler(KeyDownEvent, HandleShortcut, RoutingStrategies.Tunnel);
     }
 
     private void HandleShortcut(object? sender, KeyEventArgs e)
     {
-        if (e.Key == Key.F && e.KeyModifiers == KeyModifiers.Control)
+        if (e.Key == Key.F && e.KeyModifiers is KeyModifiers.Control or KeyModifiers.Meta)
         {
             Query.Focus();
             Query.SelectAll();
@@ -28,13 +31,44 @@ public partial class LegalTextDialogView : UserControl
         else if ((e.Key == Key.F3 || Query.IsFocused && e.Key == Key.Enter)
             && e.KeyModifiers is KeyModifiers.None or KeyModifiers.Shift)
             Move(e.KeyModifiers == KeyModifiers.Shift ? -1 : 1);
-        else if (e.Key == Key.Escape && DataContext is LegalTextDialogViewModel model)
+        else if (e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None && DataContext is LegalTextDialogViewModel model)
         {
-            if (!string.IsNullOrEmpty(Query.Text)) { Query.Clear(); Query.Focus(); }
+            if (!string.IsNullOrEmpty(Query.Text)) ClearSearch();
             else model.CloseCommand.Execute(null);
         }
         else return;
         e.Handled = true;
+    }
+
+    private void ClearQuery_Click(object? sender, RoutedEventArgs e) => ClearSearch();
+
+    private void ClearSearch()
+    {
+        Query.Focus();
+        Query.Clear();
+    }
+
+    private void TrackReadingPosition(bool searching)
+    {
+        var scroll = Document.GetVisualDescendants().OfType<ScrollViewer>().FirstOrDefault();
+        var presenter = Document.GetVisualDescendants().OfType<TextPresenter>().FirstOrDefault();
+        if (scroll is null || presenter is null) return;
+        var layout = presenter.TextLayout;
+        if (searching && _readingAnchor is null)
+        {
+            var position = layout.HitTestPoint(new Point(0, scroll.Offset.Y)).TextPosition;
+            _readingAnchor = (position, scroll.Offset.Y - layout.HitTestTextPosition(position).Y);
+        }
+        else if (!searching && _readingAnchor is { } anchor)
+        {
+            _readingAnchor = null;
+            // TextBox queues its own caret scroll when the selection is cleared.
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (string.IsNullOrEmpty(Query.Text) && presenter.IsAttachedToVisualTree())
+                    scroll.Offset = new Vector(0, presenter.TextLayout.HitTestTextPosition(anchor.Position).Y + anchor.LineOffset);
+            }, DispatcherPriority.Background);
+        }
     }
 
     private void Previous_Click(object? sender, RoutedEventArgs e) => Move(-1);
@@ -44,6 +78,8 @@ public partial class LegalTextDialogView : UserControl
     {
         _matches.Clear();
         var query = Query.Text ?? "";
+        ClearQuery.IsVisible = query.Length > 0;
+        TrackReadingPosition(query.Length > 0);
         var text = Document.Text ?? "";
         if (query.Length > 0)
         {
