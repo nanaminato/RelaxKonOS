@@ -95,6 +95,7 @@ public interface IServerCenterHistoryPresentation : INotifyPropertyChanged
     string DeploymentPasswordHint { get; }
     IEnumerable Platforms { get; }
     object? SelectedPlatform { get; set; }
+    IReadOnlyDictionary<Enum, string> HistoryLabels { get; }
     string HistoryPlatformLabel { get; }
     string SshPasswordLabel { get; }
     ICommand LoadOperationHistoryCommand { get; }

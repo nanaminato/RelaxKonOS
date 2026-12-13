@@ -25,9 +25,9 @@
                     <DataGrid.Columns>
                         <DataGridTextColumn Binding="{ReflectionBinding StartedAtLocalText}"
                                             SortMemberPath="StartedAtUtc" Width="190" MinWidth="160" />
-                        <DataGridTextColumn Binding="{ReflectionBinding Kind}"
+                        <DataGridTextColumn
                                             SortMemberPath="Kind" Width="106" MinWidth="80" />
-                        <DataGridTextColumn Binding="{ReflectionBinding State}"
+                        <DataGridTextColumn
                                             SortMemberPath="State" Width="106" MinWidth="80" />
                         <DataGridTemplateColumn SortMemberPath="SafeMessage" Width="*" MinWidth="200">
                             <DataGridTemplateColumn.CellTemplate>

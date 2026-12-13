@@ -78,7 +78,12 @@ public partial class ServerCenterViewModel : ObservableObject, IServerCenterWork
         _releaseSource = releaseSource;
         _operationJournal = operationJournal;
         _localization = localization;
-        _localization.LanguageChanged += (_, _) => OnPropertyChanged(string.Empty);
+        HistoryLabels = CreateHistoryLabels();
+        _localization.LanguageChanged += (_, _) =>
+        {
+            HistoryLabels = CreateHistoryLabels();
+            OnPropertyChanged(string.Empty);
+        };
     }
 
     public ObservableCollection<ServerHostTarget> Hosts { get; } = [];
@@ -131,19 +136,38 @@ public partial class ServerCenterViewModel : ObservableObject, IServerCenterWork
     public string MaintenanceSudoPasswordText => T("server_center.wizard.sudo_password", "Administrator password (sudo user or root; blank uses SSH password)");
     [ObservableProperty] private string _operationDiagnostics = string.Empty;
     public bool ShowWorkspaceProgress => IsBusy && !InstallationWizardOpen;
-    private static string OperationStatus(ServerCenterOperationRecord operation) =>
+    public IReadOnlyDictionary<Enum, string> HistoryLabels { get; private set; }
+
+    private IReadOnlyDictionary<Enum, string> CreateHistoryLabels()
+    {
+        var labels = new Dictionary<Enum, string>();
+        Add<ServerDeploymentKind>("kind");
+        Add<ServerDeploymentState>("state");
+        Add<ServerDeploymentPhase>("phase");
+        return labels;
+
+        void Add<TEnum>(string group) where TEnum : struct, Enum
+        {
+            foreach (var value in Enum.GetValues<TEnum>())
+                labels[value] = T($"server_center.history.{group}.{value.ToString().ToLowerInvariant()}", value.ToString());
+        }
+    }
+
+    private string HistoryLabel(Enum value) => HistoryLabels.GetValueOrDefault(value) ?? value.ToString();
+
+    private string OperationStatus(ServerCenterOperationRecord operation) =>
         (operation.State, operation.Phase) switch
         {
             (ServerDeploymentState.Succeeded, ServerDeploymentPhase.Completed)
                 or (ServerDeploymentState.Queued, ServerDeploymentPhase.Queued)
                 or (ServerDeploymentState.Failed, ServerDeploymentPhase.Failed)
                 or (ServerDeploymentState.Cancelled, ServerDeploymentPhase.Cancelled)
-                or (ServerDeploymentState.Interrupted, ServerDeploymentPhase.Interrupted) => operation.State.ToString(),
-            _ => $"{operation.State} · {operation.Phase}"
+                or (ServerDeploymentState.Interrupted, ServerDeploymentPhase.Interrupted) => HistoryLabel(operation.State),
+            _ => $"{HistoryLabel(operation.State)} · {HistoryLabel(operation.Phase)}"
         };
 
     public string OperationDetailsText => SelectedOperation is { } operation
-        ? string.Join(Environment.NewLine, new[] { $"{operation.StartedAtLocalText} · {operation.Kind} · {OperationStatus(operation)}",
+        ? string.Join(Environment.NewLine, new[] { $"{operation.StartedAtLocalText} · {HistoryLabel(operation.Kind)} · {OperationStatus(operation)}",
             operation.SafeMessage, operation.ProblemCode, operation.OperationId.ToString(), OperationDiagnostics }
             .Where(line => !string.IsNullOrWhiteSpace(line)))
         : string.Empty;

@@ -1,3 +1,4 @@
+using Avalonia.Data.Converters;
 using Avalonia.Controls;
 using Avalonia.Data;
 using RelaxKonOS.AppSDK;
@@ -28,6 +29,25 @@ public partial class ServerCenterHistoryPage : UserControl
         BindHeader(1, nameof(IServerCenterHistoryPresentation.HistoryKindHeader));
         BindHeader(2, nameof(IServerCenterHistoryPresentation.HistoryStateHeader));
         BindHeader(3, nameof(IServerCenterHistoryPresentation.HistoryMessageHeader));
+
+        BindLabel(1, "Kind");
+        BindLabel(2, "State");
+
+        void BindLabel(int index, string property)
+        {
+            ((DataGridTextColumn)HistoryGrid.Columns[index]).Binding = new MultiBinding
+            {
+                Bindings =
+                {
+                    new Binding(property),
+                    new Binding(nameof(IServerCenterHistoryPresentation.HistoryLabels)) { Source = presentation }
+                },
+                Converter = new FuncMultiValueConverter<object, string>(values =>
+                    values.ToArray() is [Enum value, IReadOnlyDictionary<Enum, string> labels]
+                        ? labels.GetValueOrDefault(value) ?? value.ToString()
+                        : string.Empty)
+            };
+        }
 
         void BindHeader(int index, string property) =>
             HistoryGrid.Columns[index].Bind(DataGridColumn.HeaderProperty, new Binding(property) { Source = presentation });

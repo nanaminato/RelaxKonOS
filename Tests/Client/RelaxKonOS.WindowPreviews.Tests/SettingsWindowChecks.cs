@@ -1047,7 +1047,9 @@ internal static class SettingsWindowChecks
                 Pump();
                 Check(!history.FindControl<TextBlock>("SelectHostHint")!.IsVisible && model.HasSelectedOperation && !historyGrid.Columns[0].IsVisible && historyGrid.Columns[2].IsVisible
                     && model.OperationDetailsText.Contains("Host available")
-                    && !model.OperationDetailsText.Contains("Completed")
+                    && model.OperationDetailsText.Contains(model.HistoryLabels[ServerDeploymentKind.Probe])
+                    && model.OperationDetailsText.Contains(model.HistoryLabels[ServerDeploymentState.Succeeded])
+                    && !model.OperationDetailsText.Contains(model.HistoryLabels[ServerDeploymentPhase.Completed])
                     && history.FindControl<Expander>("HistoryCredentials") is { IsExpanded: false }, "Compact history keeps the state and selected message.");
                 var output = Path.Combine(AppContext.BaseDirectory, "preview-qa", "server-center");
                 Directory.CreateDirectory(output);
