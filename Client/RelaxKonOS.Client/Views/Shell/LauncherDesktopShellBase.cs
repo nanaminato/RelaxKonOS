@@ -887,7 +887,6 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
             Margin = new Thickness(4, 2),
             Command = vm.LaunchCommand,
             CommandParameter = app.Id,
-            ContextMenu = ApplicationPinMenu(vm, app.Id),
         };
         button.Bind(Button.HeightProperty, new Binding(nameof(Visual.Bounds))
         {
@@ -895,12 +894,13 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
             Converter = new FuncValueConverter<Rect, double>(bounds =>
                 Math.Clamp(Math.Floor(bounds.Height / 2), 76, 126) - 4),
         });
-        ConfigureLauncherApp(button, app);
+        ConfigureLauncherApp(button, vm, app);
         return button;
     }
 
-    protected static void ConfigureLauncherApp(Button button, AppEntryViewModel app)
+    protected static void ConfigureLauncherApp(Button button, DesktopShellViewModel vm, AppEntryViewModel app)
     {
+        button.ContextMenu = ApplicationPinMenu(vm, app.Id);
         button.Classes.Add("launcher-app");
         BindApplicationName(button, app);
     }

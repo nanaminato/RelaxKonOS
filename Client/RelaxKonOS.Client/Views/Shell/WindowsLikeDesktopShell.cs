@@ -158,7 +158,7 @@ public sealed class WindowsLikeDesktopShell() : LauncherDesktopShellBase(BuiltIn
             HorizontalContentAlignment = HorizontalAlignment.Stretch,
             VerticalContentAlignment = VerticalAlignment.Center,
         };
-        ConfigureLauncherApp(button, app);
+        ConfigureLauncherApp(button, vm, app);
         return button;
     }
 

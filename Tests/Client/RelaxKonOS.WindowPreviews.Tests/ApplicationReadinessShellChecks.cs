@@ -688,6 +688,28 @@ internal static class ApplicationReadinessShellChecks
                 host.Width = 560;
                 host.Height = 400;
                 Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                var menuTarget = shell.View.GetVisualDescendants().OfType<Button>()
+                    .First(b => b.IsEffectivelyVisible && b.Classes.Contains("launcher-app"));
+                var targetId = ((AppEntryViewModel)menuTarget.DataContext!).Id;
+                foreach (var pinned in new[] { false, true })
+                {
+                    settings.PinnedAppIds = pinned ? [targetId.Value] : [];
+                    Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                    var pinPoint = menuTarget.TranslatePoint(new Point(menuTarget.Bounds.Width / 2, menuTarget.Bounds.Height / 2), host)!.Value;
+                    host.MouseDown(pinPoint, MouseButton.Right);
+                    host.MouseUp(pinPoint, MouseButton.Right);
+                    Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                    var menu = menuTarget.ContextMenu;
+                    var action = menu?.Items.OfType<MenuItem>().SingleOrDefault();
+                    Check(vm.IsStartOpen && menu is { IsOpen: true } && action != null &&
+                        action.Command == vm.ToggleTaskbarPinCommand && Equals(action.CommandParameter, targetId) &&
+                        Equals(action.Header, LocalizedText.Get(pinned ? "shell.taskbar.unpin" : "shell.taskbar.pin")),
+                        $"{kind} right-click offers the current taskbar action for {targetId} (pinned={pinned}).");
+                    menu!.Close();
+                    Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                }
+                settings.PinnedAppIds = savedPins;
+                Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
                 foreach (var pinned in new[] { false, true })
                 {
                     if (pinned) SwitchList("ShowLauncherPins");
