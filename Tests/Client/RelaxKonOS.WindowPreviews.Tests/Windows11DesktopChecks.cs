@@ -536,12 +536,29 @@ internal static class Windows11DesktopChecks
         buttons[0].Focus(NavigationMethod.Tab);
         Move(Key.End, PhysicalKey.End);
         Check(buttons[7].IsFocused && InDesktop(7) && vm.DesktopEntries[7].IsSelected, "End selects and reveals the eighth column.");
+        Move(Key.PageUp, PhysicalKey.PageUp, RawInputModifiers.Control);
+        Check(buttons[6].IsFocused && InDesktop(6) && vm.DesktopEntries[7].IsSelected,
+            "Ctrl+PageUp reveals the preceding desktop column without changing selection.");
+        Move(Key.PageDown, PhysicalKey.PageDown);
+        Check(buttons[7].IsFocused && InDesktop(7), "PageDown reveals the last desktop column.");
         Move(Key.Home, PhysicalKey.Home);
         Check(buttons[0].IsFocused && InDesktop(0) && vm.DesktopEntries[0].IsSelected, "Home returns to the first column.");
         for (var i = 1; i < buttons.Length; i++) WheelDesktop(-1);
         Check(buttons.Length == 8 && InDesktop(7), "Repeated wheel input reaches the eighth desktop column.");
         for (var i = 1; i < buttons.Length; i++) WheelDesktop(1);
         Check(InDesktop(0), "Repeated wheel input returns to the first desktop column.");
+        desktopScroll.Width = 340;
+        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+        Move(Key.PageDown, PhysicalKey.PageDown);
+        Check(buttons[2].IsFocused && InDesktop(2), "A three-column desktop keeps one column in common.");
+        Move(Key.PageDown, PhysicalKey.PageDown, RawInputModifiers.Shift);
+        Check(buttons[4].IsFocused && InDesktop(4) && vm.DesktopEntries.Count(entry => entry.IsSelected) == 3,
+            "Shift+PageDown selects every icon across the page.");
+        Move(Key.PageUp, PhysicalKey.PageUp);
+        Check(buttons[2].IsFocused && InDesktop(2) && vm.DesktopEntries.Count(entry => entry.IsSelected) == 1,
+            "PageUp returns to the previous page and selects the focused icon.");
+        desktopScroll.Width = 164;
+        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
         iconSurface.Height = 320;
         host.UpdateLayout();
         buttons[2].Focus(NavigationMethod.Tab);

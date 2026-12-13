@@ -809,7 +809,7 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
                 return;
             }
             if ((!extend && !focusOnly && args.KeyModifiers != KeyModifiers.None) ||
-                args.Key is not (Key.Up or Key.Down or Key.Left or Key.Right or Key.Home or Key.End)) return;
+                args.Key is not (Key.Up or Key.Down or Key.Left or Key.Right or Key.Home or Key.End or Key.PageUp or Key.PageDown)) return;
             args.Handled = true;
             var index = panel.Neighbor(vm.DesktopItems.IndexOf(item), args.Key);
             if (index < 0 || index >= vm.DesktopItems.Count) return;

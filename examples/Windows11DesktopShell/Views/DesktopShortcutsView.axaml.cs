@@ -100,10 +100,17 @@ public partial class DesktopShortcutsView : UserControl
             vm.SelectDesktopEntry(entry);
             return;
         }
-        if (e.Key is not (Key.Left or Key.Right or Key.Up or Key.Down or Key.Home or Key.End)) return;
+        if (e.Key is not (Key.Left or Key.Right or Key.Up or Key.Down or Key.Home or Key.End or Key.PageUp or Key.PageDown)) return;
         e.Handled = true;
         Button? target = null;
-        if (e.Key is Key.Home or Key.End)
+        if (e.Key is Key.PageUp or Key.PageDown)
+        {
+            if (source.FindAncestorOfType<WrapPanel>() is not { } panel) return;
+            var index = LauncherInteraction.DesktopPageIndex(panel, vm.DesktopEntries.IndexOf(entry), e.Key);
+            if (index < 0) return;
+            target = panel.Children[index].GetVisualDescendants().OfType<Button>().FirstOrDefault();
+        }
+        else if (e.Key is Key.Home or Key.End)
         {
             var icons = this.GetVisualDescendants().OfType<Button>()
                 .Where(icon => icon.DataContext is ShellDesktopEntry && icon.IsEffectivelyVisible);

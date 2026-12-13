@@ -225,6 +225,12 @@ internal static class ApplicationReadinessShellChecks
                 Check(icons[1].IsFocused && VisibleIcon(1) && !installer.IsDesktopSelected, "Shortening the desktop keeps the focused icon visible and selected.");
                 PressIconKey(Key.Home, PhysicalKey.Home);
                 Check(icons[0].IsFocused && VisibleIcon(0) && installer.IsDesktopSelected, "Home returns to the first icon.");
+                PressIconKey(Key.PageDown, PhysicalKey.PageDown, RawInputModifiers.Control);
+                Check(icons[1].IsFocused && VisibleIcon(1) && installer.IsDesktopSelected,
+                    "Ctrl+PageDown reveals the next column without changing selection.");
+                PressIconKey(Key.PageUp, PhysicalKey.PageUp);
+                Check(icons[0].IsFocused && VisibleIcon(0) && installer.IsDesktopSelected,
+                    "PageUp returns to the first desktop column.");
                 Across(mirrored);
                 Check(icons[1].IsFocused && VisibleIcon(1), shell.GetType().Name + " follows desktop column order after reflow.");
                 Across(!mirrored);
@@ -240,6 +246,12 @@ internal static class ApplicationReadinessShellChecks
                 icons[0].Focus(NavigationMethod.Tab);
                 PressIconKey(Key.Down, PhysicalKey.ArrowDown);
                 Check(icons[1].IsFocused, "Resizing restores two desktop rows.");
+                PressIconKey(Key.PageDown, PhysicalKey.PageDown, RawInputModifiers.Shift);
+                Check(icons[2].IsFocused && VisibleIcon(2) && lastFile.IsDesktopSelected &&
+                    vm.DesktopItems.Count(DesktopShellViewModel.IsDesktopItemSelected) == 2,
+                    "Shift+PageDown extends through a partial last column.");
+                PressIconKey(Key.Home, PhysicalKey.Home);
+                PressIconKey(Key.Down, PhysicalKey.ArrowDown);
                 Across(mirrored);
                 Check(icons[2].IsFocused && lastFile.IsDesktopSelected && VisibleIcon(2), "The last short column receives focus at its closest row.");
                 Across(mirrored);

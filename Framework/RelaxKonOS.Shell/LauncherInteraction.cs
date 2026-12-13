@@ -31,6 +31,22 @@ public static class LauncherInteraction
             .OrderBy(item => item.Rank).Select(item => item.App);
     }
 
+    /// <summary>Page through arranged desktop columns in item order, including mirrored layouts.</summary>
+    public static int DesktopPageIndex(Panel panel, int index, Key key)
+    {
+        var cells = panel.Children;
+        if (index < 0 || index >= cells.Count || key is not (Key.PageUp or Key.PageDown) ||
+            panel.FindAncestorOfType<ScrollViewer>() is not { } scroll) return -1;
+        var firstX = cells[0].Bounds.X;
+        var rows = 1;
+        while (rows < cells.Count && Math.Abs(cells[rows].Bounds.X - firstX) < 1) rows++;
+        if (rows == cells.Count) return index;
+        var pitch = Math.Abs(cells[rows].Bounds.X - firstX);
+        var step = Math.Max(1, (int)(scroll.Viewport.Width / pitch) - 1);
+        var column = Math.Clamp(index / rows + (key == Key.PageDown ? step : -step), 0, (cells.Count - 1) / rows);
+        return Math.Min(column * rows + index % rows, cells.Count - 1);
+    }
+
     /// <summary>Move focus along the taskbar without activating a window.</summary>
     public static void AttachTaskbarNavigation(ItemsControl items, ScrollViewer scroller, bool vertical = false)
     {

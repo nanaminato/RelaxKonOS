@@ -40,6 +40,7 @@ internal sealed class DesktopIconPanel(bool fromRight) : Panel
         var forward = nextColumn < Children.Count ? Math.Min(index + rows, Children.Count - 1) : -1;
         var next = key switch
         {
+            Key.PageUp or Key.PageDown => LauncherInteraction.DesktopPageIndex(this, index, key),
             Key.Home => 0,
             Key.End => Children.Count - 1,
             Key.Up when index % rows > 0 => index - 1,
