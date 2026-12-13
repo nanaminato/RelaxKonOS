@@ -146,6 +146,17 @@ internal static partial class NotepadWorkspaceChecks
             if (_loopback is not null)
             {
                 Check(Equals(dirty.GetValue(model), false), "Loopback save did not complete.");
+                async Task CheckInterruptedAsync(string submitted, bool matches)
+                {
+                    text.SetValue(model, submitted);
+                    await SubmitAsync(model);
+                    Check(Equals(dirty.GetValue(model), !matches) && Equals(text.GetValue(model), submitted)
+                        && Equals(type.GetProperty("CurrentPath")!.GetValue(model), path),
+                        "Interrupted write must preserve the draft unless a read confirms the submitted bytes.");
+                }
+                await CheckInterruptedAsync("fails", false);
+                await CheckInterruptedAsync("saved", true);
+                await CheckInterruptedAsync("split", false);
                 text.SetValue(model, "draft");
                 await SubmitAsync(model);
                 Check(Equals(dirty.GetValue(model), true) && Equals(text.GetValue(model), "draft"),

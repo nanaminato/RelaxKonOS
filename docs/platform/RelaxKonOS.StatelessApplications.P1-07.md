@@ -90,7 +90,7 @@ dotnet build Tests/Client/RelaxKonOS.WindowPreviews.Tests -c Release -m:1
 dotnet run --project Tests/Server/RelaxKonOS.Server.Tests -- --installed-editor-loopback <包目录>
 ```
 
-[回环测试](../../Tests/Server/RelaxKonOS.Server.Tests/InstalledEditorHttpChecks.cs)只监听随机 IPv4 回环端口，通过子进程标准输入发送临时测试凭据。三个安装包分别运行，每个只允许读取分配的临时路径并提交两次指定条件写。要求各自首次保存成功，外部修改后冲突且保留草稿，磁盘未被覆盖，没有普通写入和残留暂存文件。该入口独立于默认离线矩阵，不能代替 E1–E5。
+[回环测试](../../Tests/Server/RelaxKonOS.Server.Tests/InstalledEditorHttpChecks.cs)只监听随机 IPv4 回环端口，通过子进程标准输入发送临时测试凭据。三个安装包分别运行，每个只允许访问一个分配的临时文件。按顺序提交五次不同的条件写，依次验证成功、写前失败、提交后回执丢失、部分写入和外部冲突。三次 503 各允许一次读取复核，仅内容完全一致时清除未保存标记。最后一次冲突必须保留草稿和外部内容。禁止普通写、自动重放和暂存残留。故障由测试服务或响应过滤器注入，该入口独立于默认离线矩阵，不能代替 E1–E5。
 
 以下仅是已有入口的调用范例，未在编写本文时执行。仅在准备好的隔离工作副本运行。正式批次按上表补齐并在每条命令失败时记录，不以最后一条的退出码覆盖前面的失败。
 
