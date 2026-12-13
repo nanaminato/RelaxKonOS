@@ -1,5 +1,9 @@
 # 内置应用无状态化实施记录
 
+## E0-70 · P2-02 Nginx 配置样本准备，未放行生产改造
+
+Windows E0 运行 `python -I -B Tests/Stateless/nginx_configuration_samples.py -v` 六组自检通过。[隔离样本](../../Tests/Stateless/nginx_configuration_samples.py)为多个配置入口、同名块、共享片段、字节级编辑、零匹配与集合变化、同路径替换和超限输入提供独立预期。没有运行 Nginx、部署、加载配置或调用产品代码。没有验证实际站点发现、TLS、重载与恢复。P1 仍未通过。
+
 ## E0-69 · P2-01 Git 原生样本准备，未放行生产改造
 
 依据 P1-07 第 7 节提前准备[原生工作树样本](../../Tests/Stateless/git_worktree_samples.py)。Windows E0、Python 3.14.6、Git 2.55.0.windows.3，运行 `python -I -B Tests/Stateless/git_worktree_samples.py -v` 六组检查通过。两轮只读检查与无操作对照均未发现文件摘要、实体、修改时间或模式差异。另验证已有索引锁、同路径同 HEAD 替换、共享和独立目录，以及分支、索引、冲突和远端配置变化。

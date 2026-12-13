@@ -117,6 +117,10 @@ SaveSiteAsync 和 DeleteSiteAsync 均走编辑、预览、确认、按需提升�
 
 ## 7. 验收与证据
 
+可先运行 `python -I -B Tests/Stateless/nginx_configuration_samples.py -v` 自检[隔离样本](../../Tests/Stateless/nginx_configuration_samples.py)。后续集成测试可在独立空临时目录构造 ConfigSamples。primary 和 secondary 分别表示两个入口目录。blocks 保存主样本的三个 HTTP 块，位置为从零开始、右端不含的原文字节区间，root_span 只覆盖参数值。edges 是按构造顺序记录的预期展开边。dependencies 仅按已知布局核对通配命中、文件实体和字节摘要，不能替代被测解析器。snapshot 用于比较完整样本目录，忽略访问时间，不证明 ACL 未变化。
+
+cases 内各个 .conf 独立作为入口，越界用例的授权根限定为 cases。脚本仅生成输入和核对预期，不启动服务。样本中的证书路径是占位符，stream 依赖模块支持。进行实际语法与路由验收前须在隔离实例准备受信模块、测试证书和匹配的前缀。02-T01 至 02-T04、02-T06 至 02-T08、02-T11 的应用发现、权限裁剪、预览冲突和发布结果仍须单独验证。
+
 沿用 [P1-01](RelaxKonOS.StatelessApplications.P1-01.md) 和 P1-07 的 E0–E6、EF、H1/H2、A/B。Linux、Windows 系统模式做真实服务测试，用户模式按实际能力验证允许和明确拒绝。仅在快照副本比较原库、清空可重建索引、独立新库重新授权。准备外部安装、受管安装、无权对象和独立对照服务。预先保存文件摘要、权限、链接、服务状态、站点响应标识和 TLS 指纹。
 
 | 编号 | 操作 | 必须观察到的结果 |
