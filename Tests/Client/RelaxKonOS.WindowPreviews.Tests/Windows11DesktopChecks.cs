@@ -645,11 +645,13 @@ internal static class Windows11DesktopChecks
         host.KeyTextInput("报告");
         Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
         Check(buttons[0].IsFocused && InDesktop(0), "Committed Chinese text finds the first desktop prefix from the wallpaper.");
+        DesktopClipboardChecks.CheckIconFocus(buttons[0], false);
         host.KeyTextInput("5");
         Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
         Check(buttons[5].IsFocused && InDesktop(5) && vm.DesktopEntries.Single(item => item.IsSelected).Id == "file-7",
             "Continued typing reveals a later icon without replacing the desktop selection.");
         Move(Key.End, PhysicalKey.End);
+        DesktopClipboardChecks.CheckIconFocus(buttons[7], true);
         var beforeRefresh = state.Desktop!;
         var selectedIcon = buttons[7];
         var inserted = entries[1] with { Id = "incoming", DisplayName = "New file" };

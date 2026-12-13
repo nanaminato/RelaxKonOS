@@ -22,6 +22,17 @@ using RelaxKonOS.Protocol.Files;
 
 internal static class DesktopClipboardChecks
 {
+    internal static void CheckIconFocus(Button button, bool selected)
+    {
+        var presenter = button.GetVisualDescendants().OfType<Avalonia.Controls.Presenters.ContentPresenter>()
+            .First(p => p.TemplatedParent == button);
+        var ring = button.FindResource("FocusRingBrush");
+        if (!button.IsFocused || ring is null || !ReferenceEquals(presenter.BorderBrush, ring) ||
+            presenter.BorderThickness != new Thickness(1) || presenter.Padding != new Thickness(5) ||
+            (selected && !ReferenceEquals(presenter.Background, button.FindResource("DesktopIconSelectedBrush"))))
+            throw new Exception($"Desktop focus mark missing or displaced: selected={selected}, border={presenter.BorderBrush}, ring={ring}, padding={presenter.Padding}");
+    }
+
     public static async Task RunAsync(ShellSettings settings, LocalizationService localization, IServiceProvider services)
     {
         void Check(bool condition, string message) { if (!condition) throw new Exception(message); Console.WriteLine("PASS: " + message); }
@@ -125,6 +136,7 @@ internal static class DesktopClipboardChecks
             Check(icon.IsDesktopSelected && second.IsDesktopSelected, presentation.Descriptor.Id + ": reverse marquee uses normalized desktop coordinates.");
             host.KeyTextInput("b.bin");
             Dispatcher.UIThread.RunJobs();
+            CheckIconFocus(buttons[1], true);
             Check(buttons[1].IsFocused && icon.IsDesktopSelected && second.IsDesktopSelected,
                 presentation.Descriptor.Id + ": name lookup from the wallpaper preserves the complete marquee.");
             var center = buttons[0].TranslatePoint(new Point(45, 40), host)!.Value;
@@ -134,6 +146,7 @@ internal static class DesktopClipboardChecks
             buttons[1].Focus();
             host.KeyTextInput("A.B");
             Dispatcher.UIThread.RunJobs();
+            CheckIconFocus(buttons[0], false);
             Check(buttons[0].IsFocused && !icon.IsDesktopSelected && second.IsDesktopSelected,
                 presentation.Descriptor.Id + ": typing an icon name moves focus without changing the selection.");
             host.KeyTextInput("missing");

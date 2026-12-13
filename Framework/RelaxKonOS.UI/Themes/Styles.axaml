@@ -46,6 +46,9 @@
     <Setter Property="Background" Value="{DynamicResource DesktopIconSelectedBrush}" />
     <Setter Property="BorderBrush" Value="{DynamicResource BorderStrongBrush}" /><Setter Property="BorderThickness" Value="1" />
   </Style>
+  <Style Selector="Button.desktop-shortcut:focus-visible /template/ ContentPresenter">
+      <Setter Property="BorderBrush" Value="{DynamicResource FocusRingBrush}" />
+  </Style>
   <Style Selector="Button.primary"><Setter Property="Background" Value="{DynamicResource AccentBrush}" /><Setter Property="Foreground" Value="{DynamicResource TextOnAccentBrush}" /><Setter Property="MinHeight" Value="{DynamicResource MinimumHitTarget}" /><Setter Property="FontWeight" Value="SemiBold" /></Style>
   <Style Selector="Button.primary:pointerover"><Setter Property="Background" Value="{DynamicResource AccentHoverBrush}" /></Style><Style Selector="Button.primary:pressed"><Setter Property="Background" Value="{DynamicResource AccentPressedBrush}" /></Style>
   <Style Selector="Button.danger"><Setter Property="Background" Value="{DynamicResource DangerBrush}" /><Setter Property="Foreground" Value="{DynamicResource TextOnDangerBrush}" /></Style><Style Selector="Button.danger:pointerover"><Setter Property="Background" Value="{DynamicResource DangerHoverBrush}" /></Style><Style Selector="Button.danger:pressed"><Setter Property="Background" Value="{DynamicResource DangerPressedBrush}" /></Style>

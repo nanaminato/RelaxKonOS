@@ -23,6 +23,9 @@
             <Setter Property="BorderBrush" Value="{DynamicResource BorderStrongBrush}" />
             <Setter Property="BorderThickness" Value="1" />
         </Style>
+        <Style Selector="Button.desktop-shortcut:focus-visible /template/ ContentPresenter">
+            <Setter Property="BorderBrush" Value="{DynamicResource FocusRingBrush}" />
+        </Style>
         <Style Selector="TextBlock.desktop-caption">
             <Setter Property="FontSize" Value="12" />
             <Setter Property="TextAlignment" Value="Center" />
