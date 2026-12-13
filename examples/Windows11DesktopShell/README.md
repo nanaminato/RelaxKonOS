@@ -10,7 +10,7 @@ Click a desktop icon, then Shift-click another icon to select the range between 
 
 With focus on the wallpaper or a desktop icon, type a name to reveal a matching icon. Pause for more than one second to start a new lookup. Typing moves focus and preserves the selection. Press Space to select the focused icon or Enter to open it.
 
-Press F6 or Shift+F6 to move forward or backward between the desktop, Start, taskbar applications and quick settings. The desktop prefers a selected icon. The taskbar prefers the active application and skips an empty strip. Moving focus does not open a panel or activate an application.
+Press F6 or Shift+F6 to move forward or backward between the desktop, Start, taskbar applications and quick settings. The desktop prefers a selected icon. The taskbar prefers the active application and skips an empty strip. With an application button focused, type part of an app name to reveal it. Press Enter to activate the button. Moving focus does not open a panel or activate an application.
 
 Use Left and Right to move between Start, the taskbar applications and the system tray. Within the application list, Home and End move to the first and last application.
 

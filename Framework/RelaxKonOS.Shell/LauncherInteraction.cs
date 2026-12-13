@@ -1,4 +1,5 @@
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
@@ -65,6 +66,30 @@ public static class LauncherInteraction
     public static void AttachTaskbarNavigation(ItemsControl items, ScrollViewer scroller, bool vertical = false)
     {
         KeepFocusVisible(items, scroller);
+        var search = new WindowTitleSearch();
+        search.ResetOnNavigation(items);
+        var movingToMatch = false;
+        items.AddHandler(InputElement.GotFocusEvent, (_, e) =>
+        {
+            if (!movingToMatch) search.Reset();
+        }, RoutingStrategies.Tunnel);
+        items.AddHandler(InputElement.TextInputEvent, (_, e) =>
+        {
+            if (e.Handled || e.Source is not Button { IsFocused: true } ||
+                string.IsNullOrWhiteSpace(e.Text) || e.Text.Any(char.IsControl)) return;
+            var buttons = NavigableButtons(items);
+            var index = search.Find(e.Text, buttons, b => AutomationProperties.GetName(b) ?? string.Empty);
+            if (index < 0) return;
+            var target = buttons[index];
+            movingToMatch = true;
+            try
+            {
+                if (!target.IsFocused && !target.Focus(NavigationMethod.Directional)) return;
+            }
+            finally { movingToMatch = false; }
+            target.BringIntoView();
+            e.Handled = true;
+        }, RoutingStrategies.Tunnel);
         AttachButtonNavigation(items, vertical);
         items.AddHandler(InputElement.KeyDownEvent, (_, e) =>
         {

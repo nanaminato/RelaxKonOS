@@ -29,13 +29,7 @@ public sealed class DesktopIconMenu : ContextMenu
         // The wallpaper may also contain the window host. Only handle wallpaper and icon input.
         wallpaper.AddHandler(InputElement.TextInputEvent, FindIcon, RoutingStrategies.Tunnel);
         icons.AddHandler(InputElement.TextInputEvent, FindIcon, RoutingStrategies.Tunnel);
-        icons.AddHandler(InputElement.PointerPressedEvent, (_, _) => search.Reset(), RoutingStrategies.Tunnel);
-        icons.AddHandler(InputElement.KeyDownEvent, (_, e) =>
-        {
-            if (e.Key is Key.Left or Key.Right or Key.Up or Key.Down or Key.Home or Key.End or Key.PageUp or Key.PageDown
-                or Key.Escape or Key.Tab or Key.Enter or Key.Space or Key.F6 || e.KeyModifiers.HasFlag(KeyModifiers.Control))
-                search.Reset();
-        }, RoutingStrategies.Tunnel);
+        search.ResetOnNavigation(icons);
 
         void FindIcon(object? sender, TextInputEventArgs e)
         {

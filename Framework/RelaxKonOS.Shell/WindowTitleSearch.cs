@@ -1,12 +1,27 @@
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+
 namespace RelaxKonOS.Shell;
 
-/// <summary>Incremental title lookup for an open group of windows. Never activates a match.</summary>
+/// <summary>Incremental title lookup for windows, desktop icons and taskbar buttons. Never activates a match.</summary>
 public sealed class WindowTitleSearch
 {
     private string _query = string.Empty;
     private long _lastInput;
 
     public void Reset() => _query = string.Empty;
+
+    internal void ResetOnNavigation(Control items)
+    {
+        items.AddHandler(InputElement.PointerPressedEvent, (_, _) => Reset(), RoutingStrategies.Tunnel);
+        items.AddHandler(InputElement.KeyDownEvent, (_, e) =>
+        {
+            if (e.Key is Key.Left or Key.Right or Key.Up or Key.Down or Key.Home or Key.End or Key.PageUp or Key.PageDown
+                or Key.Escape or Key.Tab or Key.Enter or Key.Space or Key.F6 || e.KeyModifiers.HasFlag(KeyModifiers.Control))
+                Reset();
+        }, RoutingStrategies.Tunnel);
+    }
 
     public int Find<T>(string text, IReadOnlyList<T> windows, Func<T, string> title)
     {

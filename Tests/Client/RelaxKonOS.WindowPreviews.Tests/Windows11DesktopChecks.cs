@@ -1107,6 +1107,12 @@ internal static class Windows11DesktopChecks
         Check(strip.Offset.X == 0, "Reverse scrolling returns to the first application.");
         var tasks = strip.GetVisualDescendants().OfType<Button>().Where(b => b.DataContext is ShellTaskbarEntry).ToArray();
         tasks[0].Focus();
+        host.KeyTextInput("iTeM 1");
+        host.KeyTextInput("7");
+        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+        Check(tasks[^1].IsFocused && strip.Offset.X > 0, "Typing reveals an offscreen taskbar app across multiple inputs.");
+        Move(Key.Home, PhysicalKey.Home);
+        tasks[0].Focus();
         Move(Key.PageDown, PhysicalKey.PageDown);
         Check(tasks[1].IsFocused, "A two-button taskbar advances one application per page.");
         Move(Key.PageUp, PhysicalKey.PageUp);

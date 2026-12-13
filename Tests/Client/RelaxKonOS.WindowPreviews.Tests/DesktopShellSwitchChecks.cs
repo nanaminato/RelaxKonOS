@@ -204,6 +204,13 @@ internal static class DesktopShellSwitchChecks
                 var vertical = next is UbuntuLikeDesktopShell;
                 var active = windows.Windows.SingleOrDefault(window => window.IsActive);
                 tasks[0].Focus();
+                host.KeyTextInput(((TaskbarGroupViewModel)tasks[^1].CommandParameter!).DisplayName);
+                SettleTasks();
+                if (!tasks[^1].IsFocused || windows.Windows.SingleOrDefault(window => window.IsActive) != active)
+                    throw new Exception($"Typing a task name must only move focus in {next.Descriptor.Id}.");
+                host.KeyTextInput("no such task");
+                if (!tasks[^1].IsFocused) throw new Exception("Unknown names must preserve taskbar focus.");
+                tasks[0].Focus();
                 Move(vertical ? Key.Down : Key.Right, vertical ? PhysicalKey.ArrowDown : PhysicalKey.ArrowRight);
                 if (!tasks[1].IsFocused) throw new Exception($"Cannot reach the next task in {next.GetType().Name}.");
                 Move(vertical ? Key.Up : Key.Left, vertical ? PhysicalKey.ArrowUp : PhysicalKey.ArrowLeft);
