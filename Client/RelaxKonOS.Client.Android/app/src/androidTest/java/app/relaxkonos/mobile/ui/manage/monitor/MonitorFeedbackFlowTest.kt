@@ -246,6 +246,49 @@ class MonitorFeedbackFlowTest {
         rule.runOnIdle { assertNull(model.selected) }
     }
 
+    @Test fun splitPaneSearchPreviewsMatchesAndRestoresExplicitSelection() {
+        failed = false
+        show(wide = true)
+        rule.waitUntil(5_000) { model.state.value.phase == PerformancePhase.Snapshot }
+        val memory = text(R.string.home_label_memory)
+        val cpu = text(R.string.home_label_cpu)
+        rule.onNodeWithText(memory).performClick()
+        rule.onNodeWithContentDescription(text(R.string.common_search)).performClick()
+        val field = rule.onNode(hasSetTextAction())
+        field.performTextInput("cpu")
+        rule.onAllNodesWithText(cpu).assertCountEquals(2)
+        rule.onNodeWithText(memory).assertDoesNotExist()
+        field.performTextReplacement("missing")
+        rule.onNodeWithText(cpu).assertDoesNotExist()
+        rule.onNodeWithText(text(R.string.manage_search_empty)).assertExists()
+        rule.onNodeWithContentDescription(text(R.string.common_back)).performClick()
+        field.assertDoesNotExist()
+        rule.onAllNodesWithText(memory).assertCountEquals(2)
+    }
+
+    @Test fun resourceSearchMatchesPathsAndResetsOnLogin() {
+        failed = false
+        info = info.copy(filesystems = listOf(FilesystemInfo("fs16", "Volume 16", "/data/archive")))
+        show()
+        rule.waitUntil(5_000) { model.state.value.phase == PerformancePhase.Snapshot }
+        rule.onNodeWithContentDescription(text(R.string.common_search)).performClick()
+        val field = rule.onNode(hasSetTextAction())
+        field.performTextInput("volume  /DATA")
+        rule.onNodeWithText("Volume 16").performScrollTo().performClick()
+        rule.runOnIdle { assertEquals("fs16", model.selected?.id) }
+        rule.onNodeWithContentDescription(text(R.string.common_back)).performClick()
+        field.assertTextContains("volume  /DATA")
+        field.performTextReplacement("missing")
+        rule.onNodeWithText(text(R.string.manage_search_empty)).assertExists()
+        rule.onNodeWithContentDescription(text(R.string.catalog_clear_search)).performClick()
+        field.performTextInput("fs16")
+        rule.onNodeWithText("Volume 16").assertExists()
+        rule.runOnIdle { login() }
+        rule.waitUntil(5_000) { model.state.value.phase == PerformancePhase.Snapshot && reads >= 2 }
+        field.assertDoesNotExist()
+        rule.onNodeWithText(text(R.string.home_label_cpu)).assertExists()
+    }
+
     @Test fun returningFromDetailsKeepsTheScrolledResourceUntilLoginChanges() {
         failed = false
         info = info.copy(filesystems = (1..18).map { FilesystemInfo("fs$it", "Volume $it", "/data/$it") })

@@ -12,6 +12,9 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Color
@@ -68,12 +71,37 @@ internal fun MonitorContent(model: MonitorViewModel, onBack: (() -> Unit)?, modi
     }
     var split by remember { mutableStateOf(false) }
     val showSingleDetail = !split && current != null
-    BackHandler(enabled = active && showSingleDetail) { model.select(null) }
-    val listState = key(model.sessionId, state.accessDenied) { rememberLazyListState() }
-    val detailState = key(model.sessionId, model.selected?.key) { rememberLazyListState() }
-    Column(modifier.fillMaxSize().padding(Spacing.lg), verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
+    var searching by remember(model.sessionId, state.accessDenied) { mutableStateOf(false) }
+    var query by remember(model.sessionId, state.accessDenied) { mutableStateOf("") }
+    val focus = LocalFocusManager.current
+    val searchFocus = remember { FocusRequester() }
+    val canSearch = !showSingleDetail && model.available && !state.accessDenied && resources.isNotEmpty()
+    fun openSearch() {
+        if (searching) searchFocus.requestFocus() else searching = true
+    }
+    fun closeSearch() {
+        focus.clearFocus()
+        query = ""
+        searching = false
+    }
+    LaunchedEffect(searching) { if (searching && canSearch) searchFocus.requestFocus() }
+    BackHandler(enabled = active && (showSingleDetail || searching)) {
+        if (showSingleDetail) model.select(null) else closeSearch()
+    }
+    val terms = remember(query) { searchTerms(query) }
+    val mounts = remember(state.info) { state.info?.filesystems?.associate { it.id to it.mountPoint }.orEmpty() }
+    val visible = if (terms.isEmpty()) resources else resources.filter { resource ->
+        val kind = resourceKindLabel(resource)
+        val mount = if (resource.kind == PerformanceKind.Filesystem) mounts[resource.id] else null
+        terms.all { term -> kind.contains(term, true) || resource.id.contains(term, true) ||
+            resource.name?.contains(term, true) == true || mount?.contains(term, true) == true }
+    }
+    val listState = key(model.sessionId, state.accessDenied, terms) { rememberLazyListState() }
+    val shortcuts = if (canSearch) Modifier.searchShortcuts(query, ::openSearch, { query = "" },
+        if (searching) ::closeSearch else null) else Modifier
+    Column(modifier.then(shortcuts).fillMaxSize().padding(Spacing.lg), verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
         ScreenHeader(title = stringResource(R.string.manage_monitor_title),
-            onBack = if (showSingleDetail) ({ model.select(null) }) else onBack)
+            onBack = if (showSingleDetail) ({ model.select(null) }) else if (searching) ::closeSearch else onBack)
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 StatusChip(stringResource(when (state.phase) {
@@ -83,6 +111,9 @@ internal fun MonitorContent(model: MonitorViewModel, onBack: (() -> Unit)?, modi
                     PerformancePhase.Failed -> R.string.monitor_unavailable
                     PerformancePhase.Idle -> R.string.common_loading
                 }), tone = if (state.phase == PerformancePhase.Live && state.snapshot?.health?.isStale != true) StatusTone.Success else StatusTone.Warning)
+            }
+            if (canSearch && !searching) IconButton(onClick = ::openSearch) {
+                DesktopIcon(DesktopIcons.search, size = 22.dp, contentDescription = stringResource(R.string.common_search))
             }
             FilledTonalIconButton(onClick = model::retry, enabled = state.phase != PerformancePhase.Connecting) {
                 DesktopIcon(DesktopIcons.refresh, size = 22.dp, contentDescription = stringResource(R.string.common_refresh))
@@ -102,14 +133,26 @@ internal fun MonitorContent(model: MonitorViewModel, onBack: (() -> Unit)?, modi
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
             val twoPanes = monitorUsesTwoPanes(maxWidth.value, maxHeight.value, LocalDensity.current.fontScale)
             SideEffect { split = twoPanes }
-            val selected = current ?: if (twoPanes) resources.firstOrNull() else null
-            if (twoPanes) {
-                Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(Spacing.lg)) {
-                    ResourceList(resources, selected, state, model::select, listState, Modifier.width((280 * LocalDensity.current.fontScale).coerceAtMost(400f).dp))
-                    selected?.let { PerformanceDetails(it, state, detailState, Modifier.weight(1f)) }
+            val selected = if (twoPanes) current?.takeIf { it in visible } ?: visible.firstOrNull() else current
+            val detailState = key(model.sessionId, selected?.key) { rememberLazyListState() }
+            val choose: (PerformanceResource) -> Unit = { focus.clearFocus(); model.select(it) }
+            Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(Spacing.lg)) {
+                if (twoPanes || selected == null) {
+                    val listWidth = (280 * LocalDensity.current.fontScale).coerceAtMost(400f).dp
+                    Column(if (twoPanes) Modifier.width(listWidth) else Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                        if (searching) OutlinedTextField(
+                            value = query, onValueChange = { query = it },
+                            modifier = Modifier.fillMaxWidth().focusRequester(searchFocus), singleLine = true,
+                            label = { Text(stringResource(R.string.monitor_search)) },
+                            trailingIcon = searchClearIcon(query, onClear = { query = "" }),
+                        )
+                        if (visible.isEmpty()) EmptyHint(stringResource(R.string.manage_search_empty))
+                        else ResourceList(visible, selected, state, choose, listState, Modifier.weight(1f).fillMaxWidth())
+                    }
                 }
-            } else if (selected != null) PerformanceDetails(selected, state, detailState, Modifier.fillMaxSize())
-            else ResourceList(resources, null, state, model::select, listState, Modifier.fillMaxSize())
+                selected?.let { PerformanceDetails(it, state, detailState, Modifier.weight(1f)) }
+            }
         }
     }
 }

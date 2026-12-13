@@ -97,6 +97,7 @@
     <string name="monitor_disabled">無効</string>
     <string name="monitor_disk">ディスク I/O</string>
     <string name="monitor_enabled">有効</string>
+    <string name="monitor_search">リソースやパスを検索</string>
     <string name="monitor_filesystem">ファイルシステム</string>
     <string name="monitor_frequency">現在の周波数</string>
     <string name="monitor_handles">ハンドル数</string>
