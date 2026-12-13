@@ -428,11 +428,12 @@ class ApplicationCatalogTest {
     @OptIn(ExperimentalTestApi::class)
     @Test fun pageKeysMoveByVisibleRowsAndClampToTheLastTile() {
         lateinit var inputMode: InputModeManager
+        var count by mutableStateOf(25)
         rule.setContent {
             inputMode = LocalInputModeManager.current
             RelaxKonOSTheme(ColorMode.Dark, true) {
                 CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1f)) {
-                    ApplicationCatalog((1..31).map {
+                    ApplicationCatalog((1..count).map {
                         CatalogApplication("$it", "Tool $it", "", DesktopIcons.navFiles) { error("Unexpected launch") }
                     }, Modifier.requiredSize(260.dp, 380.dp))
                 }
@@ -448,8 +449,24 @@ class ApplicationCatalogTest {
         check(position.rowIndex in 2..3)
         target.performKeyInput { pressKey(Key.PageUp) }
         second.assertIsFocused().assertIsDisplayed()
-        second.performKeyInput { repeat(6) { pressKey(Key.PageDown) } }
-        rule.onNodeWithText("Tool 31").assertIsFocused().assertIsDisplayed()
+        rule.runOnIdle { count = 31 }
+        second.assertIsFocused().performKeyInput { pressKey(Key.PageDown) }
+        val refreshed = rule.onNode(isFocused()).assertIsDisplayed()
+        val afterRefresh = refreshed.fetchSemanticsNode().config[SemanticsProperties.CollectionItemInfo]
+        assertEquals(position.rowIndex, afterRefresh.rowIndex)
+        assertEquals(position.columnIndex, afterRefresh.columnIndex)
+        refreshed.performKeyInput { repeat(6) { pressKey(Key.PageDown) } }
+        val last = rule.onNodeWithText("Tool 31")
+        last.assertIsFocused().assertIsDisplayed().performKeyInput { pressKey(Key.PageUp) }
+        val returned = rule.onNode(isFocused()).assertIsDisplayed()
+        assertEquals(1, returned.fetchSemanticsNode().config[SemanticsProperties.CollectionItemInfo].columnIndex)
+        val above = rule.onNodeWithText("Tool 30")
+        above.performSemanticsAction(SemanticsActions.RequestFocus)
+        above.performKeyInput { pressKey(Key.DirectionDown) }
+        last.assertIsFocused().performKeyInput { pressKey(Key.DirectionUp) }
+        above.assertIsFocused().assertIsDisplayed()
+        above.performKeyInput { pressKey(Key.MoveEnd); pressKey(Key.DirectionUp) }
+        rule.onNodeWithText("Tool 28").assertIsFocused()
         rule.onNode(hasSetTextAction()).assertTextContains("")
     }
 

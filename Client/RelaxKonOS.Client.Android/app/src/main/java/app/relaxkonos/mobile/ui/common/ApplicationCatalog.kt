@@ -214,8 +214,10 @@ internal fun ApplicationTiles(
         }
         val heights = remember(rowCount, columns) { IntArray(rowCount) }
         val gap = with(LocalDensity.current) { Spacing.md.roundToPx() }
-        fun pageIndex(index: Int, direction: Int): Int {
-            val viewport = scroll?.viewportSize ?: return index
+        // Preserve the intended column while a short final row forces focus left.
+        var clampedColumn by remember(columns, applications.size) { mutableIntStateOf(-1) }
+        fun pageRow(index: Int, direction: Int): Int {
+            val viewport = scroll?.viewportSize ?: return index / columns
             val start = index / columns
             var row = start
             var distance = 0
@@ -224,7 +226,7 @@ internal fun ApplicationTiles(
                 if (distance > viewport && row != start) break
                 row += direction
             }
-            return (row * columns + index % columns).coerceAtMost(applications.lastIndex)
+            return row
         }
         FlowRow(
             Modifier.semantics { collectionInfo = CollectionInfo(rowCount, minOf(columns, applications.size)) },
@@ -242,6 +244,7 @@ internal fun ApplicationTiles(
                             .onSizeChanged { heights[rowIndex] = it.height }
                             .focusRequester(targets[index])
                             .onFocusChanged {
+                                if (focused && !it.isFocused && index == applications.lastIndex) clampedColumn = -1
                                 focused = it.isFocused
                                 onTileFocus?.invoke(app.id, it.isFocused)
                             }
@@ -253,14 +256,22 @@ internal fun ApplicationTiles(
                                     onUpFromFirstRow()
                                     return@onPreviewKeyEvent true
                                 }
-                                val next = when (event.key) {
+                                val column = if (index == applications.lastIndex && clampedColumn >= 0)
+                                    clampedColumn else columnIndex
+                                val requested = when (event.key) {
                                     Key.MoveHome -> 0
                                     Key.MoveEnd -> applications.lastIndex
-                                    Key.PageUp -> pageIndex(index, -1)
-                                    Key.PageDown -> pageIndex(index, 1)
+                                    Key.PageUp -> pageRow(index, -1) * columns + column
+                                    Key.PageDown -> pageRow(index, 1) * columns + column
+                                    Key.DirectionUp -> if (rowIndex > 0) (rowIndex - 1) * columns + column
+                                        else return@onPreviewKeyEvent false
+                                    Key.DirectionDown -> if (rowIndex + 1 < rowCount) (rowIndex + 1) * columns + column
+                                        else return@onPreviewKeyEvent false
                                     else -> return@onPreviewKeyEvent false
                                 }
-                                if (next != index) targets[next].requestFocus()
+                                val next = requested.coerceAtMost(applications.lastIndex)
+                                if (next == index || targets[next].requestFocus())
+                                    clampedColumn = if (requested > next) column else -1
                                 true
                             }
                             .then(if (focused) Modifier.border(2.dp, MaterialTheme.colorScheme.primary,
