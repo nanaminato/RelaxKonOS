@@ -450,7 +450,9 @@ public sealed class MacosLikeDesktopShell() : LauncherDesktopShellBase(BuiltInSh
                     menu.Close();
                     var target = vm.TaskbarGroups.SelectMany(group => group.Windows)
                         .FirstOrDefault(window => window.Info.Id == id);
-                    if (target is not null) vm.ActivateTaskbarWindowCommand.Execute(target);
+                    if (target is null) return;
+                    vm.CloseStartCommand.Execute(null);
+                    vm.ActivateTaskbarWindowCommand.Execute(target);
                 }));
             }
             menu.ItemsSource = items;

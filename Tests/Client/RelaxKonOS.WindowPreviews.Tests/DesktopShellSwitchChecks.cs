@@ -172,6 +172,12 @@ internal static class DesktopShellSwitchChecks
                     windows.Minimize(document);
                     SettleTasks();
                     var previousActive = windows.ActiveWindow;
+                    find.Focus();
+                    Move(Key.Enter, PhysicalKey.Enter);
+                    host.KeyTextInput("files");
+                    SettleTasks();
+                    if (!vm.IsStartOpen || query.Text != "files")
+                        throw new Exception("Launchpad should be open before switching documents.");
                     opener.Focus();
                     Move(Key.Up, PhysicalKey.ArrowUp);
                     var entries = menu.Items.OfType<MenuItem>().Where(item => item.Tag is not null).ToArray();
@@ -181,7 +187,11 @@ internal static class DesktopShellSwitchChecks
                     SettleTasks();
                     if (!entries.Single(item => Equals(item.Tag, document.Info.Id)).IsFocused || windows.ActiveWindow != previousActive)
                         throw new InvalidOperationException("Searching the Window menu should only move menu focus.");
+                    if (!vm.IsStartOpen || query.Text != "files")
+                        throw new InvalidOperationException("Browsing the Window menu should retain Launchpad search.");
                     Move(Key.Enter, PhysicalKey.Enter);
+                    if (vm.IsStartOpen || !document.View.IsEffectivelyVisible)
+                        throw new InvalidOperationException("Launchpad must not cover the restored document.");
                     if (menu.IsOpen || windows.ActiveWindow != document)
                         throw new InvalidOperationException("Window menu activation must restore the selected document.");
                     document.Title = "Revised notes";
