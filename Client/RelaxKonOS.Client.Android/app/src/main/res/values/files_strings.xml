@@ -8,6 +8,8 @@
     <string name="editor_draft_format">Draft: %1$s · %2$s</string>
     <string name="editor_failed">Operation failed. Check permissions, destination and text format.</string>
     <string name="editor_find">Find (case sensitive)</string>
+    <string name="editor_find_previous">Find previous</string>
+    <string name="editor_replace_selected">Replace selected</string>
     <string name="editor_find_next">Find next</string>
     <string name="editor_format">File format</string>
     <string name="editor_invalid">Text contains binary characters, invalid Unicode or exceeds the encoded size limit.</string>

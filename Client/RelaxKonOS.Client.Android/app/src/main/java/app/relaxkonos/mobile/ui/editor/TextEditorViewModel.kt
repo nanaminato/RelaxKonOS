@@ -2,6 +2,7 @@ package app.relaxkonos.mobile.ui.editor
 
 import androidx.compose.runtime.*
 import androidx.compose.ui.text.input.*
+import androidx.compose.ui.text.TextRange
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.relaxkonos.mobile.core.auth.AuthSession
@@ -50,16 +51,38 @@ class TextEditorViewModel(private val session: AuthSession, private val client: 
     fun edit(next: TextFieldValue) { value = preserveInsertedNewlines(value, next, preferredNewline); saved = false }
     fun format(name: String) { encoding = name; if (name != "utf-8") bom = true; saved = false }
     fun setBomEnabled(enabled: Boolean) { bom = enabled; saved = false }
-    fun find(query: String) {
-        if (query.isEmpty()) return
-        val index = value.text.indexOf(query, value.selection.end).takeIf { it >= 0 } ?: value.text.indexOf(query)
-        if (index >= 0) value = value.copy(selection = androidx.compose.ui.text.TextRange(index, index + query.length))
+    fun find(query: String, backwards: Boolean = false) {
+        if (busy || query.isEmpty()) return
+        val text = value.text
+        val index = if (backwards) {
+            val before = value.selection.min - query.length
+            val previous = if (before >= 0) text.lastIndexOf(query, before) else -1
+            if (previous >= 0) previous else text.lastIndexOf(query)
+        } else {
+            text.indexOf(query, value.selection.max).takeIf { it >= 0 } ?: text.indexOf(query)
+        }
+        if (index >= 0) value = value.copy(selection = TextRange(index, index + query.length), composition = null)
     }
-    fun replace(query: String, replacement: String) {
-        if (query.isEmpty()) return
+
+    fun selectionMatches(query: String): Boolean = query.isNotEmpty() && value.selection.length == query.length &&
+        value.text.startsWith(query, value.selection.min)
+
+    private fun replacementText(replacement: String): String {
         val separator = when (preferredNewline) { "crlf" -> "\r\n"; "cr" -> "\r"; else -> "\n" }
-        val insert = replacement.replace("\r\n", "\n").replace('\r', '\n').replace("\n", separator)
-        value = TextFieldValue(value.text.replace(query, insert)); saved = false
+        return replacement.replace("\r\n", "\n").replace('\r', '\n').replace("\n", separator)
+    }
+
+    fun replaceSelection(query: String, replacement: String) {
+        if (busy || !selectionMatches(query) || query == replacement) return
+        val start = value.selection.min
+        val insert = replacementText(replacement)
+        value = TextFieldValue(value.text.replaceRange(start, value.selection.max, insert), TextRange(start + insert.length))
+        saved = false
+    }
+
+    fun replace(query: String, replacement: String) {
+        if (busy || query.isEmpty()) return
+        value = TextFieldValue(value.text.replace(query, replacementText(replacement))); saved = false
     }
     fun newline(kind: String) {
         preferredNewline = kind

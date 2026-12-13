@@ -22,6 +22,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.input.key.*
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -54,6 +55,14 @@ internal fun TextEditorContent(editor: TextEditorViewModel, path: String?,
     var diff by remember { mutableStateOf(false) }
     var formatDialog by remember { mutableStateOf(false) }
     var searchDialog by remember { mutableStateOf(false) }
+    fun openSearch() {
+        val selection = editor.value.selection
+        if (!selection.collapsed) {
+            val selected = editor.value.text.substring(selection.min, selection.max)
+            if ('\n' !in selected && '\r' !in selected) query = selected
+        }
+        searchDialog = true
+    }
     var saveAsDialog by remember { mutableStateOf(false) }
     LaunchedEffect(editor.saved, editor.baseline) { if (editor.saved) editor.baseline?.let(onSaved) }
     fun close() { if (editor.dirty || editor.unknown) confirmClose = true else { editor.clear(); onClose() } }
@@ -88,10 +97,20 @@ internal fun TextEditorContent(editor: TextEditorViewModel, path: String?,
                     }
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                         TextButton(onClick = { formatDialog = true }, enabled = !editor.busy) { Text(stringResource(R.string.editor_format)) }
-                        TextButton(onClick = { searchDialog = true }, enabled = !editor.busy) { Text(stringResource(R.string.editor_search_replace)) }
+                        TextButton(onClick = ::openSearch, enabled = !editor.busy) { Text(stringResource(R.string.editor_search_replace)) }
                         TextButton(onClick = { diff = true }, enabled = !editor.busy) { Text(stringResource(R.string.editor_preview_diff)) }
                     }
-                    CodeTextField(editor.value, editor::edit, enabled = !editor.busy && (path == null || editor.baseline != null), modifier = Modifier.weight(1f))
+                    CodeTextField(editor.value, editor::edit, enabled = !editor.busy && (path == null || editor.baseline != null),
+                        modifier = Modifier.weight(1f).onPreviewKeyEvent { event ->
+                            if (event.type != KeyEventType.KeyDown || editor.busy || event.isAltPressed) return@onPreviewKeyEvent false
+                            val shortcut = event.isCtrlPressed || event.isMetaPressed
+                            when {
+                                shortcut && !event.isShiftPressed && (event.key == Key.F || event.key == Key.H) -> openSearch()
+                                !shortcut && event.key == Key.F3 -> if (query.isEmpty()) openSearch() else editor.find(query, event.isShiftPressed)
+                                else -> return@onPreviewKeyEvent false
+                            }
+                            true
+                        })
                     if (editor.baseline == null) OutlinedTextField(editor.destination, { editor.destination = it },
                         label = { Text(stringResource(R.string.editor_destination)) }, singleLine = true, modifier = Modifier.fillMaxWidth(), enabled = !editor.busy)
                 }
@@ -123,7 +142,12 @@ internal fun TextEditorContent(editor: TextEditorViewModel, path: String?,
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             OutlinedTextField(replacement, { replacement = it }, label = { Text(stringResource(R.string.editor_replace)) }, modifier = Modifier.fillMaxWidth(), singleLine = true)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                TextButton(onClick = { editor.find(query, backwards = true); searchDialog = false }, enabled = !editor.busy && hasMatch) { Text(stringResource(R.string.editor_find_previous)) }
                 TextButton(onClick = { editor.find(query); searchDialog = false }, enabled = !editor.busy && hasMatch) { Text(stringResource(R.string.editor_find_next)) }
+                TextButton(onClick = { editor.replaceSelection(query, replacement); searchDialog = false },
+                    enabled = !editor.busy && editor.selectionMatches(query) && query != replacement) {
+                    Text(stringResource(R.string.editor_replace_selected))
+                }
                 TextButton(onClick = { editor.replace(query, replacement) }, enabled = !editor.busy && hasMatch && query != replacement) { Text(stringResource(R.string.editor_replace_all)) }
             }
         }

@@ -14,6 +14,8 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.lifecycle.ViewModelStore
@@ -76,6 +78,34 @@ class TextEditorFlowTest {
     }
 
     @After fun cleanup() { rule.runOnUiThread { store.clear() } }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test fun keyboardAndTouchNavigateThenReplaceOnlyTheChosenOccurrence() {
+        showEditor()
+        val source = "one ONE one"
+        val body = rule.onNode(hasSetTextAction() and hasText("original"))
+        body.performTextReplacement(source)
+        Espresso.closeSoftKeyboard()
+        val field = rule.onNode(hasSetTextAction() and hasText(source))
+        field.performTextInputSelection(TextRange(0, 3))
+        field.performKeyInput { withKeyDown(Key.CtrlLeft) { pressKey(Key.F) } }
+        rule.onNode(hasSetTextAction() and hasText("one")).assertExists()
+        rule.onNodeWithText(text(R.string.editor_find_previous)).performScrollTo().performClick()
+        rule.runOnIdle { assertEquals(TextRange(8, 11), editor.value.selection) }
+        field.performKeyInput { pressKey(Key.F3) }
+        rule.runOnIdle { assertEquals(TextRange(0, 3), editor.value.selection) }
+        field.performKeyInput { withKeyDown(Key.ShiftLeft) { pressKey(Key.F3) } }
+        rule.runOnIdle { assertEquals(TextRange(8, 11), editor.value.selection) }
+        field.performKeyInput { withKeyDown(Key.CtrlLeft) { pressKey(Key.H) } }
+        rule.onNodeWithText(text(R.string.editor_replace)).performTextInput("two")
+        Espresso.closeSoftKeyboard()
+        rule.onNodeWithText(text(R.string.editor_replace_selected)).performScrollTo().performClick()
+        rule.runOnIdle {
+            assertEquals("one ONE two", editor.value.text)
+            assertEquals(TextRange(11), editor.value.selection)
+            assertEquals(0, writes)
+        }
+    }
 
     @Test fun unsavedCloseCanReturnToDraftOrExplicitlyDiscard() {
         showEditor()

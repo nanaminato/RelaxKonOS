@@ -51,6 +51,25 @@ class TextEditorViewModelTest {
         session.login(ServerConnectionIdentityRules.direct("https://host.test"), "alice", "pw".toCharArray()) {}
         return session.state.value as SessionState.Active
     }
+    @Test fun `single replacement respects reversed selection case and preferred line endings`() = runTest {
+        editor.start(login(), null)
+        editor.newline("crlf")
+        editor.edit(TextFieldValue("one ONE one", androidx.compose.ui.text.TextRange(3, 0)))
+        editor.find("one")
+        assertEquals(8, editor.value.selection.min)
+        editor.find("one", backwards = true)
+        assertEquals(0, editor.value.selection.min)
+        editor.find("one", backwards = true)
+        assertEquals(8, editor.value.selection.min)
+        editor.replaceSelection("ONE", "wrong")
+        assertEquals("one ONE one", editor.value.text)
+        editor.edit(editor.value.copy(selection = androidx.compose.ui.text.TextRange(11, 8)))
+        editor.replaceSelection("one", "a\nb")
+        assertEquals("one ONE a\r\nb", editor.value.text)
+        assertEquals(12, editor.value.selection.end)
+        assertTrue(editor.value.selection.collapsed)
+        assertEquals(0, creates)
+    }
     @Test fun `refresh of a new draft preserves content and format until explicit adoption`() = runTest {
         editor.start(login(), null)
         editor.destination = "/new"

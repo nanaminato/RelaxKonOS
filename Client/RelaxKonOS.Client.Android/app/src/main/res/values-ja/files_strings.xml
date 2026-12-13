@@ -8,6 +8,8 @@
     <string name="editor_draft_format">下書き：%1$s · %2$s</string>
     <string name="editor_failed">操作に失敗しました。権限、保存先、テキスト形式を確認してください。</string>
     <string name="editor_find">検索（大文字・小文字を区別）</string>
+    <string name="editor_find_previous">前を検索</string>
+    <string name="editor_replace_selected">選択箇所を置換</string>
     <string name="editor_find_next">次を検索</string>
     <string name="editor_format">ファイル形式</string>
     <string name="editor_invalid">バイナリ文字、不正な Unicode、またはエンコード後のサイズ超過があります。</string>

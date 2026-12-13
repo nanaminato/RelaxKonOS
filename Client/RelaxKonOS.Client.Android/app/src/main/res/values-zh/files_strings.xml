@@ -8,6 +8,8 @@
     <string name="editor_draft_format">草稿：%1$s · %2$s</string>
     <string name="editor_failed">操作失败。请检查权限、目标路径及文本格式后重试。</string>
     <string name="editor_find">查找（区分大小写）</string>
+    <string name="editor_find_previous">查找上一处</string>
+    <string name="editor_replace_selected">替换所选</string>
     <string name="editor_find_next">查找下一处</string>
     <string name="editor_format">文件格式</string>
     <string name="editor_invalid">文本含二进制字符、无效 Unicode 或超过编码后的大小限制。</string>
