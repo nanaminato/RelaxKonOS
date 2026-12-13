@@ -90,7 +90,7 @@ public class TimeCompletionServiceStub : DispatchProxy
             case "CaptureConnection": return _connection;
             case "IsCurrent": return true;
             case "ReadAsync": return Task.FromResult(new HostTimeSnapshot(
-                new("Asia/Shanghai", ["Asia/Shanghai", "UTC"], "r1", DateTimeOffset.UtcNow, "test"),
+                new("Asia/Shanghai", ["Asia/Shanghai", "UTC", "America/New_York"], "r1", DateTimeOffset.UtcNow, "test"),
                 _target, new(SettingsCapabilityState.Available)));
             case "PreviewAsync":
                 if (FailPreview) return Task.FromException<SettingsPlan>(new InvalidOperationException("host time preview failed"));

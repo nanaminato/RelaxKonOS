@@ -4,6 +4,7 @@ using System.Reflection;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Automation;
+using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
@@ -1003,6 +1004,34 @@ internal static class SettingsInteractionChecks
         using var model = new TimeLanguagePageViewModel(settings, localization, new SettingsPackagePresentation(), null, hostTime);
         hostTime.RequestAuthorizationAsync = _ => Task.FromResult(true);
         hostTime.ReloadCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        var pickerView = new TimeLanguagePageView { DataContext = model.Editor };
+        var pickerWindow = new Window { Content = pickerView, Width = 800, Height = 720 };
+        pickerWindow.Show();
+        try
+        {
+            Dispatcher.UIThread.RunJobs();
+            var picker = pickerView.FindControl<AutoCompleteBox>("ZonePicker")!;
+            var matches = picker.ItemsSource!.Cast<string>().Where(label => picker.TextFilter!("new　 YORK", label)).ToArray();
+            Check(matches.Length == 1 && matches[0].Contains("America/New_York") &&
+                picker.TextFilter!("America/New_York", matches[0]) && !picker.TextFilter!("Asia/Unknown", matches[0]),
+                "Time zone search must match spaced cities and exact server IDs.");
+            picker.Focus();
+            picker.Text = "new　 YORK";
+            picker.IsDropDownOpen = true;
+            Dispatcher.UIThread.RunJobs();
+            pickerWindow.KeyPress(Key.Down, RawInputModifiers.None, PhysicalKey.ArrowDown, null);
+            pickerWindow.KeyRelease(Key.Down, RawInputModifiers.None, PhysicalKey.ArrowDown, null);
+            pickerWindow.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+            pickerWindow.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+            Dispatcher.UIThread.RunJobs();
+            Check(hostTime.SelectedZone == "America/New_York" && hostTime.CanApply,
+                "Selecting a city must preserve the original host ID.");
+            picker.SelectedItem = null;
+            Dispatcher.UIThread.RunJobs();
+            Check(!hostTime.CanApply, "An unselected time zone must not be submitted.");
+            hostTime.ResetDraftCommand.Execute(null);
+        }
+        finally { pickerWindow.Close(); }
         hostTime.SelectedZone = "UTC";
         Check(!hostTime.ReloadCommand.CanExecute(null), "Refresh could discard the zone draft.");
         hostTime.ReloadCommand.ExecuteAsync(null).GetAwaiter().GetResult();

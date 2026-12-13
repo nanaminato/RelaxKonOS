@@ -60,9 +60,9 @@
                 <TextBlock Text="{loc:Loc settings.host_time.current}" Opacity="0.7" />
                 <TextBlock Text="{Binding HostTime.CurrentZoneLabel}" FontWeight="SemiBold" TextWrapping="Wrap" />
                 <TextBlock Text="{loc:Loc settings.host_time.select}" Opacity="0.7" />
-                <AutoCompleteBox loc:SettingsSearchTarget.Id="host.time.zone" ItemsSource="{Binding HostTime.ZoneLabels}"
+                <AutoCompleteBox x:Name="ZonePicker" loc:SettingsSearchTarget.Id="host.time.zone" ItemsSource="{Binding HostTime.ZoneLabels}"
                                  SelectedItem="{Binding HostTime.SelectedZoneLabel, Mode=TwoWay}"
-                                 FilterMode="Contains" MinimumPrefixLength="0" IsTextCompletionEnabled="False"
+                                 MinimumPrefixLength="0" IsTextCompletionEnabled="False"
                                  PlaceholderText="{loc:Loc settings.host_time.search}"
                                  IsEnabled="{Binding HostTime.CanEdit}" HorizontalAlignment="Stretch"
                                  AutomationProperties.Name="{loc:Loc settings.time_zone}" />
