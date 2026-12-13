@@ -62,6 +62,13 @@ def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def probe_digests(assembly):
+    directory = assembly.parent / "QuiescenceProbe"
+    host = "tailscale.exe" if os.name == "nt" else "tailscale"
+    return {name: digest(directory / name) for name in
+            (host, "tailscale.dll", "tailscale.deps.json", "tailscale.runtimeconfig.json")}
+
+
 def capacity_evidence(output, entry):
     # Rebuild the fixture bytes independently of the .NET encoder and HTTP transport.
     def checksum(size, fmt, changed):
@@ -122,18 +129,29 @@ def main():
                      started=datetime.datetime.now(datetime.timezone.utc).isoformat())
         if artifact:
             entry["testAssembly"] = digest(artifact)
+        if case == "--quiescence-only":
+            entry["probeFiles"] = probe_digests(artifact)
+        if case == "unittest":
+            entry["testSource"] = digest(project)
         # Retain only numeric counts and fixed diagnostic identifiers, never raw test logs.
         proc = subprocess.run(argv, env=env, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                               text=True, errors="replace")
         output = proc.stdout
+        if artifact and entry["testAssembly"] != digest(artifact):
+            raise RuntimeError("Test assembly changed during execution")
+        if case == "--quiescence-only" and entry["probeFiles"] != probe_digests(artifact):
+            raise RuntimeError("Quiescence probe changed during execution")
+        if case == "unittest" and entry["testSource"] != digest(project):
+            raise RuntimeError("Test script changed during execution")
         entry.update(exit=proc.returncode,
                      passLines=len(re.findall(r"(?im)^(?:pass(?:ed)?\b|.*\bchecks? passed\b)", output)),
                      skipLines=len(re.findall(r"(?im)^\s*(?:skip(?:ped)?\b|跳过)", output)),
                      diagnostics=sorted(set(re.findall(r"\b(?:[A-Z]{2,6}\d{4}|[A-Za-z][A-Za-z0-9]+Exception)\b", output))) if proc.returncode else [])
         if case == "--editor-capacity-only":
             observed = capacity_evidence(output, entry)
+        elif case == "--quiescence-only":
+            observed = output.splitlines().count("2 Tailscale native process-quiescence checks passed.") == 1
         elif case == "unittest":
-            entry["testSource"] = digest(project)
             count = re.search(r"(?m)^Ran (\d+) tests? in ", output)
             entry["testsRun"] = int(count[1]) if count else 0
             skipped = re.search(r"\bskipped=(\d+)", output)

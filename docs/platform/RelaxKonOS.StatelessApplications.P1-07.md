@@ -64,6 +64,8 @@
 
 在仓库根执行 `python -I -B Tests/Stateless/run_p1_offline.py`，需要 Python 3、.NET 10 和项目构建依赖。用 `--suite Tailscale` 或 `--suite Client/RelaxKonOS.ServerCenter.Tests` 单独复测，支持重复指定。运行器仅接受固定测试项目，每个参数独立启动进程。WindowPreviews 的 `--editor-capacity-only` 单独验证 A02、A03 共 44 行样本，运行器按格式和长度重建输入与输出字节，核对两份 SHA-256、每行三次读、零普通写和两次条件写，并核对四种双窗口冲突组合及首个写入者的摘要。行缺失、重复或不符时即使进程退出 0 也记为 unconfirmed。此项使用内存 HTTP 夹具。Tailscale 的 --offline-contracts 和 --quiescence-only 分开执行，后者仍为必测。无参直接执行 Tailscale 测试项目仍保留全量行为。
 
+运行器在每个测试入口执行前后比对测试程序集或 Python 脚本的 SHA-256。静默检测另记 `probeFiles`，覆盖子进程宿主、程序集、deps.json 和 runtimeconfig.json。缺失或摘要变化会中断验收。该入口须恰好输出一次专属成功行，其他通过提示不能代替。摘要只标识测试文件，进程启动失败时不能据此认定守卫已执行。
+
 矩阵还包括 Explorer 默认入口、媒体租约、PostgreSQL、组件启动与安装、SSH 文件浏览、终端标签与断连、服务器监视器，以及 Linux 卸载预览的离线模拟脚本。可用 `--suite Deployment/uninstall_preview_linux_checks.py` 单独运行后者。测试脚本使用当前 Python 解释器并禁用字节码写入。
 
 输出位于本次 .tmp/p1-offline-*/results.json。每个测试记录项目路径、参数、程序集或脚本摘要、启动时间、退出码及通过和跳过提示行数。提示行数不能作为断言数。构建失败不复用旧程序集。非零退出、跳过、容量明细核验失败、其他 .NET 测试缺少通过提示或 Python 未报告实际运行用例都使矩阵返回非零。报告按进程原子替换，结束时重新检查 Git 提交和工作区。仅 completed、fullMatrix、passed 均为 true 且 dirty 为 false 的报告可作为整组离线通过证据。单项复测和带未提交改动的运行仅供定位。无原始日志、凭据或远端主机数据。仍需单独执行部署选择验证、独立发布包、Android 及实机矩阵。
