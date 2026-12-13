@@ -23,6 +23,7 @@ public partial class SquidViewModel : ObservableObject, IDisposable
     private readonly Func<string, string, string> _localize;
     private readonly CancellationTokenSource _lifetime = new();
     private bool _initialized;
+    private SquidConfiguration _saved = new();
     private bool _disposed;
     private bool _previewGenerated;
     private Func<string, CancellationToken, Task<ProxyOperationAcceptedDto>>? _pendingSubmission;
@@ -134,11 +135,14 @@ public partial class SquidViewModel : ObservableObject, IDisposable
     {
         get
         {
-            if (!_initialized) return false;
+            if (_lifetime.IsCancellationRequested) return false;
             try
             {
-                return SquidConfigurationRenderer.Preview(BuildConfiguration()).Configuration
-                    != SquidConfigurationRenderer.Preview(Snapshot?.State.Configuration ?? new SquidConfiguration()).Configuration;
+                var draft = BuildConfiguration();
+                return draft.AccessMode != _saved.AccessMode || draft.BindAddress != _saved.BindAddress ||
+                    draft.Port != _saved.Port || draft.AllowRemoteClients != _saved.AllowRemoteClients ||
+                    draft.Upstream != _saved.Upstream || !draft.AllowedNetworks.SequenceEqual(_saved.AllowedNetworks) ||
+                    !draft.AllowedDomains.SequenceEqual(_saved.AllowedDomains) || !draft.DeniedDomains.SequenceEqual(_saved.DeniedDomains);
             }
             catch (InvalidOperationException) { return true; }
         }
@@ -187,7 +191,10 @@ public partial class SquidViewModel : ObservableObject, IDisposable
 
     // Read-back of the draft on the page that owns it: a closed editor must not be the only place
     // the current configuration can be seen. None of these is an input.
-    public SquidMessage ListenerSummary => L("summary.endpoint", BindAddress.Trim(), Port);
+    private static string EndpointHost(string address) =>
+        address.Contains(':') && !address.StartsWith('[') ? $"[{address}]" : address;
+
+    public SquidMessage ListenerSummary => L("summary.endpoint", EndpointHost(BindAddress.Trim()), Port);
     public SquidMessage RemoteClientsSummary => L(AllowRemoteClients ? "summary.remote_allowed" : "summary.remote_local");
     public SquidMessage NetworksSummary => L("summary.count", Lines(AllowedNetworks).Length);
     public SquidMessage AllowedDomainsSummary => Lines(AllowedDomains).Length == 0
@@ -213,7 +220,8 @@ public partial class SquidViewModel : ObservableObject, IDisposable
             .Concat(DomainProblems).Concat(UpstreamProblems).Select(problem => problem.Message)));
     public bool HasDraftProblem => !IsConfigurationValid;
     /// <summary>The runtime card states whether the draft still matches what the server has.</summary>
-    public SquidMessage DraftStateText => HasUnsavedChanges ? L("draft.dirty") : L("draft.saved");
+    public SquidMessage DraftStateText => HasUnsavedChanges ? L("draft.dirty")
+        : Snapshot?.State.Configuration is null ? Divider() : L("draft.saved");
     /// <summary>
     /// One line states whether the primary action can run and, when it cannot, which gate is closed.
     /// The buttons already know this; a reader should not have to try them to find out.
@@ -419,28 +427,23 @@ public partial class SquidViewModel : ObservableObject, IDisposable
     {
         if (!CanLoadStored) return;
         if (HasUnsavedChanges && (ConfirmReloadAsync is null || !await ConfirmReloadAsync())) return;
-        await WorkAsync(async () =>
-        {
-            await LoadAsync(replaceDraft: true);
-            PreviewText = "";
-            _previewGenerated = false;
-            IsPreviewStale = false;
-            AdoptExistingConfiguration = false;
-        });
+        await WorkAsync(() => LoadAsync(replaceDraft: true));
     }
 
     /// <summary>
-    /// Reads host facts. The draft is only replaced when the caller asked for it, so a refresh can
-    /// never discard an edit the user is still working on.
+    /// Follow newly saved settings only when the previous draft was clean or discard was confirmed.
     /// </summary>
     private async Task LoadAsync(bool replaceDraft = false)
     {
         var snapshot = await _client.ReadAsync(_lifetime.Token);
-        Snapshot = snapshot;
-        IsUnavailable = false;
         var status = snapshot.Status;
         var selectedName = SelectedAccount?.Username;
         var accounts = status.Supported ? await _client.ReadAccountsAsync(_lifetime.Token) : [];
+        _lifetime.Token.ThrowIfCancellationRequested();
+        var preserveDraft = !replaceDraft && HasUnsavedChanges;
+        _saved = snapshot.State.Configuration ?? new SquidConfiguration();
+        Snapshot = snapshot;
+        IsUnavailable = false;
         Accounts.Clear();
         foreach (var account in accounts) Accounts.Add(account);
         SelectedAccount = Accounts.FirstOrDefault(x => x.Username == selectedName);
@@ -455,8 +458,21 @@ public partial class SquidViewModel : ObservableObject, IDisposable
             : status.RecoveryRequired ? L("recovery_required")
             : L("status", ServiceStateText, BootStateText, snapshot.State.DesiredRevision,
                 snapshot.State.PublishedRevision?.ToString() ?? DividerText, DiskStateText);
-        if (_initialized && !replaceDraft) return;
-        var configuration = snapshot.State.Configuration ?? new SquidConfiguration();
+        if (!replaceDraft && (preserveDraft || (_initialized && !HasUnsavedChanges)))
+        {
+            if (!_initialized)
+            {
+                _initialized = true;
+                Revalidate();
+            }
+            return;
+        }
+        PreviewText = "";
+        DetailText = "";
+        _previewGenerated = false;
+        IsPreviewStale = false;
+        AdoptExistingConfiguration = false;
+        var configuration = _saved;
         AccessModeIndex = (int)configuration.AccessMode;
         BindAddress = configuration.BindAddress; Port = configuration.Port.ToString(); AllowRemoteClients = configuration.AllowRemoteClients;
         AllowedNetworks = string.Join('\n', configuration.AllowedNetworks); AllowedDomains = string.Join('\n', configuration.AllowedDomains);
@@ -697,7 +713,7 @@ public partial class SquidViewModel : ObservableObject, IDisposable
     private SquidMessage ProblemCodeText(string? code) => code switch
     {
         SquidFailureAddressUnavailable => _pendingListener is { } endpoint
-            ? L("code.address_unavailable", endpoint.Address, endpoint.Port) : L("code.address_unconfirmed"),
+            ? L("code.address_unavailable", EndpointHost(endpoint.Address), endpoint.Port) : L("code.address_unconfirmed"),
         SquidFailurePortInUse => _pendingListener is { } listener
             ? L("code.port_in_use", listener.Port) : L("code.port_unconfirmed"),
         "squid.process.failed" => L("code.process_failed"),
@@ -725,6 +741,7 @@ public partial class SquidViewModel : ObservableObject, IDisposable
     {
         if (_disposed) return;
         _lifetime.Cancel();
+        _saved = new();
         _pendingSubmission = null; _pendingListener = null; _pendingKey = null; _operation = null; PendingReference = "";
         CanRead = false; CanManage = false; Snapshot = null; IsUnavailable = false;
         AccountPassword = ""; NewAccountName = ""; SelectedAccount = null; Accounts.Clear();

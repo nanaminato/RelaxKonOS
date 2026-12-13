@@ -171,6 +171,43 @@ internal static class SquidWorkspaceChecks
             "Squid must render its own icon instead of the proxy manager icon.");
 
         VerifyHttpContract();
+        var updates = new SquidClientStub();
+        using (var refreshed = new SquidViewModel(updates, Label) { CanRead = true, CanManage = true })
+        {
+            void RefreshPort(int port)
+            {
+                updates.Snapshot = updates.Snapshot with
+                {
+                    State = updates.Snapshot.State with { Configuration = new SquidConfiguration { Port = port } }
+                };
+                Complete(refreshed.RefreshCommand.ExecuteAsync(null));
+            }
+            RefreshPort(8123);
+            Complete(refreshed.PreviewCommand.ExecuteAsync(null));
+            RefreshPort(8123);
+            Check(refreshed.HasPreview, "A status-only refresh preserves the current preview.");
+            RefreshPort(8124);
+            Check(refreshed.Port == "8124" && !refreshed.HasUnsavedChanges && !refreshed.HasPreview && !refreshed.HasDetail,
+                "A clean form follows a changed server configuration without retaining old diagnostics.");
+            refreshed.BindAddress = "::1";
+            Check(refreshed.ListenerSummary.Resolve() == "[::1]:8124", "An IPv6 listener separates the host from the port.");
+            refreshed.BindAddress = "127.0.0.1";
+            refreshed.AllowRemoteClients = true;
+            RefreshPort(8125);
+            Check(refreshed.AllowRemoteClients && refreshed.Port == "8124" && refreshed.HasUnsavedChanges,
+                "A loopback opt-in edit survives refresh even when the rendered file is unchanged.");
+            refreshed.AllowRemoteClients = false;
+            refreshed.Port = "8125";
+            Check(!refreshed.HasUnsavedChanges, "The latest saved configuration becomes the comparison baseline.");
+            updates.FailRead = true;
+            Complete(refreshed.RefreshCommand.ExecuteAsync(null));
+            Check(refreshed.IsUnavailable && !refreshed.HasUnsavedChanges && refreshed.DraftStateText.Resolve() == "—",
+                "A read failure neither compares to factory defaults nor claims the configuration is up to date.");
+            refreshed.Port = "invalid";
+            updates.FailRead = false;
+            RefreshPort(8126);
+            Check(refreshed.Port == "invalid" && refreshed.HasUnsavedChanges, "Recovery preserves incomplete edits.");
+        }
         var interrupted = new SquidClientStub
         {
             LoseFirstResponse = true, OperationFailed = true, FailureCode = SquidFailureClassifier.PortInUse,
@@ -684,7 +721,13 @@ internal static class SquidWorkspaceChecks
         private SquidAccountMutation? _pendingAccount;
         public List<SquidAccount> Accounts = [];
         public Task<SquidAccount[]> ReadAccountsAsync(CancellationToken ct) => Task.FromResult(Accounts.ToArray());
-        public Task<SquidConfigurationSnapshot> ReadAsync(CancellationToken ct) { Reads++; return Task.FromResult(Snapshot); }
+        public bool FailRead;
+        public Task<SquidConfigurationSnapshot> ReadAsync(CancellationToken ct)
+        {
+            Reads++;
+            if (FailRead) throw new HttpRequestException("Offline");
+            return Task.FromResult(Snapshot);
+        }
         public Task<SquidConfigurationPreview> PreviewAsync(SquidConfiguration configuration, CancellationToken ct) => Task.FromResult(SquidConfigurationRenderer.Preview(configuration));
         public Task<SquidNativeValidation> ValidateAsync(SquidConfiguration configuration, CancellationToken ct) => Task.FromResult(new SquidNativeValidation(true, null, "parsed"));
         public Task<ProxyOperationAcceptedDto> ApplyAsync(ApplySquidConfigurationRequest request, string key, CancellationToken ct) => SubmitAsync(request, key);
