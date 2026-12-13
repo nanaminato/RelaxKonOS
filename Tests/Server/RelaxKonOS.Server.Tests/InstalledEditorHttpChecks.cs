@@ -10,6 +10,13 @@ internal sealed class InstalledEditorHttpChecks : IEndpointFilter
     private string? _path;
     private int _reads, _writes, _unexpected;
 
+    private sealed class SharedSave
+    {
+        public readonly TaskCompletionSource Pending = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public readonly TaskCompletionSource Committed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    }
+    private SharedSave? _shared;
+
     // Inject failures only at the test service boundary, leaving HTTP error mapping intact.
     public class InterruptedWrite : DispatchProxy
     {
@@ -35,12 +42,37 @@ internal sealed class InstalledEditorHttpChecks : IEndpointFilter
             HttpMethods.IsGet(context.HttpContext.Request.Method))
         {
             var observed = Interlocked.Increment(ref _reads);
-            if ((observed, _writes) is (1, 0) or (2, 2) or (3, 3) or (4, 4) or (5, 5))
+            if (_shared is not null)
+            {
+                if (observed <= 2) return await next(context);
+            }
+            else if ((observed, _writes) is (1, 0) or (2, 2) or (3, 3) or (4, 4) or (5, 5))
                 return await next(context);
         }
         if (path is not null && context.Arguments[0] is ConditionalFileWriteRequest write && write.Path == path)
         {
             var sequence = Interlocked.Increment(ref _writes);
+            if (_shared is { } shared)
+            {
+                // Both real clients must submit the same baseline before either write can commit.
+                var first = write.Content.AsSpan().SequenceEqual("\uFEFF保存\r\nwinner"u8);
+                if (sequence <= 2 && (first || write.Content.AsSpan().SequenceEqual("\uFEFF草稿\r\npending"u8))
+                    && write.ExpectedVersion == GitTextFileWrite.Version("\uFEFF原文\r\nbase"u8.ToArray()))
+                {
+                    if (!first) shared.Pending.TrySetResult();
+                    var gate = first ? shared.Pending : shared.Committed;
+                    await gate.Task.WaitAsync(TimeSpan.FromSeconds(30), context.HttpContext.RequestAborted);
+                    var response = await next(context);
+                    if (response is IStatusCodeHttpResult receipt && receipt.StatusCode == (first ? 200 : 409)
+                        && File.ReadAllBytes(path).AsSpan().SequenceEqual("\uFEFF保存\r\nwinner"u8))
+                    {
+                        if (first) shared.Committed.TrySetResult();
+                        return response;
+                    }
+                }
+                Interlocked.Increment(ref _unexpected);
+                return Results.BadRequest();
+            }
             var (baseline, content, disk, code) = sequence switch
             {
                 1 => ("base", "first", "base", 200),
@@ -80,12 +112,8 @@ internal sealed class InstalledEditorHttpChecks : IEndpointFilter
         var runner = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory,
             "../../../../../Client/RelaxKonOS.WindowPreviews.Tests/bin/Release/net10.0/RelaxKonOS.WindowPreviews.Tests.dll"));
         if (!File.Exists(runner)) throw new FileNotFoundException("Build WindowPreviews in Release first.", runner);
-        foreach (var name in new[] { "notepad", "codeeditor", "git" })
+        async Task<int> RunChildAsync(string artifact, bool? firstWriter)
         {
-            var artifact = Path.Combine(packages, $"relaxkonos.{name}.roapp");
-            _path = Path.Combine(root.FullName, name + ".txt");
-            File.WriteAllBytes(_path, "base"u8.ToArray());
-            _reads = _writes = _unexpected = 0;
             var start = new ProcessStartInfo("dotnet")
             {
                 UseShellExecute = false, RedirectStandardInput = true, CreateNoWindow = true,
@@ -94,7 +122,7 @@ internal sealed class InstalledEditorHttpChecks : IEndpointFilter
             foreach (var key in start.Environment.Keys.Where(k => k.StartsWith("RK_", StringComparison.OrdinalIgnoreCase)).ToArray())
                 start.Environment.Remove(key);
             using var child = Process.Start(start) ?? throw new InvalidOperationException("Missing desktop test process.");
-            await child.StandardInput.WriteLineAsync(JsonSerializer.Serialize(new { Port = port, Secret = secret, Path = _path }));
+            await child.StandardInput.WriteLineAsync(JsonSerializer.Serialize(new { Port = port, Secret = secret, Path = _path, FirstWriter = firstWriter }));
             child.StandardInput.Close();
             using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(2));
             try { await child.WaitForExitAsync(timeout.Token); }
@@ -104,12 +132,37 @@ internal sealed class InstalledEditorHttpChecks : IEndpointFilter
                 await child.WaitForExitAsync();
                 throw;
             }
-            if (child.ExitCode != 0 || _reads != (name == "git" ? 5 : 4) || _writes != 5 || _unexpected != 0
+            return child.ExitCode;
+        }
+
+        foreach (var name in new[] { "notepad", "codeeditor", "git" })
+        {
+            var artifact = Path.Combine(packages, $"relaxkonos.{name}.roapp");
+            _path = Path.Combine(root.FullName, name + ".txt");
+            File.WriteAllBytes(_path, "base"u8.ToArray());
+            _reads = _writes = _unexpected = 0;
+            var exitCode = await RunChildAsync(artifact, null);
+            if (exitCode != 0 || _reads != (name == "git" ? 5 : 4) || _writes != 5 || _unexpected != 0
                 || !File.ReadAllBytes(_path).AsSpan().SequenceEqual("external"u8))
-                throw new InvalidOperationException($"{name} child={child.ExitCode} reads={_reads} writes={_writes} unexpected={_unexpected}");
+                throw new InvalidOperationException($"{name} child={exitCode} reads={_reads} writes={_writes} unexpected={_unexpected}");
             _path = null;
             Console.WriteLine($"PASS: {name} installed editor, real user-mode file GET, conditional 200, interrupted 503, verified receipt loss and 409, native bytes preserved.");
         }
-        if (root.GetFileSystemInfos().Length != 3) throw new InvalidOperationException("Unexpected editor staging files.");
+        foreach (var first in new[] { "notepad", "codeeditor" })
+        {
+            _path = Path.Combine(root.FullName, first + " 共享 文件.txt");
+            File.WriteAllBytes(_path, "\uFEFF原文\r\nbase"u8.ToArray());
+            _reads = _writes = _unexpected = 0;
+            _shared = new SharedSave();
+            var exits = await Task.WhenAll(new[] { "notepad", "codeeditor" }.Select(name =>
+                RunChildAsync(Path.Combine(packages, $"relaxkonos.{name}.roapp"), name == first)));
+            if (exits.Any(code => code != 0) || _reads != 2 || _writes != 2 || _unexpected != 0
+                || !_shared.Committed.Task.IsCompletedSuccessfully || !File.ReadAllBytes(_path).AsSpan().SequenceEqual("\uFEFF保存\r\nwinner"u8))
+                throw new InvalidOperationException($"Shared save {first} first: exits={string.Join(",", exits)} reads={_reads} writes={_writes} unexpected={_unexpected}");
+            _shared = null;
+            _path = null;
+            Console.WriteLine($"PASS: shared file, {first} first, installed editors returned 200 and 409 and preserved both drafts.");
+        }
+        if (root.GetFileSystemInfos().Length != 5) throw new InvalidOperationException("Unexpected editor staging files.");
     }
 }

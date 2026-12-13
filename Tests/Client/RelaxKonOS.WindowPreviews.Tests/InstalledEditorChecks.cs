@@ -18,7 +18,7 @@ using System.Runtime.Loader;
 
 internal static partial class NotepadWorkspaceChecks
 {
-    internal sealed record LoopbackTarget(int Port, string Secret, string Path);
+    internal sealed record LoopbackTarget(int Port, string Secret, string Path, bool? FirstWriter);
 
     private sealed class LoopbackHandler(LoopbackTarget target) : DelegatingHandler(
         new HttpClientHandler { AllowAutoRedirect = false, UseProxy = false })
@@ -67,7 +67,8 @@ internal static partial class NotepadWorkspaceChecks
             var original = (settings.NotepadDefaultEncoding, settings.CodeEditorDefaultEncoding);
             try
             {
-                settings.NotepadDefaultEncoding = settings.CodeEditorDefaultEncoding = "UTF-8";
+                settings.NotepadDefaultEncoding = settings.CodeEditorDefaultEncoding =
+                    _loopback?.FirstWriter is null ? "UTF-8" : "UTF-8 BOM";
                 windows.Attach(new Canvas { Width = 1100, Height = 800 });
                 windows.SetHostBounds(new Rect(0, 0, 1100, 800));
                 if (_loopback is null) _files[path] = "base"u8.ToArray();
@@ -78,7 +79,8 @@ internal static partial class NotepadWorkspaceChecks
                 var model = ((Control)window.View.Content!).DataContext!;
                 await CheckSaveAsync(model, path);
                 windows.ForceClose(window);
-                Console.WriteLine($"PASS: {id.Value} installed package conditional save and external conflict.");
+                if (_loopback?.FirstWriter is null)
+                    Console.WriteLine($"PASS: {id.Value} installed package conditional save and external conflict.");
             }
             finally { (settings.NotepadDefaultEncoding, settings.CodeEditorDefaultEncoding) = original; }
         }
@@ -138,9 +140,20 @@ internal static partial class NotepadWorkspaceChecks
                 "The editor must run from the installed package, outside the test host assembly context.");
             var text = type.GetProperty("Text")!;
             var dirty = type.GetProperty("IsDirty")!;
-            for (var i = 0; i < 200 && !Equals(text.GetValue(model), "base"); i++) await Task.Delay(20);
-            Check(Equals(text.GetValue(model), "base") && Equals(type.GetProperty("CurrentPath")!.GetValue(model), path),
+            var initial = _loopback?.FirstWriter is null ? "base" : "原文\r\nbase";
+            for (var i = 0; i < 200 && !Equals(text.GetValue(model), initial); i++) await Task.Delay(20);
+            Check(Equals(text.GetValue(model), initial) && Equals(type.GetProperty("CurrentPath")!.GetValue(model), path),
                 "Installed editor did not load the requested bytes.");
+            if (_loopback?.FirstWriter is bool first)
+            {
+                var draft = first ? "保存\r\nwinner" : "草稿\r\npending";
+                text.SetValue(model, draft);
+                await SubmitAsync(model);
+                Check(Equals(dirty.GetValue(model), !first) && Equals(text.GetValue(model), draft)
+                    && Equals(type.GetProperty("CurrentPath")!.GetValue(model), path),
+                    "Shared file save lost the submitted text, path or conflict state.");
+                return;
+            }
             text.SetValue(model, "first");
             await SubmitAsync(model);
             if (_loopback is not null)
