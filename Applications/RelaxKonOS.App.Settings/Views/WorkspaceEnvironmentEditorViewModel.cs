@@ -140,8 +140,9 @@ public sealed partial class WorkspaceEnvironmentEditorViewModel : ObservableObje
 
     private Task ReadAsync() => RunAsync(async ct =>
     {
-        var connection = _session.CaptureConnection();
-        _connection = connection;
+        var connection = _connection ??= _session.CaptureConnection();
+        Check(connection, ct);
+        if (!_uncertain) ClearValues();
         var snapshot = await connection.ReadAsync(ct);
         Check(connection, ct);
         Load(snapshot);
@@ -210,7 +211,11 @@ public sealed partial class WorkspaceEnvironmentEditorViewModel : ObservableObje
         ConfirmHighImpact = false; Update();
     }
     private void Check(IWorkspaceEnvironmentEditorConnection connection, CancellationToken ct)
-    { ct.ThrowIfCancellationRequested(); if (_disposed || !connection.IsCurrent) throw new OperationCanceledException(ct); }
+    {
+        ct.ThrowIfCancellationRequested();
+        if (_disposed || !ReferenceEquals(connection, _connection) || !connection.IsCurrent)
+            throw new OperationCanceledException(ct);
+    }
     private async Task RunAsync(Func<CancellationToken, Task> action)
     {
         if (IsBusy || _disposed) return;
@@ -219,6 +224,7 @@ public sealed partial class WorkspaceEnvironmentEditorViewModel : ObservableObje
         catch (OperationCanceledException) when (_disposed || _lifetime.IsCancellationRequested) { }
         catch (Exception error)
         {
+            if (CloseIfExpired()) return;
             if (!_disposed)
             {
                 // Structured HTTP rejection proves no commit. Transport failure leaves the outcome uncertain.
@@ -246,18 +252,30 @@ public sealed partial class WorkspaceEnvironmentEditorViewModel : ObservableObje
     {
         if (await CanCancelAsync()) RequestClose?.Invoke();
     }
-    private void SessionChanged(object? sender, EventArgs args) => Dispatcher.UIThread.Post(() =>
+    private void SessionChanged(object? sender, EventArgs args) => Dispatcher.UIThread.Post(() => CloseIfExpired());
+
+    private bool CloseIfExpired()
     {
-        if (_disposed || _connection is null || _connection.IsCurrent) return;
-        Dispose(); RequestClose?.Invoke();
-    });
+        if (_disposed || _connection is null || _connection.IsCurrent) return false;
+        Dispose();
+        RequestClose?.Invoke();
+        return true;
+    }
     public void Dispose()
     {
         if (_disposed) return;
         _disposed = true; _lifetime.Cancel(); _lifetime.Dispose();
         _session.ConnectionChanged -= SessionChanged;
         _language.LanguageChanged -= LanguageChanged;
-        _snapshot = null; _connection = null; _draft.Clear(); Variables = []; SelectedVariable = null;
+        _connection = null;
+        ClearValues();
+    }
+
+    private void ClearValues()
+    {
+        _snapshot = null; _draft.Clear(); Variables = []; SelectedVariable = null;
+        ConfirmDiscard = ConfirmHighImpact = false;
+        AppendPath = true;
         VariableName = VariableValue = ""; Update();
     }
 }

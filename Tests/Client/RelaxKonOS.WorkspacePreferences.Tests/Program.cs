@@ -354,6 +354,7 @@ public class SessionProxy : DispatchProxy
             "get_CurrentUser" => User,
             "get_CurrentWorkspace" => Workspace,
             "get_CurrentSession" => Session,
+            "get_CurrentServer" => new ServerDescriptorDto(HostPlatformKind.Windows, []),
             "add_StateChanged" or "remove_StateChanged" => null,
             _ => throw new NotSupportedException(method.Name)
         };
