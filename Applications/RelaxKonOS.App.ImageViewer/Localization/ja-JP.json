@@ -6,6 +6,8 @@
         "image_viewer.zoom_in": "拡大",
         "image_viewer.zoom_out": "縮小",
         "image_viewer.more": "その他の操作",
+        "image_viewer.rotate_right": "右に回転",
+        "image_viewer.rotate_left": "左に回転",
         "image_viewer.reset_zoom": "ズームをリセット",
         "image_viewer.fit_to_view": "フィット",
         "image_viewer.fit_to_view_hint": "表示領域に合わせる (F)",

@@ -69,6 +69,12 @@ public partial class ImageViewerView : UserControl
             }
             switch (e.Modifiers)
             {
+                case RemoteKeyModifiers.Control when e.Key == RemoteKey.Letter('R'):
+                    WindowShortcut.TryExecute(e, e.Key, e.Modifiers, viewModel.RotateRightCommand);
+                    break;
+                case RemoteKeyModifiers.Control | RemoteKeyModifiers.Shift when e.Key == RemoteKey.Letter('R'):
+                    WindowShortcut.TryExecute(e, e.Key, e.Modifiers, viewModel.RotateLeftCommand);
+                    break;
                 case RemoteKeyModifiers.Control when e.Key == RemoteKey.Letter('O'):
                     WindowShortcut.TryExecute(e, e.Key, RemoteKeyModifiers.Control, viewModel.OpenImageCommand);
                     break;

@@ -88,6 +88,8 @@ public sealed partial class ImageViewerViewModel : ObservableObject, IDisposable
     public string ZoomInText => Text("image_viewer.zoom_in");
     public string ZoomOutText => Text("image_viewer.zoom_out");
     public string MoreText => Text("image_viewer.more");
+    public string RotateRightText => Text("image_viewer.rotate_right");
+    public string RotateLeftText => Text("image_viewer.rotate_left");
     public string FitText => Text("image_viewer.fit_to_view");
     public string ResetZoomText => Text("image_viewer.reset_zoom");
     public string ShortcutsText => Text("image_viewer.shortcuts");
@@ -125,6 +127,8 @@ public sealed partial class ImageViewerViewModel : ObservableObject, IDisposable
         ResetZoomCommand.NotifyCanExecuteChanged();
         ToggleZoomCommand.NotifyCanExecuteChanged();
         FitToViewCommand.NotifyCanExecuteChanged();
+        RotateRightCommand.NotifyCanExecuteChanged();
+        RotateLeftCommand.NotifyCanExecuteChanged();
     }
 
     private bool CanZoomIn => HasImage && ZoomPercent < 400;
@@ -138,6 +142,26 @@ public sealed partial class ImageViewerViewModel : ObservableObject, IDisposable
 
     [RelayCommand(CanExecute = nameof(HasImage))]
     private void ResetZoom() => SetManualZoom(100);
+
+    private int _rotation;
+    public int Rotation
+    {
+        get => _rotation;
+        private set => SetProperty(ref _rotation, value);
+    }
+
+    [RelayCommand(CanExecute = nameof(HasImage))]
+    private void RotateRight() => Rotate(90);
+
+    [RelayCommand(CanExecute = nameof(HasImage))]
+    private void RotateLeft() => Rotate(270);
+
+    private void Rotate(int degrees)
+    {
+        Rotation = (Rotation + degrees) % 360;
+        if (_fitToViewport) FitToView();
+        else ManualZoomChanged?.Invoke();
+    }
 
     private bool IsActualSize => !_fitToViewport && ZoomPercent == 100;
     public string ToggleZoomText => $"{ZoomText} · {(IsActualSize ? FitText : ResetZoomText)}";
@@ -173,8 +197,9 @@ public sealed partial class ImageViewerViewModel : ObservableObject, IDisposable
         if (PixelWidth <= 0 || PixelHeight <= 0 || _viewportWidth <= 0 || _viewportHeight <= 0) return;
 
         // Match the canvas padding. Large images may need less than one percent to fit.
-        var scale = Math.Min(Math.Max(1, _viewportWidth - 72) / PixelWidth,
-                             Math.Max(1, _viewportHeight - 72) / PixelHeight);
+        var sideways = Rotation is 90 or 270;
+        var scale = Math.Min(Math.Max(1, _viewportWidth - 72) / (sideways ? PixelHeight : PixelWidth),
+                             Math.Max(1, _viewportHeight - 72) / (sideways ? PixelWidth : PixelHeight));
         ZoomPercent = Math.Min(scale * 100, 400);
     }
 
@@ -264,6 +289,7 @@ public sealed partial class ImageViewerViewModel : ObservableObject, IDisposable
             }
 
             var previous = ImageSource;
+            Rotation = 0;
             ImageSource = image;
             (previous as IDisposable)?.Dispose();
             CurrentPath = path;
@@ -326,6 +352,7 @@ public sealed partial class ImageViewerViewModel : ObservableObject, IDisposable
     private void ReleaseImage()
     {
         var image = ImageSource;
+        Rotation = 0;
         ImageSource = null;
         (image as IDisposable)?.Dispose();
     }
@@ -368,7 +395,7 @@ public sealed partial class ImageViewerViewModel : ObservableObject, IDisposable
     {
         if (_disposed) return;
         foreach (var property in new[] { nameof(ViewerTitle), nameof(DocumentName), nameof(DimensionsText), nameof(SessionText),
-                     nameof(RetryText), nameof(PermissionsText), nameof(OpenText), nameof(ImageFilterText), nameof(ZoomInText), nameof(ZoomOutText), nameof(MoreText), nameof(FitText), nameof(ResetZoomText),
+                     nameof(RetryText), nameof(PermissionsText), nameof(OpenText), nameof(ImageFilterText), nameof(ZoomInText), nameof(ZoomOutText), nameof(MoreText), nameof(RotateRightText), nameof(RotateLeftText), nameof(FitText), nameof(ResetZoomText),
                      nameof(ShortcutsText), nameof(ToggleZoomText), nameof(StatusText) })
             OnPropertyChanged(property);
     }

@@ -43,6 +43,8 @@
                         <MenuItem Header="{Binding RetryText}" Command="{Binding RetryCommand}" IsVisible="{Binding CanRetry}" />
                         <MenuItem Header="{Binding PermissionsText}" Command="{Binding ShowPermissionsCommand}" IsVisible="{Binding NeedsPermission}" />
                         <Separator />
+                        <MenuItem Header="{Binding RotateRightText}" Command="{Binding RotateRightCommand}" InputGesture="Ctrl+R" />
+                        <MenuItem Header="{Binding RotateLeftText}" Command="{Binding RotateLeftCommand}" InputGesture="Ctrl+Shift+R" />
                         <MenuItem Header="{Binding FitText}" Command="{Binding FitToViewCommand}" />
                         <MenuItem Header="{Binding ResetZoomText}" Command="{Binding ResetZoomCommand}" />
                     </MenuFlyout></Button.Flyout>
@@ -71,7 +73,12 @@
                         </WrapPanel>
                     </StackPanel>
                     <Border ClipToBounds="True" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding HasImage}">
-                        <Image x:Name="PreviewImage" Source="{Binding ImageSource}" Width="{Binding DisplayWidth}" Height="{Binding DisplayHeight}" Stretch="Fill" />
+                        <LayoutTransformControl x:Name="OrientedImage">
+                            <LayoutTransformControl.LayoutTransform>
+                                <RotateTransform Angle="{Binding Rotation}" />
+                            </LayoutTransformControl.LayoutTransform>
+                            <Image x:Name="PreviewImage" Source="{Binding ImageSource}" Width="{Binding DisplayWidth}" Height="{Binding DisplayHeight}" Stretch="Fill" />
+                        </LayoutTransformControl>
                     </Border>
                 </Grid>
             </ScrollViewer>

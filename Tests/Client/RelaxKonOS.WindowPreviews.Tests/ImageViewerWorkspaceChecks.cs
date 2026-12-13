@@ -62,6 +62,14 @@ internal static class ImageViewerWorkspaceChecks
             Check(model.ZoomPercent == 100, "Ctrl+- did not zoom out.");
             KeyPress(officialWindow, Key.F, KeyModifiers.None);
             Check(model.ZoomPercent > 100 && model.DisplayWidth > 120, "F did not fit the image to the viewer.");
+            var oriented = officialView.FindControl<LayoutTransformControl>("OrientedImage")!;
+            KeyPress(officialWindow, Key.R, KeyModifiers.Control);
+            Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+            Check(model.Rotation == 90 && oriented.Bounds.Height > oriented.Bounds.Width
+                && model.PixelWidth == 120 && model.PixelHeight == 60, "Rotation must swap layout axes without changing source dimensions.");
+            KeyPress(officialWindow, Key.R, KeyModifiers.Control | KeyModifiers.Shift);
+            Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+            Check(model.Rotation == 0 && oriented.Bounds.Width > oriented.Bounds.Height, "Counterclockwise rotation restores landscape layout.");
             void ClickZoom(Button button)
             {
                 Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
@@ -323,6 +331,19 @@ internal static class ImageViewerWorkspaceChecks
             Dispatcher.UIThread.RunJobs();
             host.UpdateLayout();
             var pilotViewport = pilotView.FindControl<ScrollViewer>("ImageViewport")!;
+            var landscape = pilotViewport.Extent;
+            var pilotImage = pilotView.FindControl<Image>("PreviewImage")!;
+            KeyPress(pilotWindow, Key.R, KeyModifiers.Control | KeyModifiers.Shift);
+            Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+            var left = pilotImage.TranslatePoint(default, pilotViewport)!.Value;
+            var rotatedEnd = pilotImage.TranslatePoint(new Point(pilotImage.Bounds.Width, 0), pilotViewport)!.Value;
+            Check(pilotModel.Rotation == 270 && pilotModel.ZoomPercent == 400 && pilotModel.RotateLeftText == "左に回転"
+                && rotatedEnd.Y < left.Y && Math.Abs(left.X - rotatedEnd.X) < 1
+                && pilotViewport.Extent.Width < landscape.Width && pilotViewport.Extent.Height > landscape.Height,
+                "The Japanese pilot rotates left at manual zoom and exchanges the scroll axes.");
+            KeyPress(pilotWindow, Key.R, KeyModifiers.Control);
+            Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+            Check(pilotModel.Rotation == 0 && pilotViewport.Extent == landscape, "Rotating back restores the pilot scroll extent.");
             var pilotZoom = pilotView.FindControl<Button>("CompactZoomLabel")!;
             Check(pilotZoom.Focus(NavigationMethod.Tab), "The pilot zoom control accepts keyboard focus.");
             pilotViewport.Offset = new Vector(0, 40);
@@ -447,16 +468,22 @@ internal static class ImageViewerWorkspaceChecks
             openingSettings.GetAwaiter().GetResult();
             Check(!denied.NeedsPermission && denied.StatusText == openedStatus, "Late settings failure replaced the new image status.");
             denied.ResetZoomCommand.Execute(null);
+            denied.RotateRightCommand.Execute(null);
             var original = denied.ImageSource;
             fixture.ReadPermission = AppPermissionStatus.Denied;
             denied.OpenPathAsync("/test/replacement.svg").GetAwaiter().GetResult();
             Dispatcher.UIThread.RunJobs();
             host.UpdateLayout();
             Check(deniedView.FindControl<Button>("RetryReplacement")!.IsEffectivelyVisible &&
-                ReferenceEquals(original, denied.ImageSource) && denied.ZoomPercent == 100,
+                ReferenceEquals(original, denied.ImageSource) && denied.ZoomPercent == 100 && denied.Rotation == 90,
                 "A denied replacement must preserve the original image, zoom and retry action.");
             denied.OpenImageCommand.ExecuteAsync(null).GetAwaiter().GetResult();
             Check(!denied.CanRetry && denied.NeedsPermission, "Picker denial must not retry an unrelated path.");
+            fixture.ReadPermission = AppPermissionStatus.Granted;
+            denied.OpenPathAsync("/test/replacement.svg").GetAwaiter().GetResult();
+            Check(denied.Rotation == 0 && denied.HasImage && !ReferenceEquals(original, denied.ImageSource),
+                "A successful replacement starts at the source orientation.");
+            Console.WriteLine("PASS IMAGE VIEWER: rotation, fit, manual scale and replacement orientation.");
             Console.WriteLine("PASS IMAGE VIEWER: settings retry, cancellation and stale failure.");
             Console.WriteLine("PASS IMAGE VIEWER: picker, cancellation, permission recovery, fit and manual zoom.");
             Console.WriteLine("PASS IMAGE VIEWER: official identity, shared SVG view and icon, shortcuts, live localization and SDK file permissions.");
@@ -481,6 +508,11 @@ internal static class ImageViewerWorkspaceChecks
         Check(model.ZoomPercent == manual, "Resize discarded manual zoom.");
         model.FitToViewCommand.Execute(null);
         Check(model.ZoomPercent == 400 && !model.ZoomInCommand.CanExecute(null), "Fit exceeded the zoom limit.");
+        model.SetViewportSize(192, 132);
+        model.RotateRightCommand.Execute(null);
+        Check(model.ZoomPercent == 50, "Fit must use the rotated height.");
+        model.RotateLeftCommand.Execute(null);
+        Check(model.ZoomPercent == 100, "Fit restores the source aspect ratio.");
         model.SetViewportSize(73, 200);
         Check(model.DisplayWidth <= 1.001 && !model.ZoomOutCommand.CanExecute(null), "Very small fit was clipped.");
         model.ResetZoomCommand.Execute(null);

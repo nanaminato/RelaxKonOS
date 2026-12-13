@@ -6,6 +6,8 @@
         "image_viewer.zoom_in": "放大",
         "image_viewer.zoom_out": "缩小",
         "image_viewer.more": "更多操作",
+        "image_viewer.rotate_right": "向右旋转",
+        "image_viewer.rotate_left": "向左旋转",
         "image_viewer.reset_zoom": "重置缩放",
         "image_viewer.fit_to_view": "适应",
         "image_viewer.fit_to_view_hint": "适应查看区域（F）",
