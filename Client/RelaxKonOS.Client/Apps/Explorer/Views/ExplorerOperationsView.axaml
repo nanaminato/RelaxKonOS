@@ -225,8 +225,16 @@
                                     <StackPanel Spacing="8">
                                         <TextBlock Text="{Binding IssueTitle}" FontSize="13" FontWeight="SemiBold"
                                                    Foreground="{DynamicResource TextPrimaryBrush}" TextWrapping="Wrap" />
-                                        <SelectableTextBlock Text="{Binding IssueRoute}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap"
-                                                   IsVisible="{Binding HasIssueRoute}" />
+                                        <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto" ColumnSpacing="8">
+                                            <TextBlock Text="{loc:Loc explorer.operations.issue_source}" Classes="detail-label"
+                                                       IsVisible="{Binding HasIssueSource}" />
+                                            <SelectableTextBlock Grid.Column="1" Text="{Binding IssueSource}" FontSize="12" TextWrapping="Wrap"
+                                                AutomationProperties.Name="{loc:Loc explorer.operations.issue_source}" IsVisible="{Binding HasIssueSource}" />
+                                            <TextBlock Grid.Row="1" Text="{loc:Loc explorer.operations.issue_destination}" Classes="detail-label"
+                                                       IsVisible="{Binding HasIssueDestination}" />
+                                            <SelectableTextBlock Grid.Row="1" Grid.Column="1" Text="{Binding IssueDestination}" FontSize="12" TextWrapping="Wrap"
+                                                AutomationProperties.Name="{loc:Loc explorer.operations.issue_destination}" IsVisible="{Binding HasIssueDestination}" />
+                                        </Grid>
                                         <SelectableTextBlock Text="{Binding IssueMessage}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap"
                                                    IsVisible="{Binding HasIssueMessage}" />
                                         <CheckBox IsChecked="{Binding ApplyToAll}"

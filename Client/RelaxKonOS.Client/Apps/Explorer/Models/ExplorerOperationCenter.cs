@@ -455,12 +455,17 @@ public sealed partial class ExplorerOperationCard(ExplorerOperationCenter center
         ? "explorer.operations.retry_access" : "explorer.operations.retry");
     /// <summary>The issue gets its own hierarchy - a title, the paths it concerns, then detail.</summary>
     public string IssueTitle => Snapshot.Issue is { } issue ? LocalizedText.Get("explorer.operations.issue." + issue.Code) : string.Empty;
-    /// <summary>One line states both sides of the collision; the full card already showed them.</summary>
-    public string IssueRoute => Snapshot.Issue is not { } issue ? string.Empty
-        : string.IsNullOrWhiteSpace(issue.DestinationPath) ? issue.SourcePath
-        : issue.SourcePath + "  →  " + issue.DestinationPath;
-    public string IssueMessage => Snapshot.Issue?.Message ?? string.Empty;
-    public bool HasIssueRoute => !string.IsNullOrWhiteSpace(IssueRoute);
+    public string IssueSource => Snapshot.Issue?.SourcePath ?? string.Empty;
+    public string IssueDestination => Snapshot.Issue?.DestinationPath ?? string.Empty;
+    public bool HasIssueSource => !string.IsNullOrWhiteSpace(IssueSource);
+    public bool HasIssueDestination => !string.IsNullOrWhiteSpace(IssueDestination);
+    public string IssueMessage => Snapshot.Issue switch
+    {
+        // The standard collision detail repeats the localized issue heading.
+        { Code: "conflict", Message: "Destination already exists." } => string.Empty,
+        { } issue => issue.Message,
+        _ => string.Empty,
+    };
     public bool HasIssueMessage => !string.IsNullOrWhiteSpace(IssueMessage);
     public string Details => string.Join(Environment.NewLine, Snapshot.Details.Select(d => $"{d.Path}: {LocalizedText.Get("explorer.operations.outcome." + d.Outcome)} {d.Message}"))
         + (Snapshot.DetailsTruncated ? Environment.NewLine + LocalizedText.Get("explorer.operations.truncated") : string.Empty);
@@ -482,7 +487,7 @@ public sealed partial class ExplorerOperationCard(ExplorerOperationCenter center
             nameof(DetailsToggleLabel), nameof(ShowTransferDetails), nameof(ShowDetailsToggle), nameof(ShowMetrics), nameof(HasError), nameof(NeedsAttention), nameof(HasDestination), nameof(HasCurrentFile), nameof(HasMeasuredProgress), nameof(ProgressText), nameof(ProgressScope),
             nameof(Summary), nameof(CurrentFileName), nameof(SourceLocation), nameof(DestinationLocation), nameof(SpeedText),
             nameof(CompactProgress), nameof(CompactRoute), nameof(ShowCompactRoute),
-            nameof(TransferSize), nameof(RemainingTime), nameof(BytesPerSecond), nameof(QuickMetrics), nameof(ShowQuickMetrics), nameof(Progress), nameof(Indeterminate), nameof(CanCancel), nameof(HasIssue), nameof(CanSkip), nameof(CanReplace), nameof(CanKeepBoth), nameof(CanRetry), nameof(CanApplyToAll), nameof(IssueTitle), nameof(IssueRoute), nameof(IssueMessage), nameof(HasIssueRoute), nameof(HasIssueMessage), nameof(RetryLabel), nameof(Details) })
+            nameof(TransferSize), nameof(RemainingTime), nameof(BytesPerSecond), nameof(QuickMetrics), nameof(ShowQuickMetrics), nameof(Progress), nameof(Indeterminate), nameof(CanCancel), nameof(HasIssue), nameof(CanSkip), nameof(CanReplace), nameof(CanKeepBoth), nameof(CanRetry), nameof(CanApplyToAll), nameof(IssueTitle), nameof(IssueSource), nameof(IssueDestination), nameof(IssueMessage), nameof(HasIssueSource), nameof(HasIssueDestination), nameof(HasIssueMessage), nameof(RetryLabel), nameof(Details) })
             OnPropertyChanged(name);
     }
     [RelayCommand] private void ToggleDetails() => DetailsExpanded = !DetailsExpanded;

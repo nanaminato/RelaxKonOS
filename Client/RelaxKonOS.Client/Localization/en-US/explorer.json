@@ -223,6 +223,8 @@
         "explorer.operations.more_details": "More details",
         "explorer.operations.multiple_locations": "Multiple locations",
         "explorer.operations.name_label": "Name",
+        "explorer.operations.issue_source": "Source",
+        "explorer.operations.issue_destination": "Target",
         "explorer.operations.from_label": "From",
         "explorer.operations.to_label": "To",
         "explorer.operations.time_label": "Time remaining",

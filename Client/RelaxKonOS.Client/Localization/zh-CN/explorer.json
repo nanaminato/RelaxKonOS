@@ -223,6 +223,8 @@
         "explorer.operations.more_details": "更多详细信息",
         "explorer.operations.multiple_locations": "多个位置",
         "explorer.operations.name_label": "名称",
+        "explorer.operations.issue_source": "来源",
+        "explorer.operations.issue_destination": "目标",
         "explorer.operations.from_label": "从",
         "explorer.operations.to_label": "到",
         "explorer.operations.time_label": "剩余时间",

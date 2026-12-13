@@ -125,12 +125,13 @@ internal static class FileOperationWindowChecks
             {
                 State = FileOperationState.WaitingForDecision,
                 Issue = new(Guid.NewGuid(), "conflict", _second.Snapshot.CurrentPath!,
-                    _second.Snapshot.Items[0].DestinationPath, "", [FileOperationDecision.Replace, FileOperationDecision.Skip]),
+                    _second.Snapshot.Items[0].DestinationPath, "Destination already exists.", [FileOperationDecision.Replace, FileOperationDecision.Skip]),
             };
         }
 
         public void CheckNarrow(string path)
         {
+            Check(!_second.HasIssueMessage, "A standard conflict does not repeat the localized heading.");
             _center.Error = new string('X', 600);
             _second.Snapshot = _second.Snapshot with
             {
@@ -140,14 +141,22 @@ internal static class FileOperationWindowChecks
             View.Height = 240;
             Pump(); _host.UpdateLayout(); Pump();
             var scroll = View.FindControl<ScrollViewer>("QueueScroll")!;
+            var paths = View.GetVisualDescendants().OfType<SelectableTextBlock>()
+                .Where(text => text.IsEffectivelyVisible && ReferenceEquals(text.DataContext, _second)).ToArray();
+            Check(paths.Any(t => t.Text == _second.Snapshot.Issue!.SourcePath && t.Bounds.Height > 40) &&
+                  paths.Any(t => t.Text == _second.Snapshot.Issue!.DestinationPath) &&
+                  paths.Any(t => t.Text == "Conflict"), "Both paths are independently selectable and custom detail remains.");
             Check(scroll.Viewport.Height > 150 && scroll.Extent.Height > scroll.Viewport.Height &&
                   scroll.Extent.Width <= scroll.Viewport.Width + 1, "Long errors must leave the queue scrollable");
             scroll.ScrollToEnd();
             Pump(); _host.UpdateLayout(); Pump();
+            double? firstY = null;
             foreach (var command in new[] { _second.ReplaceCommand, _second.SkipCommand })
             {
                 var button = View.GetVisualDescendants().OfType<Button>().Single(b => ReferenceEquals(b.Command, command));
                 var origin = button.TranslatePoint(default, scroll)!.Value;
+                firstY ??= origin.Y;
+                Check(Math.Abs(origin.Y - firstY.Value) < 1, "Replace and skip fit on one line at 320 DIP.");
                 Check(button.IsEffectivelyVisible && origin.X >= 0 && origin.Y >= 0 &&
                       origin.X + button.Bounds.Width <= scroll.Bounds.Width + 1 &&
                       origin.Y + button.Bounds.Height <= scroll.Bounds.Height + 1,
@@ -156,6 +165,15 @@ internal static class FileOperationWindowChecks
             using var rendered = new RenderTargetBitmap(new PixelSize(320, 240));
             rendered.Render(View);
             rendered.Save(path, new PngBitmapEncoderOptions());
+            _second.Snapshot = _second.Snapshot with
+            {
+                Issue = _second.Snapshot.Issue! with { Code = "in-use", DestinationPath = null, Message = "Still open" }
+            };
+            Pump(); _host.UpdateLayout(); Pump();
+            Check(paths.Any(t => t.IsEffectivelyVisible && t.Text == _second.IssueSource) &&
+                  !View.GetVisualDescendants().OfType<TextBlock>().Any(t => t.IsEffectivelyVisible &&
+                      t.Text == LocalizedText.Get("explorer.operations.issue_destination")),
+                  "A source-only issue removes the old destination row.");
         }
 
         public void Render(string path, int width, int height)
