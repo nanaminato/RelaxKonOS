@@ -62,7 +62,8 @@ internal fun AlertPanelContent(owner: SessionState.Active, browser: EventAlertBr
     val visible = state.owner === owner && state.active
     HorizontalDivider()
     Text(stringResource(R.string.operations_alerts), style = MaterialTheme.typography.titleMedium)
-    Text(stringResource(R.string.event_center_observation), style = MaterialTheme.typography.bodySmall)
+    Text(stringResource(if (state.autoRefreshPaused) R.string.event_center_paused else R.string.event_center_observation),
+        style = MaterialTheme.typography.bodySmall)
     AlertNotificationSettings(owner)
     if (!visible) return
     val summary = (state.summary as? ApiResult.Success)?.value
@@ -115,14 +116,22 @@ internal fun AlertPanelContent(owner: SessionState.Active, browser: EventAlertBr
     })
     if (state.loading) ActivityIndicator(stringResource(R.string.event_center_loading))
     state.checkedAtMillis?.let { Text(stringResource(R.string.event_center_checked, eventTime(it)), style = MaterialTheme.typography.bodySmall) }
-    if (state.readResult != null && state.readResult !is ApiResult.Success) AlertFailure(state.readResult)
+    if (!state.nextPageFailed && state.readResult != null && state.readResult !is ApiResult.Success) AlertFailure(state.readResult)
     if (state.readResult is ApiResult.Success && (if (state.eventsMode) state.events.isEmpty() else state.alerts.isEmpty())) Text(stringResource(R.string.operations_alerts_empty))
     if (state.eventsMode) state.events.forEach { EventRow(owner, it, onOpenTarget) }
     else state.alerts.forEach { alert -> ListRow(title = alertTitle(alert.type), subtitle = alert.problemCode,
         supporting = stringResource(R.string.operations_alert_summary, alertSeverity(alert.severity), alertStatus(alert.status), alert.occurrenceCount),
         selected = alert.id == state.selectedId, onClick = { browser.select(alert.id) }) }
     if (state.atLimit) Text(stringResource(R.string.event_center_limit))
-    else if (state.nextCursor != null) TextButton(onClick = browser::more, enabled = !state.loading && !state.actionBusy) { Text(stringResource(R.string.event_center_more)) }
+    else if (state.nextCursor != null) {
+        if (state.nextPageFailed) {
+            Text(stringResource(alertFailureLabel(state.readResult, R.string.event_center_more_failed)),
+                color = MaterialTheme.colorScheme.error)
+        }
+        TextButton(onClick = browser::more, enabled = !state.loading && !state.actionBusy) {
+            Text(stringResource(if (state.nextPageFailed) R.string.common_retry else R.string.event_center_more))
+        }
+    }
     if (!state.eventsMode && state.selectedId != null) {
         HorizontalDivider()
         Text(stringResource(R.string.operations_alert_detail), style = MaterialTheme.typography.titleSmall)
@@ -203,18 +212,20 @@ private fun AlertActionDialog(baseline: OperationalAlert, action: AlertMutation,
 
 @Composable
 private fun AlertFailure(result: ApiResult<*>?, eventKey: Any? = result) {
-    val key = when (result) {
+    OperationMessageDialog(stringResource(alertFailureLabel(result)), eventKey = eventKey)
+}
+
+private fun alertFailureLabel(result: ApiResult<*>?, fallback: Int = R.string.operations_alerts_unavailable) =
+    when (result) {
         is ApiResult.Problem -> when {
             result.status == 403 -> R.string.event_center_forbidden
             result.status == 404 -> R.string.event_center_not_found
             result.code == "event-alerts.invalid_transition" -> R.string.event_center_changed
             result.status == 400 -> R.string.event_center_invalid
-            else -> R.string.operations_alerts_unavailable
+            else -> fallback
         }
-        else -> R.string.operations_alerts_unavailable
+        else -> fallback
     }
-    OperationMessageDialog(stringResource(key), eventKey = eventKey)
-}
 
 private fun eventTime(value: Long?): String = value?.let { DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(it)) }.orEmpty()
 @Composable

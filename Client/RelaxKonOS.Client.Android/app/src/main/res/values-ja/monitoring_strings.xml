@@ -58,9 +58,11 @@
     <string name="event_center_limit">500 件を読み込みました。絞り込み条件を変更して続けてください。</string>
     <string name="event_center_loading">サーバーの現在の状態を読み取り中…</string>
     <string name="event_center_minutes">%1$d 分</string>
+    <string name="event_center_more_failed">次のページを読み込めませんでした。</string>
     <string name="event_center_more">次のページを読み込む</string>
     <string name="event_center_not_found">アラートを取得できなくなりました。</string>
-    <string name="event_center_observation">このページの表示中に更新します。サーバーのページを絞り込み、表示件数には上限があります。</string>
+    <string name="event_center_observation">先頭ページは 15 秒ごとに更新されます。</string>
+    <string name="event_center_paused">自動更新は一時停止中です。更新すると先頭ページに戻ります。</string>
     <string name="event_center_optional_note">メモ（任意、512 文字以内）</string>
     <string name="event_center_reason">理由（必須、512 文字以内）</string>
     <string name="event_center_reason_value">解決理由：%1$s</string>

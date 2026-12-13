@@ -141,7 +141,11 @@ class EventAlertBrowserTest {
         gateway.onAlerts = { cursor, query -> queries += cursor to query; ApiResult.Success(OperationalAlertPage(listOf(alert(query.status?.wire ?: "all")), "next")) }
         val browser = EventAlertBrowser(repository, backgroundScope)
         browser.activate(owner); runCurrent()
-        browser.filters(false, AlertQuery(status = AlertStatusFilter.Resolved), EventQuery()); runCurrent()
+        browser.activate(owner); runCurrent()
+        assertEquals(1, queries.size)
+        browser.filters(false, AlertQuery(status = AlertStatusFilter.Resolved), EventQuery())
+        assertNull(browser.state.value.checkedAtMillis)
+        runCurrent()
         assertEquals(null to AlertQuery(status = AlertStatusFilter.Resolved), queries.last())
         assertEquals(listOf("resolved"), browser.state.value.alerts.map { it.id }); browser.stop()
     }
@@ -149,7 +153,20 @@ class EventAlertBrowserTest {
         val owner = owner(); gateway.onAlerts = { cursor, _ -> if (cursor == null) ApiResult.Success(OperationalAlertPage(listOf(alert("a")), "next")) else ApiResult.Transport(null) }
         val browser = EventAlertBrowser(repository, backgroundScope); browser.activate(owner); runCurrent(); browser.more(); runCurrent()
         assertEquals("a", browser.state.value.alerts.single().id); assertEquals("next", browser.state.value.nextCursor)
-        assertTrue(browser.state.value.readResult is ApiResult.Transport); browser.stop()
+        assertTrue(browser.state.value.readResult is ApiResult.Transport)
+        assertTrue(browser.state.value.nextPageFailed)
+        advanceTimeBy(30_001); runCurrent()
+        assertTrue(browser.state.value.nextPageFailed)
+        val calls = mutableListOf<String?>()
+        gateway.onAlerts = { cursor, _ ->
+            calls += cursor
+            ApiResult.Success(OperationalAlertPage(listOf(alert("b")), null))
+        }
+        browser.more(); runCurrent()
+        assertEquals(listOf("next"), calls)
+        assertEquals(listOf("a", "b"), browser.state.value.alerts.map { it.id })
+        assertFalse(browser.state.value.nextPageFailed)
+        browser.stop()
     }
     @Test fun `leaving page cancels late reads and prevents foreground polling`() = runTest {
         val owner = owner(); var reads = 0

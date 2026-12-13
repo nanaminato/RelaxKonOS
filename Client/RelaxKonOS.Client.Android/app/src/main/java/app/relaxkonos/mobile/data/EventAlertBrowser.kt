@@ -24,7 +24,9 @@ data class EventAlertBrowserState(
     val checkedAtMillis: Long? = null,
     val confirmation: AlertReview? = null,
     val detailFeedbackVersion: Long = 0,
+    val nextPageFailed: Boolean = false,
 ) {
+    val autoRefreshPaused: Boolean get() = pagesLoaded > 1 || nextPageFailed
     val atLimit: Boolean get() = (if (eventsMode) events.size else alerts.size) >= 500
 }
 
@@ -41,6 +43,8 @@ class EventAlertBrowser(private val repository: EventAlertRepository, private va
     private var actionJob: Job? = null
 
     fun activate(owner: SessionState.Active) {
+        // Attaching a lifecycle observer can deliver ON_RESUME during the initial composition.
+        if (current(owner) && pollJob?.isActive == true) return
         if (mutableState.value.owner !== owner) {
             stop(); mutableState.value = EventAlertBrowserState(owner = owner, active = true)
         } else mutableState.update { it.copy(active = true) }
@@ -49,20 +53,21 @@ class EventAlertBrowser(private val repository: EventAlertRepository, private va
         pollJob = scope.launch {
             while (isActive && current(owner)) {
                 delay(15_000)
-                if (!mutableState.value.loading && !mutableState.value.actionBusy && mutableState.value.confirmation == null && mutableState.value.pagesLoaded <= 1) refresh()
+                if (!mutableState.value.loading && !mutableState.value.actionBusy && mutableState.value.confirmation == null && !mutableState.value.autoRefreshPaused) refresh()
             }
         }
     }
     fun stop() {
         generation++; selection++; actionVersion++
         pageJob?.cancel(); detailJob?.cancel(); pollJob?.cancel(); actionJob?.cancel()
-        mutableState.update { it.copy(confirmation = null, active = false, loading = false, detailLoading = false, actionBusy = false, alerts = emptyList(), events = emptyList(), detail = null, summary = null, readResult = null, nextCursor = null, pagesLoaded = 0, checkedAtMillis = null) }
+        mutableState.update { it.copy(confirmation = null, active = false, loading = false, detailLoading = false, actionBusy = false, alerts = emptyList(), events = emptyList(), detail = null, summary = null, readResult = null, nextPageFailed = false, nextCursor = null, pagesLoaded = 0, checkedAtMillis = null) }
     }
     fun filters(eventsMode: Boolean, alertQuery: AlertQuery, eventQuery: EventQuery) {
         if (mutableState.value.actionBusy) return
         generation++; selection++; pageJob?.cancel(); detailJob?.cancel()
         mutableState.update { it.copy(confirmation = null, eventsMode = eventsMode, alertQuery = alertQuery, eventQuery = eventQuery,
-            alerts = emptyList(), events = emptyList(), nextCursor = null, pagesLoaded = 0, selectedId = null, detail = null, actionResult = null, unknown = false) }
+            alerts = emptyList(), events = emptyList(), nextCursor = null, pagesLoaded = 0, checkedAtMillis = null,
+            nextPageFailed = false, readResult = null, selectedId = null, detail = null, actionResult = null, unknown = false) }
         refresh()
     }
     fun refresh() = load(more = false)
@@ -73,7 +78,7 @@ class EventAlertBrowser(private val repository: EventAlertRepository, private va
         pageJob?.cancel()
         val revision = ++generation
         val cursor = if (more) before.nextCursor else null
-        mutableState.update { it.copy(confirmation = null, loading = true, readResult = null) }
+        mutableState.update { it.copy(confirmation = null, loading = true, readResult = null, nextPageFailed = false) }
         pageJob = scope.launch {
             try {
                 val summary = repository.summary(owner)
@@ -85,14 +90,14 @@ class EventAlertBrowser(private val repository: EventAlertRepository, private va
                     mutableState.update { state -> if (result is ApiResult.Success) state.copy(events =
                         ((if (more) state.events else emptyList()) + result.value.items).distinctBy { it.id }.take(500),
                         pagesLoaded = if (more) state.pagesLoaded + 1 else 1, nextCursor = result.value.nextCursor.takeUnless { it == cursor && cursor != null }, readResult = result, checkedAtMillis = System.currentTimeMillis())
-                        else state.copy(readResult = result) }
+                        else state.copy(readResult = result, nextPageFailed = more) }
                 } else {
                     val result = repository.page(owner, cursor, before.alertQuery)
                     if (!current(owner) || generation != revision) return@launch
                     mutableState.update { state -> if (result is ApiResult.Success) state.copy(alerts =
                         ((if (more) state.alerts else emptyList()) + result.value.items).distinctBy { it.id }.take(500),
                         pagesLoaded = if (more) state.pagesLoaded + 1 else 1, nextCursor = result.value.nextCursor.takeUnless { it == cursor && cursor != null }, readResult = result, checkedAtMillis = System.currentTimeMillis())
-                        else state.copy(readResult = result) }
+                        else state.copy(readResult = result, nextPageFailed = more) }
                     mutableState.value.selectedId?.let { select(it) }
                 }
             } finally { if (current(owner) && generation == revision) mutableState.update { it.copy(loading = false) } }

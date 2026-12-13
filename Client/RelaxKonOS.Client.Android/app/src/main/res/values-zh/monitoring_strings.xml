@@ -58,9 +58,11 @@
     <string name="event_center_limit">已载入 500 条记录，请缩小筛选范围后继续查看。</string>
     <string name="event_center_loading">正在读取服务端当前状态…</string>
     <string name="event_center_minutes">%1$d 分钟</string>
+    <string name="event_center_more_failed">下一页加载失败。</string>
     <string name="event_center_more">载入下一页</string>
     <string name="event_center_not_found">告警已不可用。</string>
-    <string name="event_center_observation">仅在当前页面可见时刷新。筛选作用于服务端分页，已载入记录有数量上限。</string>
+    <string name="event_center_observation">首页每 15 秒自动刷新。</string>
+    <string name="event_center_paused">自动刷新已暂停。手动刷新将返回首页。</string>
     <string name="event_center_optional_note">备注（可选，最多 512 字符）</string>
     <string name="event_center_reason">原因（必填，最多 512 字符）</string>
     <string name="event_center_reason_value">解决原因：%1$s</string>

@@ -58,9 +58,11 @@
     <string name="event_center_limit">500 records loaded. Refine the filters to inspect more.</string>
     <string name="event_center_loading">Reading current server state…</string>
     <string name="event_center_minutes">%1$d minutes</string>
+    <string name="event_center_more_failed">Could not load the next page.</string>
     <string name="event_center_more">Load next page</string>
     <string name="event_center_not_found">The alert is no longer available.</string>
-    <string name="event_center_observation">Refreshes while this page is visible. Filters apply to server pages; loaded pages remain bounded.</string>
+    <string name="event_center_observation">The first page refreshes every 15 seconds.</string>
+    <string name="event_center_paused">Auto-refresh paused. Refresh to return to the first page.</string>
     <string name="event_center_optional_note">Note (optional, up to 512 characters)</string>
     <string name="event_center_reason">Reason (required, up to 512 characters)</string>
     <string name="event_center_reason_value">Resolution reason: %1$s</string>

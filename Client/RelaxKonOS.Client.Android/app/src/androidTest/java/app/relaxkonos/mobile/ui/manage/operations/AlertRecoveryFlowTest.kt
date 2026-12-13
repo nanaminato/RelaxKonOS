@@ -28,6 +28,8 @@ class AlertRecoveryFlowTest {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private lateinit var browser: EventAlertBrowser
     private var failPage = false
+    private var paged = false
+    private val cursors = mutableListOf<String?>()
     private var failDetail = false
     private var writes = 0
     private var current = OperationalAlert("review-alert", "deployment.operation_failed", "error", "open", "deployment.failed",
@@ -44,7 +46,10 @@ class AlertRecoveryFlowTest {
             override suspend fun eventAlertSummary(serverUrl: String, accessToken: String) =
                 ApiResult.Success(EventAlertSummary(1, 0, 0, "error", 1))
             override suspend fun alerts(serverUrl: String, accessToken: String, cursor: String?, query: AlertQuery): ApiResult<OperationalAlertPage> {
+                cursors += cursor
                 if (failPage) throw IllegalStateException("private page detail")
+                if (paged && cursor == null) return ApiResult.Success(OperationalAlertPage(listOf(current), "next"))
+                if (paged) return ApiResult.Success(OperationalAlertPage(listOf(current.copy(id = "second")), null))
                 return ApiResult.Success(OperationalAlertPage(listOf(current), null))
             }
             override suspend fun alertDetail(serverUrl: String, accessToken: String, id: String): ApiResult<OperationalAlertDetail> {
@@ -93,6 +98,29 @@ class AlertRecoveryFlowTest {
         rule.runOnIdle { submit() }
         rule.waitForIdle()
         rule.runOnIdle { assertEquals(0, writes) }
+    }
+    @Test fun failedSecondPageRetriesInPlaceWithoutLosingTheFirstPage() {
+        paged = true
+        show()
+        rule.runOnIdle { failPage = true }
+        rule.onNodeWithText(text(R.string.event_center_more)).performScrollTo().performClick()
+        rule.onNodeWithText(text(R.string.event_center_more_failed)).performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText(text(R.string.alert_deployment_failed)).assertExists()
+        rule.onNodeWithText("private page detail").assertDoesNotExist()
+        rule.runOnIdle { failPage = false }
+        rule.onNodeWithText(text(R.string.common_retry)).performScrollTo().performClick()
+        rule.waitUntil(5_000) { browser.state.value.pagesLoaded == 2 }
+        rule.onNodeWithText(text(R.string.event_center_more_failed)).assertDoesNotExist()
+        rule.onNodeWithText(text(R.string.event_center_paused)).performScrollTo().assertIsDisplayed()
+        rule.runOnIdle {
+            assertEquals(listOf(null, "next", "next"), cursors)
+            assertEquals(listOf("review-alert", "second"), browser.state.value.alerts.map { it.id })
+            assertEquals(0, writes)
+        }
+        rule.onNodeWithText(text(R.string.common_refresh)).performScrollTo().performClick()
+        rule.waitUntil(5_000) { browser.state.value.pagesLoaded == 1 }
+        rule.onNodeWithText(text(R.string.event_center_observation)).performScrollTo().assertIsDisplayed()
+        rule.runOnIdle { assertEquals(listOf(null, "next", "next", null), cursors) }
     }
     @Test fun unexpectedReadsShowSafeFailureAndCanRecoverFromProductionActions() {
         failPage = true; show()
