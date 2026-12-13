@@ -1,5 +1,11 @@
 # 内置应用无状态化实施记录
 
+## E0-111 · Tailscale 进程检测夹具
+
+Windows AMD64，.NET 10.0.400。Tests/Tailscale 改用独立构建的测试 apphost，通过标准流握手取代固定延时，保留真实进程名、生产 IsQuiescentAsync 调用及异常退出清理。无须复制系统命令解释器。Debug 构建成功，输出子目录含 apphost、程序集及两个 JSON 运行文件。
+
+默认临时目录创建失败，按离线矩阵将 TEMP 和 TMP 指向工作区 .tmp 后，--offline-contracts 退出 0。--quiescence-only 在两种临时目录配置下均于 Process.Start 返回 Win32Exception (5)，握手、守卫和退出断言未执行。未更改安全设置，仍须在允许启动该测试进程的隔离机复测。Linux 未运行。
+
 ## E0-110 · Windows 当前版本联接核验
 
 本机预览在采集前后解析 current，联接目标须与安装记录的版本目录一致。两条 Windows 通道均拒绝普通文件形式的 current。Windows AMD64，ServerCenter.Tests Debug --uninstall-preview-only 退出 0，临时 NTFS 联接指向登记版本 1.0 时保留观察结果，指向同根其他版本 2.0 时安装状态未知且资源列表为空。两次解析无法排除期间瞬时替换，未执行实机卸载。

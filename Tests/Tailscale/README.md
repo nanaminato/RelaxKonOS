@@ -8,9 +8,10 @@ Uses temporary files, real SQLite/protected receipts, the production module leas
 Native Tailscale actions use test replacements. Includes conditional mutations, operation ownership, immutable original
 receipts, lost replies, manual recovery preview/closure, quiescence and revision conflicts, and closure evidence validation.
 
-The process-quiescence check creates a hidden test-owned process named `tailscale` by copying an OS utility into its own
-temporary directory (Windows cmd waiting on redirected stdin, Linux sleep). It only terminates its own child, then removes
-its own directory. It does not invoke a real Tailscale executable, stop tailscaled, or change host network configuration.
+The process-quiescence check starts the test-only .NET apphost named `tailscale` from the QuiescenceProbe
+subdirectory of the test build. It waits for a readiness message before calling the production guard and
+requests a clean exit via redirected stdin. Only the fixture child is terminated on failure.
+The check never invokes the installed CLI, stops tailscaled or changes host network configuration.
 The OS probe only establishes CLI name detection on the execution platform, not real daemon or interruption acceptance.
 
 Tests require ordinary loopback sockets and temporary filesystem atomic publication. The Codex sandbox may block these;
