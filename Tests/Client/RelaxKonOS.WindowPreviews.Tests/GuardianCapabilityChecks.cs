@@ -24,6 +24,28 @@ internal static class GuardianCapabilityChecks
         if (!ReferenceEquals(table.ItemsSource, model.Workloads) || table.Columns.Count != 8)
             throw new InvalidOperationException("Guardian workspace did not bind the workload table.");
 
+        var destinations = new List<string>();
+        var result = AppActivationStatus.Unavailable;
+        model.OpenApplication = id => { destinations.Add(id); return new AppActivationResult(result); };
+        model.AgentNeedsInstallation = true;
+        var manage = workspace.GetLogicalDescendants().OfType<Button>().Single(b => b.Command == model.ManageInstallationCommand);
+        void Open(AppActivationStatus status, string expectedTarget, string expectedMessage, string expectedAction)
+        {
+            result = status;
+            destinations.Clear();
+            model.ManageInstallationCommand.Execute(null);
+            if (destinations.Count != 1 || destinations[0] != expectedTarget || model.StatusText != expectedMessage ||
+                !Equals(manage.Content, expectedAction))
+                throw new InvalidOperationException($"Guardian navigation: {status}, {model.StatusText}, {manage.Content}.");
+        }
+        const string center = "relaxkonos.server-center", installer = "relaxkonos.appinstaller";
+        Open(AppActivationStatus.Unavailable, center, "guardian.install.center_failed", "guardian.install.manage");
+        Open(AppActivationStatus.AvailabilityCheckPending, center, "guardian.status.install_required", "guardian.install.manage");
+        Open(AppActivationStatus.RouteNotFound, center, "guardian.install.center_missing", "guardian.install.installer");
+        Open(AppActivationStatus.Unavailable, installer, "guardian.install.installer_failed", "guardian.install.installer");
+        Open(AppActivationStatus.Activated, installer, "guardian.status.install_required", "guardian.install.manage");
+        Open(AppActivationStatus.Activated, center, "guardian.status.install_required", "guardian.install.manage");
+
         var pickedExecutable = false;
         var editor = views.CreateEditor(model, () => { },
             () => { pickedExecutable = true; return Task.CompletedTask; }, () => Task.CompletedTask);

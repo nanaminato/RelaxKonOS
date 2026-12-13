@@ -32,7 +32,8 @@ public sealed class ProcessGuardianViews(Func<string, string> localize)
         var status = new TextBlock { Margin = new Avalonia.Thickness(0, 0, 0, 10), TextWrapping = TextWrapping.Wrap, [!TextBlock.ForegroundProperty] = new DynamicResourceExtension("TextSecondaryBrush") };
         status.Bind(TextBlock.TextProperty, new Avalonia.Data.Binding(nameof(vm.StatusText)));
         DockPanel.SetDock(status, Dock.Top); root.Children.Add(status);
-        var manage = new Button { Content = localize("guardian.install.manage"), Command = vm.ManageInstallationCommand, Margin = new Avalonia.Thickness(0, 0, 0, 10) };
+        var manage = new Button { Command = vm.ManageInstallationCommand, Margin = new Avalonia.Thickness(0, 0, 0, 10) };
+        manage.Bind(ContentControl.ContentProperty, new Avalonia.Data.Binding(nameof(vm.ManagementAction)));
         manage.Bind(Control.IsVisibleProperty, new Avalonia.Data.Binding(nameof(vm.AgentNeedsInstallation)));
         DockPanel.SetDock(manage, Dock.Top); root.Children.Add(manage);
         root.Children.Add(CreateWorkloadTable(vm));

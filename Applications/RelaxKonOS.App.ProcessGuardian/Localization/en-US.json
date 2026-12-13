@@ -7,7 +7,7 @@
     "guardian.status.loading": "Checking the RelaxKonOS Guardian Agent…",
     "guardian.status.available": "RelaxKonOS Guardian Agent is available (version {0}).",
     "guardian.status.unavailable": "RelaxKonOS Guardian Agent is unavailable: {0}.",
-    "guardian.status.install_required": "Guardian Agent is not installed or configured on this host. An administrator must run the RelaxKonOS host installer.",
+    "guardian.status.install_required": "Guardian Agent is not installed or configured. Contact an administrator.",
     "guardian.status.failed": "Guardian status request failed: {0}",
     "guardian.definition_load_failed": "Could not load the workload definition. The editor was not opened; retry the operation.",
     "guardian.action.start": "Start",
@@ -43,7 +43,7 @@
     "guardian.delete.succeeded": "Deleted workload {0}.",
     "guardian.delete.failed": "Could not delete workload: {0}",
     "guardian.create.open": "Create guardian workload",
-    "guardian.info": "Guardian runs workloads on this host independently of the RelaxKonOS RelaxKonOS.Server. The run-as account and host determine access to program files.",
+    "guardian.info": "Workloads run independently of RelaxKonOS Server. The host and run-as account determine file access.",
     "guardian.editor.create_title": "Create guardian workload",
     "guardian.editor.edit_title": "Edit guardian workload",
     "guardian.editor.intro": "Describe how to start the program. Guardian Agent starts and supervises it directly after saving; the working directory must be absolute, while a program name is resolved from its PATH.",
@@ -63,6 +63,10 @@
     "guardian.logs.show": "Show logs",
     "guardian.logs.loaded": "Loaded sanitized logs for {0}.",
     "guardian.logs.failed": "Could not load logs: {0}",
-    "guardian.install.manage": "Open Server Center to install"
+    "guardian.install.manage": "Open Server Center",
+    "guardian.install.installer": "Open App Installer",
+    "guardian.install.center_missing": "Server Center was not found. Look for it in App Installer.",
+    "guardian.install.center_failed": "Could not open Server Center. Try again.",
+    "guardian.install.installer_failed": "Could not open App Installer. Try again."
   }
 }

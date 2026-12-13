@@ -488,6 +488,10 @@ Windows x64 Release 下，用 DevCli 将设置应用打包为 `relaxkonos.settin
 
 Windows x64 Release 的 WindowPreviews `--database-only` 在 320 × 210 DIP、默认缩放、中英日和明暗主题下检查目标插入、长文本滚动、取消焦点、键盘浏览和单次回调。已检查三语迁移截图。测试使用模拟目标，未执行数据库变更。
 
+### 进程守护页打开服务器中心
+
+2026-12-14 Windows Release `--guardian-capability-only` 通过。模拟应用启动响应，检查暂不可用时重试原目标、等待可用性检查时不跳转、找不到服务器中心时显示安装器入口，以及安装器重试和成功后的入口复位。每次点击只请求一个目标。已核对 ProcessGuardian.roapp 完整性和 Release 主程序集。未执行远端部署或 Agent 安装。
+
 ### 欢迎页启动失败
 
 2026-12-14 Windows Release 无头测试 `--welcome-only` 通过。三个入口使用工作区图标和应用名称，文件管理器为主操作。默认缩放下检查浅色、深色，中英日三语，320×360 与 720×480 共 12 组布局。验证图标与标签、键盘可达性、失败恢复和 Esc 返回焦点。复核三语窄窗浅色和英文常规深色截图，校验 Welcome.roapp 完整性及 Release 主程序集。未覆盖原生读屏。

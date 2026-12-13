@@ -7,7 +7,7 @@
     "guardian.status.loading": "RelaxKonOS Guardian Agent を確認しています…",
     "guardian.status.available": "RelaxKonOS Guardian Agent を利用できます（バージョン {0}）。",
     "guardian.status.unavailable": "RelaxKonOS Guardian Agent は利用できません: {0}。",
-    "guardian.status.install_required": "このホストには Guardian Agent がインストールまたは構成されていません。管理者が RelaxKonOS ホスト インストーラーを実行する必要があります。",
+    "guardian.status.install_required": "Guardian Agent が未インストールまたは未設定です。管理者にお問い合わせください。",
     "guardian.status.failed": "ガーディアン状態の取得に失敗しました: {0}",
     "guardian.definition_load_failed": "ワークロード定義を読み込めなかったため、エディターは開きませんでした。操作を再試行してください。",
     "guardian.action.start": "開始",
@@ -43,7 +43,7 @@
     "guardian.delete.succeeded": "ワークロード {0} を削除しました。",
     "guardian.delete.failed": "ワークロードを削除できませんでした: {0}",
     "guardian.create.open": "ガーディアン ワークロードを作成",
-    "guardian.info": "Guardian は RelaxKonOS Server から独立してこのホスト上でワークロードを実行します。プログラム ファイルへのアクセスは、実行アカウントとホストによって決まります。",
+    "guardian.info": "ワークロードは RelaxKonOS Server とは独立して動作します。ファイルへのアクセスは実行アカウントとホストの設定で決まります。",
     "guardian.editor.create_title": "ガーディアン ワークロードを作成",
     "guardian.editor.edit_title": "ガーディアン ワークロードを編集",
     "guardian.editor.intro": "プログラムの起動方法を入力します。保存後、Guardian Agent が直接起動して監視します。作業ディレクトリはホスト上の絶対パスにし、プログラム名はその PATH から解決できます。",
@@ -63,6 +63,10 @@
     "guardian.logs.show": "ログを表示",
     "guardian.logs.loaded": "{0} のマスク済みログを読み込みました。",
     "guardian.logs.failed": "ログを読み込めませんでした: {0}",
-    "guardian.install.manage": "サーバーセンターでインストール"
+    "guardian.install.manage": "サーバーセンターを開く",
+    "guardian.install.installer": "アプリインストーラーを開く",
+    "guardian.install.center_missing": "サーバーセンターが見つかりません。アプリインストーラーで検索できます。",
+    "guardian.install.center_failed": "サーバーセンターを開けません。もう一度お試しください。",
+    "guardian.install.installer_failed": "アプリインストーラーを開けません。もう一度お試しください。"
   }
 }

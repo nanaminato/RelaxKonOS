@@ -45,8 +45,22 @@ public sealed partial class ProcessGuardianViewModel(IServerGuardian client,
     [ObservableProperty] private bool _enabledOnBoot;
 
     [ObservableProperty] private bool _agentNeedsInstallation;
-    public Action? OpenComponentManagement { get; set; }
-    [RelayCommand] private void ManageInstallation() => OpenComponentManagement?.Invoke();
+    public Func<string, AppActivationResult>? OpenApplication { get; set; }
+    private bool _offerInstaller;
+    public string ManagementAction => localize(_offerInstaller ? "guardian.install.installer" : "guardian.install.manage");
+
+    [RelayCommand]
+    private void ManageInstallation()
+    {
+        if (!AgentNeedsInstallation || OpenApplication is null) return;
+        var installer = _offerInstaller;
+        var result = OpenApplication(installer ? "relaxkonos.appinstaller" : "relaxkonos.server-center");
+        _offerInstaller = !result.IsAccepted && (installer || result.Status == AppActivationStatus.RouteNotFound);
+        OnPropertyChanged(nameof(ManagementAction));
+        SetStatus(Message(result.IsAccepted ? "guardian.status.install_required"
+            : installer ? "guardian.install.installer_failed"
+            : _offerInstaller ? "guardian.install.center_missing" : "guardian.install.center_failed"));
+    }
     public Func<bool, Task>? ShowEditorAsync { get; set; }
     public Func<GuardianWorkloadDto, Task>? ShowLogsAsync { get; set; }
     public Func<Task>? CloseEditorAsync { get; set; }
@@ -66,6 +80,8 @@ public sealed partial class ProcessGuardianViewModel(IServerGuardian client,
         {
             // These are deliberately sequential: the Agent's pipe server has one instance.
             var status = await client.GetStatusAsync();
+            _offerInstaller = false;
+            OnPropertyChanged(nameof(ManagementAction));
             AgentNeedsInstallation = status.ProblemCode is "guardian.agent_not_configured" or "guardian.agent_not_installed";
             var workloads = status.IsInstalled ? await client.ListWorkloadsAsync() : Array.Empty<GuardianWorkloadDto>();
             SetStatus(status.IsInstalled

@@ -7,7 +7,7 @@
     "guardian.status.loading": "正在检查 RelaxKonOS Guardian Agent…",
     "guardian.status.available": "RelaxKonOS Guardian Agent 可用（版本 {0}）。",
     "guardian.status.unavailable": "RelaxKonOS Guardian Agent 不可用：{0}。",
-    "guardian.status.install_required": "此服务器尚未安装或配置 Guardian Agent。请由管理员运行 RelaxKonOS 服务器安装程序。",
+    "guardian.status.install_required": "Guardian Agent 尚未安装或配置。请联系管理员。",
     "guardian.status.failed": "守护程序状态请求失败：{0}",
     "guardian.definition_load_failed": "无法读取守护程序定义，未打开编辑框；请重试该操作。",
     "guardian.action.start": "启动",
@@ -43,7 +43,7 @@
     "guardian.delete.succeeded": "已删除守护程序 {0}。",
     "guardian.delete.failed": "无法删除守护程序：{0}",
     "guardian.create.open": "创建守护进程",
-    "guardian.info": "Guardian 在此服务器上独立于 RelaxKonOS Server 运行守护程序。程序文件的实际访问权限由运行账户和服务器决定。",
+    "guardian.info": "守护任务独立于服务器运行。文件访问权限取决于运行账户和主机设置。",
     "guardian.editor.create_title": "创建守护进程",
     "guardian.editor.edit_title": "编辑守护进程",
     "guardian.editor.intro": "填写程序的启动方式。保存后由 Guardian Agent 直接启动并守护该进程；工作目录必须是服务器上的绝对路径，程序名可从其 PATH 中解析。",
@@ -63,6 +63,10 @@
     "guardian.logs.show": "查看日志",
     "guardian.logs.loaded": "已加载 {0} 的脱敏日志。",
     "guardian.logs.failed": "无法加载日志：{0}",
-    "guardian.install.manage": "前往服务器中心安装"
+    "guardian.install.manage": "打开服务器中心",
+    "guardian.install.installer": "打开应用安装器",
+    "guardian.install.center_missing": "未找到服务器中心。可在应用安装器中查找。",
+    "guardian.install.center_failed": "无法打开服务器中心，请重试。",
+    "guardian.install.installer_failed": "无法打开应用安装器，请重试。"
   }
 }
