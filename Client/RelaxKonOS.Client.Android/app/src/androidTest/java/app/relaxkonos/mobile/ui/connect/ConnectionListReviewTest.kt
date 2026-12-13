@@ -1,6 +1,11 @@
 package app.relaxkonos.mobile.ui.connect
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.platform.LocalDensity
@@ -121,6 +126,50 @@ class ConnectionListReviewTest {
         rule.runOnIdle { assertNull(selected); assertEquals(0, writes) }
         rule.onNodeWithText("Office 5").performScrollTo().performClick()
         rule.runOnIdle { assertEquals(records.last(), selected); assertEquals(0, writes) }
+    }
+
+    @Test fun filteringFromTheLastRecordKeepsSearchVisibleAndRestoresTheList() {
+        val records = List(25) { SavedLogin("https://test.invalid", "user-$it", 1L, "Record $it") }
+        val container = (InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as RelaxKonApplication).container
+        rule.setContent { CompositionLocalProvider(LocalAppContainer provides container) {
+            MaterialTheme { ConnectionListScreen(records, emptyList(), { CredentialStatus.None },
+                { error("Unexpected login") }, {}, {}, {}, {}, onDeleteOwnerDevice = {}) }
+        } }
+        val last = rule.onNodeWithText("Record 24")
+        last.performScrollTo().assertIsDisplayed()
+        val search = rule.onNode(hasSetTextAction())
+        search.assertIsDisplayed().performTextInput("user-1")
+        rule.onNodeWithText("Record 1").assertIsDisplayed()
+        rule.onNodeWithText("Record 19").performScrollTo().assertIsDisplayed()
+        search.assertIsDisplayed().performTextReplacement("record 13")
+        rule.onNodeWithText("Record 13").assertIsDisplayed()
+        last.assertDoesNotExist()
+        rule.onNodeWithContentDescription(text(R.string.catalog_clear_search)).performClick()
+        search.assertIsFocused().assertIsDisplayed()
+        last.assertIsDisplayed()
+    }
+
+    @Test fun shortDialogScrollsBetweenLargeTextSearchAndAccounts() {
+        val records = List(8) { SavedLogin("https://test.invalid", "user-$it", 1L, "Record $it") }
+        rule.setContent {
+            val density = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(density.density, 1.5f)) {
+                MaterialTheme {
+                    Box(Modifier.requiredSize(300.dp, 150.dp)) {
+                        ConnectionDirectory(records, emptyList()) { _, accounts ->
+                            accounts.forEach { Text(it.displayName.orEmpty()) }
+                        }
+                    }
+                }
+            }
+        }
+        val search = rule.onNode(hasSetTextAction())
+        val last = rule.onNodeWithText("Record 7")
+        last.performScrollTo().assertIsDisplayed()
+        search.assertIsNotDisplayed().performScrollTo().assertIsDisplayed().performTextInput("user-7")
+        rule.onNodeWithText("Record 0").assertDoesNotExist()
+        last.performScrollTo().assertIsDisplayed()
+        search.performScrollTo().assertIsDisplayed().assertTextContains("user-7")
     }
 
     @Test fun manyRecordsCanScrollToAndSelectTheLastAccount() {

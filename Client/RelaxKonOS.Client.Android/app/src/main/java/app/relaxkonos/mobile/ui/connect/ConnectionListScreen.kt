@@ -12,7 +12,10 @@ import app.relaxkonos.mobile.ui.common.searchShortcuts
 import app.relaxkonos.mobile.ui.common.ActionLabel
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -183,65 +186,30 @@ fun ConnectionListScreen(
         if (deleteTarget != null && currentRecord(deleteTarget) == null) dismissActions()
     }
 
-    var query by remember { mutableStateOf(TextFieldValue()) }
-    val field = remember { FocusRequester() }
-    val terms = remember(query.text) { searchTerms(query.text) }
-    fun matches(vararg fields: String?) = terms.all { term ->
-        fields.any { it?.contains(term, ignoreCase = true) == true }
-    }
-    val devices = ownerDeviceServiceIds.filter { matches(it) }
-    val accounts = logins.filter { matches(it.displayName, it.serviceId, it.identifier) }
-    val searchable = logins.size + ownerDeviceServiceIds.size >= 5 || query.text.isNotEmpty()
-    fun clearQuery() {
-        query = TextFieldValue()
-        field.requestFocus()
-    }
     AlertDialog(
         onDismissRequest = { leave(onDismiss) },
         title = { Text(stringResource(R.string.connections_title)) },
         text = {
-            if (logins.isEmpty() && ownerDeviceServiceIds.isEmpty()) {
-                EmptyState(text = stringResource(R.string.connections_empty))
-            } else {
-                val scroll = rememberScrollState()
-                LaunchedEffect(query.text) { scroll.scrollTo(0) }
-                val shortcuts = if (searchable) Modifier.searchShortcuts(query.text, focus = {
-                    field.requestFocus()
-                    query = query.copy(selection = TextRange(0, query.text.length), composition = null)
-                }, clear = ::clearQuery) else Modifier
-                Column(
-                    modifier = shortcuts.verticalScroll(scroll),
-                    verticalArrangement = Arrangement.spacedBy(Spacing.sm),
-                ) {
-                    if (searchable) OutlinedTextField(
-                        value = query, onValueChange = { query = it }, singleLine = true,
-                        modifier = Modifier.fillMaxWidth().focusRequester(field),
-                        label = { Text(stringResource(R.string.connections_search)) },
-                        trailingIcon = searchClearIcon(query.text, onClear = ::clearQuery),
-                    )
-                    if (devices.isEmpty() && accounts.isEmpty()) {
-                        EmptyState(text = stringResource(R.string.connections_no_matches))
-                    } else PlatformTrademarkLegend()
-                    devices.forEach { serviceId ->
-                        OwnerDeviceEntry(serviceId = serviceId,
-                            onSelect = { if (serviceId in currentOwnerDeviceServiceIds) leave { onOwnerDeviceSelected(serviceId) } },
-                            onRemove = {
-                                if (canAct() && serviceId in currentOwnerDeviceServiceIds) {
-                                    dismissActions()
-                                    confirmationToken = Any()
-                                    ownerDeleteTarget = serviceId
-                                }
-                            })
-                    }
-                    accounts.forEach { login ->
-                        key(login.serviceId, login.identifier) {
-                            SwipeableSavedLoginEntry(
-                                login = login,
-                                statusLabel = credentialStatusLabel(credentialStatus(login)),
-                                onSelect = { currentRecord(login)?.let { current -> leave { onSelected(current) } } },
-                                onManage = { if (canAct()) { dismissActions(); actionTarget = currentRecord(login) } },
-                            )
-                        }
+            ConnectionDirectory(logins, ownerDeviceServiceIds) { devices, accounts ->
+                devices.forEach { serviceId ->
+                    OwnerDeviceEntry(serviceId = serviceId,
+                        onSelect = { if (serviceId in currentOwnerDeviceServiceIds) leave { onOwnerDeviceSelected(serviceId) } },
+                        onRemove = {
+                            if (canAct() && serviceId in currentOwnerDeviceServiceIds) {
+                                dismissActions()
+                                confirmationToken = Any()
+                                ownerDeleteTarget = serviceId
+                            }
+                        })
+                }
+                accounts.forEach { login ->
+                    key(login.serviceId, login.identifier) {
+                        SwipeableSavedLoginEntry(
+                            login = login,
+                            statusLabel = credentialStatusLabel(credentialStatus(login)),
+                            onSelect = { currentRecord(login)?.let { current -> leave { onSelected(current) } } },
+                            onManage = { if (canAct()) { dismissActions(); actionTarget = currentRecord(login) } },
+                        )
                     }
                 }
             }
@@ -327,6 +295,60 @@ fun ConnectionListScreen(
             onConfirm = { confirm(token, login, false) },
             onDismiss = ::dismissActions,
         )
+    }
+}
+
+@Composable
+internal fun ConnectionDirectory(
+    logins: List<SavedLogin>,
+    ownerDeviceServiceIds: List<String>,
+    content: @Composable (List<String>, List<SavedLogin>) -> Unit,
+) {
+    var query by remember { mutableStateOf(TextFieldValue()) }
+    val field = remember { FocusRequester() }
+    val terms = remember(query.text) { searchTerms(query.text) }
+    fun matches(vararg fields: String?) = terms.all { term ->
+        fields.any { it?.contains(term, ignoreCase = true) == true }
+    }
+    val devices = ownerDeviceServiceIds.filter { matches(it) }
+    val accounts = logins.filter { matches(it.displayName, it.serviceId, it.identifier) }
+    val searchable = logins.size + ownerDeviceServiceIds.size >= 5 || query.text.isNotEmpty()
+    fun clearQuery() {
+        query = TextFieldValue()
+        field.requestFocus()
+    }
+    if (logins.isEmpty() && ownerDeviceServiceIds.isEmpty()) {
+        EmptyState(text = stringResource(R.string.connections_empty))
+    } else {
+        val directory = rememberScrollState()
+        val scroll = if (terms.isEmpty()) directory else key(terms) { rememberScrollState() }
+        val shortcuts = if (searchable) Modifier.searchShortcuts(query.text, focus = {
+            field.requestFocus()
+            query = query.copy(selection = TextRange(0, query.text.length), composition = null)
+        }, clear = ::clearQuery) else Modifier
+        BoxWithConstraints(shortcuts) {
+            val short = maxHeight < 180.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
+            Column(
+                modifier = if (short) Modifier.verticalScroll(scroll) else Modifier,
+                verticalArrangement = Arrangement.spacedBy(Spacing.sm),
+            ) {
+                if (searchable) OutlinedTextField(
+                    value = query, onValueChange = { query = it }, singleLine = true,
+                    modifier = Modifier.fillMaxWidth().focusRequester(field),
+                    label = { Text(stringResource(R.string.connections_search)) },
+                    trailingIcon = searchClearIcon(query.text, onClear = ::clearQuery),
+                )
+                Column(
+                    modifier = if (short) Modifier else Modifier.weight(1f, fill = false).verticalScroll(scroll),
+                    verticalArrangement = Arrangement.spacedBy(Spacing.sm),
+                ) {
+                    if (devices.isEmpty() && accounts.isEmpty()) {
+                        EmptyState(text = stringResource(R.string.connections_no_matches))
+                    } else PlatformTrademarkLegend()
+                    content(devices, accounts)
+                }
+            }
+        }
     }
 }
 
