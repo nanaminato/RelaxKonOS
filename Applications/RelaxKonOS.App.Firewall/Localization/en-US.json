@@ -48,7 +48,7 @@
     "firewall.rules.empty_title": "No rules yet",
     "firewall.rules.empty": "This host has no rule managed by RelaxKonOS. Add one, or keep the default policies and add nothing.",
     "firewall.rules.filter_empty_title": "No matching rule",
-    "firewall.rules.filter_empty": "The filter matches no rule on this host.",
+    "firewall.rules.filter_empty": "Change or clear the filter.",
     "firewall.rule.number": "Number",
     "firewall.rule.number_value": "Rule {0}",
     "firewall.rule.action": "Action",

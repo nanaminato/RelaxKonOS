@@ -1,4 +1,5 @@
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 
 namespace RelaxKonOS.App.Firewall.Views;
@@ -17,6 +18,25 @@ public partial class FirewallWorkspace : UserControl
         RelaxKonOS.WindowManager.CompactWorkspaceNavigation.Install(this, WorkspaceBody,
             LocExtension.CreateBinding(this, "common.view"));
         ShowPage(0);
+        ClearRuleFilter.Click += (_, _) => RuleFilterBox.Focus();
+        AddHandler(KeyDownEvent, OnFilterKeyDown, RoutingStrategies.Tunnel);
+    }
+
+    private void OnFilterKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Handled || !RuleFilterBox.IsEffectivelyVisible) return;
+        if (e.Key == Key.F && e.KeyModifiers is KeyModifiers.Control or KeyModifiers.Meta)
+        {
+            if (!RuleFilterBox.Focus(NavigationMethod.Directional)) return;
+            RuleFilterBox.SelectAll();
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None && RuleFilterBox.IsFocused &&
+                 DataContext is FirewallViewModel { HasFilter: true } vm)
+        {
+            vm.ClearFilterCommand.Execute(null);
+            e.Handled = true;
+        }
     }
 
     public FirewallWorkspace(FirewallViewModel viewModel) : this() => DataContext = viewModel;

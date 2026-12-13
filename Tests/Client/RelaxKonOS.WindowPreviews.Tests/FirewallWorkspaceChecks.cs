@@ -4,6 +4,7 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
@@ -80,6 +81,16 @@ internal static class FirewallWorkspaceChecks
 
             Check(view.FindControl<ScrollViewer>("Page0")!.IsVisible && !view.FindControl<Grid>("Page1")!.IsVisible,
                 language + ": the host facts open on the overview page.");
+            foreach (var name in new[] { "IncomingPolicyBox", "OutgoingPolicyBox" })
+            {
+                var box = view.FindControl<ComboBox>(name)!;
+                var label = box.GetVisualParent()!.GetVisualChildren().OfType<TextBlock>().Single();
+                Check(!string.IsNullOrWhiteSpace(label.Text) && AutomationProperties.GetName(box) == label.Text,
+                    $"{language}: {name} exposes its policy direction.");
+            }
+            var filter = view.FindControl<TextBox>("RuleFilterBox")!;
+            Check(!string.IsNullOrWhiteSpace(filter.PlaceholderText) && AutomationProperties.GetName(filter) == filter.PlaceholderText,
+                $"{language}: the filter exposes its searchable fields.");
             var activeLabel = language switch { "zh-CN" => "已启用", "ja-JP" => "有効", _ => "Active" };
             Check(vm.StatePillText == activeLabel && vm.StatePillOk,
                 language + ": an enabled host reads as active rather than as a generic status line.");
@@ -190,7 +201,35 @@ internal static class FirewallWorkspaceChecks
                 Check(filteredView.FindControl<Border>("EmptyFilterPanel")!.IsVisible
                     && filteredView.FindControl<Border>("EmptyRulesPanel")!.IsVisible == false,
                     "A filter with no match is distinguishable from a host without rules.");
+                var editRule = filteredView.FindControl<Button>("EditRuleButton")!;
+                Check(!editRule.IsEffectivelyVisible, "No selection prompt or edit actions appear for an empty result.");
                 Capture(filteredWindow, Path.Combine(output, "en-US-filter-empty.png"), 1120, 780);
+                var filter = filteredView.FindControl<TextBox>("RuleFilterBox")!;
+                var clear = filteredView.FindControl<Button>("ClearRuleFilter")!;
+                void Press(Key key, PhysicalKey code, RawInputModifiers modifiers = RawInputModifiers.None)
+                {
+                    filteredWindow.KeyPress(key, modifiers, code, null);
+                    filteredWindow.KeyRelease(key, modifiers, code, null);
+                    Dispatcher.UIThread.RunJobs();
+                    filteredWindow.UpdateLayout();
+                }
+                foreach (var modifier in new[] { RawInputModifiers.Control, RawInputModifiers.Meta })
+                {
+                    Check(clear.Focus(), "The single clear action is keyboard reachable.");
+                    Press(Key.F, PhysicalKey.F, modifier);
+                    Check(filter.IsFocused && filter.SelectedText == "no-such-rule",
+                        $"{modifier}+F selects the existing rule filter.");
+                }
+                Press(Key.Escape, PhysicalKey.Escape);
+                Check(filter.IsFocused && !clear.IsVisible && editRule.IsEffectivelyVisible && filtered.Rules.Count > 0 && !filtered.ShowFilterEmpty,
+                    "Escape restores the rule list and leaves focus in the filter.");
+                filter.Text = "   ";
+                Dispatcher.UIThread.RunJobs();
+                filteredWindow.UpdateLayout();
+                Check(clear.IsEffectivelyVisible && clear.Focus(), "Whitespace can be cleared from the toolbar.");
+                Press(Key.Enter, PhysicalKey.Enter);
+                Check(filter.IsFocused && filtered.RuleFilter == "" && !clear.IsVisible,
+                    "Activating Clear returns focus to the empty filter.");
             }
             finally { filteredWindow.Close(); }
         }

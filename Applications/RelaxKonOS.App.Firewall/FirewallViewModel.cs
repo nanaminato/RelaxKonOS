@@ -164,7 +164,7 @@ public sealed partial class FirewallViewModel : ObservableObject
     public bool HasRules => _allRules.Count > 0;
     public bool ShowRulesEmpty => HasFacts && IsAvailable && Rules.Count == 0 && _allRules.Count == 0;
     public bool ShowFilterEmpty => Rules.Count == 0 && _allRules.Count > 0;
-    public bool HasFilter => RuleFilter.Trim().Length > 0;
+    public bool HasFilter => RuleFilter.Length > 0;
 
     // ---- default policies -------------------------------------------------------------------
 

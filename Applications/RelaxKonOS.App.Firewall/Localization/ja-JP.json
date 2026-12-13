@@ -48,7 +48,7 @@
     "firewall.rules.empty_title": "ルールがありません",
     "firewall.rules.empty": "このホストには RelaxKonOS が管理するルールがまだありません。追加するか、既定ポリシーだけを残せます。",
     "firewall.rules.filter_empty_title": "一致するルールがありません",
-    "firewall.rules.filter_empty": "現在の絞り込み条件に一致するルールはありません。",
+    "firewall.rules.filter_empty": "絞り込み条件を変更するか、解除してください。",
     "firewall.rule.number": "番号",
     "firewall.rule.number_value": "ルール {0}",
     "firewall.rule.action": "アクション",

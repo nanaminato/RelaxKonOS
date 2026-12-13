@@ -192,12 +192,12 @@
                 <Grid ColumnDefinitions="Auto,Auto" ColumnSpacing="14" IsEnabled="{Binding CanEditDefaults}">
                   <StackPanel Spacing="4" MinWidth="240" MaxWidth="320">
                     <TextBlock Classes="field-label" Text="{loc:Loc firewall.default_incoming}" />
-                    <ComboBox x:Name="IncomingPolicyBox" ItemsSource="{Binding Policies}" SelectedItem="{Binding SelectedIncomingPolicy, Mode=TwoWay}"
+                    <ComboBox x:Name="IncomingPolicyBox" AutomationProperties.Name="{loc:Loc firewall.default_incoming}" ItemsSource="{Binding Policies}" SelectedItem="{Binding SelectedIncomingPolicy, Mode=TwoWay}"
                               DisplayMemberBinding="{Binding Label}" HorizontalAlignment="Stretch" />
                   </StackPanel>
                   <StackPanel Grid.Column="1" Spacing="4" MinWidth="240" MaxWidth="320">
                     <TextBlock Classes="field-label" Text="{loc:Loc firewall.default_outgoing}" />
-                    <ComboBox x:Name="OutgoingPolicyBox" ItemsSource="{Binding Policies}" SelectedItem="{Binding SelectedOutgoingPolicy, Mode=TwoWay}"
+                    <ComboBox x:Name="OutgoingPolicyBox" AutomationProperties.Name="{loc:Loc firewall.default_outgoing}" ItemsSource="{Binding Policies}" SelectedItem="{Binding SelectedOutgoingPolicy, Mode=TwoWay}"
                               DisplayMemberBinding="{Binding Label}" HorizontalAlignment="Stretch" />
                   </StackPanel>
                 </Grid>
@@ -228,10 +228,10 @@
           </Grid>
 
           <Grid Grid.Row="1" ColumnDefinitions="*,Auto" ColumnSpacing="10">
-            <TextBox x:Name="RuleFilterBox" Text="{Binding RuleFilter, Mode=TwoWay}" PlaceholderText="{loc:Loc firewall.rules.filter_hint}" />
+            <TextBox x:Name="RuleFilterBox" AutomationProperties.Name="{loc:Loc firewall.rules.filter_hint}" Text="{Binding RuleFilter, Mode=TwoWay}" PlaceholderText="{loc:Loc firewall.rules.filter_hint}" />
             <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
               <TextBlock Text="{Binding RuleCountText}" FontSize="12" VerticalAlignment="Center" Foreground="{DynamicResource TextTertiaryBrush}" />
-              <Button Classes="card-action" Content="{loc:Loc firewall.rules.clear_filter}" Command="{Binding ClearFilterCommand}" IsVisible="{Binding HasFilter}" />
+              <Button x:Name="ClearRuleFilter" Classes="card-action" Content="{loc:Loc firewall.rules.clear_filter}" Command="{Binding ClearFilterCommand}" IsVisible="{Binding HasFilter}" />
             </StackPanel>
           </Grid>
 
@@ -269,12 +269,11 @@
               <StackPanel Spacing="8" MaxWidth="360">
                 <TextBlock Classes="section-title" Text="{loc:Loc firewall.rules.filter_empty_title}" />
                 <TextBlock Classes="section-hint" Text="{loc:Loc firewall.rules.filter_empty}" />
-                <Button Classes="card-action" HorizontalAlignment="Left" Content="{loc:Loc firewall.rules.clear_filter}" Command="{Binding ClearFilterCommand}" />
               </StackPanel>
             </Border>
           </Grid>
 
-          <Border Grid.Row="3" Classes="app-panel" Padding="14,10">
+          <Border Grid.Row="3" Classes="app-panel" Padding="14,10" IsVisible="{Binding !!Rules.Count}">
             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
               <StackPanel Spacing="2" VerticalAlignment="Center">
                 <TextBlock Text="{Binding SelectedRuleNumberText}" FontSize="12" FontWeight="SemiBold" IsVisible="{Binding HasSelection}" />
