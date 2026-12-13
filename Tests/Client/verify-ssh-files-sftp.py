@@ -14,10 +14,21 @@ import secrets
 import socket
 import stat
 import subprocess
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from threading import Event
 
 import paramiko
+
+
+SIZES = (0, 1, 262143, 262144, 262145, 524288, 1048576)
+
+
+def sample(size, changed):
+    prefix = ("新" if changed else "旧").encode() if size >= 3 else (b"B" if changed else b"A")[:size]
+    line = b"x" * 126 + b"\r\n"
+    lines, tail = divmod(size - len(prefix), len(line))
+    return prefix + lines * line + b"x" * tail
 
 
 class UploadHandle(paramiko.SFTPHandle):
@@ -33,10 +44,11 @@ class UploadHandle(paramiko.SFTPHandle):
 
 
 class Directory(paramiko.SFTPServerInterface):
-    def __init__(self, server, files, directories):
+    def __init__(self, server, files, directories, opens):
         super().__init__(server)
         self.files = files
         self.directories = directories
+        self.opens = opens
 
     def canonicalize(self, path):
         return "/" + super().canonicalize(path).lstrip("/")
@@ -72,7 +84,13 @@ class Directory(paramiko.SFTPServerInterface):
 
     def open(self, path, flags, attr):
         path = self.canonicalize(path)
-        if path in {"/safe.txt", "/raced.txt"} and flags & os.O_CREAT:
+        self.opens[path, flags] += 1
+        if path == "/gone.txt" and flags & os.O_WRONLY:
+            self.files.pop(path, None)
+            if flags & os.O_CREAT:
+                self.files["/unsafe-request"] = b"recreate"
+            return paramiko.SFTP_NO_SUCH_FILE
+        if (path in {"/safe.txt", "/raced.txt"} or path.startswith("/copy-")) and flags & os.O_CREAT:
             if path == "/raced.txt":
                 self.files.setdefault(path, b"native winner")
             if not flags & os.O_EXCL:
@@ -80,8 +98,9 @@ class Directory(paramiko.SFTPServerInterface):
             if path in self.files or not flags & os.O_EXCL:
                 return paramiko.SFTP_FAILURE
             return UploadHandle(flags, self.files, path)
-        if path == "/fixture.txt" and flags == os.O_WRONLY | os.O_CREAT | os.O_TRUNC:
-            self.files["/overwrite-count"] = self.files.get("/overwrite-count", b"") + b"1"
+        if path.startswith("/size-") and path in self.files and flags == os.O_WRONLY | os.O_TRUNC:
+            return UploadHandle(flags, self.files, path)
+        if path == "/fixture.txt" and flags == os.O_WRONLY | os.O_TRUNC:
             return UploadHandle(flags, self.files, path)
         if (path in {"/upload.txt", "/tree/root.txt", "/tree/nested/child.txt", "/tree/fixture.txt"}
                 and flags & os.O_CREAT and flags & os.O_EXCL
@@ -142,7 +161,11 @@ class Server(paramiko.ServerInterface):
 def run(runner, package):
     command = ["dotnet", runner] if runner.lower().endswith(".dll") else [os.path.abspath(runner)]
     files = {"/fixture.txt": b"RelaxKonOS SFTP fixture\n"}
+    if os.path.basename(package) == "relaxkonos.codeeditor.roapp":
+        files.update({f"/size-{n}.txt": sample(n, False) for n in SIZES})
+        files["/gone.txt"] = b"base"
     directories = {"/"}
+    opens = Counter()
     key = paramiko.RSAKey.generate(2048)
     password = secrets.token_urlsafe(24)
     fingerprint = base64.b64encode(hashlib.sha256(key.asbytes()).digest()).decode().rstrip("=")
@@ -155,7 +178,7 @@ def run(runner, package):
         def serve_connection(connection):
             with connection, paramiko.Transport(connection) as transport:
                 transport.add_server_key(key)
-                transport.set_subsystem_handler("sftp", paramiko.SFTPServer, Directory, files, directories)
+                transport.set_subsystem_handler("sftp", paramiko.SFTPServer, Directory, files, directories, opens)
                 transport.start_server(server=Server(password))
                 while transport.is_active() and not stopped.wait(0.1):
                     pass
@@ -174,13 +197,24 @@ def run(runner, package):
                                RK_TEST_SFTP_PASSWORD=password, RK_TEST_SFTP_FINGERPRINT="SHA256:" + fingerprint,
                                RK_TEST_SFTP_ROOT="/", RK_TEST_SFTP_EXCLUSIVE_COPY="1")
             result = subprocess.run([*command, "--official-roapp-only", package],
-                                    env=environment, timeout=90).returncode
+                                    env=environment, timeout=180).returncode
             if not result and os.path.basename(package) == "relaxkonos.codeeditor.roapp":
-                if files["/fixture.txt"] != b"RelaxKonOS SFTP edit\n" or files.get("/overwrite-count") != b"1":
+                overwrite = os.O_WRONLY | os.O_TRUNC
+                if files["/fixture.txt"] != b"RelaxKonOS SFTP edit\n" or opens["/fixture.txt", overwrite] != 1:
                     raise RuntimeError("Code Editor did not persist the expected bytes on the SFTP server")
                 if (files.get("/raced.txt") != b"native winner" or files.get("/safe.txt") != b"safe copy"
                         or "/unsafe-request" in files):
                     raise RuntimeError("Save As did not protect the competing target with exclusive creation")
+                if "/gone.txt" in files or opens["/gone.txt", overwrite] != 1:
+                    raise RuntimeError("Missing-target test did not reach the write boundary")
+                for n in SIZES:
+                    expected = sample(n, True)
+                    if (opens[f"/size-{n}.txt", overwrite] != 1 or opens[f"/size-{n}.txt", os.O_RDONLY] != 3
+                            or opens[f"/copy-{n}.txt", os.O_RDONLY] != 1):
+                        raise RuntimeError(f"Unexpected SFTP request count for {n} bytes")
+                    if files.get(f"/size-{n}.txt") != expected or files.get(f"/copy-{n}.txt") != expected:
+                        raise RuntimeError(f"Incorrect SFTP overwrite or copy for {n} bytes")
+                print("PASS: SFTP overwrite without create, concurrent edit, deletion and seven byte-preserving copies.")
             return result
         finally:
             stopped.set()

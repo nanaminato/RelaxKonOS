@@ -92,11 +92,17 @@ public sealed class SshExplorerClient(SshDesktopSession session) : IExplorerClie
     public Task<FileEntryDto> WriteFileAsync(string path, byte[] content, CancellationToken ct = default) =>
         ExecuteAsync((client, check) =>
         {
-            using var stream = new MemoryStream(content, writable: false);
-            using var upload = new TransferInput(stream, check);
-            client.UploadFile(upload, path, canOverride: true);
+            // Never recreate a destination deleted after the editor's last read.
+            using (var target = client.Open(path, FileMode.Truncate, FileAccess.Write))
+            {
+                using var stream = new MemoryStream(content, writable: false);
+                using var upload = new TransferInput(stream, check);
+                upload.CopyTo(target);
+            }
             check();
-            return ToFileEntry(client.Get(path));
+            var entry = client.Get(path);
+            if (entry.Length != content.LongLength) throw new IOException("SFTP overwrite was not confirmed.");
+            return ToFileEntry(entry);
         }, ct);
 
     // The provider can request exclusive creation, but cannot compare a previous content digest.

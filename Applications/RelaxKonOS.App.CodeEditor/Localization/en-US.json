@@ -43,7 +43,7 @@
         "code_editor.discard_changes": "Discard changes",
         "code_editor.save_remote_file": "Save remote file",
         "code_editor.sftp.overwrite_title": "Overwrite the SSH file?",
-        "code_editor.sftp.overwrite_message": "SFTP cannot check whether {0} has changed since you opened it. Overwriting may erase someone else’s changes. Cancel and use Save As with a new name to keep both versions.",
+        "code_editor.sftp.overwrite_message": "The editor will check {0} again, but SFTP cannot prevent another change during the overwrite. Cancel and use Save As with a new name to keep both versions.",
         "code_editor.sftp.overwrite": "Overwrite",
         "code_editor.remote_path_prompt": "Enter a full remote path:",
         "code_editor.source_file_filter": "Source files",

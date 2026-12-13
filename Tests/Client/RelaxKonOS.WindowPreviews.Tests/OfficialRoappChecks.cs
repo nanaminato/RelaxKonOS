@@ -707,8 +707,27 @@ internal static class OfficialRoappChecks
                 Check(!await Save() && Equals(editorText.GetValue(model), "newer draft"), "Stale SSH confirmation was accepted.");
                 editorText.SetValue(model, "RelaxKonOS SFTP edit\n");
                 confirm.SetValue(model, new Func<string, Task<bool>>(target => Task.FromResult(target == SftpFixturePath("fixture.txt"))));
-                Check(await Save(), "The installed Code Editor saves the SSH file through the host SDK.");
-                if (Environment.GetEnvironmentVariable("RK_TEST_SFTP_EXCLUSIVE_COPY") == "1")
+                var fixtureChecks = Environment.GetEnvironmentVariable("RK_TEST_SFTP_EXCLUSIVE_COPY") == "1";
+                if (fixtureChecks)
+                {
+                    Check(applications.OpenFile(id, SftpFixturePath("fixture.txt")), "Second SSH editor declined the file.");
+                    for (var attempt = 0; attempt < 100 && windows.Windows.Count < 2; attempt++) await Task.Delay(20);
+                    var other = windows.Windows.Single(w => w != editor);
+                    var second = ((Control)other.View.Content!).DataContext!;
+                    for (var attempt = 0; attempt < 100 && active.GetValue(second) is null; attempt++) await Task.Delay(20);
+                    Check(Equals(editorText.GetValue(second), "RelaxKonOS SFTP fixture\n"), "Second window needs the same baseline.");
+                    editorText.SetValue(second, "older draft");
+                    confirm.SetValue(second, new Func<string, Task<bool>>(_ => Task.FromResult(true)));
+                    Check(await Save(), "SSH first writer failed.");
+                    var stale = active.GetValue(second)!;
+                    var submitted = (Task<bool>)second.GetType().GetMethod("SaveDocumentAsync")!.Invoke(second, [stale])!;
+                    Check(!await submitted && Equals(editorText.GetValue(second), "older draft")
+                        && Equals(stale.GetType().GetProperty("HasExternalChanges")!.GetValue(stale), true),
+                        "A stale SSH window must retain its draft and mark the conflict.");
+                    windows.ForceClose(other);
+                }
+                else Check(await Save(), "The installed Code Editor saves the SSH file through the host SDK.");
+                if (fixtureChecks)
                 {
                     editorText.SetValue(model, "safe copy");
                     var saveAs = model.GetType().GetProperty("SaveAsCommand")!.GetValue(model)!;
@@ -726,6 +745,7 @@ internal static class OfficialRoappChecks
                     Check(Equals(model.GetType().GetProperty("CurrentPath")!.GetValue(model), SftpFixturePath("safe.txt"))
                         && Equals(document.GetType().GetProperty("IsDirty")!.GetValue(document), false),
                         "Exclusive SSH Save As did not commit the copy.");
+                    await InstalledSftpEditorChecks.RunAsync(model, SftpFixturePath, Copy);
                 }
                 windows.ForceClose(editor);
                 Console.WriteLine("The installed Code Editor opened and saved an actual SFTP document.");

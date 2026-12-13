@@ -627,9 +627,16 @@ public sealed partial class CodeEditorViewModel : ObservableObject, IDisposable
             }
             else
             {
-                if (_exclusiveCreator is not null && (ConfirmSftpOverwriteAsync is null
-                    || !await ConfirmSftpOverwriteAsync(path) || !Current() || document.Revision != revision))
-                    return false;
+                if (_exclusiveCreator is not null)
+                {
+                    if (ConfirmSftpOverwriteAsync is null || !await ConfirmSftpOverwriteAsync(path)
+                        || !Current() || document.Revision != revision) return false;
+                    // This detects prior edits only. SFTP v3 cannot make the check and overwrite atomic.
+                    var remote = await _files.ReadFileAsync(path, _lifetime.Token);
+                    if (!Current() || document.Revision != revision) return false;
+                    if (remote is null || GitTextFileWrite.Version(remote) != document.Version)
+                        throw new EditorWriteConflictException("The remote file changed or disappeared.");
+                }
                 try { await _files.WriteFileAsync(path, content, _lifetime.Token); }
                 catch (Exception error) when (Current() && EditorWriteVerification.IsUnconfirmed(error))
                 {

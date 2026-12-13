@@ -43,7 +43,7 @@
         "code_editor.discard_changes": "放弃更改",
         "code_editor.save_remote_file": "保存远程文件",
         "code_editor.sftp.overwrite_title": "覆盖 SSH 文件？",
-        "code_editor.sftp.overwrite_message": "SFTP 无法检查 {0} 自打开后是否已被修改。覆盖可能丢失其他人的更改。要保留两个版本，请取消并选择“另存为”，使用新文件名。",
+        "code_editor.sftp.overwrite_message": "保存前会再次检查 {0}，但 SFTP 无法防止覆盖期间发生的并发修改。要保留两个版本，请取消并选择“另存为”，使用新文件名。",
         "code_editor.sftp.overwrite": "覆盖",
         "code_editor.remote_path_prompt": "输入完整的远程路径：",
         "code_editor.source_file_filter": "源代码文件",
