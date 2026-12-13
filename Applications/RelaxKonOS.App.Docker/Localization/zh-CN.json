@@ -101,6 +101,8 @@
     "docker.stack.preview_succeeded": "已解析编排项目 {0}：{1} 个服务、{2} 个卷、{3} 个网络，尚未执行。",
     "docker.stack.preview_unavailable": "无法解析该 Compose 定义。",
     "docker.stack.validation_failed": "未能验证 Compose 文件。请检查连接后重试。",
+    "docker.stack.tracking_lost": "已受理，进度暂不可用。请在“近期操作”查看结果。",
+    "docker.stack.diagnostics_unavailable": "暂时无法读取操作日志。",
     "docker.stack.receipt_unknown": "未能确认部署是否已提交。重试前请先查看项目的“近期操作”。",
     "docker.stack.refused": "服务器拒绝了请求。请检查项目设置。",
     "docker.stack.preview_version": "定义版本",

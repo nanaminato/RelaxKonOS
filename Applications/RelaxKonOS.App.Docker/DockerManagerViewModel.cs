@@ -498,7 +498,6 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
         catch (Exception exception) { await FailStackOperationAsync(exception); }
         finally
         {
-            CompleteOperation(StatusText);
             IsOperationRunning = false;
             IsLoading = false;
             await RefreshAsync();
@@ -630,7 +629,6 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
         catch (Exception exception) { await FailStackOperationAsync(exception); }
         finally
         {
-            CompleteOperation(StatusText);
             IsOperationRunning = false;
             IsLoading = false;
             await RefreshAsync();
@@ -832,7 +830,18 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
         while (current.State is DockerStackOperationState.Queued or DockerStackOperationState.Running)
         {
             await Task.Delay(TimeSpan.FromSeconds(1));
-            current = await resources.GetStackOperationAsync(current.OperationId) ?? current;
+            DockerStackOperationDto? update;
+            try { update = await resources.GetStackOperationAsync(current.OperationId); }
+            catch (Exception) { update = null; }
+            if (update is null || update.OperationId != current.OperationId)
+            {
+                // The receipt remains valid even if the operation can no longer be read.
+                OperationStatus = StatusText = text.Ref("docker.stack.tracking_lost");
+                AppendOperationLog([StatusText.Resolve(), current.OperationId.ToString("D")]);
+                return;
+            }
+            current = update;
+            if (current.State is not (DockerStackOperationState.Queued or DockerStackOperationState.Running)) break;
             StatusText = text.Ref("docker.stack.operation_running", action, current.ProjectName, current.Stage.ToString());
             OperationStatus = StatusText;
             if (lastStage != current.Stage.ToString())
@@ -855,13 +864,14 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
             if (diagnostics is not null)
                 OperationLog = string.Join(Environment.NewLine, new[] { operationPrefix }.Concat(diagnostics.Lines));
         }
-        catch (Exception exception) { AppendOperationLog([exception.Message]); }
+        catch (Exception) { AppendOperationLog([text.Get("docker.stack.diagnostics_unavailable")]); }
 
         // The observed services are the outcome. A partial failure is exactly the case where the
         // operator has to choose between retrying, stopping, or removing the project.
         AppendOperationLog(ServiceOutcomeLines(current));
         StatusText = text.Ref(OutcomeKey(current.State), action, current.ProjectName);
         if (current.State is DockerStackOperationState.Failed) await ShowUnavailableForProblemAsync(current.ProblemCode ?? string.Empty);
+        CompleteOperation(StatusText);
     }
 
     private async Task FailStackOperationAsync(Exception exception)
@@ -871,6 +881,7 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
         AppendOperationLog([reason]);
         if (exception is DockerStackRequestException refusal) await ShowUnavailableForProblemAsync(refusal.ProblemCode);
         else await ShowUnavailableForExceptionAsync();
+        CompleteOperation(StatusText);
     }
 
     private static string OutcomeKey(DockerStackOperationState state) => state switch

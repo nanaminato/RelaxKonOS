@@ -43,6 +43,7 @@ internal static class DockerSubmissionChecks
             DockerStackOperationState.Succeeded, default, null, null, "test", DateTimeOffset.UtcNow,
             null, DateTimeOffset.UtcNow, false, []));
         Check(submitting.GetAwaiter().GetResult(), "A receipt permits closing the editor.");
+        CheckLostTracking(language);
         var actions = new DockerManagerViewModel(client, vm.Labels)
         {
             IsDockerAvailable = true,
@@ -137,6 +138,42 @@ internal static class DockerSubmissionChecks
         Console.WriteLine("Docker submission, deletion target, selection and refresh checks passed.");
     }
 
+    private static void CheckLostTracking(ISystemLanguage language)
+    {
+        foreach (var mode in new[] { "missing", "offline", "unrelated", "completed" })
+        {
+            var client = DispatchProxy.Create<IRemoteDockerClient, DockerSubmissionStub>();
+            var stub = (DockerSubmissionStub)(object)client;
+            var vm = new DockerManagerViewModel(client, DockerLocalization.ForLanguage(language))
+                { IsDockerAvailable = true, StackName = "draft", ComposeYaml = "services: {}" };
+            var receipt = new DockerStackOperationDto(Guid.NewGuid(), "draft", DockerStackOperationKind.Deploy,
+                DockerStackOperationState.Queued, default, null, null, "test", DateTimeOffset.UtcNow, null, null, false, []);
+            stub.Pending.SetResult(receipt);
+            stub.Progress = mode switch
+            {
+                "offline" => Task.FromException<DockerStackOperationDto?>(new IOException("private provider error")),
+                "unrelated" => Task.FromResult<DockerStackOperationDto?>(receipt with { OperationId = Guid.NewGuid(), State = DockerStackOperationState.Succeeded }),
+                "completed" => Task.FromResult<DockerStackOperationDto?>(receipt with { State = DockerStackOperationState.Succeeded }),
+                _ => Task.FromResult<DockerStackOperationDto?>(null)
+            };
+            Check(vm.TryDeployStackAsync().GetAwaiter().GetResult(), "A queued receipt closes the editor.");
+            Check(SpinWait.SpinUntil(() => !vm.IsOperationRunning && !vm.IsLoading, 5000) &&
+                stub.ProgressReads == 1 && stub.Submissions == 1, $"{mode}: polling stops without resubmission.");
+            Check(vm.OperationLog.Contains(receipt.OperationId.ToString("D")) &&
+                !vm.OperationLog.Contains("private provider error"), $"{mode}: keep the receipt without provider details.");
+            var unknown = vm.Labels.Get("docker.stack.tracking_lost");
+            if (mode == "completed")
+                Check(stub.DiagnosticReads == 1 &&
+                    vm.OperationStatus.Resolve() == vm.Labels.Format("docker.stack.succeeded", vm.Labels.Get("docker.stack.deploy"), "draft") &&
+                    vm.OperationLog.Contains(vm.Labels.Get("docker.stack.diagnostics_unavailable")),
+                    "A diagnostics failure preserves the reported outcome.");
+            else
+                Check(stub.DiagnosticReads == 0 && vm.OperationStatus.Resolve() == unknown && vm.OperationLog.Contains(unknown) &&
+                    !vm.OperationLog.Contains(vm.Labels.Format("docker.operation.finished", unknown)),
+                    $"{mode}: an accepted request with no usable progress has no terminal outcome.");
+        }
+    }
+
     private static void Check(bool condition, string message)
     {
         if (!condition) throw new InvalidOperationException(message);
@@ -148,6 +185,9 @@ public class DockerSubmissionStub : DispatchProxy
     public TaskCompletionSource<DockerStackOperationDto> Pending = new();
     public DockerStackDeployRequest? Request;
     public TaskCompletionSource<DockerStackPreviewDto>? PendingPreview;
+    public Task<DockerStackOperationDto?>? Progress;
+    public int ProgressReads;
+    public int DiagnosticReads;
     public int Submissions;
     public int ActionRequests;
     public TaskCompletionSource<DockerProxyStatusDto> Proxy = new();
@@ -222,6 +262,16 @@ public class DockerSubmissionStub : DispatchProxy
         {
             Renames.Add(((string)args![0]!, ((DockerContainerUpdateRequest)args[1]!).Name));
             return RenameResult.Task;
+        }
+        if (method.Name == "GetStackOperationAsync" && Progress is not null)
+        {
+            ProgressReads++;
+            return Progress;
+        }
+        if (method.Name == "GetStackOperationDiagnosticsAsync" && Progress is not null)
+        {
+            DiagnosticReads++;
+            return Task.FromException<DockerStackOperationDiagnosticsDto?>(new IOException("private provider error"));
         }
         if (method.Name == "PreviewStackAsync")
         {
