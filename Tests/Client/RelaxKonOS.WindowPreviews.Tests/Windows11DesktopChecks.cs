@@ -336,6 +336,26 @@ internal static class Windows11DesktopChecks
         Move(Key.End, PhysicalKey.End);
         Check(tiles[^1].IsFocused && view.FindControl<ScrollViewer>("AppResults")!.Offset.Y > 0,
             "End scrolls the last result into view.");
+        Move(Key.Up, PhysicalKey.ArrowUp);
+        Check(tiles[22].IsFocused, "End uses the last tile's actual column.");
+        Move(Key.Right, PhysicalKey.ArrowRight);
+        Check(tiles[23].IsFocused, "The final full row has a third column.");
+        foreach (var (down, downCode, up, upCode) in new[]
+        {
+            (Key.Down, PhysicalKey.ArrowDown, Key.Up, PhysicalKey.ArrowUp),
+            (Key.PageDown, PhysicalKey.PageDown, Key.PageUp, PhysicalKey.PageUp)
+        })
+        {
+            Move(down, downCode);
+            Check(tiles[^1].IsFocused, $"{down} reaches the closest tile in the short row.");
+            Move(up, upCode);
+            Check(Array.FindIndex(tiles, tile => tile.IsFocused) % 3 == 2, $"{up} restores the third column.");
+            tiles[23].Focus();
+        }
+        Move(Key.Down, PhysicalKey.ArrowDown);
+        Move(Key.End, PhysicalKey.End);
+        Move(Key.Up, PhysicalKey.ArrowUp);
+        Check(tiles[22].IsFocused, "Explicit End resets the preferred column even on the last tile.");
         Move(Key.Home, PhysicalKey.Home);
         Move(Key.Up, PhysicalKey.ArrowUp);
         Check(search.IsFocused && vm.SearchQuery == "tool", "Up from the first row preserves the query and restores search focus.");

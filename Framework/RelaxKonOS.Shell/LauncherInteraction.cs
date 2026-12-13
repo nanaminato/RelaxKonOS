@@ -252,6 +252,11 @@ public static class LauncherInteraction
     public static void Attach(TextBox search, Control items, ScrollViewer scroller, string tileClass)
     {
         KeepFocusVisible(items, scroller);
+        // A short final row can force focus sideways. Keep the requested column
+        // only for consecutive vertical moves within the same layout.
+        double? preferredX = null;
+        items.LostFocus += (_, _) => preferredX = null;
+        items.SizeChanged += (_, _) => preferredX = null;
         items.AddHandler(InputElement.KeyDownEvent, NavigateTiles, RoutingStrategies.Tunnel);
         bool ResumeSearch(object? source)
         {
@@ -327,6 +332,7 @@ public static class LauncherInteraction
             if (buttons.FirstOrDefault(button => button.IsFocused) is not { } current) return;
             if (e.Key is Key.Home or Key.End)
             {
+                preferredX = null;
                 e.Handled = FocusResult(e.Key == Key.Home ? buttons[0] : buttons[^1]);
                 return;
             }
@@ -336,15 +342,20 @@ public static class LauncherInteraction
             var page = e.Key is Key.PageUp or Key.PageDown;
             var vertical = page || e.Key is Key.Up or Key.Down;
             var direction = e.Key is Key.Up or Key.Left or Key.PageUp ? -1 : 1;
+            if (!vertical) preferredX = null;
+            var columnX = preferredX ?? origin.X;
             var targetY = page ? direction * scroller.Viewport.Height : 0;
             var next = buttons.Select(button => (Button: button, Point: button.TranslatePoint(default, items)))
                 .Where(item => item.Point.HasValue)
                 .Select(item => (item.Button, Delta: item.Point!.Value - origin))
                 .Where(item => vertical ? item.Delta.Y * direction > 1
                     : Math.Abs(item.Delta.Y) < 1 && item.Delta.X * direction > 1)
-                .OrderBy(item => Math.Abs(item.Delta.Y - targetY)).ThenBy(item => Math.Abs(item.Delta.X))
+                .OrderBy(item => Math.Abs(item.Delta.Y - targetY)).ThenBy(item => Math.Abs(origin.X + item.Delta.X - columnX))
                 .FirstOrDefault().Button;
-            if (next is not null) FocusResult(next);
+            if (next is not null)
+            {
+                if (FocusResult(next) && vertical) preferredX = columnX;
+            }
             else if (e.Key == Key.Up) search.Focus(NavigationMethod.Directional);
             e.Handled = true;
         }

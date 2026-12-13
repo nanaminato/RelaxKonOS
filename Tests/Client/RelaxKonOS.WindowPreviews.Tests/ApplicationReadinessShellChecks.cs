@@ -603,10 +603,27 @@ internal static class ApplicationReadinessShellChecks
                     Move(Key.Up, PhysicalKey.ArrowUp);
                     Check(search.IsFocused, $"{kind} returns to the search field above the first row.");
                 }
+                var savedPins = settings.PinnedAppIds;
+                if (kind is "macos" or "ubuntu")
+                {
+                    settings.PinnedAppIds = [.. vm.StartApps.Take(3).Select(app => app.Id.Value)];
+                    Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                    SwitchList("ShowLauncherPins");
+                    var pins = shell.View.GetVisualDescendants().OfType<Button>()
+                        .Where(b => b.IsEffectivelyVisible && b.Classes.Contains("launcher-app")).ToArray();
+                    Move(Key.Down, PhysicalKey.ArrowDown);
+                    Move(Key.Right, PhysicalKey.ArrowRight);
+                    Check(pins.Length == 3 && pins[1].IsFocused, kind + " enters the second pinned column.");
+                    Move(Key.Down, PhysicalKey.ArrowDown);
+                    Check(pins[2].IsFocused, kind + " reaches the single pin in the final row.");
+                    Move(Key.Up, PhysicalKey.ArrowUp);
+                    Check(pins[1].IsFocused, kind + " restores the second column above the single pin.");
+                    SwitchList("ShowAllLauncherApps");
+                    settings.PinnedAppIds = savedPins;
+                }
                 host.Width = 560;
                 host.Height = 400;
                 Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
-                var savedPins = settings.PinnedAppIds;
                 foreach (var pinned in new[] { false, true })
                 {
                     if (pinned) SwitchList("ShowLauncherPins");
