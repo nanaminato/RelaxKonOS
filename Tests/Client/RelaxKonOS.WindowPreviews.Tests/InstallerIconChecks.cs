@@ -98,6 +98,31 @@ internal static class InstallerIconChecks
                     Check(vm.NoOfficialMatches && vm.SelectedOfficialApp == null && !list.IsVisible &&
                         !vm.DownloadOfficialCommand.CanExecute(null) && !vm.UninstallOfficialCommand.CanExecute(null),
                         "No matches clears the hidden target and disables its commands.");
+                    var clear = view.FindControl<Button>("ClearOfficialSearch")!;
+                    Check(clear.IsEffectivelyVisible, "No matches still offers a clear action.");
+                    clear.Focus();
+                    clear.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                    Layout();
+                    Check(search.IsFocused && !clear.IsVisible && list.ItemCount == 2, "Clear restores typing and the full catalog.");
+                    void Press(Key key, PhysicalKey physical, RawInputModifiers modifiers = RawInputModifiers.None)
+                    {
+                        host.KeyPress(key, modifiers, physical, null);
+                        host.KeyRelease(key, modifiers, physical, null);
+                        Layout();
+                    }
+                    search.Text = "STUDIO　editor";
+                    Layout();
+                    Press(Key.Down, PhysicalKey.ArrowDown);
+                    Check(list.IsKeyboardFocusWithin && list.SelectedItem == second, "Terms span name and ID.");
+                    Press(Key.Up, PhysicalKey.ArrowUp);
+                    Check(search.IsFocused && search.SelectedText == "STUDIO　editor", "Up selects the query from the first result.");
+                    Press(Key.Down, PhysicalKey.ArrowDown);
+                    Press(Key.F, PhysicalKey.F, RawInputModifiers.Control);
+                    Check(search.IsFocused && search.SelectedText == "STUDIO　editor", "Find resumes the visible catalog.");
+                    Press(Key.Down, PhysicalKey.ArrowDown);
+                    Press(Key.Escape, PhysicalKey.Escape);
+                    Check(search.IsFocused && !clear.IsVisible && list.SelectedItem == second,
+                        "Escape in results clears the query and retains selection.");
                     search.Text = "editor";
                     var refreshed = Row("test.studio", "Design Editor 2");
                     vm.OfficialApps = [first, refreshed];
@@ -119,7 +144,7 @@ internal static class InstallerIconChecks
                     }
                     vm.OfflineApps = [new(new OfflineAppRelease("test.alpha", null, first.Release, null, null)),
                         new(new OfflineAppRelease("test.studio", null, refreshed.Release, null, null))];
-                    vm.OfflineSearch = "AlPhA";
+                    vm.OfflineSearch = "AlPhA  test";
                     Check(vm.SelectedOfflineApp?.Id == "test.alpha" && vm.SelectedOfficialApp == refreshed &&
                         vm.VisibleOfflineApps.Count == 1, "Offline filtering leaves the online catalog untouched.");
                     vm.OfflineSearch = "missing";

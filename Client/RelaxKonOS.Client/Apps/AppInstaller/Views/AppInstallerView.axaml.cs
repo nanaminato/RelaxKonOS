@@ -1,5 +1,7 @@
 using System.ComponentModel;
 using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Threading;
 using RelaxKonOS.Client.Apps.AppInstaller.ViewModels;
 
@@ -12,6 +14,8 @@ public partial class AppInstallerView : UserControl
     public AppInstallerView()
     {
         InitializeComponent();
+        AttachSearch(OfficialSearch, OfficialList, ClearOfficialSearch);
+        AttachSearch(OfflineSearch, OfflineList, ClearOfflineSearch);
         SizeChanged += (_, e) =>
         {
             OpenPackage.IsVisible = e.NewSize.Width < 600;
@@ -26,27 +30,44 @@ public partial class AppInstallerView : UserControl
         };
     }
 
-    private void Search_KeyDown(object? sender, Avalonia.Input.KeyEventArgs e)
+    private void AttachSearch(TextBox box, ListBox list, Button clear)
     {
-        if (sender is not TextBox box) return;
-        if (e.Key == Avalonia.Input.Key.Escape && !string.IsNullOrEmpty(box.Text))
+        void Clear()
         {
-            box.Text = "";
-            e.Handled = true;
+            box.Focus(NavigationMethod.Directional);
+            box.Clear();
         }
-        else if (e.Key == Avalonia.Input.Key.Down)
+
+        clear.Click += (_, _) => Clear();
+        AddHandler(KeyDownEvent, (_, e) =>
         {
-            var list = box == OfficialSearch ? OfficialList : OfflineList;
-            if (!list.IsVisible || list.SelectedIndex < 0) return;
-            list.ScrollIntoView(list.SelectedIndex);
-            if (list.ContainerFromIndex(list.SelectedIndex)?.Focus() != true)
-                Dispatcher.UIThread.Post(() =>
-                {
-                    if (box.IsFocused && list.SelectedIndex >= 0)
-                        list.ContainerFromIndex(list.SelectedIndex)?.Focus();
-                }, DispatcherPriority.Loaded);
-            e.Handled = true;
-        }
+            if (e.Handled || !box.IsEffectivelyVisible || !box.IsEffectivelyEnabled) return;
+            if ((e.Key == Key.F && e.KeyModifiers is KeyModifiers.Control or KeyModifiers.Meta) ||
+                (e.Key == Key.Up && e.KeyModifiers == KeyModifiers.None && list.IsKeyboardFocusWithin && list.SelectedIndex == 0))
+            {
+                if (!box.Focus(NavigationMethod.Directional)) return;
+                box.SelectAll();
+                e.Handled = true;
+            }
+            else if (e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None &&
+                     (box.IsFocused || list.IsKeyboardFocusWithin || clear.IsFocused) && !string.IsNullOrEmpty(box.Text))
+            {
+                Clear();
+                e.Handled = true;
+            }
+            else if (e.Key == Key.Down && e.KeyModifiers == KeyModifiers.None && box.IsFocused &&
+                     list.IsEffectivelyVisible && list.SelectedIndex >= 0)
+            {
+                list.ScrollIntoView(list.SelectedIndex);
+                if (list.ContainerFromIndex(list.SelectedIndex)?.Focus(NavigationMethod.Directional) != true)
+                    Dispatcher.UIThread.Post(() =>
+                    {
+                        if (box.IsFocused && list.SelectedIndex >= 0)
+                            list.ContainerFromIndex(list.SelectedIndex)?.Focus(NavigationMethod.Directional);
+                    }, DispatcherPriority.Loaded);
+                e.Handled = true;
+            }
+        }, RoutingStrategies.Tunnel);
     }
 
     private void Observe(AppInstallerViewModel? model)

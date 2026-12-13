@@ -30,9 +30,9 @@ public sealed partial class AppInstallerViewModel
     private void FilterOffline()
     {
         var id = SelectedOfflineApp?.Id;
-        VisibleOfflineApps = OfflineSearch?.Trim() is { Length: > 0 } query
-            ? OfflineApps.Where(row => MatchesApp(row.Id, row.DisplayName, query)).ToArray()
-            : OfflineApps;
+        var terms = SearchTerms(OfflineSearch);
+        VisibleOfflineApps = terms.Length == 0 ? OfflineApps
+            : OfflineApps.Where(row => MatchesApp(row.Id, row.DisplayName, terms)).ToArray();
         SelectedOfflineApp = VisibleOfflineApps.FirstOrDefault(row => row.Id == id) ?? VisibleOfflineApps.FirstOrDefault();
     }
 

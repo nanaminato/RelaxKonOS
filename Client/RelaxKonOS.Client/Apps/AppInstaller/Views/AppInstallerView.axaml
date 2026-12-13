@@ -1,5 +1,6 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:converters="using:Avalonia.Data.Converters"
              xmlns:loc="clr-namespace:RelaxKonOS.Client.Localization"
              xmlns:vm="clr-namespace:RelaxKonOS.Client.Apps.AppInstaller.ViewModels"
              x:Class="RelaxKonOS.Client.Apps.AppInstaller.Views.AppInstallerView"
@@ -34,9 +35,15 @@
                 <Border Classes="app-panel" Padding="12" IsVisible="{Binding ShowOfflineCatalog}">
                     <StackPanel Spacing="10">
                         <TextBlock Text="{Binding OfflineFileName}" FontSize="18" FontWeight="SemiBold" TextWrapping="Wrap" />
-                        <TextBox x:Name="OfflineSearch" Text="{Binding OfflineSearch, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                 PlaceholderText="{loc:Loc app_installer.search}" AutomationProperties.Name="{loc:Loc app_installer.search}"
-                                 IsEnabled="{Binding !IsBusy}" KeyDown="Search_KeyDown" />
+                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="4" IsEnabled="{Binding !IsBusy}">
+                            <TextBox x:Name="OfflineSearch" Text="{Binding OfflineSearch, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                     PlaceholderText="{loc:Loc app_installer.search}" AutomationProperties.Name="{loc:Loc app_installer.search}" />
+                            <Button x:Name="ClearOfflineSearch" Grid.Column="1" Width="32" Height="32" Padding="0"
+                                    IsVisible="{Binding OfflineSearch, Converter={x:Static converters:StringConverters.IsNotNullOrEmpty}}"
+                                    ToolTip.Tip="{loc:Loc shell.launcher.clear_search}" AutomationProperties.Name="{loc:Loc shell.launcher.clear_search}">
+                                <Path Data="M2 2 L14 14 M2 14 L14 2" Width="16" Height="16" StrokeThickness="1.5" Stroke="{DynamicResource TextPrimaryBrush}" />
+                            </Button>
+                        </Grid>
                         <TextBlock Text="{loc:Loc app_installer.no_matches}" TextWrapping="Wrap" IsVisible="{Binding NoOfflineMatches}" />
                         <ListBox x:Name="OfflineList" ScrollViewer.HorizontalScrollBarVisibility="Disabled" IsEnabled="{Binding !IsBusy}"
                                  IsVisible="{Binding !!VisibleOfflineApps.Count}" ItemsSource="{Binding VisibleOfflineApps}" SelectedItem="{Binding SelectedOfflineApp, Mode=TwoWay}" MaxHeight="240">
@@ -67,9 +74,15 @@
                             <TextBlock Text="{loc:Loc app_installer.store.title}" TextWrapping="Wrap" FontSize="18" FontWeight="SemiBold" VerticalAlignment="Center" />
                             <Button Grid.Column="1" Content="{loc:Loc app_installer.store.refresh}" Command="{Binding RefreshOfficialCommand}" />
                         </Grid>
-                        <TextBox x:Name="OfficialSearch" Text="{Binding OfficialSearch, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                 PlaceholderText="{loc:Loc app_installer.search}" AutomationProperties.Name="{loc:Loc app_installer.search}"
-                                 IsEnabled="{Binding !IsBusy}" KeyDown="Search_KeyDown" />
+                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="4" IsEnabled="{Binding !IsBusy}">
+                            <TextBox x:Name="OfficialSearch" Text="{Binding OfficialSearch, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                     PlaceholderText="{loc:Loc app_installer.search}" AutomationProperties.Name="{loc:Loc app_installer.search}" />
+                            <Button x:Name="ClearOfficialSearch" Grid.Column="1" Width="32" Height="32" Padding="0"
+                                    IsVisible="{Binding OfficialSearch, Converter={x:Static converters:StringConverters.IsNotNullOrEmpty}}"
+                                    ToolTip.Tip="{loc:Loc shell.launcher.clear_search}" AutomationProperties.Name="{loc:Loc shell.launcher.clear_search}">
+                                <Path Data="M2 2 L14 14 M2 14 L14 2" Width="16" Height="16" StrokeThickness="1.5" Stroke="{DynamicResource TextPrimaryBrush}" />
+                            </Button>
+                        </Grid>
                         <TextBlock Text="{loc:Loc app_installer.no_matches}" TextWrapping="Wrap" IsVisible="{Binding NoOfficialMatches}" />
                         <ListBox x:Name="OfficialList" ScrollViewer.HorizontalScrollBarVisibility="Disabled" IsEnabled="{Binding !IsBusy}"
                                  IsVisible="{Binding !!VisibleOfficialApps.Count}" ItemsSource="{Binding VisibleOfficialApps}" SelectedItem="{Binding SelectedOfficialApp, Mode=TwoWay}" MaxHeight="240">

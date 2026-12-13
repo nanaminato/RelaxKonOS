@@ -41,14 +41,18 @@ public sealed partial class AppInstallerViewModel
     private void FilterOfficial()
     {
         var id = SelectedOfficialApp?.Id;
-        VisibleOfficialApps = OfficialSearch?.Trim() is { Length: > 0 } query
-            ? OfficialApps.Where(row => MatchesApp(row.Id, row.DisplayName, query)).ToArray()
-            : OfficialApps;
+        var terms = SearchTerms(OfficialSearch);
+        VisibleOfficialApps = terms.Length == 0 ? OfficialApps
+            : OfficialApps.Where(row => MatchesApp(row.Id, row.DisplayName, terms)).ToArray();
         SelectedOfficialApp = VisibleOfficialApps.FirstOrDefault(row => row.Id == id) ?? VisibleOfficialApps.FirstOrDefault();
     }
 
-    private static bool MatchesApp(string id, string name, string query) =>
-        id.Contains(query, StringComparison.OrdinalIgnoreCase) || name.Contains(query, StringComparison.CurrentCultureIgnoreCase);
+    private static string[] SearchTerms(string? query) =>
+        query?.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries) ?? [];
+
+    private static bool MatchesApp(string id, string name, string[] terms) =>
+        terms.All(term => id.Contains(term, StringComparison.OrdinalIgnoreCase) ||
+            name.Contains(term, StringComparison.CurrentCultureIgnoreCase));
 
     private bool CanRefreshOfficial() => ShowOfficialStore && !IsBusy && !_disposed;
     private bool CanDownloadOfficial() => CanRefreshOfficial() && SelectedOfficialApp is { } row
