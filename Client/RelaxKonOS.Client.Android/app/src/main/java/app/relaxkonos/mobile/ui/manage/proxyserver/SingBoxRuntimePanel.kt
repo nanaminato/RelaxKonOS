@@ -63,7 +63,7 @@ import org.json.JSONObject
     if (host == null) Text(stringResource(R.string.managed_runtime_unknown))
     else {
         Text(stringResource(R.string.managed_runtime_identity, managedRuntimeOwnershipLabel(host.ownership), host.version ?: stringResource(R.string.managed_runtime_version_unmeasured)))
-        host.problem?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        host.problem?.let { RuntimeProblems(listOf(it)) }
         if (host.recoveryRequired) Text(stringResource(R.string.managed_runtime_recovery))
         Button(enabled = canManage && !model.busy && (operation?.state?.active != true || model.hasIntent), onClick = { editing = true }) { Text(stringResource(R.string.proxy_server_runtime_edit)) }
     }
@@ -91,7 +91,7 @@ import org.json.JSONObject
                     TextButton(enabled = !locked && source != null, onClick = { source?.let { reviewed = null; release = null; model.catalog(it, true, prerelease) } }) { Text(stringResource(R.string.common_refresh)) }
                     if (catalog != null) {
                         if (!catalog.usable) Text(stringResource(R.string.managed_runtime_stale), color = MaterialTheme.colorScheme.error)
-                        catalog.problem?.let { Text(it) }
+                        catalog.problem?.let { RuntimeProblems(listOf(it)) }
                         catalog.releases.forEach { item ->
                             RadioOption(release == item.id, "${item.version} · ${item.target} · ${managedRuntimeTrustLabel(item.trust)} · ${managedRuntimeEvidenceLabel(item.evidence)}",
                                 !locked && catalog.usable && item.supported && item.trust == "confirmed" && (prerelease || item.channel == "stable") && host.eligible(kind, item.id)) {
@@ -113,7 +113,7 @@ import org.json.JSONObject
                     if (!item.isNull("requiredBytes")) Text(stringResource(R.string.managed_runtime_disk, if (item.isNull("availableBytes")) stringResource(R.string.managed_resource_unknown) else item.getLong("availableBytes").toString(), item.getLong("requiredBytes").toString()))
         }
     }
-    if (visible) model.problems.forEach { Text(it, color = MaterialTheme.colorScheme.error) }
+    if (visible) RuntimeProblems(model.problems)
     plan?.let { request -> key(request) {
         val json = JSONObject(request.plan)
         Text(stringResource(R.string.managed_runtime_plan, installationKindLabel(request.kind), json.optNullableString("previousReleaseId") ?: stringResource(R.string.managed_runtime_no_release),
@@ -127,18 +127,14 @@ import org.json.JSONObject
         }
     }
 
-    if (visible && !editing) model.problems.forEach { Text(it, color = MaterialTheme.colorScheme.error) }
+    if (visible && !editing) RuntimeProblems(model.problems)
     if (visible && model.pending) {
         Text(stringResource(R.string.managed_runtime_pending_intent))
         if (model.hasIntent) TextButton(enabled = canManage && !model.busy, onClick = { editing = true }) { Text(stringResource(R.string.common_retry)) }
         if (!model.hasIntent) TextButton(enabled = canManage && !model.busy, onClick = { decision = model::acceptFacts }) { Text(stringResource(R.string.proxy_server_runtime_accept_facts)) }
     }
     operation?.let { current ->
-        Text(current.operationId)
-        Text(listOfNotNull(installationKindLabel(current.kind), installationStateLabel(current.state),
-            installationStageDetail(current)).joinToString(" · "))
-        current.problemCode?.let { Text(it) }
-        current.progress?.let { LinearProgressIndicator(progress = { it / 100f }, modifier = Modifier.fillMaxWidth()) }
+        RuntimeOperationSummary(current, model.operationVerified)
         if (model.operationVerified && current.state.active && current.cancellable) TextButton(enabled = canManage && !model.busy, onClick = { decision = { model.cancel(current) } }) { Text(stringResource(R.string.common_cancel)) }
     }
     model.recovery?.takeIf { visible }?.let { payload -> key(payload) {
@@ -157,4 +153,50 @@ import org.json.JSONObject
     decision?.let { action -> AlertDialog(onDismissRequest = { decision = null }, text = { Text(stringResource(R.string.proxy_server_runtime_review_warning)) },
         confirmButton = { TextButton(enabled = canManage && !model.busy, onClick = { decision = null; action() }) { Text(stringResource(R.string.proxy_server_confirm_title)) } },
         dismissButton = { TextButton(onClick = { decision = null }) { Text(stringResource(R.string.common_cancel)) } }) }
+}
+
+@Composable
+internal fun RuntimeOperationSummary(operation: InstallationOperation, verified: Boolean) {
+    Text(operation.operationId, style = MaterialTheme.typography.bodySmall)
+    val state = if (verified) installationStateLabel(operation.state) else stringResource(R.string.operations_unverified)
+    Text(listOfNotNull(installationKindLabel(operation.kind), state,
+        if (verified) installationStageDetail(operation) else null).joinToString(" · "))
+    if (!verified) return
+    operation.problemCode?.let { RuntimeProblems(listOf(it)) }
+    operation.progress?.let { progress ->
+        Text(stringResource(R.string.installation_stage_progress, progress))
+        LinearProgressIndicator(progress = { progress / 100f }, modifier = Modifier.fillMaxWidth())
+    }
+}
+
+@Composable
+internal fun RuntimeProblems(codes: List<String>) {
+    val labels = linkedSetOf<String>()
+    for (code in codes) {
+        if (code.isBlank()) continue
+        labels += when {
+            code.startsWith("installation.") -> installationProblemLabel(code)
+            code.startsWith("proxy_server.") -> proxyServerProblemLabel(code)
+            else -> stringResource(when (code) {
+                "runtime.request_failed" -> R.string.proxy_runtime_request
+                "runtime.recovery_required" -> R.string.managed_runtime_recovery
+                "runtime.dependencies_unsatisfied" -> R.string.proxy_runtime_dependencies
+                "runtime.configuration_unsupported" -> R.string.managed_runtime_unsupported
+                "runtime.external_installation", "runtime.not_managed" -> R.string.proxy_runtime_external
+                "runtime.source_untrusted", "runtime.trust_revision_conflict", "runtime.release_untrusted",
+                "runtime.source_mismatch" -> R.string.managed_runtime_trust_changed
+                "runtime.catalog_unverified", "runtime.catalog_expired", "runtime.catalog_revision_conflict",
+                "runtime.catalog_replayed" -> R.string.managed_runtime_stale
+                "runtime.state_unknown" -> R.string.managed_runtime_unknown
+                "runtime.state_revision_conflict", "runtime.installation_mismatch", "runtime.already_installed" ->
+                    R.string.proxy_runtime_changed
+                "runtime.target_unchanged" -> R.string.proxy_runtime_unchanged
+                "runtime.channel_not_allowed", "runtime.release_identity_mismatch", "runtime.release_unknown_or_ambiguous",
+                "runtime.repair_target_mismatch", "runtime.target_unsupported", "runtime.version_invalid",
+                "runtime.artifact_invalid" -> R.string.proxy_runtime_release
+                else -> R.string.installation_unknown_problem
+            })
+        }
+    }
+    labels.forEach { Text(it, color = MaterialTheme.colorScheme.error) }
 }

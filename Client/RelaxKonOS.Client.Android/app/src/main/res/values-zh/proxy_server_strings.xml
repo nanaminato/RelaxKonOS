@@ -85,6 +85,12 @@
     <string name="proxy_server_records_recover_hint">本次会话中断前已受理的操作，可以用它的 ID 再次读取。</string>
     <string name="proxy_server_recovery_hint">运行时配置与已发布修订不一致。请先恢复服务，然后重新发布。</string>
     <string name="proxy_server_revisions_value">草稿 %1$d / 已发布 %2$s / 上一版 %3$s</string>
+    <string name="proxy_runtime_request">请检查连接，刷新后核对结果。</string>
+    <string name="proxy_runtime_dependencies">请检查主机依赖，满足要求后再继续。</string>
+    <string name="proxy_runtime_external">当前安装不由 RelaxKonOS 管理。</string>
+    <string name="proxy_runtime_changed">主机安装状态已变化，请刷新后重新预览。</string>
+    <string name="proxy_runtime_unchanged">已安装此版本。</string>
+    <string name="proxy_runtime_release">请刷新版本目录并选择兼容的版本。</string>
     <string name="proxy_server_runtime_title">运行时</string>
     <string name="proxy_server_state_not_installed">运行时未安装</string>
     <string name="proxy_server_state_recovery">需要恢复</string>

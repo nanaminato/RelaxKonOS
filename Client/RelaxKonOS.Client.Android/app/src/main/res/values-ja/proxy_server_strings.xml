@@ -85,6 +85,12 @@
     <string name="proxy_server_records_recover_hint">このセッションが中断する前に受け付けた操作は、その ID で再度読み取れます。</string>
     <string name="proxy_server_recovery_hint">ランタイムの設定が公開リビジョンと一致しません。サービスを復旧してから再公開してください。</string>
     <string name="proxy_server_revisions_value">下書き %1$d / 公開 %2$s / 前回 %3$s</string>
+    <string name="proxy_runtime_request">接続を確認し、更新して結果を確認してください。</string>
+    <string name="proxy_runtime_dependencies">ホストの要件を確認してから続行してください。</string>
+    <string name="proxy_runtime_external">このインストールは RelaxKonOS の管理対象外です。</string>
+    <string name="proxy_runtime_changed">ホストの状態が変わりました。更新して計画を再確認してください。</string>
+    <string name="proxy_runtime_unchanged">このバージョンはインストール済みです。</string>
+    <string name="proxy_runtime_release">カタログを更新し、対応するバージョンを選択してください。</string>
     <string name="proxy_server_runtime_title">ランタイム</string>
     <string name="proxy_server_state_not_installed">ランタイム未インストール</string>
     <string name="proxy_server_state_recovery">復旧が必要</string>

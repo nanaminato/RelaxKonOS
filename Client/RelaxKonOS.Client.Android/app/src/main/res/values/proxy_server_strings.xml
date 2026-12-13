@@ -85,6 +85,12 @@
     <string name="proxy_server_records_recover_hint">An operation accepted before this session was interrupted can be read again by its id.</string>
     <string name="proxy_server_recovery_hint">The runtime configuration does not match the published revision. Recover the service, then publish again.</string>
     <string name="proxy_server_revisions_value">Draft %1$d / published %2$s / previous %3$s</string>
+    <string name="proxy_runtime_request">Check the connection and refresh to verify the result.</string>
+    <string name="proxy_runtime_dependencies">Check the host requirements before continuing.</string>
+    <string name="proxy_runtime_external">This installation is not managed by RelaxKonOS.</string>
+    <string name="proxy_runtime_changed">The host installation changed. Refresh before planning.</string>
+    <string name="proxy_runtime_unchanged">This version is already installed.</string>
+    <string name="proxy_runtime_release">Refresh the catalog and select a compatible release.</string>
     <string name="proxy_server_runtime_title">Runtime</string>
     <string name="proxy_server_state_not_installed">Runtime not installed</string>
     <string name="proxy_server_state_recovery">Recovery required</string>
