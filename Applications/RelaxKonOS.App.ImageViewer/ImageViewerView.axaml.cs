@@ -35,6 +35,13 @@ public partial class ImageViewerView : UserControl
         };
         window.KeyDown += (_, e) =>
         {
+            if (!e.Handled && e.Key == RemoteKey.Escape && e.Modifiers == RemoteKeyModifiers.None &&
+                _cancelPan is { } cancel)
+            {
+                cancel();
+                e.Handled = true;
+                return;
+            }
             if (!e.Handled && viewModel.HasImage && e.Modifiers is RemoteKeyModifiers.None or RemoteKeyModifiers.Shift)
             {
                 var offset = ImageViewport.Offset;
@@ -118,11 +125,14 @@ public partial class ImageViewerView : UserControl
         AttachedToVisualTree += (_, _) => ReportViewportSize();
     }
 
+    private Action? _cancelPan;
+
     private void EnableImagePan()
     {
         var move = new Cursor(StandardCursorType.SizeAll);
         IPointer? dragging = null;
         Point previous = default;
+        Vector origin = default;
         bool toggleOnRelease = false;
         bool previousClick = false;
         bool moved = false;
@@ -132,6 +142,7 @@ public partial class ImageViewerView : UserControl
 
         void Stop()
         {
+            _cancelPan = null;
             if (dragging?.Captured == PreviewImage) dragging.Capture(null);
             dragging = null;
         }
@@ -165,6 +176,7 @@ public partial class ImageViewerView : UserControl
             toggleOnRelease = previousClick && e.ClickCount > 1 && e.KeyModifiers == KeyModifiers.None;
             previousClick = false;
             moved = false;
+            origin = ImageViewport.Offset;
             previous = e.GetPosition(ImageViewport);
             e.Pointer.Capture(PreviewImage);
             dragging = e.Pointer;
@@ -175,6 +187,11 @@ public partial class ImageViewerView : UserControl
             if (e.Pointer != dragging) return;
             var current = e.GetPosition(ImageViewport);
             if (!moved && WithinClickTolerance(current)) return;
+            _cancelPan ??= () =>
+            {
+                Stop();
+                ImageViewport.Offset = origin;
+            };
             moved = true;
             ImageViewport.Offset += new Vector(previous.X - current.X, previous.Y - current.Y);
             previous = current;
@@ -198,7 +215,11 @@ public partial class ImageViewerView : UserControl
             }
             e.Handled = true;
         };
-        PreviewImage.PointerCaptureLost += (_, _) => dragging = null;
+        PreviewImage.PointerCaptureLost += (_, _) =>
+        {
+            dragging = null;
+            _cancelPan = null;
+        };
     }
 
     private double _wheelRemainder;

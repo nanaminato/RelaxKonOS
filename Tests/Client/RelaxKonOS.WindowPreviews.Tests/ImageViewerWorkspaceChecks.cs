@@ -271,9 +271,18 @@ internal static class ImageViewerWorkspaceChecks
             host.MouseDown(cursor, MouseButton.Left);
             host.MouseMove(cursor + new Vector(10, 10));
             Check(viewport.Offset == new Vector(60, 50), "A new drag starts independently.");
+            KeyPress(officialWindow, Key.Escape, KeyModifiers.None);
+            host.MouseMove(cursor + new Vector(30, 25));
+            host.MouseUp(cursor + new Vector(30, 25), MouseButton.Left);
+            Check(viewport.Offset == new Vector(70, 60) && model.ZoomPercent == 400,
+                "Escape restores the pan origin and releases the pointer without toggling zoom.");
+            host.MouseDown(cursor, MouseButton.Left);
+            host.MouseMove(cursor + new Vector(10, 10));
+            Check(viewport.Offset == new Vector(60, 50), "Dragging resumes after cancellation.");
             KeyPress(officialWindow, Key.Subtract, KeyModifiers.Control);
             Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
             var afterZoom = viewport.Offset;
+            KeyPress(officialWindow, Key.Escape, KeyModifiers.None);
             host.MouseMove(cursor);
             host.MouseUp(cursor, MouseButton.Left);
             Check(model.ZoomPercent < 400 && viewport.Offset == afterZoom, "Zoom ends dragging at the new scale.");
