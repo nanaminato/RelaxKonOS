@@ -259,7 +259,7 @@ public sealed class FileBrowserPresentation
     {
         if (!_enabled() || !e.GetCurrentPoint(_host).Properties.IsLeftButtonPressed) return;
         for (var visual = e.Source as Visual; visual is not null && visual != _host; visual = visual.GetVisualParent())
-            if (visual is DataGridRow or ListBoxItem or DataGridColumnHeader or ScrollBar or TextBox) return;
+            if (visual is DataGridRow or ListBoxItem or DataGridColumnHeader or ScrollBar or TextBox or Button) return;
         _start = _position = e.GetPosition(_host);
         _pointer = e.Pointer;
         _extend = e.KeyModifiers.HasFlag(KeyModifiers.Control) || e.KeyModifiers.HasFlag(KeyModifiers.Shift);

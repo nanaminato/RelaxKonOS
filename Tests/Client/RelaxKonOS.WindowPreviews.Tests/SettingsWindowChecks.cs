@@ -1447,7 +1447,11 @@ internal static class SettingsWindowChecks
             Pump();
             Check(resetFilter.IsEffectivelyVisible && resetFilter.Focus() && !emptyView.IsEffectivelyVisible &&
                 explorer.Entries.Count == 0, "An unmatched filter offers a keyboard-accessible reset instead of an empty folder.");
-            resetFilter.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            var host = (Window)TopLevel.GetTopLevel(workspace.View)!;
+            host.UpdateLayout();
+            var resetPoint = resetFilter.TranslatePoint(new Point(resetFilter.Bounds.Width / 2, resetFilter.Bounds.Height / 2), host)!.Value;
+            host.MouseDown(resetPoint, MouseButton.Left);
+            host.MouseUp(resetPoint, MouseButton.Left);
             Pump();
             Check(!resetFilter.IsEffectivelyVisible && explorer.SearchText == string.Empty &&
                 explorer.Entries.SequenceEqual(originalEntries) && explorer.AddressbarPath == directoryPath,
@@ -1457,7 +1461,6 @@ internal static class SettingsWindowChecks
             explorer.RenameCommand.Execute(null);
             Pump();
             Check(explorer.EditingEntry == folder, "The installed Explorer could not start renaming.");
-            var host = (Window)TopLevel.GetTopLevel(workspace.View)!;
             host.UpdateLayout(); Pump();
             var editor = workspace.View.GetVisualDescendants().OfType<TextBox>()
                 .Single(box => box.Classes.Contains("inline-rename") && box.IsEffectivelyVisible);

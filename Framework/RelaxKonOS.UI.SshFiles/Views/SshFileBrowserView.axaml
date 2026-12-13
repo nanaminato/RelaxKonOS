@@ -347,9 +347,13 @@
                     </ContextMenu>
                 </DataGrid.ContextMenu>
             </DataGrid>
-            <TextBlock x:Name="NoFilterMatches" ZIndex="1" IsHitTestVisible="False" IsVisible="False"
-                       Text="{views:Loc ssh_files.no_matches}" Foreground="{DynamicResource TextSecondaryBrush}"
-                       HorizontalAlignment="Center" VerticalAlignment="Center" TextWrapping="Wrap" Margin="12,36,12,0" />
+            <StackPanel ZIndex="1" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="12,36,12,0"
+                        Spacing="12" IsVisible="{Binding #NoFilterMatches.IsVisible}">
+                <TextBlock x:Name="NoFilterMatches" IsVisible="False" TextAlignment="Center" TextWrapping="Wrap"
+                           Text="{views:Loc ssh_files.no_matches}" Foreground="{DynamicResource TextSecondaryBrush}" />
+                <Button x:Name="ResetEntryFilter" Classes="primary" HorizontalAlignment="Center"
+                        Content="{views:Loc ssh_files.clear_filter}" Click="ClearFilter_Click" />
+            </StackPanel>
             </Grid>
         </Grid>
 

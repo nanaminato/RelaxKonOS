@@ -43,6 +43,7 @@ internal partial class SshFileBrowserView : UserControl
     private readonly ObservableCollection<TreeNodeModel> _navigationNodes = [];
     private readonly Dictionary<TreeNodeModel, Task> _treeLoads = [];
     private SshFileEntry[] _entries = [];
+    private bool _hasFilteredOutEntries;
     private int _historyIndex = -1;
     private bool _showHidden;
     private SshFileEntry? _editingEntry;
@@ -351,7 +352,7 @@ internal partial class SshFileBrowserView : UserControl
     {
         var selected = Selection();
         var count = (EntriesGrid.ItemsSource as SshFileEntry[])?.Length ?? 0;
-        NoFilterMatches.IsVisible = !_busy && count == 0 && _entries.Length > 0 && !string.IsNullOrWhiteSpace(SearchText);
+        NoFilterMatches.IsVisible = !_busy && _hasFilteredOutEntries;
         SummaryText.Text = selected.Length == 0
             ? string.Format(T("ssh_files.count", "Items: {0}"), count)
             : string.Format(T("ssh_files.selected_count", "Selected: {0} of {1}"), selected.Length, count);

@@ -118,6 +118,17 @@ internal static class SshFileBrowserLayoutChecks
                     host.MouseDown(center, MouseButton.Left); host.MouseUp(center, MouseButton.Left); Pump();
                     Check(view.SearchText == "" && !clearInline.IsVisible, "Clicking inline clear must restore the folder.");
                 }
+                view.SearchText = "missing-file";
+                Pump(); host.UpdateLayout();
+                var reset = view.FindControl<Button>("ResetEntryFilter")!;
+                Check(reset.IsEffectivelyVisible && reset.Bounds.Width > 0 && reset.Bounds.Width <= width &&
+                    Equals(reset.Content, labels.Get("ssh_files.clear_filter", "Clear filter")),
+                    "The empty SSH list offers a localized filter reset.");
+                var resetPoint = reset.TranslatePoint(new Point(reset.Bounds.Width / 2, reset.Bounds.Height / 2), host)!.Value;
+                host.MouseDown(resetPoint, MouseButton.Left); host.MouseUp(resetPoint, MouseButton.Left); Pump();
+                Check(view.SearchText == "" && !reset.IsEffectivelyVisible &&
+                    view.FindControl<DataGrid>("EntriesGrid")!.ItemsSource.Cast<SshFileEntry>().Count() == 3,
+                    "Resetting the empty list restores only visible entries.");
                 if (style == SystemStyleIds.WindowsLike && language == "en-US" && width is 960 or 320)
                 {
                     var directory = Path.Combine(AppContext.BaseDirectory, "preview-qa", "ssh-files");
@@ -174,6 +185,15 @@ internal static class SshFileBrowserLayoutChecks
             picker.NewTab();
             Check(picker.Tabs.Count == 0 && !picker.FindControl<Grid>("HeaderTabs")!.IsVisible,
                 "Package picker acquired multiple tabs.");
+            var inventory = typeof(SshFileBrowserView).GetField("_entries", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            inventory.SetValue(picker, new[] {
+                new SshFileEntry(".hidden.zip", "/.hidden.zip", false, false, 8, DateTime.Now, labels),
+                new SshFileEntry("notes.txt", "/notes.txt", false, false, 8, DateTime.Now, labels) });
+            picker.SearchText = "missing";
+            Pump();
+            Check(!picker.FindControl<Button>("ResetEntryFilter")!.IsEffectivelyVisible,
+                "Hidden and unsupported files cannot offer an ineffective picker reset.");
+            picker.SearchText = "";
             var pickedFixture = new SshFileEntry("release.zip", "/release.zip", false, false, 8, DateTime.Now, labels);
             typeof(SshFileBrowserView).GetField("_entries", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(picker, new[] { pickedFixture });
             typeof(SshFileBrowserView).GetMethod("ApplyView", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(picker, null);
