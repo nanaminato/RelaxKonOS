@@ -9,6 +9,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -50,6 +53,7 @@ class SshHostSwitcherTest {
         rule.runOnIdle { assertTrue(cancelled) }
     }
 
+    @OptIn(ExperimentalTestApi::class)
     @Test fun manageOpensDirectlyAndBackRestoresTheScrolledHostList() {
         val hosts = (1..20).map { index ->
             ServerHostTarget("host-$index", "Host $index", "review-$index.invalid", 22, "review", null, null, null, 0, 0)
@@ -58,7 +62,7 @@ class SshHostSwitcherTest {
         val state = mutableStateOf(list)
         rule.setContent { MaterialTheme {
             ServerCenterContent(
-                state.value, {}, {}, {}, {}, {}, {},
+                state.value, { state.value = state.value.copy(host = it) }, {}, {}, {}, {}, {},
                 onOpenHost = { error("Management must not connect") },
                 onManageHost = { id ->
                     val host = hosts.single { it.hostId == id }
@@ -76,7 +80,17 @@ class SshHostSwitcherTest {
         val search = rule.onNodeWithText(text(R.string.server_center_search_hosts))
         search.performScrollTo().performTextInput("REVIEW-20　Host 22")
         rule.onAllNodesWithText(text(R.string.server_center_manage_host)).assertCountEquals(1)
-        rule.onNodeWithContentDescription(text(R.string.catalog_clear_search)).performClick()
+        val address = rule.onNodeWithText(text(R.string.server_center_ssh_host))
+        address.performScrollTo().performTextInput("draft.example")
+        address.performKeyInput { pressKey(Key.Escape) }
+        address.assertIsFocused().assertTextContains("draft.example")
+        search.assertTextContains("REVIEW-20　Host 22")
+        address.performKeyInput { withKeyDown(Key.CtrlLeft) { pressKey(Key.F) } }
+        val selection = search.assertIsFocused().fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange]
+        assertEquals(TextRange(0, "REVIEW-20　Host 22".length), selection)
+        search.performKeyInput { pressKey(Key.Escape) }
+        rule.onAllNodesWithText(text(R.string.server_center_manage_host)).assertCountEquals(20)
+        address.assertTextContains("draft.example")
         val manage = rule.onAllNodesWithText(text(R.string.server_center_manage_host))[19]
         manage.performScrollTo().assertIsDisplayed().performClick()
         rule.onNodeWithText("review@review-20.invalid:22").assertIsDisplayed()
