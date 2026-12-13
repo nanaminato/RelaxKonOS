@@ -700,7 +700,7 @@ internal static class OfficialRoappChecks
                 var alertList = alerts.Children.OfType<ListBox>().Single();
                 for (var attempt = 0; attempt < 100 && alertList.ItemsSource is null; attempt++)
                     await Task.Delay(50);
-                Check(alertList.ItemsSource?.Cast<string>().SingleOrDefault()?.Contains("deployment.build_failed", StringComparison.Ordinal) == true,
+                Check(alertList.ItemsSource?.Cast<ServerAlert>().SingleOrDefault()?.ProblemCode == "deployment.build_failed",
                     "The installed window displays the server's durable alert through the read capability.");
                 windows.ForceClose(alertWindow);
                 Console.WriteLine("The installed Event & Alert Center displayed a durable alert over loopback HTTP.");

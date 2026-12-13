@@ -37,23 +37,12 @@ public sealed class EventAlertCenterApp : IExternalRemoteApplication, IExternalA
             _tabs.SelectedIndex = 1;
             return _timeline.OpenAsync(target);
         }
-        var root = new DockPanel { Margin = new Thickness(18) };
-        var refresh = new Button { HorizontalAlignment = HorizontalAlignment.Right };
-        var summary = new TextBlock { TextWrapping = TextWrapping.Wrap, FontWeight = FontWeight.SemiBold,
-            FontSize = 18, Margin = new Thickness(0, 0, 0, 12) };
-        var status = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 8, 0, 0) };
-        var list = new ListBox();
-        DockPanel.SetDock(refresh, Dock.Top);
-        DockPanel.SetDock(summary, Dock.Top);
-        DockPanel.SetDock(status, Dock.Bottom);
-        root.Children.Add(refresh);
-        root.Children.Add(summary);
-        root.Children.Add(status);
-        root.Children.Add(list);
+        var root = new AlertListView();
+        var refresh = root.RefreshButton;
 
         var language = context.SystemLanguage;
         var strings = ReadStrings(language.CurrentLanguage);
-        var alertTab = new TabItem { Header = strings["title"], Content = root };
+        var alertTab = new TabItem { Header = strings["alerts"], Content = root };
         var timelineTab = new TabItem { Header = strings["timeline.title"] };
         var tabs = new TabControl { ItemsSource = new[] { alertTab, timelineTab }, SelectedIndex = target is null ? 0 : 1 };
         var window = context.Windows.ShowWindow(strings["title"], tabs, new Rect(100, 75, 950, 640), Manifest.IconGlyph);
@@ -77,36 +66,27 @@ public sealed class EventAlertCenterApp : IExternalRemoteApplication, IExternalA
                 _ = LoadAsync(requestPermission: false);
         };
 
-        void UpdateText()
-        {
-            refresh.Content = current?.Status == AppCapabilityResult.PermissionDenied ? strings["grant"] : strings["refresh"];
-            var snapshot = current?.Snapshot;
-            summary.Text = snapshot is null ? "" : string.Format(strings["summary"],
-                snapshot.OpenCount, snapshot.AcknowledgedCount, snapshot.CriticalCount);
-            status.Text = current?.Status switch
-            {
-                AppCapabilityResult.PermissionDenied => strings["denied"],
-                AppCapabilityResult.Unavailable => strings["unavailable"],
-                AppCapabilityResult.Succeeded when snapshot?.Alerts.Count == 0 => strings["empty"],
-                _ => "",
-            };
-        }
+        void UpdateText() => root.Display(current, strings);
 
         async Task LoadAsync(bool requestPermission)
         {
+            if (!refresh.IsEnabled || closed.IsCancellationRequested) return;
             refresh.IsEnabled = false;
+            root.SetBusy(true);
             try
             {
                 if (requestPermission && current?.Status == AppCapabilityResult.PermissionDenied)
                     await context.Permissions.RequestAsync(AppPermissions.ServerEventAlertsRead, closed);
                 current = await context.ServerAlerts.ReadAsync(closed);
                 if (closed.IsCancellationRequested) return;
-                list.ItemsSource = current.Snapshot?.Alerts.Select(alert =>
-                    $"[{alert.Severity}] {alert.Type} — {alert.ProblemCode} — {alert.Status} ({alert.OccurrenceCount})").ToArray();
                 UpdateText();
             }
             catch (OperationCanceledException) when (closed.IsCancellationRequested) { }
-            finally { refresh.IsEnabled = !closed.IsCancellationRequested; }
+            finally
+            {
+                root.SetBusy(false);
+                refresh.IsEnabled = !closed.IsCancellationRequested;
+            }
         }
 
         void LanguageChanged(object? sender, SystemLanguageChangedEventArgs args)
@@ -116,7 +96,7 @@ public sealed class EventAlertCenterApp : IExternalRemoteApplication, IExternalA
                 if (closed.IsCancellationRequested) return;
                 strings = ReadStrings(args.CurrentLanguage);
                 window.Window.Title = strings["title"];
-                alertTab.Header = strings["title"];
+                alertTab.Header = strings["alerts"];
                 timelineTab.Header = strings["timeline.title"];
                 timeline.Localize(strings);
                 UpdateText();
@@ -140,7 +120,7 @@ public sealed class EventAlertCenterApp : IExternalRemoteApplication, IExternalA
         return target is null ? LoadAsync(requestPermission: false) : timeline.OpenAsync(target);
     }
 
-    private static Dictionary<string, string> ReadStrings(string culture)
+    internal static Dictionary<string, string> ReadStrings(string culture)
     {
         var language = culture.Split('-', 2)[0].ToLowerInvariant() switch
         {

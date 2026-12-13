@@ -12,6 +12,7 @@
     <ProjectReference Include="../../../Applications/RelaxKonOS.App.Tunnels/RelaxKonOS.App.Tunnels.csproj" />
     <ProjectReference Include="../../../Applications/RelaxKonOS.App.Browser/RelaxKonOS.App.Browser.csproj" />
     <ProjectReference Include="../../../Applications/RelaxKonOS.App.Docker/RelaxKonOS.App.Docker.csproj" />
+    <ProjectReference Include="../../../Applications/RelaxKonOS.App.EventAlerts/RelaxKonOS.App.EventAlerts.csproj" />
     <ProjectReference Include="../../../Applications/RelaxKonOS.App.TaskManager/RelaxKonOS.App.TaskManager.csproj" />
     <ProjectReference Include="../../../Applications/RelaxKonOS.App.Registry/RelaxKonOS.App.Registry.csproj" />
     <ProjectReference Include="../../../Client/RelaxKonOS.Client/RelaxKonOS.Client.csproj" />

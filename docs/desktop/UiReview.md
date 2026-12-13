@@ -341,7 +341,7 @@ D-013 只改了**受管应用窗口**的标题栏；D-012 则明确把宿主「�
 | `Views/Login/LocalManagementLayout.cs` | 本地管理共用布局 | 与上述窗口联审，低高度正文滚动、操作可达 |
 | `Apps/Firewall/FirewallApp.cs` | 未登录；规则列表；默认策略；新建；编辑 | 设置已用 WrapPanel，表格可横向滚动；D-002 跟进，断连风险和规则快照 |
 | `Apps/ProcessGuardian/ProcessGuardianApp.cs` | 未登录；工作负载；新建/编辑；独立日志 | 可执行路径/环境/身份、草稿关闭、日志订阅释放 |
-| `Apps/EventAlerts/EventAlertCenterApp.cs` | 事件与告警中心 | 摘要/时间/详情、空与失败状态、新旧事件区别 |
+| `Applications/RelaxKonOS.App.EventAlerts/AlertListView.cs` | 事件与告警中心 | 摘要/时间/详情、空与失败状态、新旧事件区别 |
 | `Apps/Certificates/Views/CertificateRenewalHistoryView.cs` | 续期历史 | 与执行列表区分，长日志、空历史、刷新失败 |
 | `Apps/ServerCenter/Views/SshTransferProgressWindow.cs` | SSH 传输进度窗口 | 关闭与取消语义、部分完成核实、进度与失败 |
 | `Views/Shell/WindowsTaskbarPreview.cs` | 任务栏预览及关闭 | 目标窗口、键盘/悬停、缩放、多屏与焦点 |
@@ -457,6 +457,12 @@ Windows 11 示例桌面同进程补验（2026-12-13）：`--native-video` 在 80
 实现后按 [桌面导航](README.md) 构建并运行相关客户端测试，再做真实界面/服务验收。证据标明版本、平台、时间与场景，敏感数据脱敏。
 
 ## 实施与验证记录
+
+### 桌面事件与告警中心
+
+告警页仅筛选已加载的快照，摘要保持服务端统计。可按本地化标题、原始类型、严重程度、状态或错误码查找。筛选框按 ↓ 进入结果，Esc 清空并返回输入框。撤权后清除筛选和列表。
+
+Windows Release 下运行 ApplicationLayout 的 `--alert-list-only`，覆盖中英日三语、320 与 950 宽度、长错误码换行、刷新选择和状态切换。WindowPreviews 的 `--event-alerts-capability-only` 验证认证、授权、撤权和连接切换。
 
 ### Squid 网关草稿刷新
 
