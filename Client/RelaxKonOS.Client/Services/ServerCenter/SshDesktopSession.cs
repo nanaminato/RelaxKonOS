@@ -64,6 +64,17 @@ public sealed partial class SshDesktopSession(IServerCenterConnectionResolver co
     }
 
     private long _connectionGeneration;
+    private long _fileSourceGeneration;
+
+    internal (ServerCenterSshEndpoint? Endpoint, long Generation) CaptureFileSource()
+    {
+        lock (_gate) return (Endpoint, _fileSourceGeneration);
+    }
+
+    internal bool IsFileSourceCurrent(ServerCenterSshEndpoint? endpoint, long generation)
+    {
+        lock (_gate) return generation == _fileSourceGeneration && ReferenceEquals(Endpoint, endpoint);
+    }
     public ServerCenterSshEndpoint? Endpoint { get; private set; }
     public string? Password { get; private set; }
     public string? HostKeyFingerprint { get; private set; }
@@ -193,6 +204,7 @@ public sealed partial class SshDesktopSession(IServerCenterConnectionResolver co
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (generation != _connectionGeneration) throw new OperationCanceledException("SSH connection was superseded.");
+            _fileSourceGeneration++;
             Endpoint = endpoint;
             Password = password;
             HostKeyFingerprint = observed.Fingerprint;
@@ -207,6 +219,7 @@ public sealed partial class SshDesktopSession(IServerCenterConnectionResolver co
         {
             _connectionGeneration++;
             if (Endpoint is null) return;
+            _fileSourceGeneration++;
             Endpoint = null;
             Password = null;
             HostKeyFingerprint = null;

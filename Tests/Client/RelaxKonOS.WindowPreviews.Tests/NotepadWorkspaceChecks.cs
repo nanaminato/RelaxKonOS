@@ -51,8 +51,9 @@ internal static class NotepadWorkspaceChecks
         var files = new ExplorerClient(http, auth, memory);
         var preferences = new WorkspacePreferencesFixture();
         var encoding = new TextEditorEncodingSettings(settings, preferences, auth, new DefaultAppRegistry());
+        var ssh = new SshDesktopSession(null!, settings);
         var factory = new ExternalAppContextFactory(permission, permission, language, settings, preferences, auth, new DefaultAppRegistry(),
-            manager, null!, files, new SshDesktopSession(null!, settings), null!, null!, null!, null!, null!, memory, encoding, null!, null!, null!);
+            manager, null!, files, ssh, null!, null!, null!, null!, null!, memory, encoding, null!, null!, null!);
         var app = new NotepadApp();
         var context = factory.Create(app.Manifest);
         try
@@ -114,6 +115,24 @@ internal static class NotepadWorkspaceChecks
                 && createFile.Result.Status == AppCapabilityResult.Succeeded
                 && duplicateCreate.Result.Status == AppCapabilityResult.Conflict,
                 "Conditional saves report stale versions and exclusive creation cannot overwrite.");
+            transport.OnConditional = () => permission.Write = AppPermissionStatus.Denied;
+            var revoked = context.ServerFiles.WriteConditionalAsync("/remote/revoked.cs", [1], null);
+            Wait(revoked);
+            Check(revoked.Result is { Status: AppCapabilityResult.PermissionDenied, Version: null },
+                "Revocation before a successful response withholds the committed version.");
+            permission.Write = AppPermissionStatus.Granted;
+            using var fileLifetime = new CancellationTokenSource();
+            var stale = factory.Create(app.Manifest, fileLifetime.Token);
+            transport.OnConditional = fileLifetime.Cancel;
+            var late = stale.ServerFiles.WriteConditionalAsync("/remote/new.cs", [2], null);
+            Wait(late);
+            transport.OnConditional = null;
+            var count = transport.ConditionalRequests;
+            var retry = stale.ServerFiles.WriteConditionalAsync("/remote/closed.cs", [3], null);
+            Wait(retry);
+            Check(late.Result is { Status: AppCapabilityResult.Unavailable, Version: null }
+                && retry.Result.Status == AppCapabilityResult.Unavailable && transport.ConditionalRequests == count,
+                "A closed context discards a late conflict and cannot submit another write.");
             using (var editor = new CodeEditorViewModel(LocalizedText.Get, new SdkEditorWorkspaceFiles(context.ServerFiles, LocalizedText.Get)))
             {
                 Wait(editor.OpenPathAsync("/remote/notes.txt"));
@@ -300,6 +319,24 @@ internal static class NotepadWorkspaceChecks
             Check(!model.IsDirty && model.Text.Length == 0, "New replaces a dirty draft only after the discard confirmation.");
             manager.Close(window);
             Pump(() => manager.Windows.Count == 0);
+
+            transport.OnConditional = () =>
+            {
+                typeof(SshDesktopSession).GetProperty(nameof(SshDesktopSession.Endpoint))!
+                    .SetValue(ssh, new ServerCenterSshEndpoint("fixture.invalid", 22, "fixture"));
+                ssh.Disconnect();
+            };
+            var switched = context.ServerFiles.WriteConditionalAsync("/remote/switched.cs", [7], null);
+            Wait(switched);
+            transport.OnConditional = null;
+            var staleRead = context.ServerFiles.ReadAsync("/remote/notes.txt");
+            Wait(staleRead);
+            var freshRead = factory.Create(app.Manifest).ServerFiles.ReadAsync("/remote/notes.txt");
+            Wait(freshRead);
+            Check(switched.Result is { Status: AppCapabilityResult.Unavailable, Version: null }
+                && staleRead.Result.Status == AppCapabilityResult.Unavailable
+                && freshRead.Result.Status == AppCapabilityResult.Succeeded,
+                "A server context cannot resume after SSH disconnect even when the endpoint is null again.");
         }
         finally
         {
@@ -421,6 +458,7 @@ internal static class NotepadWorkspaceChecks
         public List<(string Path, string Text, string Encoding)> Writes { get; } = [];
         public int DirectoryRequests { get; private set; }
         public List<string> TreeRequests { get; } = [];
+        public Action? OnConditional { get; set; }
         public int ConditionalRequests { get; private set; }
         private readonly Dictionary<string, string> _versions = new()
         {
@@ -444,6 +482,7 @@ internal static class NotepadWorkspaceChecks
             if (route == FileApiRoutes.ConditionalContent && request.Method == HttpMethod.Put)
             {
                 ConditionalRequests++;
+                OnConditional?.Invoke();
                 var write = (await request.Content!.ReadFromJsonAsync<ConditionalFileWriteRequest>(cancellationToken: ct))!;
                 if (_versions.GetValueOrDefault(write.Path) != write.ExpectedVersion)
                     return new(HttpStatusCode.Conflict) { Content = JsonContent.Create(new ProblemDetails(

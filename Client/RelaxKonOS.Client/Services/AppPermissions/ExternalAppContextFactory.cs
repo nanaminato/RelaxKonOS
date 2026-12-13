@@ -221,7 +221,7 @@ public sealed class ExternalAppContextFactory
         IServerCenterPackageWorkspace? serverCenterWorkspace)
     {
         var appId = manifest.Id;
-        var sshEndpoint = _sshSession.Endpoint;
+        var (sshEndpoint, fileSourceGeneration) = _sshSession.CaptureFileSource();
         var sshFiles = sshEndpoint is null ? null : _sshFiles.Bind(sshEndpoint);
         var sshEditor = sshFiles is not null && appId.Value == "relaxkonos.codeeditor";
         var fileSession = _usageMemory.Capture(_session);
@@ -291,7 +291,7 @@ public sealed class ExternalAppContextFactory
             (path, ct) => (sshFiles as IExplorerClient ?? _files).DownloadAsync(path, ct),
             sshEndpoint is not null, sshEndpoint is not null || _session.CurrentServer?.Platform != RelaxKonOS.Protocol.Common.HostPlatformKind.Windows,
             openedFile, sshEditor ? sshFiles! : _files, fileSession, _windowManager,
-            () => sshEditor && ReferenceEquals(_sshSession.Endpoint, sshEndpoint)),
+            sshEditor, () => !lifetime.IsCancellationRequested && _sshSession.IsFileSourceCurrent(sshEndpoint, fileSourceGeneration)),
         appId.Value is "relaxkonos.notepad" or "relaxkonos.codeeditor"
             ? new EditorEncodingPreferences(_textEncoding, fileSession, appId.Value == "relaxkonos.codeeditor") : null,
         new ExternalFileApiAccess(appId, _permissions, _session, _capabilities),
@@ -965,12 +965,14 @@ public sealed class ExternalAppContextFactory
         IExplorerClient files,
         UsageMemoryScope session,
         IWindowManager windows,
-        Func<bool> isSshEditorCurrent) : IServerFiles
+        bool sshEditor,
+        Func<bool> sourceCurrent) : IServerFiles
     {
         public bool IsSshSession => isSshSession;
         public bool IsPathCaseSensitive => isPathCaseSensitive;
-        private bool IsServerSession => !isSshSession && session.Session.State == AuthSessionState.Authenticated && session.IsCurrent;
-        private bool HasWorkspace => IsServerSession || isSshEditorCurrent();
+        private bool HasSource => sourceCurrent() && (isSshSession ||
+            session.Session.State == AuthSessionState.Authenticated && session.IsCurrent);
+        private bool HasWorkspace => HasSource && (!isSshSession || sshEditor);
 
         public async Task<ServerFileReadResult> OpenReadAsync(string path, CancellationToken cancellationToken = default)
         {
@@ -979,12 +981,20 @@ public sealed class ExternalAppContextFactory
             // SSH file access is limited to the selection handed off by the host file browser.
             if (string.IsNullOrWhiteSpace(path) || (isSshSession && !string.Equals(path, openedFile, StringComparison.Ordinal)))
                 return new ServerFileReadResult(AppCapabilityResult.InvalidArgument, null, null);
-            if (!isSshSession && !IsServerSession)
+            if (!HasSource)
                 return new ServerFileReadResult(AppCapabilityResult.Unavailable, null, null);
 
             try
             {
                 var result = await downloadFile(path, cancellationToken);
+                var granted = permissions.IsGranted(appId, CoreAppPermissions.ServerFilesRead);
+                if (!HasSource || !granted || cancellationToken.IsCancellationRequested)
+                {
+                    result?.Stream.Dispose();
+                    cancellationToken.ThrowIfCancellationRequested();
+                    return new ServerFileReadResult(granted ? AppCapabilityResult.Unavailable
+                        : AppCapabilityResult.PermissionDenied, null, null);
+                }
                 return result is { } download
                     ? new ServerFileReadResult(AppCapabilityResult.Succeeded, download.Stream, download.FileName)
                     : new ServerFileReadResult(AppCapabilityResult.InvalidArgument, null, null);
@@ -1053,7 +1063,7 @@ public sealed class ExternalAppContextFactory
             var status = CheckWriteAccess(path, cancellationToken);
             if (status != AppCapabilityResult.Succeeded) return status;
             await files.WriteFileAsync(path, content, cancellationToken);
-            return AppCapabilityResult.Succeeded;
+            return CheckWriteAccess(path, cancellationToken);
         }
 
         public async Task<AppCapabilityResult> CreateDirectoryAsync(string path, CancellationToken cancellationToken)
@@ -1061,7 +1071,7 @@ public sealed class ExternalAppContextFactory
             var status = CheckWriteAccess(path, cancellationToken);
             if (status != AppCapabilityResult.Succeeded) return status;
             await files.CreateDirectoryAsync(path, cancellationToken);
-            return AppCapabilityResult.Succeeded;
+            return CheckWriteAccess(path, cancellationToken);
         }
 
         public async Task<ServerFileWriteResult> WriteConditionalAsync(string path, byte[] content, string? expectedVersion,
@@ -1073,12 +1083,14 @@ public sealed class ExternalAppContextFactory
             try
             {
                 var version = await writer.WriteEditorFileAsync(path, content, expectedVersion, cancellationToken);
-                return IsServerSession ? new ServerFileWriteResult(AppCapabilityResult.Succeeded, version) : new ServerFileWriteResult(AppCapabilityResult.Unavailable);
+                status = CheckWriteAccess(path, cancellationToken);
+                return new ServerFileWriteResult(status, status == AppCapabilityResult.Succeeded ? version : null);
             }
             catch (RelaxKonOsAuthException error) when (error.Status == 409
                 && error.Type == "https://relaxkonos.app/problems/text-file-changed")
             {
-                return new ServerFileWriteResult(AppCapabilityResult.Conflict);
+                status = CheckWriteAccess(path, cancellationToken);
+                return new ServerFileWriteResult(status == AppCapabilityResult.Succeeded ? AppCapabilityResult.Conflict : status);
             }
         }
 
@@ -1089,7 +1101,8 @@ public sealed class ExternalAppContextFactory
             if (string.IsNullOrWhiteSpace(newName) || newName is "." or ".." || newName.IndexOfAny(['/', '\\', '\0', ':']) >= 0)
                 return new ServerFileRenameResult(AppCapabilityResult.InvalidArgument);
             var renamed = await files.RenameAsync(path, newName, cancellationToken);
-            return HasWorkspace ? new ServerFileRenameResult(AppCapabilityResult.Succeeded, renamed.Path) : new ServerFileRenameResult(AppCapabilityResult.Unavailable);
+            status = CheckWriteAccess(path, cancellationToken);
+            return new ServerFileRenameResult(status, status == AppCapabilityResult.Succeeded ? renamed.Path : null);
         }
 
         public async Task<AppCapabilityResult> DeleteAsync(string path, CancellationToken cancellationToken)
@@ -1097,7 +1110,7 @@ public sealed class ExternalAppContextFactory
             var status = CheckWriteAccess(path, cancellationToken);
             if (status != AppCapabilityResult.Succeeded) return status;
             await files.DeleteAsync(path, cancellationToken);
-            return AppCapabilityResult.Succeeded;
+            return CheckWriteAccess(path, cancellationToken);
         }
 
         private AppCapabilityResult CheckWriteAccess(string path, CancellationToken cancellationToken)
