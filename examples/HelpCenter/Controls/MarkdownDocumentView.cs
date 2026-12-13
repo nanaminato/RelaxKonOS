@@ -17,7 +17,8 @@ public sealed class MarkdownDocumentView : UserControl
 {
     private readonly StackPanel _content = new() { Spacing = 10 };
 
-    private TextBlock? _match;
+    private readonly List<(Control Block, TextBlock Text)> _matches = [];
+    private int _current = -1;
 
     public MarkdownDocumentView()
     {
@@ -30,14 +31,15 @@ public sealed class MarkdownDocumentView : UserControl
 
     internal void ClearMatch()
     {
-        _match?.Classes.Remove("searchMatch");
-        _match = null;
+        if (_current >= 0) _matches[_current].Text.Classes.Remove("searchMatch");
+        _matches.Clear();
+        _current = -1;
     }
 
     internal void RevealMatch(ScrollViewer reader, string[] terms)
     {
         ClearMatch();
-        Control? target = null;
+        var first = -1;
         var best = 0;
         foreach (var block in _content.Children)
         {
@@ -49,15 +51,29 @@ public sealed class MarkdownDocumentView : UserControl
             };
             if (text?.Text is not { } value) continue;
             var count = terms.Count(term => value.Contains(term, StringComparison.OrdinalIgnoreCase));
+            if (count == 0) continue;
+            _matches.Add((block, text));
             if (count <= best) continue;
             best = count;
-            target = block;
-            _match = text;
-            if (best == terms.Length) break;
+            first = _matches.Count - 1;
         }
-        if (target is null) return;
-        _match!.Classes.Add("searchMatch");
-        reader.Offset = new Vector(0, target.Bounds.Y);
+        if (first >= 0) ShowMatch(reader, first);
+    }
+
+    internal bool MoveMatch(ScrollViewer reader, bool previous)
+    {
+        if (_current < 0) return false;
+        ShowMatch(reader, (_current + (previous ? -1 : 1) + _matches.Count) % _matches.Count);
+        return true;
+    }
+
+    private void ShowMatch(ScrollViewer reader, int index)
+    {
+        if (_current >= 0) _matches[_current].Text.Classes.Remove("searchMatch");
+        _current = index;
+        var (block, text) = _matches[index];
+        text.Classes.Add("searchMatch");
+        reader.Offset = new Vector(0, block.Bounds.Y);
     }
 
     internal readonly record struct ReadingPosition(int Block, double Fraction, double Offset, double Width, bool AtEnd);

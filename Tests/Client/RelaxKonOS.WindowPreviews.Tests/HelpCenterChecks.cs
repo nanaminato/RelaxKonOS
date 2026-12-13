@@ -220,10 +220,10 @@ internal static class HelpCenterChecks
             Dispatcher.UIThread.RunJobs();
             Check(search.Text == " Docker   UNINSTALL ", "reading does not clear a hidden filter");
             Check(scroll.Offset.Y == 0, "new guide starts at the top");
-            void Press(Key key, PhysicalKey physical)
+            void Press(Key key, PhysicalKey physical, RawInputModifiers modifiers = RawInputModifiers.None)
             {
-                host.KeyPress(key, RawInputModifiers.None, physical, null);
-                host.KeyRelease(key, RawInputModifiers.None, physical, null);
+                host.KeyPress(key, modifiers, physical, null);
+                host.KeyRelease(key, modifiers, physical, null);
                 Dispatcher.UIThread.RunJobs();
             }
             Check(scroll.IsFocused, "opening a match focuses the guide");
@@ -374,9 +374,24 @@ internal static class HelpCenterChecks
             var hit = reader.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Classes.Contains("searchMatch"));
             Check(hit.Text!.Contains("systemctl enable") && scroll.Offset.Y > 0 && scroll.IsFocused,
                 "Opening a body result reveals the code block in the current guide.");
+            var codeOffset = scroll.Offset.Y;
+            Press(Key.F3, PhysicalKey.F3);
+            var previous = reader.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Classes.Contains("searchMatch"));
+            Check(previous != hit && previous.Text!.Contains("enable them") && scroll.Offset.Y < codeOffset,
+                "F3 wraps from the strongest code match to the first matching paragraph.");
+            Press(Key.F3, PhysicalKey.F3);
+            Check(reader.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Classes.Contains("searchMatch"))
+                .Text!.Contains("enable it at boot"), "F3 follows document order across sections.");
+            Press(Key.F3, PhysicalKey.F3, RawInputModifiers.Shift);
+            Press(Key.F3, PhysicalKey.F3, RawInputModifiers.Shift);
+            Check(hit.Classes.Contains("searchMatch") && !previous.Classes.Contains("searchMatch") &&
+                Math.Abs(scroll.Offset.Y - codeOffset) <= 1 && scroll.IsFocused,
+                "Shift+F3 wraps back to the code without losing reader focus.");
             search.Clear();
             Dispatcher.UIThread.RunJobs();
-            Check(!hit.Classes.Contains("searchMatch") && scroll.Offset.Y > 0, "Clearing search keeps the reading position.");
+            Press(Key.F3, PhysicalKey.F3);
+            Check(!reader.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Classes.Contains("searchMatch")) &&
+                Math.Abs(scroll.Offset.Y - codeOffset) <= 1, "Clearing search drops passage navigation and keeps the reading position.");
         }
         finally { host.Close(); }
     }

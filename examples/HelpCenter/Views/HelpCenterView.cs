@@ -225,6 +225,12 @@ public sealed class HelpCenterView : UserControl
             {
                 Move(e.Key == Key.Right);
             }
+            else if (e.Key == Key.F3 && e.KeyModifiers is KeyModifiers.None or KeyModifiers.Shift &&
+                     reader.IsEffectivelyVisible && !languagePicker.IsDropDownOpen)
+            {
+                if (!_document.MoveMatch(reader, e.KeyModifiers == KeyModifiers.Shift)) return;
+                FocusReader();
+            }
             else if (e.KeyModifiers != KeyModifiers.None || languagePicker.IsDropDownOpen) return;
             else if (e.Key == Key.F6)
             {
