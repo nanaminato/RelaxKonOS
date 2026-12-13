@@ -64,6 +64,7 @@ public class ReattachmentRuntime : DispatchProxy
         null, null, DateTimeOffset.UtcNow, null, null, true);
     private readonly Guid _installation = Guid.NewGuid();
     public int OperationReads;
+    public TaskCompletionSource<RuntimeInstallationSnapshot>? PendingInstallation;
     public Guid? CancelledId;
     public bool WrongService, WrongId, FailRead;
     protected override object? Invoke(MethodInfo? method, object?[]? args)
@@ -73,6 +74,7 @@ public class ReattachmentRuntime : DispatchProxy
             case "get_RuntimeId": return "sing-box";
             case "get_SupportsRecoveryStopAndClose": return true;
             case "InstallationAsync":
+                if (PendingInstallation is not null) return PendingInstallation.Task;
                 var active = Operation.State is InstallationOperationState.Running or InstallationOperationState.Queued;
                 return Task.FromResult(new RuntimeInstallationSnapshot(new RuntimeInstallation(_installation,
                     "host", "sing-box", 1, RuntimeOwnership.Managed,

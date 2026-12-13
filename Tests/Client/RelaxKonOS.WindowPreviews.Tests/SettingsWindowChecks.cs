@@ -728,6 +728,7 @@ internal static class SettingsWindowChecks
                 using var componentSources = new ComponentCatalogSourceStore(
                     Path.Combine(Path.GetTempPath(), "rk-center-sources-" + Guid.NewGuid().ToString("N")), "center-package-test");
                 using var centerServices = new ServiceCollection()
+                    .AddSingleton<IAppPermissionManager>(new RoappCatalogChecks.Permissions())
                     .AddSingleton<IHttpClientFactory>(new FixtureModuleHttpFactory(moduleHttp))
                     .AddSingleton<RelaxKonOS.WindowManager.IWindowManager>(windows)
                     .AddSingleton(session)

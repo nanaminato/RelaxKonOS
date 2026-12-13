@@ -202,6 +202,8 @@ public class PreviewSession : DispatchProxy
 {
     public DeviceRole Role = DeviceRole.Controller;
     public string Server = "server", BaseUrl = "http://localhost/";
+    public DeviceDto Device = new(Guid.NewGuid(), "test", "Windows", "test", null);
+    public WorkspaceDto Workspace = new(Guid.NewGuid(), Guid.NewGuid(), "test", default, DateTimeOffset.UtcNow, null);
     public UserDto User = new(Guid.NewGuid(), "fixture", HostPlatformKind.Windows, "fixture", DateTimeOffset.UtcNow, null);
     public SessionDto Login = new(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), DateTimeOffset.UtcNow,
         DateTimeOffset.UtcNow, SessionStatus.Active, Guid.NewGuid(), "password", DateTimeOffset.UtcNow);
@@ -209,6 +211,7 @@ public class PreviewSession : DispatchProxy
     {
         "get_State" => AuthSessionState.Authenticated, "get_CurrentUser" => User, "get_CurrentSession" => Login,
         "get_ServiceId" => Server, "get_EffectiveBaseUrl" => BaseUrl, "GetAccessTokenAsync" => Task.FromResult<string?>("token"),
+        "get_CurrentDevice" => Device, "get_CurrentWorkspace" => Workspace,
         "get_AssignedRole" => Role,
         _ => throw new NotSupportedException(method?.Name)
     };

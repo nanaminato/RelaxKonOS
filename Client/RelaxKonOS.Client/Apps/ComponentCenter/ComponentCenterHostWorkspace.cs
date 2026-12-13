@@ -339,7 +339,9 @@ public sealed class ComponentCenterHostWorkspace(IServiceProvider services) : IC
             return true;
         };
         // Closing the UI must not cancel a host transaction already accepted by the ledger.
-        var access = new ComponentCenterAccess(session, context.Permissions, runtime,
+        var permissionStore = services.GetRequiredService<RelaxKonOS.Client.Services.AppPermissions.IAppPermissionManager>();
+        var access = new ComponentCenterAccess(session, context.Permissions,
+            permission => permissionStore.GetRevision(context.AppId, permission), runtime,
             () => session.CurrentServer?.Capabilities.Contains(ServerCapabilities.Components) == true,
             connected => model.ConnectionAvailable = connected,
             mihomo is null ? null : [mihomo]);

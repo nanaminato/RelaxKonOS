@@ -36,7 +36,7 @@ using var services = new ServiceCollection()
     .BuildServiceProvider();
 typeof(App).GetProperty(nameof(App.Services))!.SetValue(null, services);
 if (args.Contains("--component-trust-only")) { ComponentTrustStorageChecks.Run(); return; }
-if (args.Contains("--component-refresh-only")) { await ComponentRefreshChecks.RunAsync(); return; }
+if (args.Contains("--component-refresh-only")) { await ComponentCenterAccessChecks.RunAsync(); await ComponentRefreshChecks.RunAsync(); return; }
 if (args.Contains("--component-lifecycle-only")) { await ComponentLifecycleClientChecks.RunAsync(); return; }
 if (args.Contains("--component-selection-only")) { ComponentSelectionChecks.Run(); return; }
 if (args.Contains("--application-availability-only")) { await ComponentDependencySettingsChecks.RunAsync(checkView: true); await ApplicationAvailabilityChecks.RunAsync(); return; }
@@ -499,6 +499,15 @@ using (var runtimeHttp = new HttpClient(new Handler(request =>
     await runtimeVm.ActCommand.ExecuteAsync(null);
     Check(!runtimeCalls.Any(call => call.StartsWith("POST /api/v1.0/installations/", StringComparison.Ordinal)),
         "Declining a frozen component plan sends no execution request");
+    runtimeVm.ConfirmAsync = (_, _) =>
+    {
+        runtimeVm.CanManage = false;
+        runtimeVm.CanManage = true;
+        return Task.FromResult(true);
+    };
+    await runtimeVm.ActCommand.ExecuteAsync(null);
+    Check(!runtimeCalls.Any(call => call.StartsWith("POST /api/v1.0/installations/", StringComparison.Ordinal)),
+        "A revoke and regrant while approving a frozen plan sends no installation request");
     runtimeVm.ConfirmAsync = (_, message) =>
     {
         Check(message.Resolve().Contains("1.16.0", StringComparison.Ordinal),
