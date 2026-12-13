@@ -262,6 +262,8 @@ public sealed class WindowsLikeDesktopShell() : LauncherDesktopShellBase(BuiltIn
         systemArea.Children.Add(showDesktop);
         Grid.SetColumn(systemArea, 2);
         layout.Children.Add(systemArea);
+        LauncherRegion = startArea;
+        SystemRegion = systemArea;
         LauncherInteraction.AttachButtonNavigation(layout, arrowsOnly: true);
         bar.Child = layout;
         return bar;

@@ -300,6 +300,11 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
     private readonly Canvas _fullScreenHost = new() { ClipToBounds = true, IsHitTestVisible = false };
     private readonly Panel _overlayHost = new() { IsHitTestVisible = false };
     private readonly Border _backdrop = new() { Background = Brushes.Transparent };
+    private Control? _desktopSurface;
+    private ItemsControl? _tasks;
+    private Button? _launcherButton;
+    protected Control? LauncherRegion { get; set; }
+    protected Control? SystemRegion { get; set; }
     private ShellPresentationContext? _context;
     private DesktopShellViewModel? _vm;
     private System.ComponentModel.PropertyChangedEventHandler? _wallpaperChanged;
@@ -318,6 +323,7 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
     protected LauncherDesktopShellBase(ShellDescriptor descriptor)
     {
         Descriptor = descriptor;
+        Root.AddHandler(InputElement.KeyDownEvent, CycleShellFocus, RoutingStrategies.Tunnel);
         Root.PropertyChanged += (_, change) =>
         {
             if (change.Property == InputElement.IsEffectivelyEnabledProperty && !Root.IsEffectivelyEnabled &&
@@ -445,6 +451,7 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
         icons.Bind(ItemsControl.ItemsSourceProperty, new Binding(nameof(vm.DesktopItems)));
         icons.Bind(Visual.IsVisibleProperty, new Binding(nameof(vm.AreDesktopIconsVisible)));
         var desktop = new Grid { Children = { _backdrop, icons } };
+        _desktopSurface = desktop;
         var viewport = new ScrollViewer
         {
             Content = desktop,
@@ -492,8 +499,46 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
         }
     }
 
-    protected static void KeepTaskbarFocus(ItemsControl tasks, Button launcher, DesktopShellViewModel vm)
+    private void CycleShellFocus(object? sender, KeyEventArgs e)
     {
+        if (e.Handled || e.Key != Key.F6 || e.KeyModifiers is not (KeyModifiers.None or KeyModifiers.Shift) ||
+            _vm is not { IsStartOpen: false, IsTaskbarPreviewOpen: false } ||
+            _desktopSurface is null || _tasks is null || _launcherButton is null || SystemRegion is null) return;
+
+        // Restrict the cycle to shell regions. Managed windows and overlays own their own keys.
+        var current = _desktopSurface.IsKeyboardFocusWithin ? 0
+            : (LauncherRegion ?? _launcherButton).IsKeyboardFocusWithin ? 1
+            : _tasks.IsKeyboardFocusWithin ? 2
+            : SystemRegion.IsKeyboardFocusWithin ? 3 : -1;
+        if (current < 0) return;
+
+        static IEnumerable<Button> Buttons(Control region) => region.GetVisualDescendants().OfType<Button>()
+            .Where(b => b.IsEffectivelyVisible && b.IsEffectivelyEnabled && b.Focusable);
+
+        var step = e.KeyModifiers == KeyModifiers.Shift ? -1 : 1;
+        for (var i = 1; i < 4; i++)
+        {
+            Control? target = ((current + step * i + 4) % 4) switch
+            {
+                0 => (Control?)Buttons(_desktopSurface).Where(b => ReferenceEquals(b.Tag, DesktopEntryMarker))
+                    .OrderByDescending(b => b.DataContext is { } item && DesktopShellViewModel.IsDesktopItemSelected(item))
+                    .FirstOrDefault() ?? _backdrop,
+                1 => _launcherButton,
+                2 => Buttons(_tasks).Where(b => b.CommandParameter is TaskbarGroupViewModel)
+                    .OrderByDescending(b => b.CommandParameter is TaskbarGroupViewModel { IsActive: true }).FirstOrDefault(),
+                _ => Buttons(SystemRegion).FirstOrDefault()
+            };
+            if (target is null || !target.Focus(NavigationMethod.Directional)) continue;
+            target.BringIntoView();
+            e.Handled = true;
+            return;
+        }
+    }
+
+    protected void KeepTaskbarFocus(ItemsControl tasks, Button launcher, DesktopShellViewModel vm)
+    {
+        _tasks = tasks;
+        _launcherButton = launcher;
         var groups = (System.ComponentModel.INotifyPropertyChanged)vm.TaskbarGroups;
         tasks.AttachedToVisualTree += (_, _) => groups.PropertyChanged += BeforeLayout;
         tasks.DetachedFromVisualTree += (_, _) => groups.PropertyChanged -= BeforeLayout;

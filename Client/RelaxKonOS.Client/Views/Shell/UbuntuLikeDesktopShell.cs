@@ -156,6 +156,7 @@ public sealed class UbuntuLikeDesktopShell() : LauncherDesktopShellBase(BuiltInS
         right.Children.Add(UbuntuTopButton(ShellIconFactory.Line(ShellIconFactory.Settings, 18, "TaskbarForegroundBrush"), "common.settings", vm.OpenSettingsCommand));
         right.Children.Add(UbuntuTopButton(ShellIconFactory.Power("TaskbarForegroundBrush", 18), "shell.launcher.power", vm.ShutdownCommand));
         layout.Name = "UbuntuTopBar";
+        SystemRegion = layout;
         LauncherInteraction.AttachButtonNavigation(layout);
         layout.SizeChanged += (_, e) => date.IsVisible = e.NewSize.Width >= 520;
         Grid.SetColumn(right, 2);

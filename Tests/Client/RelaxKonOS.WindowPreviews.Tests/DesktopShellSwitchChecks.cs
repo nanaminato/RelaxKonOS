@@ -75,6 +75,36 @@ internal static class DesktopShellSwitchChecks
                     host.UpdateLayout();
                 }
                 var originalTasks = vm.TaskbarGroups.ToArray();
+                var backdrop = registry.Surfaces!.InputBackdrop;
+                void Cycle(bool reverse = false)
+                {
+                    var mods = reverse ? RawInputModifiers.Shift : RawInputModifiers.None;
+                    host.KeyPress(Key.F6, mods, PhysicalKey.F6, null);
+                    host.KeyRelease(Key.F6, mods, PhysicalKey.F6, null);
+                    SettleTasks();
+                }
+                if (!second.View.Focus()) throw new Exception("Application frame cannot receive focus.");
+                Cycle();
+                if (!second.View.IsFocused) throw new Exception($"{next.Descriptor.Id}: shell intercepted application F6.");
+                backdrop.Focus();
+                Cycle();
+                if (host.FocusManager?.GetFocusedElement() is not Button cycleStart || cycleStart.Command != vm.ToggleStartCommand)
+                    throw new Exception($"{next.Descriptor.Id}: F6 did not reach the launcher.");
+                Cycle();
+                if (!TaskButton(originalTasks.First(group => group.IsActive)).IsFocused)
+                    throw new Exception($"{next.Descriptor.Id}: F6 did not reach the active application.");
+                Cycle();
+                if (host.FocusManager?.GetFocusedElement() is not Button system || system == cycleStart ||
+                    system.CommandParameter is TaskbarGroupViewModel || vm.IsStartOpen)
+                    throw new Exception($"{next.Descriptor.Id}: F6 did not reach the system bar.");
+                Cycle();
+                if (!backdrop.IsFocused) throw new Exception($"{next.Descriptor.Id}: F6 did not wrap to wallpaper.");
+                Cycle(true);
+                if (!system.IsFocused) throw new Exception($"{next.Descriptor.Id}: Shift+F6 did not reach the system bar.");
+                Cycle(true);
+                if (!TaskButton(originalTasks.First(group => group.IsActive)).IsFocused || !second.IsActive)
+                    throw new Exception($"{next.Descriptor.Id}: reverse cycle changed the active application.");
+                Console.WriteLine($"PASS: {next.Descriptor.Id} shell keyboard regions, round {round + 1}.");
                 TaskButton(originalTasks[0]).Focus();
                 vm.TaskbarGroups.Move(0, 1);
                 SettleTasks();
@@ -88,6 +118,18 @@ internal static class DesktopShellSwitchChecks
                 SettleTasks();
                 if (host.FocusManager?.GetFocusedElement() is not Button launcher || launcher.Command != vm.ToggleStartCommand)
                     throw new Exception($"{next.Descriptor.Id}: emptying the taskbar did not focus its launcher.");
+                var previousWidth = host.Width;
+                host.Width = 320;
+                SettleTasks();
+                Cycle();
+                if (host.FocusManager?.GetFocusedElement() is not Button compactSystem || compactSystem == launcher ||
+                    compactSystem.TranslatePoint(default, host) is not { } trayOrigin ||
+                    trayOrigin.X < -1 || trayOrigin.X + compactSystem.Bounds.Width > host.Bounds.Width + 1)
+                    throw new Exception($"{next.Descriptor.Id}: empty taskbar did not reach a visible system action at 320 DIP.");
+                Cycle(true);
+                if (!launcher.IsFocused) throw new Exception($"{next.Descriptor.Id}: reverse cycle did not skip empty tasks.");
+                host.Width = previousWidth;
+                SettleTasks();
                 foreach (var originalTask in originalTasks) vm.TaskbarGroups.Add(originalTask);
                 SettleTasks();
                 if (!launcher.IsFocused) throw new Exception("Restored tasks stole focus from the launcher.");
