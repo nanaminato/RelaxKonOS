@@ -1,3 +1,4 @@
+using RelaxKonOS.Client.Services.ServerCenter.UninstallPreview;
 using RelaxKonOS.UI.ServerInstallation;
 using System.ComponentModel;
 using Avalonia;
@@ -23,6 +24,7 @@ public sealed class LocalServerMaintenanceWindow : Window
     private Button _confirm = null!;
     private Button _close = null!;
     private TextBlock _status = null!;
+    private LocalUninstallPreviewPanel? _preview;
     private bool _busy;
     private bool _finished;
     private string _message = string.Empty;
@@ -48,6 +50,7 @@ public sealed class LocalServerMaintenanceWindow : Window
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         BuildReview();
         Closing += (_, args) => args.Cancel = _busy;
+        Closed += (_, _) => _preview?.Dispose();
     }
 
     private void BuildReview()
@@ -67,7 +70,15 @@ public sealed class LocalServerMaintenanceWindow : Window
         var removeData = new CheckBox { Content = LocalManagementLayout.Text(T("delete", "Also permanently delete managed data")), IsVisible = kind == ServerDeploymentKind.Uninstall };
         var confirmDelete = new CheckBox { Content = LocalManagementLayout.Text(T("confirm_delete", "I confirm permanent deletion of the managed data shown above")), IsVisible = false };
         removeData.IsCheckedChanged += (_, _) => { confirmDelete.IsVisible = removeData.IsChecked == true; confirmDelete.IsChecked = false; };
+        removeData.Name = "RemoveServerData";
+        confirmDelete.Name = "ConfirmDeleteServerData";
         panel.Children.Add(removeData);
+        if (kind == ServerDeploymentKind.Uninstall && OperatingSystem.IsWindows())
+        {
+            _preview = new(reviewed, removeData, _localization, new LocalWindowsEvidenceReader(),
+                generation => LocalWindowsEvidenceReader.Bind(reviewed, generation));
+            panel.Children.Add(LocalManagementLayout.Card(_preview));
+        }
         panel.Children.Add(confirmDelete);
         var repairPackage = new TextBox { IsVisible = kind == ServerDeploymentKind.Repair, PlaceholderText = _localization.Get("server_center.repair_package_local", "Local ZIP of the installed version (optional)") };
         panel.Children.Add(repairPackage);
@@ -182,6 +193,7 @@ public sealed class LocalServerMaintenanceWindow : Window
     private async Task RunAsync(Func<Task> action, bool reportFirewall = false)
     {
         if (_busy) return;
+        _preview?.Invalidate();
         _busy = true;
         _message = T("working", "Waiting for administrator permission or processing the local operation…");
         _review.IsEnabled = false;

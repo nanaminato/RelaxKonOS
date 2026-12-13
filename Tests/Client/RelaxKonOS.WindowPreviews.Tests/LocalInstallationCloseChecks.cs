@@ -1,3 +1,4 @@
+using RelaxKonOS.Protocol.ServerCenter;
 using RelaxKonOS.UI.SshFiles.Views;
 using RelaxKonOS.UI.ServerInstallation;
 using Avalonia.Automation;
@@ -32,6 +33,7 @@ internal static class LocalInstallationCloseChecks
         property.SetValue(null, provider);
         try
         {
+            if (OperatingSystem.IsWindows()) VerifyUninstallPreview(installer, localization);
             var window = new LocalServerInstallationWindow();
             window.Show();
             OpenWizard(window, localization);
@@ -80,6 +82,62 @@ internal static class LocalInstallationCloseChecks
         finally { property.SetValue(null, previous); }
         Console.WriteLine("Local installation close checks passed.");
     }
+    private static void VerifyUninstallPreview(LocalWindowsServerInstaller installer, LoginLocalizationService localization)
+    {
+        var fixture = Directory.CreateTempSubdirectory("local-review-");
+        var id = ServerInstallationId.NewId();
+        var program = Directory.CreateDirectory(Path.Combine(fixture.FullName, "program")).FullName;
+        var data = Directory.CreateDirectory(Path.Combine(fixture.FullName, "data")).FullName;
+        var snapshot = new ServerHostSnapshotDto(id, true, ServerInstallMode.WindowsSystem,
+            "fixture", null, program, data, null, false, null, [], DateTimeOffset.UtcNow);
+        File.WriteAllText(Path.Combine(data, "install-state.json"), System.Text.Json.JsonSerializer.Serialize(
+            new { schemaVersion = 1, installed = true, mode = "windowsSystem", version = "fixture",
+                installationId = id, installRoot = program, dataRoot = data }));
+        var window = new LocalServerMaintenanceWindow(ServerDeploymentKind.Uninstall, snapshot, installer, localization);
+        try
+        {
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+            T Control<T>(string name) where T : Control =>
+                window.GetVisualDescendants().OfType<T>().Single(element => element.Name == name);
+            var check = Control<Button>("CheckUninstallImpact");
+            var remove = Control<CheckBox>("RemoveServerData");
+            var confirm = Control<CheckBox>("ConfirmDeleteServerData");
+            var summary = Control<TextBlock>("UninstallPreviewSummary");
+            string Text(string key) => localization.Get("uninstall_preview." + key, "missing");
+            Check(Text("check") != "missing" && AutomationProperties.GetName(check) == Text("check")
+                && summary.Text == Text("Idle") && !confirm.IsVisible, "Opening uninstall does not begin a check or confirm deletion.");
+            void Read()
+            {
+                check.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                PumpUntil(() => check.IsEnabled);
+            }
+            Read();
+            Check(summary.Text!.Contains(Text("Retain")) && remove.IsChecked != true, "Read-only preview preserves local retention.");
+            remove.IsChecked = true;
+            Check(summary.Text == Text("Stale") && confirm.IsVisible && confirm.IsChecked != true,
+                "Changing retention invalidates evidence and requires separate confirmation.");
+            Read();
+            Read();
+            Check(summary.Text!.Contains(Text("implicit")) && summary.Text.Contains("smb,nginx,frp,mihomo")
+                && !summary.Text.Contains(fixture.FullName) && confirm.IsChecked != true && installer.LastOperationId is null,
+                "Two refreshes show implicit cleanup without recording an operation or confirming deletion.");
+            for (var i = 0; i < 2; i++)
+            {
+                check.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Control<Button>("CancelUninstallPreview").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Dispatcher.UIThread.RunJobs();
+                Check(summary.Text == Text("Idle") && check.IsEnabled && confirm.IsChecked != true,
+                    "Cancelling a preview never approves uninstall.");
+            }
+        }
+        finally
+        {
+            window.Close();
+            fixture.Delete(recursive: true);
+        }
+    }
+
     private static void OpenWizard(LocalServerInstallationWindow window, LoginLocalizationService localization)
     {
         Dispatcher.UIThread.RunJobs();
