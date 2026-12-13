@@ -110,12 +110,15 @@ public sealed partial class HostIdentityEditorViewModel : ObservableObject, IDis
     [RelayCommand(CanExecute = nameof(CanReload))]
     private Task ReloadAsync() => !CanReload ? Task.CompletedTask : RunAsync(async ct =>
     {
+        ClearSnapshot();
         var connection = _service.CaptureConnection();
         _connection = connection;
         var user = _session.CurrentUser?.Username;
         TargetText = string.IsNullOrWhiteSpace(user) ? connection.ServiceId : $"{connection.ServiceId} · {user}";
         var snapshot = await _service.ReadAsync(connection, ct);
-        if (_disposed) return;
+        ct.ThrowIfCancellationRequested();
+        if (_disposed || _connection != connection || !_service.IsCurrent(connection))
+            throw new InvalidOperationException("settings.connection_changed");
         _snapshot = snapshot;
         _plan = null;
         _completedOperation = null;
@@ -160,7 +163,8 @@ public sealed partial class HostIdentityEditorViewModel : ObservableObject, IDis
 
     private void ShowOperation(SettingsOperation operation)
     {
-        if (_disposed) return;
+        if (_disposed || _connection is null || !_service.IsCurrent(_connection)) return;
+        if (_plan?.PlanId != operation.OperationId) throw new InvalidOperationException("settings.operation_mismatch");
         // A rejected precondition can be reauthorized using the same immutable plan.
         _submitted = operation.State != SettingsOperationState.Prepared;
         ProblemCode = operation.ProblemCode ?? "";
@@ -248,12 +252,17 @@ public sealed partial class HostIdentityEditorViewModel : ObservableObject, IDis
     {
         if (_disposed || _connection is null || _service.IsCurrent(_connection)) return;
         _lifetime.Cancel(); _lifetime.Dispose(); _lifetime = new CancellationTokenSource();
+        ClearSnapshot();
+        SetStatus("settings.hostname.load_prompt"); UpdateCommands();
+    });
+    private void ClearSnapshot()
+    {
         _connection = null; _snapshot = null; _plan = null; _completedOperation = null; _submitted = false;
         CurrentHostName = ""; PendingHostName = ""; DraftName = ""; MaximumLength = 0;
         TargetText = ""; ProblemCode = "";
         OnPropertyChanged(nameof(RestartPending));
-        SetStatus("settings.hostname.load_prompt"); UpdateCommands();
-    });
+    }
+
     public void Dispose()
     {
         _disposed = true;

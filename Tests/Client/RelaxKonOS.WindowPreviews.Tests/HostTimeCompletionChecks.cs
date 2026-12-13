@@ -16,6 +16,16 @@ internal static class HostTimeCompletionChecks
             DispatchProxy.Create<IAuthSession, LanguageSessionStub>(), localization);
         vm.RequestAuthorizationAsync = _ => Task.FromResult(true);
         vm.ReloadCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        stub.NativeValue = "America/New_York";
+        vm.ReloadCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        Check(vm.CurrentZone == stub.NativeValue && !vm.HasDraft && !vm.CanApply, "Refresh must show the native value without a draft.");
+        stub.Current = false;
+        vm.ReloadCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        Check(!vm.CanEdit && vm.CurrentZone == "" && vm.CanReload && stub.PlanId == Guid.Empty && stub.ApplyCalls == 0,
+            "A stale read must discard editable state without creating or applying a plan.");
+        stub.Current = true;
+        stub.NativeValue = "Asia/Shanghai";
+        vm.ReloadCommand.ExecuteAsync(null).GetAwaiter().GetResult();
         vm.SelectedZone = "not-in-remote-catalog";
         Check(!vm.CanApply, "Only remote catalog values can be applied");
         vm.SelectedZone = "UTC";
@@ -47,6 +57,11 @@ internal static class HostTimeCompletionChecks
         applying.GetAwaiter().GetResult();
         Check(!vm.CanEdit && !vm.CanReload && !vm.IsCompleted && vm.ShowQueryAction, "Unknown outcome locks edits and reload");
         Check(!vm.HasDraft && !vm.ResetDraftCommand.CanExecute(null), "Unknown submitted operation cannot be discarded as a draft");
+        stub.WrongReceipt = true;
+        vm.QueryCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        Check(!vm.IsCompleted && vm.ShowQueryAction && !vm.CanEdit && vm.ProblemCode == "settings.operation_mismatch",
+            "A receipt for another plan cannot complete the pending operation.");
+        stub.WrongReceipt = false;
         vm.QueryCommand.ExecuteAsync(null).GetAwaiter().GetResult();
         Check(vm.CanEdit && vm.IsCompleted && !vm.ShowQueryAction, "Query-confirmed completion");
         stub.FailPreview = true;
@@ -76,6 +91,9 @@ public class TimeCompletionServiceStub : DispatchProxy
     public TaskCompletionSource<SettingsOperation> Pending = new();
     public TimeZonePreviewRequest? Request;
     public int ApplyCalls;
+    public bool Current = true;
+    public bool WrongReceipt;
+    public string NativeValue = "Asia/Shanghai";
     public bool FailPreview;
     public string? RollbackRevision;
     public Guid RollbackId;
@@ -88,9 +106,9 @@ public class TimeCompletionServiceStub : DispatchProxy
         switch (method!.Name)
         {
             case "CaptureConnection": return _connection;
-            case "IsCurrent": return true;
+            case "IsCurrent": return Current;
             case "ReadAsync": return Task.FromResult(new HostTimeSnapshot(
-                new("Asia/Shanghai", ["Asia/Shanghai", "UTC", "America/New_York"], "r1", DateTimeOffset.UtcNow, "test"),
+                new(NativeValue, ["Asia/Shanghai", "UTC", "America/New_York"], "r1", DateTimeOffset.UtcNow, "test"),
                 _target, new(SettingsCapabilityState.Available)));
             case "PreviewAsync":
                 if (FailPreview) return Task.FromException<SettingsPlan>(new InvalidOperationException("host time preview failed"));
@@ -100,7 +118,9 @@ public class TimeCompletionServiceStub : DispatchProxy
                     default, "test", SettingsEffectiveState.Immediate, "test-impact");
                 return Task.FromResult(_plan);
             case "ApplyAsync": ApplyCalls++; return Pending.Task;
-            case "GetOperationAsync": return Task.FromResult(Result(SettingsOperationState.Applied, "r4"));
+            case "GetOperationAsync":
+                var result = Result(SettingsOperationState.Applied, "r4");
+                return Task.FromResult(WrongReceipt ? result with { OperationId = Guid.NewGuid() } : result);
             case "RollbackAsync":
                 RollbackId = (Guid)args![1]!;
                 RollbackRevision = (string)args![2]!;

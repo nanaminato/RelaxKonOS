@@ -26,6 +26,16 @@ internal static class HostNetworkChecks
         using var vm = new HostNetworkEditorViewModel(service, DispatchProxy.Create<IAuthSession, LanguageSessionStub>(), localization);
         vm.ReloadAsync().GetAwaiter().GetResult();
         Check(vm.Adapters.Count == 2 && vm.SelectedAdapter!.Name == "Ethernet 2", "Remote adapters rendered");
+        service.NativeAddress = "192.168.20.11";
+        vm.ReloadAsync().GetAwaiter().GetResult();
+        Check(vm.Address == service.NativeAddress && !vm.CanApply, "Native network changes must be observed without drafting.");
+        service.FailRead = true;
+        vm.ReloadAsync().GetAwaiter().GetResult();
+        Check(vm.HasProblem && !vm.CanEdit && vm.Adapters.Count == 0 && vm.Address == "" && vm.DnsServers == "" &&
+            service.Writes == 0 && service.ConfirmId == Guid.Empty, "Failed reads must clear stale network values without writes.");
+        service.FailRead = false;
+        service.NativeAddress = "192.168.20.10";
+        vm.ReloadAsync().GetAwaiter().GetResult();
         vm.Dhcp = false; vm.Address = "invalid";
         vm.ApplyCommand.ExecuteAsync(null).GetAwaiter().GetResult();
         Check(vm.HasProblem && service.Writes == 0, "Invalid address cannot reach remote service");
@@ -231,9 +241,12 @@ internal static class HostNetworkChecks
         public int Writes; public HostNetworkApplyRequest? Request; public Guid ConfirmId; public bool FailWrite;
         public HostSettingsConnection CaptureConnection() => _connection;
         public bool IsCurrent(HostSettingsConnection connection) => connection == _connection;
-        public Task<HostNetworkSnapshot> ReadAsync(HostSettingsConnection connection, CancellationToken ct = default) => Task.FromResult(new HostNetworkSnapshot([
+        public string NativeAddress = "192.168.20.10";
+        public bool FailRead;
+        public Task<HostNetworkSnapshot> ReadAsync(HostSettingsConnection connection, CancellationToken ct = default) =>
+            FailRead ? Task.FromException<HostNetworkSnapshot>(new IOException("offline")) : Task.FromResult(new HostNetworkSnapshot([
             new(Guid.NewGuid().ToString(), 2, "Ethernet 2", "Remote Ethernet controller", "ethernet", true, 1_000_000_000, "00:11:22:33:44:55", true, true,
-                [new("192.168.20.10", 24), new("fe80::1234", 64)], ["192.168.20.1"], ["192.168.20.1"], "r1", true),
+                [new(NativeAddress, 24), new("fe80::1234", 64)], ["192.168.20.1"], ["192.168.20.1"], "r1", true),
             new(Guid.NewGuid().ToString(), 3, "Wi-Fi", "Remote wireless controller", "wifi", false, 0, "00:11:22:33:44:66", true, true, [], [], [], "r1", false, "settings.network.read_only_platform")
         ], "remote-test"));
         public Task<HostNetworkApplyResult> ApplyAsync(HostSettingsConnection connection, HostNetworkApplyRequest request, CancellationToken ct = default)
