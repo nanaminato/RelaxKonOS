@@ -77,10 +77,10 @@
     <string name="host_settings_zone_featured">常用时区</string>
     <string name="host_settings_zone_matches">匹配 %1$d 个</string>
     <string name="host_settings_zone_matches_limited">仅显示前 %1$d 个，继续输入可缩小范围。</string>
-    <string name="host_settings_zone_no_match">没有匹配的时区 ID，请输入精确 ID。</string>
+    <string name="host_settings_zone_no_match">没有匹配的时区</string>
     <string name="host_settings_zone_offset">UTC 偏移</string>
-    <string name="host_settings_zone_picker_all">全部 %1$d 个支持的 ID，按地区分组。</string>
-    <string name="host_settings_zone_picker_search">搜索时区 ID</string>
+    <string name="host_settings_zone_picker_all">共 %1$d 个时区</string>
+    <string name="host_settings_zone_picker_search">搜索城市或时区 ID</string>
     <string name="host_settings_zone_picker_title">选择时区</string>
     <string name="host_settings_zone_region_africa">非洲</string>
     <string name="host_settings_zone_region_america">美洲</string>

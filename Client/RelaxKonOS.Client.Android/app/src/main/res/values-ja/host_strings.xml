@@ -77,10 +77,10 @@
     <string name="host_settings_zone_featured">よく使うタイムゾーン</string>
     <string name="host_settings_zone_matches">一致する候補は %1$d 件です</string>
     <string name="host_settings_zone_matches_limited">先頭の %1$d 件のみ表示しています。入力すると候補を絞り込めます。</string>
-    <string name="host_settings_zone_no_match">一致するタイムゾーン ID がありません。正確な ID を入力してください。</string>
+    <string name="host_settings_zone_no_match">一致するタイムゾーンがありません</string>
     <string name="host_settings_zone_offset">UTC オフセット</string>
-    <string name="host_settings_zone_picker_all">対応する ID %1$d 件を地域別に表示します。</string>
-    <string name="host_settings_zone_picker_search">タイムゾーン ID を検索</string>
+    <string name="host_settings_zone_picker_all">タイムゾーン %1$d 件</string>
+    <string name="host_settings_zone_picker_search">都市名またはタイムゾーン ID を検索</string>
     <string name="host_settings_zone_picker_title">タイムゾーンを選択</string>
     <string name="host_settings_zone_region_africa">アフリカ</string>
     <string name="host_settings_zone_region_america">アメリカ</string>

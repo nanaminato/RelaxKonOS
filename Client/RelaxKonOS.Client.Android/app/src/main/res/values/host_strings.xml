@@ -77,10 +77,10 @@
     <string name="host_settings_zone_featured">Common choices</string>
     <string name="host_settings_zone_matches">%1$d matches</string>
     <string name="host_settings_zone_matches_limited">Only the first %1$d are shown; keep typing to narrow the list.</string>
-    <string name="host_settings_zone_no_match">No supported time zone ID matches. Enter the exact ID.</string>
+    <string name="host_settings_zone_no_match">No matching time zones.</string>
     <string name="host_settings_zone_offset">UTC offset</string>
-    <string name="host_settings_zone_picker_all">All %1$d supported IDs, grouped by area.</string>
-    <string name="host_settings_zone_picker_search">Search IDs</string>
+    <string name="host_settings_zone_picker_all">%1$d time zones</string>
+    <string name="host_settings_zone_picker_search">Search cities or time zone IDs</string>
     <string name="host_settings_zone_picker_title">Pick a time zone</string>
     <string name="host_settings_zone_region_africa">Africa</string>
     <string name="host_settings_zone_region_america">America</string>

@@ -6,7 +6,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -271,24 +274,36 @@ private fun SettingsReview(title:String,confirm:String,onDismiss:()->Unit,onConf
 @Composable
 internal fun HostTimeZonePicker(zones: List<String>, hostZone: String, deviceZone: String, current: String,
     offsetAt: Long, enabled: Boolean, onSelect: (String) -> Unit, onDismiss: () -> Unit) {
-    var query by remember { mutableStateOf("") }
+    var input by remember { mutableStateOf(TextFieldValue()) }
+    val query = input.text
     Dialog(onDismissRequest=onDismiss,properties=DialogProperties(usePlatformDefaultWidth=false)) {
         BoxWithConstraints(Modifier.imePadding().padding(Spacing.md)) {
             Surface(Modifier.widthIn(max=560.dp).fillMaxWidth().heightIn(max=maxHeight*0.85f),shape=MaterialTheme.shapes.large) {
-                Column(Modifier.padding(Spacing.lg),verticalArrangement=Arrangement.spacedBy(Spacing.md)) {
-                    Text(stringResource(R.string.host_settings_zone_picker_title),style=MaterialTheme.typography.titleLarge)
-                    val field = remember { FocusRequester() }
-                    val keyboard = LocalSoftwareKeyboardController.current
+                val field = remember { FocusRequester() }
+                val keyboard = LocalSoftwareKeyboardController.current
+                val focus = LocalFocusManager.current
+                fun clearSearch() {
+                    input = TextFieldValue()
+                    field.requestFocus()
+                }
+                BackHandler(enabled && query.isNotEmpty()) {
+                    keyboard?.hide()
+                    focus.clearFocus()
+                    input = TextFieldValue()
+                }
+                val shortcuts = if (enabled) Modifier.searchShortcuts(query, focus = {
+                    field.requestFocus()
+                    input = input.copy(selection = TextRange(0, query.length), composition = null)
+                }, clear = ::clearSearch) else Modifier
+                Column(shortcuts.padding(Spacing.lg), verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
+                    Text(stringResource(R.string.host_settings_zone_picker_title), style = MaterialTheme.typography.titleLarge)
                     OutlinedTextField(
-                        query, { if (it.length <= 256) query = it },
+                        input, { if (it.text.length <= 256) input = it },
                         label = { Text(stringResource(R.string.host_settings_zone_picker_search)) },
                         singleLine = true, enabled = enabled, modifier = Modifier.fillMaxWidth().focusRequester(field),
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                         keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
-                        trailingIcon = searchClearIcon(query, enabled) {
-                            query = ""
-                            field.requestFocus()
-                        }
+                        trailingIcon = searchClearIcon(query, enabled, ::clearSearch),
                     )
                     val directory = rememberLazyListState()
                     val showDirectory = query.isBlank()

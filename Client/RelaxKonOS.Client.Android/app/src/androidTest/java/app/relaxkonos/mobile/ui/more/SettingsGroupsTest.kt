@@ -5,6 +5,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.input.key.Key
+import androidx.test.espresso.Espresso
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.unit.Density
@@ -108,6 +110,36 @@ class SettingsGroupsTest {
         rule.runOnIdle { assertEquals(null, selected) }
         rule.onNodeWithText(id).assertIsDisplayed().performClick()
         rule.runOnIdle { assertEquals(id, selected) }
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test fun zonePickerClearsFiltersBeforeDismissalWithoutSelecting() {
+        val zones = (0..79).map { "Asia/City" + it.toString().padStart(2, '0') }
+        var dismissed = false
+        rule.setContent {
+            MaterialTheme {
+                HostTimeZonePicker(zones, zones.first(), zones.last(), "", 0L, true,
+                    onSelect = { error("Filtering must not select a time zone") }, onDismiss = { dismissed = true })
+            }
+        }
+        val search = rule.onNode(hasSetTextAction())
+        rule.onNode(hasScrollToIndexAction()).performScrollToIndex(65)
+        search.performTextInput("missing")
+        rule.onNodeWithText(rule.activity.getString(R.string.host_settings_zone_no_match)).assertIsDisplayed()
+        search.performKeyInput { withKeyDown(Key.CtrlLeft) { pressKey(Key.F) } }
+        search.assertIsFocused().performTextInput("City03")
+        rule.onNodeWithText(zones[3]).assertIsDisplayed()
+        search.performKeyInput { pressKey(Key.Escape) }
+        search.assertIsFocused()
+        rule.onNodeWithText(zones[64]).assertIsDisplayed()
+        search.performTextInput("City05")
+        search.performImeAction()
+        Espresso.pressBack()
+        search.assertIsNotFocused()
+        rule.onNodeWithText(zones[64]).assertIsDisplayed()
+        rule.runOnIdle { assertEquals(false, dismissed) }
+        Espresso.pressBack()
+        rule.runOnIdle { assertEquals(true, dismissed) }
     }
 
     @Test fun zoneSearchStartsAtBestMatchAndClearingRestoresDirectory() {
