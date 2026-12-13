@@ -177,6 +177,9 @@ public sealed class MacosLikeDesktopShell() : LauncherDesktopShellBase(BuiltInSh
         return bar;
     }
 
+    private const double DockButtonSize = 48;
+    private const double DockSpacing = 2;
+
     private Control MacosDock(DesktopShellViewModel vm)
     {
         var dock = new Border
@@ -186,34 +189,38 @@ public sealed class MacosLikeDesktopShell() : LauncherDesktopShellBase(BuiltInSh
         ThemeResources.BindSurface(dock, "SurfaceRaisedBrush", borderKey: "BorderDefaultBrush",
             borderThicknessKey: "ControlBorderThickness", cornerRadiusKey: "LauncherCornerRadius");
         ThemeResources.Bind(dock, Border.BoxShadowProperty, "ElevationShadow");
-        var apps = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2 };
+        var apps = new StackPanel { Orientation = Orientation.Horizontal, Spacing = DockSpacing };
         var defaults = AddDockShortcuts(apps, vm, MacosDockButton, "shell.launcher.system_settings");
         var dockDivider1 = new Border { Name = "DockGroupDivider", Width = 1, Height = 36, Margin = new Thickness(5, 5) };
         ThemeResources.Bind(dockDivider1, Border.BackgroundProperty, "BorderSubtleBrush");
         apps.Children.Add(dockDivider1);
         var runningApps = new ItemsControl
         {
-            ItemsPanel = new FuncTemplate<Panel?>(() => new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2 }),
+            ItemsPanel = new FuncTemplate<Panel?>(() => new StackPanel { Orientation = Orientation.Horizontal, Spacing = DockSpacing }),
             ItemTemplate = new FuncDataTemplate<TaskbarGroupViewModel>((group, _) => MacosRunningApp(vm, group)),
         };
         runningApps.Bind(ItemsControl.ItemsSourceProperty, new Binding(nameof(vm.TaskbarGroups)));
         apps.Children.Add(runningApps);
-        var dockDivider2 = new Border { Width = 1, Height = 36, Margin = new Thickness(5, 5) };
-        ThemeResources.Bind(dockDivider2, Border.BackgroundProperty, "BorderSubtleBrush");
-        apps.Children.Add(dockDivider2);
+        var launchpadDivider = new Border { Name = "DockLaunchpadDivider", Width = 1, Height = 36, Margin = new Thickness(7, 5, 5, 5) };
+        ThemeResources.Bind(launchpadDivider, Border.BackgroundProperty, "BorderSubtleBrush");
+        Grid.SetColumn(launchpadDivider, 1);
         var strip = new ScrollViewer
         {
             Content = apps,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden,
             VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
-            Height = 48,
+            Height = DockButtonSize,
         };
         LauncherInteraction.AttachTaskbarNavigation(runningApps, strip);
-        LauncherInteraction.EnableHorizontalWheel(strip, 48);
+        LauncherInteraction.EnableHorizontalWheel(strip, DockButtonSize + DockSpacing);
         var launchpad = MacosDockButton("launchpad", "shell.launcher.launchpad", vm.ToggleStartCommand);
-        Grid.SetColumn(launchpad, 1);
+        Grid.SetColumn(launchpad, 2);
         AttachDockGroups(runningApps, launchpad, vm, defaults, dockDivider1);
-        var layout = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Children = { HorizontalTaskbar(strip, slotWidth: 48, minimumArrow: 24), launchpad } };
+        var layout = new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto"),
+            Children = { HorizontalTaskbar(strip, slotWidth: DockButtonSize, minimumArrow: 24), launchpadDivider, launchpad },
+        };
         LauncherInteraction.AttachButtonNavigation(layout, arrowsOnly: true);
         dock.Child = layout;
         return dock;
@@ -325,8 +332,8 @@ public sealed class MacosLikeDesktopShell() : LauncherDesktopShellBase(BuiltInSh
             Padding = new Thickness(0),
             BorderThickness = new Thickness(1),
         };
-        button.Width = 48;
-        button.Height = 48;
+        button.Width = DockButtonSize;
+        button.Height = DockButtonSize;
         return button;
     }
 

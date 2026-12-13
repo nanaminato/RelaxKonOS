@@ -427,6 +427,38 @@ internal static class DesktopShellSwitchChecks
                         vm.DateText = savedDate;
                         SettleTasks();
                     }
+                    if (next is MacosLikeDesktopShell)
+                    {
+                        host.Width = 320;
+                        SettleTasks();
+                        var dockScroll = TaskButton(moreTasks[^1]).FindAncestorOfType<ScrollViewer>()!;
+                        dockScroll.Offset = new Vector(dockScroll.Extent.Width, 0);
+                        SettleTasks();
+                        var wheelPoint = dockScroll.TranslatePoint(new Point(dockScroll.Bounds.Width / 2, 24), host)!.Value;
+                        var lastButton = TaskButton(moreTasks[^1]);
+                        var lastEdge = lastButton.TranslatePoint(new Point(lastButton.Bounds.Width, 0), dockScroll)!.Value.X;
+                        if (Math.Abs(lastEdge - dockScroll.Viewport.Width) > 0.5)
+                            throw new Exception($"Dock scrolls past the last task by {dockScroll.Viewport.Width - lastEdge} DIP.");
+                        foreach (var task in moreTasks.Reverse().Skip(1))
+                        {
+                            host.MouseWheel(wheelPoint, new Vector(0, 1), RawInputModifiers.None);
+                            SettleTasks();
+                            var item = TaskButton(task);
+                            var edge = item.TranslatePoint(new Point(item.Bounds.Width, 0), dockScroll)!.Value.X;
+                            if (Math.Abs(edge - lastEdge) > 0.5)
+                                throw new Exception($"Dock wheel drifted by {edge - lastEdge} DIP.");
+                        }
+                        var divider = next.View.GetVisualDescendants().OfType<Border>()
+                            .Single(b => b.Name == "DockLaunchpadDivider");
+                        var dividerX = divider.TranslatePoint(default, host)!.Value.X;
+                        dockScroll.Offset = default;
+                        SettleTasks();
+                        if (divider.TranslatePoint(default, host)!.Value.X != dividerX ||
+                            dividerX < dockScroll.TranslatePoint(new Point(dockScroll.Bounds.Width, 0), host)!.Value.X)
+                            throw new Exception("Launchpad divider moved into the scrollable Dock.");
+                        host.Width = previousWidth;
+                        SettleTasks();
+                    }
                     foreach (var task in moreTasks) vm.TaskbarGroups.Remove(task);
                     SettleTasks();
                     if (arrows.Any(b => b.IsVisible) || !launcher.IsFocused || !second.IsActive)
