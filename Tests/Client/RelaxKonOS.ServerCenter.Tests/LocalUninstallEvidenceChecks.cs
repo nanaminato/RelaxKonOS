@@ -73,6 +73,13 @@ internal static class LocalUninstallEvidenceChecks
         var ambiguous = await reader.ReadAsync(target, default);
         Check(ambiguous.WindowsConfiguration is { Source: true, Retained: null });
         Check(ambiguous.UnverifiedResources?.Contains(ResourceKind.Credentials) == true);
+        var marker = Path.Combine(proxy.FullName, "mihomo-runtime.json");
+        File.Move(marker, marker + ".bak");
+        Directory.CreateDirectory(marker);
+        Check((await reader.ReadAsync(target, default)).MihomoRemnants == Finding.Unknown);
+        Directory.Delete(marker);
+        File.WriteAllText(Path.Combine(data, @"Proxy\engines"), "blocked");
+        Check((await reader.ReadAsync(target, default)).MihomoRemnants == Finding.Unknown);
         var link = Path.Combine(exe.FullName, "data");
         async Task CheckJunctionAsync(string destination, LinkState expected, bool broken = false)
         {

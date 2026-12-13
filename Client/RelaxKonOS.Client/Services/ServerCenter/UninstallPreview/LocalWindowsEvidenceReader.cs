@@ -289,8 +289,15 @@ internal sealed class LocalWindowsEvidenceReader : IUninstallEvidenceReader
 
     private static ReadOnlySpan<byte> EncodingPreamble => [0xef, 0xbb, 0xbf];
     private static bool Same(string a, string? b) => ImpactPaths.CompareNames(a, b, true) == PathRelation.Same;
-    private static bool DirectoryAt(string path) => Attributes(path)?.HasFlag(FileAttributes.Directory) == true;
-    private static bool FileAt(string path) => Attributes(path)?.HasFlag(FileAttributes.Directory) == false;
+    private static bool DirectoryAt(string path) => EntryAt(path, directory: true);
+    private static bool FileAt(string path) => EntryAt(path, directory: false);
+
+    private static bool EntryAt(string path, bool directory)
+    {
+        if (Attributes(path) is not { } attributes) return false;
+        if (attributes.HasFlag(FileAttributes.Directory) != directory) throw new InvalidDataException();
+        return true;
+    }
 
     // Refuse UNC, mapped network drives and every intermediate reparse point. Never resolve a link recursively.
     private static FileAttributes? Attributes(string path, bool allowLeafLink = false)
@@ -309,6 +316,7 @@ internal sealed class LocalWindowsEvidenceReader : IUninstallEvidenceReader
                 if (attributes.HasFlag(FileAttributes.ReparsePoint) && !(allowLeafLink && Same(cursor, full)))
                     throw new InvalidDataException();
                 if (Same(cursor, full)) return attributes;
+                if (!attributes.HasFlag(FileAttributes.Directory)) throw new InvalidDataException();
             }
         }
         catch (FileNotFoundException) { return null; }

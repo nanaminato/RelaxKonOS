@@ -24,6 +24,7 @@ function Get-Entry([string] $path, [bool] $leafLink = $false) {
             Assert-Fact ($leafLink -and $cursor -eq $path)
             return 'link'
         }
+        Assert-Fact ($cursor -eq $path -or ($attr -band [IO.FileAttributes]::Directory))
     }
     if ($attr -band [IO.FileAttributes]::Directory) { return 'directory' }
     return 'file'
@@ -248,9 +249,15 @@ function Read-WindowsFacts {
     }
     $proxy = $locations.Proxy
     try {
-        $remnants = (Get-Entry "$proxy\state\mihomo-runtime.json") -eq 'file'
+        $marker = Get-Entry "$proxy\state\mihomo-runtime.json"
+        Assert-Fact ($marker -ne 'directory')
+        $remnants = $marker -eq 'file'
         $versions = "$proxy\engines\mihomo\versions"
-        if (-not $remnants -and (Get-Entry $versions) -eq 'directory') {
+        if (-not $remnants) {
+            $entry = Get-Entry $versions
+            Assert-Fact ($entry -ne 'file')
+        }
+        if (-not $remnants -and $entry -eq 'directory') {
             foreach ($item in [IO.Directory]::EnumerateFileSystemEntries($versions)) { $remnants = $true; break }
         }
     } catch { $remnants = $null }

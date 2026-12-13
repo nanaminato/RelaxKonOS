@@ -1,5 +1,9 @@
 # 内置应用无状态化实施记录
 
+## E0-109 · Windows 预览路径类型冲突
+
+Windows AMD64，ServerCenter.Tests Debug --uninstall-preview-only。先复现本机将目录形式的 Mihomo 标记误判为无残留，修复后 128 组选项及全部附加检查通过。本机个人模式和 Windows PowerShell 标准输入系统模式分别覆盖标记为目录、父路径为普通文件时返回未知。仅使用临时目录，未连接远端或执行卸载。
+
 ## E0-108 · 06-T03、06-T04、06-T13 Linux 预览文件与目录一致性
 
 Windows AMD64，Python 3.14.6，`python -I -B Tests/Deployment/uninstall_preview_linux_checks.py` 11 项通过。新增元数据句柄与目录快照测试，模拟属主不符、组可写、打开时消失、inode 或权限变化、同长度修改、读取或枚举后改名和删除，核对失败路径关闭句柄。ServerCenter.Tests Debug --uninstall-preview-only 退出 0，含 128 组选择、SSH 证据解析、Windows 本机与 PowerShell 夹具及四模式脚本摘要。

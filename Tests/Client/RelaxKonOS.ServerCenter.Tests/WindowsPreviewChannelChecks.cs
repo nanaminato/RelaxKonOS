@@ -79,6 +79,13 @@ internal static class WindowsPreviewChannelChecks
         var ambiguous = await Probe(binding);
         Check(ambiguous?.WindowsConfiguration is { Source: null, Retained: true });
         Check(ambiguous?.UnverifiedResources?.Contains(ResourceKind.Credentials) == true);
+        var proxy = Directory.CreateDirectory(Path.Combine(root, @"RelaxKonOS\Proxy"));
+        var state = Path.Combine(proxy.FullName, "state");
+        File.WriteAllText(state, "blocked");
+        Check((await Probe(binding))?.MihomoRemnants == Finding.Unknown);
+        File.Delete(state);
+        Directory.CreateDirectory(Path.Combine(state, "mihomo-runtime.json"));
+        Check((await Probe(binding))?.MihomoRemnants == Finding.Unknown);
         Check(await Probe(binding with { AccountRef = "other'$(fixture)" }) is null);
         Check(await Probe(binding with { InstallationId = ServerInstallationId.NewId() }) is null);
         File.WriteAllText(config, "{\"dataRoot\":\"x\",\"dataRoot\":\"y\"}");
