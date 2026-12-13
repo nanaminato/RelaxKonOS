@@ -2,6 +2,11 @@ package app.relaxkonos.mobile.ui.files
 
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.semantics.Role
+import app.relaxkonos.mobile.ui.common.WaitingBar
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -35,6 +40,9 @@ fun CloudAuthorizationDialog(container: AppContainer, onDismiss: () -> Unit) {
     var writes by remember(identity) { mutableStateOf(false) }
     var busy by remember(identity) { mutableStateOf(false) }
     var failed by remember(identity) { mutableStateOf(false) }
+    var loading by remember(identity) { mutableStateOf(true) }
+    var loadFailed by remember(identity) { mutableStateOf(false) }
+    var reload by remember(identity) { mutableIntStateOf(0) }
     var expired by remember(identity) { mutableStateOf(false) }
     val api = container.gateway
     val auth = container.session
@@ -49,17 +57,20 @@ fun CloudAuthorizationDialog(container: AppContainer, onDismiss: () -> Unit) {
         if (!lifetime.live(auth.state.value)) return
         when (result) {
             is ApiResult.Success -> connections = result.value
-            else -> failed = true
+            else -> loadFailed = true
         }
     }
-    LaunchedEffect(identity) {
+    LaunchedEffect(identity, reload) {
+        loading = true
+        loadFailed = false
         val result = request(api::cloudProviders)
         if (!lifetime.live(auth.state.value)) return@LaunchedEffect
         when (result) {
             is ApiResult.Success -> providers = result.value
-            else -> failed = true
+            else -> { providers = emptyList(); loadFailed = true }
         }
         refresh()
+        loading = false
     }
     LaunchedEffect(challenge?.id, identity) {
         while (challenge?.pending == true) {
@@ -78,37 +89,46 @@ fun CloudAuthorizationDialog(container: AppContainer, onDismiss: () -> Unit) {
         title = { Text(stringResource(R.string.cloud_authorization)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(stringResource(R.string.cloud_android_boundary))
-                connections.forEach { connection ->
-                    TextButton(enabled = !busy && challenge?.pending != true, onClick = { browsing = connection }) {
-                        Text("${connection.name} (${connection.protocol}) · ${connection.id.take(8)}")
-                    }
-                }
+                val current = challenge
+                if (busy || loading) WaitingBar(Modifier.fillMaxWidth())
                 if (failed) Text(stringResource(R.string.cloud_auth_failed), color = MaterialTheme.colorScheme.error)
-                if (challenge == null) {
-                    OutlinedTextField(value = name, onValueChange = { name = it.take(100) }, label = { Text(stringResource(R.string.cloud_connection_name)) })
-                    Row { Checkbox(checked = writes, onCheckedChange = { writes = it }); Text(stringResource(R.string.cloud_enable_writes)) }
-                    providers.filter { it.protocol == "baidu-netdisk" }.forEach { provider ->
-                        Button(enabled = provider.configured && !busy && name.isNotBlank(), onClick = {
-                            scope.launch {
-                                busy = true; failed = false; expired = false
-                                val result = request { u, t -> api.cloudStart(u, t, provider.protocol, name.trim(), writes) }
-                                if (!lifetime.live(auth.state.value)) return@launch
-                                when (result) {
-                                    is ApiResult.Success -> {
-                                        lifetime.bind(result.value.id)
-                                        challenge = result.value
+                if (current == null || !current.pending) {
+                    if (current != null) CloudAuthorizationResult(current.status)
+                    if (loadFailed) {
+                        Text(stringResource(R.string.cloud_load_failed), color = MaterialTheme.colorScheme.error)
+                        TextButton(enabled = !loading && !busy, onClick = { reload++ }) {
+                            Text(stringResource(R.string.common_retry))
+                        }
+                    }
+                    CloudConnectionChoices(connections, !busy && !loading) { browsing = it }
+                    if (current == null && !loading) {
+                        val provider = providers.firstOrNull { it.protocol == "baidu-netdisk" }
+                        if (provider != null || !loadFailed) {
+                            CloudConnectionEditor(provider?.configured == true, busy, name, writes,
+                                onName = { name = it }, onWrites = { writes = it }) {
+                                if (busy || provider == null) return@CloudConnectionEditor
+                                busy = true
+                                failed = false
+                                expired = false
+                                scope.launch {
+                                    val result = request { u, t -> api.cloudStart(u, t, provider.protocol, name.trim(), writes) }
+                                    if (!lifetime.live(auth.state.value)) return@launch
+                                    when (result) {
+                                        is ApiResult.Success -> {
+                                            lifetime.bind(result.value.id)
+                                            challenge = result.value
+                                        }
+                                        else -> failed = true
                                     }
-                                    else -> failed = true
+                                    busy = false
                                 }
-                                busy = false
                             }
-                        }) { Text(provider.protocol + if (!provider.configured) " (not configured)" else "") }
+                        }
                     }
                 }
-                challenge?.let { current ->
-                    Text(if (expired) stringResource(R.string.cloud_expired) else current.status)
-                    if (current.pending && !expired) {
+                if (current?.pending == true) {
+                    if (expired) Text(stringResource(R.string.cloud_expired))
+                    else {
                         current.userCode?.let { Text(it, style = MaterialTheme.typography.headlineMedium) }
                         current.authorizationUrl?.takeIf(CloudAuthorizationWire::safeBaiduUrl)?.let { url ->
                             Button(onClick = { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }.onFailure { failed = true } }) {
@@ -123,16 +143,82 @@ fun CloudAuthorizationDialog(container: AppContainer, onDismiss: () -> Unit) {
         confirmButton = {
             TextButton(enabled = !busy, onClick = {
                 val current = challenge
-                if (current?.pending == true) scope.launch {
+                if (busy) return@TextButton
+                if (current?.pending == true) {
                     busy = true
-                    val result = request { u, t -> api.cloudCancel(u, t, current.id) }
-                    if (!lifetime.matches(auth.state.value, current.id)) return@launch
-                    when (result) {
-                        is ApiResult.Success -> { lifetime.close(); challenge = null; onDismiss() }
-                        else -> failed = true
+                    scope.launch {
+                        val result = request { u, t -> api.cloudCancel(u, t, current.id) }
+                        if (!lifetime.matches(auth.state.value, current.id)) return@launch
+                        when (result) {
+                            is ApiResult.Success -> { lifetime.close(); challenge = null; onDismiss() }
+                            else -> failed = true
+                        }
+                        busy = false
                     }
-                    busy = false
                 } else { lifetime.close(); onDismiss() }
             }) { Text(stringResource(if (challenge?.pending == true) R.string.cloud_cancel else R.string.cloud_close)) }
         })
+}
+
+@Composable
+internal fun cloudProviderLabel(protocol: String): String = when (protocol) {
+    "baidu-netdisk" -> stringResource(R.string.cloud_baidu)
+    "webdav" -> "WebDAV"
+    "s3" -> "S3"
+    else -> protocol
+}
+
+@Composable
+internal fun CloudConnectionChoices(connections: List<CloudConnection>, enabled: Boolean, browse: (CloudConnection) -> Unit) {
+    connections.forEach { connection ->
+        val access = stringResource(if (connection.canWrite) R.string.cloud_read_write else R.string.cloud_read_only)
+        Surface(
+            modifier = Modifier.fillMaxWidth().clickable(enabled = enabled, role = Role.Button) { browse(connection) },
+            shape = MaterialTheme.shapes.medium,
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        ) {
+            Column(Modifier.padding(12.dp)) {
+                Text(connection.name, style = MaterialTheme.typography.titleSmall)
+                Text("${cloudProviderLabel(connection.protocol)} · $access · ${connection.id.take(8)}",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+}
+
+@Composable
+internal fun CloudConnectionEditor(
+    configured: Boolean, busy: Boolean, name: String, writes: Boolean,
+    onName: (String) -> Unit, onWrites: (Boolean) -> Unit, onStart: () -> Unit,
+) {
+    if (!configured) {
+        Text(stringResource(R.string.cloud_not_configured), style = MaterialTheme.typography.bodyMedium)
+        return
+    }
+    OutlinedTextField(
+        value = name, onValueChange = { onName(it.filterNot(Char::isISOControl).take(100)) },
+        modifier = Modifier.fillMaxWidth(), enabled = !busy, singleLine = true,
+        label = { Text(stringResource(R.string.cloud_connection_name)) },
+    )
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
+        .toggleable(writes, enabled = !busy, role = Role.Checkbox, onValueChange = onWrites),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Checkbox(checked = writes, enabled = !busy, onCheckedChange = null)
+        Text(stringResource(R.string.cloud_enable_writes))
+    }
+    Button(enabled = !busy && name.isNotBlank(), onClick = onStart) {
+        Text(stringResource(R.string.cloud_connect_baidu))
+    }
+}
+
+@Composable
+internal fun CloudAuthorizationResult(status: String) {
+    val message = when (status) {
+        "completed" -> R.string.cloud_completed
+        "denied" -> R.string.cloud_denied
+        "expired" -> R.string.cloud_expired
+        "cancelled" -> R.string.cloud_cancelled
+        else -> R.string.cloud_auth_failed
+    }
+    Text(stringResource(message))
 }

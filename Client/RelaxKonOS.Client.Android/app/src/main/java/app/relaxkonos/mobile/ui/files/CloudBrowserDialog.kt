@@ -111,7 +111,7 @@ private fun CloudBrowserContent(container: AppContainer, connection: CloudConnec
     }
     LaunchedEffect(Unit) { load("") }
     AlertDialog(onDismissRequest = onDismiss,
-        title = { Text("${connection.name} (${connection.protocol})") },
+        title = { Text("${connection.name} (${cloudProviderLabel(connection.protocol)})") },
         text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(stringResource(R.string.cloud_files_bound))
             if (busy) WaitingBar(Modifier.fillMaxWidth())
