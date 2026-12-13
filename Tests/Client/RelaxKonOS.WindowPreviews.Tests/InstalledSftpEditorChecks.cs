@@ -36,6 +36,24 @@ internal static class InstalledSftpEditorChecks
             Require(Equals(text.GetValue(model), changed) && Equals(dirty.GetValue(model), false), $"read copy {size}");
         }
 
+        foreach (var name in new[] { "lost", "partial", "altered" })
+        {
+            var file = path(name + ".txt");
+            await Open(file);
+            Require(Equals(current.GetValue(model), file) && Equals(text.GetValue(model), "base"), name);
+            text.SetValue(model, "draft");
+            confirm.SetValue(model, new Func<string, Task<bool>>(target => Task.FromResult(target == file)));
+            var matches = name == "lost";
+            Require(await Save() == matches && Equals(dirty.GetValue(model), !matches)
+                && Equals(text.GetValue(model), "draft"), "verify " + name);
+            if (name == "altered")
+            {
+                await copy("copy-altered.txt");
+                Require(Equals(current.GetValue(model), file) && Equals(dirty.GetValue(model), true)
+                    && Equals(text.GetValue(model), "draft"), "altered copy retained original draft");
+            }
+        }
+
         var removed = path("gone.txt");
         await Open(removed);
         Require(Equals(current.GetValue(model), removed), "open target before deletion");

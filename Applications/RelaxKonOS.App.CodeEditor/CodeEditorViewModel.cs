@@ -645,6 +645,13 @@ public sealed partial class CodeEditorViewModel : ObservableObject, IDisposable
                 }
             }
             if (!Current()) return false;
+            // SFTP reports length only. Verify even a successful receipt, once per submission.
+            if (_conditionalWriter is null && _exclusiveCreator is not null && !verified && !unconfirmed)
+            {
+                verified = await EditorWriteVerification.MatchesAsync(path, content, _files.ReadFileAsync, _lifetime.Token);
+                if (!Current()) return false;
+                unconfirmed = !verified;
+            }
             if (unconfirmed)
             {
                 if (sameTarget)

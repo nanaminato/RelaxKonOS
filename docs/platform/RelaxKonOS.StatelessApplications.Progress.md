@@ -1,5 +1,11 @@
 # 内置应用无状态化实施记录
 
+## E0-90 · 04-T03、07-T07 SSH 写入结果复核
+
+沿用 E0-89 环境和入口。Release 测试宿主 SHA-256 为 `6817175379EAA526F8A46C41E9A2A8D6AF59BD0606A343FA6A8856AD0B71263D`，CodeEditor 包为 `99551ACC82DA951FBA90866BFFFA08B66568297129DE6BD975737E86C8AFA320`。七组容量样本均通过。每个原目标读取四次（打开、写前检查、写后复核、测试重开），每个副本读取两次（复核及重开）。
+
+回环 SFTP 服务收到 draft 后分别保留 dr 或 draft 并返回 WRITE 失败，或在关闭时改写为 xxxxx 并正常返回。每个原目标只截断一次、共读三次，只有回读为 draft 时清除脏标记。独占另存被同长度改写时，读一次副本，保留原路径和草稿。测试模拟协议错误，未模拟实际网络断开。三款编辑器 Server 回环、SSH Files 包、Release --project-editor-only 和 --ssh-files-only 通过。仍存在 E0-89 记录的竞争窗口及截断风险。
+
 ## E0-89 · 04-T02、04-T03、04-T05、07-T07 SSH 覆盖前检查和容量
 
 Windows AMD64、Python 3.14.6、Paramiko 5.1.0、SSH.NET 2026.0.0。Release 测试宿主 SHA-256 为 `41C441BDB0390DF72A2BB343C11D46D9C37FB151E3F7F4B25C1BCBDB969A6EAB`，CodeEditor 包为 `8BEEA6FE3B4E73CE1F368D42F3AE34979FF041E75788D3A673F7092606F4E596`。按 P1-07 的 verify-ssh-files-sftp.py 入口复测。确认普通覆盖后复读原始字节，拒绝过期基线。最终 SFTP OPEN 只请求写和截断，不请求创建，关闭后核对长度。

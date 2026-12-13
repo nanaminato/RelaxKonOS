@@ -38,8 +38,16 @@ class UploadHandle(paramiko.SFTPHandle):
         self.name = name
         self.writefile = io.BytesIO()
 
+    def write(self, offset, data):
+        if self.name in {"/partial.txt", "/lost.txt"}:
+            self.writefile.write(data[:2] if self.name == "/partial.txt" else data)
+            return paramiko.SFTP_FAILURE
+        return super().write(offset, data)
+
     def close(self):
         self.files[self.name] = self.writefile.getvalue()
+        if self.name in {"/altered.txt", "/copy-altered.txt"}:
+            self.files[self.name] = b"x" * len(self.files[self.name])
         super().close()
 
 
@@ -98,7 +106,8 @@ class Directory(paramiko.SFTPServerInterface):
             if path in self.files or not flags & os.O_EXCL:
                 return paramiko.SFTP_FAILURE
             return UploadHandle(flags, self.files, path)
-        if path.startswith("/size-") and path in self.files and flags == os.O_WRONLY | os.O_TRUNC:
+        if ((path.startswith("/size-") or path in {"/partial.txt", "/lost.txt", "/altered.txt"})
+                and path in self.files and flags == os.O_WRONLY | os.O_TRUNC):
             return UploadHandle(flags, self.files, path)
         if path == "/fixture.txt" and flags == os.O_WRONLY | os.O_TRUNC:
             return UploadHandle(flags, self.files, path)
@@ -163,7 +172,8 @@ def run(runner, package):
     files = {"/fixture.txt": b"RelaxKonOS SFTP fixture\n"}
     if os.path.basename(package) == "relaxkonos.codeeditor.roapp":
         files.update({f"/size-{n}.txt": sample(n, False) for n in SIZES})
-        files["/gone.txt"] = b"base"
+        for name in ("gone", "partial", "lost", "altered"):
+            files[f"/{name}.txt"] = b"base"
     directories = {"/"}
     opens = Counter()
     key = paramiko.RSAKey.generate(2048)
@@ -205,12 +215,18 @@ def run(runner, package):
                 if (files.get("/raced.txt") != b"native winner" or files.get("/safe.txt") != b"safe copy"
                         or "/unsafe-request" in files):
                     raise RuntimeError("Save As did not protect the competing target with exclusive creation")
+                for name, expected in (("partial", b"dr"), ("lost", b"draft"), ("altered", b"xxxxx")):
+                    path = f"/{name}.txt"
+                    if files[path] != expected or opens[path, overwrite] != 1 or opens[path, os.O_RDONLY] != 3:
+                        raise RuntimeError(f"Unexpected SFTP fault handling for {name}: {opens}")
+                if files.get("/copy-altered.txt") != b"xxxxx" or opens["/copy-altered.txt", os.O_RDONLY] != 1:
+                    raise RuntimeError("Altered copy was not checked")
                 if "/gone.txt" in files or opens["/gone.txt", overwrite] != 1:
                     raise RuntimeError("Missing-target test did not reach the write boundary")
                 for n in SIZES:
                     expected = sample(n, True)
-                    if (opens[f"/size-{n}.txt", overwrite] != 1 or opens[f"/size-{n}.txt", os.O_RDONLY] != 3
-                            or opens[f"/copy-{n}.txt", os.O_RDONLY] != 1):
+                    if (opens[f"/size-{n}.txt", overwrite] != 1 or opens[f"/size-{n}.txt", os.O_RDONLY] != 4
+                            or opens[f"/copy-{n}.txt", os.O_RDONLY] != 2):
                         raise RuntimeError(f"Unexpected SFTP request count for {n} bytes")
                     if files.get(f"/size-{n}.txt") != expected or files.get(f"/copy-{n}.txt") != expected:
                         raise RuntimeError(f"Incorrect SFTP overwrite or copy for {n} bytes")

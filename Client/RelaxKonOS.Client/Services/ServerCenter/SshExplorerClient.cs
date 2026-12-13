@@ -93,16 +93,7 @@ public sealed class SshExplorerClient(SshDesktopSession session) : IExplorerClie
         ExecuteAsync((client, check) =>
         {
             // Never recreate a destination deleted after the editor's last read.
-            using (var target = client.Open(path, FileMode.Truncate, FileAccess.Write))
-            {
-                using var stream = new MemoryStream(content, writable: false);
-                using var upload = new TransferInput(stream, check);
-                upload.CopyTo(target);
-            }
-            check();
-            var entry = client.Get(path);
-            if (entry.Length != content.LongLength) throw new IOException("SFTP overwrite was not confirmed.");
-            return ToFileEntry(entry);
+            return ToFileEntry(WriteEditorContent(client, path, content, FileMode.Truncate, check));
         }, ct);
 
     // The provider can request exclusive creation, but cannot compare a previous content digest.
@@ -111,14 +102,32 @@ public sealed class SshExplorerClient(SshDesktopSession session) : IExplorerClie
         {
             if (client.Exists(path)) throw new RelaxKonOS.AppSDK.EditorWriteConflictException("Destination already exists.");
             check();
-            using var stream = new MemoryStream(content, writable: false);
-            using var input = new TransferInput(stream, check);
-            client.UploadFile(input, path, canOverride: false);
-            check();
-            if (client.Get(path).Length != content.LongLength)
-                throw new IOException("SFTP creation was not confirmed.");
+            WriteEditorContent(client, path, content, FileMode.CreateNew, check);
             return RelaxKonOS.Protocol.Git.GitTextFileWrite.Version(content);
         }, ct);
+
+    private static ISftpFile WriteEditorContent(ISftpClient client, string path, byte[] content, FileMode mode, Action check)
+    {
+        // An OPEN rejection (e.g. an exclusive-create race) is not a lost WRITE receipt.
+        var target = client.Open(path, mode, FileAccess.Write);
+        try
+        {
+            using (target)
+            {
+                using var stream = new MemoryStream(content, writable: false);
+                using var input = new TransferInput(stream, check);
+                input.CopyTo(target);
+            }
+            check();
+            var entry = client.Get(path);
+            if (entry.Length != content.LongLength) throw new IOException("SFTP write was not confirmed.");
+            return entry;
+        }
+        catch (Renci.SshNet.Common.SshException error)
+        {
+            throw new IOException("SFTP write was not confirmed.", error);
+        }
+    }
 
     public Task<FileSystemEntryDto> CreateDirectoryAsync(string path, CancellationToken ct = default) =>
         ExecuteAsync((client, check) =>
