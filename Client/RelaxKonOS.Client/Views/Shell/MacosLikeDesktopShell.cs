@@ -263,24 +263,28 @@ public sealed class MacosLikeDesktopShell() : LauncherDesktopShellBase(BuiltInSh
         layout.Children.Add(searchRow);
         var apps = new ItemsControl
         {
-            ItemTemplate = new FuncDataTemplate<AppEntryViewModel>((app, _) => MacosAppTile(vm, app)),
             HorizontalAlignment = HorizontalAlignment.Center,
         };
         apps.Bind(ItemsControl.ItemsSourceProperty, new Binding(nameof(vm.StartSearchResults)));
         var scroller = LauncherResults(apps, search, overlay, overWallpaper: true, tileWidth: 124);
+        apps.ItemTemplate = new FuncDataTemplate<AppEntryViewModel>((app, _) => MacosAppTile(vm, app, scroller));
         Grid.SetRow(scroller, 1);
         layout.Children.Add(scroller);
         overlay.Child = layout;
         return overlay;
     }
 
-    private static Button MacosAppTile(DesktopShellViewModel vm, AppEntryViewModel app)
+    private static Button MacosAppTile(DesktopShellViewModel vm, AppEntryViewModel app, Grid results)
     {
-        var content = new Grid { RowDefinitions = new RowDefinitions("72,*"), MaxWidth = 106, Height = 108 };
-        var icon = MacosIcon(app, 58);
-        icon.HorizontalAlignment = HorizontalAlignment.Center;
-        icon.VerticalAlignment = VerticalAlignment.Center;
-        content.Children.Add(icon);
+        // Reserve two lines for the name or component status even when the artwork shrinks.
+        var content = new Grid { RowDefinitions = new RowDefinitions("*,36"), MaxWidth = 106 };
+        content.Children.Add(new Viewbox
+        {
+            Child = MacosIcon(app, 58),
+            StretchDirection = StretchDirection.DownOnly,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+        });
         var name = new TextBlock
         {
             Text = app.DisplayName,
@@ -303,13 +307,19 @@ public sealed class MacosLikeDesktopShell() : LauncherDesktopShellBase(BuiltInSh
             MaxWidth = 116,
             HorizontalAlignment = HorizontalAlignment.Stretch,
             HorizontalContentAlignment = HorizontalAlignment.Stretch,
-            Height = 118,
-            Padding = new Thickness(4),
-            Margin = new Thickness(4),
+            VerticalContentAlignment = VerticalAlignment.Stretch,
+            Padding = new Thickness(4, 1),
+            Margin = new Thickness(4, 2),
             Command = vm.LaunchCommand,
             CommandParameter = app.Id,
             ContextMenu = ApplicationPinMenu(vm, app.Id),
         };
+        button.Bind(Button.HeightProperty, new Binding(nameof(Visual.Bounds))
+        {
+            Source = results,
+            Converter = new FuncValueConverter<Rect, double>(bounds =>
+                Math.Clamp(Math.Floor(bounds.Height / 2), 76, 126) - 4),
+        });
         ConfigureLauncherApp(button, app);
         button.Classes.Add("wallpaper-app");
         // Let selecting an app run its existing launch command, rather than treating the app

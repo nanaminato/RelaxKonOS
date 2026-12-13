@@ -650,6 +650,13 @@ internal static class ApplicationReadinessShellChecks
                         Check(left.Y == right.Y && left.X >= 0 && right.X >= left.X + gridTiles[0].Bounds.Width &&
                             right.X + gridTiles[1].Bounds.Width <= viewport.Viewport.Width + 1 && search.Bounds.Width > 60,
                             $"{kind} fits two columns and search at 320 × {height}, viewport {viewport.Viewport}, positions {left}, {right}.");
+                    if (kind == "macos")
+                    {
+                        var secondRow = gridTiles[3].TranslatePoint(default, viewport)!.Value;
+                        Check(secondRow.Y > left.Y && secondRow.Y + gridTiles[3].Bounds.Height <= viewport.Viewport.Height + 1
+                            && (height == 320 || gridTiles[0].Bounds.Height >= 118),
+                            $"Launchpad fits two full rows at 320 × {height}, viewport {viewport.Viewport}, second row {secondRow}.");
+                    }
                     using var capture = new Avalonia.Media.Imaging.RenderTargetBitmap(new PixelSize(320, height));
                     capture.Render(host);
                     capture.Save(Path.Combine(directory, $"{kind}-catalog-{height}-{language}-{dark}.png"), new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
@@ -934,6 +941,13 @@ internal static class ApplicationReadinessShellChecks
                     kind + " returns focus to the search field when the focused result disappears.");
                 search.Text = "";
                 Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                // At 560 px Launchpad can fit this six-app fixture in two complete rows.
+                // Keep a third row off screen for paging and scroll restoration checks.
+                if (kind == "macos")
+                {
+                    host.Width = 320;
+                    Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                }
                 var results = shell.View.GetVisualDescendants().OfType<Button>()
                     .Where(b => b.Classes.Contains("launcher-app") && b.IsEffectivelyVisible).ToArray();
                 void Move(Key key, PhysicalKey code)
@@ -970,7 +984,8 @@ internal static class ApplicationReadinessShellChecks
                 var listScroll = results[^1].GetVisualAncestors().OfType<ScrollViewer>().First();
                 Move(Key.Down, PhysicalKey.ArrowDown);
                 Move(Key.End, PhysicalKey.End);
-                Check(listScroll.Offset.Y > 0, kind + " End scrolls the catalog.");
+                Check(results[^1].IsFocused && listScroll.Offset.Y > 0,
+                    $"{kind} End scrolls the catalog ({results.Length} apps, extent {listScroll.Extent}, viewport {listScroll.Viewport}).");
                 LauncherShortcut(Key.F, PhysicalKey.F, RawInputModifiers.Control);
                 var catalogPosition = listScroll.Offset.Y;
                 Check(catalogPosition > 0 && search.IsFocused, kind + " starts a search from a scrolled catalog.");
