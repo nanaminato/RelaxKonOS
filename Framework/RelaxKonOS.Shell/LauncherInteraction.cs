@@ -260,6 +260,42 @@ public static class LauncherInteraction
     public static void Attach(TextBox search, Control items, ScrollViewer scroller, string tileClass)
     {
         KeepFocusVisible(items, scroller);
+        // Pointer users already have hover tips. Anchor keyboard tips to the focused
+        // tile, even when the pointer is parked on another monitor.
+        Button? keyboardTip = null;
+        void CloseKeyboardTip()
+        {
+            if (keyboardTip is not { } tile) return;
+            keyboardTip = null;
+            ToolTip.SetIsOpen(tile, false);
+            tile.ClearValue(ToolTip.PlacementProperty);
+        }
+        items.AddHandler(InputElement.GotFocusEvent, (_, e) =>
+        {
+            if (e.NavigationMethod is not (NavigationMethod.Tab or NavigationMethod.Directional) ||
+                e.Source is not Button tile || !tile.Classes.Contains(tileClass) || ToolTip.GetTip(tile) == null) return;
+            Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+            {
+                if (!tile.IsFocused || !tile.IsEffectivelyVisible || tile.ContextMenu?.IsOpen == true ||
+                    !tile.GetVisualDescendants().OfType<TextBlock>().Any(label => label.IsEffectivelyVisible &&
+                        label.TextLayout.TextLines.Any(line => line.HasCollapsed))) return;
+                keyboardTip = tile;
+                ToolTip.SetPlacement(tile, PlacementMode.Bottom);
+                ToolTip.SetIsOpen(tile, true);
+            }, Avalonia.Threading.DispatcherPriority.Loaded);
+        }, RoutingStrategies.Bubble, handledEventsToo: true);
+        items.AddHandler(InputElement.LostFocusEvent, (_, _) => CloseKeyboardTip(),
+            RoutingStrategies.Bubble, handledEventsToo: true);
+        scroller.AddHandler(InputElement.PointerWheelChangedEvent, (_, _) => CloseKeyboardTip(), RoutingStrategies.Tunnel);
+        scroller.ScrollChanged += (_, _) =>
+        {
+            if (keyboardTip is not { } tile) return;
+            var point = tile.TranslatePoint(default, scroller);
+            if (point is not { } p || p.Y + tile.Bounds.Height <= 0 || p.Y >= scroller.Viewport.Height)
+                CloseKeyboardTip();
+        };
+        items.DetachedFromVisualTree += (_, _) => CloseKeyboardTip();
+        items.AddHandler(InputElement.PointerPressedEvent, (_, _) => CloseKeyboardTip(), RoutingStrategies.Tunnel);
         // A short final row can force focus sideways. Keep the requested column
         // only for consecutive vertical moves within the same layout.
         double? preferredX = null;

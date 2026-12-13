@@ -246,7 +246,8 @@ internal static class Windows11DesktopChecks
         vm.ToggleStartCommand.Execute(null);
         host.UpdateLayout();
         var catalog = Enumerable.Range(0, 25).Select(index => new ShellApplicationEntry(
-            new RelaxKonOS.Core.Applications.AppId("test.tool" + index), "Tool " + index, "T", null)).ToArray();
+            new RelaxKonOS.Core.Applications.AppId("test.tool" + index),
+            "Tool " + index + (index == 24 ? " " + new string('W', 64) : ""), "T", null)).ToArray();
         var exact = new ShellApplicationEntry(new RelaxKonOS.Core.Applications.AppId("test.exact"), "Tool", "T", null);
         state.PublishDesktop(state.Desktop! with { Applications = [.. catalog, exact] });
         host.UpdateLayout();
@@ -347,6 +348,14 @@ internal static class Windows11DesktopChecks
         StartShortcut(Key.F, PhysicalKey.F, RawInputModifiers.Control);
         Move(Key.Down, PhysicalKey.ArrowDown);
         Check(tiles[0].IsFocused, "Down from search focuses the best match.");
+        Check(!ToolTip.GetIsOpen(tiles[0]), "A complete short title needs no keyboard tooltip.");
+        var longTile = tiles.Single(tile => Equals(tile.DataContext, catalog[24]));
+        longTile.Focus(NavigationMethod.Directional);
+        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+        Check(ToolTip.GetIsOpen(longTile) && ToolTip.GetTip(longTile)?.ToString()?.Contains(catalog[24].DisplayName) == true,
+            "The Start keyboard tip exposes the complete clipped title.");
+        Move(Key.Home, PhysicalKey.Home);
+        Check(!ToolTip.GetIsOpen(longTile) && tiles[0].IsFocused, "Moving to another tile dismisses the keyboard tip.");
         var wideWidth = host.Width;
         foreach (var height in new[] { 700, 360 })
         {

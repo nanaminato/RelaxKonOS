@@ -666,6 +666,28 @@ internal static class ApplicationReadinessShellChecks
                     Move(Key.Home, PhysicalKey.Home);
                     Move(Key.Up, PhysicalKey.ArrowUp);
                     Check(search.IsFocused, $"{kind} returns to the search field above the first row.");
+                    var clipped = gridTiles.FirstOrDefault(tile => tile.GetVisualDescendants().OfType<TextBlock>()
+                        .Any(label => label.IsEffectivelyVisible && label.TextLayout.TextLines.Any(line => line.HasCollapsed)));
+                    if (kind != "windows") Check(clipped != null, $"{kind} includes a clipped application label.");
+                    if (clipped != null)
+                    {
+                        clipped.Focus(NavigationMethod.Directional);
+                        clipped.BringIntoView();
+                        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                        Check(ToolTip.GetIsOpen(clipped) && ToolTip.GetPlacement(clipped) == PlacementMode.Bottom,
+                            $"{kind} keyboard focus reveals a clipped name at its tile.");
+                        if (height == 320)
+                        {
+                            var center = clipped.TranslatePoint(new Point(clipped.Bounds.Width / 2, clipped.Bounds.Height / 2), host)!.Value;
+                            host.MouseWheel(center, new Vector(0, 1));
+                            Dispatcher.UIThread.RunJobs();
+                            Check(!ToolTip.GetIsOpen(clipped) && clipped.IsFocused,
+                                $"{kind} wheel input dismisses the tip without moving keyboard focus.");
+                        }
+                        search.Focus(NavigationMethod.Directional);
+                        Dispatcher.UIThread.RunJobs();
+                        Check(!ToolTip.GetIsOpen(clipped), $"{kind} returning to search dismisses the keyboard tip.");
+                    }
                 }
                 var savedPins = settings.PinnedAppIds;
                 if (kind is "macos" or "ubuntu")
