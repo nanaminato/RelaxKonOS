@@ -175,6 +175,44 @@ public static class LauncherInteraction
         };
     }
 
+    /// <summary>Page a horizontal application strip without activating an app or stealing keyboard focus.</summary>
+    public static void AttachTaskbarPaging(DockPanel panel, ScrollViewer strip, Button previous, Button next,
+        double minimumViewport)
+    {
+        void Page(bool forward)
+        {
+            // Page to the nearest clipped icon, including shortcuts and gaps between groups.
+            var width = strip.Viewport.Width;
+            var shift = forward ? strip.Extent.Width - strip.Offset.X - width : -strip.Offset.X;
+            foreach (var app in strip.GetVisualDescendants().OfType<Button>())
+            {
+                if (!app.IsEffectivelyVisible || !app.Focusable ||
+                    app.TranslatePoint(default, strip) is not { } point) continue;
+                var right = point.X + app.Bounds.Width;
+                if (forward && right > width + 0.5 && point.X > 0.5)
+                    shift = Math.Min(shift, point.X);
+                if (!forward && point.X < -0.5 && right < width - 0.5)
+                    shift = Math.Max(shift, right - width);
+            }
+            strip.Offset = new Vector(strip.Offset.X + shift, 0);
+        }
+        previous.Click += (_, _) => Page(false);
+        next.Click += (_, _) => Page(true);
+        void UpdatePages()
+        {
+            // Measure against the whole strip to keep the arrows from causing their own overflow.
+            var spare = panel.Bounds.Width - minimumViewport;
+            var minimumArrow = Math.Max(previous.MinWidth, next.MinWidth);
+            var show = spare >= 2 * minimumArrow && strip.Extent.Width > panel.Bounds.Width + 0.5;
+            previous.Width = next.Width = Math.Max(minimumArrow, Math.Min(24, Math.Floor(spare / 2)));
+            previous.IsVisible = next.IsVisible = show;
+            previous.IsEnabled = strip.Offset.X > 0.5;
+            next.IsEnabled = strip.Offset.X + strip.Viewport.Width < strip.Extent.Width - 0.5;
+        }
+        strip.ScrollChanged += (_, _) => UpdatePages();
+        panel.SizeChanged += (_, _) => UpdatePages();
+    }
+
     /// <summary>Map wheel motion to horizontal DIP steps. Negative steps follow right-to-left columns.</summary>
     public static void EnableHorizontalWheel(ScrollViewer strip, double step)
     {

@@ -12,6 +12,8 @@
     "taskbar.search": "搜索",
     "taskbar.empty_view": "当前没有打开的窗口。",
     "taskbar.task_view": "任务视图",
+    "taskbar.previous_apps": "上一页应用",
+    "taskbar.next_apps": "下一页应用",
     "taskbar.quick_settings": "快速设置",
     "common.settings": "设置",
     "common.personalization": "个性化",

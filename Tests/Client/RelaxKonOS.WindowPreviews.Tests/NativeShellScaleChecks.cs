@@ -630,7 +630,7 @@ internal static class NativeShellScaleChecks
                 if (buttons.Length != groups.Length) throw new InvalidOperationException($"Found {buttons.Length} groups.");
                 var strip = buttons[0].FindAncestorOfType<ScrollViewer>()!;
                 Console.WriteLine($"Taskbar: {shell.Descriptor.Id} {strip.Bounds}, content {strip.Extent}");
-                if (shell is WindowsLikeDesktopShell or MacosLikeDesktopShell)
+                if (shell is WindowsLikeDesktopShell or MacosLikeDesktopShell or Windows11Shell)
                 {
                     var arrows = shell.View.GetVisualDescendants().OfType<Button>();
                     var previous = arrows.Single(b => b.Name == "PreviousTaskbarPage");

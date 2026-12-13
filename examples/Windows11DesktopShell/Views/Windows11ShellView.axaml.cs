@@ -169,6 +169,7 @@ public partial class Windows11ShellView : UserControl
             vm.OpenApplicationCommand.Execute(entry);
             e.Handled = true;
         };
+        LauncherInteraction.AttachTaskbarPaging(TaskbarPages, TaskbarApplicationScroller, PreviousTaskbarPage, NextTaskbarPage, 92);
         LauncherInteraction.EnableHorizontalWheel(TaskbarApplicationScroller, 48);
         LauncherInteraction.KeepFocusVisible(DesktopShortcuts, DesktopScroller);
         LauncherInteraction.EnableHorizontalWheel(DesktopScroller, 102);
@@ -179,13 +180,15 @@ public partial class Windows11ShellView : UserControl
         void AlignTaskbar()
         {
             var reserve = SystemTray.Bounds.Width + SystemTray.Margin.Right;
-            TaskbarCenter.Margin = new Thickness(Math.Clamp(Bounds.Width - reserve - 242, 0, reserve), 0, 0, 0);
+            // Reserve the three system actions, two app slots and both paging arrows before centering.
+            const int minimumCenter = 150 + 2 * 46 + 2 * 24;
+            TaskbarCenter.Margin = new Thickness(Math.Clamp(Bounds.Width - reserve - minimumCenter, 0, reserve), 0, 0, 0);
         }
         StartActions.SizeChanged += (_, e) => StartActions.Columns = e.NewSize.Width < 390 ? 2 : 3;
         SystemTray.SizeChanged += (_, _) => AlignTaskbar();
         SizeChanged += (_, e) =>
         {
-            var narrowTray = e.NewSize.Width < 460;
+            var narrowTray = e.NewSize.Width < 500;
             StartButton.Width = SearchButton.Width = TaskViewButton.Width =
                 TrayShowDesktop.Width = narrowTray ? 36 : 46;
             QuickIconSlot.Width = TrayShowDesktop.Width - 2;

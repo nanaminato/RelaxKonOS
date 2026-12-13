@@ -157,6 +157,8 @@ public sealed class Windows11ShellViewModel : ObservableObject, IDisposable
     public string TaskActive => T("taskbar.active", "Active");
     public string TaskAttention => T("taskbar.attention", "Needs attention");
     public string TaskPinned => T("taskbar.pinned", "Pinned");
+    public string PreviousApps => T("taskbar.previous_apps", "Previous apps");
+    public string NextApps => T("taskbar.next_apps", "Next apps");
     public string QuickSettings => T("taskbar.quick_settings", "Quick settings");
     public string SearchPlaceholder => T("start.search_placeholder", "Search apps");
     public string ClearSearch => T("start.clear_search", "Clear search");

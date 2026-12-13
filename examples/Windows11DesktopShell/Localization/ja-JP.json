@@ -12,6 +12,8 @@
     "taskbar.search": "検索",
     "taskbar.empty_view": "開いているウィンドウはありません。",
     "taskbar.task_view": "タスク ビュー",
+    "taskbar.previous_apps": "前のアプリ一覧",
+    "taskbar.next_apps": "次のアプリ一覧",
     "taskbar.quick_settings": "クイック設定",
     "common.settings": "設定",
     "common.personalization": "個人用設定",

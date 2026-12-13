@@ -68,7 +68,6 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
 
     protected static DockPanel HorizontalTaskbar(ScrollViewer strip)
     {
-        const double arrowWidth = 24;
         var panel = new DockPanel();
         Button CreateArrow(bool forward)
         {
@@ -76,30 +75,13 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
             {
                 Name = forward ? "NextTaskbarPage" : "PreviousTaskbarPage",
                 Content = ShellIconFactory.Line(forward ? "M9,5 L16,12 9,19" : "M15,5 L8,12 15,19", 16),
-                Width = arrowWidth, MinWidth = 0, Height = 36, Padding = new Thickness(0),
+                MinWidth = 24, Height = 36, Padding = new Thickness(0),
                 HorizontalContentAlignment = HorizontalAlignment.Center,
                 VerticalContentAlignment = VerticalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Center,
                 Focusable = false, IsVisible = false,
             };
             BindActionLabel(button, forward ? "shell.launcher.next_apps" : "shell.launcher.previous_apps");
-            button.Click += (_, _) =>
-            {
-                // Page to the nearest clipped icon, including shortcuts and gaps between groups.
-                var width = strip.Viewport.Width;
-                var shift = forward ? strip.Extent.Width - strip.Offset.X - width : -strip.Offset.X;
-                foreach (var app in strip.GetVisualDescendants().OfType<Button>())
-                {
-                    if (!app.IsEffectivelyVisible || !app.Focusable ||
-                        app.TranslatePoint(default, strip) is not { } point) continue;
-                    var right = point.X + app.Bounds.Width;
-                    if (forward && right > width + 0.5 && point.X > 0.5)
-                        shift = Math.Min(shift, point.X);
-                    if (!forward && point.X < -0.5 && right < width - 0.5)
-                        shift = Math.Max(shift, right - width);
-                }
-                strip.Offset = new Vector(strip.Offset.X + shift, 0);
-            };
             DockPanel.SetDock(button, forward ? Dock.Right : Dock.Left);
             panel.Children.Add(button);
             return button;
@@ -107,16 +89,7 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
         var previous = CreateArrow(false);
         var next = CreateArrow(true);
         panel.Children.Add(strip);
-        void UpdatePages()
-        {
-            // Compare against the whole strip to avoid toggling when the arrows take space.
-            var show = panel.Bounds.Width >= 2 * arrowWidth + 48 && strip.Extent.Width > panel.Bounds.Width + 0.5;
-            previous.IsVisible = next.IsVisible = show;
-            previous.IsEnabled = strip.Offset.X > 0.5;
-            next.IsEnabled = strip.Offset.X + strip.Viewport.Width < strip.Extent.Width - 0.5;
-        }
-        strip.ScrollChanged += (_, _) => UpdatePages();
-        panel.SizeChanged += (_, _) => UpdatePages();
+        LauncherInteraction.AttachTaskbarPaging(panel, strip, previous, next, 48);
         return panel;
     }
 

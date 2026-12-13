@@ -1513,7 +1513,7 @@ internal static class Windows11DesktopChecks
         Check(tasks[0].IsFocused && strip.Offset.X == 0, "Home reveals the first application.");
         var showDesktop = view.FindControl<Button>("TrayShowDesktop")!;
         var beforeDesktop = actionCalls;
-        foreach (var width in new[] { 320, 400, 448, 459, 460, 560, 1000 })
+        foreach (var width in new[] { 320, 400, 448, 459, 460, 499, 500, 560, 1000 })
         {
             host.Width = width;
             Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
@@ -1524,6 +1524,10 @@ internal static class Windows11DesktopChecks
                     button.TranslatePoint(new Point(button.Bounds.Width, 0), host)!.Value.X <= width)
                 && strip.Bounds.Width >= (width >= 400 ? 92 : 46) && strip.TranslatePoint(new Point(strip.Bounds.Width, 0), host)!.Value.X <=
                     tray.TranslatePoint(default, host)!.Value.X, $"Taskbar actions and the reserved application slots fit at {width}.");
+            var nextPage = view.FindControl<Button>("NextTaskbarPage")!;
+            Check(nextPage.IsEffectivelyVisible == (width >= 400)
+                && !nextPage.Focusable && Equals(ToolTip.GetTip(nextPage), vm.NextApps),
+                $"Taskbar paging respects the reserved slots at {width} (strip {strip.Bounds.Width}, next {nextPage.IsEffectivelyVisible}).");
             if (width != 320) continue;
             Check(Avalonia.Automation.AutomationProperties.GetName(showDesktop) == vm.ShowDesktop &&
                 Equals(ToolTip.GetTip(showDesktop), vm.ShowDesktop), "Show desktop has an accessible label and tooltip.");

@@ -155,48 +155,62 @@
                         <Path Data="{StaticResource IconTaskView}" Stroke="{DynamicResource TextPrimaryBrush}" StrokeThickness="1.7" Fill="Transparent" Width="22" Height="22" Stretch="Uniform" />
                     </Button>
                 </StackPanel>
-                    <ScrollViewer Grid.Column="1" x:Name="TaskbarApplicationScroller" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled" MaxWidth="500">
-                        <ItemsControl x:Name="TaskbarApplications" ItemsSource="{Binding TaskbarEntries}">
-                            <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
-                            <ItemsControl.ItemTemplate>
-                                <DataTemplate>
-                                    <Button Classes="taskbar" AutomationProperties.Name="{Binding DisplayName}" Command="{Binding $parent[UserControl].DataContext.ToggleTaskbarApplicationCommand}" CommandParameter="{Binding}"
-                                            Click="TaskbarApplication_OnClick" AttachedToVisualTree="TaskbarApplication_OnAttachedToVisualTree">
-                                        <AutomationProperties.HelpText>
-                                            <MultiBinding Converter="{x:Static shell:TaskbarStatusConverter.Instance}">
-                                                <Binding Path="WindowCount" />
-                                                <Binding Path="IsActive" />
-                                                <Binding Path="NeedsAttention" />
-                                                <Binding Path="IsPinned" />
-                                                <Binding Path="$parent[UserControl].DataContext.TaskWindows" />
-                                                <Binding Path="$parent[UserControl].DataContext.TaskActive" />
-                                                <Binding Path="$parent[UserControl].DataContext.TaskAttention" />
-                                                <Binding Path="$parent[UserControl].DataContext.TaskPinned" />
-                                            </MultiBinding>
-                                        </AutomationProperties.HelpText>
-                                        <ToolTip.Tip>
-                                            <MultiBinding StringFormat="{}{0}&#10;{1}">
-                                                <Binding Path="DisplayName" />
-                                                <Binding Path="(AutomationProperties.HelpText)" RelativeSource="{RelativeSource Self}" />
-                                            </MultiBinding>
-                                        </ToolTip.Tip>
-                                        <Grid RowDefinitions="*,3" Width="32" Height="34">
-                                            <Image Source="{Binding IconImage}" IsVisible="{Binding HasIconImage}" Width="24" Height="24" />
-                                            <TextBlock Text="{Binding IconGlyph}" IsVisible="{Binding !HasIconImage}" FontSize="23" HorizontalAlignment="Center" />
-                                            <StackPanel Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Center" Spacing="3">
-                                                <Grid>
-                                                    <Border IsVisible="{Binding IsRunning}" Height="3" Width="5" CornerRadius="2" Background="{DynamicResource TextSecondaryBrush}" />
-                                                    <Border IsVisible="{Binding IsActive}" Height="3" Width="18" CornerRadius="2" Background="{DynamicResource AccentBrush}" />
-                                                    <Border x:Name="NeedsAttention" IsVisible="{Binding NeedsAttention}" Height="3" Width="11" CornerRadius="2" Background="{DynamicResource WarningBrush}" />
-                                                </Grid>
-                                                <Border x:Name="MultipleWindowMark" IsVisible="{Binding HasMultipleWindows}" Height="3" Width="5" CornerRadius="2" Background="{DynamicResource TextSecondaryBrush}" />
-                                            </StackPanel>
-                                        </Grid>
-                                    </Button>
-                                </DataTemplate>
-                            </ItemsControl.ItemTemplate>
-                        </ItemsControl>
-                    </ScrollViewer>
+                    <DockPanel x:Name="TaskbarPages" Grid.Column="1" MaxWidth="500">
+                        <Button x:Name="PreviousTaskbarPage" DockPanel.Dock="Left" IsVisible="False" Focusable="False"
+                                MinWidth="18" Height="36" Padding="0" VerticalAlignment="Center"
+                                HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                                ToolTip.Tip="{Binding PreviousApps}" AutomationProperties.Name="{Binding PreviousApps}">
+                            <Path Data="M8,1 L2,7 8,13" Stroke="{DynamicResource TextPrimaryBrush}" StrokeThickness="1.5" Width="10" Height="14" />
+                        </Button>
+                        <Button x:Name="NextTaskbarPage" DockPanel.Dock="Right" IsVisible="False" Focusable="False"
+                                MinWidth="18" Height="36" Padding="0" VerticalAlignment="Center"
+                                HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                                ToolTip.Tip="{Binding NextApps}" AutomationProperties.Name="{Binding NextApps}">
+                            <Path Data="M2,1 L8,7 2,13" Stroke="{DynamicResource TextPrimaryBrush}" StrokeThickness="1.5" Width="10" Height="14" />
+                        </Button>
+                        <ScrollViewer x:Name="TaskbarApplicationScroller" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled">
+                            <ItemsControl x:Name="TaskbarApplications" ItemsSource="{Binding TaskbarEntries}">
+                                <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Button Classes="taskbar" AutomationProperties.Name="{Binding DisplayName}" Command="{Binding $parent[UserControl].DataContext.ToggleTaskbarApplicationCommand}" CommandParameter="{Binding}"
+                                                Click="TaskbarApplication_OnClick" AttachedToVisualTree="TaskbarApplication_OnAttachedToVisualTree">
+                                            <AutomationProperties.HelpText>
+                                                <MultiBinding Converter="{x:Static shell:TaskbarStatusConverter.Instance}">
+                                                    <Binding Path="WindowCount" />
+                                                    <Binding Path="IsActive" />
+                                                    <Binding Path="NeedsAttention" />
+                                                    <Binding Path="IsPinned" />
+                                                    <Binding Path="$parent[UserControl].DataContext.TaskWindows" />
+                                                    <Binding Path="$parent[UserControl].DataContext.TaskActive" />
+                                                    <Binding Path="$parent[UserControl].DataContext.TaskAttention" />
+                                                    <Binding Path="$parent[UserControl].DataContext.TaskPinned" />
+                                                </MultiBinding>
+                                            </AutomationProperties.HelpText>
+                                            <ToolTip.Tip>
+                                                <MultiBinding StringFormat="{}{0}&#10;{1}">
+                                                    <Binding Path="DisplayName" />
+                                                    <Binding Path="(AutomationProperties.HelpText)" RelativeSource="{RelativeSource Self}" />
+                                                </MultiBinding>
+                                            </ToolTip.Tip>
+                                            <Grid RowDefinitions="*,3" Width="32" Height="34">
+                                                <Image Source="{Binding IconImage}" IsVisible="{Binding HasIconImage}" Width="24" Height="24" />
+                                                <TextBlock Text="{Binding IconGlyph}" IsVisible="{Binding !HasIconImage}" FontSize="23" HorizontalAlignment="Center" />
+                                                <StackPanel Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Center" Spacing="3">
+                                                    <Grid>
+                                                        <Border IsVisible="{Binding IsRunning}" Height="3" Width="5" CornerRadius="2" Background="{DynamicResource TextSecondaryBrush}" />
+                                                        <Border IsVisible="{Binding IsActive}" Height="3" Width="18" CornerRadius="2" Background="{DynamicResource AccentBrush}" />
+                                                        <Border x:Name="NeedsAttention" IsVisible="{Binding NeedsAttention}" Height="3" Width="11" CornerRadius="2" Background="{DynamicResource WarningBrush}" />
+                                                    </Grid>
+                                                    <Border x:Name="MultipleWindowMark" IsVisible="{Binding HasMultipleWindows}" Height="3" Width="5" CornerRadius="2" Background="{DynamicResource TextSecondaryBrush}" />
+                                                </StackPanel>
+                                            </Grid>
+                                        </Button>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </ScrollViewer>
+                    </DockPanel>
                 </Grid>
 
                 <StackPanel x:Name="SystemTray" Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,0,8,0">
