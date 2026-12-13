@@ -1,5 +1,11 @@
 # 内置应用无状态化实施记录
 
+## E0-72 · 05-T02 桌面注册表登录与通知隔离
+
+用户和服务器运行时配置请求绑定服务、实际地址、登录实例、主体、设备、工作区，认证处理器取令牌和重试时复用绑定。响应返回和反序列化后复核，拒绝迟到结果。用户配置保存核对回执所属用户与范围，跨用户管理不向当前用户发布本地偏好事件。
+
+Windows E0 运行 ApplicationLayout --registry-only、WindowPreviews --registry-capability-only、Server --settings-only 通过。模拟同账号重新登录、请求中工作区或设备变化、跨用户保存与本人保存，服务端回环复测跨用户订阅拒绝、修订冲突与重启。尚未验证同一登录下真实主机提升过期后已展示内容的即时清除。
+
 ## E0-71 · P2-03 SMB 原生输入准备，未放行生产改造
 
 Windows E0 执行 Server.Tests --smb-samples-only，已有 SMB 协议与读取失败保护、Samba 字节对照、Windows 二进制描述符三组通过。[样本](../../Tests/Server/RelaxKonOS.Server.Tests/SmbNativeSamples.cs)只在临时目录和内存中构造，不调用主机共享管理或账号服务。区分唯一备注与重复键，核对同一允许项下拒绝掩码变化和 ACE 顺序变化。未运行 testparm、真实共享枚举、权限变更、网络访问或清理，未验证生产发现与归属判定。P1 仍未通过。
