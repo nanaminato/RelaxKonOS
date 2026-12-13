@@ -26,6 +26,7 @@ public partial class SquidViewModel : ObservableObject, IDisposable
     private bool _disposed;
     private bool _previewGenerated;
     private Func<string, CancellationToken, Task<ProxyOperationAcceptedDto>>? _pendingSubmission;
+    private (string Address, int Port)? _pendingListener;
     private string? _pendingKey;
     private Guid? _operation;
 
@@ -512,7 +513,7 @@ public partial class SquidViewModel : ObservableObject, IDisposable
         IsPreviewStale = false;
         if (ConfirmApplyAsync is null || !await ConfirmApplyAsync()) return;
         var request = new ApplySquidConfigurationRequest(configuration, AdoptExistingConfiguration);
-        Begin((key, ct) => _client.ApplyAsync(request, key, ct));
+        Begin((key, ct) => _client.ApplyAsync(request, key, ct), configuration);
         await SubmitAndWatchAsync();
     });
 
@@ -589,13 +590,19 @@ public partial class SquidViewModel : ObservableObject, IDisposable
         await WorkAsync(async () =>
         {
             var request = new SquidLifecycleRequest(action);
-            Begin((key, ct) => _client.RunLifecycleAsync(request, key, ct));
+            var published = Snapshot is { MatchesPublishedConfiguration: true, Status.Managed: true } snapshot
+                && snapshot.State.PublishedRevision == snapshot.State.DesiredRevision
+                ? snapshot.State.Configuration : null;
+            Begin((key, ct) => _client.RunLifecycleAsync(request, key, ct), published);
             await SubmitAndWatchAsync();
         });
     }
 
-    private void Begin(Func<string, CancellationToken, Task<ProxyOperationAcceptedDto>> submit)
+    private void Begin(Func<string, CancellationToken, Task<ProxyOperationAcceptedDto>> submit,
+        SquidConfiguration? listener = null)
     {
+        // A retry can outlive the current editor values. Keep only the endpoint for diagnostics.
+        _pendingListener = listener is null ? null : (listener.BindAddress.Trim(), listener.Port);
         _pendingSubmission = submit;
         _pendingKey = Guid.NewGuid().ToString("N");
         PendingReference = _pendingKey;
@@ -655,7 +662,7 @@ public partial class SquidViewModel : ObservableObject, IDisposable
 
     private void ClearPending()
     {
-        _operation = null; _pendingKey = null; _pendingSubmission = null;
+        _operation = null; _pendingKey = null; _pendingSubmission = null; _pendingListener = null;
         PendingReference = "";
         NotifyActions();
     }
@@ -689,8 +696,10 @@ public partial class SquidViewModel : ObservableObject, IDisposable
     /// </summary>
     private SquidMessage ProblemCodeText(string? code) => code switch
     {
-        SquidFailureAddressUnavailable => L("code.address_unavailable", BindAddress.Trim(), Port),
-        SquidFailurePortInUse => L("code.port_in_use", Port),
+        SquidFailureAddressUnavailable => _pendingListener is { } endpoint
+            ? L("code.address_unavailable", endpoint.Address, endpoint.Port) : L("code.address_unconfirmed"),
+        SquidFailurePortInUse => _pendingListener is { } listener
+            ? L("code.port_in_use", listener.Port) : L("code.port_unconfirmed"),
         "squid.process.failed" => L("code.process_failed"),
         "squid.configuration.parse_failed" => L("code.parse_failed"),
         "squid.configuration.adoption_required" => L("code.adoption_required"),
@@ -716,7 +725,7 @@ public partial class SquidViewModel : ObservableObject, IDisposable
     {
         if (_disposed) return;
         _lifetime.Cancel();
-        _pendingSubmission = null; _pendingKey = null; _operation = null; PendingReference = "";
+        _pendingSubmission = null; _pendingListener = null; _pendingKey = null; _operation = null; PendingReference = "";
         CanRead = false; CanManage = false; Snapshot = null; IsUnavailable = false;
         AccountPassword = ""; NewAccountName = ""; SelectedAccount = null; Accounts.Clear();
         BindAddress = ""; AllowedNetworks = ""; AllowedDomains = ""; DeniedDomains = ""; UpstreamHost = "";

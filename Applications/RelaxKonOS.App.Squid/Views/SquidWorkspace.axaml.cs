@@ -93,6 +93,7 @@ public partial class SquidWorkspace : UserControl
 
     private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
+        if (e.PropertyName == nameof(SquidViewModel.OutcomeText)) FailureViewport.Offset = default;
         if (e.PropertyName == nameof(SquidViewModel.PreviewText) && _viewModel is { HasPreview: true })
             ShowPage(4);
     }

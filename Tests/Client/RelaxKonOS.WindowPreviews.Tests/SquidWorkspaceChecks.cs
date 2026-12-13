@@ -171,6 +171,22 @@ internal static class SquidWorkspaceChecks
             "Squid must render its own icon instead of the proxy manager icon.");
 
         VerifyHttpContract();
+        var interrupted = new SquidClientStub
+        {
+            LoseFirstResponse = true, OperationFailed = true, FailureCode = SquidFailureClassifier.PortInUse,
+        };
+        using (var pending = new SquidViewModel(interrupted, Label)
+               { CanRead = true, CanManage = true, ConfirmApplyAsync = () => Task.FromResult(true) })
+        {
+            Complete(pending.RefreshCommand.ExecuteAsync(null));
+            pending.Port = "8123";
+            Complete(pending.ApplyCommand.ExecuteAsync(null));
+            Check(pending.HasPending, "The original listener submission must remain pending.");
+            pending.Port = "9123";
+            Complete(pending.ResumeCommand.ExecuteAsync(null));
+            Check(pending.OutcomeFailed && pending.OutcomeText.Resolve().Contains("8123") &&
+                !pending.OutcomeText.Resolve().Contains("9123"), "A resumed failure refers to the submitted listener, not later edits.");
+        }
         var fake = new SquidClientStub();
         using var vm = new SquidViewModel(fake, Label);
         Check(!vm.ApplyCommand.CanExecute(null) && !vm.RefreshCommand.CanExecute(null), "Permission decisions must precede requests.");
@@ -392,11 +408,19 @@ internal static class SquidWorkspaceChecks
         vm.BindAddress = "192.168.1.4"; vm.Port = "3128"; vm.AllowRemoteClients = true;
         fake.OperationFailed = true; fake.FailureCode = SquidFailureClassifier.AddressUnavailable;
         Complete(vm.StartCommand.ExecuteAsync(null));
-        var bindSentence = string.Format(Text("squid.code.address_unavailable"), "192.168.1.4", "3128");
+        var bindSentence = string.Format(Text("squid.code.address_unavailable"), "127.0.0.1", "1270");
         Check(vm.OutcomeFailed && vm.OutcomeText.Resolve().Contains(bindSentence, StringComparison.Ordinal),
             "A bind rejection is reported as the listener address problem, naming the address and the way out.");
         Check(!vm.OutcomeText.Resolve().Contains(SquidFailureClassifier.AddressUnavailable, StringComparison.Ordinal),
             "The raw host code must not leak into the sentence shown to the operator.");
+        Check(!vm.OutcomeText.Resolve().Contains("192.168.1.4"), "Starting the service must not diagnose the unsubmitted draft.");
+        fake.Snapshot = fake.Snapshot with { MatchesPublishedConfiguration = false };
+        Complete(vm.RefreshCommand.ExecuteAsync(null));
+        fake.FailureCode = SquidFailureClassifier.PortInUse;
+        Complete(vm.StartCommand.ExecuteAsync(null));
+        Check(vm.OutcomeText.Resolve().Contains(Text("squid.code.port_unconfirmed")),
+            "An unconfirmed listener keeps the diagnosis without guessing the port.");
+        fake.Snapshot = fake.Snapshot with { MatchesPublishedConfiguration = true };
         fake.FailureCode = "squid.port.unknown_failure";
         Complete(vm.StartCommand.ExecuteAsync(null));
         Check(vm.OutcomeText.Resolve().Contains("squid.port.unknown_failure", StringComparison.Ordinal),
@@ -569,6 +593,22 @@ internal static class SquidWorkspaceChecks
         { image.Render(view); image.Save(Path.Combine(previewDirectory, "squid-tall.png"), Avalonia.Media.Imaging.PngBitmapEncoderOptions.Default); }
         window.Height = 760; Dispatcher.UIThread.RunJobs();
         window.Width = 420; Dispatcher.UIThread.RunJobs();
+        var failure = view.FindControl<SelectableTextBlock>("FailureMessage")!;
+        var priorOutcome = vm.OutcomeText;
+        vm.OutcomeText = new SquidMessage(() => string.Join(" ", Enumerable.Repeat(bindSentence, 12)));
+        Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+        var feedbackScroll = view.FindControl<ScrollViewer>("FailureViewport")!;
+        Check(failure.IsEffectivelyVisible && failure.Text == vm.OutcomeText.Resolve() &&
+            feedbackScroll.Extent.Height > feedbackScroll.Viewport.Height && feedbackScroll.Bounds.Height <= 64,
+            "Compact operation errors remain selectable and scroll without displacing the command bar.");
+        feedbackScroll.ScrollToEnd();
+        Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+        Check(feedbackScroll.Offset.Y > 0, "Long operation details can be read to the end.");
+        vm.OutcomeText = new SquidMessage(() => string.Join(" ", Enumerable.Repeat(bindSentence, 15)));
+        Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+        Check(feedbackScroll.Offset.Y == 0, "A new operation starts at the beginning of the message.");
+        vm.OutcomeText = priorOutcome;
+        Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
         using (var image = new Avalonia.Media.Imaging.RenderTargetBitmap(new Avalonia.PixelSize(420, 760)))
         { image.Render(view); image.Save(Path.Combine(previewDirectory, "squid-compact.png"), Avalonia.Media.Imaging.PngBitmapEncoderOptions.Default); }
         Check(view.Bounds.Width > 0, "The scrollable editor must remain renderable at compact width.");

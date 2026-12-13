@@ -4,6 +4,8 @@ The backend, Avalonia built-in Squid application and Android management applicat
 
 Squid has a separate `GatewayProxy` contract and Server service. It does not implement the Mihomo-oriented outbound `IProxyEngine`. A manually configured HTTP parent can point at Mihomo's actual HTTP/mixed listener. Parent routing uses `never_direct` to prevent silent direct fallback; see the official [cache hierarchy documentation](https://wiki.squid-cache.org/Features/CacheHierarchy).
 
+Listener errors refer to the submitted configuration, including on retry. For service actions, the desktop shows the configured endpoint only when the managed file matches the published configuration and its revision matches the desired revision. Otherwise it reports the problem without guessing an endpoint. Unknown codes remain selectable for log searches.
+
 Implemented:
 
 - Default loopback listener, explicit remote opt-in, required source CIDRs without `/0`, source-constrained domain allow/deny lists and final deny-all.

@@ -521,8 +521,11 @@
             BorderThickness="0,1,0,0" Padding="14,8">
       <StackPanel Spacing="6">
         <Grid IsVisible="{Binding ShowActionBarStatus}">
-          <TextBlock Text="{Binding OutcomeText}" IsVisible="{Binding ShowOutcomeFailure}" Foreground="{DynamicResource DangerBrush}"
-                     FontSize="12" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding OutcomeText}" />
+          <ScrollViewer x:Name="FailureViewport" IsVisible="{Binding ShowOutcomeFailure}" MaxHeight="64"
+                        HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+            <SelectableTextBlock x:Name="FailureMessage" Text="{Binding OutcomeText}" Foreground="{DynamicResource DangerBrush}"
+                                 FontSize="12" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+          </ScrollViewer>
           <TextBlock Text="{Binding OutcomeText}" IsVisible="{Binding ShowOutcomeSuccess}" Foreground="{DynamicResource SuccessBrush}"
                      FontSize="12" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding OutcomeText}" />
           <TextBlock Text="{loc:Loc squid.preview_stale}" IsVisible="{Binding ShowBarStale}" Foreground="{DynamicResource DangerBrush}"
