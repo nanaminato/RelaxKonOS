@@ -11,9 +11,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
+import app.relaxkonos.mobile.servercenter.SshHostKeyReview
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
+import app.relaxkonos.mobile.ui.common.HostKeyDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -74,17 +74,11 @@ fun LoginScreen(
     viewModel.tunnel.review?.let { rejected ->
         val container = (activity.application as app.relaxkonos.mobile.RelaxKonApplication).container
         val previous = container.sshHostKeyTrust.find(rejected.observation.host, rejected.observation.port, rejected.observation.algorithm)
-        androidx.compose.material3.AlertDialog(
-            onDismissRequest = { viewModel.tunnel.answerHostKey(false) },
-            title = { Text(stringResource(R.string.login_tunnel_verify)) },
-            text = { Column(Modifier.verticalScroll(rememberScrollState())) {
-                Text(stringResource(R.string.login_tunnel_verify_hint))
-                Text("${rejected.observation.host}:${rejected.observation.port}")
-                previous?.let { Text(stringResource(R.string.login_tunnel_previous)); Text(it.fingerprint) }
-                Text(stringResource(R.string.login_tunnel_observed)); Text(rejected.observation.groupedFingerprint)
-            } },
-            confirmButton = { TextButton(onClick = { viewModel.tunnel.answerHostKey(true) }) { Text(stringResource(R.string.login_tunnel_trust)) } },
-            dismissButton = { TextButton(onClick = { viewModel.tunnel.answerHostKey(false) }) { Text(stringResource(R.string.common_cancel)) } },
+        HostKeyDialog(
+            review = SshHostKeyReview(rejected.observation, previous),
+            firstTrustLabel = stringResource(R.string.login_tunnel_trust),
+            onConfirm = { viewModel.tunnel.answerHostKey(true) },
+            onDismiss = { viewModel.tunnel.answerHostKey(false) },
         )
     }
     // The certificate consent prompt is rendered once at the application's overlay level

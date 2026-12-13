@@ -88,10 +88,12 @@
     <string name="server_center_forget_password_message">%1$s のためにこの端末に保存した SSH パスワードを削除しますか？ホスト情報、固定済みホスト鍵、現在の接続はいずれも影響を受けません。</string>
     <string name="server_center_host_key_changed">SSH ホストキーが保存済みのものと一致しません。確認して承認すると続行できます：%1$s</string>
     <string name="server_center_host_key_confirm_title">SSH ホストキーを確認</string>
-    <string name="server_center_host_key_replace_confirm">新しい指紋を承認</string>
-    <string name="server_center_host_key_replace_message">固定済みの指紋は %1$s（%2$s に確認）、今回受信したのは %3$s です。ホストの再インストールや鍵の再生成、DHCP でこのアドレスが別のマシンに割り当てられた場合も全く同じに見えます。承認すると保存済みの指紋が置き換わります。自動で置き換わることはありません。</string>
+    <string name="server_center_host_key_replace_confirm">保存済みの指紋を置き換える</string>
+    <string name="server_center_host_key_replace_message">このアドレスは別のホストを指している可能性があります。保存済みの指紋を置き換える前に、新しい指紋を管理者に確認してください。</string>
     <string name="server_center_host_key_replace_title">SSH ホストキーが変更されました</string>
-    <string name="server_center_host_key_review">信頼する前に、ホスト管理者へこの SSH ホストキー指紋を確認してください：%1$s</string>
+    <string name="server_center_observed_key">今回の接続の指紋</string>
+    <string name="server_center_saved_key">保存済みの指紋 · %1$s に確認</string>
+    <string name="server_center_host_key_review">このホストを信頼する前に、管理者に指紋を確認してください。</string>
     <string name="server_center_host_name_optional">名前（任意）</string>
     <string name="server_center_host_summary">%1$s@%2$s:%3$d · %4$s</string>
     <string name="server_center_invalid_host">有効な SSH ホスト、ポート、ユーザー、パスワードを入力してください。</string>

@@ -1,7 +1,6 @@
 package app.relaxkonos.mobile.ui.servercenter
 
 import app.relaxkonos.mobile.ui.common.WaitingSpinner
-import android.text.format.DateFormat
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -26,7 +25,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.semantics.Role
@@ -39,13 +37,12 @@ import app.relaxkonos.mobile.core.auth.credentialStatus
 import app.relaxkonos.mobile.security.VaultUnlockMode
 import app.relaxkonos.mobile.servercenter.ServerCenterSshVerification
 import app.relaxkonos.mobile.servercenter.ServerHostTarget
-import app.relaxkonos.mobile.servercenter.ServerHostTrustRules
 import app.relaxkonos.mobile.servercenter.SshFailureReason
 import app.relaxkonos.mobile.servercenter.planSshHostKeyReview
 import app.relaxkonos.mobile.ui.common.ConfirmDangerousDialog
 import app.relaxkonos.mobile.ui.common.ActionFeedback
 import app.relaxkonos.mobile.ui.common.IconBadge
-import app.relaxkonos.mobile.ui.common.KeyValueRow
+import app.relaxkonos.mobile.ui.common.HostKeyDialog
 import app.relaxkonos.mobile.ui.common.ListRow
 import app.relaxkonos.mobile.ui.common.PasswordTextField
 import app.relaxkonos.mobile.ui.common.ScreenHeader
@@ -57,7 +54,6 @@ import app.relaxkonos.mobile.ui.common.text
 import app.relaxkonos.mobile.ui.icons.DesktopIcon
 import app.relaxkonos.mobile.ui.icons.DesktopIcons
 import app.relaxkonos.mobile.ui.theme.Spacing
-import java.util.Date
 
 /**
  * 服务器中心：本机信任的 SSH 主机一览，加上一个「添加主机」表单。
@@ -123,42 +119,15 @@ fun ServerCenterScreen(onClose: () -> Unit) {
 @Composable
 internal fun SshHostKeyReviewDialog(verification: ServerCenterSshVerification?, busy: Boolean,
     onConfirm: () -> Unit, onDismiss: () -> Unit, canConfirm: Boolean = true) {
-    val context = LocalContext.current
-    // 首次固定与替换已固定的密钥共用一次核对：两者都必须由用户显式确认，区别只在是否需要
-    // 并排展示被取代的旧指纹。密钥变更曾经只是一行红字、没有任何出口——在 DHCP 地址漂移或
-    // 克隆/重装的主机上这属于常态，用户必须有办法接受新指纹并继续（SshHostKeyReviewRules）。
-    val hostKeyReview = planSshHostKeyReview(verification)
-    if (hostKeyReview != null) {
-        val previous = hostKeyReview.previous
-        ConfirmDangerousDialog(
-            title = stringResource(
-                if (previous != null) R.string.server_center_host_key_replace_title
-                else R.string.server_center_host_key_confirm_title,
-            ),
-            message = if (previous == null) {
-                stringResource(R.string.server_center_host_key_review, hostKeyReview.observation.groupedFingerprint)
-            } else {
-                stringResource(
-                    R.string.server_center_host_key_replace_message,
-                    ServerHostTrustRules.groupedFingerprint(previous.fingerprint),
-                    DateFormat.getDateFormat(context).format(Date(previous.confirmedAtEpochMillis)),
-                    hostKeyReview.observation.groupedFingerprint,
-                )
-            },
-            confirmLabel = stringResource(
-                if (previous != null) R.string.server_center_host_key_replace_confirm
-                else R.string.server_center_trust_and_verify,
-            ),
-            onConfirm = onConfirm,
-            onDismiss = onDismiss,
-            busy = busy,
-            confirmEnabled = canConfirm,
-            extraContent = {
-                KeyValueRow(stringResource(R.string.server_center_ssh_host), hostKeyReview.observation.host)
-                KeyValueRow(stringResource(R.string.server_center_ssh_port), hostKeyReview.observation.port.toString())
-            },
-        )
-    }
+    val review = planSshHostKeyReview(verification) ?: return
+    HostKeyDialog(
+        review = review,
+        firstTrustLabel = stringResource(R.string.server_center_trust_and_verify),
+        onConfirm = onConfirm,
+        onDismiss = onDismiss,
+        busy = busy,
+        canConfirm = canConfirm,
+    )
 }
 
 @Composable

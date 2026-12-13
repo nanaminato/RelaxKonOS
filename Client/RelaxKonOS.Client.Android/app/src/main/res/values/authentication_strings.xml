@@ -121,10 +121,8 @@
     <string name="login_tunnel_key">Use a private key</string>
     <string name="login_tunnel_missing">The saved SSH tunnel configuration is missing. Configure it again.</string>
     <string name="login_tunnel_not_saved">Connected, but SSH credentials could not be saved securely.</string>
-    <string name="login_tunnel_observed">Observed fingerprint</string>
     <string name="login_tunnel_passphrase">Private key passphrase (optional)</string>
     <string name="login_tunnel_port">SSH port</string>
-    <string name="login_tunnel_previous">Previously trusted fingerprint</string>
     <string name="login_tunnel_ready">SSH tunnel and remote Server are reachable.</string>
     <string name="login_tunnel_remember">Save SSH credentials securely</string>
     <string name="login_tunnel_reuse_hint">One saved password serves SSH and Server. Use the save option below; saving and unlocking each require one fingerprint confirmation. Password authentication only.</string>
@@ -133,10 +131,8 @@
     <string name="login_tunnel_server_password_required">Enter the Server password to use it for SSH.</string>
     <string name="login_tunnel_test">Test connection</string>
     <string name="login_tunnel_toggle">Connect through an SSH tunnel</string>
-    <string name="login_tunnel_trust">I verified the fingerprint; trust and connect</string>
+    <string name="login_tunnel_trust">Trust and connect</string>
     <string name="login_tunnel_user">SSH username</string>
-    <string name="login_tunnel_verify">Verify SSH host key</string>
-    <string name="login_tunnel_verify_hint">Verify this fingerprint with the host administrator. If a previous fingerprint is shown, the host key has changed.</string>
     <string name="owner_device_add">Add Windows 10/11 device</string>
     <string name="owner_device_add_subtitle">Pair this Android device with a Windows workstation that already has an enrolled owner device.</string>
     <string name="owner_device_add_title">Add Windows 10/11 device</string>

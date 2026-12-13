@@ -106,10 +106,8 @@
     <string name="login_tunnel_key">使用私钥</string>
     <string name="login_tunnel_missing">找不到保存的 SSH 隧道配置，请重新配置。</string>
     <string name="login_tunnel_not_saved">已连接，但 SSH 凭据未能安全保存。</string>
-    <string name="login_tunnel_observed">本次连接的指纹</string>
     <string name="login_tunnel_passphrase">私钥口令（可选）</string>
     <string name="login_tunnel_port">SSH 端口</string>
-    <string name="login_tunnel_previous">此前信任的指纹</string>
     <string name="login_tunnel_ready">SSH 隧道与远端服务均可连接。</string>
     <string name="login_tunnel_remember">安全保存 SSH 凭据</string>
     <string name="login_tunnel_reuse_hint">共用密码只保存一份。下方保存开关同时用于 SSH 和 Server；保存和解锁各只需一次指纹验证。仅适用于密码认证。</string>
@@ -118,10 +116,8 @@
     <string name="login_tunnel_server_password_required">请填写 Server 密码，以便用于 SSH 认证。</string>
     <string name="login_tunnel_test">测试连接</string>
     <string name="login_tunnel_toggle">通过 SSH 隧道连接</string>
-    <string name="login_tunnel_trust">已核对指纹，信任并连接</string>
+    <string name="login_tunnel_trust">信任并连接</string>
     <string name="login_tunnel_user">SSH 用户名</string>
-    <string name="login_tunnel_verify">核对 SSH 主机指纹</string>
-    <string name="login_tunnel_verify_hint">请向主机管理员核对指纹。如果显示此前指纹，说明主机密钥已发生变化。</string>
     <string name="owner_device_add">添加 Windows 10/11 设备</string>
     <string name="owner_device_add_subtitle">将此 Android 设备与已有所有者设备注册的 Windows 工作站配对。</string>
     <string name="owner_device_add_title">添加 Windows 10/11 设备</string>

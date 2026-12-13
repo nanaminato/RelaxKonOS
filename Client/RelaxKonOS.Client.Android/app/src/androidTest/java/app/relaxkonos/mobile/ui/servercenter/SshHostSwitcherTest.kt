@@ -32,6 +32,24 @@ class SshHostSwitcherTest {
     @Test fun firstKeyReviewCanCancelBackToSwitcherWithoutTrusting() = keyReviewContract(false)
     @Test fun changedKeyShowsBothFingerprintsAndRequiresExplicitConfirmation() = keyReviewContract(true)
 
+    @Test fun tunnelReviewShowsIpv6AlgorithmAndCancelsWithoutTrust() {
+        val observation = ServerCenterHostKeyObservation("2001:db8::1", 2200, "ssh-ed25519", byteArrayOf(1, 2, 3))
+        var cancelled = false
+        rule.setContent { MaterialTheme {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1.6f)) {
+                app.relaxkonos.mobile.ui.common.HostKeyDialog(
+                    app.relaxkonos.mobile.servercenter.SshHostKeyReview(observation, null),
+                    text(R.string.login_tunnel_trust), onConfirm = { error("Unexpected trust") }, onDismiss = { cancelled = true },
+                )
+            }
+        } }
+        rule.onNodeWithText("[2001:db8::1]:2200 · ssh-ed25519").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText(observation.groupedFingerprint).performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText(text(R.string.login_tunnel_trust)).assertIsDisplayed()
+        rule.onNodeWithText(text(R.string.common_cancel)).performClick()
+        rule.runOnIdle { assertTrue(cancelled) }
+    }
+
     private fun keyReviewContract(changed: Boolean) {
         val observation = ServerCenterHostKeyObservation("review.invalid", 22, "ssh-ed25519", byteArrayOf(9, 8, 7))
         val previous = ServerHostKeyRecord("review.invalid", 22, "ssh-ed25519", "AQID",
@@ -47,11 +65,10 @@ class SshHostSwitcherTest {
                 { confirmations++; state.value = state.value.copy(isVerifying = true) },
                 { dismissals++; state.value = state.value.copy(verification = null) })
         } }
-        rule.onNodeWithText(observation.groupedFingerprint, substring = true).assertIsDisplayed()
-        rule.onNodeWithText("review.invalid").performScrollTo().assertIsDisplayed()
-        rule.onNodeWithText("22").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("review.invalid:22 · ssh-ed25519").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText(observation.groupedFingerprint).performScrollTo().assertIsDisplayed()
         if (changed) {
-            rule.onNodeWithText(ServerHostTrustRules.groupedFingerprint(previous.fingerprint), substring = true).assertIsDisplayed()
+            rule.onNodeWithText(ServerHostTrustRules.groupedFingerprint(previous.fingerprint)).performScrollTo().assertIsDisplayed()
             rule.onNodeWithText(text(R.string.server_center_host_key_replace_confirm)).performClick()
             rule.onNodeWithText(text(R.string.common_cancel)).assertIsNotEnabled()
             Espresso.pressBack()

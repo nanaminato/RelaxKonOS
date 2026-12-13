@@ -88,10 +88,12 @@
     <string name="server_center_forget_password_message">要删除本机为 %1$s 保存的 SSH 密码吗？主机资料、已固定的主机密钥和当前连接都不受影响。</string>
     <string name="server_center_host_key_changed">SSH 主机密钥与已保存的不一致，核对并接受后才能继续：%1$s</string>
     <string name="server_center_host_key_confirm_title">确认 SSH 主机密钥</string>
-    <string name="server_center_host_key_replace_confirm">接受新指纹</string>
-    <string name="server_center_host_key_replace_message">原来固定的指纹是 %1$s（%2$s 确认），这次收到的是 %3$s。主机重装或重建了密钥、或这个地址在 DHCP 下被另一台机器占用，看起来都完全一样。接受会用新指纹替换已保存的指纹；这一步永远不会自动发生。</string>
+    <string name="server_center_host_key_replace_confirm">替换已保存的指纹</string>
+    <string name="server_center_host_key_replace_message">此地址可能已指向另一台主机。请向管理员核对新指纹后再替换本机记录。</string>
     <string name="server_center_host_key_replace_title">SSH 主机密钥已变更</string>
-    <string name="server_center_host_key_review">信任前请向服务器管理员核对此 SSH 主机密钥指纹：%1$s</string>
+    <string name="server_center_observed_key">本次连接的指纹</string>
+    <string name="server_center_saved_key">已保存的指纹 · 确认于 %1$s</string>
+    <string name="server_center_host_key_review">请向管理员核对指纹，确认一致后再信任此主机。</string>
     <string name="server_center_host_name_optional">名称（可选）</string>
     <string name="server_center_host_summary">%1$s@%2$s:%3$d · %4$s</string>
     <string name="server_center_invalid_host">请输入有效的 SSH 主机、端口、用户和密码。</string>

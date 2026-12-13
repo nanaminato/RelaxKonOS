@@ -88,10 +88,12 @@
     <string name="server_center_forget_password_message">Delete the SSH password saved on this device for %1$s? Host details, the pinned host key and the current connection all stay.</string>
     <string name="server_center_host_key_changed">The SSH host key no longer matches the saved one. Review and accept it before continuing: %1$s</string>
     <string name="server_center_host_key_confirm_title">Confirm SSH host key</string>
-    <string name="server_center_host_key_replace_confirm">Accept the new fingerprint</string>
-    <string name="server_center_host_key_replace_message">The pinned fingerprint was %1$s (confirmed %2$s); this handshake presented %3$s. A host reinstalled or rebuilt with new keys, and another machine taking over this address under DHCP, both look exactly like this. Accepting replaces the saved fingerprint; it is never replaced silently.</string>
+    <string name="server_center_host_key_replace_confirm">Replace saved fingerprint</string>
+    <string name="server_center_host_key_replace_message">This address may now point to another host. Verify the new fingerprint with the administrator before replacing the saved fingerprint.</string>
     <string name="server_center_host_key_replace_title">SSH host key changed</string>
-    <string name="server_center_host_key_review">Verify this SSH host-key fingerprint with the host administrator before trusting it: %1$s</string>
+    <string name="server_center_observed_key">Current fingerprint</string>
+    <string name="server_center_saved_key">Saved fingerprint · Confirmed %1$s</string>
+    <string name="server_center_host_key_review">Verify the fingerprint with the administrator before trusting this host.</string>
     <string name="server_center_host_name_optional">Name (optional)</string>
     <string name="server_center_host_summary">%1$s@%2$s:%3$d · %4$s</string>
     <string name="server_center_invalid_host">Enter a valid SSH host, port, user and password.</string>
