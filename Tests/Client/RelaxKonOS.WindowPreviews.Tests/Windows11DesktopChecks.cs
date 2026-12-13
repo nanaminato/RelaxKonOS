@@ -547,6 +547,40 @@ internal static class Windows11DesktopChecks
         Check(buttons.Length == 8 && InDesktop(7), "Repeated wheel input reaches the eighth desktop column.");
         for (var i = 1; i < buttons.Length; i++) WheelDesktop(1);
         Check(InDesktop(0), "Repeated wheel input returns to the first desktop column.");
+        var dragStart = buttons[0].TranslatePoint(new Point(44, -5), host)!.Value;
+        var dragEdge = new Point(desktopScroll.TranslatePoint(default, host)!.Value.X + desktopScroll.Viewport.Width - 3, dragStart.Y + 55);
+        host.MouseDown(dragStart, MouseButton.Left);
+        host.MouseMove(dragEdge);
+        var reached = SpinWait.SpinUntil(() =>
+        {
+            using var tick = new CancellationTokenSource(60);
+            Dispatcher.UIThread.MainLoop(tick.Token);
+            Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+            return InDesktop(3) && vm.DesktopEntries[3].IsSelected;
+        }, 2500);
+        host.MouseUp(dragEdge, MouseButton.Left);
+        Check(reached && vm.DesktopEntries.Take(4).All(item => item.IsSelected),
+            $"Edge drag {dragStart} to {dragEdge}: reached={reached}, offset={desktopScroll.Offset}, selection={string.Join(",", vm.DesktopEntries.Select(item => item.IsSelected))}");
+        var releasedOffset = desktopScroll.Offset;
+        using (var pause = new CancellationTokenSource(160)) Dispatcher.UIThread.MainLoop(pause.Token);
+        Check(desktopScroll.Offset == releasedOffset, "Releasing the pointer stops marquee scrolling.");
+        desktopScroll.Offset = default;
+        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+        host.MouseDown(dragStart, MouseButton.Left);
+        var outsideDrag = new Point(dragEdge.X + 400, dragEdge.Y);
+        host.MouseMove(outsideDrag);
+        Check(vm.DesktopEntries[0].IsSelected && !vm.DesktopEntries[3].IsSelected,
+            "Pointer capture outside the viewport does not select hidden columns ahead of scrolling.");
+        Move(Key.Escape, PhysicalKey.Escape);
+        var cancelledOffset = desktopScroll.Offset;
+        using (var pause = new CancellationTokenSource(160)) Dispatcher.UIThread.MainLoop(pause.Token);
+        host.MouseUp(outsideDrag, MouseButton.Left);
+        Check(desktopScroll.Offset == cancelledOffset && vm.DesktopEntries.All(item => !item.IsSelected),
+            "Escape cancels edge scrolling and clears the marquee.");
+        desktopScroll.Offset = default;
+        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+        buttons[0].Focus(NavigationMethod.Tab);
+        Move(Key.Home, PhysicalKey.Home);
         desktopScroll.Width = 340;
         Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
         Move(Key.PageDown, PhysicalKey.PageDown);

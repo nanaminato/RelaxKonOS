@@ -408,7 +408,7 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
         LauncherInteraction.EnableHorizontalWheel(viewport, mirrored ? -DesktopIconPanel.CellWidth : DesktopIconPanel.CellWidth);
         workspace.Children.Add(viewport);
         if (this is MacosLikeDesktopShell) _windowHost.Margin = new Thickness(0, 0, 0, 88);
-        InstallDesktopSelection(workspace, icons, vm);
+        InstallDesktopSelection(workspace, icons, viewport, vm);
         workspace.Children.Add(_windowHost);
         return workspace;
     }
@@ -423,7 +423,7 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
         }
     }
 
-    private void InstallDesktopSelection(Grid workspace, ItemsControl icons, DesktopShellViewModel vm)
+    private void InstallDesktopSelection(Grid workspace, ItemsControl icons, ScrollViewer viewport, DesktopShellViewModel vm)
     {
         // A non-interactive overlay above icons, below managed windows; coordinates remain local
         // to the desktop work area in every shell and at every display scale.
@@ -433,19 +433,16 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
         ThemeResources.Bind(rectangle, Border.BorderBrushProperty, "AccentBrush");
         overlay.Children.Add(rectangle);
         workspace.Children.Add(overlay);
-        Point? origin = null;
-        IPointer? selectionPointer = null;
         object[] initial = [];
-        bool dragging = false;
-        void Finish()
+        var marquee = new DesktopMarquee(workspace, viewport, rectangle, bounds =>
         {
-            origin = null;
-            dragging = false;
-            rectangle.IsVisible = false;
-            var captured = selectionPointer;
-            selectionPointer = null;
-            captured?.Capture(null);
-        }
+            var hits = icons.GetVisualDescendants().OfType<Button>()
+                .Where(button => button.IsEffectivelyVisible && ReferenceEquals(button.Tag, DesktopEntryMarker))
+                .Where(button => button.TranslatePoint(default, workspace) is { } point &&
+                    bounds.Intersects(new Rect(point, button.Bounds.Size)))
+                .Select(button => button.DataContext).OfType<object>();
+            vm.SetDesktopSelection(initial.Concat(hits));
+        });
         workspace.AddHandler(InputElement.PointerPressedEvent, (_, e) =>
         {
             if (!e.GetCurrentPoint(workspace).Properties.IsLeftButtonPressed) return;
@@ -458,46 +455,15 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
                 initial = [];
                 vm.ClearDesktopSelectionCommand.Execute(null);
             }
-            origin = e.GetPosition(workspace);
             _backdrop.Focus();
-            selectionPointer = e.Pointer;
-            e.Pointer.Capture(workspace);
-            e.Handled = true;
+            marquee.Begin(e);
         }, RoutingStrategies.Bubble, handledEventsToo: true);
-        workspace.PointerMoved += (_, e) =>
-        {
-            if (origin is not { } start) return;
-            var position = e.GetPosition(workspace);
-            var bounds = new Rect(start, position).Normalize();
-            if (!dragging && bounds.Width < 4 && bounds.Height < 4) return;
-            dragging = true;
-            rectangle.IsVisible = true;
-            Canvas.SetLeft(rectangle, bounds.X);
-            Canvas.SetTop(rectangle, bounds.Y);
-            rectangle.Width = bounds.Width;
-            rectangle.Height = bounds.Height;
-            var hits = icons.GetVisualDescendants().OfType<Button>()
-                .Where(button => button.IsEffectivelyVisible && ReferenceEquals(button.Tag, DesktopEntryMarker))
-                .Where(button => button.TranslatePoint(default, workspace) is { } point &&
-                    bounds.Intersects(new Rect(point, button.Bounds.Size)))
-                .Select(button => button.DataContext).OfType<object>();
-            vm.SetDesktopSelection(initial.Concat(hits));
-            e.Handled = true;
-        };
-        workspace.PointerReleased += (_, e) =>
-        {
-            if (origin is null) return;
-            Finish();
-            e.Pointer.Capture(null);
-            e.Handled = true;
-        };
-        workspace.PointerCaptureLost += (_, _) => Finish();
         workspace.KeyDown += (_, e) =>
         {
             if (e.Handled || e.Source is Visual source && (ReferenceEquals(source, _windowHost) || source.GetVisualAncestors().Contains(_windowHost))) return;
             if (e.Key == Key.Escape)
             {
-                Finish();
+                marquee.Finish();
                 vm.ClearDesktopSelectionCommand.Execute(null);
                 e.Handled = true;
             }

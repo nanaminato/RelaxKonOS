@@ -107,6 +107,15 @@ public partial class Windows11ShellView : UserControl
                 e.Handled = true;
             }
         }, RoutingStrategies.Tunnel);
+        var marquee = new DesktopMarquee(DesktopArea, DesktopScroller, SelectionRectangle, bounds =>
+        {
+            if (DataContext is not Windows11ShellViewModel vm) return;
+            var hits = DesktopArea.GetVisualDescendants().OfType<Button>()
+                .Where(button => button.IsEffectivelyVisible && button.DataContext is ShellDesktopEntry)
+                .Where(button => button.TranslatePoint(default, DesktopArea) is { } point && bounds.Intersects(new Rect(point, button.Bounds.Size)))
+                .Select(button => ((ShellDesktopEntry)button.DataContext!).Id);
+            vm.SetDesktopSelection(_initialSelection.Concat(hits));
+        });
         DesktopArea.AddHandler(PointerPressedEvent, (_, e) =>
         {
             if (!e.GetCurrentPoint(DesktopArea).Properties.IsLeftButtonPressed) return;
@@ -119,36 +128,9 @@ public partial class Windows11ShellView : UserControl
             _initialSelection = (e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta | KeyModifiers.Shift)) != 0
                 ? vm.DesktopEntries.Where(item => item.IsSelected).Select(item => item.Id).ToArray() : [];
             vm.SetDesktopSelection(_initialSelection);
-            _origin = e.GetPosition(DesktopArea);
             DesktopArea.Focus();
-            _selectionPointer = e.Pointer;
-            e.Pointer.Capture(DesktopArea);
-            e.Handled = true;
+            marquee.Begin(e);
         }, RoutingStrategies.Bubble, handledEventsToo: true);
-        DesktopArea.PointerMoved += (_, e) =>
-        {
-            if (_origin is not { } origin || DataContext is not Windows11ShellViewModel vm) return;
-            var bounds = new Rect(origin, e.GetPosition(DesktopArea)).Normalize();
-            if (bounds.Width < 4 && bounds.Height < 4) return;
-            SelectionRectangle.IsVisible = true;
-            Canvas.SetLeft(SelectionRectangle, bounds.X);
-            Canvas.SetTop(SelectionRectangle, bounds.Y);
-            SelectionRectangle.Width = bounds.Width;
-            SelectionRectangle.Height = bounds.Height;
-            var hits = DesktopArea.GetVisualDescendants().OfType<Button>()
-                .Where(button => button.IsEffectivelyVisible && button.DataContext is ShellDesktopEntry)
-                .Where(button => button.TranslatePoint(default, DesktopArea) is { } point && bounds.Intersects(new Rect(point, button.Bounds.Size)))
-                .Select(button => ((ShellDesktopEntry)button.DataContext!).Id);
-            vm.SetDesktopSelection(_initialSelection.Concat(hits));
-            e.Handled = true;
-        };
-        DesktopArea.PointerReleased += (_, e) =>
-        {
-            if (_origin is null) return;
-            EndSelection();
-            e.Handled = true;
-        };
-        DesktopArea.PointerCaptureLost += (_, _) => EndSelection();
         DesktopArea.KeyDown += (_, e) =>
         {
             if (IsWindowInput(e.Source) || e.Handled) return;
@@ -187,7 +169,7 @@ public partial class Windows11ShellView : UserControl
             }
             else if (e.Key == Key.Escape)
             {
-                EndSelection();
+                marquee.Finish();
                 vm.ClearDesktopSelection();
                 e.Handled = true;
             }
@@ -295,17 +277,6 @@ public partial class Windows11ShellView : UserControl
     private bool IsWindowInput(object? source) => source is Visual visual &&
         (ReferenceEquals(visual, WindowHost) || visual.GetVisualAncestors().Contains(WindowHost));
 
-    private void EndSelection()
-    {
-        _origin = null;
-        SelectionRectangle.IsVisible = false;
-        var captured = _selectionPointer;
-        _selectionPointer = null;
-        captured?.Capture(null);
-    }
-
-    private IPointer? _selectionPointer;
-    private Point? _origin;
     private string[] _initialSelection = [];
 
     public Canvas WindowHostSurface => WindowHost;

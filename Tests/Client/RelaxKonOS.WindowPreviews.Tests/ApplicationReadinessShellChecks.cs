@@ -203,6 +203,23 @@ internal static class ApplicationReadinessShellChecks
                 Check(VisibleIcon(0), "The wheel returns to the first column.");
                 icons[0].Focus(NavigationMethod.Tab);
                 var mirrored = shell is MacosLikeDesktopShell;
+                var dragStart = icons[0].TranslatePoint(new Point(44, -5), host)!.Value;
+                var dragEdge = viewport.TranslatePoint(new Point(mirrored ? 3 : viewport.Viewport.Width - 3, 0), host)!.Value;
+                dragEdge = new Point(dragEdge.X, dragStart.Y + 55);
+                host.MouseDown(dragStart, MouseButton.Left);
+                host.MouseMove(dragEdge);
+                var crossed = SpinWait.SpinUntil(() =>
+                {
+                    using var tick = new CancellationTokenSource(60);
+                    Dispatcher.UIThread.MainLoop(tick.Token);
+                    Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                    return VisibleIcon(1);
+                }, 2000);
+                host.MouseUp(dragEdge, MouseButton.Left);
+                Check(crossed && installer.IsDesktopSelected && icons[1].Classes.Contains("selected"),
+                    "Holding the marquee at the desktop edge selects both columns without moving its anchor.");
+                ScrollIcons(1);
+                icons[0].Focus(NavigationMethod.Tab);
                 if (mirrored)
                 {
                     var scrollbar = viewport.GetVisualDescendants().OfType<Avalonia.Controls.Primitives.ScrollBar>()
