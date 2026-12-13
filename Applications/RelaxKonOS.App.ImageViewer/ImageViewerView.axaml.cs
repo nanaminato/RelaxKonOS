@@ -131,6 +131,7 @@ public partial class ImageViewerView : UserControl
     {
         var move = new Cursor(StandardCursorType.SizeAll);
         IPointer? dragging = null;
+        MouseButton panButton = MouseButton.None;
         Point previous = default;
         Vector origin = default;
         bool toggleOnRelease = false;
@@ -171,9 +172,16 @@ public partial class ImageViewerView : UserControl
         };
         PreviewImage.PointerPressed += (_, e) =>
         {
-            if (e.Pointer.Type != PointerType.Mouse ||
-                e.GetCurrentPoint(PreviewImage).Properties.PointerUpdateKind != PointerUpdateKind.LeftButtonPressed) return;
-            toggleOnRelease = previousClick && e.ClickCount > 1 && e.KeyModifiers == KeyModifiers.None;
+            if (e.Pointer.Type != PointerType.Mouse || dragging != null) return;
+            panButton = e.GetCurrentPoint(PreviewImage).Properties.PointerUpdateKind switch
+            {
+                PointerUpdateKind.LeftButtonPressed => MouseButton.Left,
+                PointerUpdateKind.MiddleButtonPressed when CanPan() => MouseButton.Middle,
+                _ => MouseButton.None
+            };
+            if (panButton == MouseButton.None) return;
+            toggleOnRelease = panButton == MouseButton.Left && previousClick && e.ClickCount > 1 &&
+                e.KeyModifiers == KeyModifiers.None;
             previousClick = false;
             moved = false;
             origin = ImageViewport.Offset;
@@ -199,8 +207,8 @@ public partial class ImageViewerView : UserControl
         };
         PreviewImage.PointerReleased += (_, e) =>
         {
-            if (e.Pointer != dragging || e.InitialPressMouseButton != MouseButton.Left) return;
-            var click = !moved && e.KeyModifiers == KeyModifiers.None &&
+            if (e.Pointer != dragging || e.InitialPressMouseButton != panButton) return;
+            var click = panButton == MouseButton.Left && !moved && e.KeyModifiers == KeyModifiers.None &&
                 WithinClickTolerance(e.GetPosition(ImageViewport));
             var toggle = click && toggleOnRelease;
             previousClick = click && !toggle;

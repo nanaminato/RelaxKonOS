@@ -268,6 +268,25 @@ internal static class ImageViewerWorkspaceChecks
             Check(viewport.Offset == released && model.ZoomPercent == 400, "Releasing outside ends pan without zooming.");
             viewport.Offset = new Vector(70, 60);
             host.UpdateLayout();
+            host.MouseDown(cursor, MouseButton.Middle);
+            host.MouseMove(cursor + new Vector(12, 8));
+            Check(viewport.Offset == new Vector(58, 52), "Middle drag pans both axes.");
+            host.MouseDown(cursor + new Vector(12, 8), MouseButton.Left, RawInputModifiers.MiddleMouseButton);
+            host.MouseUp(cursor + new Vector(12, 8), MouseButton.Left, RawInputModifiers.MiddleMouseButton);
+            host.MouseMove(cursor + new Vector(16, 12), RawInputModifiers.MiddleMouseButton);
+            Check(viewport.Offset == new Vector(54, 48), "Releasing the other button does not stop a middle drag.");
+            KeyPress(officialWindow, Key.Escape, KeyModifiers.None);
+            host.MouseUp(cursor + new Vector(16, 12), MouseButton.Middle);
+            Check(viewport.Offset == new Vector(70, 60), "Escape cancels middle drag.");
+            for (var click = 0; click < 2; click++)
+            {
+                host.MouseDown(cursor, MouseButton.Middle);
+                host.MouseUp(cursor, MouseButton.Middle);
+            }
+            Check(model.ZoomPercent == 400 && viewport.Offset == new Vector(70, 60),
+                "Repeated middle clicks do not toggle zoom.");
+            viewport.Offset = new Vector(70, 60);
+            host.UpdateLayout();
             host.MouseDown(cursor, MouseButton.Left);
             host.MouseMove(cursor + new Vector(10, 10));
             Check(viewport.Offset == new Vector(60, 50), "A new drag starts independently.");
@@ -354,6 +373,15 @@ internal static class ImageViewerWorkspaceChecks
             KeyPress(pilotWindow, Key.R, KeyModifiers.Control);
             Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
             Check(pilotModel.Rotation == 0 && pilotViewport.Extent == landscape, "Rotating back restores the pilot scroll extent.");
+            var pilotPoint = pilotViewport.TranslatePoint(new Point(80, 80), host)!.Value;
+            pilotViewport.Offset = new Vector(40, 40);
+            host.UpdateLayout();
+            host.MouseDown(pilotPoint, MouseButton.Middle);
+            host.MouseMove(pilotPoint + new Vector(12, 0));
+            host.MouseUp(pilotPoint + new Vector(12, 0), MouseButton.Middle);
+            host.MouseMove(pilotPoint);
+            Check(pilotViewport.Offset.X == 28 && pilotModel.ZoomPercent == 400,
+                "Pilot middle-button pan ends on release without changing zoom.");
             var pilotZoom = pilotView.FindControl<Button>("CompactZoomLabel")!;
             Check(pilotZoom.Focus(NavigationMethod.Tab), "The pilot zoom control accepts keyboard focus.");
             pilotViewport.Offset = new Vector(0, 40);

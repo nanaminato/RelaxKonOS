@@ -371,6 +371,8 @@ Windows 原生窗口补验（2026-12-13）：Release `--native-help-center` 使�
 
 ### 图片查看器与试点包
 
+2026-12-14 Windows Release 无头测试 `--image-viewer-only` 使用模拟 SVG 验证中键平移。按住中键时单击左键可继续拖动，Esc 回到起点，连续中键点击不会切换缩放。试点视图验证松开后停止移动。已核对 ImageViewer.roapp 与 ImageViewerPilot.roapp 的完整性、入口和共享程序集。未使用物理鼠标验收。
+
 2026-12-14 在 Windows Release 下运行 `--image-viewer-only` 通过。对共享视图使用模拟 SVG，验证 400% 缩放时按 Esc 取消拖动、松开鼠标后位置不变、重新拖动生效，以及缩放结束拖动后按 Esc 不回退。已校验 `ImageViewerPilot.roapp` 完整性和试点、共享查看器两个程序集与 Release 构建的一致性。
 
 Windows Release 无头测试 `--image-viewer-only` 使用模拟 SVG，在 320 × 220 DIP 默认浅色下检查中英日三语。替换图片时若无读取权限，底部换行显示提示并提供应用权限入口。按 Enter 打开权限设置保留原图、缩放、旋转和待重试文件，替换成功后清除提示。另以 `--example-packages-only` 安装试点包，验证首次打开被拒后主操作变为应用权限，并且仅在用户选择后打开该包的权限设置。使用测试权限服务。
