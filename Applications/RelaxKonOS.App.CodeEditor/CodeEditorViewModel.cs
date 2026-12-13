@@ -361,9 +361,14 @@ public sealed partial class CodeEditorViewModel : ObservableObject, IDisposable
     {
         if (!CanEditDocument) return;
         document ??= ActiveDocument;
-        if (document is null) return;
+        if (_disposed || document is null || !OpenDocuments.Contains(document)) return;
+        var revision = document.Revision;
+        var generation = document.BaselineGeneration;
         if (document.IsDirty && !(await ((RequestCloseDocumentAsync ?? RequestDiscardChangesAsync)?.Invoke(document) ?? Task.FromResult(false)))) return;
 
+        // A successful Save in the prompt can advance the baseline. Discard only the approved draft.
+        if (_disposed || !CanEditDocument || !OpenDocuments.Contains(document) || revision != document.Revision
+            || (document.IsDirty && generation != document.BaselineGeneration)) return;
         var index = OpenDocuments.IndexOf(document);
         // Removing the selected ListBox item synchronously writes null through its two-way
         // binding. Capture identity first so that notification cannot suppress selecting a neighbor.
@@ -873,9 +878,14 @@ public sealed partial class CodeEditorViewModel : ObservableObject, IDisposable
     private async Task ReloadDocumentAsync()
     {
         var document = ActiveDocument;
-        if (!CanEditDocument || document?.Path is null) return;
+        if (_disposed || !CanEditDocument || document?.Path is not { } path) return;
+        var revision = document.Revision;
+        var generation = document.BaselineGeneration;
         if (document.IsDirty && !(await (RequestDiscardChangesAsync?.Invoke(document) ?? Task.FromResult(false)))) return;
-        await OpenPathAsync(document.Path, forceReload: true, allowDiscardDirty: true);
+        if (_disposed || !CanEditDocument || !ReferenceEquals(ActiveDocument, document)
+            || !OpenDocuments.Contains(document) || document.Revision != revision
+            || document.BaselineGeneration != generation || document.Path != path) return;
+        await OpenPathAsync(path, forceReload: true, allowDiscardDirty: true);
     }
 
     private bool PathEquals(string left, string right) => _pathComparer.Equals(left, right);

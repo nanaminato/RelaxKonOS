@@ -105,7 +105,34 @@ internal static class EditorContextChecks
         Check(vm.RelativeWorkspacePath(draft.Path!) == "renamed/new.cs" && vm.RelativeWorkspacePath("/work-other/a") == "/work-other/a",
             "Relative paths respect workspace boundaries.");
         var renamed = root.Children.Single(n => n.Name == "renamed");
+        var reloadDecision = new TaskCompletionSource<bool>();
+        vm.RequestDiscardChangesAsync = _ => reloadDecision.Task;
+        var reload = vm.ReloadDocumentCommand.ExecuteAsync(null);
+        Check(!reload.IsCompleted, "Reload must wait for draft confirmation.");
+        vm.Text = "edited during reload";
+        reloadDecision.SetResult(true);
+        await reload;
+        Check(draft.IsDirty && draft.Text == "edited during reload", "A stale reload prompt cannot discard later edits.");
+
+        var closeDecision = new TaskCompletionSource<bool>();
+        vm.RequestCloseDocumentAsync = _ => closeDecision.Task;
+        var pendingClose = vm.CloseDocumentCommand.ExecuteAsync(draft);
+        Check(!pendingClose.IsCompleted, "Close must wait for draft confirmation.");
+        vm.Text = "edited during close";
+        closeDecision.SetResult(true);
+        await pendingClose;
+        Check(vm.OpenDocuments.Contains(draft) && draft.Text == "edited during close", "A stale close cannot drop a newer draft.");
+
         vm.RequestDeleteEntryAsync = _ => Task.FromResult(true);
+        var deleteDecision = new TaskCompletionSource<bool>();
+        vm.RequestCloseDocumentAsync = _ => deleteDecision.Task;
+        var deletion = vm.PerformTreeActionAsync(renamed, EditorTreeAction.Delete);
+        Check(!deletion.IsCompleted, "Delete must wait for draft confirmation.");
+        vm.Text = "edited during delete";
+        deleteDecision.SetResult(true);
+        await deletion;
+        Check(store.Files.ContainsKey(draft.Path!) && vm.OpenDocuments.Contains(draft)
+            && draft.Text == "edited during delete" && draft.IsDirty, "A stale discard cannot authorize folder deletion.");
         vm.RequestCloseDocumentAsync = _ => Task.FromResult(false);
         await vm.PerformTreeActionAsync(renamed, EditorTreeAction.Delete);
         Check(store.Files.ContainsKey(draft.Path!) && vm.OpenDocuments.Contains(draft), "Canceling the draft prompt prevents folder deletion.");

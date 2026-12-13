@@ -1,5 +1,9 @@
 # 内置应用无状态化实施记录
 
+## E0-95 · 04-T02 放弃草稿的确认范围
+
+Windows AMD64，WindowPreviews Release --notepad-only、--editor-capacity-only、--project-editor-only 退出 0。EditorContextChecks 分别挂起重新加载、关闭标签、删除父目录的草稿确认，在等待期间修改文本再返回同意。三次均保留较新的草稿，目录删除未生效。继续验证拒绝、删除失败和成功分支。使用测试文件服务，未对真实主机执行删除。
+
 ## E0-94 · 04-T04、07-T06 记事本自动识别 BOM
 
 Windows AMD64，Release 记事本包 SHA-256 为 `91F3EEB1103CA632164001DDC2E32CBEC1E1E8A8227DB4D63A4E09F70FDD4EC0`，WindowPreviews Release 为 `51B9F22964F1AA0062DF87558524CBECAE0A5C7D047D9F05CCEC9DAA36451258`。其余沿用 E0-93。--notepad-only、--editor-capacity-only、--project-editor-only 和 --installed-editor-loopback 均退出 0。

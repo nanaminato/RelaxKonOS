@@ -90,11 +90,19 @@ public sealed partial class CodeEditorViewModel
             if (action == EditorTreeAction.Delete)
             {
                 if (!await (RequestDeleteEntryAsync?.Invoke(node.Path) ?? Task.FromResult(false))) return;
-                foreach (var document in OpenDocuments.Where(doc => doc.Path is not null && AtOrBelow(doc.Path, node.Path) && doc.IsDirty).ToArray())
+                bool AffectedDraft(CodeEditorDocument doc) => doc.IsDirty && doc.Path is not null && AtOrBelow(doc.Path, node.Path);
+                var approved = new Dictionary<CodeEditorDocument, (int Revision, long Generation)>();
+                foreach (var document in OpenDocuments.Where(AffectedDraft).ToArray())
                 {
+                    if (_disposed || !CanEditDocument || !OpenDocuments.Contains(document) || !AffectedDraft(document)) return;
+                    var snapshot = (document.Revision, document.BaselineGeneration);
                     if (!await ((RequestCloseDocumentAsync ?? RequestDiscardChangesAsync)?.Invoke(document) ?? Task.FromResult(false))) return;
                     changed |= !document.IsDirty;
+                    if (document.IsDirty) approved.Add(document, snapshot);
                 }
+                // A later prompt may have allowed edits to an earlier tab or another descendant.
+                if (OpenDocuments.Where(AffectedDraft).Any(doc => !approved.TryGetValue(doc, out var snapshot)
+                    || snapshot != (doc.Revision, doc.BaselineGeneration))) return;
             }
             else
             {
