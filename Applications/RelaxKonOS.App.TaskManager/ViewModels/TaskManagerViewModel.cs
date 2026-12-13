@@ -712,14 +712,14 @@ public sealed partial class TaskManagerViewModel : ObservableObject, IAsyncDispo
             foreach (var row in rows)
                 row.ApplyFilter(filter, children[row.Process.Id].Count(child => included.Contains(child.Process.Id)));
 
-            FilteredProcesses.Clear();
+            var visible = new List<ProcessTreeItemViewModel>(included.Count);
             var visited = new HashSet<int>();
             void AddVisible(ProcessTreeItemViewModel row, int depth)
             {
                 var id = row.Process.Id;
                 if (!included.Contains(id) || !visited.Add(id)) return;
                 row.Depth = depth;
-                FilteredProcesses.Add(row);
+                visible.Add(row);
                 if (row.IsExpanded)
                     foreach (var child in SortProcessRows(children[id])) AddVisible(child, depth + 1);
             }
@@ -738,11 +738,40 @@ public sealed partial class TaskManagerViewModel : ObservableObject, IAsyncDispo
             // belong to a root and must remain hidden.
             foreach (var row in SortProcessRows(rows))
                 if (!reachable.Contains(row.Process.Id)) { MarkSubtree(row); AddVisible(row, 0); }
+            UpdateVisibleRows(visible);
             SelectedProcess = selectedKey is { } identity
                 ? FilteredProcesses.FirstOrDefault(row => row.Process.Id == identity.Id && row.Process.StartTime == identity.StartTime)
                 : null;
         }
         finally { _rebuildingProcessRows = false; }
+    }
+
+    private void UpdateVisibleRows(List<ProcessTreeItemViewModel> next)
+    {
+        // Rows already publish metric changes. Do not tear down the grid for a new sample
+        // or for a single contiguous insertion/removal (including tree expansion).
+        var current = FilteredProcesses;
+        var start = 0;
+        while (start < current.Count && start < next.Count && ReferenceEquals(current[start], next[start])) start++;
+        var oldEnd = current.Count;
+        var newEnd = next.Count;
+        while (oldEnd > start && newEnd > start && ReferenceEquals(current[oldEnd - 1], next[newEnd - 1]))
+        {
+            oldEnd--;
+            newEnd--;
+        }
+
+        // A broad reorder is cheaper to rebuild than to remove and reinsert most rows.
+        // For local changes remove the old range first, so sorted items never appear twice.
+        if (oldEnd - start + newEnd - start > Math.Max(current.Count, next.Count) ||
+            (next.Count == 0 && current.Count > 0))
+        {
+            current.Clear();
+            foreach (var row in next) current.Add(row);
+            return;
+        }
+        for (var index = oldEnd - 1; index >= start; index--) current.RemoveAt(index);
+        for (var index = start; index < newEnd; index++) current.Insert(index, next[index]);
     }
 
     private void OnProcessExpandedStateChanged(object? sender, EventArgs e) => RebuildFilteredProcesses(SelectedProcess);

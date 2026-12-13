@@ -346,6 +346,7 @@ internal static class TaskManagerSortingChecks
         var pending = new TaskCompletionSource<ProcessPageDto>();
         var now = DateTimeOffset.UtcNow;
         var first = new ProcessPageDto([new(2, "previous", 2, 1024, "user", now, 1, null)], 1, now);
+        ProcessPageDto? sample = null;
         var queries = 0;
         var attempts = 0;
         var permission = AppPermissionStatus.Granted;
@@ -359,6 +360,7 @@ internal static class TaskManagerSortingChecks
         {
             "TerminateAsync" => ++attempts == 1 ? throw new IOException("private transport detail")
                 : throw new InvalidOperationException("Unexpected replay"),
+            "QueryAsync" when sample is not null => Task.FromResult(sample),
             "QueryAsync" => ++queries switch
             {
                 1 or 3 or 5 => Task.FromResult(first),
@@ -388,6 +390,51 @@ internal static class TaskManagerSortingChecks
         vm.RefreshCommand.ExecuteAsync(null).GetAwaiter().GetResult();
         Pump();
         Check(attempts == 1 && !notice.IsVisible && vm.KillProcessCommand.CanExecute(null), "Process retry did not restore actions.");
+        var grid = view.FindControl<DataGrid>("ProcessesGrid")!;
+        void Sample(ProcessInfoDto[] items)
+        {
+            sample = new ProcessPageDto(items, items.Length, now);
+            vm.RefreshCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+            Pump();
+        }
+        var many = Enumerable.Range(1, 100).Select(i => new ProcessInfoDto(i, $"previous-{i}", 1, i * 100, "user", now, 1, null)).ToArray();
+        Sample(many);
+        row = vm.FilteredProcesses.Single(item => item.Process.Id == 25);
+        grid.SelectedItem = row;
+        grid.ScrollIntoView(row, grid.Columns[0]);
+        grid.Focus();
+        Pump();
+        var container = grid.GetVisualDescendants().OfType<DataGridRow>().Single(item => item.DataContext == row);
+        var changes = 0;
+        var resets = 0;
+        vm.FilteredProcesses.CollectionChanged += (_, e) =>
+        {
+            changes++;
+            if (e.Action == System.Collections.Specialized.NotifyCollectionChangedAction.Reset) resets++;
+        };
+        many[24] = many[24] with { CpuPercent = 42 };
+        Sample(many);
+        Check(changes == 0 && container.IsAttachedToVisualTree() && ReferenceEquals(container.DataContext, row)
+            && grid.IsKeyboardFocusWithin && grid.SelectedItem == row && row.Process.CpuPercent == 42,
+            "Metric-only refresh must retain the scrolled row, keyboard focus and selection.");
+        Sample(many.Take(99).ToArray());
+        Check(grid.SelectedItem == row && grid.SelectedIndex == 74, "Removing a row above selection keeps the same process.");
+        Sample(many);
+        Check(changes == 2 && resets == 0 && grid.SelectedItem == row && grid.SelectedIndex == 75,
+            "A process starting or exiting must not reset unrelated rows.");
+        many[98] = many[98] with { MemoryBytes = 10001 };
+        Sample(many);
+        Check(resets == 0 && grid.SelectedItem == row && grid.IsKeyboardFocusWithin &&
+            vm.FilteredProcesses[0].Process.Id == 99 && vm.FilteredProcesses[1].Process.Id == 100,
+            "A local sort change preserves focus and selection outside the reordered range.");
+        many[24] = many[24] with { StartTime = now.AddSeconds(1) };
+        Sample(many);
+        Check(row.IsDisposed && vm.SelectedProcess is null && grid.SelectedItem is null && !vm.KillProcessCommand.CanExecute(null),
+            "A reused PID must not inherit the old selection.");
+        Console.WriteLine("PASS: 100-row process refresh preserves stable rows, focus and sorting, and clears reused PID selection.");
+        sample = null;
+        row = vm.FilteredProcesses.First();
+        vm.SelectedProcess = row;
         var denied = vm.RefreshCommand.ExecuteAsync(null);
         permission = AppPermissionStatus.Denied;
         pending.SetResult(first);
