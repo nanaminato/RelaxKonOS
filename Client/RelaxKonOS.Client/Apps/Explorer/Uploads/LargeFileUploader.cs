@@ -98,6 +98,7 @@ public sealed class LargeFileUploader(
         ValidateSession(session, request.Length);
         var uploadId = session.UploadId;
         var confirmed = session.Offset;
+        var resumedBytes = confirmed > 0;
         var chunkSize = CeilingOf(session);
         var floor = FloorOf(session);
         var failures = 0;
@@ -125,10 +126,25 @@ public sealed class LargeFileUploader(
                 await VerifySourceAsync();
                 try
                 {
-                    var entry = await channel.CommitAsync(uploadId, null, ct);
+                    string? contentHash = null;
+                    if (resumedBytes)
+                    {
+                        // The prefix was uploaded by a different attempt. Matching length and
+                        // timestamp do not establish that it still belongs to this source.
+                        source.Position = 0;
+                        contentHash = "sha256-" + Convert.ToHexStringLower(await SHA256.HashDataAsync(source, ct));
+                        await VerifySourceAsync();
+                    }
+                    var entry = await channel.CommitAsync(uploadId, contentHash, ct);
                     RequireCurrent(key);
                     journal.Remove(key.JournalKey, uploadId);
                     return entry;
+                }
+                catch (UploadChannelException exception) when (exception.ProblemCode == FileUploadProblemCodes.HashMismatch)
+                {
+                    RequireCurrent(key);
+                    await AbandonAsync(key, uploadId);
+                    throw new IOException(LocalizedText.Get("explorer.upload.problem.local_file_changed"), exception);
                 }
                 catch (UploadChannelException exception) when (exception.ProblemCode == FileUploadProblemCodes.Incomplete
                                                               || exception.ProblemCode == FileUploadProblemCodes.OffsetMismatch)
@@ -229,6 +245,7 @@ public sealed class LargeFileUploader(
                     ValidateSession(session, request.Length);
                     uploadId = session.UploadId;
                     confirmed = session.Offset;
+                    resumedBytes = confirmed > 0;
                     chunkSize = CeilingOf(session);
                     floor = FloorOf(session);
                     Record(key, request, uploadId);

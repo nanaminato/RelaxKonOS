@@ -1,4 +1,5 @@
 using System.Reflection;
+using System.Security.Cryptography;
 using RelaxKonOS.Client.Apps.Explorer;
 using RelaxKonOS.Client.Apps.Explorer.Models;
 using RelaxKonOS.Client.Apps.Explorer.Uploads;
@@ -98,6 +99,7 @@ public static class LargeUploadChecks
         {
             await VerifyPumpAsync(root, check);
             await VerifyBindingAsync(root, check);
+            await VerifyResumedContentAsync(root, check);
             await VerifyCreateResponseLostAsync(root, check);
             await VerifyLostResponseAsync(root, check);
             await VerifyShortCommitAsync(root, check);
@@ -377,6 +379,45 @@ public static class LargeUploadChecks
     /// its size. A regression here is invisible in every other check, because the upload still succeeds —
     /// it just needs as much RAM as the file is large.
     /// </summary>
+    private static async Task VerifyResumedContentAsync(string root, Action<bool, string> check)
+    {
+        var (source, length) = WriteFile(root, "same-metadata.bin", 4096);
+        var modified = File.GetLastWriteTimeUtc(source);
+        var request = new LargeFileUploadRequest(source, "/target", "same-metadata.bin", length, modified);
+        var journal = new UploadResumeJournal(Path.Combine(root, "same-metadata.json"));
+        var channel = new FakeUploadChannel { Staged = new byte[length] };
+        var opened = await channel.CreateSessionAsync(new("/target", request.FileName, length), "test");
+        using (var prefix = File.OpenRead(source))
+            await channel.SendChunkAsync(opened.UploadId, 0, length / 2, prefix, null);
+        journal.Record(new(opened.UploadId, "key", "/target", request.FileName, source, length, modified, DateTimeOffset.UtcNow));
+        var uploader = new LargeFileUploader(channel, journal, () => new("key", channel), _ => TimeSpan.Zero);
+        var replacement = new byte[length];
+        Array.Fill<byte>(replacement, 7);
+        File.WriteAllBytes(source, replacement);
+        File.SetLastWriteTimeUtc(source, modified);
+        try
+        {
+            await uploader.UploadAsync(request, (_, _) => Task.FromResult(false), null);
+            throw new Exception("A mixed upload was committed");
+        }
+        catch (IOException error) when (error.InnerException is UploadChannelException { ProblemCode: FileUploadProblemCodes.HashMismatch }) { }
+        check(channel.LastHash == "sha256-" + Convert.ToHexStringLower(SHA256.HashData(replacement))
+            && channel.CommittedUploadId is null && channel.Aborted && channel.Chunks.Count == 2
+            && journal.Find("key", source, "/target", request.FileName, length, modified) is null,
+            "A replaced source with identical timestamp and length cannot commit a mixed prefix and suffix");
+
+        var complete = new FakeUploadChannel { Staged = new byte[length] };
+        var prior = await complete.CreateSessionAsync(new("/target", request.FileName, length), "complete");
+        using (var body = File.OpenRead(source))
+            await complete.SendChunkAsync(prior.UploadId, 0, length, body, null);
+        journal.Record(new(prior.UploadId, "key", "/target", request.FileName, source, length, modified, DateTimeOffset.UtcNow));
+        var retry = new LargeFileUploader(complete, journal, () => new("key", complete), _ => TimeSpan.Zero);
+        await retry.UploadAsync(request, (_, _) => Task.FromResult(false), null);
+        check(complete.LastHash == channel.LastHash && complete.CommittedUploadId == prior.UploadId
+            && complete.ChunkAttempts == 1 && !complete.Aborted,
+            "A fully staged resume verifies the whole source without resending any chunks");
+    }
+
     private static async Task VerifyMemoryAsync(string root, Action<bool, string> check)
     {
         const long size = 64L * 1024 * 1024;
@@ -502,6 +543,8 @@ public static class LargeUploadChecks
         public int RefreshCalls { get; private set; }
         public bool Aborted { get; private set; }
         public string? CommittedUploadId { get; private set; }
+        public byte[]? Staged { get; init; }
+        public string? LastHash { get; private set; }
 
         /// <summary>When set, the chunk at this offset is stored and then its response is lost in transit.</summary>
         public long? ResponseLostAtOffset { get; set; }
@@ -577,6 +620,7 @@ public static class LargeUploadChecks
             {
                 var count = source.Read(buffer, 0, (int)Math.Min(buffer.Length, remaining));
                 if (count <= 0) break;
+                if (Staged is not null) Array.Copy(buffer, 0, Staged, offset + read, count);
                 remaining -= count;
                 read += count;
                 BytesReceived += count;
@@ -610,6 +654,9 @@ public static class LargeUploadChecks
             }
             if (StoredBytes < _length)
                 throw new UploadChannelException(FileUploadProblemCodes.Incomplete, 409, Offset, false, "上传未完成。");
+            LastHash = contentHash;
+            if (Staged is not null && contentHash is not null && contentHash != "sha256-" + Convert.ToHexStringLower(SHA256.HashData(Staged)))
+                throw new UploadChannelException(FileUploadProblemCodes.HashMismatch, 409, null, false, "Content mismatch");
             CommittedUploadId = uploadId;
             return Task.FromResult(new FileEntryDto($"{_target}/{_fileName}", _fileName, null, StoredBytes,
                 null, null, null, false, false, "application/octet-stream"));

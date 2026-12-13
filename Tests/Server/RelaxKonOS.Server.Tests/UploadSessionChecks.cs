@@ -225,6 +225,19 @@ public static class UploadSessionChecks
         check(!File.Exists(staging), "The staging file is gone after a commit");
         check(!store.TryGet(session.UploadId, out _), "The session record is dropped after a commit");
 
+        var mixed = await service.CreateAsync(user, new CreateUploadRequest(directory, "big.iso", 6), "mixed", default);
+        await service.AppendAsync(user, mixed.UploadId, 0, 3, Content(3, 1), default);
+        await service.AppendAsync(user, mixed.UploadId, 3, 3, Content(3, 2), default);
+        var newHash = "sha256-" + Convert.ToHexStringLower(SHA256.HashData(Bytes(6, 2)));
+        var rejected = await ThrowsAsync(() => service.CommitAsync(user, mixed.UploadId, newHash, default));
+        check(rejected?.ProblemCode == FileUploadProblemCodes.HashMismatch
+            && store.TryGet(mixed.UploadId, out var rejectedSession) && !rejectedSession.CommitStarted
+            && File.ReadAllBytes(destination).SequenceEqual(completeBytes),
+            "Mixed resumed content fails before dispatch and preserves the existing destination");
+        await service.AbortAsync(user, mixed.UploadId, default);
+        check(!store.TryGet(mixed.UploadId, out _) && File.ReadAllBytes(destination).SequenceEqual(completeBytes),
+            "Aborting mismatched content leaves the prior destination intact");
+
         // Commit overwrites silently, exactly as the single-shot route does.
         var overwrite = await service.CreateAsync(user, new CreateUploadRequest(directory, "big.iso", 5), "key-8", default);
         await service.AppendAsync(user, overwrite.UploadId, 0, 5, Content(5, 9), default);
@@ -581,7 +594,10 @@ public static class UploadSessionChecks
             && File.Exists(staging) && !privileged.Calls.Contains(nameof(IPrivilegedFileService.CommitAsync)),
             "Expiry after persisting intent stops dispatch and preserves the confirmed upload");
         elevations.Expired = null;
-        var committed = await service.CommitAsync(user, elevated, null, default);
+        var hash = "sha256-" + Convert.ToHexStringLower(SHA256.HashData(Bytes(12, 31)));
+        var committed = await service.CommitAsync(user, elevated, hash, default);
+        check(privileged.Calls.Contains(nameof(IPrivilegedFileService.OpenReadAsync)),
+            "Elevated resumed content is verified through the same Helper");
         check(privileged.Calls.Contains(nameof(IPrivilegedFileService.CommitAsync)),
             "An elevated commit goes through the Helper");
         check(elevations.Checks > checksBefore + 1, "An elevated commit revalidates the grant");
@@ -772,6 +788,9 @@ public static class UploadSessionChecks
                     }
                     return Task.FromResult(length);
                 }
+                case nameof(IPrivilegedFileService.OpenReadAsync):
+                    var staged = (string)args![1]!;
+                    return Task.FromResult<(Stream, string)>((File.OpenRead(staged), Path.GetFileName(staged)));
                 case nameof(IPrivilegedFileService.StagingLengthAsync):
                     return Task.FromResult(new FileInfo((string)args![1]!).Length);
                 case nameof(IPrivilegedFileService.CommitAsync):
