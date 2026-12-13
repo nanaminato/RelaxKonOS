@@ -810,23 +810,24 @@ fun FileOperationOverlays(viewModel: FilesViewModel) {
     FilePermissionDialog(viewModel)
     if (viewModel.editorOpen && owner != null) app.relaxkonos.mobile.ui.editor.TextEditorDialog(
         owner, viewModel.editorPath, onSaved = { viewModel.refresh() }, onClose = { viewModel.editorOpen = false })
-    if (viewModel.newDirectoryOpen) {
-        NewDirectoryDialog(
-            parentPath = viewModel.path,
-            canConfirm = viewModel.canMutate,
-            busy = viewModel.mutationBusy,
-            error = viewModel.nameOperationMessage,
-            onDismiss = viewModel::cancelNewDirectory,
-            onConfirm = viewModel::confirmNewDirectory,
-        )
-    }
-    viewModel.renameTarget?.let { entry ->
-        RenameDialog(entry, canConfirm = viewModel.canMutate, onDismiss = viewModel::cancelRename, onConfirm = { viewModel.confirmRename(entry, it) },
-            busy = viewModel.mutationBusy, error = viewModel.nameOperationMessage)
+    viewModel.nameRequest?.let { request ->
+        FileNameRequestDialog(request, viewModel.canMutate, viewModel.mutationBusy, viewModel.nameOperationMessage,
+            viewModel::cancelName, viewModel::confirmName)
     }
     // The viewer covers the whole window, so it belongs to the destination rather than to the detail
     // pane that opened it: a re-layout that unmounts that pane must not take the picture with it.
     ImagePreviewViewer(viewModel)
+}
+
+@Composable
+internal fun FileNameRequestDialog(request: FileNameRequest, canConfirm: Boolean, busy: Boolean, error: UiMessage?,
+    dismiss: (FileNameRequest) -> Unit, confirm: (FileNameRequest, String) -> Unit) {
+    key(request) {
+        val cancel = { dismiss(request) }
+        val submit = { name: String -> confirm(request, name) }
+        if (request.entry == null) NewDirectoryDialog(request.directory, canConfirm, cancel, submit, busy, error)
+        else RenameDialog(request.entry, canConfirm, cancel, submit, busy, error)
+    }
 }
 
 @Composable

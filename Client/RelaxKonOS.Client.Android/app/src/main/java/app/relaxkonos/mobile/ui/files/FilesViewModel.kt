@@ -315,10 +315,7 @@ class FilesViewModel(application: Application) : AndroidViewModel(application) {
     var propertiesLoading by mutableStateOf(false)
         private set
 
-    var newDirectoryOpen by mutableStateOf(false)
-        private set
-
-    var renameTarget by mutableStateOf<RemoteEntry?>(null)
+    internal var nameRequest by mutableStateOf<FileNameRequest?>(null)
         private set
 
     private var localTransfer by mutableStateOf<Transfer?>(null)
@@ -495,6 +492,7 @@ class FilesViewModel(application: Application) : AndroidViewModel(application) {
     private fun updateHistory() { canGoBack = backPaths.isNotEmpty(); canGoForward = forwardPaths.isNotEmpty() }
     private fun navigate(nextPath: String) {
         approvals.clear()
+        nameRequest = null
         path = nextPath
         listing = null
         query = ""
@@ -553,85 +551,64 @@ class FilesViewModel(application: Application) : AndroidViewModel(application) {
         message = null
     }
 
-    fun openNewDirectory() {
-        if (!canMutate || path.isBlank()) return
-        newDirectoryOpen = true
-        nameOperationMessage = null
-    }
-
-    fun cancelNewDirectory() {
-        if (mutationBusy) return
-        newDirectoryOpen = false
-    }
-
-    fun confirmNewDirectory(name: String) {
-        if (!FileBrowserPolicy.validName(name) || !canMutate || path.isBlank()) return
-        val owner = container.activeSession ?: return
-        val target = container.files.childOf(path, name)
-        mutationBusy = true
-        nameOperationMessage = null
-        mutationJob = viewModelScope.launch {
-            try {
-            val result = fileMutationRequest { container.files.createDirectory(target, container.elevationAnswers) }
-            if (container.activeSession !== owner) return@launch
-            when (result) {
-                is ApiResult.Success -> {
-                    newDirectoryOpen = false
-                    message = UiMessage(R.string.files_created, listOf(target), tone = StatusTone.Success)
-                    container.recentOperations.record(owner.sessionInstanceId, RecentOperationKind.CreateDirectory, target)
-                    reload()
-                }
-
-                else -> if (result is ApiResult.Transport || (result is ApiResult.Problem && result.status >= 500)) {
-                    newDirectoryOpen = false
-                    message = mutationFailure(result)
-                } else nameOperationMessage = mutationFailure(result)
-            }
-            } finally { if (container.activeSession === owner) { mutationBusy = false; mutationJob = null } }
-        }
-    }
+    fun openNewDirectory() = openNameRequest(null)
 
     fun requestRename(entry: RemoteEntry) {
-        if (canMutate && FileBrowserPolicy.mutable(entry)) {
-            nameOperationMessage = null
-            renameTarget = entry
-        }
+        if (FileBrowserPolicy.mutable(entry)) openNameRequest(entry)
     }
 
-    fun cancelRename() {
-        if (mutationBusy) return
-        renameTarget = null
-    }
-
-    fun confirmRename(target: RemoteEntry, newName: String) {
-        if (renameTarget !== target || newName == target.name) return
+    private fun openNameRequest(entry: RemoteEntry?) {
         val owner = container.activeSession ?: return
-        if (!FileBrowserPolicy.validName(newName) || !canMutate) return
+        if (owner !== activeSession || !canMutate || path.isBlank()) return
+        nameOperationMessage = null
+        nameRequest = FileNameRequest(owner.sessionInstanceId, path, entry)
+    }
+
+    internal fun cancelName(expected: FileNameRequest) {
+        if (!mutationBusy && nameRequest === expected) nameRequest = null
+    }
+
+    internal fun confirmName(expected: FileNameRequest, name: String) {
+        val owner = container.activeSession ?: return
+        if (owner !== activeSession || !canMutate || !expected.accepts(nameRequest, owner.sessionInstanceId, path, name)) return
+        val entry = expected.entry
+        val target = entry?.path ?: container.files.childOf(expected.directory, name)
         mutationBusy = true
         nameOperationMessage = null
         mutationJob = viewModelScope.launch {
             try {
-            val result = fileMutationRequest { container.files.rename(target.path, newName, container.elevationAnswers) }
-            if (container.activeSession !== owner) return@launch
-            when (result) {
-                is ApiResult.Success -> {
-                    renameTarget = null
-                    container.recentOperations.record(owner.sessionInstanceId, RecentOperationKind.Rename, target.path)
-                    val newPath = container.files.childOf(container.files.parentOf(target.path), newName)
-                    selection.paths = checkedPaths.map { if (it == target.path) newPath else it }.toSet()
-                    clipboard = clipboard?.let { copy -> copy.copy(entries = copy.entries.map {
-                        if (it.path == target.path) it.copy(path = newPath, name = newName) else it
-                    }) }
-                    if (selected?.path == target.path) select(target.copy(path = newPath, name = newName))
-                    reload()
+                val result = fileMutationRequest {
+                    if (entry == null) container.files.createDirectory(target, container.elevationAnswers)
+                    else container.files.rename(target, name, container.elevationAnswers)
                 }
-                else -> if (result is ApiResult.Transport || (result is ApiResult.Problem && result.status >= 500)) {
-                    renameTarget = null
-                    message = mutationFailure(result)
-                } else nameOperationMessage = mutationFailure(result)
+                if (container.activeSession !== owner || nameRequest !== expected) return@launch
+                when (result) {
+                    is ApiResult.Success -> {
+                        nameRequest = null
+                        val kind = if (entry == null) RecentOperationKind.CreateDirectory else RecentOperationKind.Rename
+                        container.recentOperations.record(owner.sessionInstanceId, kind, target)
+                        if (entry == null) message = UiMessage(R.string.files_created, listOf(target), tone = StatusTone.Success)
+                        else applyRename(entry, name)
+                        reload()
+                    }
+                    else -> if (result is ApiResult.Transport || (result is ApiResult.Problem && result.status >= 500)) {
+                        nameRequest = null
+                        message = mutationFailure(result)
+                    } else nameOperationMessage = mutationFailure(result)
+                }
+            } finally {
+                if (container.activeSession === owner) { mutationBusy = false; mutationJob = null }
             }
-            } finally { if (container.activeSession === owner) { mutationBusy = false; mutationJob = null } }
         }
+    }
+
+    private fun applyRename(target: RemoteEntry, newName: String) {
+        val newPath = container.files.childOf(container.files.parentOf(target.path), newName)
+        selection.paths = checkedPaths.map { if (it == target.path) newPath else it }.toSet()
+        clipboard = clipboard?.let { copy -> copy.copy(entries = copy.entries.map {
+            if (it.path == target.path) it.copy(path = newPath, name = newName) else it
+        }) }
+        if (selected?.path == target.path) select(target.copy(path = newPath, name = newName))
     }
 
     fun requestDelete(entry: RemoteEntry) {
@@ -1216,8 +1193,7 @@ class FilesViewModel(application: Application) : AndroidViewModel(application) {
         selected = null
         properties = null
         propertiesLoading = false
-        newDirectoryOpen = false
-        renameTarget = null
+        nameRequest = null
         nameOperationMessage = null
         transfer = null
         uploadCollapsed = false
@@ -1232,6 +1208,11 @@ class FilesViewModel(application: Application) : AndroidViewModel(application) {
 }
 
 // Identity distinguishes consecutive approvals even for the same clipboard and directory.
+internal class FileNameRequest(val login: String, val directory: String, val entry: RemoteEntry?) {
+    fun accepts(current: FileNameRequest?, session: String, path: String, name: String) =
+        current === this && login == session && directory == path && name != entry?.name && FileBrowserPolicy.validName(name)
+}
+
 internal class FileApproval(val target: FileBatchTarget, val single: Boolean, val login: String, val path: String)
 
 internal class FileApprovals {

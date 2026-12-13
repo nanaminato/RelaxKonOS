@@ -81,6 +81,49 @@ class FileMutationDialogTest {
         assertTrue(approvals.consume(copy, "login", "/source", "/source/second"))
     }
 
+    @Test fun reopeningRenameResetsTheSameFileAndRejectsOldActions() =
+        checkReopenedName(RemoteEntry("/source/report.txt", "report.txt", false, 1L, null, null))
+
+    @Test fun reopeningCreateResetsTheSameDirectoryAndRejectsOldActions() = checkReopenedName(null)
+
+    private fun checkReopenedName(entry: RemoteEntry?) {
+        fun request() = FileNameRequest("login", "/source", entry)
+        val current = mutableStateOf<FileNameRequest?>(request())
+        val submitted = mutableListOf<String>()
+        rule.setContent { MaterialTheme {
+            current.value?.let { request ->
+                FileNameRequestDialog(request, true, false, null,
+                    { if (current.value === it) current.value = null },
+                    { expected, name -> if (expected.accepts(current.value, "login", "/source", name)) submitted.add(name) })
+            }
+        } }
+        val field = rule.onNode(hasSetTextAction())
+        field.performTextReplacement("abandoned")
+        val button = if (entry == null) rule.onNodeWithText(text(R.string.common_create)) else renameButton()
+        fun SemanticsNodeInteraction.clickAction() = requireNotNull(fetchSemanticsNode().config[SemanticsActions.OnClick].action)
+        val oldConfirm = button.clickAction()
+        val oldCancel = rule.onNodeWithText(text(R.string.common_cancel)).clickAction()
+        val fresh = request()
+        rule.runOnIdle {
+            oldCancel()
+            assertNull(current.value)
+            current.value = fresh
+        }
+        button.assertIsNotEnabled()
+        if (entry != null) field.assertTextContains(entry.name)
+        field.performTextReplacement("accepted")
+        rule.runOnIdle {
+            oldConfirm()
+            oldCancel()
+            assertSame(fresh, current.value)
+            assertFalse(fresh.accepts(fresh, "other", "/source", "accepted"))
+            assertFalse(fresh.accepts(fresh, "login", "/elsewhere", "accepted"))
+            assertTrue(submitted.isEmpty())
+        }
+        button.performClick()
+        rule.runOnIdle { assertEquals(listOf("accepted"), submitted) }
+    }
+
     private fun renameButton() = rule.onNode(hasText(text(R.string.files_action_rename)) and hasClickAction())
 
     @Test fun renameSelectsStemAndResetsSelectionWhenTargetChanges() {
