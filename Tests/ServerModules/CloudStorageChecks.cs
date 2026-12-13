@@ -70,6 +70,7 @@ internal static class CloudStorageChecks
         try
         {
             var context = new TestContext(root);
+            await VerifyPublicationIsolationAsync(root, check);
             var upstream = new Upstream(check);
             await using var providers = await StartProvidersAsync(context, default,
                 (CloudFileProvider.WebDav, new CloudWebDavModule((_, _) => new HttpClient(upstream, disposeHandler: false))),
@@ -132,6 +133,25 @@ internal static class CloudStorageChecks
             SetOwner(client, owner);
             using (var updated = await client.PutAsJsonAsync(route, dav with { EnableWrites = true }))
                 updated.EnsureSuccessStatusCode();
+            using (var staged = await client.PostAsJsonAsync(route + "/uploads?key=old-revision",
+                new CreateUploadRequest("", "staged.txt", 0)))
+            {
+                staged.EnsureSuccessStatusCode();
+                var id = (await staged.Content.ReadFromJsonAsync<UploadSessionDto>())!.UploadId;
+                var previous = route + "/uploads/" + id;
+                SetOwner(client, Guid.NewGuid());
+                using var foreign = await client.DeleteAsync(previous);
+                check(foreign.StatusCode == HttpStatusCode.NotFound, "a foreign user cannot cancel an upload");
+                SetOwner(client, owner);
+                using var current = await client.GetAsync(previous);
+                current.EnsureSuccessStatusCode();
+                using var reconfigured = await client.PutAsJsonAsync(route, dav with { EnableWrites = true });
+                reconfigured.EnsureSuccessStatusCode();
+                using var stale = await client.GetAsync(previous);
+                using var commit = await client.PostAsJsonAsync(previous + "/commit", new CommitUploadRequest());
+                check(stale.StatusCode == HttpStatusCode.NotFound && commit.StatusCode == HttpStatusCode.NotFound,
+                    "identical settings at a new revision cannot resume or publish old staging");
+            }
             using (var created = await client.PostAsync(route + "/folders?name=new-folder", null))
                 check(created.StatusCode == HttpStatusCode.OK
                     && (await created.Content.ReadFromJsonAsync<CloudCreatedFolder>()) is { Reference.Length: > 0 },
@@ -284,6 +304,45 @@ internal static class CloudStorageChecks
             await module.StopAsync(default);
         }
         finally { Directory.Delete(root, recursive: true); }
+    }
+
+    private static async Task VerifyPublicationIsolationAsync(string root, Action<bool, string> check)
+    {
+        var owner = Guid.NewGuid();
+        var connection = Guid.NewGuid();
+        var revision = Guid.NewGuid().ToString("N");
+        var valid = true;
+        var sessions = new CloudUploadSessions(Path.Combine(root, "isolation"), (user, id, version) =>
+            user == owner && id == connection && version == revision && Volatile.Read(ref valid));
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var cancelled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        try
+        {
+            var stale = await sessions.CreateAsync(owner, connection, revision, "delayed", "old", 0, null, false, default);
+            var staleId = ((UploadSessionDto)((IValueHttpResult)stale).Value!).UploadId;
+            var sent = false;
+            var denied = await sessions.HandleAsync(new DefaultHttpContext(), owner, connection, revision, staleId,
+                "commit", null, null, null, (_, _, _, _) => { sent = true; return Task.CompletedTask; },
+                _ => { Volatile.Write(ref valid, false); return ValueTask.FromResult(true); });
+            check(!sent && denied is IStatusCodeHttpResult { StatusCode: 404 },
+                "a connection changed during provider lookup never reaches publication");
+            Volatile.Write(ref valid, true);
+            var created = await sessions.CreateAsync(owner, connection, revision, "key", "file", 0, null, false, default);
+            var upload = (UploadSessionDto)((IValueHttpResult)created).Value!;
+            await sessions.HandleAsync(new DefaultHttpContext(), owner, connection, revision, upload.UploadId,
+                "commit", null, null, null, async (_, _, _, ct) =>
+                {
+                    entered.TrySetResult();
+                    try { await Task.Delay(Timeout.Infinite, ct); }
+                    finally { if (ct.IsCancellationRequested) cancelled.TrySetResult(); }
+                });
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Volatile.Write(ref valid, false);
+            sessions.CancelInvalidPublications();
+            await cancelled.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            check(cancelled.Task.IsCompletedSuccessfully, "connection invalidation cancels an ongoing provider publication");
+        }
+        finally { await sessions.StopAsync(default); }
     }
 
     private static async Task VerifyLargeUploadAsync(HttpClient client, string route, Action<bool, string> check)

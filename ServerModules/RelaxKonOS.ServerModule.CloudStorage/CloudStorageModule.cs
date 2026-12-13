@@ -35,7 +35,7 @@ public sealed partial class CloudStorageModule : IModuleHostEntry, IModuleHostHt
     public async ValueTask StartAsync(IModuleHostContext context, CancellationToken ct)
     {
         _context = context;
-        _uploads = new CloudUploadSessions(context.ModuleDataPath);
+        _uploads = new CloudUploadSessions(context.ModuleDataPath, IsUploadCurrent);
         _uploads.StartSweep();
         var bytes = await context.Storage.ReadAsync(Store, MaxStoreBytes, ct);
         var key = await context.Storage.ReadAsync(KeyPath, 32, ct);
@@ -180,6 +180,10 @@ public sealed partial class CloudStorageModule : IModuleHostEntry, IModuleHostHt
             }));
     }
 
+    private bool IsUploadCurrent(Guid owner, Guid connection, string revision) =>
+        Volatile.Read(ref _connections).Any(item => item.Owner == owner && item.Id == connection &&
+            item.Settings.EnableWrites && item.Revision.ToString("N") == revision);
+
     private Task<IResult> WithUpload(HttpContext http, Guid id, Func<StoredConnection, string, Task<IResult>> action,
         bool requiresProvider = false) =>
         WithUser(http, async user =>
@@ -190,8 +194,7 @@ public sealed partial class CloudStorageModule : IModuleHostEntry, IModuleHostHt
             if (requiresProvider && CloudProviderConnection.Kind(item.Settings.Protocol) is { } provider
                 && !await ProviderAvailableAsync(provider, http.RequestAborted))
                 return Results.Problem(statusCode: 503, title: CloudStorageApi.ProviderUnavailable);
-            var revision = item.Settings.Protocol == CloudProviderProtocol.BaiduProtocol ? item.Revision.ToString("N")
-                : Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(item.Settings)));
+            var revision = item.Revision.ToString("N");
             return await action(item, revision);
         });
 
@@ -211,8 +214,7 @@ public sealed partial class CloudStorageModule : IModuleHostEntry, IModuleHostHt
         WithUpload(http, id, (item, revision) => _uploads.HandleAsync(http, item.Owner, id, revision, uploadId,
             action, offset, length, contentHash, async (path, stream, replace, stopping) =>
             {
-                if (!Volatile.Read(ref _connections).Any(current => current.Id == item.Id && current.Revision == item.Revision
-                    && current.Settings.EnableWrites))
+                if (!IsUploadCurrent(item.Owner, id, revision))
                     throw new InvalidOperationException("cloud-storage-connection-changed");
                 using var deadline = CancellationTokenSource.CreateLinkedTokenSource(stopping);
                 deadline.CancelAfter(TimeSpan.FromHours(2));
@@ -222,6 +224,8 @@ public sealed partial class CloudStorageModule : IModuleHostEntry, IModuleHostHt
                     await WithOAuthWriteAsync(id, async () =>
                     {
                         var token = await GetOAuthTokenAsync(id, item.Owner, settings.Protocol, item.Revision, deadline.Token);
+                        deadline.Token.ThrowIfCancellationRequested();
+                        if (!IsUploadCurrent(item.Owner, id, revision)) throw new InvalidOperationException("cloud-storage-connection-changed");
                         await ConnectProvider(settings, token).UploadAsync(path, stream, deadline.Token, replace);
                     }, deadline.Token);
                     return;
@@ -350,6 +354,7 @@ public sealed partial class CloudStorageModule : IModuleHostEntry, IModuleHostHt
             }
             finally { CryptographicOperations.ZeroMemory(plaintext); }
             Volatile.Write(ref _connections, updated);
+            _uploads.CancelInvalidPublications();
         }
         finally { _write.Release(); }
     }
