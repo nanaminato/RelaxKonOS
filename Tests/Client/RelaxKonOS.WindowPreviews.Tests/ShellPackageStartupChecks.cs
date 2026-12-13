@@ -8,6 +8,10 @@ using RelaxKonOS.Core.Applications;
 using Avalonia.Media.Imaging;
 using Avalonia.VisualTree;
 using Avalonia.Threading;
+using RelaxKonOS.App.Settings.Views;
+using RelaxKonOS.Client.Apps.Settings;
+using RelaxKonOS.Client.Services.Theming;
+using RelaxKonOS.Client.Views.Shell;
 using RelaxKonOS.Client.Services;
 using RelaxKonOS.Client.Services.Developer;
 using RelaxKonOS.Client.Services.SystemUi;
@@ -90,10 +94,44 @@ internal static class ShellPackageStartupChecks
                 settings.SelectedShellId != ShellApi.DefaultShellId || Wait(store.LoadAsync()).ShellId != ShellApi.DefaultShellId)
                 throw new InvalidOperationException("Explicitly keeping the fallback did not commit its identity.");
             Console.WriteLine("PASS: Explicitly keeping the fallback saves its identity without reloading.");
-            if (!Wait(runtime.SelectDesktopStyleAsync(requested)) || runtime.FailedShellId is not null || runtime.ActiveShellId != requested ||
+            using var source = new DesktopPersonalizationSource(settings, catalog, new SystemStyleRegistry(),
+                runtime.SelectDesktopStyleAsync);
+            var saves = 0;
+            using var editor = new SettingsPackagePresentation().CreatePersonalization(source, localization, localization.Get, () => saves++);
+            var page = new PersonalizationLayoutView { DataContext = editor };
+            var initialSettings = windows.Create(new WindowCreateOptions(new AppId("relaxkonos.settings"), "Layout", page,
+                new RelaxKonOS.Core.Primitives.Rect(90, 60, 460, 360)));
+            window.UpdateLayout();
+            Dispatcher.UIThread.RunJobs();
+            var layoutPicker = page.GetVisualDescendants().OfType<ComboBox>().Single();
+            // Inject the failure before the first successful load. The runtime may reuse a mapped assembly later.
+            using (File.Open(entry, FileMode.Open, FileAccess.Read, FileShare.None))
+            {
+                layoutPicker.SelectedItem = layoutPicker.Items.OfType<RelaxKonOS.Settings.Contracts.PersonalizationOption>()
+                    .Single(option => option.Id == requested);
+                WaitForSwitch();
+                Dispatcher.UIThread.RunJobs();
+                if (runtime.FailedShellId != requested || runtime.ActiveShellId != ShellApi.DefaultShellId ||
+                    !ReferenceEquals(host.Content, fallback) || !Equals(layoutPicker.SelectedValue, ShellApi.DefaultShellId) ||
+                    Wait(store.LoadAsync()).ShellId != ShellApi.DefaultShellId || saves != 0 ||
+                    editor.LayoutError is null || !editor.CanRetryLayout)
+                    throw new InvalidOperationException("Failed Windows 11 activation changed the running desktop.");
+                Capture("roundtrip-retry");
+                var displayed = layoutPicker.GetVisualDescendants().OfType<TextBlock>()
+                    .Where(label => label.IsEffectivelyVisible).Select(label => label.Text).ToArray();
+                if (!displayed.Contains(editor.ShellChoices.Single(option => option.Id == ShellApi.DefaultShellId).SelectionDisplayName))
+                    throw new InvalidOperationException($"Stale layout caption: {string.Join(", ", displayed)}, item={layoutPicker.SelectedItem}, value={layoutPicker.SelectedValue}.");
+            }
+            var retry = page.FindControl<Button>("RetryLayout")!;
+            if (!retry.Focus()) throw new InvalidOperationException("Cannot reach the installed layout retry.");
+            Press(Key.Enter, PhysicalKey.Enter);
+            WaitForSwitch();
+            if (saves != 1 || editor.LayoutError != null || runtime.FailedShellId is not null || runtime.ActiveShellId != requested ||
                 host.Content is not Control view || AssemblyLoadContext.GetLoadContext(view.GetType().Assembly)?.IsCollectible != true ||
                 !string.Equals(view.GetType().Assembly.Location, entry, StringComparison.OrdinalIgnoreCase))
                 throw new InvalidOperationException("The installed package did not replace the fallback.");
+            windows.Close(initialSettings);
+            Console.WriteLine("PASS: failed activation kept the fallback and Enter retried the installed desktop once.");
             Capture("installed");
 
             void Pump()
@@ -176,6 +214,72 @@ internal static class ShellPackageStartupChecks
                 throw new InvalidOperationException("Compact Start failed to return focus to Search.");
             Console.WriteLine("PASS: the installed taskbar opens host task view and switches to the requested window.");
             Console.WriteLine("PASS: Retry loaded the installed Windows 11 view in its package context.");
+
+            window.Width = 960;
+            window.Height = 640;
+            Pump();
+            var draft = new TextBox { Text = "Unsaved draft", ClearSelectionOnLostFocus = false };
+            var document = windows.Create(new WindowCreateOptions(new AppId("test.no-component"), "Draft", draft, bounds));
+            Pump();
+            draft.Focus();
+            draft.SelectionStart = 2;
+            draft.SelectionEnd = 7;
+            page = new PersonalizationLayoutView { DataContext = editor };
+            var preferences = windows.Create(new WindowCreateOptions(new AppId("relaxkonos.settings"), "Layout", page,
+                new RelaxKonOS.Core.Primitives.Rect(350, 20, 460, 360)));
+            Pump();
+            var picker = page.GetVisualDescendants().OfType<ComboBox>().Single();
+            var originalStyle = settings.SystemStyleId;
+            foreach (var target in new[] { BuiltInShells.Windows, BuiltInShells.Macos, BuiltInShells.Ubuntu, descriptor })
+            {
+                var previous = (Control)host.Content!;
+                var expectedSaves = saves + 1;
+                var choice = picker.Items.OfType<RelaxKonOS.Settings.Contracts.PersonalizationOption>()
+                    .Single(option => option.Id == target.Id);
+                picker.SelectedItem = choice;
+                WaitForSwitch();
+                Pump();
+                var saved = Wait(store.LoadAsync());
+                if (runtime.ActiveShellId != target.Id || settings.SelectedShellId != target.Id ||
+                    !Equals(picker.SelectedValue, target.Id) || saved.ShellId != target.Id ||
+                    saved.PackageId != target.PackageId || saved.PackageVersion != (target.PackageId == null ? null : target.Version) ||
+                    editor.LayoutError != null || saves != expectedSaves || settings.SystemStyleId != originalStyle)
+                    throw new InvalidOperationException($"Layout mismatch for {target.Id}: {runtime.ActiveShellId}, {saved}, {editor.LayoutError}, saves={saves}.");
+                if (ReferenceEquals(host.Content, previous) || TopLevel.GetTopLevel(previous) != null ||
+                    windows.ActiveWindow != preferences || windows.Windows.Count != 2 ||
+                    !host.IsVisualAncestorOf(page) || !host.IsVisualAncestorOf(draft) ||
+                    draft.Text != "Unsaved draft" || draft.SelectedText != "saved")
+                    throw new InvalidOperationException($"Switching to {target.Id} lost the workspace or selection.");
+                Capture("roundtrip-" + target.Id);
+                Console.WriteLine($"PASS: Settings switched to {target.Id} with two live windows and preserved the draft.");
+            }
+            windows.Close(preferences);
+            windows.Close(document);
+            Pump();
+            view = (Control)host.Content!;
+            if (AssemblyLoadContext.GetLoadContext(view.GetType().Assembly)?.IsCollectible != true ||
+                !string.Equals(view.GetType().Assembly.Location, entry, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("The round trip did not return to the installed package.");
+            Click("QuickSettingsButton");
+            workspace.DateText = "Wednesday, September 30, 2026";
+            window.UpdateLayout();
+            var date = view.FindControl<TextBlock>("QuickDate")!;
+            if (!date.IsEffectivelyVisible || date.Text != workspace.DateText)
+                throw new InvalidOperationException("The reactivated package lost live clock updates.");
+            Press(Key.Escape, PhysicalKey.Escape);
+            if (!view.FindControl<Button>("QuickSettingsButton")!.IsFocused)
+                throw new InvalidOperationException("The reactivated package lost tray focus.");
+
+            void WaitForSwitch()
+            {
+                var elapsed = System.Diagnostics.Stopwatch.StartNew();
+                while (editor.IsSwitchingShell && elapsed.Elapsed < TimeSpan.FromSeconds(30))
+                {
+                    Pump();
+                    Thread.Sleep(5);
+                }
+                if (editor.IsSwitchingShell) throw new TimeoutException("Layout switch timed out.");
+            }
         }
         finally
         {

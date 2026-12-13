@@ -458,6 +458,12 @@ Windows 11 示例桌面同进程补验（2026-12-13）：`--native-video` 在 80
 
 ## 实施与验证记录
 
+### 设置切换已安装的 Windows 11 示例桌面
+
+Windows x64 Release 下使用 DevCli 生成 Windows 11 示例桌面包，WindowPreviews 的 `--shell-package-startup <包路径>` 在隔离测试盘安装。800 × 520 浅色中文窗口中，首次加载前独占打开测试包入口程序集，验证激活失败后原桌面、已保存偏好和布局框可见名称一致。释放文件后按 Enter 重试，仅提交一次。
+
+960 × 640 下保留布局页和选中文字的草稿窗口，依次切换内置 Windows、macOS、Ubuntu 风格桌面和已安装的 Windows 11 包，检查活动窗口、选区、系统风格、包身份与版本，返回后检查快捷设置的日期更新和 Esc 焦点。另以 `--settings-package-only` 验证安装后的设置包处理同步拒绝与延迟拒绝。两项均为无头测试，分别安装对应包。
+
 ### 设置分发包个性化验收
 
 Windows x64 Release 下，用 DevCli 将设置应用打包为 `relaxkonos.settings.roapp`。WindowPreviews 的 `--settings-package-only <包目录>` 在独立测试盘安装本地包，检查工作区来自包的独立加载上下文，通过深链在同一窗口打开颜色、背景和布局页。

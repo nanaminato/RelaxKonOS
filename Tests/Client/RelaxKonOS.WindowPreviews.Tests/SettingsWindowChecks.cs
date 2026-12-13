@@ -838,8 +838,16 @@ internal static class SettingsWindowChecks
                     var layout = (IPersonalizationLayout)retry.DataContext!;
                     var initial = settings.SelectedShellId;
                     var other = layout.ShellChoices.First(choice => choice.Id != initial && !choice.HasUnavailableReason);
+                    var picker = Find<ComboBox>("LayoutPicker");
                     layoutAttempt = new TaskCompletionSource<bool>();
-                    layout.SelectedShellId = other.Id;
+                    layoutAttempt.SetResult(false);
+                    picker.SelectedItem = other;
+                    Pump();
+                    Check(picker.SelectedItem is RelaxKonOS.Settings.Contracts.PersonalizationOption appliedLayout && appliedLayout.Id == initial &&
+                        retry.IsEffectivelyVisible && !pending.IsVisible,
+                        "Installed Settings retained the rejected item after synchronous activation failure.");
+                    layoutAttempt = new TaskCompletionSource<bool>();
+                    picker.SelectedItem = other;
                     Pump();
                     Check(pending.IsEffectivelyVisible && !retry.IsVisible && settings.SelectedShellId == initial,
                         "Installed Settings exposed an unverified desktop.");
