@@ -134,11 +134,15 @@ public sealed class WindowsLikeDesktopShell() : LauncherDesktopShellBase(BuiltIn
         var name = new TextBlock
         {
             Text = app.DisplayName,
+            TextWrapping = TextWrapping.Wrap,
+            MaxLines = 2,
             VerticalAlignment = VerticalAlignment.Center,
             TextTrimming = TextTrimming.CharacterEllipsis,
             FontSize = 13,
         };
         ThemeResources.Bind(name, TextBlock.ForegroundProperty, "TextPrimaryBrush");
+        if (app.HasComponentDependency)
+            name.Bind(TextBlock.MaxLinesProperty, new Binding(nameof(app.LauncherNameLines)) { Source = app });
         var caption = AppLabelWithAvailability(name, app);
         Grid.SetColumn(caption, 1);
         row.Children.Add(caption);
@@ -149,6 +153,7 @@ public sealed class WindowsLikeDesktopShell() : LauncherDesktopShellBase(BuiltIn
             Command = vm.LaunchCommand,
             CommandParameter = app.Id,
             Height = 52,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
             Padding = new Thickness(8, 0),
             HorizontalContentAlignment = HorizontalAlignment.Stretch,
             VerticalContentAlignment = VerticalAlignment.Center,
