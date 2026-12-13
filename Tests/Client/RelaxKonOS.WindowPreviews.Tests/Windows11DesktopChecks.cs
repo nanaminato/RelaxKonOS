@@ -871,6 +871,12 @@ internal static class Windows11DesktopChecks
         Check(buttons[7].IsFocused && InDesktop(7), "Shift+F3 wraps to the last matching desktop icon.");
         Move(Key.F3, PhysicalKey.F3);
         Check(buttons[0].IsFocused && InDesktop(0), "F3 wraps back to the first matching desktop icon.");
+        host.KeyTextInput("e\u0301?");
+        Move(Key.Back, PhysicalKey.Backspace);
+        Check(buttons[0].IsFocused, "A still-unmatched query does not move desktop focus.");
+        Move(Key.Back, PhysicalKey.Backspace);
+        Move(Key.F3, PhysicalKey.F3);
+        Check(buttons[1].IsFocused, "Backspace removes a whole unmatched combining character and restores the Chinese matches.");
         host.KeyTextInput("5");
         Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
         Check(buttons[5].IsFocused && InDesktop(5) && vm.DesktopEntries.Single(item => item.IsSelected).Id == "file-7",
@@ -1354,7 +1360,13 @@ internal static class Windows11DesktopChecks
         Check(tasks[0].IsFocused, "F3 wraps to the first task.");
         Move(Key.Home, PhysicalKey.Home);
         Check(tasks[0].IsFocused, "Home stays on the first matching task.");
+        Move(Key.Back, PhysicalKey.Backspace);
+        Move(Key.F3, PhysicalKey.F3);
+        Check(tasks[0].IsFocused, "Backspace cannot revive a task lookup after navigation.");
         host.KeyTextInput("iTeM 1");
+        host.KeyTextInput("6");
+        Move(Key.Back, PhysicalKey.Backspace);
+        Check(tasks[16].IsFocused, "Shortening a task name keeps the current match.");
         host.KeyTextInput("7");
         Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
         Check(tasks[^1].IsFocused && strip.Offset.X > 0, $"Typing reveals an offscreen taskbar app across multiple inputs. Focus {Array.FindIndex(tasks, b => b.IsFocused)}, offset {strip.Offset.X}.");

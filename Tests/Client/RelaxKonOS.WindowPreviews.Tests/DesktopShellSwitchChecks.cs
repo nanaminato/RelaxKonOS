@@ -354,7 +354,8 @@ internal static class DesktopShellSwitchChecks
                 var vertical = next is UbuntuLikeDesktopShell;
                 var active = windows.Windows.SingleOrDefault(window => window.IsActive);
                 tasks[0].Focus();
-                host.KeyTextInput("application");
+                host.KeyTextInput("application?");
+                Move(Key.Back, PhysicalKey.Backspace);
                 Move(Key.F3, PhysicalKey.F3);
                 if (!tasks[1].IsFocused) throw new Exception($"F3 missed the next task in {next.Descriptor.Id}.");
                 Move(Key.F3, PhysicalKey.F3, RawInputModifiers.Shift);

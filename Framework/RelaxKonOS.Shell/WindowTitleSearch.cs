@@ -11,11 +11,13 @@ public sealed class WindowTitleSearch
 {
     private string _query = string.Empty;
     private long _lastInput;
+    private string _missedQuery = string.Empty;
+    private const int InputTimeoutMs = 1000;
 
     public string Query => _query;
     public bool IsPersistent { get; init; }
 
-    public void Reset() => _query = string.Empty;
+    public void Reset() => _query = _missedQuery = string.Empty;
 
     public void RemoveLastElement()
     {
@@ -68,11 +70,29 @@ public sealed class WindowTitleSearch
 
         items.AddHandler(InputElement.KeyDownEvent, (_, e) =>
         {
-            if (e.Key != Key.F3 || e.KeyModifiers is not (KeyModifiers.None or KeyModifiers.Shift) ||
-                e.Source is not Button { IsFocused: true } current || _query.Length == 0) return;
+            var correcting = e.Key == Key.Back && e.KeyModifiers == KeyModifiers.None;
+            if (e.Source is not Button { IsFocused: true } current) return;
+            if (correcting)
+            {
+                if (Environment.TickCount64 - _lastInput > InputTimeoutMs ||
+                    (_query.Length == 0 && _missedQuery.Length == 0)) return;
+            }
+            else if (e.Key != Key.F3 || e.KeyModifiers is not (KeyModifiers.None or KeyModifiers.Shift) ||
+                     _query.Length == 0) return;
             var buttons = candidates();
             var index = Array.IndexOf(buttons, current);
             if (index < 0) return;
+            if (correcting)
+            {
+                if (_missedQuery.Length != 0) _query = _missedQuery;
+                _missedQuery = string.Empty;
+                RemoveLastElement();
+                e.Handled = true;
+                // Keep the current match when shortening a name, even after cycling with F3.
+                if (_query.Length > 0 && !Matches(title(current)))
+                    Reveal(buttons, FindMatch(buttons, title), e);
+                return;
+            }
             var next = FindNext(buttons, title, index, e.KeyModifiers == KeyModifiers.Shift);
             Reveal(buttons, next < 0 && Matches(title(current)) ? index : next, e);
         }, RoutingStrategies.Tunnel);
@@ -89,8 +109,14 @@ public sealed class WindowTitleSearch
     public int Find<T>(string text, IReadOnlyList<T> windows, Func<T, string> title)
     {
         var now = Environment.TickCount64;
-        _query = !IsPersistent && now - _lastInput > 1000 ? text : _query + text;
+        _missedQuery = string.Empty;
+        _query = !IsPersistent && now - _lastInput > InputTimeoutMs ? text : _query + text;
         _lastInput = now;
+        return FindMatch(windows, title);
+    }
+
+    private int FindMatch<T>(IReadOnlyList<T> windows, Func<T, string> title)
+    {
         var partial = -1;
         for (var index = 0; index < windows.Count; index++)
         {
@@ -98,7 +124,12 @@ public sealed class WindowTitleSearch
             if (value.StartsWith(_query, StringComparison.CurrentCultureIgnoreCase)) return index;
             if (partial < 0 && value.Contains(_query, StringComparison.CurrentCultureIgnoreCase)) partial = index;
         }
-        if (partial < 0 && !IsPersistent) Reset();
+        if (partial < 0 && !IsPersistent)
+        {
+            // Only Backspace resumes a failed query. New text starts a fresh lookup.
+            _missedQuery = _query;
+            _query = string.Empty;
+        }
         return partial;
     }
 
