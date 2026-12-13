@@ -38,11 +38,13 @@ internal static class SettingsInteractionChecks
         var window = new Window { Content = view, Width = 320, Height = 360 };
         window.Show();
         Dispatcher.UIThread.RunJobs();
+        bool ErrorVisible() => view.FindControl<ScrollViewer>("ErrorPanel")!.IsEffectivelyVisible;
+        Check(!ErrorVisible(), "No alias validation space is reserved before submission.");
         void Reject(string field)
         {
             editor.SubmitCommand.Execute(null);
             Dispatcher.UIThread.RunJobs();
-            Check(calls == 0 && editor.Error.Length > 0 && !editor.Error.StartsWith("settings.") &&
+            Check(calls == 0 && ErrorVisible() && editor.Error.Length > 0 && !editor.Error.StartsWith("settings.") &&
                 view.FindControl<TextBox>(field + "Input")!.IsFocused, $"{culture} {field} validation failed: {editor.Error}");
         }
         Reject("Alias");
@@ -74,6 +76,10 @@ internal static class SettingsInteractionChecks
         }
         editor.NewPassword = "sample input";
         Check(editor.Error == "", "Editing the rejected field left a stale error.");
+        Reject("Confirmation");
+        editor.NewPassword = "updated sample";
+        Dispatcher.UIThread.RunJobs();
+        Check(editor.Error == "" && !ErrorVisible(), "Changing either password clears the stale mismatch.");
         Reject("Confirmation");
         editor.Confirmation = editor.NewPassword;
         Reject("CurrentPassword");
@@ -652,7 +658,14 @@ internal static class SettingsInteractionChecks
             Dispatcher.UIThread.RunJobs();
             Check(filter.IsFocused && !page.EditUserVariableCommand.CanExecute(null) && !page.DeleteVariableCommand.CanExecute(null),
                 "Environment actions enabled without a selection or filter focus was lost.");
-            if (linux) page.SelectedVariable = page.Variables.First();
+            var details = view.FindControl<TextBlock>("SelectedDetailsPanel")!;
+            if (linux)
+            {
+                Check(!details.IsEffectivelyVisible, "No variable details before selection.");
+                page.SelectedVariable = page.Variables.First();
+                Dispatcher.UIThread.RunJobs();
+                Check(details.IsEffectivelyVisible && details.Text == page.SelectedDetails, "Selection shows the current variable details.");
+            }
             else
             {
                 page.SelectedUserVariable = page.UserVariables.First();
@@ -660,7 +673,7 @@ internal static class SettingsInteractionChecks
             }
             filter.Text = " lang ";
             Dispatcher.UIThread.RunJobs();
-            Check(linux ? page.Variables.Count == 1 && !page.EditVariableCommand.CanExecute(null) :
+            Check(linux ? page.Variables.Count == 1 && !details.IsEffectivelyVisible && !page.EditVariableCommand.CanExecute(null) :
                 page.UserVariables.Count == 1 && page.SystemVariables.Count == 1 && !page.EditUserVariableCommand.CanExecute(null) &&
                 page.DeleteSystemVariableCommand.CanExecute(null), "Filtered environment retained a hidden target or lost a visible one.");
             using var image = new RenderTargetBitmap(new PixelSize(360, 520));

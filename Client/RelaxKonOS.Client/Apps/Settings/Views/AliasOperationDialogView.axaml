@@ -1,11 +1,11 @@
-<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+<UserControl xmlns:conv="using:Avalonia.Data.Converters" xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="clr-namespace:RelaxKonOS.Client.Apps.Settings.ViewModels"
              xmlns:loc="clr-namespace:RelaxKonOS.Client.Localization"
              x:Class="RelaxKonOS.Client.Apps.Settings.Views.AliasOperationDialogView" x:DataType="vm:AliasOperationDialogViewModel" Classes="builtin-app">
   <!-- Fixed description -> scrolling form -> pinned error + action row. The whole dialog used to be one
        ScrollViewer, so the heading and the cancel/confirm buttons scrolled away with the fields. -->
-  <Grid Margin="20" RowDefinitions="Auto,*,Auto,Auto" RowSpacing="12">
-    <TextBlock Grid.Row="0" Text="{Binding Explanation}" TextWrapping="Wrap" />
+  <Grid Margin="20" RowDefinitions="Auto,*,Auto,Auto">
+    <TextBlock Grid.Row="0" Margin="0,0,0,12" Text="{Binding Explanation}" TextWrapping="Wrap" />
 
     <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto" MinWidth="0" MinHeight="0">
       <!-- Fluent scrollbars overlay their content. Reserve a gutter so they never cover the fields. -->
@@ -26,10 +26,10 @@
       </StackPanel>
     </ScrollViewer>
 
-    <ScrollViewer Grid.Row="2" MaxHeight="76" HorizontalScrollBarVisibility="Disabled" IsVisible="{Binding !!Error}">
-      <TextBlock Margin="0,0,16,0" Text="{Binding Error}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+    <ScrollViewer Grid.Row="2" Margin="0,12,0,0" MaxHeight="76" HorizontalScrollBarVisibility="Disabled" x:Name="ErrorPanel" IsVisible="{Binding Error, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}">
+      <TextBlock Margin="0,0,16,0" Text="{Binding Error}" Foreground="{DynamicResource DangerBrush}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
     </ScrollViewer>
-    <WrapPanel Grid.Row="3" HorizontalAlignment="Right">
+    <WrapPanel Grid.Row="3" Margin="0,12,0,0" HorizontalAlignment="Right">
       <Button Content="{loc:Loc common.cancel}" Command="{Binding CancelCommand}" />
       <Button Margin="8,0,0,0" Content="{Binding ActionLabel}" Command="{Binding SubmitCommand}" />
     </WrapPanel>

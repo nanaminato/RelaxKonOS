@@ -33,7 +33,8 @@ public sealed partial class AliasOperationDialogViewModel(string operation, Alia
     protected override void OnPropertyChanged(System.ComponentModel.PropertyChangedEventArgs e)
     {
         base.OnPropertyChanged(e);
-        if (_invalidField is not null && _invalidField == e.PropertyName)
+        if (_invalidField is not null && (_invalidField == e.PropertyName ||
+            (_invalidField == nameof(Confirmation) && e.PropertyName == nameof(NewPassword))))
         {
             _invalidField = null;
             Error = "";
