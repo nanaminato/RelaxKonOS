@@ -13,6 +13,16 @@ public partial class DockerStacksView : UserControl
         _showDeployDialog = showDeployDialog;
         InitializeComponent();
         DockerResourceTable.Attach(this, Actions, ProjectTable);
+        SourceFailure.PropertyChanged += (_, change) =>
+        {
+            if (change.Property != IsVisibleProperty || !SourceFailure.IsVisible) return;
+            Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+            {
+                if (!SourceFailure.IsEffectivelyVisible) return;
+                UpdateLayout();
+                SourceFailure.BringIntoView();
+            });
+        };
         OperationsTable.AddHandler(KeyDownEvent, (_, e) =>
         {
             if (e.Key != Key.Enter || e.KeyModifiers != KeyModifiers.None ||

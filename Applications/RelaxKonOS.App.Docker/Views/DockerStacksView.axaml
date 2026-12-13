@@ -28,15 +28,15 @@
                 <Button Content="{loc:Loc docker.action.stop}" Command="{Binding StopStackCommand}" Margin="0,0,8,0" />
                 <Button Content="{loc:Loc docker.action.restart}" Command="{Binding RestartStackCommand}" Margin="0,0,8,0" />
                 <Button Content="{loc:Loc docker.stack.edit}" Command="{Binding EditStackCommand}" Margin="0,0,8,0" />
-                <Button Content="{Binding OpenSourceLabel}" Command="{Binding OpenSelectedStackSourceCommand}" Margin="0,0,8,0" />
+                <Button x:Name="OpenSource" Content="{Binding OpenSourceLabel}" Command="{Binding OpenSelectedStackSourceCommand}" Margin="0,0,8,0" />
                 <Button Content="{loc:Loc docker.logs_timeline}" Command="{Binding OpenStackTimelineCommand}" Margin="0,0,8,0" />
                 <Button x:Name="RefreshDetails" Content="{Binding RefreshDetailsLabel}" Command="{Binding LoadStackServicesCommand}" />
                 <Button Content="{loc:Loc common.delete}" Command="{Binding DeleteStackCommand}" Foreground="{DynamicResource DangerBrush}" />
             </WrapPanel>
             <StackPanel Grid.Row="5" IsVisible="{Binding ShowStackDetails}" Spacing="8">
-                <StackPanel IsVisible="{Binding OpenSourceFailed}" Spacing="4">
+                <StackPanel x:Name="SourceFailure" IsVisible="{Binding OpenSourceFailed}" Spacing="4">
                     <TextBlock Text="{loc:Loc docker.stack.explorer_unavailable}" TextWrapping="Wrap" />
-                    <SelectableTextBlock Text="{Binding SelectedStack.ConfigDirectory}" TextWrapping="Wrap" />
+                    <TextBox x:Name="SourcePath" Text="{Binding SelectedStack.ConfigDirectory, Mode=OneWay}" IsReadOnly="True" />
                 </StackPanel>
                 <ProgressBar IsIndeterminate="True" IsVisible="{Binding LoadingStackDetails}" />
                 <TextBlock x:Name="DetailsFailure" Text="{loc:Loc docker.stack.details_failed}" IsVisible="{Binding StackDetailsFailed}" TextWrapping="Wrap" />

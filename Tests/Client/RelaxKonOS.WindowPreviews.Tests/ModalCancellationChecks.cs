@@ -663,7 +663,10 @@ internal static class ModalCancellationChecks
                     new[] { firstId, secondId }.Select(id => new DockerStackOperationDto(id, name,
                         DockerStackOperationKind.Deploy, DockerStackOperationState.Succeeded, default,
                         null, null, "test", DateTimeOffset.UtcNow, null, DateTimeOffset.UtcNow, false, [])).ToArray());
-                vm.Stacks.Add(new("project", "running", "", ""));
+                var opens = 0;
+                const string folder = "/srv/compose/a-very-long-directory-name-for-a-project-with-multiple-services";
+                vm.TryOpenFileBrowser = path => path == folder && ++opens == 2;
+                vm.Stacks.Add(new("project", "running", "", folder));
                 page.FindControl<DataGrid>("ProjectTable")!.SelectedIndex = 0;
                 Dispatcher.UIThread.RunJobs();
                 var services = page.FindControl<DataGrid>("ServicesTable")!;
@@ -681,6 +684,27 @@ internal static class ModalCancellationChecks
                 };
                 canvas.Children.Add(viewport);
                 Dispatcher.UIThread.RunJobs();
+                var open = page.FindControl<Button>("OpenSource")!;
+                var folderHost = (Window)TopLevel.GetTopLevel(page)!;
+                void OpenFolder()
+                {
+                    folderHost.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+                    folderHost.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+                    Dispatcher.UIThread.RunJobs();
+                }
+                open.Focus();
+                open.BringIntoView();
+                Dispatcher.UIThread.RunJobs();
+                OpenFolder();
+                var pathBox = page.FindControl<TextBox>("SourcePath")!;
+                var bottom = pathBox.TranslatePoint(default, viewport)!.Value.Y + pathBox.Bounds.Height;
+                Check(open.IsFocused && open.TranslatePoint(default, viewport)!.Value.Y >= 0 &&
+                    Equals(open.Content, vm.Labels.Get("docker.stack.retry_source")) &&
+                    pathBox.IsEffectivelyVisible && pathBox.IsReadOnly && pathBox.Text == folder && bottom <= viewport.Height,
+                    $"Folder failure and retry must fit together at 320 DIP, bottom {bottom}, opens {opens}.");
+                OpenFolder();
+                Check(opens == 2 && !pathBox.IsEffectivelyVisible && open.IsFocused,
+                    "Enter retries the same project folder and keeps focus on success.");
                 operations.SelectedIndex = 0;
                 Dispatcher.UIThread.RunJobs();
                 var receipt = page.FindControl<TextBox>("ReceiptId")!;
