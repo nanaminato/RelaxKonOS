@@ -159,12 +159,12 @@ internal partial class SshFileBrowserView
 
     private void ApplyView()
     {
-        var query = SearchText?.Trim() ?? string.Empty;
-        FilterIndicator.IsVisible = query.Length > 0;
+        var matches = FileName.CreateFilter(SearchText);
+        FilterIndicator.IsVisible = !string.IsNullOrWhiteSpace(SearchText);
         ClearFilterButton.IsVisible = ClearCompactFilterButton.IsVisible = !string.IsNullOrEmpty(SearchText);
         IEnumerable<SshFileEntry> entries = _entries.Where(file =>
             (_showHidden || !file.Name.StartsWith('.')) &&
-            (string.IsNullOrEmpty(query) || file.Name.Contains(query, StringComparison.CurrentCultureIgnoreCase)) &&
+            matches(file.Name) &&
             (!IsPackagePicker || file.IsDirectory || file.Name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)));
         var selectedPaths = Selection().Select(entry => entry.Path).ToHashSet(StringComparer.Ordinal);
         var sorted = entries.ToArray();

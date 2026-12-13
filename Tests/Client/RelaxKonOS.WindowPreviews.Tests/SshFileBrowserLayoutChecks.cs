@@ -104,7 +104,7 @@ internal static class SshFileBrowserLayoutChecks
                 if (width == 960)
                 {
                     var inline = view.FindControl<TextBox>("SearchBox")!;
-                    inline.SetCurrentValue(TextBox.TextProperty, "photo"); Pump();
+                    inline.SetCurrentValue(TextBox.TextProperty, " .PNG　phoTO "); Pump();
                     inline.Focus();
                     host.KeyPress(Key.Down, RawInputModifiers.None, PhysicalKey.ArrowDown, null);
                     host.KeyRelease(Key.Down, RawInputModifiers.None, PhysicalKey.ArrowDown, null); Pump();
@@ -130,7 +130,10 @@ internal static class SshFileBrowserLayoutChecks
             view.FocusSearchBox(); Pump();
             var compact = view.FindControl<TextBox>("CompactSearchBox")!;
             Check(ReferenceEquals(host.FocusManager?.GetFocusedElement(), compact), "Compact SSH search did not focus its popup.");
-            compact.SetCurrentValue(TextBox.TextProperty, "missing"); Pump();
+            compact.SetCurrentValue(TextBox.TextProperty, "hidden .hid"); Pump();
+            Check(!view.FindControl<DataGrid>("EntriesGrid")!.ItemsSource.Cast<SshFileEntry>().Any(),
+                "A multi-term match cannot expose a hidden SSH entry.");
+            compact.SetCurrentValue(TextBox.TextProperty, "photo   .cs"); Pump();
             var indicator = view.FindControl<Control>("FilterIndicator")!;
             var noMatch = view.FindControl<TextBlock>("NoFilterMatches")!;
             var clear = view.FindControl<Button>("ClearCompactFilterButton")!;
@@ -142,6 +145,9 @@ internal static class SshFileBrowserLayoutChecks
                 "Clear must restore visible SSH entries without exposing hidden files.");
             Check(view.FindControl<DataGrid>("EntriesGrid")!.IsKeyboardFocusWithin, "Clear did not return focus to the file grid.");
             view.FocusSearchBox(); Pump();
+            compact.SetCurrentValue(TextBox.TextProperty, ".PNG  photo"); Pump();
+            Check(view.FindControl<DataGrid>("EntriesGrid")!.ItemsSource.Cast<SshFileEntry>().Single().Name == "photo.png",
+                "Compact SSH search matches reversed name and extension fragments.");
             compact.SetCurrentValue(TextBox.TextProperty, "photo"); Pump();
             Check(view.SearchText == "photo" && view.FindControl<DataGrid>("EntriesGrid")!.ItemsSource.Cast<SshFileEntry>().Single().Name == "photo.png",
                 "Compact SSH search does not filter the same entries as inline search.");

@@ -3,6 +3,19 @@ namespace RelaxKonOS.UI.FileBrowser;
 /// <summary>Sorting and extension lookup for remote file names, independent of the local operating system.</summary>
 public static class FileName
 {
+    /// <summary>Split the query once per listing, matching all fragments against each individual name.</summary>
+    public static Func<string, bool> CreateFilter(string? query)
+    {
+        if (string.IsNullOrWhiteSpace(query)) return static _ => true;
+        var terms = query.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        return name =>
+        {
+            foreach (var term in terms)
+                if (!name.Contains(term, StringComparison.OrdinalIgnoreCase)) return false;
+            return true;
+        };
+    }
+
     public static string Extension(string name)
     {
         var index = name.LastIndexOf('.');
