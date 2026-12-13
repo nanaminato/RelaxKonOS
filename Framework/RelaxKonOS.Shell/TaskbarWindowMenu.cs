@@ -1,3 +1,4 @@
+using System.Globalization;
 using Avalonia.Automation;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
@@ -94,14 +95,37 @@ public sealed class TaskbarWindowMenu : ContextMenu
                 e.Text.Any(char.IsControl)) return;
             e.Handled = true;
             var index = search.Find(e.Text, windows, static window => window.Title);
-            if (index < 0) return;
+            if (index < 0)
+            {
+                if (sender is MenuItem { Header: TextBlock title } row)
+                    title.Text = windows[Array.IndexOf(rows, row)].Title;
+                return;
+            }
+            FocusMatch(index);
+        }
+
+        void FocusMatch(int index)
+        {
             var target = rows[index];
             if (target.Focus(NavigationMethod.Directional))
             {
                 // A matching filename can be beyond the ellipsis of a long shared path.
                 if (target.Header is TextBlock title && title.TextLayout.TextLines.Any(line => line.HasCollapsed))
                 {
-                    title.Text = search.RevealMatch(windows[index].Title);
+                    var full = windows[index].Title;
+                    var suffix = search.RevealMatch(full);
+                    // Distinguish long titles that would otherwise show the same suffix.
+                    if (suffix != full && windows.Any(other => other.Id != windows[index].Id &&
+                        search.RevealMatch(other.Title) == suffix))
+                    {
+                        var prefix = full[..(full.Length - suffix.Length + 1)];
+                        var offsets = StringInfo.ParseCombiningCharacters(prefix);
+                        var end = offsets.Length > 12 ? offsets[12] : prefix.Length;
+                        title.Text = prefix[..end].TrimEnd() + suffix;
+                        UpdateLayout();
+                        if (title.TextLayout.TextLines.Any(line => line.HasCollapsed)) title.Text = suffix;
+                    }
+                    else title.Text = suffix;
                 }
                 UpdateLayout();
                 target.BringIntoView();
@@ -110,6 +134,15 @@ public sealed class TaskbarWindowMenu : ContextMenu
 
         void Navigate(object? sender, KeyEventArgs e)
         {
+            if (label is null && e.Key == Key.F3 && e.KeyModifiers is KeyModifiers.None or KeyModifiers.Shift &&
+                sender is MenuItem { IsFocused: true } focused)
+            {
+                var match = search.FindNext(windows, static window => window.Title,
+                    Array.IndexOf(rows, focused), e.KeyModifiers == KeyModifiers.Shift);
+                if (match >= 0) FocusMatch(match);
+                e.Handled = true;
+                return;
+            }
             if (e.Key is Key.Home or Key.End or Key.Up or Key.Down or Key.PageUp or Key.PageDown)
                 search.Reset();
             if (e.KeyModifiers != KeyModifiers.None || e.Key is not (Key.Home or Key.End or Key.PageUp or Key.PageDown) ||

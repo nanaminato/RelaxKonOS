@@ -94,13 +94,8 @@ public sealed class SystemUiCoordinator : ObservableObject, IDisposable
     private void CycleMatch(int direction)
     {
         if (_windows.IsSystemModalOpen || !HasMultipleMatches) return;
-        for (var step = 1; step < Cards.Count; step++)
-        {
-            var index = (SelectedIndex + direction * step + Cards.Count) % Cards.Count;
-            if (!_titleSearch.Matches(Cards[index].Item.Title)) continue;
-            SelectMatch(index);
-            return;
-        }
+        var index = _titleSearch.FindNext(Cards, static card => card.Item.Title, SelectedIndex, direction < 0);
+        if (index >= 0) SelectMatch(index);
     }
 
     internal string RevealMatch(string title) => _titleSearch.RevealMatch(title);

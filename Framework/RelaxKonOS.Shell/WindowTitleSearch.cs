@@ -42,6 +42,17 @@ public sealed class WindowTitleSearch
     public bool Matches(string title) =>
         _query.Length > 0 && title.Contains(_query, StringComparison.CurrentCultureIgnoreCase);
 
+    public int FindNext<T>(IReadOnlyList<T> windows, Func<T, string> title, int current, bool previous)
+    {
+        if (_query.Length == 0 || current < 0 || current >= windows.Count) return -1;
+        for (var step = 1; step < windows.Count; step++)
+        {
+            var index = (current + (previous ? -step : step) + windows.Count) % windows.Count;
+            if (Matches(title(windows[index]))) return index;
+        }
+        return -1;
+    }
+
     public string RevealMatch(string title)
     {
         var start = title.IndexOf(_query, StringComparison.CurrentCultureIgnoreCase);
