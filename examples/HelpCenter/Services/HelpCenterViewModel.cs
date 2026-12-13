@@ -35,16 +35,26 @@ public sealed class HelpCenterViewModel : INotifyPropertyChanged
     public IReadOnlyList<HelpTreeNode> Search(string? query)
     {
         if (string.IsNullOrWhiteSpace(query)) return Tree;
-        var terms = query.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        var terms = SearchTerms(query);
         var phrase = string.Join(' ', terms);
         const StringComparison comparison = StringComparison.OrdinalIgnoreCase;
-        return _content.Documents.Values
+        var titles = _content.Documents.Values
             .Where(doc => terms.All(term => doc.Title.Contains(term, comparison)))
             .OrderByDescending(doc => doc.Title.Equals(phrase, comparison))
             .ThenByDescending(doc => doc.Title.StartsWith(phrase, comparison))
             .ThenByDescending(doc => doc.Title.Contains(phrase, comparison))
             .Select(doc => new HelpTreeNode(doc.Title, doc, [])).ToArray();
+        if (titles.Length > 0) return titles;
+
+        return _content.Documents.Values
+            .Where(doc => terms.All(term => doc.Title.Contains(term, comparison) ||
+                doc.Markdown.Split('\n').Any(line => !line.StartsWith("```", StringComparison.Ordinal) &&
+                    line.Contains(term, comparison))))
+            .Select(doc => new HelpTreeNode(doc.Title, doc, [])).ToArray();
     }
+
+    internal static string[] SearchTerms(string? query) =>
+        query?.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries) ?? [];
 
     public void SelectLanguage(string requestedLanguage)
     {

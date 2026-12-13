@@ -360,6 +360,23 @@ internal static class HelpCenterChecks
                 "Japanese title terms match in reverse order.");
             model.Navigate(new Uri("help://guide/absent"));
             Check(model.Status == "ガイドが見つかりません", "localized missing guide");
+
+            model.SelectLanguage("en-US");
+            model.Navigate(new Uri("help://guide/docker/install"));
+            scroll.Focus();
+            Press(Key.Home, PhysicalKey.Home);
+            search.Focus();
+            Check(model.Search("bash").Count == 0, "Hidden code fence labels are not results.");
+            search.Text = "Docker SYSTEMCTL enable";
+            Dispatcher.UIThread.RunJobs();
+            Check(tree.ItemCount == 1 && scroll.Offset.Y == 0, "Filtering leaves reading position unchanged.");
+            Press(Key.Enter, PhysicalKey.Enter);
+            var hit = reader.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Classes.Contains("searchMatch"));
+            Check(hit.Text!.Contains("systemctl enable") && scroll.Offset.Y > 0 && scroll.IsFocused,
+                "Opening a body result reveals the code block in the current guide.");
+            search.Clear();
+            Dispatcher.UIThread.RunJobs();
+            Check(!hit.Classes.Contains("searchMatch") && scroll.Offset.Y > 0, "Clearing search keeps the reading position.");
         }
         finally { host.Close(); }
     }

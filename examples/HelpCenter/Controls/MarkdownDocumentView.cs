@@ -1,6 +1,8 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
+using Avalonia.Markup.Xaml.MarkupExtensions;
+using Avalonia.Styling;
 using RelaxKonOS.Examples.HelpCenter.Services;
 using RelaxKonOS.UI.Themes;
 
@@ -15,7 +17,48 @@ public sealed class MarkdownDocumentView : UserControl
 {
     private readonly StackPanel _content = new() { Spacing = 10 };
 
-    public MarkdownDocumentView() => Content = _content;
+    private TextBlock? _match;
+
+    public MarkdownDocumentView()
+    {
+        Content = _content;
+        Styles.Add(new Style(x => x.OfType<TextBlock>().Class("searchMatch"))
+        {
+            Setters = { new Setter(TextBlock.BackgroundProperty, new DynamicResourceExtension("TextSelectionBrush")) }
+        });
+    }
+
+    internal void ClearMatch()
+    {
+        _match?.Classes.Remove("searchMatch");
+        _match = null;
+    }
+
+    internal void RevealMatch(ScrollViewer reader, string[] terms)
+    {
+        ClearMatch();
+        Control? target = null;
+        var best = 0;
+        foreach (var block in _content.Children)
+        {
+            var text = block switch
+            {
+                Grid row => row.Children.LastOrDefault() as TextBlock,
+                Border border => border.Child as TextBlock,
+                _ => block as TextBlock
+            };
+            if (text?.Text is not { } value) continue;
+            var count = terms.Count(term => value.Contains(term, StringComparison.OrdinalIgnoreCase));
+            if (count <= best) continue;
+            best = count;
+            target = block;
+            _match = text;
+            if (best == terms.Length) break;
+        }
+        if (target is null) return;
+        _match!.Classes.Add("searchMatch");
+        reader.Offset = new Vector(0, target.Bounds.Y);
+    }
 
     internal readonly record struct ReadingPosition(int Block, double Fraction, double Offset, double Width, bool AtEnd);
 
@@ -48,6 +91,7 @@ public sealed class MarkdownDocumentView : UserControl
 
     public void SetDocument(HelpDocument? document)
     {
+        ClearMatch();
         _content.Children.Clear();
         if (document is null)
         {

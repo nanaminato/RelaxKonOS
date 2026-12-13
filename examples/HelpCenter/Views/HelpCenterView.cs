@@ -57,13 +57,6 @@ public sealed class HelpCenterView : UserControl
         {
             Setters = { new Setter(TreeViewItem.IsExpandedProperty, true) }
         });
-        _tree.Tapped += (_, e) =>
-        {
-            if (e.Source is Control target && target.FindAncestorOfType<TreeViewItem>(includeSelf: true)
-                ?.DataContext is HelpTreeNode { Document: { } document })
-                _viewModel.Open(document);
-        };
-
         var left = new DockPanel { Margin = new Thickness(16), LastChildFill = true };
         DockPanel.SetDock(languagePicker, Dock.Top);
         left.Children.Add(languagePicker);
@@ -169,6 +162,23 @@ public sealed class HelpCenterView : UserControl
             ShowContents(false);
             reader.Focus(NavigationMethod.Directional);
         }
+        void OpenResult(HelpDocument document, bool keyboard = true)
+        {
+            viewModel.Open(document);
+            if (keyboard || compact) FocusReader();
+            var terms = HelpCenterViewModel.SearchTerms(search.Text)
+                .Where(term => !document.Title.Contains(term, StringComparison.OrdinalIgnoreCase)).ToArray();
+            if (terms.Length == 0) return;
+            reader.UpdateLayout();
+            _document.RevealMatch(reader, terms);
+        }
+        _tree.Tapped += (_, e) =>
+        {
+            if (e.Source is Control target && target.FindAncestorOfType<TreeViewItem>(includeSelf: true)
+                ?.DataContext is HelpTreeNode { Document: { } document })
+                OpenResult(document, keyboard: false);
+        };
+
         void Translate()
         {
             var labels = viewModel.Labels;
@@ -186,6 +196,7 @@ public sealed class HelpCenterView : UserControl
         }
         void Filter()
         {
+            _document.ClearMatch();
             clear.IsVisible = !string.IsNullOrEmpty(search.Text);
             var nodes = viewModel.Search(search.Text);
             _tree.ItemsSource = nodes;
@@ -263,14 +274,12 @@ public sealed class HelpCenterView : UserControl
             else if (_tree.IsKeyboardFocusWithin && e.Key == Key.Enter
                      && _tree.SelectedItem is HelpTreeNode { Document: { } selected })
             {
-                viewModel.Open(selected);
-                FocusReader();
+                OpenResult(selected);
             }
             else if (search.IsFocused && e.Key == Key.Enter && !string.IsNullOrWhiteSpace(search.Text)
                      && viewModel.Search(search.Text).FirstOrDefault()?.Document is { } match)
             {
-                viewModel.Open(match);
-                FocusReader();
+                OpenResult(match);
             }
             else return;
             e.Handled = true;
