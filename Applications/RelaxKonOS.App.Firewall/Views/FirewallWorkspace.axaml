@@ -7,6 +7,13 @@
              x:DataType="fwApp:FirewallViewModel"
              Background="{DynamicResource AppBackgroundBrush}" Classes="builtin-app">
   <UserControl.Styles>
+    <Style Selector="DataGrid.resource-table.compact">
+      <Setter Property="ColumnHeaderHeight" Value="26" />
+      <Setter Property="RowHeight" Value="32" />
+    </Style>
+    <Style Selector="DataGrid.resource-table.compact DataGridCell">
+      <Setter Property="Padding" Value="10,3" />
+    </Style>
     <Style Selector="TextBlock.section-title"><Setter Property="FontSize" Value="15" /><Setter Property="FontWeight" Value="SemiBold" /></Style>
     <Style Selector="TextBlock.section-hint"><Setter Property="Foreground" Value="{DynamicResource TextTertiaryBrush}" /><Setter Property="FontSize" Value="12" /><Setter Property="TextWrapping" Value="Wrap" /></Style>
     <Style Selector="TextBlock.field-label"><Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" /><Setter Property="FontSize" Value="12" /></Style>
@@ -218,31 +225,30 @@
         </ScrollViewer>
 
         <!-- Rules: the table owns its scrolling so a large rule set never pushes the actions away. -->
-        <Grid x:Name="Page1" RowDefinitions="Auto,Auto,*,Auto" Margin="22,18" RowSpacing="10" IsVisible="False">
-          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
-            <StackPanel Spacing="2">
+        <Grid x:Name="Page1" RowDefinitions="Auto,*,Auto" Margin="22,18" RowSpacing="10" IsVisible="False">
+          <Grid x:Name="RulesHeader" RowDefinitions="Auto,Auto" ColumnDefinitions="*,Auto" ColumnSpacing="8" RowSpacing="10">
+            <StackPanel x:Name="RulesTitle" Spacing="2">
               <TextBlock Classes="section-title" Text="{loc:Loc firewall.section.rules}" />
               <TextBlock Classes="section-hint" Text="{loc:Loc firewall.section.rules_hint}" />
             </StackPanel>
             <Button x:Name="AddRuleButton" Grid.Column="1" Classes="primary" VerticalAlignment="Top" Content="{loc:Loc firewall.rule.add}" Command="{Binding ShowAddRuleEditorCommand}" />
+            <Grid x:Name="FilterRow" Grid.Row="1" Grid.ColumnSpan="2" ColumnDefinitions="*,Auto" ColumnSpacing="8">
+              <TextBox x:Name="RuleFilterBox" AutomationProperties.Name="{loc:Loc firewall.rules.filter_hint}" Text="{Binding RuleFilter, Mode=TwoWay}" PlaceholderText="{loc:Loc firewall.rules.filter_hint}" />
+              <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                <TextBlock x:Name="RuleCount" Text="{Binding RuleCountText}" FontSize="12" VerticalAlignment="Center" Foreground="{DynamicResource TextTertiaryBrush}" />
+                <Button x:Name="ClearRuleFilter" Classes="card-action" Content="{loc:Loc firewall.rules.clear_filter}" Command="{Binding ClearFilterCommand}" IsVisible="{Binding HasFilter}" />
+              </StackPanel>
+            </Grid>
           </Grid>
 
-          <Grid Grid.Row="1" ColumnDefinitions="*,Auto" ColumnSpacing="10">
-            <TextBox x:Name="RuleFilterBox" AutomationProperties.Name="{loc:Loc firewall.rules.filter_hint}" Text="{Binding RuleFilter, Mode=TwoWay}" PlaceholderText="{loc:Loc firewall.rules.filter_hint}" />
-            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-              <TextBlock Text="{Binding RuleCountText}" FontSize="12" VerticalAlignment="Center" Foreground="{DynamicResource TextTertiaryBrush}" />
-              <Button x:Name="ClearRuleFilter" Classes="card-action" Content="{loc:Loc firewall.rules.clear_filter}" Command="{Binding ClearFilterCommand}" IsVisible="{Binding HasFilter}" />
-            </StackPanel>
-          </Grid>
-
-          <Grid Grid.Row="2">
+          <Grid Grid.Row="1">
             <DataGrid x:Name="RuleTable" Classes="resource-table" AutoGenerateColumns="False" IsReadOnly="True"
                       CanUserReorderColumns="False" CanUserResizeColumns="True"
                       HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto"
                       ItemsSource="{Binding Rules}" SelectedItem="{Binding SelectedRow, Mode=TwoWay}">
               <DataGrid.Columns>
-                <DataGridTextColumn Header="{loc:Loc firewall.rule.number}" Width="94" Binding="{Binding Number}" />
-                <DataGridTemplateColumn Header="{loc:Loc firewall.rule.action}" Width="104">
+                <DataGridTextColumn Header="{loc:Loc firewall.rule.number}" Width="94" MinWidth="94" Binding="{Binding Number}" />
+                <DataGridTemplateColumn Header="{loc:Loc firewall.rule.action}" Width="104" MinWidth="104">
                   <DataGridTemplateColumn.CellTemplate>
                     <DataTemplate x:DataType="fwApp:FirewallRuleRow">
                       <Border Classes="tag" Classes.ok="{Binding ActionAllow}" Classes.bad="{Binding ActionDeny}" Classes.warn="{Binding ActionLimit}">
@@ -251,12 +257,12 @@
                     </DataTemplate>
                   </DataGridTemplateColumn.CellTemplate>
                 </DataGridTemplateColumn>
-                <DataGridTextColumn Header="{loc:Loc firewall.rule.direction}" Width="120" Binding="{Binding DirectionLabel}" />
-                <DataGridTextColumn Header="{loc:Loc firewall.rule.protocol}" Width="96" Binding="{Binding ProtocolLabel}" />
-                <DataGridTextColumn Header="{loc:Loc firewall.rule.address_family}" Width="120" Binding="{Binding AddressFamilyLabel}" />
+                <DataGridTextColumn Header="{loc:Loc firewall.rule.direction}" Width="120" MinWidth="120" Binding="{Binding DirectionLabel}" />
+                <DataGridTextColumn Header="{loc:Loc firewall.rule.protocol}" Width="96" MinWidth="96" Binding="{Binding ProtocolLabel}" />
+                <DataGridTextColumn Header="{loc:Loc firewall.rule.address_family}" Width="120" MinWidth="120" Binding="{Binding AddressFamilyLabel}" />
                 <DataGridTextColumn Header="{loc:Loc firewall.rule.source}" Width="*" MinWidth="110" Binding="{Binding SourceLabel}" />
                 <DataGridTextColumn Header="{loc:Loc firewall.rule.destination}" Width="*" MinWidth="110" Binding="{Binding DestinationLabel}" />
-                <DataGridTextColumn Header="{loc:Loc firewall.rule.port}" Width="88" Binding="{Binding PortLabel}" />
+                <DataGridTextColumn Header="{loc:Loc firewall.rule.port}" Width="88" MinWidth="88" Binding="{Binding PortLabel}" />
               </DataGrid.Columns>
             </DataGrid>
             <Border x:Name="EmptyRulesPanel" Classes="app-panel" IsVisible="{Binding ShowRulesEmpty}" VerticalAlignment="Center" HorizontalAlignment="Center" Padding="26,20">
@@ -273,11 +279,11 @@
             </Border>
           </Grid>
 
-          <Border Grid.Row="3" Classes="app-panel" Padding="14,10" IsVisible="{Binding !!Rules.Count}">
+          <Border x:Name="RuleActions" Grid.Row="2" Classes="app-panel" Padding="14,10" IsVisible="{Binding !!Rules.Count}">
             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
               <StackPanel Spacing="2" VerticalAlignment="Center">
-                <TextBlock Text="{Binding SelectedRuleNumberText}" FontSize="12" FontWeight="SemiBold" IsVisible="{Binding HasSelection}" />
-                <TextBlock Text="{Binding SelectedRuleSentence}" FontSize="12" TextWrapping="Wrap" IsVisible="{Binding HasSelection}"
+                <TextBlock ToolTip.Tip="{Binding SelectedRuleSentence}" AutomationProperties.HelpText="{Binding SelectedRuleSentence}" Text="{Binding SelectedRuleNumberText}" FontSize="12" FontWeight="SemiBold" IsVisible="{Binding HasSelection}" />
+                <TextBlock x:Name="RuleSummary" Text="{Binding SelectedRuleSentence}" FontSize="12" TextWrapping="Wrap" MaxLines="3" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding SelectedRuleSentence}" IsVisible="{Binding HasSelection}"
                            Foreground="{DynamicResource TextSecondaryBrush}" />
                 <TextBlock Classes="section-hint" Text="{loc:Loc firewall.rules.select_one}" IsVisible="{Binding !HasSelection}" />
               </StackPanel>

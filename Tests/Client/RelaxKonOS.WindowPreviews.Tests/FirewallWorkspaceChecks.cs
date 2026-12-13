@@ -152,6 +152,32 @@ internal static class FirewallWorkspaceChecks
                 Check(menu is { IsVisible: true },
                     language + ": a narrow window keeps the page navigation reachable from one menu button.");
                 Capture(narrow, Path.Combine(output, language + "-compact.png"), 560, 720);
+                compact.FindControl<Button>("PageButton1")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                var rules = (FirewallViewModel)compact.DataContext!;
+                rules.RuleFilter = "1";
+                rules.SelectedRow = rules.Rules.First();
+                narrow.Width = 400;
+                narrow.Height = 320;
+                Dispatcher.UIThread.RunJobs();
+                narrow.UpdateLayout();
+                Capture(narrow, Path.Combine(output, language + "-compact-rules.png"), 400, 320);
+                var compactTable = compact.FindControl<DataGrid>("RuleTable")!;
+                Check(compactTable.Bounds.Height >= 120 && compactTable.Columns.All(column => column.ActualWidth >= 80),
+                    language + ": compact rules retain two rows and readable column widths.");
+                narrow.Height = 260;
+                Dispatcher.UIThread.RunJobs();
+                narrow.UpdateLayout();
+                Capture(narrow, Path.Combine(output, language + "-short-rules.png"), 400, 260);
+                Check(compactTable.Bounds.Height >= compactTable.RowHeight + compactTable.ColumnHeaderHeight + 8 &&
+                    compact.FindControl<TextBox>("RuleFilterBox")!.Bounds.Width >= 120 &&
+                    compact.FindControl<Button>("DeleteRuleButton")!.IsEffectivelyEnabled,
+                    language + ": the short window fits a complete rule, the filter and selected actions.");
+                narrow.Height = 640;
+                Dispatcher.UIThread.RunJobs();
+                narrow.UpdateLayout();
+                Check(compact.FindControl<TextBlock>("RuleSummary")!.Bounds.Height > 0 &&
+                    compact.FindControl<TextBlock>("RuleCount")!.IsEffectivelyVisible && rules.SelectedRow is not null,
+                    language + ": growing the window restores the summary and count without losing selection.");
             }
             finally { narrow.Close(); }
         }

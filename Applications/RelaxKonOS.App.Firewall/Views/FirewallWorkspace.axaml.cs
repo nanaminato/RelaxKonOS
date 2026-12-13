@@ -1,3 +1,4 @@
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
@@ -17,6 +18,21 @@ public partial class FirewallWorkspace : UserControl
         InitializeComponent();
         RelaxKonOS.WindowManager.CompactWorkspaceNavigation.Install(this, WorkspaceBody,
             LocExtension.CreateBinding(this, "common.view"));
+        WorkspaceBody.SizeChanged += (_, e) =>
+        {
+            var compact = e.NewSize.Height < 360;
+            Page1.Margin = compact ? new Thickness(10, 4) : new Thickness(22, 18);
+            Page1.RowSpacing = compact ? 2 : 10;
+            RuleTable.Classes.Set("compact", compact);
+            RulesTitle.IsVisible = !compact;
+            RuleCount.IsVisible = !compact || e.NewSize.Width >= 500;
+            Grid.SetRow(FilterRow, compact ? 0 : 1);
+            Grid.SetColumnSpan(FilterRow, compact ? 1 : 2);
+            RulesHeader.RowSpacing = compact ? 0 : 10;
+            RuleActions.Padding = compact ? new Thickness(6, 3) : new Thickness(14, 10);
+            RuleSummary.MaxHeight = compact ? 0 : double.PositiveInfinity;
+            EmptyRulesPanel.Padding = EmptyFilterPanel.Padding = compact ? new Thickness(8, 4) : new Thickness(26, 20);
+        };
         ShowPage(0);
         ClearRuleFilter.Click += (_, _) => RuleFilterBox.Focus();
         AddHandler(KeyDownEvent, OnFilterKeyDown, RoutingStrategies.Tunnel);
