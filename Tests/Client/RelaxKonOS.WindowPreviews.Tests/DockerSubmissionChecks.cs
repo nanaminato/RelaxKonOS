@@ -1,3 +1,4 @@
+using Avalonia.Threading;
 using RelaxKonOS.App.Docker;
 using RelaxKonOS.AppSDK;
 using System.Reflection;
@@ -157,7 +158,12 @@ internal static class DockerSubmissionChecks
                 _ => Task.FromResult<DockerStackOperationDto?>(null)
             };
             Check(vm.TryDeployStackAsync().GetAwaiter().GetResult(), "A queued receipt closes the editor.");
-            Check(SpinWait.SpinUntil(() => !vm.IsOperationRunning && !vm.IsLoading, 5000) &&
+            Check(SpinWait.SpinUntil(() =>
+            {
+                // The full suite runs on Avalonia's dispatcher, where the delayed poll resumes.
+                if (Dispatcher.UIThread.CheckAccess()) Dispatcher.UIThread.RunJobs();
+                return !vm.IsOperationRunning && !vm.IsLoading;
+            }, 5000) &&
                 stub.ProgressReads == 1 && stub.Submissions == 1, $"{mode}: polling stops without resubmission.");
             Check(vm.OperationLog.Contains(receipt.OperationId.ToString("D")) &&
                 !vm.OperationLog.Contains("private provider error"), $"{mode}: keep the receipt without provider details.");
