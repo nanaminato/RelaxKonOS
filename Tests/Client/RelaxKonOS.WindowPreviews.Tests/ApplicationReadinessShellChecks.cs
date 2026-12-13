@@ -618,6 +618,10 @@ internal static class ApplicationReadinessShellChecks
                         kind + " returns to the existing query with " + modifier + "+F.");
                 }
                 LauncherShortcut(Key.Down, PhysicalKey.ArrowDown, RawInputModifiers.None);
+                LauncherShortcut(Key.Back, PhysicalKey.Backspace, RawInputModifiers.None);
+                Check(search.IsFocused && vm.StartSearchQuery == other.Id.Value[..^1] && vm.IsStartOpen,
+                    kind + " edits the query from a result without activating it.");
+                LauncherShortcut(Key.Down, PhysicalKey.ArrowDown, RawInputModifiers.None);
                 LauncherShortcut(Key.Left, PhysicalKey.ArrowLeft, RawInputModifiers.Alt);
                 Check(vm.StartSearchResults.Count == 1 && vm.CanShowAllApps && search.IsFocused,
                     kind + " restores pins after clearing search with Alt+Left.");

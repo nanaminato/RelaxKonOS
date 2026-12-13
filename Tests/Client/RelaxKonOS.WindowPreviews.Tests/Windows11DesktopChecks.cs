@@ -217,6 +217,8 @@ internal static class Windows11DesktopChecks
         Move(Key.Down, PhysicalKey.ArrowDown);
         Move(Key.End, PhysicalKey.End);
         Check(catalogScroll.Offset.Y > 0, "End scrolls the unfiltered application catalog.");
+        Move(Key.Back, PhysicalKey.Backspace);
+        Check(catalogScroll.IsKeyboardFocusWithin && vm.IsAllAppsOpen, "Backspace leaves an empty search alone.");
         var previousOffset = catalogScroll.Offset.Y;
         search.Focus();
         search.Text = "missing";
@@ -340,6 +342,14 @@ internal static class Windows11DesktopChecks
         Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
         Check(search.IsFocused && vm.SearchQuery == "tool终端" && search.CaretIndex == 6,
             "Typing committed Chinese text from a tile resumes search at the end of the query.");
+        state.PublishDesktop(state.Desktop! with { Applications = [exact with { DisplayName = "Tool👩‍💻" }] });
+        search.Text = "Tool👩‍💻";
+        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+        Move(Key.Down, PhysicalKey.ArrowDown);
+        Check(catalogScroll.IsKeyboardFocusWithin, "The composite character query reaches its result.");
+        Move(Key.Back, PhysicalKey.Backspace);
+        Check(search.IsFocused && vm.SearchQuery == "Tool" && search.CaretIndex == 4,
+            "Backspace returns to search and removes a whole grapheme.");
         state.PublishDesktop(state.Desktop! with { Applications = [terminal, new ShellApplicationEntry(new RelaxKonOS.Core.Applications.AppId("test.editor"), "Editor", "E", null)] });
         search.Text = "终端";
         Check(vm.SearchQuery == "终端" && vm.IsApplicationListOpen && !vm.IsPinnedOpen && vm.FilteredApplications.SequenceEqual(new[] { terminal }), "typing in Start searches localized application names.");

@@ -1,3 +1,4 @@
+using System.Globalization;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -252,16 +253,21 @@ public static class LauncherInteraction
     {
         KeepFocusVisible(items, scroller);
         items.AddHandler(InputElement.KeyDownEvent, NavigateTiles, RoutingStrategies.Tunnel);
-        // Forward committed text only. Space and Enter still activate the focused tile.
-        items.AddHandler(InputElement.TextInputEvent, (_, e) =>
+        bool ResumeSearch(object? source)
         {
-            if (e.Source is not Button tile || !tile.Classes.Contains(tileClass) || !tile.IsFocused ||
-                string.IsNullOrWhiteSpace(e.Text) || e.Text.Any(char.IsControl) ||
+            if (source is not Button { IsFocused: true } tile || !tile.Classes.Contains(tileClass) ||
                 search.IsReadOnly || !search.IsEffectivelyVisible || !search.IsEffectivelyEnabled ||
-                !search.Focus(NavigationMethod.Directional)) return;
+                !search.Focus(NavigationMethod.Directional)) return false;
 
             var end = search.Text?.Length ?? 0;
             search.SelectionStart = search.SelectionEnd = search.CaretIndex = end;
+            return true;
+        }
+
+        // Forward committed text only. Space and Enter still activate the focused tile.
+        items.AddHandler(InputElement.TextInputEvent, (_, e) =>
+        {
+            if (string.IsNullOrWhiteSpace(e.Text) || e.Text.Any(char.IsControl) || !ResumeSearch(e.Source)) return;
             search.RaiseEvent(new TextInputEventArgs { RoutedEvent = InputElement.TextInputEvent, Text = e.Text });
             e.Handled = true;
         }, RoutingStrategies.Bubble);
@@ -307,6 +313,14 @@ public static class LauncherInteraction
 
         void NavigateTiles(object? sender, KeyEventArgs e)
         {
+            if (e.Key == Key.Back && e.KeyModifiers == KeyModifiers.None &&
+                search.Text is { Length: > 0 } query && ResumeSearch(e.Source))
+            {
+                search.SelectionStart = StringInfo.ParseCombiningCharacters(query)[^1];
+                search.SelectedText = string.Empty;
+                e.Handled = true;
+                return;
+            }
             if (e.KeyModifiers != KeyModifiers.None || e.Key is not (Key.Left or Key.Right or Key.Up or Key.Down or Key.Home or Key.End or Key.PageUp or Key.PageDown))
                 return;
             var buttons = ResultButtons().ToArray();
