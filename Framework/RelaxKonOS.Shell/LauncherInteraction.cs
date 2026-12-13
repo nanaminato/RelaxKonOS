@@ -189,7 +189,7 @@ public static class LauncherInteraction
 
     /// <summary>Page a horizontal application strip without activating an app or stealing keyboard focus.</summary>
     public static void AttachTaskbarPaging(DockPanel panel, ScrollViewer strip, Button previous, Button next,
-        double minimumViewport)
+        double slotWidth)
     {
         void Page(bool forward)
         {
@@ -213,8 +213,10 @@ public static class LauncherInteraction
         void UpdatePages()
         {
             // Measure against the whole strip to keep the arrows from causing their own overflow.
-            var spare = panel.Bounds.Width - minimumViewport;
             var minimumArrow = Math.Max(previous.MinWidth, next.MinWidth);
+            // Preserve two complete slots when possible, otherwise leave one usable app.
+            var slots = panel.Bounds.Width >= 2 * (slotWidth + minimumArrow) ? 2 : 1;
+            var spare = panel.Bounds.Width - slots * slotWidth;
             var show = spare >= 2 * minimumArrow && strip.Extent.Width > panel.Bounds.Width + 0.5;
             previous.Width = next.Width = Math.Max(minimumArrow, Math.Min(24, Math.Floor(spare / 2)));
             previous.IsVisible = next.IsVisible = show;

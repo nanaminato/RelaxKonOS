@@ -1534,7 +1534,7 @@ internal static class Windows11DesktopChecks
         Check(tasks[0].IsFocused && strip.Offset.X == 0, "Home reveals the first application.");
         var showDesktop = view.FindControl<Button>("TrayShowDesktop")!;
         var beforeDesktop = actionCalls;
-        foreach (var width in new[] { 320, 400, 448, 459, 460, 499, 500, 560, 1000 })
+        foreach (var width in new[] { 320, 353, 354, 360, 399, 400, 448, 459, 460, 499, 500, 560, 1000 })
         {
             host.Width = width;
             Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
@@ -1546,13 +1546,44 @@ internal static class Windows11DesktopChecks
                 && strip.Bounds.Width >= (width >= 400 ? 92 : 46) && strip.TranslatePoint(new Point(strip.Bounds.Width, 0), host)!.Value.X <=
                     tray.TranslatePoint(default, host)!.Value.X, $"Taskbar actions and the reserved application slots fit at {width}.");
             var nextPage = view.FindControl<Button>("NextTaskbarPage")!;
-            Check(nextPage.IsEffectivelyVisible == (width >= 400)
+            Check(nextPage.IsEffectivelyVisible
                 && !nextPage.Focusable && Equals(ToolTip.GetTip(nextPage), vm.NextApps),
                 $"Taskbar paging respects the reserved slots at {width} (strip {strip.Bounds.Width}, next {nextPage.IsEffectivelyVisible}).");
+            Check(view.FindControl<Grid>("QuickIconSlot")!.IsEffectivelyVisible == (width >= 354),
+                $"Compact quick settings preserve the clock target at {width}.");
             if (width != 320) continue;
+            var previousPage = view.FindControl<Button>("PreviousTaskbarPage")!;
+            void PageByMouse(Button arrow, Button expected)
+            {
+                var point = arrow.TranslatePoint(new Point(arrow.Bounds.Width / 2, arrow.Bounds.Height / 2), host)!.Value;
+                host.MouseDown(point, MouseButton.Left);
+                host.MouseUp(point, MouseButton.Left);
+                Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                var left = expected.TranslatePoint(default, strip)!.Value.X;
+                Check(left >= -1 && left + expected.Bounds.Width <= strip.Viewport.Width + 1 &&
+                    actionCalls == beforeDesktop, "Compact paging reveals a complete app without activation.");
+            }
+            foreach (var task in tasks.Skip(1)) PageByMouse(nextPage, task);
+            Check(!nextPage.IsEnabled && previousPage.IsEnabled, "Compact paging stops at the last app.");
+            foreach (var task in tasks.Reverse().Skip(1)) PageByMouse(previousPage, task);
+            Check(!previousPage.IsEnabled && nextPage.IsEnabled, "Compact paging returns to the first app.");
             Check(Avalonia.Automation.AutomationProperties.GetName(showDesktop) == vm.ShowDesktop &&
                 Equals(ToolTip.GetTip(showDesktop), vm.ShowDesktop), "Show desktop has an accessible label and tooltip.");
             using var trayFrame = host.CaptureRenderedFrame();
+            trayFrame!.Save(Path.Combine(previewDirectory, "windows11-compact-taskbar.png"),
+                new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
+            var compactClock = time.TranslatePoint(new Point(4, 4), host)!.Value;
+            host.MouseDown(compactClock, MouseButton.Left); host.MouseUp(compactClock, MouseButton.Left);
+            Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+            Check(vm.IsQuickSettingsOpen && quickDate.IsEffectivelyVisible,
+                "The clock still opens quick settings without the decorative glyph.");
+            Move(Key.Escape, PhysicalKey.Escape);
+            PublishTasks([taskbarItems[0]]);
+            Check(!nextPage.IsVisible && !previousPage.IsVisible && view.FindControl<Grid>("QuickIconSlot")!.IsVisible &&
+                strip.Viewport.Width >= 46, "A single compact app restores the quick settings glyph and needs no arrows.");
+            PublishTasks(taskbarItems);
+            Check(nextPage.IsEffectivelyVisible && !view.FindControl<Grid>("QuickIconSlot")!.IsVisible,
+                "Restoring crowded applications reclaims the compact glyph space.");
             var trayCenter = showDesktop.TranslatePoint(new Point(showDesktop.Bounds.Width / 2, showDesktop.Bounds.Height / 2), host)!.Value;
             host.MouseDown(trayCenter, MouseButton.Left); host.MouseUp(trayCenter, MouseButton.Left);
             Check(actionCalls == beforeDesktop + 1, "Clicking the tray shows the desktop once.");

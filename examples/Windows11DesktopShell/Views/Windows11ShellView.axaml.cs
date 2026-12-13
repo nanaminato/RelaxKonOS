@@ -67,6 +67,7 @@ public partial class Windows11ShellView : UserControl
                 launcher.TaskbarChanged -= RestoreTask;
             }
             launcher = DataContext as Windows11ShellViewModel;
+            AlignTaskbar();
             if (launcher is not null)
             {
                 launcher.PropertyChanged += LauncherChanged;
@@ -128,6 +129,7 @@ public partial class Windows11ShellView : UserControl
 
         void RestoreTask()
         {
+            AlignTaskbar();
             if (launcher?.TaskbarEntries.FirstOrDefault(entry => entry.IsActive) is { } active &&
                 active.Id != previousActive)
                 RevealActive();
@@ -178,7 +180,7 @@ public partial class Windows11ShellView : UserControl
             vm.OpenApplicationCommand.Execute(entry);
             e.Handled = true;
         };
-        LauncherInteraction.AttachTaskbarPaging(TaskbarPages, TaskbarApplicationScroller, PreviousTaskbarPage, NextTaskbarPage, 92);
+        LauncherInteraction.AttachTaskbarPaging(TaskbarPages, TaskbarApplicationScroller, PreviousTaskbarPage, NextTaskbarPage, 46);
         LauncherInteraction.EnableHorizontalWheel(TaskbarApplicationScroller, 48);
         LauncherInteraction.KeepFocusVisible(DesktopShortcuts, DesktopScroller);
         LauncherInteraction.EnableHorizontalWheel(DesktopScroller, 102);
@@ -188,6 +190,9 @@ public partial class Windows11ShellView : UserControl
         LauncherInteraction.AttachTaskbarNavigation(StyleChoices, StyleScroller, vertical: true);
         void AlignTaskbar()
         {
+            // The clock still opens quick settings. Reclaim its decorative glyph only
+            // when the compact strip would be too narrow for one slot and both arrows.
+            QuickIconSlot.IsVisible = Bounds.Width >= 354 || launcher?.TaskbarEntries.Count is not > 1;
             var reserve = SystemTray.Bounds.Width + SystemTray.Margin.Right;
             // Reserve the three system actions, two app slots and both paging arrows before centering.
             const int minimumCenter = 150 + 2 * 46 + 2 * 24;
