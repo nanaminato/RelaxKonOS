@@ -15,6 +15,12 @@ public partial class Windows11ShellView : UserControl
     public Windows11ShellView()
     {
         InitializeComponent();
+        PropertyChanged += (_, change) =>
+        {
+            if (change.Property == IsEffectivelyEnabledProperty && !IsEffectivelyEnabled &&
+                DataContext is Windows11ShellViewModel shell)
+                shell.CloseFlyoutsCommand.Execute(null);
+        };
         StartLayer.PropertyChanged += (_, change) =>
         {
             if (change.Property == IsVisibleProperty && StartLayer.IsVisible)

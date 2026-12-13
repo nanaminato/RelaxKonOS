@@ -315,7 +315,16 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
     /// </summary>
     private static readonly TextTrimming DesktopNameTrimming = new TextTrailingTrimming("…", isWordBased: false);
 
-    protected LauncherDesktopShellBase(ShellDescriptor descriptor) => Descriptor = descriptor;
+    protected LauncherDesktopShellBase(ShellDescriptor descriptor)
+    {
+        Descriptor = descriptor;
+        Root.PropertyChanged += (_, change) =>
+        {
+            if (change.Property == InputElement.IsEffectivelyEnabledProperty && !Root.IsEffectivelyEnabled &&
+                _vm is { IsStartOpen: true } shell)
+                shell.IsStartOpen = false;
+        };
+    }
     public ShellDescriptor Descriptor { get; }
     public Control View => Root;
 

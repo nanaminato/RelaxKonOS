@@ -929,6 +929,8 @@ Windows 本机 `--task-manager-package-http` 使用临时回环服务和普通�
 
 Windows、macOS 和 Ubuntu 内置桌面在 Windows 无头宿主中通过 `--readiness-only` 图标回归。使用 800 × 600、默认缩放、日文深色和模拟 SSH 会话。验证完整提示及无障碍名称、空格选择、上下移动、图标区改为 110 DIP 高后的列边界与左右方向（含 macOS 反向排布），以及 Enter 打开应用安装器测试窗口。将图标视口限制到 164 DIP 宽，确认首列起始位置、滚轮往返、滚动后框选和键盘移动时整列可见。macOS 另检查横向滚动条位于 Dock 预留区上方。未使用屏幕阅读器。
 
+Windows 单屏原生窗口使用 `--native-shell-scale` 和 `--native-shell-close` 验证三套内置桌面及 Windows 11 示例桌面。调用宿主断开时的界面清理方法后，启动器和任务菜单均收起，草稿窗口保留。另验证 macOS 风格的“更多”菜单与 Windows 11 快捷设置收起。测试直接加载各桌面实现，未模拟网络中断。
+
 启动时外部桌面包加载失败的回归使用 `--shell-package-startup artifacts/modern-ui/packages/Windows11DesktopShell.roapp`。Windows 无头宿主在隔离虚拟盘安装 Release 包，发现后独占锁定入口程序集。800 × 520、默认语言和缩放、浅色下验证内置桌面可用、重试目标仍为已安装包且原偏好保留。释放锁并调用切换操作后验证视图来自安装目录的独立加载上下文。两次渲染见 `preview-qa/startup/fallback.png` 和 `installed.png`。测试从宿主选择初始样式开始，未连接远程登录服务。
 
 桌面样式快捷入口在 Windows 无头宿主运行 `--host-titlebar-only`。以默认语言、主题和缩放在宿主标题栏测试窗口中注入两次工厂失败，确认原内容和原偏好保留、错误可关闭、相同目标可重试。第三次聚焦提示中的重试按钮，按 Enter 使用进程内 Windows 11 示例工厂激活成功，检查提示消失、视图和选择更新。测试使用隔离目录，未验证外部包磁盘加载或远端偏好同步。
@@ -1074,9 +1076,9 @@ Windows 原生单屏验收使用 `dotnet run --project Tests/Client/RelaxKonOS.W
 | 编号 / 界面 | 结构证据 | 分别审查的重点 | 状态 |
 |---|---|---|---|
 | UI-155 [DesktopDisplayDialogs](../../Client/RelaxKonOS.Client/Views/Shell/DesktopDisplayDialogs.axaml) | 精简显示项，按需展开应用，保存成功才应用，忙碌保护和会话校验 | 窄窗口、状态与目标一致性 | 320 宽控件、重复保存、失败重试、跳过、保留固定项和切换工作区回归通过，未联机写入 |
-| UI-156 [MacosShellLayoutView](../../Client/RelaxKonOS.Client/Views/Shell/MacosShellLayoutView.axaml) | ContentControl | 窗口/全屏/缩放；启动与断线；菜单和焦点；恢复窗口边界 | 已验证启动器中英日、浅深主题 1000 × 720 的名称与状态提示，以及中文浅色 560 × 400 的清除和上下键焦点。Windows 单屏宿主 800 × 520 已验证启动器在 100% 至 200% 五档应用缩放下的布局，以及 200% 下 18 组任务入口首尾可达、全屏退出后标题栏和窗口尺寸恢复。断线和多屏待验收。 |
-| UI-157 [UbuntuShellLayoutView](../../Client/RelaxKonOS.Client/Views/Shell/UbuntuShellLayoutView.axaml) | ContentControl | 窗口/全屏/缩放；启动与断线；菜单和焦点；恢复窗口边界 | 已验证启动器中英日、浅深主题 1000 × 720 的名称与状态提示，以及中文浅色 560 × 400 的清除和上下键焦点。Windows 单屏宿主 800 × 520 已验证启动器在 100% 至 200% 五档应用缩放下的布局，以及 200% 下 18 组任务入口首尾可达、全屏退出后标题栏和窗口尺寸恢复。断线和多屏待验收。 |
+| UI-156 [MacosShellLayoutView](../../Client/RelaxKonOS.Client/Views/Shell/MacosShellLayoutView.axaml) | ContentControl | 窗口/全屏/缩放；启动与断线；菜单和焦点；恢复窗口边界 | 已验证启动器中英日、浅深主题 1000 × 720 的名称与状态提示，以及中文浅色 560 × 400 的清除和上下键焦点。Windows 单屏宿主 800 × 520 已验证启动器在 100% 至 200% 五档应用缩放下的布局，以及 200% 下 18 组任务入口首尾可达、全屏退出后标题栏和窗口尺寸恢复。已在原生窗口调用断开时的界面清理方法，验证启动器和任务菜单收起且未触发草稿关闭。实际网络中断和多屏待验收。 |
+| UI-157 [UbuntuShellLayoutView](../../Client/RelaxKonOS.Client/Views/Shell/UbuntuShellLayoutView.axaml) | ContentControl | 窗口/全屏/缩放；启动与断线；菜单和焦点；恢复窗口边界 | 已验证启动器中英日、浅深主题 1000 × 720 的名称与状态提示，以及中文浅色 560 × 400 的清除和上下键焦点。Windows 单屏宿主 800 × 520 已验证启动器在 100% 至 200% 五档应用缩放下的布局，以及 200% 下 18 组任务入口首尾可达、全屏退出后标题栏和窗口尺寸恢复。已在原生窗口调用断开时的界面清理方法，验证启动器和任务菜单收起且未触发草稿关闭。实际网络中断和多屏待验收。 |
 | UI-158 [WindowOverviewView](../../Client/RelaxKonOS.Client/Views/Shell/WindowOverviewView.axaml) | ScrollViewer；入口：CardOpen_OnClick、CardClose_OnClick | 窗口/全屏/缩放；启动与断线；菜单和焦点；恢复窗口边界 | 三种布局均已在 680 × 480、9 个窗口下通过 100% 和 200% 布局缩放无头测试，验证 Tab 和 Shift+Tab 循环、选中卡片完整可见、标题与关闭按钮分离。200% 下另验证零时长动画立即显示。宿主无头测试验证 SSH 断开通知异常和工作区布局保存超时时概览立即关闭，等待保存期间 Win+Tab 无法重新打开概览。 |
-| UI-159 [WindowsShellLayoutView](../../Client/RelaxKonOS.Client/Views/Shell/WindowsShellLayoutView.axaml) | ContentControl | 窗口/全屏/缩放；启动与断线；菜单和焦点；恢复窗口边界 | 已验证启动器中英日、浅深主题 1000 × 720 的名称与状态提示，以及中文浅色 560 × 400 的清除和上下键焦点。Windows 单屏宿主 800 × 520 已验证启动器在 100% 至 200% 五档应用缩放下的布局，以及 200% 下 18 组任务入口首尾可达、全屏退出后标题栏和窗口尺寸恢复。断线和多屏待验收。 |
+| UI-159 [WindowsShellLayoutView](../../Client/RelaxKonOS.Client/Views/Shell/WindowsShellLayoutView.axaml) | ContentControl | 窗口/全屏/缩放；启动与断线；菜单和焦点；恢复窗口边界 | 已验证启动器中英日、浅深主题 1000 × 720 的名称与状态提示，以及中文浅色 560 × 400 的清除和上下键焦点。Windows 单屏宿主 800 × 520 已验证启动器在 100% 至 200% 五档应用缩放下的布局，以及 200% 下 18 组任务入口首尾可达、全屏退出后标题栏和窗口尺寸恢复。已在原生窗口调用断开时的界面清理方法，验证启动器和任务菜单收起且未触发草稿关闭。实际网络中断和多屏待验收。 |
 
 本表登记 159 个 XAML 视图，包含展示组件与子视图；动态场景另见补充表。后续实现与验收须逐行更新状态。

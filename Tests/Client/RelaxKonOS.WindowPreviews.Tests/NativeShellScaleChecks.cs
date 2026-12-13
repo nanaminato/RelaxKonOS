@@ -158,7 +158,7 @@ internal static class NativeShellScaleChecks
         }
     }
 
-    private static async Task VerifyCloseAsync(Window host, RelaxKonOS.WindowManager.WindowManager windows, SystemUiCoordinator coordinator, DesktopShellViewModel vm, IDesktopShell shell, ThemeKind theme)
+    private static async Task VerifyCloseAsync(Window host, RelaxKonOS.WindowManager.WindowManager windows, SystemUiCoordinator coordinator, DesktopShellViewModel vm, IDesktopShell shell, ThemeKind theme, Action dismissDesktop)
     {
         void Capture(string stage, Control? target = null)
         {
@@ -266,6 +266,14 @@ internal static class NativeShellScaleChecks
         await Task.Delay(180);
         if (taskbar.ContextMenu is not TaskbarWindowMenu { IsOpen: true } menu || menu.Items.Count != 2)
             throw new InvalidOperationException($"Missing taskbar close command: {taskbar.ContextMenu?.Items.Count}");
+        dismissDesktop();
+        await Task.Delay(120);
+        if (menu.IsOpen || windows.Windows.Single() != owner)
+            throw new InvalidOperationException("Disconnect must dismiss the task menu without closing the draft.");
+        Console.WriteLine($"PASS: {shell.Descriptor.Id} dismisses the task menu without invoking a command.");
+        await ClickAsync(host, taskbar, right: true);
+        await Task.Delay(180);
+        if (!menu.IsOpen) throw new InvalidOperationException("Task menu did not reopen.");
         Capture("menu", menu);
         var closeItem = (MenuItem)menu.Items[1]!;
         await ClickAsync(TopLevel.GetTopLevel(closeItem)!, closeItem);
@@ -404,6 +412,13 @@ internal static class NativeShellScaleChecks
                 windows.Attach(registry.Surfaces!.WindowHost);
                 windows.AttachFullScreenHost(registry.Surfaces.FullScreenWindowHost);
                 await shell.ActivateAsync(default);
+                void DismissDesktop()
+                {
+                    typeof(MainWindow).GetMethod("DismissDesktopPopups", BindingFlags.NonPublic | BindingFlags.Instance)!
+                        .Invoke(host, null);
+                    if (shell.View.IsEffectivelyEnabled) throw new InvalidOperationException("Desktop still accepts input.");
+                    surface.IsEnabled = true;
+                }
                 if (shell is Windows11Shell && shell.View.FindControl<Grid>("DesktopArea")?.Background != settings.CurrentWallpaper)
                     throw new InvalidOperationException("The packaged desktop did not bind the host wallpaper.");
                 if (exercise != null)
@@ -417,7 +432,7 @@ internal static class NativeShellScaleChecks
                 }
                 if (closeChecks)
                 {
-                    await VerifyCloseAsync(host, windows, coordinator, vm, shell, theme);
+                    await VerifyCloseAsync(host, windows, coordinator, vm, shell, theme, DismissDesktop);
                     Console.WriteLine($"PASS: {shell.Descriptor.Id} Alt+F4 repeat isolation, overview, taskbar, caption, resume editing and discard.");
                     await shell.DeactivateAsync(default);
                     windows.Detach();
@@ -470,6 +485,8 @@ internal static class NativeShellScaleChecks
                     await Task.Delay(100);
                     CheckVisible(last, actionsScroll);
                     Console.WriteLine("PASS: last Windows 11 quick action scrolls fully into view.");
+                    DismissDesktop();
+                    if (example.IsStartOpen) throw new InvalidOperationException("Windows 11 Start remained open.");
                     example.ToggleQuickSettingsCommand.Execute(null);
                     await Task.Delay(120);
                     var quick = shell.View.FindControl<ScrollViewer>("QuickScroll")!;
@@ -479,10 +496,17 @@ internal static class NativeShellScaleChecks
                     var bottom = quick.TranslatePoint(new Point(quick.Bounds.Width, quick.Bounds.Height), host)!.Value;
                     if (top.Y < title.Bounds.Height || top.X < 0 || bottom.X > host.ClientSize.Width || bottom.Y > host.ClientSize.Height)
                         throw new InvalidOperationException("Quick settings exceed the desktop area.");
-                    example.CloseFlyoutsCommand.Execute(null);
+                    DismissDesktop();
+                    if (example.IsQuickSettingsOpen) throw new InvalidOperationException("Quick settings remained open.");
                     Console.WriteLine("PASS: all three quick settings fit at 200% scale.");
                 }
-                vm.IsStartOpen = false;
+                else
+                {
+                    if (!vm.IsStartOpen) throw new InvalidOperationException("Expected an open launcher.");
+                    DismissDesktop();
+                    if (vm.IsStartOpen) throw new InvalidOperationException("Launcher remained open.");
+                }
+                Console.WriteLine($"PASS: {shell.Descriptor.Id} dismisses launcher on host disconnect.");
                 await Task.Delay(120);
                 if (shell is MacosLikeDesktopShell)
                 {
@@ -498,6 +522,9 @@ internal static class NativeShellScaleChecks
                         if (!menu.IsOpen || choices.Length != 4 || !choices[0].IsFocused)
                             throw new InvalidOperationException("Compact menu did not focus the first command.");
                         foreach (var choice in choices) CheckVisible(choice, menu);
+                        DismissDesktop();
+                        if (menu.IsOpen) throw new InvalidOperationException("More menu remained open.");
+                        Console.WriteLine("PASS: macOS More menu closes on host disconnect.");
                         Console.WriteLine("PASS: macOS More focuses Files and shows all four commands at 200%.");
                     }
                     finally { menu.Close(); }

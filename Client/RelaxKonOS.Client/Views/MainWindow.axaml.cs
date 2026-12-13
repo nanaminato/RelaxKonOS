@@ -404,7 +404,7 @@ public partial class MainWindow : Window
             target.ContextFlyout?.Hide();
             if (target is Button button) button.Flyout?.Hide();
         }
-        if (_attachedShell is { IsStartOpen: true } shell) shell.IsStartOpen = false;
+        ShellHost.IsEnabled = false;
     }
 
     private async Task DisconnectAsync()
