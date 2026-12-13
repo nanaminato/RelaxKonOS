@@ -2,6 +2,21 @@ package app.relaxkonos.mobile.ui.more
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.input.ImeAction
+import app.relaxkonos.mobile.ui.common.searchClearIcon
+import app.relaxkonos.mobile.ui.common.searchShortcuts
+import app.relaxkonos.mobile.ui.common.searchTerms
+import app.relaxkonos.mobile.ui.icons.DesktopIcon
+import app.relaxkonos.mobile.ui.icons.DesktopIcons
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.widthIn
@@ -42,9 +57,8 @@ fun AboutScreen(
     active: Boolean = true,
 ) {
     var showLicenses by rememberSaveable { mutableStateOf(false) }
-    BackHandler(enabled = active && showLicenses) { showLicenses = false }
     if (showLicenses) {
-        LicenseNoticesScreen(onBack = { showLicenses = false }, modifier = modifier)
+        LicenseNoticesScreen(onBack = { showLicenses = false }, modifier = modifier, active = active)
         return
     }
     Column(
@@ -83,19 +97,61 @@ fun AboutScreen(
 }
 
 @Composable
-private fun LicenseNoticesScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
+private fun LicenseNoticesScreen(onBack: () -> Unit, modifier: Modifier, active: Boolean) {
     val context = LocalContext.current
     val notices = remember(context) {
         context.assets.open("THIRD_PARTY_NOTICES.md").bufferedReader(Charsets.UTF_8).use { parseLicenseNotices(it.readText()) }
     }
+    var searching by rememberSaveable { mutableStateOf(false) }
+    var query by rememberSaveable { mutableStateOf("") }
+    val terms = remember(query) { searchTerms(query) }
+    val matches = remember(notices, terms) { notices.filter { it.matches(terms) } }
+    val reading = rememberScrollState()
+    val scroll = if (terms.isEmpty()) reading else key(terms) { rememberScrollState() }
+    val field = remember { FocusRequester() }
+    val focus = LocalFocusManager.current
+    fun openSearch() {
+        if (searching) field.requestFocus() else searching = true
+    }
+    fun closeSearch() {
+        focus.clearFocus()
+        query = ""
+        searching = false
+    }
+    BackHandler(enabled = active) { if (searching) closeSearch() else onBack() }
     Column(
-        modifier = modifier.fillMaxSize().padding(Spacing.lg),
-        verticalArrangement = Arrangement.spacedBy(Spacing.lg),
+        modifier = modifier.fillMaxSize().padding(Spacing.lg)
+            .searchShortcuts(query, ::openSearch, { query = "" }, if (searching) ::closeSearch else null),
+        verticalArrangement = Arrangement.spacedBy(Spacing.md),
     ) {
-        ScreenHeader(title = stringResource(R.string.about_licenses_title), onBack = onBack, compact = true)
-        SelectionContainer(modifier = Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+        if (searching) {
+            OutlinedTextField(
+                value = query, onValueChange = { query = it },
+                modifier = Modifier.fillMaxWidth().focusRequester(field),
+                label = { Text(stringResource(R.string.about_licenses_search)) },
+                leadingIcon = {
+                    IconButton(onClick = ::closeSearch) {
+                        DesktopIcon(DesktopIcons.back, size = 22.dp, contentDescription = stringResource(R.string.common_back))
+                    }
+                },
+                trailingIcon = searchClearIcon(query) { query = ""; field.requestFocus() },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
+            )
+            LaunchedEffect(Unit) { if (active) field.requestFocus() }
+        } else {
+            ScreenHeader(title = stringResource(R.string.about_licenses_title), onBack = onBack, compact = true,
+                inlineTrailing = true, trailing = {
+                    IconButton(onClick = ::openSearch) {
+                        DesktopIcon(DesktopIcons.search, size = 22.dp, contentDescription = stringResource(R.string.common_search))
+                    }
+                })
+        }
+        if (matches.isEmpty()) Text(stringResource(R.string.about_licenses_empty))
+        SelectionContainer(modifier = Modifier.weight(1f).verticalScroll(scroll)) {
             Column(verticalArrangement = Arrangement.spacedBy(Spacing.lg)) {
-                notices.forEach { notice ->
+                matches.forEach { notice ->
                     Column(verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
                         if (notice.title.isNotBlank()) Text(
                             text = licenseDisplayText(notice.title),

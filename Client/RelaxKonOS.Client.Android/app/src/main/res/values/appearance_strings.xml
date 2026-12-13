@@ -6,6 +6,8 @@
     <string name="about_client_title">Client</string>
     <string name="about_client_version">Version</string>
     <string name="about_licenses_body">Third-party acknowledgements and license text are included in the app and available offline.</string>
+    <string name="about_licenses_search">Search notices</string>
+    <string name="about_licenses_empty">No matching notices.</string>
     <string name="about_licenses_title">Licences</string>
     <string name="about_licenses_view">View licenses</string>
     <!-- About -->

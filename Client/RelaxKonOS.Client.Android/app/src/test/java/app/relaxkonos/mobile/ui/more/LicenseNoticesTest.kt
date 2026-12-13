@@ -4,6 +4,14 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class LicenseNoticesTest {
+    @Test fun searchRequiresAllTermsWithinOneCompleteNotice() {
+        val notices = parseLicenseNotices("## Alpha\n\nMIT\n\nKeep this.\n## Beta\n\nBSD")
+        val match = notices.filter { it.matches(listOf("alpha", "mit")) }.single()
+        assertEquals(listOf("MIT", "Keep this."), match.blocks)
+        assertEquals(emptyList<LicenseNotice>(), notices.filter { it.matches(listOf("alpha", "BSD")) })
+        assertEquals(notices, notices.filter { it.matches(emptyList()) })
+    }
+
     @Test
     fun componentsKeepTheirLicenseAndPurposeInSourceOrder() {
         val result = parseLicenseNotices("""

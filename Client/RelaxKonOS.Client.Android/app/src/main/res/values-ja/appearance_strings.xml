@@ -6,6 +6,8 @@
     <string name="about_client_title">クライアント</string>
     <string name="about_client_version">バージョン</string>
     <string name="about_licenses_body">サードパーティの著作権表示とライセンス全文をアプリ内でオフラインで閲覧できます。</string>
+    <string name="about_licenses_search">ライセンスを検索</string>
+    <string name="about_licenses_empty">該当するライセンスはありません。</string>
     <string name="about_licenses_title">ライセンス</string>
     <string name="about_licenses_view">ライセンスを表示</string>
     <string name="about_title">このアプリについて</string>

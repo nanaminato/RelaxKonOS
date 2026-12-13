@@ -57,6 +57,10 @@ internal fun parseLicenseNotices(markdown: String): List<LicenseNotice> {
     return notices
 }
 
+internal fun LicenseNotice.matches(terms: List<String>): Boolean = terms.all { term ->
+    title.contains(term, ignoreCase = true) || blocks.any { it.contains(term, ignoreCase = true) }
+}
+
 internal fun licenseDisplayText(text: String): String = text
     .removePrefix("### ")
     .replace(Regex("\\[([^]]+)]\\(([^)]+)\\)"), "$1 ($2)")
