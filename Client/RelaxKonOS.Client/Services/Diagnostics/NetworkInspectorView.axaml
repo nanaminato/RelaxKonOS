@@ -42,6 +42,8 @@
         </Style>
         <Style Selector="Ellipse.rec-dot.recording">
             <Setter Property="Fill" Value="{DynamicResource DangerBrush}" />
+        </Style>
+        <Style Selector="Ellipse.rec-dot.recording.motion">
             <Style.Animations>
                 <Animation Duration="0:0:1.6" IterationCount="INFINITE">
                     <KeyFrame Cue="0%"><Setter Property="Opacity" Value="1" /></KeyFrame>
@@ -203,7 +205,7 @@
                 <Button x:Name="RecordButton" Classes="toolbar-action" Click="Record_Click" Padding="8,0"
                         ToolTip.Tip="{loc:Loc network_inspector.record_hint}">
                     <StackPanel Orientation="Horizontal" Spacing="7">
-                        <Ellipse x:Name="RecordDot" Classes="rec-dot" />
+                        <Ellipse x:Name="RecordDot" Classes="rec-dot" Classes.motion="{DynamicResource AllowLoopingMotion}" />
                         <TextBlock x:Name="RecordLabel" VerticalAlignment="Center" />
                     </StackPanel>
                 </Button>

@@ -4,12 +4,15 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using RelaxKonOS.AppSDK;
 using RelaxKonOS.Client.Apps.Settings.ViewModels;
 using RelaxKonOS.Client.Apps.Settings.Views;
 using RelaxKonOS.Client.Apps.Settings.Views.Pages;
 using RelaxKonOS.Client.Services;
 using RelaxKonOS.Client.Services.Auth;
+using RelaxKonOS.Client.Services.Diagnostics;
+using RelaxKonOS.Client.Services.Developer;
 using RelaxKonOS.Client.Services.Theming;
 
 internal static class DesktopDeviceSettingsChecks
@@ -36,7 +39,46 @@ internal static class DesktopDeviceSettingsChecks
                 !accessibility.RetrySaveCommand.CanExecute(null), "Default settings offered redundant actions or a false save message.");
             accessibility.InterfaceScale = 150;
             Check(accessibility.ResetAccessibilityCommand.CanExecute(null), "Scale changes did not enable accessibility reset.");
-            accessibility.ReducedMotion = true;
+            var developer = new DeveloperModeService(path + ".developer");
+            developer.SetEnabled(true);
+            var inspectorSession = DispatchProxy.Create<IAuthSession, NetworkInspectorChecks.InspectorSession>();
+            using var diagnostics = new NetworkDiagnosticsService(developer, () => inspectorSession);
+            using var inspector = new NetworkInspectorView(diagnostics,
+                (LocalizationService)RelaxKonOS.Client.App.Services.GetService(typeof(LocalizationService))!);
+            var motionWindow = new Window
+            {
+                Width = 1200, Height = 800,
+                Content = new Grid { Children = { inspector, ApplicationDeploymentsWorkspaceChecks.BusyWorkspace(),
+                    new RelaxKonOS.App.ImageViewer.ImageViewerView(),
+                    new RelaxKonOS.App.ProxyManager.Views.ProxyOverviewView() } }
+            };
+            try
+            {
+                motionWindow.Show();
+                inspector.FindControl<Button>("RecordButton")!.RaiseEvent(
+                    new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                Dispatcher.UIThread.RunJobs();
+                var indicators = new[] { "loading-pulse", "runtime-pulse", "rec-dot", "deployment-spin" }
+                    .Select(name => motionWindow.GetVisualDescendants().OfType<Control>().First(b => b.Classes.Contains(name)))
+                    .ToArray();
+                void CheckMotion(bool enabled)
+                {
+                    Dispatcher.UIThread.RunJobs();
+                    Check(indicators.All(b => b.Classes.Contains("motion") == enabled) && indicators[2].Classes.Contains("recording"),
+                        $"All four indicators follow looping motion ({enabled}) without stopping recording.");
+                    if (!enabled)
+                        Check(indicators.All(b => !b.IsAnimating(Visual.OpacityProperty)) &&
+                            indicators[3].RenderTransform is RotateTransform rotation && !rotation.IsAnimating(RotateTransform.AngleProperty),
+                            "Reduced motion stops opacity and rotation animations.");
+                }
+                CheckMotion(true);
+                accessibility.ReducedMotion = true;
+                CheckMotion(false);
+                accessibility.ReducedMotion = false;
+                CheckMotion(true);
+                accessibility.ReducedMotion = true;
+            }
+            finally { motionWindow.Close(); }
             accessibility.HighContrast = true;
             Check(!preferences.SaveFailed && appearance.ReducedMotion && appearance.HighContrast, "Device choices apply immediately");
             Check(Application.Current.Resources.TryGetResource("DesktopInterfaceTransform", null, out var transform)

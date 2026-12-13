@@ -31,6 +31,9 @@ public static class SystemStyleRecipeKeys
 /// </summary>
 public static class SystemStyleDerivedKeys
 {
+    // Infinite animations need an explicit opt-out, since a zero duration still loops.
+    public const string AllowLoopingMotion = "AllowLoopingMotion";
+
     /// <summary><c>CornerRadius(r, r, 0, 0)</c> from <c>OverlayCornerRadius</c>.</summary>
     public const string OverlayTopCornerRadius = "OverlayTopCornerRadius";
 
@@ -140,7 +143,7 @@ public static class SystemStyleResourceBuilder
         bool reducedMotion)
     {
         var tokens = manifest.ResolveTokens(dark);
-        var dictionary = new ResourceDictionary();
+        var dictionary = new ResourceDictionary { [SystemStyleDerivedKeys.AllowLoopingMotion] = !reducedMotion };
 
         foreach (var definition in SystemStyleTokenContract.All)
         {

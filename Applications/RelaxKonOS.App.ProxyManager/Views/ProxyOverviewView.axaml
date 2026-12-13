@@ -9,7 +9,7 @@
     <StyleInclude Source="avares://RelaxKonOS.App.ProxyManager/ProxyStyles.axaml" />
     <!-- A resting runtime keeps one slow halo. It is the only motion on the page, so it reads as
          "this is alive" instead of as decoration. -->
-    <Style Selector="Border.runtime-pulse">
+    <Style Selector="Border.runtime-pulse.motion">
       <Style.Animations>
         <Animation Duration="0:0:2.4" IterationCount="INFINITE">
           <KeyFrame Cue="0%"><Setter Property="Opacity" Value="0.0" /></KeyFrame>
@@ -34,7 +34,7 @@
               <Button Classes="runtime-orb" Command="{Binding ToggleProxyCommand}" ToolTip.Tip="{Binding ProxyActionText}"
                       AutomationProperties.Name="{Binding ProxyActionText}">
                 <Grid Width="104" Height="104">
-                  <Border Classes="runtime-pulse" Background="{DynamicResource SuccessMutedBrush}" CornerRadius="52" IsVisible="{Binding ProxyIsRunning}" />
+                  <Border Classes="runtime-pulse" Classes.motion="{DynamicResource AllowLoopingMotion}" Background="{DynamicResource SuccessMutedBrush}" CornerRadius="52" IsVisible="{Binding ProxyIsRunning}" />
                   <Border Margin="7" CornerRadius="45" BorderThickness="2" Background="{DynamicResource SuccessMutedBrush}"
                           BorderBrush="{DynamicResource SuccessBrush}" IsVisible="{Binding ProxyIsRunning}" />
                   <Border Margin="7" CornerRadius="45" BorderThickness="2" Background="{DynamicResource SurfaceSunkenBrush}"

@@ -637,6 +637,8 @@ internal static class ApplicationDeploymentsWorkspaceChecks
         }
     }
 
+    internal static Control BusyWorkspace() => ApplicationDeploymentsWorkspace.Create(Model(out _, busy: true));
+
     private static ApplicationDeploymentsViewModel Model(out DeploymentHostStub stub, bool empty = false, bool busy = false)
     {
         var client = DispatchProxy.Create<IServerApplicationDeployments, DeploymentHostStub>();

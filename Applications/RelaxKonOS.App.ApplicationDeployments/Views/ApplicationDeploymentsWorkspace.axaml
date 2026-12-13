@@ -10,7 +10,7 @@
     <UserControl.Styles>
         <!-- A state transition is the only thing on this page that moves, so motion itself reads as
              "in progress" rather than being decoration on every row. -->
-        <Style Selector="Path.deployment-spin">
+        <Style Selector="Path.deployment-spin.motion">
             <Style.Animations>
                 <Animation Duration="0:0:1.1" IterationCount="INFINITE">
                     <KeyFrame Cue="0%"><Setter Property="RotateTransform.Angle" Value="0" /></KeyFrame>
@@ -165,7 +165,7 @@
                                               IsVisible="{Binding IsTransitioning}"
                                               Data="M8,1 A7,7 0 1 1 1,8" Stretch="Uniform"
                                               StrokeThickness="2" StrokeLineCap="Round"
-                                              RenderTransformOrigin="50%,50%" Classes="deployment-spin"
+                                              RenderTransformOrigin="50%,50%" Classes="deployment-spin" Classes.motion="{DynamicResource AllowLoopingMotion}"
                                               Stroke="{Binding ActualState, Converter={x:Static dconv:DeploymentStateBrushConverter.Instance}, ConverterParameter=foreground}">
                                             <Path.RenderTransform><RotateTransform Angle="0" /></Path.RenderTransform>
                                         </Path>
@@ -230,7 +230,7 @@
                                       IsVisible="{Binding IsTransitioning}"
                                       Data="M8,1 A7,7 0 1 1 1,8" Stretch="Uniform"
                                       StrokeThickness="2" StrokeLineCap="Round"
-                                      RenderTransformOrigin="50%,50%" Classes="deployment-spin"
+                                      RenderTransformOrigin="50%,50%" Classes="deployment-spin" Classes.motion="{DynamicResource AllowLoopingMotion}"
                                       Stroke="{Binding SelectedActualState, Converter={x:Static dconv:DeploymentStateBrushConverter.Instance}, ConverterParameter=foreground}">
                                     <Path.RenderTransform><RotateTransform Angle="0" /></Path.RenderTransform>
                                 </Path>
