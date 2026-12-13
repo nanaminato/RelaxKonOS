@@ -79,7 +79,7 @@ public sealed class VideoPlayerApp : IExternalRemoteApplication, IExternalFileOp
             var view = new VideoPlayerView { DataContext = model };
             playback.Attach(view.VideoSurface);
             current?.Dispose();
-            current = new VideoPlayerWindowLifetime(window, playback, model);
+            current = new VideoPlayerWindowLifetime(window.Window, playback, model);
             host.Content = view;
             _ = model.OpenAsync(context.ServerConnection, window.Closed);
         }

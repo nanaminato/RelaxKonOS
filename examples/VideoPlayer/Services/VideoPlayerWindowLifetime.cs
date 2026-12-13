@@ -1,6 +1,5 @@
 using System.ComponentModel;
 using RelaxKonOS.Examples.VideoPlayer.ViewModels;
-using RelaxKonOS.AppSDK;
 using RelaxKonOS.WindowManager;
 
 namespace RelaxKonOS.Examples.VideoPlayer.Services;
@@ -8,16 +7,16 @@ namespace RelaxKonOS.Examples.VideoPlayer.Services;
 /// <summary>Keeps the native VLC child window aligned with the managed RelaxKonOS window lifecycle.</summary>
 public sealed class VideoPlayerWindowLifetime : IDisposable
 {
-    private readonly IExternalAppWindowHandle _window;
+    private readonly ManagedWindow _window;
     private readonly LibVlcPlaybackService _playback;
     private readonly VideoPlayerViewModel _model;
 
-    public VideoPlayerWindowLifetime(IExternalAppWindowHandle window, LibVlcPlaybackService playback, VideoPlayerViewModel model)
+    public VideoPlayerWindowLifetime(ManagedWindow window, LibVlcPlaybackService playback, VideoPlayerViewModel model)
     {
         _window = window;
         _playback = playback;
         _model = model;
-        window.Window.PropertyChanged += OnWindowChanged;
+        window.PropertyChanged += OnWindowChanged;
         SyncSurfaceVisibility();
     }
 
@@ -27,11 +26,11 @@ public sealed class VideoPlayerWindowLifetime : IDisposable
             SyncSurfaceVisibility();
     }
 
-    private void SyncSurfaceVisibility() => _playback.SetSurfaceVisible(_window.Window.IsActive && _window.Window.IsOnScreen);
+    private void SyncSurfaceVisibility() => _playback.SetSurfaceVisible(_window.IsActive && _window.IsOnScreen);
 
     public void Dispose()
     {
-        _window.Window.PropertyChanged -= OnWindowChanged;
+        _window.PropertyChanged -= OnWindowChanged;
         _model.Dispose();
         _ = _playback.DisposeAsync().AsTask();
     }

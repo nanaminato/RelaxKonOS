@@ -2,6 +2,9 @@ using System.Runtime.InteropServices;
 using Avalonia;
 using RelaxKonOS.AppSDK;
 using Avalonia.Controls;
+using Avalonia.Media;
+using RelaxKonOS.WindowManager;
+using ManagedState = RelaxKonOS.Core.Windows.WindowState;
 using Avalonia.Threading;
 using RelaxKonOS.Examples.VideoPlayer.Services;
 using RelaxKonOS.Examples.VideoPlayer.ViewModels;
@@ -40,25 +43,37 @@ internal static class NativeVideoChecks
     {
         var path = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.y4m");
         var view = new VideoPlayerView();
-        var window = new Window { Content = view, Topmost = true, Width = 800, Height = 480,
+        var cover = new Border { Background = Brushes.Blue, IsVisible = false };
+        var layers = new Grid { Children = { view, cover } };
+        var window = new Window { Content = layers, Topmost = true, Width = 800, Height = 480,
             WindowStartupLocation = WindowStartupLocation.CenterScreen, Title = "Video frame check" };
         try
         {
             WriteFrames(path);
             using var localizer = new VideoPlayerLocalizer(new Language());
-            await using var playback = new LibVlcPlaybackService();
+            var playback = new LibVlcPlaybackService();
             playback.Attach(view.VideoSurface);
             var connection = new PlaybackConnection();
             using var picker = new VideoPlayerHomeViewModel(localizer, connection,
                 () => Task.FromResult(new ServerFilePickResult(AppCapabilityResult.Succeeded)),
                 () => Task.CompletedTask, _ => throw new InvalidOperationException());
-            using var model = new VideoPlayerViewModel(new LocalMedia(path), path, playback, localizer) { Picker = picker };
+            var model = new VideoPlayerViewModel(new LocalMedia(path), path, playback, localizer) { Picker = picker };
+            var managed = new ManagedWindow(new RelaxKonOS.Core.Windows.WindowInfo(), new RemoteWindow()) { IsActive = true };
+            using var lifetime = new VideoPlayerWindowLifetime(managed, playback, model);
             view.DataContext = model;
             window.Show();
             window.Activate();
             await model.OpenAsync(connection, default);
             var surface = view.VideoSurface;
-            foreach (var (width, height) in new[] { (800, 480), (320, 240), (540, 240) })
+            uint? Sample(PixelPoint point)
+            {
+                if (GetAncestor(WindowFromPoint(point), 2) != window.TryGetPlatformHandle()!.Handle) return null;
+                var dc = GetDC(0);
+                try { return GetPixel(dc, point.X, point.Y); }
+                finally { ReleaseDC(0, dc); }
+            }
+
+            async Task CheckFrames(int width, int height)
             {
                 window.Width = width;
                 window.Height = height;
@@ -72,12 +87,9 @@ internal static class NativeVideoChecks
                     await Task.Delay(50);
                     if (!model.IsPlaying || !surface.IsEffectivelyVisible || surface.Bounds.Height < 48) continue;
                     var center = surface.PointToScreen(new Point(surface.Bounds.Width / 2, surface.Bounds.Height / 2));
-                    var owner = window.TryGetPlatformHandle()!.Handle;
-                    if (GetAncestor(WindowFromPoint(center), 2) != owner) continue;
+                    if (Sample(center) is not { } color) continue;
                     samples++;
-                    var dc = GetDC(0);
-                    try { pixel = GetPixel(dc, center.X, center.Y); }
-                    finally { ReleaseDC(0, dc); }
+                    pixel = color;
                     var r = pixel & 255;
                     var g = (pixel >> 8) & 255;
                     red |= r > 180 && g < 70;
@@ -87,6 +99,37 @@ internal static class NativeVideoChecks
                 if (!red || !green)
                     throw new Exception($"Missing frames at {window.ClientSize}, {surface.Bounds}, {model.StatusText}, pixel {pixel:X}, samples {samples}, time {playback.Time}");
                 Console.WriteLine($"PASS red and green frames at {window.ClientSize}, surface {surface.Bounds.Size}");
+            }
+
+            await CheckFrames(800, 480);
+            await CheckFrames(320, 240);
+            await CheckFrames(540, 240);
+            var point = surface.PointToScreen(new Point(surface.Bounds.Width / 2, surface.Bounds.Height / 2));
+            foreach (var minimize in new[] { false, true })
+            {
+                if (minimize) managed.State = ManagedState.Minimized;
+                else managed.IsActive = false;
+                cover.IsVisible = true;
+                await Task.Delay(250);
+                for (var i = 0; i < 5; i++)
+                {
+                    if (surface.IsEffectivelyVisible || Sample(point) != 0xff0000)
+                        throw new Exception($"Foreground obscured while minimized={minimize}");
+                    await Task.Delay(80);
+                }
+                Console.WriteLine($"PASS foreground covers native playback while minimized={minimize}");
+                if (minimize)
+                {
+                    managed.IsActive = false;
+                    managed.State = ManagedState.Normal;
+                    await Task.Delay(250);
+                    if (surface.IsEffectivelyVisible || Sample(point) != 0xff0000)
+                        throw new Exception("Restoring a background player exposed its native surface");
+                    Console.WriteLine("PASS inactive restore leaves foreground visible");
+                }
+                cover.IsVisible = false;
+                managed.IsActive = true;
+                await CheckFrames(540, 240);
             }
         }
         finally

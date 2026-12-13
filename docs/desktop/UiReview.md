@@ -395,6 +395,8 @@ Windows Release 无头 `--server-monitor-only` 在浅色、默认缩放、英文
 
 原生视频补验（2026-12-13）：Windows x64 桌面运行 `dotnet run --project Tests/Client/RelaxKonOS.VideoPlayer.Tests -c Release -- --native-video`。测试短暂置顶独立窗口，使用本地生成的无声 YUV4MPEG2 色块视频，在确认窗口归属后读取视频中心色值，退出时删除临时视频。连续两轮从 800×480 调整至 320×240、540×240，三种尺寸均检测到红绿帧交替，视频控件高度依次为 335、63、95。LibVLC 输出 rawvid 帧率识别和 Direct3D 11 SetThumbNailClip 错误。此次只确认可见换帧，不证明帧率准确、任务栏缩略图、远程视频解码或宿主嵌入时的遮挡行为。
 
+原生视频遮挡补验（2026-12-13）：同一入口使用正式的 `VideoPlayerWindowLifetime`，在独立窗口直接切换 `ManagedWindow.IsActive` 与 `State`。失去激活和最小化时，在视频中心连续五次采样均为前景层蓝色。先恢复到普通状态、仍未激活时前景保持可见，重新激活后两条路径均再次检测到红绿换帧。这里手动驱动窗口状态，未覆盖完整桌面宿主的模态窗口调度。
+
 ## 各模块深审重点
 
 | 模块 | 功能与优化重点 |
