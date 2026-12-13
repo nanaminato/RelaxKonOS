@@ -38,7 +38,12 @@ def mount_boundaries():
             for line in raw.decode().splitlines()}
 
 
-def inspect(path, operation="stat"):
+def fingerprint(info):
+    return (info.st_dev, info.st_ino, info.st_mode, info.st_uid, info.st_gid,
+            info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+
+
+def inspect(path, operation="stat", *, owner=None, limit=LIMIT):
     # Descend using directory handles. Never follow a symlink or enter a nested mount.
     parts = valid(path)[1:].split("/")
     flags = os.O_NOFOLLOW | os.O_CLOEXEC
@@ -56,32 +61,47 @@ def inspect(path, operation="stat"):
         info = os.stat(name, dir_fd=parent, follow_symlinks=False)
         if operation == "link":
             require(stat.S_ISLNK(info.st_mode))
-            return os.readlink(name, dir_fd=parent)
+            target = os.readlink(name, dir_fd=parent)
+            require(fingerprint(os.stat(name, dir_fd=parent, follow_symlinks=False)) == fingerprint(info))
+            return target
         require(not stat.S_ISLNK(info.st_mode))
         if operation == "stat":
             require(stat.S_ISDIR(info.st_mode) or stat.S_ISREG(info.st_mode))
             return info
         directory = operation in ("nonempty", "instances")
         require(stat.S_ISDIR(info.st_mode) if directory else stat.S_ISREG(info.st_mode))
-        fd = os.open(name, os.O_RDONLY | os.O_NONBLOCK | flags | (os.O_DIRECTORY if directory else 0), dir_fd=parent)
+        if owner is not None:
+            require(info.st_uid == owner and not info.st_mode & 0o022)
+        if not directory:
+            require(info.st_size <= limit)
         try:
-            require(os.path.samestat(os.fstat(fd), info))
+            fd = os.open(name, os.O_RDONLY | os.O_NONBLOCK | flags | (os.O_DIRECTORY if directory else 0), dir_fd=parent)
+        except FileNotFoundError as error:
+            # A disappearing locator must never trigger fallback to the default roots.
+            raise ValueError() from error
+        try:
+            require(fingerprint(os.fstat(fd)) == fingerprint(info))
             if directory:
                 with os.scandir(fd) as entries:
                     if operation == "nonempty":
-                        return next(entries, None) is not None
-                    ids = []
-                    for index, entry in enumerate(entries):
-                        if index >= 256:
-                            raise OverflowError()
-                        if re.fullmatch(r"[0-9a-fA-F]{32}", entry.name):
-                            ids.append(entry.name)
-                    return sorted(ids)
-            with os.fdopen(fd, "rb", closefd=False) as stream:
-                require(info.st_size <= LIMIT)
-                content = stream.read(LIMIT + 1)
-                require(len(content) == info.st_size)
-                return content
+                        content = next(entries, None) is not None
+                    else:
+                        ids = []
+                        for index, entry in enumerate(entries):
+                            if index >= 256:
+                                raise OverflowError()
+                            if re.fullmatch(r"[0-9a-fA-F]{32}", entry.name):
+                                ids.append(entry.name)
+                        content = sorted(ids)
+            else:
+                with os.fdopen(fd, "rb", closefd=False) as stream:
+                    content = stream.read(limit + 1)
+                    require(len(content) == info.st_size)
+            require(fingerprint(os.fstat(fd)) == fingerprint(info))
+            require(fingerprint(os.stat(name, dir_fd=parent, follow_symlinks=False)) == fingerprint(info))
+            return content
+        except FileNotFoundError as error:
+            raise ValueError() from error
         finally:
             os.close(fd)
     finally:
@@ -89,9 +109,7 @@ def inspect(path, operation="stat"):
 
 
 def metadata(path, uid):
-    info = inspect(path)
-    require(info.st_uid == uid and not info.st_mode & 0o022)
-    value = json.loads(inspect(path, "read"), object_pairs_hook=unique)
+    value = json.loads(inspect(path, "read", owner=uid), object_pairs_hook=unique)
     require(type(value) is dict)
     return value
 
@@ -152,9 +170,7 @@ def user_process(kind, state, uid, binary):
 
     def token(suffix):
         path = prefix + suffix
-        info = inspect(path)
-        require(info.st_uid == uid and info.st_size <= 64)
-        return inspect(path, "read").decode("ascii").strip()
+        return inspect(path, "read", owner=uid, limit=64).decode("ascii").strip()
 
     pid, started = token(".pid"), token(".starttime")
     observed = process_identity(pid)

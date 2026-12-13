@@ -1,5 +1,11 @@
 # 内置应用无状态化实施记录
 
+## E0-108 · 06-T03、06-T04、06-T13 Linux 预览文件与目录一致性
+
+Windows AMD64，Python 3.14.6，`python -I -B Tests/Deployment/uninstall_preview_linux_checks.py` 11 项通过。新增元数据句柄与目录快照测试，模拟属主不符、组可写、打开时消失、inode 或权限变化、同长度修改、读取或枚举后改名和删除，核对失败路径关闭句柄。ServerCenter.Tests Debug --uninstall-preview-only 退出 0，含 128 组选择、SSH 证据解析、Windows 本机与 PowerShell 夹具及四模式脚本摘要。
+
+上述 Linux 系统调用由替身提供。未使用真实 SSH、Linux 挂载或安装目录，未执行卸载。不能据此断言跨目录一致快照或实机零写入。
+
 ## E0-107 · 03-T11、03-T12、07-T02 组件中心授权与冻结确认
 
 Windows AMD64，Release Installation 默认入口退出 0。组件中心覆盖工作区和设备替换、管理许可修订变化保留读取事实、读取修订变化清空旧事实、迟到的安装快照不触发任务查询。sing-box 模拟 HTTP 端点验证冻结确认期间撤权再授权时零安装提交，重新确认可正常提交。Release WindowPreviews 的 --component-center-only、--component-installs-only、--settings-window-only 通过。Debug 首次构建遇到 DLL 映射占用，随后重新构建和 --component-refresh-only 通过。
