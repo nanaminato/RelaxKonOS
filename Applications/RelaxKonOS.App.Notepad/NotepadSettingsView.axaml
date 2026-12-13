@@ -3,19 +3,29 @@
              xmlns:notepad="clr-namespace:RelaxKonOS.App.Notepad"
              x:Class="RelaxKonOS.App.Notepad.NotepadSettingsView"
              x:DataType="notepad:NotepadViewModel"
-             Width="420" Classes="builtin-app">
-    <Grid RowDefinitions="Auto,Auto,Auto,Auto" Margin="20" RowSpacing="14">
-        <TextBlock Text="{ReflectionBinding Labels[notepad.settings.title]}" FontSize="18" FontWeight="SemiBold" />
-        <Grid Grid.Row="1" ColumnDefinitions="150,*" ColumnSpacing="12">
-            <TextBlock Text="{ReflectionBinding Labels[common.font_size]}" VerticalAlignment="Center" />
-            <ComboBox Grid.Column="1" ItemsSource="{Binding FontSizes}" SelectedItem="{Binding FontSize, Mode=TwoWay}" />
-        </Grid>
-        <Grid Grid.Row="2" ColumnDefinitions="150,*" ColumnSpacing="12">
-            <TextBlock Text="{ReflectionBinding Labels[notepad.settings.default_encoding]}" VerticalAlignment="Center" />
-            <ComboBox Grid.Column="1" ItemsSource="{Binding AvailableEncodings}" SelectedItem="{Binding DefaultEncodingName, Mode=TwoWay}" />
-        </Grid>
-        <StackPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
-            <Button Classes="primary" Content="{ReflectionBinding Labels[common.ok]}" Command="{Binding CloseSettingsCommand}" />
-        </StackPanel>
+             Classes="builtin-app" Background="{DynamicResource SurfaceBrush}">
+    <Grid RowDefinitions="*,Auto" Margin="16" RowSpacing="12">
+        <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+            <StackPanel Spacing="12">
+                <StackPanel Spacing="4">
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8" MinHeight="28">
+                        <TextBlock Text="{ReflectionBinding Labels[common.font_size]}" TextWrapping="Wrap" VerticalAlignment="Center" />
+                        <TextBlock Grid.Column="1" x:Name="FontPreview" Text="Aa 123" FontSize="{Binding FontSize}"
+                                   FontFamily="Consolas, Cascadia Mono, monospace" VerticalAlignment="Center" />
+                    </Grid>
+                    <ComboBox x:Name="FontSizePicker" HorizontalAlignment="Stretch"
+                              AutomationProperties.Name="{ReflectionBinding Labels[common.font_size]}"
+                              ItemsSource="{Binding FontSizes}" SelectedItem="{Binding FontSize, Mode=TwoWay}" />
+                </StackPanel>
+                <StackPanel Spacing="4">
+                    <TextBlock Text="{ReflectionBinding Labels[notepad.settings.default_encoding]}" TextWrapping="Wrap" />
+                    <ComboBox x:Name="DefaultEncodingPicker" HorizontalAlignment="Stretch"
+                              AutomationProperties.Name="{ReflectionBinding Labels[notepad.settings.default_encoding]}"
+                              ItemsSource="{Binding AvailableEncodings}" SelectedItem="{Binding DefaultEncodingName, Mode=TwoWay}" />
+                </StackPanel>
+            </StackPanel>
+        </ScrollViewer>
+        <Button Grid.Row="1" x:Name="DoneButton" Classes="primary" HorizontalAlignment="Right"
+                Content="{ReflectionBinding Labels[notepad.settings.done]}" Command="{Binding CloseSettingsCommand}" />
     </Grid>
 </UserControl>

@@ -35,7 +35,7 @@
         "common.preferences_ellipsis": "首选项...",
         "common.file_encoding": "文件编码",
         "common.font_size": "字体大小",
-        "common.ok": "确定",
+        "notepad.settings.done": "完成",
         "common.line_count_format": "第 {0} 行",
         "common.character_count_format": "{0} 个字符",
         "notepad.save_changes": "保存更改？",

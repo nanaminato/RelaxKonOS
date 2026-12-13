@@ -1,4 +1,7 @@
 using Avalonia.LogicalTree;
+using Avalonia.Headless;
+using Avalonia.Input;
+using Avalonia.Media.Imaging;
 using RelaxKonOS.UI.TextEditing;
 using Avalonia.VisualTree;
 using Avalonia;
@@ -38,6 +41,7 @@ internal static class NotepadWorkspaceChecks
     public static void Run(ShellSettings settings, ISystemLanguage language)
     {
         CheckEncodingLayout(settings);
+        CheckSettingsLayout(settings, language);
         var savedEncoding = settings.NotepadDefaultEncoding;
         var savedLanguage = settings.Language;
         var manager = new WindowManager();
@@ -325,6 +329,73 @@ internal static class NotepadWorkspaceChecks
                 (window.View.Content as Control)?.DataContext).OfType<T>().FirstOrDefault()) is not null);
             return result!;
         }
+    }
+
+    private static void CheckSettingsLayout(ShellSettings settings, ISystemLanguage language)
+    {
+        var originalLanguage = settings.Language;
+        var originalAppearance = settings.Appearance;
+        var output = Directory.CreateDirectory(Path.Combine(System.AppContext.BaseDirectory, "preview-qa"));
+        try
+        {
+            foreach (var culture in new[] { "zh-CN", "en-US", "ja-JP" })
+            foreach (var theme in new[] { Avalonia.Styling.ThemeVariant.Light, Avalonia.Styling.ThemeVariant.Dark })
+            {
+                settings.Language = culture;
+                settings.Appearance = originalAppearance with
+                {
+                    Mode = theme == Avalonia.Styling.ThemeVariant.Dark
+                        ? RelaxKonOS.Protocol.Desktop.ThemeKind.Dark : RelaxKonOS.Protocol.Desktop.ThemeKind.Light
+                };
+                using var model = new NotepadViewModel(new NotepadText(language), null, null);
+                var closed = 0;
+                model.CloseSettingsAction = () => closed++;
+                var view = new NotepadSettingsView { DataContext = model };
+                var window = new Window { Width = 420, Height = 260, Content = view, RequestedThemeVariant = theme };
+                window.Show();
+                try
+                {
+                    void Pump() { Dispatcher.UIThread.RunJobs(); window.UpdateLayout(); }
+                    Pump();
+                    var size = view.FindControl<ComboBox>("FontSizePicker")!;
+                    var encoding = view.FindControl<ComboBox>("DefaultEncodingPicker")!;
+                    var done = view.FindControl<Button>("DoneButton")!;
+                    Check(size.IsKeyboardFocusWithin, "Settings must focus the font size.");
+                    size.SelectedItem = 20d;
+                    encoding.SelectedItem = "UTF-8 BOM";
+                    Pump();
+                    Check(view.FindControl<TextBlock>("FontPreview")!.FontSize == 20 && model.DefaultEncodingName == "UTF-8 BOM"
+                        && model.EncodingName == "UTF-8" && !model.IsDirty, "Preferences changed the open document.");
+                    window.Width = 320;
+                    window.Height = 212;
+                    Pump();
+                    foreach (var control in new Control[] { size, encoding, done })
+                    {
+                        Check(control.Focus(), "Settings action must take focus.");
+                        Pump();
+                        var point = control.TranslatePoint(default, window)!.Value;
+                        Check(point.X >= 0 && point.X + control.Bounds.Width <= 320 && point.Y >= 0 &&
+                            point.Y + control.Bounds.Height <= 212, $"Clipped {control.Name} in {culture}: {point} {control.Bounds}.");
+                    }
+                    Check(Avalonia.Automation.AutomationProperties.GetName(encoding) == model.Labels["notepad.settings.default_encoding"],
+                        "The encoding picker needs a localized accessible name.");
+                    using var frame = window.CaptureRenderedFrame() ?? throw new Exception("Missing settings preview.");
+                    frame.Save(Path.Combine(output.FullName, $"notepad-settings-{culture}-{theme}.png"));
+                    encoding.Focus();
+                    encoding.IsDropDownOpen = true;
+                    Pump();
+                    window.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+                    window.KeyRelease(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+                    Pump();
+                    Check(!encoding.IsDropDownOpen && closed == 0, "Escape in a picker must only close the list.");
+                    window.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+                    window.KeyRelease(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+                    Check(closed == 1, "Escape must finish settings exactly once.");
+                }
+                finally { window.Close(); }
+            }
+        }
+        finally { settings.Language = originalLanguage; settings.Appearance = originalAppearance; }
     }
 
     private static void CheckEncodingLayout(ShellSettings settings)

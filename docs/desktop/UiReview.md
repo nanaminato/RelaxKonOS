@@ -991,7 +991,7 @@ Windows Release 无头 `--notepad-only` 验证替换后 Ctrl+Z 清除未保存�
 
 | 编号 / 界面 | 结构证据 | 分别审查的重点 | 状态 |
 |---|---|---|---|
-| UI-069 [NotepadSettingsView](../../Applications/RelaxKonOS.App.Notepad/NotepadSettingsView.axaml) | 入口：CloseSettingsCommand | 默认编码、窄窗口及焦点返回 | 独立官方包 |
+| UI-069 [NotepadSettingsView](../../Applications/RelaxKonOS.App.Notepad/NotepadSettingsView.axaml) | 字号预览、默认打开编码、完成 | 两项即时生效，默认编码不改变当前文档。Esc 先收起选项，再关闭设置 | Windows Release 的 WindowPreviews `--notepad-only` 覆盖中英日、浅深色、420 × 260 至 320 × 212 DIP、初始焦点和键盘退出。已复核窄窗截图和模拟工作区偏好保存，未验证原生窗口焦点返回。 |
 | UI-070 [NotepadView](../../Applications/RelaxKonOS.App.Notepad/NotepadView.axaml) | TextBox；Menu；入口：NewDocumentCommand、OpenDocumentCommand、SaveCommand | 关闭、新建、打开和按编码重新打开前，未保存文档可选择保存、放弃或取消。默认聚焦取消。未命名草稿保存时选择目标，取消选取、保存未确认或确认期间内容变化都会阻止替换。保存回执丢失后只回读一次原目标，核对期间阻止关闭。另存为结果未确认时保留原路径和草稿，提示核对目标文件。 | 受控测试已验证明确拒绝不回读、内容不符、回读失败、核对成功后切换路径及不重复写入。独立 Release 包生命周期通过，真实断网待验收。 |
 
 ### PortForwarding
