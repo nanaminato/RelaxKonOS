@@ -27,11 +27,8 @@ public static class LauncherInteraction
 
         private void Populate() => ItemsSource = new[] { _action() };
 
-        public void OpenFromKeyboard(Button tile, TextBox search)
+        public void RestoreSearchOnClose(TextBox search)
         {
-            tile.BringIntoView();
-            // Open(tile) skips Opening. Resolve the current pin state for every invocation.
-            Populate();
             void RestoreFocus(object? sender, RoutedEventArgs args)
             {
                 Closed -= RestoreFocus;
@@ -44,6 +41,14 @@ public static class LauncherInteraction
                 });
             }
             Closed += RestoreFocus;
+        }
+
+        public void OpenFromKeyboard(Button tile, TextBox search)
+        {
+            tile.BringIntoView();
+            // Open(tile) skips Opening. Resolve the current pin state for every invocation.
+            Populate();
+            RestoreSearchOnClose(search);
             var previous = Placement;
             Placement = PlacementMode.Bottom;
             try { Open(tile); }
@@ -282,6 +287,12 @@ public static class LauncherInteraction
         double? preferredX = null;
         items.LostFocus += (_, _) => preferredX = null;
         items.SizeChanged += (_, _) => preferredX = null;
+        items.AddHandler(Control.ContextRequestedEvent, (_, e) =>
+        {
+            if (e.Source is Visual source && source.GetVisualAncestors().Prepend(source)
+                .OfType<Button>().FirstOrDefault()?.ContextMenu is LauncherPinMenu { IsOpen: true } menu)
+                menu.RestoreSearchOnClose(search);
+        }, RoutingStrategies.Bubble, handledEventsToo: true);
         items.AddHandler(InputElement.KeyDownEvent, NavigateTiles, RoutingStrategies.Tunnel);
         bool ResumeSearch(object? source)
         {

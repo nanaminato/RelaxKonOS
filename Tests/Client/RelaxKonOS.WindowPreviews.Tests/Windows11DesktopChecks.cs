@@ -587,11 +587,28 @@ internal static class Windows11DesktopChecks
         };
         Move(Key.F10, PhysicalKey.F10, RawInputModifiers.Shift);
         Move(Key.Enter, PhysicalKey.Enter);
-        pinActions.Handler = beforeUnpin;
         Check(unpinCalls == 1 && vm.IsStartOpen && !pinTile.ContextMenu!.IsOpen,
             "Enter unpins once and closes only the pin menu.");
         Check(search.IsFocused && !pins.IsVisible && vm.StartSectionTitle == vm.QuickActions,
             $"Removing the focused last pin restores search focus and quick actions (focus={host.FocusManager?.GetFocusedElement()}, pins={pins.IsVisible}, title={vm.StartSectionTitle}).");
+        state.PublishDesktop(state.Desktop! with { TaskbarEntries = [pin] });
+        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+        var pointerPin = pins.GetVisualDescendants().OfType<Button>().Single();
+        Move(Key.Down, PhysicalKey.ArrowDown);
+        Check(pointerPin.IsFocused, "The restored pin has focus before right-click.");
+        var pinPoint = pointerPin.TranslatePoint(new Point(24, 24), host)!.Value;
+        host.MouseDown(pinPoint, MouseButton.Right);
+        host.MouseUp(pinPoint, MouseButton.Right);
+        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+        Check(pointerPin.ContextMenu is { IsOpen: true }, "Right-click opens the Start pin menu.");
+        var pointerAction = pointerPin.ContextMenu!.Items.OfType<MenuItem>().Single();
+        Check(pointerAction.Focus(), "The pointer menu accepts keyboard input.");
+        Move(Key.Enter, PhysicalKey.Enter);
+        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+        pinActions.Handler = beforeUnpin;
+        Check(unpinCalls == 2 && !pointerPin.ContextMenu.IsOpen && !pins.IsVisible && vm.IsStartOpen,
+            "The pointer menu removes the last pin once and keeps Start open.");
+        Check(search.IsFocused, "Unpinning from the pointer menu restores search focus.");
         state.PublishDesktop(state.Desktop! with { TaskbarEntries = [] });
         var pinnedOverview = view.FindControl<Button>("StartTaskView")!;
         host.Width = 320;
