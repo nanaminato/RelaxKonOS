@@ -16,6 +16,15 @@ private val ZONES = listOf(
 private const val WINTER = 1768435200000L
 
 class HostTimeZoneChoicesTest {
+    @Test fun `city words preserve server spelling and match nested city segments`() {
+        val zones = listOf("America/New_York", "America/Argentina/Buenos_Aires", "America/X_Buenos_Aires", "New York")
+        assertEquals(listOf("New York", "America/New_York"), HostTimeZoneChoices.matches(zones, " new　 YORK "))
+        assertEquals(listOf("America/Argentina/Buenos_Aires", "America/X_Buenos_Aires"),
+            HostTimeZoneChoices.suggestions(zones, "Buenos  Aires", "", ""))
+        assertEquals(2, HostTimeZoneChoices.matchCount(zones, "Buenos  Aires"))
+        assertEquals(listOf("New York", "America/New_York"), HostTimeZoneChoices.matches(zones, "New_York"))
+    }
+
     @Test fun `an empty query offers the host zone then the phone zone then zero offset`() {
         assertEquals(
             listOf("Asia/Tokyo", "Asia/Shanghai", "Etc/UTC"),

@@ -86,30 +86,38 @@ internal object HostTimeZoneChoices {
     fun matches(zones: List<String>, query: String): List<String> {
         val needle = query.trim()
         if (needle.isEmpty()) return emptyList()
-        return zones.filter { it.contains(needle, ignoreCase = true) }
-            .sortedWith(compareBy<String> { rank(it, needle) }.then(String.CASE_INSENSITIVE_ORDER))
+        val search = ZoneSearch(needle)
+        return zones.mapNotNull { zone -> search.rank(zone)?.let { it to zone } }
+            .sortedWith(compareBy<Pair<Int, String>> { it.first }.thenBy(String.CASE_INSENSITIVE_ORDER) { it.second })
+            .map { it.second }
     }
 
-    /** The area segment of an ID, or [otherArea] when there is none this build recognises. */
     private fun areaOf(zone: String) = zone.substringBefore('/', "").takeIf { it in areas } ?: otherArea
 
-    /** Every ID the query matches, including the ones past [limit] that the list cannot show. */
     fun matchCount(zones: List<String>, query: String): Int {
-        val needle = query.trim()
-        return if (needle.isEmpty()) 0 else zones.count { it.contains(needle, ignoreCase = true) }
+        if (query.isBlank()) return 0
+        val search = ZoneSearch(query.trim())
+        return zones.count { search.rank(it) != null }
     }
 
-    /**
-     * Exact ID, then IDs that begin with the query, then IDs whose city segment does.
-     *
-     * The city rule is what makes `shanghai` reach `Asia/Shanghai`: nobody types the continent, and
-     * under a plain "contains" sort every other Asia zone would outrank it.
-     */
-    private fun rank(zone: String, needle: String): Int = when {
-        zone.equals(needle, ignoreCase = true) -> 0
-        zone.startsWith(needle, ignoreCase = true) -> 1
-        zone.substringAfter('/').startsWith(needle, ignoreCase = true) -> 2
-        else -> 3
+    private val spaces = Regex("""[\s\p{Z}]+""")
+
+    // Normalize only for matching. The selected value must be the server's original ID.
+    private class ZoneSearch(private val raw: String) {
+        private val needle = raw.replace(spaces, "_")
+
+        fun rank(zone: String): Int? {
+            if (zone.equals(raw, ignoreCase = true)) return 0
+            val id = zone.replace(spaces, "_")
+            return when {
+                id.equals(needle, ignoreCase = true) -> 1
+                id.startsWith(needle, ignoreCase = true) -> 2
+                id.substringAfter('/').startsWith(needle, ignoreCase = true) ||
+                    id.substringAfterLast('/').startsWith(needle, ignoreCase = true) -> 3
+                id.contains(needle, ignoreCase = true) -> 4
+                else -> null
+            }
+        }
     }
 
     /**

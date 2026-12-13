@@ -64,6 +64,23 @@ class SettingsGroupsTest {
             .assertHeightIsAtLeast(56.dp)
     }
 
+    @Test fun citySearchReturnsTheOriginalServerIdOnlyAfterSelection() {
+        val id = "America/New_York"
+        var selected: String? = null
+        rule.setContent {
+            MaterialTheme {
+                HostTimeZonePicker(listOf("UTC", id), "UTC", "UTC", "", 0L, true,
+                    onSelect = { selected = it }, onDismiss = {})
+            }
+        }
+        val search = rule.onNode(hasSetTextAction())
+        search.performTextInput("new　 York")
+        search.performImeAction()
+        rule.runOnIdle { assertEquals(null, selected) }
+        rule.onNodeWithText(id).assertIsDisplayed().performClick()
+        rule.runOnIdle { assertEquals(id, selected) }
+    }
+
     @Test fun zoneSearchStartsAtBestMatchAndClearingRestoresDirectory() {
         val zones = (0..79).map { "Asia/City" + it.toString().padStart(2, '0') }
         var selected: String? = null
