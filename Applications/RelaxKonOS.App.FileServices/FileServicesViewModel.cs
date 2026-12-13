@@ -30,7 +30,16 @@ public sealed partial class FileServicesViewModel(IServerFileServices client, IA
     }
 
     public void RefreshLocalization() => OnPropertyChanged(string.Empty);
-    [ObservableProperty] private FileServiceConnectionInfoDto? _connection;
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(SelectedAddress))] private FileServiceConnectionInfoDto? _connection;
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(SelectedAddress))] private int _addressFormat;
+
+    public string SelectedAddress => SelectedShare is not { } share ? string.Empty : AddressFormat switch
+    {
+        1 => Connection is null ? string.Empty : Connection.WindowsUncPrefix + share.Name,
+        2 => Connection is null ? string.Empty : Connection.SmbUriPrefix + Uri.EscapeDataString(share.Name),
+        _ => share.Path,
+    };
+
     public string NavigationText => T("navigation");
     public string RuntimeText => FactsAvailable && RuntimeState is { } state ? T("state." + state) : "—";
     private bool CanList => FactsAvailable && Capabilities?.Supported == true &&
@@ -48,7 +57,7 @@ public sealed partial class FileServicesViewModel(IServerFileServices client, IA
     // Keep commands serialized while it is open without showing the operation progress bar.
     [ObservableProperty] [NotifyCanExecuteChangedFor(nameof(NewShareCommand), nameof(RefreshCommand), nameof(StartServiceCommand), nameof(StopCommand), nameof(RestartCommand), nameof(EditShareCommand), nameof(DeleteShareCommand), nameof(ToggleUserCommand), nameof(SetSambaPasswordCommand))] private bool _isAwaitingInput;
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(SupportsSambaCredentials))] private FileServiceCapabilitiesDto? _capabilities;
-    [ObservableProperty] [NotifyPropertyChangedFor(nameof(UnmanagedSelection))] [NotifyCanExecuteChangedFor(nameof(EditShareCommand), nameof(DeleteShareCommand))] private FileShareDto? _selectedShare;
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(UnmanagedSelection), nameof(SelectedAddress))] [NotifyCanExecuteChangedFor(nameof(EditShareCommand), nameof(DeleteShareCommand))] private FileShareDto? _selectedShare;
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(UserToggleText), nameof(IneligibleSelection))] [NotifyCanExecuteChangedFor(nameof(ToggleUserCommand), nameof(SetSambaPasswordCommand))] private FileServiceUserDto? _selectedUser;
     [ObservableProperty] private string _shareName = string.Empty;
     [ObservableProperty] private string _sharePath = string.Empty;
@@ -71,7 +80,7 @@ public sealed partial class FileServicesViewModel(IServerFileServices client, IA
     public void InvalidateWindowSession()
     {
         FactsAvailable = false;
-        Capabilities = null; RuntimeState = null; VersionText = "—"; Connection = null;
+        Capabilities = null; RuntimeState = null; VersionText = "—"; Connection = null; AddressFormat = 0;
         Shares.Clear(); Users.Clear(); SelectedShare = null; SelectedUser = null;
         ShareName = SharePath = ShareDescription = string.Empty;
         ShareReadOnly = ShareGuestAllowed = false; ShareEnabled = true;

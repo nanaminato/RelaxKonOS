@@ -14,10 +14,14 @@
                    Margin="8" TextWrapping="Wrap" HorizontalAlignment="Center" VerticalAlignment="Center" />
         <StackPanel Grid.Row="2" IsVisible="{Binding !!SelectedShare}" Spacing="4">
             <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
-                <TextBlock Text="{loc:Loc file_services.column.Path}" VerticalAlignment="Center"
-                           Foreground="{DynamicResource TextSecondaryBrush}" />
-                <TextBox Grid.Column="1" x:Name="SelectedPath" Text="{Binding SelectedShare.Path, Mode=OneWay}"
-                         IsReadOnly="True" AutomationProperties.Name="{loc:Loc file_services.column.Path}" />
+                <ComboBox x:Name="AddressFormat" SelectedIndex="{Binding AddressFormat, Mode=TwoWay}"
+                          AutomationProperties.Name="{loc:Loc file_services.address_format}">
+                    <ComboBoxItem Content="{loc:Loc file_services.column.Path}" />
+                    <ComboBoxItem Content="Windows" />
+                    <ComboBoxItem Content="SMB" />
+                </ComboBox>
+                <TextBox Grid.Column="1" x:Name="SelectedPath" Text="{Binding SelectedAddress, Mode=OneWay}"
+                         IsReadOnly="True" AutomationProperties.Name="{loc:Loc file_services.share_address}" />
             </Grid>
             <TextBlock IsVisible="{Binding UnmanagedSelection}" Text="{loc:Loc file_services.status.managed_only}"
                        TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" />

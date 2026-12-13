@@ -96,8 +96,8 @@ internal static class FileShareDialogChecks
                       "Generic SMB support does not imply an unsupported platform or duplicate the runtime.");
                 Check(menu.IsEffectivelyVisible && content.Bounds.Width >= 285 && overview.FindControl<TextBlock>("Runtime")!.Text ==
                       vm.Labels("file_services.state.Running"), "Narrow overview keeps the localized runtime visible.");
-                Check(overview.FindControl<SelectableTextBlock>("WindowsAddress")!.Text == "test" &&
-                      overview.FindControl<SelectableTextBlock>("SmbAddress")!.Text == "smb://test",
+                Check(overview.FindControl<SelectableTextBlock>("WindowsAddress")!.Text == @"\\test\" &&
+                      overview.FindControl<SelectableTextBlock>("SmbAddress")!.Text == "smb://test/",
                       "Connection addresses can be selected independently.");
                 var flyout = (MenuFlyout)menu.Flyout!;
                 flyout.ShowAt(menu);
@@ -149,7 +149,7 @@ internal static class FileShareDialogChecks
                           notice.Text == vm.Labels(users ? "file_services.users_empty" : "file_services.shares_empty"),
                           "A successful empty read shows the relevant localized notice.");
                     if (users) vm.Users.Add(new("sample", false, false));
-                    else vm.Shares.Add(new("sample", "Share", "/data/" + new string('x', 180) + "/共享 folder", null, false, true, false, [], false));
+                    else vm.Shares.Add(new("sample", "共享 #1%", "/data/" + new string('x', 180) + "/共享 folder", null, false, true, false, [], false));
                     grid.SelectedIndex = 0;
                     Dispatcher.UIThread.RunJobs();
                     Check(!notice.IsVisible && grid.IsEffectivelyVisible && grid.Bounds.Height > 80 &&
@@ -179,8 +179,27 @@ internal static class FileShareDialogChecks
                         var directory = Path.Combine(System.AppContext.BaseDirectory, "preview-qa", "file-services");
                         Directory.CreateDirectory(directory);
                         frame.Save(Path.Combine(directory, $"selected-{lang}.png"), new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
+                        var format = page.FindControl<ComboBox>("AddressFormat")!;
+                        format.SelectedIndex = 1;
+                        Dispatcher.UIThread.RunJobs();
+                        Check(path.Text == @"\\test\共享 #1%", "Windows keeps the literal share name.");
+                        format.SelectedIndex = 2;
+                        Dispatcher.UIThread.RunJobs();
+                        Check(path.Text == "smb://test/%E5%85%B1%E4%BA%AB%20%231%25" && path.Bounds.Width > 90,
+                            "SMB encodes the share name as one URI segment in a narrow window.");
+                        format.Focus();
+                        host.KeyPress(Key.L, RawInputModifiers.Control, PhysicalKey.L, null);
+                        host.KeyRelease(Key.L, RawInputModifiers.Control, PhysicalKey.L, null);
+                        host.KeyPress(Key.C, RawInputModifiers.Control, PhysicalKey.C, null);
+                        host.KeyRelease(Key.C, RawInputModifiers.Control, PhysicalKey.C, null);
+                        Dispatcher.UIThread.RunJobs();
+                        Check(host.Clipboard!.TryGetTextAsync().GetAwaiter().GetResult() == path.Text,
+                            "Copy after switching formats uses the entire encoded SMB address.");
                         vm.Shares.Add(new("next", "Next", "/other/path", null, false, true, false, [], true));
                         grid.SelectedIndex = 1;
+                        Dispatcher.UIThread.RunJobs();
+                        Check(path.Text == "smb://test/Next", "Switching shares keeps the chosen address format.");
+                        format.SelectedIndex = 0;
                         Dispatcher.UIThread.RunJobs();
                         Check(path.Text == "/other/path" && path.SelectedText != vm.Shares[0].Path,
                             "Changing the selected share replaces the previous path.");
@@ -570,7 +589,7 @@ public class ShareDialogClient : DispatchProxy
         "GetStatusAsync" => Task.FromResult(new FileServiceStatusDto(FileServiceProtocol.Smb, FileServiceRuntimeState.Running, "test", true, true)),
         "ListUsersAsync" => Task.FromResult<IReadOnlyList<FileServiceUserDto>>([]),
         "ListSharesAsync" => Task.FromResult<IReadOnlyList<FileShareDto>>([]),
-        "GetConnectionAsync" => Task.FromResult(new FileServiceConnectionInfoDto("test", 445, "test", "smb://test")),
+        "GetConnectionAsync" => Task.FromResult(new FileServiceConnectionInfoDto("test", 445, @"\\test\", "smb://test/")),
         _ => throw new NotSupportedException(method.Name)
     };
 }
