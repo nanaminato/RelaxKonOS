@@ -226,38 +226,39 @@ public sealed class ExternalAppContextFactory
         var sshEditor = sshFiles is not null && appId.Value == "relaxkonos.codeeditor";
         var fileSession = _usageMemory.Capture(_session);
         var connection = new ExternalServerConnection(fileSession);
-        var docker = new ServerDockerResourcesCapability(appId, _permissions, fileSession, _docker, _dockerMirrors);
-        var tailscale = new ServerTailscaleCapability(appId, _permissions, connection, _tailscale, _tailscaleLogin, _elevationBroker, lifetime,
+        var permissions = new ContextPermissions(_permissions, lifetime);
+        var docker = new ServerDockerResourcesCapability(appId, permissions, fileSession, _docker, _dockerMirrors);
+        var tailscale = new ServerTailscaleCapability(appId, permissions, connection, _tailscale, _tailscaleLogin, _elevationBroker, lifetime,
             _tailscaleReferences, _tailscaleLoginReferences);
-        var databases = new ServerDatabaseCapability(appId, _permissions, connection, _createPostgreSqlClient, lifetime, _createMySqlClient, _createInstallationClient, _elevationBroker);
+        var databases = new ServerDatabaseCapability(appId, permissions, connection, _createPostgreSqlClient, lifetime, _createMySqlClient, _createInstallationClient, _elevationBroker);
         return new ExternalAppContext(
         appId,
-        new AppPermissionScope(appId, _permissionRequests),
-        new DesktopAppearanceCapability(appId, _permissions, _settings, _settingsClient, _session, _defaultApps),
-        new ServerMonitorCapability(appId, _permissions, connection, _systemMonitor),
-        new ServerProcessesCapability(appId, _permissions, connection, _systemMonitor, _elevationBroker),
-        new ServerRegistryCapability(appId, _permissions, connection, _registry),
-        new ServerCertificatesCapability(appId, _permissions, connection, _certificates),
-        new ServerWebServersCapability(appId, _permissions, connection, _webServers, _elevationBroker),
-        new ServerGitCapability(appId, _permissions, connection, _git, lifetime),
-        new ServerFileServicesCapability(appId, _permissions, connection, _fileServices, lifetime),
-        new ServerFirewallCapability(appId, _permissions, connection, _firewall, lifetime),
-        new ServerGuardianCapability(appId, _permissions, connection, _guardian, lifetime),
-        new ServerTunnelsCapability(appId, _permissions, connection, _tunnels, lifetime),
-        new ServerSquidCapability(appId, _permissions, connection, _createSquidClient, lifetime),
-        new ServerProxyServerCapability(appId, _permissions, connection, _createProxyServerClient, lifetime),
-        new ServerProxyCapability(appId, _permissions, connection, _createProxyClient, lifetime),
+        new AppPermissionScope(appId, _permissionRequests, lifetime),
+        new DesktopAppearanceCapability(appId, permissions, _settings, _settingsClient, _session, _defaultApps),
+        new ServerMonitorCapability(appId, permissions, connection, _systemMonitor),
+        new ServerProcessesCapability(appId, permissions, connection, _systemMonitor, _elevationBroker),
+        new ServerRegistryCapability(appId, permissions, connection, _registry),
+        new ServerCertificatesCapability(appId, permissions, connection, _certificates),
+        new ServerWebServersCapability(appId, permissions, connection, _webServers, _elevationBroker),
+        new ServerGitCapability(appId, permissions, connection, _git, lifetime),
+        new ServerFileServicesCapability(appId, permissions, connection, _fileServices, lifetime),
+        new ServerFirewallCapability(appId, permissions, connection, _firewall, lifetime),
+        new ServerGuardianCapability(appId, permissions, connection, _guardian, lifetime),
+        new ServerTunnelsCapability(appId, permissions, connection, _tunnels, lifetime),
+        new ServerSquidCapability(appId, permissions, connection, _createSquidClient, lifetime),
+        new ServerProxyServerCapability(appId, permissions, connection, _createProxyServerClient, lifetime),
+        new ServerProxyCapability(appId, permissions, connection, _createProxyClient, lifetime),
         tailscale,
         tailscale,
-        new ServerApplicationDeploymentsCapability(appId, _permissions, connection, _applicationDeployments, lifetime),
+        new ServerApplicationDeploymentsCapability(appId, permissions, connection, _applicationDeployments, lifetime),
         databases,
         databases,
         databases,
-        appId.Value == "relaxkonos.processguardian" ? new GuardianHostInteraction(appId, _permissions, connection, fileSession, _windowManager, lifetime, _guardian as ProcessGuardianClient) : null,
+        appId.Value == "relaxkonos.processguardian" ? new GuardianHostInteraction(appId, permissions, connection, fileSession, _windowManager, lifetime, _guardian as ProcessGuardianClient) : null,
         appId.Value == "relaxkonos.port-forwarding" && _portForwarding is { } forwarding
             && manifest.Permissions.Contains(CoreAppPermissions.DesktopPortForwardingManage)
-            ? new PortForwardingCapability(appId, _permissions, forwarding(), lifetime) : null,
-        appId.Value == "relaxkonos.file-services" ? new FileServicesAdministratorPrompt(appId, _permissions, connection, fileSession, _windowManager) : null,
+            ? new PortForwardingCapability(appId, permissions, forwarding(), lifetime) : null,
+        appId.Value == "relaxkonos.file-services" ? new FileServicesAdministratorPrompt(appId, permissions, connection, fileSession, _windowManager) : null,
         appId.Value == "relaxkonos.registry" && _presentationPreferences is not null
             ? new ExternalRegistryAppearance(_presentationPreferences, connection) : null,
         appId.Value == "relaxkonos.browser" && _browserData is not null ? new ExternalBrowserData(_browserData, connection) : null,
@@ -280,22 +281,22 @@ public sealed class ExternalAppContextFactory
         appId.Value == "relaxkonos.ssh-files" && sshEndpoint is not null && _activations is ApplicationManager applications
             ? new SshFileOpener(applications,
                 () => !lifetime.IsCancellationRequested && _sshSession.IsFileSourceCurrent(sshEndpoint, fileSourceGeneration)) : null,
-        new ServerAlertsCapability(appId, _permissions, _session, fileSession, _alerts),
+        new ServerAlertsCapability(appId, permissions, _session, fileSession, _alerts),
         docker,
         docker,
         _session.State == AuthSessionState.Authenticated,
         connection,
         ComponentCatalog.LaunchGate(appId.Value) is null ? null
-            : new ExternalComponentDependencies(appId, fileSession, _componentLifecycle, _permissionRequests, _activations, _windowManager),
-        new ServerFilesCapability(appId, _permissions,
+            : new ExternalComponentDependencies(appId, fileSession, _componentLifecycle, _permissionRequests, _activations, _windowManager, lifetime),
+        new ServerFilesCapability(appId, permissions,
             (path, ct) => (sshFiles as IExplorerClient ?? _files).DownloadAsync(path, ct),
             sshEndpoint is not null, sshEndpoint is not null || _session.CurrentServer?.Platform != RelaxKonOS.Protocol.Common.HostPlatformKind.Windows,
             openedFile, sshEditor ? sshFiles! : _files, fileSession, _windowManager,
             sshEditor, () => !lifetime.IsCancellationRequested && _sshSession.IsFileSourceCurrent(sshEndpoint, fileSourceGeneration)),
         appId.Value is "relaxkonos.notepad" or "relaxkonos.codeeditor"
             ? new EditorEncodingPreferences(_textEncoding, fileSession, appId.Value == "relaxkonos.codeeditor") : null,
-        new ExternalFileApiAccess(appId, _permissions, _session, _capabilities),
-        new ExternalMediaService(appId, _permissions, connection, _capabilities),
+        new ExternalFileApiAccess(appId, permissions, _session, _capabilities),
+        new ExternalMediaService(appId, permissions, connection, _capabilities),
         new ExternalAppSettings(appId, _appSettings),
         _systemLanguage,
         new ExternalAppActivation(appId, _activations),
@@ -455,7 +456,7 @@ public sealed class ExternalAppContextFactory
 
     private sealed class ExternalComponentDependencies(AppId appId, UsageMemoryScope connection,
         IComponentLifecycleClient? lifecycle, IAppPermissionRequestService permissions,
-        IAppActivationService activations, IWindowManager windows) : IExternalAppComponentDependencies
+        IAppActivationService activations, IWindowManager windows, CancellationToken lifetime) : IExternalAppComponentDependencies
     {
         public bool OpenManagement(string componentId)
         {
@@ -472,7 +473,7 @@ public sealed class ExternalAppContextFactory
                 return null;
 
             var model = new ComponentDependencySettingsViewModel(appId.Value, connection.Session, lifecycle,
-                new AppPermissionScope(appId, permissions), componentId => OpenManagement(componentId));
+                new AppPermissionScope(appId, permissions, lifetime), componentId => OpenManagement(componentId));
             var view = new ComponentDependencySettingsView { DataContext = model };
             view.AttachedToVisualTree += (_, _) => _ = model.RefreshAsync();
             owner.Closed.Register(model.Dispose);
@@ -926,15 +927,33 @@ public sealed class ExternalAppContextFactory
         }
     }
 
+    internal sealed class ContextPermissions(IAppPermissionManager store, CancellationToken lifetime) : IAppPermissionManager
+    {
+        public AppPermissionStatus GetUserDecision(AppId id, string permission) =>
+            lifetime.IsCancellationRequested ? AppPermissionStatus.Denied : store.GetUserDecision(id, permission);
+        public AppPermissionStatus GetStatus(AppId id, string permission) =>
+            lifetime.IsCancellationRequested ? AppPermissionStatus.Denied : store.GetStatus(id, permission);
+        public bool IsGranted(AppId id, string permission) => !lifetime.IsCancellationRequested && store.IsGranted(id, permission);
+        public void SetStatus(AppId id, string permission, AppPermissionStatus status) => throw new NotSupportedException();
+        public void SetGranted(AppId id, string permission, bool granted) => throw new NotSupportedException();
+        public void Clear(AppId id) => throw new NotSupportedException();
+    }
+
     private sealed class AppPermissionScope(
         AppId appId,
-        IAppPermissionRequestService requests) : IAppPermissionScope
+        IAppPermissionRequestService requests, CancellationToken lifetime) : IAppPermissionScope
     {
-        public AppPermissionStatus GetStatus(string permissionId) => requests.GetStatus(appId, permissionId);
+        public AppPermissionStatus GetStatus(string permissionId) =>
+            lifetime.IsCancellationRequested ? AppPermissionStatus.Denied : requests.GetStatus(appId, permissionId);
         public bool IsGranted(string permissionId) => GetStatus(permissionId) == AppPermissionStatus.Granted;
 
-        public Task<AppPermissionStatus> RequestAsync(string permissionId, CancellationToken cancellationToken = default) =>
-            requests.RequestAsync(appId, permissionId, cancellationToken);
+        public async Task<AppPermissionStatus> RequestAsync(string permissionId, CancellationToken cancellationToken = default)
+        {
+            if (lifetime.IsCancellationRequested) return AppPermissionStatus.Denied;
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(lifetime, cancellationToken);
+            var result = await requests.RequestAsync(appId, permissionId, linked.Token);
+            return lifetime.IsCancellationRequested ? AppPermissionStatus.Denied : result;
+        }
 
         public Task OpenSettingsAsync() => requests.OpenSettingsAsync(appId);
     }

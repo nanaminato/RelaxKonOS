@@ -840,7 +840,7 @@ public sealed partial class DeveloperPackageManager
         DeveloperAssemblyLoadContext LoadContext,
         IExternalRemoteApplication Application);
 
-    private class ExternalApplicationAdapter : RemoteApplicationBase, IAppActivationHandler
+    private class ExternalApplicationAdapter : RemoteApplicationBase, IAppActivationHandler, IPackageCapabilityLifetime
     {
         protected readonly DeveloperAppRecord Record;
         protected readonly DeveloperPackageManager Owner;
@@ -860,7 +860,28 @@ public sealed partial class DeveloperPackageManager
         internal IReadOnlyList<DeploymentRequirement>? RequiredDependencies => Record.Dependencies?.Required;
         internal bool IsLoaded => _loaded is not null;
         internal DeveloperAppRecord InstalledRecord => Record;
-        internal bool DiscoveryBlocked { get; set; }
+        private CancellationTokenSource _capabilities = new();
+        public CancellationToken Capabilities => _capabilities.Token;
+        internal bool DiscoveryBlocked
+        {
+            get => Capabilities.IsCancellationRequested;
+            set
+            {
+                if (value)
+                {
+                    try { _capabilities.Cancel(); }
+                    catch (AggregateException error)
+                    {
+                        Owner.RecordActivationDiagnostic($"Capability cancellation failed: app={Record.Id}, error={error.GetType().Name}.");
+                    }
+                }
+                else if (DiscoveryBlocked && !_lifetime.IsCancellationRequested)
+                {
+                    // Never reactivate contexts held by pre-refresh windows.
+                    _capabilities = new();
+                }
+            }
+        }
         protected CancellationToken Lifetime => _lifetime.Token;
 
         internal void ValidateLoad()
@@ -871,6 +892,7 @@ public sealed partial class DeveloperPackageManager
 
         internal void Retire()
         {
+            DiscoveryBlocked = true;
             try { _lifetime.Cancel(); }
             catch (AggregateException exception)
             {
@@ -880,7 +902,7 @@ public sealed partial class DeveloperPackageManager
             _loaded = null;
         }
 
-        protected IExternalAppContext CreateContext(string? openedFile = null) => ContextFactory.CreateForInstalledPackage(Manifest, Record.Origin, _lifetime.Token,
+        protected IExternalAppContext CreateContext(string? openedFile = null) => ContextFactory.CreateForInstalledPackage(Manifest, Record.Origin, Capabilities,
             _observedWindows is { } windows ? window => windows.Add(window) : null, openedFile);
 
         protected IExternalRemoteApplication GetOrLoad(bool committed = true)

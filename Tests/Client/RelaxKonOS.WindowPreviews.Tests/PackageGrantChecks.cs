@@ -21,6 +21,11 @@ internal static class PackageGrantChecks
         var path = Path.Combine(root, OperatingSystem.IsWindows() ? "app-permissions-v2.dat" : "app-permissions-v2.json");
         var store = new JsonAppPermissionManager(apps, root);
         Check(store.IsGranted(id, Capability) && !File.Exists(path), "Clean startup should use host policy without writing.");
+        using var lifetime = new CancellationTokenSource();
+        var context = new ExternalAppContextFactory.ContextPermissions(store, lifetime.Token);
+        Check(context.IsGranted(id, Capability), "Live capability should use the host policy.");
+        lifetime.Cancel();
+        Check(!context.IsGranted(id, Capability) && store.IsGranted(id, Capability), "Revocation must be context-local.");
         store.SetGranted(id, Capability, false);
         store = new JsonAppPermissionManager(apps, root);
         store.AllowSession(id, Capability, TimeSpan.FromMinutes(1));

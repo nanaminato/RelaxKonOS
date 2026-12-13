@@ -15,6 +15,11 @@ internal sealed record PackageScanIssue(string? AppId, string Code, bool Retryab
 internal sealed record PackageScanResult(long Generation, ObservationSummary Summary,
     IReadOnlyList<PackageCandidate> Candidates, IReadOnlyList<PackageScanIssue> Issues);
 
+internal interface IPackageCapabilityLifetime
+{
+    CancellationToken Capabilities { get; }
+}
+
 internal interface IInstalledPackageScanner
 {
     Task<PackageScanResult> ScanAsync(CancellationToken cancellationToken);

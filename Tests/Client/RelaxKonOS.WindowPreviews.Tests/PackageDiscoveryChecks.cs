@@ -76,6 +76,9 @@ internal static class PackageDiscoveryChecks
         var registration = apps.Get(new AppId(id));
         Check(complete.Complete && complete.CacheSaved && registration is not null && manager.InstalledRecords.Count == 1,
             "Complete observation did not rebuild a damaged index.");
+        var owner = (IPackageCapabilityLifetime)registration!;
+        var previous = owner.Capabilities;
+        Check(!previous.IsCancellationRequested, "New registration blocked.");
         var rebuilt = File.ReadAllBytes(cache);
         File.Delete(cache);
         Check((await manager.RefreshInstalledAsync()).CacheSaved && ReferenceEquals(registration, apps.Get(new AppId(id)))
@@ -86,8 +89,11 @@ internal static class PackageDiscoveryChecks
         var drift = await manager.RefreshInstalledAsync();
         Check(!drift.Complete && !drift.CacheSaved && manager.FindInstalled(id) is null &&
             File.ReadAllBytes(cache).SequenceEqual(rebuilt), "Changed entry replayed an existing registration.");
+        Check(previous.IsCancellationRequested, "Unverified identity retained its capability lifetime.");
         await File.WriteAllBytesAsync(assemblyPath, originalEntry);
         Check((await manager.RefreshInstalledAsync()).Complete, "Unchanged package identity could not be observed again.");
+        Check(previous.IsCancellationRequested && !owner.Capabilities.IsCancellationRequested,
+            "A recovered registration must not revive an old context.");
         File.Move(pointer, pointer + ".held");
         await manager.LoadInstalledAsync();
         Check(File.Exists(pointer + ".held") && File.ReadAllBytes(cache).SequenceEqual(rebuilt) &&
