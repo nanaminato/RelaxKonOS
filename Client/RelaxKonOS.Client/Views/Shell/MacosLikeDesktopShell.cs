@@ -7,7 +7,6 @@ using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
 using Avalonia.Data;
-using Avalonia.Data.Converters;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
@@ -276,51 +275,7 @@ public sealed class MacosLikeDesktopShell() : LauncherDesktopShellBase(BuiltInSh
 
     private static Button MacosAppTile(DesktopShellViewModel vm, AppEntryViewModel app, Grid results)
     {
-        // Reserve two lines for the name or component status even when the artwork shrinks.
-        var content = new Grid { RowDefinitions = new RowDefinitions("*,36"), MaxWidth = 106 };
-        content.Children.Add(new Viewbox
-        {
-            Child = MacosIcon(app, 58),
-            StretchDirection = StretchDirection.DownOnly,
-            HorizontalAlignment = HorizontalAlignment.Center,
-            VerticalAlignment = VerticalAlignment.Center,
-        });
-        var name = new TextBlock
-        {
-            Text = app.DisplayName,
-            FontSize = 12,
-            MaxLines = 2,
-            MaxWidth = 100,
-            TextAlignment = TextAlignment.Center,
-            TextTrimming = TextTrimming.CharacterEllipsis,
-            TextWrapping = TextWrapping.Wrap,
-            HorizontalAlignment = HorizontalAlignment.Center,
-        };
-        name.Classes.Add("desktop-label");
-        var caption = AppLabelWithAvailability(name, app, 100);
-        caption.VerticalAlignment = VerticalAlignment.Top;
-        Grid.SetRow(caption, 1);
-        content.Children.Add(caption);
-        var button = new Button
-        {
-            Content = content,
-            MaxWidth = 116,
-            HorizontalAlignment = HorizontalAlignment.Stretch,
-            HorizontalContentAlignment = HorizontalAlignment.Stretch,
-            VerticalContentAlignment = VerticalAlignment.Stretch,
-            Padding = new Thickness(4, 1),
-            Margin = new Thickness(4, 2),
-            Command = vm.LaunchCommand,
-            CommandParameter = app.Id,
-            ContextMenu = ApplicationPinMenu(vm, app.Id),
-        };
-        button.Bind(Button.HeightProperty, new Binding(nameof(Visual.Bounds))
-        {
-            Source = results,
-            Converter = new FuncValueConverter<Rect, double>(bounds =>
-                Math.Clamp(Math.Floor(bounds.Height / 2), 76, 126) - 4),
-        });
-        ConfigureLauncherApp(button, app);
+        var button = LauncherGridTile(vm, app, results, MacosIcon(app, 58), tileWidth: 124, overWallpaper: true);
         button.Classes.Add("wallpaper-app");
         // Let selecting an app run its existing launch command, rather than treating the app
         // tile itself as a blank Launchpad click.

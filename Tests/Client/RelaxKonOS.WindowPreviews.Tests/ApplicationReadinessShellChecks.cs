@@ -650,12 +650,12 @@ internal static class ApplicationReadinessShellChecks
                         Check(left.Y == right.Y && left.X >= 0 && right.X >= left.X + gridTiles[0].Bounds.Width &&
                             right.X + gridTiles[1].Bounds.Width <= viewport.Viewport.Width + 1 && search.Bounds.Width > 60,
                             $"{kind} fits two columns and search at 320 × {height}, viewport {viewport.Viewport}, positions {left}, {right}.");
-                    if (kind == "macos")
+                    if (kind is "macos" or "ubuntu")
                     {
                         var secondRow = gridTiles[3].TranslatePoint(default, viewport)!.Value;
                         Check(secondRow.Y > left.Y && secondRow.Y + gridTiles[3].Bounds.Height <= viewport.Viewport.Height + 1
                             && (height == 320 || gridTiles[0].Bounds.Height >= 118),
-                            $"Launchpad fits two full rows at 320 × {height}, viewport {viewport.Viewport}, second row {secondRow}.");
+                            $"{kind} fits two full rows at 320 × {height}, viewport {viewport.Viewport}, second row {secondRow}.");
                     }
                     using var capture = new Avalonia.Media.Imaging.RenderTargetBitmap(new PixelSize(320, height));
                     capture.Render(host);

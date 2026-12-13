@@ -96,11 +96,13 @@ public sealed class UbuntuLikeDesktopShell() : LauncherDesktopShellBase(BuiltInS
         layout.Children.Add(searchRow);
         var apps = new ItemsControl
         {
-            ItemTemplate = new FuncDataTemplate<AppEntryViewModel>((app, _) => UbuntuAppTile(vm, app)),
             HorizontalAlignment = HorizontalAlignment.Center,
         };
         apps.Bind(ItemsControl.ItemsSourceProperty, new Binding(nameof(vm.StartSearchResults)));
-        var scroller = LauncherResults(apps, search, panel, tileWidth: 136);
+        const double tileWidth = 136;
+        var scroller = LauncherResults(apps, search, panel, tileWidth: tileWidth);
+        apps.ItemTemplate = new FuncDataTemplate<AppEntryViewModel>((app, _) =>
+            LauncherGridTile(vm, app, scroller, UbuntuAppIcon(app, 56), tileWidth));
         Grid.SetRow(scroller, 1);
         layout.Children.Add(scroller);
         panel.Child = layout;
@@ -207,46 +209,6 @@ public sealed class UbuntuLikeDesktopShell() : LauncherDesktopShellBase(BuiltInS
         LauncherInteraction.AttachButtonNavigation(actions, vertical: true, arrowsOnly: true);
         dock.Child = actions;
         return dock;
-    }
-
-    private static Button UbuntuAppTile(DesktopShellViewModel vm, AppEntryViewModel app)
-    {
-        var content = new Grid { RowDefinitions = new RowDefinitions("72,*"), MaxWidth = 118, Height = 108 };
-        var icon = UbuntuAppIcon(app, 56);
-        icon.HorizontalAlignment = HorizontalAlignment.Center;
-        icon.VerticalAlignment = VerticalAlignment.Center;
-        content.Children.Add(icon);
-        var name = new TextBlock
-        {
-            Text = app.DisplayName,
-            FontSize = 12,
-            MaxLines = 2,
-            MaxWidth = 110,
-            TextAlignment = TextAlignment.Center,
-            TextTrimming = TextTrimming.CharacterEllipsis,
-            TextWrapping = TextWrapping.Wrap,
-            HorizontalAlignment = HorizontalAlignment.Center,
-        };
-        ThemeResources.Bind(name, TextBlock.ForegroundProperty, "TextPrimaryBrush");
-        var caption = AppLabelWithAvailability(name, app, 110);
-        caption.VerticalAlignment = VerticalAlignment.Top;
-        Grid.SetRow(caption, 1);
-        content.Children.Add(caption);
-        var button = new Button
-        {
-            Content = content,
-            MaxWidth = 128,
-            HorizontalAlignment = HorizontalAlignment.Stretch,
-            HorizontalContentAlignment = HorizontalAlignment.Stretch,
-            Height = 120,
-            Padding = new Thickness(4),
-            Margin = new Thickness(4),
-            Command = vm.LaunchCommand,
-            CommandParameter = app.Id,
-            ContextMenu = ApplicationPinMenu(vm, app.Id),
-        };
-        ConfigureLauncherApp(button, app);
-        return button;
     }
 
     private static Button UbuntuRunningApp(DesktopShellViewModel vm, TaskbarGroupViewModel group)
