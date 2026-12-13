@@ -676,6 +676,17 @@ internal static class ApplicationReadinessShellChecks
                         Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
                         Check(ToolTip.GetIsOpen(clipped) && ToolTip.GetPlacement(clipped) == PlacementMode.Bottom,
                             $"{kind} keyboard focus reveals a clipped name at its tile.");
+                        if (kind == "windows")
+                        {
+                            host.Width = 640;
+                            Dispatcher.UIThread.RunJobs(); host.UpdateLayout(); Dispatcher.UIThread.RunJobs();
+                            Check(clipped.IsFocused && !ToolTip.GetIsOpen(clipped),
+                                "Widening the Start list removes a redundant tip without losing focus.");
+                            host.Width = 320;
+                            Dispatcher.UIThread.RunJobs(); host.UpdateLayout(); Dispatcher.UIThread.RunJobs();
+                            Check(clipped.IsFocused && ToolTip.GetIsOpen(clipped),
+                                "Narrowing the Start list restores the clipped title tip.");
+                        }
                         if (height == 320)
                         {
                             var center = clipped.TranslatePoint(new Point(clipped.Bounds.Width / 2, clipped.Bounds.Height / 2), host)!.Value;

@@ -262,38 +262,46 @@ public static class LauncherInteraction
         KeepFocusVisible(items, scroller);
         // Pointer users already have hover tips. Anchor keyboard tips to the focused
         // tile, even when the pointer is parked on another monitor.
-        Button? keyboardTip = null;
+        Button? keyboardTarget = null;
+        bool tipOpen = false;
+        void ShowKeyboardTip(Button tile, bool show)
+        {
+            if (tipOpen == show) return;
+            tipOpen = show;
+            if (show) ToolTip.SetPlacement(tile, PlacementMode.Bottom);
+            ToolTip.SetIsOpen(tile, show);
+            if (!show) tile.ClearValue(ToolTip.PlacementProperty);
+        }
         void CloseKeyboardTip()
         {
-            if (keyboardTip is not { } tile) return;
-            keyboardTip = null;
-            ToolTip.SetIsOpen(tile, false);
-            tile.ClearValue(ToolTip.PlacementProperty);
+            if (keyboardTarget is { } tile) ShowKeyboardTip(tile, false);
+            keyboardTarget = null;
+        }
+        void UpdateKeyboardTip()
+        {
+            if (keyboardTarget is not { } tile) return;
+            if (!tile.IsFocused || !tile.IsEffectivelyVisible || tile.ContextMenu?.IsOpen == true ||
+                tile.TranslatePoint(default, scroller) is not { } p ||
+                p.Y + tile.Bounds.Height <= 0 || p.Y >= scroller.Viewport.Height)
+            {
+                CloseKeyboardTip();
+                return;
+            }
+            ShowKeyboardTip(tile, tile.GetVisualDescendants().OfType<TextBlock>().Any(label =>
+                label.IsEffectivelyVisible && label.TextLayout.TextLines.Any(line => line.HasCollapsed)));
         }
         items.AddHandler(InputElement.GotFocusEvent, (_, e) =>
         {
             if (e.NavigationMethod is not (NavigationMethod.Tab or NavigationMethod.Directional) ||
                 e.Source is not Button tile || !tile.Classes.Contains(tileClass) || ToolTip.GetTip(tile) == null) return;
-            Avalonia.Threading.Dispatcher.UIThread.Post(() =>
-            {
-                if (!tile.IsFocused || !tile.IsEffectivelyVisible || tile.ContextMenu?.IsOpen == true ||
-                    !tile.GetVisualDescendants().OfType<TextBlock>().Any(label => label.IsEffectivelyVisible &&
-                        label.TextLayout.TextLines.Any(line => line.HasCollapsed))) return;
-                keyboardTip = tile;
-                ToolTip.SetPlacement(tile, PlacementMode.Bottom);
-                ToolTip.SetIsOpen(tile, true);
-            }, Avalonia.Threading.DispatcherPriority.Loaded);
+            CloseKeyboardTip();
+            keyboardTarget = tile;
+            Avalonia.Threading.Dispatcher.UIThread.Post(UpdateKeyboardTip, Avalonia.Threading.DispatcherPriority.Loaded);
         }, RoutingStrategies.Bubble, handledEventsToo: true);
         items.AddHandler(InputElement.LostFocusEvent, (_, _) => CloseKeyboardTip(),
             RoutingStrategies.Bubble, handledEventsToo: true);
         scroller.AddHandler(InputElement.PointerWheelChangedEvent, (_, _) => CloseKeyboardTip(), RoutingStrategies.Tunnel);
-        scroller.ScrollChanged += (_, _) =>
-        {
-            if (keyboardTip is not { } tile) return;
-            var point = tile.TranslatePoint(default, scroller);
-            if (point is not { } p || p.Y + tile.Bounds.Height <= 0 || p.Y >= scroller.Viewport.Height)
-                CloseKeyboardTip();
-        };
+        scroller.ScrollChanged += (_, _) => UpdateKeyboardTip();
         items.DetachedFromVisualTree += (_, _) => CloseKeyboardTip();
         items.AddHandler(InputElement.PointerPressedEvent, (_, _) => CloseKeyboardTip(), RoutingStrategies.Tunnel);
         // A short final row can force focus sideways. Keep the requested column

@@ -6,6 +6,7 @@ using Rect = RelaxKonOS.Core.Primitives.Rect;
 using RelaxKonOS.Client.Apps.Explorer.Dialogs;
 using Avalonia;
 using Avalonia.Controls;
+using NavigationMethod = Avalonia.Input.NavigationMethod;
 using Avalonia.Threading;
 using RelaxKonOS.Protocol.Desktop;
 using RelaxKonOS.Protocol.Workspace;
@@ -409,7 +410,8 @@ internal static class NativeShellScaleChecks
         var vm = new DesktopShellViewModel(windows, apps, settings,
             language, DispatchProxy.Create<IAuthSession, UnusedPreviewServices>(), ssh, () => { },
             null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null);
-        vm.StartSearchResults.Add(new AppEntryViewModel(new(new("test.native"), "Native", "N"), apps));
+        var launcherName = closeChecks || exercise != null ? "Native" : "Native application with a very long installation and component management title for the international desktop deployment verification workspace";
+        vm.StartSearchResults.Add(new AppEntryViewModel(new(new("test.native"), launcherName, "N"), apps));
         var groups = Enumerable.Range(0, closeChecks ? 1 : 18).Select(index => new ShellTaskbarEntry(
             new($"test.app{index}"), $"Application {index}", "A", null, true, 0, false, false)).ToArray();
         foreach (var group in groups)
@@ -434,7 +436,7 @@ internal static class NativeShellScaleChecks
         state.Publish(vm);
         vm.Clock = "23:59";
         vm.DateText = "2026-12-12";
-        state.PublishDesktop(new ShellDesktopState([new(new("test.native"), "Native", "N", null)], [], true,
+        state.PublishDesktop(new ShellDesktopState([new(new("test.native"), launcherName, "N", null)], [], true,
             IsWorkspaceDesktop: true, Wallpaper: settings.CurrentWallpaper, TaskbarEntries: groups,
             Clock: vm.Clock, DateText: vm.DateText));
         var snapshot = DispatchProxy.Create<ILocalizationSnapshot, DesktopClipboardProxy>();
@@ -525,6 +527,18 @@ internal static class NativeShellScaleChecks
                     var tile = scroller.GetVisualDescendants().OfType<Button>().First(b =>
                         b.Classes.Contains("launcher-app") || b.Classes.Contains("start-tile"));
                     CheckVisible(tile, scroller);
+                    if (!tile.Focus(NavigationMethod.Directional))
+                        throw new InvalidOperationException("Cannot focus native launcher result.");
+                    await Task.Delay(75);
+                    if (!ToolTip.GetIsOpen(tile) || !tile.IsFocused ||
+                        ToolTip.GetTip(tile)?.ToString()?.Contains(launcherName) != true)
+                        throw new InvalidOperationException($"Missing keyboard title tip in {shell.Descriptor.Id} at {scale}%. " +
+                            $"Focused={tile.IsFocused}, open={ToolTip.GetIsOpen(tile)}, text={ToolTip.GetTip(tile)}, " +
+                            $"clipped={tile.GetVisualDescendants().OfType<TextBlock>().Any(b => b.TextLayout.TextLines.Any(line => line.HasCollapsed))}");
+                    search.Focus(NavigationMethod.Directional);
+                    await Task.Delay(50);
+                    if (ToolTip.GetIsOpen(tile)) throw new InvalidOperationException("Launcher tip remained after focus moved.");
+                    Console.WriteLine($"PASS: {shell.Descriptor.Id} native launcher tip at {scale}%.");
                     Console.WriteLine($"Result area {scroller.Bounds}");
                     var expected = host.ClientSize.Width * 100 / scale;
                     Console.WriteLine($"{shell.Descriptor.Id} {scale}% width={shell.View.Bounds.Width}, search={start}..{end}");
