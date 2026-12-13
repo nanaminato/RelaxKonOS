@@ -22,7 +22,7 @@
                         <MenuItem Header="{ReflectionBinding Labels[notepad.replace]}" Click="OpenReplace" InputGesture="Ctrl+H" />
                     </MenuItem>
                     <MenuItem Header="{ReflectionBinding Labels[common.settings]}">
-                        <MenuItem Header="{ReflectionBinding Labels[common.preferences_ellipsis]}" Command="{Binding OpenSettingsCommand}" />
+                        <MenuItem Header="{ReflectionBinding Labels[common.preferences_ellipsis]}" Command="{Binding OpenSettingsCommand}" InputGesture="Ctrl+OemComma" />
                     </MenuItem>
                 </Menu>
                 <Button x:Name="CompactMenu" Classes="header-action" Content="☰" IsVisible="False" IsEnabled="{Binding CanEditDocument}" ToolTip.Tip="{ReflectionBinding Labels[common.file]}" AutomationProperties.Name="{ReflectionBinding Labels[common.file]}">
@@ -36,7 +36,7 @@
                         <MenuItem Header="{ReflectionBinding Labels[notepad.find]}" Click="OpenFind" InputGesture="Ctrl+F" />
                         <MenuItem Header="{ReflectionBinding Labels[notepad.replace]}" Click="OpenReplace" InputGesture="Ctrl+H" />
                         <Separator />
-                        <MenuItem Header="{ReflectionBinding Labels[common.preferences_ellipsis]}" Command="{Binding OpenSettingsCommand}" />
+                        <MenuItem Header="{ReflectionBinding Labels[common.preferences_ellipsis]}" Command="{Binding OpenSettingsCommand}" InputGesture="Ctrl+OemComma" />
                     </MenuFlyout></Button.Flyout>
                 </Button>
             </StackPanel>

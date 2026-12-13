@@ -38,14 +38,18 @@ using WindowManager = RelaxKonOS.WindowManager.WindowManager;
 
 internal static class NotepadWorkspaceChecks
 {
-    public static void Run(ShellSettings settings, ISystemLanguage language)
+    public static void Run(ShellSettings settings, ISystemLanguage language, bool nativeFocusOnly = false)
     {
-        CheckEncodingLayout(settings);
-        CheckSettingsLayout(settings, language);
+        if (!nativeFocusOnly)
+        {
+            CheckEncodingLayout(settings);
+            CheckSettingsLayout(settings, language);
+        }
         var savedEncoding = settings.NotepadDefaultEncoding;
         var savedLanguage = settings.Language;
         var manager = new WindowManager();
-        manager.Attach(new Canvas { Width = 1100, Height = 800 });
+        var desktop = new Canvas { Width = 1100, Height = 800 };
+        manager.Attach(desktop);
         manager.SetHostBounds(new Rect(0, 0, 1100, 800));
         var auth = DispatchProxy.Create<IAuthSession, NotepadAuthFixture>();
         var permission = new PermissionFixture();
@@ -71,6 +75,8 @@ internal static class NotepadWorkspaceChecks
             var window = manager.Windows.Single();
             var view = (NotepadView)window.View.Content!;
             var model = (NotepadViewModel)view.DataContext!;
+            CheckPreferenceFocus(desktop, manager, view, model);
+            if (nativeFocusOnly) return;
             Check(model.Text == FileTransport.Original && model.EncodingName == "UTF-16 LE" && !model.IsDirty
                 && permission.Requested.SequenceEqual([AppPermissions.ServerFilesRead]), "Open with uses the workspace encoding and requests the read grant.");
             var listing = context.ServerFiles.ListDirectoryAsync("/remote");
@@ -329,6 +335,59 @@ internal static class NotepadWorkspaceChecks
                 (window.View.Content as Control)?.DataContext).OfType<T>().FirstOrDefault()) is not null);
             return result!;
         }
+    }
+
+    private static void CheckPreferenceFocus(Canvas desktop, WindowManager manager, NotepadView view, NotepadViewModel model)
+    {
+        var host = new Window { Width = 1100, Height = 800, Content = desktop, Title = "Notepad focus review" };
+        host.Show();
+        try
+        {
+            Dispatcher.UIThread.RunJobs();
+            host.UpdateLayout();
+            foreach (var name in new[] { "Document", "Query", "Replacement" })
+            {
+                var field = view.FindControl<TextBox>(name)!;
+                if (name != "Document")
+                {
+                    view.FindControl<StackPanel>("FindBar")!.IsVisible = true;
+                    view.FindControl<Grid>("ReplaceRow")!.IsVisible = true;
+                    field.Text = "focus check";
+                }
+                host.UpdateLayout();
+                Check(field.Focus(), "Cannot focus " + name);
+                field.SelectionStart = 1;
+                field.SelectionEnd = 3;
+                var selected = field.SelectedText;
+                var shortcut = new KeyEventArgs
+                {
+                    RoutedEvent = InputElement.KeyDownEvent,
+                    Key = Key.OemComma,
+                    KeyModifiers = name == "Replacement" ? KeyModifiers.Meta : KeyModifiers.Control
+                };
+                field.RaiseEvent(shortcut);
+                Check(shortcut.Handled, "The preference shortcut must work in " + name);
+                var task = model.OpenSettingsCommand.ExecutionTask ?? throw new Exception("Settings did not open.");
+                Pump(() => manager.Windows.Any(item => item.View.Content is NotepadSettingsView));
+                host.UpdateLayout();
+                Dispatcher.UIThread.RunJobs();
+                var dialog = manager.Windows.Single(item => item.View.Content is NotepadSettingsView);
+                Check(dialog.View.IsKeyboardFocusWithin, "Preferences must take keyboard focus.");
+                var preferences = (NotepadSettingsView)dialog.View.Content!;
+                if (name == "Query")
+                    preferences.FindControl<Button>("DoneButton")!.Command!.Execute(null);
+                else
+                    preferences.FindControl<ComboBox>("FontSizePicker")!.RaiseEvent(
+                        new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
+                Wait(task);
+                Pump(() => !manager.Windows.Contains(dialog));
+                Check(field.IsFocused, "Preferences lost keyboard focus in " + name);
+                Check(field.SelectedText == selected, "Preferences lost selection in " + name);
+                Console.WriteLine($"PASS: preferences return to {name} with selection.");
+            }
+            view.FindControl<StackPanel>("FindBar")!.IsVisible = false;
+        }
+        finally { host.Content = null; host.Close(); }
     }
 
     private static void CheckSettingsLayout(ShellSettings settings, ISystemLanguage language)

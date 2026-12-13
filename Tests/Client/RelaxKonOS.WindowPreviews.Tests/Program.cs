@@ -72,14 +72,14 @@ if (args is ["--native-shell-scale" or "--native-shell-close"] or ["--native-she
     NativeShellScaleChecks.Run(args[0] == "--native-shell-close", args.Length == 2);
     return;
 }
-if (args is ["--official-browser-native", var nativeArtifact, var nativeAddress])
+if (args is ["--official-browser-native", _, _] or ["--notepad-focus-native"])
 {
-    if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("Native Browser acceptance requires Windows.");
+    if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("Native window acceptance requires Windows.");
     var osArchitecture = RuntimeInformation.OSArchitecture;
     var processArchitecture = RuntimeInformation.ProcessArchitecture;
     if (osArchitecture != processArchitecture)
-        throw new PlatformNotSupportedException($"Native Browser acceptance requires a {osArchitecture} test runner. This process is {processArchitecture}.");
-    Console.WriteLine($"Native Browser acceptance on Windows {osArchitecture}, process {processArchitecture}.");
+        throw new PlatformNotSupportedException($"Native window acceptance requires a {osArchitecture} test runner. This process is {processArchitecture}.");
+    Console.WriteLine($"Native window acceptance on Windows {osArchitecture}, process {processArchitecture}.");
     var result = new TaskCompletionSource();
     var thread = new Thread(() =>
     {
@@ -91,7 +91,10 @@ if (args is ["--official-browser-native", var nativeArtifact, var nativeAddress]
             var nativeLanguage = new LocalizationService(nativeSettings, new SshDesktopSession(null!, nativeSettings));
             using var nativeServices = new ServiceCollection().AddSingleton(nativeLanguage).BuildServiceProvider();
             typeof(RelaxKonOS.Client.App).GetProperty(nameof(RelaxKonOS.Client.App.Services))!.SetValue(null, nativeServices);
-            OfficialRoappChecks.Run(nativeArtifact, nativeSettings, nativeLanguage, new Uri(nativeAddress));
+            if (args is ["--notepad-focus-native"])
+                NotepadWorkspaceChecks.Run(nativeSettings, nativeLanguage, nativeFocusOnly: true);
+            else
+                OfficialRoappChecks.Run(args[1], nativeSettings, nativeLanguage, new Uri(args[2]));
             result.SetResult();
         }
         catch (Exception error) { result.SetException(error); }

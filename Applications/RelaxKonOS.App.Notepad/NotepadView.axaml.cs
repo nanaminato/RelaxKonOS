@@ -99,7 +99,12 @@ public partial class NotepadView : UserControl
 
     private void HandleSearchKeys(object? sender, KeyEventArgs e)
     {
-        if (e.KeyModifiers is KeyModifiers.Control or KeyModifiers.Meta && e.Key is Key.F or Key.H)
+        if (e.KeyModifiers is KeyModifiers.Control or KeyModifiers.Meta && e.Key == Key.OemComma)
+        {
+            if (_model is { CanEditDocument: true } model && model.OpenSettingsCommand.CanExecute(null))
+                model.OpenSettingsCommand.Execute(null);
+        }
+        else if (e.KeyModifiers is KeyModifiers.Control or KeyModifiers.Meta && e.Key is Key.F or Key.H)
             ShowSearch(e.Key == Key.H);
         else if (FindBar.IsVisible && e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None)
             HideSearch();
