@@ -172,6 +172,12 @@ internal static class UninstallImpactEvaluator
             if (uncertain) Gap("uninstall.reference.unverified");
             if (reference.PlatformExecutor && reference.Basis == Basis.Observed)
                 Add(ImpactKind.Stop, reference.Phase == UsePhase.Schedule ? Severity.Critical : Severity.High, ActionStep.StopPlatform, null);
+            if (!uncertain && mode == ServerInstallMode.LinuxSystem && reference.Resource == ResourceKind.HostConfiguration)
+            {
+                if (!delete) Add(ImpactKind.CopyToData, Severity.High, ActionStep.Integration, RootRole.Data);
+                Add(ImpactKind.Delete, Severity.Critical, ActionStep.Integration, null);
+                continue;
+            }
             var componentStep = reference.ManagedComponent switch
             {
                 Removal.Smb => ActionStep.Smb,

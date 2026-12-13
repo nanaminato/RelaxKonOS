@@ -97,6 +97,8 @@
     "uninstall_preview.roots": "保守前にルートの範囲とリンク先を確認してください。",
     "uninstall_preview.services": "ホストでサービスと自動起動項目を確認してください。",
     "uninstall_preview.ownership": "コンポーネントの所有関係と共有先を確認してください。",
-    "uninstall_preview.credentials": "保存アカウントとホスト鍵を個別に確認してください。"
+    "uninstall_preview.credentials": "保存アカウントとホスト鍵を個別に確認してください。",
+    "uninstall_preview.HostConfiguration": "ホスト設定",
+    "uninstall_preview.CopyToData": "データルートへのコピー"
   }
 }

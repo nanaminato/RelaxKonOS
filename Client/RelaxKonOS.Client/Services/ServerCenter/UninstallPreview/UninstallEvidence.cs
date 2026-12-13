@@ -12,13 +12,13 @@ internal sealed record UninstallPreviewRequest(PreviewTargetBinding Target, Unin
 internal enum RootRole { Program, Data, Config, State, Cache, UserServer, UserBin }
 internal enum ResourceKind
 {
-    PostgreSql, DatabaseBackup, MySql, PlatformDatabase, Credentials, Certificate, Share, Site,
+    PostgreSql, DatabaseBackup, MySql, PlatformDatabase, Credentials, HostConfiguration, Certificate, Share, Site,
     Container, Deployment, Frp, Nginx, Proxy, Job, Audit, Index, Helper, Guardian, Startup, Program, Server, Other
 }
 internal enum UsePhase { Current, Reload, Restart, Schedule, Recovery }
 internal enum Finding { Unknown, Present, Absent }
 internal enum LinkState { Unknown, Expected, Foreign, Broken, None }
-internal enum ImpactKind { Delete, Retain, Stop, LostReference, PartialTree, Unlink, SharedBackupRoot, Unknown }
+internal enum ImpactKind { Delete, Retain, Stop, LostReference, PartialTree, Unlink, SharedBackupRoot, CopyToData, Unknown }
 internal enum Severity { Critical, High, Medium, Information, Unknown }
 internal enum Basis { Observed, Rule, History, Unverified }
 internal enum Disposition { ExpectedRefusal, Conditional, Indeterminate }

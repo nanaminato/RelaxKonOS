@@ -1,0 +1,238 @@
+"""Fixed, non-interactive installation checks. Only identity expectations arrive on stdin."""
+import hashlib
+import json
+import os
+import re
+import stat
+import sys
+
+LIMIT = 262144
+
+
+def require(ok):
+    if not ok:
+        raise ValueError()
+
+
+def unique(items):
+    result = dict(items)
+    require(len(result) == len(items))
+    return result
+
+
+def valid(path):
+    require(isinstance(path, str) and path.startswith("/") and len(path) <= 4096)
+    require(all(part not in ("", ".", "..") for part in path[1:].split("/")))
+    require(all(ord(c) >= 32 and ord(c) != 127 for c in path))
+    return path
+
+
+def mount_boundaries():
+    with open("/proc/self/mountinfo", "rb") as stream:
+        raw = stream.read(LIMIT + 1)
+    require(len(raw) <= LIMIT)
+    return {re.sub(r"\\([0-7]{3})", lambda match: chr(int(match[1], 8)), line.split()[4])
+            for line in raw.decode().splitlines()}
+
+
+def inspect(path, operation="stat"):
+    # Descend using directory handles. Never follow a symlink or enter a nested mount.
+    parts = valid(path)[1:].split("/")
+    flags = os.O_NOFOLLOW | os.O_CLOEXEC
+    parent = os.open("/", os.O_PATH | os.O_DIRECTORY)
+    try:
+        cursor = ""
+        for i, name in enumerate(parts):
+            cursor += "/" + name
+            require(cursor not in mounts)
+            if i + 1 == len(parts):
+                break
+            fd = os.open(name, os.O_PATH | os.O_DIRECTORY | flags, dir_fd=parent)
+            os.close(parent)
+            parent = fd
+        info = os.stat(name, dir_fd=parent, follow_symlinks=False)
+        if operation == "link":
+            require(stat.S_ISLNK(info.st_mode))
+            return os.readlink(name, dir_fd=parent)
+        require(not stat.S_ISLNK(info.st_mode))
+        if operation == "stat":
+            require(stat.S_ISDIR(info.st_mode) or stat.S_ISREG(info.st_mode))
+            return info
+        directory = operation in ("nonempty", "instances")
+        require(stat.S_ISDIR(info.st_mode) if directory else stat.S_ISREG(info.st_mode))
+        fd = os.open(name, os.O_RDONLY | os.O_NONBLOCK | flags | (os.O_DIRECTORY if directory else 0), dir_fd=parent)
+        try:
+            require(os.path.samestat(os.fstat(fd), info))
+            if directory:
+                with os.scandir(fd) as entries:
+                    if operation == "nonempty":
+                        return next(entries, None) is not None
+                    ids = []
+                    for index, entry in enumerate(entries):
+                        require(index < 256)
+                        if re.fullmatch(r"[0-9a-fA-F]{32}", entry.name):
+                            ids.append(entry.name)
+                    return sorted(ids)
+            with os.fdopen(fd, "rb", closefd=False) as stream:
+                require(info.st_size <= LIMIT)
+                content = stream.read(LIMIT + 1)
+                require(len(content) == info.st_size)
+                return content
+        finally:
+            os.close(fd)
+    finally:
+        os.close(parent)
+
+
+def metadata(path, uid):
+    info = inspect(path)
+    require(info.st_uid == uid and not info.st_mode & 0o022)
+    value = json.loads(inspect(path, "read"), object_pairs_hook=unique)
+    require(type(value) is dict)
+    return value
+
+
+def roots(personal, uid):
+    if personal:
+        home = valid(os.environ["HOME"])
+        state = os.environ.get("XDG_STATE_HOME") or home + "/.local/state"
+        locator = state + "/relaxkonos-deployment/user-roots.json"
+        defaults = {"Data": (os.environ.get("XDG_DATA_HOME") or home + "/.local/share") + "/relaxkonos",
+                    "State": state + "/relaxkonos",
+                    "Config": (os.environ.get("XDG_CONFIG_HOME") or home + "/.config") + "/relaxkonos",
+                    "Cache": (os.environ.get("XDG_CACHE_HOME") or home + "/.cache") + "/relaxkonos"}
+    else:
+        locator = "/var/lib/relaxkonos-deployment-location/roots.json"
+        defaults = {"Data": "/var/lib/relaxkonos", "Program": "/opt/relaxkonos"}
+    try:
+        doc = metadata(locator, uid)
+    except FileNotFoundError:
+        doc = {}
+    return {role: valid(doc.get("installRoot" if role == "Program" else role.lower() + "Root", path))
+            for role, path in defaults.items()}
+
+
+def fact(kind, path):
+    info = inspect(path)
+    return {"kind": kind, "path": path, "volume": str(info.st_dev)}
+
+
+def optional(function):
+    try:
+        return function()
+    except (OSError, ValueError, TypeError, KeyError):
+        return None
+
+
+def exists(path):
+    try:
+        inspect(path)
+        return True
+    except FileNotFoundError:
+        return False
+
+
+def main():
+    global mounts
+    mounts = mount_boundaries()
+    request = json.load(sys.stdin)
+    personal = request["mode"] == "LinuxUser"
+    require(personal or request["mode"] == "LinuxSystem")
+    uid = os.geteuid() if personal else 0
+    require(not personal or uid != 0)
+    locations = roots(personal, uid)
+    data = locations["Data"]
+    state = locations.get("State", data)
+    record = state + "/install-state.json"
+    doc = metadata(record, uid)
+    version = request["version"]
+    require(re.fullmatch(r"[0-9A-Za-z][0-9A-Za-z._-]{0,63}", version))
+    require(doc["schemaVersion"] == (1 if personal else 2) and doc["installed"] is True)
+    require(doc["mode"] == ("user" if personal else "linuxSystem"))
+    require(doc["installationId"] == request["id"] and doc["version"] == version)
+    for role, path in locations.items():
+        require(doc["installRoot" if role == "Program" else role.lower() + "Root"] == path)
+    require(all(stat.S_ISDIR(inspect(path).st_mode) for path in locations.values()))
+    root_facts = [fact(k, v) for k, v in locations.items()]
+    program = data + "/server" if personal else locations["Program"]
+    current = program + "/current"
+    pointer = inspect(current, "link")
+    require(pointer == "versions/" + version)
+    active = program + "/" + pointer
+    engine = active + ("/user/relaxkon" if personal else "/deployment/bootstrap/uninstall-relaxkonos.sh")
+
+    def digest():
+        try:
+            content = inspect(engine, "read")
+            if personal and not inspect(engine).st_mode & 0o111:
+                return ""
+            return hashlib.sha256(content).hexdigest()
+        except FileNotFoundError:
+            return ""
+
+    def manifest():
+        try:
+            manifest_doc = metadata(state + "/install-manifest.json", uid)
+        except FileNotFoundError:
+            return False
+        for key in ("programRoot", "configurationRoot", "databaseRoot", "secretsRoot", "logsRoot", "cacheRoot", "stateRoot"):
+            value = manifest_doc.get(key)
+            if not value or not any(value == p or value.startswith(p + "/") for p in locations.values()):
+                return False
+        return True
+
+    engine_hash = optional(digest)
+    resources = []
+    def add(kind, path):
+        if len(resources) < 256:
+            item = optional(lambda: fact(kind, path))
+            if item:
+                resources.append(item)
+
+    add("Program", active)
+    add("PlatformDatabase", state + "/server/relaxkonos.db")
+    add("Credentials", state + ("/secrets" if personal else "/server/database-secrets"))
+    if personal:
+        add("Program", data + "/bin")
+        add("Audit", state + "/logs")
+    else:
+        add("Deployment", data + "/docker-compose")
+        add("Frp", "/var/lib/relaxkonos-components/frp")
+        add("Proxy", "/var/lib/relaxkonos/proxy")
+        add("HostConfiguration", "/etc/relaxkonos/server.env")
+        for base in sorted({data, "/var/lib/relaxkonos"}):
+            for kind, subdir in (("PostgreSql", "/databases"), ("DatabaseBackup", "/postgresql-control/backups"),
+                                 ("MySql", "/mysql")):
+                parent = base + subdir
+                for instance in optional(lambda: inspect(parent, "instances")) or []:
+                    if len(resources) == 256:
+                        break
+                    add(kind, parent + "/" + instance + ("" if kind == "DatabaseBackup" else "/data"))
+
+    def leftovers():
+        proxy = "/var/lib/relaxkonos/proxy"
+        versions = proxy + "/engines/mihomo/versions"
+        return (exists("/var/lib/relaxkonos/managed-mihomo") or exists(proxy + "/state/mihomo-runtime.json")
+                or (exists(versions) and inspect(versions, "nonempty")))
+
+    def cleanup():
+        for folder in (active, program + "/runtime", program):
+            path = folder + "/server/RelaxKonOS.Server"
+            if exists(path) and stat.S_ISREG(inspect(path).st_mode) and os.access(path, os.X_OK, follow_symlinks=False):
+                return True
+        return False
+
+    output = dict(mode=request["mode"], id=doc["installationId"], version=version, roots=root_facts,
+                  resources=resources, engine=engine_hash, cleanup=None if personal else optional(cleanup),
+                  manifest=optional(manifest) if personal else None, remnants=None if personal else optional(leftovers))
+    require(mounts == mount_boundaries() and roots(personal, uid) == locations and metadata(record, uid) == doc)
+    require(inspect(current, "link") == pointer and optional(digest) == engine_hash)
+    require(root_facts == [fact(k, v) for k, v in locations.items()])
+    print(json.dumps(output, ensure_ascii=True, separators=(",", ":")))
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Exception:
+        sys.exit(1)

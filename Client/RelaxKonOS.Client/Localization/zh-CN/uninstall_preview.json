@@ -97,6 +97,8 @@
     "uninstall_preview.roots": "维护前请核实根目录边界和链接目标。",
     "uninstall_preview.services": "请在主机上核实服务和启动项。",
     "uninstall_preview.ownership": "请核实组件归属和共享目录引用。",
-    "uninstall_preview.credentials": "请单独核实已保存的账号和主机密钥。"
+    "uninstall_preview.credentials": "请单独核实已保存的账号和主机密钥。",
+    "uninstall_preview.HostConfiguration": "宿主配置",
+    "uninstall_preview.CopyToData": "可能复制到数据根"
   }
 }

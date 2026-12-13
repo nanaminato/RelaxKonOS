@@ -1,5 +1,11 @@
 # 内置应用无状态化实施记录
 
+## E0-45 · P1-06 06-4 Linux SSH 固定检查与通道限额
+
+Windows E0 运行 ServerCenter.Tests --uninstall-preview-only 和 python -I -B Tests/Deployment/uninstall_preview_linux_checks.py 通过。SSH.NET 独立检查分支只执行嵌入的固定 Python 程序，身份预期由标准输入传递。测试以双内存流核对合计 1 MiB 上限和错误输出隔离，拒绝重复字段、未知字段、错误身份、越界路径和错误根集合。Python 测试直接加载生产源码，模拟文件属性和读取，覆盖两种模式、定位器拒读、XDG 覆盖、清单越界、改址后的默认路径、版本中途变化、数据库与环境文件仅查属性。
+
+尚未在 Linux 上实测目录句柄、挂载边界、SSH.NET 通道缓冲及取消。现阶段嵌套挂载一律不进入，受保护定位器不回退默认值。无法读取的可选资源、服务及引用清单按部分覆盖处理。未验证四模式实机，也未执行维护。
+
 ## E0-44 · P1-06 06-4 SSH 连接隔离
 
 ServerCenter.Tests --uninstall-preview-only 使用真实 HostTargetStore、SshHostKeyTrustStore、ServerCenterConnectionResolver 与假 SSH 传输通过。未固定密钥和过期信任绑定均不连接，密钥不符不读取，读取中一次性凭据变化不发布。三次连接各释放一次。临时目录文件名、内容摘要、修改时间和 LastUsedAtUtc 未变。接口只对预览开放固定检查，未调用通用命令、上传、下载和隧道。真实 SSH 执行和输出限额仍需单独核验。

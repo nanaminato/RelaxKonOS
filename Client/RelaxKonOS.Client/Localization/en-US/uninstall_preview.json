@@ -97,6 +97,8 @@
     "uninstall_preview.roots": "Verify root boundaries and link targets before maintenance.",
     "uninstall_preview.services": "Verify the services and startup entries on the host.",
     "uninstall_preview.ownership": "Check component ownership and shared directory references.",
-    "uninstall_preview.credentials": "Check the saved account and host key separately."
+    "uninstall_preview.credentials": "Check the saved account and host key separately.",
+    "uninstall_preview.HostConfiguration": "Host configuration",
+    "uninstall_preview.CopyToData": "May copy to the data root"
   }
 }
