@@ -134,8 +134,17 @@ internal static partial class NotepadWorkspaceChecks
             Wait(late);
             transport.OnConditional = null;
             var count = transport.ConditionalRequests;
+            var requestsBeforeRetry = transport.TotalRequests;
             var retry = stale.ServerFiles.WriteConditionalAsync("/remote/closed.cs", [3], null);
             Wait(retry);
+            var closedRead = stale.ServerFiles.ReadAsync("/remote/notes.txt");
+            var closedList = stale.ServerFiles.ListDirectoryAsync("/remote");
+            Wait(closedRead);
+            Wait(closedList);
+            Check(transport.TotalRequests == requestsBeforeRetry && closedRead.Result.Status == AppCapabilityResult.Unavailable &&
+                closedList.Result.Status == AppCapabilityResult.Unavailable &&
+                stale.ServerFiles.GetEditorWriteCapabilities("/remote/notes.txt").Status == AppCapabilityResult.Unavailable,
+                "Closed contexts report an unavailable source for reads, listings and write capabilities.");
             Check(late.Result is { Status: AppCapabilityResult.Unavailable, Version: null }
                 && retry.Result.Status == AppCapabilityResult.Unavailable && transport.ConditionalRequests == count,
                 "A closed context discards a late conflict and cannot submit another write.");
@@ -462,6 +471,7 @@ internal static partial class NotepadWorkspaceChecks
     {
         public const string Original = "remote notes";
         public List<(string Path, string Text, string Encoding)> Writes { get; } = [];
+        public int TotalRequests { get; private set; }
         public int DirectoryRequests { get; private set; }
         public List<string> TreeRequests { get; } = [];
         public Action? OnConditional { get; set; }
@@ -475,6 +485,7 @@ internal static partial class NotepadWorkspaceChecks
         };
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
+            TotalRequests++;
             Check(request.Headers.Authorization?.Parameter == "fixture-token", "File API receives the current session identity.");
             var route = request.RequestUri!.AbsolutePath;
             var path = Uri.UnescapeDataString(request.RequestUri.Query.Replace("?path=", "", StringComparison.Ordinal));

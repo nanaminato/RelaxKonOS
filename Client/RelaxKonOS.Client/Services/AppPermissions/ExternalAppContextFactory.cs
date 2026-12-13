@@ -1011,6 +1011,7 @@ public sealed class ExternalAppContextFactory
 
         public async Task<ServerFileReadResult> OpenReadAsync(string path, CancellationToken cancellationToken = default)
         {
+            if (!sourceCurrent()) return new ServerFileReadResult(AppCapabilityResult.Unavailable, null, null);
             if (!permissions.IsGranted(appId, CoreAppPermissions.ServerFilesRead))
                 return new ServerFileReadResult(AppCapabilityResult.PermissionDenied, null, null);
             // SSH file access is limited to the selection handed off by the host file browser.
@@ -1027,7 +1028,7 @@ public sealed class ExternalAppContextFactory
                 {
                     result?.Stream.Dispose();
                     cancellationToken.ThrowIfCancellationRequested();
-                    return new ServerFileReadResult(granted ? AppCapabilityResult.Unavailable
+                    return new ServerFileReadResult(!HasSource || granted ? AppCapabilityResult.Unavailable
                         : AppCapabilityResult.PermissionDenied, null, null);
                 }
                 return result is { } download
@@ -1046,6 +1047,7 @@ public sealed class ExternalAppContextFactory
 
         public async Task<ServerFileContentResult> ReadAsync(string path, CancellationToken cancellationToken = default)
         {
+            if (!sourceCurrent()) return new ServerFileContentResult(AppCapabilityResult.Unavailable);
             if (!permissions.IsGranted(appId, CoreAppPermissions.ServerFilesRead))
                 return new ServerFileContentResult(AppCapabilityResult.PermissionDenied);
             if (string.IsNullOrWhiteSpace(path)) return new ServerFileContentResult(AppCapabilityResult.InvalidArgument);
@@ -1060,6 +1062,7 @@ public sealed class ExternalAppContextFactory
         public async Task<ServerDirectoryResult> ListDirectoryAsync(string path, CancellationToken cancellationToken = default)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            if (!sourceCurrent()) return new ServerDirectoryResult(AppCapabilityResult.Unavailable);
             if (!permissions.IsGranted(appId, CoreAppPermissions.ServerFilesRead))
                 return new ServerDirectoryResult(AppCapabilityResult.PermissionDenied);
             if (string.IsNullOrWhiteSpace(path)) return new ServerDirectoryResult(AppCapabilityResult.InvalidArgument);
@@ -1079,6 +1082,7 @@ public sealed class ExternalAppContextFactory
         public async Task<ServerFileEntryResult> GetEntryAsync(string path, CancellationToken cancellationToken = default)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            if (!sourceCurrent()) return new ServerFileEntryResult(AppCapabilityResult.Unavailable);
             if (!permissions.IsGranted(appId, CoreAppPermissions.ServerFilesRead))
                 return new ServerFileEntryResult(AppCapabilityResult.PermissionDenied);
             if (string.IsNullOrWhiteSpace(path)) return new ServerFileEntryResult(AppCapabilityResult.InvalidArgument);
@@ -1167,6 +1171,7 @@ public sealed class ExternalAppContextFactory
         private AppCapabilityResult CheckWriteAccess(string path, CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            if (!sourceCurrent()) return AppCapabilityResult.Unavailable;
             if (!permissions.IsGranted(appId, CoreAppPermissions.ServerFilesWrite))
                 return AppCapabilityResult.PermissionDenied;
             if (string.IsNullOrWhiteSpace(path)) return AppCapabilityResult.InvalidArgument;
@@ -1180,6 +1185,7 @@ public sealed class ExternalAppContextFactory
             bool HasGrants() => permissions.IsGranted(appId, CoreAppPermissions.ServerFilesRead)
                 && (!save || permissions.IsGranted(appId, CoreAppPermissions.ServerFilesWrite));
 
+            if (!sourceCurrent()) return new ServerFilePickResult(AppCapabilityResult.Unavailable);
             if (!HasGrants()) return new ServerFilePickResult(AppCapabilityResult.PermissionDenied);
             if (!HasWorkspace) return new ServerFilePickResult(AppCapabilityResult.Unavailable);
             if (owner is not ExternalAppWindowHandle handle || handle.Window.Info.OwnerAppId != appId || !windows.Windows.Contains(handle.Window))
@@ -1211,6 +1217,7 @@ public sealed class ExternalAppContextFactory
                 return ServerFilePickerView.ForDialog(picker, dialog.Result);
             }, new Size(760, 520));
 
+            if (!sourceCurrent()) return new ServerFilePickResult(AppCapabilityResult.Unavailable);
             if (!HasGrants()) return new ServerFilePickResult(AppCapabilityResult.PermissionDenied);
             return HasWorkspace ? new ServerFilePickResult(AppCapabilityResult.Succeeded, path) : new ServerFilePickResult(AppCapabilityResult.Unavailable);
         }

@@ -1,5 +1,9 @@
 # 内置应用无状态化实施记录
 
+## E0-49 · P1-07 07-T02、07-T07 关闭上下文的文件回执
+
+候选 14ef24318 的 WindowPreviews --notepad-only 在 NotepadWorkspaceChecks 的关闭后迟到冲突断言失败。上下文取消导致授权代理返回拒绝，早于来源失效判断。改为先核对来源，再按活动主体判断权限。修复后同一入口通过，新增总请求数断言确认旧上下文重试、文件读取、目录及能力查询不向 HTTP 发送新请求。活动会话写权限撤销仍按 PermissionDenied 处理。此项不证明原生 SFTP 条件写支持。
+
 ## E0-48 · P1-06 服务与个人进程证据
 
 Windows E0 运行 ServerCenter.Tests --uninstall-preview-only、python -I -B Tests/Deployment/uninstall_preview_linux_checks.py 通过。两端固定 SSH 检查提供按模式限定的服务、个人进程和启动项证据。Linux 只查询三个指定的 systemd 单元，读取状态、进程归属和自定义配置迹象。Windows 检查固定服务和程序路径。个人模式分别核对进程 ID、启动时间、程序路径和账号。失效或不够确认归属的记录标未知。个人进程不再报告为删除服务注册。客户端严格检查每种模式的证据集合和重复项。
