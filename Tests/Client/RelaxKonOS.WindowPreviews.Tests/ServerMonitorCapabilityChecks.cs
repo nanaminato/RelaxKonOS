@@ -202,6 +202,30 @@ internal static class ServerMonitorCapabilityChecks
             Check(cpuChart.IsFocused && historyCharts.All(item => item.SampleIndex == model.CpuHistory.Count - 1)
                 && model.CpuChartText.StartsWith(sample.Timestamp.AddSeconds(1).LocalDateTime.ToString("HH:mm:ss")) &&
                 model.CpuChartText.Contains("45"), "Clicking near the last sample shows its actual timestamp and value.");
+            point = cpuChart.TranslatePoint(new Point(cpuChart.Bounds.Width - 3, cpuChart.Bounds.Height / 2), window)!.Value;
+            var beforeChart = cpuChart.TranslatePoint(new Point(-8, cpuChart.Bounds.Height / 2), window)!.Value;
+            var gapIndex = model.CpuHistory.Count - 2;
+            var gapX = 1 + (cpuChart.Bounds.Width - 2) * gapIndex / (model.CpuHistory.Count - 1);
+            var gapPoint = cpuChart.TranslatePoint(new Point(gapX, cpuChart.Bounds.Height / 2), window)!.Value;
+            window.MouseDown(point, MouseButton.Left);
+            window.MouseMove(gapPoint, RawInputModifiers.LeftMouseButton);
+            Dispatcher.UIThread.RunJobs();
+            Check(historyCharts.All(item => item.SampleIndex == gapIndex) && model.CpuChartText == model.Labels.MissingSample,
+                "Dragging through a sampling gap shows a missing reading across synchronized charts.");
+            window.MouseMove(beforeChart, RawInputModifiers.LeftMouseButton);
+            Dispatcher.UIThread.RunJobs();
+            Check(historyCharts.All(item => item.SampleIndex == 0), "Dragging past the chart synchronizes all charts at the first sample.");
+            window.MouseUp(beforeChart, MouseButton.Left);
+            window.MouseMove(point);
+            Dispatcher.UIThread.RunJobs();
+            Check(model.SampleIndex == 0, "Releasing outside the chart preserves the inspected reading.");
+            window.MouseDown(point, MouseButton.Left);
+            Inspect(Key.Escape, PhysicalKey.Escape);
+            window.MouseMove(beforeChart, RawInputModifiers.LeftMouseButton);
+            window.MouseUp(beforeChart, MouseButton.Left);
+            Dispatcher.UIThread.RunJobs();
+            Check(model.SampleIndex == -1, "Escape ends a drag even before the mouse button is released.");
+            Inspect(Key.End, PhysicalKey.End);
             Inspect(Key.Left, PhysicalKey.ArrowLeft);
             Check(model.CpuChartText == model.Labels.MissingSample, "Left reaches a localized gap.");
             Inspect(Key.End, PhysicalKey.End);

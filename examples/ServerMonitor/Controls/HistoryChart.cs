@@ -59,14 +59,43 @@ public sealed class HistoryChart : Control
     {
         Height = 128;
         Focusable = true;
+        IPointer? drag = null;
+        void StopDrag()
+        {
+            if (drag?.Captured == this) drag.Capture(null);
+            drag = null;
+        }
+        void Inspect(PointerEventArgs e)
+        {
+            var count = Values?.Count() ?? 0;
+            if (count == 0) return;
+            var fraction = Math.Clamp((e.GetPosition(this).X - 1) / Math.Max(1, Bounds.Width - 2), 0, 1);
+            SetCurrentValue(SampleIndexProperty, (int)Math.Round(fraction * (count - 1)));
+            e.Handled = true;
+        }
         PointerPressed += (_, e) =>
         {
-            if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed || Values?.Count() is not > 0) return;
-            var fraction = Math.Clamp((e.GetPosition(this).X - 1) / Math.Max(1, Bounds.Width - 2), 0, 1);
+            if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed || Values?.Any() != true) return;
             Focus();
-            SetCurrentValue(SampleIndexProperty, (int)Math.Round(fraction * (Values.Count() - 1)));
+            if (e.Pointer.Type == PointerType.Mouse)
+            {
+                drag = e.Pointer;
+                drag.Capture(this);
+            }
+            Inspect(e);
+        };
+        PointerMoved += (_, e) =>
+        {
+            if (e.Pointer == drag && e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) Inspect(e);
+        };
+        PointerReleased += (_, e) =>
+        {
+            if (e.Pointer != drag || e.InitialPressMouseButton != MouseButton.Left) return;
+            StopDrag();
             e.Handled = true;
         };
+        PointerCaptureLost += (_, e) => { if (e.Pointer == drag) drag = null; };
+        LostFocus += (_, _) => StopDrag();
         KeyDown += (_, e) =>
         {
             if (e.KeyModifiers != KeyModifiers.None || Values?.Count() is not > 0) return;
@@ -81,6 +110,7 @@ public sealed class HistoryChart : Control
                 _ => (int?)null
             };
             if (next is null) return;
+            StopDrag();
             SetCurrentValue(SampleIndexProperty, next.Value);
             e.Handled = true;
         };
