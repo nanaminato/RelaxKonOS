@@ -46,7 +46,7 @@
         "shell.full_screen.exit": "Exit full screen",
         "shell.overview.title": "Window overview",
         "shell.overview.empty": "No windows are open.",
-        "shell.overview.hint": "Arrow keys to choose · Enter to switch · Delete to close · Esc to exit",
+        "shell.overview.hint": "Type to find · Arrows to select · Enter to switch · Delete to close · Esc to exit",
         "shell.overview.close": "Close window",
         "shell.desktop_display.save_failed": "Could not save desktop settings. Check your connection and try again.",
         "shell.desktop_display.title": "Desktop display settings",

@@ -5,6 +5,7 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using RelaxKonOS.Client.Services.SystemUi;
 using RelaxKonOS.Protocol.Workspace.SystemStyles;
 using RelaxKonOS.UI.Themes.SystemStyle;
@@ -141,6 +142,20 @@ public partial class WindowOverviewView : UserControl
             if (IsEffectivelyVisible && _observed is { IsOverviewVisible: true, SelectedIndex: >= 0 } current)
                 PART_Cards.ContainerFromIndex(current.SelectedIndex)?.BringIntoView();
         }, DispatcherPriority.Loaded);
+    }
+
+    protected override void OnTextInput(TextInputEventArgs e)
+    {
+        base.OnTextInput(e);
+        if (e.Handled || !IsFocused || string.IsNullOrEmpty(e.Text) ||
+            Coordinator is not { IsOverviewVisible: true } coordinator) return;
+        if (coordinator.FindWindow(e.Text) is { } card &&
+            PART_Cards.ContainerFromIndex(coordinator.SelectedIndex) is { } container &&
+            container.GetVisualDescendants().OfType<TextBlock>().FirstOrDefault(label =>
+                label.Classes.Contains("overview-card-title")) is { } title &&
+            (card.MatchedTitle is not null || title.TextLayout.TextLines.Any(line => line.HasCollapsed)))
+            card.MatchedTitle = coordinator.RevealMatch(card.Item.Title);
+        e.Handled = true;
     }
 
     private void OnOverviewShown()

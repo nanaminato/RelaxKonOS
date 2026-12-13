@@ -342,6 +342,32 @@ static void CheckOverviewKeyboard(string recipe, bool scaled = false)
         systemUi.ShowOverview();
         Dispatcher.UIThread.RunJobs();
         Check(switcher.IsKeyboardFocusWithin, "Task view takes focus while browsing.");
+        var activeBeforeSearch = windows.ActiveWindow;
+        var titleTarget = systemUi.Cards.Last();
+        var targetWindow = windows.Windows.Single(item => item.Info.Id == titleTarget.WindowId);
+        targetWindow.Title = new string('W', 100) + "月报";
+        Dispatcher.UIThread.RunJobs();
+        Check(titleTarget.Item.Title == targetWindow.Title, "Renamed windows update their overview title.");
+        window.KeyTextInput("月");
+        window.KeyTextInput("报");
+        Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+        var match = grid.ContainerFromIndex(systemUi.SelectedIndex)!;
+        var matchedTitle = match.GetVisualDescendants().OfType<TextBlock>().Single(block => block.Classes.Contains("overview-card-title"));
+        var matchTop = match.TranslatePoint(default, scroll)!.Value.Y;
+        Check(controller.SelectedWindowId == titleTarget.WindowId && matchedTitle.Text == "…月报" &&
+            matchTop >= -1 && matchTop + match.Bounds.Height <= scroll.Bounds.Height + 1 &&
+            windows.ActiveWindow == activeBeforeSearch && editor.Text == "draft",
+            "Typing a hidden title suffix reveals the card without activating it or editing the draft.");
+        window.KeyTextInput("missing");
+        Check(controller.SelectedWindowId == titleTarget.WindowId, "Unmatched input preserves the overview selection.");
+        systemUi.HandleKey(Key.Home, KeyModifiers.None);
+        Check(titleTarget.DisplayTitle == targetWindow.Title, "Moving away restores the complete card title.");
+        targetWindow.Title = "Q4 月报";
+        Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+        window.KeyTextInput("月报");
+        Dispatcher.UIThread.RunJobs();
+        Check(controller.SelectedWindowId == titleTarget.WindowId && titleTarget.DisplayTitle == "Q4 月报",
+            "Short matching titles remain complete.");
         systemUi.HandleKey(Key.Escape, KeyModifiers.None);
         Dispatcher.UIThread.RunJobs();
         Check(editor.IsFocused && editor.SelectedText == "raf", $"Escape restores the original editor and selection: {editor.IsFocused} {editor.SelectionStart}-{editor.SelectionEnd} active={windows.ActiveWindow?.Title}.");

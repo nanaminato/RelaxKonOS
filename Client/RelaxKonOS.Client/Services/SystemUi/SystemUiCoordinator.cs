@@ -4,6 +4,7 @@ using Avalonia.Input;
 using Avalonia.VisualTree;
 using CommunityToolkit.Mvvm.ComponentModel;
 using RelaxKonOS.Core.Windows;
+using RelaxKonOS.Shell;
 using RelaxKonOS.WindowManager;
 
 namespace RelaxKonOS.Client.Services.SystemUi;
@@ -21,6 +22,19 @@ public sealed partial class WindowOverviewCard : ObservableObject
     [ObservableProperty] private WindowOverviewItem _item;
 
     [ObservableProperty] private bool _isSelected;
+
+    [ObservableProperty] private string? _matchedTitle;
+    public string DisplayTitle => MatchedTitle ?? Item.Title;
+    partial void OnMatchedTitleChanged(string? value) => OnPropertyChanged(nameof(DisplayTitle));
+    partial void OnItemChanged(WindowOverviewItem value)
+    {
+        MatchedTitle = null;
+        OnPropertyChanged(nameof(DisplayTitle));
+    }
+    partial void OnIsSelectedChanged(bool value)
+    {
+        if (!value) MatchedTitle = null;
+    }
 
     public WindowId WindowId => Item.WindowId;
 }
@@ -45,6 +59,18 @@ public sealed class SystemUiCoordinator : ObservableObject, IDisposable
         (WeakReference<string> Text, int Start, int End)? Selection);
     private FocusReturn? _focusReturn;
     private bool _disposed;
+    private readonly WindowTitleSearch _titleSearch = new();
+
+    internal WindowOverviewCard? FindWindow(string text)
+    {
+        if (!IsOverviewVisible || _windows.IsSystemModalOpen || string.IsNullOrWhiteSpace(text) || text.Any(char.IsControl)) return null;
+        var index = _titleSearch.Find(text, Cards, static card => card.Item.Title);
+        if (index < 0) return null;
+        _overview.SelectIndex(index);
+        return Cards[index];
+    }
+
+    internal string RevealMatch(string title) => _titleSearch.RevealMatch(title);
 
     public SystemUiCoordinator(IWindowManager windows, IWindowOverviewController overview)
     {
@@ -177,6 +203,8 @@ public sealed class SystemUiCoordinator : ObservableObject, IDisposable
 
         if (_overview.IsOverviewVisible)
         {
+            if (key is Key.Home or Key.End or Key.Left or Key.Right or Key.Up or Key.Down or Key.Tab or Key.Delete)
+                _titleSearch.Reset();
             switch (key)
             {
                 case Key.Escape:
@@ -287,7 +315,12 @@ public sealed class SystemUiCoordinator : ObservableObject, IDisposable
 
         // The controller also hides itself when the last window closes; drop the stored focus so a
         // later, unrelated hide cannot resurrect a window that no longer exists.
-        if (!_overview.IsOverviewVisible) _focusReturn = null;
+        if (!_overview.IsOverviewVisible)
+        {
+            _focusReturn = null;
+            _titleSearch.Reset();
+            foreach (var card in _cards) card.MatchedTitle = null;
+        }
 
         OnPropertyChanged(nameof(IsOverviewVisible));
         OnPropertyChanged(nameof(SelectedIndex));

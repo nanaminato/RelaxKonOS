@@ -278,7 +278,7 @@ public sealed class WindowOverviewController : IWindowOverviewController, IDispo
         return new WindowOverviewItem(
             info.Id,
             info.OwnerAppId,
-            info.Title,
+            window.Title,
             info.IconGlyph,
             window.IconImage,
             info.IsFocused,
