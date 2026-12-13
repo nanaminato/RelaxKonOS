@@ -20,7 +20,7 @@ internal static class SshPreviewChannelChecks
             resources = new[] { new { kind = "PostgreSql", path = "/data/pg", volume = "1" } },
             integrations = new[] { "Server", "Guardian", "Helper" }.Select(kind =>
                 new { kind, installed = true, associated = true, running = kind == "Server" }),
-            payload = true, junction = "None", cleanup = true, manifest = (bool?)null, remnants = false
+            mounted = new[] { "Data" }, payload = true, junction = "None", cleanup = true, manifest = (bool?)null, remnants = false
         });
         UninstallEvidence Parse(string json) => SshNetServerCenterTransport.ParsePreview(Encoding.UTF8.GetBytes(json), binding, "unknown");
         Check(Parse(body).Resources.Single().Resource == ResourceKind.PostgreSql);
@@ -28,7 +28,16 @@ internal static class SshPreviewChannelChecks
             Removal.None, SelectionOrigin.Initial), 1), Parse(body));
         Check(report.Impacts.Single(i => i.Effect == ImpactKind.Stop).Resource == ResourceKind.Server);
         Check(report.Impacts.Any(i => i.Resource == ResourceKind.Guardian && i.Effect == ImpactKind.Delete));
+        Check(!report.Impacts.Any(i => i.Resource == ResourceKind.NestedMount));
+        var deleting = UninstallImpactEvaluator.Evaluate(new(binding, new(ServerDataRetention.Delete,
+            Removal.None, SelectionOrigin.Initial), 2), Parse(body));
+        Check(deleting.Impacts.Any(i => i.Resource == ResourceKind.NestedMount && i.Location == RootRole.Data
+            && i.Severity == Severity.Critical && i.Effect == ImpactKind.Unknown));
+        Check(deleting.Issues.Any(i => i.Code == "uninstall.root.mount"));
         foreach (var bad in new[] { "{}", body.Replace("Helper", "Server"), body.Replace("/data/pg", "/data/../escape"), body.Replace("PostgreSql", "123"),
+                     body.Replace("[\"Data\"]", "null"), body.Replace("[\"Data\"]", "[\"UserBin\"]"),
+                     body.Replace("[\"Data\"]", "[\"Data\",\"Data\"]"), body.Replace("\"mounted\":", "\"missing\":"),
+                     body.Replace("PostgreSql", "NestedMount"),
                      body.Replace("LinuxSystem", "LinuxUser"), body.Replace(binding.InstallationId!, "other"),
                      body.Insert(1, "\"id\":\"other\","), body.Insert(1, "\"unknown\":1,"), body.Replace("Program", "Data") })
         {

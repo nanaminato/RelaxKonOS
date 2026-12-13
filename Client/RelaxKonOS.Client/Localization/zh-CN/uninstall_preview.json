@@ -70,6 +70,7 @@
     "uninstall_preview.Startup": "个人启动项",
     "uninstall_preview.Program": "程序",
     "uninstall_preview.Other": "其他资源",
+    "uninstall_preview.NestedMount": "删除范围内有挂载点，请先核实挂载数据的影响",
     "uninstall_preview.InvalidSelection": "选项无效",
     "uninstall_preview.IdentityChanged": "安装身份变化",
     "uninstall_preview.NotInstalled": "未发现安装",

@@ -13,7 +13,7 @@ internal enum RootRole { Program, Data, Config, State, Cache, UserServer, UserBi
 internal enum ResourceKind
 {
     PostgreSql, DatabaseBackup, MySql, PlatformDatabase, Credentials, HostConfiguration, Certificate, Share, Site,
-    Container, Deployment, Frp, Nginx, Proxy, Job, Audit, Index, Helper, Guardian, Startup, Program, Server, Other
+    Container, Deployment, Frp, Nginx, Proxy, Job, Audit, Index, Helper, Guardian, Startup, Program, Server, Other, NestedMount
 }
 internal enum UsePhase { Current, Reload, Restart, Schedule, Recovery }
 internal enum Finding { Unknown, Present, Absent }
@@ -45,7 +45,7 @@ internal sealed record UninstallEvidence(PreviewTargetBinding Target, Observatio
     Finding ShareConflict = Finding.Unknown, Finding MihomoRemnants = Finding.Unknown,
     Finding ManifestInScope = Finding.Unknown, LinkState Junction = LinkState.Unknown,
     Finding PersonalIdentityMatches = Finding.Unknown, bool ReferenceInventoryComplete = false,
-    IReadOnlyList<IntegrationFact>? Integrations = null);
+    IReadOnlyList<IntegrationFact>? Integrations = null, IReadOnlySet<RootRole>? MountedScopes = null);
 
 internal interface IUninstallEvidenceReader
 {

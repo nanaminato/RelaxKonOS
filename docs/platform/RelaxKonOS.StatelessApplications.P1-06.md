@@ -85,6 +85,8 @@ flowchart TD
 - 仅查询可见的 systemd 单元及状态，核对 Server、Guardian、Helper 与独立组件。记录 R、D、/usr/local/lib/relaxkonos、平台 sudoers、受管 PAM 文件及 /etc/relaxkonos 下部署配置的处理。普通保留时仅在原 server.env 存在时推断会复制到 D/deployment。/etc/relaxkonos/proxy 的保留不能证明 P0 所列引擎和密钥仍在。
 - 分别检查 D 内数据与 /var/lib/relaxkonos 下固定数据库、备份、代理和证书目录，不因改址忽略默认位置。另查 /var/lib/relaxkonos-components/frp 跨根影响。无法读受保护证据时列出缺口。
 
+Linux 两种模式的固定探测脚本从 /proc/self/mountinfo 按路径段比较删除范围，mounted 仅返回存在挂载点的范围类别，不返回挂载地址或卷内容。系统模式比较 Program 和 Data，用户模式比较 UserServer、UserBin、Config、State 和 Cache。评估器只对当前选项实际涉及的范围提示严重且影响未知。探测前后挂载表变化时结果失效。Windows 的该字段为 null，不能解释为没有挂载点。
+
 ### 4.3 LinuxUser · SSH
 
 依据 [用户根定位](../../deployment/launcher/src/linux/host-facts.inc.sh#L29)、[用户引擎](../../deployment/launcher/src/linux/engine.inc.sh#L39)和[用户模式卸载](../../deployment/user/relaxkon#L436)。

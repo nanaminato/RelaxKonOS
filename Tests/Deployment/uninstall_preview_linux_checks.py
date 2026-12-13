@@ -15,7 +15,7 @@ SOURCE = (Path(__file__).resolve().parents[2] / "Client/RelaxKonOS.Client/Servic
 
 
 class PreviewTests(unittest.TestCase):
-    def collect(self, user=False, *, escape=False, changed=False, denied=False):
+    def collect(self, user=False, *, escape=False, changed=False, denied=False, mounts=()):
         main = runpy.run_path(str(SOURCE))["main"]
         world = main.__globals__
         request = dict(mode="LinuxUser" if user else "LinuxSystem", id="rki-" + "1" * 32, version="v1")
@@ -60,7 +60,7 @@ class PreviewTests(unittest.TestCase):
         result = io.StringIO()
         fake = SimpleNamespace(geteuid=lambda: 123, environ={"HOME": "/home/u", "XDG_STATE_HOME": "/xdg"},
                                access=lambda *args, **kwargs: True, X_OK=1)
-        with patch.dict(world, inspect=inspect, os=fake, mount_boundaries=lambda: set(),
+        with patch.dict(world, inspect=inspect, os=fake, mount_boundaries=lambda: set(mounts),
                         unit_status=lambda unit: {"LoadState": "not-found"}), \
                 patch.object(sys, "stdin", io.StringIO(json.dumps(request))), contextlib.redirect_stdout(result):
             main()
@@ -73,6 +73,16 @@ class PreviewTests(unittest.TestCase):
         self.assertIn(("/state/server/relaxkonos.db", "stat"), observed)
         self.assertNotIn(("/state/server/relaxkonos.db", "read"), observed)
         self.assertFalse(self.collect(True, escape=True)[0]["manifest"])
+
+    def test_nested_mounts(self):
+        result, observed = self.collect(True, mounts=["/data/other", "/data/bin/private", "/data/server-old",
+                                                    "/state/cache/private", "/cfg2", "/cache/user secrets"])
+        self.assertEqual(result["mounted"], ["Cache", "State", "UserBin"])
+        self.assertNotIn("private", json.dumps(result))
+        self.assertFalse(any("private" in path for path, _ in observed))
+        result, _ = self.collect(mounts=["/data-shadow", "/program/other", "/data/a", "/data/b"])
+        self.assertEqual(result["mounted"], ["Data", "Program"])
+        self.assertEqual(self.collect(mounts=["/data2", "/program-old"])[0]["mounted"], [])
 
     def test_system(self):
         result, observed = self.collect()

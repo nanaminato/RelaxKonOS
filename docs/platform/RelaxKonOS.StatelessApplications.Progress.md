@@ -1,5 +1,11 @@
 # 内置应用无状态化实施记录
 
+## E0-63 · 06-T04、06-T08 Linux 卸载范围内的挂载点
+
+Linux 两种模式从已有挂载表提取受影响的删除范围，即使没有已知资源引用也可提示。仅传回类别，按当前选项标记严重风险和影响未知。用户模式将 server、bin 与其余数据目录区分，避免同名前缀误判。Windows 探测明确返回 null，不推断已完成对应检查。
+
+Windows E0 运行 Linux Python 模拟检查 5 项、ServerCenter --uninstall-preview-only、WindowPreviews --server-installation-dialogs-only 通过。三种语言资源均含挂载提示。未验证 Linux 实机挂载、真实 SSH 和新增提示的实机渲染，未运行卸载。
+
 ## E0-62 · 04-T10 续传内容一致性
 
 桌面从非零偏移恢复时，在提交前使用打开的源文件句柄流式计算完整 SHA-256，发送现有 contentHash 字段。服务端发现不一致时，在移动前拒绝提交。客户端只在当前登录下放弃该会话，不自动重传或替换目标。

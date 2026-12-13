@@ -68,6 +68,13 @@ internal static class UninstallImpactChecks
         Check(Evaluate(user).Steps.All(s => s.Action is not (ActionStep.Smb or ActionStep.Mihomo)));
         Check(Evaluate(user with { ManifestInScope = Finding.Absent }).Steps.First().Failure == Failure.ScopeRejected);
         Check(Evaluate(user with { ManifestInScope = Finding.Absent }, false).Disposition == Disposition.Conditional);
+        var mounts = user with { MountedScopes = new HashSet<RootRole> { RootRole.UserBin, RootRole.State } };
+        var keep = Evaluate(mounts, false);
+        Check(keep.Disposition == Disposition.Indeterminate &&
+            keep.Impacts.Single(i => i.Resource == ResourceKind.NestedMount) is
+                { Location: RootRole.UserBin, Step: ActionStep.Integration, Severity: Severity.Critical });
+        Check(Evaluate(mounts).Impacts.Any(i => i.Resource == ResourceKind.NestedMount
+            && i.Location == RootRole.State && i.Step == ActionStep.Data && i.Effect == ImpactKind.Unknown));
         var windows = facts with
         {
             Target = target with { Mode = ServerInstallMode.WindowsUser }, Mode = ServerInstallMode.WindowsUser,

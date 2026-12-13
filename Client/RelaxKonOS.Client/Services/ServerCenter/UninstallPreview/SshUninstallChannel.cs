@@ -116,7 +116,8 @@ public sealed partial class SshNetServerCenterTransport
     private sealed record PathRow(string Kind, string Path, string Volume);
     private sealed record IntegrationRow(string Kind, bool? Installed, bool? Associated, bool? Running);
     private sealed record ProbeResponse(string Mode, string Id, string Version, PathRow[] Roots, PathRow[] Resources,
-        string? Engine, bool? Cleanup, bool? Manifest, bool? Remnants, bool Payload, string Junction, IntegrationRow[] Integrations);
+        string? Engine, bool? Cleanup, bool? Manifest, bool? Remnants, bool Payload, string Junction, IntegrationRow[] Integrations,
+        string[]? Mounted);
 
     internal static UninstallEvidence ParsePreview(byte[] bytes, PreviewTargetBinding binding, string launcher)
     {
@@ -167,13 +168,20 @@ public sealed partial class SshNetServerCenterTransport
         RootRole[] roles = user ? [RootRole.Data, RootRole.State, RootRole.Config, RootRole.Cache] : [RootRole.Data, RootRole.Program];
         if (result.Roots.Length != roles.Length || !roles.ToHashSet().SetEquals(result.Roots.Select(Kind<RootRole>)))
             throw new InvalidDataException();
+        RootRole[] scopes = user ? [RootRole.UserServer, RootRole.UserBin, RootRole.State, RootRole.Config, RootRole.Cache] : roles;
+        var mounted = new HashSet<RootRole>();
+        if (windows != (result.Mounted is null)) throw new InvalidDataException();
+        foreach (var value in result.Mounted ?? [])
+            if (!Enum.TryParse<RootRole>(value, out var role) || role.ToString() != value
+                || !scopes.Contains(role) || !mounted.Add(role)) throw new InvalidDataException();
         var roots = result.Roots.Select(row => new RootEvidence(Kind<RootRole>(row), ConvertPath(row))).ToArray();
         var resources = result.Resources.Select(row => new ResourceReference(Kind<ResourceKind>(row), ConvertPath(row))).ToArray();
+        if (resources.Any(r => r.Resource == ResourceKind.NestedMount)) throw new InvalidDataException();
         return new(binding, ObservationSummary.Create(DateTimeOffset.UtcNow,
             [new("ssh", ObservationSourceStatus.Succeeded, [new("ssh", "uninstall.references.partial", true)])]),
             binding.Mode, result.Id, Finding.Present, roots, resources, launcher, result.Engine, EngineSource.Installed,
             FindingOf(result.Engine?.Length > 0 ? true : result.Engine is null ? null : false), FindingOf(result.Payload),
             FindingOf(result.Cleanup), MihomoRemnants: FindingOf(result.Remnants), ManifestInScope: FindingOf(result.Manifest),
-            PersonalIdentityMatches: Finding.Present, Junction: junction, Integrations: integrations);
+            PersonalIdentityMatches: Finding.Present, Junction: junction, Integrations: integrations, MountedScopes: mounted);
     }
 }

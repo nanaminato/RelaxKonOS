@@ -162,6 +162,14 @@ internal static class UninstallImpactEvaluator
                     Severity.Information, ActionStep.Integration, UsePhase.Current, Basis.Rule));
         }
 
+        foreach (var removal in removals)
+        {
+            if (evidence.MountedScopes?.Contains(removal.Role) != true) continue;
+            Gap("uninstall.root.mount", true);
+            impacts.Add(new(ResourceKind.NestedMount, null, removal.Role, ImpactKind.Unknown,
+                Severity.Critical, removal.Step, UsePhase.Current, Basis.Observed));
+        }
+
         if (evidence.Resources.Count > 256) Gap("uninstall.references.truncated");
         foreach (var reference in evidence.Resources.OrderBy(r => r.Resource).ThenBy(r => r.Consumer)
                      .ThenBy(r => r.Phase).ThenBy(r => r.ManagedComponent).ThenBy(r => r.PlatformExecutor)

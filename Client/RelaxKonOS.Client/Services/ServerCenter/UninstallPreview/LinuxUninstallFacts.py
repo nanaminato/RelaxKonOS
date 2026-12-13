@@ -241,6 +241,14 @@ def main():
         require(doc["installRoot" if role == "Program" else role.lower() + "Root"] == path)
     require(all(stat.S_ISDIR(inspect(path).st_mode) for path in locations.values()))
     root_facts = [fact(k, v) for k, v in locations.items()]
+    # Removal can traverse mounts even when no known resource refers to them.
+    # Report only affected roles. Never resolve, list or return the mount paths.
+    scopes = dict(locations)
+    if personal:
+        del scopes["Data"]
+        scopes.update(UserServer=data + "/server", UserBin=data + "/bin")
+    mounted = sorted(role for role, root in scopes.items()
+                     if any(m == root or m.startswith(root + "/") for m in mounts))
     program = data + "/server" if personal else locations["Program"]
     current = program + "/current"
     pointer = inspect(current, "link")
@@ -310,7 +318,7 @@ def main():
         return False
 
     output = dict(mode=request["mode"], id=doc["installationId"], version=version, roots=root_facts,
-                  integrations=integrations(personal, state, active, uid),
+                  mounted=mounted, integrations=integrations(personal, state, active, uid),
                   resources=resources, payload=True, junction="None", engine=engine_hash, cleanup=None if personal else optional(cleanup),
                   manifest=optional(manifest) if personal else None, remnants=None if personal else optional(leftovers))
     require(mounts == mount_boundaries() and roots(personal, uid) == locations and metadata(record, uid) == doc)

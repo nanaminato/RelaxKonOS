@@ -70,6 +70,7 @@
     "uninstall_preview.Startup": "個人用の自動起動",
     "uninstall_preview.Program": "プログラム",
     "uninstall_preview.Other": "その他のリソース",
+    "uninstall_preview.NestedMount": "削除範囲内にマウントポイントがあります。影響を確認してください",
     "uninstall_preview.InvalidSelection": "無効な設定",
     "uninstall_preview.IdentityChanged": "インストールの変更",
     "uninstall_preview.NotInstalled": "インストールなし",

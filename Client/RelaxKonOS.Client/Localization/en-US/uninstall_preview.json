@@ -70,6 +70,7 @@
     "uninstall_preview.Startup": "Personal startup entry",
     "uninstall_preview.Program": "Program",
     "uninstall_preview.Other": "Other resource",
+    "uninstall_preview.NestedMount": "Mount point in removal scope. Verify the impact on mounted data.",
     "uninstall_preview.InvalidSelection": "Invalid options",
     "uninstall_preview.IdentityChanged": "Installation changed",
     "uninstall_preview.NotInstalled": "Installation not found",
