@@ -35,6 +35,7 @@ internal static class EditorDraftStateChecks
         CodeEditorSelections();
         CodeEditorWindowClose();
         CodeEditorWriteReceipt();
+        ConditionalReceipts();
         CodeEditorPreviews();
         Console.WriteLine("Editor draft state checks passed.");
     }
@@ -92,6 +93,69 @@ internal static class EditorDraftStateChecks
         Check(!project.SaveDocumentAsync(source).GetAwaiter().GetResult() && source.IsDirty && source.HasExternalChanges
             && writer.ExpectedVersion == RelaxKonOS.Protocol.Git.GitTextFileWrite.Version("original"u8)
             && files.ReadCount == reads, "The next save uses the verified version and preserves an explicit conflict.");
+    }
+
+    private static void ConditionalReceipts()
+    {
+        var files = new RecordingExplorerClient { ReadResult = "other"u8.ToArray() };
+        var writer = new ReceiptWriter();
+        using var model = new CodeEditorViewModel(key => key, ExplorerEditorWorkspaceFiles.Wrap(files), conditionalWriter: writer)
+        {
+            RequestSavePathAsync = _ => Task.FromResult<string?>("/project/test.cs")
+        };
+        model.NewDocumentCommand.Execute(null);
+        model.Text = "draft";
+        var doc = model.ActiveDocument!;
+        var save = model.SaveDocumentAsync(doc);
+        writer.Reply.SetResult(new string('0', 64));
+        Pump(() => save.IsCompleted);
+        Check(!save.Result && doc.IsDirty && doc.Path is null && doc.Version is null && files.ReadCount == 1
+            && writer.Calls == 1 && files.WriteCount == 0, "A wrong digest must not become the baseline or trigger a retry.");
+
+        writer.Reply = new();
+        files.ReadResult = "draft"u8.ToArray();
+        save = model.SaveDocumentAsync(doc);
+        writer.Reply.SetResult("bad");
+        Pump(() => save.IsCompleted);
+        var digest = RelaxKonOS.Protocol.Git.GitTextFileWrite.Version("draft"u8);
+        Check(save.Result && doc.Version == digest && files.ReadCount == 2 && writer.Calls == 2,
+            "A mismatched receipt requires original bytes before advancing the baseline.");
+
+        model.Text = "next";
+        writer.Reply = new();
+        save = model.SaveDocumentAsync(doc);
+        doc.Version = digest;
+        writer.Reply.SetException(new TimeoutException());
+        Pump(() => save.IsCompleted);
+        Check(!save.Result && doc.IsDirty && doc.Version == digest && files.ReadCount == 2 && writer.Calls == 3,
+            "A new baseline with identical bytes invalidates the old request before readback.");
+        files.PendingRead = new();
+        var refresh = model.RefreshOpenDocumentsAsync();
+        writer.Reply = new();
+        save = model.SaveDocumentAsync(doc);
+        var latest = RelaxKonOS.Protocol.Git.GitTextFileWrite.Version("next"u8);
+        writer.Reply.SetResult(latest);
+        Pump(() => save.IsCompleted);
+        files.PendingRead.SetResult("draft"u8.ToArray());
+        Pump(() => refresh.IsCompleted);
+        Check(save.Result && refresh.IsCompletedSuccessfully && doc.Version == latest && doc.Text == "next"
+            && !doc.IsDirty && !doc.HasExternalChanges, "A read begun before a successful save cannot restore the old baseline.");
+        model.Text = "new draft";
+        doc.Version = null;
+        Check(!model.SaveDocumentAsync(doc).GetAwaiter().GetResult() && writer.Calls == 4 && files.WriteCount == 0,
+            "An existing document without a version cannot be submitted as a creation.");
+    }
+
+    private sealed class ReceiptWriter : RelaxKonOS.AppSDK.IEditorFileWriter
+    {
+        public TaskCompletionSource<string> Reply { get; set; } = new();
+        public int Calls { get; private set; }
+        public Task<string> WriteEditorFileAsync(string path, byte[] content, string? expectedVersion, CancellationToken ct)
+        {
+            Calls++;
+            Array.Clear(content);
+            return Reply.Task;
+        }
     }
 
     private sealed class InterruptedWriter : RelaxKonOS.AppSDK.IEditorFileWriter
