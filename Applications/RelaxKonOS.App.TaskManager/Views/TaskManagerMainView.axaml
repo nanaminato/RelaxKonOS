@@ -95,11 +95,13 @@
                             <TextBlock Grid.Column="1" Text="{Binding SelectedPerformanceItem.Metric}" FontSize="19" VerticalAlignment="Bottom" Margin="12,0,0,2" />
                         </Grid>
                         <Grid Grid.Row="1" ColumnDefinitions="*,Auto" Margin="0,4,0,0">
-                            <TextBlock Text="{loc:Loc task_manager.performance.history_window}" Classes="metric-label" />
+                            <TextBlock x:Name="TrendReading" Text="{Binding TrendLabel}" TextWrapping="Wrap" Classes="metric-label" />
                             <TextBlock Grid.Column="1" Text="{Binding SelectedPerformanceItem.SideDetail}" Classes="metric-label" />
                         </Grid>
                         <Border Grid.Row="2" Height="270" ClipToBounds="True">
-                            <charts:PerformanceLineChart Values="{Binding SelectedPerformanceItem.History}" Maximum="{Binding SelectedPerformanceItem.ChartMaximum}" LineColor="{Binding SelectedPerformanceItem.AccentColor}" />
+                            <charts:PerformanceLineChart x:Name="PerformanceChart" SampleIndex="{Binding InspectedIndex, Mode=TwoWay}"
+                                AutomationProperties.Name="{Binding SelectedPerformanceItem.Title}" AutomationProperties.HelpText="{Binding TrendLabel}"
+                                ToolTip.Tip="{loc:Loc task_manager.performance.inspect}" Values="{Binding SelectedPerformanceItem.History}" Maximum="{Binding SelectedPerformanceItem.ChartMaximum}" LineColor="{Binding SelectedPerformanceItem.AccentColor}" />
                         </Border>
                         <Grid Grid.Row="3" ColumnDefinitions="*,Auto" Margin="0,4,0,10">
                             <TextBlock Text="{Binding AxisStart}" Classes="metric-label" />

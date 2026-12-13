@@ -2,6 +2,7 @@ using System.Collections.Specialized;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
+using Avalonia.Input;
 
 namespace RelaxKonOS.App.TaskManager.Controls;
 
@@ -19,9 +20,52 @@ public sealed class PerformanceLineChart : Control
 
     private INotifyCollectionChanged? _observableValues;
 
+    public static readonly StyledProperty<int> SampleIndexProperty =
+        AvaloniaProperty.Register<PerformanceLineChart, int>(nameof(SampleIndex), -1);
+
+    public int SampleIndex
+    {
+        get => GetValue(SampleIndexProperty);
+        set => SetValue(SampleIndexProperty, value);
+    }
+
+    public PerformanceLineChart()
+    {
+        Focusable = true;
+        LostFocus += (_, _) => SetCurrentValue(SampleIndexProperty, -1);
+        PointerPressed += (_, e) =>
+        {
+            if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed || Values is null) return;
+            var count = Values.Count();
+            if (count == 0) return;
+            Focus(NavigationMethod.Pointer);
+            var fraction = Math.Clamp((e.GetPosition(this).X - 0.5) / Math.Max(1, Bounds.Width - 1), 0, 1);
+            SetCurrentValue(SampleIndexProperty, (int)Math.Round(fraction * (count - 1)));
+            e.Handled = true;
+        };
+        KeyDown += (_, e) =>
+        {
+            if (e.KeyModifiers != KeyModifiers.None || Values is null) return;
+            var last = Values.Count() - 1;
+            if (last < 0) return;
+            var next = e.Key switch
+            {
+                Key.Home => 0,
+                Key.End => last,
+                Key.Left => SampleIndex < 0 ? last : Math.Max(0, SampleIndex - 1),
+                Key.Right => Math.Min(last, SampleIndex + 1),
+                Key.Escape when SampleIndex >= 0 => -1,
+                _ => (int?)null
+            };
+            if (next is null) return;
+            SetCurrentValue(SampleIndexProperty, next.Value);
+            e.Handled = true;
+        };
+    }
+
     static PerformanceLineChart()
     {
-        AffectsRender<PerformanceLineChart>(LineColorProperty, MaximumProperty);
+        AffectsRender<PerformanceLineChart>(LineColorProperty, MaximumProperty, SampleIndexProperty);
         ValuesProperty.Changed.AddClassHandler<PerformanceLineChart>((chart, change) =>
             chart.OnValuesChanged(change.OldValue as IEnumerable<double?>, change.NewValue as IEnumerable<double?>));
     }
@@ -54,7 +98,7 @@ public sealed class PerformanceLineChart : Control
         var gridBrush = new SolidColorBrush(Color.FromArgb(110, LineColor.R, LineColor.G, LineColor.B));
         var border = new Pen(lineBrush, 1);
         var grid = new Pen(gridBrush, 1);
-        context.DrawRectangle(null, border, rect);
+        context.DrawRectangle(Brushes.Transparent, border, rect);
 
         for (var column = 1; column < 12; column++)
         {
@@ -102,6 +146,12 @@ public sealed class PerformanceLineChart : Control
             for (var index = start + 1; index <= end; index++)
                 context.DrawLine(line, ToPoint(index - 1, values, rect, maximum), ToPoint(index, values, rect, maximum));
             start = end;
+        }
+        if (SampleIndex >= 0 && SampleIndex < values.Length)
+        {
+            var x = values.Length == 1 ? rect.Right : rect.Left + rect.Width * SampleIndex / (values.Length - 1);
+            x = Math.Clamp(x, rect.Left + 0.5, rect.Right - 0.5);
+            context.DrawLine(new Pen(lineBrush, 2), new Point(x, rect.Top), new Point(x, rect.Bottom));
         }
     }
 

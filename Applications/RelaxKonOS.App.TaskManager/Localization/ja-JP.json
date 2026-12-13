@@ -15,6 +15,8 @@
         "task_manager.gpu_usage": "使用率 {0:0.0}%",
         "task_manager.gpu_memory": "GPU メモリ ",
         "task_manager.per_core_usage": "コアごとの使用率",
+        "task_manager.performance.combined": "合計 {0}",
+        "task_manager.performance.inspect": "クリックまたは左右キーでサンプルを確認。Esc で概要に戻ります。",
         "task_manager.performance.history_window": "直近 60 サンプル",
         "task_manager.memory": "メモリ",
         "task_manager.disk": "ディスク",

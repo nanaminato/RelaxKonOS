@@ -15,6 +15,8 @@
         "task_manager.gpu_usage": "使用率 {0:0.0}%",
         "task_manager.gpu_memory": "GPU 内存 ",
         "task_manager.per_core_usage": "每核心使用率",
+        "task_manager.performance.combined": "合计 {0}",
+        "task_manager.performance.inspect": "点击或按左右键查看采样，Esc 返回概览",
         "task_manager.performance.history_window": "最近 60 个采样点",
         "task_manager.memory": "内存",
         "task_manager.disk": "磁盘",

@@ -285,6 +285,57 @@ internal static class TaskManagerSortingChecks
                 != System.Runtime.InteropServices.Marshal.ReadInt32(grid.Address, grid.RowBytes * y + x * 4),
                 $"The first {percent}% reading is visible inside the latest edge of a padded card.");
         }
+        vm.ActiveTab = TaskManagerTab.Performance;
+        vm.SelectedPerformanceItem = vm.PerformanceItems.Single(item => item.IsCpu);
+        var view = new TaskManagerMainView { DataContext = vm };
+        host.Content = view;
+        host.Width = 1100;
+        host.Height = 750;
+        Pump();
+        var plot = view.FindControl<RelaxKonOS.App.TaskManager.Controls.PerformanceLineChart>("PerformanceChart")!;
+        var label = view.FindControl<TextBlock>("TrendReading")!;
+        void Inspect(Key key, PhysicalKey code, RawInputModifiers modifiers = RawInputModifiers.None)
+        {
+            host.KeyPress(key, modifiers, code, null);
+            host.KeyRelease(key, modifiers, code, null);
+            Pump();
+        }
+        var at = plot.TranslatePoint(new Point(plot.Bounds.Width - 3, plot.Bounds.Height / 2), host)!.Value;
+        host.MouseDown(at, MouseButton.Left);
+        host.MouseUp(at, MouseButton.Left);
+        Pump();
+        Check(plot.IsFocused && label.Text == $"{Time(62)} · 50%", "A chart click shows the timestamp and CPU reading.");
+        Inspect(Key.Left, PhysicalKey.ArrowLeft);
+        Check(label.Text == $"{Time(61)} · 50%", "Left follows the actual sample interval.");
+        Sample(63, 35, 100);
+        Pump();
+        Check(label.Text == $"{Time(61)} · 50%" && plot.SampleIndex == 57, "Rolling history preserves the inspected time.");
+        Inspect(Key.Home, PhysicalKey.Home);
+        Sample(64, 0, 100);
+        Pump();
+        Check(plot.SampleIndex == -1 && label.Text == TaskManagerLocalization.Resolve(language, "task_manager.performance.history_window"),
+            "Eviction returns to the sample summary.");
+        Inspect(Key.End, PhysicalKey.End);
+        Check(label.Text == $"{Time(64)} · 0%", "End preserves real zero readings.");
+        Inspect(Key.Escape, PhysicalKey.Escape, RawInputModifiers.Control);
+        Check(plot.SampleIndex == 59, "Modified Escape leaves inspection intact.");
+        Inspect(Key.Escape, PhysicalKey.Escape);
+        Check(plot.SampleIndex == -1 && plot.IsFocused, "Escape restores the summary without losing keyboard focus.");
+        Sample(65, 50, 100, stale: true);
+        Inspect(Key.End, PhysicalKey.End);
+        Check(label.Text == $"{Time(65)} · —", "Missing samples never show a fabricated zero.");
+        vm.SelectedPerformanceItem = disk;
+        Pump();
+        Check(plot.SampleIndex == -1, "Changing resources clears the inspected reading.");
+        Sample(66, 50, 100, rate: mib);
+        plot.Focus();
+        Inspect(Key.End, PhysicalKey.End);
+        Check(label.Text!.StartsWith(Time(66)) && label.Text.Contains("2 MB"), "Disk history reports combined throughput.");
+        Check(view.GetVisualDescendants().OfType<ListBoxItem>().First(item => item.IsSelected).Focus(),
+            "The selected resource accepts keyboard focus.");
+        Pump();
+        Check(plot.SampleIndex == -1, "Leaving the chart restores the live overview.");
+        Console.WriteLine("PASS: Task Manager inspects retained samples, gaps, rates and live rollovers.");
         Console.WriteLine("PASS: Task Manager leaves gaps in the rendered trend and preserves valid zero readings.");
         host.Content = null;
     }

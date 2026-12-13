@@ -35,8 +35,29 @@ public sealed partial class TaskManagerViewModel : ObservableObject, IAsyncDispo
     [ObservableProperty] private string _axisStart = string.Empty;
     [ObservableProperty] private string _axisEnd = string.Empty;
 
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(TrendLabel))]
+    private int _inspectedIndex = -1;
+
+    partial void OnSelectedPerformanceItemChanged(PerformanceResourceItem? value) => InspectedIndex = -1;
+
+    public string TrendLabel
+    {
+        get
+        {
+            var index = InspectedIndex;
+            if (SelectedPerformanceItem is not { } item || index < 0 || index >= _sampleTimes.Count || index >= item.History.Count)
+                return _text.Get("task_manager.performance.history_window");
+            var value = item.History[index];
+            var reading = item.IsCpu || item.IsMemory ? FormatPercent(value)
+                : value is double rate ? _text.Format("task_manager.performance.combined", FormatRate((long)rate)) : "—";
+            return $"{_sampleTimes.ElementAt(index).LocalDateTime:HH:mm:ss} · {reading}";
+        }
+    }
+
     private void ResetTrend()
     {
+        InspectedIndex = -1;
         _sampleTimes.Clear();
         AxisStart = AxisEnd = string.Empty;
         _lastSequence = 0;
@@ -522,12 +543,14 @@ public sealed partial class TaskManagerViewModel : ObservableObject, IAsyncDispo
 
         _lastSequence = Math.Max(_lastSequence, snapshot.Sequence);
         _sampleTimes.Enqueue(snapshot.Timestamp);
-        if (_sampleTimes.Count > HistoryCapacity) _sampleTimes.Dequeue();
+        var trimmed = _sampleTimes.Count > HistoryCapacity;
+        if (trimmed) _sampleTimes.Dequeue();
         AxisStart = _sampleTimes.Count > 1 ? _sampleTimes.Peek().LocalDateTime.ToString("HH:mm:ss") : string.Empty;
         AxisEnd = snapshot.Timestamp.LocalDateTime.ToString("HH:mm:ss");
         _readingsExpired = false;
         Snapshot = snapshot;
         foreach (var item in PerformanceItems) UpdateItem(item, snapshot);
+        if (trimmed && InspectedIndex >= 0) InspectedIndex--;
         StatusText = UpdatedStatus(snapshot.Timestamp, snapshot);
     }
 

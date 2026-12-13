@@ -1118,6 +1118,8 @@ Windows Release `--squid-only` 使用模拟网关验证运行中的 Squid 停止
 
 ### TaskManager
 
+性能图表支持点选和左右键逐点查看，Home、End 跳至首末样本，Esc 或离开图表恢复概览。历史读数显示本地采样时间，缺失值显示“—”，磁盘和网络显示双向合计速率。Windows Release 无头测试 `--task-manager-only` 已验证点选、键盘导航、零值与缺口、磁盘合计、焦点离开、资源切换，以及刷新时保持选中时间直到样本移出历史。测试使用模拟采样。
+
 Windows Release `--task-manager-only` 使用间隔两秒的模拟采样验证最近 60 个采样点的时间轴。磁盘和网络纵轴保留历史峰值上方的余量，流量降至零或采样缺失时不截断旧峰值，峰值移出历史后重新缩放。CPU 和内存保持 0 到 100% 刻度。已核对本地生成的 TaskManager.roapp 入口程序集与 Release 构建一致。
 
 Windows Release 无头测试 `--task-manager-only` 使用模拟进程树，验证从性能页调用查找入口后选中原筛选词、向下键聚焦匹配的子进程、480 宽度无匹配时保留输入焦点。已核验 Release 包内程序集。
