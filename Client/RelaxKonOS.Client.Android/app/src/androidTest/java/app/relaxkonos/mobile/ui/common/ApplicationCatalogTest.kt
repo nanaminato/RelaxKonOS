@@ -374,6 +374,34 @@ class ApplicationCatalogTest {
     }
 
     @OptIn(ExperimentalTestApi::class)
+    @Test fun typingOnResultAppendsToSearchAndSpaceStillActivates() {
+        lateinit var mode: InputModeManager
+        var launches = 0
+        rule.setContent {
+            mode = LocalInputModeManager.current
+            RelaxKonOSTheme(ColorMode.Light, false) {
+                ApplicationCatalog(listOf(
+                    CatalogApplication("term", "Terminal", "", DesktopIcons.navFiles) { launches++ },
+                    CatalogApplication("text", "Text editor", "", DesktopIcons.navFiles) { error("Wrong app") },
+                ), Modifier.requiredSize(280.dp, 320.dp))
+            }
+        }
+        val field = rule.onNode(hasSetTextAction())
+        field.performTextInput("Te")
+        rule.runOnIdle { mode.requestInputMode(InputMode.Keyboard) }
+        field.performKeyInput { pressKey(Key.DirectionDown) }
+        val result = rule.onNodeWithText("Terminal")
+        result.assertIsFocused().performKeyInput { pressKey(Key.R) }
+        field.assertIsFocused().assertTextContains("Ter")
+        rule.onNodeWithText("Text editor").assertDoesNotExist()
+        rule.runOnIdle { check(launches == 0) }
+        field.performKeyInput { pressKey(Key.DirectionDown) }
+        result.assertIsFocused().performKeyInput { pressKey(Key.Spacebar) }
+        rule.runOnIdle { check(launches == 1) }
+        field.assertTextContains("Ter")
+    }
+
+    @OptIn(ExperimentalTestApi::class)
     @Test fun restoredSearchSupportsHardwareKeyboardFromResults() {
         val restoration = androidx.compose.ui.test.junit4.StateRestorationTester(rule)
         var width by mutableStateOf(280.dp)

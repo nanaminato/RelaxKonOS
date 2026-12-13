@@ -88,6 +88,7 @@ internal fun ApplicationCatalog(applications: List<CatalogApplication>, modifier
     BoxWithConstraints(modifier) {
         val short = maxHeight < 160.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
         val scope = rememberCoroutineScope()
+        val gridGap = with(LocalDensity.current) { Spacing.sm.roundToPx() }
         var fieldHeight by remember { mutableIntStateOf(0) }
         fun focusFirstResult() {
             keyboard?.hide()
@@ -96,7 +97,7 @@ internal fun ApplicationCatalog(applications: List<CatalogApplication>, modifier
                 return
             }
             results.requestFocus()
-            if (short) scope.launch { scroll.scrollTo(fieldHeight) }
+            if (short) scope.launch { scroll.scrollTo(fieldHeight + gridGap) }
         }
         fun focusSearch() {
             field.requestFocus()
@@ -141,7 +142,20 @@ internal fun ApplicationCatalog(applications: List<CatalogApplication>, modifier
             if (matches.isEmpty()) {
                 EmptyState(stringResource(R.string.manage_search_empty), body, icon = DesktopIcons.search)
             } else {
-                ApplicationTiles(matches, body, firstResult = results) { id, focused ->
+                val grid = body.onPreviewKeyEvent { event ->
+                    if (event.type != KeyEventType.KeyDown || event.isCtrlPressed || event.isAltPressed ||
+                        event.isMetaPressed || event.key == Key.Spacebar
+                    ) return@onPreviewKeyEvent false
+                    val code = event.utf16CodePoint
+                    if (!Character.isValidCodePoint(code) || Character.isISOControl(code) ||
+                        Character.isWhitespace(code) || !field.requestFocus()
+                    ) return@onPreviewKeyEvent false
+                    val next = query + String(Character.toChars(code))
+                    input = TextFieldValue(next, TextRange(next.length))
+                    if (short) scope.launch { scroll.scrollTo(0) }
+                    true
+                }
+                ApplicationTiles(matches, grid, firstResult = results) { id, focused ->
                     if (focused) focusedId = id else if (focusedId == id) focusedId = null
                 }
             }
