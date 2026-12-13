@@ -56,33 +56,83 @@ internal static partial class NotepadWorkspaceChecks
                 for (var i = 0; i < 200 && windows.Windows.Count == 0; i++) await Task.Delay(20);
                 var window = windows.Windows.Single();
                 var model = ((Control)window.View.Content!).DataContext!;
-                var type = model.GetType();
-                Check(AssemblyLoadContext.GetLoadContext(type.Assembly) != AssemblyLoadContext.Default,
-                    "The editor must run from the installed package, outside the test host assembly context.");
-                var text = type.GetProperty("Text")!;
-                var dirty = type.GetProperty("IsDirty")!;
-                for (var i = 0; i < 200 && !Equals(text.GetValue(model), "base"); i++) await Task.Delay(20);
-                Check(Equals(text.GetValue(model), "base") && Equals(type.GetProperty("CurrentPath")!.GetValue(model), path),
-                    "Installed editor did not load the requested bytes.");
-                var save = type.GetProperty("SaveCommand")!.GetValue(model)!;
-                Task Submit() => (Task)save.GetType().GetMethod("ExecuteAsync", [typeof(object)])!.Invoke(save, [null])!;
-                text.SetValue(model, "first");
-                await Submit();
-                Check(Equals(dirty.GetValue(model), false) && _files[path].AsSpan().SequenceEqual("first"u8)
-                    && _transport.LastCondition == (path, GitTextFileWrite.Version("base"u8.ToArray()))
-                    && _transport.PlainRequests == 0 && _transport.ConditionalRequests == 1,
-                    "Installed editor did not issue exactly one conditional save.");
-                text.SetValue(model, "draft");
-                _files[path] = "external"u8.ToArray();
-                await Submit();
-                Check(Equals(dirty.GetValue(model), true) && Equals(text.GetValue(model), "draft")
-                    && _files[path].AsSpan().SequenceEqual("external"u8) && _transport.PlainRequests == 0
-                    && _transport.LastCondition == (path, GitTextFileWrite.Version("first"u8.ToArray()))
-                    && _transport.ConditionalRequests == 2, "Installed editor replayed or lost a conflicting draft.");
+                await CheckSaveAsync(model, path);
                 windows.ForceClose(window);
                 Console.WriteLine($"PASS: {id.Value} installed package conditional save and external conflict.");
             }
             finally { (settings.NotepadDefaultEncoding, settings.CodeEditorDefaultEncoding) = original; }
+        }
+
+        public HttpClient FileClient => _http;
+
+        public async Task CheckGitAsync(Control workspace)
+        {
+            const string path = "/files/embedded.cs";
+            _files[path] = "base"u8.ToArray();
+            var model = workspace.FindControl<Control>("EditorPane")?.DataContext
+                ?? throw new InvalidOperationException("Installed Git workspace has no editor.");
+            var type = model.GetType();
+            Task Open(bool reload, bool discard) => (Task)type.GetMethod("OpenPathAsync")!
+                .Invoke(model, [path, reload, discard, "UTF-8"])!;
+            await Open(false, false);
+            Check(Equals(type.GetProperty("IsProjectWorkspace")!.GetValue(model), true),
+                "The installed Git editor must enforce the project byte limit.");
+            await CheckSaveAsync(model, path);
+            var text = type.GetProperty("Text")!;
+            var dirty = type.GetProperty("IsDirty")!;
+            await Open(true, false);
+            Check(Equals(text.GetValue(model), "draft") && Equals(dirty.GetValue(model), true),
+                "An unconfirmed refresh discarded the conflicting project draft.");
+            await Open(true, true);
+            Check(Equals(text.GetValue(model), "external") && Equals(dirty.GetValue(model), false),
+                "Explicit discard must reload the external bytes before another edit.");
+
+            var limit = GitTextFileWrite.MaximumBytes;
+            var exact = new string('汉', limit / 3) + new string('x', limit % 3);
+            text.SetValue(model, exact + "x");
+            await SubmitAsync(model);
+            Check(Equals(dirty.GetValue(model), true) && _files[path].AsSpan().SequenceEqual("external"u8)
+                && _transport.PlainRequests == 0 && _transport.ConditionalRequests == 2,
+                "An oversized project draft must not reach the file transport.");
+            text.SetValue(model, exact);
+            await SubmitAsync(model);
+            Check(Equals(dirty.GetValue(model), false) && _files[path].Length == limit
+                && _files[path].AsSpan().SequenceEqual(System.Text.Encoding.UTF8.GetBytes(exact))
+                && _transport.LastCondition == (path, GitTextFileWrite.Version("external"u8.ToArray()))
+                && _transport.PlainRequests == 0 && _transport.ConditionalRequests == 3,
+                "An exact-limit project save must use the explicitly refreshed baseline.");
+            Console.WriteLine("PASS: installed Git embedded editor conditional save, conflict, discard and UTF-8 limit.");
+        }
+
+        private static Task SubmitAsync(object model)
+        {
+            var save = model.GetType().GetProperty("SaveCommand")!.GetValue(model)!;
+            return (Task)save.GetType().GetMethod("ExecuteAsync", [typeof(object)])!.Invoke(save, [null])!;
+        }
+
+        private async Task CheckSaveAsync(object model, string path)
+        {
+            var type = model.GetType();
+            Check(AssemblyLoadContext.GetLoadContext(type.Assembly) != AssemblyLoadContext.Default,
+                "The editor must run from the installed package, outside the test host assembly context.");
+            var text = type.GetProperty("Text")!;
+            var dirty = type.GetProperty("IsDirty")!;
+            for (var i = 0; i < 200 && !Equals(text.GetValue(model), "base"); i++) await Task.Delay(20);
+            Check(Equals(text.GetValue(model), "base") && Equals(type.GetProperty("CurrentPath")!.GetValue(model), path),
+                "Installed editor did not load the requested bytes.");
+            text.SetValue(model, "first");
+            await SubmitAsync(model);
+            Check(Equals(dirty.GetValue(model), false) && _files[path].AsSpan().SequenceEqual("first"u8)
+                && _transport.LastCondition == (path, GitTextFileWrite.Version("base"u8.ToArray()))
+                && _transport.PlainRequests == 0 && _transport.ConditionalRequests == 1,
+                "Installed editor did not issue exactly one conditional save.");
+            text.SetValue(model, "draft");
+            _files[path] = "external"u8.ToArray();
+            await SubmitAsync(model);
+            Check(Equals(dirty.GetValue(model), true) && Equals(text.GetValue(model), "draft")
+                && _files[path].AsSpan().SequenceEqual("external"u8) && _transport.PlainRequests == 0
+                && _transport.LastCondition == (path, GitTextFileWrite.Version("first"u8.ToArray()))
+                && _transport.ConditionalRequests == 2, "Installed editor replayed or lost a conflicting draft.");
         }
 
         public void Dispose() => _http.Dispose();

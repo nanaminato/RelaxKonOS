@@ -250,6 +250,7 @@ internal static class OfficialRoappChecks
         string SftpFixturePath(string relative) => sftpRoot.TrimEnd('/') + "/" + relative;
         using var editorFixture = (isNotepad || isCodeEditor) && sftpPort is null
             ? new NotepadWorkspaceChecks.InstalledEditorFixture() : null;
+        using var gitEditor = isGit ? new NotepadWorkspaceChecks.InstalledEditorFixture() : null;
         var opensFiles = isCodeEditor || applicationId is "relaxkonos.notepad" or "relaxkonos.imageviewer";
         var samplePath = isCodeEditor ? "/files/sample.cs" : isNotepad ? "/files/README" : "/images/test.JFIF";
         var parent = Path.GetFullPath(Path.Combine(System.AppContext.BaseDirectory, "preview-qa"));
@@ -733,6 +734,7 @@ internal static class OfficialRoappChecks
                 for (var attempt = 0; attempt < 50 && windows.Windows.Count == 0; attempt++)
                     await Task.Delay(20);
                 var workspace = windows.Windows.Single();
+                if (gitEditor is not null) await gitEditor.CheckGitAsync((Control)workspace.View.Content!);
                 if (registryEndpoint is not null)
                 {
                     var model = ((Control)workspace.View.Content!).DataContext!;
@@ -1508,6 +1510,7 @@ internal static class OfficialRoappChecks
             var webServers = isWebServers ? DispatchProxy.Create<IServerWebServers, CurrentNginxClient>() : null;
             appPermissions.Granted.Add(AppPermissions.ServerGitRead);
             appPermissions.Granted.Add(AppPermissions.ServerGitManage);
+            if (isGit) appPermissions.Granted.UnionWith([AppPermissions.ServerFilesRead, AppPermissions.ServerFilesWrite]);
             appPermissions.Granted.Add(AppPermissions.ServerFileServicesRead);
             if (smbAction is not null) appPermissions.Granted.Add(AppPermissions.ServerFileServicesManage);
             var git = isGit ? DispatchProxy.Create<RelaxKonOS.AppSDK.IServerGit, OfficialGitFixture>() : null;
@@ -1581,7 +1584,7 @@ internal static class OfficialRoappChecks
                 ?? new ExternalAppContextFactory(scopedPermissions ? appPermissions : permissions,
                 scopedPermissions ? appPermissions : null!, language, settings, null!, auth, null!,
                 windows, performanceEndpoint is null ? null! : new RelaxKonOS.Client.Apps.TaskManager.TaskManagerClient(http, auth),
-                new ExplorerClient(http, auth, memory), ssh,
+                new ExplorerClient(gitEditor?.FileClient ?? http, auth, memory), ssh,
                 new SshExplorerClient(ssh), DispatchProxy.Create<ISettingsNavigation, UnusedPreviewServices>(),
                 null!, null!, apps, memory, encoding!, alertEndpoint is null ? null! : new RemoteEventAlertClient(http, auth), null!, null!,
                 registry: registryEndpoint is null ? null : new RelaxKonOS.Client.Apps.Registry.RegistryClient(http, auth, null!, new PresentationSettingsChanges()),

@@ -1,5 +1,11 @@
 # 内置应用无状态化实施记录
 
+## E0-82 · 04-T01、04-T02、07-T06 Git 安装包嵌入编辑器
+
+沿用 E0-81 的四份包和命令。Release 测试宿主 SHA-256 为 `A2D18A0BF0EFF586AAD4209F71E4797767BAA9A31A111DBBE1C771C494A609C9`。四包生命周期、记事本和独立代码编辑器条件保存、44 行容量基线及四种双窗口冲突均复测通过。
+
+Git 安装包启动后，从实际窗口的 EditorPane 取得项目编辑器，调用 OpenPathAsync 打开内存 HTTP 文件。首次写入核对路径与原始字节摘要，外部修改后第二次写入冲突并保留草稿。未批准丢弃时强制刷新仍保留草稿，批准后读取外部版本。UTF-8 中文混合文本 262145 字节未发请求，262144 字节使用外部版本摘要提交并逐字节匹配。共三次条件请求、零普通写。未通过仓库选择界面或真实 Git 工作树打开，未使用真实 Server 或 SSH。此项只验证 P1 嵌入编辑器，不作为 P2 仓库解耦证据。
+
 ## E0-81 · 04-T01、04-T02、07-T06 独立编辑器发布包
 
 Windows AMD64、.NET SDK 10.0.400，应用源码 f56d4bc36，测试代码 763e6eda8。使用 DevCli 的 `pack Applications/RelaxKonOS.App.<名称> --configuration Release --output <临时目录>/<应用ID>.roapp`，未指定 RID。在临时目录为各包计算小写 SHA-256 并写入同名 .sha256 旁文件，未使用生产签名。清除子进程 RK_TEST_ 等实机开关，逐包运行 `dotnet run -c Release --no-build --project Tests/Client/RelaxKonOS.WindowPreviews.Tests -- --official-roapp-only <包路径>`。测试宿主程序集 SHA-256 为 `E19E3FA973F40B5F4D850A563BC52758E155FFE0BF181108C72AAE028620E7D2`。
