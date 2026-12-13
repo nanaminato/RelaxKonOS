@@ -434,6 +434,9 @@ internal static class FusedApplicationChecks
             explorerView.FocusSearchBox(); Pump();
             var searchBox = explorerView.ActiveSearchBox;
             Check(TopLevel.GetTopLevel(searchBox) is not null, "Compact search did not open a usable popup.");
+            searchBox.SetCurrentValue(TextBox.TextProperty, " .TXT　noTE "); Pump();
+            Check(explorer.Entries.Count == 1 && explorer.Entries[0].Name == "note.txt" &&
+                explorer.SelectedEntries.Count == 0, "Compact search combines extension and name without a hidden selection.");
             searchBox.SetCurrentValue(TextBox.TextProperty, "note"); Pump();
             Check(explorer.SearchText == "note" && explorer.Entries.Count == 1, $"Compact search lost its live filter binding: text={searchBox.Text}, model={explorer.SearchText}, entries={explorer.Entries.Count}, context={ReferenceEquals(searchBox.DataContext, explorer)}.");
             var indicator = explorerView.FindControl<Control>("FilterIndicator")!;
@@ -720,8 +723,19 @@ internal static class FusedApplicationChecks
                 picker.ViewMode = mode;
                 Pump();
                 filter.Focus();
-                filter.Text = "note";
+                var beforeFilter = pickerFiles.DirectoryReads;
+                filter.Text = " .TXT  report-7 ";
                 Pump();
+                Check(picker.Entries.Count == 11 && picker.Entries.All(e => e.Name.StartsWith("report-7") && e.Name.EndsWith(".txt")),
+                    $"{mode}: Only names matching both terms appear.");
+                filter.Text = "note　folder";
+                Pump();
+                Check(noMatches.IsEffectivelyVisible && !picker.CanConfirmPicker,
+                    $"{mode}: Words on different entries do not create a selectable match.");
+                filter.Text = ".TXT　note";
+                Pump();
+                Check(pickerFiles.DirectoryReads == beforeFilter && !pickerResult.IsCompleted,
+                    $"{mode}: Refining a name stays local and leaves the dialog open.");
                 PickerKey(Key.Down, PhysicalKey.ArrowDown, RawInputModifiers.None);
                 Check(fileList.IsKeyboardFocusWithin && picker.SelectedEntry?.Name == "note.txt" &&
                     picker.CanConfirmPicker && !pickerResult.IsCompleted, $"{mode}: Down selects without opening the matching file.");

@@ -258,8 +258,14 @@ public sealed partial class ExplorerViewModel : ObservableObject, IDisposable
         SelectedEntries.Clear();
         Entries.Clear();
         var folderCount = 0;
-        foreach (var entry in _directoryEntries.Where(e => (ShowHiddenFiles || !e.IsHidden)
-                     && e.Name.Contains(SearchText.Trim(), StringComparison.OrdinalIgnoreCase))
+        var terms = SearchText.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        bool MatchesName(string name)
+        {
+            foreach (var term in terms)
+                if (!name.Contains(term, StringComparison.OrdinalIgnoreCase)) return false;
+            return true;
+        }
+        foreach (var entry in _directoryEntries.Where(e => (ShowHiddenFiles || !e.IsHidden) && MatchesName(e.Name))
                      .OrderBy(e => e, new ExplorerEntryComparer(SortField, SortDescending)))
         {
             if (entry.Type == FileSystemEntryType.Directory) folderCount++;
