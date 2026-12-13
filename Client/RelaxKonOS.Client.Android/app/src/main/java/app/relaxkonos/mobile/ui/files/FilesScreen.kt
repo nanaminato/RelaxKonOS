@@ -41,6 +41,8 @@ import androidx.compose.material3.OutlinedTextField
 import app.relaxkonos.mobile.ui.common.DirectoryButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.runtime.Composable
 import app.relaxkonos.mobile.ui.common.FileNameField
 import androidx.compose.runtime.LaunchedEffect
@@ -83,11 +85,27 @@ import app.relaxkonos.mobile.ui.theme.Spacing
 import kotlinx.coroutines.launch
 
 @Composable
-internal fun FilesDirectoryBackHandler(canGoUp: Boolean, busy: Boolean, selecting: Boolean,
-    onExitSelection: () -> Unit, onGoUp: () -> Unit) {
-    androidx.activity.compose.BackHandler(enabled = canGoUp || busy || selecting) {
-        if (!busy) {
-            if (selecting) onExitSelection() else onGoUp()
+internal fun FilesDirectoryBackHandler(
+    canGoUp: Boolean,
+    busy: Boolean,
+    selecting: Boolean,
+    query: String,
+    onExitSelection: () -> Unit,
+    onClearSearch: () -> Unit,
+    onGoUp: () -> Unit,
+) {
+    val focus = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    androidx.activity.compose.BackHandler(enabled = canGoUp || busy || selecting || query.isNotEmpty()) {
+        when {
+            busy -> Unit
+            selecting -> onExitSelection()
+            query.isNotEmpty() -> {
+                keyboard?.hide()
+                focus.clearFocus()
+                onClearSearch()
+            }
+            else -> onGoUp()
         }
     }
 }
@@ -136,7 +154,8 @@ fun FilesScreen(
     val uploadRunning = viewModel.uploadState.collectAsStateValue()?.isRunning == true
 
     FilesDirectoryBackHandler(viewModel.canGoUp, viewModel.batchRunning || viewModel.mutationBusy,
-        viewModel.selectionMode, viewModel::toggleSelection, viewModel::goUp)
+        viewModel.selectionMode, viewModel.query, viewModel::toggleSelection,
+        onClearSearch = { viewModel.query = "" }, onGoUp = viewModel::goUp)
 
     var menuForPath by remember { mutableStateOf<String?>(null) }
     var locationOpen by remember { mutableStateOf(false) }

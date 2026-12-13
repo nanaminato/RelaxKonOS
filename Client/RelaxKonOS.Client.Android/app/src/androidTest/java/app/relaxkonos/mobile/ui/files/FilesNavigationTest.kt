@@ -454,8 +454,8 @@ class FilesNavigationTest {
         var exits = 0
         rule.setContent {
             BackHandler { exits++ }
-            FilesDirectoryBackHandler(canGoUp.value, busy.value, selecting.value,
-                { selectionsClosed++; selecting.value = false }, { ups++; canGoUp.value = false })
+            FilesDirectoryBackHandler(canGoUp.value, busy.value, selecting.value, "",
+                { selectionsClosed++; selecting.value = false }, {}, { ups++; canGoUp.value = false })
             Text("Selected files")
         }
         Espresso.pressBackUnconditionally()
@@ -470,6 +470,43 @@ class FilesNavigationTest {
         rule.runOnIdle { assertEquals(1, exits) }
     }
 
+    @Test fun backClearsSearchAndRestoresDirectoryBeforeLeavingEvenAtRoot() {
+        val query = mutableStateOf("")
+        val selecting = mutableStateOf(false)
+        val busy = mutableStateOf(false)
+        val canGoUp = mutableStateOf(true)
+        var exits = 0
+        var ups = 0
+        rule.setContent {
+            BackHandler { exits++ }
+            FilesDirectoryBackHandler(canGoUp.value, busy.value, selecting.value, query.value,
+                { selecting.value = false }, { query.value = "" }, { ups++; canGoUp.value = false })
+            Column {
+                FileSearchField(query.value, { query.value = it }, "Files")
+                LazyColumn(Modifier.height(120.dp).testTag("directory"),
+                    state = rememberFileListState("/home", query.value)) {
+                    items(80, key = { it }) { Text("file-$it", Modifier.height(48.dp)) }
+                }
+            }
+        }
+        rule.onNodeWithTag("directory").performScrollToIndex(40)
+        rule.runOnIdle { query.value = "file"; selecting.value = true; busy.value = true }
+        rule.onNodeWithText("file-0").assertIsDisplayed()
+        Espresso.pressBackUnconditionally()
+        rule.runOnIdle { assertEquals(true, selecting.value); busy.value = false }
+        Espresso.pressBackUnconditionally()
+        rule.runOnIdle { assertEquals(false, selecting.value); assertEquals("file", query.value) }
+        Espresso.pressBackUnconditionally()
+        rule.onNodeWithText("file-40").assertIsDisplayed()
+        rule.runOnIdle { assertEquals("", query.value); assertEquals(0, ups) }
+        Espresso.pressBackUnconditionally()
+        rule.runOnIdle { assertEquals(1, ups); query.value = "missing" }
+        Espresso.pressBackUnconditionally()
+        rule.runOnIdle { assertEquals("", query.value); assertEquals(0, exits); assertEquals(1, ups) }
+        Espresso.pressBackUnconditionally()
+        rule.runOnIdle { assertEquals(1, exits) }
+    }
+
     @Test fun systemBackRespectsMutationThenGoesUpAndFallsThroughAtRoot() {
         val canGoUp = mutableStateOf(true)
         val busy = mutableStateOf(true)
@@ -477,7 +514,7 @@ class FilesNavigationTest {
         var exits = 0
         rule.setContent {
             BackHandler { exits++ }
-            FilesDirectoryBackHandler(canGoUp.value, busy.value, false, {}) { ups++; canGoUp.value = false }
+            FilesDirectoryBackHandler(canGoUp.value, busy.value, false, "", {}, {}) { ups++; canGoUp.value = false }
             Text("File browser")
         }
         Espresso.pressBackUnconditionally()
