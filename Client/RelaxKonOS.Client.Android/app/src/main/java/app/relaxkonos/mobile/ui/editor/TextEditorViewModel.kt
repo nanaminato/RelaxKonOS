@@ -51,16 +51,38 @@ class TextEditorViewModel(private val session: AuthSession, private val client: 
     fun edit(next: TextFieldValue) { value = preserveInsertedNewlines(value, next, preferredNewline); saved = false }
     fun format(name: String) { encoding = name; if (name != "utf-8") bom = true; saved = false }
     fun setBomEnabled(enabled: Boolean) { bom = enabled; saved = false }
+    data class Matches(val count: Int, val current: Int?, val previous: Int, val next: Int)
+
+    // Scan the same non-overlapping ranges as String.replace without retaining every offset.
+    fun matches(query: String): Matches {
+        if (query.isEmpty()) return Matches(0, null, -1, -1)
+        val text = value.text
+        val selection = value.selection
+        var first = -1
+        var last = -1
+        var previous = -1
+        var next = -1
+        var current: Int? = null
+        var count = 0
+        var offset = 0
+        while (offset <= text.length - query.length) {
+            val at = text.indexOf(query, offset)
+            if (at < 0) break
+            offset = at + query.length
+            count++
+            if (first < 0) first = at
+            last = at
+            if (offset <= selection.min) previous = at
+            if (at >= selection.max && next < 0) next = at
+            if (at == selection.min && offset == selection.max) current = count
+        }
+        return Matches(count, current, if (previous < 0) last else previous, if (next < 0) first else next)
+    }
+
     fun find(query: String, backwards: Boolean = false) {
         if (busy || query.isEmpty()) return
-        val text = value.text
-        val index = if (backwards) {
-            val before = value.selection.min - query.length
-            val previous = if (before >= 0) text.lastIndexOf(query, before) else -1
-            if (previous >= 0) previous else text.lastIndexOf(query)
-        } else {
-            text.indexOf(query, value.selection.max).takeIf { it >= 0 } ?: text.indexOf(query)
-        }
+        val matches = matches(query)
+        val index = if (backwards) matches.previous else matches.next
         if (index >= 0) value = value.copy(selection = TextRange(index, index + query.length), composition = null)
     }
 
@@ -80,9 +102,19 @@ class TextEditorViewModel(private val session: AuthSession, private val client: 
         saved = false
     }
 
-    fun replace(query: String, replacement: String) {
-        if (busy || query.isEmpty()) return
-        value = TextFieldValue(value.text.replace(query, replacementText(replacement))); saved = false
+    fun replace(query: String, replacement: String): Boolean {
+        if (busy || query.isEmpty()) return false
+        val count = matches(query).count
+        if (count == 0) return false
+        val insert = replacementText(replacement)
+        // Each supported encoding needs at least one byte per UTF-16 code unit.
+        val length = value.text.length + count.toLong() * (insert.length - query.length)
+        if (length > TextEditorPolicy.MAXIMUM_BYTES) return false
+        val result = value.text.replace(query, insert)
+        if (!TextEditorPolicy.valid(result, encoding, bom)) return false
+        value = TextFieldValue(result)
+        saved = false
+        return true
     }
     fun newline(kind: String) {
         preferredNewline = kind

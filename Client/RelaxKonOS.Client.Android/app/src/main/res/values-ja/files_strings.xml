@@ -185,5 +185,6 @@
     <string name="remote_path_empty">このフォルダーは空です。</string>
     <string name="remote_path_roots">サーバーの場所</string>
     <string name="remote_path_select_directory">このフォルダーを使用</string>
+    <string name="editor_match_count">一致数：%1$d</string>
     <string name="editor_no_matches">一致するテキストはありません</string>
 </resources>

@@ -90,6 +90,7 @@ class TextEditorFlowTest {
         field.performTextInputSelection(TextRange(0, 3))
         field.performKeyInput { withKeyDown(Key.CtrlLeft) { pressKey(Key.F) } }
         rule.onNode(hasSetTextAction() and hasText("one")).assertExists()
+        rule.onNodeWithText("1 / 2").assertExists()
         rule.onNodeWithText(text(R.string.editor_find_previous)).performScrollTo().performClick()
         rule.runOnIdle { assertEquals(TextRange(8, 11), editor.value.selection) }
         field.performKeyInput { pressKey(Key.F3) }
@@ -97,6 +98,7 @@ class TextEditorFlowTest {
         field.performKeyInput { withKeyDown(Key.ShiftLeft) { pressKey(Key.F3) } }
         rule.runOnIdle { assertEquals(TextRange(8, 11), editor.value.selection) }
         field.performKeyInput { withKeyDown(Key.CtrlLeft) { pressKey(Key.H) } }
+        rule.onNodeWithText("2 / 2").assertExists()
         rule.onNodeWithText(text(R.string.editor_replace)).performTextInput("two")
         Espresso.closeSoftKeyboard()
         rule.onNodeWithText(text(R.string.editor_replace_selected)).performScrollTo().performClick()
@@ -105,6 +107,24 @@ class TextEditorFlowTest {
             assertEquals(TextRange(11), editor.value.selection)
             assertEquals(0, writes)
         }
+    }
+
+    @Test fun replaceAllShowsNonOverlappingCountAndUpdatesAfterEditing() {
+        showEditor()
+        rule.onNode(hasSetTextAction() and hasText("original")).performTextReplacement("aaaaa")
+        Espresso.closeSoftKeyboard()
+        rule.onNodeWithText(text(R.string.editor_search_replace)).performClick()
+        rule.onNodeWithText(text(R.string.editor_find)).performTextInput("aa")
+        rule.onNodeWithText(text(R.string.editor_replace)).performTextInput("x")
+        Espresso.closeSoftKeyboard()
+        val count = rule.onNodeWithText(rule.activity.getString(R.string.editor_match_count, 2))
+        count.performScrollTo().assertIsDisplayed()
+        val all = rule.onNodeWithText(text(R.string.editor_replace_all))
+        all.performScrollTo().performClick()
+        count.assertDoesNotExist()
+        all.assertIsNotEnabled()
+        rule.onNodeWithText(text(R.string.editor_no_matches)).performScrollTo().assertIsDisplayed()
+        rule.runOnIdle { assertEquals("xxa", editor.value.text); assertEquals(0, writes) }
     }
 
     @Test fun unsavedCloseCanReturnToDraftOrExplicitlyDiscard() {

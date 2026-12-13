@@ -51,6 +51,28 @@ class TextEditorViewModelTest {
         session.login(ServerConnectionIdentityRules.direct("https://host.test"), "alice", "pw".toCharArray()) {}
         return session.state.value as SessionState.Active
     }
+    @Test fun `both directions follow replace all ranges even for overlapping text`() {
+        editor.edit(TextFieldValue("aaaaa"))
+        assertEquals(2, editor.matches("aa").count)
+        editor.find("aa", backwards = true)
+        assertEquals(2, editor.value.selection.min)
+        assertEquals(2, editor.matches("aa").current)
+        editor.find("aa")
+        assertEquals(0, editor.value.selection.min)
+        assertTrue(editor.replace("aa", "x"))
+        assertEquals("xxa", editor.value.text)
+        assertEquals(0, editor.matches("").count)
+    }
+
+    @Test fun `oversized replacement preserves the draft and checks byte size before applying`() {
+        editor.edit(TextFieldValue("x".repeat(100000)))
+        val original = editor.value
+        assertFalse(editor.replace("x", "y".repeat(30000)))
+        assertFalse(editor.replace("x", "界"))
+        assertEquals(original, editor.value)
+        assertTrue(editor.replace("x", "a"))
+    }
+
     @Test fun `single replacement respects reversed selection case and preferred line endings`() = runTest {
         editor.start(login(), null)
         editor.newline("crlf")
