@@ -390,13 +390,39 @@ public partial class MainWindow : Window
         await DisconnectAsync();
     }
 
+    private void DismissDesktopPopups()
+    {
+        // Popup roots can still accept input after their placement target is disabled.
+        // Closing one can rebuild its owner, so snapshot the open targets first.
+        var targets = HostSurface.GetVisualDescendants().OfType<Control>()
+            .Where(control => control.ContextMenu?.IsOpen == true || control.ContextFlyout?.IsOpen == true ||
+                control is Button { Flyout.IsOpen: true })
+            .ToArray();
+        foreach (var target in targets)
+        {
+            target.ContextMenu?.Close();
+            target.ContextFlyout?.Hide();
+            if (target is Button button) button.Flyout?.Hide();
+        }
+        if (_attachedShell is { IsStartOpen: true } shell) shell.IsStartOpen = false;
+    }
+
     private async Task DisconnectAsync()
     {
         if (_isDisconnecting)
             return;
 
         _isDisconnecting = true;
-        _systemUi?.DismissOverviewForSessionEnd();
+        try
+        {
+            _systemUi?.DismissOverviewForSessionEnd();
+            DismissDesktopPopups();
+        }
+        catch (Exception error)
+        {
+            // A package's popup callbacks must not prevent sign-out.
+            System.Diagnostics.Trace.TraceWarning("Desktop dismissal failed: {0}", error.GetType().Name);
+        }
         ConnectionInfo.IsVisible = false;
         var sshDesktop = App.Services.GetRequiredService<SshDesktopSession>();
         if (sshDesktop.IsConnected)

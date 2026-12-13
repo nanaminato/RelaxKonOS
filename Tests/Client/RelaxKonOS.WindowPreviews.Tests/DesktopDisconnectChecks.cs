@@ -28,11 +28,15 @@ static class DesktopDisconnectChecks
             RunCase(settings, ssh: true, throwNotification: true);
             RunCase(settings, ssh: false, throwNotification: false);
             RunCase(settings, ssh: false, throwNotification: false, stallSave: true);
+            RunCase(settings, ssh: false, throwNotification: false, stallSave: true, popup: PopupKind.TaskMenu);
+            RunCase(settings, ssh: false, throwNotification: false, stallSave: true, popup: PopupKind.Sound);
         }
         finally { SetServices(previous); }
     }
 
-    private static void RunCase(ShellSettings settings, bool ssh, bool throwNotification, bool stallSave = false)
+    private enum PopupKind { None, TaskMenu, Sound }
+
+    private static void RunCase(ShellSettings settings, bool ssh, bool throwNotification, bool stallSave = false, PopupKind popup = PopupKind.None)
     {
         var sshSession = new SshDesktopSession(null!, new RelaxKonOS.Client.Services.ShellSettings(null!));
         if (ssh)
@@ -73,7 +77,24 @@ static class DesktopDisconnectChecks
                 throw new Exception("Startup progress must announce desktop preparation.");
             var status = window.FindControl<TextBlock>("DisconnectStatus")!;
             var overlay = window.FindControl<Border>("DisconnectingOverlay")!;
+            var menu = new ContextMenu { Items = { new MenuItem { Header = "Open" } } };
+            var flyout = new Flyout { Content = new Button { Content = "Sound" } };
             if (stallSave) window.FindControl<Button>("DisconnectButton")!.Focus();
+            if (popup != PopupKind.None)
+            {
+                var task = new Button { Content = "Task", ContextMenu = menu };
+                window.FindControl<ContentControl>("ShellHost")!.Content = task;
+                Dispatcher.UIThread.RunJobs();
+                task.Focus();
+                if (popup == PopupKind.Sound)
+                {
+                    task.Flyout = flyout;
+                    flyout.ShowAt(task);
+                }
+                else menu.Open(task);
+                Dispatcher.UIThread.RunJobs();
+                if (!(popup == PopupKind.Sound ? flyout.IsOpen : menu.IsOpen)) throw new Exception("Expected an open desktop popup before disconnect.");
+            }
             if (stallSave || throwNotification)
             {
                 manager.Attach(new Canvas { Width = 800, Height = 600 });
@@ -92,6 +113,8 @@ static class DesktopDisconnectChecks
             if (stallSave)
             {
                 Dispatcher.UIThread.RunJobs();
+                if (flyout.IsOpen) throw new Exception("Sound flyout remained open during sign-out.");
+                if (menu.IsOpen) throw new Exception("Task menu remained open during sign-out.");
                 window.KeyPress(Key.Tab, RawInputModifiers.Meta, PhysicalKey.Tab, null);
                 window.KeyRelease(Key.Tab, RawInputModifiers.Meta, PhysicalKey.Tab, null);
                 Dispatcher.UIThread.RunJobs();
@@ -123,7 +146,7 @@ static class DesktopDisconnectChecks
                 throw new Exception("SSH desktop did not close independently of workspace persistence.");
             if (!ssh && (identity.LogoutCalls != 1 || client.SaveCalls != 1))
                 throw new Exception("A failed layout save prevented logout.");
-            Console.WriteLine($"PASS: Desktop disconnect: ssh={ssh}, notificationFailure={throwNotification}, stalledSave={stallSave}");
+            Console.WriteLine($"PASS: Desktop disconnect: ssh={ssh}, notificationFailure={throwNotification}, stalledSave={stallSave}, popup={popup}");
         }
         finally { if (!closed) window.Close(); }
     }
