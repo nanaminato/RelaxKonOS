@@ -18,7 +18,8 @@
     <string name="certificates_cancel_note">取消不代表签发、撤销或删除副作用已回滚，之后仍须核实证书事实。</string>
     <string name="certificates_challenge_direct">直接 HTTP-01</string>
     <string name="certificates_challenge_dns">DNS-01</string>
-    <string name="certificates_challenge_note">直接 HTTP-01 占用服务器 80 端口；Webroot HTTP-01 需要已可用的 Nginx ACME include。两者均不自动开放防火墙或证明公网可达。</string>
+    <string name="certificates_direct_note">直接 HTTP-01 使用服务器的 80 端口。预检不会开放防火墙，也不能证明公网可达。</string>
+    <string name="certificates_webroot_note">Webroot HTTP-01 需要可用的 Nginx ACME include。预检不会开放防火墙，也不能证明公网可达。</string>
     <string name="certificates_challenge_webroot">Webroot HTTP-01</string>
     <string name="certificates_checked">服务器核验时间：%1$s</string>
     <string name="certificates_confirm">确认</string>
@@ -152,6 +153,6 @@
     <string name="certificates_uncertain">结果待核实。重试前查询原任务；不会自动重放请求。</string>
     <string name="certificates_unknown">未核实</string>
     <string name="certificates_updated">更新：%1$s</string>
-    <string name="certificates_validation">检查域名/SAN、密钥与有效期；ACME 还需邮箱、条款及 HTTP 公网可达确认。</string>
+    <string name="certificates_invalid_domains">请检查名称和验证方式，最多填写 100 个名称。</string>
     <string name="certificates_validity_days">有效天数（1–825）</string>
 </resources>

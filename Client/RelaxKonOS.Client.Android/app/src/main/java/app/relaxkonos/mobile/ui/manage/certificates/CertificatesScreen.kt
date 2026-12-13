@@ -359,18 +359,34 @@ private fun CertificateEditor(state: CertificatesState, model: CertificatesViewM
     AlertDialog(onDismissRequest = ::close, modifier = Modifier.imePadding(), title = { Text(stringResource(if (draft.selfSigned) R.string.certificates_self_signed else R.string.certificates_issue)) },
         text = { Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
             CertificateFeedback(state)
-            Text(stringResource(if (draft.selfSigned) R.string.certificates_self_signed_note else R.string.certificates_challenge_note))
+            if (draft.selfSigned) Text(stringResource(R.string.certificates_self_signed_note))
             if (state.pending.any { it.target == null }) Text(stringResource(R.string.certificates_restore_form_note))
-            OutlinedTextField(draft.domainsText, { model.update(draft.copy(domainsText = it)) }, enabled = !locked, label = { Text(stringResource(R.string.certificates_domains)) }, modifier = Modifier.fillMaxWidth())
+            val validDomains = draft.domains() != null
+            val domainError = draft.domainsText.isNotBlank() && !validDomains
+            OutlinedTextField(draft.domainsText, { if (it != draft.domainsText) model.update(draft.copy(domainsText = it, reachable = false)) }, enabled = !locked,
+                label = { Text(stringResource(R.string.certificates_domains)) }, modifier = Modifier.fillMaxWidth(),
+                isError = domainError, supportingText = if (domainError) {
+                    { Text(stringResource(R.string.certificates_invalid_domains)) }
+                } else null)
             CertificateKey.entries.forEach { key -> RadioOption(draft.key == key, certificateKeyLabel(key), !locked) { model.update(draft.copy(key = key)) } }
-            if (draft.selfSigned) OutlinedTextField(draft.validityDays, { model.update(draft.copy(validityDays = it)) }, enabled = !locked, singleLine = true, label = { Text(stringResource(R.string.certificates_validity_days)) })
+            if (draft.selfSigned) OutlinedTextField(draft.validityDays, { model.update(draft.copy(validityDays = it)) }, enabled = !locked, singleLine = true, isError = draft.validDays == null, label = { Text(stringResource(R.string.certificates_validity_days)) })
             else {
-                CertificateChallenge.entries.forEach { challenge -> RadioOption(draft.challenge == challenge, certificateChallengeLabel(challenge), !locked) { model.update(draft.copy(challenge = challenge)) } }
-                if (draft.challenge == CertificateChallenge.Dns01) Text(stringResource(R.string.certificates_dns_unavailable), color = MaterialTheme.colorScheme.error)
-                OutlinedTextField(draft.email, { model.update(draft.copy(email = it)) }, enabled = !locked, singleLine = true, label = { Text(stringResource(R.string.certificates_email)) }, modifier = Modifier.fillMaxWidth())
-                CheckboxOption(draft.acceptedTerms, stringResource(R.string.certificates_terms), !locked) { model.update(draft.copy(acceptedTerms = it)) }
-                CheckboxOption(draft.reachable, stringResource(R.string.certificates_public_confirm), !locked) { model.update(draft.copy(reachable = it)) }
-                OutlinedButton(enabled = !state.busy && draft.domains() != null, onClick = model::preflight) { Text(stringResource(R.string.certificates_preflight)) }
+                CertificateChallenge.entries.forEach { challenge -> RadioOption(draft.challenge == challenge, certificateChallengeLabel(challenge), !locked) { if (challenge != draft.challenge) model.update(draft.copy(challenge = challenge, reachable = false)) } }
+                if (draft.challenge == CertificateChallenge.Dns01) {
+                    Text(stringResource(R.string.certificates_dns_unavailable), color = MaterialTheme.colorScheme.error)
+                } else {
+                    Text(stringResource(if (draft.challenge == CertificateChallenge.DirectHttp01)
+                        R.string.certificates_direct_note else R.string.certificates_webroot_note))
+                    val emailError = draft.email.isNotBlank() && !draft.validEmail
+                    OutlinedTextField(draft.email, { model.update(draft.copy(email = it)) }, enabled = !locked,
+                        singleLine = true, label = { Text(stringResource(R.string.certificates_email)) },
+                        modifier = Modifier.fillMaxWidth(), isError = emailError, supportingText = if (emailError) {
+                            { Text(stringResource(R.string.certificates_problem_contact)) }
+                        } else null)
+                    CheckboxOption(draft.acceptedTerms, stringResource(R.string.certificates_terms), !locked) { model.update(draft.copy(acceptedTerms = it)) }
+                    CheckboxOption(draft.reachable, stringResource(R.string.certificates_public_confirm), !locked) { model.update(draft.copy(reachable = it)) }
+                }
+                OutlinedButton(enabled = !state.busy && validDomains, onClick = model::preflight) { Text(stringResource(R.string.certificates_preflight)) }
                 val preflight = (state.preflight as? ApiResult.Success)?.value
                 preflight?.let { facts ->
                     Text(stringResource(if (facts.canProceed) R.string.certificates_preflight_ready else R.string.certificates_preflight_blocked))
@@ -386,7 +402,6 @@ private fun CertificateEditor(state: CertificatesState, model: CertificatesViewM
                 }
                 state.preflightAtMillis?.let { Text(stringResource(R.string.certificates_checked, date(it)), style = MaterialTheme.typography.bodySmall) }
             }
-            if (draft.body() == null) Text(stringResource(R.string.certificates_validation), color = MaterialTheme.colorScheme.error)
 
             RefreshProgressIndicator(visible = state.busy)
         } }, confirmButton = { Button(enabled = !state.busy && draft.body() != null && (draft.selfSigned || (state.preflight as? ApiResult.Success)?.value?.canProceed == true), onClick = { submit = true }) {

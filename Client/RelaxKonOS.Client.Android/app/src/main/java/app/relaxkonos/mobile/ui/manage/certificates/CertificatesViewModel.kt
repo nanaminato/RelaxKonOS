@@ -100,7 +100,9 @@ internal class CertificatesViewModel(private val session: AuthSession, private v
         state = state.copy(draft = draft, initialDraft = draft, draftLocked = false, preflight = null, preflightAtMillis = null, problemCode = null, uncertain = false)
     }
     fun update(draft: CertificateDraft) {
-        if (!state.busy && !state.draftLocked) state = state.copy(draft = draft, preflight = null, preflightAtMillis = null)
+        val previous = state.draft ?: return
+        if (state.busy || state.draftLocked || previous == draft) return
+        state = state.copy(draft = draft, preflight = null, preflightAtMillis = null)
     }
     fun closeDraft() { if (!state.busy) state = state.copy(draft = null, initialDraft = null, draftLocked = false, preflight = null, preflightAtMillis = null) }
     fun preflight() = work { active ->

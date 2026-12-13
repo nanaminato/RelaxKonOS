@@ -29,14 +29,16 @@ internal data class CertificateDraft(val selfSigned: Boolean = false, val domain
             }
         }.distinct().sorted()
     }.getOrNull()
+    val validEmail get() = email.trim().matches(Regex("[^\\s@]+@[^\\s@]+"))
+    val validDays get() = validityDays.toIntOrNull()?.takeIf { it in 1..825 }
+
     fun body(): JsonBody? {
         val domains = domains() ?: return null
         if (selfSigned) {
-            val days = validityDays.toIntOrNull()?.takeIf { it in 1..825 } ?: return null
+            val days = validDays ?: return null
             return SelfSignedCertificateRequest(domains, key, days).body()
         }
-        if (!acceptedTerms || !reachable || challenge == CertificateChallenge.Dns01 ||
-            !email.trim().matches(Regex("[^\\s@]+@[^\\s@]+"))) return null
+        if (!acceptedTerms || !reachable || challenge == CertificateChallenge.Dns01 || !validEmail) return null
         return CertificateRequest(domains, challenge, email.trim(), acceptedTerms, key, reachable).body()
     }
     val action get() = if (selfSigned) CertificateAction.SelfSigned else CertificateAction.Issue

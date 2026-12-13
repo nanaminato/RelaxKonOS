@@ -18,7 +18,8 @@
     <string name="certificates_cancel_note">キャンセルは発行・失効・削除の取り消しを証明しません。その後も証明書の状態を確認してください。</string>
     <string name="certificates_challenge_direct">直接 HTTP-01</string>
     <string name="certificates_challenge_dns">DNS-01</string>
-    <string name="certificates_challenge_note">直接 HTTP-01 はホストのポート 80 を使用します。Webroot HTTP-01 は動作する Nginx ACME include が必要です。ファイアウォールの開放や公開到達性の証明は行いません。</string>
+    <string name="certificates_direct_note">直接 HTTP-01 はサーバーのポート 80 を使用します。事前確認でファイアウォールは開放されず、外部からの到達性も保証されません。</string>
+    <string name="certificates_webroot_note">Webroot HTTP-01 には設定済みの Nginx ACME include が必要です。事前確認でファイアウォールは開放されず、外部からの到達性も保証されません。</string>
     <string name="certificates_challenge_webroot">Webroot HTTP-01</string>
     <string name="certificates_checked">ホストでの確認日時: %1$s</string>
     <string name="certificates_confirm">確認</string>
@@ -152,6 +153,6 @@
     <string name="certificates_uncertain">結果は未確認です。再試行前に元の操作を照会してください。要求は自動再送されません。</string>
     <string name="certificates_unknown">未確認</string>
     <string name="certificates_updated">更新日時: %1$s</string>
-    <string name="certificates_validation">識別名・鍵・有効期間を確認してください。ACME はメール・規約同意・公開 HTTP 到達確認も必要です。</string>
+    <string name="certificates_invalid_domains">名前と検証方法を確認してください。名前は最大 100 件です。</string>
     <string name="certificates_validity_days">有効日数（1–825）</string>
 </resources>

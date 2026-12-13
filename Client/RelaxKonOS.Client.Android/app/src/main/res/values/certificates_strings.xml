@@ -18,7 +18,8 @@
     <string name="certificates_cancel_note">Cancellation does not prove issuance, revocation or deletion was rolled back. Inspect certificate facts afterwards.</string>
     <string name="certificates_challenge_direct">Direct HTTP-01</string>
     <string name="certificates_challenge_dns">DNS-01</string>
-    <string name="certificates_challenge_note">Direct HTTP-01 binds host port 80. Webroot HTTP-01 requires an existing working Nginx ACME include. Neither opens the firewall or proves public reachability.</string>
+    <string name="certificates_direct_note">Direct HTTP-01 uses server port 80. Preflight does not open the firewall or prove public reachability.</string>
+    <string name="certificates_webroot_note">Webroot HTTP-01 requires a working Nginx ACME include. Preflight does not open the firewall or prove public reachability.</string>
     <string name="certificates_challenge_webroot">Webroot HTTP-01</string>
     <string name="certificates_checked">Observed on host: %1$s</string>
     <string name="certificates_confirm">Confirm</string>
@@ -152,6 +153,6 @@
     <string name="certificates_uncertain">Result is unverified. Query the original task before retrying; no request is replayed automatically.</string>
     <string name="certificates_unknown">Unverified</string>
     <string name="certificates_updated">Updated: %1$s</string>
-    <string name="certificates_validation">Check identifiers, key algorithm and validity. ACME also requires email, accepted terms and HTTP reachability confirmation.</string>
+    <string name="certificates_invalid_domains">Check the names and verification method. Enter up to 100 names.</string>
     <string name="certificates_validity_days">Validity days (1–825)</string>
 </resources>

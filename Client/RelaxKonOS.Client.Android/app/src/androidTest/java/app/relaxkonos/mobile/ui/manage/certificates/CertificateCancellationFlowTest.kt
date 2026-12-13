@@ -112,6 +112,43 @@ class CertificateCancellationFlowTest {
         }
         rule.waitUntil(5_000) { model.state.list is ApiResult.Success && !model.state.busy }
     }
+    @Test fun issueFormShowsOnlyRelevantRequirementsAndResetsReachability() {
+        show()
+        fun label(id: Int) = rule.onNodeWithText(text(id))
+        label(R.string.certificates_issue).performScrollTo().performClick()
+        label(R.string.certificates_invalid_domains).assertDoesNotExist()
+        val domains = label(R.string.certificates_domains)
+        domains.performScrollTo().performTextInput("bad..name")
+        label(R.string.certificates_invalid_domains).performScrollTo().assertIsDisplayed()
+        domains.performTextReplacement("host.example.test")
+        label(R.string.certificates_invalid_domains).assertDoesNotExist()
+        label(R.string.certificates_direct_note).assertExists()
+        val email = label(R.string.certificates_email)
+        email.performScrollTo().performTextInput("admin")
+        label(R.string.certificates_problem_contact).assertExists()
+        email.performTextReplacement("admin@example.test")
+        label(R.string.certificates_problem_contact).assertDoesNotExist()
+        val reach = label(R.string.certificates_public_confirm)
+        reach.performScrollTo().performClick().assertIsOn()
+        domains.performScrollTo().performTextReplacement("other.example.test")
+        reach.assertIsOff().performScrollTo().performClick()
+        label(R.string.certificates_challenge_webroot).performScrollTo().performClick()
+        label(R.string.certificates_webroot_note).assertExists()
+        label(R.string.certificates_direct_note).assertDoesNotExist()
+        reach.assertIsOff()
+        label(R.string.certificates_challenge_dns).performScrollTo().performClick()
+        label(R.string.certificates_dns_unavailable).assertExists()
+        email.assertDoesNotExist()
+        reach.assertDoesNotExist()
+        label(R.string.certificates_terms).assertDoesNotExist()
+        label(R.string.certificates_preflight).performScrollTo().assertIsEnabled()
+        label(R.string.certificates_submit).assertIsNotEnabled()
+        label(R.string.certificates_challenge_direct).performScrollTo().performClick()
+        email.assertTextContains("admin@example.test")
+        reach.assertIsOff()
+        rule.runOnIdle { assertEquals(0, writes) }
+    }
+
     @Test fun failedIndexedRestoreKeepsOriginalIdAndReadOnlyRetry() {
         show(restoreIndexedOperation = true)
         rule.waitUntil(5_000) { !model.state.busy && model.state.problemCode != null }
