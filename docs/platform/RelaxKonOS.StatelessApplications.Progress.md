@@ -1,5 +1,9 @@
 # 内置应用无状态化实施记录
 
+## E0-39 · P1-06 06-1、06-2 脚本与选择基线
+
+见[四模式样本及脚本摘要](RelaxKonOS.StatelessApplications.P1-06.Baseline.md)。Windows E0 运行 Build-Launchers.ps1 -Check、ServerCenter.Tests --uninstall-preview-only 与 WindowPreviews --server-installation-dialogs-only 通过。覆盖 128 组选择、异常输入、界面联动、摘要和弹窗回归。未执行卸载。尚未接入只读现场检查和结果界面，未获得发布包及实机回执，不能认定 06-1 实机基线达标。
+
 ## E0-38 · P1-05 05-5 首次配置与 Welcome 分离
 
 Windows E0 WindowPreviews Debug --desktop-actions-only、--welcome-only 通过。隔离目录及可控回调验证四组远端完成位与本机跳过标记、并发弹窗去重、保存/跳过/取消、手动显示、返回前身份或实例变化、不可验证实例、12 个并发账号写入、仅清当前标记及损坏文件保留。桌面对话框覆盖失败后重试、目标变化拒写、工作空间切换后丢弃回执和保留任务栏固定项。独立 Welcome 入口覆盖三语言、跳转和关闭后事件释放。

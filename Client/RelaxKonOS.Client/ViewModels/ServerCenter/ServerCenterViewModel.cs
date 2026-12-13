@@ -1,3 +1,4 @@
+using RelaxKonOS.Client.Services.ServerCenter.UninstallPreview;
 using RelaxKonOS.UI.ServerInstallation;
 using RelaxKonOS.UI;
 using System.Collections.ObjectModel;
@@ -194,7 +195,13 @@ public partial class ServerCenterViewModel : ObservableObject, IServerCenterWork
     public string RemoveNginxText => T("server_center.remove_nginx", "Remove managed Nginx");
     public string RemoveFrpText => T("server_center.remove_frp", "Remove managed FRP");
     public string RemoveMihomoText => T("server_center.remove_mihomo", "Remove managed Mihomo");
-    private string SelectedComponents => string.Join(",", new[] { RemoveSmb ? "smb" : null, RemoveNginx ? "nginx" : null, RemoveFrp ? "frp" : null, RemoveMihomo ? "mihomo" : null }.Where(x => x is not null));
+    private long _selectionGeneration;
+    private SelectionOrigin _selectionOrigin;
+    private bool _linkingSelection;
+    internal UninstallSelection CaptureUninstallSelection() => new(
+        DeleteServerData ? ServerDataRetention.Delete : ServerDataRetention.Retain,
+        (RemoveSmb ? Removal.Smb : 0) | (RemoveNginx ? Removal.Nginx : 0) |
+        (RemoveFrp ? Removal.Frp : 0) | (RemoveMihomo ? Removal.Mihomo : 0), _selectionOrigin);
     [ObservableProperty] private ServerCenterOperationRecord? _selectedOperation;
 
     /// <summary>Workspace-owned modal presentation; the view model owns the deployment action only.</summary>
@@ -518,14 +525,27 @@ public partial class ServerCenterViewModel : ObservableObject, IServerCenterWork
         RollbackCommand.NotifyCanExecuteChanged();
         UninstallCommand.NotifyCanExecuteChanged();
     }
-    partial void OnDeleteServerDataChanged(bool value) {
-        if (value) { RemoveSmb = RemoveNginx = RemoveFrp = RemoveMihomo = true; }
+    partial void OnDeleteServerDataChanged(bool value) => ChangeSelection(SelectionOrigin.Retention, value);
+    partial void OnRemoveSmbChanged(bool value) => ChangeSelection(SelectionOrigin.Smb, value);
+    partial void OnRemoveNginxChanged(bool value) => ChangeSelection(SelectionOrigin.Nginx, value);
+    partial void OnRemoveFrpChanged(bool value) => ChangeSelection(SelectionOrigin.Frp, value);
+    partial void OnRemoveMihomoChanged(bool value) => ChangeSelection(SelectionOrigin.Mihomo, value);
+
+    private void ChangeSelection(SelectionOrigin origin, bool value)
+    {
+        if (_linkingSelection) return;
+        _selectionOrigin = origin;
+        _selectionGeneration++;
+        _linkingSelection = true;
+        try
+        {
+            if (origin == SelectionOrigin.Retention && value)
+                RemoveSmb = RemoveNginx = RemoveFrp = RemoveMihomo = true;
+            else if (!value) DeleteServerData = false;
+        }
+        finally { _linkingSelection = false; }
         UninstallCommand.NotifyCanExecuteChanged();
     }
-    partial void OnRemoveSmbChanged(bool value) { if (!value) DeleteServerData = false; }
-    partial void OnRemoveNginxChanged(bool value) { if (!value) DeleteServerData = false; }
-    partial void OnRemoveFrpChanged(bool value) { if (!value) DeleteServerData = false; }
-    partial void OnRemoveMihomoChanged(bool value) { if (!value) DeleteServerData = false; }
     partial void OnSelectedOperationChanged(ServerCenterOperationRecord? value)
     {
         OperationDiagnostics = string.Empty;

@@ -19,7 +19,7 @@ public partial class ServerCenterViewModel
 {
     [RelayCommand(CanExecute = nameof(CanRecover))]
     private Task RecoverAsync(CancellationToken cancellationToken = default) =>
-        PerformInstalledOperationAsync(ServerDeploymentKind.Repair, ServerDataRetention.Retain, cancellationToken, recovering: true);
+        PerformInstalledOperationAsync(ServerDeploymentKind.Repair, cancellationToken, recovering: true);
 
     private bool CanRecover() => CanProbeHost() && HasIncompleteInstallation && SelectedPlatform?.Platform == HostPlatformKind.Linux;
 
@@ -27,17 +27,16 @@ public partial class ServerCenterViewModel
 
     [RelayCommand(CanExecute = nameof(CanMaintain))]
     private Task RepairAsync(CancellationToken cancellationToken = default) =>
-        PerformInstalledOperationAsync(ServerDeploymentKind.Repair, ServerDataRetention.Retain, cancellationToken);
+        PerformInstalledOperationAsync(ServerDeploymentKind.Repair, cancellationToken);
 
     [RelayCommand(CanExecute = nameof(CanRollback))]
     private Task RollbackAsync(CancellationToken cancellationToken = default) =>
-        PerformInstalledOperationAsync(ServerDeploymentKind.Rollback, ServerDataRetention.Retain, cancellationToken);
+        PerformInstalledOperationAsync(ServerDeploymentKind.Rollback, cancellationToken);
 
     [RelayCommand(CanExecute = nameof(CanUninstall))]
     private Task UninstallAsync(CancellationToken cancellationToken = default) =>
         PerformInstalledOperationAsync(
             ServerDeploymentKind.Uninstall,
-            DeleteServerData ? ServerDataRetention.Delete : ServerDataRetention.Retain,
             cancellationToken);
 
     [RelayCommand(CanExecute = nameof(CanRefreshOperation))]
@@ -115,13 +114,15 @@ public partial class ServerCenterViewModel
 
     private async Task PerformInstalledOperationAsync(
         ServerDeploymentKind kind,
-        ServerDataRetention retention,
         CancellationToken cancellationToken, bool recovering = false, bool removeFirewallRules = true)
     {
         var target = SelectedHost;
         var platform = SelectedPlatform;
         if (target is null || platform is null) return;
 
+        var selection = CaptureUninstallSelection();
+        var selectionGeneration = _selectionGeneration;
+        var retention = kind == ServerDeploymentKind.Uninstall ? selection.Retention : ServerDataRetention.Retain;
         string? rollbackVersion = null;
         IsBusy = true;
         ErrorMessage = string.Empty;
@@ -208,6 +209,13 @@ public partial class ServerCenterViewModel
             }
 
             var operationMode = recovering ? ServerInstallMode.LinuxSystem : probe.ExistingMode!.Value;
+            if (kind == ServerDeploymentKind.Uninstall &&
+                (selectionGeneration != _selectionGeneration ||
+                 SelectedHost?.HostId != target.HostId || SelectedPlatform != platform))
+            {
+                ErrorMessage = T("server_center.configuration_changed", "The installation changed. Refresh and review the settings again.");
+                return;
+            }
             var rotateCertificate = kind == ServerDeploymentKind.Repair && !recovering && RepairLanCertificate;
             if (rotateCertificate && (operationMode == ServerInstallMode.LinuxUser ||
                 string.IsNullOrWhiteSpace(RepairCertificateIdentities)))
@@ -238,7 +246,7 @@ public partial class ServerCenterViewModel
                     Language: _localization.CurrentLanguage,
                     AllowUnsupportedSystem: operationMode == ServerInstallMode.LinuxSystem && !probe.OsSupported,
                     AddFirewallRule: kind == ServerDeploymentKind.Firewall ? !removeFirewallRules : kind == ServerDeploymentKind.Repair && !recovering && operationMode != ServerInstallMode.LinuxUser && MaintenanceAddFirewallRule,
-                    RemoveComponents: kind == ServerDeploymentKind.Uninstall && operationMode != ServerInstallMode.LinuxUser ? SelectedComponents : "",
+                    RemoveComponents: kind == ServerDeploymentKind.Uninstall ? selection.RequestComponents(operationMode) : "",
                     GuardianEnabled: kind == ServerDeploymentKind.Configure ? ConfigurationGuardian : null,
                     RemotePackagePath: kind == ServerDeploymentKind.Repair && !string.IsNullOrWhiteSpace(RepairPackagePath) ? RepairPackagePath.Trim() : null,
                     RemoveFirewallRules: kind == ServerDeploymentKind.Firewall && removeFirewallRules,
