@@ -16,7 +16,15 @@ public partial class CertificateRequestDialogView : UserControl
         _viewModel = viewModel;
         _dialog = dialog;
         InitializeComponent();
-        CertificateEditorLayout.Attach(this, DomainInput, Options, SecondOption);
+        CertificateEditorLayout.Attach(this, DomainInput, Options, SecondOption, viewModel, name => name switch
+        {
+            nameof(viewModel.Domains) => DomainInput,
+            nameof(viewModel.ContactEmail) => EmailInput,
+            nameof(viewModel.SelectedChallengeType) => ChallengeInput,
+            nameof(viewModel.SelectedKeyAlgorithm) => AlgorithmInput,
+            nameof(viewModel.AcceptedTerms) => TermsInput,
+            _ => null
+        });
         PreflightMessage.PropertyChanged += (_, e) =>
         {
             if (e.Property == TextBlock.TextProperty && viewModel.HasPreflightResult)

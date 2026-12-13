@@ -204,6 +204,7 @@ public sealed partial class CertificateManagerViewModel : ObservableObject
     private CertificateStatusText _preflightText;
 
     private long _preflightVersion;
+    public bool UsesDnsChallenge => SelectedChallengeType?.Value == CertificateChallengeType.Dns01;
     public bool UsesHttpChallenge => SelectedChallengeType?.Value is
         CertificateChallengeType.DirectHttp01 or CertificateChallengeType.WebRootHttp01;
 
@@ -218,6 +219,7 @@ public sealed partial class CertificateManagerViewModel : ObservableObject
     partial void OnSelectedChallengeTypeChanged(CertificateOption<CertificateChallengeType>? value)
     {
         OnPropertyChanged(nameof(UsesHttpChallenge));
+        OnPropertyChanged(nameof(UsesDnsChallenge));
         ResetPreflight();
     }
 
@@ -329,21 +331,21 @@ public sealed partial class CertificateManagerViewModel : ObservableObject
         if (!HasManagePermission) return ReportEditorError(Status("certificates.permission.manage_required"));
         EditorStatus = default;
         if (!TryParseDomains(out var domains)) return false;
+        if (string.IsNullOrWhiteSpace(ContactEmail))
+        {
+            return ReportEditorError(Status("certificates.validation.email_required"), nameof(ContactEmail));
+        }
         if (SelectedChallengeType is not { } challengeType)
         {
-            return ReportEditorError(Status("certificates.validation.challenge_required"));
+            return ReportEditorError(Status("certificates.validation.challenge_required"), nameof(SelectedChallengeType));
         }
         if (SelectedKeyAlgorithm is not { } keyAlgorithm)
         {
-            return ReportEditorError(Status("certificates.validation.key_algorithm_required"));
+            return ReportEditorError(Status("certificates.validation.key_algorithm_required"), nameof(SelectedKeyAlgorithm));
         }
         if (!AcceptedTerms)
         {
-            return ReportEditorError(Status("certificates.validation.terms_required"));
-        }
-        if (string.IsNullOrWhiteSpace(ContactEmail))
-        {
-            return ReportEditorError(Status("certificates.validation.email_required"));
+            return ReportEditorError(Status("certificates.validation.terms_required"), nameof(AcceptedTerms));
         }
 
         var request = new RequestCertificateRequest(
@@ -372,15 +374,15 @@ public sealed partial class CertificateManagerViewModel : ObservableObject
             .Where(domain => domain.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
         if (parsed.Length == 0)
         {
-            return ReportEditorError(Status("certificates.validation.identifiers_required"));
+            return ReportEditorError(Status("certificates.validation.identifiers_required"), nameof(SelfSignedDomains));
         }
         if (SelectedKeyAlgorithm is not { } keyAlgorithm)
         {
-            return ReportEditorError(Status("certificates.validation.key_algorithm_required"));
+            return ReportEditorError(Status("certificates.validation.key_algorithm_required"), nameof(SelectedKeyAlgorithm));
         }
         if (SelfSignedValidityDays is < 1 or > 825)
         {
-            return ReportEditorError(Status("certificates.validation.validity_days_invalid"));
+            return ReportEditorError(Status("certificates.validation.validity_days_invalid"), nameof(SelfSignedValidityDays));
         }
         var request = new CreateSelfSignedCertificateRequest(parsed, keyAlgorithm.Value, SelfSignedValidityDays);
         var succeeded = await RunOperationAsync(
@@ -395,9 +397,12 @@ public sealed partial class CertificateManagerViewModel : ObservableObject
     private Task DeployAsync() => RunOperationForSelectedAsync("deploy",
         (id, ct) => _client.DeployKestrelAsync(id, ct));
 
-    private bool ReportEditorError(CertificateStatusText message)
+    internal event Action<string>? InvalidEditorField;
+
+    private bool ReportEditorError(CertificateStatusText message, string? field = null)
     {
         EditorStatus = message;
+        if (field is not null) InvalidEditorField?.Invoke(field);
         return false;
     }
 
@@ -576,9 +581,8 @@ public sealed partial class CertificateManagerViewModel : ObservableObject
             .ToArray();
         if (parsed.Length == 0)
         {
-            EditorStatus = Status("certificates.validation.domains_required");
             domains = Array.Empty<string>();
-            return false;
+            return ReportEditorError(Status("certificates.validation.domains_required"), nameof(Domains));
         }
         domains = parsed;
         return true;

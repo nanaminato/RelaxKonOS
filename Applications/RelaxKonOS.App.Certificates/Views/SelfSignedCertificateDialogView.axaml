@@ -15,12 +15,12 @@
                 <Grid x:Name="Options" ColumnDefinitions="*,*" ColumnSpacing="12" RowSpacing="12">
                     <StackPanel Spacing="4">
                         <TextBlock Text="{loc:Loc certificates.request.key_algorithm}" Foreground="{DynamicResource TextSecondaryBrush}" />
-                        <ComboBox HorizontalAlignment="Stretch" AutomationProperties.Name="{loc:Loc certificates.request.key_algorithm}" ItemsSource="{Binding KeyAlgorithms}" DisplayMemberBinding="{ReflectionBinding Label}"
+                        <ComboBox x:Name="AlgorithmInput" HorizontalAlignment="Stretch" AutomationProperties.Name="{loc:Loc certificates.request.key_algorithm}" ItemsSource="{Binding KeyAlgorithms}" DisplayMemberBinding="{ReflectionBinding Label}"
                                   SelectedItem="{Binding SelectedKeyAlgorithm, Mode=TwoWay}" />
                     </StackPanel>
                     <StackPanel x:Name="SecondOption" Grid.Column="1" Spacing="4">
                         <TextBlock Text="{loc:Loc certificates.self_signed.validity_days}" Foreground="{DynamicResource TextSecondaryBrush}" />
-                        <NumericUpDown AutomationProperties.Name="{loc:Loc certificates.self_signed.validity_days}" Value="{Binding SelfSignedValidityDays, Mode=TwoWay}" Minimum="1" Maximum="825" />
+                        <NumericUpDown x:Name="ValidityInput" AutomationProperties.Name="{loc:Loc certificates.self_signed.validity_days}" Value="{Binding SelfSignedValidityDays, Mode=TwoWay}" Minimum="1" Maximum="825" />
                     </StackPanel>
                 </Grid>
             </StackPanel>

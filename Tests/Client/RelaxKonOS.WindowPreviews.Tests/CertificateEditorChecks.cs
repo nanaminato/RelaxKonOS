@@ -140,8 +140,10 @@ internal static class CertificateEditorChecks
                 var scroll = editor.FindControl<ScrollViewer>("FormScroll")!;
                 Check(domain.IsFocused && options.ColumnDefinitions.Count == 1 && scroll.Extent.Height > scroll.Viewport.Height,
                     "Compact certificate editor starts at the domain field with stacked options.");
+                submit.Focus();
                 submit.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
                 Pump();
+                Check(domain.IsFocused, "Missing identifiers return focus to the field in both editors.");
                 Check(vm.HasEditorStatus && scroll.Bounds.Height > 80 &&
                     submit.TranslatePoint(default, editor)!.Value.Y + submit.Bounds.Height <= 300,
                     "Validation keeps the form and decision buttons reachable at 320 x 300.");
@@ -153,6 +155,34 @@ internal static class CertificateEditorChecks
                 {
                     compact.Render(window);
                     compact.Save(Path.Combine(output, $"compact-{selfSigned}-{language.CurrentLanguage}.png"), PngBitmapEncoderOptions.Default);
+                }
+                if (!selfSigned)
+                {
+                    var email = editor.FindControl<TextBox>("EmailInput")!;
+                    var terms = editor.FindControl<CheckBox>("TermsInput")!;
+                    Check(!editor.FindControl<TextBlock>("DnsHint")!.IsVisible, "HTTP hides DNS setup instructions.");
+                    void Submit()
+                    {
+                        submit.Focus();
+                        submit.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                        Pump();
+                    }
+                    Submit();
+                    Check(email.IsFocused && vm.HasEditorStatus, "Email is validated before terms.");
+                    email.Text = "admin@example.test";
+                    Submit();
+                    Check(terms.IsFocused && !vm.AcceptedTerms && terms.TranslatePoint(default, scroll) is { } at &&
+                        at.Y >= -1 && at.Y + terms.Bounds.Height <= scroll.Viewport.Height + 1,
+                        "The unchecked agreement scrolls into view without accepting it.");
+                    domain.Text = "";
+                    editor.FindControl<Button>("PreflightButton")!.Focus();
+                    vm.PreflightCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+                    Pump();
+                    Check(domain.IsFocused && scroll.Offset.Y <= 1 && domain.TranslatePoint(default, scroll) is { } top &&
+                        top.Y >= -1 && top.Y + domain.Bounds.Height <= scroll.Viewport.Height + 1,
+                        "Invalid preflight reveals both the domain field and its caption.");
+                    domain.Text = "app.example.test";
+                    Pump();
                 }
                 window.Width = 600;
                 window.Height = 620;
@@ -169,7 +199,8 @@ internal static class CertificateEditorChecks
                         "The completed preflight is brought into the viewport.");
                     vm.SelectedChallengeType = vm.ChallengeTypes.Single(item => item.Value == CertificateChallengeType.Dns01);
                     Pump();
-                    Check(!editor.FindControl<CheckBox>("Reachability")!.IsVisible && !report.IsVisible,
+                    Check(editor.FindControl<TextBlock>("DnsHint")!.IsVisible &&
+                        !editor.FindControl<CheckBox>("Reachability")!.IsVisible && !report.IsVisible,
                         "DNS hides the HTTP confirmation and its previous report.");
                 }
                 using var bitmap = new RenderTargetBitmap(new PixelSize(600, 620));

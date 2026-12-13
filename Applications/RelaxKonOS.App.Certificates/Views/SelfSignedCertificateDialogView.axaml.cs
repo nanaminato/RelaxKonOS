@@ -16,7 +16,13 @@ public partial class SelfSignedCertificateDialogView : UserControl
         _viewModel = viewModel;
         _dialog = dialog;
         InitializeComponent();
-        CertificateEditorLayout.Attach(this, DomainInput, Options, SecondOption);
+        CertificateEditorLayout.Attach(this, DomainInput, Options, SecondOption, viewModel, name => name switch
+        {
+            nameof(viewModel.SelfSignedDomains) => DomainInput,
+            nameof(viewModel.SelectedKeyAlgorithm) => AlgorithmInput,
+            nameof(viewModel.SelfSignedValidityDays) => ValidityInput,
+            _ => null
+        });
         DataContext = viewModel;
         viewModel.EditorStatus = default;
         var initial = (viewModel.SelfSignedDomains, viewModel.SelfSignedValidityDays, viewModel.SelectedKeyAlgorithm);
