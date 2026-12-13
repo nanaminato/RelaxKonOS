@@ -180,7 +180,33 @@ internal sealed class LocalWindowsEvidenceReader : IUninstallEvidenceReader
             FileAt(Path.Combine(program, @"server\RelaxKonOS.Server.exe")) ||
             FileAt(Path.Combine(program, @"runtime\server\RelaxKonOS.Server.exe")) ||
             FileAt(Path.Combine(active, @"server\RelaxKonOS.Server.exe")));
+        WindowsConfigurationFacts Configuration()
+        {
+            bool? Exists(string path)
+            {
+                ct.ThrowIfCancellationRequested();
+                try
+                {
+                    if (Attributes(path) is not { } attributes) return false;
+                    return attributes.HasFlag(FileAttributes.Directory) ? null : true;
+                }
+                catch (Exception e) when (ReadError(e)) { return null; }
+            }
+            bool? source = false;
+            string[] folders = personal ? [Path.Combine(versions, target.Version!)] : [active, Path.Combine(program, "runtime"), program];
+            foreach (var folder in folders)
+            {
+                source = Exists(Path.Combine(folder, @"server\appsettings.host.json"));
+                if (source != false) break;
+            }
+            return new(source, Exists(Path.Combine(data, @"deployment\appsettings.host.json")));
+        }
+        var configuration = Configuration();
         Resource(ResourceKind.PlatformDatabase, Path.Combine(data, @"server\relaxkonos.db"), true);
+        Resource(ResourceKind.Certificate, Path.Combine(data, @"server\certificates\bootstrap.pfx"), true);
+        Resource(ResourceKind.Certificate, Path.Combine(data, @"server\managed-certificates"));
+        Resource(ResourceKind.Audit, Path.Combine(data, @"server\security-audit.db"), true);
+        Resource(ResourceKind.Audit, Path.Combine(data, personal ? "logs" : @"logs\runtime"));
         Resource(ResourceKind.Credentials, Path.Combine(data, @"server\database-secrets"));
         Resource(ResourceKind.Deployment, Path.Combine(data, personal ? "compose" : "docker-compose"));
         Resource(ResourceKind.Helper, personal ? Path.Combine(identity.Programs, "RelaxKonOS-Personal", identity.Sid, "helper.json")
@@ -203,7 +229,7 @@ internal sealed class LocalWindowsEvidenceReader : IUninstallEvidenceReader
             integrations = [.. integrations, ReadPersonalServer(program, data, target.Version!, ct)];
         Gap("uninstall.references.partial");
         ct.ThrowIfCancellationRequested();
-        if (_identity() != identity || !DirectoryAt(program) || !DirectoryAt(data) ||
+        if (_identity() != identity || !DirectoryAt(program) || !DirectoryAt(data) || configuration != Configuration() ||
             links.Any(pair => Attributes(pair.Key, true)?.HasFlag(FileAttributes.ReparsePoint) != true ||
                 LinkTarget(pair.Key) != pair.Value) ||
             !state.SequenceEqual(ReadBounded(statePath, ct)) ||
@@ -212,7 +238,7 @@ internal sealed class LocalWindowsEvidenceReader : IUninstallEvidenceReader
         return new(target, Summary(), target.Mode, actual, Finding.Present,
             [new(RootRole.Program, Fact(program)), new(RootRole.Data, Fact(data))], resources, launcher, engineHash,
             EngineSource.Installed, engine, payload, cleanup, MihomoRemnants: remnants, Junction: junction,
-            PersonalIdentityMatches: Finding.Present, Integrations: integrations);
+            PersonalIdentityMatches: Finding.Present, Integrations: integrations, WindowsConfiguration: configuration);
     }
 
     private static IntegrationFact ReadPersonalServer(string program, string data, string version, CancellationToken ct)

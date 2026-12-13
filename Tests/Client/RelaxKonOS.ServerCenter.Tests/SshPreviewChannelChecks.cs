@@ -21,6 +21,7 @@ internal static class SshPreviewChannelChecks
             resources = new[] { new { kind = "PostgreSql", path = "/data/pg", volume = "1" } },
             integrations = new[] { "Server", "Guardian", "Helper" }.Select(kind =>
                 new { kind, installed = true, associated = true, running = kind == "Server" }),
+            windowsConfiguration = (object?)null,
             deployment = new { server = true, guardian = true, helper = true, tools = true, policy = true,
                 pam = true, pamManaged = false, retained = true },
             mounted = new[] { "Data" }, payload = true, junction = "None", cleanup = true, manifest = (bool?)null, remnants = false

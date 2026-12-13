@@ -102,6 +102,8 @@ Linux 两种模式的固定探测脚本从 /proc/self/mountinfo 按路径段比�
 
 ### 4.4 WindowsSystem · 本机或 SSH
 
+本机和 SSH 通过 windowsConfiguration 分别记录源配置与 D/deployment/appsettings.host.json 的存在性，Linux 返回 null。系统模式依次检查 current、runtime、程序根下的 server/appsettings.host.json。仅保留数据且识别到程序时推断配置复制，已有副本提示可能覆盖。个人模式检查版本目录内的配置，保留数据也不预测该复制。配置、证书和审计数据库只检查文件属性，不打开正文。
+
 依据 [Windows 根定位](../../deployment/launcher/src/windows/host-facts.inc.ps1)、[引擎选择](../../deployment/launcher/src/windows/engine.inc.ps1)、[预检](../../deployment/launcher/src/windows/preflight.inc.ps1)及[卸载脚本](../../deployment/bootstrap/Uninstall-RelaxKonOS.ps1)。
 
 - 本机使用已评审快照中的根与当前账号可见的状态互证；SSH 按 launcher 解析覆盖值、ProgramData/RelaxKonOS-Deployment/roots.json 和 ProgramFiles、ProgramData 下的 RelaxKonOS 默认目录。拒绝把 ReparsePoint 定位器当成可信来源。本机非提升看不到受保护字段时展示部分证据，不能调用部署 Broker 获取更高权限。

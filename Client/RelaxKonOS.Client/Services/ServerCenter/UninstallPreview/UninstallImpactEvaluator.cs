@@ -170,22 +170,37 @@ internal static class UninstallImpactEvaluator
                 Severity.Critical, removal.Step, UsePhase.Current, Basis.Observed));
         }
 
+        void FileImpact(ResourceKind kind, bool? present, ImpactKind effect, RootRole? location = null)
+        {
+            if (present == false) return;
+            if (present is null || effect == ImpactKind.Unknown)
+            {
+                Gap("uninstall.deployment.unknown", true);
+                effect = ImpactKind.Unknown;
+            }
+            impacts.Add(new(kind, null, location, effect,
+                effect == ImpactKind.Unknown ? Severity.Unknown : effect == ImpactKind.Retain ? Severity.Information :
+                kind is ResourceKind.HostConfiguration or ResourceKind.RetainedEnvironment ? Severity.Critical : Severity.High,
+                location == RootRole.Data && delete ? ActionStep.Data : ActionStep.Integration,
+                UsePhase.Restart, effect == ImpactKind.Unknown ? Basis.Unverified : Basis.Rule));
+        }
+
+        if (windows && evidence.WindowsConfiguration is { } config)
+        {
+            bool? copying = personal || delete || evidence.Payload == Finding.Absent || config.Source == false
+                ? false : evidence.Payload == Finding.Present ? config.Source : null;
+            FileImpact(ResourceKind.HostConfiguration, config.Source, evidence.Payload switch
+            {
+                Finding.Present => ImpactKind.Delete, Finding.Absent => ImpactKind.Retain, _ => ImpactKind.Unknown
+            }, RootRole.Program);
+            if (copying == true)
+                FileImpact(ResourceKind.HostConfiguration, true, ImpactKind.CopyToData, RootRole.Data);
+            FileImpact(ResourceKind.RetainedEnvironment, config.Retained, delete ? ImpactKind.Delete :
+                copying switch { true => ImpactKind.Replace, false => ImpactKind.Retain, null => ImpactKind.Unknown },
+                RootRole.Data);
+        }
         if (mode == ServerInstallMode.LinuxSystem && evidence.Deployment is { } deployment)
         {
-            void FileImpact(ResourceKind kind, bool? present, ImpactKind effect, RootRole? location = null)
-            {
-                if (present == false) return;
-                if (present is null || effect == ImpactKind.Unknown)
-                {
-                    Gap("uninstall.deployment.unknown", true);
-                    effect = ImpactKind.Unknown;
-                }
-                impacts.Add(new(kind, null, location, effect,
-                    effect == ImpactKind.Unknown ? Severity.Unknown : effect == ImpactKind.Retain ? Severity.Information :
-                    kind is ResourceKind.HostConfiguration or ResourceKind.RetainedEnvironment ? Severity.Critical : Severity.High,
-                    location == RootRole.Data && delete ? ActionStep.Data : ActionStep.Integration,
-                    UsePhase.Restart, effect == ImpactKind.Unknown ? Basis.Unverified : Basis.Rule));
-            }
 
             FileImpact(ResourceKind.HostConfiguration, deployment.Server, ImpactKind.Delete);
             FileImpact(ResourceKind.GuardianConfiguration, deployment.Guardian, ImpactKind.Delete);

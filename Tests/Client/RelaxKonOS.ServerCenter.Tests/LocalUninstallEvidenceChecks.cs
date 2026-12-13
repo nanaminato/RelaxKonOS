@@ -38,6 +38,11 @@ internal static class LocalUninstallEvidenceChecks
         var server = Directory.CreateDirectory(Path.Combine(data, "server"));
         var db = Path.Combine(server.FullName, "relaxkonos.db");
         File.WriteAllText(db, "not a database");
+        var version = Directory.CreateDirectory(Path.Combine(program, @"versions\1.0\server"));
+        var config = Path.Combine(version.FullName, "appsettings.host.json");
+        File.WriteAllText(config, "private");
+        Directory.CreateDirectory(Path.Combine(server.FullName, "managed-certificates"));
+        File.WriteAllText(Path.Combine(server.FullName, "security-audit.db"), "audit");
         var proxy = Directory.CreateDirectory(Path.Combine(data, @"Proxy\state"));
         File.WriteAllText(Path.Combine(proxy.FullName, "mihomo-runtime.json"), "private marker");
         Directory.CreateDirectory(Path.Combine(data, "compose"));
@@ -45,6 +50,7 @@ internal static class LocalUninstallEvidenceChecks
             .Order(StringComparer.Ordinal).Select(p => p + File.GetLastWriteTimeUtc(p).Ticks +
                 (File.Exists(p) ? Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(p))) : "")).ToArray();
         var original = Snapshot();
+        using (File.Open(config, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
         using (File.Open(db, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
         {
             for (var i = 0; i < 3; i++)
@@ -53,12 +59,17 @@ internal static class LocalUninstallEvidenceChecks
                 Check(result.Observation.Outcome == ObservationOutcome.Partial && result.Installed == Finding.Present);
                 Check(result.Resources.Any(r => r.Resource == ResourceKind.PlatformDatabase) &&
                     result.Resources.Any(r => r.Resource == ResourceKind.Deployment));
+                Check(result.WindowsConfiguration is { Source: true, Retained: false });
+                Check(result.Resources.Any(r => r.Resource == ResourceKind.Certificate) &&
+                    result.Resources.Any(r => r.Resource == ResourceKind.Audit));
                 Check(result.CleanupProgram == Finding.Present && result.MihomoRemnants == Finding.Present);
                 var rules = UninstallRules.Resolve(target.Entry, target.Mode, result.LauncherHash, result.EngineHash, result.Source);
                 Check(rules.LauncherKnown && !rules.EngineKnown);
             }
         }
         Check(original.SequenceEqual(Snapshot()));
+        Directory.CreateDirectory(Path.Combine(data, @"deployment\appsettings.host.json"));
+        Check((await reader.ReadAsync(target, default)).WindowsConfiguration is { Source: true, Retained: null });
         var link = Path.Combine(exe.FullName, "data");
         async Task CheckJunctionAsync(string destination, LinkState expected, bool broken = false)
         {

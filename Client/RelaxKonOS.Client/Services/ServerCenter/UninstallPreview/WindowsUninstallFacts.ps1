@@ -95,6 +95,25 @@ function New-Row([string] $kind, [string] $path) {
     return @{ kind = $kind; path = $path; volume = $path.Substring(0,2).ToUpperInvariant() }
 }
 
+function Get-Configuration {
+    $source = $false
+    $retained = $null
+    try {
+        $folders = @($active, "$program\runtime", $program)
+        if ($personal) { $folders = @("$program\versions\$($expected.version)") }
+        foreach ($folder in $folders) {
+            $entry = Get-Entry "$folder\server\appsettings.host.json"
+            if ($entry -eq 'directory') { $source = $null; break }
+            if ($entry -eq 'file') { $source = $true; break }
+        }
+    } catch { $source = $null }
+    try {
+        $entry = Get-Entry "$data\deployment\appsettings.host.json"
+        if ($entry -ne 'directory') { $retained = $entry -eq 'file' }
+    } catch { }
+    return @{ source = $source; retained = $retained }
+}
+
 function Get-Active {
     $current = "$program\current"
     if ((Get-Entry $current $true) -ne 'link') { return $current }
@@ -203,7 +222,17 @@ function Read-WindowsFacts {
         $locations.Helper = "$data\privileged-helper\helper.json"
     }
     if ($payload) { $locations.Program = $program }
+    $configuration = Get-Configuration
     $resources = @()
+    $logs = if ($personal) { "$data\logs" } else { "$data\logs\runtime" }
+    foreach ($item in @(
+        @{ kind = 'Certificate'; path = "$data\server\certificates\bootstrap.pfx"; type = 'file' },
+        @{ kind = 'Certificate'; path = "$data\server\managed-certificates"; type = 'directory' },
+        @{ kind = 'Audit'; path = "$data\server\security-audit.db"; type = 'file' },
+        @{ kind = 'Audit'; path = $logs; type = 'directory' }
+    )) {
+        try { if ((Get-Entry $item.path) -eq $item.type) { $resources += New-Row $item.kind $item.path } } catch { }
+    }
     foreach ($key in $locations.Keys) {
         try { if (Get-Entry $locations[$key]) { $resources += New-Row $key $locations[$key] } } catch { }
     }
@@ -227,7 +256,10 @@ function Read-WindowsFacts {
     Check-State
     Assert-Fact ((Check-Identity) -eq $sid -and (Get-Active) -eq $active -and (Get-Digest) -eq $hash)
     if ($links -ne 'Unknown') { Assert-Fact ((Get-Links) -eq $links) }
+    $after = Get-Configuration
+    Assert-Fact ($after.source -eq $configuration.source -and $after.retained -eq $configuration.retained)
     return @{ mode = $expected.mode; id = $expected.id; version = $expected.version
+        windowsConfiguration = $configuration
         mounted = $null; deployment = $null; integrations = $integrations
         roots = @((New-Row 'Data' $data), (New-Row 'Program' $program)); resources = $resources
         engine = $hash; cleanup = $cleanup; manifest = $null; remnants = $remnants; payload = $payload; junction = $links }

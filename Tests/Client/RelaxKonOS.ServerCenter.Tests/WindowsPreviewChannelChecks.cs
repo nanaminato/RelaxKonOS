@@ -34,6 +34,12 @@ internal static class WindowsPreviewChannelChecks
         File.WriteAllText(Path.Combine(folder.FullName, "RelaxKonOS.Server.exe"), "fixture");
         var storage = Directory.CreateDirectory(Path.Combine(dataRoot, "server"));
         var database = Path.Combine(storage.FullName, "relaxkonos.db");
+        var backup = Directory.CreateDirectory(Path.Combine(dataRoot, "deployment"));
+        File.WriteAllText(Path.Combine(backup.FullName, "appsettings.host.json"), "retained");
+        using var source = File.Open(Path.Combine(folder.FullName, "appsettings.host.json"), FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None);
+        var certificates = Directory.CreateDirectory(Path.Combine(storage.FullName, "certificates"));
+        using var certificate = File.Open(Path.Combine(certificates.FullName, "bootstrap.pfx"), FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None);
+        File.WriteAllText(Path.Combine(storage.FullName, "security-audit.db"), "audit");
         using var locked = File.Open(database, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None);
         async Task<UninstallEvidence?> Probe(PreviewTargetBinding target)
         {
@@ -64,7 +70,12 @@ internal static class WindowsPreviewChannelChecks
         Check(result is { CleanupProgram: Finding.Present, Payload: Finding.Present, Engine: Finding.Absent });
         Check(result!.Integrations is { Count: 3 } && result.Integrations.All(i => i.Associated != Finding.Present));
         Check(result.Resources.Any(r => r.Resource == ResourceKind.PlatformDatabase));
+        Check(result.WindowsConfiguration is { Source: true, Retained: true });
+        Check(result.Resources.Any(r => r.Resource == ResourceKind.Certificate) &&
+            result.Resources.Any(r => r.Resource == ResourceKind.Audit));
         Check(result.Roots.Single(r => r.Role == RootRole.Data).Path.Logical == dataRoot);
+        Directory.CreateDirectory(Path.Combine(installRoot, @"runtime\server\appsettings.host.json"));
+        Check((await Probe(binding))?.WindowsConfiguration is { Source: null, Retained: true });
         Check(await Probe(binding with { AccountRef = "other'$(fixture)" }) is null);
         Check(await Probe(binding with { InstallationId = ServerInstallationId.NewId() }) is null);
         File.WriteAllText(config, "{\"dataRoot\":\"x\",\"dataRoot\":\"y\"}");

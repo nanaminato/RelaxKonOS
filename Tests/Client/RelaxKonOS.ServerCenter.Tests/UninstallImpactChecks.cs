@@ -106,6 +106,17 @@ internal static class UninstallImpactChecks
                 [new(ResourceKind.Server, Finding.Present, Finding.Unknown, Finding.Present)] }, false);
             Check(stale.Impacts.Single(i => i.Resource == ResourceKind.Server).Effect == ImpactKind.Unknown);
         }
+        var configured = windows with { WindowsConfiguration = new(true, true) };
+        Check(!Evaluate(configured, false).Impacts.Any(i => i.Effect is ImpactKind.CopyToData or ImpactKind.Replace));
+        Check(Evaluate(configured, false).Impacts.Any(i => i.Resource == ResourceKind.HostConfiguration
+            && i.Effect == ImpactKind.Delete && i.Location == RootRole.Program));
+        var system = configured with { Target = configured.Target with { Mode = ServerInstallMode.WindowsSystem },
+            Mode = ServerInstallMode.WindowsSystem };
+        Check(Evaluate(system, false).Impacts.Count(i => i.Effect is ImpactKind.CopyToData or ImpactKind.Replace) == 2);
+        Check(!Evaluate(system).Impacts.Any(i => i.Effect is ImpactKind.CopyToData or ImpactKind.Replace));
+        Check(!Evaluate(system with { Payload = Finding.Absent }, false).Impacts.Any(i => i.Effect is ImpactKind.CopyToData or ImpactKind.Replace));
+        Check(Evaluate(system with { WindowsConfiguration = new(null, true) }, false).Impacts
+            .Single(i => i.Resource == ResourceKind.RetainedEnvironment).Effect == ImpactKind.Unknown);
         Check(Evaluate(windows, false).Impacts.Any(i => i.Effect == ImpactKind.Unlink));
         Check(Evaluate(windows, false).Impacts.All(i => i.Effect != ImpactKind.Delete));
         Check(Evaluate(windows).Steps.Single(s => s.Action == ActionStep.Smb).Reach == Reach.Skipped);

@@ -361,7 +361,7 @@ def main():
 
     output = dict(mode=request["mode"], id=doc["installationId"], version=version, roots=root_facts,
                   mounted=mounted, integrations=integrations(personal, state, active, uid),
-                  deployment=None if personal else deployment_files(),
+                  deployment=None if personal else deployment_files(), windowsConfiguration=None,
                   resources=resources, payload=True, junction="None", engine=engine_hash, cleanup=None if personal else optional(cleanup),
                   manifest=optional(manifest) if personal else None, remnants=None if personal else optional(leftovers))
     require(mounts == mount_boundaries() and roots(personal, uid) == locations and metadata(record, uid) == doc)

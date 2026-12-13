@@ -117,7 +117,7 @@ public sealed partial class SshNetServerCenterTransport
     private sealed record IntegrationRow(string Kind, bool? Installed, bool? Associated, bool? Running);
     private sealed record ProbeResponse(string Mode, string Id, string Version, PathRow[] Roots, PathRow[] Resources,
         string? Engine, bool? Cleanup, bool? Manifest, bool? Remnants, bool Payload, string Junction, IntegrationRow[] Integrations,
-        string[]? Mounted, LinuxDeploymentFacts? Deployment);
+        string[]? Mounted, LinuxDeploymentFacts? Deployment, WindowsConfigurationFacts? WindowsConfiguration);
 
     internal static UninstallEvidence ParsePreview(byte[] bytes, PreviewTargetBinding binding, string launcher)
     {
@@ -170,7 +170,7 @@ public sealed partial class SshNetServerCenterTransport
             throw new InvalidDataException();
         RootRole[] scopes = user ? [RootRole.UserServer, RootRole.UserBin, RootRole.State, RootRole.Config, RootRole.Cache] : roles;
         var mounted = new HashSet<RootRole>();
-        if (windows != (result.Mounted is null) ||
+        if (windows != (result.Mounted is null) || windows != (result.WindowsConfiguration is not null) ||
             (binding.Mode == ServerInstallMode.LinuxSystem) != (result.Deployment is not null) ||
             result.Deployment is { Pam: not true, PamManaged: not null }) throw new InvalidDataException();
         foreach (var value in result.Mounted ?? [])
@@ -188,6 +188,6 @@ public sealed partial class SshNetServerCenterTransport
             FindingOf(result.Engine?.Length > 0 ? true : result.Engine is null ? null : false), FindingOf(result.Payload),
             FindingOf(result.Cleanup), MihomoRemnants: FindingOf(result.Remnants), ManifestInScope: FindingOf(result.Manifest),
             PersonalIdentityMatches: Finding.Present, Junction: junction, Integrations: integrations, MountedScopes: mounted,
-            Deployment: result.Deployment);
+            Deployment: result.Deployment, WindowsConfiguration: result.WindowsConfiguration);
     }
 }

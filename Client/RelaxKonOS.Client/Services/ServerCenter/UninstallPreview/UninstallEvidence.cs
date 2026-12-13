@@ -32,6 +32,7 @@ internal enum Failure
 }
 
 internal sealed record IntegrationFact(ResourceKind Kind, Finding Installed, Finding Associated, Finding Running);
+internal sealed record WindowsConfigurationFacts(bool? Source, bool? Retained);
 internal sealed record LinuxDeploymentFacts(bool? Server, bool? Guardian, bool? Helper, bool? Tools, bool? Policy,
     bool? Pam, bool? PamManaged, bool? Retained);
 internal sealed record RootEvidence(RootRole Role, PathFact Path);
@@ -49,7 +50,7 @@ internal sealed record UninstallEvidence(PreviewTargetBinding Target, Observatio
     Finding ManifestInScope = Finding.Unknown, LinkState Junction = LinkState.Unknown,
     Finding PersonalIdentityMatches = Finding.Unknown, bool ReferenceInventoryComplete = false,
     IReadOnlyList<IntegrationFact>? Integrations = null, IReadOnlySet<RootRole>? MountedScopes = null,
-    LinuxDeploymentFacts? Deployment = null);
+    LinuxDeploymentFacts? Deployment = null, WindowsConfigurationFacts? WindowsConfiguration = null);
 
 internal interface IUninstallEvidenceReader
 {
