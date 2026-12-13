@@ -498,6 +498,21 @@ internal static class Windows11DesktopChecks
         Button[] Icons() => view.GetVisualDescendants().OfType<Button>().Where(button => button.DataContext is ShellDesktopEntry).ToArray();
         var buttons = Icons();
         Check(buttons.Length == 2, "application shortcut and file render together.");
+        var desktopBeforeRetarget = state.Desktop!;
+        var unchangedFileButton = buttons[1];
+        var changedAppId = new RelaxKonOS.Core.Applications.AppId("test.retarget");
+        state.PublishDesktop(desktopBeforeRetarget with
+        {
+            DesktopEntries = desktopBeforeRetarget.DesktopEntries.Select(item =>
+                item.Id == "app" ? item with { ApplicationId = changedAppId } : item).ToArray()
+        });
+        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+        Check(Icons()[0].DataContext is ShellDesktopEntry updated && updated.ApplicationId == changedAppId &&
+            ReferenceEquals(Icons()[1], unchangedFileButton),
+            "An application target change updates the shortcut without recreating adjacent files.");
+        state.PublishDesktop(desktopBeforeRetarget);
+        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+        buttons = Icons();
         Check(buttons[0].Focus(NavigationMethod.Tab), "desktop shortcut receives keyboard focus.");
         Move(Key.Enter, PhysicalKey.Enter);
         Check(openedDesktopIds.SequenceEqual(["app"]), "Enter opens the focused desktop shortcut exactly once.");
@@ -542,6 +557,26 @@ internal static class Windows11DesktopChecks
         buttons[0].Focus(NavigationMethod.Tab);
         Move(Key.End, PhysicalKey.End);
         Check(buttons[7].IsFocused && InDesktop(7) && vm.DesktopEntries[7].IsSelected, "End selects and reveals the eighth column.");
+        var beforeRefresh = state.Desktop!;
+        var selectedIcon = buttons[7];
+        var inserted = entries[1] with { Id = "incoming", DisplayName = "New file" };
+        state.PublishDesktop(beforeRefresh with { DesktopEntries = [inserted, .. beforeRefresh.DesktopEntries] });
+        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+        buttons = Icons();
+        Check(buttons.Length == 9 && ReferenceEquals(buttons[8], selectedIcon) && selectedIcon.IsFocused &&
+            InDesktop(8) && vm.DesktopEntries[8].IsSelected,
+            "Inserting a desktop file keeps the focused icon visible in its new column.");
+        state.PublishDesktop(beforeRefresh with { DesktopEntries = beforeRefresh.DesktopEntries.Select((item, index) =>
+            index == 0 ? item with { DisplayName = "Renamed file" } : item).ToArray() });
+        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+        buttons = Icons();
+        Check(buttons.Length == 8 && ReferenceEquals(buttons[7], selectedIcon) && selectedIcon.IsFocused &&
+            InDesktop(7) && vm.DesktopEntries[0].DisplayName == "Renamed file",
+            "Removing and renaming other icons preserve the focused desktop file.");
+        state.PublishDesktop(beforeRefresh);
+        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+        buttons = Icons();
         Move(Key.PageUp, PhysicalKey.PageUp, RawInputModifiers.Control);
         Check(buttons[6].IsFocused && InDesktop(6) && vm.DesktopEntries[7].IsSelected,
             "Ctrl+PageUp reveals the preceding desktop column without changing selection.");

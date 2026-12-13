@@ -324,25 +324,7 @@ public sealed class Windows11ShellViewModel : ObservableObject, IDisposable
             RefreshSearchResults();
         }
         else if (IsSearching && FilteredApplications.Count == 0) UpdateSearchNotice();
-        // Keep controls alive during selection changes so double-click, focus and context menus
-        // survive host snapshot publication. Replace the catalog only when its contents change.
-        var sameEntries = DesktopEntries.Count == state.DesktopEntries.Count &&
-            DesktopEntries.Zip(state.DesktopEntries).All(pair =>
-                pair.First.Id == pair.Second.Id && pair.First.DisplayName == pair.Second.DisplayName &&
-                pair.First.Kind == pair.Second.Kind && pair.First.IconGlyph == pair.Second.IconGlyph &&
-                pair.First.IsTaskbarPinned == pair.Second.IsTaskbarPinned && pair.First.Availability == pair.Second.Availability &&
-                ReferenceEquals(pair.First.IconImage, pair.Second.IconImage));
-        if (sameEntries)
-        {
-            for (var index = 0; index < DesktopEntries.Count; index++)
-                DesktopEntries[index].IsSelected = state.AreDesktopIconsVisible && state.DesktopEntries[index].IsSelected;
-        }
-        else
-        {
-            DesktopEntries.Clear();
-            foreach (var entry in state.DesktopEntries)
-                DesktopEntries.Add(entry with { IsSelected = state.AreDesktopIconsVisible && entry.IsSelected });
-        }
+        UpdateDesktopEntries(state.DesktopEntries, state.AreDesktopIconsVisible);
         // The catalog includes the running package. Keep unchanged buttons alive across
         // catalog refreshes so adding or removing another style does not steal focus.
         var available = state.DesktopStyles ?? [];
@@ -365,6 +347,44 @@ public sealed class Windows11ShellViewModel : ObservableObject, IDisposable
         Wallpaper = state.Wallpaper;
         DesktopItemLabelForeground = state.DesktopItemLabelForeground;
     }
+
+    private void UpdateDesktopEntries(IReadOnlyList<ShellDesktopEntry> entries, bool visible)
+    {
+        // Selection-only snapshots are frequent during a marquee. Reconcile membership
+        // only when a desktop item actually moves, appears or disappears.
+        if (DesktopEntries.Count != entries.Count ||
+            !DesktopEntries.Select(item => item.Id).SequenceEqual(entries.Select(item => item.Id)))
+        {
+            var ids = entries.Select(item => item.Id).ToHashSet(StringComparer.Ordinal);
+            for (var i = DesktopEntries.Count - 1; i >= 0; i--)
+                if (!ids.Contains(DesktopEntries[i].Id)) DesktopEntries.RemoveAt(i);
+        }
+        for (var i = 0; i < entries.Count; i++)
+        {
+            var incoming = entries[i];
+            var selected = visible && incoming.IsSelected;
+            if (i >= DesktopEntries.Count || DesktopEntries[i].Id != incoming.Id)
+            {
+                var match = i + 1;
+                while (match < DesktopEntries.Count && DesktopEntries[match].Id != incoming.Id) match++;
+                if (match >= DesktopEntries.Count)
+                {
+                    DesktopEntries.Insert(i, incoming with { IsSelected = selected });
+                    continue;
+                }
+                DesktopEntries.Move(match, i);
+            }
+            var current = DesktopEntries[i];
+            if (current.DisplayName == incoming.DisplayName && current.Kind == incoming.Kind &&
+                current.ApplicationId == incoming.ApplicationId && current.IconGlyph == incoming.IconGlyph &&
+                current.IsTaskbarPinned == incoming.IsTaskbarPinned && current.Availability == incoming.Availability &&
+                ReferenceEquals(current.IconImage, incoming.IconImage))
+                current.IsSelected = selected;
+            else
+                DesktopEntries[i] = incoming with { IsSelected = selected };
+        }
+    }
+
     private async Task OpenApplicationAsync(ShellApplicationEntry? application)
     {
         if (application is null) return;
