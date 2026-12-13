@@ -60,7 +60,13 @@
 | [受管运行时](../../Tests/ManagedRuntimes/Program.cs)、[Tailscale](../../Tests/Tailscale/Program.cs)、[部署选择验证](../../Tests/Deployment/selective_uninstall_validation_checks.py) | 运行时参数为 component-package-resolution-only，无前导横线。按入口核对 Tailscale 快照与恢复检查。Python 脚本需 Python 3 和 Bash | 选择验证只证明所覆盖的无效请求在停止前拒绝。不得据此认定四模式预览或真实卸载已通过 |
 | [Android 组件验收](../../Client/RelaxKonOS.Client.Android/docs/features/ComponentCenter.md) | 按 Android 自有说明运行 :app:testDebugUnitTest 下的组件协议、仓储和依赖分类检查 | 共用 .NET 导出的合法与非法样本，核对实际执行的测试类及数量。仅桌面往返通过不足以放行 |
 
-### 3.2 示例命令
+### 3.2 仓库离线矩阵
+
+在仓库根执行 `python -I -B Tests/Stateless/run_p1_offline.py`，需要 Python 3、.NET 10 和项目构建依赖。用 `--suite Tailscale` 或 `--suite Client/RelaxKonOS.ServerCenter.Tests` 单独复测，支持重复指定。运行器仅接受固定测试项目，每个参数独立启动进程。Tailscale 的 --offline-contracts 和 --quiescence-only 分开执行，后者仍为必测。无参直接执行 Tailscale 测试项目仍保留全量行为。
+
+输出位于本次 .tmp/p1-offline-*/results.json。每个测试记录项目路径、参数、程序集摘要、启动时间、退出码及通过和跳过提示行数。提示行数不能作为断言数。构建失败不复用旧程序集，非零退出或跳过均使矩阵返回非零。未提交改动运行只可定位问题。无原始日志、凭据或远端主机数据。该入口不覆盖独立发布包、Android、Python 脚本及实机矩阵。
+
+### 3.3 示例命令
 
 以下仅是已有入口的调用范例，未在编写本文时执行。仅在准备好的隔离工作副本运行。正式批次按上表补齐并在每条命令失败时记录，不以最后一条的退出码覆盖前面的失败。
 

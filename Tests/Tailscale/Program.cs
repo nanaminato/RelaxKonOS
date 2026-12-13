@@ -104,7 +104,13 @@ if (args.Length is 1 or 2 && args[0] == "--official-tailscale-source")
     Console.WriteLine(JsonSerializer.Serialize(new { CheckedAt = DateTimeOffset.UtcNow, Latest = latest, ExplicitVersionMatches = true, Historical = historical }));
     return;
 }
-if (args.Length != 0) throw new ArgumentException("Unknown Tailscale test mode or invalid arguments.");
+if (args is ["--quiescence-only"])
+{
+    await TailscaleQuiescenceChecks.RunAsync();
+    return;
+}
+var offlineContracts = args is ["--offline-contracts"];
+if (!offlineContracts && args.Length != 0) throw new ArgumentException("Unknown Tailscale test mode or invalid arguments.");
 using var document = JsonDocument.Parse("""
 {"BackendState":"Running","Version":"1.90.0","AuthURL":"secret","PrivateKey":"secret",
 "CurrentTailnet":{"Name":"example.ts.net","MagicDNSSuffix":"example.ts.net","MagicDNSEnabled":true},
@@ -282,7 +288,7 @@ TailscaleInventoryChecks.Run();
 TailscaleInstallationObservationChecks.Run();
 await TailscaleHelperBridgeChecks.RunAsync();
 await TailscaleRecoveryChecks.RunAsync();
-await TailscaleQuiescenceChecks.RunAsync();
+if (!offlineContracts) await TailscaleQuiescenceChecks.RunAsync();
 await TailscaleLoginChecks.RunAsync();
 await TailscaleLoginLedgerChecks.RunAsync();
 await TailscaleLoginBridgeChecks.RunAsync();

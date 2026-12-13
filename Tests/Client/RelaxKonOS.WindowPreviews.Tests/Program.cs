@@ -222,6 +222,7 @@ if (args.Contains("--browser-capability-only"))
 if (args.Contains("--registry-capability-only"))
 {
     Task.Run(RegistryCapabilityChecks.RunAsync).GetAwaiter().GetResult();
+    Console.WriteLine("PASS: Registry capability checks.");
     return;
 }
 static void CheckWindowStackFallback()
