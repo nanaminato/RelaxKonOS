@@ -35,25 +35,31 @@ public partial class ImageViewerView : UserControl
         };
         window.KeyDown += (_, e) =>
         {
-            if (!e.Handled && e.Modifiers == RemoteKeyModifiers.None && viewModel.HasImage)
+            if (!e.Handled && viewModel.HasImage && e.Modifiers is RemoteKeyModifiers.None or RemoteKeyModifiers.Shift)
             {
                 var offset = ImageViewport.Offset;
-                if (e.Key == RemoteKey.Left) ImageViewport.LineLeft();
-                else if (e.Key == RemoteKey.Right) ImageViewport.LineRight();
-                else if (e.Key == RemoteKey.Up) ImageViewport.LineUp();
-                else if (e.Key == RemoteKey.Down) ImageViewport.LineDown();
-                else if (e.Key.Value is "PageUp" or "Prior" or "PageDown" or "Next" or "Home" or "End")
+                if (e.Key.Value is "PageUp" or "Prior" or "PageDown" or "Next" or "Home" or "End")
                 {
-                    var bottom = Math.Max(0, ImageViewport.Extent.Height - ImageViewport.Viewport.Height);
-                    var page = ImageViewport.Viewport.Height * 0.9;
-                    var y = e.Key.Value switch
+                    var horizontal = e.Modifiers == RemoteKeyModifiers.Shift;
+                    var viewport = horizontal ? ImageViewport.Viewport.Width : ImageViewport.Viewport.Height;
+                    var extent = horizontal ? ImageViewport.Extent.Width : ImageViewport.Extent.Height;
+                    var position = horizontal ? offset.X : offset.Y;
+                    var limit = Math.Max(0, extent - viewport);
+                    var next = e.Key.Value switch
                     {
                         "Home" => 0,
-                        "End" => bottom,
-                        "PageUp" or "Prior" => offset.Y - page,
-                        _ => offset.Y + page,
+                        "End" => limit,
+                        "PageUp" or "Prior" => Math.Max(0, position - viewport * 0.9),
+                        _ => Math.Min(limit, position + viewport * 0.9),
                     };
-                    ImageViewport.Offset = new Vector(offset.X, Math.Clamp(y, 0, bottom));
+                    ImageViewport.Offset = horizontal ? new Vector(next, offset.Y) : new Vector(offset.X, next);
+                }
+                else if (e.Modifiers == RemoteKeyModifiers.None)
+                {
+                    if (e.Key == RemoteKey.Left) ImageViewport.LineLeft();
+                    else if (e.Key == RemoteKey.Right) ImageViewport.LineRight();
+                    else if (e.Key == RemoteKey.Up) ImageViewport.LineUp();
+                    else if (e.Key == RemoteKey.Down) ImageViewport.LineDown();
                 }
                 if (ImageViewport.Offset != offset)
                 {

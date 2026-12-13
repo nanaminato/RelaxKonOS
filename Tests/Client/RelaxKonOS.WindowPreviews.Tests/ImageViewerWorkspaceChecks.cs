@@ -148,6 +148,21 @@ internal static class ImageViewerWorkspaceChecks
             KeyPress(officialWindow, Key.Home, KeyModifiers.None);
             Check(viewport.Offset == new Vector(70, 0) && model.ZoomPercent == 400,
                 "Home returns to the top at the same zoom.");
+            viewport.Offset = new Vector(0, 60);
+            var right = viewport.Extent.Width - viewport.Viewport.Width;
+            KeyPress(officialWindow, Key.PageDown, KeyModifiers.Shift);
+            Check(viewport.Offset.Y == 60 && viewport.Offset.X > 0 &&
+                Math.Abs(viewport.Offset.X - Math.Min(right, viewport.Viewport.Width * 0.9)) < 1,
+                "Shift+Page Down moves across a wide image without losing vertical context.");
+            KeyPress(officialWindow, Key.PageUp, KeyModifiers.Shift);
+            Check(viewport.Offset == new Vector(0, 60), "Shift+Page Up returns to the left edge.");
+            KeyPress(officialWindow, Key.End, KeyModifiers.Shift);
+            Check(Math.Abs(viewport.Offset.X - right) < 1 && viewport.Offset.Y == 60, "Shift+End reaches the right edge.");
+            KeyPress(officialWindow, Key.Home, KeyModifiers.Control | KeyModifiers.Shift);
+            Check(Math.Abs(viewport.Offset.X - right) < 1, "Extra modifiers do not move the image.");
+            KeyPress(officialWindow, Key.Home, KeyModifiers.Shift);
+            Check(viewport.Offset == new Vector(0, 60) && model.ZoomPercent == 400,
+                "Shift+Home returns to the left edge without changing zoom.");
             viewport.Offset = new Vector(70, 60);
             host.UpdateLayout();
             Point CenterFraction()
@@ -271,6 +286,32 @@ internal static class ImageViewerWorkspaceChecks
             cursor = pilotView.FindControl<ScrollViewer>("ImageViewport")!.TranslatePoint(new Point(90, 90), host)!.Value;
             Wheel(2);
             Check(pilotModel.ZoomPercent == 150, "The pilot handles both steps of a Ctrl+wheel gesture.");
+            pilotView.Width = 270;
+            pilotView.Height = 320;
+            for (var step = 0; step < 10; step++) KeyPress(pilotWindow, Key.Add, KeyModifiers.Control);
+            Dispatcher.UIThread.RunJobs();
+            host.UpdateLayout();
+            var pilotViewport = pilotView.FindControl<ScrollViewer>("ImageViewport")!;
+            var pilotZoom = pilotView.FindControl<Button>("CompactZoomLabel")!;
+            Check(pilotZoom.Focus(NavigationMethod.Tab), "The pilot zoom control accepts keyboard focus.");
+            pilotViewport.Offset = new Vector(0, 40);
+            var startY = pilotViewport.Offset.Y;
+            var stepWidth = pilotViewport.Viewport.Width * 0.9;
+            Check(stepWidth > 0 && pilotViewport.Extent.Width - pilotViewport.Viewport.Width > stepWidth,
+                "The pilot fixture has more than one horizontal page.");
+            void PageAcross(Key key, PhysicalKey physical)
+            {
+                host.KeyPress(key, RawInputModifiers.Shift, physical, null);
+                host.KeyRelease(key, RawInputModifiers.Shift, physical, null);
+                Dispatcher.UIThread.RunJobs();
+                host.UpdateLayout();
+            }
+            PageAcross(Key.PageDown, PhysicalKey.PageDown);
+            Check(Math.Abs(pilotViewport.Offset.X - stepWidth) < 1 && pilotViewport.Offset.Y == startY &&
+                pilotZoom.IsFocused, "The pilot pans one horizontal page from toolbar focus.");
+            PageAcross(Key.PageUp, PhysicalKey.PageUp);
+            Check(pilotViewport.Offset.X < 1 && pilotViewport.Offset.Y == startY && pilotModel.ZoomPercent == 400,
+                "The pilot pans back without changing zoom.");
             settings.Language = "zh-CN";
             Dispatcher.UIThread.RunJobs();
             Check(pilotWindow.Title == "pilot.svg · 图像查看器预览版", "Pilot title lost the file or language.");
