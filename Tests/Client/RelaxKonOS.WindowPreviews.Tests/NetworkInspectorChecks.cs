@@ -46,6 +46,12 @@ internal static class NetworkInspectorChecks
         Check(view.FindControl<Avalonia.Controls.Shapes.Ellipse>("RecordDot")!.Classes.Contains("recording"),
             "Recording marks the toolbar dot.");
 
+        Dispatcher.UIThread.RunJobs();
+        var reset = view.FindControl<Button>("ResetFilters")!;
+        Check(Equals(ToolTip.GetTip(view.FindControl<Button>("RecordButton")!), "停止录制"),
+            "Recording updates the action tooltip to Stop.");
+        Check(view.FindControl<TextBlock>("EmptyTitle")!.Text == "正在等待请求…" && !reset.IsEffectivelyVisible,
+            "Recording waits for requests without offering to clear an empty catalog.");
         foreach (var entry in SampleEntries())
             diagnostics.Record(entry);
         Dispatcher.UIThread.RunJobs();
@@ -123,7 +129,26 @@ internal static class NetworkInspectorChecks
             "The selected type chip is the only one marked active.");
         Check(!details.IsVisible, "A filter that drops the selected request closes the details pane.");
 
-        Click(allChip);
+        filter.Text = "status-code:200";
+        Dispatcher.UIThread.RunJobs();
+        window.UpdateLayout();
+        window.Width = 320;
+        window.Height = 520;
+        Render(settings, localization, view, window, "network-inspector-no-matches", "ja-JP", light: false);
+        Check(reset.IsEffectivelyVisible && reset.Focus() && reset.Bounds.Width <= view.Bounds.Width,
+            "No matching failures offers a keyboard-accessible reset.");
+        filter.Text = "status-code:404";
+        Dispatcher.UIThread.RunJobs();
+        Check(filter.IsFocused && !reset.IsEffectivelyVisible, "Results returning move focus off the disappearing reset.");
+        filter.Text = "status-code:200";
+        Dispatcher.UIThread.RunJobs();
+        Check(reset.Focus(), "The reset is reachable again after filtering.");
+        Click(reset);
+        Dispatcher.UIThread.RunJobs();
+        Check(filter.IsFocused && string.IsNullOrEmpty(filter.Text) && allChip.Classes.Contains("active") &&
+            RowCount(table) == 7 && !reset.IsEffectivelyVisible && diagnostics.State.IsRecording,
+            "One action restores all recorded requests and returns to the filter without stopping recording.");
+        settings.Language = "en-US";
         filter.Text = "status-code:404";
         Dispatcher.UIThread.RunJobs();
         Check(RowCount(table) == 1, "Chrome filter syntax narrows the table.");

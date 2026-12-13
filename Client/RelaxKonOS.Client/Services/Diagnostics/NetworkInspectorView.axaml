@@ -203,7 +203,7 @@
         <Border Grid.Row="0" Classes="app-toolbar" Padding="10,6">
             <Grid ColumnDefinitions="Auto,Auto,*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="6">
                 <Button x:Name="RecordButton" Classes="toolbar-action" Click="Record_Click" Padding="8,0"
-                        ToolTip.Tip="{loc:Loc network_inspector.record_hint}">
+                        ToolTip.Tip="{Binding Text, ElementName=RecordLabel}">
                     <StackPanel Orientation="Horizontal" Spacing="7">
                         <Ellipse x:Name="RecordDot" Classes="rec-dot" Classes.motion="{DynamicResource AllowLoopingMotion}" />
                         <TextBlock x:Name="RecordLabel" VerticalAlignment="Center" />
@@ -362,8 +362,8 @@
                     </Border>
                     <TextBlock x:Name="EmptyTitle" TextWrapping="Wrap" HorizontalAlignment="Center" FontSize="14" FontWeight="SemiBold"
                                Foreground="{DynamicResource TextSecondaryBrush}" />
-                    <TextBlock x:Name="EmptyHint" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap"
-                               FontSize="12" Foreground="{DynamicResource TextTertiaryBrush}" />
+                    <Button x:Name="ResetFilters" Classes="primary" HorizontalAlignment="Center" Click="ResetFilters_Click"
+                            Content="{loc:Loc network_inspector.reset_filters}" />
                 </StackPanel>
             </Grid>
 

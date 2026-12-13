@@ -120,6 +120,14 @@ internal sealed partial class NetworkInspectorView : UserControl, IDisposable
         FilterBox.Focus();
     }
 
+    private void ResetFilters_Click(object? sender, RoutedEventArgs args)
+    {
+        _typeFilter = AllTypes;
+        FilterBox.Text = string.Empty;
+        FilterBox.Focus();
+        Refresh();
+    }
+
     private void Chip_Click(object? sender, RoutedEventArgs args)
     {
         if (sender is Button { Tag: string type })
@@ -433,17 +441,18 @@ internal sealed partial class NetworkInspectorView : UserControl, IDisposable
             UnavailableText.Text = UnavailableReasonText(state);
 
         var isEmpty = available && _rows.Count == 0;
+        var filtered = snapshot.TotalEntryCount > 0;
+        if (available && ResetFilters.IsFocused && (!isEmpty || !filtered))
+            FilterBox.Focus();
         EmptyState.IsVisible = isEmpty;
         RequestsGrid.IsVisible = available && !isEmpty;
         if (isEmpty)
         {
-            var filtered = snapshot.TotalEntryCount > 0;
             EmptyTitle.Text = filtered
                 ? T("network_inspector.empty_filtered_title", "No matching requests")
+                : recording ? T("network_inspector.waiting", "Waiting for requests…")
                 : T("network_inspector.empty_title", "No network activity yet");
-            EmptyHint.Text = filtered
-                ? T("network_inspector.empty_filtered_hint", "Clear the filter or pick another request type.")
-                : T("network_inspector.empty_hint", "Start recording to capture RelaxKonOS API and SignalR calls.");
+            ResetFilters.IsVisible = filtered;
         }
     }
 
