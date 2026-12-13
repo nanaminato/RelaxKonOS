@@ -361,13 +361,20 @@ public partial class DesktopShellViewModel : ObservableObject, ITaskbarPreviewCo
     private void RefreshDesktopItems()
     {
         var desired = DesktopIcons.Cast<object>().Concat(DesktopShortcuts).Concat(DesktopFiles).ToArray();
-        for (var index = DesktopItems.Count - 1; index >= 0; index--)
-            if (!desired.Contains(DesktopItems[index])) DesktopItems.RemoveAt(index);
+        ReconcileEntries(DesktopItems, desired);
+    }
+
+    private static void ReconcileEntries<T>(ObservableCollection<T> items, T[] desired) where T : class
+    {
+        var retained = desired.ToHashSet();
+        for (var index = items.Count - 1; index >= 0; index--)
+            if (!retained.Contains(items[index])) items.RemoveAt(index);
         for (var index = 0; index < desired.Length; index++)
         {
-            var current = DesktopItems.IndexOf(desired[index]);
-            if (current < 0) DesktopItems.Insert(index, desired[index]);
-            else if (current != index) DesktopItems.Move(current, index);
+            if (index < items.Count && ReferenceEquals(items[index], desired[index])) continue;
+            var current = items.IndexOf(desired[index]);
+            if (current < 0) items.Insert(index, desired[index]);
+            else items.Move(current, index);
         }
     }
 

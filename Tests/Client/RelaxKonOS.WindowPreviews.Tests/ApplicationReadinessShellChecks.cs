@@ -562,6 +562,24 @@ internal static class ApplicationReadinessShellChecks
                 Check(vm.StartSearchResults.Single().Id.Value == "relaxkonos.proxy-server" && search.IsFocused,
                     kind + " shows only the pinned app and retains keyboard search.");
                 var other = vm.StartApps.First(app => app.Id != vm.StartSearchResults[0].Id);
+                LauncherShortcut(Key.Down, PhysicalKey.ArrowDown, RawInputModifiers.None);
+                var originalPin = host.FocusManager?.GetFocusedElement() as Button;
+                var originalId = vm.StartSearchResults[0].Id;
+                settings.PinnedAppIds = [other.Id.Value, originalId.Value];
+                Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                Check(vm.StartSearchResults.Count == 2 && originalPin is { IsFocused: true } &&
+                    originalPin.DataContext is AppEntryViewModel pinnedApp && pinnedApp.Id == originalId,
+                    kind + " keeps the focused pin when another pin is inserted ahead of it.");
+                settings.PinnedAppIds = [originalId.Value, other.Id.Value];
+                Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                Check(host.FocusManager?.GetFocusedElement() is Button { DataContext: AppEntryViewModel movedApp } &&
+                    movedApp.Id == originalId, kind + " follows the focused application through pin reordering.");
+                settings.PinnedAppIds = [other.Id.Value];
+                Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                Check(search.IsFocused && vm.StartSearchResults.Single().Id == other.Id,
+                    kind + " restores search focus when only the focused application is unpinned.");
+                settings.PinnedAppIds = savedPins;
+                Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
                 search.Text = other.Id.Value;
                 Dispatcher.UIThread.RunJobs();
                 Check(vm.StartSearchResults.First().Id == other.Id, kind + " searches beyond pinned applications.");

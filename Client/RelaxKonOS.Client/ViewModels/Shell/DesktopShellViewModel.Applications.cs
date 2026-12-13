@@ -44,7 +44,7 @@ public partial class DesktopShellViewModel
         _launcherPins = _settings.PinnedAppIds.Distinct(StringComparer.Ordinal)
             .Join(StartApps, id => id, app => app.Id.Value, (_, app) => app).ToArray();
         if (_launcherPins.Count == 0) _showPinnedApps = false;
-        RefreshStartSearchResults();
+        RefreshStartSearchResults(catalogRefresh: true);
 
         // ── 桌面图标：根据桌面显示配置过滤 ──
         DesktopIcons.Clear();
@@ -157,9 +157,10 @@ public partial class DesktopShellViewModel
         && LauncherInteraction.Search(_allApplications.Where(app => !ShouldShowApplication(app)), query,
             app => app.DisplayName, app => app.Id.Value, app => app.Description).Any();
 
-    internal event Action<bool>? LauncherContentChanging;
+    internal event Action<bool, bool>? LauncherContentChanging;
+    internal event Action? LauncherContentChanged;
 
-    private void RefreshStartSearchResults()
+    private void RefreshStartSearchResults(bool catalogRefresh = false)
     {
         var entries = (_showPinnedApps && string.IsNullOrWhiteSpace(StartSearchQuery)
             ? _launcherPins
@@ -167,14 +168,18 @@ public partial class DesktopShellViewModel
                 app => app.DisplayName, app => app.Id.Value, app => app.Description)).ToArray();
 
         var replacingResults = !StartSearchResults.SequenceEqual(entries);
-        LauncherContentChanging?.Invoke(replacingResults);
+        LauncherContentChanging?.Invoke(replacingResults, catalogRefresh);
         OnPropertyChanged(nameof(CanShowPinnedApps));
         OnPropertyChanged(nameof(CanShowAllApps));
         if (replacingResults)
         {
-            StartSearchResults.Clear();
-            foreach (var entry in entries)
-                StartSearchResults.Add(entry);
+            if (catalogRefresh) ReconcileEntries(StartSearchResults, entries);
+            else
+            {
+                StartSearchResults.Clear();
+                foreach (var entry in entries) StartSearchResults.Add(entry);
+            }
+            LauncherContentChanged?.Invoke();
         }
         HasFilteredMatches = entries.Length == 0 && HasReadinessFilteredMatches(StartSearchQuery);
         OnPropertyChanged(nameof(HasFilteredMatches));

@@ -176,18 +176,42 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
         };
         search.Margin = default;
         KeyboardNavigation.SetTabNavigation(launcher, KeyboardNavigationMode.Cycle);
-        void RestoreSearchFocus(bool replacingResults)
+        AppId? focusedApp = null;
+        void BeforeUpdate(bool replacingResults, bool catalogRefresh)
         {
+            focusedApp = null;
             if (!vm.IsStartOpen || !launcher.IsKeyboardFocusWithin) return;
-            var switchDisappears = (pins.IsFocused && !vm.CanShowPinnedApps) ||
-                                   (all.IsFocused && !vm.CanShowAllApps);
-            if (switchDisappears || (replacingResults &&
-                TopLevel.GetTopLevel(launcher)?.FocusManager?.GetFocusedElement() is Button tile &&
-                tile.Classes.Contains("launcher-app")))
+            if ((pins.IsFocused && !vm.CanShowPinnedApps) || (all.IsFocused && !vm.CanShowAllApps))
+            {
                 search.Focus(NavigationMethod.Directional);
+                return;
+            }
+            if (!replacingResults || TopLevel.GetTopLevel(launcher)?.FocusManager?.GetFocusedElement()
+                is not Button { DataContext: AppEntryViewModel app } tile || !tile.Classes.Contains("launcher-app")) return;
+            if (catalogRefresh) focusedApp = app.Id;
+            else search.Focus(NavigationMethod.Directional);
         }
-        launcher.AttachedToVisualTree += (_, _) => vm.LauncherContentChanging += RestoreSearchFocus;
-        launcher.DetachedFromVisualTree += (_, _) => vm.LauncherContentChanging -= RestoreSearchFocus;
+        void AfterUpdate()
+        {
+            if (focusedApp is not { } id) return;
+            focusedApp = null;
+            launcher.UpdateLayout();
+            var target = launcher.GetVisualDescendants().OfType<Button>().FirstOrDefault(button =>
+                button.Classes.Contains("launcher-app") && button.DataContext is AppEntryViewModel app && app.Id == id);
+            if (target != null && (target.IsFocused || target.Focus(NavigationMethod.Directional)))
+                target.BringIntoView();
+            else search.Focus(NavigationMethod.Directional);
+        }
+        launcher.AttachedToVisualTree += (_, _) =>
+        {
+            vm.LauncherContentChanging += BeforeUpdate;
+            vm.LauncherContentChanged += AfterUpdate;
+        };
+        launcher.DetachedFromVisualTree += (_, _) =>
+        {
+            vm.LauncherContentChanging -= BeforeUpdate;
+            vm.LauncherContentChanged -= AfterUpdate;
+        };
 
         Control? opener = null;
         launcher.AddHandler(InputElement.KeyDownEvent, (_, e) =>
