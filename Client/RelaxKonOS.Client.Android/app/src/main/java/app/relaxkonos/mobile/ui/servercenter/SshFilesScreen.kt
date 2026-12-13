@@ -1,5 +1,7 @@
 package app.relaxkonos.mobile.ui.servercenter
 
+import app.relaxkonos.mobile.ui.common.directoryShortcut
+import app.relaxkonos.mobile.ui.common.dismissDirectoryOnEscape
 import app.relaxkonos.mobile.ui.common.WaitingBar
 import app.relaxkonos.mobile.servercenter.SshFileTransferRules
 
@@ -176,10 +178,11 @@ internal fun Modifier.sshFileSearchShortcuts(
     editingAddress: Boolean,
     search: FileSearchFocus,
     model: SshFilesController,
+    openAddress: () -> Unit,
 ): Modifier {
     if (!state.connected || state.busy || state.detailEntry != null || editingAddress) return this
     val query = state.search
-    val keys = onPreviewKeyEvent { event ->
+    val keys = directoryShortcut(true, openAddress).onPreviewKeyEvent { event ->
         if (event.type == KeyEventType.KeyDown && event.key == Key.Escape &&
             !event.isCtrlPressed && !event.isMetaPressed && !event.isAltPressed && !event.isShiftPressed &&
             (state.selecting || query == "")
@@ -250,7 +253,7 @@ private fun SshFilesContent(hostId: String, modifier: Modifier) {
     val visibleEntries = remember(state.entries, state.search, state.sort, state.descending) { state.visibleEntries }
     val search = remember(state.path, state.search != null) { FileSearchFocus() }
     FileBrowserLayout(state.path, state.connected && state.detailEntry == null, state.busy,
-        modifier.sshFileSearchShortcuts(state, editAddress, search, model), controls = {
+        modifier.sshFileSearchShortcuts(state, editAddress, search, model) { editAddress = true }, controls = {
         SshFileActivity(state, model::cancelTransfer)
         if (state.unknown) {
             Text(stringResource(R.string.ssh_files_unknown), color = MaterialTheme.colorScheme.error)
@@ -669,14 +672,7 @@ internal fun SshDirectoryEditor(
     val field = remember { FocusRequester() }
     LaunchedEffect(path) { if (!busy) field.requestFocus() }
     val target = remember(address.text) { SshFileTransferRules.directoryPath(address.text) }
-    val dismissKeys = Modifier.onPreviewKeyEvent { event ->
-        if (event.type == KeyEventType.KeyDown && event.key == Key.Escape &&
-            !event.isCtrlPressed && !event.isMetaPressed && !event.isAltPressed && !event.isShiftPressed
-        ) {
-            onDismiss()
-            true
-        } else false
-    }
+    val dismissKeys = Modifier.dismissDirectoryOnEscape(onDismiss)
     fun go() {
         if (busy || target == null) return
         onNavigate(target)

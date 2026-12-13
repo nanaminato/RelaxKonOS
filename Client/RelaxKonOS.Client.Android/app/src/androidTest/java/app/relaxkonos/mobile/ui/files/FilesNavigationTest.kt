@@ -1,5 +1,6 @@
 package app.relaxkonos.mobile.ui.files
 
+import app.relaxkonos.mobile.ui.common.directoryShortcut
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.input.key.Key
@@ -87,6 +88,36 @@ import org.junit.Test
 
 class FilesNavigationTest {
     @get:Rule val rule = createComposeRule()
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test fun addressShortcutsRespectBusyStateAndEscapeReturnsToTheFileRow() {
+        val enabled = mutableStateOf(false)
+        val open = mutableStateOf(false)
+        lateinit var mode: InputModeManager
+        rule.setContent {
+            mode = LocalInputModeManager.current
+            RelaxKonOSTheme(ColorMode.Light, false) {
+                Column(Modifier.directoryShortcut(enabled.value) { open.value = true }) {
+                    Text("file.txt", Modifier.clickable { error("File opened") })
+                }
+                if (open.value) FileLocationDialog("/home", true, { error("Unexpected navigation") }, { open.value = false })
+            }
+        }
+        rule.runOnIdle { mode.requestInputMode(InputMode.Keyboard) }
+        val row = rule.onNodeWithText("file.txt")
+        row.performSemanticsAction(SemanticsActions.RequestFocus)
+        val field = rule.onNode(hasSetTextAction())
+        row.performKeyInput { withKeyDown(Key.CtrlLeft) { pressKey(Key.L) } }
+        field.assertDoesNotExist()
+        rule.runOnIdle { enabled.value = true }
+        for ((modifier, key) in listOf(Key.CtrlLeft to Key.L, Key.AltLeft to Key.D)) {
+            row.assertIsFocused().performKeyInput { withKeyDown(modifier) { pressKey(key) } }
+            field.assertIsFocused().performTextInput("/draft")
+            field.performKeyInput { pressKey(Key.Escape) }
+            field.assertDoesNotExist()
+            row.assertIsFocused()
+        }
+    }
 
     @Test fun directoryDialogSelectsCurrentPathAndAcceptsWindowsAndRootNavigation() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext

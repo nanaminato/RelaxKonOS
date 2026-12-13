@@ -7,6 +7,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.*
 import androidx.compose.ui.text.style.TextOverflow
 
 /** Keep the current directory visible while exposing the full path to accessibility services. */
@@ -28,3 +29,25 @@ internal fun DirectoryButton(path: String, enabled: Boolean, modifier: Modifier 
         )
     }
 }
+
+internal fun Modifier.directoryShortcut(enabled: Boolean, open: () -> Unit): Modifier =
+    if (!enabled) this else onPreviewKeyEvent { event ->
+        if (event.type != KeyEventType.KeyDown || event.isShiftPressed || event.isMetaPressed)
+            return@onPreviewKeyEvent false
+        if ((event.key == Key.L && event.isCtrlPressed && !event.isAltPressed) ||
+            (event.key == Key.D && event.isAltPressed && !event.isCtrlPressed)
+        ) {
+            open()
+            true
+        } else false
+    }
+
+internal fun Modifier.dismissDirectoryOnEscape(dismiss: () -> Unit): Modifier =
+    onPreviewKeyEvent { event ->
+        if (event.type == KeyEventType.KeyDown && event.key == Key.Escape &&
+            !event.isCtrlPressed && !event.isMetaPressed && !event.isAltPressed && !event.isShiftPressed
+        ) {
+            dismiss()
+            true
+        } else false
+    }

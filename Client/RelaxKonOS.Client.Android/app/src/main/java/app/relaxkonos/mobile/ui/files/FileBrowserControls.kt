@@ -1,5 +1,6 @@
 package app.relaxkonos.mobile.ui.files
 
+import app.relaxkonos.mobile.ui.common.dismissDirectoryOnEscape
 import app.relaxkonos.mobile.ui.common.FileSearchFocus
 import app.relaxkonos.mobile.ui.common.FileSearchField
 import app.relaxkonos.mobile.ui.common.ActionLabel
@@ -273,7 +274,7 @@ internal fun FileLocationDialog(
     }
     AlertDialog(
         onDismissRequest = onClose,
-        modifier = Modifier.imePadding(),
+        modifier = Modifier.imePadding().dismissDirectoryOnEscape { if (!browse) onClose() },
         title = { Text(stringResource(R.string.files_go_directory)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {

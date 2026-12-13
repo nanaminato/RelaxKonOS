@@ -1,5 +1,6 @@
 package app.relaxkonos.mobile.ui.files
 
+import app.relaxkonos.mobile.ui.common.directoryShortcut
 import androidx.compose.runtime.key
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
@@ -163,10 +164,11 @@ fun FilesScreen(
         onClearSearch = { viewModel.query = "" }, onGoUp = viewModel::goUp)
 
     var menuForPath by remember { mutableStateOf<String?>(null) }
+    val canNavigate = !viewModel.batchRunning && !viewModel.mutationBusy
     var locationOpen by remember { mutableStateOf(false) }
     if (locationOpen) FileLocationDialog(
         initialPath = viewModel.path,
-        enabled = !viewModel.batchRunning && !viewModel.mutationBusy,
+        enabled = canNavigate,
         onOpen = viewModel::open,
         onClose = { locationOpen = false },
     )
@@ -176,7 +178,9 @@ fun FilesScreen(
     val fileListState = rememberFileListState(viewModel.path, viewModel.query, appContainer().activeSession?.sessionInstanceId)
     val search = remember(viewModel) { FileSearchFocus() }
     FileBrowserLayout(viewModel.path, browsing = true,
-        modifier = search.shortcuts(modifier, viewModel.query) { viewModel.query = it }, controls = {
+        modifier = search.shortcuts(modifier, viewModel.query) { viewModel.query = it }
+            .directoryShortcut(canNavigate && !locationOpen) { locationOpen = true },
+        controls = {
         ScreenHeader(title = stringResource(R.string.nav_files))
 
         Row(
@@ -192,7 +196,7 @@ fun FilesScreen(
             }
             DirectoryButton(
                 path = viewModel.path.ifBlank { stringResource(R.string.files_root) },
-                enabled = !viewModel.batchRunning && !viewModel.mutationBusy,
+                enabled = canNavigate,
                 modifier = Modifier.weight(1f),
                 onClick = { locationOpen = true },
             )

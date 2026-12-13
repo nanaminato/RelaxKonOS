@@ -799,7 +799,7 @@ class SshFilesControllerTest {
             mode = LocalInputModeManager.current
             val state by model.state.collectAsState()
             val search = androidx.compose.runtime.remember(state.path, state.search != null) { FileSearchFocus() }
-            Column(Modifier.sshFileSearchShortcuts(state, editing.value, search, model)) {
+            Column(Modifier.sshFileSearchShortcuts(state, editing.value, search, model) { editing.value = true }) {
                 androidx.compose.material3.Button(onClick = { error("Unexpected activation") }) { Text("Directory") }
                 state.search?.let { FileSearchField(it, model::search, "Search", focusOnOpen = true, search = search) }
             }
@@ -817,7 +817,11 @@ class SshFilesControllerTest {
         field.assertIsFocused().performTextInput("old")
         find()
         field.assertIsFocused().performTextInput("new")
-        rule.runOnIdle { assertEquals("new", model.state.value.search); model.selectMode() }
+        field.performKeyInput { withKeyDown(Key.CtrlLeft) { pressKey(Key.L) } }
+        rule.runOnIdle { assertTrue(editing.value); assertEquals("new", model.state.value.search) }
+        find()
+        rule.runOnIdle { editing.value = false; model.selectMode() }
+        field.performSemanticsAction(SemanticsActions.RequestFocus)
         field.performKeyInput { pressKey(Key.Escape) }
         rule.runOnIdle { assertFalse(model.state.value.selecting); assertEquals("new", model.state.value.search) }
         field.performKeyInput { pressKey(Key.Escape) }
