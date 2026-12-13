@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import app.relaxkonos.mobile.ui.common.FileSearchFocus
 import app.relaxkonos.mobile.ui.common.FileBrowserLayout
 import app.relaxkonos.mobile.ui.common.rememberFileListState
 import androidx.compose.foundation.lazy.LazyColumn
@@ -173,7 +174,9 @@ fun FilesScreen(
     val listing = viewModel.listing
     val visible = viewModel.visibleEntries
     val fileListState = rememberFileListState(viewModel.path, viewModel.query, appContainer().activeSession?.sessionInstanceId)
-    FileBrowserLayout(viewModel.path, browsing = true, modifier = modifier, controls = {
+    val search = remember(viewModel) { FileSearchFocus() }
+    FileBrowserLayout(viewModel.path, browsing = true,
+        modifier = search.shortcuts(modifier, viewModel.query) { viewModel.query = it }, controls = {
         ScreenHeader(title = stringResource(R.string.nav_files))
 
         Row(
@@ -202,7 +205,7 @@ fun FilesScreen(
             }
         }
 
-        FileBrowserControls(viewModel, onCloudAuthorization = { cloudOpen = true },
+        FileBrowserControls(viewModel, search, onCloudAuthorization = { cloudOpen = true },
             onUpload = { pickUpload.launch(arrayOf("*/*")) }, uploadRunning = uploadRunning)
 
         // Above the list, not below it: an unfinished upload is a thing the user came here to act on,

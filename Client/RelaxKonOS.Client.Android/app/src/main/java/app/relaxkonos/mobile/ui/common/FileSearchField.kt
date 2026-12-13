@@ -7,6 +7,11 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -22,6 +27,21 @@ internal fun rememberFileListState(path: String, query: String, hostId: String? 
         if (query.isEmpty()) directory else key(query) { rememberLazyListState() }
     }
 
+internal class FileSearchFocus {
+    val field = FocusRequester()
+    var draft by mutableStateOf(TextFieldValue())
+
+    fun shortcuts(modifier: Modifier, query: String, onQuery: (String) -> Unit) =
+        modifier.searchShortcuts(query, focus = {
+            field.requestFocus()
+            draft = TextFieldValue(query, TextRange(0, query.length))
+        }, clear = {
+            onQuery("")
+            draft = TextFieldValue()
+            field.requestFocus()
+        })
+}
+
 @Composable
 internal fun FileSearchField(
     query: String,
@@ -30,12 +50,18 @@ internal fun FileSearchField(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     focusOnOpen: Boolean = false,
+    search: FileSearchFocus = remember { FileSearchFocus() },
 ) {
-    val field = remember { FocusRequester() }
+    val field = search.field
     val keyboard = LocalSoftwareKeyboardController.current
     if (focusOnOpen) LaunchedEffect(Unit) { field.requestFocus() }
     OutlinedTextField(
-        query, onQuery, modifier.focusRequester(field),
+        value = if (search.draft.text == query) search.draft else TextFieldValue(query, TextRange(query.length)),
+        onValueChange = {
+            search.draft = it
+            if (it.text != query) onQuery(it.text)
+        },
+        modifier = modifier.focusRequester(field),
         enabled = enabled, singleLine = true, label = { Text(label) },
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
         keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),

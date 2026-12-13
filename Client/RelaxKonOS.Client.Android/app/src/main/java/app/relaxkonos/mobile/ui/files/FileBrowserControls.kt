@@ -1,5 +1,6 @@
 package app.relaxkonos.mobile.ui.files
 
+import app.relaxkonos.mobile.ui.common.FileSearchFocus
 import app.relaxkonos.mobile.ui.common.FileSearchField
 import app.relaxkonos.mobile.ui.common.ActionLabel
 import app.relaxkonos.mobile.ui.common.CheckboxOption
@@ -33,8 +34,9 @@ import app.relaxkonos.mobile.ui.common.RemotePathPicker
 import app.relaxkonos.mobile.ui.theme.Spacing
 
 @Composable
-fun FileBrowserControls(
+internal fun FileBrowserControls(
     vm: FilesViewModel,
+    search: FileSearchFocus,
     onCloudAuthorization: () -> Unit,
     onUpload: () -> Unit,
     uploadRunning: Boolean,
@@ -42,7 +44,7 @@ fun FileBrowserControls(
     var options by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
         verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-        FileSearchField(vm.query, { vm.query = it }, stringResource(R.string.files_search), Modifier.weight(1f))
+        FileSearchField(vm.query, { vm.query = it }, stringResource(R.string.files_search), Modifier.weight(1f), search = search)
         FileSortButton(vm.sort, vm.sortDescending) { sort, descending ->
             vm.sort = sort
             vm.sortDescending = descending

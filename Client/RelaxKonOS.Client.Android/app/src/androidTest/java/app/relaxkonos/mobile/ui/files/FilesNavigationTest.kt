@@ -1,6 +1,16 @@
 package app.relaxkonos.mobile.ui.files
 
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.withKeyDown
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.InputModeManager
+import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.test.ExperimentalTestApi
+import app.relaxkonos.mobile.ui.common.FileSearchFocus
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.requiredSize
@@ -272,6 +282,33 @@ class FilesNavigationTest {
         label(R.string.files_detail_unavailable).assertDoesNotExist()
         label(R.string.common_retry).assertIsDisplayed().performClick()
         rule.runOnIdle { assertEquals(listOf(true, false), calls) }
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test fun directoryShortcutsReplaceAndClearSearchFromAFileRow() {
+        val query = mutableStateOf("old")
+        val search = FileSearchFocus()
+        lateinit var mode: InputModeManager
+        rule.setContent {
+            mode = LocalInputModeManager.current
+            RelaxKonOSTheme(ColorMode.Light, false) {
+                Column(search.shortcuts(Modifier, query.value) { query.value = it }) {
+                    FileSearchField(query.value, { query.value = it }, "Files", search = search)
+                    Text("file.txt", Modifier.clickable { error("File opened") })
+                }
+            }
+        }
+        rule.runOnIdle { mode.requestInputMode(InputMode.Keyboard) }
+        val row = rule.onNodeWithText("file.txt")
+        val field = rule.onNode(hasSetTextAction())
+        row.performSemanticsAction(SemanticsActions.RequestFocus)
+        row.assertIsFocused().performKeyInput { withKeyDown(Key.CtrlLeft) { pressKey(Key.F) } }
+        field.assertIsFocused().performTextInput("new")
+        rule.runOnIdle { assertEquals("new", query.value) }
+        row.performSemanticsAction(SemanticsActions.RequestFocus)
+        row.assertIsFocused().performKeyInput { pressKey(Key.Escape) }
+        field.assertIsFocused()
+        rule.runOnIdle { assertEquals("", query.value) }
     }
 
     @Test fun fileSearchReturnsToFirstRowAndKeepsTypingFocusWhenCleared() {
