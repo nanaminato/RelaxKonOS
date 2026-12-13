@@ -146,6 +146,7 @@
     <string name="docker_stack_operation_partial">%1$s の操作は終了しましたが、一部のサービスが目標状態に達していません。</string>
     <string name="docker_stack_operation_pending">%1$s の操作はサーバーで実行中です。</string>
     <string name="docker_stack_operation_succeeded">%1$s の操作が完了しました。</string>
+    <string name="docker_stack_diagnostics_unavailable">この操作のログを取得できませんでした。</string>
     <string name="docker_stack_operation_id">操作 ID</string>
     <string name="docker_stack_operations">最近の操作</string>
     <string name="docker_stack_preview_networks">ネットワーク: %1$s</string>

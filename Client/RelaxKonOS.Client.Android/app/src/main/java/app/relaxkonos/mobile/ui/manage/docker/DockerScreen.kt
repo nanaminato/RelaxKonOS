@@ -301,9 +301,10 @@ private const val DEFAULT_COMPOSE = "services:\n  app:\n    image: nginx:alpine\
     }
     if (operations.isEmpty()) Text(stringResource(R.string.docker_stack_no_operations), style = MaterialTheme.typography.bodySmall)
     else operations.forEach { operation ->
-        val output = diagnostics?.takeIf {
+        val record = diagnostics?.takeIf {
             it.projectName == stack.name && it.operationId == operation.operationId
-        }?.output?.takeIf { it.lines.isNotEmpty() || it.truncated }
+        }
+        val output = record?.output?.takeIf { it.lines.isNotEmpty() || it.truncated }
         val expanded = expandedId == operation.operationId
         val timestamp = remember(operation.createdAt, formatter) {
             runCatching { formatter.format(Instant.parse(operation.createdAt)) }.getOrNull()
@@ -336,6 +337,9 @@ private const val DEFAULT_COMPOSE = "services:\n  app:\n    image: nginx:alpine\
         if (expanded) {
             SelectionContainer {
                 Text(operation.operationId, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.fillMaxWidth())
+            }
+            if (record != null && record.output == null) {
+                Text(stringResource(R.string.docker_stack_diagnostics_unavailable), style = MaterialTheme.typography.bodySmall)
             }
             if (output != null) {
                 if (output.lines.isNotEmpty()) Text(

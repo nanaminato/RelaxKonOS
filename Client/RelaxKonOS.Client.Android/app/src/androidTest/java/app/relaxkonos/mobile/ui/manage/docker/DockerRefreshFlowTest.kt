@@ -32,6 +32,7 @@ class DockerRefreshFlowTest {
     private var reads = 0
     private var detailReads = 0
     private var failHistory = false
+    private var failDiagnostics = false
     private var diagnosticOutput = DockerStackOperationDiagnostics(emptyList(), false)
     private var completedHistory = emptyList<DockerStackOperation>()
     private var failServices = false
@@ -108,7 +109,7 @@ class DockerRefreshFlowTest {
                 return ApiResult.Success(runningOperation().copy(state = DockerStackOperationState.SUCCEEDED))
             }
             override suspend fun dockerStackOperationDiagnostics(serverUrl: String, accessToken: String, operationId: String) =
-                ApiResult.Success(diagnosticOutput)
+                if (failDiagnostics) error("private log") else ApiResult.Success(diagnosticOutput)
         }
         val session = AuthSession(gateway)
         runBlocking { session.login(ServerConnectionIdentityRules.direct("https://docker-review.invalid"), "review", "test".toCharArray()) {} }
@@ -208,6 +209,20 @@ class DockerRefreshFlowTest {
         toggle(second)
         rule.onNodeWithText(second.operationId).assertDoesNotExist()
         rule.runOnIdle { check(detailReads == 1 && deployments == 0 && operationReads.get() == 0) }
+    }
+    @Test fun failedDiagnosticsKeepConfirmedSuccessAndUpdatedHistory() {
+        val tracked = runningOperation().copy(state = DockerStackOperationState.SUCCEEDED, cancellable = false)
+        completedHistory = listOf(tracked)
+        failDiagnostics = true
+        observeOperation.set(true)
+        show()
+        rule.onNodeWithText("review-stack").performClick()
+        rule.waitUntil(6_000) { detailReads == 2 && !model.state.loading }
+        rule.onNodeWithText(rule.activity.getString(R.string.docker_stack_operation_succeeded, "review-stack")).assertExists()
+        rule.onNode(hasText(tracked.operationId.take(8), substring = true) and hasClickAction()).performScrollTo().performClick()
+        rule.onNodeWithText(text(R.string.docker_stack_diagnostics_unavailable)).performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("private log", substring = true).assertDoesNotExist()
+        rule.runOnIdle { check(deployments == 0 && operationReads.get() == 1) }
     }
     @Test fun onlyTrackedReceiptShowsItsTruncatedDiagnostics() {
         val tracked = runningOperation().copy(state = DockerStackOperationState.SUCCEEDED, cancellable = false)

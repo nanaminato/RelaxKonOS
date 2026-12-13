@@ -232,6 +232,36 @@ class DockerViewModelTest {
         }
     }
 
+    @Test fun `detail exceptions cannot replace a confirmed result or suppress other reads`() = runTest {
+        login(); runCurrent()
+        for (failedRead in listOf("diagnostics", "services", "history")) {
+            var current = operation()
+            val stack = DockerStack("a", "running", "", "")
+            historyRead = {
+                if (!current.state.active && failedRead == "history") error("private history")
+                ApiResult.Success(listOf(current))
+            }
+            serviceRead = {
+                if (!current.state.active && failedRead == "services") error("private services")
+                ApiResult.Success(emptyList())
+            }
+            operationRead = { current = current.copy(state = DockerStackOperationState.SUCCEEDED); ApiResult.Success(current) }
+            diagnosticsRead = {
+                if (failedRead == "diagnostics") error("private log")
+                ApiResult.Success(DockerStackOperationDiagnostics(listOf("complete"), false))
+            }
+            model.selectStack(stack); runCurrent()
+            advanceTimeBy(1000); runCurrent()
+            assertEquals(app.relaxkonos.mobile.R.string.docker_stack_operation_succeeded, model.state.message?.resId)
+            assertEquals(current.operationId, model.state.diagnostics?.operationId)
+            assertEquals(failedRead == "diagnostics", model.state.diagnostics?.output == null)
+            assertEquals(failedRead == "services", model.state.services is ApiResult.Transport)
+            assertEquals(failedRead == "history", model.state.operations is ApiResult.Transport)
+            if (failedRead != "history") assertEquals(current, (model.state.operations as ApiResult.Success).value.single())
+            assertEquals(0, deployments)
+        }
+    }
+
     @Test fun `paused tracking stops reads and resumes original operation without mutation`() = runTest {
         login(); runCurrent(); model.dismissMessage()
         var polls = 0

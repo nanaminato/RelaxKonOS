@@ -29,6 +29,8 @@ import app.relaxkonos.mobile.core.net.DockerVolumeDetails
 import app.relaxkonos.mobile.core.net.ServerCapabilities
 import app.relaxkonos.mobile.ui.common.StatusTone
 import app.relaxkonos.mobile.ui.common.UiMessage
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.CancellationException
@@ -40,7 +42,7 @@ import app.relaxkonos.mobile.data.PendingDockerCompose
 data class StackDiagnostics(
     val projectName: String,
     val operationId: String,
-    val output: DockerStackOperationDiagnostics,
+    val output: DockerStackOperationDiagnostics?,
 )
 
 data class DockerScreenState(
@@ -420,16 +422,23 @@ class DockerViewModel(private val session: AuthSession, private val repository: 
                 trackedOperation = owner to current
             }
             if (!valid()) return@launch
-            val diagnostics = (repository.stackOperationDiagnostics(owner, current.operationId) as? ApiResult.Success)?.value
+            // Auxiliary reads cannot change an outcome already reported by the server.
+            suspend fun <T> readDetail(read: suspend () -> ApiResult<T>): ApiResult<T> = try {
+                read()
+            } catch (_: Exception) {
+                currentCoroutineContext().ensureActive()
+                ApiResult.Transport(null)
+            }
+            val diagnostics = readDetail { repository.stackOperationDiagnostics(owner, current.operationId) }
             if (!valid()) return@launch
             state = state.copy(
-                diagnostics = diagnostics?.let { StackDiagnostics(current.projectName, current.operationId, it) },
+                diagnostics = StackDiagnostics(current.projectName, current.operationId, (diagnostics as? ApiResult.Success)?.value),
                 message = operationMessage(current),
                 recoveredOperation = if (state.recoveredOperation?.operationId == current.operationId) current else state.recoveredOperation)
             if (state.selectedStack?.name == current.projectName) {
-                val services = repository.services(owner, current.projectName)
+                val services = readDetail { repository.services(owner, current.projectName) }
                 if (!valid()) return@launch
-                val operations = repository.stackOperations(owner, current.projectName)
+                val operations = readDetail { repository.stackOperations(owner, current.projectName) }
                 if (valid() && state.selectedStack?.name == current.projectName)
                     state = state.copy(services = services, operations = operations)
             }
