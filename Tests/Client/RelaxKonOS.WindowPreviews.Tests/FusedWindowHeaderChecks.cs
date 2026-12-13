@@ -43,10 +43,10 @@ internal static class FusedWindowHeaderChecks
             windows.Attach(canvas);
             windows.SetHostBounds(new WindowRect(0, 0, 1100, 800));
 
-            var leading = new Border { Width = 90, Height = 26, Background = Brushes.Silver };
-            var center = new Border { Height = 26, Background = Brushes.LightSteelBlue };
-            var trailing = new Border { Width = 70, Height = 26, Background = Brushes.Khaki };
-            var body = new Border { Background = Brushes.White, Focusable = true };
+            var leading = new Border { Name = "leading", Width = 90, Height = 26, Background = Brushes.Silver };
+            var center = new Border { Name = "center", Height = 26, Background = Brushes.LightSteelBlue };
+            var trailing = new Border { Name = "trailing", Width = 70, Height = 26, Background = Brushes.Khaki };
+            var body = new Border { Name = "body", Background = Brushes.White, Focusable = true };
             var managed = windows.Create(new WindowCreateOptions(new AppId("preview.fused"), "Fused header",
                 body, new WindowRect(0, 0, 1080, 780)));
             var view = managed.View;
@@ -61,6 +61,29 @@ internal static class FusedWindowHeaderChecks
             var barTop = Descendant<ContentPresenter>(view, "PART_HeaderLeading").TranslatePoint(default, view)!.Value.Y;
             Check(barTop >= 0 && contentHost.TranslatePoint(default, view)!.Value.Y >= bar.Bounds.Height - 1,
                 "The fused bar is not a single layer above the application content.");
+
+            void CheckTabOrder(params Control[] slots)
+            {
+                var buttons = new[] { "PART_Minimize", "PART_Maximize", "PART_Close" }
+                    .Select(name => Descendant<Button>(view, name));
+                var order = slots.Concat(buttons)
+                    .OrderBy(control => Grid.GetRow((Control)control.GetVisualParent()!))
+                    .ThenBy(control => LeftEdge(control, view)).Append(body).ToArray();
+                foreach (var slot in slots) slot.Focusable = true;
+                Check(order[0].Focus(NavigationMethod.Tab), "The first header control accepts keyboard focus.");
+                void TabTo(Control target, RawInputModifiers modifiers)
+                {
+                    host.KeyPress(Key.Tab, modifiers, PhysicalKey.Tab, null);
+                    host.KeyRelease(Key.Tab, modifiers, PhysicalKey.Tab, null);
+                    Pump();
+                    Check(target.IsFocused, $"{settings.SystemStyleId}: expected {target.Name}, focused {(host.FocusManager?.GetFocusedElement() as Control)?.Name}.");
+                }
+                foreach (var target in order.Skip(1)) TabTo(target, RawInputModifiers.None);
+                foreach (var target in order.Reverse().Skip(1)) TabTo(target, RawInputModifiers.Shift);
+                view.Focus();
+                foreach (var slot in slots) slot.Focusable = false;
+                Pump();
+            }
 
             var output = Path.Combine(AppContext.BaseDirectory, "preview-qa", "fused-header");
             Directory.CreateDirectory(output);
@@ -144,24 +167,7 @@ internal static class FusedWindowHeaderChecks
                         $"{expectation.Recipe}: {button.Name}'s mark is not drawn in the style's {glyphBox}px box.");
                 }
 
-                var visualOrder = new[] { minimize, maximize, close }.OrderBy(button => LeftEdge(button, view)).ToArray();
-                void TabTo(Control target, RawInputModifiers modifiers = RawInputModifiers.None)
-                {
-                    host.KeyPress(Key.Tab, modifiers, PhysicalKey.Tab, null);
-                    host.KeyRelease(Key.Tab, modifiers, PhysicalKey.Tab, null);
-                    Pump();
-                    Check(target.IsFocused,
-                        $"{expectation.Recipe}: expected {target.Name ?? "content"}, focused {(host.FocusManager?.GetFocusedElement() as Control)?.Name}.");
-                }
-                Check(visualOrder[0].Focus(NavigationMethod.Tab), "The first caption action accepts keyboard focus.");
-                TabTo(visualOrder[1]);
-                TabTo(visualOrder[2]);
-                TabTo(body);
-                TabTo(visualOrder[2], RawInputModifiers.Shift);
-                TabTo(visualOrder[1], RawInputModifiers.Shift);
-                TabTo(visualOrder[0], RawInputModifiers.Shift);
-                view.Focus();
-                Pump();
+                CheckTabOrder(leading, center, trailing);
 
                 // One button, two actions: a maximized caption offers "restore", a normal one "maximize",
                 // and exactly one of the two marks is showing.
@@ -306,7 +312,7 @@ internal static class FusedWindowHeaderChecks
             // stands both its own title text and the centred block down. Nothing here says "put the
             // tabs in column 2" from the application's side - the recipe still owns that, which is
             // what leaves a future recipe free to push the strip onto a row of its own.
-            var tabs = new Border { Height = 26, Background = Brushes.MediumPurple };
+            var tabs = new Border { Name = "tabs", Height = 26, Background = Brushes.MediumPurple };
             view.HeaderCenter = null;
             view.HeaderTabs = tabs;
             Pump();
@@ -324,6 +330,7 @@ internal static class FusedWindowHeaderChecks
                 var cluster = Descendant<Grid>(view, "PART_WindowControls");
                 var title = Descendant<TextBlock>(view, "PART_TitleText");
 
+                CheckTabOrder(leading, tabs, trailing);
                 Check(Grid.GetColumn(tabsHost) == 2,
                     $"{expectation.Recipe}: the tab strip was moved out of the title bar's flexible column.");
                 Check(!title.IsVisible,
@@ -344,6 +351,17 @@ internal static class FusedWindowHeaderChecks
                         $"{expectation.Recipe}: the tab strip runs under the trailing caption cluster.");
 
                 Capture(host, new PixelSize(1100, 800), Path.Combine(output, $"fused-header-tabs-{expectation.Recipe}.png"));
+
+                var toolbar = new Border { Name = "toolbar", Height = 28 };
+                view.HeaderCenter = center;
+                view.HeaderToolbar = toolbar;
+                Pump();
+                Check(Grid.GetRow(tabsHost) == 1, "The tabs must occupy a separate row.");
+                if (expectation.ClusterLeads) CheckTabOrder(toolbar, tabs);
+                else CheckTabOrder(leading, center, trailing, tabs, toolbar);
+                view.HeaderToolbar = null;
+                view.HeaderCenter = null;
+                Pump();
             }
 
             // Clearing the strip has to hand the flexible column back, and a tab strip alone - with
