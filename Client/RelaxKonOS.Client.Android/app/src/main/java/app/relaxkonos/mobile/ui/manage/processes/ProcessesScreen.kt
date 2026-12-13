@@ -310,6 +310,8 @@ internal fun ProcessesContent(
                 Text(stringResource(if (viewModel.processAdministratorMode) R.string.taskmanager_normal_mode else R.string.taskmanager_administrator_mode))
             }
         }
+        // Keep only the unfiltered scroll position while a different server query is loading.
+        val unfilteredList = key(viewModel.unfilteredListKey) { rememberLazyListState() }
         if (viewModel.processItems.isEmpty()) {
             val applied = viewModel.appliedFilter
             val issue = viewModel.processReadIssue
@@ -328,8 +330,9 @@ internal fun ProcessesContent(
                 } else null,
             )
         } else {
-            val listState = key(viewModel.appliedFilter, viewModel.processPage, viewModel.processSort, viewModel.processDescending,
-                viewModel.processAdministratorMode) { rememberLazyListState() }
+            val listState = if (viewModel.appliedFilter == null) unfilteredList else
+                key(viewModel.appliedFilter, viewModel.processPage, viewModel.processSort, viewModel.processDescending,
+                    viewModel.processAdministratorMode) { rememberLazyListState() }
             BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
                 val scale = LocalDensity.current.fontScale
                 val compactPager = maxWidth.value < 420 * scale
@@ -422,9 +425,11 @@ private fun processSortLabel(sort: ProcessSort): Int = when (sort) {
 
 @Composable
 private fun ProcessList(model: ManageViewModel, state: LazyListState, modifier: Modifier) {
+    // The outgoing list can still measure during a filter change. Keep its page intact.
+    val page = model.processItems
     SectionGroup(modifier) {
         LazyColumn(state = state, verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-            items(model.processItems, key = { "${it.pid}:${it.startTime}" }) { process ->
+            items(page, key = { "${it.pid}:${it.startTime}" }) { process ->
                 // Two lines per entry: the name, then the sampled facts. A third line costs ~20dp of
                 // list height for every visible process, and the owner is already in the details.
                 ListRow(title = process.name,

@@ -72,6 +72,15 @@ class ManageViewModel(private val session: AuthSession, private val system: Syst
     var processTotalCount by mutableStateOf(0)
         private set
 
+    private var unfilteredPage = 1
+    internal var unfilteredListKey by mutableStateOf(Any())
+        private set
+
+    private fun resetUnfilteredPosition(page: Int = 1) {
+        unfilteredPage = page
+        unfilteredListKey = Any()
+    }
+
     var processPage by mutableStateOf(1)
         private set
     var failedProcessPage by mutableStateOf<Int?>(null)
@@ -110,6 +119,7 @@ class ManageViewModel(private val session: AuthSession, private val system: Syst
         val active = value as? SessionState.Active
         if (owner !== active) {
             stopProcessObserving(); killJob?.cancel(); owner = active
+            resetUnfilteredPosition()
             processAdministratorMode = false
             processSelected = null; appliedFilter = null; processSampledAt = null; processSort = ProcessSort.Cpu; processDescending = true; processItems = emptyList(); processTotalCount = 0; processPage = 1; processFilter = ""
             processesLoading = false; dismissProcessMessage(); processReadIssue = null
@@ -133,8 +143,9 @@ class ManageViewModel(private val session: AuthSession, private val system: Syst
 
     fun searchProcesses() {
         if (processesLoading) return
-        appliedFilter = processFilter.trim().takeIf { it.isNotEmpty() }; clearProcessQuery()
-        loadProcesses(1)
+        appliedFilter = processFilter.trim().takeIf { it.isNotEmpty() }
+        clearProcessQuery(keepPosition = true)
+        loadProcesses(if (appliedFilter == null) unfilteredPage else 1)
     }
     fun changeProcessSort(sort: ProcessSort) {
         if (processesLoading) return
@@ -144,7 +155,8 @@ class ManageViewModel(private val session: AuthSession, private val system: Syst
         if (processesLoading) return
         processDescending = !processDescending; clearProcessQuery(); loadProcesses(1)
     }
-    private fun clearProcessQuery() {
+    private fun clearProcessQuery(keepPosition: Boolean = false) {
+        if (!keepPosition) resetUnfilteredPosition()
         dismissProcessMessage()
         processReadIssue = null
         processSelected = null; processItems = emptyList(); processTotalCount = 0; processSampledAt = null; processPage = 1; cancelKill()
@@ -207,6 +219,8 @@ class ManageViewModel(private val session: AuthSession, private val system: Syst
                     is ApiResult.Success -> {
                         processReadIssue = null
                         processPage = if (result.value.totalCount == 0) 1 else requestedPage
+                        if (filter == null && (unfilteredPage != processPage || result.value.totalCount == 0))
+                            resetUnfilteredPosition(processPage)
                         processSampledAt = result.value.sampledAt
                         processItems = result.value.items
                         processSelected = refreshedProcessSelection(processSelected, processItems)

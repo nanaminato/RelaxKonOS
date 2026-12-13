@@ -425,6 +425,69 @@ class ProcessFeedbackFlowTest {
         rule.runOnIdle { assertEquals(listOf(1, 2, 1), pages) }
     }
 
+    @Test fun clearingFilterReloadsTheBrowsedPageAndRestoresItsScrollWithoutSelecting() {
+        failFirstRead = false
+        total = 70
+        val rows = (51..70).map { process.copy(pid = it, name = "worker-$it") }
+        show(wide = true)
+        rule.runOnIdle { model.startProcessObserving() }
+        rule.waitUntil(5_000) { model.processItems.isNotEmpty() }
+        rule.runOnIdle { listedProcesses = rows; model.loadProcesses(2) }
+        rule.waitUntil(5_000) { model.processPage == 2 }
+        rule.onNodeWithContentDescription(text(R.string.manage_processes_filter)).performClick()
+        val field = rule.onNode(hasSetTextAction())
+        rule.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("worker-68"))
+        val row = rule.onNodeWithText("worker-68")
+        row.performScrollTo().assertIsDisplayed()
+        val top = row.fetchSemanticsNode().boundsInRoot.top
+        rule.runOnIdle { listedProcesses = emptyList(); total = 0 }
+        field.performTextInput("missing")
+        field.performImeAction()
+        rule.waitUntil(5_000) { model.appliedFilter == "missing" && !model.processesLoading }
+        rule.runOnIdle { listedProcesses = rows; total = 70 }
+        rule.onNodeWithText(text(R.string.catalog_clear_search)).performScrollTo().performClick()
+        rule.waitUntil(5_000) { model.appliedFilter == null && !model.processesLoading }
+        rule.runOnIdle {
+            assertEquals(listOf(1, 2, 1, 2), pages)
+            assertEquals(2, model.processPage)
+            assertNull(model.processSelected)
+            assertEquals(0, kills)
+        }
+        assertEquals(top, row.assertIsDisplayed().fetchSemanticsNode().boundsInRoot.top, 2f)
+        rule.onNodeWithText("worker-51").assertDoesNotExist()
+    }
+
+    @Test fun clearingSearchCorrectsAShrunkenPageAndForgetsItAfterSorting() {
+        failFirstRead = false
+        total = 101
+        show(wide = true)
+        rule.runOnIdle { model.startProcessObserving() }
+        rule.waitUntil(5_000) { model.processItems.isNotEmpty() }
+        rule.runOnIdle { model.loadProcesses(3) }
+        rule.waitUntil(5_000) { model.processPage == 3 }
+        fun submit(query: String) {
+            rule.runOnIdle { model.updateProcessFilter(query); model.searchProcesses() }
+            rule.waitUntil(5_000) { !model.processesLoading }
+        }
+        submit("worker")
+        rule.runOnIdle { total = 75 }
+        submit("")
+        rule.runOnIdle {
+            assertEquals(listOf(3, 2), pages.takeLast(2))
+            assertEquals(2, model.processPage)
+        }
+        submit("worker")
+        rule.runOnIdle { model.toggleProcessDirection() }
+        rule.waitUntil(5_000) { !model.processesLoading }
+        submit("")
+        rule.runOnIdle {
+            assertEquals(1, pages.last())
+            assertEquals(1, model.processPage)
+            assertNull(model.processSelected)
+            assertEquals(0, kills)
+        }
+    }
+
     @Test fun returningFromProcessDetailsKeepsTheScrolledListPosition() {
         failFirstRead = false
         listedProcesses = (1..20).map { process.copy(pid = it, name = "worker-$it") }
