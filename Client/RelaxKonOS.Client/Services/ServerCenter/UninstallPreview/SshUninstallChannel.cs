@@ -16,21 +16,20 @@ public sealed partial class SshNetServerCenterTransport
             || binding.Version is not { Length: > 0 and <= 64 } || _endpoint is not { } endpoint
             || binding.HostRef != ServerHostTargetRules.HostId(endpoint.Host, endpoint.Port, endpoint.UserName)
             || binding.AccountRef != endpoint.UserName) throw new InvalidDataException();
-        if (binding.Mode is not (ServerInstallMode.LinuxSystem or ServerInstallMode.LinuxUser))
-            return new(binding, ObservationSummary.Create(DateTimeOffset.UtcNow,
-                [new("ssh", ObservationSourceStatus.Unsupported, [new("ssh", "uninstall.unsupported", false)])]),
-                null, null, Finding.Unknown, [], []);
-        var tools = await new FileServerCenterReleaseSource().ResolveToolsAsync(HostPlatformKind.Linux, ct);
+        if (!Enum.IsDefined(binding.Mode)) throw new InvalidDataException();
+        var windows = binding.Mode is ServerInstallMode.WindowsSystem or ServerInstallMode.WindowsUser;
+        var tools = await new FileServerCenterReleaseSource().ResolveToolsAsync(
+            windows ? HostPlatformKind.Windows : HostPlatformKind.Linux, ct);
         using var launcher = tools?.OpenLauncher() ?? throw new InvalidDataException();
         var launcherHash = Convert.ToHexString(await SHA256.HashDataAsync(launcher, ct));
-        var input = JsonSerializer.SerializeToUtf8Bytes(new
+        var input = windows ? WindowsPreviewInput(binding) : JsonSerializer.SerializeToUtf8Bytes(new
         {
             mode = binding.Mode.ToString(), id = binding.InstallationId, version = binding.Version
         });
         var bytes = await Task.Run(async () =>
         {
-            // The shell sees a constant program only. Identity expectations go to stdin as JSON.
-            using var command = Client.CreateCommand(LinuxPreviewCommand());
+            // Never pass a target, user name or path as a shell argument.
+            using var command = Client.CreateCommand(windows ? WindowsPreviewCommand : LinuxPreviewCommand());
             using var abort = CancellationTokenSource.CreateLinkedTokenSource(ct);
             var execution = command.ExecuteAsync(abort.Token);
             var output = ReadPreviewOutputAsync(command.OutputStream, command.ExtendedOutputStream, abort);
@@ -51,6 +50,34 @@ public sealed partial class SshNetServerCenterTransport
             }
         }, ct).ConfigureAwait(false);
         return ParsePreview(bytes, binding, launcherHash);
+    }
+
+    internal const string WindowsPreviewCommand = "powershell.exe -NoLogo -NoProfile -NonInteractive -Command -";
+
+    internal static byte[] WindowsPreviewInput(PreviewTargetBinding binding)
+    {
+        static string Read(string name)
+        {
+            using var stream = typeof(SshNetServerCenterTransport).Assembly.GetManifestResourceStream(
+                "RelaxKonOS.Preview." + name) ?? throw new InvalidDataException();
+            using var source = new StreamReader(stream, Encoding.UTF8);
+            return source.ReadToEnd().Replace("\r\n", "\n");
+        }
+
+        // A single compound statement prevents the PowerShell 5.1 stdin host from
+        // interpreting an incomplete script. Only the JSON data literal varies.
+        var expectations = Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            mode = binding.Mode.ToString(), id = binding.InstallationId, version = binding.Version, account = binding.AccountRef
+        }));
+        var script = "& {\n$ErrorActionPreference = 'Stop'\n$ProgressPreference = 'SilentlyContinue'\n" +
+            Read("StrictJson.ps1") + "\n" + Read("WindowsUninstallFacts.ps1") + "\n" +
+            "try {\n$expected = ConvertFrom-StrictJsonObject ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('" +
+            expectations + "')))\n" +
+            "$json = ConvertTo-Json -InputObject (Read-WindowsFacts) -Depth 6 -Compress\n" +
+            "$bytes = [Text.Encoding]::UTF8.GetBytes($json)\n[Console]::OpenStandardOutput().Write($bytes,0,$bytes.Length)\n" +
+            "} catch { exit 1 }\n}\n\n";
+        return Encoding.ASCII.GetBytes(script);
     }
 
     internal static string LinuxPreviewCommand()
@@ -88,7 +115,7 @@ public sealed partial class SshNetServerCenterTransport
 
     private sealed record PathRow(string Kind, string Path, string Volume);
     private sealed record ProbeResponse(string Mode, string Id, string Version, PathRow[] Roots, PathRow[] Resources,
-        string? Engine, bool? Cleanup, bool? Manifest, bool? Remnants);
+        string? Engine, bool? Cleanup, bool? Manifest, bool? Remnants, bool Payload, string Junction);
 
     internal static UninstallEvidence ParsePreview(byte[] bytes, PreviewTargetBinding binding, string launcher)
     {
@@ -104,10 +131,15 @@ public sealed partial class SshNetServerCenterTransport
             !ServerInstallationId.IsValid(result.Id) || result.Resources.Length > 256 ||
             result.Engine is { Length: > 0 } hash && (hash.Length != 64 || !hash.All(Uri.IsHexDigit)))
             throw new InvalidDataException();
-        static PathFact ConvertPath(PathRow row)
+        var windows = binding.Mode is ServerInstallMode.WindowsUser or ServerInstallMode.WindowsSystem;
+        if (!Enum.TryParse<LinkState>(result.Junction, out var junction) || !Enum.IsDefined(junction) ||
+            junction.ToString() != result.Junction || !windows && junction != LinkState.None)
+            throw new InvalidDataException();
+        PathFact ConvertPath(PathRow row)
         {
-            if (row is null || row.Volume is not { Length: > 0 and <= 32 } || !row.Volume.All(char.IsAsciiDigit)
-                || ImpactPaths.CompareNames(row.Path, row.Path, false) != PathRelation.Same)
+            if (row is null || ImpactPaths.CompareNames(row.Path, row.Path, windows) != PathRelation.Same ||
+                (windows ? row.Volume != row.Path[..2].ToUpperInvariant() :
+                    row.Volume is not { Length: > 0 and <= 32 } || !row.Volume.All(char.IsAsciiDigit)))
                 throw new InvalidDataException();
             return new(row.Path, row.Path, row.Volume, PathKind.Verified);
         }
@@ -123,8 +155,8 @@ public sealed partial class SshNetServerCenterTransport
         return new(binding, ObservationSummary.Create(DateTimeOffset.UtcNow,
             [new("ssh", ObservationSourceStatus.Succeeded, [new("ssh", "uninstall.references.partial", true)])]),
             binding.Mode, result.Id, Finding.Present, roots, resources, launcher, result.Engine, EngineSource.Installed,
-            FindingOf(result.Engine?.Length > 0 ? true : result.Engine is null ? null : false), Finding.Present,
+            FindingOf(result.Engine?.Length > 0 ? true : result.Engine is null ? null : false), FindingOf(result.Payload),
             FindingOf(result.Cleanup), MihomoRemnants: FindingOf(result.Remnants), ManifestInScope: FindingOf(result.Manifest),
-            PersonalIdentityMatches: Finding.Present);
+            PersonalIdentityMatches: Finding.Present, Junction: junction);
     }
 }

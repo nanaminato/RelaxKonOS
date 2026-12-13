@@ -1,5 +1,9 @@
 # 内置应用无状态化实施记录
 
+## E0-47 · P1-06 06-4 Windows SSH 固定检查
+
+ServerCenter.Tests --uninstall-preview-only、python -I -B Tests/Deployment/uninstall_preview_linux_checks.py 通过。在 Windows E0 通过本机 Windows PowerShell 5.1 标准输入执行实际嵌入检查程序，模拟 SSH 的调用方式，用子进程专用的 ProgramData 和 ProgramFiles 定位临时系统安装。覆盖含中文及特殊字符的改址目录、锁定数据库、不同账号、安装 ID 冲突和重复定位器字段。Windows 使用部署器的严格 JSON 读取函数，核对身份、根、程序标记、安装引擎、个人模式限制和 Junction。Linux 与 Windows 统一按严格响应结构解码。未使用实际 SSH 服务器，未在真实个人登录下执行 WindowsUser 检查，未验证远端服务、启动项、Helper 与任务执行状态，维持部分覆盖。
+
 ## E0-46 · P1-06 远端管理弹窗与预览失效
 
 Windows E0 ServerCenter.Tests --uninstall-preview-only、WindowPreviews --server-installation-dialogs-only 通过。真实视图模型和模拟 SSH 传输覆盖初始不连接、首次检查与两次刷新、改变选项、两次取消、读取中切换主机、专用连接释放和主机及信任文件不变。真实管理弹窗验证停止服务的历史快照仍可使用独立检查命令、关闭与丢弃草稿保持原流程。纠正中英日文案对容器依赖不受影响的过度保证。尚无远端实机验收。

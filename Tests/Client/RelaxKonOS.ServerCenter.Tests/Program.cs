@@ -47,7 +47,11 @@ if (args.Length == 0 || args is ["--uninstall-preview-only"])
     await UninstallPreviewCoordinatorChecks.RunAsync();
     await SshUninstallEvidenceChecks.RunAsync();
     await SshPreviewChannelChecks.RunAsync();
-    if (OperatingSystem.IsWindows()) await LocalUninstallEvidenceChecks.RunAsync();
+    if (OperatingSystem.IsWindows())
+    {
+        await LocalUninstallEvidenceChecks.RunAsync();
+        await WindowsPreviewChannelChecks.RunAsync();
+    }
 }
 if (args is ["--uninstall-preview-only"])
 {

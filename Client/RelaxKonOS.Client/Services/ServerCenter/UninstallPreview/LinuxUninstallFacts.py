@@ -223,7 +223,7 @@ def main():
         return False
 
     output = dict(mode=request["mode"], id=doc["installationId"], version=version, roots=root_facts,
-                  resources=resources, engine=engine_hash, cleanup=None if personal else optional(cleanup),
+                  resources=resources, payload=True, junction="None", engine=engine_hash, cleanup=None if personal else optional(cleanup),
                   manifest=optional(manifest) if personal else None, remnants=None if personal else optional(leftovers))
     require(mounts == mount_boundaries() and roots(personal, uid) == locations and metadata(record, uid) == doc)
     require(inspect(current, "link") == pointer and optional(digest) == engine_hash)

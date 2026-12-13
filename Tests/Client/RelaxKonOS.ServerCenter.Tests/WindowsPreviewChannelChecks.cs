@@ -1,0 +1,78 @@
+using System.Diagnostics;
+using System.Runtime.Versioning;
+using System.Text.Json;
+using RelaxKonOS.Client.Services.ServerCenter;
+using RelaxKonOS.Client.Services.ServerCenter.UninstallPreview;
+using RelaxKonOS.Protocol.ServerCenter;
+
+[SupportedOSPlatform("windows")]
+internal static class WindowsPreviewChannelChecks
+{
+    public static async Task RunAsync()
+    {
+        var root = Directory.CreateTempSubdirectory("windows-channel-");
+        try { await VerifyAsync(root.FullName); }
+        finally { root.Delete(recursive: true); }
+    }
+
+    private static async Task VerifyAsync(string root)
+    {
+        var id = ServerInstallationId.NewId();
+        var binding = new PreviewTargetBinding(PreviewEntry.RemoteSsh, "host", 1, Environment.UserName, "trust",
+            ServerInstallMode.WindowsSystem, id, Version: "1.2.3");
+        var locator = Directory.CreateDirectory(Path.Combine(root, "RelaxKonOS-Deployment"));
+        var installRoot = Directory.CreateDirectory(Path.Combine(root, "部署 $(fixture)")).FullName;
+        var dataRoot = Directory.CreateDirectory(Path.Combine(root, "服务数据")).FullName;
+        var config = Path.Combine(locator.FullName, "roots.json");
+        File.WriteAllText(config, JsonSerializer.Serialize(new { installRoot, dataRoot }));
+        File.WriteAllText(Path.Combine(dataRoot, "install-state.json"), JsonSerializer.Serialize(new
+        {
+            schemaVersion = 1, mode = "windowsSystem", installed = true, installationId = id,
+            version = binding.Version, installRoot, dataRoot
+        }));
+        var folder = Directory.CreateDirectory(Path.Combine(installRoot, "server"));
+        File.WriteAllText(Path.Combine(folder.FullName, "RelaxKonOS.Server.exe"), "fixture");
+        var storage = Directory.CreateDirectory(Path.Combine(dataRoot, "server"));
+        var database = Path.Combine(storage.FullName, "relaxkonos.db");
+        using var locked = File.Open(database, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None);
+        async Task<UninstallEvidence?> Probe(PreviewTargetBinding target)
+        {
+            var info = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe"),
+                SshNetServerCenterTransport.WindowsPreviewCommand["powershell.exe ".Length..])
+            {
+                UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true,
+                RedirectStandardOutput = true, RedirectStandardError = true
+            };
+            info.Environment["ProgramData"] = root;
+            info.Environment["ProgramFiles"] = root;
+            using var child = Process.Start(info)!;
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            var output = SshNetServerCenterTransport.ReadPreviewOutputAsync(
+                child.StandardOutput.BaseStream, child.StandardError.BaseStream, timeout);
+            await child.StandardInput.BaseStream.WriteAsync(SshNetServerCenterTransport.WindowsPreviewInput(target), timeout.Token);
+            child.StandardInput.Close();
+            await child.WaitForExitAsync(timeout.Token);
+            var bytes = await output;
+            if (child.ExitCode != 0)
+            {
+                Check(bytes.Length == 0);
+                return null;
+            }
+            return SshNetServerCenterTransport.ParsePreview(bytes, target, "fixture");
+        }
+        var result = await Probe(binding);
+        Check(result is { CleanupProgram: Finding.Present, Payload: Finding.Present, Engine: Finding.Absent });
+        Check(result!.Resources.Any(r => r.Resource == ResourceKind.PlatformDatabase));
+        Check(result.Roots.Single(r => r.Role == RootRole.Data).Path.Logical == dataRoot);
+        Check(await Probe(binding with { AccountRef = "other'$(fixture)" }) is null);
+        Check(await Probe(binding with { InstallationId = ServerInstallationId.NewId() }) is null);
+        File.WriteAllText(config, "{\"dataRoot\":\"x\",\"dataRoot\":\"y\"}");
+        Check(await Probe(binding) is null);
+        Console.WriteLine("PASS: Windows PowerShell stdin probe, relocated roots, locked database, invalid actor, ID and duplicate locator.");
+    }
+
+    private static void Check(bool ok, [System.Runtime.CompilerServices.CallerLineNumber] int line = 0)
+    {
+        if (!ok) throw new InvalidOperationException($"Windows preview channel assertion failed at {line}.");
+    }
+}

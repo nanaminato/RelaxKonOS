@@ -18,7 +18,7 @@ internal static class SshPreviewChannelChecks
             mode = "LinuxSystem", id = binding.InstallationId, version = "1.0", engine = new string('a', 64),
             roots = new[] { new { kind = "Data", path = "/data", volume = "1" }, new { kind = "Program", path = "/app", volume = "1" } },
             resources = new[] { new { kind = "PostgreSql", path = "/data/pg", volume = "1" } },
-            cleanup = true, manifest = (bool?)null, remnants = false
+            payload = true, junction = "None", cleanup = true, manifest = (bool?)null, remnants = false
         });
         UninstallEvidence Parse(string json) => SshNetServerCenterTransport.ParsePreview(Encoding.UTF8.GetBytes(json), binding, "unknown");
         Check(Parse(body).Resources.Single().Resource == ResourceKind.PostgreSql);
