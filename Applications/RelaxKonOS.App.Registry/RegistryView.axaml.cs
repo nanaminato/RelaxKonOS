@@ -7,9 +7,12 @@ namespace RelaxKonOS.App.Registry;
 
 public partial class RegistryView : UserControl
 {
+    private readonly Avalonia.Threading.DispatcherTimer _accessCheck = new() { Interval = TimeSpan.FromSeconds(1) };
+
     public RegistryView()
     {
         InitializeComponent();
+        _accessCheck.Tick += (_, _) => (DataContext as RegistryViewModel)?.CheckReadAccess();
         AddHandler(KeyDownEvent, Registry_KeyDown);
         RegistryTree.AddHandler(TreeViewItem.ExpandedEvent, TreeItemExpanded);
         SizeChanged += (_, _) => ApplyAppearance();
@@ -17,6 +20,7 @@ public partial class RegistryView : UserControl
     protected override void OnLoaded(RoutedEventArgs e)
     {
         base.OnLoaded(e);
+        _accessCheck.Start();
         if (DataContext is RegistryViewModel vm)
         {
             vm.PropertyChanged += OnViewModelChanged;
@@ -31,6 +35,7 @@ public partial class RegistryView : UserControl
             vm.PropertyChanged -= OnViewModelChanged;
             vm.StopAppearanceUpdates();
         }
+        _accessCheck.Stop();
         base.OnUnloaded(e);
     }
     private void OnViewModelChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)

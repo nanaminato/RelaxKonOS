@@ -39,6 +39,7 @@ public sealed partial class RegistryViewModel(IServerRegistry client,
     private void OnAppearanceChanged(object? sender, EventArgs args) => OnPropertyChanged(nameof(Appearance));
     public Task SaveSidebarWidthAsync(int width) => preferences?.SaveSidebarWidthAsync(width) ?? Task.CompletedTask;
     private readonly Dictionary<RegistryKeyNode, Task> _childLoads = [];
+    private long _accessGeneration;
     private long _loadGeneration;
     private long _navigationGeneration;
     private RegistryContextDto? _context;
@@ -136,18 +137,57 @@ public sealed partial class RegistryViewModel(IServerRegistry client,
     [RelayCommand]
     public async Task RefreshAsync()
     {
+        var access = _accessGeneration;
         try
         {
             if (!await EnsurePermissionAsync(write: false)) return;
+            access = _accessGeneration;
             if (preferences is not null) { if (_context is null) await preferences.EnsureLoadedAsync(); else await preferences.RefreshAsync(); }
-            if (_context is null) { _context = await client.GetContextAsync(); BuildStaticTree(); NotifyContext(); }
+            if (!CanPublish(access)) return;
+            if (_context is null)
+            {
+                var context = await client.GetContextAsync();
+                if (!CanPublish(access)) return;
+                _context = context;
+                BuildStaticTree();
+                NotifyContext();
+            }
             if (SelectedKey is { } key)
             {
                 if (key.Kind == RegistryKeyKind.Users) { key.ChildrenLoaded = false; await LoadChildrenAsync(key); }
                 else await LoadValuesAsync(key, refreshChildren: true);
             }
         }
-        catch (Exception error) { SetFailure(error); }
+        catch (Exception error) { if (CanPublish(access)) SetFailure(error); }
+    }
+
+    private bool CanPublish(long access) => access == _accessGeneration && CheckReadAccess();
+
+    public bool CheckReadAccess()
+    {
+        if (!windowClosed.IsCancellationRequested && (permissions is null ||
+            permissions.IsGranted(RelaxKonOS.Core.Applications.AppPermissions.ServerRegistryRead))) return true;
+        ++_accessGeneration;
+        if (_context is not null || SelectedKey is not null || IsLoading)
+        {
+            ++_navigationGeneration;
+            ++_loadGeneration;
+            _context = null;
+            SelectedKey = null;
+            SelectedEntry = null;
+            Entries.Clear();
+            Keys.Clear();
+            _history.Clear();
+            _historyIndex = -1;
+            NavigationPathInput = "HKEY_USERS";
+            IsLoading = false;
+            NotifyContext();
+            NotifyHistory();
+            OnPropertyChanged(nameof(ValueCountText));
+            PaneState = RegistryPaneState.Denied;
+            StatusText = Text.RefWithFallback("registry.permission.read_required", "Permission to read registry values is required.");
+        }
+        return false;
     }
 
     public async Task<bool> EnsurePermissionAsync(bool write)
@@ -164,7 +204,8 @@ public sealed partial class RegistryViewModel(IServerRegistry client,
         }
         catch (OperationCanceledException) when (windowClosed.IsCancellationRequested) { return false; }
         if (windowClosed.IsCancellationRequested) return false;
-        if (status == AppPermissionStatus.Granted) return true;
+        if (status == AppPermissionStatus.Granted) return CheckReadAccess();
+        if (!CheckReadAccess() && write) return false;
         StatusText = write
             ? Text.RefWithFallback("registry.permission.write_required", "Permission to write registry values is required.")
             : Text.RefWithFallback("registry.permission.read_required", "Permission to read registry values is required.");
@@ -181,6 +222,7 @@ public sealed partial class RegistryViewModel(IServerRegistry client,
     partial void OnSelectedKeyChanged(RegistryKeyNode? value)
     {
         ++_navigationGeneration;
+        if (value is not null && !CheckReadAccess()) return;
         if (!_movingHistory && value is not null)
         {
             if (_historyIndex + 1 < _history.Count) _history.RemoveRange(_historyIndex + 1, _history.Count - _historyIndex - 1);
@@ -209,7 +251,7 @@ public sealed partial class RegistryViewModel(IServerRegistry client,
 
     public async Task LoadChildrenAsync(RegistryKeyNode? key)
     {
-        if (key is null) return;
+        if (key is null || !CheckReadAccess()) return;
         if (_childLoads.TryGetValue(key, out var pending)) { await pending; return; }
         var load = LoadChildrenCoreAsync(key);
         _childLoads[key] = load;
@@ -218,6 +260,7 @@ public sealed partial class RegistryViewModel(IServerRegistry client,
     }
     private async Task LoadChildrenCoreAsync(RegistryKeyNode? key)
     {
+        var access = _accessGeneration;
         if (key?.Kind == RegistryKeyKind.Json)
         {
             if (!key.ChildrenLoaded) PopulateJsonChildren(key);
@@ -229,6 +272,7 @@ public sealed partial class RegistryViewModel(IServerRegistry client,
             try
             {
                 var users = await client.ListUsersAsync();
+                if (!CanPublish(access)) return;
                 var existingUsers = key.Children.Where(node => node.Kind == RegistryKeyKind.User).ToDictionary(node => node.TargetUserId!.Value);
                 key.Children.Clear();
                 foreach (var user in users)
@@ -253,8 +297,10 @@ public sealed partial class RegistryViewModel(IServerRegistry client,
         try
         {
             var children = await ClientFor(key.Address!).ListKeysAsync(scope, path);
+            if (!CanPublish(access)) return;
             foreach (var child in children) VerifyAddress(child.Address, key, child.Path);
             var values = await ClientFor(key.Address!).ListValuesAsync(scope, path);
+            if (!CanPublish(access)) return;
             foreach (var entry in values) VerifyAddress(entry.Address, key, path);
             key.CachedValues = values;
             var virtualRoots = key.Children.Where(node => node.Kind == RegistryKeyKind.Json).ToDictionary(node => node.Document!.Name);
@@ -456,6 +502,7 @@ public sealed partial class RegistryViewModel(IServerRegistry client,
 
     private async Task LoadValuesAsync(RegistryKeyNode? key, bool refreshChildren = false)
     {
+        var access = _accessGeneration;
         var generation = ++_loadGeneration;
         var previous = refreshChildren && SelectedEntry?.Document is null ? SelectedEntry?.Source : null;
         Entries.Clear();
@@ -470,7 +517,7 @@ public sealed partial class RegistryViewModel(IServerRegistry client,
                 if (refreshChildren)
                 {
                     var latest = await ClientFor(document.Address).ListValuesAsync(document.Scope, document.Path);
-                    if (generation != _loadGeneration || !ReferenceEquals(SelectedKey, key)) return;
+                    if (!CanPublish(access) || generation != _loadGeneration || !ReferenceEquals(SelectedKey, key)) return;
                     var updated = latest.SingleOrDefault(entry => entry.Name == document.Name)
                         ?? throw new InvalidOperationException(Text.Format("registry.status.path_not_found", document.Name));
                     if (updated.Address != document.Address) throw new InvalidOperationException("Registry response target mismatch.");
@@ -523,7 +570,9 @@ public sealed partial class RegistryViewModel(IServerRegistry client,
         {
             if (refreshChildren) key.ChildrenLoaded = false;
             await LoadChildrenAsync(key);
+            if (!CanPublish(access) || generation != _loadGeneration) return;
             var values = key.CachedValues ?? await ClientFor(key.Address!).ListValuesAsync(scope, path);
+            if (!CanPublish(access)) return;
             key.CachedValues = null;
             if (generation != _loadGeneration || !ReferenceEquals(SelectedKey, key)) return;
             foreach (var entry in values) VerifyAddress(entry.Address, key, path);

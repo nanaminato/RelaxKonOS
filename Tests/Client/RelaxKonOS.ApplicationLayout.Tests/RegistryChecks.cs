@@ -12,6 +12,7 @@ internal static class RegistryChecks
 {
     public static async Task RunAsync(RelaxKonOS.Client.Services.ShellSettings settings)
     {
+        await CheckReadRevocationAsync();
         await PresentationPreferencesChecks.RunAsync();
         await ServerRuntimeClientChecks.RunAsync(settings);
         var client = new FakeRegistryClient();
@@ -183,6 +184,49 @@ internal static class RegistryChecks
         model.MoveHistory(-1);
         Check(client.Deletes == 2 && model.SelectedKey != child && !root.Children.Contains(child),
             "History must not reopen a deleted key.");
+    }
+
+    private static async Task CheckReadRevocationAsync()
+    {
+        var readable = true;
+        var permissions = TaskManagerProbe.CreateFor<RelaxKonOS.AppSDK.IAppPermissionScope>((name, args) =>
+        {
+            var allowed = readable && Equals(args![0], RelaxKonOS.Core.Applications.AppPermissions.ServerRegistryRead);
+            var status = allowed ? RelaxKonOS.AppSDK.AppPermissionStatus.Granted : RelaxKonOS.AppSDK.AppPermissionStatus.Undecided;
+            return name switch
+            {
+                "GetStatus" => status,
+                "IsGranted" => allowed,
+                "RequestAsync" => Task.FromResult(status),
+                _ => throw new InvalidOperationException(name)
+            };
+        });
+        var client = new FakeRegistryClient();
+        var vm = new RegistryViewModel(client, permissions: permissions);
+        await vm.RefreshAsync();
+        var root = vm.Keys.Single();
+        var users = root.Children.Single(k => k.Kind == RegistryKeyKind.Users);
+        vm.SelectedKey = users;
+        var own = root.Children.Single(k => k.Kind == RegistryKeyKind.CurrentUser).Children.Single();
+        vm.SelectedKey = own;
+        vm.SelectedEntry = vm.Entries.Single();
+        Check(!await vm.EnsurePermissionAsync(true) && vm.SelectedEntry != null && vm.BackCommand.CanExecute(null),
+            "Write denial must preserve readable values.");
+        var slow = new TaskCompletionSource<IReadOnlyList<RegistryEntryDto>>();
+        client.Pending = slow.Task;
+        var other = users.Children.Single(k => k.TargetUserId == client.Other).Children.Single();
+        var expansion = vm.LoadChildrenAsync(other);
+        readable = false;
+        Check(!vm.CheckReadAccess() && vm.SelectedKey is null && vm.SelectedEntry is null &&
+            vm.Keys.Count == 0 && vm.Entries.Count == 0 && !vm.BackCommand.CanExecute(null) &&
+            vm.NavigationPathInput == "HKEY_USERS", "Read revocation must clear the entire registry view.");
+        readable = true;
+        client.Pending = null;
+        await vm.RefreshAsync();
+        slow.SetResult([]);
+        await expansion;
+        Check(!other.ChildrenLoaded && vm.Keys.Single() != root && vm.SelectedKey?.Parent == vm.Keys.Single(),
+            "An old expansion cannot publish after reauthorization.");
     }
 
     private static async Task CheckCreateKeyAsync(FakeRegistryClient client)
