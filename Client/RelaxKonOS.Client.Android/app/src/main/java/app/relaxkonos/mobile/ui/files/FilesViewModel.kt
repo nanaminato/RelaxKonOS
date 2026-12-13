@@ -122,8 +122,7 @@ class FilesViewModel(application: Application) : AndroidViewModel(application) {
         private set
     var mutationBusy by mutableStateOf(false)
         private set
-    var batchTarget by mutableStateOf<FileBatchTarget?>(null)
-        private set
+    internal val approvals = FileApprovals()
     var batchRunning by mutableStateOf(false)
         private set
     var batchStopRequested by mutableStateOf(false)
@@ -166,29 +165,40 @@ class FilesViewModel(application: Application) : AndroidViewModel(application) {
         clipboard = selection.capture(listing?.entries.orEmpty(), move) ?: return
     }
 
-    fun requestBatchDelete() {
-        if (checkedEntries.isNotEmpty() && canMutate) batchTarget = FileBatchTarget(FileBrowserPolicy.snapshot(checkedEntries), FileBatchAction.Delete)
+    private fun requestApproval(target: FileBatchTarget, single: Boolean) {
+        val owner = container.activeSession ?: return
+        if (owner !== activeSession || !canMutate) return
+        approvals.open(target, single, owner.sessionInstanceId, path)
     }
-    fun paste() { if (canMutate && path.isNotBlank()) batchTarget = clipboard }
-    fun cancelBatchTarget() { batchTarget = null }
+
+    fun requestBatchDelete() {
+        val entries = checkedEntries
+        if (entries.isNotEmpty()) requestApproval(FileBatchTarget(FileBrowserPolicy.snapshot(entries), FileBatchAction.Delete), false)
+    }
+
+    fun paste() {
+        if (path.isNotBlank()) clipboard?.let { requestApproval(it, false) }
+    }
+
     fun stopBatch() { batchStopRequested = true }
     fun dismissBatchReport() { batchReport = null }
-    fun clearClipboard() { if (!batchRunning) clipboard = null }
-    fun confirmBatch(directory: String?) {
-        val target = batchTarget ?: return
-        if (!canMutate) return
-        if (target.action != FileBatchAction.Delete) {
-            FileBrowserPolicy.pasteProblem(target.entries, directory.orEmpty())?.let {
-                message = UiMessage(it.messageId())
-                return
-            }
-        }
-        batchTarget = null
-        runBatch(target) { entry -> container.files.childOf(directory!!, entry.name) }
+    fun clearClipboard() {
+        if (batchRunning) return
+        approvals.current?.takeIf { it.target === clipboard }?.let(approvals::dismiss)
+        clipboard = null
     }
-    private fun runBatch(target: FileBatchTarget, destination: (RemoteEntry) -> String) {
+
+    internal fun confirmOperation(expected: FileApproval, destinationPath: String) {
         val owner = container.activeSession ?: return
-        if (!canMutate) return
+        if (owner !== activeSession || !canMutate) return
+        val target = expected.target
+        if (!expected.single && target.action != FileBatchAction.Delete && target !== clipboard) return
+        if (!approvals.consume(expected, owner.sessionInstanceId, path, destinationPath)) return
+        val destination: (RemoteEntry) -> String = when {
+            target.action == FileBatchAction.Delete -> { _ -> "" }
+            expected.single -> { _ -> destinationPath }
+            else -> { entry -> container.files.childOf(destinationPath, entry.name) }
+        }
         batchRunning = true
         batchStopRequested = false
         batchProgress = 0
@@ -309,12 +319,6 @@ class FilesViewModel(application: Application) : AndroidViewModel(application) {
         private set
 
     var renameTarget by mutableStateOf<RemoteEntry?>(null)
-        private set
-
-    var deleteTarget by mutableStateOf<RemoteEntry?>(null)
-        private set
-
-    var transferTarget by mutableStateOf<TransferTarget?>(null)
         private set
 
     private var localTransfer by mutableStateOf<Transfer?>(null)
@@ -490,6 +494,7 @@ class FilesViewModel(application: Application) : AndroidViewModel(application) {
     }
     private fun updateHistory() { canGoBack = backPaths.isNotEmpty(); canGoForward = forwardPaths.isNotEmpty() }
     private fun navigate(nextPath: String) {
+        approvals.clear()
         path = nextPath
         listing = null
         query = ""
@@ -630,33 +635,13 @@ class FilesViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun requestDelete(entry: RemoteEntry) {
-        if (canMutate && FileBrowserPolicy.mutable(entry)) deleteTarget = entry
+        if (FileBrowserPolicy.mutable(entry)) requestApproval(FileBatchTarget(listOf(entry), FileBatchAction.Delete), true)
     }
 
     fun requestTransfer(entry: RemoteEntry, move: Boolean) {
-        if (canMutate && FileBrowserPolicy.mutable(entry)) transferTarget = TransferTarget(entry, move)
-    }
-
-    fun cancelTransferTarget() {
-        transferTarget = null
-    }
-
-    fun confirmTransfer(destinationPath: String) {
-        val request = transferTarget ?: return
-        if (!canMutate || FileBrowserPolicy.transferProblem(request.entry, destinationPath) != null) return
-        transferTarget = null
-        runBatch(FileBatchTarget(listOf(request.entry), if (request.move) FileBatchAction.Move else FileBatchAction.Copy)) { destinationPath }
-    }
-
-    fun cancelDelete() {
-        deleteTarget = null
-    }
-
-    fun confirmDelete() {
-        val target = deleteTarget ?: return
-        if (!canMutate) return
-        deleteTarget = null
-        runBatch(FileBatchTarget(listOf(target), FileBatchAction.Delete)) { "" }
+        if (!FileBrowserPolicy.mutable(entry)) return
+        val action = if (move) FileBatchAction.Move else FileBatchAction.Copy
+        requestApproval(FileBatchTarget(listOf(entry), action), true)
     }
 
     /**
@@ -1207,7 +1192,7 @@ class FilesViewModel(application: Application) : AndroidViewModel(application) {
         mutationJob?.cancel(); mutationJob = null
         propertyRequest++; propertiesJob?.cancel(); propertiesJob = null
         selection.clear(); clipboard = null
-        batchTarget = null; batchReport = null; batchRunning = false; batchStopRequested = false
+        approvals.clear(); batchReport = null; batchRunning = false; batchStopRequested = false
         batchPath = ""; batchProgress = 0; batchTotal = 0; mutationBusy = false
         backPaths.clear(); forwardPaths.clear(); updateHistory()
         query = ""; showHidden = false; sort = FileSort.Name; sortDescending = false
@@ -1234,8 +1219,6 @@ class FilesViewModel(application: Application) : AndroidViewModel(application) {
         newDirectoryOpen = false
         renameTarget = null
         nameOperationMessage = null
-        deleteTarget = null
-        transferTarget = null
         transfer = null
         uploadCollapsed = false
         uploadNotificationPrompt = false
@@ -1248,7 +1231,35 @@ class FilesViewModel(application: Application) : AndroidViewModel(application) {
 
 }
 
-data class TransferTarget(val entry: RemoteEntry, val move: Boolean)
+// Identity distinguishes consecutive approvals even for the same clipboard and directory.
+internal class FileApproval(val target: FileBatchTarget, val single: Boolean, val login: String, val path: String)
+
+internal class FileApprovals {
+    var current by mutableStateOf<FileApproval?>(null)
+        private set
+
+    fun open(target: FileBatchTarget, single: Boolean, login: String, path: String) {
+        current = FileApproval(target, single, login, path)
+    }
+
+    fun clear() { current = null }
+
+    fun dismiss(expected: FileApproval) {
+        if (current === expected) clear()
+    }
+
+    fun consume(expected: FileApproval, login: String, path: String, destination: String): Boolean {
+        if (current !== expected || expected.login != login || expected.path != path) return false
+        val target = expected.target
+        if (target.action != FileBatchAction.Delete) {
+            val problem = if (expected.single) FileBrowserPolicy.transferProblem(target.entries.single(), destination)
+                else FileBrowserPolicy.pasteProblem(target.entries, destination)
+            if (problem != null) return false
+        }
+        clear()
+        return true
+    }
+}
 
 internal class FileSelection {
     var active by mutableStateOf(false)

@@ -118,9 +118,7 @@ internal fun FileClipboardActions(
 
 @Composable
 fun FileBatchOverlays(vm: FilesViewModel) {
-    vm.batchTarget?.let { target ->
-        FileBatchConfirmation(target, vm.path, vm.canMutate, vm::cancelBatchTarget, vm::confirmBatch)
-    }
+    FileApprovalDialog(vm.approvals, vm.canMutate, vm::confirmOperation)
     vm.batchReport?.let { report ->
         FileBatchResultDialog(report, vm::dismissBatchReport, vm::refresh)
     }

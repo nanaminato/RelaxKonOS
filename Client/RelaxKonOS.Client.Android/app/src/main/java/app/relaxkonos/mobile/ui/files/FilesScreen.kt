@@ -59,6 +59,7 @@ import app.relaxkonos.mobile.R
 import app.relaxkonos.mobile.core.auth.SessionState
 import app.relaxkonos.mobile.core.net.RemoteEntry
 import app.relaxkonos.mobile.core.net.ServerCapabilities
+import app.relaxkonos.mobile.data.FileBatchAction
 import app.relaxkonos.mobile.data.FileBrowserPolicy
 import app.relaxkonos.mobile.data.TransferKind
 import app.relaxkonos.mobile.data.UploadFailure
@@ -823,24 +824,6 @@ fun FileOperationOverlays(viewModel: FilesViewModel) {
         RenameDialog(entry, canConfirm = viewModel.canMutate, onDismiss = viewModel::cancelRename, onConfirm = { viewModel.confirmRename(entry, it) },
             busy = viewModel.mutationBusy, error = viewModel.nameOperationMessage)
     }
-    viewModel.transferTarget?.let { request ->
-        TransferDialog(
-            request = request,
-            canConfirm = viewModel.canMutate,
-            onDismiss = viewModel::cancelTransferTarget,
-            onConfirm = viewModel::confirmTransfer,
-        )
-    }
-    viewModel.deleteTarget?.let { entry ->
-        ConfirmDangerousDialog(
-            title = stringResource(R.string.files_delete_title),
-            message = stringResource(R.string.files_delete_message, entry.path),
-            confirmLabel = stringResource(R.string.common_delete),
-            confirmEnabled = viewModel.canMutate,
-            onConfirm = viewModel::confirmDelete,
-            onDismiss = viewModel::cancelDelete,
-        )
-    }
     // The viewer covers the whole window, so it belongs to the destination rather than to the detail
     // pane that opened it: a re-layout that unmounts that pane must not take the picture with it.
     ImagePreviewViewer(viewModel)
@@ -890,18 +873,40 @@ private fun FileNameDialog(path: String, entry: RemoteEntry?, canConfirm: Boolea
 }
 
 @Composable
-internal fun TransferDialog(request: TransferTarget, canConfirm: Boolean, onDismiss: () -> Unit, onConfirm: (String) -> Unit) {
-    var destination by remember(request) { mutableStateOf(request.entry.path) }
-    val problem = FileBrowserPolicy.transferProblem(request.entry, destination)
-    var browsing by remember { mutableStateOf(false) }
-    val title = stringResource(if (request.move) R.string.files_move_title else R.string.files_copy_title)
+internal fun FileApprovalDialog(approvals: FileApprovals, canConfirm: Boolean, submit: (FileApproval, String) -> Unit) {
+    val expected = approvals.current ?: return
+    key(expected) {
+        val target = expected.target
+        val dismiss = { approvals.dismiss(expected) }
+        val confirm = { path: String -> submit(expected, path) }
+        when {
+            !expected.single -> FileBatchConfirmation(target, expected.path, canConfirm, dismiss, confirm)
+            target.action == FileBatchAction.Delete -> ConfirmDangerousDialog(
+                title = stringResource(R.string.files_delete_title),
+                message = stringResource(R.string.files_delete_message, target.entries.single().path),
+                confirmLabel = stringResource(R.string.common_delete),
+                confirmEnabled = canConfirm,
+                onConfirm = { confirm("") },
+                onDismiss = dismiss,
+            )
+            else -> TransferDialog(target.entries.single(), target.action == FileBatchAction.Move, canConfirm, dismiss, confirm)
+        }
+    }
+}
+
+@Composable
+internal fun TransferDialog(entry: RemoteEntry, move: Boolean, canConfirm: Boolean, onDismiss: () -> Unit, onConfirm: (String) -> Unit) {
+    var destination by remember(entry, move) { mutableStateOf(entry.path) }
+    val problem = FileBrowserPolicy.transferProblem(entry, destination)
+    var browsing by remember(entry, move) { mutableStateOf(false) }
+    val title = stringResource(if (move) R.string.files_move_title else R.string.files_copy_title)
     AlertDialog(
         modifier = Modifier.imePadding(),
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                Text(stringResource(R.string.files_transfer_body, request.entry.path))
+                Text(stringResource(R.string.files_transfer_body, entry.path))
                 FileDestinationField(destination, R.string.files_destination_path, problem) { destination = it }
                 OutlinedButton(onClick = { browsing = true }) {
                     Text(stringResource(R.string.remote_path_browse))
@@ -913,7 +918,7 @@ internal fun TransferDialog(request: TransferTarget, canConfirm: Boolean, onDism
                 onClick = { onConfirm(destination) },
                 enabled = canConfirm && problem == null,
             ) {
-                Text(stringResource(if (request.move) R.string.files_action_move else R.string.files_action_copy))
+                Text(stringResource(if (move) R.string.files_action_move else R.string.files_action_copy))
             }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_cancel)) } },
@@ -926,7 +931,7 @@ internal fun TransferDialog(request: TransferTarget, canConfirm: Boolean, onDism
             title = R.string.files_destination_path,
             onDismiss = { browsing = false },
             onSelect = { directory ->
-                destination = files.childOf(directory, request.entry.name)
+                destination = files.childOf(directory, entry.name)
                 browsing = false
             },
         )

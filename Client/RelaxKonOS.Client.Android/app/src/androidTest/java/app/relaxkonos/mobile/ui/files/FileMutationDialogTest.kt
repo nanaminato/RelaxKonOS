@@ -7,6 +7,7 @@ import android.view.MotionEvent
 
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.espresso.Espresso
@@ -23,6 +24,62 @@ import org.junit.Test
 class FileMutationDialogTest {
     @get:Rule val rule = createComposeRule()
     private fun text(id: Int) = InstrumentationRegistry.getInstrumentation().targetContext.getString(id)
+
+    @Test fun reopeningPasteDiscardsEditsAndRejectsOldButtons() {
+        val approvals = FileApprovals()
+        val item = RemoteEntry("/source/document", "document", false, 1L, null, null)
+        val target = FileBatchTarget(listOf(item), FileBatchAction.Move)
+        val submitted = mutableListOf<String>()
+        fun open() = approvals.open(target, false, "login", "/dest")
+        open()
+        rule.setContent { MaterialTheme {
+            FileApprovalDialog(approvals, true) { expected, destination ->
+                if (approvals.consume(expected, "login", "/dest", destination)) submitted.add(destination)
+            }
+        } }
+        fun action(id: Int) = requireNotNull(rule.onNode(hasText(text(id)) and hasClickAction())
+            .fetchSemanticsNode().config[SemanticsActions.OnClick].action)
+        rule.onNode(hasSetTextAction()).performTextReplacement("/edited")
+        val oldConfirm = action(R.string.files_action_move)
+        val oldCancel = action(R.string.common_cancel)
+        rule.runOnIdle {
+            oldCancel()
+            assertNull(approvals.current)
+            open()
+        }
+        rule.onNode(hasSetTextAction()).assertTextContains("/dest")
+        val confirm = action(R.string.files_action_move)
+        rule.runOnIdle {
+            val fresh = requireNotNull(approvals.current)
+            oldConfirm()
+            oldCancel()
+            assertSame(fresh, approvals.current)
+            assertTrue(submitted.isEmpty())
+            confirm()
+            confirm()
+            assertEquals(listOf("/dest"), submitted)
+            assertNull(approvals.current)
+        }
+    }
+
+    @Test fun approvalChecksLoginDirectoryTargetAndDestinationBeforeConsumption() {
+        val approvals = FileApprovals()
+        fun open(name: String, action: FileBatchAction): FileApproval {
+            val item = RemoteEntry("/source/$name", name, false, 1L, null, null)
+            approvals.open(FileBatchTarget(listOf(item), action), true, "login", "/source")
+            return requireNotNull(approvals.current)
+        }
+        val old = open("first", FileBatchAction.Delete)
+        val current = open("second", FileBatchAction.Delete)
+        assertFalse(approvals.consume(old, "login", "/source", ""))
+        assertFalse(approvals.consume(current, "other", "/source", ""))
+        assertFalse(approvals.consume(current, "login", "/other", ""))
+        assertTrue(approvals.consume(current, "login", "/source", ""))
+        assertFalse(approvals.consume(current, "login", "/source", ""))
+        val copy = open("first", FileBatchAction.Copy)
+        assertFalse(approvals.consume(copy, "login", "/source", "/source/first"))
+        assertTrue(approvals.consume(copy, "login", "/source", "/source/second"))
+    }
 
     private fun renameButton() = rule.onNode(hasText(text(R.string.files_action_rename)) and hasClickAction())
 
@@ -140,7 +197,7 @@ class FileMutationDialogTest {
         val path = "/tmp/" + "long-directory/".repeat(30) + "source"
         val entry = RemoteEntry(path, "source", true, null, null, null)
         rule.setContent { MaterialTheme {
-            TransferDialog(TransferTarget(entry, move), allowed.value, {}, { submitted = it })
+            TransferDialog(entry, move, allowed.value, {}, { submitted = it })
         } }
         val field = rule.onNodeWithText(text(R.string.files_destination_path))
         val confirm = rule.onNode(hasText(text(if (move) R.string.files_action_move else R.string.files_action_copy)) and hasClickAction())
