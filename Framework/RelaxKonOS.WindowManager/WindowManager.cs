@@ -478,18 +478,7 @@ public sealed class WindowManager : IWindowManager
         foreach (var session in _shellModalSessions.Where(s => ReferenceEquals(s.DialogWindow, window)).ToList())
             session.Cancel();
 
-        if (ReferenceEquals(_active, window))
-        {
-            _active = null;
-            // Focus the topmost remaining visible window.
-            var next = returnTo is { IsOnScreen: true } && _windows.Contains(returnTo)
-                ? returnTo
-                : _windows.LastOrDefault(w => w.IsOnScreen) ?? _windows.LastOrDefault();
-            if (next != null)
-                Focus(next);
-            else
-                ActiveWindowChanged?.Invoke(this, null);
-        }
+        RestoreVisibleFocus(window, returnTo);
 
         try { WindowClosed?.Invoke(this, window); }
         finally
@@ -598,15 +587,24 @@ public sealed class WindowManager : IWindowManager
         SetState(window, WindowState.Minimized);
         UpdateFullScreenHostInteractivity();
 
-        if (ReferenceEquals(_active, window))
-        {
-            _active = null;
-            var next = _windows.LastOrDefault(w => w.IsOnScreen && !ReferenceEquals(w, window));
-            if (next != null)
-                Focus(next);
-            else
-                ActiveWindowChanged?.Invoke(this, null);
-        }
+        RestoreVisibleFocus(window);
+    }
+
+    private void RestoreVisibleFocus(ManagedWindow departing, ManagedWindow? returnTo = null)
+    {
+        if (!ReferenceEquals(_active, departing)) return;
+        _active = null;
+        departing.Info.IsFocused = false;
+        departing.IsActive = false;
+        departing.View.SetActive(false);
+
+        // A completed modal returns to its owner. Otherwise follow the visual stack,
+        // not creation order. Minimized windows stay dormant until explicitly restored.
+        var next = returnTo is { IsOnScreen: true } && _windows.Contains(returnTo)
+            ? returnTo
+            : _windows.Where(candidate => candidate.IsOnScreen).MaxBy(candidate => candidate.View.ZIndex);
+        if (next is not null) Focus(next);
+        else ActiveWindowChanged?.Invoke(this, null);
     }
 
     public void Restore(ManagedWindow window)

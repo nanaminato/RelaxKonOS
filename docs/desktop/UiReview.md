@@ -452,6 +452,10 @@ Windows 11 示例桌面同进程补验（2026-12-13）：`--native-video` 在 80
 
 ## 实施与验证记录
 
+### 窗口层次与焦点恢复
+
+Windows Release 无头测试 `--overview-keyboard-only` 在 800 × 520 宿主验证关闭与最小化按可见层次恢复焦点、隐藏任务清除活动标记、全屏遮罩释放和任务栏恢复。另通过内置桌面切换、Windows 11 示例、宿主标题栏及四套桌面的 Windows 单屏原生关闭、取消和草稿焦点回归。
+
 ### 动态窗口标题与布局保存
 
 Windows Release 无头测试 `--windows11-only` 验证首次及连续按 Alt+Space、普通与最大化和全屏三态的菜单焦点、Esc 返回原控件、Enter 还原全屏窗口，以及后续右键菜单。另通过 `--desktop-shell-switch-only` 和 `--host-titlebar-only`。

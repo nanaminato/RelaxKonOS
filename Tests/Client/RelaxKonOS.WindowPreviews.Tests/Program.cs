@@ -217,6 +217,51 @@ if (args.Contains("--registry-capability-only"))
     Task.Run(RegistryCapabilityChecks.RunAsync).GetAwaiter().GetResult();
     return;
 }
+static void CheckWindowStackFallback()
+{
+    var desktop = new Canvas();
+    var overlay = new Canvas();
+    var host = new Window { Width = 800, Height = 520, Content = new Grid { Children = { desktop, overlay } } };
+    host.Show();
+    try
+    {
+        var windows = new WindowManagerService();
+        windows.Attach(desktop);
+        windows.AttachFullScreenHost(overlay);
+        windows.SetHostBounds(new WindowRect(0, 0, 800, 470));
+        windows.SetFullScreenHostBounds(new WindowRect(0, 0, 800, 520));
+        ManagedWindow Open(string title) => windows.Create(new WindowCreateOptions(
+            new AppId("preview.stack"), title, new TextBox(), new WindowRect(0, 0, 320, 220)));
+        var first = Open("First");
+        var second = Open("Second");
+        var newest = Open("Newest");
+        windows.Focus(first);
+        windows.Focus(second);
+        windows.Minimize(second);
+        Check(windows.ActiveWindow == first && first.IsActive && !second.IsActive,
+            "Minimizing returns to the most recently focused visible window.");
+        windows.ToggleTaskbar(second);
+        windows.Close(second);
+        Check(windows.ActiveWindow == first && !second.IsActive && !second.Info.IsFocused,
+            "Closing follows stacking order and releases the closed window's focus.");
+        windows.EnterFullScreen(first);
+        windows.Minimize(first);
+        Check(windows.ActiveWindow == newest && !overlay.IsHitTestVisible,
+            "Minimizing a full-screen window releases the overlay.");
+        windows.Close(newest);
+        Check(windows.ActiveWindow == null && !first.IsActive && !first.Info.IsFocused,
+            "Closing the last visible window does not activate a minimized task.");
+        windows.ToggleTaskbar(first);
+        Check(first.IsFullScreen && first.IsActive && overlay.IsHitTestVisible,
+            "The taskbar restores a minimized full-screen task to its overlay.");
+        windows.ExitFullScreen(first);
+        windows.Minimize(first);
+        Check(windows.ActiveWindow == null && !first.IsActive && !first.Info.IsFocused && !overlay.IsHitTestVisible,
+            "Minimizing the last task clears both active indicators.");
+    }
+    finally { host.Close(); }
+}
+
 static void CheckOverviewKeyboard(string recipe, bool scaled = false)
 {
     var surface = new Canvas();
@@ -403,6 +448,7 @@ static void CheckOverviewKeyboard(string recipe, bool scaled = false)
 
 if (args.Contains("--overview-keyboard-only"))
 {
+    CheckWindowStackFallback();
     foreach (var recipe in new[] { TaskSwitcherRecipes.WindowsGrid, TaskSwitcherRecipes.MacOsStrip, TaskSwitcherRecipes.GnomeOverview })
     {
         CheckOverviewKeyboard(recipe);
@@ -602,6 +648,7 @@ HostNetworkChecks.Run(settings, localization);
 WorkspaceEnvironmentEditorChecks.Run(settings, localization);
 if (args.Contains("--settings-interaction-only")) return;
 DesktopDisconnectChecks.Run(settings);
+CheckWindowStackFallback();
 foreach (var recipe in new[] { TaskSwitcherRecipes.WindowsGrid, TaskSwitcherRecipes.MacOsStrip, TaskSwitcherRecipes.GnomeOverview })
     CheckOverviewKeyboard(recipe);
 
