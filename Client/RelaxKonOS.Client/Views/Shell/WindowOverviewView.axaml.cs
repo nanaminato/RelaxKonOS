@@ -250,6 +250,8 @@ public partial class WindowOverviewView : UserControl
     {
         if (Coordinator is not { } coordinator) return;
         if ((sender as Control)?.DataContext is not WindowOverviewCard card) return;
+        // Return typing focus before closing. A document's save prompt can then take focus.
+        Focus();
         coordinator.CloseWindow(card.WindowId);
     }
 

@@ -679,7 +679,7 @@ static void CheckOverviewKeyboard(string recipe, bool scaled = false)
         var closeCandidate = systemUi.Cards.Last(card => card.WindowId != windows.ActiveWindow?.Info.Id);
         windows.Windows.Single(item => item.Info.Id == closeCandidate.WindowId).Title = "Report-4382";
         Dispatcher.UIThread.RunJobs();
-        switcher.Focus();
+        Check(switcher.IsFocused, "Closing a card by pointer returns typing focus to the overview.");
         window.KeyTextInput("Report-4382");
         Dispatcher.UIThread.RunJobs();
         Check(controller.SelectedWindowId == closeCandidate.WindowId && systemUi.MatchPosition == "1 / 1",
