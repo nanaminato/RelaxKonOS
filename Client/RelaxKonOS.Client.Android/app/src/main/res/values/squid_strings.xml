@@ -32,6 +32,11 @@
     <string name="squid_disabled">Manual startup</string>
     <string name="squid_matching">Matches publication</string>
     <string name="squid_unconfirmed">Unconfirmed or changed</string>
+    <string name="squid_address_unavailable">The listener address is unavailable. Check the network addresses on the host.</string>
+    <string name="squid_port_in_use">The listener port is in use. Choose a free port and apply again.</string>
+    <string name="squid_process_failed">Squid could not complete the operation. Check the service log.</string>
+    <string name="squid_adoption_required">The existing configuration is unmanaged. Review it before taking it over.</string>
+    <string name="squid_problem_code">Error code: %1$s</string>
     <string name="squid_invalid_port">Enter valid integer ports.</string>
     <string name="squid_preview_ready">Configuration preview ready.</string>
     <string name="squid_invalid">Configuration validation failed.</string>

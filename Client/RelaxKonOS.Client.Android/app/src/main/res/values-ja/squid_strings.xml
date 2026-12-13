@@ -32,6 +32,11 @@
     <string name="squid_disabled">自動起動オフ</string>
     <string name="squid_matching">公開済み設定と一致</string>
     <string name="squid_unconfirmed">未確認または変更あり</string>
+    <string name="squid_address_unavailable">待ち受けアドレスを使用できません。ホストのネットワークアドレスを確認してください。</string>
+    <string name="squid_port_in_use">待ち受けポートは使用中です。空いているポートを指定して再適用してください。</string>
+    <string name="squid_process_failed">Squid の操作に失敗しました。サービスログを確認してください。</string>
+    <string name="squid_adoption_required">現在の設定は管理対象外です。引き継ぐ前に設定を確認してください。</string>
+    <string name="squid_problem_code">エラーコード：%1$s</string>
     <string name="squid_invalid_port">有効な整数のポート番号を入力してください。</string>
     <string name="squid_preview_ready">設定プレビューを生成しました。</string>
     <string name="squid_invalid">設定の検証に失敗しました。</string>

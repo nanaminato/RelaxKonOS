@@ -32,6 +32,11 @@
     <string name="squid_disabled">未开启开机启动</string>
     <string name="squid_matching">与已发布配置一致</string>
     <string name="squid_unconfirmed">未确认或已改变</string>
+    <string name="squid_address_unavailable">监听地址不可用。请核对主机的网卡地址。</string>
+    <string name="squid_port_in_use">监听端口已被占用。请改用空闲端口后重新应用。</string>
+    <string name="squid_process_failed">Squid 操作失败。请查看服务日志。</string>
+    <string name="squid_adoption_required">当前配置未受管。请先核对配置，再决定是否接管。</string>
+    <string name="squid_problem_code">错误代码：%1$s</string>
     <string name="squid_invalid_port">请输入有效的整数端口。</string>
     <string name="squid_preview_ready">配置预览已生成。</string>
     <string name="squid_invalid">配置校验失败。</string>

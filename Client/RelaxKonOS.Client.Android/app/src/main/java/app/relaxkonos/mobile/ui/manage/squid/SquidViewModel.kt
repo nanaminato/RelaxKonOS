@@ -85,6 +85,7 @@ internal class SquidViewModel(private val session: AuthSession, private val repo
         }
     }
     fun validate() = work { owner ->
+        state = state.copy(validation = null)
         val result = repository.validate(owner, state.draft.configuration()); verify(owner)
         state = if (result is ApiResult.Success) state.copy(validation = result.value) else state.copy(problem = problem(result))
     }

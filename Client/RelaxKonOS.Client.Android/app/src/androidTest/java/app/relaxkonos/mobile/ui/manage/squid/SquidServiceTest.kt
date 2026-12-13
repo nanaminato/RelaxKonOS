@@ -25,6 +25,35 @@ class SquidServiceTest {
     private val login = mutableStateOf("first")
     private val sent = mutableListOf<SquidAction>()
     private fun label(id: Int) = InstrumentationRegistry.getInstrumentation().targetContext.getString(id)
+    @Test fun listenerErrorsReplaceGenericFailureAndPreserveUnknownCodes() {
+        val result = mutableStateOf(SquidValidation(false, "squid.listener.port_in_use", ""))
+        rule.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1.8f)) {
+                Column(Modifier.width(320.dp)) { SquidValidationFeedback(result.value) }
+            }
+        }
+        for ((code, message) in listOf(
+            "squid.listener.port_in_use" to R.string.squid_port_in_use,
+            "squid.listener.address_unavailable" to R.string.squid_address_unavailable,
+            "squid.process.failed" to R.string.squid_process_failed,
+            "squid.configuration.adoption_required" to R.string.squid_adoption_required,
+            "squid.configuration.parse_failed" to R.string.squid_invalid,
+        )) {
+            result.value = SquidValidation(false, code, "")
+            rule.onNodeWithText(label(message)).assertIsDisplayed()
+            rule.onNodeWithText(label(R.string.squid_unavailable)).assertDoesNotExist()
+            rule.onNodeWithText(code, substring = true).assertDoesNotExist()
+        }
+        result.value = SquidValidation(false, "squid.other", "diagnostic line")
+        rule.onNodeWithText("squid.other", substring = true).assertIsDisplayed()
+        rule.onNodeWithText("diagnostic line").assertIsDisplayed()
+        result.value = SquidValidation(false, null, "")
+        rule.onNodeWithText(label(R.string.squid_invalid)).assertIsDisplayed()
+        result.value = SquidValidation(true, null, "")
+        rule.onNodeWithText(label(R.string.squid_validation_ok)).assertIsDisplayed()
+        rule.onNodeWithText(label(R.string.squid_invalid)).assertDoesNotExist()
+    }
+
     private fun show() {
         rule.setContent {
             CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1.8f)) {

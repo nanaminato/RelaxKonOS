@@ -2,6 +2,7 @@ package app.relaxkonos.mobile.ui.manage.squid
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -51,7 +52,7 @@ import app.relaxkonos.mobile.ui.theme.Spacing
         PageActionRow(refresh = { TextButton(enabled = visible && !state.busy, onClick = model::refresh) { Text(stringResource(R.string.squid_refresh)) } },
             actions = {  })
         RefreshProgressIndicator(visible && state.busy)
-        state.problem?.takeIf { visible }?.let { Text(squidProblem(it), color = MaterialTheme.colorScheme.error) }
+        state.problem?.takeIf { visible }?.let { SquidProblem(it) }
         if (!owner.controller) Text(stringResource(R.string.squid_read_only))
         WorkspaceSection(section == "overview") {
             snapshot?.let { facts ->
@@ -74,7 +75,7 @@ import app.relaxkonos.mobile.ui.theme.Spacing
                         Text(stringResource(if (facts.matchesPublishedConfiguration) R.string.squid_matching else R.string.squid_unconfirmed))
                     }
                     if (status.supported && !status.packageManagementSupported) Text(stringResource(R.string.squid_package_unsupported))
-                    facts.lastProblemCode?.let { Text(squidProblem(it)) }
+                    facts.lastProblemCode?.let { SquidProblem(it) }
                 }
             }
             if (snapshot == null && !state.busy) Text(stringResource(R.string.squid_unavailable))
@@ -96,28 +97,24 @@ import app.relaxkonos.mobile.ui.theme.Spacing
         }
         WorkspaceSection(section == "configuration") {
             Text(stringResource(R.string.squid_runtime_note))
-            state.validation?.takeIf { visible }?.let { validation ->
-                Text(stringResource(if (validation.valid) R.string.squid_validation_ok else R.string.squid_invalid))
-                validation.problemCode?.let { Text(squidProblem(it)) }
-                androidx.compose.foundation.text.selection.SelectionContainer { Text(validation.diagnostics) }
-            }
-            androidx.compose.foundation.text.selection.SelectionContainer { Text(state.preview.takeIf { visible } ?: "") }
+            state.validation?.takeIf { visible }?.let { SquidValidationFeedback(it) }
+            SelectionContainer { Text(state.preview.takeIf { visible } ?: "") }
         }
         WorkspaceSection(section == "records") {
             pending?.let {
                 Text(stringResource(R.string.squid_pending))
-                androidx.compose.foundation.text.selection.SelectionContainer { Text(it.operationId ?: it.key) }
+                SelectionContainer { Text(it.operationId ?: it.key) }
                 Button(enabled = visible && !state.busy, onClick = model::resume) { Text(stringResource(R.string.squid_resume)) }
             }
             state.operation?.takeIf { visible }?.let { operation ->
                 Text(stringResource(R.string.squid_operation))
-                androidx.compose.foundation.text.selection.SelectionContainer { Text(operation.operationId) }
+                SelectionContainer { Text(operation.operationId) }
                 Text(stringResource(when (operation.state) {
                     ProxyOperationState.Queued -> R.string.squid_operation_queued; ProxyOperationState.Running -> R.string.squid_operation_running
                     ProxyOperationState.Succeeded -> R.string.squid_operation_succeeded; ProxyOperationState.Failed -> R.string.squid_operation_failed
                     ProxyOperationState.Cancelled -> R.string.squid_operation_cancelled; ProxyOperationState.Interrupted -> R.string.squid_operation_interrupted
                 }))
-                if (operation.problemCode.isNotEmpty()) Text(squidProblem(operation.problemCode))
+                if (operation.problemCode.isNotEmpty()) SquidProblem(operation.problemCode)
             }
         }
         if (pending != null && section != "records") TextButton(onClick = { section = "records" }) { Text(stringResource(R.string.squid_resume)) }
@@ -130,7 +127,7 @@ import app.relaxkonos.mobile.ui.theme.Spacing
         }),
         visible && state.busy, { editor = null }) {
         if (activeEditor != "account") Text(stringResource(R.string.proxy_editor_draft_hint))
-        state.problem?.takeIf { visible }?.let { Text(squidProblem(it), color = MaterialTheme.colorScheme.error) }
+        state.problem?.takeIf { visible }?.let { SquidProblem(it) }
         when (activeEditor) {
             "configuration" -> {
                 fun update(value: SquidDraft) = model.edit(value)
@@ -149,8 +146,8 @@ import app.relaxkonos.mobile.ui.theme.Spacing
                     state, manage, available, normal, model::loadSaved, model::preview, model::validate,
                     onApply = { model.apply(state) { editor = null; section = "records" } },
                 )
-                state.validation?.takeIf { visible }?.let { Text(it.diagnostics) }
-                androidx.compose.foundation.text.selection.SelectionContainer { Text(state.preview.takeIf { visible } ?: "") }
+                state.validation?.takeIf { visible }?.let { SquidValidationFeedback(it) }
+                SelectionContainer { Text(state.preview.takeIf { visible } ?: "") }
             }
             "access" -> {
                 SquidAccessMode.entries.forEach { mode ->
@@ -309,12 +306,31 @@ private fun SquidAction.label(): Int = when (this) {
     SquidAction.Install -> R.string.squid_install; SquidAction.Uninstall -> R.string.squid_uninstall
     SquidAction.Reload -> R.string.squid_reload; SquidAction.Enable -> R.string.squid_enable; SquidAction.Disable -> R.string.squid_disable
 }
+
+@Composable
+internal fun SquidValidationFeedback(validation: SquidValidation) {
+    if (validation.valid) Text(stringResource(R.string.squid_validation_ok))
+    else SquidProblem(validation.problemCode?.takeIf { it.isNotBlank() } ?: "squid.invalid")
+    if (validation.diagnostics.isNotBlank()) SelectionContainer { Text(validation.diagnostics) }
+}
+
+@Composable
+internal fun SquidProblem(code: String) {
+    if (code.isBlank()) return
+    val message = squidProblem(code)
+    SelectionContainer { Text(message, color = MaterialTheme.colorScheme.error) }
+}
+
 @Composable private fun squidProblem(code: String): String = when (code) {
+    "squid.listener.address_unavailable" -> stringResource(R.string.squid_address_unavailable)
+    "squid.listener.port_in_use" -> stringResource(R.string.squid_port_in_use)
+    "squid.process.failed" -> stringResource(R.string.squid_process_failed)
+    "squid.configuration.adoption_required" -> stringResource(R.string.squid_adoption_required)
     "squid.invalid_port" -> stringResource(R.string.squid_invalid_port)
     "squid.invalid", "squid.configuration.invalid", "squid.configuration.parse_failed" -> stringResource(R.string.squid_invalid)
     "squid.recovery.required" -> stringResource(R.string.squid_recovery_required)
     "squid.runtime.unavailable" -> stringResource(R.string.squid_install_required)
     "squid.pending", "squid.publication.unconfirmed" -> stringResource(R.string.squid_pending)
     "squid.unavailable", "squid.helper.unavailable" -> stringResource(R.string.squid_unavailable)
-    else -> stringResource(R.string.squid_unavailable) + "\n" + code
+    else -> stringResource(R.string.squid_problem_code, code)
 }
