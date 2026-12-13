@@ -56,15 +56,17 @@ public sealed class HelpCenterViewModel : INotifyPropertyChanged
     internal static string[] SearchTerms(string? query) =>
         query?.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries) ?? [];
 
-    public void SelectLanguage(string requestedLanguage)
+    public void SelectLanguage(string requestedLanguage) =>
+        ChangeLanguage(_catalog.ResolveLanguage(requestedLanguage), null);
+
+    private void ChangeLanguage(LocalizedHelpContent next, HelpDocument? destination)
     {
-        var next = _catalog.ResolveLanguage(requestedLanguage);
         if (ReferenceEquals(_content, next)) return;
         var previousRoute = _currentDocument?.Route;
         _content = next;
-        _currentDocument = previousRoute is not null && _content.Routes.TryGetValue(previousRoute, out var translated)
+        _currentDocument = destination ?? (previousRoute is not null && _content.Routes.TryGetValue(previousRoute, out var translated)
             ? translated
-            : _content.Documents.Values.FirstOrDefault();
+            : _content.Documents.Values.FirstOrDefault());
         _status = string.Empty;
         ResetHistory();
         Notify(nameof(Labels));
@@ -115,15 +117,15 @@ public sealed class HelpCenterViewModel : INotifyPropertyChanged
     public void Navigate(Uri uri)
     {
         var query = ParseQuery(uri.Query);
-        if (query.TryGetValue("lang", out var language) || query.TryGetValue("language", out language))
-            SelectLanguage(language);
-
+        var content = query.TryGetValue("lang", out var language) || query.TryGetValue("language", out language)
+            ? _catalog.ResolveLanguage(language) : _content;
         var route = Uri.UnescapeDataString(uri.AbsolutePath.Trim('/'));
-        if (_content.Routes.TryGetValue(route, out var document))
-        {
+        content.Routes.TryGetValue(route, out var document);
+        if (!ReferenceEquals(content, _content))
+            ChangeLanguage(content, document);
+        else if (document is not null)
             Open(document);
-            return;
-        }
+        if (document is not null) return;
 
         _status = Labels.Unavailable;
         Notify(nameof(Status));

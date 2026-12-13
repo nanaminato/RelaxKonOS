@@ -350,7 +350,15 @@ internal static class HelpCenterChecks
             model.Navigate(new Uri("help://guide/docker/install"));
             Dispatcher.UIThread.RunJobs();
             Check(!forward.IsEnabled && back.IsEnabled, "Opening a guide after Back replaces the forward branch.");
+            model.Navigate(new Uri("help://guide/docker/uninstall"));
+            var openedRoutes = new List<string?>();
+            model.PropertyChanged += (_, change) =>
+            {
+                if (change.PropertyName == nameof(HelpCenterViewModel.CurrentDocument))
+                    openedRoutes.Add(model.CurrentDocument?.Route);
+            };
             model.Navigate(new Uri("help://guide/docker/install?lang=ja-JP"));
+            Check(openedRoutes is ["docker/install"], "Language deep links must render only their final guide.");
             Dispatcher.UIThread.RunJobs();
             Check(tree.SelectedItem is HelpTreeNode { Document.Route: "docker/install" } &&
                 search.PlaceholderText == "ガイドを検索", "deep link selection");
