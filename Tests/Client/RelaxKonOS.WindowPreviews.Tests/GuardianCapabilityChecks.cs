@@ -161,7 +161,7 @@ internal static class GuardianCapabilityChecks
             ClickPause();
             Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
             var line = view.GetVisualDescendants().OfType<SelectableTextBlock>().Single(t => t.Text == model.Lines.Single());
-            if (model.Paused || pause.IsEnabled || !model.Lines.Single().Contains("Error 3") || line.TextLayout.TextLines.Count < 2 ||
+            if (model.Paused || !pause.IsEnabled || !Equals(pause.Content, Label("guardian.logs.reconnect")) || !model.Lines.Single().Contains("Error 3") || line.TextLayout.TextLines.Count < 2 ||
                 line.Bounds.Width > host.Width) throw new InvalidOperationException("Latest matching log did not wrap.");
             using var preview = host.CaptureRenderedFrame() ?? throw new InvalidOperationException("Missing log preview.");
             preview.Save(Path.Combine(System.AppContext.BaseDirectory, "preview-qa", "guardian-logs.png"),
@@ -178,6 +178,37 @@ internal static class GuardianCapabilityChecks
             Dispatcher.UIThread.RunJobs();
             if (!filter.IsFocused || model.NoMatches || !model.Lines.Last().EndsWith("last"))
                 throw new InvalidOperationException("Escape did not restore the latest logs.");
+
+            var attempts = 0;
+            var gate = new TaskCompletionSource();
+            async IAsyncEnumerable<IReadOnlyList<GuardianLogEntryDto>> Reconnect()
+            {
+                attempts++;
+                if (attempts == 1) throw new IOException("private transport detail");
+                if (attempts == 2) throw new UnauthorizedAccessException();
+                await gate.Task;
+                yield return [new(DateTimeOffset.UtcNow, "stderr", "Error 4"), new(DateTimeOffset.UtcNow, "stdout", "ignored")];
+            }
+            service.Snapshots = Reconnect();
+            filter.Text = "error";
+            Dispatcher.UIThread.RunJobs();
+            ClickPause();
+            if (model.StatusText != Label("guardian.logs.failed") || !model.Lines.Single().Contains("Error 3") || !pause.IsEnabled)
+                throw new InvalidOperationException("Connection failure lost the previous logs or exposed private details.");
+            ClickPause();
+            if (model.StatusText != Label("guardian.logs.denied") || model.Lines.Count != 0 || model.NoMatches)
+                throw new InvalidOperationException("Access denial retained log data or showed an empty search.");
+            ClickPause();
+            var pending = model.StartAsync();
+            if (attempts != 3 || pause.IsEnabled || pending.IsCompleted || model.CanReconnect)
+                throw new InvalidOperationException("Pending reconnect allowed duplicate subscriptions.");
+            gate.SetResult();
+            Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+            if (!pending.IsCompletedSuccessfully || !model.Lines.Single().Contains("Error 4") || filter.Text != "error")
+                throw new InvalidOperationException("Reconnect did not restore filtered output.");
+            model.DisposeAsync().AsTask().GetAwaiter().GetResult();
+            model.StartAsync().GetAwaiter().GetResult();
+            if (attempts != 3 || model.CanReconnect) throw new InvalidOperationException("Closed logs reconnected.");
         }
         finally
         {

@@ -490,6 +490,8 @@ Windows x64 Release 的 WindowPreviews `--database-only` 在 320 × 210 DIP、�
 
 ### 进程守护日志
 
+2026-12-14 Windows Release 默认缩放浅色无头测试 `--guardian-capability-only` 使用模拟日志流检查断开后原窗重连、失败保留内容、拒绝权限清空日志、重连中禁止重复订阅、恢复后沿用筛选及关闭后禁止读取。复核 360×340 中文断开状态截图及独立包主程序集。未连接真实日志流。
+
 2026-12-14 Windows Release 默认缩放浅色无头测试 `--guardian-capability-only` 通过。360×340 下模拟三批日志，检查暂停、筛选、断开后恢复最新快照、Ctrl+F 替换关键词和 Esc 清空。复核中文长行截图 `preview-qa/guardian-logs.png`，校验独立包与 Release 主程序集。没有连接真实日志流。
 
 ### 进程守护编辑器

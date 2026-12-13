@@ -267,8 +267,11 @@ public sealed class ProcessGuardianViews(Func<string, string> localize)
         status.TextWrapping = TextWrapping.Wrap;
         var toolbar = new WrapPanel { ItemSpacing = 8, LineSpacing = 4, Margin = new Thickness(0, 0, 0, 8) };
         var pause = new Button { Name = "PauseLogs" };
-        pause.Bind(InputElement.IsEnabledProperty, new Avalonia.Data.Binding(nameof(vm.CanTogglePause)));
-        pause.Click += (_, _) => vm.TogglePause();
+        pause.Click += (_, _) =>
+        {
+            if (vm.CanTogglePause) vm.TogglePause();
+            else if (vm.CanReconnect) _ = vm.StartAsync();
+        };
         toolbar.Children.Add(pause);
         var timeline = new Button { IsVisible = openTimeline != null };
         timeline.Click += (_, _) => openTimeline?.Invoke();
@@ -299,7 +302,9 @@ public sealed class ProcessGuardianViews(Func<string, string> localize)
         root.Children.Add(new Grid { Children = { logs, empty } });
         void Translate()
         {
-            pause.Content = localize(vm.Paused ? "guardian.logs.resume" : "guardian.logs.pause");
+            pause.IsEnabled = vm.CanTogglePause || vm.CanReconnect;
+            pause.Content = localize(vm.Paused ? "guardian.logs.resume" :
+                vm.CanReconnect ? "guardian.logs.reconnect" : "guardian.logs.pause");
             timeline.Content = localize("process_guardian.logs_timeline");
             filter.PlaceholderText = localize("guardian.logs.filter");
             AutomationProperties.SetName(filter, filter.PlaceholderText);
@@ -310,7 +315,7 @@ public sealed class ProcessGuardianViews(Func<string, string> localize)
         Translate();
         vm.PropertyChanged += (_, e) =>
         {
-            if (string.IsNullOrEmpty(e.PropertyName) || e.PropertyName == nameof(vm.Paused)) Translate();
+            if (string.IsNullOrEmpty(e.PropertyName) || e.PropertyName is nameof(vm.Paused) or nameof(vm.CanReconnect) or nameof(vm.CanTogglePause)) Translate();
         };
         filter.TextChanged += (_, _) =>
         {

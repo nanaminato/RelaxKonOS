@@ -13,7 +13,7 @@ public sealed class GuardianLogWindowViewModel(
     private Task? _reading;
     private bool _disposed;
     private string _statusKey = "guardian.logs.connecting";
-    private string? _error;
+    public bool CanReconnect => !_disposed && _statusKey is "guardian.logs.disconnected" or "guardian.logs.failed" or "guardian.logs.denied";
 
     private string[] _latest = [];
     private string[] _displayed = [];
@@ -57,13 +57,18 @@ public sealed class GuardianLogWindowViewModel(
     }
 
     public string Title => string.Format(CultureInfo.CurrentCulture, localize("guardian.logs.title"), workload.Name);
-    public string StatusText => _error is null ? localize(_statusKey)
-        : string.Format(CultureInfo.CurrentCulture, localize(_statusKey), _error);
+    public string StatusText => localize(_statusKey);
 
     public void OnLanguageChanged(object? sender, SystemLanguageChangedEventArgs args) =>
         OnPropertyChanged(string.Empty);
 
-    public Task StartAsync() => _disposed ? Task.CompletedTask : _reading ??= ReadAsync(_closed.Token);
+    public Task StartAsync()
+    {
+        if (_disposed) return Task.CompletedTask;
+        if (_reading is { IsCompleted: false }) return _reading;
+        SetStatus("guardian.logs.connecting");
+        return _reading = ReadAsync(_closed.Token);
+    }
 
     private async Task ReadAsync(CancellationToken cancellationToken)
     {
@@ -80,23 +85,33 @@ public sealed class GuardianLogWindowViewModel(
                 }
                 SetStatus("guardian.logs.live");
             }
-            SetStatus("guardian.logs.disconnected");
+            if (!cancellationToken.IsCancellationRequested) SetStatus("guardian.logs.disconnected");
         }
         catch (OperationCanceledException)
         {
             if (!cancellationToken.IsCancellationRequested) SetStatus("guardian.logs.disconnected");
         }
-        catch (Exception error)
+        catch (UnauthorizedAccessException)
         {
-            if (!cancellationToken.IsCancellationRequested) SetStatus("guardian.logs.failed", error.Message);
+            if (cancellationToken.IsCancellationRequested) return;
+            _displayed = _latest = [];
+            Lines.Clear();
+            Paused = false;
+            OnPropertyChanged(nameof(Paused));
+            OnPropertyChanged(nameof(NoMatches));
+            SetStatus("guardian.logs.denied");
+        }
+        catch (Exception)
+        {
+            if (!cancellationToken.IsCancellationRequested) SetStatus("guardian.logs.failed");
         }
     }
 
-    private void SetStatus(string key, string? error = null)
+    private void SetStatus(string key)
     {
-        if (_statusKey == key && _error == error) return;
+        if (_statusKey == key) return;
         _statusKey = key;
-        _error = error;
+        OnPropertyChanged(nameof(CanReconnect));
         OnPropertyChanged(nameof(StatusText));
         OnPropertyChanged(nameof(CanTogglePause));
     }
