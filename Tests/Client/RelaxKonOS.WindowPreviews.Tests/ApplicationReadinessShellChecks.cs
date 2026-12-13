@@ -387,7 +387,8 @@ internal static class ApplicationReadinessShellChecks
                 var action = shell.View.GetVisualDescendants().OfType<Button>()
                     .Single(button => button.Name == "ShowLauncherPins");
                 Check(!surface.IsHitTestVisible && surface.Background is Avalonia.Media.ISolidColorBrush { Color.A: 255, Opacity: 1 }
-                    && action.IsEffectivelyVisible && surface.Bounds.Contains(action.Bounds),
+                    && action.IsEffectivelyVisible && action.TranslatePoint(default, surface) is { } origin &&
+                    new Rect(surface.Bounds.Size).Contains(new Rect(origin, action.Bounds.Size)),
                     $"Launchpad keeps the {language} list switch readable above the wallpaper.");
             }
             CheckPlaceholder(field, $"{kind} {language} {(dark ? "dark" : "light")}");
@@ -621,8 +622,18 @@ internal static class ApplicationReadinessShellChecks
                 Check(vm.StartSearchResults.Count == 1 && vm.CanShowAllApps && search.IsFocused,
                     kind + " restores pins after clearing search with Alt+Left.");
                 var clearDraft = shell.View.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "ClearLauncherSearch");
+                void CheckSeparateActions(string name)
+                {
+                    var toggle = shell.View.GetVisualDescendants().OfType<Button>().Single(b => b.Name == name);
+                    var clearEdge = clearDraft.TranslatePoint(new Point(clearDraft.Bounds.Width, 0), host)!.Value;
+                    var toggleEdge = toggle.TranslatePoint(default, host)!.Value;
+                    Check(toggle.IsEffectivelyVisible && clearDraft.Bounds.Width >= 32 && search.Bounds.Width > 60 &&
+                        clearEdge.X <= toggleEdge.X && toggleEdge.X + toggle.Bounds.Width <= host.Bounds.Width,
+                        kind + " keeps clear and " + name + " separate in narrow search.");
+                }
                 search.Text = "   ";
                 Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                CheckSeparateActions("ShowAllLauncherApps");
                 Check(clearDraft.IsEffectivelyVisible && vm.CanShowAllApps && vm.StartSearchResults.Count == 1,
                     kind + " keeps the All apps action and pinned list available for a whitespace draft.");
                 LauncherShortcut(Key.Left, PhysicalKey.ArrowLeft, RawInputModifiers.Alt);
@@ -633,9 +644,15 @@ internal static class ApplicationReadinessShellChecks
                     kind + " returns from pins to the full launcher with Alt+Left.");
                 search.Text = " ";
                 Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                CheckSeparateActions("ShowLauncherPins");
                 Check(clearDraft.IsEffectivelyVisible && vm.CanShowPinnedApps && vm.StartSearchResults.SequenceEqual(vm.StartApps),
                     kind + " keeps the pinned apps action and full list available for a whitespace draft.");
                 LauncherShortcut(Key.Left, PhysicalKey.ArrowLeft, RawInputModifiers.Alt);
+                search.Text = "　";
+                Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                SwitchList("ClearLauncherSearch");
+                Check(search.IsFocused && vm.StartSearchQuery.Length == 0 && vm.CanShowPinnedApps,
+                    kind + " clicking clear removes full-width whitespace without switching lists.");
                 SwitchList("ShowLauncherPins");
                 SwitchList("ShowAllLauncherApps");
                 Check(vm.StartSearchResults.SequenceEqual(vm.StartApps), kind + " restores full catalog order.");

@@ -160,19 +160,25 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
                 vm.ShowLauncherPins(pinned);
                 search.Focus();
             };
-            Grid.SetColumn(button, 1);
             return button;
         }
         var pins = ListSwitch("ShowLauncherPins", "shell.launcher.pinned", nameof(vm.CanShowPinnedApps), true);
         var all = ListSwitch("ShowAllLauncherApps", "shell.launcher.all_apps", nameof(vm.CanShowAllApps), false);
-        Grid.SetColumn(clear, 1);
+        // Whitespace is editable but does not filter the catalog, so both actions can be visible.
+        var actions = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 4,
+            Children = { clear, pins, all },
+        };
+        Grid.SetColumn(actions, 1);
         var row = new Grid
         {
             ColumnDefinitions = new ColumnDefinitions("*,Auto"),
             ColumnSpacing = 6,
             Margin = search.Margin,
             MaxWidth = search.MaxWidth,
-            Children = { search, clear, pins, all },
+            Children = { search, actions },
         };
         search.Margin = default;
         KeyboardNavigation.SetTabNavigation(launcher, KeyboardNavigationMode.Cycle);
