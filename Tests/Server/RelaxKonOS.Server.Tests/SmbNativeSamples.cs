@@ -1,0 +1,164 @@
+using System.Runtime.Versioning;
+using System.Security.AccessControl;
+using System.Security.Principal;
+using RelaxKonOS.PrivilegedHelper;
+
+/// <summary>Isolated P2-03 inputs. No service calls, principal lookup or host ACL mutation.</summary>
+internal static class SmbNativeSamples
+{
+    internal sealed record SambaInputs(string Main, string External, string Managed, int Start, int End);
+
+    internal static SambaInputs CreateSamba(string root)
+    {
+        var main = Path.Combine(root, "smb.conf");
+        var external = Path.Combine(root, "external.conf");
+        var managed = Path.Combine(root, "relaxkonos.conf");
+        void Create(string path, string text)
+        {
+            using var file = new FileStream(path, FileMode.CreateNew, FileAccess.Write);
+            file.Write(Encoding.UTF8.GetBytes(text));
+        }
+
+        Create(main, "[global]\n    read only = yes\n    guest ok = no\n    include = external.conf\n");
+        const string before = "# 共享样本\r\n[External]\r\n    path = /fixture/data/team\r\n" +
+            "    ; comment = not active\r\n    comment = ";
+        const string comment = "唯一备注";
+        const string after = "\r\n    valid users = reader writer\r\n    write list = writer\r\n" +
+            "    read list = reader\r\n    veto files = /private/\r\n" +
+            "[Sibling]\n    path = /fixture/data-old\n    comment = 唯一备注\n";
+        Create(external, before + comment + after);
+        Create(Path.Combine(root, "ambiguous.conf"), before + "first\r\n    comment = " + comment + after);
+        Create(managed, SambaShareConfiguration.Serialize([
+            new("fixture", "Owned", "/fixture/data/owned", "managed", false, true, false,
+                [new("reader", "Read"), new("writer", "ReadWrite")])]));
+        Create(Path.Combine(root, "with-managed.conf"), "[global]\ninclude = external.conf\ninclude = relaxkonos.conf\n");
+        Create(Path.Combine(root, "duplicate.conf"), "[global]\ninclude = external.conf\n[EXTERNAL]\npath = /fixture/other\n");
+        Create(Path.Combine(root, "dynamic.conf"), "[global]\ninclude = %m.conf\n[homes]\npath = /fixture/home/%S\n");
+        Create(Path.Combine(root, "cycle.conf"), "[global]\ninclude = recursive.conf\n");
+        Create(Path.Combine(root, "recursive.conf"), "[global]\ninclude = cycle.conf\n");
+        Create(Path.Combine(root, "empty.conf"), "[global]\nread only = yes\n");
+        Create(Path.Combine(root, "missing.conf"), "[global]\ninclude = not-present.conf\n");
+        Create(Path.Combine(root, "overlap.conf"),
+            "[Equal]\npath = /fixture/data\n[Parent]\npath = /fixture\n[Child]\npath = /fixture/data/sub\n" +
+            "[Prefix]\npath = /fixture/data-copy\n[Hidden$]\npath = /fixture/data/hidden\n");
+        return new(main, external, managed, Encoding.UTF8.GetByteCount(before), Encoding.UTF8.GetByteCount(before + comment));
+    }
+
+    internal static void Check()
+    {
+        var root = Directory.CreateTempSubdirectory("rk-smb-");
+        try
+        {
+            var inputs = CreateSamba(root.FullName);
+            Dictionary<string, (long, string)> Snapshot() => root.EnumerateFiles().ToDictionary(f => f.Name,
+                f => (f.LastWriteTimeUtc.Ticks, Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(f.FullName)))));
+            var before = Snapshot();
+            var raw = File.ReadAllBytes(inputs.External);
+            TestAssert.Assert(!File.ReadAllText(inputs.Main).Contains("relaxkonos.conf")
+                && !Encoding.UTF8.GetString(raw).Contains("relaxkonos-share:"),
+                "The external-only graph must not rely on the adjacent managed include.");
+            var managed = SambaShareConfiguration.Parse(File.ReadAllLines(inputs.Managed), _ => true);
+            TestAssert.Assert(managed.Count == 1 && managed[0].Name == "Owned", "Invalid managed comparison input.");
+            var replacement = Encoding.UTF8.GetBytes("changed");
+            byte[] changed = [.. raw[..inputs.Start], .. replacement, .. raw[inputs.End..]];
+            var text = Encoding.UTF8.GetString(changed);
+            var ambiguous = File.ReadAllText(Path.Combine(root.FullName, "ambiguous.conf"));
+            TestAssert.Assert(ambiguous.Contains("comment = first\r\n    comment = 唯一备注"),
+                "The duplicate-key input must be separate from the editable input.");
+            TestAssert.Assert(text.Contains("; comment = not active\r\n    comment = changed\r\n")
+                && text.EndsWith("comment = 唯一备注\n", StringComparison.Ordinal)
+                && !text.Contains("read only") && text.Contains("veto files = /private/"),
+                "The candidate must preserve comments, inherited fields and the unrelated section.");
+            byte[] restored = [.. changed[..inputs.Start], .. raw[inputs.Start..inputs.End],
+                .. changed[(inputs.Start + replacement.Length)..]];
+            TestAssert.Assert(raw.SequenceEqual(restored), "Samba expected edit cannot be reversed byte for byte.");
+            var after = Snapshot();
+            TestAssert.Assert(before.Count == after.Count && before.All(pair => after[pair.Key] == pair.Value),
+                "Sample reads changed the input set.");
+            Console.WriteLine("PASS Samba static and managed samples, distinct and ambiguous comments and byte preservation.");
+        }
+        finally { root.Delete(true); }
+        if (OperatingSystem.IsWindows()) CheckWindows();
+        else Console.WriteLine("SKIP Windows descriptor fixtures require Windows.");
+    }
+
+    internal sealed record Share(string Name, string? Path, uint Type, string Remark, byte[]? Descriptor);
+
+    [SupportedOSPlatform("windows")]
+    internal static Share[][] WindowsPages()
+    {
+        var reader = new SecurityIdentifier("S-1-5-21-101-202-303-1001");
+        var unknown = new SecurityIdentifier("S-1-5-21-101-202-303-1999");
+        CommonAce Ace(SecurityIdentifier sid, AceQualifier action, AceFlags flags, int mask) =>
+            new(flags, action, mask, sid, false, null);
+        byte[] Descriptor(bool present, params CommonAce[] entries)
+        {
+            RawAcl? acl = null;
+            if (present)
+            {
+                acl = new RawAcl(2, entries.Length);
+                foreach (var entry in entries) acl.InsertAce(acl.Count, entry);
+            }
+            var raw = new RawSecurityDescriptor(present ? ControlFlags.DiscretionaryAclPresent : ControlFlags.None,
+                null, null, null, acl);
+            var bytes = new byte[raw.BinaryLength];
+            raw.GetBinaryForm(bytes, 0);
+            return bytes;
+        }
+        var deny = Ace(reader, AceQualifier.AccessDenied, AceFlags.None, 0x000D0156);
+        var allow = Ace(reader, AceQualifier.AccessAllowed, AceFlags.None, 0x00120089);
+        var inherited = Ace(unknown, AceQualifier.AccessAllowed, AceFlags.Inherited, 0x001F01FF);
+        return [
+            [new("External", @"D:\fixture\data\team", 0, "external", Descriptor(true, allow)),
+             new("Owned", @"D:\fixture\data\owned", 0, "native",
+                 WindowsSmbShareSecurity.CreateDescriptor([new(reader.Value, "Read")], false, false)),
+             new("Hidden$", @"D:\fixture\data\hidden", 0, "", Descriptor(true, allow))],
+            [new("Complex", @"D:\fixture", 0, "mixed", Descriptor(true, deny, allow, inherited)),
+             new("Unreadable", null, 0, "", null),
+             new("IPC$", null, 0x80000003, "", null)],
+            [new("AbsentAcl", @"D:\fixture\data", 0, "", Descriptor(false)),
+             new("EmptyAcl", @"D:\fixture\data-copy", 0, "", Descriptor(true)),
+             new("D$", @"D:\", 0x80000000, "", null)]
+        ];
+    }
+
+    [SupportedOSPlatform("windows")]
+    private static void CheckWindows()
+    {
+        var pages = WindowsPages();
+        var shares = pages.SelectMany(page => page).ToDictionary(s => s.Name, StringComparer.OrdinalIgnoreCase);
+        RawSecurityDescriptor Read(string name) => new(shares[name].Descriptor!, 0);
+        TestAssert.Assert(pages.Length == 3 && shares.Count == 9 && shares["Hidden$"].Type == 0
+            && shares["IPC$"].Type != 0 && shares["D$"].Path == @"D:\", "Invalid page boundary or protected input.");
+        TestAssert.Assert(shares["Unreadable"].Descriptor is null && Read("AbsentAcl").DiscretionaryAcl is null
+            && Read("EmptyAcl").DiscretionaryAcl is { Count: 0 }, "Missing, unreadable and empty ACL must differ.");
+        var acl = Read("Complex").DiscretionaryAcl!;
+        TestAssert.Assert(acl.Count == 3 && acl[0] is CommonAce { AceQualifier: AceQualifier.AccessDenied, AccessMask: 0x000D0156 }
+            && acl[1] is CommonAce { AceQualifier: AceQualifier.AccessAllowed, AccessMask: 0x00120089 }
+            && acl[2] is CommonAce { IsInherited: true } last && last.SecurityIdentifier.Value.EndsWith("-1999", StringComparison.Ordinal),
+            "Descriptor lost original ACE order, flags, mask or synthetic SID.");
+        var original = shares["Complex"];
+        static byte[] Encode(RawSecurityDescriptor descriptor)
+        {
+            var encoded = new byte[descriptor.BinaryLength];
+            descriptor.GetBinaryForm(encoded, 0);
+            return encoded;
+        }
+        var reordered = Read("Complex");
+        var reorderedAcl = reordered.DiscretionaryAcl!;
+        var first = reorderedAcl[0];
+        reorderedAcl.RemoveAce(0);
+        reorderedAcl.InsertAce(1, first);
+        var modified = Read("Complex");
+        ((CommonAce)modified.DiscretionaryAcl![0]).AccessMask ^= 0x2;
+        TestAssert.Assert(!original.Descriptor!.SequenceEqual(Encode(reordered))
+            && !original.Descriptor.SequenceEqual(Encode(modified))
+            && ((CommonAce)modified.DiscretionaryAcl[1]).AccessMask == 0x00120089,
+            "ACE order and deny-mask changes must remain distinguishable even with the same allow grant.");
+        var remarkOnly = original with { Remark = "updated" };
+        var raw = new RawSecurityDescriptor(remarkOnly.Descriptor!, 0);
+        TestAssert.Assert(Encode(raw).SequenceEqual(original.Descriptor!) && remarkOnly.Path == original.Path,
+            "A remark-only candidate must retain the exact descriptor and path.");
+        Console.WriteLine("PASS Windows synthetic SMB pages, hidden shares and raw security descriptors.");
+    }
+}

@@ -1,5 +1,9 @@
 # 内置应用无状态化实施记录
 
+## E0-71 · P2-03 SMB 原生输入准备，未放行生产改造
+
+Windows E0 执行 Server.Tests --smb-samples-only，已有 SMB 协议与读取失败保护、Samba 字节对照、Windows 二进制描述符三组通过。[样本](../../Tests/Server/RelaxKonOS.Server.Tests/SmbNativeSamples.cs)只在临时目录和内存中构造，不调用主机共享管理或账号服务。区分唯一备注与重复键，核对同一允许项下拒绝掩码变化和 ACE 顺序变化。未运行 testparm、真实共享枚举、权限变更、网络访问或清理，未验证生产发现与归属判定。P1 仍未通过。
+
 ## E0-70 · P2-02 Nginx 配置样本准备，未放行生产改造
 
 Windows E0 运行 `python -I -B Tests/Stateless/nginx_configuration_samples.py -v` 六组自检通过。[隔离样本](../../Tests/Stateless/nginx_configuration_samples.py)为多个配置入口、同名块、共享片段、字节级编辑、零匹配与集合变化、同路径替换和超限输入提供独立预期。没有运行 Nginx、部署、加载配置或调用产品代码。没有验证实际站点发现、TLS、重载与恢复。P1 仍未通过。

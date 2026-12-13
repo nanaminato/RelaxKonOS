@@ -153,6 +153,10 @@
 
 ## 9. 验收矩阵与交接
 
+从仓库根运行 `dotnet run --project Tests/Server/RelaxKonOS.Server.Tests -- --smb-samples-only`。该入口执行现有读取失败保护及[隔离样本自检](../../Tests/Server/RelaxKonOS.Server.Tests/SmbNativeSamples.cs)。CreateSamba 在新建临时目录生成纯外部入口、带受管片段的独立入口、重复段与重复键、动态、循环、缺失、空配置和路径重叠输入。以该目录作为样本相对路径基准，Start 与 End 是外部段中唯一备注值的 UTF-8 字节区间，右端不含。重复键不作为可写目标。未通过 testparm 验证的样本不能用于实际服务发布。
+
+WindowsPages 在 Windows 内存中构造三页九个合成对象，覆盖普通、隐藏、系统、不可读、缺失或空 DACL、拒绝与继承 ACE。原始描述符仅用于二进制比较，不解析主机账号，不修改 NTFS 权限。其他平台明确跳过此组。样本中的名称不证明归属。03-T01、03-T04、03-T06 至 03-T08、03-T12 仍需要生产提供者和隔离主机验证，实际访问另按 03-T09 执行。
+
 沿用 [P1-01](RelaxKonOS.StatelessApplications.P1-01.md) 和 P1-07 的 E0–E6、EF、H1/H2、A/B。在隔离 Linux Samba 和 Windows Server 上验证系统模式，补用户模式与不支持平台。对照原库、清空可重建索引、独立新库重新授权。准备平台创建、外部普通、受保护、无权及漂移对象，一个无关服务，三个独立网络账号和专用测试文件。保存原文摘要、共享描述符、目录权限、全局策略、服务状态及内容清单。故障与卸载只在可恢复副本执行。
 
 | 编号 | 步骤 | 验收标准 |

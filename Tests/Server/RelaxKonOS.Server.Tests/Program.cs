@@ -1,4 +1,10 @@
 using RelaxKonOS.Protocol.Proxy;
+if (args is ["--smb-samples-only"])
+{
+    await SmbReadChecks.RunAsync();
+    SmbNativeSamples.Check();
+    return;
+}
 if (args is ["--observations-only"])
 {
     ObservationContractChecks.Run();
