@@ -638,4 +638,46 @@ internal sealed record NetworkInspectorRow(
     public bool IsDanger => StatusCode is null or >= 500;
 }
 
+// Measure the actual localized fields so a long header can use the entire row without
+// forcing short values out of alignment or replacing a selectable text control on resize.
+internal sealed class NetworkDetailPanel : Panel
+{
+    private const double ColumnGap = 10;
+    private const double RowGap = 2;
+    private double _valueOffset;
+
+    protected override Size MeasureOverride(Size availableSize)
+    {
+        if (Children.Count != 2) return default;
+        var label = (TextBlock)Children[0];
+        var value = (SelectableTextBlock)Children[1];
+        var width = availableSize.Width;
+        var column = Math.Clamp(width * .28, 116, 220);
+        _valueOffset = column + ColumnGap;
+        label.Measure(new Size(Math.Min(column, width), double.PositiveInfinity));
+        value.Measure(new Size(Math.Max(0, width - _valueOffset), double.PositiveInfinity));
+        if (width < 240 || label.TextLayout.TextLines.Count > 1 ||
+            (width < 480 && value.TextLayout.TextLines.Count > 1))
+        {
+            _valueOffset = 0;
+            label.Measure(availableSize);
+            value.Measure(availableSize);
+            return new Size(Math.Max(label.DesiredSize.Width, value.DesiredSize.Width),
+                label.DesiredSize.Height + RowGap + value.DesiredSize.Height);
+        }
+        return new Size(_valueOffset + value.DesiredSize.Width, Math.Max(label.DesiredSize.Height, value.DesiredSize.Height));
+    }
+
+    protected override Size ArrangeOverride(Size size)
+    {
+        if (Children.Count != 2) return size;
+        var labelHeight = Children[0].DesiredSize.Height;
+        var stacked = _valueOffset == 0;
+        Children[0].Arrange(new Rect(0, 0, stacked ? size.Width : _valueOffset - ColumnGap, labelHeight));
+        Children[1].Arrange(new Rect(_valueOffset, stacked ? labelHeight + RowGap : 0,
+            Math.Max(0, size.Width - _valueOffset), Children[1].DesiredSize.Height));
+        return size;
+    }
+}
+
 internal sealed record NetworkInspectorDetailRow(string Label, string Value, bool IsMonospace = false);

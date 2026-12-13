@@ -1,6 +1,7 @@
 using System.Reflection;
 using Avalonia.Controls;
 using Avalonia.Headless;
+using Avalonia.VisualTree;
 using Avalonia.Interactivity;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
@@ -168,13 +169,50 @@ internal static class NetworkInspectorChecks
         table.SelectedItem = table.ItemsSource!.Cast<object>().First();
         Dispatcher.UIThread.RunJobs();
         Check(details.IsVisible, "Re-selecting a request reopens the details pane.");
+        Render(settings, localization, view, window, "network-inspector-narrow-zh", "zh-CN", light: true);
+        Render(settings, localization, view, window, "network-inspector-narrow-ja", "ja-JP", light: false);
+        var japaneseMethod = Pair("OverviewList", "リクエスト メソッド");
+        Check(japaneseMethod.Label.TextLayout.TextLines.Count == 1 && japaneseMethod.Value.Bounds.Y == 0,
+            "The Japanese method label and value share one line at 320 DIP.");
         Render(settings, localization, view, window, "network-inspector-narrow", "en-US", light: false);
         var list = view.FindControl<Grid>("ListPane")!;
         Check(!list.IsVisible && details.Bounds.Height > 250, "Compact details use the full content area.");
         Check(details.IsKeyboardFocusWithin, "Compact details receive keyboard focus from the hidden list.");
+        (TextBlock Label, SelectableTextBlock Value) Pair(string listName, string label)
+        {
+            var row = view.FindControl<ItemsControl>(listName)!.GetVisualDescendants().OfType<NetworkDetailPanel>()
+                .Single(panel => ((TextBlock)panel.Children[0]).Text == label);
+            return ((TextBlock)row.Children[0], (SelectableTextBlock)row.Children[1]);
+        }
+        var url = Pair("OverviewList", "Request URL");
+        var method = Pair("OverviewList", "Request Method");
+        Check(url.Value.Bounds.Y >= url.Label.Bounds.Bottom && url.Value.Bounds.Width > 260 &&
+            method.Label.TextLayout.TextLines.Count == 1 && method.Value.Bounds.Y == method.Label.Bounds.Y,
+            "A narrow overview stacks the URL and keeps the localized method on one line.");
+        tabs.SelectedIndex = 1;
+        Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+        var longHeader = Pair("RequestHeadersList", "X-Long-Diagnostic-Request-Reference");
+        Check(longHeader.Value.Bounds.Y >= longHeader.Label.Bounds.Bottom && longHeader.Label.TextLayout.TextLines.Count == 1,
+            "A long request field name takes the full line before its value.");
+        var authorization = Pair("RequestHeadersList", "Authorization");
+        Check(authorization.Value.Text == "[redacted]" && authorization.Value.Bounds.X > 0,
+            "Short request headers preserve redaction and stay aligned.");
+        tabs.SelectedIndex = 3;
+        Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+        var contentType = Pair("ResponseHeadersList", "Content-Type");
+        Check(contentType.Value.Bounds.Y >= contentType.Label.Bounds.Bottom && contentType.Value.Bounds.Width > 260,
+            "A long response header uses the full narrow width.");
+        tabs.SelectedIndex = 0;
+        Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+        var selectedUrl = Pair("OverviewList", "Request URL").Value;
+        selectedUrl.SelectionStart = 0;
+        selectedUrl.SelectionEnd = 5;
         window.Width = 920;
         Dispatcher.UIThread.RunJobs();
         window.UpdateLayout();
+        Check(Pair("OverviewList", "Request URL").Value.Bounds.X > 0 && selectedUrl.SelectedText == "https" &&
+            ReferenceEquals(selectedUrl, Pair("OverviewList", "Request URL").Value),
+            "Widening restores the overview columns without losing the selected URL text.");
         Check(list.IsVisible && details.IsVisible && table.SelectedItem is not null, "Widening restores both panes and selection.");
         window.Width = 320;
         Dispatcher.UIThread.RunJobs();
@@ -245,7 +283,7 @@ internal static class NetworkInspectorChecks
     {
         Entry(1, NetworkDiagnosticKind.Http, "workspace-layout", "GET", "/api/v1.0/workspaces/current", 200,
             "application/json", 512, TimeSpan.FromMilliseconds(32),
-            requestHeaders: new Dictionary<string, string> { ["Accept"] = "application/json", ["Authorization"] = "[redacted]" },
+            requestHeaders: new Dictionary<string, string> { ["Accept"] = "application/json", ["Authorization"] = "[redacted]", ["X-Long-Diagnostic-Request-Reference"] = "example" },
             responseHeaders: new Dictionary<string, string> { ["Content-Type"] = "application/json; charset=utf-8" },
             requestBody: null,
             responseBody: """{"workspaceId":"ws-1","name":"Workspace"}"""),

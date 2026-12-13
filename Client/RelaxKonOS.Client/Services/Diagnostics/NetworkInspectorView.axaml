@@ -5,6 +5,14 @@
              x:Class="RelaxKonOS.Client.Services.Diagnostics.NetworkInspectorView" Classes="builtin-app">
     <!-- Chrome DevTools Network vocabulary: one flat toolbar, a type-filter row, a request table that
          keeps all of its columns, and a details pane that takes height instead of hiding data. -->
+    <UserControl.Resources>
+        <DataTemplate x:Key="DetailRow" x:DataType="diagnostics:NetworkInspectorDetailRow">
+            <diagnostics:NetworkDetailPanel Margin="0,3">
+                <TextBlock Text="{Binding Label}" Classes="detail-label" />
+                <SelectableTextBlock Text="{Binding Value}" Classes="detail-value" Classes.mono="{Binding IsMonospace}" />
+            </diagnostics:NetworkDetailPanel>
+        </DataTemplate>
+    </UserControl.Resources>
     <UserControl.Styles>
         <Style Selector="Button.toolbar-action">
             <Setter Property="Height" Value="30" />
@@ -398,17 +406,7 @@
                     </TabControl.ItemsPanel>
                     <TabItem Header="{loc:Loc network_inspector.summary}" FontSize="12">
                         <ScrollViewer HorizontalScrollBarVisibility="Disabled">
-                            <ItemsControl x:Name="OverviewList" Margin="14,10,14,12">
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate x:DataType="diagnostics:NetworkInspectorDetailRow">
-                                        <Grid ColumnDefinitions="2*,5*" ColumnSpacing="10" Margin="0,2">
-                                            <TextBlock Text="{Binding Label}" Classes="detail-label" />
-                                            <SelectableTextBlock Grid.Column="1" Text="{Binding Value}" Classes="detail-value"
-                                                                 Classes.mono="{Binding IsMonospace}" />
-                                        </Grid>
-                                    </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
+                            <ItemsControl x:Name="OverviewList" Margin="14,10,14,12" ItemTemplate="{StaticResource DetailRow}" />
                         </ScrollViewer>
                     </TabItem>
 
@@ -416,16 +414,7 @@
                          payload a few dozen pixels tall, which is below the point of being readable. -->
                     <TabItem Header="{loc:Loc network_inspector.request_headers}" FontSize="12">
                         <ScrollViewer HorizontalScrollBarVisibility="Disabled">
-                            <ItemsControl x:Name="RequestHeadersList" Margin="14,8,14,12">
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate x:DataType="diagnostics:NetworkInspectorDetailRow">
-                                        <Grid ColumnDefinitions="2*,5*" ColumnSpacing="10" Margin="0,2">
-                                            <TextBlock Text="{Binding Label}" Classes="detail-label" />
-                                            <SelectableTextBlock Grid.Column="1" Text="{Binding Value}" Classes="detail-value mono" />
-                                        </Grid>
-                                    </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
+                            <ItemsControl x:Name="RequestHeadersList" Margin="14,8,14,12" ItemTemplate="{StaticResource DetailRow}" />
                         </ScrollViewer>
                     </TabItem>
 
@@ -447,16 +436,7 @@
 
                     <TabItem Header="{loc:Loc network_inspector.response_headers}" FontSize="12">
                         <ScrollViewer HorizontalScrollBarVisibility="Disabled">
-                            <ItemsControl x:Name="ResponseHeadersList" Margin="14,8,14,12">
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate x:DataType="diagnostics:NetworkInspectorDetailRow">
-                                        <Grid ColumnDefinitions="2*,5*" ColumnSpacing="10" Margin="0,2">
-                                            <TextBlock Text="{Binding Label}" Classes="detail-label" />
-                                            <SelectableTextBlock Grid.Column="1" Text="{Binding Value}" Classes="detail-value mono" />
-                                        </Grid>
-                                    </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
+                            <ItemsControl x:Name="ResponseHeadersList" Margin="14,8,14,12" ItemTemplate="{StaticResource DetailRow}" />
                         </ScrollViewer>
                     </TabItem>
 
