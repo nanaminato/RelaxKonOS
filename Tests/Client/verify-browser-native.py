@@ -8,7 +8,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from threading import Thread
 
 
-def run(runner, package):
+def run(runner, package, shells=None):
     completed = []
 
     class Page(BaseHTTPRequestHandler):
@@ -32,14 +32,17 @@ def run(runner, package):
         worker = Thread(target=server.serve_forever)
         worker.start()
         try:
+            address = f"http://127.0.0.1:{server.server_port}/"
+            options = (["--native-browser-shells", address, shells] if shells
+                       else ["--official-browser-native", package, address])
             result = subprocess.run(
-                [os.path.abspath(runner), "--official-browser-native", package,
-                 f"http://127.0.0.1:{server.server_port}/"],
+                [os.path.abspath(runner), *options],
                 env=dict(os.environ, WEBVIEW2_USER_DATA_FOLDER=profile),
                 timeout=60,
             )
-            if result.returncode == 0 and len(completed) != 1:
-                raise RuntimeError(f"Expected one page load, observed {len(completed)}")
+            expected = 4 if shells else 1
+            if result.returncode == 0 and len(completed) != expected:
+                raise RuntimeError(f"Expected {expected} page loads, observed {len(completed)}")
             return result.returncode
         finally:
             server.shutdown()
@@ -49,6 +52,9 @@ def run(runner, package):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("runner", help="Windows Release test executable with its embedded application manifest")
-    parser.add_argument("package")
+    parser.add_argument("package", nargs="?")
+    parser.add_argument("--shells", choices=["light", "dark"])
     args = parser.parse_args()
-    raise SystemExit(run(args.runner, args.package))
+    if bool(args.package) == bool(args.shells):
+        parser.error("Supply either a browser package or --shells light|dark")
+    raise SystemExit(run(args.runner, args.package, args.shells))

@@ -47,6 +47,11 @@ try
 {
 LanguageSwitchDiagnostics.Initialize(Path.Combine(AppContext.BaseDirectory, "preview-qa", "logs"));
 TaskbarPreviewDiagnostics.Initialize(Path.Combine(AppContext.BaseDirectory, "preview-qa", "logs"));
+if (args is ["--native-browser-shells", var address, var mode])
+{
+    NativeBrowserShellChecks.Run(new Uri(address), mode);
+    return;
+}
 if (args is ["--native-help-center"])
 {
     NativeShellScaleChecks.RunNative(HelpCenterChecks.VerifyNativeAsync);
