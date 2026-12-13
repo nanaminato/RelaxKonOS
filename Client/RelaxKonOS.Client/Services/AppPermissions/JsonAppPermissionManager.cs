@@ -10,8 +10,7 @@ using CoreAppPermissions = RelaxKonOS.Core.Applications.AppPermissions;
 namespace RelaxKonOS.Client.Services.AppPermissions;
 
 /// <summary>
-/// Version-2 local grant store and compatibility adapter for the SDK status surface.
-/// Old grant files are intentionally discarded: a v2 package must be authorized again.
+/// Only durable user decisions belong on disk. An unreadable store disables implicit grants.
 /// </summary>
 public sealed class JsonAppPermissionManager : IAppPermissionManager, IAppPermissionStore
 {
@@ -25,14 +24,22 @@ public sealed class JsonAppPermissionManager : IAppPermissionManager, IAppPermis
     private readonly IAppPolicyProvider _policies;
     private readonly IPermissionEvaluator _evaluator;
 
-    public JsonAppPermissionManager(ApplicationManager applications)
+    internal bool StoreUnavailable { get; }
+
+    public JsonAppPermissionManager(ApplicationManager applications) : this(applications, ClientDataPaths.Root) { }
+
+    internal JsonAppPermissionManager(ApplicationManager applications, string root)
     {
         _applications = applications;
         _useEncryption = OperatingSystem.IsWindows();
-        var root = ClientDataPaths.Root;
         _path = Path.Combine(root, _useEncryption ? "app-permissions-v2.dat" : "app-permissions-v2.json");
-        DeleteLegacyFiles(root);
-        _grants = Load(_path, _useEncryption);
+        try { _grants = Load(_path, _useEncryption); }
+        catch (Exception error) when (error is JsonException or CryptographicException or IOException
+            or UnauthorizedAccessException or InvalidDataException or ArgumentException)
+        {
+            StoreUnavailable = true;
+            _grants = new(StringComparer.Ordinal);
+        }
         _policies = new BuiltInAppPolicyRegistry(applications);
         _evaluator = new AppPermissionEvaluator(_policies, this);
     }
@@ -42,6 +49,7 @@ public sealed class JsonAppPermissionManager : IAppPermissionManager, IAppPermis
 
     public AppPermissionStatus GetUserDecision(AppId appId, string permissionId)
     {
+        if (StoreUnavailable) return AppPermissionStatus.Denied;
         var grants = Get(appId, permissionId).Where(grant => grant.Scope.Matches(PermissionScope.None));
         if (grants.Any(grant => grant.Source == GrantSource.ExplicitDeny)) return AppPermissionStatus.Denied;
         return grants.Any(grant => grant.Source == GrantSource.User)
@@ -77,6 +85,7 @@ public sealed class JsonAppPermissionManager : IAppPermissionManager, IAppPermis
     public void AllowSession(AppId appId, string permissionId, TimeSpan lifetime)
     {
         _ = RequireDeclared(appId, permissionId);
+        RequireAvailable();
         if (lifetime <= TimeSpan.Zero) throw new ArgumentOutOfRangeException(nameof(lifetime));
         lock (_gate)
         {
@@ -92,9 +101,14 @@ public sealed class JsonAppPermissionManager : IAppPermissionManager, IAppPermis
     {
         lock (_gate)
         {
-            var removed = _grants.Remove(appId.Value);
+            RequireAvailable();
+            if (_grants.TryGetValue(appId.Value, out var prior))
+            {
+                _grants.Remove(appId.Value);
+                try { Save(_path, _grants, _useEncryption); }
+                catch { _grants[appId.Value] = prior; throw; }
+            }
             _temporary.Remove(appId.Value);
-            if (removed) Save(_path, _grants, _useEncryption);
         }
     }
 
@@ -145,27 +159,33 @@ public sealed class JsonAppPermissionManager : IAppPermissionManager, IAppPermis
         if (!CoreAppPermissions.IsKnown(capability)) throw new ArgumentOutOfRangeException(nameof(capability));
         if (grants.Any(grant => grant.AppId != appId || grant.Capability != capability))
             throw new ArgumentException("A grant must belong to the selected application and capability.", nameof(grants));
+        RequireAvailable();
+        if (grants.Any(grant => !IsDurable(grant)))
+            throw new ArgumentException("Only durable user decisions can be persisted.", nameof(grants));
         lock (_gate)
         {
-            if (_temporary.TryGetValue(appId.Value, out var temporary))
-            {
-                temporary.RemoveAll(grant => grant.Capability == capability);
-                if (temporary.Count == 0) _temporary.Remove(appId.Value);
-            }
             var retained = _grants.TryGetValue(appId.Value, out var existing)
                 ? existing.Where(grant => grant.Capability != capability).ToList()
                 : [];
-            retained.AddRange(grants.Where(grant => grant.IsActive(DateTimeOffset.UtcNow)));
+            retained.AddRange(grants);
             if (retained.Count == 0) _grants.Remove(appId.Value);
             else _grants[appId.Value] = retained;
-            Save(_path, _grants, _useEncryption);
+            try { Save(_path, _grants, _useEncryption); }
+            catch
+            {
+                if (existing is null) _grants.Remove(appId.Value);
+                else _grants[appId.Value] = existing;
+                throw;
+            }
+            if (_temporary.TryGetValue(appId.Value, out var temporary))
+                temporary.RemoveAll(grant => grant.Capability == capability);
         }
     }
 
     private PermissionDecision GetDecision(AppId appId, string permissionId)
     {
         var manifest = _applications.GetManifest(appId);
-        if (manifest is null) return PermissionDecision.Deny;
+        if (StoreUnavailable || manifest is null) return PermissionDecision.Deny;
         var builtIn = _applications.IsBuiltIn(appId);
         var identity = new AppIdentity(appId, builtIn ? AppTrustLevel.BuiltIn : AppTrustLevel.Development,
             builtIn ? "RelaxKonOS built-in" : "Local development package (unverified)");
@@ -181,33 +201,31 @@ public sealed class JsonAppPermissionManager : IAppPermissionManager, IAppPermis
         return manifest;
     }
 
-    private static Dictionary<string, List<PermissionGrant>> Load(string path, bool encrypted)
+    private void RequireAvailable()
     {
-        var json = Read(path, encrypted);
-        if (json is null) return new Dictionary<string, List<PermissionGrant>>(StringComparer.Ordinal);
-        try
-        {
-            var document = JsonSerializer.Deserialize<GrantDocument>(json);
-            if (document?.PermissionModelVersion != ModelVersion || document.Grants is null) return new Dictionary<string, List<PermissionGrant>>(StringComparer.Ordinal);
-            return document.Grants.Where(grant => CoreAppPermissions.IsKnown(grant.Capability) && grant.IsActive(DateTimeOffset.UtcNow))
-                .GroupBy(grant => grant.AppId.Value, StringComparer.Ordinal)
-                .ToDictionary(group => group.Key, group => group.ToList(), StringComparer.Ordinal);
-        }
-        catch (JsonException) { return new Dictionary<string, List<PermissionGrant>>(StringComparer.Ordinal); }
+        if (StoreUnavailable) throw new InvalidOperationException("app.permissions.store.unavailable");
     }
 
-    private static string? Read(string path, bool encrypted)
+    private static bool IsDurable(PermissionGrant grant) =>
+        grant is { Source: GrantSource.User or GrantSource.ExplicitDeny, ExpiresAt: null, Scope: not null }
+        && !string.IsNullOrWhiteSpace(grant.AppId.Value)
+        && !string.IsNullOrWhiteSpace(grant.Capability) && CoreAppPermissions.IsKnown(grant.Capability)
+        && (grant.Scope == PermissionScope.None || (grant.Scope.Kind == "path"
+            && !string.IsNullOrWhiteSpace(grant.Scope.Value) && Path.IsPathFullyQualified(grant.Scope.Value)
+            && grant.Scope == PermissionScope.Path(grant.Scope.Value)));
+
+    private static Dictionary<string, List<PermissionGrant>> Load(string path, bool encrypted)
     {
-        try
-        {
-            if (!File.Exists(path)) return null;
-            var bytes = File.ReadAllBytes(path);
-            if (encrypted && OperatingSystem.IsWindows()) bytes = UnprotectForCurrentUser(bytes);
-            return Encoding.UTF8.GetString(bytes);
-        }
-        catch (CryptographicException) { return null; }
-        catch (IOException) { return null; }
-        catch (UnauthorizedAccessException) { return null; }
+        byte[] bytes;
+        try { bytes = File.ReadAllBytes(path); }
+        catch (FileNotFoundException) { return new(StringComparer.Ordinal); }
+        catch (DirectoryNotFoundException) { return new(StringComparer.Ordinal); }
+        if (encrypted && OperatingSystem.IsWindows()) bytes = UnprotectForCurrentUser(bytes);
+        var document = JsonSerializer.Deserialize<GrantDocument>(bytes);
+        if (document?.PermissionModelVersion != ModelVersion || document.Grants is null || !document.Grants.All(IsDurable))
+            throw new InvalidDataException("Invalid permission store.");
+        return document.Grants.GroupBy(grant => grant.AppId.Value, StringComparer.Ordinal)
+            .ToDictionary(group => group.Key, group => group.ToList(), StringComparer.Ordinal);
     }
 
     private static void Save(string path, Dictionary<string, List<PermissionGrant>> grants, bool encrypted)
@@ -217,16 +235,16 @@ public sealed class JsonAppPermissionManager : IAppPermissionManager, IAppPermis
             .OrderBy(grant => grant.AppId.Value, StringComparer.Ordinal).ThenBy(grant => grant.Capability, StringComparer.Ordinal).ToArray());
         var bytes = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(document, new JsonSerializerOptions { WriteIndented = true }));
         if (encrypted && OperatingSystem.IsWindows()) bytes = ProtectForCurrentUser(bytes);
-        var temporaryPath = path + ".tmp";
-        File.WriteAllBytes(temporaryPath, bytes);
-        File.Move(temporaryPath, path, overwrite: true);
-    }
-
-    private static void DeleteLegacyFiles(string root)
-    {
-        foreach (var legacy in new[] { "app-permissions.dat", "app-permissions.json" })
+        var temporaryPath = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
         {
-            try { File.Delete(Path.Combine(root, legacy)); }
+            using (var output = new FileStream(temporaryPath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                output.Write(bytes);
+            File.Move(temporaryPath, path, overwrite: true);
+        }
+        finally
+        {
+            try { File.Delete(temporaryPath); }
             catch (IOException) { }
             catch (UnauthorizedAccessException) { }
         }

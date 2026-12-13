@@ -15,6 +15,7 @@ internal static class PackageDiscoveryChecks
         using var services = new ServiceCollection().BuildServiceProvider();
         var windows = new RelaxKonOS.WindowManager.WindowManager();
         var apps = new ApplicationManager(windows, services);
+        PackageGrantChecks.Run(parent, apps);
         var permissions = new RoappCatalogChecks.Permissions();
         var manager = new DeveloperPackageManager(apps, null!, windows, permissions, new RoappCatalogChecks.Diagnostics(), drive);
         var scanner = manager.Scanner;

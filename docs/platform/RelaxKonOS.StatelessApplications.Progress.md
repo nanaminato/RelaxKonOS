@@ -1,5 +1,9 @@
 # 内置应用无状态化实施记录
 
+## E0-35 · P1-05 05-T12 授权文件损坏隔离
+
+Windows E0 WindowPreviews Debug --roapp-catalog-only 通过。隔离目录内验证首次启动无写入、持久拒绝重启后优先于会话许可、目标被目录占用时提交失败且内存仍拒绝、空文件和不可解密数据阻止默认允许且原件未改。Windows 样本经过 DPAPI，未验证 Linux/macOS 明文 JSON 分支。运行中外部改写、信任主体连续性和窗口持有的能力另验。本项未放行 05-T12。
+
 ## E0-34 · P1-05 05-4 官方桌面包载荷核验
 
 Windows E0 通过 WindowPreviews Release --official-roapp-only（本地 DevCli 打包的 relaxkonos.notepad.roapp 和测试校验文件）及 Debug --roapp-catalog-only。隔离虚拟盘覆盖升级、重启、替换和删除附属数据文件、额外 DLL、缺证时只读复核精确随附包、证据与随附包均缺失、来源不符、显式卸载清除两版证据。测试包用于验证机制，不代表生产签发。未验证真实依赖 DLL 加载竞争、跨平台凭据库、激活耗时及同账户恶意进程。--official-store-only 的本地 TLS 夹具因当前环境证书私钥导入受限未通过，未计入验收。

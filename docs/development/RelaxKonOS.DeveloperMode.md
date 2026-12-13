@@ -59,6 +59,8 @@ Direct Deploy 将清单中的依赖随候选版本登记。启动检查读取候
 | `logs/`、`browser/` | 诊断日志；Windows WebView2、Linux GTK/WPE 的浏览器数据及缓存 |
 | `SystemDrive/`、`app-data/`、`app-permissions-v2.*`、`developer-mode.json`、`.client.lock` | 虚拟系统盘、应用数据和权限、开发者配置及 Debug 进程锁 |
 
+授权文件仅持久化用户允许与明确拒绝。首次启动没有文件时按宿主策略判断。启动遇到不可读、解密失败或格式损坏时拒绝授权，保留原件，禁止覆盖保存。需在关闭客户端后从可信备份恢复并重启。会话授权不会写入文件。
+
 边界：`data-location.txt` 仅用于启动时发现数据根目录。传输、剪贴板、安装暂存及受保护的本机部署暂存仍按临时文件规则管理，用户主动保存或导出的文件使用用户所选目标。macOS Keychain 和 Linux Secret Service 继续由操作系统安全存储管理，不改为明文文件；WKWebView 不提供任意数据目录覆盖，macOS 内嵌网页存储使用非持久模式，Cookie 等状态不跨客户端重启保留。未在 macOS/Linux 实机验收该平台行为。
 
 切换目录不自动读取、合并或迁移旧目录的凭据和信任记录。需要保留时应在关闭客户端后显式复制对应文件；Windows DPAPI 文件仍绑定原 Windows 用户，不能通过复制给其他用户解密。旧开发包目录的启动迁移入口已移除，使用当前 VSD 包布局。
