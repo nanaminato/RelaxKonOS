@@ -38,9 +38,13 @@
     <string name="guardian_last_failure">The last start or health check failed.</string>
     <string name="guardian_launch_failed">The host could not start this workload as the selected account.</string>
     <string name="guardian_loading">Loading Guardian…</string>
-    <string name="guardian_logs">Refresh logs</string>
+    <string name="guardian_logs">Reconnect logs</string>
     <string name="guardian_logs_connecting">Connecting log subscription…</string>
-    <string name="guardian_logs_failed">Log subscription failed. Select Refresh logs to reconnect.</string>
+    <string name="guardian_logs_failed">Log connection lost</string>
+    <string name="guardian_logs_pause">Pause updates</string>
+    <string name="guardian_logs_resume">Resume updates</string>
+    <string name="guardian_logs_filter">Filter logs</string>
+    <string name="guardian_logs_denied">Log access denied</string>
     <string name="guardian_logs_live">Log subscription connected</string>
     <string name="guardian_logs_paused">Log observation paused</string>
     <string name="guardian_logs_truncated">Showing at most 200 entries and 64 Ki characters; long messages are truncated.</string>

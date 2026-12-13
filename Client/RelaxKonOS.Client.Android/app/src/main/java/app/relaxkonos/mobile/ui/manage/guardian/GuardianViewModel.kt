@@ -23,6 +23,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 data class GuardianUiState(
     val loading: Boolean = false,
+    val polling: Boolean = false,
     val status: GuardianStatus? = null,
     val workloads: List<GuardianWorkload> = emptyList(),
     val selectedId: String? = null,
@@ -98,7 +99,7 @@ class GuardianViewModel(private val session: AuthSession, private val repository
         selection?.cancel(); selection = null
         logObserver.stop()
         if (wasReading) mutable.update {
-            it.copy(loading = false, status = null, definition = null, logs = emptyList(), stale = true)
+            it.copy(loading = false, polling = false, status = null, definition = null, logs = emptyList(), stale = true)
         }
     }
     fun load(active: SessionState.Active, reconcile: Boolean = true) {
@@ -107,7 +108,7 @@ class GuardianViewModel(private val session: AuthSession, private val repository
         if (owner !== active) { work?.cancel(); reading?.cancel(); selection?.cancel(); observation?.cancel(); logObserver.stop(); owner = active; editing = null; mutable.value = GuardianUiState() }
         if (mutable.value.loading) return
         val request = ++readingGeneration
-        mutable.update { it.copy(loading = true, error = !reconcile && it.error, problemCode = if (reconcile) null else it.problemCode) }
+        mutable.update { it.copy(loading = true, polling = !reconcile && it.status != null, error = !reconcile && it.error, problemCode = if (reconcile) null else it.problemCode) }
         reading = viewModelScope.launch {
             try {
                 val status = repository.status(active)
@@ -126,7 +127,7 @@ class GuardianViewModel(private val session: AuthSession, private val repository
             } catch (cancelled: CancellationException) {
                 if (request == readingGeneration) readFailed(active)
                 throw cancelled
-            } finally { if (current(active) && request == readingGeneration) mutable.update { it.copy(loading = false) } }
+            } finally { if (current(active) && request == readingGeneration) mutable.update { it.copy(loading = false, polling = false) } }
         }
     }
     fun select(id: String?) {

@@ -1,5 +1,11 @@
 package app.relaxkonos.mobile.ui.manage.guardian
 
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.runtime.key
+import app.relaxkonos.mobile.ui.common.searchClearIcon
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
 import app.relaxkonos.mobile.ui.common.PageActionRow
@@ -130,7 +136,7 @@ internal fun GuardianContent(owner: SessionState.Active, onBack: () -> Unit, mod
     }
     Column(modifier.fillMaxSize().padding(Spacing.lg), verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
         ScreenHeader(title = stringResource(R.string.guardian_title), onBack = { if (state.selectedId != null) model.select(null) else onBack() })
-        if (state.loading) ActivityIndicator(stringResource(R.string.guardian_loading))
+        if (state.loading && !state.polling) ActivityIndicator(stringResource(R.string.guardian_loading))
         state.status?.let { status -> ExecutionStatusChip(stringResource(if (status.running) R.string.guardian_running else R.string.guardian_unavailable), if (status.running) "running" else null, task = false) }
         if (state.stale) Text(stringResource(R.string.guardian_stale), color = MaterialTheme.colorScheme.error)
         OperationMessageDialog(if (state.unknown) stringResource(R.string.guardian_unknown) else if (state.error) stringResource(guardianProblemLabel(state.problemCode)) else null, tone = if (state.unknown) StatusTone.Warning else StatusTone.Danger)
@@ -198,12 +204,61 @@ private fun GuardianDetails(owner: SessionState.Active, state: GuardianUiState, 
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                 OutlinedButton(onClick = { state.definition?.let { model.beginEdit(it, false) } }, enabled = state.definition != null && !state.loading && !state.unknown && !state.stale) { Text(stringResource(R.string.guardian_edit)) }
                 OutlinedButton(onClick = { workload?.let { onAction(it to "delete") } }, enabled = !state.loading && !state.unknown && !state.stale) { ActionLabel(R.string.common_delete) }
-                OutlinedButton(onClick = { model.select(id); model.logObserver.stop(); model.logObserver.observe(owner, id) }) { Text(stringResource(R.string.guardian_logs)) }
             }
-            Text(stringResource(when (liveLogs.phase) { GuardianLogPhase.Live -> R.string.guardian_logs_live; GuardianLogPhase.Connecting -> R.string.guardian_logs_connecting; GuardianLogPhase.Failed -> R.string.guardian_logs_failed; GuardianLogPhase.Idle -> R.string.guardian_logs_paused }))
-            if (liveLogs.truncated) Text(stringResource(R.string.guardian_logs_truncated))
-            SelectionContainer { Column { (if (liveLogs.phase == GuardianLogPhase.Idle) boundedGuardianLogs(state.logs).first else liveLogs.logs).forEach { Text("${it.timestamp} [${it.stream}] ${it.message}", style = MaterialTheme.typography.bodySmall) } } }
+            key(owner, id) {
+                val subscription = liveLogs.takeIf { it.workloadId == id } ?: GuardianLogState()
+                val snapshot = if (subscription.phase == GuardianLogPhase.Idle) {
+                    val (lines, clipped) = boundedGuardianLogs(state.logs)
+                    subscription.copy(logs = lines, truncated = clipped)
+                } else subscription
+                GuardianLogPanel(snapshot) {
+                    model.logObserver.stop()
+                    model.logObserver.observe(owner, id)
+                }
+            }
         }
+    }
+}
+
+@Composable
+internal fun GuardianLogPanel(snapshot: GuardianLogState, reconnect: () -> Unit) {
+    var frozen by remember(snapshot.workloadId, snapshot.denied) { mutableStateOf<GuardianLogState?>(null) }
+    var query by remember(snapshot.workloadId, snapshot.denied) { mutableStateOf("") }
+    val keyboard = LocalSoftwareKeyboardController.current
+    val shown = frozen ?: snapshot
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+        Text(stringResource(when {
+            snapshot.denied -> R.string.guardian_logs_denied
+            snapshot.phase == GuardianLogPhase.Failed -> R.string.guardian_logs_failed
+            snapshot.phase == GuardianLogPhase.Connecting -> R.string.guardian_logs_connecting
+            frozen != null || snapshot.phase == GuardianLogPhase.Idle -> R.string.guardian_logs_paused
+            else -> R.string.guardian_logs_live
+        }))
+        if (snapshot.phase == GuardianLogPhase.Failed) {
+            OutlinedButton(onClick = reconnect) { Text(stringResource(R.string.guardian_logs)) }
+        }
+        if (frozen != null || snapshot.phase == GuardianLogPhase.Live) {
+            TextButton(onClick = { frozen = if (frozen == null) snapshot else null }) {
+                Text(stringResource(if (frozen == null) R.string.guardian_logs_pause else R.string.guardian_logs_resume))
+            }
+        }
+        if (shown.logs.isNotEmpty() || query.isNotEmpty()) {
+            OutlinedTextField(
+                value = query, onValueChange = { query = it }, singleLine = true,
+                label = { Text(stringResource(R.string.guardian_logs_filter)) },
+                modifier = Modifier.fillMaxWidth(),
+                trailingIcon = searchClearIcon(query) { query = "" },
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search, autoCorrectEnabled = false),
+                keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
+            )
+        }
+        if (shown.truncated) Text(stringResource(R.string.guardian_logs_truncated))
+        val lines = remember(shown.logs, query) {
+            val term = query.trim()
+            shown.logs.map { "${it.timestamp} [${it.stream}] ${it.message}" }.filter { it.contains(term, ignoreCase = true) }
+        }
+        if (lines.isEmpty() && shown.logs.isNotEmpty()) Text(stringResource(R.string.manage_search_empty))
+        SelectionContainer { Column { lines.forEach { Text(it, style = MaterialTheme.typography.bodySmall) } } }
     }
 }
 

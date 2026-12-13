@@ -9,7 +9,7 @@ import kotlinx.coroutines.flow.update
 
 internal enum class GuardianLogPhase { Idle, Connecting, Live, Failed }
 internal data class GuardianLogState(val phase: GuardianLogPhase = GuardianLogPhase.Idle,
-    val logs: List<GuardianLog> = emptyList(), val truncated: Boolean = false)
+    val logs: List<GuardianLog> = emptyList(), val truncated: Boolean = false, val workloadId: String? = null, val denied: Boolean = false)
 internal fun interface GuardianLogConnectionFactory {
     fun create(url: String, token: String, snapshot: (List<GuardianLog>) -> Unit, closed: () -> Unit): GuardianLogConnection
 }
@@ -32,7 +32,7 @@ internal class GuardianLogObserver(private val auth: AuthSession, private val sc
         if (id == null || auth.state.value !== active) return
         val version = generation
         fun current() = generation == version && auth.state.value === active
-        mutable.value = GuardianLogState(GuardianLogPhase.Connecting)
+        mutable.value = GuardianLogState(GuardianLogPhase.Connecting, workloadId = id)
         job = scope.launch {
             for (wait in listOf(0L, 1_000L, 2_000L, 5_000L)) {
                 delay(wait); if (!current()) return@launch
@@ -50,7 +50,7 @@ internal class GuardianLogObserver(private val auth: AuthSession, private val sc
                             if (current() && transport === callbackConnection) {
                                 snapshots++
                                 runCatching { boundedGuardianLogs(logs) }.onSuccess { (values, clipped) ->
-                                    mutable.value = GuardianLogState(GuardianLogPhase.Live, values, clipped)
+                                    mutable.value = GuardianLogState(GuardianLogPhase.Live, values, clipped, id)
                                 }.onFailure { mutable.update { it.copy(phase = GuardianLogPhase.Failed) }; candidateClosed.complete(Unit) }
                             }
                         } }, { scope.launch { if (current() && transport === callbackConnection) candidateClosed.complete(Unit) } })
@@ -61,14 +61,15 @@ internal class GuardianLogObserver(private val auth: AuthSession, private val sc
                             val initial = candidate.subscribe(id)
                             if (current() && snapshots == revision) {
                                 val (values, clipped) = boundedGuardianLogs(initial)
-                                mutable.value = GuardianLogState(GuardianLogPhase.Live, values, clipped)
+                                mutable.value = GuardianLogState(GuardianLogPhase.Live, values, clipped, id)
                             }
                             ApiResult.Success(Unit)
                         } catch (cancelled: CancellationException) { throw cancelled }
                         catch (error: Exception) { if (transport === candidate) transport = null; connection = null; dispose(candidate); terminalConnectionFailure(error) }
                     }
                     if (result is ApiResult.Problem && result.status < 500) {
-                        if (current()) mutable.update { it.copy(phase = GuardianLogPhase.Failed) }
+                        if (current()) mutable.value = GuardianLogState(GuardianLogPhase.Failed,
+                            workloadId = id, denied = result.status == 401 || result.status == 403)
                         return@launch
                     }
                     if (result !is ApiResult.Success) error("Guardian subscription unavailable")

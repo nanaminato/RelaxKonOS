@@ -71,6 +71,31 @@ class GuardianCancellationFlowTest {
         } }
         rule.waitUntil(5_000) { !model.state.value.loading && !model.state.value.stale }
     }
+    @Test fun logDisplayFreezesFiltersAndClearsOnDenialOrTargetChange() {
+        fun snapshot(message: String, id: String = "job") = GuardianLogState(
+            GuardianLogPhase.Live, listOf(GuardianLog("12:00", "out", message)), workloadId = id)
+        val live = mutableStateOf(snapshot("Error one"))
+        var retries = 0
+        rule.setContent { MaterialTheme { GuardianLogPanel(live.value) { retries++ } } }
+        rule.onNodeWithText(text(R.string.guardian_logs_pause)).performClick()
+        rule.runOnIdle { live.value = snapshot("Error two") }
+        rule.onNodeWithText("12:00 [out] Error one").assertIsDisplayed()
+        val field = rule.onNode(hasSetTextAction())
+        field.performTextInput(" TWO ")
+        rule.onNodeWithText(text(R.string.manage_search_empty)).assertExists()
+        rule.onNodeWithText(text(R.string.guardian_logs_resume)).performClick()
+        rule.onNodeWithText("12:00 [out] Error two").assertExists()
+        rule.onNodeWithText(text(R.string.guardian_logs_pause)).performClick()
+        rule.runOnIdle { live.value = snapshot("new", "other") }
+        rule.onNodeWithText("12:00 [out] new").assertExists()
+        rule.onNodeWithText(text(R.string.guardian_logs_pause)).performClick()
+        rule.runOnIdle { live.value = GuardianLogState(GuardianLogPhase.Failed, workloadId = "other", denied = true) }
+        rule.onNodeWithText("12:00 [out] new").assertDoesNotExist()
+        rule.onNodeWithText(text(R.string.guardian_logs_denied)).assertExists()
+        rule.onNodeWithText(text(R.string.guardian_logs)).performClick()
+        rule.runOnIdle { Assert.assertEquals(1, retries) }
+    }
+
     @Test fun cancelledRefreshDisablesCreationAndExplicitRefreshRecovers() {
         show()
         rule.onNodeWithText(text(R.string.guardian_empty)).assertIsDisplayed()
@@ -94,12 +119,20 @@ class GuardianCancellationFlowTest {
         rule.onNodeWithText(text(R.string.guardian_create)).assertIsEnabled()
         rule.onNodeWithText(text(R.string.guardian_empty)).assertIsDisplayed()
     }
+    private fun openAction(label: Int) {
+        val button = rule.onNodeWithText(text(label))
+        button.performScrollTo()
+        rule.waitUntil(5_000) { !model.state.value.loading && !model.state.value.stale }
+        button.assertIsEnabled().assertIsDisplayed().performClick()
+        rule.onNode(isDialog()).assertExists()
+    }
+
     @Test fun deletionNamesTheTargetAndOnlySubmitsTheCurrentReviewOnce() {
         show(withWorkload = true)
         rule.runOnIdle { model.select("job") }
         rule.waitUntil(5_000) { model.state.value.definition != null }
         fun openReview(): GuardianActionReview {
-            rule.onNodeWithText(text(R.string.common_delete)).performScrollTo().assertIsEnabled().assertIsDisplayed().performClick()
+            openAction(R.string.common_delete)
             rule.runOnIdle { Assert.assertEquals("delete", model.actionReview?.action) }
             rule.onNode(isDialog()).assertExists()
             rule.onNodeWithText(text(R.string.guardian_delete_title)).assertExists().assertIsDisplayed()
@@ -127,7 +160,7 @@ class GuardianCancellationFlowTest {
         show(withWorkload = true)
         rule.runOnIdle { model.select("job") }
         rule.waitUntil(5_000) { model.state.value.definition != null }
-        rule.onNodeWithText(text(R.string.guardian_restart)).performScrollTo().performClick()
+        openAction(R.string.guardian_restart)
         rule.onNode(isDialog()).assertExists()
         val old = model.actionReview!!
         rule.mainClock.autoAdvance = false
@@ -139,7 +172,7 @@ class GuardianCancellationFlowTest {
         rule.onNode(isDialog()).assertDoesNotExist()
         rule.waitUntil(5_000) { !model.state.value.loading && !model.state.value.stale }
         rule.runOnIdle { org.junit.Assert.assertEquals(0, actions) }
-        rule.onNodeWithText(text(R.string.guardian_restart)).performScrollTo().performClick()
+        openAction(R.string.guardian_restart)
         rule.onNode(hasText(text(R.string.guardian_restart)) and hasAnyAncestor(isDialog()) and hasClickAction()).performClick()
         rule.waitUntil(5_000) { actions == 1 && !model.state.value.loading }
         rule.runOnIdle { model.confirmAction(old); org.junit.Assert.assertEquals(1, actions) }
@@ -148,11 +181,11 @@ class GuardianCancellationFlowTest {
         show(withWorkload = true)
         rule.runOnIdle { model.select("job") }
         rule.waitUntil(5_000) { model.state.value.definition != null }
-        rule.onNodeWithText(text(R.string.guardian_restart)).performScrollTo().performClick()
+        openAction(R.string.guardian_restart)
         val cancel = rule.onNode(hasText(text(R.string.common_cancel)) and hasAnyAncestor(isDialog()) and hasClickAction())
         val oldCancel = requireNotNull(cancel.fetchSemanticsNode().config[SemanticsActions.OnClick].action)
         cancel.performClick()
-        rule.onNodeWithText(text(R.string.guardian_restart)).performScrollTo().performClick()
+        openAction(R.string.guardian_restart)
         val fresh = requireNotNull(model.actionReview)
         rule.runOnIdle { oldCancel(); org.junit.Assert.assertSame(fresh, model.actionReview) }
         rule.onNode(isDialog()).assertExists()

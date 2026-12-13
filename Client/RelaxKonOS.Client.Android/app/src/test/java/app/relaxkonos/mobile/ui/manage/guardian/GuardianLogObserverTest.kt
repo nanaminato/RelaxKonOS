@@ -88,6 +88,8 @@ class GuardianLogObserverTest {
         val observer = observer(this, connections) { connection, _ -> connection.failure = HttpRequestException("negotiate", 401) }
         observer.observe(owner, "job"); advanceUntilIdle()
         assertEquals(1, refreshes); assertEquals(2, connections.size)
+        assertTrue(observer.state.value.denied)
+        assertEquals("job", observer.state.value.workloadId)
         assertEquals(GuardianLogPhase.Failed, observer.state.value.phase); assertTrue(connections.all { it.stops == 1 })
         observer.stop()
     }

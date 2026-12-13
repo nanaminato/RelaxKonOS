@@ -38,9 +38,13 @@
     <string name="guardian_last_failure">最近一次启动或健康检查失败。</string>
     <string name="guardian_launch_failed">服务器无法以所选账号启动此守护程序。</string>
     <string name="guardian_loading">正在加载进程守护…</string>
-    <string name="guardian_logs">刷新日志</string>
+    <string name="guardian_logs">重新连接日志</string>
     <string name="guardian_logs_connecting">正在连接日志订阅…</string>
-    <string name="guardian_logs_failed">日志订阅失败，请点击刷新日志重新连接。</string>
+    <string name="guardian_logs_failed">日志连接已断开</string>
+    <string name="guardian_logs_pause">暂停显示</string>
+    <string name="guardian_logs_resume">恢复显示</string>
+    <string name="guardian_logs_filter">筛选日志</string>
+    <string name="guardian_logs_denied">没有日志读取权限</string>
     <string name="guardian_logs_live">日志订阅已连接</string>
     <string name="guardian_logs_paused">日志观察已暂停</string>
     <string name="guardian_logs_truncated">最多显示 200 条、64 Ki 字符；过长消息已截断。</string>
