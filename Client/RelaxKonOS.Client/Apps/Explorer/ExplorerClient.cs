@@ -130,9 +130,19 @@ public sealed partial class ExplorerClient : IExplorerClient, IArchiveClient, IE
     {
         try
         {
-            var result = await SendAsync<ConditionalFileWriteResult>(HttpMethod.Put, FileApiRoutes.ConditionalContent,
+            using var response = await SendRawAsync(HttpMethod.Put, FileApiRoutes.ConditionalContent,
                 body: new ConditionalFileWriteRequest(path, content, expectedVersion), ct: ct);
-            return result.Version;
+            // A failed flush or an intermediary timeout may follow a committed write.
+            // Let EditorSaveAttempt verify the original target once, without resubmitting.
+            if (response.StatusCode == HttpStatusCode.RequestTimeout || (int)response.StatusCode >= 500)
+                throw new IOException($"Unconfirmed editor write (HTTP {(int)response.StatusCode}).");
+            if (!response.IsSuccessStatusCode) await EnsureSuccessAsync(response, ct);
+            var result = await response.Content.ReadFromJsonAsync<ConditionalFileWriteResult>(RelaxKonOsJsonOptions.Default, ct);
+            return result?.Version ?? throw new IOException("Missing editor write receipt.");
+        }
+        catch (System.Text.Json.JsonException error)
+        {
+            throw new IOException("Invalid editor write receipt.", error);
         }
         catch (RelaxKonOsAuthException error) when (error.Status == 404
             && (error.Type == "https://relaxkonos.app/problems/http-error" || string.IsNullOrWhiteSpace(error.Detail)))
