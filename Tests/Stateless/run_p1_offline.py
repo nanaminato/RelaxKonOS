@@ -26,7 +26,10 @@ SUITES = {
         "--component-selection-only", "--vsd-install-storage-only"),
     "Client/RelaxKonOS.FileServices.Tests": ("--editor-write-only",),
     "Client/RelaxKonOS.Explorer.Tests": ("",),
+    "Client/RelaxKonOS.ApplicationLayout.Tests": (
+        "--registry-only", "--task-manager-only", "--file-progress-only"),
     "Client/RelaxKonOS.WindowPreviews.Tests": (
+        "--settings-only", "--settings-window-only", "--device-settings-only", "--workspace-environment-only",
         "--notepad-only", "--project-editor-only", "--registry-capability-only", "--welcome-only",
         "--fused-apps-only", "--desktop-actions-only", "--server-installation-dialogs-only", "--roapp-catalog-only",
         "--readiness-only", "--component-installs-only", "--component-center-only", "--ssh-files-only",
@@ -40,6 +43,15 @@ SUITES = {
 
 
 PYTHON_SUITE = "Deployment/uninstall_preview_linux_checks.py"
+
+
+def offline_environment(run):
+    # Several desktop fixtures opt into deployment or remote sessions via the parent environment.
+    excluded = ("RK_TEST_", "RK_REVIEW_", "RK_CA_", "RK_FORWARD_", "RELAXKONOS_TEST_")
+    roots = {"RELAXKONOS_FILE_JOB_SECONDARY_ROOT", "RELAXKONOS_USER_EXECUTION_SECONDARY_ROOT"}
+    env = {k: v for k, v in os.environ.items() if not k.upper().startswith(excluded) and k.upper() not in roots}
+    env.update(TMP=str(run), TEMP=str(run), TMPDIR=str(run), DOTNET_CLI_UI_LANGUAGE="en-US")
+    return env
 
 
 def command(*args):
@@ -60,7 +72,7 @@ def main():
     scratch.mkdir(exist_ok=True)
     run = Path(tempfile.mkdtemp(prefix="p1-offline-", dir=scratch))
     print(run.relative_to(ROOT), flush=True)
-    env = dict(os.environ, TMP=str(run), TEMP=str(run), TMPDIR=str(run), DOTNET_CLI_UI_LANGUAGE="en-US")
+    env = offline_environment(run)
     head = command("git", "rev-parse", "HEAD")
     evidence = dict(commit=head, dirty=bool(command("git", "status", "--porcelain")), environment="E0",
                     platform=platform.system(), architecture=platform.machine(), sdk=command("dotnet", "--version"),
