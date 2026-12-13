@@ -85,11 +85,12 @@ internal fun ApplicationCatalog(applications: List<CatalogApplication>, modifier
     val returnTarget = rememberSaveable { mutableStateOf<String?>(null) }
     val inputMode = LocalInputModeManager.current
     val focus = LocalFocusManager.current
-    BackHandler(enabled = query.isNotEmpty()) {
+    fun exitSearch() {
         keyboard?.hide()
         focus.clearFocus()
         input = TextFieldValue()
     }
+    BackHandler(enabled = query.isNotEmpty(), onBack = ::exitSearch)
     BoxWithConstraints(modifier) {
         val short = maxHeight < 160.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
         val scope = rememberCoroutineScope()
@@ -149,7 +150,17 @@ internal fun ApplicationCatalog(applications: List<CatalogApplication>, modifier
                     if (returnTarget.value != null && inputMode.inputMode == InputMode.Keyboard) focusSearch()
                     returnTarget.value = null
                 }
-                EmptyState(stringResource(R.string.manage_search_empty), body, icon = DesktopIcons.search)
+                if (short) {
+                    EmptyState(stringResource(R.string.manage_search_empty), body) {
+                        TextButton(onClick = {
+                            if (inputMode.inputMode == InputMode.Keyboard) clearSearch() else exitSearch()
+                        }) {
+                            Text(stringResource(R.string.catalog_clear_search))
+                        }
+                    }
+                } else {
+                    EmptyState(stringResource(R.string.manage_search_empty), body, icon = DesktopIcons.search)
+                }
             } else {
                 val grid = body.onPreviewKeyEvent { event ->
                     if (event.type != KeyEventType.KeyDown || event.isCtrlPressed || event.isAltPressed ||

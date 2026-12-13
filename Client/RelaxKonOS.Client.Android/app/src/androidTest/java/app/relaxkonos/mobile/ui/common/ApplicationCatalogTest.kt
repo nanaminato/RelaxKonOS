@@ -654,6 +654,51 @@ class ApplicationCatalogTest {
     }
 
     @OptIn(ExperimentalTestApi::class)
+    @Test fun keyboardClearFromShortEmptySearchReturnsToVisibleInput() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val files = CatalogApplication("files", "Files", "", DesktopIcons.navFiles) { error("Unexpected launch") }
+        lateinit var mode: InputModeManager
+        rule.setContent {
+            mode = LocalInputModeManager.current
+            RelaxKonOSTheme(ColorMode.Light, false) {
+                ApplicationCatalog(listOf(files), Modifier.requiredSize(280.dp, 144.dp))
+            }
+        }
+        rule.runOnIdle { mode.requestInputMode(InputMode.Keyboard) }
+        val input = rule.onNode(hasSetTextAction())
+        input.performTextInput("missing")
+        val clear = rule.onNodeWithText(context.getString(R.string.catalog_clear_search))
+        clear.performScrollTo().performSemanticsAction(SemanticsActions.RequestFocus)
+        clear.assertIsFocused().performKeyInput { pressKey(Key.Enter) }
+        input.assertIsFocused().assertIsDisplayed().assertTextContains("")
+        input.performTextInput("Fil")
+        rule.onNodeWithText("Files").assertExists()
+    }
+
+    @Test fun shortEmptySearchClearsWithoutReopeningInputOrLosingDirectoryPosition() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val apps = List(30) { i ->
+            CatalogApplication("tool$i", "Tool $i", "", DesktopIcons.navFiles) { error("Unexpected launch") }
+        }
+        rule.setContent {
+            RelaxKonOSTheme(ColorMode.Light, false) {
+                ApplicationCatalog(apps, Modifier.requiredSize(280.dp, 144.dp))
+            }
+        }
+        val input = rule.onNode(hasSetTextAction())
+        val last = rule.onNodeWithText("Tool 29")
+        InstrumentationRegistry.getInstrumentation().setInTouchMode(true)
+        input.performTouchInput { click() }
+        last.performScrollTo().assertIsDisplayed()
+        input.performTextInput("missing")
+        rule.onNodeWithText(context.getString(R.string.catalog_clear_search))
+            .performScrollTo().assertIsDisplayed().performTouchInput { click() }
+        input.assertTextContains("").assertIsNotFocused()
+        last.assertIsDisplayed()
+        rule.onNodeWithText(context.getString(R.string.manage_search_empty)).assertDoesNotExist()
+    }
+
+    @OptIn(ExperimentalTestApi::class)
     @Test fun emptyDirectoryAndUnmatchedSearchHaveDistinctRecoverableStates() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val unavailable = rule.onNodeWithText(context.getString(R.string.catalog_no_applications))
