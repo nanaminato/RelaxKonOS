@@ -27,6 +27,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
 import androidx.compose.foundation.lazy.items
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.Column
@@ -97,6 +100,8 @@ fun GuardianScreen(owner: SessionState.Active, onBack: () -> Unit, modifier: Mod
 @Composable
 internal fun GuardianContent(owner: SessionState.Active, onBack: () -> Unit, model: GuardianViewModel, modifier: Modifier = Modifier) {
     val state by model.state.collectAsStateWithLifecycle()
+    val listState = key(owner.sessionInstanceId) { rememberLazyListState() }
+    val detailScroll = key(owner.sessionInstanceId, state.selectedId) { rememberScrollState() }
     val editing = model.editing
     val liveLogs by model.logObserver.state.collectAsStateWithLifecycle()
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -153,19 +158,24 @@ internal fun GuardianContent(owner: SessionState.Active, onBack: () -> Unit, mod
             app.relaxkonos.mobile.ui.common.EmptyHint(stringResource(R.string.guardian_empty))
         }
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-            if (maxWidth >= 840.dp && maxHeight >= 240.dp) {
-                Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(Spacing.lg)) {
-                    LazyColumn(Modifier.width(280.dp), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                        items(state.workloads, key = { it.id }) { GuardianWorkloadRow(it, model::select) }
-                    }
-                    Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
-                        GuardianDetails(owner, state, liveLogs, model) { model.requestAction(owner, it.first, it.second) }
+            val split = maxWidth >= 840.dp && maxHeight >= 240.dp
+            Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(Spacing.lg)) {
+                if (split || state.selectedId == null) {
+                    LazyColumn(
+                        modifier = if (split) Modifier.width(280.dp) else Modifier.fillMaxWidth(),
+                        state = listState, verticalArrangement = Arrangement.spacedBy(Spacing.sm),
+                    ) {
+                        items(state.workloads, key = { it.id }) {
+                            GuardianWorkloadRow(it, it.id == state.selectedId, model::select)
+                        }
                     }
                 }
-            } else {
-                LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
-                    if (state.selectedId == null) items(state.workloads, key = { it.id }) { GuardianWorkloadRow(it, model::select) }
-                    else item { GuardianDetails(owner, state, liveLogs, model) { model.requestAction(owner, it.first, it.second) } }
+                if (state.selectedId != null) {
+                    Column(Modifier.weight(1f).verticalScroll(detailScroll)) {
+                        GuardianDetails(owner, state, liveLogs, model) { model.requestAction(owner, it.first, it.second) }
+                    }
+                } else if (split && state.workloads.isNotEmpty()) {
+                    app.relaxkonos.mobile.ui.common.EmptyHint(stringResource(R.string.guardian_select_workload))
                 }
             }
         }
@@ -173,8 +183,15 @@ internal fun GuardianContent(owner: SessionState.Active, onBack: () -> Unit, mod
 }
 
 @Composable
-private fun GuardianWorkloadRow(workload: GuardianWorkload, onSelect: (String) -> Unit) {
-    OutlinedButton(onClick = { onSelect(workload.id) }, modifier = Modifier.fillMaxWidth()) {
+private fun GuardianWorkloadRow(workload: GuardianWorkload, current: Boolean, onSelect: (String) -> Unit) {
+    OutlinedButton(
+        onClick = { if (!current) onSelect(workload.id) },
+        modifier = Modifier.fillMaxWidth().semantics { selected = current },
+        colors = if (current) ButtonDefaults.outlinedButtonColors(
+            containerColor = MaterialTheme.colorScheme.secondaryContainer,
+            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+        ) else ButtonDefaults.outlinedButtonColors(),
+    ) {
         Column(Modifier.fillMaxWidth()) {
             Text(workload.name)
             ExecutionStatusChip(guardianStateLabel(workload.actualState), workload.actualState, task = false)

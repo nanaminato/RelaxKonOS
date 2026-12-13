@@ -47,7 +47,15 @@ class GuardianCancellationFlowTest {
     private val context get() = InstrumentationRegistry.getInstrumentation().targetContext
     private fun text(id: Int) = context.getString(id)
     @After fun cleanup() { rule.runOnUiThread { store.clear() } }
-    private fun show(withWorkload: Boolean = false) {
+    private fun show(withWorkload: Boolean = false, jobs: Int = 0, wide: Boolean = false) {
+        val rows = when {
+            jobs > 0 -> (1..jobs).map {
+                workload.copy(id = "job$it", name = "Job $it",
+                    executablePath = if (wide) "/service".repeat(180) else "/bin/job")
+            }
+            withWorkload -> listOf(workload)
+            else -> emptyList()
+        }
         val app = context.applicationContext as RelaxKonApplication
         val gateway = object : RelaxKonGateway by app.container.gateway {
             override suspend fun login(serverUrl: String, identifier: String, password: CharArray) = ApiResult.Success(
@@ -60,7 +68,7 @@ class GuardianCancellationFlowTest {
             }
             override suspend fun guardianWorkloads(serverUrl: String, accessToken: String): ApiResult<List<GuardianWorkload>> =
                 if (delayWorkloads) kotlin.coroutines.suspendCoroutine { pendingWorkloads = it }
-                else ApiResult.Success(if (withWorkload) listOf(workload) else emptyList())
+                else ApiResult.Success(rows)
             override suspend fun guardianLogs(serverUrl: String, accessToken: String, id: String): ApiResult<List<GuardianLog>> = ApiResult.Success(emptyList())
             override suspend fun guardianDelete(serverUrl: String, accessToken: String, id: String): ApiResult<GuardianOperation> {
                 deletions.add(id)
@@ -70,17 +78,59 @@ class GuardianCancellationFlowTest {
                 actions++; return ApiResult.Success(GuardianOperation(true, ""))
             }
             override suspend fun guardianDefinition(serverUrl: String, accessToken: String, id: String): ApiResult<GuardianDefinitionResult> =
-                if (failDefinition) ApiResult.Transport(null) else ApiResult.Success(GuardianDefinitionResult(true, "", definition))
+                if (failDefinition) ApiResult.Transport(null) else ApiResult.Success(GuardianDefinitionResult(true, "", definition.copy(id = id)))
         }
         val session = AuthSession(gateway)
         runBlocking { session.login(ServerConnectionIdentityRules.direct("https://guardian-review.invalid"), "review", "test".toCharArray()) {} }
         owner = session.state.value as SessionState.Active
         rule.runOnUiThread { model = GuardianViewModel(session, GuardianRepository(gateway, session)); store.put("guardian", model) }
         rule.setContent { MaterialTheme {
-            if (visible.value) GuardianContent(owner, {}, model) else Text("Other page")
+            if (!visible.value) Text("Other page")
+            else if (wide) CompositionLocalProvider(LocalDensity provides Density(1f, 1f)) {
+                GuardianContent(owner, {}, model, Modifier.width(960.dp).height(540.dp))
+            } else GuardianContent(owner, {}, model)
         } }
         rule.waitUntil(5_000) { !model.state.value.loading && !model.state.value.stale }
     }
+    @Test fun detailBackRestoresScrolledWorkloadForBothBackActions() {
+        show(jobs = 30)
+        val target = rule.onNodeWithText("Job 20")
+        rule.onNode(hasScrollAction()).performScrollToNode(hasText("Job 20"))
+        target.performScrollTo().assertIsDisplayed()
+        val top = target.fetchSemanticsNode().boundsInRoot.top
+        for (system in listOf(false, true)) {
+            target.performClick()
+            rule.waitUntil(5_000) { model.state.value.definition?.id == "job20" }
+            rule.onNodeWithText(text(R.string.common_delete)).performScrollTo().assertIsDisplayed()
+            if (system) rule.runOnIdle { rule.activity.onBackPressedDispatcher.onBackPressed() }
+            else rule.onNodeWithContentDescription(text(R.string.common_back)).performClick()
+            target.assertIsDisplayed().assertIsNotSelected()
+            Assert.assertEquals(top, target.fetchSemanticsNode().boundsInRoot.top, 2f)
+        }
+    }
+
+    @Test fun wideWorkloadSelectionStartsEachTaskAtTheTop() {
+        show(jobs = 4, wide = true)
+        rule.onNodeWithText(text(R.string.guardian_select_workload)).assertIsDisplayed()
+        fun row(i: Int) = rule.onNode(hasText("Job $i") and hasClickAction())
+        fun title(i: Int) = rule.onNode(hasText("Job $i") and !hasClickAction())
+        row(1).performClick()
+        rule.waitUntil(5_000) { model.state.value.definition?.id == "job1" }
+        row(1).assertIsSelected()
+        val initial = title(1).assertIsDisplayed().fetchSemanticsNode().positionInRoot.y
+        rule.onNode(hasScrollAction() and hasAnyDescendant(hasText(text(R.string.common_delete))))
+            .performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 120f) }
+        val offset = title(1).fetchSemanticsNode().positionInRoot.y
+        Assert.assertTrue(offset < initial - 2f)
+        row(1).performClick()
+        Assert.assertEquals(offset, title(1).fetchSemanticsNode().positionInRoot.y, 2f)
+        row(2).performClick()
+        rule.waitUntil(5_000) { model.state.value.definition?.id == "job2" }
+        row(1).assertIsNotSelected()
+        row(2).assertIsSelected()
+        Assert.assertEquals(initial, title(2).assertIsDisplayed().fetchSemanticsNode().positionInRoot.y, 2f)
+    }
+
     @Test fun healthChipsPreserveTargetsAndExplainInvalidLimits() {
         val draft = GuardianDraft(definition, false)
         rule.setContent {
