@@ -1484,6 +1484,9 @@ internal static class Windows11DesktopChecks
             "A stale menu item cannot activate a window removed while the list was open.");
         documents = Enumerable.Range(1, 48).Select(index => new ShellTaskbarWindow(
             new(index), $"Document {index} " + new string('W', 100) + (index is 23 or 43 ? "报告" : ""), index == 48)).ToArray();
+        var sharedTail = "Archive/" + new string('W', 100);
+        documents[4] = documents[4] with { Title = sharedTail + "/North👩‍💻" };
+        documents[8] = documents[8] with { Title = sharedTail + "/South" };
         groupButton.Focus();
         Move(Key.Up, PhysicalKey.ArrowUp);
         var groupMenu = groupButton.ContextMenu;
@@ -1500,6 +1503,16 @@ internal static class Windows11DesktopChecks
         Check(Avalonia.Automation.AutomationProperties.GetName(lastDocument) == documents[^1].Title &&
             Equals(ToolTip.GetTip(lastDocument), documents[^1].Title),
             "Trimming keeps the full document title available to assistive technology and pointer users.");
+        host.KeyTextInput("Archive");
+        Dispatcher.UIThread.RunJobs(); groupMenu.UpdateLayout();
+        var archive = groupMenu.Items.OfType<MenuItem>().Single(item => item.IsFocused);
+        Check(archive.Header is TextBlock { Text: { } archiveText } && archiveText.Contains("Archive") &&
+            archiveText.Contains("North👩‍💻") && Equals(ToolTip.GetTip(archive), documents[4].Title),
+            "A shared long directory must leave the matching query and unique filename visible.");
+        Move(Key.F3, PhysicalKey.F3);
+        Check(groupMenu.Items.OfType<MenuItem>().Single(item => item.IsFocused).Header is TextBlock { Text: { } south } &&
+            south.Contains("South") && south.Contains("Archive"), "F3 reveals the other filename beyond a common path.");
+        Move(Key.End, PhysicalKey.End);
         host.KeyTextInput("报");
         host.KeyTextInput("告");
         Dispatcher.UIThread.RunJobs(); groupMenu.UpdateLayout();

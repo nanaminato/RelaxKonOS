@@ -110,7 +110,7 @@ public sealed class TaskbarWindowMenu : ContextMenu
             if (target.Focus(NavigationMethod.Directional))
             {
                 // A matching filename can be beyond the ellipsis of a long shared path.
-                if (target.Header is TextBlock title && title.TextLayout.TextLines.Any(line => line.HasCollapsed))
+                if (target.Header is TextBlock title && (title.Text != windows[index].Title || title.TextLayout.TextLines.Any(line => line.HasCollapsed)))
                 {
                     title.Text = search.RevealMatch(windows[index].Title, windows.Select(window => window.Title), title);
                 }

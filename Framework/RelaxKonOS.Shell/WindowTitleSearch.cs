@@ -67,40 +67,64 @@ public sealed class WindowTitleSearch
 
     public string RevealMatch(string title, IEnumerable<string> titles, TextBlock label)
     {
-        var suffix = MatchSuffix(title);
-        if (suffix == title) return title;
-        // Skip a shared path so the excerpt includes the first distinguishing text element.
-        var common = -1;
+        if (_query.Length == 0) return title;
+        var matchStart = title.IndexOf(_query, StringComparison.CurrentCultureIgnoreCase);
+        if (matchStart < 0) return title;
+
+        var face = new Typeface(label.FontFamily, label.FontStyle, label.FontWeight, label.FontStretch);
+        bool Fits(string candidate) => new FormattedText(candidate, CultureInfo.CurrentCulture, label.FlowDirection,
+            face, label.FontSize, label.Foreground).Width <= label.Bounds.Width;
+
+        var marker = matchStart == 0 ? "" : "…";
+        var suffix = marker + title[matchStart..];
+        var longTail = !Fits(suffix);
+        if (!longTail && matchStart == 0) return title;
+
+        // Identical matching tails need context before the match. Long shared directories
+        // instead need the first distinguishing character after the match.
+        var before = -1;
+        var after = -1;
         foreach (var other in titles)
         {
-            if (other == title || MatchSuffix(other) != suffix) continue;
-            var i = 0;
-            while (i < Math.Min(title.Length, other.Length) && title[i] == other[i]) i++;
-            common = Math.Max(common, i);
+            if (other == title) continue;
+            var otherStart = other.IndexOf(_query, StringComparison.CurrentCultureIgnoreCase);
+            if (otherStart < 0) continue;
+            var shared = title.AsSpan(matchStart).CommonPrefixLength(other.AsSpan(otherStart));
+            if (shared == title.Length - matchStart && shared == other.Length - otherStart)
+                before = Math.Max(before, title.AsSpan().CommonPrefixLength(other));
+            else if (longTail)
+                after = Math.Max(after, matchStart + shared);
         }
-        if (common < 0) return suffix;
+        if (before < 0 && after < 0) return suffix;
 
-        var prefix = title[..(title.Length - suffix.Length + 1)];
-        var offsets = StringInfo.ParseCombiningCharacters(prefix);
+        var context = title[..matchStart];
+        var common = before;
+        if (longTail)
+        {
+            var queryEnd = matchStart + _query.Length;
+            var end = Array.Find(StringInfo.ParseCombiningCharacters(title), index => index >= queryEnd);
+            if (end == 0) return suffix;
+            if (before < 0)
+            {
+                if (after < end) return suffix;
+                common = after - end;
+                context = title[end..];
+            }
+            suffix = marker + title[matchStart..end] + "…";
+        }
+        var offsets = StringInfo.ParseCombiningCharacters(context);
         var difference = Math.Max(0, Array.FindLastIndex(offsets, index => index <= common));
-        var face = new Typeface(label.FontFamily, label.FontStyle, label.FontWeight, label.FontStretch);
         for (var length = Math.Min(12, offsets.Length); length > 0; length--)
         {
             var start = difference < length ? 0 : Math.Min(offsets.Length - length, difference - length / 2);
-            var end = start + length < offsets.Length ? offsets[start + length] : prefix.Length;
-            var excerpt = prefix[offsets[start]..end].Trim();
+            var end = start + length < offsets.Length ? offsets[start + length] : context.Length;
+            var excerpt = context[offsets[start]..end].Trim();
             if (excerpt.Length == 0) continue;
-            var candidate = (start > 0 ? "…" : "") + excerpt + suffix;
-            var measured = new FormattedText(candidate, CultureInfo.CurrentCulture, label.FlowDirection,
-                face, label.FontSize, label.Foreground);
-            if (measured.Width <= label.Bounds.Width) return candidate;
+            var candidate = before < 0
+                ? suffix + excerpt + (end < context.Length ? "…" : "")
+                : (start > 0 ? "…" : "") + excerpt + suffix;
+            if (Fits(candidate)) return candidate;
         }
         return suffix;
-    }
-
-    private string MatchSuffix(string title)
-    {
-        var start = title.IndexOf(_query, StringComparison.CurrentCultureIgnoreCase);
-        return start > 0 ? "…" + title[start..] : title;
     }
 }

@@ -596,6 +596,14 @@ static void CheckOverviewKeyboard(string recipe, bool scaled = false)
         Check(titleTarget.DisplayTitle.Contains("南") && titleTarget.DisplayTitle.EndsWith("…月报") &&
             !matchedTitle.TextLayout.TextLines.Any(line => line.HasCollapsed),
             "The selected card keeps its distinguishing text and matching suffix visible.");
+        var caption = targetWindow.Title;
+        targetWindow.Title = sharedPath + "南区 月报" + sharedPath;
+        otherWindow.Title = sharedPath + "北区 月报" + sharedPath;
+        Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+        Check(titleTarget.DisplayTitle.Contains("南") && titleTarget.DisplayTitle.Contains("月报") &&
+            !matchedTitle.TextLayout.TextLines.Any(line => line.HasCollapsed),
+            "A long trailing path cannot hide the unique folder before the matching word.");
+        targetWindow.Title = caption;
         otherWindow.Title = originalTitle;
         Dispatcher.UIThread.RunJobs();
         Check(!systemUi.HasMultipleMatches && titleTarget.DisplayTitle == "…月报",
