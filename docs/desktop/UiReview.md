@@ -54,6 +54,8 @@
 
 ### D-001：Docker 编排关闭与后台提交反馈
 
+同一编辑器内丢失部署回执后，可直接查看提交项目的“近期操作”。相同项目再次部署前需成功读取记录，读取失败可重试。记录按创建时间倒序显示，空列表或相似记录都不能证明本次提交的结果。此检查只在当前草稿内生效，关闭编辑器后不持久化。Windows Release `--docker-dialogs-only` 使用模拟服务验证 320×260 窗口下入口可见、读取失败、重复点击、项目隔离、空记录与保留 YAML。未向真实 Docker 主机提交部署。
+
 P0；首批已实现并通过受控回归，完整故障与真实界面待验证。
 
 证据：`Apps/Docker/Views/DockerStackDialogView.axaml.cs` 的 `Cancel_Click` 直接 `_dialog.Cancel()`；`Deploy_Click` 在 `TryDeployStackAsync()` 返回 true 后关闭。`Apps/Docker/DockerManagerViewModel.cs` 的该方法设置 `IsLoading`，启动 `_ = DeployStackCoreAsync(name)` 后立即返回 true；真正的预览、提交与追踪在后台。因此关闭仅表示开始执行，尚不能证明远端接受或部署成功。XAML 名称/YAML 和点击提交按钮没有显式忙碌绑定；ViewModel 已有 `IsLoading` 重入判断，仍需补齐界面执行阶段与字段冻结的表达。

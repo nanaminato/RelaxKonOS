@@ -107,6 +107,8 @@
     "docker.stack.validation_failed": "Compose ファイルを検証できませんでした。接続を確認して再試行してください。",
     "docker.stack.tracking_lost": "受付済みですが、進捗を取得できません。結果は「最近の操作」で確認してください。",
     "docker.stack.diagnostics_unavailable": "操作ログを取得できませんでした。",
+    "docker.stack.history_notice": "再デプロイの前に重複する操作がないか確認してください。",
+    "docker.stack.history_failed": "最近の操作を読み込めません。再試行してください。",
     "docker.stack.receipt_unknown": "デプロイの受付を確認できませんでした。再試行する前にプロジェクトの「最近の操作」を確認してください。",
     "docker.stack.refused": "サーバーが要求を拒否しました。プロジェクト設定を確認してください。",
     "docker.stack.preview_version": "定義バージョン",

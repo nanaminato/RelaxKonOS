@@ -469,6 +469,45 @@ internal static class ModalCancellationChecks
             feedback.Text.Contains(vm.Labels.Get("docker.stack.operations")) &&
             vm.ComposeYaml == document && !vm.IsLoading && stub.Submissions == before + 2,
             "A lost receipt directs the user to operation history without retrying.");
+        var historyButton = view.FindControl<Button>("SubmissionHistory")!;
+        window.View.Width = 320;
+        window.View.Height = 260;
+        Dispatcher.UIThread.RunJobs();
+        var historyAt = historyButton.TranslatePoint(default, view)!.Value;
+        Check(historyButton.IsEffectivelyVisible && historyAt.X >= 0 && historyAt.Y >= 0 &&
+            historyAt.X + historyButton.Bounds.Width <= view.Bounds.Width &&
+            historyAt.Y + historyButton.Bounds.Height <= view.Bounds.Height && !deployButton.IsEffectivelyEnabled,
+            "The narrow editor exposes recent operations before a second submission.");
+        deployButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Check(stub.Submissions == before + 2 && !vm.IsLoading, "A second click cannot repeat an unverified deployment.");
+        var oldHistory = stub.History;
+        stub.History = _ => Task.FromException<IReadOnlyList<DockerStackOperationDto>>(new IOException("private detail"));
+        historyButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Dispatcher.UIThread.RunJobs();
+        Check(feedback.Text == vm.Labels.Get("docker.stack.history_failed") && !deployButton.IsEffectivelyEnabled &&
+            vm.ComposeYaml == document, "Failed history reads keep the draft and the retry guard.");
+        var operationId = Guid.NewGuid();
+        var entry = new DockerStackOperationDto(operationId, "existing", DockerStackOperationKind.Deploy,
+            DockerStackOperationState.Succeeded, default, null, null, "test", DateTimeOffset.UtcNow, null, null, false, []);
+        var unrelated = entry with { ProjectName = "other", OperationId = Guid.NewGuid() };
+        var historyReads = 0;
+        var pendingHistory = new TaskCompletionSource<IReadOnlyList<DockerStackOperationDto>>();
+        stub.History = project => { if (project == "existing") historyReads++; return pendingHistory.Task; };
+        historyButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        historyButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Check(historyReads == 1 && vm.IsLoading, "Recent operations use a single read for the submitted project.");
+        pendingHistory.SetResult([unrelated, entry]);
+        Dispatcher.UIThread.RunJobs();
+        Check(feedback.Text!.Contains(operationId.ToString("D")) && !feedback.Text.Contains(unrelated.OperationId.ToString("D"))
+            && deployButton.IsEffectivelyEnabled && vm.ComposeYaml == document && !edit.IsCompleted &&
+            stub.Submissions == before + 2, "Reading history preserves the draft and never assumes a matching receipt.");
+        stub.History = _ => Task.FromResult<IReadOnlyList<DockerStackOperationDto>>([]);
+        historyButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Dispatcher.UIThread.RunJobs();
+        Check(feedback.Text!.Contains(vm.Labels.Get("docker.stack.operations_empty")) &&
+            feedback.Text.Contains(vm.Labels.Get("docker.stack.history_notice")) &&
+            stub.Submissions == before + 2 && !edit.IsCompleted, "An empty history does not prove deployment failure.");
+        stub.History = oldHistory;
         stub.PendingPreview = new();
         stub.PendingPreview.SetResult(new("existing", new string('c', 64), [],
             Enumerable.Range(1, 80).Select(i => $"volume-{i}").ToArray(), []));

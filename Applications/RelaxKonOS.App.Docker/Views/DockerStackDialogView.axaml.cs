@@ -39,6 +39,12 @@ internal partial class DockerStackDialogView : UserControl
         RevealFeedback();
     }
 
+    private async void History_Click(object? sender, RoutedEventArgs e)
+    {
+        await _viewModel.ReadSubmissionHistoryAsync();
+        RevealFeedback();
+    }
+
     private async void Deploy_Click(object? sender, RoutedEventArgs e)
     {
         if (await _viewModel.TryDeployStackAsync()) _dialog.Close(true);

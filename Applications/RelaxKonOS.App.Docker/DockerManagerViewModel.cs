@@ -106,6 +106,48 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
     public bool HasStackPreview => StackPreviewText.Length != 0;
     public bool HasStackInput => !string.IsNullOrWhiteSpace(StackName) && !string.IsNullOrWhiteSpace(ComposeYaml);
     private long _draftRevision;
+    private string? _unconfirmedProject;
+    private bool _historyRead;
+    public bool ShowSubmissionHistory => _unconfirmedProject != null;
+    public bool CanDeployDraft => HasStackInput && (_historyRead || StackName.Trim() != _unconfirmedProject);
+
+    private void SetUnconfirmedProject(string? name)
+    {
+        _unconfirmedProject = name;
+        _historyRead = false;
+        OnPropertyChanged(nameof(ShowSubmissionHistory));
+        OnPropertyChanged(nameof(CanDeployDraft));
+    }
+
+    internal async Task ReadSubmissionHistoryAsync()
+    {
+        if (IsLoading || _unconfirmedProject is not { } name) return;
+        IsLoading = true;
+        _historyRead = false;
+        OnPropertyChanged(nameof(CanDeployDraft));
+        try
+        {
+            var history = await resources.ListStackOperationsAsync(name);
+            if (_unconfirmedProject != name) return;
+            var rows = history.Where(item => item.ProjectName == name)
+                .OrderByDescending(item => item.CreatedAt)
+                .Select(item => new StackOperationRow(item, this)).ToArray();
+            SetStackPreview(new DockerLabel(() =>
+            {
+                var content = rows.Length == 0 ? text.Get("docker.stack.operations_empty")
+                    : string.Join(Environment.NewLine, rows.Select(row =>
+                        $"{row.Created} · {row.Operation} · {row.Result} · {row.OperationId:D}"));
+                return $"{name} · {text.Get("docker.stack.operations")}\n{text.Get("docker.stack.history_notice")}\n{content}";
+            }));
+            _historyRead = true;
+            OnPropertyChanged(nameof(CanDeployDraft));
+        }
+        catch (Exception)
+        {
+            if (_unconfirmedProject == name) SetStackPreview(text.Ref("docker.stack.history_failed"));
+        }
+        finally { IsLoading = false; }
+    }
 
     partial void OnStackNameChanged(string value) => InvalidatePreview();
     partial void OnComposeYamlChanged(string value) => InvalidatePreview();
@@ -115,10 +157,12 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
         _draftRevision++;
         SetStackPreview(default);
         OnPropertyChanged(nameof(HasStackInput));
+        OnPropertyChanged(nameof(CanDeployDraft));
     }
 
     internal void ClearStackDraft()
     {
+        SetUnconfirmedProject(null);
         StackName = ComposeYaml = string.Empty;
         SetStackPreview(default);
     }
@@ -460,6 +504,11 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
     public async Task<bool> TryDeployStackAsync()
     {
         if (IsLoading) return false;
+        if (HasStackInput && !CanDeployDraft)
+        {
+            SetStackPreview(text.Ref("docker.stack.receipt_unknown"));
+            return false;
+        }
         if (!HasStackInput)
         {
             SetStackPreview(text.Ref("docker.stack.required"));
@@ -500,6 +549,7 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
             }
             else
             {
+                if (submitting) SetUnconfirmedProject(name);
                 // A status probe cannot establish whether the server recorded this deployment.
                 StatusText = text.Ref(submitting ? "docker.stack.receipt_unknown" : "docker.stack.validation_failed");
             }
