@@ -40,7 +40,7 @@ class MonitorFeedbackFlowTest {
     private var denied = false
     private var reads = 0
     private var connections = 0
-    private val info = PerformanceInfo(CpuInfo("review-cpu", 1, 2, null, null, null, null, null, null),
+    private var info = PerformanceInfo(CpuInfo("review-cpu", 1, 2, null, null, null, null, null, null),
         MemoryInfo(1024, null), emptyList(), emptyList(), emptyList(),
         PerformanceCapabilities(false, false, false, false, false, false, false, false))
     private var sample = PerformanceSnapshot(1, "2026-10-01T00:00:00Z",
@@ -53,7 +53,7 @@ class MonitorFeedbackFlowTest {
         session.login(ServerConnectionIdentityRules.direct("https://monitor-review.invalid"), "review", "test".toCharArray()) {}
     }
     private lateinit var emitSample: (PerformanceSnapshot) -> Unit
-    private fun show(live: Boolean = false) {
+    private fun show(live: Boolean = false, wide: Boolean = false) {
         val app = context.applicationContext as RelaxKonApplication
         val gateway = object : RelaxKonGateway by app.container.gateway {
             override suspend fun login(serverUrl: String, identifier: String, password: CharArray) = ApiResult.Success(
@@ -84,8 +84,11 @@ class MonitorFeedbackFlowTest {
         }
         rule.setContent { MaterialTheme {
             val density = LocalDensity.current
-            CompositionLocalProvider(LocalDensity provides Density(density.density, 1.6f)) {
-                Box(Modifier.safeDrawingPadding().requiredSize(360.dp, 640.dp)) { MonitorContent(model, null) }
+            val layoutDensity = if (wide) Density(1f, 1f) else Density(density.density, 1.6f)
+            CompositionLocalProvider(LocalDensity provides layoutDensity) {
+                Box(Modifier.safeDrawingPadding().requiredSize(if (wide) 960.dp else 360.dp, 640.dp)) {
+                    MonitorContent(model, null)
+                }
             }
         } }
         rule.runOnIdle { model.observe() }
@@ -193,6 +196,41 @@ class MonitorFeedbackFlowTest {
         rule.runOnIdle { denied = false; model.retry() }
         rule.waitUntil(5_000) { model.state.value.phase == PerformancePhase.Snapshot }
         rule.onNodeWithText(text(R.string.home_label_cpu)).assertIsDisplayed()
+    }
+
+    @Test fun splitPaneOpensEachResourceAtTheTop() {
+        failed = false
+        show(wide = true)
+        rule.waitUntil(5_000) { model.state.value.phase == PerformancePhase.Snapshot }
+        val cpu = text(R.string.home_label_cpu)
+        val memory = text(R.string.home_label_memory)
+        rule.onAllNodes(hasScrollAction()).assertCountEquals(2)
+        rule.onAllNodes(hasScrollAction())[1].performScrollToNode(hasText(text(R.string.monitor_per_cpu_unavailable)))
+        rule.onNodeWithText(text(R.string.monitor_per_cpu_unavailable)).assertIsDisplayed()
+        rule.onAllNodesWithText(cpu).assertCountEquals(1)
+        rule.onNodeWithText(memory).performClick()
+        rule.runOnIdle { assertEquals(PerformanceKind.Memory, model.selected?.kind) }
+        rule.onAllNodesWithText(memory).assertCountEquals(2)[1].assertIsDisplayed()
+    }
+
+    @Test fun returningFromDetailsKeepsTheScrolledResourceUntilLoginChanges() {
+        failed = false
+        info = info.copy(filesystems = (1..18).map { FilesystemInfo("fs$it", "Volume $it", "/data/$it") })
+        show()
+        rule.waitUntil(5_000) { model.state.value.phase == PerformancePhase.Snapshot }
+        val volume = rule.onNodeWithText("Volume 16")
+        rule.onNode(hasScrollAction()).performScrollToNode(hasText("Volume 16"))
+        volume.performScrollTo().assertIsDisplayed()
+        val before = volume.fetchSemanticsNode().boundsInRoot.top
+        volume.performClick()
+        rule.runOnIdle { assertEquals("fs16", model.selected?.id) }
+        rule.onNodeWithContentDescription(text(R.string.common_back)).performClick()
+        volume.assertIsDisplayed()
+        assertEquals(before, volume.fetchSemanticsNode().boundsInRoot.top, 2f)
+        rule.runOnIdle { login() }
+        rule.waitUntil(5_000) { model.state.value.phase == PerformancePhase.Snapshot && reads >= 2 }
+        rule.onNodeWithText(text(R.string.home_label_cpu)).assertIsDisplayed()
+        volume.assertDoesNotExist()
     }
 
     @Test fun newLoginClearsSelectionAndLeavingClearsFactsAndRejectsRetry() {

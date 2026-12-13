@@ -2,6 +2,7 @@ package app.relaxkonos.mobile.ui.manage.monitor
 
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.referentialEqualityPolicy
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -20,7 +21,8 @@ internal class MonitorViewModel(
 ) : ViewModel() {
     private val observer = PerformanceObserver(session, system, viewModelScope, factory)
     val state = observer.state
-    private var owner = session.state.value as? SessionState.Active
+    private var owner by mutableStateOf(session.state.value as? SessionState.Active, referentialEqualityPolicy())
+    val sessionId: String? get() = owner?.sessionInstanceId
     private var visible = false
     var selected by mutableStateOf<PerformanceResource?>(null)
         private set

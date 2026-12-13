@@ -1,6 +1,7 @@
 package app.relaxkonos.mobile.ui.manage.monitor
 
-import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.activity.compose.BackHandler
 import androidx.compose.ui.Alignment
 import androidx.compose.foundation.Canvas
@@ -60,6 +61,8 @@ internal fun MonitorContent(model: MonitorViewModel, onBack: (() -> Unit)?, modi
     val state by model.state.collectAsStateWithLifecycle()
     LaunchedEffect(state.accessDenied) { if (state.accessDenied) model.select(null) }
     val resources = remember(state.info, state.snapshot) { performanceResources(state.info, state.snapshot) }
+    val listState = key(model.sessionId, state.accessDenied) { rememberLazyListState() }
+    val detailState = key(model.sessionId, model.selected?.key) { rememberLazyListState() }
     Column(modifier.fillMaxSize().padding(Spacing.lg), verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
         ScreenHeader(title = stringResource(R.string.manage_monitor_title),
             onBack = if (model.selected != null) ({ model.select(null) }) else onBack)
@@ -94,11 +97,11 @@ internal fun MonitorContent(model: MonitorViewModel, onBack: (() -> Unit)?, modi
             val selected = model.selected?.let { key -> resources.firstOrNull { it.key == key.key } } ?: if (split) resources.firstOrNull() else null
             if (split) {
                 Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(Spacing.lg)) {
-                    ResourceList(resources, selected, state, model::select, Modifier.width((280 * LocalDensity.current.fontScale).coerceAtMost(400f).dp))
-                    selected?.let { PerformanceDetails(it, state, Modifier.weight(1f)) }
+                    ResourceList(resources, selected, state, model::select, listState, Modifier.width((280 * LocalDensity.current.fontScale).coerceAtMost(400f).dp))
+                    selected?.let { PerformanceDetails(it, state, detailState, Modifier.weight(1f)) }
                 }
-            } else if (selected != null) PerformanceDetails(selected, state, Modifier.fillMaxSize())
-            else ResourceList(resources, null, state, model::select, Modifier.fillMaxSize())
+            } else if (selected != null) PerformanceDetails(selected, state, detailState, Modifier.fillMaxSize())
+            else ResourceList(resources, null, state, model::select, listState, Modifier.fillMaxSize())
         }
     }
 }
@@ -114,8 +117,8 @@ private fun resourceTitle(resource: PerformanceResource): String = resource.name
 
 @Composable
 private fun ResourceList(resources: List<PerformanceResource>, selected: PerformanceResource?, state: PerformanceState,
-    select: (PerformanceResource) -> Unit, modifier: Modifier) {
-    LazyColumn(modifier, verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+    select: (PerformanceResource) -> Unit, listState: LazyListState, modifier: Modifier) {
+    LazyColumn(modifier, state = listState, verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
         items(resources, key = { it.key }) { resource ->
             Card(onClick = { select(resource) }, modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium,
                 colors = CardDefaults.cardColors(containerColor = if (selected?.key == resource.key) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface)) {
@@ -168,7 +171,7 @@ private fun ResourceList(resources: List<PerformanceResource>, selected: Perform
 }
 
 @Composable
-private fun PerformanceDetails(resource: PerformanceResource, state: PerformanceState, modifier: Modifier) {
+private fun PerformanceDetails(resource: PerformanceResource, state: PerformanceState, listState: LazyListState, modifier: Modifier) {
     val info = state.info; val snapshot = state.snapshot
     val rows = metricRows(resource, state)
     val primary: (PerformanceSnapshot) -> Double? = when (resource.kind) {
@@ -186,7 +189,7 @@ private fun PerformanceDetails(resource: PerformanceResource, state: Performance
     val rateChart = resource.kind == PerformanceKind.Disk || resource.kind == PerformanceKind.Network
     val firstLabel = stringResource(when (resource.kind) { PerformanceKind.Disk -> R.string.monitor_read; PerformanceKind.Network -> R.string.monitor_receive; else -> R.string.monitor_utilization })
     val secondLabel = if (secondary != null) stringResource(if (resource.kind == PerformanceKind.Disk) R.string.monitor_write else R.string.monitor_send) else null
-    LazyColumn(modifier, verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
+    LazyColumn(modifier, state = listState, verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
         item { Text(resourceTitle(resource), style = MaterialTheme.typography.titleLarge) }
         item { TrendChart(state.history, primary, secondary, firstLabel, secondLabel, rateChart) }
         item { SectionCard(title = stringResource(R.string.monitor_details), leading = DesktopIcons.system) {
