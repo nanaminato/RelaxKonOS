@@ -51,10 +51,13 @@
                                     <DataTemplate><TextBlock Text="{ReflectionBinding DisplayName}" /></DataTemplate>
                                 </ComboBox.ItemTemplate>
                             </ComboBox>
-                            <TextBox Text="{Binding SshPassword}" PasswordChar="●" PlaceholderText="{Binding SshPasswordLabel}" ToolTip.Tip="{Binding DeploymentPasswordHint}"
-                                     AutomationProperties.Name="{Binding DeploymentPasswordHint}" Width="220"/>
                             <Button Command="{Binding RefreshOperationCommand}" Content="{Binding RefreshOperationText}" />
                         </WrapPanel>
+                        <Expander x:Name="HistoryCredentials" Header="{Binding SshPasswordLabel}"
+                                  HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
+                            <TextBox Text="{Binding SshPassword}" PasswordChar="●" PlaceholderText="{Binding SshPasswordLabel}"
+                                     ToolTip.Tip="{Binding DeploymentPasswordHint}" AutomationProperties.Name="{Binding DeploymentPasswordHint}" />
+                        </Expander>
                     </StackPanel>
                 </Border>
             </Grid>

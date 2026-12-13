@@ -1046,7 +1046,9 @@ internal static class SettingsWindowChecks
                 history.Height = 540;
                 Pump();
                 Check(!history.FindControl<TextBlock>("SelectHostHint")!.IsVisible && model.HasSelectedOperation && !historyGrid.Columns[0].IsVisible && historyGrid.Columns[2].IsVisible
-                    && model.OperationDetailsText.Contains("Host available"), "Compact history keeps the state and selected message.");
+                    && model.OperationDetailsText.Contains("Host available")
+                    && !model.OperationDetailsText.Contains("Completed")
+                    && history.FindControl<Expander>("HistoryCredentials") is { IsExpanded: false }, "Compact history keeps the state and selected message.");
                 var output = Path.Combine(AppContext.BaseDirectory, "preview-qa", "server-center");
                 Directory.CreateDirectory(output);
                 using var frame = new Avalonia.Media.Imaging.RenderTargetBitmap(new Avalonia.PixelSize(300, 540));

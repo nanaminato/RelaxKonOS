@@ -131,8 +131,19 @@ public partial class ServerCenterViewModel : ObservableObject, IServerCenterWork
     public string MaintenanceSudoPasswordText => T("server_center.wizard.sudo_password", "Administrator password (sudo user or root; blank uses SSH password)");
     [ObservableProperty] private string _operationDiagnostics = string.Empty;
     public bool ShowWorkspaceProgress => IsBusy && !InstallationWizardOpen;
+    private static string OperationStatus(ServerCenterOperationRecord operation) =>
+        (operation.State, operation.Phase) switch
+        {
+            (ServerDeploymentState.Succeeded, ServerDeploymentPhase.Completed)
+                or (ServerDeploymentState.Queued, ServerDeploymentPhase.Queued)
+                or (ServerDeploymentState.Failed, ServerDeploymentPhase.Failed)
+                or (ServerDeploymentState.Cancelled, ServerDeploymentPhase.Cancelled)
+                or (ServerDeploymentState.Interrupted, ServerDeploymentPhase.Interrupted) => operation.State.ToString(),
+            _ => $"{operation.State} · {operation.Phase}"
+        };
+
     public string OperationDetailsText => SelectedOperation is { } operation
-        ? string.Join(Environment.NewLine, new[] { $"{operation.StartedAtLocalText} · {operation.Kind} · {operation.State} · {operation.Phase}",
+        ? string.Join(Environment.NewLine, new[] { $"{operation.StartedAtLocalText} · {operation.Kind} · {OperationStatus(operation)}",
             operation.SafeMessage, operation.ProblemCode, operation.OperationId.ToString(), OperationDiagnostics }
             .Where(line => !string.IsNullOrWhiteSpace(line)))
         : string.Empty;
