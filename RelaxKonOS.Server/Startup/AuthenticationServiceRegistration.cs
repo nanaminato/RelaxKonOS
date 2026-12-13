@@ -103,6 +103,7 @@ internal static class AuthenticationServiceRegistration
         builder.Services.AddSingleton<AuthenticationGate>();
         builder.Services.AddSingleton<AliasPasswordService>();
         builder.Services.AddSingleton<SessionValidityService>();
+        builder.Services.AddScoped<RelaxKonOS.Server.Observations.ObservationScopeFactory>();
         builder.Services.AddSingleton<SessionValidityHubFilter>();
         builder.Services.AddSingleton<OwnerDeviceKeyService>();
         builder.Services.AddScoped<CanonicalUserResolver>();
