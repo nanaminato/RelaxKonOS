@@ -80,7 +80,8 @@ public sealed class UbuntuLikeDesktopShell() : LauncherDesktopShellBase(BuiltInS
         panel.SizeChanged += (_, e) =>
         {
             var compact = e.NewSize.Height < 300 || e.NewSize.Width < 500;
-            layout.Margin = compact ? new Thickness(16, 10) : new Thickness(72, 28, 72, 48);
+            layout.Margin = compact ? new Thickness(e.NewSize.Width < 300 ? 8 : 16, 10)
+                : new Thickness(72, 28, 72, 48);
             layout.RowSpacing = compact ? 8 : 26;
         };
         var search = new TextBox
@@ -94,12 +95,11 @@ public sealed class UbuntuLikeDesktopShell() : LauncherDesktopShellBase(BuiltInS
         layout.Children.Add(searchRow);
         var apps = new ItemsControl
         {
-            ItemsPanel = new FuncTemplate<Panel?>(() => new WrapPanel { Orientation = Orientation.Horizontal }),
             ItemTemplate = new FuncDataTemplate<AppEntryViewModel>((app, _) => UbuntuAppTile(vm, app)),
             HorizontalAlignment = HorizontalAlignment.Center,
         };
         apps.Bind(ItemsControl.ItemsSourceProperty, new Binding(nameof(vm.StartSearchResults)));
-        var scroller = LauncherResults(apps, search, panel);
+        var scroller = LauncherResults(apps, search, panel, tileWidth: 136);
         Grid.SetRow(scroller, 1);
         layout.Children.Add(scroller);
         panel.Child = layout;
@@ -211,7 +211,7 @@ public sealed class UbuntuLikeDesktopShell() : LauncherDesktopShellBase(BuiltInS
 
     private static Button UbuntuAppTile(DesktopShellViewModel vm, AppEntryViewModel app)
     {
-        var content = new Grid { RowDefinitions = new RowDefinitions("72,*"), Width = 118, Height = 108 };
+        var content = new Grid { RowDefinitions = new RowDefinitions("72,*"), MaxWidth = 118, Height = 108 };
         var icon = UbuntuAppIcon(app, 56);
         icon.HorizontalAlignment = HorizontalAlignment.Center;
         icon.VerticalAlignment = VerticalAlignment.Center;
@@ -235,7 +235,9 @@ public sealed class UbuntuLikeDesktopShell() : LauncherDesktopShellBase(BuiltInS
         var button = new Button
         {
             Content = content,
-            Width = 128,
+            MaxWidth = 128,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            HorizontalContentAlignment = HorizontalAlignment.Stretch,
             Height = 120,
             Padding = new Thickness(4),
             Margin = new Thickness(4),

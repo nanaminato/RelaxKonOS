@@ -38,7 +38,7 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
         button.Bind(ToolTip.TipProperty, LocExtension.CreateBinding(key));
     }
 
-    protected static Grid LauncherResults(ItemsControl items, TextBox search, Control launcher, bool overWallpaper = false)
+    protected static Grid LauncherResults(ItemsControl items, TextBox search, Control launcher, bool overWallpaper = false, double tileWidth = 0)
     {
         var scroller = new ScrollViewer
         {
@@ -46,6 +46,21 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
         };
+        if (tileWidth > 0)
+        {
+            items.ItemsPanel = new FuncTemplate<Panel?>(() =>
+            {
+                var panel = new WrapPanel();
+                // Account for the dock and the vertical scrollbar before choosing a second column.
+                panel.Bind(WrapPanel.ItemWidthProperty, new Binding(nameof(ScrollViewer.Viewport))
+                {
+                    Source = scroller,
+                    Converter = new FuncValueConverter<Size, double>(viewport =>
+                        viewport.Width >= 208 ? Math.Min(tileWidth, Math.Floor(viewport.Width / 2)) : tileWidth),
+                });
+                return panel;
+            });
+        }
         LauncherInteraction.PreserveSearchPosition(launcher, search, scroller, () => scroller);
         LauncherInteraction.Attach(search, items, scroller, "launcher-app");
 

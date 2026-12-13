@@ -562,6 +562,36 @@ internal static class ApplicationReadinessShellChecks
                     host.MouseUp(center, MouseButton.Left);
                     Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
                 }
+                if (kind is "ubuntu" or "macos")
+                {
+                    foreach (var height in new[] { 600, 320 })
+                    {
+                        host.Width = 320;
+                        host.Height = height;
+                        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                        var gridTiles = shell.View.GetVisualDescendants().OfType<Button>()
+                            .Where(b => b.IsEffectivelyVisible && b.Classes.Contains("launcher-app")).ToArray();
+                        var viewport = gridTiles[0].GetVisualAncestors().OfType<ScrollViewer>().First();
+                        var left = gridTiles[0].TranslatePoint(default, viewport)!.Value;
+                        var right = gridTiles[1].TranslatePoint(default, viewport)!.Value;
+                        Check(left.Y == right.Y && left.X >= 0 && right.X >= left.X + gridTiles[0].Bounds.Width &&
+                            right.X + gridTiles[1].Bounds.Width <= viewport.Viewport.Width + 1 && search.Bounds.Width > 60,
+                            $"{kind} fits two columns and search at 320 × {height}, viewport {viewport.Viewport}, positions {left}, {right}.");
+                        using var capture = new Avalonia.Media.Imaging.RenderTargetBitmap(new PixelSize(320, height));
+                        capture.Render(host);
+                        capture.Save(Path.Combine(directory, $"{kind}-catalog-{height}-{language}-{dark}.png"), new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
+                        Move(Key.Down, PhysicalKey.ArrowDown);
+                        Move(Key.Down, PhysicalKey.ArrowDown);
+                        Check(gridTiles[2].IsFocused, $"{kind} Down follows the two-column layout at height {height}.");
+                        Move(Key.Home, PhysicalKey.Home);
+                        Move(Key.Up, PhysicalKey.ArrowUp);
+                        Check(search.IsFocused, $"{kind} returns to the search field above the first row.");
+                    }
+                    host.Width = 560;
+                    host.Height = 400;
+                    Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                }
                 var savedPins = settings.PinnedAppIds;
                 foreach (var pinned in new[] { false, true })
                 {

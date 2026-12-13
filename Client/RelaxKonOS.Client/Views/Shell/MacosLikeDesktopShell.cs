@@ -235,9 +235,8 @@ public sealed class MacosLikeDesktopShell() : LauncherDesktopShellBase(BuiltInSh
             var compact = height < 280;
             dock.IsVisible = !overlay.IsVisible || !compact;
             layout.RowSpacing = height < 380 ? 8 : 26;
-            layout.Margin = height < 380
-                ? new Thickness(16, 10, 16, compact ? 10 : 78)
-                : new Thickness(80, 58, 80, 78);
+            var side = height < 380 ? 16 : Math.Clamp((overlay.Bounds.Width - 380) / 2, 16, 80);
+            layout.Margin = new Thickness(side, height < 380 ? 10 : 58, side, compact ? 10 : 78);
         }
         overlay.SizeChanged += (_, _) => FitLaunchpad();
         overlay.PropertyChanged += (_, change) =>
@@ -263,12 +262,11 @@ public sealed class MacosLikeDesktopShell() : LauncherDesktopShellBase(BuiltInSh
         layout.Children.Add(searchRow);
         var apps = new ItemsControl
         {
-            ItemsPanel = new FuncTemplate<Panel?>(() => new WrapPanel { Orientation = Orientation.Horizontal }),
             ItemTemplate = new FuncDataTemplate<AppEntryViewModel>((app, _) => MacosAppTile(vm, app)),
             HorizontalAlignment = HorizontalAlignment.Center,
         };
         apps.Bind(ItemsControl.ItemsSourceProperty, new Binding(nameof(vm.StartSearchResults)));
-        var scroller = LauncherResults(apps, search, overlay, overWallpaper: true);
+        var scroller = LauncherResults(apps, search, overlay, overWallpaper: true, tileWidth: 124);
         Grid.SetRow(scroller, 1);
         layout.Children.Add(scroller);
         overlay.Child = layout;
@@ -277,7 +275,7 @@ public sealed class MacosLikeDesktopShell() : LauncherDesktopShellBase(BuiltInSh
 
     private static Button MacosAppTile(DesktopShellViewModel vm, AppEntryViewModel app)
     {
-        var content = new Grid { RowDefinitions = new RowDefinitions("72,*"), Width = 106, Height = 108 };
+        var content = new Grid { RowDefinitions = new RowDefinitions("72,*"), MaxWidth = 106, Height = 108 };
         var icon = MacosIcon(app, 58);
         icon.HorizontalAlignment = HorizontalAlignment.Center;
         icon.VerticalAlignment = VerticalAlignment.Center;
@@ -301,7 +299,9 @@ public sealed class MacosLikeDesktopShell() : LauncherDesktopShellBase(BuiltInSh
         var button = new Button
         {
             Content = content,
-            Width = 116,
+            MaxWidth = 116,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            HorizontalContentAlignment = HorizontalAlignment.Stretch,
             Height = 118,
             Padding = new Thickness(4),
             Margin = new Thickness(4),
