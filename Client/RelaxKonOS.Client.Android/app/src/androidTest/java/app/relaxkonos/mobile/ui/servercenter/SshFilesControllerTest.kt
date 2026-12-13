@@ -1,6 +1,13 @@
 package app.relaxkonos.mobile.ui.servercenter
 
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.InputModeManager
+import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.runtime.mutableStateOf
+import app.relaxkonos.mobile.ui.common.FileSearchField
+import app.relaxkonos.mobile.ui.common.FileSearchFocus
 import app.relaxkonos.mobile.ui.common.FileBrowserLayout
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.requiredSize
@@ -779,6 +786,50 @@ class SshFilesControllerTest {
         dispatcher.drain()
         assertEquals(before, connects to reads)
         assertEquals(0, writes)
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test fun keyboardSearchRespectsAddressAndSelectionBeforeClearingAndClosing() {
+        model.resume("isolated-host"); dispatcher.drain()
+        model.navigate("/first"); dispatcher.drain()
+        val before = connects
+        val editing = mutableStateOf(true)
+        lateinit var mode: InputModeManager
+        rule.setContent {
+            mode = LocalInputModeManager.current
+            val state by model.state.collectAsState()
+            val search = androidx.compose.runtime.remember(state.path, state.search != null) { FileSearchFocus() }
+            Column(Modifier.sshFileSearchShortcuts(state, editing.value, search, model)) {
+                androidx.compose.material3.Button(onClick = { error("Unexpected activation") }) { Text("Directory") }
+                state.search?.let { FileSearchField(it, model::search, "Search", focusOnOpen = true, search = search) }
+            }
+        }
+        rule.runOnIdle { mode.requestInputMode(InputMode.Keyboard) }
+        val row = rule.onNodeWithText("Directory")
+        fun find() {
+            row.performSemanticsAction(SemanticsActions.RequestFocus)
+            row.assertIsFocused().performKeyInput { withKeyDown(Key.CtrlLeft) { pressKey(Key.F) } }
+        }
+        find()
+        rule.runOnIdle { assertNull(model.state.value.search); editing.value = false }
+        find()
+        val field = rule.onNode(hasSetTextAction())
+        field.assertIsFocused().performTextInput("old")
+        find()
+        field.assertIsFocused().performTextInput("new")
+        rule.runOnIdle { assertEquals("new", model.state.value.search); model.selectMode() }
+        field.performKeyInput { pressKey(Key.Escape) }
+        rule.runOnIdle { assertFalse(model.state.value.selecting); assertEquals("new", model.state.value.search) }
+        field.performKeyInput { pressKey(Key.Escape) }
+        field.assertIsFocused()
+        rule.runOnIdle { assertEquals("", model.state.value.search) }
+        field.performKeyInput { pressKey(Key.Escape) }
+        field.assertDoesNotExist()
+        rule.runOnIdle {
+            assertEquals("/first", model.state.value.path)
+            assertEquals(before, connects)
+            assertEquals(0, writes)
+        }
     }
 
     @Test fun searchBackStaysInDirectoryAndNavigationDropsThePreviousFilter() {

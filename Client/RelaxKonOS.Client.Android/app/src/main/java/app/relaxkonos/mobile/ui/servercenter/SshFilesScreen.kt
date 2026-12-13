@@ -23,6 +23,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import app.relaxkonos.mobile.ui.common.rememberFileListState
 import app.relaxkonos.mobile.ui.common.FileSearchField
+import app.relaxkonos.mobile.ui.common.FileSearchFocus
+import app.relaxkonos.mobile.ui.common.searchShortcuts
+import androidx.compose.ui.input.key.*
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -164,6 +167,27 @@ internal val SshFileEntry.isText: Boolean get() = name.substringAfterLast('.', "
 internal val SshFileEntry.isImage: Boolean get() = name.substringAfterLast('.', "").lowercase() in
     setOf("png", "jpg", "jpeg", "webp", "gif", "bmp")
 
+internal fun Modifier.sshFileSearchShortcuts(
+    state: SshFilesUiState,
+    editingAddress: Boolean,
+    search: FileSearchFocus,
+    model: SshFilesController,
+): Modifier {
+    if (!state.connected || state.busy || state.detailEntry != null || editingAddress) return this
+    val query = state.search
+    val keys = onPreviewKeyEvent { event ->
+        if (event.type == KeyEventType.KeyDown && event.key == Key.Escape &&
+            !event.isCtrlPressed && !event.isMetaPressed && !event.isAltPressed && !event.isShiftPressed &&
+            (state.selecting || query == "")
+        ) {
+            model.backFromFiles()
+            true
+        } else false
+    }
+    return if (query == null) keys.searchShortcuts("", focus = { model.search("") }, clear = {})
+    else search.shortcuts(keys, query, model::search)
+}
+
 @Composable
 internal fun SshFilesBackHandler(state: SshFilesUiState, model: SshFilesController) {
     BackHandler(enabled = state.detailEntry != null || !state.busy && (state.selecting || state.search != null || state.path != "/")) {
@@ -219,7 +243,9 @@ private fun SshFilesContent(hostId: String, modifier: Modifier) {
         }
     }
     val visibleEntries = remember(state.entries, state.search, state.sort, state.descending) { state.visibleEntries }
-    FileBrowserLayout(state.path, state.connected && state.detailEntry == null, state.busy, modifier, controls = {
+    val search = remember(state.path, state.search != null) { FileSearchFocus() }
+    FileBrowserLayout(state.path, state.connected && state.detailEntry == null, state.busy,
+        modifier.sshFileSearchShortcuts(state, editAddress, search, model), controls = {
         SshFileActivity(state, model::cancelTransfer)
         if (state.unknown) {
             Text(stringResource(R.string.ssh_files_unknown), color = MaterialTheme.colorScheme.error)
@@ -272,7 +298,7 @@ private fun SshFilesContent(hostId: String, modifier: Modifier) {
                 }
                 state.search?.let { query ->
                     FileSearchField(query, model::search, stringResource(R.string.ssh_files_search),
-                        Modifier.fillMaxWidth(), enabled = !state.busy, focusOnOpen = true)
+                        Modifier.fillMaxWidth(), enabled = !state.busy, focusOnOpen = true, search = search)
                 }
                 if (state.selecting || state.selectedPaths.isNotEmpty() || !state.search.isNullOrEmpty()) {
                     Text(stringResource(R.string.ssh_files_counts, visibleEntries.size, state.entries.size, state.selectedPaths.size),
