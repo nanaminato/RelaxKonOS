@@ -110,7 +110,11 @@
     <string name="cloud_waiting">等待授权，请批准后返回此处。</string>
     <string name="cloud_cancel">取消授权</string>
     <string name="cloud_close">关闭</string>
-    <string name="cloud_files_bound">所有请求仅使用当前账号连接。点击文件保存到设备。</string>
+    <string name="cloud_previous_page">上一页</string>
+    <string name="cloud_empty">文件夹为空</string>
+    <string name="cloud_folder">打开文件夹</string>
+    <string name="cloud_download">下载</string>
+    <string name="cloud_read_retry">加载失败，重试</string>
     <string name="cloud_files_failed">操作失败或结果未确认。请刷新后再重试；下载目标可能保留不完整文件。</string>
     <string name="cloud_download_done">下载完成。</string>
     <string name="cloud_upload_queued">上传已由服务器接收，请稍后刷新确认网盘发布结果。</string>

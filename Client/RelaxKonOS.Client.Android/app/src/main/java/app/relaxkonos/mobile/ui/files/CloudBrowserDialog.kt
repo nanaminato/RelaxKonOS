@@ -7,6 +7,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -32,9 +34,7 @@ private fun CloudBrowserContent(container: AppContainer, connection: CloudConnec
     val scope = rememberCoroutineScope()
     val lifetime = remember { CloudAuthorizationLifetime(identity) }
     DisposableEffect(Unit) { onDispose { lifetime.close() } }
-    var path by remember { mutableStateOf(listOf("")) }
-    var page by remember { mutableStateOf<CloudDirectory?>(null) }
-    var busy by remember { mutableStateOf(true) }
+    var busy by remember { mutableStateOf(false) }
     var notice by remember { mutableStateOf<Int?>(null) }
     var pendingDownload by remember { mutableStateOf<CloudEntry?>(null) }
     var pendingUpload by remember { mutableStateOf<String?>(null) }
@@ -42,18 +42,6 @@ private fun CloudBrowserContent(container: AppContainer, connection: CloudConnec
         container.session.authenticated { url, token ->
             if (lifetime.live(container.session.state.value)) call(url, token) else ApiResult.Transport(null)
         }
-    suspend fun load(reference: String, cursor: String? = null, targetPath: List<String> = path) {
-        busy = true
-        notice = null
-        page = null
-        val result = request { u, t -> container.gateway.cloudEntries(u, t, connection.id, reference, cursor) }
-        if (!lifetime.live(container.session.state.value)) return
-        when (result) {
-            is ApiResult.Success -> { page = result.value; path = targetPath }
-            else -> { page = null; notice = R.string.cloud_files_failed }
-        }
-        busy = false
-    }
     val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
         val entry = pendingDownload
         pendingDownload = null
@@ -109,41 +97,141 @@ private fun CloudBrowserContent(container: AppContainer, connection: CloudConnec
             } finally { staged?.delete(); busy = false }
         }
     }
-    LaunchedEffect(Unit) { load("") }
-    AlertDialog(onDismissRequest = onDismiss,
-        title = { Text("${connection.name} (${cloudProviderLabel(connection.protocol)})") },
-        text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(stringResource(R.string.cloud_files_bound))
-            if (busy) WaitingBar(Modifier.fillMaxWidth())
-            notice?.let { Text(stringResource(it)) }
-            Row {
-                TextButton(enabled = !busy && path.size > 1, onClick = {
-                    if (busy) return@TextButton
-                    busy = true
-                    val target = path.dropLast(1)
-                    scope.launch { load(target.last(), targetPath = target) }
-                }) { Text(stringResource(R.string.cloud_parent)) }
-                TextButton(enabled = !busy, onClick = { if (!busy) { busy = true; scope.launch { load(path.last()) } } }) { Text(stringResource(R.string.cloud_refresh)) }
-                TextButton(enabled = !busy && connection.canWrite && pendingUpload == null && pendingDownload == null, onClick = {
-                    if (busy) return@TextButton
-                    busy = true; pendingUpload = path.last(); pick.launch(arrayOf("*/*"))
-                }) { Text(stringResource(R.string.cloud_upload)) }
+    CloudDirectoryDialog(connection, busy, notice, onDismiss,
+        fetch = { reference, cursor ->
+            notice = null
+            val result = request { u, t -> container.gateway.cloudEntries(u, t, connection.id, reference, cursor) }
+            if (!lifetime.live(container.session.state.value)) throw CancellationException()
+            (result as? ApiResult.Success)?.value
+        },
+        upload = { reference ->
+            if (!busy) {
+                busy = true
+                pendingUpload = reference
+                pick.launch(arrayOf("*/*"))
             }
-            LazyColumn(Modifier.heightIn(max = 320.dp)) {
-                items(page?.entries ?: emptyList()) { entry ->
-                    TextButton(enabled = !busy && pendingUpload == null && pendingDownload == null, onClick = {
-                        if (busy) return@TextButton
-                        if (entry.isDirectory) {
-                            busy = true
-                            val target = path + entry.reference
-                            scope.launch { load(entry.reference, targetPath = target) }
-                        } else { busy = true; pendingDownload = entry; save.launch(entry.name) }
-                    }) { Text((if (entry.isDirectory) "▸ " else "↓ ") + entry.name) }
+        },
+        download = { entry ->
+            if (!busy) {
+                busy = true
+                pendingDownload = entry
+                save.launch(entry.name)
+            }
+        })
+}
+
+// Store only navigation coordinates for earlier pages, never a second copy of their listings.
+private class CloudLocation(
+    val name: String,
+    val reference: String = "",
+    val parent: CloudLocation? = null,
+    val cursor: String? = null,
+    val previous: CloudLocation? = null,
+) {
+    var firstRow = 0
+    var offset = 0
+}
+
+@Composable
+internal fun CloudDirectoryDialog(
+    connection: CloudConnection,
+    transferring: Boolean,
+    notice: Int?,
+    onDismiss: () -> Unit,
+    fetch: suspend (String, String?) -> CloudDirectory?,
+    upload: (String) -> Unit,
+    download: (CloudEntry) -> Unit,
+) {
+    var location by remember { mutableStateOf(CloudLocation(connection.name)) }
+    var request by remember { mutableStateOf<CloudLocation?>(location) }
+    var retry by remember { mutableStateOf<CloudLocation?>(null) }
+    var page by remember { mutableStateOf<CloudDirectory?>(null) }
+    val current = location
+    val scroll = remember(current) { LazyListState(current.firstRow, current.offset) }
+    val pending = request
+    val busy = transferring || pending != null
+    fun navigate(target: CloudLocation) {
+        if (transferring || request != null) return
+        current.firstRow = scroll.firstVisibleItemIndex
+        current.offset = scroll.firstVisibleItemScrollOffset
+        request = target
+    }
+    LaunchedEffect(pending) {
+        if (pending == null) return@LaunchedEffect
+        retry = null
+        val result = fetch(pending.reference, pending.cursor)
+        if (result != null) {
+            page = result
+            location = pending
+        } else retry = pending
+        request = null
+    }
+    AlertDialog(
+        onDismissRequest = {
+            val parent = current.parent
+            if (parent == null) onDismiss() else navigate(parent)
+        },
+        title = {
+            Text(current.name, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        },
+        text = {
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                val provider = cloudProviderLabel(connection.protocol)
+                Text(if (current.parent == null) provider else "${connection.name} · $provider",
+                    style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (busy) WaitingBar(Modifier.fillMaxWidth())
+                LazyColumn(Modifier.weight(1f, fill = false).heightIn(max = 360.dp), state = scroll) {
+                    item {
+                        FlowRow {
+                            current.parent?.let { parent ->
+                                TextButton(enabled = !busy, onClick = { navigate(parent) }) { Text(stringResource(R.string.cloud_parent)) }
+                            }
+                            TextButton(enabled = !busy, onClick = { navigate(current) }) { Text(stringResource(R.string.cloud_refresh)) }
+                            if (connection.canWrite) {
+                                TextButton(enabled = !busy && page != null, onClick = { if (request == null) upload(current.reference) }) {
+                                    Text(stringResource(R.string.cloud_upload))
+                                }
+                            }
+                        }
+                    }
+                    if (page?.entries?.isEmpty() == true && page?.nextCursor == null && current.previous == null) {
+                        item { Text(stringResource(R.string.cloud_empty)) }
+                    }
+                    items(page?.entries.orEmpty()) { entry ->
+                        TextButton(modifier = Modifier.fillMaxWidth(), enabled = !busy, onClick = {
+                            if (entry.isDirectory) navigate(CloudLocation(entry.name, entry.reference, current))
+                            else if (request == null) download(entry)
+                        }) {
+                            Column(Modifier.fillMaxWidth()) {
+                                Text(entry.name, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                Text(stringResource(if (entry.isDirectory) R.string.cloud_folder else R.string.cloud_download),
+                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
+                    item {
+                        FlowRow {
+                            current.previous?.let { previous ->
+                                TextButton(enabled = !busy, onClick = { navigate(previous) }) {
+                                    Text(stringResource(R.string.cloud_previous_page))
+                                }
+                            }
+                            page?.nextCursor?.let { cursor ->
+                                TextButton(enabled = !busy, onClick = {
+                                    navigate(CloudLocation(current.name, current.reference, current.parent, cursor, current))
+                                }) { Text(stringResource(R.string.cloud_next_page)) }
+                            }
+                        }
+                    }
                 }
+                retry?.let { target ->
+                    TextButton(enabled = !busy, onClick = { navigate(target) }) {
+                        Text(stringResource(R.string.cloud_read_retry))
+                    }
+                }
+                notice?.let { Text(stringResource(it), style = MaterialTheme.typography.bodySmall) }
             }
-            page?.nextCursor?.let { cursor ->
-                TextButton(enabled = !busy, onClick = { if (!busy) { busy = true; scope.launch { load(path.last(), cursor) } } }) { Text(stringResource(R.string.cloud_next_page)) }
-            }
-        } },
-        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cloud_close)) } })
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cloud_close)) } },
+    )
 }

@@ -114,7 +114,11 @@
     <string name="cloud_waiting">Waiting for authorization. Return here after approving.</string>
     <string name="cloud_cancel">Cancel authorization</string>
     <string name="cloud_close">Close</string>
-    <string name="cloud_files_bound">Requests use this account connection only. Tap a file to save it to your device.</string>
+    <string name="cloud_previous_page">Previous page</string>
+    <string name="cloud_empty">Empty folder</string>
+    <string name="cloud_folder">Open folder</string>
+    <string name="cloud_download">Download</string>
+    <string name="cloud_read_retry">Could not load. Retry</string>
     <string name="cloud_files_failed">Operation failed or outcome is unconfirmed. Refresh before retrying; partial downloads may remain.</string>
     <string name="cloud_download_done">Download complete.</string>
     <string name="cloud_upload_queued">Upload accepted by the server. Refresh later to check provider publication.</string>

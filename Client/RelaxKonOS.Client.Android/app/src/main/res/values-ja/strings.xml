@@ -109,5 +109,17 @@
     <string name="cloud_open_browser">ブラウザーで百度の認可を開く</string>
     <string name="cloud_waiting">認可を待っています。承認後に戻ってください。</string>
     <string name="cloud_cancel">認可をキャンセル</string>
+    <string name="cloud_previous_page">前のページ</string>
+    <string name="cloud_empty">空のフォルダー</string>
+    <string name="cloud_folder">フォルダーを開く</string>
+    <string name="cloud_download">ダウンロード</string>
+    <string name="cloud_read_retry">読み込み失敗。再試行</string>
+    <string name="cloud_parent">上の階層</string>
+    <string name="cloud_refresh">更新</string>
+    <string name="cloud_upload">アップロード</string>
+    <string name="cloud_next_page">次のページ</string>
+    <string name="cloud_download_done">ダウンロード完了。</string>
+    <string name="cloud_files_failed">結果を確認できません。再試行の前に更新してください。ダウンロード途中のファイルが残っている場合があります。</string>
+    <string name="cloud_upload_queued">サーバーがアップロードを受け付けました。後で更新して反映を確認してください。</string>
     <string name="cloud_close">閉じる</string>
 </resources>
