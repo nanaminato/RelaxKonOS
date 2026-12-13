@@ -476,6 +476,7 @@ internal static partial class NotepadWorkspaceChecks
         public List<string> TreeRequests { get; } = [];
         public Action? OnConditional { get; set; }
         public int ConditionalRequests { get; private set; }
+        public (string Path, string? Version) LastCondition { get; private set; }
         public Dictionary<string, byte[]>? CapacityFiles { get; init; }
         public int PlainRequests { get; private set; }
         public int Reads { get; private set; }
@@ -521,6 +522,7 @@ internal static partial class NotepadWorkspaceChecks
                 ConditionalRequests++;
                 OnConditional?.Invoke();
                 var write = (await request.Content!.ReadFromJsonAsync<ConditionalFileWriteRequest>(cancellationToken: ct))!;
+                LastCondition = (write.Path, write.ExpectedVersion);
                 var current = CapacityFiles is null ? _versions.GetValueOrDefault(write.Path)
                     : CapacityFiles.TryGetValue(write.Path, out var previous) ? GitTextFileWrite.Version(previous) : null;
                 if (current != write.ExpectedVersion)

@@ -248,6 +248,8 @@ internal static class OfficialRoappChecks
         var sftpPort = isSshFiles || isCodeEditor ? Environment.GetEnvironmentVariable("RK_TEST_SFTP_PORT") : null;
         var sftpRoot = Environment.GetEnvironmentVariable("RK_TEST_SFTP_ROOT") ?? "/";
         string SftpFixturePath(string relative) => sftpRoot.TrimEnd('/') + "/" + relative;
+        using var editorFixture = (isNotepad || isCodeEditor) && sftpPort is null
+            ? new NotepadWorkspaceChecks.InstalledEditorFixture() : null;
         var opensFiles = isCodeEditor || applicationId is "relaxkonos.notepad" or "relaxkonos.imageviewer";
         var samplePath = isCodeEditor ? "/files/sample.cs" : isNotepad ? "/files/README" : "/images/test.JFIF";
         var parent = Path.GetFullPath(Path.Combine(System.AppContext.BaseDirectory, "preview-qa"));
@@ -666,6 +668,8 @@ internal static class OfficialRoappChecks
                 databaseAuth.DatabaseAvailable = true;
             }
             compatibility.TaskManagerServerAvailable = true;
+            if (editorFixture is not null)
+                await editorFixture.CheckAsync(applications, windows, id, samplePath, settings);
             if (isCodeEditor && sftpPort is not null)
             {
                 windows.Attach(new Canvas { Width = 1100, Height = 800 });
@@ -1573,7 +1577,8 @@ internal static class OfficialRoappChecks
                 }
             }
             var encoding = isCodeEditor ? new TextEditorEncodingSettings(settings, null!, auth, new DefaultAppRegistry()) : null;
-            var context = new ExternalAppContextFactory(scopedPermissions ? appPermissions : permissions,
+            var context = editorFixture?.CreateContext(windows, settings, language, memory)
+                ?? new ExternalAppContextFactory(scopedPermissions ? appPermissions : permissions,
                 scopedPermissions ? appPermissions : null!, language, settings, null!, auth, null!,
                 windows, performanceEndpoint is null ? null! : new RelaxKonOS.Client.Apps.TaskManager.TaskManagerClient(http, auth),
                 new ExplorerClient(http, auth, memory), ssh,
