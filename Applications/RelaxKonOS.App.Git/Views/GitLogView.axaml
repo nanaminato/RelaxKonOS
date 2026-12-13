@@ -1,4 +1,5 @@
 <UserControl xmlns="https://github.com/avaloniaui" xmlns:fileIcons="clr-namespace:RelaxKonOS.UI.Imaging;assembly=RelaxKonOS.UI" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ xmlns:conv="using:Avalonia.Data.Converters"
  xmlns:gitApp="clr-namespace:RelaxKonOS.App.Git" xmlns:loc="clr-namespace:RelaxKonOS.App.Git.Views"
  xmlns:workspaceIcons="clr-namespace:RelaxKonOS.UI.Imaging;assembly=RelaxKonOS.UI"
  xmlns:gitViews="clr-namespace:RelaxKonOS.App.Git.Views"
@@ -138,9 +139,9 @@
    <Grid RowDefinitions="Auto,3*,4,*">
     <Grid ColumnDefinitions="*,Auto,Auto,Auto" Margin="5,4" Height="30">
      <TextBlock x:Name="CommitFileCount" VerticalAlignment="Center" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"/>
-     <ToggleButton x:Name="DiffPreviewToggle" Grid.Column="1" Classes="log-tool" Click="PreviewDiff_Click" ToolTip.Tip="{loc:Loc git.dock.diff_preview}"><workspaceIcons:WorkspaceIcon Kind="Eye"/></ToggleButton>
-     <Button Grid.Column="2" Classes="log-tool" Click="ExpandFiles_Click" ToolTip.Tip="{loc:Loc git.dock.expand_all}"><workspaceIcons:WorkspaceIcon Kind="Expand"/></Button>
-     <Button Grid.Column="3" Classes="log-tool" Click="CollapseFiles_Click" ToolTip.Tip="{loc:Loc git.dock.collapse_all}"><workspaceIcons:WorkspaceIcon Kind="Collapse"/></Button>
+     <ToggleButton x:Name="DiffPreviewToggle" Grid.Column="1" Classes="log-tool" AutomationProperties.Name="{loc:Loc git.dock.diff_preview}" Click="PreviewDiff_Click" ToolTip.Tip="{loc:Loc git.dock.diff_preview}"><workspaceIcons:WorkspaceIcon Kind="Eye"/></ToggleButton>
+     <Button Grid.Column="2" Classes="log-tool" x:Name="ExpandFilesButton" AutomationProperties.Name="{loc:Loc git.dock.expand_all}" Click="ExpandFiles_Click" ToolTip.Tip="{loc:Loc git.dock.expand_all}"><workspaceIcons:WorkspaceIcon Kind="Expand"/></Button>
+     <Button Grid.Column="3" Classes="log-tool" x:Name="CollapseFilesButton" AutomationProperties.Name="{loc:Loc git.dock.collapse_all}" Click="CollapseFiles_Click" ToolTip.Tip="{loc:Loc git.dock.collapse_all}"><workspaceIcons:WorkspaceIcon Kind="Collapse"/></Button>
     </Grid>
     <TreeView Grid.Row="1" x:Name="ChangedFileTree" SelectionChanged="ChangedFileTree_SelectionChanged" DoubleTapped="ChangedFileTree_DoubleTapped" ScrollViewer.HorizontalScrollBarVisibility="Auto" ScrollViewer.VerticalScrollBarVisibility="Auto">
      <TreeView.ItemTemplate><TreeDataTemplate ItemsSource="{Binding Children}"><StackPanel Orientation="Horizontal" Spacing="5" MinHeight="24"><workspaceIcons:WorkspaceIcon Kind="Folder" IsVisible="{Binding !IsFile}" Width="15" Height="15" Foreground="{DynamicResource TextSecondaryBrush}"/><fileIcons:ExplorerIcon FileName="{Binding Name}" EntryType="{Binding EntryType}" IsVisible="{Binding IsFile}" Width="15" Height="15"/><TextBlock Text="{Binding Name}" Foreground="{Binding Status, Converter={x:Static gitViews:GitLogConverters.StatusBgConverter}}" FontSize="12" VerticalAlignment="Center"/><TextBlock Text="{Binding CountLabel}" IsVisible="{Binding !IsFile}" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center"/><TextBlock Text="{Binding Status, Converter={x:Static gitViews:GitLogConverters.StatusLabelConverter}}" IsVisible="{Binding IsFile}" FontSize="10" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center"/></StackPanel></TreeDataTemplate></TreeView.ItemTemplate>
@@ -153,7 +154,7 @@
      </ContextMenu></Setter></Style></TreeView.Styles>
     </TreeView>
     <ProgressBar Grid.Row="1" Height="3" VerticalAlignment="Top" IsIndeterminate="True" IsVisible="{Binding IsLoadingCommit}" />
-    <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled" IsVisible="{Binding !!CommitDetailError}">
+    <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled" IsVisible="{Binding CommitDetailError, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}">
      <StackPanel Margin="8,4,16,8" Spacing="6">
       <SelectableTextBlock x:Name="DetailError" Text="{Binding CommitDetailError}" TextWrapping="Wrap" FontSize="12" />
       <Button x:Name="DetailRetry" Content="{loc:Loc git.log.retry}" Command="{Binding RetryCommitDetailCommand}" />
@@ -164,7 +165,7 @@
      <ScrollViewer x:Name="MetadataScroll" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
       <StackPanel Spacing="6" Margin="0,0,12,0">
        <SelectableTextBlock Text="{Binding SelectedCommit.Subject}" FontWeight="SemiBold" TextWrapping="Wrap"/>
-       <SelectableTextBlock Text="{Binding SelectedCommit.Body}" FontSize="12" TextWrapping="Wrap" IsVisible="{Binding !!SelectedCommit.Body}"/>
+       <SelectableTextBlock Text="{Binding SelectedCommit.Body}" FontSize="12" TextWrapping="Wrap" x:Name="CommitBody" IsVisible="{Binding SelectedCommit.Body, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}"/>
        <SelectableTextBlock x:Name="CommitHash" Text="{Binding SelectedCommit.Sha}" FontSize="11" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}"/>
        <SelectableTextBlock Text="{Binding SelectedCommit.Author}" TextWrapping="Wrap" FontSize="12"/>
        <SelectableTextBlock Text="{Binding SelectedCommit.AuthorDate}" TextWrapping="Wrap" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"/>

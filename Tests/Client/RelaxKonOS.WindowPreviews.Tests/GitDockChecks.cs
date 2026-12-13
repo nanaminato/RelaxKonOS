@@ -590,17 +590,22 @@ internal static class GitDockChecks
         var vm = new GitClientViewModel(api, LocalizedText.Get) { SelectedRepository = repo };
         await vm.RefreshCommand.ExecuteAsync(null);
         var first = vm.Commits[0];
-        var second = vm.Commits[1];
+        var second = vm.Commits[1] = vm.Commits[1] with { Body = "" };
         var log = new GitLogView(vm);
         var host = new Window { Width = 960, Height = 580, Content = log };
         try
         {
             host.Show();
             Dispatcher.UIThread.RunJobs();
+            var expand = log.FindControl<Button>("ExpandFilesButton")!;
+            var collapse = log.FindControl<Button>("CollapseFilesButton")!;
+            var body = log.FindControl<SelectableTextBlock>("CommitBody")!;
             var pending = new TaskCompletionSource<GitCommitDetailDto>();
             fake.DetailRead = _ => pending.Task;
             vm.SelectedCommit = first;
             Check(vm.IsLoadingCommit && vm.CommitDetail is null, "No file count is inferred while the detail request is pending.");
+            Dispatcher.UIThread.RunJobs();
+            Check(!expand.IsEnabled && !collapse.IsEnabled, "Pending history does not offer empty tree actions.");
             fake.DetailRead = null;
             vm.SelectedCommit = second;
             vm.SelectedCommit = first;
@@ -608,6 +613,26 @@ internal static class GitDockChecks
             Dispatcher.UIThread.RunJobs();
             Check(vm.CommitDetail?.Sha == first.Sha && vm.DetailFailure is null && vm.CommitChangedFiles.Count > 0,
                 "A late error cannot replace a newer result for the same commit.");
+            Check(body.IsEffectivelyVisible && body.Text == first.Body && expand.IsEnabled && collapse.IsEnabled,
+                "Commit notes and folder controls are available when populated.");
+            var metadata = log.FindControl<ScrollViewer>("MetadataScroll")!;
+            vm.Commits[0] = first with { Body = string.Join("\n", Enumerable.Repeat("Long note", 40)) };
+            Dispatcher.UIThread.RunJobs();
+            vm.SelectedCommit = vm.Commits[0];
+            Dispatcher.UIThread.RunJobs();
+            host.UpdateLayout();
+            metadata.ScrollToEnd();
+            Dispatcher.UIThread.RunJobs();
+            Check(metadata.Offset.Y > 0, "Long commit notes can be read to the end.");
+            vm.Commits[1] = second with { Body = string.Join("\n", Enumerable.Repeat("Next note", 40)) };
+            Dispatcher.UIThread.RunJobs();
+            vm.SelectedCommit = vm.Commits[1];
+            Dispatcher.UIThread.RunJobs();
+            Check(metadata.Offset.Y == 0 && body.Text == vm.Commits[1].Body,
+                "A new commit starts at the subject even after long notes.");
+            vm.Commits[0] = first;
+            vm.Commits[1] = second;
+            Dispatcher.UIThread.RunJobs();
             foreach (var language in new[] { "zh-CN", "en-US", "ja-JP" })
             {
                 settings.Language = language;
@@ -615,6 +640,8 @@ internal static class GitDockChecks
                 fake.DetailRead = _ => Task.FromException<GitCommitDetailDto>(new IOException("offline"));
                 vm.SelectedCommit = second;
                 Dispatcher.UIThread.RunJobs();
+                Check(!body.IsEffectivelyVisible && !expand.IsEnabled && !collapse.IsEnabled,
+                    "Empty notes and unavailable file trees leave no stale actions.");
                 var retry = log.FindControl<Button>("DetailRetry")!;
                 var count = log.FindControl<TextBlock>("CommitFileCount")!;
                 Check(retry.IsEffectivelyVisible && string.IsNullOrEmpty(count.Text) &&
@@ -625,7 +652,7 @@ internal static class GitDockChecks
                 await vm.RetryCommitDetailCommand.ExecuteAsync(null);
                 Dispatcher.UIThread.RunJobs();
                 Check(!retry.IsEffectivelyVisible && count.Text == LocalizedText.Format("git.log.file_count_format", 0) &&
-                      vm.SelectedCommit == second, "Successful retry reports an actual empty file list without changing selection.");
+                      vm.SelectedCommit == second && !expand.IsEnabled && !collapse.IsEnabled, "Successful retry reports an actual empty file list without changing selection.");
             }
             await vm.RevertCommand.ExecuteAsync(second);
             Check(fake.Reverted.Count == 0, "Revert requires explicit confirmation.");

@@ -447,6 +447,7 @@ public partial class GitLogView : UserControl
             foreach (var child in node.Children) Compact(child);
         }
         foreach (var root in roots) { Compact(root); CommitFileTreeRoots.Add(root); }
+        ExpandFilesButton.IsEnabled = CollapseFilesButton.IsEnabled = roots.Any(node => !node.IsFile);
         CommitFileTreeNode? Find(IEnumerable<CommitFileTreeNode> nodes) => nodes.SelectMany(node => node.IsFile ? new[] { node } : Flatten(node.Children)).FirstOrDefault(node => node.File?.Path == _selectedFilePath);
         IEnumerable<CommitFileTreeNode> Flatten(IEnumerable<CommitFileTreeNode> nodes) => nodes.SelectMany(node => node.IsFile ? new[] { node } : Flatten(node.Children));
         ChangedFileTree.SelectedItem = Find(CommitFileTreeRoots);
