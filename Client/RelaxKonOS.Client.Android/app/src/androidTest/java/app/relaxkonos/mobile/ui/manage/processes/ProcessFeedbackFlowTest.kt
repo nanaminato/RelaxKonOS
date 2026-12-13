@@ -47,6 +47,7 @@ class ProcessFeedbackFlowTest {
     private val pages = mutableListOf<Int>()
     private var failFirstRead = true
     private var readError: Int? = null
+    private var failPage: Int? = null
     private var reads = 0
     private val queries = mutableListOf<String?>()
     private var kills = 0
@@ -62,6 +63,7 @@ class ProcessFeedbackFlowTest {
                 pages.add(page)
                 queries.add(filter)
                 reads++
+                if (page == failPage) return ApiResult.Problem(503, "test", null)
                 readError?.let { return ApiResult.Problem(it, "test", null) }
                 if (reads == 1 && failFirstRead) error("private process provider detail")
                 return ApiResult.Success(ProcessPage(listedProcesses, total ?: listedProcesses.size, process.startTime!!))
@@ -244,6 +246,46 @@ class ProcessFeedbackFlowTest {
         rule.runOnIdle { assertEquals(0, exits); assertEquals(listOf(null, "worker", null), queries) }
         back.performClick()
         rule.runOnIdle { assertEquals(1, exits); assertEquals(0, kills) }
+    }
+
+    @Test fun shrinkingResultKeepsTheLastSnapshotUntilCorrectedPageSucceeds() {
+        failFirstRead = false
+        total = 101
+        show(wide = true)
+        rule.runOnIdle { model.startProcessObserving() }
+        rule.waitUntil(5_000) { model.processItems.isNotEmpty() }
+        rule.runOnIdle { model.loadProcesses(3) }
+        rule.waitUntil(5_000) { model.processPage == 3 && !model.processesLoading }
+        rule.runOnIdle {
+            model.selectProcess(process)
+            total = 51
+            listedProcesses = emptyList()
+            failPage = 2
+            model.loadProcesses()
+        }
+        rule.waitUntil(5_000) { model.processMessage != null && !model.processesLoading }
+        rule.runOnIdle {
+            assertEquals(listOf(1, 3, 3, 2), pages)
+            assertEquals(3, model.processPage)
+            assertEquals(101, model.processTotalCount)
+            assertEquals(listOf(process), model.processItems)
+            assertEquals(process, model.processSelected)
+            assertEquals(2, model.failedProcessPage)
+            assertEquals(R.string.manage_processes_stale, model.processReadIssue)
+            failPage = null
+            listedProcesses = listOf(process.copy(pid = 77))
+        }
+        rule.onNodeWithText(text(R.string.common_retry)).performClick()
+        rule.waitUntil(5_000) { model.processPage == 2 && !model.processesLoading }
+        rule.runOnIdle {
+            assertEquals(listOf(1, 3, 3, 2, 2), pages)
+            assertEquals(51, model.processTotalCount)
+            assertEquals(77, model.processItems.single().pid)
+            assertNull(model.processSelected)
+            assertNull(model.processReadIssue)
+            assertNull(model.failedProcessPage)
+            assertEquals(0, kills)
+        }
     }
 
     @Test fun retryReadsTheFailedPageAndAnEmptySnapshotDoesNotReload() {

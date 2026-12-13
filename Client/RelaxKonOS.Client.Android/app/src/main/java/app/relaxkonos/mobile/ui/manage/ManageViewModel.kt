@@ -7,6 +7,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.relaxkonos.mobile.core.auth.AuthSession
+import app.relaxkonos.mobile.core.net.ProcessPage
 import app.relaxkonos.mobile.data.SystemRepository
 import app.relaxkonos.mobile.data.ElevationRepository
 import app.relaxkonos.mobile.data.ElevationAnswerProvider
@@ -186,21 +187,28 @@ class ManageViewModel(private val session: AuthSession, private val system: Syst
     fun loadProcesses(page: Int = processPage) {
         val active = owner ?: return
         if (!current(active) || !processesAvailable || !processObserving || processesLoading) return
-        val requestedPage = page.coerceAtLeast(1); val filter = appliedFilter
+        val filter = appliedFilter
         val sort = processSort; val descending = processDescending; val generation = ++processGeneration
         processesLoading = true; dismissProcessMessage()
         processJob = viewModelScope.launch {
-            var reload = false
+            var requestedPage = page.coerceAtLeast(1)
             try {
-                val result = system.processes(active, requestedPage, PAGE_SIZE, filter, sort, descending, processAdministratorMode)
-                if (!current(active) || generation != processGeneration) return@launch
+                // Keep the displayed snapshot intact until we have read a page that still exists.
+                var result: ApiResult<ProcessPage>
+                while (true) {
+                    result = system.processes(active, requestedPage, PAGE_SIZE, filter, sort, descending, processAdministratorMode)
+                    if (!current(active) || generation != processGeneration) return@launch
+                    if (result !is ApiResult.Success || result.value.totalCount == 0) break
+                    val lastPage = (result.value.totalCount - 1) / PAGE_SIZE + 1
+                    if (requestedPage <= lastPage) break
+                    requestedPage = lastPage
+                }
                 when (result) {
                     is ApiResult.Success -> {
                         processReadIssue = null
-                        processPage = minOf(requestedPage, (result.value.totalCount - 1).coerceAtLeast(0) / PAGE_SIZE + 1)
-                        reload = processPage != requestedPage && result.value.totalCount > 0
-                        processSampledAt = if (reload) null else result.value.sampledAt
-                        processItems = if (reload) emptyList() else result.value.items
+                        processPage = if (result.value.totalCount == 0) 1 else requestedPage
+                        processSampledAt = result.value.sampledAt
+                        processItems = result.value.items
                         processSelected = refreshedProcessSelection(processSelected, processItems)
                         if (killTarget != null && refreshedProcessSelection(killTarget, processItems) == null) cancelKill()
                         processTotalCount = result.value.totalCount
@@ -224,7 +232,9 @@ class ManageViewModel(private val session: AuthSession, private val system: Syst
                         processMessage = result.failureMessage()
                     }
                 }
-            } finally { if (current(active) && generation == processGeneration) { processesLoading = false; if (reload) loadProcesses() } }
+            } finally {
+                if (current(active) && generation == processGeneration) processesLoading = false
+            }
         }
     }
 
