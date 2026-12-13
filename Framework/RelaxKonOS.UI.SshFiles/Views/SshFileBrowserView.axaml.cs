@@ -170,6 +170,7 @@ internal partial class SshFileBrowserView : UserControl
             _sessionClipboard.Changed -= ClipboardChanged;
             _sessionClipboard.Moved -= FilesMoved;
             _attachmentVersion++;
+            _addressWait?.Cancel();
             AddressBox.IsReadOnly = false;
             SetAddressEditing(false);
             if (_readingDirectory || _showingCachedFiles)

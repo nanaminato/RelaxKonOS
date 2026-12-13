@@ -23,9 +23,18 @@ internal partial class SshFileBrowserView
     private async void Up_Click(object? sender, RoutedEventArgs e) => await NavigateAsync(ParentPath(_path));
     private async void Refresh_Click(object? sender, RoutedEventArgs e) => await RefreshAsync();
 
+    private CancellationTokenSource? _addressWait;
+
     private async void AddressBox_KeyDown(object? sender, KeyEventArgs e)
     {
-        if (e.Key == Key.Escape) { e.Handled = true; SetAddressEditing(false); _presentation.Focus(); return; }
+        if (e.Key == Key.Escape)
+        {
+            e.Handled = true;
+            _addressWait?.Cancel();
+            SetAddressEditing(false);
+            _presentation.Focus();
+            return;
+        }
         if (e.Key != Key.Enter) return;
         e.Handled = true;
         if (_busy || AddressBox.IsReadOnly) return;
@@ -39,11 +48,13 @@ internal partial class SshFileBrowserView
 
         var attachment = _attachmentVersion;
         var endpoint = _session.Connection;
+        using var wait = new CancellationTokenSource();
+        _addressWait = wait;
         AddressBox.IsReadOnly = true;
         try
         {
-            var opened = await NavigateAsync(requestedPath);
-            if (attachment != _attachmentVersion || !AddressBox.IsVisible ||
+            var opened = await NavigateAsync(requestedPath, addressWait: wait.Token);
+            if (wait.IsCancellationRequested || attachment != _attachmentVersion || !AddressBox.IsVisible ||
                 !ReferenceEquals(endpoint, _session.Connection)) return;
             if (opened)
             {
@@ -58,6 +69,7 @@ internal partial class SshFileBrowserView
         }
         finally
         {
+            if (ReferenceEquals(_addressWait, wait)) _addressWait = null;
             if (attachment == _attachmentVersion) AddressBox.IsReadOnly = false;
         }
     }
@@ -88,7 +100,8 @@ internal partial class SshFileBrowserView
         await NavigateAsync(path);
     }
 
-    private async Task<bool> NavigateAsync(string path, bool addHistory = true, bool forceRefresh = false)
+    private async Task<bool> NavigateAsync(string path, bool addHistory = true, bool forceRefresh = false,
+        CancellationToken addressWait = default)
     {
         var endpoint = _session.Connection;
         if (_busy || endpoint is null) return false;
@@ -110,11 +123,15 @@ internal partial class SshFileBrowserView
         _readingDirectory = true;
         _busy = true;
         UpdateControls();
+        var previousStatus = StatusMessage;
         StatusMessage = SshStatus.Key("ssh_files.loading", "Loading…");
         try
         {
             var requested = path == "." || path.StartsWith('/') ? path : Child(_path, path);
-            var (absolute, items) = await _session.ReadDirectoryAsync(endpoint, requested, resolvePath: true);
+            // The SSH transport may keep reading. Only a completed, current wait can commit a listing.
+            var read = _session.ReadDirectoryAsync(endpoint, requested, resolvePath: true);
+            var (absolute, items) = await read.WaitAsync(addressWait);
+            addressWait.ThrowIfCancellationRequested();
             if (!IsCurrent()) return false;
             var entries = ToEntries(items);
             if (CacheListingsMenu.IsChecked == true) _listingCache.Put(absolute, CloneEntries(entries), entries.Length);
@@ -125,6 +142,11 @@ internal partial class SshFileBrowserView
             if (!IsCurrent()) return false;
             StatusMessage = "";
             return true;
+        }
+        catch (OperationCanceledException) when (addressWait.IsCancellationRequested)
+        {
+            if (IsCurrent()) StatusMessage = previousStatus;
+            return false;
         }
         catch (Exception ex)
         {

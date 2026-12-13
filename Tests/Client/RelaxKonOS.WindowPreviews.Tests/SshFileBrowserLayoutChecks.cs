@@ -518,12 +518,26 @@ internal static class SshFileBrowserLayoutChecks
             Check(!address.IsVisible && address.Text == "/demo" && !back.IsEnabled,
                 "Escape must discard the failed draft without adding history.");
             KeyPress(browser, Key.L, KeyModifiers.Control);
+            address.Text = "/delayed";
+            var delayed = stub.Read = new();
+            KeyPress(address, Key.Enter);
+            Check(address.IsFocused && address.IsReadOnly, "Pending SSH address is keyboard accessible.");
+            host.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+            host.KeyRelease(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+            Pump();
+            Check(!address.IsVisible && !address.IsReadOnly && address.Text == "/demo" && !back.IsEnabled,
+                "Escape releases the SSH address before the server responds.");
+            KeyPress(browser, Key.L, KeyModifiers.Control);
             address.Text = "/next";
             stub.Read = new();
             stub.Read.SetResult(("/next", []));
             KeyPress(address, Key.Enter);
             Check(!address.IsVisible && back.IsEnabled && !forward.IsEnabled && tab.Path == "/next",
                 "Corrected SSH address should commit once.");
+            delayed.SetResult(("/delayed", []));
+            Pump();
+            Check(tab.Path == "/next" && address.Text == "/next" && tab.HistoryIndex == 1 && !forward.IsEnabled,
+                "A cancelled SSH response cannot replace a newer listing or add a history entry.");
             stub.Read = new();
             stub.Read.SetException(new IOException("offline"));
             KeyPress(browser, Key.Left, KeyModifiers.Alt);
