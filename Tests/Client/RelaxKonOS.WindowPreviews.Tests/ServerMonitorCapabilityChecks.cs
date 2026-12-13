@@ -281,7 +281,9 @@ internal static class ServerMonitorCapabilityChecks
                 && rate.TextLayout.TextLines.All(line => !line.HasCollapsed),
                 $"The full network rate fits at the three-column breakpoint: {rate.Text} ({rate.TextLayout.Width}/{rate.Bounds.Width}).");
             window.Width = 960;
+            model.DeviceQuery = "eth0";
             Read(new(AppCapabilityResult.PermissionDenied, null));
+            Check(string.IsNullOrEmpty(model.DeviceQuery), "Permission denial clears the device query.");
             model.SelectLanguage("en-US");
             Check(!model.ClearHistoryCommand.CanExecute(null) && model.NetworkHistory.Count == 0 && model.Disks.Count == 0
                 && model.CpuCores.Count == 0 && model.StatusText == model.Labels.Denied,
@@ -354,6 +356,28 @@ internal static class ServerMonitorCapabilityChecks
                 [new("GPU 0", 75, null, null, 68)], 42);
             Read(new(AppCapabilityResult.Succeeded, devices));
             Check(!gpuHint.IsVisible && model.Gpus.Count == 1, "GPU readings replace the empty state.");
+            var filter = view.FindControl<TextBox>("DeviceFilter")!;
+            historyCharts[0].Focus();
+            Inspect(Key.F, PhysicalKey.F, RawInputModifiers.Control);
+            window.UpdateLayout();
+            Check(filter.IsFocused && filter.TranslatePoint(default, window) is { } filterPoint && filterPoint.Y >= 0 &&
+                filterPoint.Y + filter.Bounds.Height <= window.ClientSize.Height, "Ctrl+F reveals and focuses the local device filter.");
+            filter.Text = "  WORKSPACE ";
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+            Check(model.Networks.Count == 2 && model.Networks.Last().Matches && !model.Networks.First().Matches &&
+                model.DiskHint == model.Labels.NoMatch && model.GpuHint == model.Labels.NoMatch &&
+                view.GetVisualDescendants().OfType<MetricRowPanel>().Count(row => row.IsEffectivelyVisible) == 1,
+                "Filtering ignores case and whitespace without discarding device readings.");
+            model.SelectLanguage("ja-JP");
+            Check(model.GpuHint == model.Labels.NoMatch && !model.Gpus.Single().Matches, "Language changes preserve device filters.");
+            model.SelectLanguage("en-US");
+            filter.Text = "プロジェクト";
+            Dispatcher.UIThread.RunJobs();
+            Check(model.Disks.Single().Matches && model.NetworkHint == model.Labels.NoMatch, "Search matches mount paths.");
+            Inspect(Key.Escape, PhysicalKey.Escape);
+            Check(filter.IsFocused && model.Networks.All(row => row.Matches) && model.GpuHint.Length == 0,
+                "Escape restores all rows and retains filter focus.");
             var charts = view.FindControl<Grid>("ChartsGrid")!;
             foreach (var width in new[] { 960, 340, 420, 680, 960 })
             {
@@ -416,6 +440,17 @@ internal static class ServerMonitorCapabilityChecks
                 adapter.Value != model.Networks[2].Value && model.Gpus.Count == 0 && gpuHint.IsVisible,
                 "Reordering adapters, duplicate names and removed devices keep distinct current readings.");
 
+            filter.Text = "eth0";
+            Dispatcher.UIThread.RunJobs();
+            Read(new(AppCapabilityResult.Unavailable, null));
+            Check(model.DeviceQuery == "eth0" && model.Networks.Count == 0, "A temporary interruption preserves the query alone.");
+            Read(new(AppCapabilityResult.Succeeded, next with { Timestamp = next.Timestamp.AddSeconds(1) }));
+            Check(model.Networks.Count(row => row.Matches) == 2 && model.GpuHint == model.Labels.NoGpu,
+                "Refresh filters both matching adapters and distinguishes missing GPU data.");
+            view.FindControl<Button>("ClearDeviceFilter")!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            Dispatcher.UIThread.RunJobs();
+            Check(filter.IsFocused && model.Networks.All(row => row.Matches), "The clear button restores the device list.");
+            Console.WriteLine("PASS: Server Monitor device filtering, refresh, permission loss and recovery.");
             var fixture = (MonitorSampleFixture)(object)monitor;
             var joined = new ServerMonitorViewModel(monitor, connection, new MonitorSettings(10000, 60),
                 new MonitorSettingsStore(), "en-US", OpenPermissions);

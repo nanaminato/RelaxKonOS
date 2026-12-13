@@ -88,6 +88,9 @@ public sealed partial class ServerMonitorViewModel : ObservableObject
     [ObservableProperty] private string _memoryPercentText = "—";
     [ObservableProperty] private string _networkRateText = "—";
     [ObservableProperty] private string _uptimeText = "—";
+    [ObservableProperty] private string? _deviceQuery;
+    [ObservableProperty] private string _diskHint = string.Empty;
+    [ObservableProperty] private string _networkHint = string.Empty;
     [ObservableProperty] private string _gpuHint = string.Empty;
     [ObservableProperty] private RefreshOption? _selectedRefreshOption;
     [ObservableProperty] private HistoryOption? _selectedHistoryOption;
@@ -325,7 +328,8 @@ public sealed partial class ServerMonitorViewModel : ObservableObject
     {
         _lastSample = null;
         CpuPercentText = MemoryPercentText = NetworkRateText = UptimeText = "—";
-        LastUpdatedText = GpuHint = string.Empty;
+        if (_expired || NeedsPermission) DeviceQuery = null;
+        LastUpdatedText = DiskHint = NetworkHint = GpuHint = string.Empty;
         CpuCores.Clear();
         Disks.Clear();
         Networks.Clear();
@@ -361,7 +365,7 @@ public sealed partial class ServerMonitorViewModel : ObservableObject
         UpdateRows(Gpus, snapshot.Gpus.Select(gpu => (gpu.Name,
             $"{(ValidPercent(gpu.UsagePercent) is { } usage ? $"{usage:0}%" : "—")}" +
             (gpu.TemperatureCelsius is { } temperature && double.IsFinite(temperature) ? $" · {temperature:0}°C" : string.Empty))));
-        GpuHint = Gpus.Count == 0 ? Labels.NoGpu : string.Empty;
+        FilterDevices();
         LastUpdatedText = string.Format(Labels.Updated, snapshot.Timestamp.LocalDateTime);
     }
 
@@ -373,6 +377,27 @@ public sealed partial class ServerMonitorViewModel : ObservableObject
 
     [RelayCommand]
     private void PersistSettings() => SettingsUnsaved = !_settingsStore.TrySave(_settings);
+
+    partial void OnDeviceQueryChanged(string? value) => FilterDevices();
+
+    private void FilterDevices()
+    {
+        var query = DeviceQuery?.Trim() ?? string.Empty;
+        string Apply(ObservableCollection<MetricRow> rows, string empty)
+        {
+            if (rows.Count == 0) return _lastSample is null ? string.Empty : empty;
+            var found = false;
+            foreach (var row in rows)
+            {
+                row.Matches = row.Name.Contains(query, StringComparison.OrdinalIgnoreCase);
+                found |= row.Matches;
+            }
+            return found ? string.Empty : Labels.NoMatch;
+        }
+        DiskHint = Apply(Disks, Labels.NoDisks);
+        NetworkHint = Apply(Networks, Labels.NoNetworks);
+        GpuHint = Apply(Gpus, Labels.NoGpu);
+    }
 
     private void AppendHistory(ObservableCollection<double?> history, double? value)
     {
@@ -436,6 +461,8 @@ public sealed partial class HistoryOption(int samples) : ObservableObject
 public sealed class MetricRow(string name, string value) : ObservableObject
 {
     public string Name { get; } = name;
+    private bool _matches = true;
+    public bool Matches { get => _matches; internal set => SetProperty(ref _matches, value); }
     private string _value = value;
     public string Value { get => _value; internal set => SetProperty(ref _value, value); }
 }

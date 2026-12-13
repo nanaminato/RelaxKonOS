@@ -5,7 +5,7 @@
              Background="{DynamicResource SurfaceBrush}" Foreground="{DynamicResource TextPrimaryBrush}">
   <UserControl.Resources>
     <DataTemplate x:Key="MetricTemplate">
-      <charts:MetricRowPanel Margin="0,4">
+      <charts:MetricRowPanel IsVisible="{Binding Matches}" Margin="0,4">
         <SelectableTextBlock Text="{Binding Name}" TextWrapping="Wrap" ToolTip.Tip="{Binding Name}"
                              AutomationProperties.Name="{Binding Name}" AutomationProperties.HelpText="{Binding Value}" />
         <TextBlock Text="{Binding Value}" Classes="muted" />
@@ -75,10 +75,17 @@
               <Border Grid.Row="1" Grid.Column="1" Classes="card"><StackPanel Spacing="8"><TextBlock Text="{Binding Labels.Cores}" FontWeight="SemiBold" /><ItemsControl ItemsSource="{Binding CpuCores}"><ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel><ItemsControl.ItemTemplate><DataTemplate><Border Background="{DynamicResource SurfaceBrush}" CornerRadius="4" Padding="8,5" Margin="0,0,6,6"><StackPanel><TextBlock Text="{Binding Name}" Classes="muted" FontSize="11" /><TextBlock Text="{Binding Value}" /></StackPanel></Border></DataTemplate></ItemsControl.ItemTemplate></ItemsControl></StackPanel></Border>
             </Grid>
 
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+              <TextBox x:Name="DeviceFilter" Text="{Binding DeviceQuery, Mode=TwoWay}" MinWidth="0"
+                       PlaceholderText="{Binding Labels.FilterDevices}" AutomationProperties.Name="{Binding Labels.FilterDevices}" />
+              <Button Grid.Column="1" x:Name="ClearDeviceFilter" Content="×" Width="32" Padding="0"
+                      AutomationProperties.Name="{Binding Labels.ClearFilter}" ToolTip.Tip="{Binding Labels.ClearFilter}"
+                      IsVisible="{Binding DeviceQuery, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+            </Grid>
             <Grid x:Name="ResourcesGrid" ColumnDefinitions="*,*" ColumnSpacing="12" RowSpacing="12">
-              <Border Classes="card"><StackPanel Spacing="8"><TextBlock Text="{Binding Labels.Disks}" FontWeight="SemiBold" /><ItemsControl ItemsSource="{Binding Disks}" ItemTemplate="{StaticResource MetricTemplate}" /></StackPanel></Border>
+              <Border Classes="card"><StackPanel Spacing="8"><TextBlock Text="{Binding Labels.Disks}" FontWeight="SemiBold" /><ItemsControl ItemsSource="{Binding Disks}" ItemTemplate="{StaticResource MetricTemplate}" /><TextBlock Text="{Binding DiskHint}" IsVisible="{Binding DiskHint, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" Classes="muted" /></StackPanel></Border>
               <StackPanel Grid.Column="1" Spacing="12">
-                <Border Classes="card"><StackPanel Spacing="8"><TextBlock Text="{Binding Labels.Adapters}" FontWeight="SemiBold" /><ItemsControl ItemsSource="{Binding Networks}" ItemTemplate="{StaticResource MetricTemplate}" /></StackPanel></Border>
+                <Border Classes="card"><StackPanel Spacing="8"><TextBlock Text="{Binding Labels.Adapters}" FontWeight="SemiBold" /><ItemsControl ItemsSource="{Binding Networks}" ItemTemplate="{StaticResource MetricTemplate}" /><TextBlock Text="{Binding NetworkHint}" IsVisible="{Binding NetworkHint, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" Classes="muted" /></StackPanel></Border>
                 <Border Classes="card"><StackPanel Spacing="8"><TextBlock Text="GPU" FontWeight="SemiBold" /><ItemsControl ItemsSource="{Binding Gpus}" ItemTemplate="{StaticResource MetricTemplate}" /><TextBlock x:Name="GpuEmpty" Text="{Binding GpuHint}" IsVisible="{Binding GpuHint, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" Classes="muted" /></StackPanel></Border>
               </StackPanel>
             </Grid>

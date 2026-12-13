@@ -36,6 +36,11 @@ public sealed class MonitorText(string language)
     public string Denied => Pick("需要读取性能指标的权限。", "Metrics read permission required.", "性能指標の読み取り権限が必要です。");
     public string PermissionPath => Pick("请在“设置 → 应用程序 → 服务器监控”中允许读取性能指标。", "Allow access to metrics in Settings → Apps → Server Monitor.", "設定 → アプリ → サーバー モニターでメトリックの読み取りを許可してください。");
     public string Unavailable => Pick("暂时无法获取性能指标。", "Metrics are unavailable.", "メトリックを取得できません。");
+    public string FilterDevices => Pick("筛选设备名或路径", "Filter device names or paths", "デバイス名またはパスで絞り込み");
+    public string ClearFilter => Pick("清除筛选", "Clear filter", "絞り込みを解除");
+    public string NoMatch => Pick("没有匹配项", "No matches", "一致する項目なし");
+    public string NoDisks => Pick("没有磁盘数据", "No disk data", "ディスクデータなし");
+    public string NoNetworks => Pick("没有网卡数据", "No adapter data", "アダプターのデータなし");
     public string NoGpu => Pick("没有 GPU 数据", "No GPU data", "GPU データなし");
     public string OlderSample => Pick("收到较早的样本，仍显示上次读数。", "Older sample received. Showing the last reading.", "古いサンプルを受信したため、前回の値を表示しています。");
     public string Updated => Pick("更新于 {0:HH:mm:ss}", "Updated {0:HH:mm:ss}", "{0:HH:mm:ss} 更新");

@@ -12,6 +12,26 @@ public partial class ServerMonitorMainView : UserControl
     public ServerMonitorMainView()
     {
         InitializeComponent();
+        ClearDeviceFilter.Click += (_, _) =>
+        {
+            DeviceFilter.Text = string.Empty;
+            DeviceFilter.Focus();
+        };
+        AddHandler(KeyDownEvent, (_, e) =>
+        {
+            if (MonitorTabs.SelectedIndex != 0) return;
+            if (e.Key == Key.F && e.KeyModifiers is KeyModifiers.Control or KeyModifiers.Meta)
+            {
+                DeviceFilter.Focus(NavigationMethod.Directional);
+                DeviceFilter.SelectAll();
+                DeviceFilter.BringIntoView();
+            }
+            else if (e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None &&
+                     DeviceFilter.IsFocused && !string.IsNullOrEmpty(DeviceFilter.Text))
+                DeviceFilter.Text = string.Empty;
+            else return;
+            e.Handled = true;
+        }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
         ChartsGrid.LostFocus += (_, _) =>
         {
             // Let the next chart take focus before deciding whether inspection ended.
