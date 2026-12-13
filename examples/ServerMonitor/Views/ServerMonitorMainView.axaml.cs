@@ -1,3 +1,4 @@
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Threading;
@@ -15,6 +16,19 @@ public partial class ServerMonitorMainView : UserControl
         CpuReading.Click += (_, _) => CpuChart.TogglePeak();
         MemoryReading.Click += (_, _) => MemoryChart.TogglePeak();
         NetworkReading.Click += (_, _) => NetworkChart.TogglePeak();
+        void ArrangeDevices(double width) =>
+            ArrangeCards(ResourcesGrid, width < 680 || !string.IsNullOrWhiteSpace(DeviceFilter.Text) ? 1 : 2);
+        void RevealDevices()
+        {
+            OverviewScroll.UpdateLayout();
+            if (OverviewScroll.Content is Control content && DeviceFilter.TranslatePoint(default, content) is { } point)
+                OverviewScroll.Offset = new Vector(0, Math.Max(0, point.Y - 4));
+        }
+        DeviceFilter.TextChanged += (_, _) =>
+        {
+            ArrangeDevices(Bounds.Width);
+            if (DeviceFilter.IsFocused) RevealDevices();
+        };
         ClearDeviceFilter.Click += (_, _) =>
         {
             DeviceFilter.Text = string.Empty;
@@ -27,7 +41,7 @@ public partial class ServerMonitorMainView : UserControl
             {
                 DeviceFilter.Focus(NavigationMethod.Directional);
                 DeviceFilter.SelectAll();
-                DeviceFilter.BringIntoView();
+                RevealDevices();
             }
             else if (e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None &&
                      DeviceFilter.IsFocused && !string.IsNullOrEmpty(DeviceFilter.Text))
@@ -63,7 +77,7 @@ public partial class ServerMonitorMainView : UserControl
             var narrow = change.NewSize.Width < 680;
             ArrangeCards(MetricsGrid, narrow ? 1 : 3);
             ArrangeCards(ChartsGrid, narrow ? 1 : 2);
-            ArrangeCards(ResourcesGrid, narrow ? 1 : 2);
+            ArrangeDevices(change.NewSize.Width);
             ArrangeSetting(RefreshSetting, narrow);
             ArrangeSetting(HistorySetting, narrow);
         };

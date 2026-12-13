@@ -89,6 +89,10 @@ public sealed partial class ServerMonitorViewModel : ObservableObject
     [ObservableProperty] private string _networkRateText = "—";
     [ObservableProperty] private string _uptimeText = "—";
     [ObservableProperty] private string? _deviceQuery;
+    [ObservableProperty] private bool _showDisks = true;
+    [ObservableProperty] private bool _showNetworks = true;
+    [ObservableProperty] private bool _showGpus = true;
+    [ObservableProperty] private bool _noDeviceMatch;
     [ObservableProperty] private string _diskHint = string.Empty;
     [ObservableProperty] private string _networkHint = string.Empty;
     [ObservableProperty] private string _gpuHint = string.Empty;
@@ -343,6 +347,7 @@ public sealed partial class ServerMonitorViewModel : ObservableObject
         Disks.Clear();
         Networks.Clear();
         Gpus.Clear();
+        FilterDevices();
         if (HasHistory())
         {
             _sampleTimes.Add(null);
@@ -406,6 +411,10 @@ public sealed partial class ServerMonitorViewModel : ObservableObject
         DiskHint = Apply(Disks, Labels.NoDisks);
         NetworkHint = Apply(Networks, Labels.NoNetworks);
         GpuHint = Apply(Gpus, Labels.NoGpu);
+        ShowDisks = query.Length == 0 || Disks.Any(row => row.Matches);
+        ShowNetworks = query.Length == 0 || Networks.Any(row => row.Matches);
+        ShowGpus = query.Length == 0 || Gpus.Any(row => row.Matches);
+        NoDeviceMatch = _lastSample != null && !ShowDisks && !ShowNetworks && !ShowGpus;
     }
 
     private void AppendHistory(ObservableCollection<double?> history, double? value)

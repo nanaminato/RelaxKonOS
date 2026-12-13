@@ -382,6 +382,8 @@ internal static class ServerMonitorCapabilityChecks
                 [new("GPU 0", 75, null, null, 68)], 42);
             Read(new(AppCapabilityResult.Succeeded, devices));
             Check(!gpuHint.IsVisible && model.Gpus.Count == 1, "GPU readings replace the empty state.");
+            window.Height = 340;
+            Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
             var filter = view.FindControl<TextBox>("DeviceFilter")!;
             historyCharts[0].Focus();
             Inspect(Key.F, PhysicalKey.F, RawInputModifiers.Control);
@@ -395,6 +397,18 @@ internal static class ServerMonitorCapabilityChecks
                 model.DiskHint == model.Labels.NoMatch && model.GpuHint == model.Labels.NoMatch &&
                 view.GetVisualDescendants().OfType<MetricRowPanel>().Count(row => row.IsEffectivelyVisible) == 1,
                 "Filtering ignores case and whitespace without discarding device readings.");
+            var result = view.GetVisualDescendants().OfType<MetricRowPanel>().Single(row => row.IsEffectivelyVisible);
+            Check(!model.ShowDisks && !model.ShowGpus && model.ShowNetworks &&
+                result.TranslatePoint(default, window) is { } rowPoint && rowPoint.Y >= 0 &&
+                rowPoint.Y + result.Bounds.Height <= window.ClientSize.Height,
+                "The matching adapter is visible below the filter without empty device groups.");
+            filter.Text = "missing-device";
+            Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+            Check(view.FindControl<TextBlock>("DeviceEmpty")!.IsEffectivelyVisible &&
+                view.GetVisualDescendants().OfType<TextBlock>().Count(text => text.IsEffectivelyVisible && text.Text == model.Labels.NoMatch) == 1,
+                "An unmatched filter shows one empty state.");
+            filter.Text = "workspace";
+            Dispatcher.UIThread.RunJobs();
             model.SelectLanguage("ja-JP");
             Check(model.GpuHint == model.Labels.NoMatch && !model.Gpus.Single().Matches, "Language changes preserve device filters.");
             model.SelectLanguage("en-US");
@@ -404,6 +418,9 @@ internal static class ServerMonitorCapabilityChecks
             Inspect(Key.Escape, PhysicalKey.Escape);
             Check(filter.IsFocused && model.Networks.All(row => row.Matches) && model.GpuHint.Length == 0,
                 "Escape restores all rows and retains filter focus.");
+            Check(model.ShowDisks && model.ShowNetworks && model.ShowGpus && !model.NoDeviceMatch,
+                "Clearing the filter restores all device groups.");
+            window.Height = 600;
             var charts = view.FindControl<Grid>("ChartsGrid")!;
             foreach (var width in new[] { 960, 340, 420, 680, 960 })
             {
@@ -469,7 +486,7 @@ internal static class ServerMonitorCapabilityChecks
             filter.Text = "eth0";
             Dispatcher.UIThread.RunJobs();
             Read(new(AppCapabilityResult.Unavailable, null));
-            Check(model.DeviceQuery == "eth0" && model.Networks.Count == 0, "A temporary interruption preserves the query alone.");
+            Check(model.DeviceQuery == "eth0" && model.Networks.Count == 0 && !model.NoDeviceMatch, "A temporary interruption preserves the query alone.");
             Read(new(AppCapabilityResult.Succeeded, next with { Timestamp = next.Timestamp.AddSeconds(1) }));
             Check(model.Networks.Count(row => row.Matches) == 2 && model.GpuHint == model.Labels.NoGpu,
                 "Refresh filters both matching adapters and distinguishes missing GPU data.");

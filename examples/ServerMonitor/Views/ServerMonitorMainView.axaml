@@ -48,7 +48,7 @@
 
     <TabControl x:Name="MonitorTabs" Margin="20,0,20,20">
       <TabItem Header="{Binding Labels.Performance}">
-        <ScrollViewer Padding="0,10,0,0" HorizontalScrollBarVisibility="Disabled">
+        <ScrollViewer x:Name="OverviewScroll" Padding="0,10,0,0" HorizontalScrollBarVisibility="Disabled">
           <StackPanel Spacing="14">
             <Grid x:Name="MetricsGrid" ColumnDefinitions="*,*,*" ColumnSpacing="12" RowSpacing="12">
               <Border Classes="card">
@@ -100,11 +100,12 @@
                       AutomationProperties.Name="{Binding Labels.ClearFilter}" ToolTip.Tip="{Binding Labels.ClearFilter}"
                       IsVisible="{Binding DeviceQuery, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
             </Grid>
+            <TextBlock x:Name="DeviceEmpty" Classes="muted" Text="{Binding Labels.NoMatch}" IsVisible="{Binding NoDeviceMatch}" />
             <Grid x:Name="ResourcesGrid" ColumnDefinitions="*,*" ColumnSpacing="12" RowSpacing="12">
-              <Border Classes="card"><StackPanel Spacing="8"><TextBlock Text="{Binding Labels.Disks}" FontWeight="SemiBold" /><ItemsControl ItemsSource="{Binding Disks}" ItemTemplate="{StaticResource MetricTemplate}" /><TextBlock Text="{Binding DiskHint}" IsVisible="{Binding DiskHint, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" Classes="muted" /></StackPanel></Border>
+              <Border Classes="card" IsVisible="{Binding ShowDisks}"><StackPanel Spacing="8"><TextBlock Text="{Binding Labels.Disks}" FontWeight="SemiBold" /><ItemsControl ItemsSource="{Binding Disks}" ItemTemplate="{StaticResource MetricTemplate}" /><TextBlock Text="{Binding DiskHint}" IsVisible="{Binding DiskHint, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" Classes="muted" /></StackPanel></Border>
               <StackPanel Grid.Column="1" Spacing="12">
-                <Border Classes="card"><StackPanel Spacing="8"><TextBlock Text="{Binding Labels.Adapters}" FontWeight="SemiBold" /><ItemsControl ItemsSource="{Binding Networks}" ItemTemplate="{StaticResource MetricTemplate}" /><TextBlock Text="{Binding NetworkHint}" IsVisible="{Binding NetworkHint, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" Classes="muted" /></StackPanel></Border>
-                <Border Classes="card"><StackPanel Spacing="8"><TextBlock Text="GPU" FontWeight="SemiBold" /><ItemsControl ItemsSource="{Binding Gpus}" ItemTemplate="{StaticResource MetricTemplate}" /><TextBlock x:Name="GpuEmpty" Text="{Binding GpuHint}" IsVisible="{Binding GpuHint, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" Classes="muted" /></StackPanel></Border>
+                <Border Classes="card" IsVisible="{Binding ShowNetworks}"><StackPanel Spacing="8"><TextBlock Text="{Binding Labels.Adapters}" FontWeight="SemiBold" /><ItemsControl ItemsSource="{Binding Networks}" ItemTemplate="{StaticResource MetricTemplate}" /><TextBlock Text="{Binding NetworkHint}" IsVisible="{Binding NetworkHint, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" Classes="muted" /></StackPanel></Border>
+                <Border Classes="card" IsVisible="{Binding ShowGpus}"><StackPanel Spacing="8"><TextBlock Text="GPU" FontWeight="SemiBold" /><ItemsControl ItemsSource="{Binding Gpus}" ItemTemplate="{StaticResource MetricTemplate}" /><TextBlock x:Name="GpuEmpty" Text="{Binding GpuHint}" IsVisible="{Binding GpuHint, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" Classes="muted" /></StackPanel></Border>
               </StackPanel>
             </Grid>
           </StackPanel>
