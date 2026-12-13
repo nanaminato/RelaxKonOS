@@ -337,10 +337,12 @@ try
             Press(Key.MediaStop);
             Expect("Stopped", "Play");
             if (slider.IsEnabled || slider.Value != 0) throw new Exception("Stopped timeline still active");
-            model.TogglePlayPauseCommand.Execute(null);
+            var replay = view.FindControl<Button>("PlayPause")!;
+            if (!replay.IsFocused) throw new Exception("Stopping from the timeline lost keyboard focus");
+            Press(Key.P, RawInputModifiers.Control);
             Expect("Playing", "Pause");
             if (!AtVolume(0)) throw new Exception("Restart lost mute");
-            if (!mute.Focus()) throw new Exception("Mute button unavailable on restart");
+            if (!replay.IsFocused) throw new Exception("Restart lost keyboard focus");
             Press(Key.M, RawInputModifiers.Control);
             if (!AtVolume(40)) throw new Exception($"Restart lost previous volume {model.Volume}/{player.Volume}");
             Console.WriteLine("PASS muted resume and restart");
@@ -375,8 +377,16 @@ try
             Press(Key.Enter);
             if (model.Position < 10) throw new Exception($"Skip buttons failed to advance playback: {model.Position}");
             Expect("Stopped", "Play");
-            model.TogglePlayPauseCommand.Execute(null);
+            if (!replay.IsFocused) throw new Exception("End of playback lost skip button focus");
+            Press(Key.Enter);
             Expect("Playing", "Pause");
+            if (!volume.Focus()) throw new Exception("Volume unavailable after replay");
+            Press(Key.MediaStop);
+            Expect("Stopped", "Play");
+            if (!volume.IsFocused) throw new Exception("Stop stole volume focus");
+            Press(Key.P, RawInputModifiers.Control);
+            Expect("Playing", "Pause");
+            Console.WriteLine("PASS replay focus and volume focus retention");
 
             Task.Run(connection.Expire).GetAwaiter().GetResult();
             Dispatcher.UIThread.RunJobs();

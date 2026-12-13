@@ -220,6 +220,8 @@ public sealed partial class VideoPlayerViewModel : ObservableObject, IDisposable
     [RelayCommand(CanExecute = nameof(CanStop))]
     private void Stop() => _playback.Stop();
 
+    public event Action? PlaybackStopped;
+
     private void OnPlaybackChanged(VLCState state)
     {
         if (_playbackStatus == PlaybackStatus.Failed) return;
@@ -228,7 +230,10 @@ public sealed partial class VideoPlayerViewModel : ObservableObject, IDisposable
             case VLCState.Playing: SetStatus(PlaybackStatus.Playing); break;
             case VLCState.Paused: SetStatus(PlaybackStatus.Paused); break;
             case VLCState.Stopped:
-            case VLCState.Ended: SetStatus(PlaybackStatus.Stopped); break;
+            case VLCState.Ended:
+                SetStatus(PlaybackStatus.Stopped);
+                PlaybackStopped?.Invoke();
+                break;
             case VLCState.Error: SetStatus(PlaybackStatus.Failed); break;
         }
         if (_playbackStatus == PlaybackStatus.Playing) _clock.Start();
