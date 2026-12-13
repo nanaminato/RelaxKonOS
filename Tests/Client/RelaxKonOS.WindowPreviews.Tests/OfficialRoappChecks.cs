@@ -1533,7 +1533,7 @@ internal static class OfficialRoappChecks
                 null!, null!, apps, memory, encoding!, alertEndpoint is null ? null! : new RemoteEventAlertClient(http, auth), null!, null!,
                 registry: registryEndpoint is null ? null : new RelaxKonOS.Client.Apps.Registry.RegistryClient(http, auth, null!, new PresentationSettingsChanges()),
                 browserData: isBrowser ? browserData : null, certificates: certificates, webServers: webServers, git: git,
-                fileServices: fileServices, firewall: firewall, guardian: guardian, portForwarding: forwarding, applicationDeployments: deployments, tunnels: tunnels, createSquidClient: squid is null ? null : () => squid,
+                fileServices: fileServices, firewall: firewall, guardian: guardian, portForwarding: forwarding is null ? null : () => forwarding, applicationDeployments: deployments, tunnels: tunnels, createSquidClient: squid is null ? null : () => squid,
                 createProxyServerClient: proxyServer is null ? null : () => proxyServer,
                 createProxyClient: proxyManager is null ? null : () => proxyManager, tailscale: tailscale,
                 createPostgreSqlClient: postgres is null ? null : () => postgres);

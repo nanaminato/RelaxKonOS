@@ -80,7 +80,7 @@ public sealed class ExternalAppContextFactory
     private readonly ITailscaleOperationReferences? _tailscaleReferences;
     private readonly ITailscaleOperationReferences? _tailscaleLoginReferences;
     private readonly IServerApplicationDeployments? _applicationDeployments;
-    private readonly IPortForwardingService? _portForwarding;
+    private readonly Func<IPortForwardingService>? _portForwarding;
     private readonly ClientPresentationPreferences? _presentationPreferences;
     private readonly IBrowserData? _browserData;
     private readonly ISettingsWindow? _settingsWindow;
@@ -127,7 +127,7 @@ public sealed class ExternalAppContextFactory
         IServerFileServices? fileServices = null,
         IServerFirewall? firewall = null,
         IServerGuardian? guardian = null,
-        IPortForwardingService? portForwarding = null,
+        Func<IPortForwardingService>? portForwarding = null,
         IServerApplicationDeployments? applicationDeployments = null,
         IServerTunnels? tunnels = null,
         Func<IServerSquid>? createSquidClient = null,
@@ -256,7 +256,7 @@ public sealed class ExternalAppContextFactory
         appId.Value == "relaxkonos.processguardian" ? new GuardianHostInteraction(appId, _permissions, connection, fileSession, _windowManager, lifetime, _guardian as ProcessGuardianClient) : null,
         appId.Value == "relaxkonos.port-forwarding" && _portForwarding is { } forwarding
             && manifest.Permissions.Contains(CoreAppPermissions.DesktopPortForwardingManage)
-            ? new PortForwardingCapability(appId, _permissions, forwarding, lifetime) : null,
+            ? new PortForwardingCapability(appId, _permissions, forwarding(), lifetime) : null,
         appId.Value == "relaxkonos.file-services" ? new FileServicesAdministratorPrompt(appId, _permissions, connection, fileSession, _windowManager) : null,
         appId.Value == "relaxkonos.registry" && _presentationPreferences is not null
             ? new ExternalRegistryAppearance(_presentationPreferences, connection) : null,

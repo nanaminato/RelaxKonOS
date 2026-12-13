@@ -9,8 +9,15 @@ using RelaxKonOS.Client.Services.Auth;
 namespace RelaxKonOS.Client.Apps.PortForwarding;
 
 /// <summary>Starts and supervises loopback-only <c>ssh -L</c> processes on the Client host.</summary>
-public sealed class PortForwardingService : IPortForwardingService
+public sealed class PortForwardingService : IPortForwardingService, IDisposable
 {
+    private readonly CancellationTokenSource _owner = new();
+    private readonly object _processGate = new();
+    private int _starting;
+    internal bool HasActivity => Volatile.Read(ref _starting) > 0 || !_forwards.IsEmpty;
+    internal CancellationToken OwnerLifetime => _owner.Token;
+    internal Func<ProcessStartInfo, Process> CreateProcess { private get; set; } = start => new Process { StartInfo = start };
+
     private const int StartupWaitMilliseconds = 650;
     private readonly IAuthSession _session;
     private readonly PortForwardingSettingsStore _settingsStore;
@@ -52,6 +59,14 @@ public sealed class PortForwardingService : IPortForwardingService
 
     private async Task<PortForwardInfo> StartCoreAsync(PortForwardRequest request, string? password, CancellationToken cancellationToken, bool reuseExisting)
     {
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(_owner.Token, cancellationToken);
+        Interlocked.Increment(ref _starting);
+        try { return await LaunchAsync(request, password, linked.Token, reuseExisting); }
+        finally { Interlocked.Decrement(ref _starting); }
+    }
+
+    private async Task<PortForwardInfo> LaunchAsync(PortForwardRequest request, string? password, CancellationToken cancellationToken, bool reuseExisting)
+    {
         cancellationToken.ThrowIfCancellationRequested();
         PortForwardRequest.Validate(request, LocalizedText.Get);
         var server = ResolveSshServer();
@@ -66,9 +81,11 @@ public sealed class PortForwardingService : IPortForwardingService
             var updatedInfo = existing.Info with { PathAndQuery = request.PathAndQuery };
             if (!StringComparer.Ordinal.Equals(existing.Info.PathAndQuery, updatedInfo.PathAndQuery))
             {
-                _forwards.TryUpdate(updatedInfo.Id, existing with { Info = updatedInfo }, existing);
+                if (!_forwards.TryUpdate(updatedInfo.Id, existing with { Info = updatedInfo }, existing))
+                    throw new InvalidOperationException(LocalizedText.Get("port_forwarding.error.target_changed"));
                 RaiseChanged();
             }
+            cancellationToken.ThrowIfCancellationRequested();
             return updatedInfo;
         }
 
@@ -78,6 +95,7 @@ public sealed class PortForwardingService : IPortForwardingService
         Task<string>? standardErrorRead = null;
         try
         {
+            cancellationToken.ThrowIfCancellationRequested();
             if (!process.Start())
                 throw new InvalidOperationException(LocalizedText.Get("port_forwarding.error.ssh_start_failed"));
             process.StartInfo.Environment.Remove("RELAXKONOS_SSH_ASKPASS_PASSWORD");
@@ -92,11 +110,25 @@ public sealed class PortForwardingService : IPortForwardingService
             DeleteAskPassHelper(launch.AskPassHelperPath);
             throw;
         }
-        try { await Task.Delay(StartupWaitMilliseconds, cancellationToken); }
+        // The desktop can exit before a UI continuation runs. Retire the child even
+        // while it is still waiting for the SSH startup verdict.
+        using var pending = _owner.Token.Register(() =>
+        {
+            try { Stop(process); }
+            finally { DeleteAskPassHelper(launch.AskPassHelperPath); }
+        });
+        try
+        {
+            await Task.Delay(StartupWaitMilliseconds, cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
+        }
         catch (OperationCanceledException)
         {
-            Stop(process);
-            DeleteAskPassHelper(launch.AskPassHelperPath);
+            if (!_owner.IsCancellationRequested)
+            {
+                Stop(process);
+                DeleteAskPassHelper(launch.AskPassHelperPath);
+            }
             throw;
         }
         if (process.HasExited)
@@ -111,14 +143,26 @@ public sealed class PortForwardingService : IPortForwardingService
         var info = new PortForwardInfo(id, request.RemoteHost, request.RemotePort, localPort,
             request.Scheme, request.PathAndQuery, DateTimeOffset.UtcNow, LocalizedText.Get("port_forwarding.status.running"));
         var running = new RunningForward(info, process, launch.AskPassHelperPath, server);
-        if (!_forwards.TryAdd(id, running))
+        lock (_processGate)
         {
-            Stop(process);
-            DeleteAskPassHelper(launch.AskPassHelperPath);
-            throw new InvalidOperationException(LocalizedText.Get("port_forwarding.error.forward_register_failed"));
+            try
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (!_forwards.TryAdd(id, running))
+                    throw new InvalidOperationException(LocalizedText.Get("port_forwarding.error.forward_register_failed"));
+                process.Exited += (_, _) => OnProcessExited(id, process);
+                process.EnableRaisingEvents = true;
+                if (!_forwards.ContainsKey(id) || process.HasExited)
+                    throw new InvalidOperationException(LocalizedText.Get("port_forwarding.error.ssh_start_failed"));
+            }
+            catch
+            {
+                _forwards.TryRemove(id, out _);
+                Stop(process);
+                DeleteAskPassHelper(launch.AskPassHelperPath);
+                throw;
+            }
         }
-        process.Exited += (_, _) => OnProcessExited(id, process);
-        process.EnableRaisingEvents = true;
         RaiseChanged();
         return info;
     }
@@ -185,7 +229,7 @@ public sealed class PortForwardingService : IPortForwardingService
                 throw new InvalidOperationException(LocalizedText.Get("port_forwarding.error.ssh_host_required"));
             host = serverUri.Host;
         }
-        user ??= _session.CurrentUser?.Username;
+        user ??= _session?.CurrentUser?.Username;
         if (host.StartsWith("-", StringComparison.Ordinal) || host.Any(char.IsWhiteSpace)
             || user?.StartsWith("-", StringComparison.Ordinal) == true
             || user?.Any(char.IsWhiteSpace) == true)
@@ -193,7 +237,7 @@ public sealed class PortForwardingService : IPortForwardingService
         return (host, user, settings.SshPort);
     }
 
-    private static SshLaunch CreateSshProcess((string Host, string? User, int Port) server, PortForwardRequest request, int localPort, string? password)
+    private SshLaunch CreateSshProcess((string Host, string? User, int Port) server, PortForwardRequest request, int localPort, string? password)
     {
         var start = new ProcessStartInfo("ssh")
         {
@@ -219,10 +263,10 @@ public sealed class PortForwardingService : IPortForwardingService
             start.Environment["RELAXKONOS_SSH_ASKPASS_PASSWORD"] = password;
             start.Environment["DISPLAY"] = "relaxkonos-askpass";
             AddForwardArguments(start, server, request, localPort);
-            return new SshLaunch(new Process { StartInfo = start }, askPassHelperPath);
+            return new SshLaunch(CreateProcess(start), askPassHelperPath);
         }
         AddForwardArguments(start, server, request, localPort);
-        return new SshLaunch(new Process { StartInfo = start }, null);
+        return new SshLaunch(CreateProcess(start), null);
     }
 
     private static void AddForwardArguments(ProcessStartInfo start, (string Host, string? User, int Port) server, PortForwardRequest request, int localPort)
@@ -328,7 +372,28 @@ public sealed class PortForwardingService : IPortForwardingService
         finally { process.Dispose(); }
     }
 
-    private void RaiseChanged() => ForwardsChanged?.Invoke(this, EventArgs.Empty);
+    private void RaiseChanged()
+    {
+        if (!_owner.IsCancellationRequested) ForwardsChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    public void Dispose()
+    {
+        lock (_processGate)
+        {
+            if (_owner.IsCancellationRequested) return;
+            _owner.Cancel();
+            var invalidated = ForwardsChanged;
+            ForwardsChanged = null;
+            foreach (var id in _forwards.Keys)
+            {
+                if (!_forwards.TryRemove(id, out var entry)) continue;
+                try { Stop(entry.Process); }
+                finally { DeleteAskPassHelper(entry.AskPassHelperPath); }
+            }
+            invalidated?.Invoke(this, EventArgs.Empty);
+        }
+    }
 
     private sealed record SshLaunch(Process Process, string? AskPassHelperPath);
     private sealed record RunningForward(PortForwardInfo Info, Process Process, string? AskPassHelperPath, (string Host, string? User, int Port) Server);

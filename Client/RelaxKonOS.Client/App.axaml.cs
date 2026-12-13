@@ -48,6 +48,11 @@ public partial class App : Application
         }
 
         Services = await Bootstrapper.BuildAsync(this);
+        if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime exitDesktop)
+        {
+            var forwards = Services.GetRequiredService<Apps.PortForwarding.PortForwardingHost>();
+            exitDesktop.Exit += (_, _) => forwards.Dispose();
+        }
         // Install the sole palette + system-style source before the first (login) window is created.
         _ = Services.GetRequiredService<RelaxKonOS.Client.Services.Theming.AppearanceService>();
 

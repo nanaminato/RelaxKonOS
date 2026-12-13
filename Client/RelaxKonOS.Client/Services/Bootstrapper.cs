@@ -346,7 +346,9 @@ public static class Bootstrapper
         // Port forwarding owns local ssh processes and a device-local, non-secret settings file.
         // It is intentionally not part of Workspace preference synchronization.
         services.AddSingleton(new RelaxKonOS.Client.Apps.PortForwarding.PortForwardingSettingsStore(Path.Combine(ClientDataPaths.Root, "port-forwarding.json")));
-        services.AddSingleton<RelaxKonOS.AppSDK.IPortForwardingService, RelaxKonOS.Client.Apps.PortForwarding.PortForwardingService>();
+        services.AddSingleton<RelaxKonOS.Client.Apps.PortForwarding.PortForwardingHost>();
+        services.AddSingleton<Func<RelaxKonOS.AppSDK.IPortForwardingService>>(sp =>
+            sp.GetRequiredService<RelaxKonOS.Client.Apps.PortForwarding.PortForwardingHost>().Bind);
         // PreferencesSync 监听登录态，登录后把服务端偏好应用到 ShellSettings + DefaultAppRegistry。
         services.AddSingleton<PreferencesSync>();
         services.AddSingleton<WorkspacePreferencesEditor>();

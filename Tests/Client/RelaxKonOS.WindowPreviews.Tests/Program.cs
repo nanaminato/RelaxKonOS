@@ -32,6 +32,12 @@ using WindowManagerService = RelaxKonOS.WindowManager.WindowManager;
 using WindowState = RelaxKonOS.Core.Windows.WindowState;
 using WindowRect = RelaxKonOS.Core.Primitives.Rect;
 
+if (args is ["--forward-test-child"])
+{
+    await Task.Delay(TimeSpan.FromSeconds(30));
+    return;
+}
+
 if (args is ["--direct-deploy-desktop"])
 {
     DirectDeployDesktopHost.Run(args);
@@ -687,7 +693,12 @@ if (args.Contains("--server-installation-dialogs-only"))
     LocalInstallationCloseChecks.Run();
     return;
 }
-if (args.Contains("--forward-submission-only")) { PortForwardSubmissionChecks.Run(settings, localization); return; }
+if (args.Contains("--forward-submission-only"))
+{
+    PortForwardSubmissionChecks.Run(settings, localization);
+    PortForwardOwnershipChecks.Run(settings);
+    return;
+}
 if (args.Contains("--forward-runtime-only"))
 {
     SynchronizationContext.SetSynchronizationContext(null);
