@@ -17,12 +17,20 @@
                 <Button Content="{loc:Loc certificates.self_signed.title}" Click="CreateSelfSignedCertificate_Click"
                         IsEnabled="{Binding CanCreateCertificate}" />
             </WrapPanel>
-            <Grid Grid.Row="2" RowDefinitions="Auto,*" RowSpacing="6">
-                <TextBlock Text="{Binding StatusText}" TextWrapping="Wrap" FontSize="12"
+            <Grid Grid.Row="2" RowDefinitions="Auto,Auto,*" RowSpacing="6">
+                <TextBlock Text="{Binding ListStatusText}" TextWrapping="Wrap" FontSize="12"
                            Foreground="{DynamicResource TextSecondaryBrush}" />
-                <DataGrid Grid.Row="1" x:Name="CertificatesGrid" Classes="resource-table"
+                <Grid Grid.Row="1" ColumnDefinitions="*,Auto" ColumnSpacing="6">
+                    <TextBox x:Name="CertificateSearch" Text="{Binding CertificateFilter, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                             PlaceholderText="{loc:Loc certificates.filter}" AutomationProperties.Name="{loc:Loc certificates.filter}" />
+                    <Button Grid.Column="1" x:Name="ClearCertificateSearch" Content="{loc:Loc certificates.clear_filter}"
+                            IsVisible="{Binding HasCertificateFilter}" Click="ClearSearch_Click" />
+                </Grid>
+                <TextBlock Grid.Row="2" Text="{loc:Loc certificates.no_matches}" IsVisible="{Binding NoCertificateMatches}"
+                           TextWrapping="Wrap" Margin="8" HorizontalAlignment="Center" />
+                <DataGrid Grid.Row="2" IsVisible="{Binding !NoCertificateMatches}" x:Name="CertificatesGrid" Classes="resource-table"
                           AutomationProperties.Name="{loc:Loc certificates.list}"
-                          ItemsSource="{Binding Certificates}"
+                          ItemsSource="{Binding VisibleCertificates}"
                           SelectedItem="{Binding SelectedCertificate, Mode=TwoWay}"
                           AutoGenerateColumns="False" IsReadOnly="True" CanUserResizeColumns="True"
                           CanUserReorderColumns="False" SelectionMode="Single"

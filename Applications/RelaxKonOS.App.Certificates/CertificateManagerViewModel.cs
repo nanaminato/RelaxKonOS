@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using System.Globalization;
+using Avalonia.Collections;
 using Avalonia.Utilities;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -37,6 +38,8 @@ public sealed partial class CertificateManagerViewModel : ObservableObject
 
     public CertificateManagerViewModel(IServerCertificates client, IAppPermissionScope permissions, ISystemLanguage language)
     {
+        VisibleCertificates = new DataGridCollectionView(Certificates);
+        Certificates.CollectionChanged += (_, _) => NotifyFilterResults();
         _client = client;
         _language = language;
         _statusText = Status("certificates.status.loading");
@@ -137,6 +140,46 @@ public sealed partial class CertificateManagerViewModel : ObservableObject
     public bool HasFingerprint => !string.IsNullOrWhiteSpace(SelectedCertificate?.FingerprintSha256);
     public bool HasSelectedCertificate => SelectedCertificate is not null;
     public ObservableCollection<CertificateDto> Certificates { get; } = [];
+    public DataGridCollectionView VisibleCertificates { get; }
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasCertificateFilter))]
+    private string _certificateFilter = string.Empty;
+    public bool HasCertificateFilter => !string.IsNullOrEmpty(CertificateFilter);
+    public bool NoCertificateMatches => Certificates.Count > 0 && VisibleCertificates.Count == 0;
+
+    partial void OnCertificateFilterChanged(string value)
+    {
+        var terms = value.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        var selection = SelectedCertificate;
+        VisibleCertificates.Filter = terms.Length == 0 ? null : item =>
+        {
+            var row = (CertificateDto)item;
+            return terms.All(term => row.PrimaryDomain.Contains(term, StringComparison.OrdinalIgnoreCase) ||
+                row.SubjectAlternativeNames.Any(name => name.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                row.Issuer?.Contains(term, StringComparison.OrdinalIgnoreCase) == true ||
+                row.SerialNumber?.Contains(term, StringComparison.OrdinalIgnoreCase) == true);
+        };
+        SelectedCertificate = selection != null && VisibleCertificates.Contains(selection) ? selection : null;
+        NotifyFilterResults();
+    }
+
+    private void NotifyFilterResults()
+    {
+        OnPropertyChanged(nameof(NoCertificateMatches));
+        OnPropertyChanged(nameof(ListStatusText));
+    }
+
+    public CertificateStatusText ListStatusText =>
+        StatusText.Key == "certificates.status.ready" && VisibleCertificates.Filter != null
+            ? Status("certificates.filter_count", VisibleCertificates.Count, Certificates.Count)
+            : StatusText;
+
+    internal void RevealCertificate(CertificateDto certificate)
+    {
+        if (!VisibleCertificates.Contains(certificate)) CertificateFilter = string.Empty;
+        SelectedCertificate = certificate;
+    }
+
     public IReadOnlyList<CertificateExpiryRow> ExpiryRows => Certificates
         .Where(c => c.NotAfter.HasValue && c.Status != CertificateStatus.Revoked)
         .OrderBy(c => c.NotAfter).ThenBy(c => c.PrimaryDomain, StringComparer.OrdinalIgnoreCase)
@@ -177,7 +220,9 @@ public sealed partial class CertificateManagerViewModel : ObservableObject
             return string.Join(Environment.NewLine, lines);
         }
     }
-    [ObservableProperty] private CertificateStatusText _statusText;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ListStatusText))]
+    private CertificateStatusText _statusText;
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(HasEditorStatus))]
     private CertificateStatusText _editorStatus;
     public bool HasEditorStatus => !string.IsNullOrWhiteSpace(EditorStatus.Resolve());
@@ -261,7 +306,7 @@ public sealed partial class CertificateManagerViewModel : ObservableObject
             var selectedId = SelectedCertificate?.Id;
             ClearList();
             foreach (var certificate in certificates) Certificates.Add(certificate);
-            SelectedCertificate = Certificates.FirstOrDefault(certificate => certificate.Id == selectedId);
+            SelectedCertificate = Certificates.FirstOrDefault(certificate => certificate.Id == selectedId && VisibleCertificates.Contains(certificate));
             StatusText = certificates.Count == 0
                 ? Status("certificates.status.empty")
                 : Status("certificates.status.ready", certificates.Count);
@@ -564,11 +609,11 @@ public sealed partial class CertificateManagerViewModel : ObservableObject
     private async Task SelectCertificateAsync(Guid id, CancellationToken ct)
     {
         var match = Certificates.FirstOrDefault(c => c.Id == id);
-        if (match is not null) { SelectedCertificate = match; return; }
+        if (match is not null) { RevealCertificate(match); return; }
         try
         {
             var fresh = await _client.GetAsync(id, ct);
-            if (fresh is not null) { Certificates.Add(fresh); SelectedCertificate = fresh; }
+            if (fresh is not null) { Certificates.Add(fresh); RevealCertificate(fresh); }
         }
         catch (Exception) { /* selection is best-effort; RefreshAsync already re-reads the list */ }
     }
@@ -666,7 +711,7 @@ public sealed partial class CertificateManagerViewModel : ObservableObject
         string.Format(CultureInfo.CurrentCulture, Text(key), arguments);
 
     private CertificateStatusText Status(string key, params object?[] arguments) =>
-        new(() => arguments.Length == 0 ? Text(key) : Format(key, arguments));
+        new(() => arguments.Length == 0 ? Text(key) : Format(key, arguments)) { Key = key };
 
     private void OnLanguageChanged(object? sender, SystemLanguageChangedEventArgs args) => OnPropertyChanged(string.Empty);
 

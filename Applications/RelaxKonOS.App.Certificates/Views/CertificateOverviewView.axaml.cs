@@ -25,7 +25,7 @@ public partial class CertificateOverviewView : UserControl
         if (sender is not Button { DataContext: CertificateExpiryRow row } ||
             DataContext is not CertificateManagerViewModel model ||
             !model.Certificates.Contains(row.Certificate)) return;
-        model.SelectedCertificate = row.Certificate;
+        model.RevealCertificate(row.Certificate);
         _showList();
     }
 

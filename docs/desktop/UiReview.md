@@ -963,6 +963,8 @@ Windows Release 无头测试覆盖标签双向循环、地址草稿隔离、关�
 
 ### Certificates
 
+2026-12-14 Windows Release 默认缩放，ApplicationLayout 与 WindowPreviews 分别运行 `--certificates-only`，覆盖中英日浅深色六组布局和 300、320、800、860 DIP 宽度下的列表操作。复核 300×560 无匹配截图。模拟证书验证多词筛选、Ctrl+F、↓、Esc、刷新后撤下失配目标和概览跳转。已校验 Certificates.roapp 的 Release 主程序集，未访问真实 CA。
+
 | 编号 / 界面 | 结构证据 | 分别审查的重点 | 状态 |
 |---|---|---|---|
 | UI-007 [CertificateListView](../../Applications/RelaxKonOS.App.Certificates/Views/CertificateListView.axaml) | DataGrid；ScrollViewer；TextBox；入口：RefreshCommand、RequestCertificate_Click、CreateSelfSignedCertificate_Click | 选择目标与刷新一致；空/失败/旧事实；危险确认；长列及键盘选择 | 已验证删除与吊销的目标确认、取消和选择变化时阻止提交。已验证中英日 300/860 DIP、长域名、键盘切换、刷新重排、断网保留与拒绝读取清空。真机操作待验收 |

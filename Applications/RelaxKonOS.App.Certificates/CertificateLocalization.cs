@@ -45,6 +45,7 @@ public readonly struct CertificateStatusText
 {
     private readonly Func<string>? _resolve;
 
+    internal string? Key { get; init; }
     internal CertificateStatusText(Func<string> resolve) => _resolve = resolve;
 
     public string Resolve() => _resolve?.Invoke() ?? string.Empty;

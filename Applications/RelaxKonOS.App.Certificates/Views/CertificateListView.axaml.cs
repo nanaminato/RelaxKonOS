@@ -20,7 +20,21 @@ public partial class CertificateListView : UserControl
         InitializeComponent();
         AddHandler(KeyDownEvent, (_, e) =>
         {
-            if (e.Key == Key.L && e.KeyModifiers is KeyModifiers.Control or KeyModifiers.Meta &&
+            if (e.Key == Key.F && e.KeyModifiers is KeyModifiers.Control or KeyModifiers.Meta)
+            {
+                CertificateSearch.Focus(NavigationMethod.Directional);
+                CertificateSearch.SelectAll();
+                CertificateSearch.BringIntoView();
+                e.Handled = true;
+            }
+            else if (e.Key == Key.Down && e.KeyModifiers == KeyModifiers.None && CertificateSearch.IsFocused &&
+                     DataContext is CertificateManagerViewModel { VisibleCertificates.Count: > 0 } model)
+            {
+                CertificatesGrid.SelectedItem = model.VisibleCertificates.GetItemAt(0);
+                FocusSelection();
+                e.Handled = true;
+            }
+            else if (e.Key == Key.L && e.KeyModifiers is KeyModifiers.Control or KeyModifiers.Meta &&
                 SelectedDomain.IsEffectivelyVisible && SelectedDomain.Focus(NavigationMethod.Directional))
             {
                 SelectedDomain.SelectAll();
@@ -29,6 +43,12 @@ public partial class CertificateListView : UserControl
             else if (e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None &&
                 (SelectedDomain.IsKeyboardFocusWithin || SelectedFingerprint.IsKeyboardFocusWithin))
                 e.Handled = CertificatesGrid.Focus(NavigationMethod.Directional);
+            else if (e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None &&
+                     DataContext is CertificateManagerViewModel { HasCertificateFilter: true })
+            {
+                ClearSearch();
+                e.Handled = true;
+            }
         }, RoutingStrategies.Tunnel);
         // Keep the grid virtualized and let short windows scroll to the selection actions.
         ListScroll.SizeChanged += (_, e) =>
@@ -51,8 +71,23 @@ public partial class CertificateListView : UserControl
         }
     }
 
+    private void ClearSearch_Click(object? sender, RoutedEventArgs e) => ClearSearch();
+
+    private void ClearSearch()
+    {
+        CertificateSearch.Focus(NavigationMethod.Directional);
+        if (DataContext is CertificateManagerViewModel model) model.CertificateFilter = string.Empty;
+        CertificateSearch.BringIntoView();
+    }
+
     internal void FocusSelection()
     {
+        if (!CertificatesGrid.IsVisible)
+        {
+            CertificateSearch.Focus(NavigationMethod.Directional);
+            CertificateSearch.SelectAll();
+            return;
+        }
         CertificatesGrid.Focus();
         if (CertificatesGrid.SelectedItem is { } row)
             CertificatesGrid.ScrollIntoView(row, CertificatesGrid.Columns[0]);

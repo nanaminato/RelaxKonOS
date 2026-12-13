@@ -365,10 +365,11 @@ internal static class CertificateEditorChecks
             using var bitmap = new RenderTargetBitmap(new PixelSize(320, 640));
             bitmap.Render(window);
             bitmap.Save(Path.Combine(output, $"overview-{language.CurrentLanguage}.png"), PngBitmapEncoderOptions.Default);
+            vm.CertificateFilter = "site-10";
             rows[0].RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
             Pump();
             var grid = view.GetVisualDescendants().OfType<DataGrid>().Single();
-            Check(grid.SelectedItem == first && grid.IsKeyboardFocusWithin,
+            Check(!vm.HasCertificateFilter && grid.SelectedItem == first && grid.IsKeyboardFocusWithin,
                 "Opening an expiry row selects its certificate and moves keyboard focus into the table.");
             window.Width = 1040;
             Pump();
@@ -410,6 +411,32 @@ internal static class CertificateEditorChecks
                 window.KeyRelease(key, modifiers, physical, null);
                 Dispatcher.UIThread.RunJobs();
             }
+            var search = view.FindControl<TextBox>("CertificateSearch")!;
+            grid.Focus();
+            Press(Key.F, PhysicalKey.F, RawInputModifiers.Control);
+            window.KeyTextInput("other.example");
+            Dispatcher.UIThread.RunJobs();
+            Check(search.IsFocused && !actions.IsVisible && vm.VisibleCertificates.Count == 1 &&
+                search.Bounds.Width > 120, "Ctrl+F filters the compact table without transferring actions.");
+            Press(Key.Down, PhysicalKey.ArrowDown);
+            Check(grid.IsKeyboardFocusWithin && vm.SelectedCertificate == other, "Down selects the first visible certificate.");
+            Press(Key.F, PhysicalKey.F, RawInputModifiers.Control);
+            Check(search.SelectedText == "other.example", "Find selects the existing certificate filter.");
+            window.KeyTextInput("not-present");
+            Dispatcher.UIThread.RunJobs();
+            Check(vm.NoCertificateMatches && !grid.IsVisible && !actions.IsVisible, "No match hides the table and actions.");
+            Check(vm.ListStatusText.Resolve().Contains("0") && vm.ListStatusText.Resolve().Contains("2") &&
+                !vm.StatusText.Resolve().Contains("0"), "Only the list reports the filtered count.");
+            using (var capture = new RenderTargetBitmap(new PixelSize(300, 560)))
+            {
+                capture.Render(window);
+                capture.Save(Path.Combine(System.AppContext.BaseDirectory, "preview-qa", "certificates",
+                    $"search-{language.CurrentLanguage}.png"), PngBitmapEncoderOptions.Default);
+            }
+            Press(Key.Escape, PhysicalKey.Escape);
+            Check(grid.IsVisible && search.IsFocused && !vm.HasSelectedCertificate, "Escape clears the query only.");
+            grid.SelectedItem = target;
+            Dispatcher.UIThread.RunJobs();
             foreach (var width in new[] { 300, 860 })
             {
                 window.Width = width;
@@ -456,12 +483,21 @@ internal static class CertificateEditorChecks
             Check(vm.IsListStale && vm.SelectedCertificate == target && !vm.DeleteCommand.CanExecute(null)
                 && !vm.RenewCommand.CanExecute(null), "Offline rows stay readable without allowing changes.");
             stub.ListFailure = null;
+            vm.CertificateFilter = "aaaaa";
             var updated = target with { FingerprintSha256 = "updated" };
             stub.Rows = [other, updated];
             Refresh();
             Dispatcher.UIThread.RunJobs();
             Check(!vm.IsListStale && ReferenceEquals(grid.SelectedItem, updated) && vm.DeleteCommand.CanExecute(null),
                 "Refresh restores selection by certificate ID after reordering.");
+            stub.Rows = [other, updated with { PrimaryDomain = "renamed.test" }];
+            Refresh();
+            Dispatcher.UIThread.RunJobs();
+            Check(vm.NoCertificateMatches && !vm.HasSelectedCertificate && !actions.IsVisible,
+                "A refreshed certificate outside the filter cannot remain an action target.");
+            vm.CertificateFilter = string.Empty;
+            grid.SelectedItem = other;
+            Dispatcher.UIThread.RunJobs();
             stub.ListFailure = new HttpRequestException("denied", null, System.Net.HttpStatusCode.Forbidden);
             Refresh();
             Dispatcher.UIThread.RunJobs();

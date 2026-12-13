@@ -426,6 +426,33 @@ foreach (var mode in new[] { ThemeKind.Light, ThemeKind.Dark })
     var historyButton = renewalView.GetVisualDescendants().OfType<Button>().Single(button => button.Content as string == LocalizedText.Get("certificates.renewal.title"));
     historyButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
     Check(historyRequested, "Renewal history action invokes the current navigation callback.");
+    var searchBox = renewalView.FindControl<TextBox>("CertificateSearch")!;
+    var other = renewed with { Id = Guid.NewGuid(), PrimaryDomain = "other.test",
+        SubjectAlternativeNames = ["mail.other.test"], Issuer = "Review CA", SerialNumber = "9090" };
+    certificateVm.Certificates.Add(other);
+    searchBox.Focus();
+    host.KeyTextInput("SERVER.example　123");
+    Dispatcher.UIThread.RunJobs();
+    Check(certificateVm.VisibleCertificates.Count == 1 && certificateVm.SelectedCertificate == renewed,
+        "Domain aliases and serial number retain the selected certificate.");
+    certificateVm.CertificateFilter = "mail review 9090";
+    Dispatcher.UIThread.RunJobs();
+    Check(certificateVm.VisibleCertificates.Count == 1 && certificateVm.VisibleCertificates.Contains(other) &&
+        certificateVm.SelectedCertificate == null && !certificateVm.DeleteCommand.CanExecute(null) &&
+        !renewalView.FindControl<StackPanel>("SelectionActions")!.IsVisible,
+        "A filtered-out selection cannot transfer its actions to another certificate.");
+    certificateVm.CertificateFilter = "mail 123";
+    Dispatcher.UIThread.RunJobs();
+    Check(certificateVm.NoCertificateMatches && certificateVm.Certificates.Count == 2,
+        "Terms must match the same certificate without changing the source list.");
+    host.KeyPress(Avalonia.Input.Key.Escape, Avalonia.Input.RawInputModifiers.None, Avalonia.Input.PhysicalKey.Escape, null);
+    host.KeyRelease(Avalonia.Input.Key.Escape, Avalonia.Input.RawInputModifiers.None, Avalonia.Input.PhysicalKey.Escape, null);
+    Dispatcher.UIThread.RunJobs();
+    Check(searchBox.IsFocused && !certificateVm.HasCertificateFilter && certificateVm.VisibleCertificates.Count == 2 &&
+        certificateVm.SelectedCertificate == null, "Escape restores the list without selecting a new target.");
+    certificateVm.Certificates.Remove(other);
+    certificateVm.SelectedCertificate = renewed;
+    Dispatcher.UIThread.RunJobs();
     Check(historyButton.TranslatePoint(default, renewalView) is { } renewalPoint && renewalPoint.Y + historyButton.Bounds.Height <= renewalView.Bounds.Height,
         "Renewal history action fits the certificate workspace.");
     if (culture == "zh-CN") {
