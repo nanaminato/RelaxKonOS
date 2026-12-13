@@ -13,6 +13,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.unit.Density
@@ -204,8 +205,13 @@ class MonitorFeedbackFlowTest {
         rule.onNodeWithText("private metrics provider detail", substring = true).assertDoesNotExist()
         rule.onNodeWithText(text(R.string.common_retry)).assertIsDisplayed()
         screenshot("monitor-read-failure.png")
-        rule.runOnIdle { failed = false }
-        rule.onNodeWithText(text(R.string.common_retry)).performClick()
+        // Allow success only as the user retries, before automatic polling can consume it.
+        rule.onNodeWithText(text(R.string.common_retry)).performSemanticsAction(
+            androidx.compose.ui.semantics.SemanticsActions.OnClick
+        ) { click ->
+            failed = false
+            assertTrue(click())
+        }
         rule.waitUntil(5_000) { model.state.value.phase == PerformancePhase.Snapshot && model.state.value.problem == null }
         rule.onNodeWithText(text(R.string.home_label_cpu)).performClick()
         rule.runOnIdle { assertEquals(PerformanceKind.Cpu, model.selected?.kind); assertTrue(reads >= 2) }
@@ -324,6 +330,30 @@ class MonitorFeedbackFlowTest {
         rule.waitUntil(5_000) { model.state.value.phase == PerformancePhase.Snapshot && reads >= 2 }
         field.assertDoesNotExist()
         rule.onNodeWithText(text(R.string.home_label_cpu)).assertExists()
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test fun clearingResourceSearchReturnsToTheBrowsedVolume() {
+        failed = false
+        info = info.copy(filesystems = (1..24).map { FilesystemInfo("fs$it", "Volume $it", "/data/$it") })
+        show()
+        rule.waitUntil(5_000) { model.state.value.phase == PerformancePhase.Snapshot }
+        rule.onNode(hasScrollAction()).performScrollToNode(hasText("Volume 16"))
+        rule.onNodeWithText("Volume 16").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithContentDescription(text(R.string.common_search)).performClick()
+        val field = rule.onNode(hasSetTextAction())
+        field.performTextInput("missing")
+        rule.onNodeWithText(text(R.string.manage_search_empty)).assertExists()
+        field.performKeyInput { withKeyDown(Key.CtrlLeft) { pressKey(Key.F) } }
+        field.performTextInput("fs2")
+        field.assertTextContains("fs2")
+        field.performImeAction()
+        rule.onNodeWithText("Volume 2").assertIsDisplayed()
+        rule.onNodeWithContentDescription(text(R.string.catalog_clear_search)).performClick()
+        field.assertIsFocused()
+        field.performKeyInput { pressKey(Key.Escape) }
+        rule.onNodeWithText("Volume 16").assertIsDisplayed()
+        field.assertDoesNotExist()
     }
 
     @Test fun returningFromDetailsKeepsTheScrolledResourceUntilLoginChanges() {

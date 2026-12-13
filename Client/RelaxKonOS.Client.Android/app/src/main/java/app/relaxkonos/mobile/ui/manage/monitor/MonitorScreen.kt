@@ -9,7 +9,13 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -73,23 +79,27 @@ internal fun MonitorContent(model: MonitorViewModel, onBack: (() -> Unit)?, modi
     var split by remember { mutableStateOf(false) }
     val showSingleDetail = !split && current != null
     var searching by remember(model.sessionId, state.accessDenied) { mutableStateOf(false) }
-    var query by remember(model.sessionId, state.accessDenied) { mutableStateOf("") }
+    var query by remember(model.sessionId, state.accessDenied) { mutableStateOf(TextFieldValue()) }
+    val keyboard = LocalSoftwareKeyboardController.current
     val focus = LocalFocusManager.current
     val searchFocus = remember { FocusRequester() }
     val canSearch = !showSingleDetail && model.available && !state.accessDenied && resources.isNotEmpty()
     fun openSearch() {
-        if (searching) searchFocus.requestFocus() else searching = true
+        if (searching) {
+            query = query.copy(selection = TextRange(0, query.text.length))
+            searchFocus.requestFocus()
+        } else searching = true
     }
     fun closeSearch() {
         focus.clearFocus()
-        query = ""
+        query = TextFieldValue()
         searching = false
     }
     LaunchedEffect(searching) { if (searching && canSearch) searchFocus.requestFocus() }
     BackHandler(enabled = active && (showSingleDetail || searching)) {
         if (showSingleDetail) model.select(null) else closeSearch()
     }
-    val terms = remember(query) { searchTerms(query) }
+    val terms = remember(query.text) { searchTerms(query.text) }
     val mounts = remember(state.info) { state.info?.filesystems?.associate { it.id to it.mountPoint }.orEmpty() }
     val visible = if (terms.isEmpty()) resources else resources.filter { resource ->
         val kind = resourceKindLabel(resource)
@@ -97,8 +107,14 @@ internal fun MonitorContent(model: MonitorViewModel, onBack: (() -> Unit)?, modi
         terms.all { term -> kind.contains(term, true) || resource.id.contains(term, true) ||
             resource.name?.contains(term, true) == true || mount?.contains(term, true) == true }
     }
-    val listState = key(model.sessionId, state.accessDenied, terms) { rememberLazyListState() }
-    val shortcuts = if (canSearch) Modifier.searchShortcuts(query, ::openSearch, { query = "" },
+    val allResources = key(model.sessionId, state.accessDenied) { rememberLazyListState() }
+    val listState = if (terms.isEmpty()) allResources else
+        key(model.sessionId, state.accessDenied, terms) { rememberLazyListState() }
+    fun clearQuery() {
+        query = TextFieldValue()
+        searchFocus.requestFocus()
+    }
+    val shortcuts = if (canSearch) Modifier.searchShortcuts(query.text, ::openSearch, ::clearQuery,
         if (searching) ::closeSearch else null) else Modifier
     Column(modifier.then(shortcuts).fillMaxSize().padding(Spacing.lg), verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
         ScreenHeader(title = stringResource(R.string.manage_monitor_title),
@@ -146,7 +162,9 @@ internal fun MonitorContent(model: MonitorViewModel, onBack: (() -> Unit)?, modi
                             value = query, onValueChange = { query = it },
                             modifier = Modifier.fillMaxWidth().focusRequester(searchFocus), singleLine = true,
                             label = { Text(stringResource(R.string.monitor_search)) },
-                            trailingIcon = searchClearIcon(query, onClear = { query = "" }),
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search, autoCorrectEnabled = false),
+                            keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
+                            trailingIcon = searchClearIcon(query.text, onClear = ::clearQuery),
                         )
                         if (visible.isEmpty()) EmptyHint(stringResource(R.string.manage_search_empty))
                         else ResourceList(visible, selected, state, choose, listState, Modifier.weight(1f).fillMaxWidth())
