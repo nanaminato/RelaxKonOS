@@ -4,7 +4,7 @@ The Files screen offers **Cloud connections**. It lists server-managed connectio
 
 The server administrator must configure the provider application first. Provider application secrets and refresh tokens stay on the server. The Android client does not accept or store these credentials.
 
-Baidu Netdisk uses a server-side device-code session. Android displays the user code and opens the official HTTPS verification page in the device browser. Return to the dialog after approval; status polling completes the connection. The device code and provider secret never reach Android.
+Baidu Netdisk uses a server-side device-code session. Android displays the user code and opens the official HTTPS verification page in the device browser. Return to the dialog after approval. If polling is interrupted, check the same session again without starting another authorization. A server-reported refusal, cancellation or expiry lets you return to the form with the name and write preference intact. The device code and provider secret never reach Android.
 
 Write access is off by default and must be explicitly selected. Pending sessions expose cancellation and expiry, and connection creation is reported only by the server. Leaving the screen, switching server/login identity, or losing the process stops local work; uncompleted sessions expire on the server. Screen disposal does not send a cancellation using a different login. In-flight provider-start responses are discarded after an identity switch. Challenges are memory-only and excluded from their debug representation. Provider responses and exception text are not displayed as diagnostics.
 

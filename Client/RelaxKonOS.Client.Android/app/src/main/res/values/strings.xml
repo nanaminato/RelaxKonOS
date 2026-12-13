@@ -111,6 +111,9 @@
     <string name="cloud_connection_name">Connection name</string>
     <string name="cloud_enable_writes">Allow writing files</string>
     <string name="cloud_open_browser">Open Baidu authorization in browser</string>
+    <string name="cloud_edit_connection">Back to connection details</string>
+    <string name="cloud_status_interrupted">Could not check authorization status.</string>
+    <string name="cloud_check_status">Check status again</string>
     <string name="cloud_waiting">Waiting for authorization. Return here after approving.</string>
     <string name="cloud_cancel">Cancel authorization</string>
     <string name="cloud_close">Close</string>

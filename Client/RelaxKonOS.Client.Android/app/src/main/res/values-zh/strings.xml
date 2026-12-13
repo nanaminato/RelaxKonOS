@@ -107,6 +107,9 @@
     <string name="cloud_connection_name">连接名称</string>
     <string name="cloud_enable_writes">允许写入文件</string>
     <string name="cloud_open_browser">在浏览器中打开百度授权</string>
+    <string name="cloud_edit_connection">返回编辑连接</string>
+    <string name="cloud_status_interrupted">暂时无法查询授权状态。</string>
+    <string name="cloud_check_status">重新查询状态</string>
     <string name="cloud_waiting">等待授权，请批准后返回此处。</string>
     <string name="cloud_cancel">取消授权</string>
     <string name="cloud_close">关闭</string>

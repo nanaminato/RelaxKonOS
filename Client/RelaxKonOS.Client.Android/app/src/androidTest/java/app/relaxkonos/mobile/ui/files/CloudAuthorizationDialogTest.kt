@@ -13,6 +13,8 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
 import app.relaxkonos.mobile.R
+import app.relaxkonos.mobile.core.net.CloudAuthorizationSession
+import java.time.Instant
 import app.relaxkonos.mobile.core.net.CloudConnection
 import app.relaxkonos.mobile.ui.theme.ColorMode
 import app.relaxkonos.mobile.ui.theme.RelaxKonOSTheme
@@ -72,6 +74,55 @@ class CloudAuthorizationDialogTest {
         rule.onNodeWithText("Personal").assertIsNotEnabled()
         rule.onNode(hasSetTextAction()).assertDoesNotExist()
         rule.runOnIdle { assertEquals(1, starts) }
+    }
+
+    private fun session(id: String, status: String = "pending", seconds: Long = 60) =
+        CloudAuthorizationSession(id, status, null, "sample-code", Instant.now().plusSeconds(seconds), 1, null)
+
+    @Test fun interruptedPollingRetriesOnlyTheOriginalSessionAndRejectsAnotherId() {
+        val calls = mutableListOf<String>()
+        val active = mutableStateOf(session("original"))
+        rule.setContent {
+            RelaxKonOSTheme(ColorMode.Light, false) {
+                Column {
+                    if (active.value.pending) {
+                        CloudAuthorizationProgress(active.value, false, { id ->
+                            calls.add(id)
+                            when (calls.size) {
+                                1 -> null
+                                2 -> session("unrelated", "completed")
+                                3 -> session("original")
+                                else -> session("original", "completed")
+                            }
+                        }, { active.value = it }, { error("Browser opened") })
+                    } else CloudAuthorizationResult(active.value.status)
+                }
+            }
+        }
+        val retry = text(R.string.cloud_check_status)
+        repeat(2) {
+            rule.waitUntil(5_000) { rule.onAllNodesWithText(retry).fetchSemanticsNodes().isNotEmpty() }
+            rule.onNodeWithText(text(R.string.cloud_waiting)).assertDoesNotExist()
+            rule.onNodeWithText("sample-code").assertIsDisplayed()
+            rule.onNodeWithText(retry).performClick()
+            rule.onNodeWithText(text(R.string.cloud_waiting)).assertIsDisplayed()
+        }
+        rule.waitUntil(6_000) { active.value.status == "completed" }
+        rule.onNodeWithText(text(R.string.cloud_completed)).assertIsDisplayed()
+        rule.runOnIdle { assertEquals(List(4) { "original" }, calls) }
+    }
+
+    @Test fun expiredChallengeExposesNeitherCodeNorRetry() {
+        val expired = session("old", seconds = -1)
+        rule.setContent {
+            RelaxKonOSTheme(ColorMode.Dark, false) {
+                CloudAuthorizationProgress(expired, false, { error("Expired request") },
+                    { error("Expired update") }, { error("Browser opened") })
+            }
+        }
+        rule.onNodeWithText(text(R.string.cloud_expired)).assertIsDisplayed()
+        rule.onNodeWithText("sample-code").assertDoesNotExist()
+        rule.onNodeWithText(text(R.string.cloud_check_status)).assertDoesNotExist()
     }
 
     @Test fun onlyLocalizedResultsAreShown() {

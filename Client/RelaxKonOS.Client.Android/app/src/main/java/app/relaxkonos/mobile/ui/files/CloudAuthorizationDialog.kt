@@ -19,6 +19,7 @@ import androidx.compose.ui.unit.dp
 import app.relaxkonos.mobile.AppContainer
 import app.relaxkonos.mobile.R
 import app.relaxkonos.mobile.core.net.*
+import java.time.Duration
 import java.time.Instant
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -43,7 +44,6 @@ fun CloudAuthorizationDialog(container: AppContainer, onDismiss: () -> Unit) {
     var loading by remember(identity) { mutableStateOf(true) }
     var loadFailed by remember(identity) { mutableStateOf(false) }
     var reload by remember(identity) { mutableIntStateOf(0) }
-    var expired by remember(identity) { mutableStateOf(false) }
     val api = container.gateway
     val auth = container.session
     val lifetime = remember(identity) { CloudAuthorizationLifetime(identity) }
@@ -72,18 +72,8 @@ fun CloudAuthorizationDialog(container: AppContainer, onDismiss: () -> Unit) {
         refresh()
         loading = false
     }
-    LaunchedEffect(challenge?.id, identity) {
-        while (challenge?.pending == true) {
-            val current = challenge ?: break
-            if (!Instant.now().isBefore(current.expiresAt)) { expired = true; break }
-            delay(current.pollIntervalSeconds * 1000L)
-            val result = request { u, t -> api.cloudStatus(u, t, current.id) }
-            if (!lifetime.matches(auth.state.value, current.id)) break
-            when (result) {
-                is ApiResult.Success -> { challenge = result.value; if (!result.value.pending) refresh() }
-                else -> { failed = true; break }
-            }
-        }
+    LaunchedEffect(identity, challenge?.id, challenge?.status) {
+        if (challenge?.status == "completed") refresh()
     }
     AlertDialog(onDismissRequest = { if (!busy && challenge?.pending != true) { lifetime.close(); onDismiss() } },
         title = { Text(stringResource(R.string.cloud_authorization)) },
@@ -93,7 +83,14 @@ fun CloudAuthorizationDialog(container: AppContainer, onDismiss: () -> Unit) {
                 if (busy || loading) WaitingBar(Modifier.fillMaxWidth())
                 if (failed) Text(stringResource(R.string.cloud_auth_failed), color = MaterialTheme.colorScheme.error)
                 if (current == null || !current.pending) {
-                    if (current != null) CloudAuthorizationResult(current.status)
+                    if (current != null) {
+                        CloudAuthorizationResult(current.status)
+                        if (current.status != "completed") {
+                            TextButton(onClick = { challenge = null; failed = false }) {
+                                Text(stringResource(R.string.cloud_edit_connection))
+                            }
+                        }
+                    }
                     if (loadFailed) {
                         Text(stringResource(R.string.cloud_load_failed), color = MaterialTheme.colorScheme.error)
                         TextButton(enabled = !loading && !busy, onClick = { reload++ }) {
@@ -109,7 +106,6 @@ fun CloudAuthorizationDialog(container: AppContainer, onDismiss: () -> Unit) {
                                 if (busy || provider == null) return@CloudConnectionEditor
                                 busy = true
                                 failed = false
-                                expired = false
                                 scope.launch {
                                     val result = request { u, t -> api.cloudStart(u, t, provider.protocol, name.trim(), writes) }
                                     if (!lifetime.live(auth.state.value)) return@launch
@@ -127,15 +123,21 @@ fun CloudAuthorizationDialog(container: AppContainer, onDismiss: () -> Unit) {
                     }
                 }
                 if (current?.pending == true) {
-                    if (expired) Text(stringResource(R.string.cloud_expired))
-                    else {
-                        current.userCode?.let { Text(it, style = MaterialTheme.typography.headlineMedium) }
-                        current.authorizationUrl?.takeIf(CloudAuthorizationWire::safeBaiduUrl)?.let { url ->
-                            Button(onClick = { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }.onFailure { failed = true } }) {
-                                Text(stringResource(R.string.cloud_open_browser))
-                            }
-                        }
-                        Text(stringResource(R.string.cloud_waiting))
+                    key(identity, current.id) {
+                        CloudAuthorizationProgress(current, busy,
+                            readStatus = { id ->
+                                val result = request { u, t -> api.cloudStatus(u, t, id) }
+                                (result as? ApiResult.Success)?.value
+                            },
+                            onUpdate = { result ->
+                                if (!busy && lifetime.matches(auth.state.value, current.id)) {
+                                    challenge = result
+                                    failed = false
+                                }
+                            },
+                            openBrowser = { url ->
+                                failed = runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }.isFailure
+                            })
                     }
                 }
             }
@@ -221,4 +223,45 @@ internal fun CloudAuthorizationResult(status: String) {
         else -> R.string.cloud_auth_failed
     }
     Text(stringResource(message))
+}
+
+/** A retry reads the existing session. Only the editor may start a new one. */
+@Composable
+internal fun CloudAuthorizationProgress(
+    session: CloudAuthorizationSession,
+    paused: Boolean,
+    readStatus: suspend (String) -> CloudAuthorizationSession?,
+    onUpdate: (CloudAuthorizationSession) -> Unit,
+    openBrowser: (String) -> Unit,
+) {
+    var interrupted by remember(session.id) { mutableStateOf(false) }
+    var expired by remember(session.id, session.expiresAt) { mutableStateOf(!Instant.now().isBefore(session.expiresAt)) }
+    LaunchedEffect(session.id, session.expiresAt) {
+        delay(Duration.between(Instant.now(), session.expiresAt).toMillis().coerceAtLeast(0))
+        expired = true
+    }
+    LaunchedEffect(session, interrupted, paused, expired) {
+        if (paused || expired || interrupted) return@LaunchedEffect
+        delay(session.pollIntervalSeconds * 1000L)
+        if (!Instant.now().isBefore(session.expiresAt)) return@LaunchedEffect
+        val result = readStatus(session.id)
+        if (result == null || result.id != session.id) interrupted = true
+        else onUpdate(result)
+    }
+    if (expired) {
+        Text(stringResource(R.string.cloud_expired))
+        return
+    }
+    session.userCode?.let { Text(it, style = MaterialTheme.typography.headlineMedium) }
+    session.authorizationUrl?.takeIf(CloudAuthorizationWire::safeBaiduUrl)?.let { url ->
+        Button(enabled = !paused, onClick = { openBrowser(url) }) {
+            Text(stringResource(R.string.cloud_open_browser))
+        }
+    }
+    if (interrupted) {
+        Text(stringResource(R.string.cloud_status_interrupted), color = MaterialTheme.colorScheme.error)
+        TextButton(enabled = !paused, onClick = { interrupted = false }) {
+            Text(stringResource(R.string.cloud_check_status))
+        }
+    } else if (!paused) Text(stringResource(R.string.cloud_waiting))
 }
