@@ -702,6 +702,8 @@ Windows 11 示例的开始菜单和快捷设置为焦点边框预留 1 DIP。Win
 
 ### 桌面图标焦点与选择
 
+2026-12-14 在桌面图标、任务栏或 Dock 输入名称后，F3 和 Shift+F3 循环定位下一项和上一项。只移动焦点，保留框选和活动窗口。Home 等导航键结束本次名称查找，即使焦点已在边界也清空旧查询。Windows Release 无头回归 `--desktop-clipboard-only`、`--desktop-shell-switch-only`、`--windows11-only` 通过，覆盖三种内置桌面与 Windows 11 示例。测试与桌面客户端的共享 Shell 程序集哈希一致。
+
 按名称定位后，键盘焦点边框使用主题焦点色，悬停和多选背景不覆盖边框。Windows Release 无头测试在三套内置桌面和 Windows 11 示例上检查已选和未选图标的实际边框、内边距和选中背景。Windows 11 示例包通过 ZIP 和入口程序集一致性校验。
 
 ### Windows 11 示例桌面的区域焦点

@@ -134,7 +134,15 @@ internal static class DesktopClipboardChecks
             host.MouseMove(start);
             host.MouseUp(start, MouseButton.Left);
             Check(icon.IsDesktopSelected && second.IsDesktopSelected, presentation.Descriptor.Id + ": reverse marquee uses normalized desktop coordinates.");
-            host.KeyTextInput("b.bin");
+            host.KeyTextInput(".bin");
+            Dispatcher.UIThread.RunJobs();
+            Check(buttons[0].IsFocused, "A common extension finds the first icon.");
+            Press(Key.F3, PhysicalKey.F3, RawInputModifiers.None);
+            Check(buttons[1].IsFocused && icon.IsDesktopSelected && second.IsDesktopSelected,
+                presentation.Descriptor.Id + ": F3 preserves the marquee.");
+            Press(Key.F3, PhysicalKey.F3, RawInputModifiers.Shift);
+            Check(buttons[0].IsFocused, "Shift+F3 returns to the previous desktop match.");
+            Press(Key.F3, PhysicalKey.F3, RawInputModifiers.None);
             Dispatcher.UIThread.RunJobs();
             CheckIconFocus(buttons[1], true);
             Check(buttons[1].IsFocused && icon.IsDesktopSelected && second.IsDesktopSelected,

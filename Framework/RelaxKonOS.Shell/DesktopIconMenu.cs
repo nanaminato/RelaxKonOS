@@ -25,35 +25,12 @@ public sealed class DesktopIconMenu : ContextMenu
     public static void AttachWallpaperShortcuts(Control wallpaper, Control icons, Func<Button, bool> selected,
         Action showProperties)
     {
-        var search = new WindowTitleSearch();
-        // The wallpaper may also contain the window host. Only handle wallpaper and icon input.
-        wallpaper.AddHandler(InputElement.TextInputEvent, FindIcon, RoutingStrategies.Tunnel);
-        icons.AddHandler(InputElement.TextInputEvent, FindIcon, RoutingStrategies.Tunnel);
-        search.ResetOnNavigation(icons);
-
-        void FindIcon(object? sender, TextInputEventArgs e)
-        {
-            if (e.Handled || !icons.IsEffectivelyVisible || string.IsNullOrWhiteSpace(e.Text) || e.Text.Any(char.IsControl))
-                return;
-            if (sender == wallpaper)
-            {
-                if (e.Source != wallpaper || !wallpaper.IsFocused) return;
-                search.Reset();
-            }
-            else if (e.Source is not Button { IsFocused: true } source || !source.Classes.Contains("desktop-shortcut"))
-                return;
-
-            var buttons = icons.GetVisualDescendants().OfType<Button>()
+        new WindowTitleSearch().AttachButtonSearch(icons,
+            () => icons.GetVisualDescendants().OfType<Button>()
                 .Where(b => b.Classes.Contains("desktop-shortcut") && b.IsEffectivelyVisible && b.IsEffectivelyEnabled)
-                .ToArray();
-            var index = search.Find(e.Text, buttons, b => b.DataContext is ShellDesktopEntry entry
-                ? entry.DisplayName : AutomationProperties.GetName(b) ?? string.Empty);
-            if (index < 0) return;
-            var target = buttons[index];
-            if (!target.IsFocused && !target.Focus(NavigationMethod.Directional)) return;
-            target.BringIntoView();
-            e.Handled = true;
-        }
+                .ToArray(),
+            b => b.DataContext is ShellDesktopEntry entry ? entry.DisplayName : AutomationProperties.GetName(b) ?? string.Empty,
+            wallpaper);
 
         wallpaper.AddHandler(InputElement.KeyDownEvent, (_, e) =>
         {

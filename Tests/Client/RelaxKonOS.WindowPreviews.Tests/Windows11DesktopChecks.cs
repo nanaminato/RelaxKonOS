@@ -867,6 +867,10 @@ internal static class Windows11DesktopChecks
         Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
         Check(buttons[0].IsFocused && InDesktop(0), "Committed Chinese text finds the first desktop prefix from the wallpaper.");
         DesktopClipboardChecks.CheckIconFocus(buttons[0], false);
+        Move(Key.F3, PhysicalKey.F3, RawInputModifiers.Shift);
+        Check(buttons[7].IsFocused && InDesktop(7), "Shift+F3 wraps to the last matching desktop icon.");
+        Move(Key.F3, PhysicalKey.F3);
+        Check(buttons[0].IsFocused && InDesktop(0), "F3 wraps back to the first matching desktop icon.");
         host.KeyTextInput("5");
         Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
         Check(buttons[5].IsFocused && InDesktop(5) && vm.DesktopEntries.Single(item => item.IsSelected).Id == "file-7",
@@ -1343,10 +1347,17 @@ internal static class Windows11DesktopChecks
         Check(strip.Offset.X == 0, "Reverse scrolling returns to the first application.");
         var tasks = strip.GetVisualDescendants().OfType<Button>().Where(b => b.DataContext is ShellTaskbarEntry).ToArray();
         tasks[0].Focus();
+        host.KeyTextInput("Item");
+        Move(Key.F3, PhysicalKey.F3, RawInputModifiers.Shift);
+        Check(tasks[^1].IsFocused && strip.Offset.X > 0, "Shift+F3 reveals the last matching task.");
+        Move(Key.F3, PhysicalKey.F3);
+        Check(tasks[0].IsFocused, "F3 wraps to the first task.");
+        Move(Key.Home, PhysicalKey.Home);
+        Check(tasks[0].IsFocused, "Home stays on the first matching task.");
         host.KeyTextInput("iTeM 1");
         host.KeyTextInput("7");
         Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
-        Check(tasks[^1].IsFocused && strip.Offset.X > 0, "Typing reveals an offscreen taskbar app across multiple inputs.");
+        Check(tasks[^1].IsFocused && strip.Offset.X > 0, $"Typing reveals an offscreen taskbar app across multiple inputs. Focus {Array.FindIndex(tasks, b => b.IsFocused)}, offset {strip.Offset.X}.");
         Move(Key.Home, PhysicalKey.Home);
         tasks[0].Focus();
         Move(Key.PageDown, PhysicalKey.PageDown);

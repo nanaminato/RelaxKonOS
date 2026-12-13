@@ -24,15 +24,66 @@ public sealed class WindowTitleSearch
         _lastInput = Environment.TickCount64;
     }
 
-    internal void ResetOnNavigation(Control items)
+    private bool _movingToMatch;
+
+    internal void AttachButtonSearch(Control items, Func<Button[]> candidates, Func<Button, string> title,
+        Control? wallpaper = null)
     {
+        items.AddHandler(InputElement.GotFocusEvent, (_, _) =>
+        {
+            if (!_movingToMatch) Reset();
+        }, RoutingStrategies.Tunnel);
+        items.AddHandler(InputElement.TextInputEvent, FindButton, RoutingStrategies.Tunnel);
+        wallpaper?.AddHandler(InputElement.TextInputEvent, FindButton, RoutingStrategies.Tunnel);
+
+        void FindButton(object? sender, TextInputEventArgs e)
+        {
+            if (e.Handled || !items.IsEffectivelyVisible || string.IsNullOrWhiteSpace(e.Text) ||
+                e.Text.Any(char.IsControl)) return;
+            // The wallpaper can also contain application windows.
+            if (sender == wallpaper && wallpaper != null)
+            {
+                if (e.Source != wallpaper || !wallpaper.IsFocused) return;
+                Reset();
+            }
+            else if (e.Source is not Button { IsFocused: true }) return;
+            var buttons = candidates();
+            if (sender != wallpaper && !buttons.Contains(e.Source)) return;
+            Reveal(buttons, Find(e.Text, buttons, title), e);
+        }
+
+        void Reveal(Button[] buttons, int index, RoutedEventArgs e)
+        {
+            if (index < 0) return;
+            var target = buttons[index];
+            _movingToMatch = true;
+            try
+            {
+                if (!target.IsFocused && !target.Focus(NavigationMethod.Directional)) return;
+            }
+            finally { _movingToMatch = false; }
+            target.BringIntoView();
+            e.Handled = true;
+        }
+
+        items.AddHandler(InputElement.KeyDownEvent, (_, e) =>
+        {
+            if (e.Key != Key.F3 || e.KeyModifiers is not (KeyModifiers.None or KeyModifiers.Shift) ||
+                e.Source is not Button { IsFocused: true } current || _query.Length == 0) return;
+            var buttons = candidates();
+            var index = Array.IndexOf(buttons, current);
+            if (index < 0) return;
+            var next = FindNext(buttons, title, index, e.KeyModifiers == KeyModifiers.Shift);
+            Reveal(buttons, next < 0 && Matches(title(current)) ? index : next, e);
+        }, RoutingStrategies.Tunnel);
+
         items.AddHandler(InputElement.PointerPressedEvent, (_, _) => Reset(), RoutingStrategies.Tunnel);
         items.AddHandler(InputElement.KeyDownEvent, (_, e) =>
         {
             if (e.Key is Key.Left or Key.Right or Key.Up or Key.Down or Key.Home or Key.End or Key.PageUp or Key.PageDown
                 or Key.Escape or Key.Tab or Key.Enter or Key.Space or Key.F6 || e.KeyModifiers.HasFlag(KeyModifiers.Control))
                 Reset();
-        }, RoutingStrategies.Tunnel);
+        }, RoutingStrategies.Tunnel, handledEventsToo: true);
     }
 
     public int Find<T>(string text, IReadOnlyList<T> windows, Func<T, string> title)
