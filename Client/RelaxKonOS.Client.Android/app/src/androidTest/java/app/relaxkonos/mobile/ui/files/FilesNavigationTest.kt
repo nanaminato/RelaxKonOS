@@ -42,6 +42,7 @@ import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.onNodeWithTag
+import app.relaxkonos.mobile.data.FileBatchAction
 import app.relaxkonos.mobile.data.UploadResumeEntry
 import app.relaxkonos.mobile.data.UploadFailure
 import androidx.compose.ui.platform.LocalDensity
@@ -336,6 +337,57 @@ class FilesNavigationTest {
         rule.onNodeWithText(label).performClick()
         rule.onNode(hasText(label) and hasAnyAncestor(isDialog())).performClick()
         rule.runOnIdle { assertEquals(entry, discarded) }
+    }
+
+    @Test fun copyAndCutReturnToBrowsingOnlyAfterCapturingTheSelection() {
+        val file = RemoteEntry("/file", "file", false, null, null, null)
+        val selection = FileSelection()
+        for (move in listOf(false, true)) {
+            selection.toggle()
+            selection.check(file)
+            assertEquals(null, selection.capture(emptyList(), move))
+            assertEquals(true, selection.active)
+            assertEquals(setOf(file.path), selection.paths)
+            val target = requireNotNull(selection.capture(listOf(file), move))
+            assertEquals(if (move) FileBatchAction.Move else FileBatchAction.Copy, target.action)
+            assertEquals(listOf(file), target.entries)
+            assertEquals(false, selection.active)
+            assertEquals(emptySet<String>(), selection.paths)
+            assertEquals(null, selection.capture(listOf(file), move))
+        }
+    }
+
+    @Test fun narrowSelectionAndClipboardExposeActionsWithoutHorizontalScrolling() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val count = mutableStateOf(0)
+        val action = mutableStateOf(FileBatchAction.Copy)
+        val file = RemoteEntry("/file", "file", false, null, null, null)
+        val calls = mutableListOf<String>()
+        rule.setContent {
+            RelaxKonOSTheme(ColorMode.Light, false) {
+                CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1.8f)) {
+                    FileBrowserLayout("/", browsing = true, modifier = Modifier.requiredSize(280.dp, 360.dp),
+                        controls = {
+                            FileSelectionActions(count.value, true, false, { count.value = 1 }, { count.value = 0 },
+                                { move -> action.value = if (move) FileBatchAction.Move else FileBatchAction.Copy },
+                                { calls.add("delete") })
+                            FileClipboardActions(FileBatchTarget(listOf(file), action.value), true, true,
+                                { calls.add("paste") }, { calls.add("clear") })
+                        }) { Text("Directory", it) }
+                }
+            }
+        }
+        fun click(label: Int) = rule.onNodeWithText(context.getString(label)).performScrollTo().assertIsDisplayed().performClick()
+        rule.onNodeWithText(context.getString(R.string.files_cut)).assertDoesNotExist()
+        click(R.string.files_select_visible)
+        click(R.string.files_cut)
+        rule.onNodeWithText(context.getString(R.string.files_clipboard_move, 1)).performScrollTo().assertIsDisplayed()
+        click(R.string.files_action_copy)
+        rule.onNodeWithText(context.getString(R.string.files_clipboard_copy, 1)).performScrollTo().assertIsDisplayed()
+        click(R.string.common_delete)
+        click(R.string.files_paste)
+        click(R.string.files_clipboard_clear)
+        rule.runOnIdle { assertEquals(listOf("delete", "paste", "clear"), calls) }
     }
 
     @Test fun pendingUploadsRemainReachableWithoutPushingFilesOffScreen() {

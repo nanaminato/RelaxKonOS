@@ -52,7 +52,8 @@
     <string name="files_batch_summary">Succeeded: %1$d · Failed or unknown: %2$d · Not attempted: %3$d</string>
     <string name="files_batch_unknown">Result unknown: %1$s</string>
     <string name="files_clipboard_clear">Clear</string>
-    <string name="files_clipboard_count">%1$d remote entries</string>
+    <string name="files_clipboard_copy">Ready to copy: %1$d</string>
+    <string name="files_clipboard_move">Ready to move: %1$d</string>
     <string name="files_copy_title">Copy</string>
     <string name="files_copying">Copying</string>
     <string name="files_created">Created %1$s</string>

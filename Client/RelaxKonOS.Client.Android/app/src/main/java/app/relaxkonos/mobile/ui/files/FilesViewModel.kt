@@ -110,10 +110,9 @@ class FilesViewModel(application: Application) : AndroidViewModel(application) {
     var showHidden by mutableStateOf(false)
     var sort by mutableStateOf(FileSort.Name)
     var sortDescending by mutableStateOf(false)
-    var selectionMode by mutableStateOf(false)
-        private set
-    var checkedPaths by mutableStateOf<Set<String>>(emptySet())
-        private set
+    private val selection = FileSelection()
+    val selectionMode get() = selection.active
+    val checkedPaths get() = selection.paths
     val visibleEntries get() = FileBrowserPolicy.visible(listing?.entries.orEmpty(), query, showHidden, sort, sortDescending)
     private val backPaths = mutableListOf<String>()
     private val forwardPaths = mutableListOf<String>()
@@ -158,22 +157,15 @@ class FilesViewModel(application: Application) : AndroidViewModel(application) {
         container.activeSession?.executionEligibility?.available == true && !container.uploads.isRunning && !container.fileTransfers.isRunning
     val checkedEntries get() = listing?.entries.orEmpty().filter { it.path in checkedPaths }
 
-    fun toggleSelection() {
-        if (batchRunning) return
-        selectionMode = !selectionMode
-        checkedPaths = emptySet()
-    }
-    fun check(entry: RemoteEntry) {
-        if (entry.path !in checkedPaths && checkedPaths.size >= FileBrowserPolicy.MAX_BATCH) return
-        if (!batchRunning && FileBrowserPolicy.mutable(entry)) checkedPaths = if (entry.path in checkedPaths)
-            checkedPaths - entry.path else checkedPaths + entry.path
-    }
-    fun selectVisible() { if (!batchRunning) checkedPaths = visibleEntries.filter(FileBrowserPolicy::mutable)
-        .take(FileBrowserPolicy.MAX_BATCH).map { it.path }.toSet() }
+    fun toggleSelection() { if (!batchRunning) selection.toggle() }
+    fun check(entry: RemoteEntry) { if (!batchRunning) selection.check(entry) }
+    fun selectVisible() { if (!batchRunning) selection.selectVisible(visibleEntries) }
+
     fun copySelection(move: Boolean) {
-        if (checkedEntries.isEmpty() || !canMutate) return
-        clipboard = FileBatchTarget(FileBrowserPolicy.snapshot(checkedEntries), if (move) FileBatchAction.Move else FileBatchAction.Copy)
+        if (!canMutate) return
+        clipboard = selection.capture(listing?.entries.orEmpty(), move) ?: return
     }
+
     fun requestBatchDelete() {
         if (checkedEntries.isNotEmpty() && canMutate) batchTarget = FileBatchTarget(FileBrowserPolicy.snapshot(checkedEntries), FileBatchAction.Delete)
     }
@@ -212,7 +204,7 @@ class FilesViewModel(application: Application) : AndroidViewModel(application) {
                     FileBatchAction.Move -> RecentOperationKind.Move
                     FileBatchAction.Delete -> RecentOperationKind.Delete
                 }, entryPath) }
-                checkedPaths = checkedPaths - result.completed.toSet()
+                selection.paths = checkedPaths - result.completed.toSet()
                 if (target.action != FileBatchAction.Copy && selected?.path in result.completed) select(null)
                 if (target === clipboard && target.action == FileBatchAction.Move) {
                     val remaining = target.entries.filterNot { it.path in result.completed }
@@ -499,7 +491,7 @@ class FilesViewModel(application: Application) : AndroidViewModel(application) {
         path = nextPath
         listing = null
         query = ""
-        checkedPaths = emptySet()
+        selection.paths = emptySet()
         select(null)
         reload(force = false)
     }
@@ -619,7 +611,7 @@ class FilesViewModel(application: Application) : AndroidViewModel(application) {
                     renameTarget = null
                     container.recentOperations.record(owner.sessionInstanceId, RecentOperationKind.Rename, target.path)
                     val newPath = container.files.childOf(container.files.parentOf(target.path), newName)
-                    checkedPaths = checkedPaths.map { if (it == target.path) newPath else it }.toSet()
+                    selection.paths = checkedPaths.map { if (it == target.path) newPath else it }.toSet()
                     clipboard = clipboard?.let { copy -> copy.copy(entries = copy.entries.map {
                         if (it.path == target.path) it.copy(path = newPath, name = newName) else it
                     }) }
@@ -1177,7 +1169,7 @@ class FilesViewModel(application: Application) : AndroidViewModel(application) {
                         showingCachedFiles = false
                         listing = result.value
                         path = result.value.path
-                        checkedPaths = checkedPaths.intersect(result.value.entries.map { it.path }.toSet())
+                        selection.paths = checkedPaths.intersect(result.value.entries.map { it.path }.toSet())
                         selected?.let { old ->
                             val current = result.value.entries.firstOrNull { it.path == old.path }
                             if (current != old) select(current)
@@ -1213,7 +1205,7 @@ class FilesViewModel(application: Application) : AndroidViewModel(application) {
         directoryCache.clear(); showingCachedFiles = false
         mutationJob?.cancel(); mutationJob = null
         propertyRequest++; propertiesJob?.cancel(); propertiesJob = null
-        checkedPaths = emptySet(); selectionMode = false; clipboard = null
+        selection.clear(); clipboard = null
         batchTarget = null; batchReport = null; batchRunning = false; batchStopRequested = false
         batchPath = ""; batchProgress = 0; batchTotal = 0; mutationBusy = false
         backPaths.clear(); forwardPaths.clear(); updateHistory()
@@ -1256,4 +1248,41 @@ class FilesViewModel(application: Application) : AndroidViewModel(application) {
 }
 
 data class TransferTarget(val entry: RemoteEntry, val move: Boolean)
+
+internal class FileSelection {
+    var active by mutableStateOf(false)
+        private set
+    var paths by mutableStateOf<Set<String>>(emptySet())
+
+    fun toggle() {
+        active = !active
+        paths = emptySet()
+    }
+
+    fun clear() {
+        active = false
+        paths = emptySet()
+    }
+
+    fun check(entry: RemoteEntry) {
+        if (!active || !FileBrowserPolicy.mutable(entry)) return
+        if (entry.path in paths) paths -= entry.path
+        else if (paths.size < FileBrowserPolicy.MAX_BATCH) paths += entry.path
+    }
+
+    fun selectVisible(entries: List<RemoteEntry>) {
+        if (active) paths = entries.asSequence().filter(FileBrowserPolicy::mutable)
+            .take(FileBrowserPolicy.MAX_BATCH).map { it.path }.toSet()
+    }
+
+    fun capture(entries: List<RemoteEntry>, move: Boolean): FileBatchTarget? {
+        if (!active) return null
+        val checked = entries.filter { it.path in paths }
+        if (checked.isEmpty() || checked.size != paths.size || checked.any { !FileBrowserPolicy.mutable(it) }) return null
+        val snapshot = FileBrowserPolicy.snapshot(checked)
+        clear()
+        return FileBatchTarget(snapshot, if (move) FileBatchAction.Move else FileBatchAction.Copy)
+    }
+}
+
 data class FileBatchTarget(val entries: List<RemoteEntry>, val action: FileBatchAction)

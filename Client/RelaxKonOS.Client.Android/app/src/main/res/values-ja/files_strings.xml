@@ -52,7 +52,8 @@
     <string name="files_batch_summary">成功 %1$d 件 · 失敗または不明 %2$d 件 · 未実行 %3$d 件</string>
     <string name="files_batch_unknown">結果不明：%1$s</string>
     <string name="files_clipboard_clear">クリア</string>
-    <string name="files_clipboard_count">リモート項目 %1$d 件</string>
+    <string name="files_clipboard_copy">コピー待ち：%1$d 件</string>
+    <string name="files_clipboard_move">移動待ち：%1$d 件</string>
     <string name="files_copy_title">コピー</string>
     <string name="files_copying">コピー中</string>
     <string name="files_created">%1$s を作成しました</string>

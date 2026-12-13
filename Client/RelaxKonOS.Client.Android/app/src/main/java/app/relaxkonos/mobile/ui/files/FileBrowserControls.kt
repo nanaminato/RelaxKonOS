@@ -6,7 +6,6 @@ import app.relaxkonos.mobile.ui.common.CheckboxOption
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -79,21 +78,41 @@ fun FileBrowserControls(
         }
     }
     if (vm.selectionMode) {
-        Text(stringResource(R.string.files_selection_count, vm.checkedPaths.size, FileBrowserPolicy.MAX_BATCH))
-        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
-            TextButton(onClick = vm::selectVisible, enabled = !vm.batchRunning) { Text(stringResource(R.string.files_select_visible)) }
-            TextButton(onClick = vm::toggleSelection, enabled = !vm.batchRunning) { Text(stringResource(R.string.common_cancel)) }
-            TextButton(onClick = { vm.copySelection(false) }, enabled = vm.canMutate && vm.checkedPaths.isNotEmpty()) { Text(stringResource(R.string.files_action_copy)) }
-            TextButton(onClick = { vm.copySelection(true) }, enabled = vm.canMutate && vm.checkedPaths.isNotEmpty()) { Text(stringResource(R.string.files_cut)) }
-            TextButton(onClick = vm::requestBatchDelete, enabled = vm.canMutate && vm.checkedPaths.isNotEmpty()) { ActionLabel(R.string.common_delete) }
-        }
+        FileSelectionActions(vm.checkedPaths.size, vm.canMutate, vm.batchRunning,
+            vm::selectVisible, vm::toggleSelection, vm::copySelection, vm::requestBatchDelete)
     }
     vm.clipboard?.let { clipboard ->
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-            Text(stringResource(R.string.files_clipboard_count, clipboard.entries.size), modifier = Modifier.weight(1f))
-            TextButton(onClick = vm::paste, enabled = vm.canMutate && vm.path.isNotBlank()) { Text(stringResource(R.string.files_paste)) }
-            TextButton(onClick = vm::clearClipboard, enabled = !vm.batchRunning) { Text(stringResource(R.string.files_clipboard_clear)) }
+        FileClipboardActions(clipboard, vm.canMutate && vm.path.isNotBlank(), !vm.batchRunning,
+            vm::paste, vm::clearClipboard)
+    }
+}
+
+@Composable
+internal fun FileSelectionActions(
+    count: Int, canMutate: Boolean, running: Boolean,
+    onSelectVisible: () -> Unit, onExit: () -> Unit, onCopy: (Boolean) -> Unit, onDelete: () -> Unit,
+) {
+    Text(stringResource(R.string.files_selection_count, count, FileBrowserPolicy.MAX_BATCH))
+    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+        TextButton(onClick = onSelectVisible, enabled = !running) { Text(stringResource(R.string.files_select_visible)) }
+        TextButton(onClick = onExit, enabled = !running) { Text(stringResource(R.string.common_cancel)) }
+        if (count > 0) {
+            TextButton(onClick = { onCopy(false) }, enabled = canMutate) { Text(stringResource(R.string.files_action_copy)) }
+            TextButton(onClick = { onCopy(true) }, enabled = canMutate) { Text(stringResource(R.string.files_cut)) }
+            TextButton(onClick = onDelete, enabled = canMutate) { ActionLabel(R.string.common_delete) }
         }
+    }
+}
+
+@Composable
+internal fun FileClipboardActions(
+    target: FileBatchTarget, canPaste: Boolean, canClear: Boolean, onPaste: () -> Unit, onClear: () -> Unit,
+) {
+    val label = if (target.action == FileBatchAction.Move) R.string.files_clipboard_move else R.string.files_clipboard_copy
+    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+        Text(stringResource(label, target.entries.size), Modifier.align(androidx.compose.ui.Alignment.CenterVertically))
+        TextButton(onClick = onPaste, enabled = canPaste) { Text(stringResource(R.string.files_paste)) }
+        TextButton(onClick = onClear, enabled = canClear) { Text(stringResource(R.string.files_clipboard_clear)) }
     }
 }
 
