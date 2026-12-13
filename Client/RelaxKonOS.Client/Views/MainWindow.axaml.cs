@@ -121,7 +121,11 @@ public partial class MainWindow : Window
     }
 
     private void OnLanguageChanged(object? sender, RelaxKonOS.AppSDK.SystemLanguageChangedEventArgs e) => RefreshLocalizedText();
-    private void OnSystemUiChanged(object? sender, EventArgs e) => WindowOverview.IsVisible = _systemUi!.IsOverviewVisible;
+    private void OnSystemUiChanged(object? sender, EventArgs e)
+    {
+        WindowOverview.IsVisible = _systemUi!.IsOverviewVisible;
+        RelaxKonOS.UI.NativeSurfaceLayer.SetOverviewOpen(this, WindowOverview.IsVisible);
+    }
 
     private void OnClosed(object? sender, EventArgs e)
     {

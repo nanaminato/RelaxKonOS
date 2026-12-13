@@ -534,6 +534,9 @@ internal static class ApplicationReadinessShellChecks
                 host.UpdateLayout();
                 var search = shell.View.GetVisualDescendants().OfType<TextBox>().Single(box => box.IsEffectivelyVisible);
                 Check(search.IsFocused, kind + " focuses search when reopening the launcher at narrow width.");
+                var coveredHost = shell.View.GetVisualDescendants().OfType<Canvas>()
+                    .FirstOrDefault(canvas => RelaxKonOS.UI.NativeSurfaceLayer.GetFlyoutOpen(canvas));
+                Check(coveredHost != null, kind + " covers native surfaces while browsing applications.");
                 void SwitchList(string name)
                 {
                     var button = shell.View.GetVisualDescendants().OfType<Button>().Single(b => b.Name == name);
@@ -807,6 +810,8 @@ internal static class ApplicationReadinessShellChecks
                 search.Text = "relaxkonos.proxy-server";
                 Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
                 Move(Key.Escape, PhysicalKey.Escape);
+                Check(!RelaxKonOS.UI.NativeSurfaceLayer.GetFlyoutOpen(coveredHost!),
+                    kind + " releases native surfaces when Escape dismisses the launcher.");
                 opener.Command!.Execute(null);
                 Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
                 Check(search.IsFocused && string.IsNullOrEmpty(search.Text) && listScroll.Offset.Y == 0,

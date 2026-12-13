@@ -471,10 +471,13 @@ internal static class Windows11DesktopChecks
         vm.ToggleStartCommand.Execute(null);
         vm.ToggleAllAppsCommand.Execute(null);
         vm.SearchQuery = "missing";
+        Check(RelaxKonOS.UI.NativeSurfaceLayer.GetFlyoutOpen(view.WindowHostSurface), "Start covers native video.");
         vm.ToggleQuickSettingsCommand.Execute(null);
+        Check(RelaxKonOS.UI.NativeSurfaceLayer.GetFlyoutOpen(view.WindowHostSurface), "Quick settings covers native video.");
         Check(vm.IsQuickSettingsOpen && !vm.IsStartOpen && !vm.IsAllAppsOpen && vm.SearchQuery.Length == 0,
             "Quick settings closes Start without retaining a stale search.");
         vm.CloseFlyoutsCommand.Execute(null);
+        Check(!RelaxKonOS.UI.NativeSurfaceLayer.GetFlyoutOpen(view.WindowHostSurface), "Dismissing flyouts releases native video.");
         Check(vm.SearchQuery.Length == 0 && vm.IsPinnedOpen, "closing Start resets its search.");
         var styleEntries = Enumerable.Range(1, 8).Select(i =>
             new ShellDesktopStyleEntry($"style-{i}", $"桌面 {i} · Long desktop style name for accessibility", "1.0")).ToArray();

@@ -1,4 +1,5 @@
 <UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:ui="clr-namespace:RelaxKonOS.UI;assembly=RelaxKonOS.UI"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:views="clr-namespace:RelaxKonOS.Example.Windows11DesktopShell.Views"
              x:Class="RelaxKonOS.Example.Windows11DesktopShell.Views.Windows11ShellView">
@@ -118,7 +119,14 @@
                 <Border x:Name="SelectionRectangle" IsVisible="False" BorderThickness="1"
                         BorderBrush="{DynamicResource AccentBrush}" Background="{DynamicResource DesktopIconSelectedBrush}" />
             </Canvas>
-            <Canvas x:Name="WindowHost" ClipToBounds="True" />
+            <Canvas x:Name="WindowHost" ClipToBounds="True">
+                <ui:NativeSurfaceLayer.FlyoutOpen>
+                    <MultiBinding Converter="{x:Static BoolConverters.Or}">
+                        <Binding Path="IsStartOpen" />
+                        <Binding Path="IsQuickSettingsOpen" />
+                    </MultiBinding>
+                </ui:NativeSurfaceLayer.FlyoutOpen>
+            </Canvas>
         </Grid>
 
         <Border Grid.Row="1" Height="{DynamicResource TaskbarHeight}" Background="{DynamicResource TaskbarBackgroundBrush}" BorderBrush="{DynamicResource BorderStrongBrush}"

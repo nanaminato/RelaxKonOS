@@ -281,7 +281,7 @@ try
                 var origin = sound.TranslatePoint(default, hostWindow)!.Value;
                 if (sound.Bounds.Width < 48 || origin.Y + sound.Bounds.Height > hostWindow.ClientSize.Height)
                     throw new Exception($"Volume layout {sound.Bounds} in {width}");
-                var picture = (Border)view.VideoSurface.Parent!;
+                var picture = view.VideoSurface.FindAncestorOfType<Border>()!;
                 var inline = width >= 800 || (width >= 480 && height < 300);
                 if (picture.Bounds.Height < (inline ? 96 : 64) || picture.Bounds.Width < width - 1)
                     throw new Exception($"Video area {picture.Bounds} in {hostWindow.ClientSize}");

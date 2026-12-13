@@ -1,4 +1,5 @@
 <UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:ui="clr-namespace:RelaxKonOS.UI;assembly=RelaxKonOS.UI"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vlc="clr-namespace:LibVLCSharp.Avalonia;assembly=LibVLCSharp.Avalonia"
              x:Class="RelaxKonOS.Examples.VideoPlayer.Views.VideoPlayerView"
@@ -32,7 +33,9 @@
       </Grid>
     </Border>
     <Border Grid.Row="1" Background="{DynamicResource SurfaceBrush}">
-      <vlc:VideoView x:Name="PlayerSurface" />
+      <ui:NativeSurfaceLayer>
+        <vlc:VideoView x:Name="PlayerSurface" />
+      </ui:NativeSurfaceLayer>
     </Border>
     <Border Grid.Row="2" IsVisible="{Binding CanControlPlayback}" Background="{DynamicResource SurfaceBrush}" Padding="14,4">
       <Grid RowDefinitions="Auto,Auto" RowSpacing="4">
