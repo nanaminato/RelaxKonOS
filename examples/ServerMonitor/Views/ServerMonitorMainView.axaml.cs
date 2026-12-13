@@ -29,11 +29,12 @@ public partial class ServerMonitorMainView : UserControl
             ArrangeDevices(Bounds.Width);
             if (DeviceFilter.IsFocused) RevealDevices();
         };
-        ClearDeviceFilter.Click += (_, _) =>
+        void ClearFilter()
         {
-            DeviceFilter.Text = string.Empty;
             DeviceFilter.Focus();
-        };
+            DeviceFilter.Text = string.Empty;
+        }
+        ClearDeviceFilter.Click += (_, _) => ClearFilter();
         AddHandler(KeyDownEvent, (_, e) =>
         {
             if (MonitorTabs.SelectedIndex != 0) return;
@@ -44,8 +45,8 @@ public partial class ServerMonitorMainView : UserControl
                 RevealDevices();
             }
             else if (e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None &&
-                     DeviceFilter.IsFocused && !string.IsNullOrEmpty(DeviceFilter.Text))
-                DeviceFilter.Text = string.Empty;
+                     (DeviceFilter.IsFocused || ClearDeviceFilter.IsFocused) && !string.IsNullOrEmpty(DeviceFilter.Text))
+                ClearFilter();
             else return;
             e.Handled = true;
         }, Avalonia.Interactivity.RoutingStrategies.Tunnel);

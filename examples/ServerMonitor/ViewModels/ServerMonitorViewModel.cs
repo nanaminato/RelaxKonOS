@@ -392,18 +392,24 @@ public sealed partial class ServerMonitorViewModel : ObservableObject
     [RelayCommand]
     private void PersistSettings() => SettingsUnsaved = !_settingsStore.TrySave(_settings);
 
-    partial void OnDeviceQueryChanged(string? value) => FilterDevices();
+    private string[] _deviceTerms = [];
+
+    partial void OnDeviceQueryChanged(string? value)
+    {
+        _deviceTerms = value?.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries) ?? [];
+        FilterDevices();
+    }
 
     private void FilterDevices()
     {
-        var query = DeviceQuery?.Trim() ?? string.Empty;
+        var unfiltered = _deviceTerms.Length == 0;
         string Apply(ObservableCollection<MetricRow> rows, string empty)
         {
             if (rows.Count == 0) return _lastSample is null ? string.Empty : empty;
             var found = false;
             foreach (var row in rows)
             {
-                row.Matches = row.Name.Contains(query, StringComparison.OrdinalIgnoreCase);
+                row.Matches = unfiltered || _deviceTerms.All(term => row.Name.Contains(term, StringComparison.OrdinalIgnoreCase));
                 found |= row.Matches;
             }
             return found ? string.Empty : Labels.NoMatch;
@@ -411,9 +417,9 @@ public sealed partial class ServerMonitorViewModel : ObservableObject
         DiskHint = Apply(Disks, Labels.NoDisks);
         NetworkHint = Apply(Networks, Labels.NoNetworks);
         GpuHint = Apply(Gpus, Labels.NoGpu);
-        ShowDisks = query.Length == 0 || Disks.Any(row => row.Matches);
-        ShowNetworks = query.Length == 0 || Networks.Any(row => row.Matches);
-        ShowGpus = query.Length == 0 || Gpus.Any(row => row.Matches);
+        ShowDisks = unfiltered || Disks.Any(row => row.Matches);
+        ShowNetworks = unfiltered || Networks.Any(row => row.Matches);
+        ShowGpus = unfiltered || Gpus.Any(row => row.Matches);
         NoDeviceMatch = _lastSample != null && !ShowDisks && !ShowNetworks && !ShowGpus;
     }
 

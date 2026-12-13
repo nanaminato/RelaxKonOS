@@ -402,6 +402,22 @@ internal static class ServerMonitorCapabilityChecks
                 result.TranslatePoint(default, window) is { } rowPoint && rowPoint.Y >= 0 &&
                 rowPoint.Y + result.Bounds.Height <= window.ClientSize.Height,
                 "The matching adapter is visible below the filter without empty device groups.");
+            filter.Text = "  WORKSPACE　virtual  Ethernet ";
+            Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+            Check(model.Networks.Last().Matches && !model.Networks.First().Matches &&
+                !model.ShowDisks && !model.ShowGpus, "Device terms match one adapter in any order.");
+            filter.Text = "workspace eth0";
+            Dispatcher.UIThread.RunJobs();
+            Check(model.NoDeviceMatch, "Terms cannot match across separate device rows.");
+            filter.Text = "プロジェクト　远程存储";
+            Dispatcher.UIThread.RunJobs();
+            Check(model.Disks.Single().Matches && !model.ShowNetworks && !model.ShowGpus,
+                "A multi-term search matches separate segments of the same mount path.");
+            var clearDevices = view.FindControl<Button>("ClearDeviceFilter")!;
+            Check(clearDevices.Focus(), "Keyboard focus reaches the clear filter button.");
+            Inspect(Key.Escape, PhysicalKey.Escape);
+            Check(filter.IsFocused && string.IsNullOrEmpty(filter.Text) && model.ShowNetworks && !clearDevices.IsVisible,
+                "Escape on the clear button restores devices and returns to the filter.");
             filter.Text = "missing-device";
             Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
             Check(view.FindControl<TextBlock>("DeviceEmpty")!.IsEffectivelyVisible &&
