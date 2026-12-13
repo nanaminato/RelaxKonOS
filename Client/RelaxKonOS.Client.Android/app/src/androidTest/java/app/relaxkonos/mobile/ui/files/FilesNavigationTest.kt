@@ -43,6 +43,14 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.onNodeWithTag
 import app.relaxkonos.mobile.data.FileBatchAction
+import app.relaxkonos.mobile.data.FileSort
+import app.relaxkonos.mobile.ui.common.FileMenuToggle
+import app.relaxkonos.mobile.ui.common.FileSortButton
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.semantics.SemanticsProperties
 import app.relaxkonos.mobile.data.UploadResumeEntry
 import app.relaxkonos.mobile.data.UploadFailure
 import androidx.compose.ui.platform.LocalDensity
@@ -337,6 +345,49 @@ class FilesNavigationTest {
         rule.onNodeWithText(label).performClick()
         rule.onNode(hasText(label) and hasAnyAncestor(isDialog())).performClick()
         rule.runOnIdle { assertEquals(entry, discarded) }
+    }
+
+    @Test fun sortMenuAnnouncesCurrentOrderAndKeepsFieldAndDirectionIndependent() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        fun label(id: Int) = context.getString(id)
+        val sort = mutableStateOf(FileSort.Name)
+        val descending = mutableStateOf(false)
+        val enabled = mutableStateOf(true)
+        val cache = mutableStateOf(false)
+        var changes = 0
+        rule.setContent {
+            RelaxKonOSTheme(ColorMode.Light, false) {
+                CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1.6f)) {
+                    Column(Modifier.width(260.dp)) {
+                        FileSortButton(sort.value, descending.value, enabled.value) { field, reverse ->
+                            changes++
+                            sort.value = field
+                            descending.value = reverse
+                        }
+                        FileMenuToggle(label(R.string.files_cache_enabled), cache.value) { cache.value = !cache.value }
+                    }
+                }
+            }
+        }
+        val button = rule.onNodeWithContentDescription(label(R.string.files_sort))
+        button.performClick()
+        rule.onNodeWithText(label(R.string.files_sort_name)).assertIsSelected()
+        rule.onNodeWithText(label(R.string.files_sort_ascending)).assertIsSelected()
+        rule.onNodeWithText(label(R.string.files_sort_size)).assertIsNotSelected().performClick()
+        button.performClick()
+        rule.onNodeWithText(label(R.string.files_sort_size)).assertIsSelected()
+        rule.onNodeWithText(label(R.string.files_sort_descending)).performClick()
+        val summary = label(R.string.files_sort_size) + " · " + label(R.string.files_sort_descending)
+        button.assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, summary)).performClick()
+        rule.onNodeWithText(label(R.string.files_sort_descending)).assertIsSelected().performClick()
+        rule.runOnIdle { assertEquals(2, changes) }
+        button.performClick()
+        rule.runOnIdle { enabled.value = false }
+        button.assertIsNotEnabled()
+        rule.onNodeWithText(label(R.string.files_sort_name)).assertDoesNotExist()
+        val option = rule.onNodeWithText(label(R.string.files_cache_enabled))
+        option.assertIsOff().performClick()
+        option.assertIsOn()
     }
 
     @Test fun copyAndCutReturnToBrowsingOnlyAfterCapturingTheSelection() {

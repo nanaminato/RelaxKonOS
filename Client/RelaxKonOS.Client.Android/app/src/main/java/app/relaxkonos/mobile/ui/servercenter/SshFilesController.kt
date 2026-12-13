@@ -1,5 +1,6 @@
 package app.relaxkonos.mobile.ui.servercenter
 
+import app.relaxkonos.mobile.data.FileSort
 import app.relaxkonos.mobile.data.FileListSnapshots
 import android.graphics.BitmapFactory
 import android.net.Uri
@@ -126,8 +127,9 @@ class SshFilesController(
             old.copy(search = query, selectedPaths = if (old.search.orEmpty() == query.orEmpty()) old.selectedPaths else emptySet())
         }
     }
-    fun sort(value: SshFileSort) { if (!state.value.busy) mutable.update { it.copy(sort = value) } }
-    fun reverseSort() { if (!state.value.busy) mutable.update { it.copy(descending = !it.descending) } }
+    fun sort(value: FileSort, descending: Boolean) {
+        if (currentWorkspace() && !state.value.busy) mutable.update { it.copy(sort = value, descending = descending) }
+    }
     fun selectAllVisible() { if (!state.value.busy) mutable.update { it.copy(selecting = true, selectedPaths = it.visibleEntries.map(SshFileEntry::path).toSet()) } }
 
     private fun hasUnsavedText() = (state.value.preview as? SshPreview.Text)?.changed == true

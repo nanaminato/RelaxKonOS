@@ -30,6 +30,9 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import app.relaxkonos.mobile.ui.common.FileBrowserLayout
+import app.relaxkonos.mobile.ui.common.FileSortButton
+import app.relaxkonos.mobile.ui.common.FileMenuToggle
+import app.relaxkonos.mobile.data.FileSort
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.fillMaxSize
@@ -131,17 +134,17 @@ data class SshFilesUiState(
     val writesSettling: Boolean = false,
     // null closes the field. An empty string keeps it open for typing.
     val search: String? = null,
-    val sort: SshFileSort = SshFileSort.Name,
+    val sort: FileSort = FileSort.Name,
     val descending: Boolean = false,
     val history: List<String> = listOf("/"),
     val historyIndex: Int = 0,
 ) {
     val visibleEntries: List<SshFileEntry> get() {
         val comparator: Comparator<SshFileEntry> = when (sort) {
-            SshFileSort.Name -> compareBy<SshFileEntry> { it.name.lowercase(java.util.Locale.ROOT) }
-            SshFileSort.Modified -> compareBy { it.modifiedAtEpochMillis ?: Long.MIN_VALUE }
-            SshFileSort.Type -> compareBy { if (it.isSymbolicLink) "link" else it.name.substringAfterLast('.', "").lowercase(java.util.Locale.ROOT) }
-            SshFileSort.Size -> compareBy { it.size ?: -1 }
+            FileSort.Name -> compareBy<SshFileEntry> { it.name.lowercase(java.util.Locale.ROOT) }
+            FileSort.Modified -> compareBy { it.modifiedAtEpochMillis ?: Long.MIN_VALUE }
+            FileSort.Type -> compareBy { if (it.isSymbolicLink) "link" else it.name.substringAfterLast('.', "").lowercase(java.util.Locale.ROOT) }
+            FileSort.Size -> compareBy { it.size ?: -1 }
         }
         return entries.filter { it.name.contains(search.orEmpty(), ignoreCase = true) }
             .sortedWith(compareByDescending<SshFileEntry> { it.isDirectory && !it.isSymbolicLink }.then(if (descending) comparator.reversed() else comparator))
@@ -149,7 +152,6 @@ data class SshFilesUiState(
 }
 private data class SshUploadSelection(val intent: SshUploadIntent, val uris: List<Uri> = emptyList(), val tree: Uri? = null)
 
-enum class SshFileSort { Name, Modified, Type, Size }
 
 sealed interface SshPreview {
     data object None : SshPreview
@@ -193,7 +195,6 @@ private fun SshFilesContent(hostId: String, modifier: Modifier) {
     var showTransferHelp by remember(hostId) { mutableStateOf(false) }
     var editAddress by remember(hostId, state.path) { mutableStateOf(false) }
     val fileListState = rememberFileListState(state.path, state.search.orEmpty(), hostId)
-    var showSort by remember(hostId) { mutableStateOf(false) }
     var fileActions by remember(hostId) { mutableStateOf(false) }
     val pickUpload = rememberLauncherForActivityResult(rememberUsageOpenMultipleDocuments("SshFilesScreen.upload-files.$hostId")) { uris ->
         launchedUpload?.takeUnless { it.folder }?.let { pendingUpload = SshUploadSelection(it, uris); launchedUpload = null }
@@ -273,14 +274,6 @@ private fun SshFilesContent(hostId: String, modifier: Modifier) {
                     FileSearchField(query, model::search, stringResource(R.string.ssh_files_search),
                         Modifier.fillMaxWidth(), enabled = !state.busy, focusOnOpen = true)
                 }
-                if (showSort) {
-                FlowRow {
-                    SshFileSort.entries.forEach { sort -> androidx.compose.material3.FilterChip(selected = state.sort == sort, onClick = { model.sort(sort) }, enabled = !state.busy,
-                        label = { Text(stringResource(when (sort) { SshFileSort.Name -> R.string.ssh_files_sort_name; SshFileSort.Modified -> R.string.ssh_files_sort_modified;
-                            SshFileSort.Type -> R.string.ssh_files_sort_type; SshFileSort.Size -> R.string.ssh_files_sort_size })) }) }
-                    TextButton(model::reverseSort, enabled = !state.busy) { Text(stringResource(if (state.descending) R.string.ssh_files_sort_descending else R.string.ssh_files_sort_ascending)) }
-                }
-                }
                 if (state.selecting || state.selectedPaths.isNotEmpty() || !state.search.isNullOrEmpty()) {
                     Text(stringResource(R.string.ssh_files_counts, visibleEntries.size, state.entries.size, state.selectedPaths.size),
                         style = MaterialTheme.typography.bodySmall)
@@ -291,6 +284,7 @@ private fun SshFilesContent(hostId: String, modifier: Modifier) {
                         Text(stringResource(if (searching) R.string.common_close else R.string.files_search))
                     }
                     Spacer(Modifier.weight(1f))
+                    FileSortButton(state.sort, state.descending, enabled = !state.busy, onSort = model::sort)
                     androidx.compose.foundation.layout.Box {
                         TextButton(onClick = { fileActions = true }, enabled = !state.busy) { Text(stringResource(R.string.files_actions)) }
                         DropdownMenu(expanded = fileActions, onDismissRequest = { fileActions = false }) {
@@ -301,10 +295,10 @@ private fun SshFilesContent(hostId: String, modifier: Modifier) {
                                         launchedUpload = it; pickUpload.launch(arrayOf("*/*"))
                                     }
                                 })
-                            DropdownMenuItem(text = { Text(stringResource(R.string.files_cache_enabled) + if (state.cacheEnabled) " ✓" else "") },
-                                onClick = { model.toggleFileListCache(); fileActions = false })
-                            DropdownMenuItem(text = { Text(stringResource(R.string.ssh_files_sort)) },
-                                onClick = { fileActions = false; showSort = !showSort })
+                            FileMenuToggle(stringResource(R.string.files_cache_enabled), state.cacheEnabled) {
+                                model.toggleFileListCache()
+                                fileActions = false
+                            }
                             DropdownMenuItem(text = { Text(stringResource(if (state.selecting) R.string.ssh_files_selection_done else R.string.ssh_files_select_multiple)) },
                                 onClick = { fileActions = false; model.selectMode() })
                             DropdownMenuItem(text = { Text(stringResource(R.string.ssh_files_forward)) }, enabled = state.historyIndex < state.history.lastIndex,

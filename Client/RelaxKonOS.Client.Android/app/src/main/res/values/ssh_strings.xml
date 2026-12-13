@@ -60,13 +60,6 @@
     <string name="ssh_files_select_all">Select all shown</string>
     <string name="ssh_files_select_multiple">Select multiple</string>
     <string name="ssh_files_selection_done">End selection</string>
-    <string name="ssh_files_sort">Sort</string>
-    <string name="ssh_files_sort_ascending">Ascending</string>
-    <string name="ssh_files_sort_descending">Descending</string>
-    <string name="ssh_files_sort_modified">Modified</string>
-    <string name="ssh_files_sort_name">Name</string>
-    <string name="ssh_files_sort_size">Size</string>
-    <string name="ssh_files_sort_type">Type</string>
     <string name="ssh_files_source_changed">The source changed or its current metadata could not be verified. Reload before preparing another action.</string>
     <string name="ssh_files_symlink_transfer">Symbolic links are not copied or exported. Select regular files or directories.</string>
     <string name="ssh_files_text_too_large">This text file is larger than 1 MiB and is not opened on a phone.</string>

@@ -75,7 +75,6 @@
     <string name="files_empty">This folder is empty.</string>
     <string name="files_forward">Forward</string>
     <string name="files_go_directory">Go to directory</string>
-    <string name="files_hide_hidden">Hide hidden entries</string>
     <string name="files_image_fit">Fit</string>
     <string name="files_image_next">Next</string>
     <string name="files_image_position">%1$d / %2$d</string>
@@ -141,12 +140,13 @@
     <string name="files_select_visible">Select visible</string>
     <string name="files_selection_count">%1$d selected · up to %2$d entries</string>
     <string name="files_show_hidden">Show hidden entries</string>
+    <string name="files_sort">Sort</string>
     <string name="files_sort_ascending">Ascending</string>
     <string name="files_sort_descending">Descending</string>
-    <string name="files_sort_modified">Sort by modified time</string>
-    <string name="files_sort_name">Sort by name</string>
-    <string name="files_sort_size">Sort by size</string>
-    <string name="files_sort_type">Sort by extension</string>
+    <string name="files_sort_modified">Modified</string>
+    <string name="files_sort_name">Name</string>
+    <string name="files_sort_size">Size</string>
+    <string name="files_sort_type">Extension</string>
     <string name="files_transfer_body">Choose the full remote destination path for %1$s.</string>
     <string name="files_transfer_channel">Server file transfers</string>
     <string name="files_transfer_running">File transfer in progress</string>

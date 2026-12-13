@@ -167,6 +167,7 @@ object DesktopIcons {
 
     @DrawableRes
     val refresh = R.drawable.ic_sys_toolbar_refresh
+    val sort = R.drawable.ic_sys_toolbar_sort
 
     @DrawableRes
     val search = R.drawable.ic_sys_toolbar_search

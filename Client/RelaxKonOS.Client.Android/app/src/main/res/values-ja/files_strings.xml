@@ -75,7 +75,6 @@
     <string name="files_empty">このフォルダーは空です。</string>
     <string name="files_forward">進む</string>
     <string name="files_go_directory">フォルダーへ移動</string>
-    <string name="files_hide_hidden">隠し項目を非表示</string>
     <string name="files_image_fit">全体表示</string>
     <string name="files_image_next">次へ</string>
     <string name="files_image_position">%1$d / %2$d</string>
@@ -140,12 +139,13 @@
     <string name="files_select_visible">表示中を選択</string>
     <string name="files_selection_count">%1$d 件選択 · 最大 %2$d 件</string>
     <string name="files_show_hidden">隠し項目を表示</string>
+    <string name="files_sort">並べ替え</string>
     <string name="files_sort_ascending">昇順</string>
     <string name="files_sort_descending">降順</string>
-    <string name="files_sort_modified">更新日時順</string>
-    <string name="files_sort_name">名前順</string>
-    <string name="files_sort_size">サイズ順</string>
-    <string name="files_sort_type">拡張子順</string>
+    <string name="files_sort_modified">更新日時</string>
+    <string name="files_sort_name">名前</string>
+    <string name="files_sort_size">サイズ</string>
+    <string name="files_sort_type">拡張子</string>
     <string name="files_transfer_body">%1$s の完全なリモート保存先パスを入力してください。</string>
     <string name="files_transfer_channel">サーバーファイル転送</string>
     <string name="files_transfer_running">ファイル転送中</string>

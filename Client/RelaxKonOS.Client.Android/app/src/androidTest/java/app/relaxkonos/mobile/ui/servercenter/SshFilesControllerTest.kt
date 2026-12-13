@@ -21,6 +21,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import app.relaxkonos.mobile.R
+import app.relaxkonos.mobile.data.FileSort
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.lifecycle.Lifecycle
 import org.junit.Rule
@@ -719,6 +720,27 @@ class SshFilesControllerTest {
         rule.onNodeWithText(dismiss).assertIsDisplayed()
         rule.onNodeWithText("private connection failure").assertDoesNotExist()
         rule.runOnIdle { assertEquals(2, connects); assertEquals(0, writes); assertCleared() }
+    }
+
+    @Test fun localSortKeepsDirectoriesFirstAndPreservesCheckedPaths() {
+        val folder = SshFileEntry("/dir", "dir", true, false)
+        val small = SshFileEntry("/a.zip", "a.zip", false, false, 1)
+        val large = SshFileEntry("/b.csv", "b.csv", false, false, 50)
+        listOf(small, large, folder).forEach { files[it.path] = it }
+        model.resume("isolated-host"); dispatcher.drain()
+        val before = connects to reads
+        model.selectMode()
+        model.toggle(small)
+        model.sort(FileSort.Size, true)
+        assertEquals(listOf(folder, large, small), model.state.value.visibleEntries)
+        model.sort(FileSort.Type, true)
+        assertEquals(listOf(folder, small, large), model.state.value.visibleEntries)
+        model.sort(FileSort.Type, false)
+        assertEquals(listOf(folder, large, small), model.state.value.visibleEntries)
+        assertEquals(setOf(small.path), model.state.value.selectedPaths)
+        dispatcher.drain()
+        assertEquals(before, connects to reads)
+        assertEquals(0, writes)
     }
 
     @Test fun searchBackStaysInDirectoryAndNavigationDropsThePreviousFilter() {

@@ -60,13 +60,6 @@
     <string name="ssh_files_select_all">表示中の項目をすべて選択</string>
     <string name="ssh_files_select_multiple">複数選択</string>
     <string name="ssh_files_selection_done">選択を終了</string>
-    <string name="ssh_files_sort">並べ替え</string>
-    <string name="ssh_files_sort_ascending">昇順</string>
-    <string name="ssh_files_sort_descending">降順</string>
-    <string name="ssh_files_sort_modified">更新日時</string>
-    <string name="ssh_files_sort_name">名前</string>
-    <string name="ssh_files_sort_size">サイズ</string>
-    <string name="ssh_files_sort_type">種類</string>
     <string name="ssh_files_source_changed">ソースが変わったか、現在の情報を確認できません。再取得してから操作してください。</string>
     <string name="ssh_files_symlink_transfer">シンボリックリンクはコピー・出力しません。通常のファイルかフォルダーを選択してください。</string>
     <string name="ssh_files_text_too_large">このテキストファイルは 1 MiB を超えるため、スマートフォンでは開けません。</string>

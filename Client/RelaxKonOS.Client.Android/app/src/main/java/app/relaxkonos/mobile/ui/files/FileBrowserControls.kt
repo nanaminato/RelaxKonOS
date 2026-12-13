@@ -23,7 +23,8 @@ import androidx.compose.ui.res.stringResource
 import app.relaxkonos.mobile.R
 import app.relaxkonos.mobile.data.FileBatchAction
 import app.relaxkonos.mobile.data.FileBrowserPolicy
-import app.relaxkonos.mobile.data.FileSort
+import app.relaxkonos.mobile.ui.common.FileSortButton
+import app.relaxkonos.mobile.ui.common.FileMenuToggle
 import app.relaxkonos.mobile.ui.common.failureMessage
 import app.relaxkonos.mobile.ui.common.text
 import app.relaxkonos.mobile.ui.common.RemotePathKind
@@ -41,6 +42,10 @@ fun FileBrowserControls(
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
         verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
         FileSearchField(vm.query, { vm.query = it }, stringResource(R.string.files_search), Modifier.weight(1f))
+        FileSortButton(vm.sort, vm.sortDescending) { sort, descending ->
+            vm.sort = sort
+            vm.sortDescending = descending
+        }
         Box {
             TextButton(onClick = { options = true }) { Text(stringResource(R.string.files_actions)) }
             DropdownMenu(options, onDismissRequest = { options = false }) {
@@ -58,20 +63,14 @@ fun FileBrowserControls(
                 DropdownMenuItem(text = { Text(stringResource(R.string.cloud_authorization)) },
                     onClick = { options = false; onCloudAuthorization() })
                 HorizontalDivider()
-                DropdownMenuItem(text = { Text(stringResource(if (vm.showHidden) R.string.files_hide_hidden else R.string.files_show_hidden)) },
-                    onClick = { vm.showHidden = !vm.showHidden; options = false })
-                DropdownMenuItem(text = { Text(stringResource(R.string.files_cache_enabled) + if (vm.fileListCacheEnabled) " ✓" else "") },
-                    onClick = { vm.toggleFileListCache(); options = false })
-                FileSort.entries.forEach { sort ->
-                    DropdownMenuItem(text = { Text(stringResource(when (sort) {
-                        FileSort.Name -> R.string.files_sort_name
-                        FileSort.Modified -> R.string.files_sort_modified
-                        FileSort.Size -> R.string.files_sort_size
-                        FileSort.Type -> R.string.files_sort_type
-                    }) + if (vm.sort == sort) " ✓" else "") }, onClick = { vm.sort = sort; options = false })
+                FileMenuToggle(stringResource(R.string.files_show_hidden), vm.showHidden) {
+                    vm.showHidden = !vm.showHidden
+                    options = false
                 }
-                DropdownMenuItem(text = { Text(stringResource(if (vm.sortDescending) R.string.files_sort_ascending else R.string.files_sort_descending)) },
-                    onClick = { vm.sortDescending = !vm.sortDescending; options = false })
+                FileMenuToggle(stringResource(R.string.files_cache_enabled), vm.fileListCacheEnabled) {
+                    vm.toggleFileListCache()
+                    options = false
+                }
                 DropdownMenuItem(text = { Text(stringResource(R.string.files_select)) },
                     onClick = { vm.toggleSelection(); options = false }, enabled = !vm.batchRunning)
             }

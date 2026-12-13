@@ -60,13 +60,6 @@
     <string name="ssh_files_select_all">选择全部显示项</string>
     <string name="ssh_files_select_multiple">多选</string>
     <string name="ssh_files_selection_done">结束选择</string>
-    <string name="ssh_files_sort">排序</string>
-    <string name="ssh_files_sort_ascending">升序</string>
-    <string name="ssh_files_sort_descending">降序</string>
-    <string name="ssh_files_sort_modified">修改时间</string>
-    <string name="ssh_files_sort_name">名称</string>
-    <string name="ssh_files_sort_size">大小</string>
-    <string name="ssh_files_sort_type">类型</string>
     <string name="ssh_files_source_changed">来源已变化或无法核对当前元数据，请重新读取后准备动作。</string>
     <string name="ssh_files_symlink_transfer">不复制或导出符号链接，请选择普通文件或目录。</string>
     <string name="ssh_files_text_too_large">文本文件大于 1 MiB，无法在手机上打开。</string>
