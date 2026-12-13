@@ -302,9 +302,10 @@ private fun SshFilesContent(hostId: String, modifier: Modifier) {
                         path = state.path,
                         busy = state.busy,
                         canForward = state.historyIndex < state.history.lastIndex,
-                        onNavigate = { model.navigate(it) },
+                        onNavigate = { model.navigate(it, fromAddress = true) },
                         onForward = model::forwardDirectory,
                         onDismiss = {
+                            model.cancelAddressRead()
                             editAddress = false
                             if (!state.busy) directoryButton.requestFocus()
                         },
@@ -679,8 +680,7 @@ internal fun SshDirectoryEditor(
     val dismissKeys = Modifier.dismissDirectoryOnEscape(onDismiss)
     fun go() {
         if (busy || target == null) return
-        onNavigate(target)
-        onDismiss()
+        if (target == path) onDismiss() else onNavigate(target)
     }
     BackHandler(onBack = onDismiss)
     OutlinedTextField(
@@ -692,7 +692,7 @@ internal fun SshDirectoryEditor(
         } else null,
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
         keyboardActions = KeyboardActions(onGo = { go() }),
-        enabled = !busy,
+        readOnly = busy,
         singleLine = true,
         modifier = dismissKeys.fillMaxWidth().focusRequester(field),
         label = { Text(stringResource(R.string.ssh_files_address)) },

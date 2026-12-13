@@ -58,7 +58,7 @@ class SshFilesController(
     @Volatile private var active = false
     @Volatile private var foreground = false
     @Volatile private var generation = 0
-    private class Request(val hostId: String, val targets: List<String>?) { @Volatile var sent = false }
+    private class Request(val hostId: String, val targets: List<String>?, val addressRead: Boolean) { @Volatile var sent = false }
     private var activeRequest: Request? = null
     private val writeRequests = mutableSetOf<Request>()
     private var job: Job? = null; private var connection: ServerCenterHostSession? = null
@@ -117,16 +117,34 @@ class SshFilesController(
         }
     }
     fun up() { if (state.value.path != "/") navigate(parent(state.value.path)) }
-    fun navigate(path: String, historyIndex: Int? = null) {
+    fun cancelAddressRead() {
+        if (activeRequest?.addressRead != true) return
+        generation++
+        activeRequest = null
+        job?.cancel()
+        mutable.update { it.copy(busy = false) }
+    }
+
+    fun navigate(path: String, historyIndex: Int? = null, fromAddress: Boolean = false) {
         if (!currentWorkspace() || state.value.busy || state.value.newDirectory != null || state.value.renameTarget != null) return
         if ((state.value.preview as? SshPreview.Text)?.changed == true) return
         val normalized = SshFileTransferRules.directoryPath(path) ?: run { problem("invalid-path"); return }
-        mutable.update { old ->
+        fun destination(old: SshFilesUiState): SshFilesUiState {
             val history = if (historyIndex == null) (old.history.take(old.historyIndex + 1) + normalized).takeLast(64) else old.history
-            old.copy(search = old.search.takeIf { old.path == normalized },
+            return old.copy(search = old.search.takeIf { old.path == normalized },
                 uploadIntent = null, downloadIntent = null, downloadLaunchPending = false, path = normalized, entries = emptyList(), connected = false, detailEntry = null, selected = null, preview = SshPreview.None,
                 selectedPaths = emptySet(), history = history, historyIndex = historyIndex ?: history.lastIndex, pasteIntent = null, adoptIntent = null, detailIntent = null, discardIntent = null)
-        }; reload(force = false)
+        }
+        if (fromAddress) {
+            if (normalized == state.value.path) return
+            execute(listingRead = true, addressRead = true) { transport, _ ->
+                val entries = transport.listDirectory(normalized);
+                { old -> destination(old).copy(entries = entries, connected = true) }
+            }
+        } else {
+            mutable.update(::destination)
+            reload(force = false)
+        }
     }
     fun backDirectory() { val s = state.value; if (s.historyIndex > 0) navigate(s.history[s.historyIndex - 1], s.historyIndex - 1) }
     fun forwardDirectory() { val s = state.value; if (s.historyIndex < s.history.lastIndex) navigate(s.history[s.historyIndex + 1], s.historyIndex + 1) }
@@ -413,7 +431,7 @@ class SshFilesController(
         mutable.update { if (epoch == generation && active && it.busy) it.copy(transfer = TransferProgress(name, bytes, total)) else it }
     }
 
-    private fun execute(writeTargets: List<String>? = null, listingRead: Boolean = false, transfer: TransferProgress? = null, uploading: Boolean = false,
+    private fun execute(writeTargets: List<String>? = null, listingRead: Boolean = false, addressRead: Boolean = false, transfer: TransferProgress? = null, uploading: Boolean = false,
         action: suspend (ServerCenterSshTransport, () -> Unit) -> (SshFilesUiState) -> SshFilesUiState) {
         val snapshot = state.value
         if (!active || !foreground || snapshot.busy || writeTargets != null && snapshot.unknown || workspaceHost() != snapshot.hostId) return
@@ -422,9 +440,9 @@ class SshFilesController(
         if (pendingCleanup.isNotEmpty()) { problem("cleanup-failed"); return }
         val secret = passwordCopy(snapshot.hostId) ?: run { problem("connection-failed"); return }
         if (writeTargets != null) directoryCache.clear()
-        val epoch = ++generation; val workspaceEpoch = workspaceRevision; val request = Request(snapshot.hostId, writeTargets); activeRequest = request; if (writeTargets != null) writeRequests += request; var completed = false
+        val epoch = ++generation; val workspaceEpoch = workspaceRevision; val request = Request(snapshot.hostId, writeTargets, addressRead); activeRequest = request; if (writeTargets != null) writeRequests += request; var completed = false
         fun verify() { if (!active || epoch != generation || workspaceVersion() != workspaceEpoch || state.value.hostId != snapshot.hostId || workspaceHost() != snapshot.hostId) throw CancellationException("SFTP workspace changed") }
-        val backgroundListing = listingRead && snapshot.showingCachedFiles
+        val backgroundListing = listingRead && !addressRead && snapshot.showingCachedFiles
         mutable.update { it.copy(busy = !backgroundListing, problem = null, checked = emptyList(), pasteIntent = null, adoptIntent = null, transfer = transfer, uploading = uploading) }
         job = scope.launch {
             var session: ServerCenterHostSession? = null

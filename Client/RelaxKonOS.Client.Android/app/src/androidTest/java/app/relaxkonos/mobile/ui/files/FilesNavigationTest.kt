@@ -173,7 +173,8 @@ class FilesNavigationTest {
         rule.onNode(hasSetTextAction() and hasText("archive")).performTextReplacement("/archive/")
         error.assertDoesNotExist()
         field.performImeAction()
-        rule.runOnIdle { assertEquals(1, dismissed); assertEquals(listOf("/archive"), visits) }
+        rule.runOnIdle { assertEquals(0, dismissed); assertEquals(listOf("/archive"), visits) }
+        field.assertIsDisplayed()
     }
 
     @OptIn(ExperimentalTestApi::class)

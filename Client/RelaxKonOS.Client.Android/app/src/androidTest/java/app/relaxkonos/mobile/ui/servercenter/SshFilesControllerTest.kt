@@ -124,6 +124,33 @@ class SshFilesControllerTest {
             ServerCenterHostSession(target, transport)
         }, cleanupSessions, { transferStarts++ }, scope)
     }
+    @Test fun pendingAddressKeepsCurrentFolderUntilSuccess() {
+        model.resume("isolated-host"); dispatcher.drain()
+        model.search("keep")
+        val original = model.state.value
+        connectFailure = IllegalStateException("private failure")
+        model.navigate("/typo", fromAddress = true); dispatcher.drain()
+        assertEquals(original.path, model.state.value.path)
+        assertEquals(original.history, model.state.value.history)
+        assertEquals(original.entries, model.state.value.entries)
+        assertEquals("keep", model.state.value.search)
+        assertNotNull(model.state.value.problem)
+        connectFailure = null
+        val pending = CompletableDeferred<Unit>()
+        gate = pending
+        model.navigate("/delayed", fromAddress = true); dispatcher.drain()
+        assertTrue(model.state.value.busy)
+        model.cancelAddressRead()
+        assertFalse(model.state.value.busy)
+        gate = null
+        model.navigate("/corrected", fromAddress = true); dispatcher.drain()
+        pending.complete(Unit); dispatcher.drain()
+        assertEquals("/corrected", model.state.value.path)
+        assertEquals(original.history + "/corrected", model.state.value.history)
+        assertNull(model.state.value.search)
+        assertEquals(0, writes)
+    }
+
     @After fun cleanup() { failClose = false; gate?.complete(Unit); model.close(); dispatcher.drain() }
     private fun assertCleared() { assertTrue(secrets.all { secret -> secret.all { it == '\u0000' } }); assertFalse(model.state.value.busy) }
     @Test fun failedCloseStillClearsSecretAndBusyAndRequiresCleanupBeforeNewConnection() {
