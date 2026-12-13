@@ -20,6 +20,19 @@
                     <Button Content="{loc:Loc webservers.site.reload}" Command="{Binding ReloadCommand}" Margin="0,0,6,0"
                                 ToolTip.Tip="{loc:Loc webservers.site.reload_tooltip}" />
                 </WrapPanel>
+                <Grid x:Name="DirectoryFailure" ColumnDefinitions="*,Auto" ColumnSpacing="8"
+                      IsVisible="{Binding FailedDirectorySite, Converter={x:Static ObjectConverters.IsNotNull}}">
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock Text="{loc:Loc webservers.site.file_browser_failed}" TextWrapping="Wrap"
+                                   AutomationProperties.LiveSetting="Polite" Foreground="{DynamicResource DangerBrush}" />
+                        <SelectableTextBlock x:Name="FailedPath" IsVisible="{Binding !#CompactSiteDetails.IsVisible}" Text="{Binding FailedDirectorySite.RootPath}"
+                                             TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis"
+                                             ToolTip.Tip="{Binding FailedDirectorySite.RootPath}" />
+                    </StackPanel>
+                    <Button x:Name="RetryDirectory" Grid.Column="1" VerticalAlignment="Center"
+                            Content="{loc:Loc webservers.site.retry_directory}"
+                            Command="{Binding OpenSiteDirectoryCommand}" CommandParameter="{Binding FailedDirectorySite}" />
+                </Grid>
                 <TextBlock Text="{Binding SiteStatusText}" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}" />
             </StackPanel>
         </ScrollViewer>

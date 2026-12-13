@@ -97,12 +97,8 @@ public sealed class WebServerPackageApp : IExternalRemoteApplication
         model.Reopen = () => Relaunch(context, owner);
         model.ConfirmSiteDeletionAsync = (title, message) => owner.ConfirmAsync(title, message, Text("webservers.site.delete"));
         model.ConfirmServiceActionAsync = (action, message) => owner.ConfirmAsync(action, message, action);
-        model.OpenFileBrowserAtPathAsync = path =>
-        {
-            if (!context.Activations.Activate(RelaxKonOsActivationUris.ExplorerPath(path)).IsAccepted)
-                model.SiteStatusText = Text("webservers.site.file_browser_failed");
-            return Task.CompletedTask;
-        };
+        model.TryOpenFileBrowser = path =>
+            context.Activations.Activate(RelaxKonOsActivationUris.ExplorerPath(path)).IsAccepted;
         model.RequestSiteRootDirectoryAsync = () => PickAsync(new ServerFilePickerOptions(Text("webservers.site.dialog.choose_static_root"),
             ServerFilePickerMode.SelectFolder));
         model.RequestServerCertificateFileAsync = privateKey => PickAsync(new ServerFilePickerOptions(

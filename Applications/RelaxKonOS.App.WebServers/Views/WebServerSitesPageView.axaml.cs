@@ -34,6 +34,19 @@ public partial class WebServerSitesPageView : UserControl
             CompactSiteDetails.ScrollToHome();
             UpdateDetails();
         };
+        DirectoryFailure.PropertyChanged += (_, change) =>
+        {
+            if (change.Property != IsVisibleProperty) return;
+            if (DirectoryFailure.IsVisible)
+                Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+                {
+                    if (!DirectoryFailure.IsEffectivelyVisible) return;
+                    SiteCommands.UpdateLayout();
+                    RetryDirectory.BringIntoView();
+                });
+            else if (DirectoryFailure.IsKeyboardFocusWithin)
+                SiteList.Focus(NavigationMethod.Directional);
+        };
         SiteList.AddHandler(KeyDownEvent, OnSiteKeyDown, RoutingStrategies.Tunnel);
     }
 

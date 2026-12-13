@@ -308,23 +308,27 @@ internal static class CurrentNginxChecks
         }
         var previousSite = manager.Sites.Single();
         var opened = new List<string>();
-        manager.OpenFileBrowserAtPathAsync = path => { opened.Add(path); return Task.CompletedTask; };
+        manager.TryOpenFileBrowser = _ => false;
+        manager.OpenSiteDirectoryCommand.Execute(previousSite);
+        Check(ReferenceEquals(manager.FailedDirectorySite, previousSite), "A failed open retains only its own site.");
+        manager.TryOpenFileBrowser = path => { opened.Add(path); return true; };
         var pendingSites = new TaskCompletionSource<IReadOnlyList<WebServerSiteDto>?>();
         host.ReadSites = _ => pendingSites.Task;
         var reloadSites = manager.RefreshSitesCommand.ExecuteAsync(null);
-        Check(!manager.OpenSiteDirectoryCommand.CanExecute(previousSite), "A pending site refresh disables old directory actions.");
+        Check(manager.FailedDirectorySite == null && !manager.OpenSiteDirectoryCommand.CanExecute(previousSite),
+            "A pending site refresh removes retry and disables old directory actions.");
         pendingSites.SetResult(null);
         Dispatcher.UIThread.RunJobs();
         reloadSites.GetAwaiter().GetResult();
-        manager.OpenSiteDirectoryCommand.ExecuteAsync(previousSite).GetAwaiter().GetResult();
+        manager.OpenSiteDirectoryCommand.Execute(previousSite);
         Check(opened.Count == 0 && manager.Sites.Contains(previousSite), "Failed reads retain the row without opening stale paths.");
         host.ReadSites = _ => Task.FromResult<IReadOnlyList<WebServerSiteDto>?>([previousSite with { RootPath = "/srv/new" }]);
         manager.RefreshSitesCommand.ExecuteAsync(null).GetAwaiter().GetResult();
         var replacement = manager.Sites.Single();
         Check(!manager.OpenSiteDirectoryCommand.CanExecute(previousSite) && manager.OpenSiteDirectoryCommand.CanExecute(replacement),
             "Only the refreshed row can open the new directory.");
-        manager.OpenSiteDirectoryCommand.ExecuteAsync(previousSite).GetAwaiter().GetResult();
-        manager.OpenSiteDirectoryCommand.ExecuteAsync(replacement).GetAwaiter().GetResult();
+        manager.OpenSiteDirectoryCommand.Execute(previousSite);
+        manager.OpenSiteDirectoryCommand.Execute(replacement);
         Check(opened.SequenceEqual(["/srv/new"]), "Directory activation uses the current path exactly once.");
         var candidate = new WebServerIntegrationCandidateDto("external", "nginx", WebServerType.Nginx,
             "/external/nginx", "/external/nginx.conf", "1.28", DateTimeOffset.UtcNow);
@@ -446,7 +450,8 @@ internal static class CurrentNginxChecks
             }
             if (view is WebServerSitesPageView { DataContext: WebServerManagerViewModel model })
             {
-                model.OpenFileBrowserAtPathAsync = _ => Task.CompletedTask;
+                var paths = new List<string>();
+                model.TryOpenFileBrowser = path => { paths.Add(path); return paths.Count > 1; };
                 var list = view.GetVisualDescendants().OfType<DataGrid>().Single();
                 list.SelectedItem = model.Sites.Single();
                 Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
@@ -457,6 +462,38 @@ internal static class CurrentNginxChecks
                     list.GetVisualDescendants().OfType<Button>().Single(button => Equals(button.Content, "/var/www/docs"));
                 Check(open.IsEffectivelyEnabled && open.Command == model.OpenSiteDirectoryCommand &&
                     ReferenceEquals(open.CommandParameter, model.SelectedSite), "Directory buttons bind the current site in both layouts.");
+                if (width == 320)
+                {
+                    window.Height = 320;
+                    Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+                }
+                var previousStatus = model.SiteStatusText;
+                Check(open.Focus(), "The directory button accepts keyboard focus.");
+                window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+                window.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+                Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+                var retry = view.FindControl<Button>("RetryDirectory")!;
+                var pathText = view.FindControl<SelectableTextBlock>("FailedPath")!;
+                var commands = view.FindControl<ScrollViewer>("SiteCommands")!;
+                var retryTop = retry.TranslatePoint(default, commands)!.Value.Y;
+                Check(retryTop >= -1 && retryTop + retry.Bounds.Height <= commands.Bounds.Height + 1,
+                    $"Directory retry must be in view at {width} (top {retryTop}, viewport {commands.Bounds.Height}).");
+                if (width == 320)
+                {
+                    var folder = Directory.CreateDirectory(Path.Combine(System.AppContext.BaseDirectory, "current-nginx-previews"));
+                    using var shot = new RenderTargetBitmap(new PixelSize(320, 320));
+                    shot.Render(window);
+                    shot.Save(Path.Combine(folder.FullName, name + "-retry.png"), new PngBitmapEncoderOptions());
+                }
+                if (!retry.IsEffectivelyVisible || !retry.IsEffectivelyEnabled || pathText.Text != "/var/www/docs" ||
+                    pathText.IsEffectivelyVisible == details.IsVisible ||
+                    !Equals(previousStatus, model.SiteStatusText) || !retry.Focus())
+                    throw new InvalidOperationException($"Directory failure at {width}: requests={paths.Count}, visible={retry.IsEffectivelyVisible}, enabled={retry.IsEffectivelyEnabled}, path={pathText.Text}.");
+                window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+                window.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+                Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+                Check(paths.SequenceEqual(["/var/www/docs", "/var/www/docs"]) && !retry.IsEffectivelyVisible &&
+                    model.FailedDirectorySite == null, "Retry opens the same directory once and clears only its failure.");
                 if (details.IsVisible)
                 {
                     var domains = view.FindControl<SelectableTextBlock>("SiteDomains")!;

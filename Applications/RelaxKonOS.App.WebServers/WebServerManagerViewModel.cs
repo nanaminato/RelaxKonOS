@@ -182,6 +182,11 @@ public sealed partial class WebServerManagerViewModel : ObservableObject, IDispo
     [NotifyCanExecuteChangedFor(nameof(SaveSiteCommand), nameof(DeleteSiteCommand), nameof(NewSiteCommand), nameof(EditSiteCommand))]
     [NotifyCanExecuteChangedFor(nameof(OpenSiteTimelineCommand), nameof(OpenSiteDirectoryCommand))]
     private bool _siteFactsAvailable;
+    [ObservableProperty] private WebServerSiteDto? _failedDirectorySite;
+    partial void OnSiteFactsAvailableChanged(bool value)
+    {
+        if (!value) FailedDirectorySite = null;
+    }
     private long _siteReadVersion;
     [ObservableProperty] private WebServerStatusText _siteStatusText = string.Empty;
     [ObservableProperty] [NotifyCanExecuteChangedFor(nameof(RefreshCommand), nameof(EnableAcmeHttp01Command), nameof(ToggleManagedCommand), nameof(RestartCommand), nameof(ReloadCommand), nameof(TestConfigurationCommand), nameof(RefreshStatusCommand), nameof(SaveSiteCommand), nameof(DeleteSiteCommand), nameof(NewSiteCommand), nameof(EditSiteCommand))]
@@ -218,7 +223,7 @@ public sealed partial class WebServerManagerViewModel : ObservableObject, IDispo
     private bool _disposed;
 
     /// <summary>Routes a known static-site directory into RemoteExplorer.</summary>
-    public Func<string, Task>? OpenFileBrowserAtPathAsync { get; set; }
+    public Func<string, bool>? TryOpenFileBrowser { get; set; }
     /// <summary>Opens the RemoteExplorer picker for certificate or key files on the server.</summary>
     public Func<bool, Task<string?>>? RequestServerCertificateFileAsync { get; set; }
     /// <summary>Opens the RemoteExplorer folder picker for a static site's server-side root.</summary>
@@ -679,6 +684,7 @@ public sealed partial class WebServerManagerViewModel : ObservableObject, IDispo
 
     partial void OnSelectedSiteChanged(WebServerSiteDto? value)
     {
+        FailedDirectorySite = null;
         if (_siteEditorOpen && value?.Id != _siteEditorSiteId)
             _siteSaveCancellation?.Cancel();
         _siteSelectionVersion++;
@@ -860,15 +866,16 @@ public sealed partial class WebServerManagerViewModel : ObservableObject, IDispo
     }
 
     private bool CanOpenSiteDirectory(WebServerSiteDto? site) =>
-        HasReadPermission && SiteFactsAvailable && OpenFileBrowserAtPathAsync is not null &&
+        HasReadPermission && SiteFactsAvailable && TryOpenFileBrowser is not null &&
         site is { HasRootPath: true } && site.ServerId == SelectedServer?.Id &&
         Sites.Any(current => ReferenceEquals(current, site));
 
     [RelayCommand(CanExecute = nameof(CanOpenSiteDirectory))]
-    private async Task OpenSiteDirectoryAsync(WebServerSiteDto? site)
+    private void OpenSiteDirectory(WebServerSiteDto? site)
     {
         if (!CanOpenSiteDirectory(site)) return;
-        await OpenFileBrowserAtPathAsync!(site!.RootPath!);
+        var opened = TryOpenFileBrowser!(site!.RootPath!);
+        FailedDirectorySite = !opened && CanOpenSiteDirectory(site) ? site : null;
     }
 
     private static WebServerSiteBindingEditor ParseSiteBinding(string value)

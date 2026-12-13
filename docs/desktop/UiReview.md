@@ -1214,6 +1214,8 @@ Windows 本机 `--task-manager-package-http` 使用临时回环服务和普通�
 
 ### WebServers
 
+2026-12-14 Windows Release 默认浅色与缩放运行 `--current-nginx-only`，模拟 Linux 和 Windows 站点。320、520、1060 DIP 宽度下用 Enter 打开目录，模拟失败后保留站点状态，重试同一路径成功即撤下错误。刷新时撤销旧站点重试。复核 320×320 中文截图，窄窗复用详情中的可复制地址，宽窗错误区显示路径。已校验 WebServers.roapp 与 Release 主程序集，未连接真实服务器。
+
 | 编号 / 界面 | 结构证据 | 分别审查的重点 | 状态 |
 |---|---|---|---|
 | UI-141 [Nginx 接入确认](../../Client/RelaxKonOS.Client/Apps/ComponentCenter/ComponentNginxSelection.cs) | 组件中心调用共享确认窗口，显示程序和配置路径。Web 服务器应用不再查询接入候选 | 取消、同 ID 路径变化、授权期间身份变化、重复刷新 | Windows Release 无头测试使用 Linux 与 Windows 模拟实例，在 320 DIP 验证下拉选项及已选路径换行、配置路径复制、管理方式显示，在 520 和 1060 DIP 验证无候选项时收起集成操作。已核对组件中心和 Web 服务器 Release 包，未接入真实实例 |
