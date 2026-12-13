@@ -2,6 +2,7 @@ package app.relaxkonos.mobile.ui.files
 
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.requiredWidth
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
@@ -30,6 +31,52 @@ class ImagePreviewRecoveryTest {
     private val context get() = InstrumentationRegistry.getInstrumentation().targetContext
     private fun node(id: Int) = rule.onNodeWithText(context.getString(id))
     @After fun cleanup() { rule.runOnUiThread { scope.cancel() } }
+
+    @Test fun largeTextKeepsAllTransformTargetsAndShortFailuresReachable() {
+        var failure by mutableStateOf(false)
+        var elevation by mutableStateOf(true)
+        var transform by mutableStateOf(ViewerTransform(zoom = 8f))
+        rule.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(1f, 2f)) {
+                MaterialTheme {
+                    if (failure) {
+                        Column(Modifier.requiredSize(280.dp, 104.dp)) {
+                            ViewerFailure(ImagePreview.Unavailable(UiMessage(R.string.files_preview_failed), elevation)) {
+                                requests.add(it)
+                            }
+                        }
+                    } else {
+                        Column(Modifier.requiredWidth(280.dp)) {
+                            ViewerCommands("preview.png", 0, 1, transform, true, {}, { transform = it }, {})
+                        }
+                    }
+                }
+            }
+        }
+        fun action(id: Int) = rule.onNodeWithContentDescription(context.getString(id))
+        val commands = listOf(R.string.files_image_zoom_out, R.string.files_image_zoom_in,
+            R.string.files_image_fit, R.string.files_image_rotate)
+        val bounds = commands.map { action(it).assertIsDisplayed().fetchSemanticsNode().boundsInRoot }
+        assertTrue(bounds.all { it.width >= 48f && it.height >= 48f })
+        assertTrue(bounds.last().right - bounds.first().left <= 280f)
+        rule.onNodeWithContentDescription(context.getString(R.string.files_image_zoom, 800)).assertIsDisplayed()
+        action(R.string.files_image_rotate).performClick()
+        rule.runOnIdle {
+            assertEquals(1, transform.turns)
+            failure = true
+        }
+        node(R.string.files_preview_failed).performScrollTo().assertIsDisplayed()
+        node(R.string.files_preview_authorize).performScrollTo().assertIsDisplayed()
+        rule.runOnIdle { assertTrue(requests.isEmpty()) }
+        node(R.string.files_preview_authorize).performClick()
+        rule.runOnIdle {
+            assertEquals(listOf(true), requests)
+            elevation = false
+        }
+        node(R.string.files_preview_authorize).assertDoesNotExist()
+        node(R.string.common_retry).performScrollTo().assertIsDisplayed().performClick()
+        rule.runOnIdle { assertEquals(listOf(true, false), requests) }
+    }
 
     @Test fun narrowViewerKeepsCommandsVisibleAndRespectsBounds() {
         var transform by mutableStateOf(ViewerTransform(zoom = 8f))

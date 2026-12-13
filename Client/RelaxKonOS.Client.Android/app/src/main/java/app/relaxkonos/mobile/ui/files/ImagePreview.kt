@@ -27,6 +27,10 @@ import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -202,23 +206,28 @@ internal fun PreviewActions(preview: ImagePreview, onOpen: () -> Unit, onReload:
             Text(stringResource(R.string.files_preview_open))
         }
 
-        is ImagePreview.Unavailable -> Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (preview.needsElevation) {
-                Button(onClick = { onReload(true) }) {
-                    Text(stringResource(R.string.files_preview_authorize))
-                }
-            } else {
-                TextButton(onClick = { onReload(false) }) {
-                    ActionLabel(R.string.common_retry)
-                }
-            }
-        }
+        is ImagePreview.Unavailable -> RecoveryAction(preview, onReload)
 
         else -> Unit
+    }
+}
+
+@Composable
+private fun RecoveryAction(preview: ImagePreview.Unavailable, onReload: (Boolean) -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (preview.needsElevation) {
+            Button(onClick = { onReload(true) }) {
+                Text(stringResource(R.string.files_preview_authorize))
+            }
+        } else {
+            TextButton(onClick = { onReload(false) }) {
+                ActionLabel(R.string.common_retry)
+            }
+        }
     }
 }
 
@@ -315,9 +324,10 @@ internal fun ViewerCommands(
         }
         val percent = (transform.zoom * 100).roundToInt()
         val description = stringResource(R.string.files_image_zoom, percent)
-        Text("$percent%", Modifier.widthIn(min = 56.dp * LocalDensity.current.fontScale)
+        Text("$percent%", Modifier.weight(1f, fill = false).widthIn(min = 56.dp * LocalDensity.current.fontScale)
             .clearAndSetSemantics { contentDescription = description },
-            style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center, maxLines = 1)
+            style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center, maxLines = 1,
+            autoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = 14.sp))
         IconButton({ onTransform(transform.copy(zoom = (transform.zoom * 1.25f).coerceAtMost(8f))) },
             Modifier.size(48.dp), enabled = transform.zoom < 8f) {
             Icon(painterResource(R.drawable.ic_viewer_zoom_in), stringResource(R.string.files_image_zoom_in))
@@ -328,6 +338,18 @@ internal fun ViewerCommands(
         IconButton({ onTransform(transform.rotate()) }, Modifier.size(48.dp)) {
             Icon(painterResource(R.drawable.ic_viewer_rotate), stringResource(R.string.files_image_rotate))
         }
+    }
+}
+
+@Composable
+internal fun ViewerFailure(preview: ImagePreview.Unavailable, onReload: (Boolean) -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(Spacing.md),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(Spacing.sm),
+    ) {
+        Text(preview.message.text(), textAlign = TextAlign.Center)
+        RecoveryAction(preview, onReload)
     }
 }
 
@@ -378,10 +400,7 @@ fun ImagePreviewViewer(viewModel: FilesViewModel) {
                             }
                         }
                         is ImagePreview.Downloading -> DownloadProgress(preview)
-                        is ImagePreview.Unavailable -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(preview.message.text(), modifier = Modifier.padding(Spacing.md))
-                            PreviewActions(preview, viewModel::openViewer, viewModel::reloadPreview)
-                        }
+                        is ImagePreview.Unavailable -> ViewerFailure(preview, viewModel::reloadPreview)
                         ImagePreview.Hidden -> ActivityIndicator(stringResource(R.string.common_loading))
                     }
                 }
