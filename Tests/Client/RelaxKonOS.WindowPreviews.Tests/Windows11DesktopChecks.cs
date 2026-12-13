@@ -832,6 +832,18 @@ internal static class Windows11DesktopChecks
         Check(renamed.Count == 1, "F2 does not rename one item out of a multi-selection.");
         Check(folderPastes.Count == 1 && pasteCalls == beforePaste + 1,
             "A multi-selection pastes to the desktop once.");
+        vm.SetDesktopSelection([pasteFolder.Id]);
+        state.PublishDesktop(state.Desktop! with { AreDesktopIconsVisible = false });
+        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+        Check(vm.DesktopEntries.All(item => !item.IsSelected), "A hidden desktop ignores selected flags from a host snapshot.");
+        view.FindControl<Grid>("DesktopArea")!.Focus();
+        Move(Key.F2, PhysicalKey.F2);
+        Move(Key.Enter, PhysicalKey.Enter, RawInputModifiers.Alt);
+        Move(Key.V, PhysicalKey.V, RawInputModifiers.Control);
+        Check(renamed.Count == 1 && propertiesRequests.Count == 1 && folderPastes.Count == 1 && pasteCalls == beforePaste + 2,
+            "A hidden folder cannot be renamed, inspected or used as a paste target.");
+        actions.ClearDesktopSelection();
+        state.PublishDesktop(state.Desktop! with { AreDesktopIconsVisible = true });
         state.PublishDesktop(state.Desktop! with { DesktopEntries = previousEntries });
         state.PublishDesktop(state.Desktop! with { IsWorkspaceDesktop = false });
         VerifyDesktopCommands(false);

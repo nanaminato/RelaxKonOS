@@ -214,6 +214,12 @@ public partial class DesktopShellViewModel : ObservableObject, ITaskbarPreviewCo
     [ObservableProperty] private bool _isStartOpen;
     [ObservableProperty] private string _startSearchQuery = string.Empty;
     [ObservableProperty] private bool _areDesktopIconsVisible = true;
+
+    partial void OnAreDesktopIconsVisibleChanged(bool value)
+    {
+        if (!value) SetDesktopSelection([]);
+    }
+
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HostFullScreenMenuText))]
     private bool _isHostFullScreen;
@@ -246,7 +252,7 @@ public partial class DesktopShellViewModel : ObservableObject, ITaskbarPreviewCo
 
     public void SetDesktopSelection(IEnumerable<object> items)
     {
-        var selected = items.ToHashSet();
+        var selected = AreDesktopIconsVisible ? items.ToHashSet() : [];
         foreach (var item in DesktopItems)
         {
             var value = selected.Contains(item);

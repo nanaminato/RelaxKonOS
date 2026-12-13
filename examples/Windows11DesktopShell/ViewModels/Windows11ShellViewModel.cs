@@ -335,12 +335,13 @@ public sealed class Windows11ShellViewModel : ObservableObject, IDisposable
         if (sameEntries)
         {
             for (var index = 0; index < DesktopEntries.Count; index++)
-                DesktopEntries[index].IsSelected = state.DesktopEntries[index].IsSelected;
+                DesktopEntries[index].IsSelected = state.AreDesktopIconsVisible && state.DesktopEntries[index].IsSelected;
         }
         else
         {
             DesktopEntries.Clear();
-            foreach (var entry in state.DesktopEntries) DesktopEntries.Add(entry with { });
+            foreach (var entry in state.DesktopEntries)
+                DesktopEntries.Add(entry with { IsSelected = state.AreDesktopIconsVisible && entry.IsSelected });
         }
         // The catalog includes the running package. Keep unchanged buttons alive across
         // catalog refreshes so adding or removing another style does not steal focus.

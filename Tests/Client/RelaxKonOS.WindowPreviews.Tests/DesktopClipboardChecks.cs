@@ -223,6 +223,27 @@ internal static class DesktopClipboardChecks
             Dispatcher.UIThread.RunJobs();
             Check(buttons[0].ContextMenu!.IsOpen, "Shift+F10 targets the marquee selection from the wallpaper.");
             buttons[0].ContextMenu!.Close();
+            shell.SetDesktopSelection([folder]);
+            shell.AreDesktopIconsVisible = false;
+            Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+            Check(!folder.IsDesktopSelected, "Hiding desktop icons clears the selected paste destination.");
+            shell.SetDesktopSelection([folder]);
+            Check(!folder.IsDesktopSelected, "A late selection cannot target hidden icons.");
+            var wallpaper = presentation.View.GetVisualDescendants().OfType<Border>()
+                .First(border => border.Focusable && border.ContextMenu != null && border.IsEffectivelyVisible);
+            Check(wallpaper.Focus(), "The wallpaper remains focusable while icons are hidden.");
+            published = null;
+            Shortcut(Key.A, PhysicalKey.A);
+            Shortcut(Key.C, PhysicalKey.C);
+            Shortcut(Key.X, PhysicalKey.X);
+            Check(published is null && !shell.DesktopItems.Any(DesktopShellViewModel.IsDesktopItemSelected),
+                "Hidden desktop entries cannot be selected, copied or cut.");
+            target = null;
+            Shortcut(Key.V, PhysicalKey.V);
+            Check(target == "/desktop", "Hidden folders do not redirect wallpaper paste.");
+            shell.AreDesktopIconsVisible = true;
+            Dispatcher.UIThread.RunJobs();
+            Check(!folder.IsDesktopSelected, "Showing icons does not revive an old selection.");
             propertiesRequests = null;
             shell.DesktopItems.Remove(folder);
             host.Close();
