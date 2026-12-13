@@ -6,6 +6,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
+import app.relaxkonos.mobile.ui.common.LocalAppContainer
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
@@ -185,7 +186,7 @@ class ProxyTaskFlowTest {
         }
         rule.setContent { MaterialTheme {
             val density = LocalDensity.current
-            CompositionLocalProvider(LocalDensity provides Density(density.density, 1.6f)) {
+            CompositionLocalProvider(LocalAppContainer provides app.container, LocalDensity provides Density(density.density, 1.6f)) {
                 ProxyContent(model, owner, {}, modifier = Modifier.widthIn(max = 360.dp).fillMaxHeight().statusBarsPadding())
             }
         } }
