@@ -416,8 +416,12 @@ public static class FileEndpoints
         // DELETE uploads/{uploadId} — abandon. Always 204: the caller's goal is "it is not there".
         files.MapDelete(FileApiRoutes.UploadPattern, async (string uploadId, HttpContext ctx, UploadSessionService sessions, CancellationToken ct) =>
         {
-            await sessions.AbortAsync(ctx.User, uploadId, ct);
-            return Results.NoContent();
+            try
+            {
+                await sessions.AbortAsync(ctx.User, uploadId, ct);
+                return Results.NoContent();
+            }
+            catch (UploadSessionException ex) { return UploadProblem(ctx, ex); }
         })
         .RequireAuthorization(FileAuthorizationPolicies.Write)
         .WithTags("Files");

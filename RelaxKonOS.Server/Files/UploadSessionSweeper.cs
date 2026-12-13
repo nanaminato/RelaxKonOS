@@ -35,6 +35,9 @@ public sealed class UploadSessionSweeper(
                 foreach (var session in store.Snapshot())
                 {
                     if (!session.IsExpired(options, DateTimeOffset.UtcNow)) continue;
+                    using var reservation = concurrency.TryEnter(session.SessionId);
+                    if (reservation is null || !store.TryGet(session.SessionId, out var current)
+                        || current != session || !current.IsExpired(options, DateTimeOffset.UtcNow)) continue;
                     if (!UploadSessionService.IsOwnedStagingPath(session))
                     {
                         logger.LogError("Refusing to sweep an upload session whose staging path is not attributable to its record. SessionId={SessionId}",
@@ -44,7 +47,6 @@ public sealed class UploadSessionSweeper(
                     if (!await DeleteAsOwnerAsync(session, stoppingToken)) continue;
                     if (store.Remove(session.SessionId))
                     {
-                        concurrency.SessionGates.TryRemove(session.SessionId, out _);
                         removed++;
                         logger.LogInformation("File upload session expired and was removed. SessionId={SessionId}, Bytes={Bytes}, CreatedAt={CreatedAt}",
                             session.SessionId, session.Offset, session.CreatedAt);

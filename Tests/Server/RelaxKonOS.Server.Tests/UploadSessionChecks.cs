@@ -190,6 +190,10 @@ public static class UploadSessionChecks
         await gated.Entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
         var concurrent = await ThrowsAsync(() => service.AppendAsync(user, secondSession.UploadId, 0, 40, Content(40, 7), default));
         check(concurrent?.ProblemCode == FileUploadProblemCodes.ConcurrentChunk, "A second concurrent chunk is refused");
+        var abort = await ThrowsAsync(() => service.AbortAsync(user, secondSession.UploadId, default));
+        var commit = await ThrowsAsync(() => service.CommitAsync(user, secondSession.UploadId, null, default));
+        check(abort?.ProblemCode == FileUploadProblemCodes.ConcurrentChunk && commit?.ProblemCode == FileUploadProblemCodes.ConcurrentChunk,
+            "Neither abort nor commit can race an active append");
         gated.Release.TrySetResult();
         check(await pending == 40, "The first concurrent chunk completes normally");
         await service.AbortAsync(user, secondSession.UploadId, default);
@@ -205,7 +209,13 @@ public static class UploadSessionChecks
         check(wrongHash?.ProblemCode == FileUploadProblemCodes.HashMismatch, "A wrong hash is refused");
         check(!File.Exists(Path.Combine(directory, "big.iso")), "A refused hash does not replace the destination");
 
-        var committed = await service.CommitAsync(user, session.UploadId, null, default);
+        var completeBytes = await File.ReadAllBytesAsync(staging);
+        await File.AppendAllTextAsync(staging, "extra");
+        var altered = await ThrowsAsync(() => service.CommitAsync(user, session.UploadId, null, default));
+        check(altered?.ProblemCode == FileUploadProblemCodes.Incomplete && !File.Exists(Path.Combine(directory, "big.iso")),
+            "An unconfirmed staging tail cannot be published even without a client hash");
+        await File.WriteAllBytesAsync(staging, completeBytes);
+        var committed = await service.CommitAsync(user, session.UploadId, Convert.ToHexString(SHA256.HashData(completeBytes)), default);
         var destination = Path.Combine(directory, "big.iso");
         check(File.Exists(destination), "A commit creates the destination file");
         check(committed.Size == 100, "The committed entry reports the declared length");
@@ -418,6 +428,13 @@ public static class UploadSessionChecks
         check(new FileInfo(staging).Length == 12, "The elevated append wrote the bytes through the Helper");
 
         elevations.Granted = false;
+        var before = privileged.Calls.Count;
+        var readDenied = await ThrowsAsync(() => Task.FromResult(service.Get(user, elevated)));
+        var abortDenied = await ThrowsAsync(() => service.AbortAsync(user, elevated, default));
+        check(readDenied?.ProblemCode == FileUploadProblemCodes.ElevationRequired &&
+            abortDenied?.ProblemCode == FileUploadProblemCodes.ElevationRequired && File.Exists(staging)
+            && privileged.Calls.Count == before && store.TryGet(elevated, out _),
+            "Expired authorization cannot query or delete protected staging");
         var revoked = await ThrowsAsync(() => service.CommitAsync(user, elevated, null, default));
         check(revoked?.ProblemCode == FileUploadProblemCodes.ElevationRequired,
             "A revoked grant cannot commit an existing protected session");
@@ -462,6 +479,14 @@ public static class UploadSessionChecks
         var created = await service.CreateAsync(user, new CreateUploadRequest(directory, "locked.bin", 8), "ereq-2", default);
         check(created.Elevated, "After authorization the session is created through the Helper");
         check(store.Count == 1, "The authorized session is recorded");
+        elevations.Granted = false;
+        var replay = await ThrowsAsync(() => service.CreateAsync(user,
+            new CreateUploadRequest(directory, "locked.bin", 8), "ereq-2", default));
+        check(replay?.ProblemCode == FileUploadProblemCodes.ElevationRequired,
+            "An idempotent retry cannot resume after grant loss");
+        elevations.Granted = true;
+        var resumed = await service.CreateAsync(user, new CreateUploadRequest(directory, "locked.bin", 8), "ereq-2", default);
+        check(resumed.UploadId == created.UploadId && resumed.Offset == 0, "Reauthorization resumes the original session");
     }
 
     private static async Task VerifyRootSessionAsync(string root, Action<bool, string> check)
@@ -597,6 +622,8 @@ public static class UploadSessionChecks
                     }
                     return Task.FromResult(length);
                 }
+                case nameof(IPrivilegedFileService.StagingLengthAsync):
+                    return Task.FromResult(new FileInfo((string)args![1]!).Length);
                 case nameof(IPrivilegedFileService.CommitAsync):
                 {
                     var staging = (string)args![1]!;

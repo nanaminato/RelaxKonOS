@@ -1,5 +1,9 @@
 # 内置应用无状态化实施记录
 
+## E0-14 · P1-04 上传授权与暂存保护
+
+Windows E0 的 Server.Tests --uploads-only 103 项通过，--user-execution-only 和 --text-editor-only 回归通过。新增并发追加期间拒绝取消和提交、提权过期拒绝查询和取消、重新授权后恢复原会话、拒绝发布多出字节的暂存文件。摘要校验改经有效用户文件服务读取，提交在校验后重验授权。后台过期清理与主动操作共享会话互斥。测试中提权由替身提供，不证明真实 Helper、网络断线和外部进程并发行为。
+
 ## E0-13 · P1-04 媒体租约
 
 Windows E0，Server.Tests --media-leases-only 通过。存储检查同账号不同登录、设备、工作空间、认证方式、安全版本、过期、撤销与续期竞争。Kestrel 回环使用模拟登录声明、内存会话仓储和本机临时文件，签发后 HEAD 200、Range 206 且字节正确，调用正式 ExpireSession 后 GET、HEAD、Range 均为 404。挂起响应替身验证会话过期后终止长响应。--text-editor-only 复测通过。WindowPreviews --server-monitor-only 验证签发期间撤权会清理迟到租约，换服后不会用新连接撤销旧租约。
