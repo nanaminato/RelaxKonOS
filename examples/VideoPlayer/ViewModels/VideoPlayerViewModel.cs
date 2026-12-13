@@ -237,9 +237,12 @@ public sealed partial class VideoPlayerViewModel : ObservableObject, IDisposable
         RetryCommand.NotifyCanExecuteChanged();
     }
 
+    public bool IsPlaying => _playbackStatus == PlaybackStatus.Playing;
+
     private void SetStatus(PlaybackStatus status)
     {
         _playbackStatus = status;
+        OnPropertyChanged(nameof(IsPlaying));
         NotifyRetry();
         RefreshLocalizedText();
     }
@@ -250,8 +253,8 @@ public sealed partial class VideoPlayerViewModel : ObservableObject, IDisposable
         PlayPauseText = _playbackStatus == PlaybackStatus.Playing
             ? _localizer.Get("command.pause", "Pause")
             : _localizer.Get("command.play", "Play");
-        BackwardText = _localizer.Get("command.backward", "Back 5 seconds");
-        ForwardText = _localizer.Get("command.forward", "Forward 5 seconds");
+        BackwardText = _localizer.Get("command.backward", "Back 5 s");
+        ForwardText = _localizer.Get("command.forward", "Forward 5 s");
         SeekLabel = _localizer.Get("command.seek", "Playback position");
         StopText = _localizer.Get("command.stop", "Stop");
         StatusText = _playbackStatus switch

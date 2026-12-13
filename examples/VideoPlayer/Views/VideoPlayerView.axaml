@@ -42,17 +42,60 @@
                   IsEnabled="{Binding CanSeek}" AutomationProperties.Name="{Binding SeekLabel}" />
           <TextBlock Grid.Column="2" Text="{Binding DurationText}" VerticalAlignment="Center" />
         </Grid>
-        <StackPanel Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
-          <Button x:Name="SkipBackward" Width="42" Padding="4,0" HorizontalContentAlignment="Center" Content="−5 s"
-                  Command="{Binding SkipBackwardCommand}" AutomationProperties.Name="{Binding BackwardText}"
-                  ToolTip.Tip="{Binding BackwardText, StringFormat='{}{0} (Ctrl+←)'}" />
-          <Button Classes="primary" Content="{Binding PlayPauseText}" Command="{Binding TogglePlayPauseCommand}"
-                  ToolTip.Tip="{Binding PlayPauseText, StringFormat='{}{0} (Ctrl+P)'}" MinWidth="88" HorizontalContentAlignment="Center" />
-          <Button x:Name="SkipForward" Width="42" Padding="4,0" HorizontalContentAlignment="Center" Content="+5 s"
-                  Command="{Binding SkipForwardCommand}" AutomationProperties.Name="{Binding ForwardText}"
-                  ToolTip.Tip="{Binding ForwardText, StringFormat='{}{0} (Ctrl+→)'}" />
-          <Button Content="{Binding StopText}" Command="{Binding StopCommand}"
-                  MinWidth="80" HorizontalContentAlignment="Center" />
+        <StackPanel x:Name="PlaybackActions" Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Center" Spacing="8">
+          <StackPanel.Styles>
+            <Style Selector="StackPanel#PlaybackActions > Button">
+              <Setter Property="MinWidth" Value="76" />
+              <Setter Property="HorizontalContentAlignment" Value="Center" />
+            </Style>
+            <Style Selector="StackPanel#PlaybackActions.compact > Button">
+              <Setter Property="MinWidth" Value="44" />
+              <Setter Property="Padding" Value="6,0" />
+            </Style>
+            <Style Selector="StackPanel#PlaybackActions.compact TextBlock.caption">
+              <Setter Property="IsVisible" Value="False" />
+            </Style>
+            <Style Selector="StackPanel#PlaybackActions:not(.compact) Grid.symbol">
+              <Setter Property="IsVisible" Value="False" />
+            </Style>
+          </StackPanel.Styles>
+          <Button x:Name="SkipBackward" Command="{Binding SkipBackwardCommand}"
+                  AutomationProperties.Name="{Binding BackwardText}" ToolTip.Tip="{Binding BackwardText, StringFormat='{}{0} (Ctrl+←)'}">
+            <Grid>
+              <TextBlock Classes="caption" Text="{Binding BackwardText}" />
+              <Grid Classes="symbol">
+                <TextBlock Text="−5" />
+              </Grid>
+            </Grid>
+          </Button>
+          <Button x:Name="PlayPause" Classes="primary" Command="{Binding TogglePlayPauseCommand}"
+                  AutomationProperties.Name="{Binding PlayPauseText}" ToolTip.Tip="{Binding PlayPauseText, StringFormat='{}{0} (Ctrl+P)'}">
+            <Grid>
+              <TextBlock Classes="caption" Text="{Binding PlayPauseText}" />
+              <Grid Classes="symbol">
+                <PathIcon x:Name="PauseIcon" Width="16" Height="16" IsVisible="{Binding IsPlaying}" Data="M2,0 H7 V16 H2 Z M10,0 H15 V16 H10 Z" />
+                <PathIcon x:Name="PlayIcon" Width="16" Height="16" IsVisible="{Binding !IsPlaying}" Data="M2,0 L16,8 L2,16 Z" />
+              </Grid>
+            </Grid>
+          </Button>
+          <Button x:Name="SkipForward" Command="{Binding SkipForwardCommand}"
+                  AutomationProperties.Name="{Binding ForwardText}" ToolTip.Tip="{Binding ForwardText, StringFormat='{}{0} (Ctrl+→)'}">
+            <Grid>
+              <TextBlock Classes="caption" Text="{Binding ForwardText}" />
+              <Grid Classes="symbol">
+                <TextBlock Text="+5" />
+              </Grid>
+            </Grid>
+          </Button>
+          <Button x:Name="StopVideo" Command="{Binding StopCommand}"
+                  AutomationProperties.Name="{Binding StopText}" ToolTip.Tip="{Binding StopText}">
+            <Grid>
+              <TextBlock Classes="caption" Text="{Binding StopText}" />
+              <Grid Classes="symbol">
+                <PathIcon Width="14" Height="14" Data="M0,0 H14 V14 H0 Z" />
+              </Grid>
+            </Grid>
+          </Button>
         </StackPanel>
       </Grid>
     </Border>

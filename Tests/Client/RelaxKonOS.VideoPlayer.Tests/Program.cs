@@ -1,4 +1,5 @@
 using Avalonia.Input;
+using Avalonia.VisualTree;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Hosting;
@@ -249,6 +250,27 @@ try
             Console.WriteLine("PASS keyboard seek to start");
             var forward = view.FindControl<Button>("SkipForward")!;
             var backward = view.FindControl<Button>("SkipBackward")!;
+            var playIcon = view.FindControl<PathIcon>("PlayIcon")!;
+            var pauseIcon = view.FindControl<PathIcon>("PauseIcon")!;
+            void CheckControls(int width)
+            {
+                hostWindow.Width = width;
+                Dispatcher.UIThread.RunJobs();
+                hostWindow.UpdateLayout();
+                var compact = width < 540;
+                if (playIcon.IsEffectivelyVisible != compact || pauseIcon.IsEffectivelyVisible)
+                    throw new Exception($"Wrong paused icon at {width}");
+                foreach (var button in ((StackPanel)forward.Parent!).Children.OfType<Button>())
+                {
+                    var caption = button.GetVisualDescendants().OfType<TextBlock>().Single(b => b.Classes.Contains("caption"));
+                    var x = button.TranslatePoint(default, hostWindow)!.Value.X;
+                    if (caption.IsEffectivelyVisible == compact || x < 0 || x + button.Bounds.Width > width ||
+                        Avalonia.Automation.AutomationProperties.GetName(button) != caption.Text || string.IsNullOrEmpty(caption.Text))
+                        throw new Exception($"Playback action {caption.Text} visible={caption.IsEffectivelyVisible} name={Avalonia.Automation.AutomationProperties.GetName(button)} at {x} size={button.Bounds.Width} in {width}");
+                }
+            }
+            CheckControls(540);
+            CheckControls(260);
             hostWindow.Width = 320;
             Dispatcher.UIThread.RunJobs();
             hostWindow.UpdateLayout();
@@ -269,11 +291,17 @@ try
             Console.WriteLine("PASS compact player skip shortcuts");
             language.Change("ja-JP");
             Expect("一時停止中", "再生");
+            CheckControls(540);
+            CheckControls(320);
             language.Change("zh-CN");
             Expect("已暂停", "播放");
+            CheckControls(540);
+            CheckControls(320);
             if (!slider.IsFocused) throw new Exception("Pause moved focus off the timeline");
             Press(Key.MediaPlayPause);
             Expect("正在播放", "暂停");
+            if (!pauseIcon.IsEffectivelyVisible || playIcon.IsEffectivelyVisible)
+                throw new Exception("Playing state did not swap the compact icon");
             language.Change("en-US");
             Press(Key.MediaStop);
             Expect("Stopped", "Play");
