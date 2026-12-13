@@ -1,4 +1,4 @@
-"""Run the P1 offline .NET entry points individually. Never deploy to a host."""
+"""Run fixed P1 offline .NET and Python checks individually. Never deploy to a host."""
 import argparse
 import datetime
 import hashlib
@@ -17,7 +17,7 @@ SUITES = {
     "Server/RelaxKonOS.Server.Tests": (
         "--observations-only", "--session-valid-only", "--components-only", "--registry-access-only",
         "--uploads-only", "--terminal-contract-only", "--user-execution-only", "--settings-only",
-        "--text-editor-only", "--terminal-lifecycle-only"),
+        "--text-editor-only", "--terminal-lifecycle-only", "--media-leases-only", "--postgresql-only"),
     "Protocol/RelaxKonOS.ServerCenter.Tests": ("--json-contract-only",),
     "ManagedRuntimes": ("component-package-resolution-only",),
     "Tailscale": ("--offline-contracts", "--quiescence-only"),
@@ -25,15 +25,21 @@ SUITES = {
         "--component-lifecycle-only", "--application-availability-only", "--component-refresh-only",
         "--component-selection-only", "--vsd-install-storage-only"),
     "Client/RelaxKonOS.FileServices.Tests": ("--editor-write-only",),
+    "Client/RelaxKonOS.Explorer.Tests": ("",),
     "Client/RelaxKonOS.WindowPreviews.Tests": (
         "--notepad-only", "--project-editor-only", "--registry-capability-only", "--welcome-only",
-        "--fused-apps-only", "--desktop-actions-only", "--server-installation-dialogs-only", "--roapp-catalog-only"),
+        "--fused-apps-only", "--desktop-actions-only", "--server-installation-dialogs-only", "--roapp-catalog-only",
+        "--readiness-only", "--component-installs-only", "--component-center-only", "--ssh-files-only",
+        "--terminal-tabs-only", "--terminal-disconnect-only", "--server-monitor-only"),
     "Client/RelaxKonOS.TaskManager.Tests": ("",),
     "Client/RelaxKonOS.WorkspacePreferences.Tests": ("",),
     "Client/RelaxKonOS.Wallpaper.Tests": ("",),
     "Client/RelaxKonOS.ServerCenter.Tests": (
         "--auth-cancellation-only", "--ssh-cancellation-only", "--uninstall-preview-only"),
 }
+
+
+PYTHON_SUITE = "Deployment/uninstall_preview_linux_checks.py"
 
 
 def command(*args):
@@ -46,8 +52,10 @@ def digest(path):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--suite", action="append", choices=SUITES)
+    choices = [*SUITES, PYTHON_SUITE]
+    parser.add_argument("--suite", action="append", choices=choices)
     args = parser.parse_args()
+    selected = list(dict.fromkeys(args.suite or choices))
     scratch = ROOT / ".tmp"
     scratch.mkdir(exist_ok=True)
     run = Path(tempfile.mkdtemp(prefix="p1-offline-", dir=scratch))
@@ -56,8 +64,17 @@ def main():
     head = command("git", "rev-parse", "HEAD")
     evidence = dict(commit=head, dirty=bool(command("git", "status", "--porcelain")), environment="E0",
                     platform=platform.system(), architecture=platform.machine(), sdk=command("dotnet", "--version"),
-                    runner=digest(Path(__file__)), results=[])
+                    runner=digest(Path(__file__)), python=platform.python_version(), suites=selected,
+                    fullMatrix=set(selected) == set(choices), completed=False, results=[])
     failed = False
+
+    def persist():
+        report = run / "results.json"
+        pending = report.with_suffix(".tmp")
+        pending.write_text(json.dumps(evidence, indent=2) + "\n", encoding="utf-8")
+        pending.replace(report)
+
+    persist()
 
     def execute(project, case, argv, artifact=None):
         nonlocal failed
@@ -73,19 +90,33 @@ def main():
                      passLines=len(re.findall(r"(?im)^(?:pass(?:ed)?\b|.*\bchecks? passed\b)", output)),
                      skipLines=len(re.findall(r"(?im)^\s*(?:skip(?:ped)?\b|跳过)", output)),
                      diagnostics=sorted(set(re.findall(r"\b(?:[A-Z]{2,6}\d{4}|[A-Za-z][A-Za-z0-9]+Exception)\b", output))) if proc.returncode else [])
+        if case == "unittest":
+            entry["testSource"] = digest(project)
+            count = re.search(r"(?m)^Ran (\d+) tests? in ", output)
+            entry["testsRun"] = int(count[1]) if count else 0
+            skipped = re.search(r"\bskipped=(\d+)", output)
+            entry["skipLines"] += int(skipped[1]) if skipped else 0
+            observed = entry["testsRun"] > 0 and bool(re.search(r"(?m)^OK(?: |$)", output))
+        else:
+            observed = case == "build" or entry["passLines"] > 0
+        entry["status"] = ("failed" if proc.returncode else "skipped" if entry["skipLines"]
+                           else "passed" if observed else "unconfirmed")
         if "SKIP directory symlink creation: Windows host lacks symlink privilege." in output:
             entry["skipReason"] = "windows.symlink.privilege"
         if "TailscaleQuiescenceChecks" in output and "Win32Exception (5)" in output:
             entry["failureReason"] = "windows.fixture.start.denied"
         evidence["results"].append(entry)
-        (run / "results.json").write_text(json.dumps(evidence, indent=2) + "\n", encoding="utf-8")
-        print(project.parent.name, case, proc.returncode, entry["passLines"], entry["skipLines"],
+        persist()
+        print(project.parent.name, case, entry["status"], proc.returncode, entry.get("testsRun", entry["passLines"]), entry["skipLines"],
               *entry["diagnostics"][:5], flush=True)
-        failed |= proc.returncode != 0 or entry["skipLines"] > 0
-        return proc.returncode == 0
+        failed |= entry["status"] != "passed"
+        return entry["status"] == "passed"
 
-    for name in args.suite or SUITES:
+    for name in selected:
         folder = ROOT / "Tests" / name
+        if name == PYTHON_SUITE:
+            execute(folder, "unittest", [sys.executable, "-I", "-B", str(folder)])
+            continue
         project, = folder.glob("*.csproj")
         source = (folder / "Program.cs").read_text(encoding="utf-8-sig")
         if not execute(project, "build", ["dotnet", "build", str(project), "-m:1", "-v:q", "-p:NuGetAudit=false"]):
@@ -104,6 +135,8 @@ def main():
         raise RuntimeError("Worktree changed during run")
     if head != command("git", "rev-parse", "HEAD"):
         raise RuntimeError("Candidate changed during run")
+    evidence.update(completed=True, passed=not failed)
+    persist()
     return int(failed)
 
 
