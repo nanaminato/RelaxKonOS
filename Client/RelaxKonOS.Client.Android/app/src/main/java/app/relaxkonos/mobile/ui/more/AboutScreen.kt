@@ -11,6 +11,9 @@ import androidx.compose.runtime.key
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.ImeAction
 import app.relaxkonos.mobile.ui.common.searchClearIcon
 import app.relaxkonos.mobile.ui.common.searchShortcuts
@@ -103,7 +106,11 @@ private fun LicenseNoticesScreen(onBack: () -> Unit, modifier: Modifier, active:
         context.assets.open("THIRD_PARTY_NOTICES.md").bufferedReader(Charsets.UTF_8).use { parseLicenseNotices(it.readText()) }
     }
     var searching by rememberSaveable { mutableStateOf(false) }
-    var query by rememberSaveable { mutableStateOf("") }
+    var input by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue()) }
+    val query = input.text
+    val keyboard = LocalSoftwareKeyboardController.current
+    val searchButton = remember { FocusRequester() }
+    var restoreFocus by remember { mutableStateOf(false) }
     val terms = remember(query) { searchTerms(query) }
     val matches = remember(notices, terms) { notices.filter { it.matches(terms) } }
     val reading = rememberScrollState()
@@ -111,22 +118,30 @@ private fun LicenseNoticesScreen(onBack: () -> Unit, modifier: Modifier, active:
     val field = remember { FocusRequester() }
     val focus = LocalFocusManager.current
     fun openSearch() {
-        if (searching) field.requestFocus() else searching = true
+        if (searching) {
+            input = input.copy(selection = TextRange(0, query.length), composition = null)
+            field.requestFocus()
+        } else searching = true
+    }
+    fun clearSearch() {
+        input = TextFieldValue()
+        field.requestFocus()
     }
     fun closeSearch() {
         focus.clearFocus()
-        query = ""
+        input = TextFieldValue()
+        restoreFocus = true
         searching = false
     }
     BackHandler(enabled = active) { if (searching) closeSearch() else onBack() }
     Column(
         modifier = modifier.fillMaxSize().padding(Spacing.lg)
-            .searchShortcuts(query, ::openSearch, { query = "" }, if (searching) ::closeSearch else null),
+            .searchShortcuts(query, ::openSearch, ::clearSearch, if (searching) ::closeSearch else null),
         verticalArrangement = Arrangement.spacedBy(Spacing.md),
     ) {
         if (searching) {
             OutlinedTextField(
-                value = query, onValueChange = { query = it },
+                value = input, onValueChange = { input = it },
                 modifier = Modifier.fillMaxWidth().focusRequester(field),
                 label = { Text(stringResource(R.string.about_licenses_search)) },
                 leadingIcon = {
@@ -134,16 +149,20 @@ private fun LicenseNoticesScreen(onBack: () -> Unit, modifier: Modifier, active:
                         DesktopIcon(DesktopIcons.back, size = 22.dp, contentDescription = stringResource(R.string.common_back))
                     }
                 },
-                trailingIcon = searchClearIcon(query) { query = ""; field.requestFocus() },
+                trailingIcon = searchClearIcon(query, onClear = ::clearSearch),
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
+                keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
             )
             LaunchedEffect(Unit) { if (active) field.requestFocus() }
         } else {
             ScreenHeader(title = stringResource(R.string.about_licenses_title), onBack = onBack, compact = true,
                 inlineTrailing = true, trailing = {
-                    IconButton(onClick = ::openSearch) {
+                    if (restoreFocus) LaunchedEffect(Unit) {
+                        if (active) searchButton.requestFocus()
+                        restoreFocus = false
+                    }
+                    IconButton(onClick = ::openSearch, modifier = Modifier.focusRequester(searchButton)) {
                         DesktopIcon(DesktopIcons.search, size = 22.dp, contentDescription = stringResource(R.string.common_search))
                     }
                 })

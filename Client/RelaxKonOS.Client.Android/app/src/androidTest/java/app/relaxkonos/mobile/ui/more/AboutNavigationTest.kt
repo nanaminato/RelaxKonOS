@@ -13,6 +13,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import app.relaxkonos.mobile.R
@@ -48,6 +49,27 @@ class AboutNavigationTest {
         action(R.string.common_search).assertIsDisplayed()
         anchor.assertIsDisplayed()
         assertEquals(top, anchor.fetchSemanticsNode().boundsInRoot.top, 2f)
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test fun keyboardSearchReplacesTheQueryAndReturnsToTheSearchButton() {
+        rule.setContent { MaterialTheme { AboutScreen(onBack = null) } }
+        val context = rule.activity
+        rule.onNodeWithText(context.getString(R.string.about_licenses_title)).performClick()
+        val opener = rule.onNodeWithContentDescription(context.getString(R.string.common_search))
+        opener.performClick()
+        val field = rule.onNode(hasSetTextAction())
+        field.performTextInput("nothing-matches-fixture")
+        field.performImeAction()
+        field.assertIsFocused().performKeyInput { withKeyDown(Key.CtrlLeft) { pressKey(Key.F) } }
+        field.performTextInput("aaubry")
+        rule.onNodeWithText("YamlDotNet").assertIsDisplayed()
+        field.performKeyInput { pressKey(Key.Escape) }
+        field.assertIsFocused().assertTextContains("")
+        field.performKeyInput { pressKey(Key.Escape) }
+        field.assertDoesNotExist()
+        opener.assertIsFocused().performKeyInput { withKeyDown(Key.CtrlLeft) { pressKey(Key.F) } }
+        rule.onNode(hasSetTextAction()).assertIsFocused()
     }
 
     @Test fun compactLicenseSearchCanExitWithoutLeavingTheReader() {
