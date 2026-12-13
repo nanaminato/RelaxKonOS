@@ -800,7 +800,64 @@ internal static class SettingsWindowChecks
                 auth.Logout();
                 Pump();
                 var ssh = new RelaxKonOS.Client.Services.ServerCenter.SshDesktopSession(null!, settings);
-                CheckInstalledPackage(packageSource, windows, apps, workspace => CreateFactory(workspace, null), new ServiceCollection()
+                void CheckInstalledPersonalization(Control root)
+                {
+                    T Find<T>(string name) where T : Control =>
+                        root.GetVisualDescendants().OfType<T>().Single(control => control.Name == name);
+                    void Navigate(string page)
+                    {
+                        var route = new Uri("relaxkonos://settings/personalization/" + page);
+                        Check(apps.Activate(new AppActivationRequest(route)).IsAccepted, $"Installed package rejected {route}.");
+                        Pump();
+                        Check(ReferenceEquals(windows.Windows.Single().View.Content, root), "Personalization replaced the workspace.");
+                    }
+
+                    var accent = Find<TextBox>("AccentBox");
+                    var applied = settings.Appearance.AccentOverride;
+                    accent.Text = "#bad";
+                    Pump();
+                    var undo = Find<Button>("UndoAccent");
+                    Check(undo.IsEffectivelyVisible && settings.Appearance.AccentOverride == applied,
+                        "Installed Settings must preserve the applied colour during invalid edits.");
+                    undo.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                    Pump();
+                    Check(!undo.IsVisible && (accent.Text ?? "") == (applied ?? ""), "Installed accent undo lost the applied colour.");
+
+                    Navigate("background");
+                    var gallery = Find<ListBox>("WallpaperGrid");
+                    Check(gallery.ItemCount == settings.Wallpapers.Count && gallery.SelectedIndex == settings.WallpaperIndex &&
+                        gallery.GetVisualDescendants().OfType<TextBlock>().Any(label =>
+                            label.Text == localization.Get("settings.wallpaper.obsidian", "[missing]")),
+                        "The installed wallpaper gallery must use the host labels and selection.");
+
+                    Navigate("layout");
+                    var reset = Find<Button>("ResetLayout");
+                    var retry = Find<Button>("RetryLayout");
+                    var pending = Find<TextBlock>("LayoutPending");
+                    var error = Find<TextBlock>("LayoutFailure");
+                    var layout = (IPersonalizationLayout)retry.DataContext!;
+                    var initial = settings.SelectedShellId;
+                    var other = layout.ShellChoices.First(choice => choice.Id != initial && !choice.HasUnavailableReason);
+                    layoutAttempt = new TaskCompletionSource<bool>();
+                    layout.SelectedShellId = other.Id;
+                    Pump();
+                    Check(pending.IsEffectivelyVisible && !retry.IsVisible && settings.SelectedShellId == initial,
+                        "Installed Settings exposed an unverified desktop.");
+                    layoutAttempt.SetResult(false);
+                    layoutAttempt = null;
+                    Pump();
+                    Check(retry.IsEffectivelyVisible && retry.IsEffectivelyEnabled && error.Text!.Contains(other.SelectionDisplayName)
+                        && layout.SelectedShellId == initial, "Installed layout rejection did not expose retry.");
+                    retry.Command!.Execute(null);
+                    Pump();
+                    Check(settings.SelectedShellId == other.Id && !error.IsVisible && !retry.IsVisible,
+                        "Installed Settings did not apply the retried choice.");
+                    reset.Command!.Execute(null);
+                    Pump();
+                    Check(settings.SelectedShellId == initial, "Installed layout reset did not restore the default.");
+                    Console.WriteLine("PASS: installed Settings accent undo, wallpaper labels, layout rejection, retry and reset.");
+                }
+                CheckInstalledPackage(packageSource, windows, apps, workspace => CreateFactory(workspace, null), CheckInstalledPersonalization, new ServiceCollection()
                     .AddSingleton<RelaxKonOS.WindowManager.IWindowManager>(windows)
                     .AddSingleton(settings)
                     .AddSingleton(session)
@@ -1745,7 +1802,7 @@ internal static class SettingsWindowChecks
 
     private static void CheckInstalledPackage(string source, RelaxKonOS.WindowManager.WindowManager windows,
         ApplicationManager applications, Func<RelaxKonOS.Settings.Contracts.ISettingsWindow, ExternalAppContextFactory> createFactory,
-        IServiceCollection hostServices)
+        Action<Control> checkPersonalization, IServiceCollection hostServices)
     {
         var drive = new RelaxKonOS.Client.Services.VirtualSystemDrive.VirtualSystemDrive(
             Path.Combine(Path.GetTempPath(), "rk-settings-package-" + Guid.NewGuid().ToString("N")));
@@ -1876,6 +1933,7 @@ internal static class SettingsWindowChecks
                 && colorWorkspace.SelectedPage?.Presentation is IPersonalizationColorsPage colorPage
                 && colorPage.Editor.GetType().Assembly == packageAssembly,
                 "The installed Settings package did not supply its personalization editor.");
+            checkPersonalization((Control)windows.Windows.Single().View.Content!);
             var installedWorkspace = (ISettingsWorkspace)((Control)windows.Windows.Single().View.Content!).DataContext!;
             foreach (var route in new[] { "accessibility", "system/preferences" })
             {
