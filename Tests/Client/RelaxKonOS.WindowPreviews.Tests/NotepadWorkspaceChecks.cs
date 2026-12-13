@@ -88,6 +88,9 @@ internal static partial class NotepadWorkspaceChecks
             Wait(deniedDelete);
             Check(deniedDelete.Result == AppCapabilityResult.PermissionDenied && transport.TreeRequests.Count == 0,
                 "A denied app write grant prevents requests to mutate the directory tree.");
+            Check(context.ServerFiles.GetEditorWriteCapabilities("/remote/new.cs") is
+                { CanCreateExclusive: false, CanReplaceIfMatch: false, Status: AppCapabilityResult.PermissionDenied },
+                "A denied app cannot acquire editor write capabilities.");
             var deniedConditional = context.ServerFiles.WriteConditionalAsync("/remote/new.cs", [], null);
             Wait(deniedConditional);
             Check(deniedConditional.Result.Status == AppCapabilityResult.PermissionDenied && transport.ConditionalRequests == 0,
@@ -96,6 +99,9 @@ internal static partial class NotepadWorkspaceChecks
             Wait(model.SaveCommand.ExecuteAsync(null));
             Check(transport.Writes.Single() == ("/remote/notes.txt", "draft", "UTF-16 LE") && !model.IsDirty
                 && permission.Requested.Contains(AppPermissions.ServerFilesWrite), "Save uses the authenticated file API and preserves the selected encoding.");
+            Check(context.ServerFiles.GetEditorWriteCapabilities("/remote/new.cs") is
+                { CanCreateExclusive: true, CanReplaceIfMatch: true, MaximumWriteBytes: ConditionalFileWrite.MaximumBytes },
+                "Server editor capabilities expose the conditional byte budget after permission.");
             var versionedRead = context.ServerFiles.ReadAsync("/remote/notes.txt");
             Wait(versionedRead);
             var original = versionedRead.Result;

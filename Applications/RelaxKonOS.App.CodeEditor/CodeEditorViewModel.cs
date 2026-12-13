@@ -102,6 +102,7 @@ public sealed partial class CodeEditorViewModel : ObservableObject, IDisposable
     public bool IsTextDocument => ActiveDocument?.ContentKind == CodeEditorContentKind.Text || (HasImageSourceText && ShowImageSource);
     public bool IsImageDocument => ActiveDocument?.ContentKind == CodeEditorContentKind.Image && !ShowImageSource;
     public bool IsBinaryDocument => ActiveDocument?.ContentKind == CodeEditorContentKind.Binary;
+    private int EditorByteLimit => IsProjectWorkspace ? GitTextFileWrite.MaximumBytes : ConditionalFileWrite.MaximumBytes;
     public bool CanSaveDocument => CanEditDocument && ActiveDocument?.IsReadOnly != true && (ActiveDocument is null || IsTextDocument);
     public bool IsComparisonDocument => ActiveDocument?.ContentKind == CodeEditorContentKind.Comparison;
     public DiffDocument? Comparison => ActiveDocument?.Comparison;
@@ -524,7 +525,7 @@ public sealed partial class CodeEditorViewModel : ObservableObject, IDisposable
             existing.ByteLength = bytes.LongLength;
             existing.Version = GitTextFileWrite.Version(bytes);
             existing.HasExternalChanges = false;
-            existing.IsReadOnly = _conditionalWriter is not null && bytes.Length > TextFileCodec.MaximumBytes;
+            existing.IsReadOnly = _conditionalWriter is not null && bytes.Length > EditorByteLimit;
             ActivateDocument(existing);
             if (contentKind == CodeEditorContentKind.Text)
                 SetStatus("code_editor.status.opened", Path.GetFileName(path), encoding);
@@ -836,7 +837,7 @@ public sealed partial class CodeEditorViewModel : ObservableObject, IDisposable
                         document.Text = text;
                         document.Version = version;
                         document.ByteLength = bytes.LongLength;
-                        document.IsReadOnly = _conditionalWriter is not null && bytes.Length > TextFileCodec.MaximumBytes;
+                        document.IsReadOnly = _conditionalWriter is not null && bytes.Length > EditorByteLimit;
                         document.HasExternalChanges = false;
                     }
                 }

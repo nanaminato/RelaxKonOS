@@ -70,7 +70,8 @@ internal static partial class NotepadWorkspaceChecks
                 Open(copy, changed, false);
                 var writes = transport.PlainRequests - plain;
                 var matched = transport.ConditionalRequests - conditional;
-                Require(writes + matched == 2 && transport.Reads - reads == 3, "request counts");
+                Require((code ? writes == 0 && matched == 2 : writes == 2 && matched == 0)
+                    && transport.Reads - reads == 3, "request counts");
                 Console.WriteLine($"{name},{format},{size},{transport.Reads - reads},{writes},{matched},{GitTextFileWrite.Version(input)},{GitTextFileWrite.Version(data[path])}");
                 count++;
 
@@ -147,6 +148,7 @@ internal static partial class NotepadWorkspaceChecks
                 var conditional = transport.ConditionalRequests;
                 Wait(second.Save());
                 var preserved = data[target].AsSpan().SequenceEqual("first"u8);
+                if (code) Check(preserved && second.Dirty(), "A03 rejects stale writes and retains the second draft.");
                 Check((preserved && second.Dirty() && transport.ConditionalRequests == conditional + 1
                         && transport.PlainRequests == plain)
                     || (!second.Dirty() && data[target].AsSpan().SequenceEqual("second"u8)

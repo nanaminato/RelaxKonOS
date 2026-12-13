@@ -449,6 +449,8 @@ public class ImageViewerPackageFixture : DispatchProxy, IServerFiles, IExternalA
     public AppPermissionStatus ReadPermission { get; set; } = AppPermissionStatus.Granted;
     public int PermissionRequests { get; private set; }
     public bool IsSshSession { get; set; }
+    public EditorWriteCapabilities GetEditorWriteCapabilities(string path) =>
+        new(false, false, null, null, AppCapabilityResult.Unavailable);
     public bool IsPathCaseSensitive => true;
     public IAppActivation? Activations { get; set; }
     public ITerminalSessionDiscovery? TerminalSessions { get; set; }

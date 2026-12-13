@@ -1,5 +1,9 @@
 namespace RelaxKonOS.AppSDK;
 
+/// <summary>Snapshot of the captured provider. Null byte limits mean unknown, never unlimited.</summary>
+public sealed record EditorWriteCapabilities(bool CanCreateExclusive, bool CanReplaceIfMatch,
+    long? MaximumReadBytes, long? MaximumWriteBytes, AppCapabilityResult Status);
+
 /// <summary>Permission-gated server file access for package applications.</summary>
 public interface IServerFiles
 {
@@ -8,6 +12,9 @@ public interface IServerFiles
 
     /// <summary>Whether paths on the captured remote file source are compared case-sensitively.</summary>
     bool IsPathCaseSensitive { get; }
+
+    /// <summary>Does not acquire a grant or probe the file. The host rechecks at submission.</summary>
+    EditorWriteCapabilities GetEditorWriteCapabilities(string path);
 
     /// <summary>
     /// Opens a server file for reading. The caller owns and must dispose <see cref="ServerFileReadResult.Content"/>

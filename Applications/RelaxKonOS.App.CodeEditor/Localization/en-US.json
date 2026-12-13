@@ -27,6 +27,8 @@
         "code_editor.status.saved": "Saved {0} as {1}",
         "code_editor.status.unrepresentable": "{0} cannot encode some characters. Save as UTF-8.",
         "code_editor.status.project_limit": "The encoded file exceeds the project editor limit of {0} KiB. No changes were saved.",
+        "code_editor.status.invalid_baseline": "The file content and version do not match. Reopen the file.",
+        "code_editor.status.editor_limit": "The encoded file exceeds {0} KiB. No changes were saved.",
         "code_editor.status.save_failed": "Cannot save file: {0}",
         "code_editor.open_remote_file": "Open remote file",
         "code_editor.open_remote_folder": "Open remote folder",

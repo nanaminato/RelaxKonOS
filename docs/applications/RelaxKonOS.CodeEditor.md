@@ -1,6 +1,6 @@
 # RelaxKonOS Code Editor 设计
 
-条件保存路径以每次提交的独立字节快照校验回执。摘要不符或回执丢失时最多读回一次，内容相符仅证明当前字节一致。明确冲突或拒绝不会读回。文档基线每次重建均递增代次，即使内容未改变，旧请求也不能覆盖新基线。独立包普通保存仍待容量与来源能力验证。
+条件保存路径以每次提交的独立字节快照校验回执。摘要不符或回执丢失时最多读回一次，内容相符仅证明当前字节一致。明确冲突或拒绝不会读回。文档基线每次重建均递增代次，即使内容未改变，旧请求也不能覆盖新基线。独立包在 Server 连接中显式注入条件写入器。IServerFiles.GetEditorWriteCapabilities 按目标复核当前授权与来源，写入上限 12 MiB，Git 项目另限 256 KiB。未声明读上限不代表无限制。独立 SSH 保留原有 SFTP 行为，尚无条件写入保障。
 
 > **共享编辑能力已实现**：独立 Code Editor 与项目编辑器复用 `CodeEditorViewModel`、编辑面板及 `CodeEditorSessionDialogs`，保留轻量编辑应用身份。多标签使用独立撤销栈与光标状态，UTF-16/32 保存补齐 BOM。项目编辑器专有的 Git 与条件保存边界见 [实施记录](./RelaxKonOS.GitEditor.Progress.md)；下文的 Git/SCM 非目标仍适用于独立 Code Editor。
 

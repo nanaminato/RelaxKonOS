@@ -1074,12 +1074,28 @@ public sealed class ExternalAppContextFactory
             return CheckWriteAccess(path, cancellationToken);
         }
 
+        public EditorWriteCapabilities GetEditorWriteCapabilities(string path)
+        {
+            var status = CheckWriteAccess(path, default);
+            if (status == AppCapabilityResult.Succeeded && (isSshSession || files is not IEditorFileWriter))
+                status = AppCapabilityResult.Unavailable;
+            return status == AppCapabilityResult.Succeeded
+                ? new(true, true, null, RelaxKonOS.Protocol.Files.ConditionalFileWrite.MaximumBytes, status)
+                : new(false, false, null, null, status);
+        }
+
         public async Task<ServerFileWriteResult> WriteConditionalAsync(string path, byte[] content, string? expectedVersion,
             CancellationToken cancellationToken)
         {
             var status = CheckWriteAccess(path, cancellationToken);
             if (status != AppCapabilityResult.Succeeded) return new ServerFileWriteResult(status);
-            if (files is not IEditorFileWriter writer) return new ServerFileWriteResult(AppCapabilityResult.Unavailable);
+            var capability = GetEditorWriteCapabilities(path);
+            if (capability.Status != AppCapabilityResult.Succeeded) return new(capability.Status);
+            if (files is not IEditorFileWriter writer ||
+                !(expectedVersion is null ? capability.CanCreateExclusive : capability.CanReplaceIfMatch))
+                return new(AppCapabilityResult.Unavailable);
+            if (capability.MaximumWriteBytes is not { } limit || content.LongLength > limit)
+                return new(AppCapabilityResult.InvalidArgument);
             try
             {
                 var version = await writer.WriteEditorFileAsync(path, content, expectedVersion, cancellationToken);

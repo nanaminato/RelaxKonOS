@@ -1,5 +1,9 @@
 # 内置应用无状态化实施记录
 
+## E0-11 · P1-04 A03 Server 条件保存
+
+独立代码编辑器的 Server 保存使用版本匹配，另存新目标独占创建。SDK 新增按目标查询的 GetEditorWriteCapabilities，读取字节与摘要不符时拒绝打开。Windows E0 上 WindowPreviews --editor-capacity-only 的 A03 共 22 组，每组 3 读、2 条件写、0 普通写。并发第二窗口保留草稿，磁盘替身保留 first。--notepad-only、--image-viewer-only、--project-editor-only、--git-capability-only 通过。此检查点 A02 仍普通写，独立 SSH 仍未切换，不可据此放行。
+
 ## E0-10 · P1-04 用户模式回环 HTTP
 
 Windows E0，Server.Tests --text-editor-only 通过 66 项本地检查和新增的 EditorHttpChecks。测试仅在随机回环端口映射生产文件内容路由，使用一次性凭据、模拟授权声明和当前进程身份解析器。Kestrel、UserExecutionFileService、DirectUserExecutionOperations 与磁盘文件服务走实际代码，未启用 Helper。测试文件放在独立临时目录，结束时清理。
