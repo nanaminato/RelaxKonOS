@@ -25,7 +25,7 @@ $env:RELAXKONOS_DEV_TOKEN = "<pairing-token>"
 dotnet run --project Tools/RelaxKonOS.DevCli -- --profile default pack .\examples\VideoPlayer --runtime win-x64 --configuration Debug --no-build --install
 ```
 
-While the player has focus, press **Ctrl+P** or the media play/pause key to pause or resume. The media stop key stops playback. Use **Ctrl+Left** or **Ctrl+Right** anywhere in the player to skip five seconds. The skip buttons and the arrow keys on the timeline use the same step. Adjust the volume slider or press **Ctrl+M** to mute and restore the last audible level. Each window keeps its volume when you open another file.
+While the player has focus, press **Ctrl+P** or the media play/pause key to pause or resume. The media stop key stops playback. Use **Ctrl+Left** or **Ctrl+Right** anywhere in the player to skip five seconds. The skip buttons and the arrow keys on the timeline use the same step. Use the volume slider or press **Ctrl+Up** or **Ctrl+Down** to change this window’s volume by five percentage points. Press **Ctrl+M** to mute and restore the last audible level. Each window keeps its volume when you open another file.
 
 Launch Video Player and select **Open video** or press **Ctrl+O** to choose a server file. Cancel to stay on the start screen. A selection starts playback in the same window. The playback header and **Ctrl+O** also let you choose another video. Cancelling keeps the current player and its position. Selecting another file releases the previous playback lease. RemoteExplorer also supports **Open with → Video Player**. If access is denied, choose **App permissions**, grant server file reading, then press **Open video** again. When launched from RemoteExplorer this retries the original file.
 

@@ -121,6 +121,12 @@ public sealed partial class VideoPlayerViewModel : ObservableObject, IDisposable
     [RelayCommand(CanExecute = nameof(CanControlPlayback))]
     private void ToggleMute() => Volume = Volume == 0 ? Audio.AudibleLevel : 0;
 
+    [RelayCommand(CanExecute = nameof(CanControlPlayback))]
+    private void VolumeUp() => Volume += 5;
+
+    [RelayCommand(CanExecute = nameof(CanControlPlayback))]
+    private void VolumeDown() => Volume -= 5;
+
     private static string FormatTime(double seconds)
     {
         var time = TimeSpan.FromSeconds(seconds);
@@ -264,6 +270,8 @@ public sealed partial class VideoPlayerViewModel : ObservableObject, IDisposable
     {
         TogglePlayPauseCommand.NotifyCanExecuteChanged();
         ToggleMuteCommand.NotifyCanExecuteChanged();
+        VolumeUpCommand.NotifyCanExecuteChanged();
+        VolumeDownCommand.NotifyCanExecuteChanged();
         StopCommand.NotifyCanExecuteChanged();
     }
 

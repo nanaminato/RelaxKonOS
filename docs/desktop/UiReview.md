@@ -405,6 +405,8 @@ Windows Release 无头 `--server-monitor-only` 在浅色、默认缩放、英文
 
 ### 视频播放器示例包
 
+2026-12-14 Windows x64 Release 使用本地静音 PCM 与回环 HTTP 运行 VideoPlayer.Tests。Ctrl+↑ 和 Ctrl+↓ 每次调整当前窗口音量 5 个百分点，保持时间轴焦点和播放位置。检查上下限、静音恢复、窗口隔离与连接失效，80 项检查通过。暂停读取时仍有 LibVLC prefetch 日志。已核对 VideoPlayer.roapp 完整性、Release 主程序集和 libvlc.dll，未连接真实远端媒体。
+
 Windows x64 Release 下，WindowPreviews 的 `--video-package-only <VideoPlayer.roapp>` 在独立测试盘安装本地包并核对首页程序集来源。模拟拒绝文件读取权限，按 Ctrl+O 后收起装饰图标，主操作切换为应用权限。检查默认浅色、320 × 180 DIP 内容区中英日提示和两个按钮完整可见，Enter 打开本应用权限，关闭后卸载并移除临时盘。该用例不读取媒体文件。
 
 2026-12-13 Windows x64 Release，Avalonia headless 默认主题与缩放，320×240 英文权限页、640×420 播放窗口和 320 宽度控件回归。授权拒绝和播放连接暂不可用时可重试原文件，沿用原连接的权限校验。测试模拟拒绝后授权，以本地 PCM 和回环 HTTP 运行 LibVLC，检查重试目标、请求期间禁用、连接过期、迟到授权释放、三语播放状态和键盘跳转。两轮均通过，HTTP 暂停读取期间均出现 LibVLC prefetch 错误日志，未验证真实远端视频。已核对 VideoPlayer.roapp 完整性、Release 程序集和 libvlc.dll。

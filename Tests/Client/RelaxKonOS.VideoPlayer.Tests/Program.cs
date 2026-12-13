@@ -313,6 +313,20 @@ try
             var volume = view.FindControl<Slider>("VideoVolume")!;
             var mute = view.FindControl<Button>("MuteVideo")!;
             bool AtVolume(int target) => SpinWait.SpinUntil(() => player.Volume == target, 1000);
+            volume.SetCurrentValue(Slider.ValueProperty, 98d);
+            if (!slider.Focus()) throw new Exception("Timeline focus unavailable");
+            Press(Key.Up, RawInputModifiers.Control);
+            if (!AtVolume(100) || volume.Value != 100 || !slider.IsFocused || slider.Value != 0)
+                throw new Exception("Volume up must clamp without seeking or moving focus");
+            Press(Key.Down, RawInputModifiers.Control);
+            if (!AtVolume(95) || volume.Value != 95 || slider.Value != 0)
+                throw new Exception("Volume down must take a single five-point step");
+            model.Volume = 3;
+            Press(Key.Down, RawInputModifiers.Control);
+            if (!AtVolume(0) || !model.IsMuted) throw new Exception("Volume down did not clamp to mute");
+            Press(Key.M, RawInputModifiers.Control);
+            if (!AtVolume(3)) throw new Exception("Mute toggle lost the last audible level");
+            Console.WriteLine("PASS volume shortcuts preserve timeline focus, position and mute memory");
             volume.SetCurrentValue(Slider.ValueProperty, 40d);
             if (!AtVolume(40) || model.Volume != 40 || !volume.Focus()) throw new Exception($"Volume {player.Volume}");
             Press(Key.M, RawInputModifiers.Control);
@@ -433,6 +447,8 @@ try
             view.FindControl<Button>("OpenAnotherVideo")!.Focus();
             Press(Key.P, RawInputModifiers.Control);
             Press(Key.MediaPlayPause);
+            if (model.VolumeUpCommand.CanExecute(null) || model.VolumeDownCommand.CanExecute(null))
+                throw new Exception("Expired playback retained volume shortcuts");
             if (forward.IsEffectivelyEnabled || backward.IsEffectivelyEnabled || model.CanControlPlayback || model.CanSeek) throw new Exception("Expired playback restarted");
             hostWindow.Close();
             Console.WriteLine("PASS active connection replacement");

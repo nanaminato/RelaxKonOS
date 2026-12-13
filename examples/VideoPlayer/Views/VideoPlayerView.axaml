@@ -8,6 +8,8 @@
     <KeyBinding Gesture="Ctrl+O" Command="{Binding Picker.OpenCommand}" />
     <KeyBinding Gesture="Ctrl+Left" Command="{Binding SkipBackwardCommand}" />
     <KeyBinding Gesture="Ctrl+Right" Command="{Binding SkipForwardCommand}" />
+    <KeyBinding Gesture="Ctrl+Up" Command="{Binding VolumeUpCommand}" />
+    <KeyBinding Gesture="Ctrl+Down" Command="{Binding VolumeDownCommand}" />
     <KeyBinding Gesture="Ctrl+M" Command="{Binding ToggleMuteCommand}" />
     <KeyBinding Gesture="Ctrl+P" Command="{Binding TogglePlayPauseCommand}" />
     <KeyBinding Gesture="MediaPlayPause" Command="{Binding TogglePlayPauseCommand}" />
@@ -117,7 +119,8 @@
             </Button>
             <Slider x:Name="VideoVolume" Height="32" MinHeight="0" Grid.Column="1" Minimum="0" Maximum="100" Value="{Binding Volume, Mode=TwoWay}"
                     SmallChange="5" LargeChange="10" TickFrequency="1" IsSnapToTickEnabled="True"
-                    AutomationProperties.Name="{Binding VolumeLabel}" />
+                    AutomationProperties.Name="{Binding VolumeLabel}"
+                    ToolTip.Tip="{Binding VolumeLabel, StringFormat='{}{0} (Ctrl+↑ / Ctrl+↓)'}" />
             <TextBlock Grid.Column="2" TextAlignment="Right" Text="{Binding Volume, StringFormat='{}{0}%'}" VerticalAlignment="Center" />
           </Grid>
         </Grid>
