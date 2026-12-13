@@ -1,4 +1,4 @@
-"""Reject unsafe component/data combinations before either launcher changes the host."""
+"""Exercise Linux uninstall selection parsers without staging a deployment or invoking an engine."""
 import json, os, shutil, subprocess, tempfile, unittest, uuid, sys
 from pathlib import Path
 
@@ -9,35 +9,103 @@ def shell_path(path):
     value = Path(path).resolve().as_posix()
     return '/' + value[0].lower() + value[2:] if os.name == 'nt' else value
 
+
+COMPONENTS = ('smb', 'nginx', 'frp', 'mihomo')
+BOOTSTRAP = (REPO / 'deployment/bootstrap/uninstall-relaxkonos.sh').read_text(encoding='utf-8')
+LAUNCHER = (REPO / 'deployment/launcher/relaxkonos-deploy.sh').read_text(encoding='utf-8')
+
+
+def before(source, marker):
+    if source.count(marker) != 1:
+        raise AssertionError('Review parser boundary: ' + marker)
+    return source.split(marker)[0]
+
+
+def execute(stage, source, *args):
+    script = stage / 'validation.sh'
+    script.write_bytes(source.encode('utf-8'))
+    env = {key: value for key, value in os.environ.items()
+           if key.upper() not in ('BASH_ENV', 'ENV', 'PYTHONPATH', 'PYTHONHOME')}
+    return subprocess.run([BASH, '--noprofile', '--norc', shell_path(script), *args],
+                          cwd=stage, env=env, capture_output=True, text=True, timeout=60)
+
+
+def engine(stage, selection, purge):
+    # End the temporary copy before elevation, installation lookup and any host operation.
+    source = before(BOOTSTRAP, '\nif [[ $EUID -ne 0 ]]; then')
+    args = ['--non-interactive']
+    if selection:
+        args += ['--remove-components', selection]
+    if purge:
+        args.append('--remove-data')
+    return execute(stage, source + '\nprintf "accepted:%s\\n" "$REMOVE_COMPONENTS"\n', *args)
+
+
+def launcher(stage, selection, retention, mode='linuxSystem', confirmed=True, kind='uninstall'):
+    tools = stage / 'bin'
+    tools.mkdir(exist_ok=True)
+    if os.name == 'nt':
+        (tools / 'python3').write_bytes(('#!/bin/bash\nexec "' + Path(sys.executable).as_posix() + '" "$@"\n').encode())
+    options = dict(source='officialStable', network='loopback', mode=mode,
+                   retention=retention, confirmed=confirmed)
+    if selection:
+        options['removeComponents'] = selection
+    request = dict(schemaVersion=1, operationId=str(uuid.uuid4()), kind=kind, options=options)
+    (stage / 'request.json').write_text(json.dumps(request), encoding='utf-8')
+    # Only invoke request parsing. No journal initialization, lock, lookup or action code.
+    source = 'export PATH="' + shell_path(tools) + ':/usr/bin:$PATH"\n'
+    source += before(LAUNCHER, '\n# --- host facts ')
+    source += '\nread_request\nparse_request\nprintf "accepted:%s\\n" "$options_remove_components"\n'
+    return execute(stage, source)
+
+
 class SelectionValidation(unittest.TestCase):
     def test_invalid_selection_fails_before_installation_lookup(self):
         for selection, purge in [('mihomo', True), ('nginx,nginx', False), ('docker', False), ('frp,', False)]:
             with self.subTest(selection=selection), tempfile.TemporaryDirectory() as temp:
-                script = Path(temp) / 'uninstall.sh'
-                script.write_bytes((REPO / 'deployment/bootstrap/uninstall-relaxkonos.sh').read_bytes().replace(b'\r\n', b'\n'))
-                args = [BASH, shell_path(script), '--remove-components', selection, '--non-interactive']
-                if purge: args += ['--remove-data']
-                result = subprocess.run(args, capture_output=True, text=True)
+                result = engine(Path(temp), selection, purge)
                 self.assertEqual(result.returncode, 64, result.stderr)
 
-    def test_launcher_rejects_partial_purge_and_unknown_components(self):
-        for selection, retention in [('frp', 'delete'), ('frp,frp', 'retain'), ('docker', 'retain')]:
-            with self.subTest(selection=selection), tempfile.TemporaryDirectory() as temp:
-                stage = Path(temp)
-                stage.chmod(0o700)
-                tools = stage / 'bin'
-                tools.mkdir()
-                if os.name == 'nt':
-                    (tools / 'python3').write_text('#!/bin/bash\nexec "' + Path(sys.executable).as_posix() + '" "$@"\n')
-                script = stage / 'relaxkonos-deploy.sh'
-                prefix = ('export PATH="' + shell_path(tools) + ':/usr/bin:$PATH"\n').encode()
-                script.write_bytes(prefix + (REPO / 'deployment/launcher/relaxkonos-deploy.sh').read_bytes().replace(b'\r\n', b'\n'))
-                (stage / 'request.json').write_text(json.dumps(dict(schemaVersion=1, operationId=str(uuid.uuid4()), kind='uninstall',
-                    options=dict(source='officialStable', network='loopback', mode='linuxSystem', retention=retention,
-                                 confirmed=True, removeComponents=selection))))
-                result = subprocess.run([BASH, shell_path(script)], capture_output=True, text=True)
-                self.assertNotEqual(result.returncode, 0)
-                self.assertIn('server-deployment.invalid_request', result.stdout, result.stderr)
-                self.assertNotIn('"phase":"stopping"', result.stdout)
+    def test_launcher_rejects_invalid_requests(self):
+        cases = [('frp', 'delete'), ('frp,frp', 'retain'), ('docker', 'retain'), ('frp,', 'retain'),
+                 ('frp', 'retain', 'linuxSystem', False), ('frp', 'retain', 'linuxSystem', True, 'probe')]
+        for case in cases:
+            with self.subTest(case=case), tempfile.TemporaryDirectory() as temp:
+                self.assert_rejected(launcher(Path(temp), *case))
 
-if __name__ == '__main__': unittest.main()
+    def assert_rejected(self, result):
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('server-deployment.invalid_request', result.stdout, result.stderr)
+        self.assertNotIn('"phase":"stopping"', result.stdout)
+
+    def test_system_engine_normalization(self):
+        with tempfile.TemporaryDirectory() as temp:
+            for mask in range(16):
+                selected = [c for i, c in enumerate(COMPONENTS) if mask & (1 << i)]
+                for purge in (False, True):
+                    with self.subTest(mask=mask, purge=purge):
+                        result = engine(Path(temp), ','.join(reversed(selected)), purge)
+                        if purge and mask not in (0, 15):
+                            self.assertEqual(result.returncode, 64, result.stderr)
+                        else:
+                            expected = COMPONENTS if purge else selected
+                            self.assertEqual(result.returncode, 0, result.stderr)
+                            self.assertEqual(result.stdout.strip(), 'accepted:' + ','.join(expected))
+
+    def test_linux_launcher_selection(self):
+        with tempfile.TemporaryDirectory() as temp:
+            for mode in ('linuxSystem', 'linuxUser'):
+                for retention in ('retain', 'delete'):
+                    for mask in range(16):
+                        with self.subTest(mode=mode, retention=retention, mask=mask):
+                            selected = ','.join(c for i, c in enumerate(COMPONENTS) if mask & (1 << i))
+                            result = launcher(Path(temp), selected, retention, mode)
+                            if mask and (mode == 'linuxUser' or retention == 'delete' and mask != 15):
+                                self.assert_rejected(result)
+                            else:
+                                self.assertEqual(result.returncode, 0, result.stderr)
+                                self.assertEqual(result.stdout.strip(), 'accepted:' + selected)
+
+
+if __name__ == '__main__':
+    unittest.main()

@@ -57,7 +57,7 @@
 | [文件客户端](../../Tests/Client/RelaxKonOS.FileServices.Tests/Program.cs)与[桌面无头检查](../../Tests/Client/RelaxKonOS.WindowPreviews.Tests/Program.cs) | 前者 --editor-write-only；后者 --notepad-only、--project-editor-only、--registry-capability-only、--welcome-only、--fused-apps-only | 增加真实独立包入口计数。现有模型测试注入 writer 不证明实际启动路径。官方包检查另需对应制品 |
 | [任务管理器](../../Tests/Client/RelaxKonOS.TaskManager.Tests/Program.cs)、[工作空间](../../Tests/Client/RelaxKonOS.WorkspacePreferences.Tests/Program.cs)、[壁纸](../../Tests/Client/RelaxKonOS.Wallpaper.Tests/Program.cs) | 分别运行对应项目默认入口，核对运行环境和前置条件 | 新增跨窗口、持久化失败和旧修订到达场景，模拟 PID 复用，禁止操作无关进程 |
 | [客户端 ServerCenter](../../Tests/Client/RelaxKonOS.ServerCenter.Tests/Program.cs)与[协议 ServerCenter](../../Tests/Protocol/RelaxKonOS.ServerCenter.Tests/Program.cs) | 前者 --auth-cancellation-only、--ssh-cancellation-only，后者 --json-contract-only。两项目同名，必须区分路径 | 注册 P1-06 新纯函数、模拟传输和零写入检查。现有 --linux-ssh-probe 涉及部署路径，不作为只读预览 |
-| [受管运行时](../../Tests/ManagedRuntimes/Program.cs)、[Tailscale](../../Tests/Tailscale/Program.cs)、[部署选择验证](../../Tests/Deployment/selective_uninstall_validation_checks.py) | 运行时参数为 component-package-resolution-only，无前导横线。按入口核对 Tailscale 快照与恢复检查。Python 脚本需 Python 3 和 Bash | 选择验证只证明所覆盖的无效请求在停止前拒绝。不得据此认定四模式预览或真实卸载已通过 |
+| [受管运行时](../../Tests/ManagedRuntimes/Program.cs)、[Tailscale](../../Tests/Tailscale/Program.cs)、[部署选择验证](../../Tests/Deployment/selective_uninstall_validation_checks.py) | 运行时参数为 component-package-resolution-only，无前导横线。按入口核对 Tailscale 快照与恢复检查。Linux 脚本需 Python 3 和 Bash，另跑 [Windows 选择验证](../../Tests/Deployment/SelectiveUninstallValidationChecks.ps1) | 分层核对请求接受与拒绝、空选删除展开及规范顺序。脚本不验证实际卸载效果 |
 | [Android 组件验收](../../Client/RelaxKonOS.Client.Android/docs/features/ComponentCenter.md) | 按 Android 自有说明运行 :app:testDebugUnitTest 下的组件协议、仓储和依赖分类检查 | 共用 .NET 导出的合法与非法样本，核对实际执行的测试类及数量。仅桌面往返通过不足以放行 |
 
 ### 3.2 仓库离线矩阵
@@ -69,6 +69,17 @@
 输出位于本次 .tmp/p1-offline-*/results.json。每个测试记录项目路径、参数、程序集或脚本摘要、启动时间、退出码及通过和跳过提示行数。提示行数不能作为断言数。构建失败不复用旧程序集。非零退出、跳过、.NET 测试缺少通过提示或 Python 未报告实际运行用例都使矩阵返回非零。报告按进程原子替换，结束时重新检查 Git 提交和工作区。仅 completed、fullMatrix、passed 均为 true 且 dirty 为 false 的报告可作为整组离线通过证据。单项复测和带未提交改动的运行仅供定位。无原始日志、凭据或远端主机数据。仍需单独执行部署选择验证、独立发布包、Android 及实机矩阵。
 
 桌面应用布局专项由 `--suite Client/RelaxKonOS.ApplicationLayout.Tests` 运行注册表、任务管理器和文件进度。窗口预览项目还运行设置交互、设置整窗、设备偏好和工作空间环境变量四个独立入口。离线进程移除 RK_TEST_、RK_REVIEW_、RK_CA_、RK_FORWARD_、RELAXKONOS_TEST_ 前缀的环境变量及文件任务和用户执行的外部测试根，防止继承实机验收配置。此措施不代替隔离环境。
+
+07-T13 选择验证在仓库根运行以下命令。PowerShell 使用 7.x，Windows 上的 Python 脚本使用 Git Bash。生成文件校验必须成功，确保 Windows 请求片段与交付脚本一致。
+
+```powershell
+./deployment/launcher/Build-Launchers.ps1 -Check
+./Tests/Deployment/SelectiveUninstallValidationChecks.ps1
+python -I -B Tests/Deployment/selective_uninstall_validation_checks.py -v
+dotnet run --project Tests/Client/RelaxKonOS.ServerCenter.Tests -- --uninstall-preview-only
+```
+
+客户端的 128 组原始选择与两端各 64 组请求分别对照同一规则。保留数据时系统模式与 WindowsUser 均允许任意子集，删除数据只允许空集或全集。LinuxUser 的请求不携带组件，主动传入非空选择应被拒绝。Windows 脚本以请求字典调用实际解析函数，Linux 脚本以临时 JSON 调用实际读取和解析函数。两端各取 32 组验证引擎选择逻辑，覆盖乱序规范化和删除空选展开四项。WindowsUser 中 SMB 的执行跳过及 LinuxUser 独立引擎的实际行为不由这些解析检查证明。脚本不调用部署入口、真实服务控制或清理。
 
 ### 3.3 示例命令
 
