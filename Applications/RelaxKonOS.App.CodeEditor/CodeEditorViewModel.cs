@@ -27,14 +27,17 @@ public sealed partial class CodeEditorViewModel : ObservableObject, IDisposable
     private bool _disposed;
     private readonly CancellationTokenSource _lifetime = new();
     private readonly IEditorFileWriter? _conditionalWriter;
+    private readonly IEditorFileWriter? _exclusiveCreator;
+    public Func<string, Task<bool>>? ConfirmSftpOverwriteAsync { get; set; }
 
     public CodeEditorViewModel(Func<string, string> text, IEditorWorkspaceFiles? files, bool pathCaseSensitive = true, string defaultEncodingName = "UTF-8",
-        IEditorFileWriter? conditionalWriter = null)
+        IEditorFileWriter? conditionalWriter = null, IEditorFileWriter? createOnlyWriter = null)
     {
         _files = files;
         _localize = text;
         Labels = new CodeEditorLabels(text);
         _conditionalWriter = conditionalWriter;
+        _exclusiveCreator = createOnlyWriter ?? conditionalWriter;
 
         _pathComparer = pathCaseSensitive ? StringComparer.Ordinal : StringComparer.OrdinalIgnoreCase;
         DefaultEncodingName = TextFileEncodings.IsSupported(defaultEncodingName) ? defaultEncodingName : "UTF-8";
@@ -605,12 +608,13 @@ public sealed partial class CodeEditorViewModel : ObservableObject, IDisposable
             var version = GitTextFileWrite.Version(content);
             var verified = false;
             var unconfirmed = false;
-            if (_conditionalWriter is not null)
+            var writer = sameTarget ? _conditionalWriter : _exclusiveCreator;
+            if (writer is not null)
             {
                 if (sameTarget && document.Version is null)
                     throw new EditorWriteConflictException("Missing editor baseline.");
                 var attempt = new EditorSaveAttempt(path, content, sameTarget ? document.Version : null);
-                var result = await attempt.SubmitAsync(_conditionalWriter, _files.ReadFileAsync, Current, _lifetime.Token);
+                var result = await attempt.SubmitAsync(writer, _files.ReadFileAsync, Current, _lifetime.Token);
                 if (!Current() || result.Outcome == EditorSaveOutcome.Superseded) return false;
                 if (result.Outcome == EditorSaveOutcome.Conflict) throw new EditorWriteConflictException("Conflict");
                 if (result.Outcome == EditorSaveOutcome.Rejected)
@@ -623,6 +627,9 @@ public sealed partial class CodeEditorViewModel : ObservableObject, IDisposable
             }
             else
             {
+                if (_exclusiveCreator is not null && (ConfirmSftpOverwriteAsync is null
+                    || !await ConfirmSftpOverwriteAsync(path) || !Current() || document.Revision != revision))
+                    return false;
                 try { await _files.WriteFileAsync(path, content, _lifetime.Token); }
                 catch (Exception error) when (Current() && EditorWriteVerification.IsUnconfirmed(error))
                 {

@@ -1117,6 +1117,8 @@ public sealed class ExternalAppContextFactory
         public EditorWriteCapabilities GetEditorWriteCapabilities(string path)
         {
             var status = CheckWriteAccess(path, default);
+            if (status == AppCapabilityResult.Succeeded && isSshSession && sshEditor && files is SshExplorerClient)
+                return new(true, false, null, Array.MaxLength, status);
             if (status == AppCapabilityResult.Succeeded && (isSshSession || files is not IEditorFileWriter))
                 status = AppCapabilityResult.Unavailable;
             return status == AppCapabilityResult.Succeeded
@@ -1131,14 +1133,15 @@ public sealed class ExternalAppContextFactory
             if (status != AppCapabilityResult.Succeeded) return new ServerFileWriteResult(status);
             var capability = GetEditorWriteCapabilities(path);
             if (capability.Status != AppCapabilityResult.Succeeded) return new(capability.Status);
-            if (files is not IEditorFileWriter writer ||
-                !(expectedVersion is null ? capability.CanCreateExclusive : capability.CanReplaceIfMatch))
+            if (!(expectedVersion is null ? capability.CanCreateExclusive : capability.CanReplaceIfMatch))
                 return new(AppCapabilityResult.Unavailable);
             if (capability.MaximumWriteBytes is not { } limit || content.LongLength > limit)
                 return new(AppCapabilityResult.InvalidArgument);
             try
             {
-                var version = await writer.WriteEditorFileAsync(path, content, expectedVersion, cancellationToken);
+                var version = isSshSession && files is SshExplorerClient ssh && expectedVersion is null
+                    ? await ssh.CreateEditorFileAsync(path, content, cancellationToken)
+                    : await ((IEditorFileWriter)files).WriteEditorFileAsync(path, content, expectedVersion, cancellationToken);
                 status = CheckWriteAccess(path, cancellationToken);
                 return new ServerFileWriteResult(status, status == AppCapabilityResult.Succeeded ? version : null);
             }

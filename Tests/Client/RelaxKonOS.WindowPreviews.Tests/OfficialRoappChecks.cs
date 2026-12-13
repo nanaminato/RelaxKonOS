@@ -691,9 +691,42 @@ internal static class OfficialRoappChecks
                 }
                 Check(Equals(document?.GetType().GetProperty("Text")?.GetValue(document), "RelaxKonOS SFTP fixture\n"),
                     "The installed Code Editor reads the SSH file through the host SDK.");
-                document!.GetType().GetProperty("Text")!.SetValue(document, "RelaxKonOS SFTP edit\n");
-                var save = (Task<bool>)model.GetType().GetMethod("SaveDocumentAsync")!.Invoke(model, [document])!;
-                Check(await save, "The installed Code Editor saves the SSH file through the host SDK.");
+                var editorText = model.GetType().GetProperty("Text")!;
+                editorText.SetValue(model, "RelaxKonOS SFTP edit\n");
+                var confirm = model.GetType().GetProperty("ConfirmSftpOverwriteAsync")!;
+                Check(confirm.GetValue(model) is not null, "The installed editor must ask before an unconditional SSH overwrite.");
+                Task<bool> Save() => (Task<bool>)model.GetType().GetMethod("SaveDocumentAsync")!.Invoke(model, [document])!;
+                confirm.SetValue(model, new Func<string, Task<bool>>(_ => Task.FromResult(false)));
+                Check(!await Save() && Equals(document!.GetType().GetProperty("IsDirty")!.GetValue(document), true),
+                    "Cancelled SSH overwrite lost the draft.");
+                confirm.SetValue(model, new Func<string, Task<bool>>(_ =>
+                {
+                    editorText.SetValue(model, "newer draft");
+                    return Task.FromResult(true);
+                }));
+                Check(!await Save() && Equals(editorText.GetValue(model), "newer draft"), "Stale SSH confirmation was accepted.");
+                editorText.SetValue(model, "RelaxKonOS SFTP edit\n");
+                confirm.SetValue(model, new Func<string, Task<bool>>(target => Task.FromResult(target == SftpFixturePath("fixture.txt"))));
+                Check(await Save(), "The installed Code Editor saves the SSH file through the host SDK.");
+                if (Environment.GetEnvironmentVariable("RK_TEST_SFTP_EXCLUSIVE_COPY") == "1")
+                {
+                    editorText.SetValue(model, "safe copy");
+                    var saveAs = model.GetType().GetProperty("SaveAsCommand")!.GetValue(model)!;
+                    async Task Copy(string destination)
+                    {
+                        model.GetType().GetProperty("RequestSavePathAsync")!.SetValue(model,
+                            new Func<string, Task<string?>>(_ => Task.FromResult<string?>(SftpFixturePath(destination))));
+                        await (Task)saveAs.GetType().GetMethod("ExecuteAsync", [typeof(object)])!.Invoke(saveAs, [null])!;
+                    }
+                    await Copy("raced.txt");
+                    Check(Equals(model.GetType().GetProperty("CurrentPath")!.GetValue(model), SftpFixturePath("fixture.txt"))
+                        && Equals(document.GetType().GetProperty("IsDirty")!.GetValue(document), true),
+                        "A competing SSH creation must retain the original draft and path.");
+                    await Copy("safe.txt");
+                    Check(Equals(model.GetType().GetProperty("CurrentPath")!.GetValue(model), SftpFixturePath("safe.txt"))
+                        && Equals(document.GetType().GetProperty("IsDirty")!.GetValue(document), false),
+                        "Exclusive SSH Save As did not commit the copy.");
+                }
                 windows.ForceClose(editor);
                 Console.WriteLine("The installed Code Editor opened and saved an actual SFTP document.");
             }

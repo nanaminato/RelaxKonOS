@@ -99,6 +99,21 @@ public sealed class SshExplorerClient(SshDesktopSession session) : IExplorerClie
             return ToFileEntry(client.Get(path));
         }, ct);
 
+    // The provider can request exclusive creation, but cannot compare a previous content digest.
+    internal Task<string> CreateEditorFileAsync(string path, byte[] content, CancellationToken ct) =>
+        ExecuteAsync((client, check) =>
+        {
+            if (client.Exists(path)) throw new RelaxKonOS.AppSDK.EditorWriteConflictException("Destination already exists.");
+            check();
+            using var stream = new MemoryStream(content, writable: false);
+            using var input = new TransferInput(stream, check);
+            client.UploadFile(input, path, canOverride: false);
+            check();
+            if (client.Get(path).Length != content.LongLength)
+                throw new IOException("SFTP creation was not confirmed.");
+            return RelaxKonOS.Protocol.Git.GitTextFileWrite.Version(content);
+        }, ct);
+
     public Task<FileSystemEntryDto> CreateDirectoryAsync(string path, CancellationToken ct = default) =>
         ExecuteAsync((client, check) =>
         {

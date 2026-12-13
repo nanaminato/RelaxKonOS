@@ -38,7 +38,8 @@ public sealed class CodeEditorPackageApp : IExternalRemoteApplication, IExternal
         var preferences = context.TextEditorPreferences;
         var model = new CodeEditorViewModel(Label, files, context.ServerFiles.IsPathCaseSensitive,
             preferences?.DefaultEncoding ?? "UTF-8",
-            conditionalWriter: context.ServerFiles.IsSshSession ? null : files);
+            conditionalWriter: context.ServerFiles.IsSshSession ? null : files,
+            createOnlyWriter: context.ServerFiles.IsSshSession ? files : null);
         if (preferences is not null) model.SaveDefaultEncodingAsync = preferences.SetDefaultEncodingAsync;
         IExternalAppWindowHandle owner;
         var view = new CodeEditorView { DataContext = model };
@@ -135,6 +136,9 @@ public sealed class CodeEditorPackageApp : IExternalRemoteApplication, IExternal
         model.RequestFolderAsync = () => PickAsync(new ServerFilePickerOptions(Label("code_editor.open_remote_folder"), ServerFilePickerMode.SelectFolder));
         model.RequestSavePathAsync = name => PickAsync(new ServerFilePickerOptions(Label("code_editor.save_remote_file"),
             ServerFilePickerMode.SaveFile, [SourceFilter()], name));
+        if (context.ServerFiles.IsSshSession)
+            model.ConfirmSftpOverwriteAsync = path => owner.ConfirmAsync(Label("code_editor.sftp.overwrite_title"),
+                Format("code_editor.sftp.overwrite_message", path), Label("code_editor.sftp.overwrite"));
         model.RequestDeleteEntryAsync = file => owner.ConfirmAsync(Label("code_editor.context.delete"),
             Format("code_editor.context.delete_confirm", file), Label("code_editor.context.delete"));
         model.RequestDiscardChangesAsync = document => owner.ConfirmAsync(Label("code_editor.close_dirty_title"),

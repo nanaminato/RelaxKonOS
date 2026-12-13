@@ -72,7 +72,16 @@ class Directory(paramiko.SFTPServerInterface):
 
     def open(self, path, flags, attr):
         path = self.canonicalize(path)
+        if path in {"/safe.txt", "/raced.txt"} and flags & os.O_CREAT:
+            if path == "/raced.txt":
+                self.files.setdefault(path, b"native winner")
+            if not flags & os.O_EXCL:
+                self.files["/unsafe-request"] = b"overwrite"
+            if path in self.files or not flags & os.O_EXCL:
+                return paramiko.SFTP_FAILURE
+            return UploadHandle(flags, self.files, path)
         if path == "/fixture.txt" and flags == os.O_WRONLY | os.O_CREAT | os.O_TRUNC:
+            self.files["/overwrite-count"] = self.files.get("/overwrite-count", b"") + b"1"
             return UploadHandle(flags, self.files, path)
         if (path in {"/upload.txt", "/tree/root.txt", "/tree/nested/child.txt", "/tree/fixture.txt"}
                 and flags & os.O_CREAT and flags & os.O_EXCL
@@ -163,12 +172,15 @@ def run(runner, package):
         try:
             environment = dict(os.environ, RK_TEST_SFTP_PORT=str(listener.getsockname()[1]),
                                RK_TEST_SFTP_PASSWORD=password, RK_TEST_SFTP_FINGERPRINT="SHA256:" + fingerprint,
-                               RK_TEST_SFTP_ROOT="/")
+                               RK_TEST_SFTP_ROOT="/", RK_TEST_SFTP_EXCLUSIVE_COPY="1")
             result = subprocess.run([*command, "--official-roapp-only", package],
                                     env=environment, timeout=90).returncode
             if not result and os.path.basename(package) == "relaxkonos.codeeditor.roapp":
-                if files["/fixture.txt"] != b"RelaxKonOS SFTP edit\n":
+                if files["/fixture.txt"] != b"RelaxKonOS SFTP edit\n" or files.get("/overwrite-count") != b"1":
                     raise RuntimeError("Code Editor did not persist the expected bytes on the SFTP server")
+                if (files.get("/raced.txt") != b"native winner" or files.get("/safe.txt") != b"safe copy"
+                        or "/unsafe-request" in files):
+                    raise RuntimeError("Save As did not protect the competing target with exclusive creation")
             return result
         finally:
             stopped.set()

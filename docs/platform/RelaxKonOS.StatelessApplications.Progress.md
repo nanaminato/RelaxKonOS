@@ -1,5 +1,13 @@
 # 内置应用无状态化实施记录
 
+## E0-88 · 04-3 SSH 编辑器显式覆盖与独占另存
+
+[代码编辑器](../applications/RelaxKonOS.CodeEditor.md)将同路径普通 SFTP 覆盖和另存独占创建分开。覆盖须逐次确认，弹窗期间文档有修改即放弃旧确认。独占创建不接受旧版本参数，目标被抢占时不走普通写。中英日资源同步更新。
+
+Windows E0 新 CodeEditor Release 包 SHA-256 为 `BA5C6E2ACC8A6AEEAEEA21364D3AF7C84427FB0284831B64BAB286FCA3753AEC`。Paramiko 回环下通过测试回调模拟取消、编辑后迟到批准和有效批准，服务端只记录一次普通覆盖。另存前在 SFTP OPEN 处模拟原生抢占，检查 EXCL 标志、竞争者内容、原文档路径和未保存状态，另选新路径成功写入。SSH Files 包回环、三个安装包 Server 故障注入、Release --project-editor-only、--ssh-files-only、--notepad-only、--editor-capacity-only 均通过，44 行容量记录未变化。
+
+仍未证明现有 SSH 文件按摘要条件覆盖、真实远端容量与断连恢复，未在实机点击覆盖弹窗。普通覆盖只在确认后执行，不能视为 04-3 放行。
+
 ## E0-87 · 04-3、07-T07 SFTP 提供者和安装包回环
 
 Windows AMD64、Python 3.14.6、临时依赖目录 Paramiko 5.1.0。按 [P1-07](RelaxKonOS.StatelessApplications.P1-07.md#33-示例命令)执行。ab1db48ab 的 Release 测试宿主 SHA-256 为 `FB1ABADDDA96907B2BFEDD41DE24122AA23D47F16095E9708B7F4CC1D4697291`。沿用 E0-81 代码编辑器包，新增 SSH Files 包 SHA-256 为 `EEBA2427A49582A85A10E3D35C3886AC4760805E2721E7D99128F137DE817829`。两个包在 Paramiko 回环 SSH 下均通过。编辑器完成普通读写。SSH Files 完成上传、拒绝同名覆盖、下载、目录往返、复制与移动，指纹改变时原能力失效，新连接握手拒绝且零字节交付。拒绝握手时观察到对端连接重置。
