@@ -79,6 +79,7 @@ internal static class RoappCatalogChecks
         }
         try
         {
+            await PackageDiscoveryChecks.RunAsync(root);
             await PublishAsync("1.0.0");
             var auth = DispatchProxy.Create<IAuthSession, RecoveryArchiveAuth>();
             var actor = (RecoveryArchiveAuth)(object)auth;

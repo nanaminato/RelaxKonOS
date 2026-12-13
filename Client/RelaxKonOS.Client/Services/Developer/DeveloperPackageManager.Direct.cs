@@ -322,7 +322,9 @@ public sealed partial class DeveloperPackageManager
             : PackageOrigin.LocalPackage;
         ValidateManifest(manifest, origin);
         if (!ApplicationDescriptorValidator.Validate(descriptor).IsValid || descriptor.Kind != ApplicationDescriptorKind.Package
-            || manifest.Id != appId || descriptor.Id != appId || descriptor.Activation.EntryAssembly != manifest.EntryAssembly.Trim()
+            || manifest.Id != appId || descriptor.Id != appId || descriptor.Version != manifest.Version.Trim()
+            || !(descriptor.RequestedPermissions ?? []).SequenceEqual(manifest.RequestedPermissions ?? [], StringComparer.Ordinal)
+            || descriptor.Activation.EntryAssembly != manifest.EntryAssembly.Trim()
             || descriptor.Activation.EntryType != manifest.EntryType.Trim())
             throw new VirtualSystemDriveException(VirtualSystemDriveProblemCode.PackageLayoutInvalid);
         return CreateRecord(root, manifest, origin);
