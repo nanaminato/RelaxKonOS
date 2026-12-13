@@ -201,6 +201,28 @@ public sealed class UbuntuLikeDesktopShell() : LauncherDesktopShellBase(BuiltInS
             AllowAutoHide = false,
             VerticalAlignment = VerticalAlignment.Center,
         };
+        dockScroller.Background = Brushes.Transparent;
+        dockScroller.ScrollChanged += (_, _) =>
+        {
+            // Clip only the app stack, leaving the scrollbar and its thumb fully interactive.
+            var top = dockScroller.Offset.Y;
+            var bottom = top + dockScroller.Viewport.Height;
+            var start = Math.Ceiling((top - 0.5) / DockRowHeight) * DockRowHeight;
+            var end = Math.Floor((bottom + 0.5) / DockRowHeight) * DockRowHeight;
+            shortcuts.Clip = end > start && (start > top + 0.5 || end < bottom - 0.5)
+                ? new RectangleGeometry(new Rect(0, start, shortcuts.Bounds.Width, end - start))
+                : null;
+        };
+        dockScroller.AddHandler(InputElement.PointerWheelChangedEvent, (_, e) =>
+        {
+            if (e.KeyModifiers != KeyModifiers.None || e.Delta.X != 0 || e.Delta.Y == 0) return;
+            var limit = dockScroller.Extent.Height - dockScroller.Viewport.Height;
+            if (limit <= 0) return;
+            var offset = Math.Clamp(dockScroller.Offset.Y - e.Delta.Y * DockRowHeight, 0, limit);
+            if (offset == dockScroller.Offset.Y) return;
+            dockScroller.Offset = new Vector(0, offset);
+            e.Handled = true;
+        }, RoutingStrategies.Tunnel);
         LauncherInteraction.AttachTaskbarNavigation(running, dockScroller, vertical: true);
         // Keep complete rows at the ends of the strip. The launcher stays outside the scroll area.
         var viewport = new Border { Child = dockScroller };

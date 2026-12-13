@@ -17,24 +17,28 @@ using RelaxKonOS.WindowManager;
 
 internal static class DesktopShellSwitchChecks
 {
-    internal static void CheckTaskbarHits(Window host, ScrollViewer strip)
+    internal static void CheckTaskbarHits(Window host, ScrollViewer strip, bool vertical = false)
     {
         // Hit testing reads the last rendered scene, not just the updated layout.
         using var frame = host.CaptureRenderedFrame();
         var clipped = 0;
         var whole = 0;
-        foreach (var button in strip.GetVisualDescendants().OfType<Button>().Where(b => b.IsEffectivelyVisible))
+        var length = vertical ? strip.Viewport.Height : strip.Viewport.Width;
+        foreach (var button in ((Control)strip.Content!).GetVisualDescendants().OfType<Button>().Where(b => b.IsEffectivelyVisible))
         {
-            var x = button.TranslatePoint(default, strip)!.Value.X;
-            var right = x + button.Bounds.Width;
-            var visibleStart = Math.Max(0, x);
-            var visibleEnd = Math.Min(strip.Viewport.Width, right);
+            var origin = button.TranslatePoint(default, strip)!.Value;
+            var start = vertical ? origin.Y : origin.X;
+            var end = start + (vertical ? button.Bounds.Height : button.Bounds.Width);
+            var visibleStart = Math.Max(0, start);
+            var visibleEnd = Math.Min(length, end);
             if (visibleEnd - visibleStart < 1) continue;
-            var point = strip.TranslatePoint(new Point((visibleStart + visibleEnd) / 2, strip.Bounds.Height / 2), host)!.Value;
+            var middle = (visibleStart + visibleEnd) / 2;
+            var local = vertical ? new Point(strip.Viewport.Width / 2, middle) : new Point(middle, strip.Viewport.Height / 2);
+            var point = strip.TranslatePoint(local, host)!.Value;
             var hit = host.InputHitTest(point) as Visual;
-            var complete = x >= -0.5 && right <= strip.Viewport.Width + 0.5;
+            var complete = start >= -0.5 && end <= length + 0.5;
             if (complete != (hit == button || hit?.GetVisualAncestors().Contains(button) == true))
-                throw new Exception($"Taskbar hit mismatch at {x}..{right} in {strip.Viewport.Width}: {hit}");
+                throw new Exception($"Taskbar hit mismatch at {start}..{end} in {length}: {hit}");
             if (complete) whole++; else clipped++;
         }
         if (whole == 0 || clipped == 0) throw new Exception("Taskbar test requires whole and partial buttons.");
@@ -393,6 +397,28 @@ internal static class DesktopShellSwitchChecks
                 foreach (var originalTask in originalTasks) vm.TaskbarGroups.Add(originalTask);
                 SettleTasks();
                 if (!launcher.IsFocused) throw new Exception("Restored tasks stole focus from the launcher.");
+                if (next is UbuntuLikeDesktopShell)
+                {
+                    var savedHeight = host.Height;
+                    host.Height = 240;
+                    SettleTasks();
+                    var dockStrip = TaskButton(originalTasks[0]).FindAncestorOfType<ScrollViewer>()!;
+                    dockStrip.Offset = new Vector(0, 17);
+                    SettleTasks();
+                    CheckTaskbarHits(host, dockStrip, vertical: true);
+                    dockStrip.Offset = default;
+                    SettleTasks();
+                    var wheel = dockStrip.TranslatePoint(new Point(20, 20), host)!.Value;
+                    host.MouseWheel(wheel, new Vector(0, -1), RawInputModifiers.None);
+                    SettleTasks();
+                    if (dockStrip.Offset.Y != 48) throw new Exception($"Ubuntu wheel advanced {dockStrip.Offset.Y} DIP.");
+                    host.MouseWheel(wheel, new Vector(0, 1), RawInputModifiers.None);
+                    SettleTasks();
+                    if (dockStrip.Offset.Y != 0 || !launcher.IsFocused || !second.IsActive)
+                        throw new Exception("Ubuntu Dock scrolling lost the first row or changed focus.");
+                    host.Height = savedHeight;
+                    SettleTasks();
+                }
                 if (next is WindowsLikeDesktopShell or MacosLikeDesktopShell)
                 {
                     var arrows = next.View.GetVisualDescendants().OfType<Button>()
@@ -413,6 +439,12 @@ internal static class DesktopShellSwitchChecks
                         taskStrip.Offset = new Vector(17, 0);
                         SettleTasks();
                         CheckTaskbarHits(host, taskStrip);
+                        // The live clock can reset the simulated date during a mouse press.
+                        // Keep the long-date slot measured at its compact width for the whole gesture.
+                        var taskDate = next.View.GetVisualDescendants().OfType<TextBlock>()
+                            .Single(t => t.Name == "WindowsTaskbarDate");
+                        var savedMinWidth = taskDate.MinWidth;
+                        taskDate.MinWidth = 72;
                         var savedClock = vm.Clock;
                         var savedDate = vm.DateText;
                         vm.Clock = "11:59 PM";
@@ -452,6 +484,7 @@ internal static class DesktopShellSwitchChecks
                         CheckPages(backward, vm.TaskbarGroups.Reverse());
                         if (backward.IsEffectivelyEnabled) throw new Exception("Previous enabled on first page.");
                         host.Width = previousWidth;
+                        taskDate.MinWidth = savedMinWidth;
                         vm.Clock = savedClock;
                         vm.DateText = savedDate;
                         SettleTasks();
@@ -495,7 +528,7 @@ internal static class DesktopShellSwitchChecks
                     foreach (var task in moreTasks) vm.TaskbarGroups.Remove(task);
                     SettleTasks();
                     if (arrows.Any(b => b.IsVisible) || !launcher.IsFocused || !second.IsActive)
-                        throw new Exception("Removing overflow should restore the strip without activating a window.");
+                        throw new Exception($"{next.Descriptor.Id}: overflow removed, arrows={arrows.Any(b => b.IsVisible)}, launcher focus={launcher.IsFocused}, second active={second.IsActive}.");
                     Console.WriteLine($"PASS: {next.Descriptor.Id} paging appears and disappears with overflow.");
                 }
                 TaskButton(originalTasks[0]).Focus();
