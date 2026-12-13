@@ -19,7 +19,7 @@
                             Classes="primary" Margin="0,0,8,6" />
                     <Button Content="{loc:Loc settings.reset.background}" Command="{Binding ResetBackgroundCommand}" />
                 </WrapPanel>
-                <ListBox IsEnabled="{Binding !ChoosingImage}" AutomationProperties.Name="{loc:Loc settings.wallpaper}"
+                <ListBox x:Name="WallpaperGrid" IsEnabled="{Binding !ChoosingImage}" AutomationProperties.Name="{loc:Loc settings.wallpaper}"
                          ItemsSource="{Binding Wallpapers}"
                          SelectedIndex="{Binding WallpaperIndex, Mode=TwoWay}"
                          Background="Transparent" BorderThickness="0" Padding="0"
@@ -46,7 +46,11 @@
                     </ListBox.ItemsPanel>
                     <ListBox.ItemTemplate>
                         <DataTemplate x:DataType="contracts:WallpaperPreview">
-                            <Border Width="104" Height="59" CornerRadius="4" Background="{Binding Brush}" />
+                            <StackPanel Width="104" Spacing="4">
+                                <Border Height="59" CornerRadius="4" Background="{Binding Brush}" />
+                                <TextBlock Text="{Binding Name}" FontSize="12" TextWrapping="Wrap"
+                                           TextAlignment="Center" Foreground="{DynamicResource TextPrimaryBrush}" />
+                            </StackPanel>
                         </DataTemplate>
                     </ListBox.ItemTemplate>
                 </ListBox>

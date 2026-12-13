@@ -735,6 +735,53 @@ internal static class SettingsInteractionChecks
             using var image = new RenderTargetBitmap(new PixelSize(320, 530));
             image.Render(window);
             image.Save(Path.Combine(AppContext.BaseDirectory, "preview-qa", "settings", $"wallpaper-{culture}.png"), PngBitmapEncoderOptions.Default);
+            ListBoxItem Tile(int index) => (ListBoxItem)list.ContainerFromIndex(index)!;
+            void Move(Key key, PhysicalKey physical)
+            {
+                window.KeyPress(key, RawInputModifiers.None, physical, null);
+                window.KeyRelease(key, RawInputModifiers.None, physical, null);
+                Dispatcher.UIThread.RunJobs();
+                window.UpdateLayout();
+            }
+            var last = list.ItemCount - 1;
+            var lastName = labels.Get("settings.wallpaper.obsidian", "");
+            Check(lastName.Length > 0 && AutomationProperties.GetName(Tile(last)) == lastName &&
+                Tile(last).GetVisualDescendants().OfType<TextBlock>().Any(label => label.Text == lastName),
+                "Missing localized wallpaper caption in " + culture);
+            Check(Tile(0).Focus(), "Wallpaper grid must take focus.");
+            Move(Key.Down, PhysicalKey.ArrowDown);
+            Check(Tile(2).IsFocused && list.SelectedIndex == 2 && saves == 3, "Down must move one wallpaper row.");
+            Move(Key.End, PhysicalKey.End);
+            Check(Tile(last).IsFocused && list.SelectedIndex == last && saves == 4 &&
+                Tile(last).TranslatePoint(default, window)!.Value.Y + Tile(last).Bounds.Height <= 531,
+                "End must reveal the last wallpaper.");
+            window.Width = 840;
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+            Check(Tile(last).IsFocused && editor.WallpaperIndex == last && saves == 4, "Resizing changed wallpaper selection.");
+            Move(Key.Home, PhysicalKey.Home);
+            Check(Tile(0).IsFocused && saves == 5, "Home must return to the first wallpaper.");
+            var columns = Enumerable.Range(0, list.ItemCount).TakeWhile(i => Tile(i).Bounds.Y == Tile(0).Bounds.Y).Count();
+            Check(columns > 2 && columns < list.ItemCount, "The wide wallpaper layout did not reflow.");
+            Move(Key.Right, PhysicalKey.ArrowRight);
+            Move(Key.Down, PhysicalKey.ArrowDown);
+            Check(Tile(columns + 1).IsFocused && editor.WallpaperIndex == columns + 1 && saves == 7,
+                "Wide wallpaper navigation must keep the current column.");
+            Move(Key.Up, PhysicalKey.ArrowUp);
+            Move(Key.Left, PhysicalKey.ArrowLeft);
+            Move(Key.Left, PhysicalKey.ArrowLeft);
+            Check(Tile(0).IsFocused && editor.WallpaperIndex == 0 && saves == 9,
+                "Wallpaper navigation at the left edge must not wrap or save again.");
+            var previousAppearance = settings.Appearance;
+            try
+            {
+                settings.Appearance = previousAppearance with { Mode = RelaxKonOS.Protocol.Desktop.ThemeKind.Dark };
+                Move(Key.End, PhysicalKey.End);
+                using var wide = new RenderTargetBitmap(new PixelSize(840, 530));
+                wide.Render(window);
+                wide.Save(Path.Combine(AppContext.BaseDirectory, "preview-qa", "settings", $"wallpaper-dark-{culture}.png"), PngBitmapEncoderOptions.Default);
+            }
+            finally { settings.Appearance = previousAppearance; }
         }
         finally { window.Close(); settings.WallpaperIndex = original; }
     }

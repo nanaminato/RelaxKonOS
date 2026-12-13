@@ -121,13 +121,9 @@ internal sealed partial class PersonalizationEditor : ObservableObject, ISetting
     System.Windows.Input.ICommand IPersonalizationBackground.ChooseImageCommand => ChooseImageCommand;
     System.Windows.Input.ICommand IPersonalizationBackground.ResetBackgroundCommand => ResetBackgroundCommand;
 
-    public IReadOnlyList<PersonalizationWallpaperSource> Wallpapers => _source.Wallpapers.Select(option => option.Key switch
-    {
-        "alpine-lake" => option with { Name = T("settings.wallpaper.alpine_lake", option.Name) },
-        "ocean-waves" => option with { Name = T("settings.wallpaper.ocean_waves", option.Name) },
-        "desert-dunes" => option with { Name = T("settings.wallpaper.desert_dunes", option.Name) },
-        _ => option,
-    }).ToArray();
+    public IReadOnlyList<PersonalizationWallpaperSource> Wallpapers => _source.Wallpapers
+        .Select(option => option with { Name = T("settings.wallpaper." + option.Key.Replace('-', '_'), option.Name) })
+        .ToArray();
 
     public ThemeKind Theme
     {
