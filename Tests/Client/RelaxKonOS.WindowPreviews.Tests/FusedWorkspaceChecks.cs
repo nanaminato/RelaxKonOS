@@ -170,6 +170,18 @@ internal static class FusedWorkspaceChecks
                     if (view.Bounds.Width < 620)
                         Check(editorContent.ColumnDefinitions[1].Width.Value == 0, "git: project tree still consumes the narrow editor viewport.");
                 }
+                else if (view is TaskManagerMainView tasks)
+                {
+                    var content = tasks.FindControl<Grid>("WorkspaceBody")!;
+                    var navigation = tasks.FindControl<Border>("NavigationPanel")!;
+                    var top = view.Bounds.Width < 916;
+                    Check(content.Bounds.Height > 0 && navigation.Bounds.Height > 0 &&
+                        (top ? content.Bounds.Y >= navigation.Bounds.Bottom - 1 &&
+                               content.Bounds.Width >= view.Bounds.Width - 1
+                             : navigation.Bounds.Width > 0 && content.Bounds.X >= navigation.Bounds.Right - 1 &&
+                               content.Bounds.Right >= view.Bounds.Width - 1),
+                        $"{name}/{width}: task navigation must leave the remaining viewport to the content.");
+                }
                 else if (view.FindControl<Grid>("WorkspaceBody") is { } body)
                 {
                     Check(body.ColumnDefinitions.Count == (view.Bounds.Width < 620 ? 1 : 2), $"{name}: sidebar still consumes the narrow content viewport.");
