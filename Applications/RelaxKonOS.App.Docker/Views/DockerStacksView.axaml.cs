@@ -1,4 +1,5 @@
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 
 namespace RelaxKonOS.App.Docker.Views;
@@ -12,6 +13,19 @@ public partial class DockerStacksView : UserControl
         _showDeployDialog = showDeployDialog;
         InitializeComponent();
         DockerResourceTable.Attach(this, Actions, ProjectTable);
+        OperationsTable.AddHandler(KeyDownEvent, (_, e) =>
+        {
+            if (e.Key != Key.Enter || e.KeyModifiers != KeyModifiers.None ||
+                OperationsTable.SelectedItem is not StackOperationRow || !ReceiptId.Focus()) return;
+            ReceiptId.SelectAll();
+            ReceiptId.BringIntoView();
+            e.Handled = true;
+        }, RoutingStrategies.Tunnel);
+        ReceiptId.KeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None)
+                e.Handled = OperationsTable.Focus();
+        };
     }
 
     private async void DeployStack_Click(object? sender, RoutedEventArgs e) => await _showDeployDialog();

@@ -114,6 +114,7 @@
     "docker.stack.interrupted": "{0} for Compose project {1} was interrupted by a server restart: the project was observed, not replayed.",
     "docker.stack.cancelled": "{0} for Compose project {1} was cancelled.",
     "docker.stack.observed_services": "Observed services",
+    "docker.stack.operation_id": "Operation ID",
     "docker.stack.operations": "Recent operations",
     "docker.stack.state.queued": "Queued",
     "docker.stack.state.running": "Running",

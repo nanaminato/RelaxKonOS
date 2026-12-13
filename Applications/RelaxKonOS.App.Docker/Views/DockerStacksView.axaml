@@ -49,7 +49,7 @@
                 </DataGrid>
             <!-- The durable ledger, not a live event: an operation started from a phone is readable here too. -->
                 <TextBlock Text="{ReflectionBinding #ResourcePage.DataContext.Labels, Converter={x:Static loc:LocExtension.Converter}, ConverterParameter=docker.stack.operations}" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondaryBrush}" />
-                <DataGrid x:Name="OperationsTable" Height="150" HorizontalAlignment="Stretch" ItemsSource="{Binding StackOperations}" AutoGenerateColumns="False" IsReadOnly="True"
+                <DataGrid SelectionMode="Single" x:Name="OperationsTable" Height="150" HorizontalAlignment="Stretch" ItemsSource="{Binding StackOperations}" AutoGenerateColumns="False" IsReadOnly="True"
                           CanUserResizeColumns="True" CanUserReorderColumns="False" HorizontalScrollBarVisibility="Auto" Classes="resource-table">
                     <DataGrid.Columns>
                         <DataGridTextColumn Header="{ReflectionBinding #ResourcePage.DataContext.Labels, Converter={x:Static loc:LocExtension.Converter}, ConverterParameter=docker.table.operation}" Binding="{ReflectionBinding Operation}" Width="180" />
@@ -58,6 +58,12 @@
                         <DataGridTextColumn Header="{ReflectionBinding #ResourcePage.DataContext.Labels, Converter={x:Static loc:LocExtension.Converter}, ConverterParameter=docker.table.created}" Binding="{ReflectionBinding Created}" Width="180" />
                     </DataGrid.Columns>
                 </DataGrid>
+                <StackPanel Spacing="4" IsVisible="{Binding #OperationsTable.SelectedItem, Converter={x:Static ObjectConverters.IsNotNull}}">
+                    <TextBlock Text="{loc:Loc docker.stack.operation_id}" Foreground="{DynamicResource TextSecondaryBrush}" />
+                    <TextBox x:Name="ReceiptId" IsReadOnly="True" TextWrapping="Wrap"
+                             AutomationProperties.Name="{loc:Loc docker.stack.operation_id}"
+                             Text="{ReflectionBinding #OperationsTable.SelectedItem.OperationId, Mode=OneWay, FallbackValue=''}" />
+                </StackPanel>
             </StackPanel>
         </Grid>
     </Border>

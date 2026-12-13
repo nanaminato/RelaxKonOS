@@ -502,6 +502,13 @@ internal static class ModalCancellationChecks
             }
             if (page is DockerStacksView)
             {
+                var firstId = Guid.NewGuid();
+                var secondId = Guid.NewGuid();
+                var previousHistory = stub.History;
+                stub.History = name => Task.FromResult<IReadOnlyList<DockerStackOperationDto>>(
+                    new[] { firstId, secondId }.Select(id => new DockerStackOperationDto(id, name,
+                        DockerStackOperationKind.Deploy, DockerStackOperationState.Succeeded, default,
+                        null, null, "test", DateTimeOffset.UtcNow, null, DateTimeOffset.UtcNow, false, [])).ToArray());
                 vm.Stacks.Add(new("project", "running", "", ""));
                 page.FindControl<DataGrid>("ProjectTable")!.SelectedIndex = 0;
                 Dispatcher.UIThread.RunJobs();
@@ -511,6 +518,43 @@ internal static class ModalCancellationChecks
                     Equals(services.Columns[0].Header, vm.Labels.Get("docker.table.service")) &&
                     Equals(operations.Columns[0].Header, vm.Labels.Get("docker.table.operation")),
                     $"Selected project exposes localized columns: {services.Columns[0].Header}, {operations.Columns[0].Header}.");
+                canvas.Children.Remove(page);
+                page.Width = page.Height = double.NaN;
+                var viewport = new ScrollViewer
+                {
+                    Width = 320, Height = 260, Content = page,
+                    HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled
+                };
+                canvas.Children.Add(viewport);
+                Dispatcher.UIThread.RunJobs();
+                operations.SelectedIndex = 0;
+                Dispatcher.UIThread.RunJobs();
+                var receipt = page.FindControl<TextBox>("ReceiptId")!;
+                Check(receipt.IsEffectivelyVisible && receipt.IsReadOnly && receipt.Text == firstId.ToString("D") &&
+                    receipt.TranslatePoint(default, page)!.Value.X + receipt.Bounds.Width <= viewport.Width,
+                    $"Selected operation shows its full receipt in a narrow layout: {receipt.Text}.");
+                operations.SelectedIndex = 1;
+                Dispatcher.UIThread.RunJobs();
+                operations.Focus();
+                var host = (Window)TopLevel.GetTopLevel(page)!;
+                host.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+                host.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+                Dispatcher.UIThread.RunJobs();
+                var top = receipt.TranslatePoint(default, viewport)!.Value.Y;
+                Check(top >= 0 && top + receipt.Bounds.Height <= viewport.Height &&
+                    receipt.IsFocused && receipt.SelectedText == secondId.ToString("D"),
+                    "Enter selects the second operation ID for copying.");
+                host.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+                host.KeyRelease(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+                Dispatcher.UIThread.RunJobs();
+                Check(operations.IsKeyboardFocusWithin, "Escape returns to the operations table.");
+                stub.History = previousHistory;
+                vm.SelectedStack = new("next", "running", "", "");
+                Dispatcher.UIThread.RunJobs();
+                Check(!receipt.IsEffectivelyVisible && string.IsNullOrEmpty(receipt.Text),
+                    "Changing project clears the previous receipt.");
+                canvas.Children.Remove(viewport);
+                continue;
             }
             if (page is DockerNetworksView or DockerVolumesView)
             {

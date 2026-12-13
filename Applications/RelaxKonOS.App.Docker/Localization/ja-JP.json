@@ -114,6 +114,7 @@
     "docker.stack.interrupted": "Compose プロジェクト {1} の{0}はサーバー再起動で中断しました。実サービスを確認し、操作は再実行していません。",
     "docker.stack.cancelled": "Compose プロジェクト {1} の{0}をキャンセルしました。",
     "docker.stack.observed_services": "確認したサービス",
+    "docker.stack.operation_id": "操作 ID",
     "docker.stack.operations": "最近の操作",
     "docker.stack.state.queued": "待機中",
     "docker.stack.state.running": "実行中",

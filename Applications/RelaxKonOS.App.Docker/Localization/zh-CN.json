@@ -114,6 +114,7 @@
     "docker.stack.interrupted": "编排项目 {1} 的{0}因服务端重启而中断：已核对实际服务，未重放操作。",
     "docker.stack.cancelled": "编排项目 {1} 的{0}已取消。",
     "docker.stack.observed_services": "服务实际状态",
+    "docker.stack.operation_id": "操作编号",
     "docker.stack.operations": "近期操作",
     "docker.stack.state.queued": "排队中",
     "docker.stack.state.running": "执行中",
