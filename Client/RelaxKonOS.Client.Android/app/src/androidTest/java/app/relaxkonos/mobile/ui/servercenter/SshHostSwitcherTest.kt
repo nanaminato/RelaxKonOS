@@ -91,6 +91,12 @@ class SshHostSwitcherTest {
         search.performKeyInput { pressKey(Key.Escape) }
         rule.onAllNodesWithText(text(R.string.server_center_manage_host)).assertCountEquals(20)
         address.assertTextContains("draft.example")
+        search.performScrollTo().performTextInput("REVIEW-20")
+        search.performImeAction()
+        rule.onAllNodesWithText(text(R.string.server_center_manage_host)).assertCountEquals(1)
+        Espresso.pressBack()
+        rule.onAllNodesWithText(text(R.string.server_center_manage_host)).assertCountEquals(20)
+        address.assertTextContains("draft.example")
         val manage = rule.onAllNodesWithText(text(R.string.server_center_manage_host))[19]
         manage.performScrollTo().assertIsDisplayed().performClick()
         rule.onNodeWithText("review@review-20.invalid:22").assertIsDisplayed()
@@ -143,6 +149,7 @@ class SshHostSwitcherTest {
     }
 
     @Test fun largeFontLongListCanSelectLastHostAndStillCancel() {
+        InstrumentationRegistry.getInstrumentation().setInTouchMode(true)
         val hosts = (1..25).map { index ->
             ServerHostTarget("host-$index", "Host $index " + "Long name ".repeat(8), "review-$index.invalid", 22, "review", null, null, null, 0, 0)
         }
@@ -157,7 +164,17 @@ class SshHostSwitcherTest {
         val search = rule.onNodeWithText(text(R.string.server_center_search_hosts))
         search.performScrollTo().performTextInput("not-a-host")
         rule.onNodeWithText(text(R.string.server_center_no_matching_hosts)).performScrollTo().assertIsDisplayed()
-        search.performTextReplacement("REVIEW-25.invalid:22　long")
+        search.performImeAction()
+        rule.onNodeWithText(text(R.string.catalog_clear_search)).performScrollTo().performTouchInput { click() }
+        search.assertIsNotFocused()
+        rule.onNodeWithText(hosts.first().displayName).assertExists()
+        search.performScrollTo().performTextInput("review-25")
+        search.performImeAction()
+        rule.onNodeWithText(hosts.first().displayName).assertDoesNotExist()
+        Espresso.pressBack()
+        rule.onNodeWithText(hosts.first().displayName).assertExists()
+        rule.runOnIdle { assertFalse(closed); assertNull(selected) }
+        search.performScrollTo().performTextInput("REVIEW-25.invalid:22　long")
         rule.onNodeWithText(hosts.first().displayName).assertDoesNotExist()
         rule.runOnIdle { assertNull(selected) }
         rule.onNodeWithText(hosts.last().displayName).performScrollTo().performClick()

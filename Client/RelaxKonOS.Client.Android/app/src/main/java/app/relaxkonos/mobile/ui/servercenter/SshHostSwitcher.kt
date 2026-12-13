@@ -91,6 +91,8 @@ internal fun SshHostSwitcherContent(currentHostId: String, state: ServerCenterUi
         properties = DialogProperties(dismissOnBackPress = !switching, dismissOnClickOutside = !switching),
         title = { Text(stringResource(R.string.server_center_switch_host_title)) },
         text = {
+            val clearFilter = search.backAction(!switching)
+            androidx.activity.compose.BackHandler(enabled = clearFilter != null) { clearFilter?.invoke() }
             Column(search.shortcuts(!switching && state.hosts.size >= 5).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                 Text(
                     stringResource(R.string.server_center_switch_host_hint),

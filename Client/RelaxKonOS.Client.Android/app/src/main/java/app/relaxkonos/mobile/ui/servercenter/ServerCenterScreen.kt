@@ -153,11 +153,12 @@ internal fun ServerCenterContent(
 ) {
     val managing = state.formMode == ServerCenterFormMode.Manage
     val search = remember(state.hosts.size >= 5) { HostSearch() }
-    val searchable = !managing && !state.isVerifying && state.hosts.size >= 5
+    val searchable = !managing && !state.isVerifying && !state.quickManaging && state.hosts.size >= 5
     val hostField = remember { FocusRequester() }
     val listScroll = rememberScrollState()
     val scroll = if (managing) rememberScrollState() else listScroll
-    val back = if (managing && !state.isVerifying && !state.quickManaging) onLeaveManage else onClose
+    val back = search.backAction(searchable)
+        ?: if (managing && !state.isVerifying && !state.quickManaging) onLeaveManage else onClose
     androidx.activity.compose.BackHandler(onBack = back)
     Column(
         Modifier.fillMaxSize().safeDrawingPadding().imePadding()
@@ -188,7 +189,7 @@ internal fun ServerCenterContent(
                 }
             }
             Column(search.shortcuts(searchable), verticalArrangement = Arrangement.spacedBy(Spacing.lg)) {
-                val matches = search.results(state.hosts, !state.isVerifying)
+                val matches = search.results(state.hosts, searchable)
                 if (matches.isNotEmpty() || state.hosts.isEmpty()) {
                     ManagedHosts(state, matches, onOpenHost, onManageHost)
                 }
