@@ -544,6 +544,19 @@ internal static class NativeShellScaleChecks
                         throw new InvalidOperationException($"Missing keyboard title tip in {shell.Descriptor.Id} at {scale}%. " +
                             $"Focused={tile.IsFocused}, open={ToolTip.GetIsOpen(tile)}, text={ToolTip.GetTip(tile)}, " +
                             $"clipped={tile.GetVisualDescendants().OfType<TextBlock>().Any(b => b.TextLayout.TextLines.Any(line => line.HasCollapsed))}");
+                    if (shell is UbuntuLikeDesktopShell)
+                    {
+                        var dock = shell.View.GetVisualDescendants().OfType<Button>()
+                            .First(b => b.CommandParameter is TaskbarGroupViewModel).FindAncestorOfType<ScrollViewer>()!;
+                        var track = dock.GetVisualDescendants().OfType<Avalonia.Controls.Primitives.ScrollBar>()
+                            .Single(b => b.Orientation == Avalonia.Layout.Orientation.Vertical);
+                        if (!track.IsEffectivelyVisible || track.Bounds.Width <= 0 ||
+                            Math.Abs(dock.Viewport.Height % 48) > 0.5)
+                            throw new InvalidOperationException($"Ubuntu Dock overflow at {scale}%: {dock.Viewport}, track {track.Bounds}.");
+                        var first = dock.GetVisualDescendants().OfType<Button>().First(b => b.IsEffectivelyVisible);
+                        if (first.TranslatePoint(default, dock)!.Value.X + first.Bounds.Width > track.TranslatePoint(default, dock)!.Value.X + 1)
+                            throw new InvalidOperationException("Ubuntu Dock scrollbar overlaps a shortcut.");
+                    }
                     if (scale is 100 or 200) CaptureScale($"launcher-{scale}");
                     search.Focus(NavigationMethod.Directional);
                     await Task.Delay(50);

@@ -171,6 +171,8 @@ public sealed class UbuntuLikeDesktopShell() : LauncherDesktopShellBase(BuiltInS
         return bar;
     }
 
+    private const double DockRowHeight = 48;
+
     private Control UbuntuDock(DesktopShellViewModel vm)
     {
         var dock = new Border
@@ -186,9 +188,8 @@ public sealed class UbuntuLikeDesktopShell() : LauncherDesktopShellBase(BuiltInS
 
         var running = new ItemsControl
         {
-            ItemsPanel = new FuncTemplate<Panel?>(() => new StackPanel { Spacing = 4 }),
+            ItemsPanel = new FuncTemplate<Panel?>(() => new StackPanel()),
             ItemTemplate = new FuncDataTemplate<TaskbarGroupViewModel>((group, _) => UbuntuRunningApp(vm, group)),
-            Margin = new Thickness(0, 8),
         };
         running.Bind(ItemsControl.ItemsSourceProperty, new Binding(nameof(vm.TaskbarGroups)));
         shortcuts.Children.Add(running);
@@ -196,10 +197,19 @@ public sealed class UbuntuLikeDesktopShell() : LauncherDesktopShellBase(BuiltInS
         {
             Content = shortcuts,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
-            VerticalScrollBarVisibility = ScrollBarVisibility.Hidden,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            AllowAutoHide = false,
+            VerticalAlignment = VerticalAlignment.Center,
         };
         LauncherInteraction.AttachTaskbarNavigation(running, dockScroller, vertical: true);
-        actions.Children.Add(dockScroller);
+        // Keep complete rows at the ends of the strip. The launcher stays outside the scroll area.
+        var viewport = new Border { Child = dockScroller };
+        viewport.SizeChanged += (_, e) =>
+        {
+            var height = e.NewSize.Height;
+            dockScroller.Height = height < DockRowHeight ? height : Math.Floor(height / DockRowHeight) * DockRowHeight;
+        };
+        actions.Children.Add(viewport);
 
         var applications = UbuntuDockButton("launchpad", "shell.launcher.show_applications", vm.ToggleStartCommand);
         Grid.SetRow(applications, 1);
@@ -224,9 +234,9 @@ public sealed class UbuntuLikeDesktopShell() : LauncherDesktopShellBase(BuiltInS
             Content = content,
             Command = vm.ToggleTaskbarGroupCommand,
             CommandParameter = group,
-            Width = 48,
-            Height = 48,
-            HorizontalAlignment = HorizontalAlignment.Center,
+            MaxWidth = 48,
+            Height = DockRowHeight,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
             Padding = new Thickness(0),
             BorderThickness = new Thickness(1),
         };
@@ -251,14 +261,14 @@ public sealed class UbuntuLikeDesktopShell() : LauncherDesktopShellBase(BuiltInS
                 VerticalAlignment = VerticalAlignment.Center,
             },
             Command = command,
-            HorizontalAlignment = HorizontalAlignment.Center,
+            MaxWidth = 48,
+            Height = DockRowHeight,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
             HorizontalContentAlignment = HorizontalAlignment.Center,
             VerticalContentAlignment = VerticalAlignment.Center,
             Padding = new Thickness(0),
             BorderThickness = new Thickness(1),
         };
-        button.Width = 48;
-        button.Height = 48;
         BindActionLabel(button, labelKey);
         return button;
     }
