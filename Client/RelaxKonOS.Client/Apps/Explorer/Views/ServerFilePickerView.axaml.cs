@@ -48,6 +48,7 @@ public sealed partial class ServerFilePickerView : UserControl
             PickerName.SelectionEnd = dot > 0 ? dot : name.Length;
         };
         ClearPickerFilter.Click += (_, _) => ClearFilter();
+        ResetPickerFilter.Click += (_, _) => ClearFilter();
         AddHandler(KeyDownEvent, PickerKeyDown, RoutingStrategies.Tunnel);
         _presentation = new FileBrowserPresentation(FileList, EntriesTable, () => _model is { IsBusy: false },
             entry => entry is FileSystemEntryDto { Type: FileSystemEntryType.Drive } drive

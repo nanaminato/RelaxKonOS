@@ -718,6 +718,7 @@ internal static class FusedApplicationChecks
             var fileList = pickerView.FindControl<Grid>("FileList")!;
             var empty = pickerView.FindControl<TextBlock>("PickerEmpty")!;
             var noMatches = pickerView.FindControl<TextBlock>("PickerNoMatches")!;
+            var resetPickerFilter = pickerView.FindControl<Button>("ResetPickerFilter")!;
             foreach (var mode in Enum.GetValues<RelaxKonOS.UI.FileBrowser.ExplorerViewMode>())
             {
                 picker.ViewMode = mode;
@@ -756,6 +757,25 @@ internal static class FusedApplicationChecks
                 Check(noMatches.IsEffectivelyVisible && !empty.IsEffectivelyVisible && noMatches.Bounds.Width > 0,
                     $"{mode}: A filter with no results needs a visible explanation.");
                 Check(filter.IsFocused && !picker.CanConfirmPicker, $"{mode}: No matches leaves typing focus in the filter.");
+                host.UpdateLayout();
+                Check(resetPickerFilter.IsEffectivelyVisible && resetPickerFilter.Bounds.Width > 0,
+                    $"{mode}: Unmatched names offer a direct reset.");
+                var center = resetPickerFilter.TranslatePoint(new Point(resetPickerFilter.Bounds.Width / 2,
+                    resetPickerFilter.Bounds.Height / 2), host)!.Value;
+                host.MouseDown(center, MouseButton.Left);
+                host.MouseUp(center, MouseButton.Left);
+                Pump();
+                Check(filter.IsFocused && picker.SearchText == "" && !resetPickerFilter.IsEffectivelyVisible &&
+                    picker.Entries.Count > 60 && ReferenceEquals(picker.SelectedFilter, suppliedFilter) &&
+                    pickerFiles.DirectoryReads == beforeFilter && !picker.CanConfirmPicker && !pickerResult.IsCompleted,
+                    $"{mode}: Reset keeps the file type, restores the list and returns focus without reading or selecting.");
+                filter.Text = "still-no-such-entry";
+                Pump();
+                Check(resetPickerFilter.Focus(NavigationMethod.Tab), $"{mode}: Keyboard focus reaches the filter reset.");
+                PickerKey(Key.Enter, PhysicalKey.Enter, RawInputModifiers.None);
+                Check(filter.IsFocused && picker.SearchText == "" && picker.Entries.Count > 60 &&
+                    pickerFiles.DirectoryReads == beforeFilter && !pickerResult.IsCompleted,
+                    $"{mode}: Enter on reset clears the filter without submitting the picker.");
             }
             picker.NavigateToAsync("/empty").GetAwaiter().GetResult();
             Pump(); host.UpdateLayout();
@@ -785,7 +805,8 @@ internal static class FusedApplicationChecks
                     && pickerView.FindControl<ComboBox>("PickerType")!.GetVisualDescendants().OfType<TextBlock>()
                         .Any(label => label.Text == "Project notes (*.txt)"),
                     $"Changing to {locale} replaced a caller-supplied filter.");
-                Check(noMatches.IsEffectivelyVisible && noMatches.Text == expectedFeedback, $"Missing picker search feedback in {locale}.");
+                Check(noMatches.IsEffectivelyVisible && noMatches.Text == expectedFeedback && !resetPickerFilter.IsEffectivelyVisible,
+                    $"Empty directories retain search feedback without offering an ineffective reset in {locale}.");
                 pickerAddress.Text = "/draft";
                 Pump();
                 Check(!noMatches.IsEffectivelyVisible, "An uncommitted path must not show the old filter result.");

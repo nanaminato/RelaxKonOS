@@ -156,13 +156,15 @@
                     </DataGridTemplateColumn>
                 </DataGrid.Columns>
             </DataGrid>
-            <Grid IsVisible="{Binding ShowPickerEmptyState}" ZIndex="1" IsHitTestVisible="False" Margin="12,32,12,0"
+            <StackPanel IsVisible="{Binding ShowPickerEmptyState}" ZIndex="1" Spacing="12" Margin="12,32,12,0"
                   VerticalAlignment="Center" HorizontalAlignment="Center">
                 <TextBlock x:Name="PickerEmpty" Text="{loc:Loc explorer.empty_view}" IsVisible="{Binding !HasEntryFilter}"
                            TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}" />
                 <TextBlock x:Name="PickerNoMatches" Text="{loc:Loc explorer.no_matches}" IsVisible="{Binding HasEntryFilter}"
-                           TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}" />
-            </Grid>
+                           TextAlignment="Center" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}" />
+                <Button x:Name="ResetPickerFilter" Classes="primary" HorizontalAlignment="Center"
+                        Content="{loc:Loc explorer.clear_filter}" IsVisible="{Binding HasFilteredOutEntries}" />
+            </StackPanel>
             </Grid>
         </Grid>
     </DockPanel>
