@@ -59,11 +59,13 @@ public sealed class SystemUiCoordinator : ObservableObject, IDisposable
         (WeakReference<string> Text, int Start, int End)? Selection);
     private FocusReturn? _focusReturn;
     private bool _disposed;
-    private readonly WindowTitleSearch _titleSearch = new() { KeepUnmatched = true };
+    private readonly WindowTitleSearch _titleSearch = new() { IsPersistent = true };
 
     public string SearchText => _titleSearch.Query;
     public bool IsSearching => IsOverviewVisible && SearchText.Length != 0;
     public bool HasUnmatchedSelection => IsSearching && SelectedMatch is null;
+    public bool HasNoMatches => HasUnmatchedSelection && !Cards.Any(card => _titleSearch.Matches(card.Item.Title));
+    public bool CanCycleMatches => HasUnmatchedSelection ? !HasNoMatches : HasMultipleMatches;
     public bool ShowDefaultHint => !HasUnmatchedSelection && !HasMultipleMatches;
     public string MatchPosition
     {
@@ -89,6 +91,8 @@ public sealed class SystemUiCoordinator : ObservableObject, IDisposable
         OnPropertyChanged(nameof(MatchPosition));
         OnPropertyChanged(nameof(HasMultipleMatches));
         OnPropertyChanged(nameof(HasUnmatchedSelection));
+        OnPropertyChanged(nameof(HasNoMatches));
+        OnPropertyChanged(nameof(CanCycleMatches));
         OnPropertyChanged(nameof(ShowDefaultHint));
     }
 
@@ -96,7 +100,7 @@ public sealed class SystemUiCoordinator : ObservableObject, IDisposable
     public bool HasMultipleMatches => IsOverviewVisible &&
         Cards.Where(card => _titleSearch.Matches(card.Item.Title)).Skip(1).Any();
 
-    private void ResetSearch()
+    internal void ResetSearch()
     {
         _titleSearch.Reset();
         if (SelectedIndex >= 0 && SelectedIndex < Cards.Count) Cards[SelectedIndex].MatchedTitle = null;
@@ -126,7 +130,7 @@ public sealed class SystemUiCoordinator : ObservableObject, IDisposable
 
     private void CycleMatch(int direction)
     {
-        if (_windows.IsSystemModalOpen || !HasMultipleMatches) return;
+        if (_windows.IsSystemModalOpen || !CanCycleMatches) return;
         var index = _titleSearch.FindNext(Cards, static card => card.Item.Title, SelectedIndex, direction < 0);
         if (index >= 0) SelectMatch(index);
     }
@@ -278,6 +282,11 @@ public sealed class SystemUiCoordinator : ObservableObject, IDisposable
 
         if (_overview.IsOverviewVisible)
         {
+            if (IsSearching && key == Key.Back && modifiers == KeyModifiers.Control)
+            {
+                ResetSearch();
+                return true;
+            }
             if (IsSearching && key == Key.Back && modifiers == KeyModifiers.None)
             {
                 _titleSearch.RemoveLastElement();
@@ -286,6 +295,13 @@ public sealed class SystemUiCoordinator : ObservableObject, IDisposable
                     for (var i = 0; i < Cards.Count; i++)
                         if (_titleSearch.Matches(Cards[i].Item.Title)) { match = i; break; }
                 ShowSearchResult(match);
+                return true;
+            }
+            if (IsSearching && key == Key.Space && modifiers == KeyModifiers.None)
+            {
+                // The host consumes Space before text input so it cannot activate a partial match.
+                if (!_windows.IsSystemModalOpen)
+                    ShowSearchResult(_titleSearch.Find(" ", Cards, static card => card.Item.Title));
                 return true;
             }
             if (HasUnmatchedSelection && key is Key.Enter or Key.Space or Key.Delete)

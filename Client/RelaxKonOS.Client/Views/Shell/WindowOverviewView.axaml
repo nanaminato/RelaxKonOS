@@ -137,11 +137,18 @@
             </Border>
 
             <Border Classes="overview-label" Grid.Row="0" IsVisible="{Binding IsSearching}">
-                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
-                    <TextBlock x:Name="OverviewQuery" Text="{Binding SearchText}" FontWeight="SemiBold"
+                <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+                    <TextBlock VerticalAlignment="Center" x:Name="OverviewQuery" Text="{Binding SearchText}" FontWeight="SemiBold"
                                TextTrimming="CharacterEllipsis" Foreground="{DynamicResource TextPrimaryBrush}" />
                     <TextBlock x:Name="OverviewPosition" Grid.Column="1" Text="{Binding MatchPosition}"
-                               AutomationProperties.LiveSetting="Polite" Foreground="{DynamicResource TextPrimaryBrush}" />
+                               VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite" Foreground="{DynamicResource TextPrimaryBrush}" />
+                    <Button x:Name="ClearOverviewQuery" Grid.Column="2" Width="32" Height="32" Padding="0"
+                            Focusable="False" Click="ClearSearch_OnClick" Background="Transparent"
+                            AutomationProperties.Name="{loc:Loc shell.launcher.clear_search}"
+                            ToolTip.Tip="{loc:Loc shell.launcher.clear_search}">
+                        <Path Width="10" Height="10" Stretch="Uniform" StrokeThickness="1.5"
+                              Stroke="{DynamicResource TextPrimaryBrush}" Data="{DynamicResource WindowCaptionCloseGlyph}" />
+                    </Button>
                 </Grid>
             </Border>
 
@@ -221,16 +228,10 @@
 
             <Border Classes="overview-label" Grid.Row="2" x:Name="OverviewHint">
                 <Grid>
-                    <TextBlock Text="{loc:Loc shell.overview.matches}" TextAlignment="Center" TextWrapping="Wrap" FontSize="12"
-                               Foreground="{DynamicResource TextPrimaryBrush}">
-                        <TextBlock.IsVisible>
-                            <MultiBinding Converter="{x:Static BoolConverters.And}">
-                                <Binding Path="HasMultipleMatches" />
-                                <Binding Path="!HasUnmatchedSelection" />
-                            </MultiBinding>
-                        </TextBlock.IsVisible>
-                    </TextBlock>
-                    <TextBlock Text="{loc:Loc shell.overview.edit}" IsVisible="{Binding HasUnmatchedSelection}"
+                    <TextBlock Text="{loc:Loc shell.overview.matches}" IsVisible="{Binding CanCycleMatches}"
+                               TextAlignment="Center" TextWrapping="Wrap" FontSize="12"
+                               Foreground="{DynamicResource TextPrimaryBrush}" />
+                    <TextBlock Text="{loc:Loc shell.overview.edit}" IsVisible="{Binding HasNoMatches}"
                                TextAlignment="Center" TextWrapping="Wrap" FontSize="12"
                                Foreground="{DynamicResource TextPrimaryBrush}" />
                     <TextBlock Text="{loc:Loc shell.overview.hint}" IsVisible="{Binding ShowDefaultHint}"

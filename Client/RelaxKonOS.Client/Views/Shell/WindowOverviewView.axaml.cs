@@ -233,6 +233,12 @@ public partial class WindowOverviewView : UserControl
         }, DispatcherPriority.Render);
     }
 
+    private void ClearSearch_OnClick(object? sender, RoutedEventArgs e)
+    {
+        Coordinator?.ResetSearch();
+        Focus();
+    }
+
     private void CardOpen_OnClick(object? sender, RoutedEventArgs e)
     {
         if (Coordinator is not { } coordinator) return;

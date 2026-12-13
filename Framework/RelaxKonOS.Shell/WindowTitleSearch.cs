@@ -13,7 +13,7 @@ public sealed class WindowTitleSearch
     private long _lastInput;
 
     public string Query => _query;
-    public bool KeepUnmatched { get; init; }
+    public bool IsPersistent { get; init; }
 
     public void Reset() => _query = string.Empty;
 
@@ -38,7 +38,7 @@ public sealed class WindowTitleSearch
     public int Find<T>(string text, IReadOnlyList<T> windows, Func<T, string> title)
     {
         var now = Environment.TickCount64;
-        _query = now - _lastInput > 1000 ? text : _query + text;
+        _query = !IsPersistent && now - _lastInput > 1000 ? text : _query + text;
         _lastInput = now;
         var partial = -1;
         for (var index = 0; index < windows.Count; index++)
@@ -47,7 +47,7 @@ public sealed class WindowTitleSearch
             if (value.StartsWith(_query, StringComparison.CurrentCultureIgnoreCase)) return index;
             if (partial < 0 && value.Contains(_query, StringComparison.CurrentCultureIgnoreCase)) partial = index;
         }
-        if (partial < 0 && !KeepUnmatched) Reset();
+        if (partial < 0 && !IsPersistent) Reset();
         return partial;
     }
 

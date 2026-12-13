@@ -50,7 +50,7 @@
         "shell.full_screen.exit": "Exit full screen",
         "shell.overview.title": "Window overview",
         "shell.overview.empty": "No windows are open.",
-        "shell.overview.edit": "Backspace to edit · Arrows to select · Esc to exit",
+        "shell.overview.edit": "No windows found · Backspace to edit · Ctrl+Backspace to clear",
         "shell.overview.matches": "F3 next match · Shift+F3 previous match · Enter to switch · Esc to exit",
         "shell.overview.hint": "Type to find · Arrows to select · Enter to switch · Delete to close · Esc to exit",
         "shell.overview.close": "Close window",

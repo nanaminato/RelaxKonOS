@@ -536,6 +536,7 @@ static void CheckOverviewKeyboard(string recipe, bool scaled = false)
         Dispatcher.UIThread.RunJobs();
         Check(titleTarget.Item.Title == targetWindow.Title, "Renamed windows update their overview title.");
         window.KeyTextInput("月");
+        if (!scaled && recipe == TaskSwitcherRecipes.WindowsGrid) Thread.Sleep(1050);
         window.KeyTextInput("报");
         Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
         var match = grid.ContainerFromIndex(systemUi.SelectedIndex)!;
@@ -569,6 +570,17 @@ static void CheckOverviewKeyboard(string recipe, bool scaled = false)
         Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
         Check(controller.SelectedWindowId == titleTarget.WindowId && titleTarget.DisplayTitle == "…月报" &&
             windows.ActiveWindow == activeBeforeSearch && editor.Text == "draft", "Shift+F3 returns without activation.");
+        var matchedBeforeRename = targetWindow.Title;
+        targetWindow.Title = "Renamed";
+        Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+        Check(counter.Text == "0 / 1" && systemUi.CanCycleMatches, "Renaming the selection keeps the remaining match reachable.");
+        systemUi.HandleKey(Key.F3, KeyModifiers.None);
+        Check(controller.SelectedWindowId == otherCard.WindowId && counter.Text == "1 / 1",
+            "F3 reaches a sole remaining match after a rename.");
+        targetWindow.Title = matchedBeforeRename;
+        Dispatcher.UIThread.RunJobs();
+        systemUi.HandleKey(Key.F3, KeyModifiers.Shift);
+        Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
         var sharedPath = new string('W', 100);
         targetWindow.Title = sharedPath + "南区 月报";
         otherWindow.Title = sharedPath + "北区 月报";
@@ -601,13 +613,27 @@ static void CheckOverviewKeyboard(string recipe, bool scaled = false)
         window.KeyTextInput("missing");
         Check(controller.SelectedWindowId == titleTarget.WindowId && titleTarget.DisplayTitle == targetWindow.Title,
             "Unmatched input preserves the overview selection and removes the old suffix.");
+        Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+        var clearQuery = switcher.FindControl<Button>("ClearOverviewQuery")!;
+        var clearPoint = clearQuery.TranslatePoint(new Point(16, 16), window)!.Value;
+        window.MouseDown(clearPoint, MouseButton.Left);
+        window.MouseUp(clearPoint, MouseButton.Left);
+        Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+        Check(!systemUi.IsSearching && switcher.IsFocused && systemUi.IsOverviewVisible && windows.ActiveWindow == activeBeforeSearch,
+            "Clear must leave the overview ready for another query.");
+        window.KeyTextInput("月报");
+        Check(systemUi.IsSearching && systemUi.HandleKey(Key.Back, KeyModifiers.Control) && !systemUi.IsSearching,
+            "Ctrl+Backspace clears the query without closing the overview.");
         systemUi.HandleKey(Key.Home, KeyModifiers.None);
         Check(titleTarget.DisplayTitle == targetWindow.Title, "Moving away restores the complete card title.");
         targetWindow.Title = "Q4 月报";
         Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+        window.KeyTextInput("Q4");
+        Check(systemUi.HandleKey(Key.Space, KeyModifiers.None) && systemUi.IsOverviewVisible &&
+            windows.ActiveWindow == activeBeforeSearch, "Space must not activate a partial title match.");
         window.KeyTextInput("月报");
         Dispatcher.UIThread.RunJobs();
-        Check(controller.SelectedWindowId == titleTarget.WindowId && titleTarget.DisplayTitle == "Q4 月报",
+        Check(queryDisplay.Text == "Q4 月报" && controller.SelectedWindowId == titleTarget.WindowId && titleTarget.DisplayTitle == "Q4 月报",
             "Short matching titles remain complete.");
         systemUi.HandleKey(Key.Escape, KeyModifiers.None);
         Dispatcher.UIThread.RunJobs();
