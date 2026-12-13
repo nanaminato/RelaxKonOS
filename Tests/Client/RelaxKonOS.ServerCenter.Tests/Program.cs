@@ -40,8 +40,12 @@ if (args.Contains("--ssh-cancellation-only"))
 AppBuilder.Configure<Application>().UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions()).SetupWithoutStarting();
 SynchronizationContext.SetSynchronizationContext(null);
 using var appearance = new RelaxKonOS.Client.Services.Theming.AppearanceService(Application.Current!, new RelaxKonOS.Client.Services.Theming.SystemStyleRegistry());
-UninstallPreviewChecks.Run();
-UninstallImpactChecks.Run();
+if (args.Length == 0 || args is ["--uninstall-preview-only"])
+{
+    UninstallPreviewChecks.Run();
+    UninstallImpactChecks.Run();
+    await UninstallPreviewCoordinatorChecks.RunAsync();
+}
 if (args is ["--uninstall-preview-only"])
 {
     UninstallPreviewChecks.VerifyArtifacts();
