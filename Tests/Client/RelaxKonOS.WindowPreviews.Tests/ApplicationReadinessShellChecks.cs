@@ -899,6 +899,14 @@ internal static class ApplicationReadinessShellChecks
                 Check(search.IsFocused && search.Text == "relaxkonos.proxy-server" && requests == 0,
                     kind + " Up returns from filter settings with the query intact.");
                 Move(Key.Down, PhysicalKey.ArrowDown);
+                availability.Set(ComponentAvailabilityKind.Installed);
+                Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                Check(!configure.IsEffectivelyVisible && search.IsFocused && search.SelectedText == "relaxkonos.proxy-server" &&
+                    vm.StartSearchResults.Any(app => app.Id == proxy.Id) && requests == 0,
+                    kind + " restores search focus when the application becomes ready.");
+                availability.Set(ComponentAvailabilityKind.Missing);
+                Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                Move(Key.Down, PhysicalKey.ArrowDown);
                 Move(Key.Enter, PhysicalKey.Enter);
                 Check(requests == 1 && !vm.IsStartOpen && settings.OnlyReadyApplications,
                     kind + " opens display settings without changing the readiness filter.");

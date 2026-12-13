@@ -912,6 +912,16 @@ internal static class Windows11DesktopChecks
         Move(Key.Up, PhysicalKey.ArrowUp);
         Check(search.IsFocused && search.Text == "hidden" && overlayCalls == 2, "Up keeps the filtered query intact.");
         Move(Key.Down, PhysicalKey.ArrowDown);
+        filtered = false;
+        state.PublishDesktop(state.Desktop! with { });
+        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+        Check(vm.IsSearchEmpty && !filterButton.IsEffectivelyVisible && search.IsFocused &&
+            search.SelectedText == "hidden" && overlayCalls == 2,
+            "Removing the last hidden match returns focus to the query without opening settings.");
+        filtered = true;
+        state.PublishDesktop(state.Desktop! with { });
+        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+        Move(Key.Down, PhysicalKey.ArrowDown);
         Move(Key.Enter, PhysicalKey.Enter);
         Check(overlayCalls == 3 && !vm.IsStartOpen, "A filtered search opens display settings once.");
         void VerifyDesktopCommands(bool workspace)

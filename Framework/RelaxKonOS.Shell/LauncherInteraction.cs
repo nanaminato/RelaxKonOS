@@ -200,6 +200,13 @@ public static class LauncherInteraction
     /// <summary>When filtering hides all matches, the settings action occupies the first result slot.</summary>
     public static void AttachFilterAction(TextBox search, Button action)
     {
+        action.LostFocus += (_, _) =>
+        {
+            // The catalog may change while the filter action has keyboard focus.
+            if (!action.IsEffectivelyVisible && search.IsEffectivelyVisible &&
+                search.Focus(NavigationMethod.Directional))
+                search.SelectAll();
+        };
         search.AddHandler(InputElement.KeyDownEvent, (_, e) =>
         {
             if (e.Key != Key.Down || e.KeyModifiers != KeyModifiers.None ||
