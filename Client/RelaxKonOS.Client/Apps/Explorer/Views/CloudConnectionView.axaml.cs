@@ -13,6 +13,8 @@ public partial class CloudConnectionView : UserControl
     private ExplorerClient? _client;
     private Guid? _editing;
     private bool _busy;
+    private int _previousProtocol = -1;
+    private readonly Dictionary<int, (string? Endpoint, string? User, string? Secret)> _drafts = new();
 
     internal event Action? CloseRequested;
     internal event Action<Guid>? Saved;
@@ -38,6 +40,7 @@ public partial class CloudConnectionView : UserControl
         CancelAuthorization();
         _lifetime.Cancel();
         _lifetime.Dispose();
+        _drafts.Clear();
         Secret.Text = SessionToken.Text = RefreshToken.Text = ProviderClientSecret.Text = null;
     }
 
@@ -78,18 +81,30 @@ public partial class CloudConnectionView : UserControl
         }
     }
 
-    private void Protocol_SelectionChanged(object? sender, SelectionChangedEventArgs e) => UpdateConnectionFields();
+    private void Protocol_SelectionChanged(object? sender, SelectionChangedEventArgs e)
+    {
+        if (Secret is null) return;
+        UpdateConnectionFields();
+    }
 
-    /// <summary>
-    /// Each provider states exactly the fields it needs. Nothing is inferred from the protocol
-    /// string at save time, so an unknown provider keeps the generic endpoint form rather than
-    /// silently becoming WebDAV.
-    /// </summary>
     private void UpdateConnectionFields()
     {
         if (S3Fields is null || PrivateDav is null || OAuthHelp is null || ManualAuthorization is null
             || AuthorizeButton is null || SaveButton is null || ProviderConfiguration is null) return;
         var index = Protocol.SelectedIndex;
+        if (index != _previousProtocol && Secret is not null)
+        {
+            if (_previousProtocol >= 0)
+            {
+                _drafts[_previousProtocol] = (Endpoint.Text, UserName.Text, Secret.Text);
+                _drafts.Remove(index, out var draft);
+                Endpoint.Text = draft.Endpoint;
+                UserName.Text = draft.User;
+                Secret.Text = draft.Secret;
+                Status.Text = "";
+            }
+            _previousProtocol = index;
+        }
         var oauth = index >= 2;
         var manual = ManualAuthorization.IsChecked == true;
         S3Fields.IsVisible = index == 1;
@@ -120,14 +135,83 @@ public partial class CloudConnectionView : UserControl
         FormSubtitle.Text = Text(_editing is null ? "form_add_hint" : "form_edit_hint");
     }
 
+    private void ReportField(TextBox field, string key)
+    {
+        Status.Text = Text(key);
+        field.Focus();
+        // The message can wrap and shrink the viewport after focus has already moved.
+        Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+        {
+            if (field.IsFocused) field.BringIntoView();
+        }, Avalonia.Threading.DispatcherPriority.Loaded);
+    }
+
+    private bool ValidateName()
+    {
+        if (string.IsNullOrWhiteSpace(ConnectionName.Text)) ReportField(ConnectionName, "auth_name_required");
+        else if (ConnectionName.Text.Length > 100 || ConnectionName.Text.Any(char.IsControl))
+            ReportField(ConnectionName, "invalid_name");
+        else return true;
+        return false;
+    }
+
+    private CloudConnectionRequest? BuildRequest()
+    {
+        var s3 = Protocol.SelectedIndex == 1;
+        var oauth = Protocol.SelectedIndex == 2;
+        if (Protocol.SelectedIndex < 0 || (oauth && ManualAuthorization.IsChecked != true) || !ValidateName()) return null;
+        var endpoint = oauth ? "" : Endpoint.Text?.Trim() ?? "";
+        if (!oauth && (endpoint.Length > 2048 || !Uri.TryCreate(endpoint, UriKind.Absolute, out var uri)
+            || uri.Scheme != Uri.UriSchemeHttps || uri.UserInfo.Length != 0 || uri.Query.Length != 0
+            || uri.Fragment.Length != 0 || (s3 && uri.AbsolutePath != "/")))
+        {
+            ReportField(Endpoint, s3 ? "invalid_s3_endpoint" : "invalid_endpoint");
+            return null;
+        }
+        if (s3)
+        {
+            if (Region.Text is not { Length: > 0 and <= 64 } region ||
+                region.Any(c => !char.IsAsciiLetterLower(c) && !char.IsAsciiDigit(c) && c != '-'))
+            {
+                ReportField(Region, "invalid_region");
+                return null;
+            }
+            if (Bucket.Text is not { Length: >= 3 and <= 63 } bucket ||
+                !System.Text.RegularExpressions.Regex.IsMatch(bucket, "^[a-z0-9][a-z0-9.-]*[a-z0-9]$"))
+            {
+                ReportField(Bucket, "invalid_bucket");
+                return null;
+            }
+        }
+        if (string.IsNullOrWhiteSpace(UserName.Text) || UserName.Text.Length > (oauth ? 512 : 256)
+            || UserName.Text.Any(char.IsControl) || (oauth && UserName.Text.Any(char.IsWhiteSpace))
+            || (!s3 && !oauth && UserName.Text.Contains(':')))
+        {
+            ReportField(UserName, oauth ? "invalid_client_id" : "invalid_user");
+            return null;
+        }
+        if (Secret.Text is not { Length: > 0 and <= 2048 } secret || secret.Any(char.IsControl)
+            || (oauth && secret.Any(char.IsWhiteSpace)))
+        {
+            ReportField(Secret, oauth ? "invalid_client_secret" : "invalid_secret");
+            return null;
+        }
+        if (oauth && (RefreshToken.Text is not { Length: > 0 and <= 8192 } token ||
+            token.Any(c => char.IsWhiteSpace(c) || char.IsControl(c))))
+        {
+            ReportField(RefreshToken, "invalid_refresh_token");
+            return null;
+        }
+        var protocol = s3 ? CloudProtocolText.S3 : oauth ? CloudProtocolText.BaiduNetdisk : CloudProtocolText.WebDav;
+        return new CloudConnectionRequest(ConnectionName.Text!.Trim(), protocol, endpoint,
+            s3 ? Region.Text : null, s3 ? Bucket.Text : null, s3 ? Prefix.Text : null, UserName.Text, secret,
+            oauth ? RefreshToken.Text : s3 ? SessionToken.Text : null,
+            protocol == CloudProtocolText.WebDav && PrivateDav.IsChecked == true, EnableWrites.IsChecked == true);
+    }
+
     private async void Save_Click(object? sender, RoutedEventArgs e)
     {
-        var protocol = Protocol.SelectedIndex switch { 1 => CloudProtocolText.S3, 2 => CloudProtocolText.BaiduNetdisk, _ => CloudProtocolText.WebDav };
-        var oauth = Protocol.SelectedIndex >= 2;
-        var request = new CloudConnectionRequest(ConnectionName.Text ?? "", protocol, Endpoint.Text ?? "",
-            Region.Text, Bucket.Text, Prefix.Text, UserName.Text ?? "", Secret.Text ?? "",
-            oauth ? RefreshToken.Text : SessionToken.Text,
-            protocol == CloudProtocolText.WebDav && PrivateDav.IsChecked == true, EnableWrites.IsChecked == true);
+        if (_busy || BuildRequest() is not { } request) return;
         await RunAsync(async ct =>
         {
             var saved = await _client!.SaveCloudConnectionAsync(_editing, request, ct);

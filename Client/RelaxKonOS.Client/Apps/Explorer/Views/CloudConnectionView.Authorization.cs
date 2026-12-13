@@ -33,14 +33,8 @@ public partial class CloudConnectionView
     private async void Authorize_Click(object? sender, RoutedEventArgs e)
     {
         if (_busy || _client is null || _authorization is not null) return;
-        var name = ConnectionName.Text?.Trim();
-        if (string.IsNullOrEmpty(name))
-        {
-            Status.Text = Text("auth_name_required");
-            ConnectionName.Focus();
-            ConnectionName.BringIntoView();
-            return;
-        }
+        if (!ValidateName()) return;
+        var name = ConnectionName.Text!.Trim();
         const string protocol = "baidu-netdisk";
         var client = _client;
         using var source = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);

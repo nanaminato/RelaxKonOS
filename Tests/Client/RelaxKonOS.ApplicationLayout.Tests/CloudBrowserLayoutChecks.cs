@@ -363,6 +363,71 @@ internal static class CloudBrowserLayoutChecks
             Check(!cancel.IsEffectivelyVisible && authorize.IsFocused && name.Text == "Personal" && string.IsNullOrEmpty(link.Text),
                 "Cancellation clears the temporary link and restores the authorization command and draft");
         }
+        TextBox Field(string id) => form.FindControl<TextBox>(id)!;
+        CloudConnectionRequest? Request() => (CloudConnectionRequest?)typeof(CloudConnectionView)
+            .GetMethod("BuildRequest", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(form, null);
+        void Invalid(string id, string message)
+        {
+            form.FindControl<Button>("SaveButton")!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            Pump(host);
+            var field = Field(id);
+            var fields = form.FindControl<ScrollViewer>("FormFields")!;
+            var top = field.TranslatePoint(default, fields)!.Value.Y;
+            Check(field.IsFocused && top >= -1 && top + field.Bounds.Height <= fields.Bounds.Height + 1 &&
+                form.FindControl<TextBlock>("Status")!.Text == LocalizedText.Get("explorer.cloud." + message),
+                $"Cloud correction must reveal {id} at {top} within {fields.Bounds}");
+        }
+        protocol.SelectedIndex = 1;
+        Pump(host);
+        foreach (var language in new[] { "en-US", "zh-CN", "ja-JP" })
+        {
+            settings.Language = language;
+            Pump(host);
+            name.Text = new string('a', 101);
+            Invalid("ConnectionName", "invalid_name");
+            name.Text = "Personal";
+            Field("Endpoint").Text = "https://example.invalid/path";
+            Invalid("Endpoint", "invalid_s3_endpoint");
+        }
+        Field("Endpoint").Text = "https://example.invalid";
+        Invalid("Region", "invalid_region");
+        Field("Region").Text = "us-west-1";
+        Invalid("Bucket", "invalid_bucket");
+        Field("Bucket").Text = "reports";
+        Invalid("UserName", "invalid_user");
+        Field("UserName").Text = "sample";
+        Invalid("Secret", "invalid_secret");
+        Field("Secret").Text = "sample-s3";
+        Field("SessionToken").Text = "sample-session";
+        protocol.SelectedIndex = 0;
+        Pump(host);
+        Check(string.IsNullOrEmpty(Field("Secret").Text) && string.IsNullOrEmpty(Field("Endpoint").Text),
+            "WebDAV starts without the S3 endpoint and secret");
+        Field("Endpoint").Text = "http://example.invalid/";
+        Invalid("Endpoint", "invalid_endpoint");
+        Field("Endpoint").Text = "https://example.invalid/files";
+        Field("UserName").Text = "sample-dav";
+        Field("Secret").Text = "sample-dav-secret";
+        Check(Request() is { Protocol: "webdav", Region: null, Bucket: null, Prefix: null, SessionToken: null },
+            "A WebDAV request excludes all hidden S3 fields");
+        protocol.SelectedIndex = 2;
+        form.FindControl<CheckBox>("ManualAuthorization")!.IsChecked = true;
+        Pump(host);
+        Invalid("UserName", "invalid_client_id");
+        Field("UserName").Text = "sample-client";
+        Invalid("Secret", "invalid_client_secret");
+        Field("Secret").Text = "sample-client-secret";
+        Invalid("RefreshToken", "invalid_refresh_token");
+        Field("RefreshToken").Text = "sample-refresh";
+        Check(Request() is { Endpoint: "", Region: null, Bucket: null, SessionToken: "sample-refresh" },
+            "Manual authorization excludes the previous provider endpoint and uses the refresh token");
+        protocol.SelectedIndex = 1;
+        Check(Request() is { Bucket: "reports", Secret: "sample-s3", SessionToken: "sample-session" },
+            "Switching back restores the original S3 draft");
+        Invoke(form, "Stop");
+        Check(((System.Collections.IDictionary)Get(form, "_drafts")!).Count == 0 &&
+            new[] { "Secret", "RefreshToken", "SessionToken", "ProviderClientSecret" }
+                .All(id => string.IsNullOrEmpty(Field(id).Text)), "Closing clears all provider drafts and credential fields");
         host.Content = null;
         Console.WriteLine("PASS: Cloud storage renders accounts, path, entries and the connection form in three languages and both appearances.");
     }
