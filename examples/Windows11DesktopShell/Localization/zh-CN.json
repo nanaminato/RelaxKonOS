@@ -10,6 +10,7 @@
     "taskbar.unpin": "从任务栏取消固定",
     "taskbar.start": "开始",
     "taskbar.search": "搜索",
+    "taskbar.empty_view": "当前没有打开的窗口。",
     "taskbar.task_view": "任务视图",
     "taskbar.quick_settings": "快速设置",
     "common.settings": "设置",

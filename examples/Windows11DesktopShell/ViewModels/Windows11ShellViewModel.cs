@@ -38,7 +38,6 @@ public sealed class Windows11ShellViewModel : ObservableObject, IDisposable
         OpenDisplaySettingsCommand = new DelegateCommand(() => RunAfterClosingFlyoutsAsync(() => _context.Overlays.ShowDesktopDisplaySettingsAsync()));
         RefreshDesktopCommand = new DelegateCommand(() => RunAfterClosingFlyoutsAsync(() => _context.Actions.RefreshDesktopAsync()));
         ShowDesktopCommand = new DelegateCommand(() => RunAfterClosingFlyouts(_context.Actions.ShowDesktop));
-        ShowWindowOverviewCommand = new DelegateCommand(() => RunAfterClosingFlyouts(() => _context.Actions.ShowWindowOverview()));
         ToggleTaskbarApplicationCommand = new DelegateCommand<ShellTaskbarEntry>(entry =>
         {
             if (entry is null) return;
@@ -105,7 +104,6 @@ public sealed class Windows11ShellViewModel : ObservableObject, IDisposable
     public ICommand OpenDisplaySettingsCommand { get; }
     public ICommand RefreshDesktopCommand { get; }
     public ICommand ShowDesktopCommand { get; }
-    public ICommand ShowWindowOverviewCommand { get; }
     public ICommand OpenApplicationCommand { get; }
     public ICommand ToggleApplicationPinCommand { get; }
     public ICommand OpenDesktopEntryCommand { get; }
@@ -148,6 +146,7 @@ public sealed class Windows11ShellViewModel : ObservableObject, IDisposable
 
     public string Start => T("taskbar.start", "Start");
     public string Search => T("taskbar.search", "Search");
+    public string EmptyTaskView => T("taskbar.empty_view", "No windows are open.");
     public string TaskView => T("taskbar.task_view", "Task view");
     public string Settings => T("common.settings", "Settings");
     public string Personalization => T("common.personalization", "Personalization");
@@ -235,6 +234,13 @@ public sealed class Windows11ShellViewModel : ObservableObject, IDisposable
         CloseFlyouts();
         await action();
     }
+    public bool TryShowWindowOverview()
+    {
+        if (!_context.Actions.ShowWindowOverview()) return false;
+        CloseFlyouts();
+        return true;
+    }
+
     private void ToggleStart()
     {
         IsQuickSettingsOpen = false;

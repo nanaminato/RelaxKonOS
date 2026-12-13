@@ -10,6 +10,7 @@
     "taskbar.unpin": "Unpin from taskbar",
     "taskbar.start": "Start",
     "taskbar.search": "Search",
+    "taskbar.empty_view": "No windows are open.",
     "taskbar.task_view": "Task view",
     "taskbar.quick_settings": "Quick settings",
     "common.settings": "Settings",

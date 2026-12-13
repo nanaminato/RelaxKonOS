@@ -26,6 +26,7 @@ internal static class Windows11DesktopChecks
         state.PublishDesktop(new ShellDesktopState([], entries, true, IsWorkspaceDesktop: true, Wallpaper: Avalonia.Media.Brushes.Black));
         var actions = DispatchProxy.Create<IShellActions, DesktopClipboardProxy>();
         var overviewCalls = 0;
+        var overviewAvailable = true;
         var activatedStyles = new List<string>();
         var launchedIds = new List<string>();
         var openedDesktopIds = new List<string>();
@@ -52,7 +53,7 @@ internal static class Windows11DesktopChecks
             if (method.Name == nameof(IShellActions.ShowWindowOverview))
             {
                 overviewCalls++;
-                return true;
+                return overviewAvailable;
             }
             if (method.Name == nameof(IShellActions.SetDesktopSelection))
             {
@@ -537,6 +538,13 @@ internal static class Windows11DesktopChecks
             languageChanged?.Invoke(language, new ShellLanguageChangedEventArgs(previous, locale));
             Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
             Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+            var expectedHint = locale switch
+            {
+                "ja-JP" => "開いているウィンドウはありません。",
+                "zh-CN" => "当前没有打开的窗口。",
+                _ => "No windows are open."
+            };
+            Check(vm.EmptyTaskView == expectedHint, $"{locale}: Task View uses the package language.");
             var pinnedButtons = pins.GetVisualDescendants().OfType<Button>().ToArray();
             Check(localizer.Culture == locale && pinTile.IsFocused && pinnedButtons.Length == 2 &&
                 pinnedButtons[0].TranslatePoint(default, pins) is { } firstAt &&
@@ -636,7 +644,28 @@ internal static class Windows11DesktopChecks
         host.UpdateLayout();
         var overviewPoint = pinnedOverview.TranslatePoint(new Point(pinnedOverview.Bounds.Width / 2, pinnedOverview.Bounds.Height / 2), host)!.Value;
         host.MouseDown(overviewPoint, MouseButton.Left); host.MouseUp(overviewPoint, MouseButton.Left);
-        Check(overviewCalls == 2 && !vm.IsStartOpen, "Start dismisses before opening Task View.");
+        Check(overviewCalls == 2 && !vm.IsStartOpen, "Start dismisses when Task View opens.");
+        overviewAvailable = false;
+        PressTaskbar(startOpener);
+        pinnedOverview.Focus();
+        Move(Key.Enter, PhysicalKey.Enter);
+        void CheckEmptyOverview(Button source)
+        {
+            var hint = Avalonia.Controls.Primitives.FlyoutBase.GetAttachedFlyout(source) as Flyout;
+            Check(vm.IsStartOpen && hint is { IsOpen: true, Content: TextBlock text } &&
+                text.Text == vm.EmptyTaskView, "Empty Task View keeps Start open and explains why at " + source.Name);
+            hint!.Hide();
+            Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+        }
+        CheckEmptyOverview(pinnedOverview);
+        queryField.Text = "files";
+        PressTaskbar(taskView);
+        CheckEmptyOverview(taskView);
+        Check(overviewCalls == 4 && vm.SearchQuery == "files", "Taskbar Task View preserves the search draft.");
+        overviewAvailable = true;
+        PressTaskbar(taskView);
+        Check(overviewCalls == 5 && !vm.IsStartOpen && vm.SearchQuery.Length == 0,
+            "Retry closes Start and clears its draft once overview opens.");
         vm.ToggleStartCommand.Execute(null);
         vm.ToggleAllAppsCommand.Execute(null);
         vm.SearchQuery = "missing";

@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 using RelaxKonOS.Shell;
@@ -294,6 +295,19 @@ public partial class Windows11ShellView : UserControl
                 e.Handled = true;
             }
         };
+    }
+
+    private void TaskView_OnClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is not Button button || DataContext is not Windows11ShellViewModel vm) return;
+        FlyoutBase.GetAttachedFlyout(button)?.Hide();
+        if (vm.TryShowWindowOverview()) return;
+        var hint = new Flyout
+        {
+            Content = new TextBlock { Text = vm.EmptyTaskView, MaxWidth = 240, TextWrapping = Avalonia.Media.TextWrapping.Wrap }
+        };
+        FlyoutBase.SetAttachedFlyout(button, hint);
+        hint.ShowAt(button);
     }
 
     private void DismissPanel_OnClick(object? sender, RoutedEventArgs e)

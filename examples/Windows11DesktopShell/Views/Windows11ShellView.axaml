@@ -151,7 +151,7 @@
                     <Button x:Name="SearchButton" Classes="taskbar" Click="OpenPanel_OnClick" AutomationProperties.Name="{Binding Search}" ToolTip.Tip="{Binding Search}">
                         <Path Data="{StaticResource IconSearch}" Stroke="{DynamicResource TextPrimaryBrush}" StrokeThickness="1.8" Fill="Transparent" Width="22" Height="22" Stretch="Uniform" />
                     </Button>
-                    <Button x:Name="TaskViewButton" Classes="taskbar" Command="{Binding ShowWindowOverviewCommand}" ToolTip.Tip="{Binding TaskView}" AutomationProperties.Name="{Binding TaskView}">
+                    <Button x:Name="TaskViewButton" Classes="taskbar" Click="TaskView_OnClick" ToolTip.Tip="{Binding TaskView}" AutomationProperties.Name="{Binding TaskView}">
                         <Path Data="{StaticResource IconTaskView}" Stroke="{DynamicResource TextPrimaryBrush}" StrokeThickness="1.7" Fill="Transparent" Width="22" Height="22" Stretch="Uniform" />
                     </Button>
                 </StackPanel>
@@ -261,7 +261,7 @@
                             <Button Classes="start-tile" AutomationProperties.Name="{Binding ShowDesktop}" Command="{Binding ShowDesktopCommand}">
                                 <StackPanel Spacing="7"><Path Data="{StaticResource IconDisplay}" Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.8" Fill="Transparent" Width="26" Height="26" Stretch="Uniform" HorizontalAlignment="Center" /><TextBlock Classes="primary" Text="{Binding ShowDesktop}" FontSize="12" TextWrapping="Wrap" TextAlignment="Center" /></StackPanel>
                             </Button>
-                            <Button x:Name="StartTaskView" Classes="start-tile" AutomationProperties.Name="{Binding TaskView}" Command="{Binding ShowWindowOverviewCommand}">
+                            <Button x:Name="StartTaskView" Classes="start-tile" AutomationProperties.Name="{Binding TaskView}" Click="TaskView_OnClick">
                                 <StackPanel Spacing="7"><Path Data="{StaticResource IconTaskView}" Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.8" Fill="Transparent" Width="26" Height="26" Stretch="Uniform" HorizontalAlignment="Center" /><TextBlock Classes="primary" Text="{Binding TaskView}" FontSize="12" TextWrapping="Wrap" TextAlignment="Center" /></StackPanel>
                             </Button>
                         </UniformGrid>
