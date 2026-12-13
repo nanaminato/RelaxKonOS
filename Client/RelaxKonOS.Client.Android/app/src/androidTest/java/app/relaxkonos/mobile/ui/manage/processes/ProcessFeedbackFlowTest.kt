@@ -206,11 +206,20 @@ class ProcessFeedbackFlowTest {
         find()
         field.performTextInput("app")
         find()
+        field.performTextInput("replacement")
+        rule.runOnIdle { assertEquals("replacement", model.processFilter); assertEquals(1, reads) }
         field.performKeyInput { pressKey(Key.Escape) }
         rule.runOnIdle { assertEquals("", model.processFilter); assertEquals(1, reads) }
         field.performTextInput("worker")
         field.performImeAction()
         rule.waitUntil(5_000) { reads == 2 && !model.processesLoading }
+        find()
+        field.performTextInput("other")
+        rule.runOnIdle {
+            assertEquals("other", model.processFilter)
+            assertEquals("worker", model.appliedFilter)
+            assertEquals(2, reads)
+        }
         refresh.performSemanticsAction(SemanticsActions.RequestFocus)
         refresh.performKeyInput { pressKey(Key.Escape) }
         rule.waitUntil(5_000) { reads == 3 && !model.processesLoading }

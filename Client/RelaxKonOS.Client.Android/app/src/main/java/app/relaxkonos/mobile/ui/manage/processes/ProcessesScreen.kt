@@ -7,6 +7,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -135,7 +137,16 @@ internal fun ProcessesContent(
         mutableStateOf(viewModel.processFilter.isNotEmpty() || viewModel.appliedFilter != null)
     }
     val searchFocus = remember { FocusRequester() }
+    var selection by remember(viewModel) { mutableStateOf(TextRange(viewModel.processFilter.length)) }
+    var composition by remember(viewModel) { mutableStateOf<TextRange?>(null) }
+    fun findProcesses() {
+        selection = TextRange(0, viewModel.processFilter.length)
+        composition = null
+        if (showSearch) searchFocus.requestFocus() else showSearch = true
+    }
     fun resetSearch() {
+        selection = TextRange.Zero
+        composition = null
         viewModel.updateProcessFilter("")
         if (viewModel.appliedFilter != null) viewModel.searchProcesses()
     }
@@ -159,7 +170,7 @@ internal fun ProcessesContent(
     val shortcuts = if (canSearch) {
         Modifier.searchShortcuts(
             query = if (showSearch) searchText else "",
-            focus = { if (showSearch) searchFocus.requestFocus() else showSearch = true },
+            focus = ::findProcesses,
             clear = ::clearSearch,
             onEmptyEscape = if (canCloseSearch) ::closeSearch else null,
         )
@@ -202,8 +213,12 @@ internal fun ProcessesContent(
                 horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
             ) {
                 OutlinedTextField(
-                    value = viewModel.processFilter,
-                    onValueChange = { viewModel.updateProcessFilter(it) },
+                    value = TextFieldValue(viewModel.processFilter, selection, composition),
+                    onValueChange = {
+                        selection = it.selection
+                        composition = it.composition
+                        viewModel.updateProcessFilter(it.text)
+                    },
                     modifier = Modifier.weight(1f).focusRequester(searchFocus),
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
