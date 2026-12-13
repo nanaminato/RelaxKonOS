@@ -63,6 +63,23 @@ public sealed class SessionValidityService(IServiceScopeFactory scopes)
         catch { return false; }
     }
 
+    internal bool IsActiveSession(Guid userId, Guid sessionId, Guid workspaceId, Guid deviceId,
+        string method, long securityVersion)
+    {
+        if (userId == Guid.Empty || sessionId == Guid.Empty || workspaceId == Guid.Empty || deviceId == Guid.Empty
+            || method is not ("system" or "alias" or "owner-device-key") || !IsValid(userId, securityVersion))
+            return false;
+        try
+        {
+            using var scope = scopes.CreateScope();
+            var session = scope.ServiceProvider.GetRequiredService<ISessionRepository>().FindById(sessionId);
+            return session is { Status: RelaxKonOS.Protocol.Workspace.SessionStatus.Active }
+                && session.UserId == userId && session.WorkspaceId == workspaceId && session.DeviceId == deviceId
+                && session.AuthenticationMethod == method && (method != "owner-device-key" || IsOwnerDeviceValid(userId, deviceId));
+        }
+        catch { return false; }
+    }
+
     public bool IsOwnerDeviceValid(Guid userId, Guid deviceId)
     {
         using var scope = scopes.CreateScope();

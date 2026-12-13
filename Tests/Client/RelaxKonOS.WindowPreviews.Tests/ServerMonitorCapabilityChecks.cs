@@ -455,12 +455,21 @@ internal static class ServerMonitorCapabilityChecks
         var connection = new ExternalServerConnection(memory.Capture(auth));
         var mediaClient = DispatchProxy.Create<IAppCapabilityClient, MediaLeaseFixture>();
         var leases = (MediaLeaseFixture)(object)mediaClient;
+        var fileGrant = new Permission(AppPermissions.ServerFilesRead) { Granted = true };
         var media = new ExternalAppContextFactory.ExternalMediaService(new AppId("relaxkonos.taskmanager"),
-            new Permission(AppPermissions.ServerFilesRead) { Granted = true }, connection, mediaClient);
+            fileGrant, connection, mediaClient);
         var firstLease = await media.OpenPlaybackAsync("/first.mp4");
         Check(firstLease.Lease != null, "The current connection can open a video.");
         await firstLease.Lease!.DisposeAsync();
         Check(leases.Revocations == 1, "Closing a current lease revokes it on its original server.");
+        leases.Pending = new();
+        var revoked = media.OpenPlaybackAsync("/revoked.mp4");
+        fileGrant.Granted = false;
+        leases.Pending.SetResult(new("revoked", DateTimeOffset.UtcNow.AddMinutes(2)));
+        Check(await revoked is { Status: AppCapabilityResult.PermissionDenied, Lease: null } && leases.Revocations == 2,
+            "A lease issued after grant loss is revoked before publication.");
+        fileGrant.Granted = true;
+        leases.Pending = null;
         var playing = await media.OpenPlaybackAsync("/playing.mp4");
         leases.Pending = new();
         var pendingMedia = media.OpenPlaybackAsync("/pending.mp4");
@@ -494,7 +503,7 @@ internal static class ServerMonitorCapabilityChecks
             "A late media response cannot create a playback address for the next server.");
         await playing.Lease!.DisposeAsync();
         Check(await media.OpenPlaybackAsync("/other.mp4") is { Status: AppCapabilityResult.Unavailable }
-            && leases.Creates == 3 && leases.Revocations == 1, "An expired context cannot create or revoke leases on another server.");
+            && leases.Creates == 4 && leases.Revocations == 2, "An expired context cannot create or revoke leases on another server.");
         Console.WriteLine("PASS: Media lease creation, late responses and revocation stay bound to the original server.");
         using var lateObservation = connection.ObserveInvalidation(() => invalidations++);
         Check(invalidations == 2, "Observing after a server replacement must detect the expired connection.");

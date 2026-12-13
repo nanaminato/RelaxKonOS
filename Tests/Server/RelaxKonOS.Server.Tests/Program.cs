@@ -654,6 +654,12 @@ if (args.Contains("--guardian-read-only"))
     await GuardianReadChecks.RunAsync();
     return;
 }
+if (args.Contains("--media-leases-only"))
+{
+    await MediaLeaseChecks.RunAsync();
+    await MediaLeaseChecks.CheckHttpAsync();
+    return;
+}
 if (args.Contains("--text-editor-only"))
 {
     await TextEditorChecks.RunAsync();

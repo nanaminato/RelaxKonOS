@@ -795,6 +795,13 @@ public sealed class ExternalAppContextFactory
                 var created = await capabilities.CreateMediaLeaseAsync(appId.Value, path, cancellationToken);
                 if (!connection.IsCurrent)
                     return new ExternalMediaLeaseResult(AppCapabilityResult.Unavailable, null);
+                if (cancellationToken.IsCancellationRequested || !permissions.IsGranted(appId, CoreAppPermissions.ServerFilesRead))
+                {
+                    try { await capabilities.RevokeMediaLeaseAsync(created.LeaseId, CancellationToken.None); }
+                    catch { /* A lost revocation must never publish the URL. */ }
+                    cancellationToken.ThrowIfCancellationRequested();
+                    return new ExternalMediaLeaseResult(AppCapabilityResult.PermissionDenied, null);
+                }
                 var playbackUri = new Uri(new Uri(baseUrl, UriKind.Absolute),
                     AppCapabilityRoutes.MediaStream(created.LeaseId).TrimStart('/'));
                 return new ExternalMediaLeaseResult(AppCapabilityResult.Succeeded,
@@ -889,6 +896,13 @@ public sealed class ExternalAppContextFactory
                     try
                     {
                         var renewed = await _capabilities.RenewMediaLeaseAsync(_leaseId, _shutdown.Token);
+                        if (!_connection.IsCurrent || _shutdown.IsCancellationRequested) return;
+                        if (!_canRenew() || renewed.LeaseId != _leaseId)
+                        {
+                            try { await _capabilities.RevokeMediaLeaseAsync(_leaseId, _shutdown.Token); }
+                            catch { /* Never adopt an invalid or unauthorized renewal. */ }
+                            return;
+                        }
                         lock (_gate)
                             _expiresAt = renewed.ExpiresAt;
                     }

@@ -48,7 +48,7 @@ public static class AppCapabilityEndpoints
             IUserExecutionContextResolver executionContexts,
             MediaLeaseStore leases) =>
         {
-            if (!TryGetOwner(principal, out var owner))
+            if (!TryGetMediaOwner(principal, out var owner))
                 return Results.Problem(statusCode: StatusCodes.Status400BadRequest,
                     title: "Invalid media session", detail: "The access token is missing the workspace or device identity required for media playback.");
             if (string.IsNullOrWhiteSpace(request.AppId))
@@ -64,8 +64,7 @@ public static class AppCapabilityEndpoints
                 if (entry is null || entry.Type != FileSystemEntryType.File)
                     return Results.NotFound();
                 var context = executionContexts.Resolve(principal);
-                var lease = leases.Create(owner.UserId, owner.WorkspaceId, owner.DeviceId, request.AppId, request.Path,
-                    long.Parse(principal.FindFirstValue("security_version")!), context.Identity, entry.Modified);
+                var lease = leases.Create(owner, request.AppId, request.Path, context.Identity, entry.Modified);
                 return Results.Ok(new MediaLeaseDto(lease.Id, lease.ExpiresAt));
             }
             catch (UnauthorizedAccessException) { return Results.Forbid(); }
@@ -91,9 +90,9 @@ public static class AppCapabilityEndpoints
             ClaimsPrincipal principal,
             MediaLeaseStore leases) =>
         {
-            if (!TryGetOwner(principal, out var owner))
+            if (!TryGetMediaOwner(principal, out var owner))
                 return Results.Unauthorized();
-            return leases.TryRenew(leaseId, owner.UserId, owner.WorkspaceId, owner.DeviceId, out var lease)
+            return leases.TryRenew(leaseId, owner, out var lease)
                 ? Results.Ok(new MediaLeaseDto(lease.Id, lease.ExpiresAt))
                 : Results.NotFound();
         })
@@ -105,8 +104,8 @@ public static class AppCapabilityEndpoints
             ClaimsPrincipal principal,
             MediaLeaseStore leases) =>
         {
-            if (TryGetOwner(principal, out var owner))
-                leases.Revoke(leaseId, owner.UserId, owner.WorkspaceId, owner.DeviceId);
+            if (TryGetMediaOwner(principal, out var owner))
+                leases.Revoke(leaseId, owner);
             return Results.NoContent();
         })
         .RequireAuthorization()
@@ -127,15 +126,20 @@ public static class AppCapabilityEndpoints
                 if (read is not (var stream, _, _))
                     return Results.NotFound();
 
+                if (!leases.TryGetActive(leaseId, out _))
+                {
+                    await stream.DisposeAsync();
+                    return Results.NotFound();
+                }
                 ContentTypes.TryGetContentType(lease.Path, out var contentType);
                 context.Response.Headers.CacheControl = "no-store";
-                return Results.File(
+                return new MediaLeaseResponse(leases, leaseId, Results.File(
                     stream,
                     contentType ?? "application/octet-stream",
                     fileDownloadName: null,
                     lastModified: lease.LastModified,
                     entityTag: null,
-                    enableRangeProcessing: true);
+                    enableRangeProcessing: true));
             }
             catch (UnauthorizedAccessException) { return Results.NotFound(); }
             catch (FileNotFoundException) { return Results.NotFound(); }
@@ -145,6 +149,17 @@ public static class AppCapabilityEndpoints
         .WithTags("Media");
 
         return app;
+    }
+
+    private static bool TryGetMediaOwner(ClaimsPrincipal principal, out MediaLeaseOwner owner)
+    {
+        owner = default!;
+        if (!TryGetOwner(principal, out var ids)
+            || !Guid.TryParse(principal.FindFirstValue("sid"), out var sessionId)
+            || !long.TryParse(principal.FindFirstValue("security_version"), out var version) || version < 0
+            || principal.FindFirstValue("amr") is not { } method) return false;
+        owner = new(ids.UserId, ids.WorkspaceId, ids.DeviceId, sessionId, method, version);
+        return true;
     }
 
     private static bool TryGetOwner(ClaimsPrincipal principal, out CapabilityOwner owner)

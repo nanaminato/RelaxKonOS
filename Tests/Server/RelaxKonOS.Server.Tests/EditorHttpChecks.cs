@@ -11,16 +11,16 @@ using RelaxKonOS.Server.UserExecution;
 
 internal static class EditorHttpChecks
 {
-    private sealed class HostModeFixture : IServerModeResolver
+    internal sealed class HostModeFixture : IServerModeResolver
     {
         public ServerMode Mode => ServerMode.User;
         public ServerCapabilitiesDto Describe() => throw new NotSupportedException();
         public bool Supports(ServerHostFeature feature) => true;
     }
 
-    private sealed class CurrentUser : IUserExecutionContextResolver
+    internal sealed class CurrentUser(Guid id) : IUserExecutionContextResolver
     {
-        private readonly UserExecutionContext _context = new(Guid.NewGuid(),
+        private readonly UserExecutionContext _context = new(id,
             new(OperatingSystem.IsWindows() ? HostPlatformKind.Windows : HostPlatformKind.Linux,
                 ServerProcessIdentity.CurrentStableIdentity() ?? throw new InvalidOperationException("Missing process identity"),
                 Environment.UserName, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)));
@@ -38,7 +38,7 @@ internal static class EditorHttpChecks
         var mode = new HostModeFixture();
         builder.Services.AddHttpContextAccessor();
         builder.Services.AddScoped<IFileService>(sp => new UserExecutionFileService(new LocalFileService(mode),
-            new CurrentUser(), new DisabledUserExecutionTransport(), mode, sp.GetRequiredService<IHttpContextAccessor>(),
+            new CurrentUser(Guid.NewGuid()), new DisabledUserExecutionTransport(), mode, sp.GetRequiredService<IHttpContextAccessor>(),
             new TestHostFileAuthorizationService(), null!));
         builder.Services.AddAuthentication("fixture").AddCookie("fixture");
         builder.Services.AddAuthorization(options =>

@@ -6,104 +6,76 @@ using RelaxKonOS.Server.Identity;
 
 namespace RelaxKonOS.Server.Files;
 
-/// <summary>
-/// Keeps opaque, short-lived URLs bound to one server file. The lease id is a bearer capability,
-/// so only the host-authenticated management endpoints may create, renew, or revoke it.
-/// </summary>
-public sealed class MediaLeaseStore
+internal sealed record MediaLeaseOwner(Guid UserId, Guid WorkspaceId, Guid DeviceId, Guid SessionId,
+    string Method, long SecurityVersion);
+
+/// <summary>Only the issuing login may manage the bearer capability. No raw access token is retained.</summary>
+public sealed class MediaLeaseStore(IOptions<JwtOptions> options, SessionValidityService validity, TimeProvider? clock = null)
 {
     private readonly ConcurrentDictionary<string, MediaLease> _leases = new(StringComparer.Ordinal);
-    private readonly SessionValidityService _validity;
-    private readonly TimeSpan _ttl;
-    private readonly TimeSpan _maximumLifetime;
+    private readonly TimeProvider _clock = clock ?? TimeProvider.System;
+    private readonly TimeSpan _ttl = options.Value.MediaLeaseTtl;
+    private readonly TimeSpan _maximumLifetime = options.Value.MediaLeaseMaximumLifetime;
 
-    public MediaLeaseStore(IOptions<JwtOptions> options, SessionValidityService validity)
-    {
-        _validity = validity;
-        _ttl = options.Value.MediaLeaseTtl;
-        _maximumLifetime = options.Value.MediaLeaseMaximumLifetime;
-    }
+    private bool IsCurrent(MediaLeaseOwner owner) => validity.IsActiveSession(owner.UserId, owner.SessionId,
+        owner.WorkspaceId, owner.DeviceId, owner.Method, owner.SecurityVersion);
 
-    public MediaLease Create(Guid userId, Guid workspaceId, Guid deviceId, string appId, string path, long securityVersion,
-        UserExecutionIdentity? executionIdentity, DateTimeOffset? lastModified)
+    internal MediaLease Create(MediaLeaseOwner owner, string appId, string path,
+        UserExecutionIdentity executionIdentity, DateTimeOffset? lastModified)
     {
-        RemoveExpired();
-        var now = DateTimeOffset.UtcNow;
+        if (!IsCurrent(owner)) throw new UnauthorizedAccessException();
+        var now = _clock.GetUtcNow();
+        foreach (var pair in _leases)
+            if (pair.Value.ExpiresAt <= now) _leases.TryRemove(pair);
+        var maximum = now.Add(_maximumLifetime);
         var lease = new MediaLease(
             Convert.ToHexString(RandomNumberGenerator.GetBytes(32)).ToLowerInvariant(),
-            userId,
-            workspaceId,
-            deviceId,
-            appId,
-            path,
-            now,
-            now.Add(_ttl),
-            now.Add(_maximumLifetime), securityVersion, executionIdentity, lastModified);
-        _leases[lease.Id] = lease;
+            owner, appId, path, now, _ttl < _maximumLifetime ? now.Add(_ttl) : maximum,
+            maximum, executionIdentity, lastModified);
+        if (lease.ExpiresAt <= now || !_leases.TryAdd(lease.Id, lease))
+            throw new InvalidOperationException("Media lease unavailable.");
         return lease;
     }
 
-    public bool TryGetActive(string leaseId, out MediaLease lease)
+    internal bool TryGetActive(string leaseId, out MediaLease lease)
     {
-        if (_leases.TryGetValue(leaseId, out lease!) && lease.ExpiresAt > DateTimeOffset.UtcNow && _validity.IsValid(lease.UserId, lease.SecurityVersion))
-            return true;
-
-        _leases.TryRemove(leaseId, out _);
+        while (_leases.TryGetValue(leaseId, out var current))
+        {
+            if (current.ExpiresAt > _clock.GetUtcNow() && IsCurrent(current.Owner))
+            {
+                if (!_leases.TryGetValue(leaseId, out var latest) || !ReferenceEquals(current, latest)) continue;
+                if (current.ExpiresAt > _clock.GetUtcNow())
+                {
+                    lease = current;
+                    return true;
+                }
+            }
+            if (_leases.TryRemove(new(leaseId, current))) break;
+        }
         lease = default!;
         return false;
     }
 
-    public bool TryRenew(string leaseId, Guid userId, Guid workspaceId, Guid deviceId, out MediaLease lease)
+    internal bool TryRenew(string leaseId, MediaLeaseOwner owner, out MediaLease lease)
     {
-        if (!TryGetActive(leaseId, out var existing)
-            || existing.UserId != userId
-            || existing.WorkspaceId != workspaceId
-            || existing.DeviceId != deviceId)
+        while (TryGetActive(leaseId, out var existing) && existing.Owner == owner)
         {
-            lease = default!;
-            return false;
+            var until = _clock.GetUtcNow().Add(_ttl);
+            lease = existing with { ExpiresAt = until < existing.MaximumExpiresAt ? until : existing.MaximumExpiresAt };
+            // Revocation or cleanup wins over an outstanding renewal.
+            if (_leases.TryUpdate(leaseId, lease, existing)) return true;
         }
-
-        var renewedUntil = DateTimeOffset.UtcNow.Add(_ttl);
-        lease = existing with { ExpiresAt = renewedUntil < existing.MaximumExpiresAt ? renewedUntil : existing.MaximumExpiresAt };
-        if (lease.ExpiresAt <= DateTimeOffset.UtcNow)
-        {
-            _leases.TryRemove(leaseId, out _);
-            lease = default!;
-            return false;
-        }
-
-        _leases[leaseId] = lease;
-        return true;
+        lease = default!;
+        return false;
     }
 
-    public void Revoke(string leaseId, Guid userId, Guid workspaceId, Guid deviceId)
+    internal void Revoke(string leaseId, MediaLeaseOwner owner)
     {
-        if (_leases.TryGetValue(leaseId, out var lease)
-            && lease.UserId == userId
-            && lease.WorkspaceId == workspaceId
-            && lease.DeviceId == deviceId)
+        if (_leases.TryGetValue(leaseId, out var lease) && lease.Owner == owner)
             _leases.TryRemove(leaseId, out _);
-    }
-
-    private void RemoveExpired()
-    {
-        var now = DateTimeOffset.UtcNow;
-        foreach (var pair in _leases.Where(pair => pair.Value.ExpiresAt <= now))
-            _leases.TryRemove(pair.Key, out _);
     }
 }
 
-public sealed record MediaLease(
-    string Id,
-    Guid UserId,
-    Guid WorkspaceId,
-    Guid DeviceId,
-    string AppId,
-    string Path,
-    DateTimeOffset CreatedAt,
-    DateTimeOffset ExpiresAt,
-    DateTimeOffset MaximumExpiresAt,
-    long SecurityVersion,
-    UserExecutionIdentity? ExecutionIdentity,
-    DateTimeOffset? LastModified);
+internal sealed record MediaLease(string Id, MediaLeaseOwner Owner, string AppId, string Path,
+    DateTimeOffset CreatedAt, DateTimeOffset ExpiresAt, DateTimeOffset MaximumExpiresAt,
+    UserExecutionIdentity ExecutionIdentity, DateTimeOffset? LastModified);

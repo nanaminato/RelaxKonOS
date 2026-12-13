@@ -1,5 +1,11 @@
 # 内置应用无状态化实施记录
 
+## E0-13 · P1-04 媒体租约
+
+Windows E0，Server.Tests --media-leases-only 通过。存储检查同账号不同登录、设备、工作空间、认证方式、安全版本、过期、撤销与续期竞争。Kestrel 回环使用模拟登录声明、内存会话仓储和本机临时文件，签发后 HEAD 200、Range 206 且字节正确，调用正式 ExpireSession 后 GET、HEAD、Range 均为 404。挂起响应替身验证会话过期后终止长响应。--text-editor-only 复测通过。WindowPreviews --server-monitor-only 验证签发期间撤权会清理迟到租约，换服后不会用新连接撤销旧租约。
+
+长响应复核周期为一秒。尚未验证真实播放器缓冲、长时间并发负载、实际登录与跨设备链路。应用本地权限撤销目前在签发完成与续期时检查，未证明实时通知；此项不代表整个会话隔离阶段已通过。
+
 ## E0-12 · P1-04 A02 与 A03 交叉冲突
 
 记事本 Server 保存、另存与编码转换已接入条件写入。Windows E0 运行 WindowPreviews 的 --notepad-only、--image-viewer-only、--project-editor-only 通过。--editor-capacity-only 复测 [44 组样本](evidence/P1-04-E0-editor-conditional.csv)，逐行与 E0-08 基线对照，输入输出摘要相同，每组 3 次读、0 次普通写、2 次条件写。两款应用交叉组合 A02→A02、A02→A03、A03→A02、A03→A03 均保留 first，第二窗口保留 second 草稿及原路径，另存到已存在目标被拒绝。全部使用内存 HTTP 文件替身，独立于 E0-10 的真实回环服务端验证。
