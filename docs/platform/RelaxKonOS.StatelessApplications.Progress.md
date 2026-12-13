@@ -1,5 +1,11 @@
 # 内置应用无状态化实施记录
 
+## E0-12 · P1-04 A02 与 A03 交叉冲突
+
+记事本 Server 保存、另存与编码转换已接入条件写入。Windows E0 运行 WindowPreviews 的 --notepad-only、--image-viewer-only、--project-editor-only 通过。--editor-capacity-only 复测 [44 组样本](evidence/P1-04-E0-editor-conditional.csv)，逐行与 E0-08 基线对照，输入输出摘要相同，每组 3 次读、0 次普通写、2 次条件写。两款应用交叉组合 A02→A02、A02→A03、A03→A02、A03→A03 均保留 first，第二窗口保留 second 草稿及原路径，另存到已存在目标被拒绝。全部使用内存 HTTP 文件替身，独立于 E0-10 的真实回环服务端验证。
+
+此结果不包含 SSH、跨身份服务、真实设备、超出 1 MiB 的 UI 操作或损坏文件系统。SSH 条件提交以及实机授权失效仍需核验，P1-04 未放行。
+
 ## E0-11 · P1-04 A03 Server 条件保存
 
 独立代码编辑器的 Server 保存使用版本匹配，另存新目标独占创建。SDK 新增按目标查询的 GetEditorWriteCapabilities，读取字节与摘要不符时拒绝打开。Windows E0 上 WindowPreviews --editor-capacity-only 的 A03 共 22 组，每组 3 读、2 条件写、0 普通写。并发第二窗口保留草稿，磁盘替身保留 first。--notepad-only、--image-viewer-only、--project-editor-only、--git-capability-only 通过。此检查点 A02 仍普通写，独立 SSH 仍未切换，不可据此放行。

@@ -499,7 +499,12 @@ internal static partial class NotepadWorkspaceChecks
                 return Json(Entry(path));
             }
             if (route == FileApiRoutes.Content)
-                return new(HttpStatusCode.OK) { Content = new ByteArrayContent(TextFileEncodings.Encode(Original, "UTF-16 LE")) };
+            {
+                // The scripted picker fixture reopens a fresh UTF-16 sample for every read.
+                var sample = TextFileEncodings.Encode(Original, "UTF-16 LE");
+                _versions[path] = GitTextFileWrite.Version(sample);
+                return new(HttpStatusCode.OK) { Content = new ByteArrayContent(sample) };
+            }
             if (route == FileApiRoutes.ConditionalContent && request.Method == HttpMethod.Put)
             {
                 ConditionalRequests++;
@@ -513,6 +518,12 @@ internal static partial class NotepadWorkspaceChecks
                 var version = GitTextFileWrite.Version(write.Content);
                 _versions[write.Path] = version;
                 if (CapacityFiles is not null) CapacityFiles[write.Path] = write.Content;
+                else if (write.Content.AsSpan().StartsWith(new byte[] { 0xff, 0xfe })
+                    || write.Content.AsSpan().StartsWith(new byte[] { 0xef, 0xbb, 0xbf }))
+                {
+                    var encoding = write.Content[0] == 0xff ? "UTF-16 LE" : "UTF-8 BOM";
+                    Writes.Add((write.Path, TextFileEncodings.Decode(write.Content, encoding), encoding));
+                }
                 return Json(new ConditionalFileWriteResult(version));
             }
             if (route == FileApiRoutes.List)

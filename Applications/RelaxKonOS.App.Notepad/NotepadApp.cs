@@ -28,7 +28,8 @@ public sealed class NotepadApp : IExternalRemoteApplication, IExternalFileOpenAp
         var lifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         var cancellation = lifetime.Token;
         var labels = new NotepadText(context.SystemLanguage);
-        var model = new NotepadViewModel(labels, ReadAsync, WriteAsync, preferences?.DefaultEncoding ?? "UTF-8", cancellation);
+        var model = new NotepadViewModel(labels, ReadAsync, new Writer(WriteAsync), preferences?.DefaultEncoding ?? "UTF-8",
+            cancellation, context.ServerFiles.IsPathCaseSensitive);
         IExternalAppWindowHandle owner;
         try
         {
@@ -96,18 +97,28 @@ public sealed class NotepadApp : IExternalRemoteApplication, IExternalFileOpenAp
             return result.Path;
         }
 
-        async Task<byte[]?> ReadAsync(string filePath, CancellationToken token)
+        async Task<ServerFileContentResult> ReadAsync(string filePath, CancellationToken token)
         {
             await RequireAsync(AppPermissions.ServerFilesRead, token);
             var result = await context.ServerFiles.ReadAsync(filePath, token);
             CheckResult(result.Status, "notepad.status.connect_before_open");
-            return result.Content;
+            return result;
         }
 
-        async Task WriteAsync(string filePath, byte[] content, CancellationToken token)
+        async Task<string> WriteAsync(string filePath, byte[] content, string? expected, CancellationToken token)
         {
             await RequireAsync(AppPermissions.ServerFilesWrite, token);
-            CheckResult(await context.ServerFiles.WriteAsync(filePath, content, token), "notepad.status.connect_before_save");
+            var capability = context.ServerFiles.GetEditorWriteCapabilities(filePath);
+            CheckResult(capability.Status, "notepad.status.connect_before_save");
+            if (!(expected is null ? capability.CanCreateExclusive : capability.CanReplaceIfMatch)
+                || capability.MaximumWriteBytes is not { } limit)
+                throw new InvalidOperationException(labels["notepad.status.connect_before_save"]);
+            if (content.LongLength > limit)
+                throw new InvalidOperationException(string.Format(labels["notepad.status.limit"], limit / 1024));
+            var result = await context.ServerFiles.WriteConditionalAsync(filePath, content, expected, token);
+            if (result.Status == AppCapabilityResult.Conflict) throw new EditorWriteConflictException(labels["notepad.status.changed"]);
+            CheckResult(result.Status, "notepad.status.connect_before_save");
+            return result.Version!;
         }
 
         async Task RequireAsync(string permission, CancellationToken token)
@@ -124,6 +135,12 @@ public sealed class NotepadApp : IExternalRemoteApplication, IExternalFileOpenAp
             if (status == AppCapabilityResult.PermissionDenied) throw new UnauthorizedAccessException();
             if (status != AppCapabilityResult.Succeeded) throw new InvalidOperationException(labels[unavailableMessage]);
         }
+    }
+
+    private sealed class Writer(Func<string, byte[], string?, CancellationToken, Task<string>> submit) : IEditorFileWriter
+    {
+        public Task<string> WriteEditorFileAsync(string path, byte[] content, string? expectedVersion, CancellationToken ct) =>
+            submit(path, content, expectedVersion, ct);
     }
 
     private static IReadOnlyList<string> LoadExtensions()

@@ -70,7 +70,7 @@ internal static partial class NotepadWorkspaceChecks
                 Open(copy, changed, false);
                 var writes = transport.PlainRequests - plain;
                 var matched = transport.ConditionalRequests - conditional;
-                Require((code ? writes == 0 && matched == 2 : writes == 2 && matched == 0)
+                Require(writes == 0 && matched == 2
                     && transport.Reads - reads == 3, "request counts");
                 Console.WriteLine($"{name},{format},{size},{transport.Reads - reads},{writes},{matched},{GitTextFileWrite.Version(input)},{GitTextFileWrite.Version(data[path])}");
                 count++;
@@ -114,11 +114,12 @@ internal static partial class NotepadWorkspaceChecks
                 }
             }
             settings.NotepadDefaultEncoding = settings.CodeEditorDefaultEncoding = "UTF-8";
-            foreach (var code in new[] { false, true })
+            foreach (var firstCode in new[] { false, true })
+            foreach (var secondCode in new[] { false, true })
             {
                 const string target = "/remote/concurrent.txt";
                 data[target] = "base"u8.ToArray();
-                (Action<string> Edit, Func<Task> Save, Func<bool> Dirty) OpenWindow()
+                (Action<string> Edit, Func<Task> Save, Func<bool> Dirty, Func<bool> Preserved, Func<Task> SaveAs) OpenWindow(bool code)
                 {
                     var before = manager.Windows.ToArray();
                     if (code)
@@ -127,7 +128,10 @@ internal static partial class NotepadWorkspaceChecks
                         Wait(app.OpenFileAsync(factory.Create(app.Manifest), target));
                         var model = (CodeEditorViewModel)((CodeEditorView)manager.Windows.Except(before).Single().View.Content!).DataContext!;
                         Check(model.Text == "base", "Both code editor windows read the initial bytes.");
-                        return (text => model.Text = text, () => model.SaveCommand.ExecuteAsync(null), () => model.IsDirty);
+                        model.RequestSavePathAsync = _ => Task.FromResult<string?>("/remote/existing.txt");
+                        return (text => model.Text = text, () => model.SaveCommand.ExecuteAsync(null),
+                            () => model.IsDirty, () => model.IsDirty && model.Text == "second" && model.CurrentPath == target,
+                            () => model.SaveAsCommand.ExecuteAsync(null));
                     }
                     else
                     {
@@ -135,11 +139,14 @@ internal static partial class NotepadWorkspaceChecks
                         Wait(app.OpenFileAsync(factory.Create(app.Manifest), target));
                         var model = (NotepadViewModel)((NotepadView)manager.Windows.Except(before).Single().View.Content!).DataContext!;
                         Check(model.Text == "base", "Both notepad windows read the initial bytes.");
-                        return (text => model.Text = text, () => model.SaveCommand.ExecuteAsync(null), () => model.IsDirty);
+                        model.RequestSavePathAsync = _ => Task.FromResult<string?>("/remote/existing.txt");
+                        return (text => model.Text = text, () => model.SaveCommand.ExecuteAsync(null),
+                            () => model.IsDirty, () => model.IsDirty && model.Text == "second" && model.CurrentPath == target,
+                            () => model.SaveAsCommand.ExecuteAsync(null));
                     }
                 }
-                var first = OpenWindow();
-                var second = OpenWindow();
+                var first = OpenWindow(firstCode);
+                var second = OpenWindow(secondCode);
                 first.Edit("first");
                 second.Edit("second");
                 Wait(first.Save());
@@ -148,13 +155,14 @@ internal static partial class NotepadWorkspaceChecks
                 var conditional = transport.ConditionalRequests;
                 Wait(second.Save());
                 var preserved = data[target].AsSpan().SequenceEqual("first"u8);
-                if (code) Check(preserved && second.Dirty(), "A03 rejects stale writes and retains the second draft.");
-                Check((preserved && second.Dirty() && transport.ConditionalRequests == conditional + 1
-                        && transport.PlainRequests == plain)
-                    || (!second.Dirty() && data[target].AsSpan().SequenceEqual("second"u8)
-                        && transport.ConditionalRequests == conditional && transport.PlainRequests == plain + 1),
-                    "The measured result must agree with the transport and draft state.");
-                Console.WriteLine($"CONCURRENCY {(code ? "A03" : "A02")} {(preserved ? "conflict" : "unsafe-overwrite")} sha256={GitTextFileWrite.Version(data[target])}");
+                Check(preserved && second.Preserved() && transport.ConditionalRequests == conditional + 1
+                    && transport.PlainRequests == plain, "A stale save keeps both the first commit and the second draft.");
+                data["/remote/existing.txt"] = "unrelated"u8.ToArray();
+                Wait(second.SaveAs());
+                Check(second.Preserved() && data["/remote/existing.txt"].AsSpan().SequenceEqual("unrelated"u8)
+                    && transport.ConditionalRequests == conditional + 2 && transport.PlainRequests == plain,
+                    "Save As cannot overwrite an existing destination or adopt its path.");
+                Console.WriteLine($"CONCURRENCY {(firstCode ? "A03" : "A02")} -> {(secondCode ? "A03" : "A02")} conflict sha256={GitTextFileWrite.Version(data[target])}");
                 foreach (var window in manager.Windows.ToArray()) manager.ForceClose(window);
             }
             Console.WriteLine($"Measured editor HTTP fixture: {count} cases");

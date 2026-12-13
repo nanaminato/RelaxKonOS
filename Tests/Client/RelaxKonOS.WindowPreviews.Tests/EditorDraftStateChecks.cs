@@ -245,7 +245,7 @@ internal static class EditorDraftStateChecks
     private static void NotepadSearch()
     {
         using var model = new NotepadViewModel(new NotepadText(RelaxKonOS.Client.App.Services.GetRequiredService<LocalizationService>()),
-            (path, _) => Task.FromResult<byte[]?>(path == "/missing" ? null : "Sun moon SUN"u8.ToArray()), null)
+            (path, _) => Task.FromResult(Versioned(path == "/missing" ? null : "Sun moon SUN"u8.ToArray())), null)
         {
             RequestDocumentChoiceAsync = () => Task.FromResult(DocumentCloseChoice.Discard)
         };
@@ -342,7 +342,7 @@ internal static class EditorDraftStateChecks
     {
         var files = new RecordingExplorerClient();
         using var notepad = new NotepadViewModel(new NotepadText(RelaxKonOS.Client.App.Services.GetRequiredService<LocalizationService>()),
-            files.ReadFileAsync, async (path, bytes, ct) => { await files.WriteFileAsync(path, bytes, ct); })
+            async (path, ct) => Versioned(await files.ReadFileAsync(path, ct)), new DraftWriter(files))
         {
             RequestDocumentChoiceAsync = () => Task.FromResult(DocumentCloseChoice.Discard),
         };
@@ -804,6 +804,19 @@ internal static class EditorDraftStateChecks
     }
 
     /// <summary>Minimal file client: only reads and writes are exercised by these editors.</summary>
+    private static RelaxKonOS.AppSDK.ServerFileContentResult Versioned(byte[]? content) =>
+        new(RelaxKonOS.AppSDK.AppCapabilityResult.Succeeded, content,
+            content == null ? null : RelaxKonOS.Protocol.Git.GitTextFileWrite.Version(content));
+
+    private sealed class DraftWriter(RecordingExplorerClient files) : RelaxKonOS.AppSDK.IEditorFileWriter
+    {
+        public async Task<string> WriteEditorFileAsync(string path, byte[] content, string? expectedVersion, CancellationToken ct)
+        {
+            await files.WriteFileAsync(path, content, ct);
+            return RelaxKonOS.Protocol.Git.GitTextFileWrite.Version(content);
+        }
+    }
+
     private sealed class RecordingExplorerClient : IExplorerClient
     {
         public byte[]? ReadResult { get; set; }

@@ -9,8 +9,11 @@ namespace RelaxKonOS.App.Notepad;
 public sealed partial class NotepadViewModel : ObservableObject, IDisposable
 {
     private readonly ISystemLanguage _language;
-    private readonly Func<string, CancellationToken, Task<byte[]?>>? _read;
-    private readonly Func<string, byte[], CancellationToken, Task>? _write;
+    private readonly Func<string, CancellationToken, Task<ServerFileContentResult>>? _read;
+    private readonly IEditorFileWriter? _write;
+    private readonly StringComparer _paths;
+    private string? _version;
+    private bool _disposed;
     private readonly CancellationToken _closed;
     private bool _applyingDocument;
     private string? _savedText = string.Empty;
@@ -19,12 +22,14 @@ public sealed partial class NotepadViewModel : ObservableObject, IDisposable
     private string _statusKey = "notepad.status.ready";
     private object?[] _statusArguments = [];
 
-    public NotepadViewModel(NotepadText labels, Func<string, CancellationToken, Task<byte[]?>>? read,
-        Func<string, byte[], CancellationToken, Task>? write, string defaultEncoding = "UTF-8", CancellationToken closed = default)
+    public NotepadViewModel(NotepadText labels, Func<string, CancellationToken, Task<ServerFileContentResult>>? read,
+        IEditorFileWriter? write, string defaultEncoding = "UTF-8", CancellationToken closed = default,
+        bool caseSensitive = true)
     {
         _language = labels.Language;
         _read = read;
         _write = write;
+        _paths = caseSensitive ? StringComparer.Ordinal : StringComparer.OrdinalIgnoreCase;
         _closed = closed;
         DefaultEncodingName = TextFileEncodings.IsSupported(defaultEncoding) ? defaultEncoding : "UTF-8";
         EncodingName = DefaultEncodingName;
@@ -87,7 +92,7 @@ public sealed partial class NotepadViewModel : ObservableObject, IDisposable
     {
         if (!await CanReplaceAsync()) return;
         _documentRevision++;
-        ApplyDocument(null, string.Empty, DefaultEncodingName);
+        ApplyDocument(null, string.Empty, DefaultEncodingName, null);
         SetStatus("notepad.status.new_document");
     }
 
@@ -159,11 +164,12 @@ public sealed partial class NotepadViewModel : ObservableObject, IDisposable
         var revision = ++_documentRevision;
         try
         {
-            var bytes = await _read(path, _closed);
+            var result = await _read(path, _closed);
+            var bytes = ValidateRead(result);
             if (revision != _documentRevision || _closed.IsCancellationRequested || IsSaving) return;
             if (bytes is null) { SetStatus("notepad.status.file_missing"); return; }
             var encoding = requestedEncoding ?? DefaultEncodingName;
-            ApplyDocument(path, TextFileEncodings.Decode(bytes, encoding), encoding);
+            ApplyDocument(path, TextFileEncodings.Decode(bytes, encoding), encoding, result.Version);
             SetStatus("notepad.status.opened", FileName(path), encoding);
         }
         catch (OperationCanceledException) when (_closed.IsCancellationRequested) { }
@@ -178,42 +184,45 @@ public sealed partial class NotepadViewModel : ObservableObject, IDisposable
     {
         if (_write is null) { SetStatus("notepad.status.connect_before_save"); return false; }
         if (IsSaving || _closed.IsCancellationRequested) return false;
-        var revision = ++_documentRevision;
+        if (_disposed || _read is null) return false;
+        _documentRevision++;
+        var original = CurrentPath;
+        var same = original is not null && _paths.Equals(original, path);
+        var submitted = Text;
+        var version = _version;
+        bool Current() => !_disposed && !_closed.IsCancellationRequested && CurrentPath == original && _version == version;
         IsSaving = true;
         try
         {
-            var content = TextFileEncodings.Encode(Text, encoding);
-            var verified = false;
-            try
+            if (same && version is null) { SetStatus("notepad.status.changed"); return false; }
+            var content = TextFileEncodings.Encode(submitted, encoding);
+            var attempt = new EditorSaveAttempt(path, content, same ? version : null);
+            var result = await attempt.SubmitAsync(_write, async (target, token) =>
+                ValidateRead(await _read(target, token)), Current, _closed);
+            if (!Current()) return false;
+            switch (result.Outcome)
             {
-                await _write(path, content, _closed);
-            }
-            catch (Exception error) when (!_closed.IsCancellationRequested && EditorWriteVerification.IsUnconfirmed(error))
-            {
-                verified = await EditorWriteVerification.MatchesAsync(path, content, _read, _closed);
-                if (!verified)
-                {
-                    if (revision == _documentRevision && !_closed.IsCancellationRequested)
-                    {
-                        // The previous text is no longer a reliable undo baseline for this file.
-                        if (path == CurrentPath)
-                        {
-                            _savedText = null;
-                            IsDirty = true;
-                        }
-                        SetStatus("notepad.status.save_unconfirmed", path);
-                    }
-                    return false;
-                }
-            }
-            if (revision == _documentRevision && !_closed.IsCancellationRequested)
-            {
-                CurrentPath = path;
-                EncodingName = encoding;
-                _savedText = Text;
-                IsDirty = false;
-                SetStatus(verified ? "notepad.status.save_verified" : "notepad.status.saved", FileName(path), encoding);
-                return true;
+                case EditorSaveOutcome.Saved:
+                case EditorSaveOutcome.VerifiedContent:
+                    _version = result.Version;
+                    CurrentPath = path;
+                    EncodingName = encoding;
+                    _savedText = submitted;
+                    IsDirty = Text != submitted;
+                    SetStatus(result.Outcome == EditorSaveOutcome.Saved ? "notepad.status.saved" : "notepad.status.save_verified",
+                        FileName(path), encoding);
+                    return !IsDirty;
+                case EditorSaveOutcome.Conflict:
+                    SetStatus(same ? "notepad.status.changed" : "notepad.status.exists");
+                    break;
+                case EditorSaveOutcome.Rejected:
+                    if (result.Error is UnauthorizedAccessException) SetStatus("notepad.permission_denied");
+                    else SetStatus("notepad.status.save_failed", result.Error!.Message);
+                    break;
+                case EditorSaveOutcome.Unconfirmed:
+                    if (same) { _savedText = null; IsDirty = true; }
+                    SetStatus("notepad.status.save_unconfirmed", path);
+                    break;
             }
         }
         catch (OperationCanceledException) when (_closed.IsCancellationRequested) { }
@@ -237,11 +246,20 @@ public sealed partial class NotepadViewModel : ObservableObject, IDisposable
         return await SaveDocumentAsync(saveAs: false) && !IsDirty && !_closed.IsCancellationRequested;
     }
 
-    private void ApplyDocument(string? path, string text, string encoding)
+    private byte[]? ValidateRead(ServerFileContentResult result)
+    {
+        if (result.Status != AppCapabilityResult.Succeeded ||
+            result.Content is { } bytes && result.Version != RelaxKonOS.Protocol.Git.GitTextFileWrite.Version(bytes))
+            throw new InvalidOperationException(Labels["notepad.status.changed"]);
+        return result.Content;
+    }
+
+    private void ApplyDocument(string? path, string text, string encoding, string? version)
     {
         _applyingDocument = true;
         try
         {
+            _version = version;
             _savedText = text;
             Text = text;
             CurrentPath = path;
@@ -278,5 +296,10 @@ public sealed partial class NotepadViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(CharacterCountText));
     }
 
-    public void Dispose() => _language.LanguageChanged -= OnLanguageChanged;
+    public void Dispose()
+    {
+        _disposed = true;
+        _documentRevision++;
+        _language.LanguageChanged -= OnLanguageChanged;
+    }
 }
