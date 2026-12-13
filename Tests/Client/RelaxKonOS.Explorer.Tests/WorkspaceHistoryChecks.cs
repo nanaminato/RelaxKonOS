@@ -1,0 +1,90 @@
+using System.Reflection;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Input;
+using Avalonia.Threading;
+using RelaxKonOS.App.Explorer;
+using RelaxKonOS.AppSDK;
+using RelaxKonOS.Client.Apps.Explorer;
+using RelaxKonOS.Client.Apps.Explorer.ViewModels;
+using RelaxKonOS.Protocol.Files;
+
+public class WorkspaceHistoryChecks : DispatchProxy
+{
+    private readonly Button _browser = new() { Content = "Files" };
+    private ExplorerViewModel _model = null!;
+    private bool _cloud;
+    private bool _editing;
+
+    protected override object? Invoke(MethodInfo? method, object?[]? args) => method?.Name switch
+    {
+        "get_Browser" => _browser,
+        "get_IsCloudStorageOpen" => _cloud,
+        "get_IsTextEditing" => _editing,
+        "get_IsBusy" => _model.IsBusy,
+        "get_GoBack" => _model.GoBackCommand,
+        "get_GoForward" => _model.GoForwardCommand,
+        _ => throw new NotSupportedException(method?.Name),
+    };
+
+    internal static void Run(Action<bool, string> check)
+    {
+        var files = Create<IExplorerClient, ExplorerFake>();
+        var presentation = Create<IExplorerWindowPresentation, WorkspaceHistoryChecks>();
+        var state = (WorkspaceHistoryChecks)presentation;
+        using var model = new ExplorerViewModel(files);
+        state._model = model;
+        model.NavigateToAsync("/a").GetAwaiter().GetResult();
+        model.NavigateToAsync("/b").GetAwaiter().GetResult();
+        var host = new Window { Width = 480, Height = 320, Content = new ExplorerWorkspaceView(presentation) };
+        host.Show();
+        try
+        {
+            host.UpdateLayout();
+            state._browser.Focus();
+            void Side(MouseButton button)
+            {
+                var point = state._browser.TranslatePoint(new Point(10, 10), host)!.Value;
+                host.MouseDown(point, button);
+                host.MouseUp(point, button);
+                Dispatcher.UIThread.RunJobs();
+            }
+            void Press(Key key, PhysicalKey physical)
+            {
+                host.KeyPress(key, RawInputModifiers.None, physical, null);
+                host.KeyRelease(key, RawInputModifiers.None, physical, null);
+                Dispatcher.UIThread.RunJobs();
+            }
+            state._cloud = true;
+            Side(MouseButton.XButton1);
+            state._cloud = false;
+            state._editing = true;
+            Press(Key.BrowserBack, PhysicalKey.BrowserBack);
+            state._editing = false;
+            check(model.AddressbarPath == "/b", "Cloud and editing preserve local history");
+            Side(MouseButton.XButton1);
+            check(model.AddressbarPath == "/a" && model.CanGoForward, $"Mouse Back uses Explorer history ({model.AddressbarPath}, busy={model.IsBusy}, back={model.CanGoBack})");
+            Side(MouseButton.XButton2);
+            check(model.AddressbarPath == "/b", "Mouse Forward returns to the next folder");
+            Press(Key.BrowserBack, PhysicalKey.BrowserBack);
+            check(model.AddressbarPath == "/a", "Browser Back uses the same history");
+            Press(Key.BrowserForward, PhysicalKey.BrowserForward);
+            check(model.AddressbarPath == "/b" && !model.CanGoForward, "Browser Forward restores the latest folder");
+            var fake = (ExplorerFake)files;
+            fake.Denied = "/a";
+            Side(MouseButton.XButton1);
+            check(model.AddressbarPath == "/b" && model.CanGoBack && !model.CanGoForward,
+                "A denied side-button navigation keeps the committed history");
+            fake.Pending = new TaskCompletionSource<DirectoryDto>();
+            var loading = model.NavigateToAsync("/slow");
+            Side(MouseButton.XButton1);
+            Press(Key.BrowserBack, PhysicalKey.BrowserBack);
+            check(model.IsBusy && model.AddressbarPath == "/b", "History input leaves pending navigation alone");
+            fake.Pending.SetResult(ExplorerFake.Directory("/slow"));
+            Dispatcher.UIThread.RunJobs();
+            check(loading.IsCompletedSuccessfully && model.AddressbarPath == "/slow", "Pending navigation commits once");
+        }
+        finally { host.Close(); }
+    }
+}

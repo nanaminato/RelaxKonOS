@@ -49,6 +49,7 @@ Check(accountNavigation.Get(baiduTwo).Length == 0, "Disconnect clears every acco
 await PickerMemoryChecks.RunAsync(Check);
 await OwnershipDialogChecks.RunAsync(Check);
 FileBrowserPresentationChecks.Run(Check);
+WorkspaceHistoryChecks.Run(Check);
 CloudBrowserChecks.Run(Check);
 ComputerOverviewChecks.Run(Check);
 ComputerDriveCard LocalCard(FileSystemEntryDto entry) => ComputerDriveCard.Local(entry, LocalizedText.Get, EntrySizeToStringConverter.FormatDriveCapacity);

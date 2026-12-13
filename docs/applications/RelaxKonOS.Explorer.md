@@ -256,6 +256,8 @@ Nodes
 
 #### 选中同步（防循环）
 
+在文件浏览区使用鼠标侧键或键盘上的浏览器后退、前进键，可沿当前标签页的目录历史导航。读取失败时保留当前目录和历史位置。编辑文本、加载目录或浏览云盘时，这些按键不切换本地目录。
+
 地址栏/前进后退/双击改变路径时，树自动展开并选中对应节点（与 Windows File Explorer 行为一致）：
 
 - **同步点在 `NavigateToAsyncCore` 末尾**（不在 `OnAddressbarPathChanged`）——`TextBox.Text` TwoWay 绑定默认 `PropertyChanged`，每按键都触发 `OnAddressbarPathChanged`，路径还是半成品时去查找节点无意义且打断输入；同步必须在路径被服务端确认后做。

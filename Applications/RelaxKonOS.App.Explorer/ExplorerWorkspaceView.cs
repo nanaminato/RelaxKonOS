@@ -1,4 +1,6 @@
 using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Interactivity;
 using RelaxKonOS.AppSDK;
 using RelaxKonOS.Core.Input;
 using RelaxKonOS.WindowManager;
@@ -13,6 +15,27 @@ internal sealed class ExplorerWorkspaceView : UserControl
     {
         _presentation = presentation;
         Content = presentation.Browser;
+        AddHandler(PointerPressedEvent, (_, e) =>
+        {
+            if (e.KeyModifiers != KeyModifiers.None) return;
+            var kind = e.GetCurrentPoint(this).Properties.PointerUpdateKind;
+            if (kind is PointerUpdateKind.XButton1Pressed or PointerUpdateKind.XButton2Pressed)
+                e.Handled = NavigateHistory(kind == PointerUpdateKind.XButton2Pressed);
+        }, RoutingStrategies.Tunnel);
+        AddHandler(KeyDownEvent, (_, e) =>
+        {
+            if (e.KeyModifiers == KeyModifiers.None && e.Key is Key.BrowserBack or Key.BrowserForward)
+                e.Handled = NavigateHistory(e.Key == Key.BrowserForward);
+        }, RoutingStrategies.Tunnel);
+    }
+
+    private bool NavigateHistory(bool forward)
+    {
+        if (_presentation.IsCloudStorageOpen || _presentation.IsTextEditing || _presentation.IsBusy) return false;
+        var command = forward ? _presentation.GoForward : _presentation.GoBack;
+        if (!command.CanExecute(null)) return false;
+        command.Execute(null);
+        return true;
     }
 
     public void Attach(ManagedWindow window)
