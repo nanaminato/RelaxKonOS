@@ -1440,6 +1440,18 @@ internal static class SettingsWindowChecks
             Check(explorer.ActiveTab?.GetType().Assembly == packageAssembly && explorer.ActiveTab.Path == directoryPath,
                 "The installed Explorer did not use its package's tab state.");
             var folder = explorer.Entries.Single(item => item.Name == "draft");
+            var resetFilter = workspace.View.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "ResetEntryFilter");
+            var emptyView = workspace.View.GetVisualDescendants().OfType<TextBlock>().Single(b => b.Name == "EmptyView");
+            var originalEntries = explorer.Entries.ToArray();
+            explorer.SearchText = "no-such-file-in-fixture";
+            Pump();
+            Check(resetFilter.IsEffectivelyVisible && resetFilter.Focus() && !emptyView.IsEffectivelyVisible &&
+                explorer.Entries.Count == 0, "An unmatched filter offers a keyboard-accessible reset instead of an empty folder.");
+            resetFilter.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            Pump();
+            Check(!resetFilter.IsEffectivelyVisible && explorer.SearchText == string.Empty &&
+                explorer.Entries.SequenceEqual(originalEntries) && explorer.AddressbarPath == directoryPath,
+                "Clearing the filter restores the original folder and entries.");
             explorer.SelectedEntry = folder;
             explorer.UpdatePickerSelection([folder]);
             explorer.RenameCommand.Execute(null);

@@ -213,14 +213,16 @@ public sealed partial class ExplorerViewModel : ObservableObject, IDisposable
     private bool _hasPickerListing;
 
     public bool ShowPickerEmptyState => HasPickerListing && IsEmpty && !HasPendingPickerAddress;
-    public bool HasPickerSearch => !string.IsNullOrWhiteSpace(SearchText);
+    public bool HasEntryFilter => !string.IsNullOrWhiteSpace(SearchText);
+    public bool HasFilteredOutEntries => Entries.Count == 0 && HasEntryFilter &&
+        _directoryEntries.Any(entry => ShowHiddenFiles || !entry.IsHidden);
 
     public bool IsEmpty => !IsBusy && Entries.Count == 0;
     public string SelectionSummary => LocalizedText.Format("explorer.status.selection", Entries.Count, SelectedEntries.Count);
 
     partial void OnSearchTextChanged(string value)
     {
-        OnPropertyChanged(nameof(HasPickerSearch));
+        OnPropertyChanged(nameof(HasEntryFilter));
         ApplyEntryFilter();
     }
     partial void OnShowHiddenFilesChanged(bool value) => ApplyEntryFilter();
@@ -268,6 +270,7 @@ public sealed partial class ExplorerViewModel : ObservableObject, IDisposable
         _visibleFolderCount = folderCount;
         if (_showPickerCounts) ShowPickerCounts();
         NotifySelectionCommands();
+        OnPropertyChanged(nameof(HasFilteredOutEntries));
         OnPropertyChanged(nameof(IsEmpty));
         OnPropertyChanged(nameof(ShowPickerEmptyState));
         OnPropertyChanged(nameof(SelectionSummary));

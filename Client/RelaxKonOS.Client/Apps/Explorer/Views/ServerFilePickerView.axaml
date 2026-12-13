@@ -158,9 +158,9 @@
             </DataGrid>
             <Grid IsVisible="{Binding ShowPickerEmptyState}" ZIndex="1" IsHitTestVisible="False" Margin="12,32,12,0"
                   VerticalAlignment="Center" HorizontalAlignment="Center">
-                <TextBlock x:Name="PickerEmpty" Text="{loc:Loc explorer.empty_view}" IsVisible="{Binding !HasPickerSearch}"
+                <TextBlock x:Name="PickerEmpty" Text="{loc:Loc explorer.empty_view}" IsVisible="{Binding !HasEntryFilter}"
                            TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}" />
-                <TextBlock x:Name="PickerNoMatches" Text="{loc:Loc explorer.picker.no_matches}" IsVisible="{Binding HasPickerSearch}"
+                <TextBlock x:Name="PickerNoMatches" Text="{loc:Loc explorer.no_matches}" IsVisible="{Binding HasEntryFilter}"
                            TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}" />
             </Grid>
             </Grid>

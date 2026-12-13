@@ -594,8 +594,15 @@
                     </DataGridTemplateColumn>
                 </DataGrid.Columns>
                 </DataGrid>
-                <TextBlock Text="{loc:Loc explorer.empty_view}" IsVisible="{Binding IsEmpty}"
-                           HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" Opacity="0.6" />
+                <StackPanel IsVisible="{Binding IsEmpty}" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="12">
+                    <TextBlock x:Name="EmptyView" Text="{loc:Loc explorer.empty_view}" IsVisible="{Binding !HasFilteredOutEntries}"
+                               TextWrapping="Wrap" TextAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}" />
+                    <StackPanel x:Name="EmptyFilter" IsVisible="{Binding HasFilteredOutEntries}" Spacing="12">
+                        <TextBlock Text="{loc:Loc explorer.no_matches}" TextAlignment="Center" TextWrapping="Wrap" />
+                        <Button x:Name="ResetEntryFilter" Classes="primary" HorizontalAlignment="Center"
+                                Content="{loc:Loc explorer.clear_filter}" Click="ClearFilter_Click" />
+                    </StackPanel>
+                </StackPanel>
             </Grid>
             <!-- The cloud workspace replaces the whole content band, navigation included, so a
                  disabled grey tree can never sit beside it looking like a second answer. -->
