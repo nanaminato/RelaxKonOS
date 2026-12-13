@@ -149,14 +149,28 @@ internal static class DesktopDeviceSettingsChecks
             notifications.Notify("Test", "Disabled"); Dispatcher.UIThread.RunJobs();
             Check(!notifications.HasNotification, "Notification master switch");
 
+            static void CheckFeedback(Window host, string status, bool failed)
+            {
+                Dispatcher.UIThread.RunJobs();
+                host.UpdateLayout();
+                var page = (UserControl)host.Content!;
+                var message = page.FindControl<TextBlock>("SaveFeedback")!;
+                Check(message.IsEffectivelyVisible == (status.Length > 0) && (status.Length == 0 || message.Text == status),
+                    "Only current device save feedback should occupy layout space.");
+                Check(page.FindControl<Button>("RetrySave")!.IsEffectivelyVisible == failed,
+                    "Retry is only visible after a failed device save.");
+            }
+
             var window = new Window { Width = 640, Height = 480, Content = new AccessibilityPageView { DataContext = accessibility } };
             window.Show(); Dispatcher.UIThread.RunJobs();
             try
             {
+                CheckFeedback(window, "", false);
                 Check(SettingsSearchTarget.Find(window, "client.interfaceScale") is not null
                     && SettingsSearchTarget.Find(window, "client.reducedMotion") is not null
                     && SettingsSearchTarget.Find(window, "client.highContrast") is not null, "Accessibility controls and search targets");
                 window.Content = new DailySettingsPageView { DataContext = daily }; Dispatcher.UIThread.RunJobs();
+                CheckFeedback(window, "", false);
                 Check(SettingsSearchTarget.Find(window, "client.notifications") is not null
                     && SettingsSearchTarget.Find(window, "client.restoreTerminals") is not null, "Daily settings controls and search targets");
             }
@@ -175,17 +189,24 @@ internal static class DesktopDeviceSettingsChecks
             Check(failed.SaveFailed && failed.Value.InterfaceScale == 125, "Failed persistence preserves live choices and exposes retry");
             using var recoveryPage = new AccessibilityPageViewModel(settings, failed, presentation);
             var recovery = (AccessibilityPageContent)recoveryPage.Content;
+            var recoveryHost = new Window { Width = 320, Height = 700, Content = new AccessibilityPageView { DataContext = recovery } };
+            recoveryHost.Show();
+            CheckFeedback(recoveryHost, recovery.SaveStatus, true);
             Check(recovery.RetrySaveCommand.CanExecute(null) && recovery.SaveStatus.Length > 0, "Failed save has no retry action.");
             recovery.RetrySaveCommand.Execute(null);
             Check(recovery.SaveFailed && recovery.InterfaceScale == 125, "Failed retry discarded the selected scale.");
             using var failedDaily = new DailySettingsPageViewModel(settings, preferences, presentation, failed);
             var retry = (DailySettingsPageContent)failedDaily.Content;
+            recoveryHost.Content = new DailySettingsPageView { DataContext = retry };
             retry.OpenTerminalOnSshLogin = false;
             Check(retry.RetrySaveCommand.CanExecute(null) && retry.SaveStatus.Length > 0, "SSH save failure is missing.");
             File.Delete(blocker);
+            CheckFeedback(recoveryHost, retry.SaveStatus, true);
             var deviceWrites = 0;
             preferences.PropertyChanged += (_, _) => deviceWrites++;
             retry.RetrySaveCommand.Execute(null);
+            CheckFeedback(recoveryHost, retry.SaveStatus, false);
+            recoveryHost.Content = new AccessibilityPageView { DataContext = recovery };
             Check(deviceWrites == 0 && !retry.RetrySaveCommand.CanExecute(null) && retry.SaveStatus.Length > 0 &&
                 !new DesktopDevicePreferences(Path.Combine(blocker, "prefs.json")).Value.OpenTerminalOnSshLogin,
                 "SSH retry did not isolate the failed preference store.");
@@ -196,10 +217,13 @@ internal static class DesktopDeviceSettingsChecks
             recovery.InterfaceScale = 125;
             File.Delete(blocker);
             recovery.RetrySaveCommand.Execute(null);
+            CheckFeedback(recoveryHost, recovery.SaveStatus, false);
             var saved = Path.Combine(blocker, "prefs.json");
             Check(!recovery.RetrySaveCommand.CanExecute(null) && recovery.SaveStatus.Length > 0 &&
                 new DesktopDevicePreferences(saved).Value.InterfaceScale == 125, "Successful retry did not persist the selected scale.");
             recovery.HighContrast = true;
+            CheckFeedback(recoveryHost, "", false);
+            recoveryHost.Close();
             Check(recovery.SaveStatus == "", "A later edit retained the retry confirmation.");
             File.WriteAllText(path, "{ invalid");
             Check(new DesktopDevicePreferences(path).Value.InterfaceScale == 100, "Malformed local preference file uses defaults");

@@ -1,5 +1,6 @@
 <UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:loc="clr-namespace:RelaxKonOS.App.Settings.Views"
+             xmlns:conv="using:Avalonia.Data.Converters"
              xmlns:nav="clr-namespace:RelaxKonOS.App.Settings.Views"
              x:Class="RelaxKonOS.App.Settings.Views.AccessibilityPageView"
              x:DataType="loc:AccessibilityPageContent" Classes="builtin-app">
@@ -27,8 +28,8 @@
                 <ToggleSwitch Grid.Column="1" OnContent="" OffContent="" VerticalAlignment="Center" AutomationProperties.Name="{loc:Loc settings.device.contrast}" nav:SettingsSearchTarget.Id="client.highContrast" IsChecked="{Binding HighContrast, Mode=TwoWay}" />
             </Grid>
         </StackPanel></Border>
-        <TextBlock IsVisible="{Binding !!SaveStatus}" Text="{Binding SaveStatus}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
-        <Button IsVisible="{Binding SaveFailed}" Content="{loc:Loc settings.save.retry}" Command="{Binding RetrySaveCommand}" />
+        <TextBlock x:Name="SaveFeedback" IsVisible="{Binding SaveStatus, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}" Text="{Binding SaveStatus}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+        <Button x:Name="RetrySave" IsVisible="{Binding SaveFailed}" Content="{loc:Loc settings.save.retry}" Command="{Binding RetrySaveCommand}" />
         <Button HorizontalAlignment="Left" Command="{Binding ResetAccessibilityCommand}" AutomationProperties.Name="{loc:Loc settings.device.reset_accessibility}">
             <TextBlock Text="{loc:Loc settings.device.reset_accessibility}" TextWrapping="Wrap" />
         </Button>
