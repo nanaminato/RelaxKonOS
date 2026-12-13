@@ -10,6 +10,10 @@ namespace RelaxKonOS.Client.Apps.AppInstaller.Views;
 public partial class AppInstallerView : UserControl
 {
     private AppInstallerViewModel? _model;
+    private Avalonia.Vector? _catalogOffset;
+    private bool _returnToCatalog;
+    private bool _hadFocusBeforeBusy;
+    private bool _focusReview;
 
     public AppInstallerView()
     {
@@ -72,10 +76,38 @@ public partial class AppInstallerView : UserControl
 
     private void Observe(AppInstallerViewModel? model)
     {
-        if (_model is not null) _model.PropertyChanged -= PackageChanged;
+        if (_model is not null)
+        {
+            _model.PropertyChanging -= PackageChanging;
+            _model.PropertyChanged -= PackageChanged;
+        }
         _model = model;
-        if (model is not null) model.PropertyChanged += PackageChanged;
+        _catalogOffset = null;
+        _returnToCatalog = _focusReview = _hadFocusBeforeBusy = false;
+        if (model is not null)
+        {
+            model.PropertyChanging += PackageChanging;
+            model.PropertyChanged += PackageChanged;
+        }
         Body.Offset = default;
+    }
+
+    private void PackageChanging(object? sender, PropertyChangingEventArgs args)
+    {
+        if (_model is null) return;
+        if (args.PropertyName == nameof(AppInstallerViewModel.IsBusy))
+        {
+            _hadFocusBeforeBusy = !_model.IsBusy && IsKeyboardFocusWithin;
+            return;
+        }
+        if (args.PropertyName != nameof(AppInstallerViewModel.CurrentPackage)) return;
+        _focusReview = IsKeyboardFocusWithin || _hadFocusBeforeBusy;
+        // A queue can pass through null synchronously between two reviews.
+        if (!_model.HasPackage && _catalogOffset is null)
+        {
+            _catalogOffset = Body.Offset;
+            _returnToCatalog = _focusReview;
+        }
     }
 
     private void PackageChanged(object? sender, PropertyChangedEventArgs args)
@@ -84,9 +116,31 @@ public partial class AppInstallerView : UserControl
         var candidate = _model?.CurrentPackage;
         Dispatcher.UIThread.Post(() =>
         {
-            if (_model is null || !ReferenceEquals(candidate, _model.CurrentPackage)) return;
-            if (candidate is not null && IsKeyboardFocusWithin) Review.Focus();
-            Body.Offset = default;
+            if (_model is null || sender != _model || !ReferenceEquals(candidate, _model.CurrentPackage)) return;
+            var canFocus = IsKeyboardFocusWithin || TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() is null;
+            if (candidate is not null)
+            {
+                if (canFocus && (_focusReview || _returnToCatalog)) Review.Focus();
+                Body.Offset = default;
+                return;
+            }
+
+            Body.UpdateLayout();
+            Body.Offset = _catalogOffset ?? default;
+            _catalogOffset = null;
+            if (!canFocus || !_returnToCatalog) return;
+            _returnToCatalog = false;
+            var list = _model.ShowOfflineCatalog ? OfflineList : OfficialList;
+            if (!list.IsEffectivelyVisible || list.SelectedIndex < 0)
+            {
+                var search = _model.ShowOfflineCatalog ? OfflineSearch : OfficialSearch;
+                if (search.IsEffectivelyVisible) search.Focus(NavigationMethod.Directional);
+                return;
+            }
+            list.ScrollIntoView(list.SelectedIndex);
+            list.UpdateLayout();
+            if (list.ContainerFromIndex(list.SelectedIndex) is { } row && row.Focus(NavigationMethod.Directional))
+                row.BringIntoView();
         }, DispatcherPriority.Loaded);
     }
 }

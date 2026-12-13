@@ -157,10 +157,18 @@ internal static class InstallerIconChecks
                     vm.ChooseServerCommand.ExecuteAsync(null).GetAwaiter().GetResult();
                     Check(vm.Status.ToString() == "previous" && !vm.IsBusy, "Cancelling source selection cannot start a download.");
                     vm.Status = default;
+                    Layout();
+                    search.Focus();
+                    Press(Key.Down, PhysicalKey.ArrowDown);
+                    Check(list.IsKeyboardFocusWithin, "The catalog owns focus before review.");
                     var manifest = new DeveloperPackageManifest("test.preview", "Studio", "2.1.0", "lib/sample.dll",
                         "Sample.App", IconGlyph: "S", RequestedPermissions: [AppPermissions.ServerGitRead, AppPermissions.ServerFilesRead]);
-                    vm.CurrentPackage = new AppPackageCandidate("sample.roapp", "Studio.roapp", manifest, "2.1.0", false);
+                    vm.IsBusy = true;
                     Layout();
+                    vm.CurrentPackage = new AppPackageCandidate("sample.roapp", "Studio.roapp", manifest, "2.1.0", false);
+                    vm.IsBusy = false;
+                    Layout();
+                    Check(view.FindControl<StackPanel>("Review")!.IsFocused, "Review takes focus off the hidden catalog.");
                     Check(!sources.IsEffectivelyVisible && view.FindControl<Border>("Warning")!.IsEffectivelyVisible &&
                         vm.RequestedPermissions.Count == 2 && vm.ActionLabel == LocalizedText.Get("app_installer.action.repair"),
                         "Review must expose the source warning, permissions and same-version action.");
@@ -184,7 +192,9 @@ internal static class InstallerIconChecks
                     Layout();
                     Check(body.Offset.Y > 0 && before == install.TranslatePoint(default, host)!.Value && before.Y >= 0 &&
                         before.Y + install.Bounds.Height <= 240 && before.X + install.Bounds.Width <= 320, "The decision footer must stay reachable.");
-                    vm.CurrentPackage = vm.CurrentPackage with { InstalledVersion = "1.0.0", SourceName = "different.roapp" };
+                    var nextPackage = vm.CurrentPackage with { InstalledVersion = "1.0.0", SourceName = "different.roapp" };
+                    vm.CurrentPackage = null;
+                    vm.CurrentPackage = nextPackage;
                     Layout();
                     Check(body.Offset.Y == 0 && !install.IsFocused && vm.ActionLabel == LocalizedText.Get("common.update"),
                         "A new package resets scroll and focus before the next decision.");
@@ -195,6 +205,40 @@ internal static class InstallerIconChecks
                     Layout();
                     Check(sources.IsEffectivelyVisible && !install.IsEffectivelyVisible && vm.OfficialSearch == "studio" &&
                         list.SelectedItem == refreshed, "Leaving review retains the catalog search and selection.");
+                    var row = list.ContainerFromIndex(list.SelectedIndex)!;
+                    Check(row.IsFocused && row.TranslatePoint(default, host) is { } position &&
+                        position.Y >= 0 && position.Y + row.Bounds.Height <= host.Bounds.Height + 1,
+                        "Returning from queued reviews reveals the selected catalog result after resizing.");
+                    body.Offset = new Vector(0, 95);
+                    Layout();
+                    var catalogPosition = body.Offset.Y;
+                    vm.CurrentPackage = nextPackage;
+                    Layout();
+                    vm.CurrentPackage = null;
+                    Layout();
+                    Check(catalogPosition > 0 && Math.Abs(body.Offset.Y - catalogPosition) < 1 && row.IsFocused,
+                        "Returning to an unchanged catalog retains its scroll position.");
+                    vm.CurrentPackage = nextPackage;
+                    Layout();
+                    vm.OfficialApps = [first];
+                    vm.CurrentPackage = null;
+                    Layout();
+                    Check(search.IsFocused && vm.NoOfficialMatches && vm.SelectedOfficialApp is null,
+                        "A vanished result returns focus to the retained query without selecting a hidden app.");
+                    var outside = new Button { Content = "Other window" };
+                    host.Content = null;
+                    host.Content = new Grid { Children = { view, outside } };
+                    Layout();
+                    search.Focus();
+                    vm.IsBusy = true;
+                    outside.Focus();
+                    vm.CurrentPackage = nextPackage;
+                    vm.IsBusy = false;
+                    Layout();
+                    Check(outside.IsFocused, "A background review cannot take focus from another surface.");
+                    vm.CurrentPackage = null;
+                    Layout();
+                    Check(outside.IsFocused, "Returning to a background catalog does not steal focus.");
                     Console.WriteLine("PASS installer review and narrow footer " + language);
                 }
                 finally { vm.CurrentPackage = null; host.Close(); }
