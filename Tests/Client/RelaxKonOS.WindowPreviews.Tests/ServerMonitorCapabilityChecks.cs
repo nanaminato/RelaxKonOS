@@ -1,3 +1,4 @@
+using Avalonia;
 using Avalonia.Headless;
 using Avalonia.VisualTree;
 using RelaxKonOS.Examples.ServerMonitor.Controls;
@@ -98,7 +99,26 @@ internal static class ServerMonitorCapabilityChecks
                 Dispatcher.UIThread.RunJobs();
                 task.GetAwaiter().GetResult();
             }
+            var historyCharts = view.GetVisualDescendants().OfType<HistoryChart>().ToArray();
+            Check(historyCharts.Length == 3 && historyCharts[0].Focus(), "All three history charts are keyboard accessible.");
+            void Inspect(Key key, PhysicalKey physical)
+            {
+                window.KeyPress(key, RawInputModifiers.None, physical, null);
+                window.KeyRelease(key, RawInputModifiers.None, physical, null);
+                Dispatcher.UIThread.RunJobs();
+            }
+            Inspect(Key.Home, PhysicalKey.Home);
+            Check(historyCharts.All(chart => chart.SampleIndex == 0) && model.NetworkChartText.EndsWith("4 MB/s")
+                && model.CpuChartText.Contains("10"), "Inspecting one sample synchronizes all three charts.");
+            var firstReading = model.CpuChartText;
             Read(new(AppCapabilityResult.Unavailable, null));
+            Check(model.CpuChartText == firstReading, "New samples do not move the inspected reading.");
+            Inspect(Key.Right, PhysicalKey.ArrowRight);
+            Check(historyCharts.All(chart => chart.SampleIndex == 1) && model.NetworkChartText == model.Labels.MissingSample,
+                "A missing sample is not displayed as zero.");
+            Inspect(Key.Escape, PhysicalKey.Escape);
+            Check(historyCharts.All(chart => chart.SampleIndex == -1) && model.NetworkChartText == model.NetworkPeakText,
+                "Escape restores peak labels.");
             model.SelectLanguage("zh-CN");
             Check(model.CpuPercentText == "—" && model.Networks.Count == 0 && model.LastUpdatedText.Length == 0
                 && model.CpuHistory.SequenceEqual(new double?[] { 10, null }) && model.StatusText == model.Labels.Unavailable,
@@ -128,7 +148,32 @@ internal static class ServerMonitorCapabilityChecks
                 && model.StatusText == model.Labels.Unavailable, "Replayed samples cannot revive unavailable readings.");
             Read(new(AppCapabilityResult.Succeeded, sample with { Timestamp = sample.Timestamp.AddSeconds(1), CpuPercent = 45 }));
             Check(model.CpuHistory.Last() == 45 && model.StatusText.Length == 0, "A new sample resumes after a gap.");
+            var cpuChart = historyCharts[0];
+            cpuChart.BringIntoView();
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+            var point = cpuChart.TranslatePoint(new Point(cpuChart.Bounds.Width - 3, cpuChart.Bounds.Height / 2), window)!.Value;
+            window.MouseDown(point, MouseButton.Left);
+            window.MouseUp(point, MouseButton.Left);
+            Dispatcher.UIThread.RunJobs();
+            Check(cpuChart.IsFocused && historyCharts.All(item => item.SampleIndex == model.CpuHistory.Count - 1)
+                && model.CpuChartText.StartsWith(sample.Timestamp.AddSeconds(1).LocalDateTime.ToString("HH:mm:ss")) &&
+                model.CpuChartText.Contains("45"), "Clicking near the last sample shows its actual timestamp and value.");
+            Inspect(Key.Left, PhysicalKey.ArrowLeft);
+            Check(model.CpuChartText == model.Labels.MissingSample, "Left reaches a localized gap.");
+            Inspect(Key.End, PhysicalKey.End);
+            var inspected = model.CpuChartText;
+            var limit = model.SelectedHistoryOption!.Samples;
+            for (var offset = 2; offset <= limit; offset++)
+                Read(new(AppCapabilityResult.Succeeded, sample with { Timestamp = sample.Timestamp.AddSeconds(offset) }));
+            Check(model.SampleIndex == 0 && model.CpuChartText == inspected,
+                "Trimming older readings keeps the selected timestamp until it leaves the series.");
+            Read(new(AppCapabilityResult.Succeeded, sample with { Timestamp = sample.Timestamp.AddSeconds(limit + 1) }));
+            Check(model.SampleIndex == -1 && model.CpuChartText == model.CpuPeakText,
+                "An evicted selection returns to the current peak.");
+            Inspect(Key.Home, PhysicalKey.Home);
             model.ClearHistoryCommand.Execute(null);
+            Check(model.SampleIndex == -1 && model.CpuChartText == model.Labels.NoSamples, "Clear discards the inspected sample.");
             Read(new(AppCapabilityResult.Succeeded, sample));
             Check(model.CpuHistory.Single() == 35
                 && model.LastUpdatedText == string.Format(model.Labels.Updated, sample.Timestamp.LocalDateTime),

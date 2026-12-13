@@ -180,8 +180,28 @@ public sealed partial class ServerMonitorViewModel : ObservableObject
     private string PeakPercent(IEnumerable<double?> values) => values.Max() is { } peak
         ? string.Format(Labels.Peak, Percent(peak)) : Labels.NoSamples;
 
+    private readonly List<DateTimeOffset?> _sampleTimes = [];
+    [ObservableProperty] private int _sampleIndex = -1;
+
+    partial void OnSampleIndexChanged(int value) => NotifyChartLabels();
+
+    public string CpuChartText => Reading(CpuHistory, CpuPeakText, value => Percent(value));
+    public string MemoryChartText => Reading(MemoryHistory, MemoryPeakText, value => Percent(value));
+    public string NetworkChartText => Reading(NetworkHistory, NetworkPeakText, FormatRate);
+
+    private string Reading(IReadOnlyList<double?> values, string peak, Func<double, string> format)
+    {
+        if (SampleIndex < 0 || SampleIndex >= _sampleTimes.Count) return peak;
+        if (_sampleTimes[SampleIndex] is not { } time) return Labels.MissingSample;
+        var value = values[SampleIndex] is { } sample ? format(sample) : "—";
+        return $"{time.LocalDateTime:HH:mm:ss} · {value}";
+    }
+
     private void NotifyChartLabels()
     {
+        OnPropertyChanged(nameof(CpuChartText));
+        OnPropertyChanged(nameof(MemoryChartText));
+        OnPropertyChanged(nameof(NetworkChartText));
         OnPropertyChanged(nameof(CpuPeakText));
         OnPropertyChanged(nameof(MemoryPeakText));
         OnPropertyChanged(nameof(NetworkPeakText));
@@ -192,6 +212,12 @@ public sealed partial class ServerMonitorViewModel : ObservableObject
 
     private void UpdateChartState()
     {
+        var removed = _sampleTimes.Count - CpuHistory.Count;
+        if (removed > 0)
+        {
+            _sampleTimes.RemoveRange(0, removed);
+            SampleIndex = Math.Max(-1, SampleIndex - removed);
+        }
         OnPropertyChanged(nameof(NetworkMaximum));
         NotifyChartLabels();
         ClearHistoryCommand.NotifyCanExecuteChanged();
@@ -283,6 +309,7 @@ public sealed partial class ServerMonitorViewModel : ObservableObject
             snapshot.Networks.All(n => n.SendRateBytesPerSecond >= 0 && n.ReceiveRateBytesPerSecond >= 0)
             ? snapshot.Networks.Sum(n => (double)n.SendRateBytesPerSecond + n.ReceiveRateBytesPerSecond) : null;
         NetworkRateText = totalNetwork is { } rate ? FormatRate(rate) : "—";
+        _sampleTimes.Add(snapshot.Timestamp);
         AppendHistory(CpuHistory, ValidPercent(snapshot.CpuPercent));
         AppendHistory(MemoryHistory, MemoryPercent(snapshot));
         AppendHistory(NetworkHistory, totalNetwork);
@@ -305,6 +332,7 @@ public sealed partial class ServerMonitorViewModel : ObservableObject
         Gpus.Clear();
         if (HasHistory())
         {
+            _sampleTimes.Add(null);
             AppendHistory(CpuHistory, null);
             AppendHistory(MemoryHistory, null);
             AppendHistory(NetworkHistory, null);

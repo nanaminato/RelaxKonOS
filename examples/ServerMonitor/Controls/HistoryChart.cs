@@ -2,6 +2,7 @@ using System.Collections.Specialized;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
+using Avalonia.Input;
 using RelaxKonOS.UI.Themes;
 
 namespace RelaxKonOS.Examples.ServerMonitor.Controls;
@@ -18,11 +19,20 @@ public sealed class HistoryChart : Control
     public static readonly StyledProperty<double> MaximumProperty =
         AvaloniaProperty.Register<HistoryChart, double>(nameof(Maximum), 100);
 
+    public static readonly StyledProperty<int> SampleIndexProperty =
+        AvaloniaProperty.Register<HistoryChart, int>(nameof(SampleIndex), -1);
+
+    public int SampleIndex
+    {
+        get => GetValue(SampleIndexProperty);
+        set => SetValue(SampleIndexProperty, value);
+    }
+
     private INotifyCollectionChanged? _observableValues;
 
     static HistoryChart()
     {
-        AffectsRender<HistoryChart>(MaximumProperty, LineColorProperty);
+        AffectsRender<HistoryChart>(MaximumProperty, LineColorProperty, SampleIndexProperty, IsFocusedProperty);
         ValuesProperty.Changed.AddClassHandler<HistoryChart>((chart, change) =>
             chart.OnValuesChanged(change.OldValue as IEnumerable<double?>, change.NewValue as IEnumerable<double?>));
     }
@@ -48,13 +58,40 @@ public sealed class HistoryChart : Control
     public HistoryChart()
     {
         Height = 128;
+        Focusable = true;
+        LostFocus += (_, _) => SetCurrentValue(SampleIndexProperty, -1);
+        PointerPressed += (_, e) =>
+        {
+            if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed || Values?.Count() is not > 0) return;
+            var fraction = Math.Clamp((e.GetPosition(this).X - 1) / Math.Max(1, Bounds.Width - 2), 0, 1);
+            Focus();
+            SetCurrentValue(SampleIndexProperty, (int)Math.Round(fraction * (Values.Count() - 1)));
+            e.Handled = true;
+        };
+        KeyDown += (_, e) =>
+        {
+            if (e.KeyModifiers != KeyModifiers.None || Values?.Count() is not > 0) return;
+            var last = Values.Count() - 1;
+            var next = e.Key switch
+            {
+                Key.Home => 0,
+                Key.End => last,
+                Key.Left => SampleIndex < 0 ? last : Math.Max(0, SampleIndex - 1),
+                Key.Right => Math.Min(last, SampleIndex + 1),
+                Key.Escape when SampleIndex >= 0 => -1,
+                _ => (int?)null
+            };
+            if (next is null) return;
+            SetCurrentValue(SampleIndexProperty, next.Value);
+            e.Handled = true;
+        };
     }
 
     public override void Render(DrawingContext context)
     {
         base.Render(context);
         var rect = new Rect(Bounds.Size).Deflate(1);
-        var border = new Pen(ThemeResources.Brush("BorderDefaultBrush"));
+        var border = new Pen(ThemeResources.Brush(IsFocused ? "FocusRingBrush" : "BorderDefaultBrush"));
         context.DrawRectangle(ThemeResources.Brush("SurfaceRaisedBrush"), border, rect);
         if (rect.Width <= 1 || rect.Height <= 1)
             return;
@@ -69,6 +106,11 @@ public sealed class HistoryChart : Control
         var values = Values?.ToArray() ?? [];
         if (values.Length == 0)
             return;
+        if (SampleIndex >= 0 && SampleIndex < values.Length)
+        {
+            var x = rect.Left + rect.Width * SampleIndex / Math.Max(values.Length - 1, 1);
+            context.DrawLine(new Pen(ThemeResources.Brush("TextPrimaryBrush")), new Point(x, rect.Top), new Point(x, rect.Bottom));
+        }
         var maximum = Math.Max(Maximum, 1);
         var lineBrush = LineColor == Colors.Transparent ? ThemeResources.Brush("ChartSeries1Brush") : new SolidColorBrush(LineColor);
         var line = new Pen(lineBrush, 2);
