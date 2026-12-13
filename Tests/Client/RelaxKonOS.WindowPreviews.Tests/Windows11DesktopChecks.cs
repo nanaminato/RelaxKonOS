@@ -1293,7 +1293,7 @@ internal static class Windows11DesktopChecks
         Check(!groupButton.ContextMenu.IsOpen && activated == 20,
             "A stale menu item cannot activate a window removed while the list was open.");
         documents = Enumerable.Range(1, 48).Select(index => new ShellTaskbarWindow(
-            new(index), $"Document {index} " + new string('W', 100), index == 48)).ToArray();
+            new(index), $"Document {index} " + new string('W', 100) + (index == 23 ? "报告" : ""), index == 48)).ToArray();
         groupButton.Focus();
         Move(Key.Up, PhysicalKey.ArrowUp);
         var groupMenu = groupButton.ContextMenu;
@@ -1310,6 +1310,20 @@ internal static class Windows11DesktopChecks
         Check(Avalonia.Automation.AutomationProperties.GetName(lastDocument) == documents[^1].Title &&
             Equals(ToolTip.GetTip(lastDocument), documents[^1].Title),
             "Trimming keeps the full document title available to assistive technology and pointer users.");
+        host.KeyTextInput("报");
+        host.KeyTextInput("告");
+        Dispatcher.UIThread.RunJobs(); groupMenu.UpdateLayout();
+        var report = groupMenu.Items.OfType<MenuItem>().Single(item => Equals(item.Tag, documents[22].Id));
+        Check(report.IsFocused && report.TranslatePoint(default, windowViewport) is { } reportPoint &&
+            reportPoint.Y >= -1 && reportPoint.Y + report.Bounds.Height <= windowScroll.Viewport.Height + 1 &&
+            activated == 20 && closedId == 10, "Typing finds a hidden title suffix and reveals it without switching windows.");
+        Check(report.Header is TextBlock { Text: "…报告" } &&
+            Avalonia.Automation.AutomationProperties.GetName(report) == documents[22].Title,
+            "The focused match exposes its truncated suffix without replacing the accessible title.");
+        host.KeyTextInput("missing");
+        Check(report.IsFocused && groupMenu.IsOpen, "Unmatched text leaves the focused window alone.");
+        Move(Key.End, PhysicalKey.End);
+        Check(((TextBlock)report.Header!).Text == documents[22].Title, "Leaving a match restores the original window title.");
         var documentRows = groupMenu.Items.OfType<MenuItem>().Where(item => item.Tag is RelaxKonOS.Core.Windows.WindowId).ToArray();
         Move(Key.PageUp, PhysicalKey.PageUp);
         var pageRow = Array.FindIndex(documentRows, item => item.IsFocused);
@@ -1340,6 +1354,8 @@ internal static class Windows11DesktopChecks
         Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
         var closeRows = closeGroup.Items.OfType<MenuItem>().ToArray();
         closeRows[0].Focus();
+        host.KeyTextInput("报告");
+        Check(closeRows[0].IsFocused && closedId == 10, "Typing never retargets a close command.");
         Move(Key.End, PhysicalKey.End);
         Check(closeRows[^1].IsFocused && closeGroup.IsSubMenuOpen && closedId == 10,
             "End reaches the last close candidate without closing it.");

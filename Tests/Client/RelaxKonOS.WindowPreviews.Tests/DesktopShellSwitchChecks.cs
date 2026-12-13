@@ -216,6 +216,10 @@ internal static class DesktopShellSwitchChecks
                     if (!windowRows[^1].IsFocused) throw new Exception($"{next.Descriptor.Id}: End left the window list.");
                     Move(Key.Home, PhysicalKey.Home);
                     if (!windowRows[0].IsFocused) throw new Exception($"{next.Descriptor.Id}: Home missed the first window.");
+                    host.KeyTextInput("SECOND");
+                    Dispatcher.UIThread.RunJobs();
+                    if (!choice.IsFocused || !menu.IsOpen || extra.IsActive)
+                        throw new Exception($"{next.Descriptor.Id}: typing must focus the second document without activating it.");
                     choice.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
                     if (menu.IsOpen) throw new Exception("Window list stayed open after activation.");
                     Dispatcher.UIThread.RunJobs();
