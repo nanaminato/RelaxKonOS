@@ -12,5 +12,15 @@
   {"id":"missing-reason","find":"\"reasonCode\": \"observation.confirmationRequired\"","replace":"\"reasonCode\": null"},
   {"id":"false-complete","find":"\"partial\"","replace":"\"complete\""},
   {"id":"unknown-status","find":"\"succeeded\"","replace":"\"invented\""},
-  {"id":"wrong-source","find":"\"sourceId\": \"systemPackage\", \"code\"","replace":"\"sourceId\": \"other\", \"code\""}
+  {"id":"wrong-source","find":"\"sourceId\": \"systemPackage\", \"code\"","replace":"\"sourceId\": \"other\", \"code\""},
+  {"id":"fractional-revision","find":"\"revision\": 7","replace":"\"revision\": 7.5"},
+  {"id":"quoted-revision","find":"\"revision\": 7","replace":"\"revision\": \"7\""},
+  {"id":"overflow-revision","find":"\"revision\": 7","replace":"\"revision\": 9223372036854775808"},
+  {"id":"quoted-recovery","find":"\"recoveryRequired\": false","replace":"\"recoveryRequired\": \"false\""},
+  {"id":"quoted-availability","find":"\"available\": true","replace":"\"available\": \"true\""},
+  {"id":"quoted-pin-revision","find":"\"operationStatus\":","replace":"\"pinRevision\": \"7\", \"operationStatus\":"},
+  {"id":"quoted-external-change","find":"\"operationStatus\":","replace":"\"externalPackageChange\": \"false\", \"operationStatus\":"},
+  {"id":"busy-action","find":"\"operationStatus\": \"none\"","replace":"\"operationStatus\": \"reviewRequired\""},
+  {"id":"missing-active-operation","find":"\"operationStatus\": \"none\"","replace":"\"operationStatus\": \"active\""},
+  {"id":"unreported-pending","find":"\"pendingOperationId\": null","replace":"\"pendingOperationId\": \"11111111-1111-1111-1111-111111111111\""}
 ]

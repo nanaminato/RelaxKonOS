@@ -79,7 +79,7 @@ public sealed record ComponentFrozenTarget(ComponentSourceMode Mode, RuntimeRele
 /// has no ledger, so its revision is derived from the observed installed and candidate identities;
 /// it therefore still changes when the host changes.
 /// </summary>
-public sealed record ComponentState(string ComponentId, string HostId, [property: JsonRequired] long Revision,
+public sealed record ComponentState(string ComponentId, string HostId, [property: JsonRequired, JsonNumberHandling(JsonNumberHandling.Strict)] long Revision,
     [property: JsonRequired] RuntimeOwnership Ownership, [property: JsonRequired] ComponentSourceMode Mode,
     RuntimeTarget Target, string? ActiveVersion, [property: JsonRequired] bool RecoveryRequired);
 
@@ -90,7 +90,8 @@ public sealed record ComponentState(string ComponentId, string HostId, [property
 /// </summary>
 public sealed record ComponentStateView(string ComponentId, ComponentState? State,
     IReadOnlyList<ComponentModeSupport> Modes, IReadOnlyList<string> Problems,
-    IReadOnlyList<ComponentPinnedArchive>? PinnedArchives = null, long PinRevision = 0, Guid? CommittedOperationId = null, Guid? PendingOperationId = null, ComponentInstalledPackage? InstalledPackage = null, bool ExternalPackageChange = false, string? RecordedPackageVersion = null) : IJsonOnDeserialized
+    IReadOnlyList<ComponentPinnedArchive>? PinnedArchives = null,
+    [property: JsonNumberHandling(JsonNumberHandling.Strict)] long PinRevision = 0, Guid? CommittedOperationId = null, Guid? PendingOperationId = null, ComponentInstalledPackage? InstalledPackage = null, bool ExternalPackageChange = false, string? RecordedPackageVersion = null) : IJsonOnDeserialized
 {
     [JsonConverter(typeof(ObservationEnumConverter<ComponentOperationStatus>))]
     public required ComponentOperationStatus OperationStatus { get; init; }

@@ -158,6 +158,16 @@ object ComponentWire {
         return outcome
     }
 
+    // JSONObject numeric and boolean getters otherwise accept strings and truncate fractions.
+    private fun JSONObject.counter(name: String): Long = when (val value = get(name)) {
+        is Int -> value.toLong()
+        is Long -> value
+        else -> throw IllegalArgumentException("Invalid component counter")
+    }
+
+    private fun JSONObject.flag(name: String): Boolean =
+        get(name) as? Boolean ?: throw IllegalArgumentException("Invalid component flag")
+
     fun stateView(payload: String, expectedComponentId: String): ComponentStateView {
         val value = JSONObject(payload)
         require(value.getString("componentId") == expectedComponentId) { "Component identity changed" }
@@ -169,12 +179,12 @@ object ComponentWire {
             ComponentState(
                 componentId = expectedComponentId,
                 hostId = stateValue.getString("hostId").also { require(it.isNotBlank()) },
-                revision = stateValue.getLong("revision"),
+                revision = stateValue.counter("revision"),
                 ownership = componentOwnership(stateValue.getString("ownership")),
                 mode = componentMode(stateValue.getString("mode")),
                 target = listOf("os", "architecture", "serviceHost").joinToString(" / ") { target.getString(it) },
                 activeVersion = stateValue.optNullableString("activeVersion"),
-                recoveryRequired = stateValue.getBoolean("recoveryRequired"),
+                recoveryRequired = stateValue.flag("recoveryRequired"),
             )
         }
 
@@ -187,7 +197,7 @@ object ComponentWire {
             ComponentModeSupport(
                 mode = componentMode(mode.getString("mode")),
                 platform = mode.getString("platform"),
-                available = mode.getBoolean("available"),
+                available = mode.flag("available"),
                 problemCode = mode.optNullableString("problemCode"),
             )
         }
@@ -263,12 +273,12 @@ object ComponentWire {
             pendingOperationId = pending,
             operationStatus = operation,
             pinnedArchives = pins,
-            pinRevision = value.optLong("pinRevision", 0),
+            pinRevision = if (value.has("pinRevision")) value.counter("pinRevision") else 0L,
             committedOperationId = value.optNullableString("committedOperationId"),
             installedPackage = value.optJSONObject("installedPackage")?.let {
                 ComponentInstalledPackage(it.getString("packageName"), it.getString("version"), it.getString("architecture"), it.getString("executableSha256"))
             },
-            externalPackageChange = value.optBoolean("externalPackageChange", false),
+            externalPackageChange = if (value.has("externalPackageChange")) value.flag("externalPackageChange") else false,
             recordedPackageVersion = value.optNullableString("recordedPackageVersion"),
         )
     }

@@ -1,5 +1,11 @@
 # 内置应用无状态化实施记录
 
+## E0-102 · 02-T11、03-T09 组件状态跨端类型检查
+
+Windows AMD64，桌面与 Android 使用同一份合法样本及 [24 组反例](../../Tests/Protocol/Fixtures/Components/invalid-state-cases.json)，反例文件 SHA-256 为 `8AA461085702DEF02C0410B6B05FC2CAF07109E210963E2E71E43A39AD7EDB20`。新增修订小数、字符串和溢出，布尔字段字符串化、待核对时仍允许动作、活动与待处理状态不一致等输入。两端均拒绝，合法的部分观察仍按动作分别判断。
+
+Installation 五个入口通过，生命周期入口 49 条通过提示。JDK 25 沿用 E0-101 源码副本并同步 Components.kt 和反例，核对测试资源字节，12 类 119 项通过。Server 11 个入口通过，--components-only 仍因 Windows 目录符号链接权限跳过一处，本次两组离线运行器退出 1。未执行 Tailscale 同名进程测试或实机 Helper 往返。
+
 ## E0-101 · P1-07 扩展离线矩阵及同候选复测
 
 候选 ad5b78ad2 的[核验记录](RelaxKonOS.StatelessApplications.P1-07.E0.md)和[脱敏报告](evidence/P1-07.ad5b78ad2.json)已归档。13 项构建通过，53 个测试入口中 51 个通过，1 个因目录符号链接权限跳过，1 个因临时进程启动拒绝失败。新增容量核验通过。另以真实 Release 输出构造缺行、请求次数变化、冲突组合重复、总数错误、摘要篡改和整份重复六组反例，均被判定为不完整。

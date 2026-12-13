@@ -107,6 +107,7 @@ gradle :app:testDebugUnitTest --tests "app.relaxkonos.mobile.core.net.ComponentW
 ```
 
 - `TailscaleComponentWireTest`：Windows x64/ARM64 官方 MSI 冻结元数据、拒绝篡改来源/摘要/架构、独立安装目标、维护请求及宿主提权目标。`TailscaleInstallationReviewTest` 使用生产确认框检查大字体滚动、取消不提交、卸载保留数据提示和忙碌门禁；模拟界面不代表 Windows 原生安装验收。
+- 组件状态的 `revision` 和 `pinRevision` 只接受范围内的 JSON 整数，拒绝字符串、小数及溢出。`recoveryRequired`、`available` 和 `externalPackageChange` 只接受布尔值。非法状态不能用于启用操作。与桌面端共用 `Tests/Protocol/Fixtures/Components` 下的状态和反例。
 - `ComponentWireTest`：受管状态、外部系统包的已核验身份与外部版本变化、平台不支持、仅待处理操作表示恢复、组件身份不匹配、未知所有权、固定归档解析（身份/摘要/适用范围）与归档计划体（`host-pins`、固定版本修订、`releaseId`），以及系统包计划不带归档身份。
 - `ComponentRepositoryTest`：按请求顺序读取、单组件失败隔离、全部传输失败折叠、缺少 `privilegedOperations` 时发请求前拒绝、会话切换取消；计划请求携带用户看到的修订/模式；冻结包通过安装台账提交（`frozenPackage`）、FRP 使用 `frozenArchive`、未知组件无安装归属；当前 Nginx 读取与切换。
 - ComponentDependencyRulesTest：缺失仅指实测未安装、外部/未知/不支持的平台不拦截、待恢复与执行中优先于同组件的缺失、替代依赖任一就绪即通过、空或读取失败不拦截，以及路由到组件的映射（含隧道替代与 Docker 子路由）。
