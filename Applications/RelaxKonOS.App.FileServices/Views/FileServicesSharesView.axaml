@@ -12,9 +12,17 @@
         </WrapPanel>
         <TextBlock x:Name="ListNotice" Grid.Row="1" IsVisible="{Binding !Shares.Count}" Text="{Binding SharesNotice}"
                    Margin="8" TextWrapping="Wrap" HorizontalAlignment="Center" VerticalAlignment="Center" />
-        <TextBlock Grid.Row="2" IsVisible="{Binding UnmanagedSelection}" Text="{loc:Loc file_services.status.managed_only}"
-                   TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" />
-        <DataGrid Grid.Row="1" ItemsSource="{Binding Shares}" SelectedItem="{Binding SelectedShare, Mode=TwoWay}" AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Single" CanUserResizeColumns="True" CanUserReorderColumns="False" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto" MinHeight="0" IsVisible="{Binding !!Shares.Count}" Classes="resource-table">
+        <StackPanel Grid.Row="2" IsVisible="{Binding !!SelectedShare}" Spacing="4">
+            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
+                <TextBlock Text="{loc:Loc file_services.column.Path}" VerticalAlignment="Center"
+                           Foreground="{DynamicResource TextSecondaryBrush}" />
+                <TextBox Grid.Column="1" x:Name="SelectedPath" Text="{Binding SelectedShare.Path, Mode=OneWay}"
+                         IsReadOnly="True" AutomationProperties.Name="{loc:Loc file_services.column.Path}" />
+            </Grid>
+            <TextBlock IsVisible="{Binding UnmanagedSelection}" Text="{loc:Loc file_services.status.managed_only}"
+                       TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" />
+        </StackPanel>
+        <DataGrid x:Name="ShareList" Grid.Row="1" ItemsSource="{Binding Shares}" SelectedItem="{Binding SelectedShare, Mode=TwoWay}" AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Single" CanUserResizeColumns="True" CanUserReorderColumns="False" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto" MinHeight="0" IsVisible="{Binding !!Shares.Count}" Classes="resource-table">
             <DataGrid.Columns>
                 <DataGridTextColumn Header="{loc:Loc file_services.column.Name}" Binding="{ReflectionBinding Name}" Width="160" MinWidth="140" />
                 <DataGridTextColumn Header="{loc:Loc file_services.column.Path}" Binding="{ReflectionBinding Path}" Width="260" MinWidth="220" />

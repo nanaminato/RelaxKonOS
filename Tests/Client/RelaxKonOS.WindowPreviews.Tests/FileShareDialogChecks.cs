@@ -4,6 +4,7 @@ using System.Reflection;
 using Avalonia;
 using Avalonia.Headless;
 using Avalonia.Input;
+using Avalonia.Input.Platform;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
@@ -148,13 +149,45 @@ internal static class FileShareDialogChecks
                           notice.Text == vm.Labels(users ? "file_services.users_empty" : "file_services.shares_empty"),
                           "A successful empty read shows the relevant localized notice.");
                     if (users) vm.Users.Add(new("sample", false, false));
-                    else vm.Shares.Add(new("sample", "Share", "/path", null, false, true, false, [], false));
+                    else vm.Shares.Add(new("sample", "Share", "/data/" + new string('x', 180) + "/共享 folder", null, false, true, false, [], false));
                     grid.SelectedIndex = 0;
                     Dispatcher.UIThread.RunJobs();
                     Check(!notice.IsVisible && grid.IsEffectivelyVisible && grid.Bounds.Height > 80 &&
                           (users ? vm.IneligibleSelection && !vm.ToggleUserCommand.CanExecute(null)
                                  : vm.UnmanagedSelection && !vm.DeleteShareCommand.CanExecute(null)),
                           "Selection explains disabled actions and the table fits a narrow window.");
+                    if (!users)
+                    {
+                        var path = page.FindControl<TextBox>("SelectedPath")!;
+                        Check(path.IsEffectivelyVisible && path.IsReadOnly && path.Bounds.Width <= host.ClientSize.Width &&
+                            path.Text == vm.Shares[0].Path, "The selected share exposes its entire path without enabling edits.");
+                        grid.Focus();
+                        host.KeyPress(Key.L, RawInputModifiers.Control, PhysicalKey.L, null);
+                        host.KeyRelease(Key.L, RawInputModifiers.Control, PhysicalKey.L, null);
+                        Dispatcher.UIThread.RunJobs();
+                        Check(path.IsFocused && path.SelectedText == vm.Shares[0].Path, "Ctrl+L selects the full share path.");
+                        host.KeyPress(Key.C, RawInputModifiers.Control, PhysicalKey.C, null);
+                        host.KeyRelease(Key.C, RawInputModifiers.Control, PhysicalKey.C, null);
+                        Dispatcher.UIThread.RunJobs();
+                        Check(host.Clipboard!.TryGetTextAsync().GetAwaiter().GetResult() == vm.Shares[0].Path,
+                            "Copy keeps all path segments, spaces and Unicode characters.");
+                        host.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+                        host.KeyRelease(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+                        Dispatcher.UIThread.RunJobs();
+                        Check(grid.IsKeyboardFocusWithin && grid.SelectedIndex == 0, "Escape returns to the selected share.");
+                        using var frame = host.CaptureRenderedFrame() ?? throw new Exception("Missing share list frame.");
+                        var directory = Path.Combine(System.AppContext.BaseDirectory, "preview-qa", "file-services");
+                        Directory.CreateDirectory(directory);
+                        frame.Save(Path.Combine(directory, $"selected-{lang}.png"), new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
+                        vm.Shares.Add(new("next", "Next", "/other/path", null, false, true, false, [], true));
+                        grid.SelectedIndex = 1;
+                        Dispatcher.UIThread.RunJobs();
+                        Check(path.Text == "/other/path" && path.SelectedText != vm.Shares[0].Path,
+                            "Changing the selected share replaces the previous path.");
+                        grid.SelectedIndex = -1;
+                        Dispatcher.UIThread.RunJobs();
+                        Check(!path.IsEffectivelyVisible, "Clearing selection hides the previous path.");
+                    }
                     vm.Users.Clear();
                     vm.Shares.Clear();
                 }
