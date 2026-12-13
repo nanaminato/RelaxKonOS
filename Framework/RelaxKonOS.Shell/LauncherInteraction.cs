@@ -36,7 +36,38 @@ public static class LauncherInteraction
     {
         KeepFocusVisible(items, scroller);
         AttachButtonNavigation(items, vertical);
+        items.AddHandler(InputElement.KeyDownEvent, (_, e) =>
+        {
+            if (e.KeyModifiers != KeyModifiers.None || e.Key is not (Key.PageUp or Key.PageDown) ||
+                e.Source is not Button current) return;
+            var buttons = NavigableButtons(items);
+            var index = Array.IndexOf(buttons, current);
+            if (index < 0) return;
+
+            // Keep one button of overlap. A very narrow strip still advances by one.
+            var step = e.Key == Key.PageDown ? 1 : -1;
+            var span = vertical ? scroller.Viewport.Height : scroller.Viewport.Width;
+            var start = current.TranslatePoint(default, items);
+            if (start is null || span <= 0) return;
+            var target = current;
+            for (var i = index + step; i >= 0 && i < buttons.Length; i += step)
+            {
+                var candidate = buttons[i];
+                if (candidate.TranslatePoint(default, items) is not { } point) break;
+                var distance = vertical ? Math.Abs(point.Y - start.Value.Y) : Math.Abs(point.X - start.Value.X);
+                var end = step > 0 ? candidate : current;
+                var extent = distance + (vertical ? end.Bounds.Height : end.Bounds.Width);
+                if (extent > span && target != current) break;
+                target = candidate;
+            }
+            e.Handled = true;
+            if (target.Focus(NavigationMethod.Directional)) target.BringIntoView();
+        }, RoutingStrategies.Tunnel);
     }
+
+    private static Button[] NavigableButtons(Control items) => items.GetVisualDescendants().OfType<Button>()
+        .Where(button => button.Focusable && button.IsEffectivelyVisible && button.IsEffectivelyEnabled)
+        .ToArray();
 
     /// <summary>Navigate a strip of visible actions without invoking their commands.</summary>
     public static void AttachButtonNavigation(Control items, bool vertical = false, bool arrowsOnly = false)
@@ -54,9 +85,7 @@ public static class LauncherInteraction
             var next = vertical ? Key.Down : Key.Right;
             if (e.Key != previous && e.Key != next && (arrowsOnly || e.Key is not (Key.Home or Key.End))) return;
 
-            var buttons = items.GetVisualDescendants().OfType<Button>()
-                .Where(button => button.Focusable && button.IsEffectivelyVisible && button.IsEffectivelyEnabled)
-                .ToArray();
+            var buttons = NavigableButtons(items);
             var index = Array.IndexOf(buttons, current);
             if (index < 0) return;
             var target = e.Key switch

@@ -10,6 +10,8 @@ Use Left and Right to move between Start, the taskbar applications and the syste
 
 On the taskbar, focus an application with multiple windows and press Up to open its window list. The active window receives focus in the list. Press Enter to activate the selected window.
 
+On the taskbar, use Page Up and Page Down to move focus through applications one page at a time.
+
 In Start, press Ctrl+F to select the current search text. Alt+Left clears any text first (including spaces), then returns from All apps to pinned apps. Esc closes Start.
 
 This project is a self-contained external RelaxKonOS desktop shell. It intentionally references only

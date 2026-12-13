@@ -813,6 +813,23 @@ internal static class Windows11DesktopChecks
         Check(strip.Offset.X == 0, "Reverse scrolling returns to the first application.");
         var tasks = strip.GetVisualDescendants().OfType<Button>().Where(b => b.DataContext is ShellTaskbarEntry).ToArray();
         tasks[0].Focus();
+        Move(Key.PageDown, PhysicalKey.PageDown);
+        Check(tasks[1].IsFocused, "A two-button taskbar advances one application per page.");
+        Move(Key.PageUp, PhysicalKey.PageUp);
+        host.Width = 900;
+        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+        Move(Key.PageDown, PhysicalKey.PageDown);
+        var taskPageIndex = Array.FindIndex(tasks, task => task.IsFocused);
+        Check(taskPageIndex > 1 && taskPageIndex < tasks.Length - 1,
+            $"PageDown moves one viewport along a crowded taskbar (index {taskPageIndex}, width {strip.Viewport.Width}).");
+        Move(Key.PageDown, PhysicalKey.PageDown);
+        var focused = tasks.Single(task => task.IsFocused);
+        var x = focused.TranslatePoint(default, strip)!.Value.X;
+        Check(Array.IndexOf(tasks, focused) > taskPageIndex && x >= -1 && x + focused.Bounds.Width <= strip.Viewport.Width + 1,
+            "Paging again reveals the focused taskbar button.");
+        Move(Key.PageUp, PhysicalKey.PageUp);
+        Check(tasks[taskPageIndex].IsFocused, "PageUp returns to the previous taskbar page.");
         Move(Key.End, PhysicalKey.End);
         Check(tasks[^1].IsFocused && strip.Offset.X > 0, "End reveals the last taskbar application.");
         host.Width = 320;

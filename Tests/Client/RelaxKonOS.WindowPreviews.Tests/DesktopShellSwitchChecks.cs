@@ -67,6 +67,12 @@ internal static class DesktopShellSwitchChecks
                 if (!tasks[1].IsFocused) throw new Exception($"Cannot reach the next task in {next.GetType().Name}.");
                 Move(vertical ? Key.Up : Key.Left, vertical ? PhysicalKey.ArrowUp : PhysicalKey.ArrowLeft);
                 if (!tasks[0].IsFocused) throw new Exception("Cannot return to the first task.");
+                Move(Key.PageDown, PhysicalKey.PageDown);
+                if (!tasks.Skip(1).Any(task => task.IsFocused)) throw new Exception("PageDown did not advance along the taskbar.");
+                Move(Key.PageUp, PhysicalKey.PageUp);
+                if (!tasks[0].IsFocused) throw new Exception("PageUp did not return to the first task.");
+                Move(Key.PageUp, PhysicalKey.PageUp);
+                if (!tasks[0].IsFocused) throw new Exception("PageUp escaped the first task.");
                 Move(Key.End, PhysicalKey.End);
                 if (!tasks[^1].IsFocused) throw new Exception("End did not reach the last task.");
                 if (vertical)
