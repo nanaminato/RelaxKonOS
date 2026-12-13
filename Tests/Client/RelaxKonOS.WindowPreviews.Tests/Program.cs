@@ -725,7 +725,28 @@ host.KeyPress(Key.Escape, RawInputModifiers.Control, PhysicalKey.Escape, null);
 host.KeyRelease(Key.Escape, RawInputModifiers.Control, PhysicalKey.Escape, null);
 Check(previewState.OpenTaskbarGroup is not null, "Ctrl+Escape preserves the open taskbar preview.");
 host.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+host.KeyRelease(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
 Check(previewState.OpenTaskbarGroup is null, "Escape dismisses the preview.");
+host.MouseMove(new Point(10, 10));
+host.MouseMove(leftPoint);
+Pump(100);
+var escapeReachedButton = false;
+void ObserveEscape(object? sender, KeyEventArgs e) => escapeReachedButton |= e.Key == Key.Escape && !e.Handled;
+left.KeyDown += ObserveEscape;
+host.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+host.KeyRelease(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+left.KeyDown -= ObserveEscape;
+Pump(450);
+Check(escapeReachedButton && previewState.OpenTaskbarGroup is null,
+    "Escape cancels a delayed preview without stealing the focused control's key.");
+host.MouseMove(new Point(10, 10));
+host.MouseMove(leftPoint);
+Pump(100);
+// A native window can receive leave without a matching exit on the button.
+host.RaiseEvent(new PointerEventArgs(InputElement.PointerExitedEvent, host, lastIconExit!.Pointer,
+    host, leftPoint, lastIconExit.Timestamp, lastIconExit.GetCurrentPoint(host).Properties, KeyModifiers.None));
+Pump(450);
+Check(previewState.OpenTaskbarGroup is null, "Leaving the host cancels the pending preview even without an icon exit.");
 host.MouseMove(new Point(10, 10));
 host.MouseMove(leftPoint);
 Pump(100);

@@ -147,11 +147,7 @@ internal sealed class WindowsTaskbarPreview : IDisposable
             // A delayed leave from a previous preview must not cancel a fresh re-entry.
             if (button.IsPointerOver) { Trace("icon.exit.ignored"); return; }
             if (_hoveredButton == button) _hoveredButton = null;
-            if (ReferenceEquals(_pending, button))
-            {
-                _pending = null;
-                _open.Stop();
-            }
+            if (ReferenceEquals(_pending, button)) CancelPendingHover();
             ScheduleClose("icon.exit");
         };
         // Pointer presses identify the clicked anchor even when the pointer did not hover first.
@@ -255,6 +251,12 @@ internal sealed class WindowsTaskbarPreview : IDisposable
     }
 
     private void OnOpen(object? sender, EventArgs e) => OpenPending();
+
+    private void CancelPendingHover()
+    {
+        _open.Stop();
+        _pending = null;
+    }
 
     private void OpenPending()
     {
@@ -428,7 +430,12 @@ internal sealed class WindowsTaskbarPreview : IDisposable
             return;
         }
 
-        if (!_panel.IsVisible) return;
+        if (!_panel.IsVisible)
+        {
+            // A delayed preview owns no focus. Leave Escape available to the active app.
+            if (e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None) CancelPendingHover();
+            return;
+        }
         if (e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None)
         {
             var openerToRestore = _panel.IsKeyboardFocusWithin ? _anchor : null;
@@ -521,6 +528,11 @@ internal sealed class WindowsTaskbarPreview : IDisposable
     private void OnWindowPointerMoved(object? sender, PointerEventArgs e)
     {
         RememberPointer(e);
+        if (_hoveredButton is { } hovered && _pointerPosition is { } point && !ContainsPointer(hovered, point))
+        {
+            _hoveredButton = null;
+            if (_pending == hovered) CancelPendingHover();
+        }
         if (_panel.IsVisible)
         {
             if (IsPointerInHoverRegion()) _close.Stop();
@@ -553,6 +565,7 @@ internal sealed class WindowsTaskbarPreview : IDisposable
         _pointerPositionKnown = true;
         _pointerPosition = null;
         _hoveredButton = null;
+        CancelPendingHover();
         TracePointer("host.pointerExit", e);
         ScheduleClose("host.pointerExit");
     }
