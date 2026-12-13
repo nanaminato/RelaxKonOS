@@ -142,6 +142,41 @@ class SettingsGroupsTest {
         rule.runOnIdle { assertEquals(true, dismissed) }
     }
 
+    @Test fun shortZonePickerKeepsSearchResultsAndCancelReachable() {
+        val zones = listOf("America/New_York", "Asia/Singapore", "Europe/Paris")
+        var selected: String? = null
+        var dismissed = false
+        val height = mutableStateOf(224)
+        rule.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(1f, 1.5f)) {
+                MaterialTheme {
+                    HostTimeZonePicker(zones, "UTC", "UTC", "", 0L, true,
+                        onSelect = { selected = it }, onDismiss = { dismissed = true },
+                        modifier = Modifier.requiredSize(420.dp, height.value.dp))
+                }
+            }
+        }
+        val search = rule.onNode(hasSetTextAction())
+        val cancel = rule.activity.getString(R.string.common_cancel)
+        search.assertIsDisplayed().performTextInput("missing")
+        search.performImeAction()
+        rule.onNodeWithText(rule.activity.getString(R.string.host_settings_zone_no_match)).assertIsDisplayed()
+        search.performTextReplacement("Singapore")
+        search.performImeAction()
+        val city = rule.onNodeWithText("Asia/Singapore")
+        city.assertIsDisplayed()
+        rule.onNodeWithContentDescription(rule.activity.getString(R.string.catalog_clear_search)).assertIsDisplayed()
+        rule.onNodeWithText(cancel).assertIsDisplayed()
+        rule.runOnIdle { height.value = 600 }
+        search.assertTextContains("Singapore")
+        rule.onNodeWithText(cancel).assertIsDisplayed()
+        rule.runOnIdle { height.value = 224 }
+        city.assertIsDisplayed().performTouchInput { click() }
+        rule.runOnIdle { assertEquals("Asia/Singapore", selected); assertEquals(false, dismissed) }
+        rule.onNodeWithText(cancel).assertIsDisplayed().performTouchInput { click() }
+        rule.runOnIdle { assertEquals(true, dismissed) }
+    }
+
     @Test fun zoneSearchStartsAtBestMatchAndClearingRestoresDirectory() {
         val zones = (0..79).map { "Asia/City" + it.toString().padStart(2, '0') }
         var selected: String? = null

@@ -7,6 +7,9 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.paneTitle
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
@@ -273,12 +276,19 @@ private fun SettingsReview(title:String,confirm:String,onDismiss:()->Unit,onConf
  */
 @Composable
 internal fun HostTimeZonePicker(zones: List<String>, hostZone: String, deviceZone: String, current: String,
-    offsetAt: Long, enabled: Boolean, onSelect: (String) -> Unit, onDismiss: () -> Unit) {
+    offsetAt: Long, enabled: Boolean, onSelect: (String) -> Unit, onDismiss: () -> Unit, modifier: Modifier = Modifier) {
     var input by remember { mutableStateOf(TextFieldValue()) }
     val query = input.text
     Dialog(onDismissRequest=onDismiss,properties=DialogProperties(usePlatformDefaultWidth=false)) {
-        BoxWithConstraints(Modifier.imePadding().padding(Spacing.md)) {
-            Surface(Modifier.widthIn(max=560.dp).fillMaxWidth().heightIn(max=maxHeight*0.85f),shape=MaterialTheme.shapes.large) {
+        BoxWithConstraints(modifier.imePadding().padding(Spacing.sm)) {
+            val compact = maxHeight < 360.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
+            val title = stringResource(R.string.host_settings_zone_picker_title)
+            Surface(
+                Modifier.widthIn(max = 560.dp).fillMaxWidth()
+                    .heightIn(max = if (compact) maxHeight else maxHeight * 0.85f)
+                    .semantics { paneTitle = title },
+                shape = MaterialTheme.shapes.large,
+            ) {
                 val field = remember { FocusRequester() }
                 val keyboard = LocalSoftwareKeyboardController.current
                 val focus = LocalFocusManager.current
@@ -295,25 +305,37 @@ internal fun HostTimeZonePicker(zones: List<String>, hostZone: String, deviceZon
                     field.requestFocus()
                     input = input.copy(selection = TextRange(0, query.length), composition = null)
                 }, clear = ::clearSearch) else Modifier
-                Column(shortcuts.padding(Spacing.lg), verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
-                    Text(stringResource(R.string.host_settings_zone_picker_title), style = MaterialTheme.typography.titleLarge)
-                    OutlinedTextField(
-                        input, { if (it.text.length <= 256) input = it },
-                        label = { Text(stringResource(R.string.host_settings_zone_picker_search)) },
-                        singleLine = true, enabled = enabled, modifier = Modifier.fillMaxWidth().focusRequester(field),
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                        keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
-                        trailingIcon = searchClearIcon(query, enabled, ::clearSearch),
-                    )
+                Column(
+                    shortcuts.padding(if (compact) Spacing.sm else Spacing.lg),
+                    verticalArrangement = Arrangement.spacedBy(if (compact) Spacing.xs else Spacing.md),
+                ) {
+                    if (!compact) Text(title, style = MaterialTheme.typography.titleLarge)
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                        OutlinedTextField(
+                            input, { if (it.text.length <= 256) input = it },
+                            label = { Text(stringResource(R.string.host_settings_zone_picker_search), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            singleLine = true, enabled = enabled, modifier = Modifier.weight(1f).focusRequester(field),
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                            keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
+                            trailingIcon = searchClearIcon(query, enabled, ::clearSearch),
+                        )
+                        if (compact) TextButton(onClick = onDismiss) {
+                            Text(stringResource(R.string.common_cancel))
+                        }
+                    }
                     val directory = rememberLazyListState()
                     val showDirectory = query.isBlank()
                     val listState = if (showDirectory) directory else key(query) { rememberLazyListState() }
                     val regions = remember(zones) { HostTimeZoneChoices.regions(zones) }
                     val matches = remember(zones, query) { HostTimeZoneChoices.matches(zones, query) }
-                    if(showDirectory) Text(stringResource(R.string.host_settings_zone_picker_all,zones.size),style=MaterialTheme.typography.bodySmall)
-                    else if(matches.isEmpty()) EmptyHint(stringResource(R.string.host_settings_zone_no_match))
+                    if (showDirectory && !compact) {
+                        Text(stringResource(R.string.host_settings_zone_picker_all, zones.size), style = MaterialTheme.typography.bodySmall)
+                    }
                     key(showDirectory) {
                         LazyColumn(Modifier.fillMaxWidth().weight(1f,fill=false), state = listState) {
+                            if (!showDirectory && matches.isEmpty()) {
+                                item { EmptyHint(stringResource(R.string.host_settings_zone_no_match)) }
+                            }
                             if(showDirectory) regions.forEach { region ->
                                 item(key="area-"+region.area) {
                                     // The heading is the ID's own first segment, so it can be trusted to
@@ -329,7 +351,7 @@ internal fun HostTimeZonePicker(zones: List<String>, hostZone: String, deviceZon
                             }
                         }
                     }
-                    FlowRow(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(Spacing.sm,androidx.compose.ui.Alignment.End)) {
+                    if (!compact) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                         TextButton(onClick=onDismiss) { Text(stringResource(R.string.common_cancel)) }
                     }
                 }
