@@ -74,7 +74,8 @@ public sealed partial class DeveloperPackageManager
                 catch (Exception error) when (IsReadError(error))
                 {
                     issues.Add(new(id, error is VirtualSystemDriveException vsd ? vsd.ProblemCode
-                        : VirtualSystemDriveProblemCode.PackageLayoutInvalid, error is IOException or UnauthorizedAccessException));
+                        : VirtualSystemDriveProblemCode.PackageLayoutInvalid, error is IOException or UnauthorizedAccessException
+                            or VirtualSystemDriveException { ProblemCode: EvidenceUnavailable }));
                 }
             }
             return Result(true);

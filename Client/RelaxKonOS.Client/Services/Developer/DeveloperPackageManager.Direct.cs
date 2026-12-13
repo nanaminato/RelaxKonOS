@@ -328,11 +328,12 @@ public sealed partial class DeveloperPackageManager
         ValidateManifest(manifest, origin);
         if (!ApplicationDescriptorValidator.Validate(descriptor).IsValid || descriptor.Kind != ApplicationDescriptorKind.Package
             || manifest.Id != appId || descriptor.Id != appId || descriptor.Version != manifest.Version.Trim()
+            || origin == PackageOrigin.OfficialDistribution && JsonSerializer.Serialize(descriptor) != JsonSerializer.Serialize(ToDescriptor(manifest))
             || !(descriptor.RequestedPermissions ?? []).SequenceEqual(manifest.RequestedPermissions ?? [], StringComparer.Ordinal)
             || descriptor.Activation.EntryAssembly != manifest.EntryAssembly.Trim()
             || descriptor.Activation.EntryType != manifest.EntryType.Trim())
             throw new VirtualSystemDriveException(VirtualSystemDriveProblemCode.PackageLayoutInvalid);
-        return CreateRecord(root, manifest, origin);
+        return await VerifyInstalledAsync(CreateRecord(root, manifest, origin), cancellationToken);
     }
 
     private static DeveloperAppRecord CreateRecord(string root, DeveloperPackageManifest manifest, PackageOrigin origin) => new(

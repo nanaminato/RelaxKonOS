@@ -10,6 +10,10 @@
 
 入口程序集的结构和摘要检查只能发现部分损坏与变化。它们不验证签发者，不能替代对已安装文件与可信发布物的一致性校验。
 
+官方桌面包安装时从通过渠道验证的同一归档计算载荷摘要。按相对路径序排列，逐项拼接 UTF-8 路径和文件内容各自的 SHA-256，再取 SHA-256。核验覆盖 manifest.json、入口、依赖与其他归档文件，排除安装生成的描述符、来源、部署回执及桌面依赖记录。另行检查描述符与清单一致、来源和当前指针。Windows 在 System/package-evidence 下用当前用户 DPAPI 保存摘要，macOS 和 Linux 使用平台凭据库。槽位绑定应用和安装目录。此机制依赖当前用户及官方源的信任边界，不能抵御已控制同一账户的进程。
+
+扫描缺证时只可从预配置且校验通过的同版随附包重新核对，不补写。证据不可得报告 vsd.package.evidence.unavailable，内容不同报告 vsd.package.payload.invalid。激活重核载荷，显式卸载尽力清理各安装目录对应的证据。扫描不清理。
+
 ## 固定目录与路径规则
 
 VSD 根目录由客户端 Host 计算。Release 使用 `{LocalApplicationData}/RelaxKonOS/SystemDrive`。Debug 使用独立的 `{LocalApplicationData}/RelaxKonOS/Debug/<profile>/SystemDrive`，可在启动时选择 [Debug 数据父目录](../development/RelaxKonOS.DeveloperMode.md#profile-与结果)。所有持久化的相对路径统一使用 `/`，并在落盘前转换为平台分隔符。任何输入路径均不得为绝对路径，不得含 `..`、空段、符号链接/重解析点逃逸，且必须在完整路径规范化后仍位于预期根目录之内。

@@ -271,6 +271,8 @@ public sealed partial class DeveloperPackageManager
             if (release is not null && !AppPackageInstallerService.CanInstallRelease(release, installed))
                 throw new InvalidOperationException("Choose the installed version or a newer official desktop release.");
 
+            var payloadDigest = await Task.Run(() => ArchiveDigest(package, cancellationToken), cancellationToken);
+            package.Position = 0;
             var record = await StageAsync(async (staging, ct) =>
             {
                 var manifest = await ExtractAndReadManifestAsync(package, staging, ct, official: true);
@@ -281,6 +283,8 @@ public sealed partial class DeveloperPackageManager
             }, PackageOrigin.OfficialDistribution, cancellationToken, verifyDeployment);
             try
             {
+                await RecordEvidenceAsync(record, payloadDigest, cancellationToken);
+                record = record with { VerifiedDigest = payloadDigest };
                 var result = await PromoteAsync(record, launch: false, writePointer: true, cancellationToken);
                 if (!result.Ok) throw new InvalidOperationException(result.Message ?? result.Code);
                 return ToInfo(record);
@@ -288,7 +292,10 @@ public sealed partial class DeveloperPackageManager
             finally
             {
                 if (_catalog.GetValueOrDefault(appId)?.Path != record.Path)
+                {
+                    ForgetEvidence(record.Id, record.Path);
                     TryDeleteDirectory(record.Path);
+                }
             }
         }
         finally
@@ -414,6 +421,7 @@ public sealed partial class DeveloperPackageManager
             });
             // Only explicit uninstall authorizes removing this directory. A missing
             // pointer on a later scan is not proof of a completed uninstall.
+            ForgetInstalledEvidence(appId);
             TryDeleteDirectory(AppDirectory(appId));
             NotifyPackagesChanged();
             await DrainDesktopDependencyReleasesAsync();
@@ -855,7 +863,11 @@ public sealed partial class DeveloperPackageManager
         internal bool DiscoveryBlocked { get; set; }
         protected CancellationToken Lifetime => _lifetime.Token;
 
-        internal void ValidateLoad() => _loaded ??= Owner.CreateLoaded(Record, verifyDependencies: true);
+        internal void ValidateLoad()
+        {
+            Owner.CheckActivationEvidence(Record, committed: false);
+            _loaded ??= Owner.CreateLoaded(Record, verifyDependencies: true);
+        }
 
         internal void Retire()
         {
@@ -871,10 +883,16 @@ public sealed partial class DeveloperPackageManager
         protected IExternalAppContext CreateContext(string? openedFile = null) => ContextFactory.CreateForInstalledPackage(Manifest, Record.Origin, _lifetime.Token,
             _observedWindows is { } windows ? window => windows.Add(window) : null, openedFile);
 
-        protected IExternalRemoteApplication GetOrLoad()
+        protected IExternalRemoteApplication GetOrLoad(bool committed = true)
         {
             _lifetime.Token.ThrowIfCancellationRequested();
             if (DiscoveryBlocked) throw new InvalidOperationException("vsd.package.discovery-required");
+            try { Owner.CheckActivationEvidence(Record, committed); }
+            catch
+            {
+                DiscoveryBlocked = true;
+                throw new InvalidOperationException("vsd.package.evidence.required");
+            }
             try { return (_loaded ??= Owner.CreateLoaded(Record)).Application; }
             catch
             {
@@ -887,7 +905,7 @@ public sealed partial class DeveloperPackageManager
         {
             _observedWindows = windows;
             using var linked = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token, cancellationToken);
-            try { await GetOrLoad().ActivateAsync(CreateContext(), linked.Token).WaitAsync(linked.Token); }
+            try { await GetOrLoad(committed: false).ActivateAsync(CreateContext(), linked.Token).WaitAsync(linked.Token); }
             finally { _observedWindows = null; }
         }
 
@@ -1054,7 +1072,11 @@ internal sealed record DeveloperAppRecord(
     PackageOrigin Origin = PackageOrigin.LocalPackage,
     bool SupportsTextFiles = false,
     PackageDeploymentDependencies? Dependencies = null,
-    bool IsDesktopShell = false);
+    bool IsDesktopShell = false)
+{
+    [System.Text.Json.Serialization.JsonIgnore]
+    internal string? VerifiedDigest { get; init; }
+}
 
 internal sealed record ExternalCurrentVersion(int SchemaVersion, string AppId, string VersionId,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]

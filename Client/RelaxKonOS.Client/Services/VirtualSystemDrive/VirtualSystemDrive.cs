@@ -78,6 +78,20 @@ public sealed class VirtualSystemDrive
         return candidate;
     }
 
+    internal T ReadJson<T>(string path)
+    {
+        EnsureReadableFile(path);
+        using var stream = File.OpenRead(path);
+        if (stream.Length > MaximumJsonBytes)
+            throw new VirtualSystemDriveException(VirtualSystemDriveProblemCode.DocumentTooLarge);
+        try
+        {
+            return JsonSerializer.Deserialize<T>(stream, JsonOptions)
+                ?? throw new VirtualSystemDriveException(VirtualSystemDriveProblemCode.JsonInvalid);
+        }
+        catch (JsonException) { throw new VirtualSystemDriveException(VirtualSystemDriveProblemCode.JsonInvalid); }
+    }
+
     public async Task<T> ReadJsonAsync<T>(string path, CancellationToken cancellationToken = default)
     {
         EnsureReadableFile(path);

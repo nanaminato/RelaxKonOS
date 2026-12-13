@@ -1,5 +1,9 @@
 # 内置应用无状态化实施记录
 
+## E0-34 · P1-05 05-4 官方桌面包载荷核验
+
+Windows E0 通过 WindowPreviews Release --official-roapp-only（本地 DevCli 打包的 relaxkonos.notepad.roapp 和测试校验文件）及 Debug --roapp-catalog-only。隔离虚拟盘覆盖升级、重启、替换和删除附属数据文件、额外 DLL、缺证时只读复核精确随附包、证据与随附包均缺失、来源不符、显式卸载清除两版证据。测试包用于验证机制，不代表生产签发。未验证真实依赖 DLL 加载竞争、跨平台凭据库、激活耗时及同账户恶意进程。--official-store-only 的本地 TLS 夹具因当前环境证书私钥导入受限未通过，未计入验收。
+
 ## E0-33 · P1-05 05-4 启动加载与索引提交
 
 Windows E0 运行 WindowPreviews --roapp-catalog-only 通过。使用隔离虚拟盘和真实托管入口，覆盖坏索引重建、删除索引后再建、注册对象复用、入口字节漂移、指针缺失与暂存文件保留、重启时根丢失、不完整结果禁止落盘、缓存目标被目录占用时内存结果保留。Installation --vsd-install-storage-only 通过，含临时目录真实拒写。Core.Tests 运行至 Directory.CreateSymbolicLink 时因当前 Windows 账户缺少权限中断，未计通过。另用同一编译产物对临时 NTFS 目录联接执行 ResolveUnder，返回 PathEscape。

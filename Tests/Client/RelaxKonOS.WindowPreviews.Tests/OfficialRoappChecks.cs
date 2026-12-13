@@ -1273,7 +1273,14 @@ internal static class OfficialRoappChecks
                 archive => archive.CreateEntry("../outside.dll"));
             await RejectAsync(async () => await installer.InstallAsync(await installer.InspectLocalAsync(path)), "Unsafe archive path");
 
-            await PublishCandidateAsync(manifest => manifest["version"] = updateVersion);
+            await PublishCandidateAsync(manifest => manifest["version"] = updateVersion, archive =>
+            {
+                if (isNotepad)
+                {
+                    using var payload = archive.CreateEntry("lib/evidence.dat").Open();
+                    payload.WriteByte(42);
+                }
+            });
             ManagedWindow? guarded = null;
             if (isNotepad)
             {
@@ -1316,6 +1323,44 @@ internal static class OfficialRoappChecks
                     "A higher offline profile floor should upgrade an installed application through the coordinator despite the first-install receipt.");
             }
 
+            if (isNotepad)
+            {
+                var payload = Path.Combine(upgraded.InstallationPath, "lib", "evidence.dat");
+                var extra = Path.Combine(upgraded.InstallationPath, "extra.dll");
+                async Task RejectDriftAsync()
+                {
+                    var scan = await packages.Scanner.ScanAsync(default);
+                    Check(scan.Issues.Any(issue => issue.AppId == applicationId && issue.Code == "vsd.package.payload.invalid")
+                        && scan.Candidates.All(candidate => candidate.Record.Id != applicationId), "Payload drift must block discovery.");
+                }
+                await File.WriteAllBytesAsync(payload, [43]);
+                await RejectDriftAsync();
+                File.Delete(payload);
+                await RejectDriftAsync();
+                await File.WriteAllBytesAsync(payload, [42]);
+                await File.WriteAllBytesAsync(extra, [44]);
+                await RejectDriftAsync();
+                File.Delete(extra);
+                if (OperatingSystem.IsWindows())
+                {
+                    var evidence = drive.ResolveRootChild("System/package-evidence");
+                    Directory.Move(evidence, evidence + ".saved");
+                    try
+                    {
+                        Check((await packages.Scanner.ScanAsync(default)).Candidates.Any(candidate => candidate.Record.Id == applicationId),
+                            "Matching trusted bundle should permit recovery.");
+                        Check(!Directory.Exists(evidence), "Discovery cannot persist replacement evidence.");
+                        File.Move(path, path + ".saved");
+                        try
+                        {
+                            Check((await packages.Scanner.ScanAsync(default)).Issues.Any(issue => issue.AppId == applicationId
+                                && issue.Retryable && issue.Code == "vsd.package.evidence.unavailable"), "Origin alone cannot prove identity.");
+                        }
+                        finally { File.Move(path + ".saved", path); }
+                    }
+                    finally { Directory.Move(evidence + ".saved", evidence); }
+                }
+            }
             var receipt = Path.Combine(upgraded.InstallationPath, OfficialDesktopPackages.OriginFileName);
             await File.WriteAllTextAsync(receipt, "\"directDeploy\"");
             var (releaseReader, releaseApplications, _, _) = CreateRuntime();
@@ -1327,6 +1372,9 @@ internal static class OfficialRoappChecks
                 && releaseApplications.SupportsFile(id, samplePath) == opensFiles
                 && !releaseApplications.IsBuiltIn(id), "Release must rediscover the verified package from VSD.");
             Check(await releaseReader.UninstallAsync(applicationId) && !releaseApplications.IsRegistered(id), "Uninstall must unregister the package.");
+            if (isNotepad && OperatingSystem.IsWindows())
+                Check(!Directory.EnumerateFiles(drive.ResolveRootChild("System/package-evidence")).Any(),
+                    "Explicit uninstall must retire evidence for both current and previous versions.");
             await releaseReader.LoadInstalledAsync();
             var releaseInstaller = new AppPackageInstallerService(releaseReader, null!, catalog);
             await new BundledApplicationProvisioner(releaseReader, releaseInstaller,
