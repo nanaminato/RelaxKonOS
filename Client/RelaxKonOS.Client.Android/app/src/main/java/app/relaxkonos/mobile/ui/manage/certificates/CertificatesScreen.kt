@@ -122,9 +122,11 @@ internal fun CertificatesContent(model: CertificatesViewModel, owner: SessionSta
             Text(certificateActionLabel(operation.kind), style = MaterialTheme.typography.titleSmall)
             Text(operation.operationId, style = MaterialTheme.typography.bodySmall)
             operation.certificateId?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-            if (state.operationVerified) { ExecutionStatusChip(certificateOperationStateLabel(operation.state), operation.state.wire); Text(certificateStageLabel(operation.stage)) }
-            else Text(stringResource(R.string.certificates_unknown), color = MaterialTheme.colorScheme.error)
-            operation.problemCode.takeIf(String::isNotBlank)?.let { Text(certificateProblemLabel(it), color = MaterialTheme.colorScheme.error) }
+            if (state.operationVerified) {
+                ExecutionStatusChip(certificateOperationStateLabel(operation.state), operation.state.wire)
+                certificateStageDetail(operation)?.let { Text(it) }
+                operation.problemCode.takeIf(String::isNotBlank)?.let { Text(certificateProblemLabel(it), color = MaterialTheme.colorScheme.error) }
+            } else Text(stringResource(R.string.certificates_unknown), color = MaterialTheme.colorScheme.error)
             PageActionRow(refresh = {
                 TextButton(onClick = model::poll, enabled = !state.busy) { ActionLabel(R.string.common_refresh) }
             })

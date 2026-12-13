@@ -278,7 +278,7 @@ internal fun nginxActionLabel(action: WebServerAction): String = stringResource(
 })
 @Composable
 internal fun nginxOperationStateLabel(state: WebServerOperationState): String = stringResource(when (state) {
-    WebServerOperationState.Queued -> R.string.operations_running
+    WebServerOperationState.Queued -> R.string.installation_state_queued
     WebServerOperationState.Running -> R.string.operations_running
     WebServerOperationState.Succeeded -> R.string.operations_succeeded
     WebServerOperationState.Failed -> R.string.operations_failed

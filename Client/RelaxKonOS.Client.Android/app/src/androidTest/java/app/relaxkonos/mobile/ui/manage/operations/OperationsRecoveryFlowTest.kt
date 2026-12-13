@@ -349,6 +349,18 @@ class OperationsRecoveryFlowTest {
             assertEquals("11111111-1111-1111-1111-111111111111", model.state.items.single().reference.operationId)
         }
     }
+    @Test fun queuedTaskOnlyShowsRunningAfterTheHostReportsIt() {
+        operationState = "queued"
+        show()
+        rule.onNodeWithText(text(R.string.installation_state_queued)).assertExists()
+        rule.onNodeWithText(text(R.string.operations_running)).assertDoesNotExist()
+        rule.runOnIdle { operationState = "running"; model.poll(owner) }
+        rule.waitUntil(5_000) { model.state.items.single().state == "running" }
+        rule.onNodeWithText(text(R.string.operations_running)).assertExists()
+        rule.onNodeWithText(text(R.string.installation_state_queued)).assertDoesNotExist()
+        rule.runOnIdle { assertEquals(0, writes) }
+    }
+
     @Test fun interruptedRefreshWithdrawsDetailsUntilTheSelectedTaskIsVerifiedAgain() {
         show(withDetails = true)
         rule.onNodeWithText("review-operation").performScrollTo().performClick()

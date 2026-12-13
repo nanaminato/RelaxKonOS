@@ -298,18 +298,16 @@ internal fun OperationsContent(
                 installation.problemCode?.let { Text(installationProblemLabel(it), color = MaterialTheme.colorScheme.error) }
             } else if (selected.certificate != null) {
                 Text(app.relaxkonos.mobile.ui.manage.certificates.certificateActionLabel(selected.certificate.kind))
-                Text(app.relaxkonos.mobile.ui.manage.certificates.certificateStageLabel(selected.certificate.stage))
+                app.relaxkonos.mobile.ui.manage.certificates.certificateStageDetail(selected.certificate)?.let { Text(it) }
                 selected.certificate.problemCode.takeIf(String::isNotBlank)?.let {
                     Text(app.relaxkonos.mobile.ui.manage.certificates.certificateProblemLabel(it), color = MaterialTheme.colorScheme.error)
                 }
             } else if (selected.webServer != null) {
-                Text(app.relaxkonos.mobile.ui.manage.websites.nginxOperationStateLabel(selected.webServer.state))
                 selected.webServer.problemCode.takeIf(String::isNotBlank)?.let {
                     Text(app.relaxkonos.mobile.ui.manage.websites.nginxProblemLabel(it), color = MaterialTheme.colorScheme.error)
                 }
             } else if (selected.proxy != null) {
-                Text(app.relaxkonos.mobile.ui.manage.proxy.proxyOperationLabel(selected.proxy.state))
-                Text(app.relaxkonos.mobile.ui.manage.proxy.proxyStageLabel(selected.proxy.stage))
+                app.relaxkonos.mobile.ui.manage.proxy.proxyStageDetail(selected.proxy.state, selected.proxy.stage)?.let { Text(it) }
                 selected.proxy.problemCode.takeIf(String::isNotBlank)?.let {
                     Text(app.relaxkonos.mobile.ui.manage.proxy.proxyProblemLabel(it), color = MaterialTheme.colorScheme.error)
                 }
@@ -418,7 +416,8 @@ private fun operationStatus(item: ObservedOperation): String = when (item.check)
     OperationCheck.Unavailable -> stringResource(R.string.operations_unverified)
     OperationCheck.Missing -> stringResource(R.string.operations_missing)
     OperationCheck.Verified -> if (item.installation != null) installationStateLabel(item.installation.state) else when (item.state?.lowercase()) {
-        "queued", "running" -> stringResource(R.string.operations_running)
+        "queued" -> stringResource(R.string.installation_state_queued)
+        "running" -> stringResource(R.string.operations_running)
         "cancelling" -> stringResource(R.string.scripts_cancelling)
         "succeeded", "verified" -> stringResource(R.string.operations_succeeded)
         "failed", "partialfailed", "timedout" -> stringResource(R.string.operations_failed)

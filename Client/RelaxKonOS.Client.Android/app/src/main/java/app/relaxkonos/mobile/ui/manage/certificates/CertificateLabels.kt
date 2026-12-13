@@ -36,7 +36,12 @@ import app.relaxkonos.mobile.core.net.*
     CertificateOperationState.Failed -> R.string.certificates_state_failed
     CertificateOperationState.Cancelled -> R.string.certificates_state_cancelled
 })
-@Composable fun certificateStageLabel(stage: String) = stringResource(when (stage) {
+@Composable internal fun certificateStageDetail(operation: CertificateOperation): String? {
+    val stage = operation.stage
+    if (stage.isBlank() || stage == operation.state.wire) return null
+    return certificateStageLabel(stage)
+}
+@Composable private fun certificateStageLabel(stage: String) = stringResource(when (stage) {
     "queued" -> R.string.certificates_state_queued
     "running" -> R.string.certificates_state_running
     "succeeded" -> R.string.certificates_state_succeeded

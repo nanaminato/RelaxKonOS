@@ -160,7 +160,10 @@ WorkspaceSection(section == "overview") {
             ManagementCard {
             Text(operation.operationId, style = MaterialTheme.typography.bodySmall)
             ExecutionStatusChip(if (state.operationVerified) proxyOperationLabel(operation.state) else stringResource(R.string.mihomo_unverified), if (state.operationVerified) operation.state.wire else null)
-            if (state.operationVerified) { Text(proxyStageLabel(operation.stage)); operation.problemCode.takeIf(String::isNotBlank)?.let { Text(proxyProblemLabel(it)) } }
+            if (state.operationVerified) {
+                proxyStageDetail(operation.state, operation.stage)?.let { Text(it) }
+                operation.problemCode.takeIf(String::isNotBlank)?.let { Text(proxyProblemLabel(it)) }
+            }
             PageActionRow(refresh = {
                 TextButton(enabled = !state.busy, onClick = model::pollOperation) { ActionLabel(R.string.common_refresh) }
             })

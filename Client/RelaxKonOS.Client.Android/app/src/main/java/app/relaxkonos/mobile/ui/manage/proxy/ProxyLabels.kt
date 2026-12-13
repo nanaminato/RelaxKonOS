@@ -26,10 +26,16 @@ import app.relaxkonos.mobile.core.net.*
     ProxyOperationState.Cancelled -> R.string.mihomo_state_cancelled
     ProxyOperationState.Interrupted -> R.string.mihomo_state_interrupted
 })
-@Composable internal fun proxyStageLabel(stage: String) = stringResource(when (stage) {
+@Composable internal fun proxyStageDetail(state: ProxyOperationState, stage: String): String? {
+    if (stage.isBlank() || stage == state.wire || state == ProxyOperationState.Succeeded && stage == "completed") return null
+    return proxyStageLabel(stage)
+}
+@Composable private fun proxyStageLabel(stage: String) = stringResource(when (stage) {
     "queued" -> R.string.mihomo_state_queued; "running" -> R.string.mihomo_state_running
     "completed" -> R.string.mihomo_state_succeeded; "failed" -> R.string.mihomo_state_failed
-    "interrupted" -> R.string.mihomo_state_interrupted; else -> R.string.mihomo_unverified
+    "interrupted" -> R.string.mihomo_state_interrupted
+    "cancelled" -> R.string.mihomo_state_cancelled
+    else -> R.string.mihomo_unverified
 })
 @Composable internal fun proxyActionLabel(action: ProxyAction) = stringResource(when (action) {
     ProxyAction.Start -> R.string.mihomo_state_start; ProxyAction.Stop -> R.string.mihomo_state_stop; ProxyAction.Restart -> R.string.mihomo_state_restart

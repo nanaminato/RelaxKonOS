@@ -25,7 +25,7 @@ import app.relaxkonos.mobile.core.net.*
 import app.relaxkonos.mobile.ui.common.*
 import app.relaxkonos.mobile.ui.manage.components.ComponentDependencyAction
 import app.relaxkonos.mobile.ui.manage.proxy.proxyOperationLabel
-import app.relaxkonos.mobile.ui.manage.proxy.proxyStageLabel
+import app.relaxkonos.mobile.ui.manage.proxy.proxyStageDetail
 import app.relaxkonos.mobile.ui.nav.Routes
 import app.relaxkonos.mobile.ui.theme.Spacing
 import java.text.DateFormat
@@ -370,7 +370,7 @@ fun ProxyServerScreen(onBack: () -> Unit, modifier: Modifier = Modifier, onOpenC
                     ExecutionStatusChip(if (state.operationVerified) proxyOperationLabel(operation.state) else stringResource(R.string.proxy_server_uncertain),
                         if (state.operationVerified) operation.state.wire else null)
                     if (state.operationVerified) {
-                        Text(proxyStageLabel(operation.stage))
+                        proxyStageDetail(operation.state, operation.stage)?.let { Text(it) }
                         operation.problemCode.takeIf(String::isNotBlank)?.let { Text(proxyServerProblemLabel(it)) }
                     }
                     PageActionRow(refresh = {
