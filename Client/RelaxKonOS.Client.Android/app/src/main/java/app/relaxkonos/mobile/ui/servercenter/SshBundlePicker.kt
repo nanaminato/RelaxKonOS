@@ -9,6 +9,9 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import app.relaxkonos.mobile.ui.common.ActionLabel
 import app.relaxkonos.mobile.ui.common.DirectoryButton
 import app.relaxkonos.mobile.ui.common.FileSearchField
+import app.relaxkonos.mobile.ui.common.FileSearchFocus
+import app.relaxkonos.mobile.ui.common.NoFileMatches
+import androidx.compose.ui.platform.LocalFocusManager
 import app.relaxkonos.mobile.ui.common.ListRow
 import app.relaxkonos.mobile.ui.common.rememberFileListState
 import app.relaxkonos.mobile.ui.icons.DesktopIcon
@@ -108,6 +111,8 @@ internal fun SshBundlePickerContent(
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         val keyboard = LocalSoftwareKeyboardController.current
         var query by remember(state.path) { mutableStateOf("") }
+        val focus = LocalFocusManager.current
+        val search = remember(state.path) { FileSearchFocus() }
         val term = query.trim()
         val matches = remember(term) { FileBrowserPolicy.nameFilter(term) }
         val listState = rememberFileListState(state.path, term)
@@ -116,9 +121,15 @@ internal fun SshBundlePickerContent(
             keyboard?.hide()
             onUp()
         }
-        BackHandler(enabled = canGoUp && !showingPath) { up() }
+        BackHandler(enabled = !showingPath && (query.isNotEmpty() || canGoUp)) {
+            if (query.isEmpty()) up() else {
+                keyboard?.hide()
+                focus.clearFocus()
+                query = ""
+            }
+        }
         Surface(Modifier.fillMaxSize().safeDrawingPadding().imePadding(), color = MaterialTheme.colorScheme.surface) {
-            Column(Modifier.fillMaxSize().padding(Spacing.lg),
+            Column(search.shortcuts(Modifier, query) { query = it }.fillMaxSize().padding(Spacing.lg),
                 verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text(stringResource(R.string.ssh_workspace_deploy_remote_bundle_path),
@@ -134,7 +145,7 @@ internal fun SshBundlePickerContent(
                         DesktopIcon(DesktopIcons.refresh, contentDescription = stringResource(R.string.common_refresh))
                     }
                 }
-                FileSearchField(query, { query = it }, stringResource(R.string.common_search), Modifier.fillMaxWidth())
+                FileSearchField(query, { query = it }, stringResource(R.string.common_search), Modifier.fillMaxWidth(), search = search)
                 RefreshProgressIndicator(visible = state.busy)
                 LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = listState) {
                     if (state.problem != null) item {
@@ -145,12 +156,14 @@ internal fun SshBundlePickerContent(
                         }
                     }
                     if (state.connected && !state.busy && state.problem == null) {
-                        val entries = state.entries.filter {
-                            !it.isSymbolicLink && (it.isDirectory || it.name.endsWith(".zip", ignoreCase = true)) &&
-                                matches(it.name)
+                        val candidates = state.entries.filter {
+                            !it.isSymbolicLink && (it.isDirectory || it.name.endsWith(".zip", ignoreCase = true))
                         }
-                        if (entries.isEmpty()) item {
-                            Text(stringResource(if (term.isEmpty()) R.string.ssh_bundle_folder_empty else R.string.remote_path_no_matches))
+                        val entries = candidates.filter { matches(it.name) }
+                        if (candidates.isEmpty()) item {
+                            Text(stringResource(R.string.ssh_bundle_folder_empty))
+                        } else if (entries.isEmpty()) item {
+                            NoFileMatches(onClear = { search.clear { query = it } })
                         }
                         items(entries, key = { it.path }) { entry ->
                             ListRow(

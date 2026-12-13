@@ -134,7 +134,7 @@
     <string name="files_root">ルート</string>
     <!-- BP12 file browser and image viewer -->
     <string name="files_search">名前を検索</string>
-    <string name="files_search_empty">検索に一致するファイルまたはフォルダーはありません。</string>
+    <string name="files_search_empty">一致するファイルまたはフォルダーはありません。</string>
     <string name="files_select">項目を選択</string>
     <string name="files_select_visible">表示中を選択</string>
     <string name="files_selection_count">%1$d 件選択 · 最大 %2$d 件</string>
@@ -179,7 +179,6 @@
     <string name="files_view_options">表示</string>
     <string name="remote_path_browse">サーバーを参照</string>
     <string name="remote_path_empty">このフォルダーは空です。</string>
-    <string name="remote_path_no_matches">一致するファイルまたはフォルダーはありません。</string>
     <string name="remote_path_roots">サーバーの場所</string>
     <string name="remote_path_select_directory">このフォルダーを使用</string>
     <string name="editor_no_matches">一致するテキストはありません</string>

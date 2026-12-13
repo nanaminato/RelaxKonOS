@@ -78,6 +78,8 @@ class RemotePathResultsTest {
         confirm().assertIsNotEnabled()
         rule.runOnIdle { listing.value = DirectoryListing("/new", "new", emptyList()) }
         rule.onNode(hasSetTextAction() and hasText("photos")).assertExists()
+        rule.onNodeWithText(context.getString(R.string.remote_path_empty)).assertIsDisplayed()
+        rule.onNodeWithText(context.getString(R.string.catalog_clear_search)).assertDoesNotExist()
         confirm().assertIsEnabled().performClick()
         rule.runOnIdle { assertEquals("/new", selected) }
     }
@@ -131,8 +133,8 @@ class RemotePathResultsTest {
         rule.onNodeWithText("item-100").assertIsDisplayed()
         list.performScrollToIndex(20)
         field.performTextReplacement("missing")
-        rule.onNodeWithText(context.getString(R.string.remote_path_no_matches)).assertIsDisplayed()
-        rule.onNodeWithContentDescription(context.getString(R.string.catalog_clear_search)).performClick()
+        rule.onNodeWithText(context.getString(R.string.files_search_empty)).assertIsDisplayed()
+        rule.onNodeWithText(context.getString(R.string.catalog_clear_search)).performScrollTo().performClick()
         field.assertIsFocused()
         rule.onNodeWithText("item-140").assertIsDisplayed()
     }
@@ -157,7 +159,7 @@ class RemotePathResultsTest {
         rule.onNode(hasScrollToIndexAction()).performScrollToIndex(40)
         val field = rule.onNode(hasSetTextAction())
         field.performTextInput("missing")
-        rule.onNodeWithText(context.getString(R.string.remote_path_no_matches)).assertIsDisplayed()
+        rule.onNodeWithText(context.getString(R.string.files_search_empty)).assertIsDisplayed()
         rule.runOnIdle { back.onBackPressed() }
         rule.onNodeWithText("item-140").assertIsDisplayed()
         rule.runOnIdle { assertEquals(0, parents); back.onBackPressed() }
@@ -188,14 +190,14 @@ class RemotePathResultsTest {
         show(RemotePathKind.File)
         val field = rule.onNode(hasSetTextAction())
         field.performTextInput("notes")
-        rule.onNodeWithText(context.getString(R.string.remote_path_no_matches)).assertIsDisplayed()
+        rule.onNodeWithText(context.getString(R.string.files_search_empty)).assertIsDisplayed()
         rule.onNodeWithContentDescription(context.getString(R.string.catalog_clear_search)).performClick()
         field.assertIsFocused()
         rule.onNodeWithText("notes.txt").assertDoesNotExist()
         rule.onNodeWithText("Pictures").assertIsDisplayed()
         field.performTextInput(" notes　.TXT ")
         rule.onNodeWithText("notes.txt").assertDoesNotExist()
-        rule.onNodeWithText(context.getString(R.string.remote_path_no_matches)).assertIsDisplayed()
+        rule.onNodeWithText(context.getString(R.string.files_search_empty)).assertIsDisplayed()
         field.performTextReplacement(" .PNG　PHOTO ")
         rule.onNodeWithText("photo.png").performClick()
         rule.runOnIdle { assertEquals("/home/photo.png", selected) }

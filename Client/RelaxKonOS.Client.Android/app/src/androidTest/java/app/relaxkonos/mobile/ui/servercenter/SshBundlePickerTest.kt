@@ -100,15 +100,31 @@ class SshBundlePickerTest {
         }
         fun search(value: String) = rule.onNode(hasSetTextAction()).performTextReplacement(value)
         search("missing")
-        rule.onNodeWithText(text(R.string.remote_path_no_matches)).assertIsDisplayed()
+        rule.onNodeWithText(text(R.string.files_search_empty)).assertIsDisplayed()
+        rule.onNodeWithText(text(R.string.catalog_clear_search)).performScrollTo().performClick()
+        rule.onNode(hasSetTextAction()).assertIsFocused()
+        rule.runOnIdle {
+            assertTrue(selected.isEmpty())
+            state.value = state.value.copy(entries = listOf(
+                SshFileEntry("/shortcut.zip", "shortcut.zip", false, true),
+                SshFileEntry("/notes.txt", "notes.txt", false, false),
+            ))
+        }
+        search("missing")
+        rule.onNodeWithText(text(R.string.ssh_bundle_folder_empty)).assertIsDisplayed()
+        rule.onNodeWithText(text(R.string.catalog_clear_search)).assertDoesNotExist()
+        rule.runOnIdle { state.value = state.value.copy(entries = listOf(folder)) }
         search("REL")
         rule.onNodeWithText(folder.name).performClick()
         rule.onNodeWithText(bundle.name).assertIsDisplayed()
         search("app releases")
-        rule.onNodeWithText(text(R.string.remote_path_no_matches)).assertIsDisplayed()
+        rule.onNodeWithText(text(R.string.files_search_empty)).assertIsDisplayed()
         search(".zip　APP")
         rule.onNodeWithText(bundle.name).performClick()
         androidx.test.espresso.Espresso.closeSoftKeyboard()
+        androidx.test.espresso.Espresso.pressBack()
+        rule.onNodeWithContentDescription(text(R.string.catalog_clear_search)).assertDoesNotExist()
+        rule.onNodeWithText(bundle.name).assertIsDisplayed()
         androidx.test.espresso.Espresso.pressBack()
         rule.onNodeWithText(folder.name).assertIsDisplayed()
         rule.runOnIdle { assertFalse(closed); assertEquals(listOf(bundle.path), selected) }

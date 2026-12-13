@@ -232,10 +232,10 @@ internal fun ColumnScope.RemotePathResults(
     }
     val term = query.trim()
     val matches = remember(term) { FileBrowserPolicy.nameFilter(term) }
-    val entries = listing?.entries.orEmpty().filter {
-        (it.isDirectory || (kind == RemotePathKind.File && fileFilter(it.name))) &&
-            matches(it.name)
-    }.sortedWith(compareByDescending<RemoteEntry> { it.isDirectory }.thenBy(String.CASE_INSENSITIVE_ORDER) { it.name })
+    val candidates = listing?.entries.orEmpty().filter {
+        it.isDirectory || (kind == RemotePathKind.File && fileFilter(it.name))
+    }
+    val entries = candidates.filter { matches(it.name) }.sortedWith(compareByDescending<RemoteEntry> { it.isDirectory }.thenBy(String.CASE_INSENSITIVE_ORDER) { it.name })
     FileSearchField(query, { query = it }, stringResource(R.string.common_search),
         shortcuts.fillMaxWidth().onPreviewKeyEvent { event ->
             if (event.type != KeyEventType.KeyDown || event.key != Key.DirectionDown ||
@@ -257,9 +257,14 @@ internal fun ColumnScope.RemotePathResults(
             return@Box
         }
         if (listing == null) return@Box
-        if (entries.isEmpty()) {
-            Text(stringResource(if (term.isEmpty()) emptyMessage else R.string.remote_path_no_matches),
-                modifier = Modifier.align(Alignment.Center), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (candidates.isEmpty()) {
+            Text(stringResource(emptyMessage), modifier = Modifier.align(Alignment.Center),
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        } else if (entries.isEmpty()) {
+            NoFileMatches(
+                onClear = { search.clear { query = it } },
+                modifier = Modifier.align(Alignment.Center).verticalScroll(rememberScrollState()),
+            )
         } else {
             LazyColumn(Modifier.fillMaxSize(), state = listState) {
                 items(entries, key = { it.path }) { entry ->
