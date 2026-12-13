@@ -229,6 +229,14 @@ internal static class Windows11DesktopChecks
         StartShortcut(Key.Left, PhysicalKey.ArrowLeft, RawInputModifiers.Alt);
         Check(vm.IsAllAppsOpen && !vm.IsSearching && search.IsFocused && catalogScroll.Offset.Y == 0,
             "Alt+Left clears the query and returns to All apps.");
+        search.Text = "   ";
+        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+        var clearDraft = view.FindControl<Button>("ClearLauncherSearch")!;
+        Check(clearDraft.IsEffectivelyVisible && !vm.IsSearching && vm.IsAllAppsOpen,
+            "Whitespace can be cleared without entering search results.");
+        StartShortcut(Key.Left, PhysicalKey.ArrowLeft, RawInputModifiers.Alt);
+        Check(search.Text == string.Empty && search.IsFocused && !clearDraft.IsVisible && vm.IsAllAppsOpen,
+            "Alt+Left removes whitespace before navigating away from All apps.");
         Move(Key.Down, PhysicalKey.ArrowDown);
         Check(catalogScroll.IsKeyboardFocusWithin, "Down enters All apps after clearing the query.");
         StartShortcut(Key.Left, PhysicalKey.ArrowLeft, RawInputModifiers.Alt);

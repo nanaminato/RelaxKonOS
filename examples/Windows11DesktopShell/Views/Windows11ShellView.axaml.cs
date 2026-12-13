@@ -217,7 +217,7 @@ public partial class Windows11ShellView : UserControl
             return;
         }
         if (e.Key != Key.Left || e.KeyModifiers != KeyModifiers.Alt) return;
-        if (vm.IsSearching) vm.SearchQuery = string.Empty;
+        if (vm.HasSearchText) vm.SearchQuery = string.Empty;
         else if (vm.IsAllAppsOpen) vm.ToggleAllAppsCommand.Execute(null);
         else return;
         LauncherSearch.Focus(NavigationMethod.Directional);

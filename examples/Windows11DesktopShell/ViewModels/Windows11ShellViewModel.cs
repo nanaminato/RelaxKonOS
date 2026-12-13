@@ -78,6 +78,7 @@ public sealed class Windows11ShellViewModel : ObservableObject, IDisposable
         set
         {
             if (!SetProperty(ref _searchQuery, value ?? string.Empty)) return;
+            OnPropertyChanged(nameof(HasSearchText));
             RefreshSearchResults();
             OnPropertyChanged(nameof(IsApplicationListOpen));
             OnPropertyChanged(nameof(IsPinnedOpen));
@@ -167,6 +168,7 @@ public sealed class Windows11ShellViewModel : ObservableObject, IDisposable
     public string StartSectionTitle => IsSearching ? Search : IsAllAppsOpen ? AllApplications :
         HasPinnedApplications ? T("start.pinned", "Pinned to taskbar") : QuickActions;
     public string AllAppsButtonText => IsAllAppsOpen ? BackToPinned : AllApps;
+    public bool HasSearchText => SearchQuery.Length > 0;
     public bool IsSearching => !string.IsNullOrWhiteSpace(SearchQuery);
     public bool IsWorkspaceDesktop => _context.State.Desktop?.IsWorkspaceDesktop == true;
     public string FilteredApps => T("start.filtered_apps", "The ready-only filter hides matching apps.");
