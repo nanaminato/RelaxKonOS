@@ -18,7 +18,7 @@
     <string name="ssh_files_check_failed">未能核实</string>
     <string name="ssh_files_check_result">%1$s · %2$s</string>
     <string name="ssh_files_check_unknown">读取受影响路径</string>
-    <string name="ssh_files_clipboard">%1$d 项 · %2$s</string>
+    <string name="ssh_files_paste_same_path">原项目已在此目录，请选择其他目录。</string>
     <string name="ssh_files_connect">打开文件</string>
     <string name="ssh_files_connection_failed">SSH 文件操作失败。请检查密码、连接和已信任的主机密钥。</string>
     <string name="ssh_files_copy">复制</string>

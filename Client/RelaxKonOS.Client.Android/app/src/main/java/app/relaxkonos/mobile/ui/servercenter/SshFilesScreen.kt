@@ -324,13 +324,7 @@ private fun SshFilesContent(hostId: String, modifier: Modifier) {
                         TextButton({ model.requestDownload() }, enabled = !state.busy) { Text(stringResource(R.string.ssh_files_download)) }
                     }
                 }
-                state.clipboard?.let { clipboard ->
-                    Text(stringResource(R.string.ssh_files_clipboard, clipboard.entries.size, stringResource(if (clipboard.cut) R.string.ssh_files_cut else R.string.ssh_files_copy)))
-                    FlowRow {
-                        TextButton(model::requestPaste, enabled = !state.busy && !state.unknown) { Text(stringResource(R.string.ssh_files_paste)) }
-                        TextButton(model::clearClipboard, enabled = !state.busy) { Text(stringResource(R.string.common_cancel)) }
-                    }
-                }
+                SshClipboardActions(state, model)
                 if (state.showingCachedFiles) Text(stringResource(R.string.files_cache_refreshing))
             }
         }
@@ -529,6 +523,7 @@ internal fun SshFilesFeedback(state: SshFilesUiState) {
     "transfer-limit" -> R.string.ssh_files_transfer_limit
     "source-changed" -> R.string.ssh_files_source_changed
     "symlink-transfer" -> R.string.ssh_files_symlink_transfer
+    "same-path" -> R.string.ssh_files_paste_same_path
     "paste-self" -> R.string.ssh_files_paste_self
     "destination-exists" -> R.string.ssh_files_destination_exists
     else -> R.string.ssh_files_connection_failed
@@ -554,17 +549,34 @@ internal fun SshFileDeleteConfirmation(entries: List<SshFileEntry>, busy: Boolea
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun SshClipboardActions(state: SshFilesUiState, model: SshFilesController) {
+    val clipboard = state.clipboard ?: return
+    val problem = remember(clipboard, state.path) { clipboard.pasteProblem(state.path) }
+    val summary = if (clipboard.cut) R.string.files_clipboard_move else R.string.files_clipboard_copy
+    Text(stringResource(summary, clipboard.entries.size))
+    if (problem != null) Text(sshFileProblemText(problem), style = MaterialTheme.typography.bodySmall)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+        TextButton(model::requestPaste, enabled = !state.busy && !state.unknown && problem == null) {
+            Text(stringResource(R.string.ssh_files_paste))
+        }
+        TextButton(model::clearClipboard, enabled = !state.busy) { Text(stringResource(R.string.files_clipboard_clear)) }
+    }
+}
+
 @Composable
 internal fun SshFileApprovals(state: SshFilesUiState, model: SshFilesController) {
     state.pasteIntent?.let { expected -> key(expected) {
-        AlertDialog(onDismissRequest = { model.cancelPaste(expected) }, title = { Text(stringResource(R.string.ssh_files_paste)) },
+        AlertDialog(onDismissRequest = { model.cancelPaste(expected) }, title = { Text(stringResource(if (expected.clipboard.cut) R.string.files_move_title else R.string.files_copy_title)) },
             text = { Column(Modifier.heightIn(max = 400.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                Text(stringResource(if (expected.clipboard.cut) R.string.ssh_files_cut else R.string.ssh_files_copy))
                 Text(stringResource(R.string.ssh_files_paste_confirm, expected.clipboard.entries.size, expected.directory))
                 expected.clipboard.entries.forEach { Text(it.path, style = MaterialTheme.typography.bodySmall) }
             } },
             confirmButton = { TextButton(enabled = !state.busy && !state.unknown && state.clipboard === expected.clipboard && state.path == expected.directory,
-                onClick = { model.paste(expected) }) { Text(stringResource(R.string.ssh_files_paste)) } },
+                onClick = { model.paste(expected) }) {
+                    Text(stringResource(if (expected.clipboard.cut) R.string.files_action_move else R.string.files_action_copy))
+                } },
             dismissButton = { TextButton({ model.cancelPaste(expected) }) { Text(stringResource(R.string.common_cancel)) } })
     } }
     state.adoptIntent?.let { expected -> key(expected) {

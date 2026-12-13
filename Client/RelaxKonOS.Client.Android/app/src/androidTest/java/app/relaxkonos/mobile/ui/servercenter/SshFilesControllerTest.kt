@@ -303,6 +303,44 @@ class SshFilesControllerTest {
         model.navigate("/destination"); dispatcher.drain(); model.requestPaste()
         return entry
     }
+    @Test fun clipboardBlocksSamePathAndDescendantsBeforeOfferingMoveApproval() {
+        val folder = SshFileEntry("/src", "src", true, false)
+        files[folder.path] = folder
+        model.resume("isolated-host"); dispatcher.drain()
+        model.selectMode(); model.toggle(folder); model.clipboard(cut = true)
+        assertFalse(model.state.value.selecting)
+        val original = requireNotNull(model.state.value.clipboard)
+        rule.setContent {
+            val state by model.state.collectAsState()
+            MaterialTheme {
+                Column { SshClipboardActions(state, model) }
+                SshFileApprovals(state, model)
+            }
+        }
+        val paste = rule.onNodeWithText(rule.activity.getString(R.string.ssh_files_paste))
+        fun blocked(reason: Int) {
+            paste.assertIsNotEnabled()
+            rule.onNodeWithText(rule.activity.getString(reason)).assertIsDisplayed()
+            rule.runOnIdle {
+                val before = connects
+                model.requestPaste(); dispatcher.drain()
+                assertNull(model.state.value.pasteIntent)
+                assertSame(original, model.state.value.clipboard)
+                assertEquals(before, connects)
+                assertEquals(0, transferStarts)
+            }
+        }
+        blocked(R.string.ssh_files_paste_same_path)
+        rule.runOnIdle { model.navigate("/src/child"); dispatcher.drain() }
+        blocked(R.string.ssh_files_paste_self)
+        rule.runOnIdle { model.navigate("/src-other"); dispatcher.drain() }
+        paste.assertIsEnabled().performClick()
+        rule.onNode(hasText(rule.activity.getString(R.string.files_action_move)) and hasClickAction()).assertIsDisplayed()
+        rule.onNodeWithText(rule.activity.getString(R.string.common_cancel)).performClick()
+        rule.onNodeWithText(rule.activity.getString(R.string.files_clipboard_clear)).performClick()
+        rule.runOnIdle { assertNull(model.state.value.clipboard); assertEquals(0, writes) }
+    }
+
     @Test fun moveApprovalIsConsumedOnceAndUsesDisplayedDestination() {
         val source = preparePaste(true); val expected = requireNotNull(model.state.value.pasteIntent)
         model.paste(expected); model.paste(expected); dispatcher.drain()
@@ -374,8 +412,8 @@ class SshFilesControllerTest {
         preparePaste(false); showApprovals()
         val old = requireNotNull(model.state.value.pasteIntent)
         rule.onNodeWithText("/source/first").assertIsDisplayed()
-        rule.onNodeWithText(rule.activity.getString(R.string.ssh_files_copy)).assertIsDisplayed()
-        val confirm = nameAction(R.string.ssh_files_paste); val cancel = nameAction(R.string.common_cancel)
+        rule.onNode(hasText(rule.activity.getString(R.string.files_copy_title)) and !hasClickAction()).assertIsDisplayed()
+        val confirm = nameAction(R.string.files_action_copy); val cancel = nameAction(R.string.common_cancel)
         lateinit var fresh: SshPasteIntent
         rule.runOnIdle {
             model.cancelPaste(old); model.navigate("/other"); dispatcher.drain(); model.requestPaste()
@@ -383,7 +421,7 @@ class SshFilesControllerTest {
         }
         rule.onNodeWithText(rule.activity.getString(R.string.ssh_files_paste_confirm, 1, "/other")).assertIsDisplayed()
         rule.runOnIdle { confirm(); cancel(); dispatcher.drain(); assertSame(fresh, model.state.value.pasteIntent); assertEquals(0, writes) }
-        rule.onAllNodesWithText(rule.activity.getString(R.string.ssh_files_paste)).filter(hasClickAction()).onLast().performClick()
+        rule.onAllNodesWithText(rule.activity.getString(R.string.files_action_copy)).filter(hasClickAction()).onLast().performClick()
         rule.runOnIdle { dispatcher.drain(); assertEquals(1, writes); assertTrue("/other/first" in files) }
     }
     @Test fun productionAdoptionApprovalReopenRejectsOriginalConfirmAndCancelNodes() {

@@ -15,7 +15,17 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 
-data class SshClipboard(val hostId: String, val entries: List<SshFileEntry>, val cut: Boolean)
+data class SshClipboard(val hostId: String, val entries: List<SshFileEntry>, val cut: Boolean) {
+    fun pasteProblem(directory: String): String? {
+        for (entry in entries) {
+            if (!SshFileTransferRules.safeName(entry.name)) return "invalid-name"
+            val target = SshFileTransferRules.child(directory, entry.name)
+            if (entry.path == target) return "same-path"
+            if (!SshFileTransferRules.canPaste(entry.path, target)) return "paste-self"
+        }
+        return null
+    }
+}
 class SshPasteIntent(val clipboard: SshClipboard, val directory: String)
 class SshAdoptIntent(val checks: List<SshFileCheck>)
 
@@ -162,7 +172,7 @@ class SshFilesController(
         val snapshot = state.value
         val clipboard = snapshot.clipboard ?: return
         if (!currentWorkspace() || snapshot.busy || snapshot.unknown || hasUnsavedText() || snapshot.pasteIntent != null || clipboard.hostId != snapshot.hostId || clipboard.entries.isEmpty()) return
-        if (clipboard.entries.any { !SshFileTransferRules.safeName(it.name) }) { problem("invalid-name"); return }
+        if (clipboard.pasteProblem(snapshot.path) != null) return
         mutable.update { it.copy(pasteIntent = SshPasteIntent(clipboard, snapshot.path)) }
     }
     fun cancelPaste(expected: SshPasteIntent) {

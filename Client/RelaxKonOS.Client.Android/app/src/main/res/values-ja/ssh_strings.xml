@@ -18,7 +18,7 @@
     <string name="ssh_files_check_failed">確認できない</string>
     <string name="ssh_files_check_result">%1$s · %2$s</string>
     <string name="ssh_files_check_unknown">対象のパスを取得</string>
-    <string name="ssh_files_clipboard">%1$d 件 · %2$s</string>
+    <string name="ssh_files_paste_same_path">元の項目はここにあります。別のフォルダーを選んでください。</string>
     <string name="ssh_files_connect">ファイルを開く</string>
     <string name="ssh_files_connection_failed">SSH ファイル操作に失敗しました。パスワード、接続、信頼済みホストキーを確認してください。</string>
     <string name="ssh_files_copy">コピー</string>

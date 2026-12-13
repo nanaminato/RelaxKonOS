@@ -18,7 +18,7 @@
     <string name="ssh_files_check_failed">Could not verify</string>
     <string name="ssh_files_check_result">%1$s · %2$s</string>
     <string name="ssh_files_check_unknown">Read affected paths</string>
-    <string name="ssh_files_clipboard">%1$d items · %2$s</string>
+    <string name="ssh_files_paste_same_path">Choose a different folder. The original is already here.</string>
     <string name="ssh_files_connect">Open files</string>
     <string name="ssh_files_connection_failed">The SSH file operation failed. Check the password, connection and trusted host key.</string>
     <string name="ssh_files_copy">Copy</string>
