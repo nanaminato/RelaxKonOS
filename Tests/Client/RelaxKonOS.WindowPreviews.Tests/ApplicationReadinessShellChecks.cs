@@ -45,6 +45,11 @@ internal static class ApplicationReadinessShellChecks
         {
             if (startupPackage is not null)
             {
+                settings.ShowBuiltInApps = true;
+                settings.VisibleAppIds = [];
+                settings.OnlyReadyApplications = false;
+                vm.PopulateDesktop();
+                Dispatcher.UIThread.RunJobs();
                 ShellPackageStartupChecks.Run(startupPackage, windows, applications, localization, vm);
                 return;
             }

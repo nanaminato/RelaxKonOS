@@ -2,6 +2,9 @@ using System.Reflection;
 using System.Runtime.Loader;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Input;
+using RelaxKonOS.Core.Applications;
 using Avalonia.Media.Imaging;
 using Avalonia.VisualTree;
 using Avalonia.Threading;
@@ -53,7 +56,7 @@ internal static class ShellPackageStartupChecks
             if (!host.GetVisualDescendants().OfType<Button>().Any(button =>
                     button.IsEffectivelyVisible && button.Bounds.Width > 0 && button.Bounds.Height > 0))
                 throw new InvalidOperationException("No desktop controls were laid out.");
-            using var frame = new RenderTargetBitmap(new PixelSize(800, 520));
+            using var frame = new RenderTargetBitmap(new PixelSize((int)host.Bounds.Width, (int)host.Bounds.Height));
             frame.Render(host);
             frame.Save(Path.Combine(AppContext.BaseDirectory, "preview-qa", "startup", stage + ".png"),
                 new PngBitmapEncoderOptions());
@@ -81,6 +84,84 @@ internal static class ShellPackageStartupChecks
                 !string.Equals(view.GetType().Assembly.Location, entry, StringComparison.OrdinalIgnoreCase))
                 throw new InvalidOperationException("The installed package did not replace the fallback.");
             Capture("installed");
+
+            void Pump()
+            {
+                Dispatcher.UIThread.RunJobs();
+                window.UpdateLayout();
+            }
+            void Click(string name)
+            {
+                var button = view.FindControl<Button>(name)!;
+                var point = button.TranslatePoint(new Point(button.Bounds.Width / 2, button.Bounds.Height / 2), window)!.Value;
+                window.MouseDown(point, MouseButton.Left);
+                window.MouseUp(point, MouseButton.Left);
+                Pump();
+            }
+            void Press(Key key, PhysicalKey physical)
+            {
+                window.KeyPress(key, RawInputModifiers.None, physical, null);
+                window.KeyRelease(key, RawInputModifiers.None, physical, null);
+                Pump();
+            }
+
+            Click("StartButton");
+            var search = view.FindControl<TextBox>("LauncherSearch")!;
+            if (!search.IsFocused) throw new InvalidOperationException("Installed Start did not focus search.");
+            Capture("installed-start");
+            window.KeyTextInput("proxy-server");
+            Pump();
+            Capture("installed-results");
+            Press(Key.Down, PhysicalKey.ArrowDown);
+            if (!view.FindControl<ItemsControl>("AppTiles")!.IsKeyboardFocusWithin)
+                throw new InvalidOperationException("Installed Start did not reach the matching application.");
+            Press(Key.Escape, PhysicalKey.Escape);
+            if (!view.FindControl<Button>("StartButton")!.IsFocused || view.FindControl<Grid>("StartLayer")!.IsVisible)
+                throw new InvalidOperationException("Installed Start did not restore its opener.");
+            Click("QuickSettingsButton");
+            if (!view.FindControl<Border>("QuickPanel")!.IsKeyboardFocusWithin)
+                throw new InvalidOperationException("Installed quick settings did not take focus.");
+            Capture("installed-quick");
+            Press(Key.Escape, PhysicalKey.Escape);
+            if (!view.FindControl<Button>("QuickSettingsButton")!.IsFocused)
+                throw new InvalidOperationException("Installed quick settings lost its opener.");
+            Console.WriteLine("PASS: installed Start search and quick settings restore taskbar focus.");
+
+            var bounds = new RelaxKonOS.Core.Primitives.Rect(0, 0, 320, 220);
+            var first = windows.Create(new WindowCreateOptions(new AppId("test.no-component"), "First", new Border(), bounds));
+            var second = windows.Create(new WindowCreateOptions(new AppId("relaxkonos.settings"), "Second", new Border(), bounds));
+            Pump();
+            Click("TaskViewButton");
+            if (!coordinator.IsOverviewVisible || coordinator.Cards.Count != 2 || windows.ActiveWindow != second)
+                throw new InvalidOperationException("Installed task view did not open on the current window.");
+            if (overview.SelectedWindowId != first.Info.Id)
+                throw new InvalidOperationException("Task view must preselect the previous window.");
+            coordinator.HandleKey(Key.Enter, KeyModifiers.None);
+            Pump();
+            if (coordinator.IsOverviewVisible || windows.ActiveWindow != first)
+                throw new InvalidOperationException("Installed task view failed to switch windows.");
+            windows.Close(first);
+            windows.Close(second);
+            window.Width = 320;
+            window.Height = 360;
+            Pump();
+            Click("SearchButton");
+            if (!search.IsFocused) throw new InvalidOperationException("Compact taskbar search is unreachable.");
+            window.KeyTextInput("proxy-server");
+            Pump();
+            Press(Key.Down, PhysicalKey.ArrowDown);
+            var focused = view.FindControl<ItemsControl>("AppTiles")!.GetVisualDescendants().OfType<Button>()
+                .Single(button => button.IsFocused);
+            Capture("installed-compact");
+            var results = view.FindControl<ScrollViewer>("AppResults")!;
+            var origin = focused.TranslatePoint(default, results)!.Value;
+            if (origin.X < 0 || origin.Y < 0 || origin.X + focused.Bounds.Width > results.Viewport.Width + 1 ||
+                origin.Y + focused.Bounds.Height > results.Viewport.Height + 1)
+                throw new InvalidOperationException($"Compact Start clipped the selected application: {origin} {focused.Bounds.Size} in {results.Viewport}.");
+            Press(Key.Escape, PhysicalKey.Escape);
+            if (!view.FindControl<Button>("SearchButton")!.IsFocused)
+                throw new InvalidOperationException("Compact Start failed to return focus to Search.");
+            Console.WriteLine("PASS: the installed taskbar opens host task view and switches to the requested window.");
             Console.WriteLine("PASS: Retry loaded the installed Windows 11 view in its package context.");
         }
         finally
