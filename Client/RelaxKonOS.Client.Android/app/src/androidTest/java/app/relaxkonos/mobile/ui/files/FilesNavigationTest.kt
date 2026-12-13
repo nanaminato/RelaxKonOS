@@ -2,6 +2,7 @@ package app.relaxkonos.mobile.ui.files
 
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.assertHeightIsAtLeast
@@ -408,6 +409,49 @@ class FilesNavigationTest {
         rule.onNodeWithText(context.getString(R.string.files_upload_failed_network)).assertDoesNotExist()
         rule.onNodeWithText(context.getString(R.string.files_upload_resume)).assertDoesNotExist()
         rule.onNodeWithText(context.getString(R.string.common_dismiss)).assertIsDisplayed()
+    }
+
+    @Test fun shortDestinationKeepsFilesAndBothTransferActionsReachable() {
+        val entry = UploadResumeEntry("test", "id", "/", "report.txt", "test", "source", 25, 100, 1)
+        val state = UploadState(entry.fileName, UploadStage.Uploading, 25, 0, 100, uploadId = entry.uploadId,
+            loginId = "login", failure = UploadFailure.Network)
+        val busy = mutableStateOf(true)
+        var stops = 0
+        var resumed: UploadResumeEntry? = null
+        rule.setContent {
+            RelaxKonOSTheme(ColorMode.Light, false) {
+                CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1.6f)) {
+                    FilesDestinationLayout(
+                        modifier = Modifier.requiredSize(320.dp, 300.dp),
+                        feedback = {
+                            if (busy.value) {
+                                Text("Message", Modifier.height(120.dp))
+                                Text("End of message")
+                            }
+                        },
+                        transfers = {
+                            if (busy.value) {
+                                FileBatchProgress("/long/path", 1, 4, false, { stops++ })
+                                FileUploadProgress("login", state, listOf(entry), false, {}, { resumed = it }, {}, {}, {})
+                            }
+                        },
+                    ) {
+                        LazyColumn(Modifier.fillMaxSize().testTag("files")) {
+                            items(60) { Text("Record $it", Modifier.height(48.dp)) }
+                        }
+                    }
+                }
+            }
+        }
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        rule.onNodeWithTag("files").assertHeightIsAtLeast(119.dp).performScrollToIndex(20)
+        rule.onNodeWithText("End of message").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText(context.getString(R.string.files_upload_resume)).performScrollTo().assertIsDisplayed().performClick()
+        rule.onNodeWithText(context.getString(R.string.files_batch_stop)).performScrollTo().assertIsDisplayed().performClick()
+        rule.onNodeWithText("Record 20").assertIsDisplayed()
+        rule.runOnIdle { assertEquals(1, stops); assertEquals(entry, resumed); busy.value = false }
+        rule.onNodeWithTag("files").assertHeightIsAtLeast(299.dp)
+        rule.onNodeWithText("Record 20").assertIsDisplayed()
     }
 
     @Test fun narrowBatchKeepsProgressAndStopReachableWhenCollapsed() {

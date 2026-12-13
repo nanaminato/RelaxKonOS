@@ -38,6 +38,7 @@ import app.relaxkonos.mobile.ui.files.FileActionFeedback
 import app.relaxkonos.mobile.ui.files.FileOperationOverlays
 import app.relaxkonos.mobile.ui.files.FileTransferCard
 import app.relaxkonos.mobile.ui.files.FileUploadCard
+import app.relaxkonos.mobile.ui.files.FilesDestinationLayout
 import app.relaxkonos.mobile.ui.files.FilesScreen
 import app.relaxkonos.mobile.ui.files.FilesViewModel
 import app.relaxkonos.mobile.ui.home.HomeScreen
@@ -260,22 +261,23 @@ private fun ComponentDependencyAlert(prompt: ComponentDependencyPrompt, navigato
 private fun FilesDestination(navigator: MobileNavigator, layoutState: LayoutState) {
     val viewModel: FilesViewModel = viewModel()
     Box(Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize()) {
-            FileActionFeedback(viewModel)
-            Box(Modifier.weight(1f)) {
-                if (layoutState == LayoutState.Expanded) {
-                    Row(Modifier.fillMaxSize()) {
-                        FilesScreen(viewModel, onOpenDetail = {}, modifier = Modifier.weight(1f))
-                        FileDetailScreen(viewModel, onBack = null, modifier = Modifier.weight(1f))
-                    }
-                } else if (navigator.route == Routes.FILES_DETAIL) {
-                    FileDetailScreen(viewModel, onBack = { navigator.pop() }, modifier = Modifier.fillMaxSize())
-                } else {
-                    FilesScreen(viewModel, onOpenDetail = { navigator.push(Routes.FILES_DETAIL) }, modifier = Modifier.fillMaxSize())
+        FilesDestinationLayout(
+            feedback = { FileActionFeedback(viewModel) },
+            transfers = {
+                FileTransferCard(viewModel)
+                FileUploadCard(viewModel)
+            },
+        ) {
+            if (layoutState == LayoutState.Expanded) {
+                Row(Modifier.fillMaxSize()) {
+                    FilesScreen(viewModel, onOpenDetail = {}, modifier = Modifier.weight(1f))
+                    FileDetailScreen(viewModel, onBack = null, modifier = Modifier.weight(1f))
                 }
+            } else if (navigator.route == Routes.FILES_DETAIL) {
+                FileDetailScreen(viewModel, onBack = { navigator.pop() }, modifier = Modifier.fillMaxSize())
+            } else {
+                FilesScreen(viewModel, onOpenDetail = { navigator.push(Routes.FILES_DETAIL) }, modifier = Modifier.fillMaxSize())
             }
-            FileTransferCard(viewModel)
-            FileUploadCard(viewModel)
         }
         FileOperationOverlays(viewModel)
     }

@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -258,6 +260,29 @@ fun FilesScreen(
                         )
                     }
                 }
+            }
+        }
+    }
+}
+
+/** Reserve room for either the directory or the detail pane, even with two active transfers. */
+@Composable
+internal fun FilesDestinationLayout(
+    feedback: @Composable () -> Unit,
+    transfers: @Composable () -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    BoxWithConstraints(modifier.fillMaxSize()) {
+        val feedbackLimit = maxHeight * 0.25f
+        val transferLimit = maxHeight * 0.35f
+        Column(Modifier.fillMaxSize()) {
+            Column(Modifier.fillMaxWidth().heightIn(max = feedbackLimit).verticalScroll(rememberScrollState())) {
+                feedback()
+            }
+            Box(Modifier.weight(1f)) { content() }
+            Column(Modifier.fillMaxWidth().heightIn(max = transferLimit).verticalScroll(rememberScrollState())) {
+                transfers()
             }
         }
     }
