@@ -181,8 +181,10 @@ public static class Bootstrapper
                 sp.GetRequiredService<RelaxKonOS.Client.Apps.Explorer.Uploads.UploadResumeJournal>(),
                 // 与 ExplorerOperationCenter.SessionKey 同口径：换服务器/账号/工作区/设备后不得拿旧日志去续传。
                 // 用稳定身份而非传输地址：受管隧道换端口不应改变上传恢复归属。
-                () => session.State == AuthSessionState.Authenticated
-                    ? $"{session.ServiceId}/{session.CurrentUser?.Id}/{session.CurrentWorkspace?.Id}/{session.CurrentDevice?.Id}" : null);
+                () => session.State == AuthSessionState.Authenticated && session.CurrentSession is { } login
+                    && session.ServiceId is { } server && session.CurrentUser?.Id == login.UserId
+                    && session.CurrentWorkspace?.Id == login.WorkspaceId && session.CurrentDevice?.Id == login.DeviceId
+                    ? new($"{server}/{login.UserId}/{login.WorkspaceId}/{login.DeviceId}", login) : null);
         });
 
         // Browser（浏览器）：typed HttpClient（JWT from IAuthSession）+ 应用注册。
