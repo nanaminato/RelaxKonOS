@@ -28,12 +28,12 @@
         <Grid ColumnDefinitions="*,*" ColumnSpacing="12">
           <StackPanel Spacing="4">
             <TextBlock Classes="field-label" Text="{loc:Loc firewall.rule.action}" />
-            <ComboBox x:Name="ActionBox" ItemsSource="{Binding Actions}" SelectedItem="{Binding SelectedAction, Mode=TwoWay}"
+            <ComboBox x:Name="ActionBox" AutomationProperties.Name="{loc:Loc firewall.rule.action}" ItemsSource="{Binding Actions}" SelectedItem="{Binding SelectedAction, Mode=TwoWay}"
                       DisplayMemberBinding="{Binding Label}" HorizontalAlignment="Stretch" />
           </StackPanel>
           <StackPanel Grid.Column="1" Spacing="4">
             <TextBlock Classes="field-label" Text="{loc:Loc firewall.rule.direction}" />
-            <ComboBox x:Name="DirectionBox" ItemsSource="{Binding Directions}" SelectedItem="{Binding SelectedDirection, Mode=TwoWay}"
+            <ComboBox x:Name="DirectionBox" AutomationProperties.Name="{loc:Loc firewall.rule.direction}" ItemsSource="{Binding Directions}" SelectedItem="{Binding SelectedDirection, Mode=TwoWay}"
                       DisplayMemberBinding="{Binding Label}" HorizontalAlignment="Stretch" />
           </StackPanel>
         </Grid>
@@ -41,25 +41,28 @@
         <Grid ColumnDefinitions="*,*" ColumnSpacing="12">
           <StackPanel Spacing="4">
             <TextBlock Classes="field-label" Text="{loc:Loc firewall.rule.protocol}" />
-            <ComboBox x:Name="ProtocolBox" ItemsSource="{Binding Protocols}" SelectedItem="{Binding SelectedProtocol, Mode=TwoWay}"
+            <ComboBox x:Name="ProtocolBox" AutomationProperties.Name="{loc:Loc firewall.rule.protocol}" ItemsSource="{Binding Protocols}" SelectedItem="{Binding SelectedProtocol, Mode=TwoWay}"
                       DisplayMemberBinding="{Binding Label}" HorizontalAlignment="Stretch" />
           </StackPanel>
           <StackPanel Grid.Column="1" Spacing="4">
             <TextBlock Classes="field-label" Text="{loc:Loc firewall.rule.port}" />
-            <TextBox x:Name="PortBox" Text="{Binding Port, Mode=TwoWay}" PlaceholderText="{loc:Loc firewall.rule.port_hint}" />
+            <TextBox x:Name="PortBox" AutomationProperties.Name="{loc:Loc firewall.rule.port}"
+                     AutomationProperties.HelpText="{Binding PortProblem}" Text="{Binding Port, Mode=TwoWay}" PlaceholderText="{loc:Loc firewall.rule.port_hint}" />
             <TextBlock Classes="problem" Text="{Binding PortProblem}" IsVisible="{Binding PortProblem, Converter={x:Static ObjectConverters.IsNotNull}}" />
           </StackPanel>
         </Grid>
 
         <StackPanel Spacing="4">
           <TextBlock Classes="field-label" Text="{loc:Loc firewall.rule.source}" ToolTip.Tip="{loc:Loc firewall.rule.source_tooltip}" />
-          <TextBox x:Name="SourceBox" Text="{Binding Source, Mode=TwoWay}" PlaceholderText="{loc:Loc firewall.rule.source_hint}" />
+          <TextBox x:Name="SourceBox" AutomationProperties.Name="{loc:Loc firewall.rule.source}"
+                   AutomationProperties.HelpText="{Binding SourceProblem}" Text="{Binding Source, Mode=TwoWay}" PlaceholderText="{loc:Loc firewall.rule.source_hint}" />
           <TextBlock Classes="problem" Text="{Binding SourceProblem}" IsVisible="{Binding SourceProblem, Converter={x:Static ObjectConverters.IsNotNull}}" />
         </StackPanel>
 
         <StackPanel Spacing="4">
           <TextBlock Classes="field-label" Text="{loc:Loc firewall.rule.destination}" ToolTip.Tip="{loc:Loc firewall.rule.destination_tooltip}" />
-          <TextBox x:Name="DestinationBox" Text="{Binding Destination, Mode=TwoWay}" PlaceholderText="{loc:Loc firewall.rule.destination_hint}" />
+          <TextBox x:Name="DestinationBox" AutomationProperties.Name="{loc:Loc firewall.rule.destination}"
+                   AutomationProperties.HelpText="{Binding DestinationProblem}" Text="{Binding Destination, Mode=TwoWay}" PlaceholderText="{loc:Loc firewall.rule.destination_hint}" />
           <TextBlock Classes="problem" Text="{Binding DestinationProblem}" IsVisible="{Binding DestinationProblem, Converter={x:Static ObjectConverters.IsNotNull}}" />
         </StackPanel>
 

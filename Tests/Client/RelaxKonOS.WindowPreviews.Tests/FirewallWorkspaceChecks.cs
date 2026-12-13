@@ -1,6 +1,7 @@
 using RelaxKonOS.App.Firewall;
 using System.Reflection;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Interactivity;
@@ -218,9 +219,41 @@ internal static class FirewallWorkspaceChecks
                 Check(!submit.IsEffectivelyEnabled && vm.PortProblem is not null,
                     "The rule dialog blocks submit while a field is wrong and explains the field.");
                 Capture(window, Path.Combine(output, "editor-invalid.png"), 520, 620);
+                var port = editor.FindControl<TextBox>("PortBox")!;
+                var source = editor.FindControl<TextBox>("SourceBox")!;
+                var destination = editor.FindControl<TextBox>("DestinationBox")!;
+                var originalSource = vm.Source;
+                var originalDestination = vm.Destination;
+                vm.Source = vm.Destination = "invalid address";
+                var portNames = new HashSet<string?>();
+                foreach (var language in new[] { "zh-CN", "en-US", "ja-JP" })
+                {
+                    settings.Language = language;
+                    Dispatcher.UIThread.RunJobs();
+                    window.UpdateLayout();
+                    foreach (var field in new[] { "Action", "Direction", "Protocol", "Port", "Source", "Destination" })
+                    {
+                        var input = editor.FindControl<Control>(field + "Box")!;
+                        var label = input.GetVisualParent()!.GetVisualChildren().OfType<TextBlock>()
+                            .Single(block => block.Classes.Contains("field-label"));
+                        Check(!string.IsNullOrWhiteSpace(label.Text) && AutomationProperties.GetName(input) == label.Text,
+                            $"{language} exposes the visible {field} label to assistive technology.");
+                    }
+                    portNames.Add(AutomationProperties.GetName(port));
+                    Check(vm.SourceProblem is not null && AutomationProperties.GetHelpText(source) == vm.SourceProblem &&
+                          vm.DestinationProblem is not null && AutomationProperties.GetHelpText(destination) == vm.DestinationProblem,
+                        $"{language} exposes each address error on its own input.");
+                    Check(vm.PortProblem is not null && AutomationProperties.GetHelpText(port) == vm.PortProblem,
+                        $"{language} exposes the port validation message on the input.");
+                }
+                Check(portNames.Count == 3, "Changing language updates the accessible port name in place.");
+                vm.Source = originalSource;
+                vm.Destination = originalDestination;
                 vm.Port = "8080";
                 Dispatcher.UIThread.RunJobs();
                 window.UpdateLayout();
+                Check(new[] { port, source, destination }.All(box => string.IsNullOrEmpty(AutomationProperties.GetHelpText(box))),
+                    "Correcting the fields clears all accessible errors.");
                 Check(submit.IsEffectivelyEnabled, "Fixing the field enables submit without closing the dialog.");
             }
             finally { window.Close(); }
