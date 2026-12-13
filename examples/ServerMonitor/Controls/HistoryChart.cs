@@ -59,7 +59,6 @@ public sealed class HistoryChart : Control
     {
         Height = 128;
         Focusable = true;
-        LostFocus += (_, _) => SetCurrentValue(SampleIndexProperty, -1);
         PointerPressed += (_, e) =>
         {
             if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed || Values?.Count() is not > 0) return;

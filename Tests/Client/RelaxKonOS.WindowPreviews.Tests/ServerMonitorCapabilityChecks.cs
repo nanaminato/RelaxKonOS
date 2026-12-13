@@ -101,16 +101,43 @@ internal static class ServerMonitorCapabilityChecks
             }
             var historyCharts = view.GetVisualDescendants().OfType<HistoryChart>().ToArray();
             Check(historyCharts.Length == 3 && historyCharts[0].Focus(), "All three history charts are keyboard accessible.");
-            void Inspect(Key key, PhysicalKey physical)
+            void Inspect(Key key, PhysicalKey physical, RawInputModifiers modifiers = RawInputModifiers.None)
             {
-                window.KeyPress(key, RawInputModifiers.None, physical, null);
-                window.KeyRelease(key, RawInputModifiers.None, physical, null);
+                window.KeyPress(key, modifiers, physical, null);
+                window.KeyRelease(key, modifiers, physical, null);
                 Dispatcher.UIThread.RunJobs();
             }
             Inspect(Key.Home, PhysicalKey.Home);
             Check(historyCharts.All(chart => chart.SampleIndex == 0) && model.NetworkChartText.EndsWith("4 MB/s")
                 && model.CpuChartText.Contains("10"), "Inspecting one sample synchronizes all three charts.");
             var firstReading = model.CpuChartText;
+            window.Width = 340;
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+            foreach (var (target, modifiers) in new[]
+            {
+                (historyCharts[1], RawInputModifiers.None), (historyCharts[2], RawInputModifiers.None),
+                (historyCharts[1], RawInputModifiers.Shift), (historyCharts[0], RawInputModifiers.Shift)
+            })
+            {
+                Inspect(Key.Tab, PhysicalKey.Tab, modifiers);
+                window.UpdateLayout();
+                Check(target.IsFocused && historyCharts.All(chart => chart.SampleIndex == 0) &&
+                    model.CpuChartText == firstReading, "Tab preserves the inspected sample across monitor charts.");
+                var chartCard = target.GetVisualAncestors().OfType<Border>().First(border => border.Classes.Contains("card"));
+                var viewport = target.GetVisualAncestors().OfType<ScrollViewer>().First();
+                var top = chartCard.TranslatePoint(default, viewport)!.Value.Y;
+                Check(top >= -1 && top + chartCard.Bounds.Height <= viewport.Bounds.Height + 1,
+                    $"Keyboard inspection reveals the chart and its timestamp together at 340 DIP ({top}, {chartCard.Bounds.Height}, {viewport.Bounds.Height}).");
+            }
+            view.FindControl<Button>("RefreshMetrics")!.Focus();
+            Dispatcher.UIThread.RunJobs();
+            Check(model.SampleIndex == -1 && model.NetworkChartText == model.NetworkPeakText,
+                "Leaving the chart group restores peak readings.");
+            window.Width = 960;
+            window.UpdateLayout();
+            historyCharts[0].Focus();
+            Inspect(Key.Home, PhysicalKey.Home);
             Read(new(AppCapabilityResult.Unavailable, null));
             Check(model.CpuChartText == firstReading, "New samples do not move the inspected reading.");
             Inspect(Key.Right, PhysicalKey.ArrowRight);

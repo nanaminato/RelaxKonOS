@@ -1,4 +1,9 @@
 using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using RelaxKonOS.Examples.ServerMonitor.Controls;
+using RelaxKonOS.Examples.ServerMonitor.ViewModels;
 
 namespace RelaxKonOS.Examples.ServerMonitor.Views;
 
@@ -7,6 +12,21 @@ public partial class ServerMonitorMainView : UserControl
     public ServerMonitorMainView()
     {
         InitializeComponent();
+        ChartsGrid.LostFocus += (_, _) =>
+        {
+            // Let the next chart take focus before deciding whether inspection ended.
+            if (DataContext is not ServerMonitorViewModel model) return;
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (!ChartsGrid.IsKeyboardFocusWithin && ReferenceEquals(DataContext, model))
+                    model.SampleIndex = -1;
+            }, DispatcherPriority.Input);
+        };
+        ChartsGrid.GotFocus += (_, e) =>
+        {
+            if (e.Source is not HistoryChart chart || e.NavigationMethod == NavigationMethod.Pointer) return;
+            chart.GetVisualAncestors().OfType<Border>().FirstOrDefault(border => border.Classes.Contains("card"))?.BringIntoView();
+        };
         SizeChanged += (_, change) =>
         {
             var narrow = change.NewSize.Width < 680;
