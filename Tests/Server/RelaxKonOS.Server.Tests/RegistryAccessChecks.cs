@@ -28,11 +28,15 @@ internal static class RegistryAccessChecks
     public static async Task RunAsync(string? desktopRunner = null, string? archive = null)
     {
         var root = Directory.CreateTempSubdirectory("relaxkonos-registry-http-");
-        try { await RunAsync(root.FullName, desktopRunner, archive); }
+        try
+        {
+            if (desktopRunner is null) await RunAsync(root.FullName, null, null, false);
+            await RunAsync(root.FullName, desktopRunner, archive, true);
+        }
         finally { root.Delete(recursive: true); }
     }
 
-    private static async Task RunAsync(string root, string? desktopRunner, string? archive)
+    private static async Task RunAsync(string root, string? desktopRunner, string? archive, bool sqlite)
     {
         var owner = Guid.NewGuid(); var other = Guid.NewGuid(); var third = Guid.NewGuid();
         var device = Guid.NewGuid();
@@ -43,9 +47,10 @@ internal static class RegistryAccessChecks
         var otherWorkspace = workspaces.Add(new Workspace { Id = Guid.NewGuid(), UserId = other });
         workspaces.Add(new Workspace { Id = Guid.NewGuid(), UserId = third });
         PooledDbContextFactory<RelaxKonOsDbContext>? factory = null;
-        if (desktopRunner is not null && archive is not null)
+        if (sqlite)
         {
-            TestAssert.Assert(Path.GetFileName(archive) == "relaxkonos.registry.roapp", "Supply the official Registry archive.");
+            if (desktopRunner is not null)
+                TestAssert.Assert(Path.GetFileName(archive) == "relaxkonos.registry.roapp", "Supply the official Registry archive.");
             var options = new DbContextOptionsBuilder<RelaxKonOsDbContext>()
                 .UseSqlite($"Data Source={Path.Combine(root, "registry.db")};Pooling=False").Options;
             factory = new PooledDbContextFactory<RelaxKonOsDbContext>(options);
@@ -65,7 +70,15 @@ internal static class RegistryAccessChecks
         async Task<HttpResponseMessage> Write(string path, string name, JsonElement value, long revision, Guid? target = null, RegistryValueType type = RegistryValueType.String) =>
             await http.PutAsJsonAsync(Values(path, target), new PutRegistryEntryRequest(RegistryScope.Workspace, path, name, type, value, revision), RelaxKonOsJsonOptions.Default);
         void Check(bool ok, string message) { if (!ok) throw new InvalidOperationException(message); }
+        var cold = registry.List(owner).Count;
         var initial = await Read(WorkspaceConfigurationRegistry.DesktopPath);
+        var first = registry.List(owner).Count;
+        await Read(WorkspaceConfigurationRegistry.DesktopPath);
+        var repeat = registry.List(owner).Count;
+        await DeviceRead(ClientPresentationPaths.Registry);
+        var deviceFirst = registry.List(owner).Count;
+        await DeviceRead(ClientPresentationPaths.Registry);
+        Console.WriteLine($"Registry sqlite={sqlite} cold={cold} workspace={first}/{repeat} device={deviceFirst}/{registry.List(owner).Count}");
         var time = initial.Single(entry => entry.Name == "timeFormat");
         Check(initial.Any(entry => entry.Name == "language") && !initial.Any(entry => entry.Name == "desktopExperience" || entry.Name == "(Default)"), "Desktop settings were not exposed as editable fields.");
         using (var ownWrite = await Write(time.Path, time.Name, JsonSerializer.SerializeToElement("12h"), time.Revision))
