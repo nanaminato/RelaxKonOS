@@ -106,10 +106,10 @@ internal static class DesktopShellSwitchChecks
                 Dispatcher.UIThread.RunJobs();
                 if (previous is not null) await previous.DisposeAsync();
                 previous = next;
-                void Move(Key key, PhysicalKey physical)
+                void Move(Key key, PhysicalKey physical, RawInputModifiers modifiers = RawInputModifiers.None)
                 {
-                    host.KeyPress(key, RawInputModifiers.None, physical, null);
-                    host.KeyRelease(key, RawInputModifiers.None, physical, null);
+                    host.KeyPress(key, modifiers, physical, null);
+                    host.KeyRelease(key, modifiers, physical, null);
                     Dispatcher.UIThread.RunJobs();
                 }
                 Button TaskButton(TaskbarGroupViewModel group) => next.View.GetVisualDescendants().OfType<Button>()
@@ -400,6 +400,24 @@ internal static class DesktopShellSwitchChecks
                             matchOrigin.X + matchCard.Bounds.Width > matchStrip.Viewport.Width + 1)
                             throw new Exception("Typing did not reveal the full matching preview.");
                         if (!more[^1].IsActive) throw new Exception("Typing activated the preview.");
+                        more[0].Title = new string('W', 80) + "南区 报告";
+                        more[6].Title = new string('W', 80) + "北区 报告";
+                        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                        Move(Key.F3, PhysicalKey.F3);
+                        ExpectPreview(more[0]);
+                        var otherCard = matchTitle.GetVisualAncestors().OfType<ItemsControl>().First().ContainerFromItem(more[0])!;
+                        var otherLabel = otherCard.GetVisualDescendants().OfType<TextBlock>().Single(b => b.Name == "PreviewTitle");
+                        if (otherLabel.Text?.Contains("南区") != true || !otherLabel.Text.EndsWith("…报告") ||
+                            otherCard.TranslatePoint(default, matchStrip) is not { } otherOrigin || otherOrigin.X < -1 ||
+                            otherOrigin.X + otherCard.Bounds.Width > matchStrip.Viewport.Width + 1)
+                            throw new Exception("F3 did not reveal the distinct matching preview.");
+                        Move(Key.F3, PhysicalKey.F3, RawInputModifiers.Shift);
+                        ExpectPreview(more[6]);
+                        if (matchTitle.Text?.Contains("北区") != true || otherLabel.Text != more[0].Title ||
+                            !more[^1].IsActive || windows.Windows.Count != 11)
+                            throw new Exception("Cycling title matches changed windows or left a stale title.");
+                        host.KeyTextInput("missing");
+                        if (matchTitle.Text != more[6].Title) throw new Exception("Unmatched text retained the previous excerpt.");
                         Move(Key.Home, PhysicalKey.Home);
                         ExpectPreview(first);
                         if (matchTitle.Text != more[6].Title) throw new Exception("Preview title was not restored.");
@@ -410,6 +428,8 @@ internal static class DesktopShellSwitchChecks
                         ExpectPreview(more[1]);
                         Move(Key.Tab, PhysicalKey.Tab);
                         host.KeyTextInput("Renamed report");
+                        Move(Key.F3, PhysicalKey.F3);
+                        Move(Key.F3, PhysicalKey.F3, RawInputModifiers.Shift);
                         var closeFocus = (Button)host.FocusManager!.GetFocusedElement()!;
                         if (!ReferenceEquals(closeFocus.CommandParameter, more[1]) ||
                             !ReferenceEquals(closeFocus.Command, vm.CloseTaskbarWindowCommand))

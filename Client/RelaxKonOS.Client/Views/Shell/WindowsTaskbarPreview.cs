@@ -211,13 +211,8 @@ internal sealed class WindowsTaskbarPreview : IDisposable
                 _vm.OpenTaskbarGroup is not { } group) return;
             e.Handled = true;
             var index = _titleSearch.Find(e.Text, group.Windows, static item => item.Title);
-            if (index < 0) return;
-            var target = group.Windows[index];
-            FocusCard(target, _vm.ActivateTaskbarWindowCommand);
-            var label = _cards.ContainerFromItem(target)?.GetVisualDescendants().OfType<TextBlock>()
-                .FirstOrDefault(block => block.Name == "PreviewTitle");
-            if (label != null && label.TextLayout.TextLines.Any(line => line.HasCollapsed))
-                label.SetCurrentValue(TextBlock.TextProperty, _titleSearch.RevealMatch(target.Title, group.Windows.Select(item => item.Title), label));
+            if (index < 0) title.SetCurrentValue(TextBlock.TextProperty, window.Title);
+            else FocusMatch(group, index);
         };
         ThemeResources.Bind(title, TextBlock.ForegroundProperty, "TextPrimaryBrush");
         var mark = new ShapePath { Classes = { "caption-glyph" }, IsHitTestVisible = false };
@@ -433,6 +428,17 @@ internal sealed class WindowsTaskbarPreview : IDisposable
         Dismiss("outside.press");
     }
 
+    private void FocusMatch(TaskbarGroupViewModel group, int index)
+    {
+        var target = group.Windows[index];
+        FocusCard(target, _vm.ActivateTaskbarWindowCommand);
+        var label = _cards.ContainerFromItem(target)?.GetVisualDescendants().OfType<TextBlock>()
+            .FirstOrDefault(block => block.Name == "PreviewTitle");
+        if (label != null && (label.Text != target.Title || label.TextLayout.TextLines.Any(line => line.HasCollapsed)))
+            label.SetCurrentValue(TextBlock.TextProperty,
+                _titleSearch.RevealMatch(target.Title, group.Windows.Select(item => item.Title), label));
+    }
+
     private void OnKeyDown(object? sender, KeyEventArgs e)
     {
         if (e.KeyModifiers == KeyModifiers.None && e.Source is Button opener
@@ -467,10 +473,19 @@ internal sealed class WindowsTaskbarPreview : IDisposable
         if (e.Key is Key.Left or Key.Right or Key.Home or Key.End or Key.PageUp or Key.PageDown or Key.Tab)
             _titleSearch.Reset();
         _keyboardMode = true;
-        if (e.KeyModifiers != KeyModifiers.None || e.Source is not Button { CommandParameter: ManagedWindow window } button)
-            return;
+        if (e.Source is not Button { CommandParameter: ManagedWindow window } button) return;
         var index = current.Windows.IndexOf(window);
         if (index < 0) return;
+        if (e.Key == Key.F3 && e.KeyModifiers is KeyModifiers.None or KeyModifiers.Shift &&
+            ReferenceEquals(button.Command, _vm.ActivateTaskbarWindowCommand))
+        {
+            var match = _titleSearch.FindNext(current.Windows, static item => item.Title,
+                index, e.KeyModifiers == KeyModifiers.Shift);
+            if (match >= 0) FocusMatch(current, match);
+            e.Handled = true;
+            return;
+        }
+        if (e.KeyModifiers != KeyModifiers.None) return;
         var last = current.WindowCount - 1;
         // Keep one card in common between pages, even when resizing the open strip.
         var visible = (int)((_previewScroll.Viewport.Width + CardSpacing) / (CardWidth + CardSpacing));
