@@ -405,7 +405,16 @@ public partial class Windows11ShellView : UserControl
         else
         {
             if (opener == StartButton || !vm.IsStartOpen) vm.ToggleStartCommand.Execute(null);
-            if (vm.IsStartOpen) LauncherSearch.Focus();
+            if (vm.IsStartOpen)
+            {
+                LauncherSearch.Focus();
+                if (opener == SearchButton) LauncherSearch.SelectAll();
+            }
+        }
+        if (!vm.IsStartOpen && !vm.IsQuickSettingsOpen)
+        {
+            opener.Focus();
+            _panelOpener = null;
         }
     }
 

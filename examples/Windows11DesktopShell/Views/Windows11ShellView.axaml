@@ -220,9 +220,9 @@
             </Grid>
         </Border>
 
-        <Grid x:Name="StartLayer" Grid.RowSpan="2" IsVisible="{Binding IsStartOpen}">
+        <Grid x:Name="StartLayer" IsVisible="{Binding IsStartOpen}">
             <Button Focusable="False" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Click="DismissPanel_OnClick" Background="Transparent" BorderBrush="Transparent" />
-            <Border KeyboardNavigation.TabNavigation="Cycle" MaxWidth="590" MaxHeight="610" Margin="12,12,12,62" HorizontalAlignment="Stretch"
+            <Border KeyboardNavigation.TabNavigation="Cycle" MaxWidth="590" MaxHeight="610" Margin="12,12,12,12" HorizontalAlignment="Stretch"
                     VerticalAlignment="Bottom" Background="{DynamicResource StartMenuBackgroundBrush}" BorderBrush="{DynamicResource BorderStrongBrush}"
                     BorderThickness="1" CornerRadius="{DynamicResource OverlayCornerRadius}" BoxShadow="{DynamicResource ElevationShadow}">
                 <Grid RowDefinitions="Auto,Auto,*,Auto" ColumnDefinitions="*,Auto">
@@ -324,9 +324,9 @@
             </Border>
         </Grid>
 
-        <Grid Grid.RowSpan="2" IsVisible="{Binding IsQuickSettingsOpen}">
+        <Grid IsVisible="{Binding IsQuickSettingsOpen}">
             <Button Focusable="False" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Click="DismissPanel_OnClick" Background="Transparent" BorderBrush="Transparent" />
-            <Border x:Name="QuickPanel" MaxWidth="340" Margin="12,8,12,60" Padding="16"
+            <Border x:Name="QuickPanel" MaxWidth="340" Margin="12,8,12,10" Padding="16"
                     KeyboardNavigation.TabNavigation="Cycle" VerticalAlignment="Bottom"
                     Background="{DynamicResource StartMenuBackgroundBrush}" BorderBrush="{DynamicResource BorderStrongBrush}"
                     BorderThickness="1" CornerRadius="{DynamicResource OverlayCornerRadius}" BoxShadow="{DynamicResource ElevationShadow}">

@@ -138,6 +138,29 @@ internal static class Windows11DesktopChecks
             Check(opener.IsFocused && !vm.IsStartOpen && !vm.IsQuickSettingsOpen, "Escape restores focus to " + openerName + ".");
         }
         var quickButton = view.FindControl<Button>("QuickSettingsButton")!;
+        void PressTaskbar(Button button)
+        {
+            var point = button.TranslatePoint(new Point(button.Bounds.Width / 2, button.Bounds.Height / 2), host)!.Value;
+            host.MouseDown(point, MouseButton.Left);
+            host.MouseUp(point, MouseButton.Left);
+            Dispatcher.UIThread.RunJobs();
+            host.UpdateLayout();
+        }
+        var startOpener = view.FindControl<Button>("StartButton")!;
+        PressTaskbar(startOpener);
+        Check(vm.IsStartOpen, "Pointer opens Start.");
+        PressTaskbar(quickButton);
+        Check(vm.IsQuickSettingsOpen && !vm.IsStartOpen && view.FindControl<Button>("QuickDisplaySettings")!.IsFocused,
+            "One click switches from Start to quick settings.");
+        PressTaskbar(startOpener);
+        Check(vm.IsStartOpen && !vm.IsQuickSettingsOpen, "One click switches back to Start.");
+        var queryField = view.FindControl<TextBox>("LauncherSearch")!;
+        queryField.Text = "files";
+        PressTaskbar(view.FindControl<Button>("SearchButton")!);
+        Check(vm.IsStartOpen && queryField.IsFocused && queryField.SelectedText == "files",
+            "Taskbar Search selects the current query for replacement.");
+        PressTaskbar(startOpener);
+        Check(!vm.IsStartOpen && startOpener.IsFocused, "Clicking Start again dismisses it and keeps focus.");
         host.Width = 320;
         host.Height = 210;
         quickButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
