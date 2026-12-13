@@ -64,6 +64,7 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
         ThemeResources.Bind(reason, TextBlock.ForegroundProperty, "TextSecondaryBrush");
         var configure = new Button { Name = "ConfigureLauncherFilter", HorizontalAlignment = HorizontalAlignment.Center };
         configure.Classes.Add("primary");
+        LauncherInteraction.AttachFilterAction(search, configure);
         configure.Bind(ContentControl.ContentProperty, LocExtension.CreateBinding("shell.desktop_display.configure_ellipsis"));
         configure.Bind(Button.CommandProperty, new Binding(nameof(DesktopShellViewModel.OpenDesktopDisplaySettingsCommand)));
         configure.Click += (_, _) =>

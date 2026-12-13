@@ -905,7 +905,13 @@ internal static class Windows11DesktopChecks
         var filterButton = view.FindControl<Button>("ConfigureLauncherFilter")!;
         Check(filterButton.IsEffectivelyVisible && !vm.IsSearchEmpty && vm.FilteredApplications.Count == 0,
             "Hidden matches offer settings without exposing launch targets.");
-        filterButton.Focus();
+        search.Focus();
+        search.SelectAll();
+        Move(Key.Down, PhysicalKey.ArrowDown);
+        Check(filterButton.IsFocused && overlayCalls == 2, "Down reaches filter settings without invoking them.");
+        Move(Key.Up, PhysicalKey.ArrowUp);
+        Check(search.IsFocused && search.Text == "hidden" && overlayCalls == 2, "Up keeps the filtered query intact.");
+        Move(Key.Down, PhysicalKey.ArrowDown);
         Move(Key.Enter, PhysicalKey.Enter);
         Check(overlayCalls == 3 && !vm.IsStartOpen, "A filtered search opens display settings once.");
         void VerifyDesktopCommands(bool workspace)

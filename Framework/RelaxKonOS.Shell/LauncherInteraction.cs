@@ -197,6 +197,24 @@ public static class LauncherInteraction
         }
     }
 
+    /// <summary>When filtering hides all matches, the settings action occupies the first result slot.</summary>
+    public static void AttachFilterAction(TextBox search, Button action)
+    {
+        search.AddHandler(InputElement.KeyDownEvent, (_, e) =>
+        {
+            if (e.Key != Key.Down || e.KeyModifiers != KeyModifiers.None ||
+                !action.IsEffectivelyVisible || !action.IsEffectivelyEnabled) return;
+            if (!action.Focus(NavigationMethod.Directional)) return;
+            action.BringIntoView();
+            e.Handled = true;
+        }, RoutingStrategies.Tunnel);
+        action.AddHandler(InputElement.KeyDownEvent, (_, e) =>
+        {
+            if (e.Key == Key.Up && e.KeyModifiers == KeyModifiers.None)
+                e.Handled = search.Focus(NavigationMethod.Directional);
+        }, RoutingStrategies.Tunnel);
+    }
+
     /// <summary>Attach once when creating the launcher's search box and scrollable result list.</summary>
     public static void Attach(TextBox search, Control items, ScrollViewer scroller, string tileClass)
     {

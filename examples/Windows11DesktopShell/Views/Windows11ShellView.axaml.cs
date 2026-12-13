@@ -33,6 +33,7 @@ public partial class Windows11ShellView : UserControl
         LauncherInteraction.PreserveSearchPosition(StartLayer, LauncherSearch, AppResults, () =>
             DataContext is Windows11ShellViewModel { IsAllAppsOpen: true } ? AppResults : QuickActionsScroll);
         StartLayer.AddHandler(KeyDownEvent, NavigateStart, RoutingStrategies.Tunnel);
+        LauncherInteraction.AttachFilterAction(LauncherSearch, ConfigureLauncherFilter);
         LauncherInteraction.Attach(LauncherSearch, AppTiles, AppResults, "start-tile");
         PinnedTiles.ItemsPanel = AppTiles.ItemsPanel;
         PinnedTiles.ItemTemplate = AppTiles.ItemTemplate;

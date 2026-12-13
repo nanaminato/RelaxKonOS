@@ -893,7 +893,12 @@ internal static class ApplicationReadinessShellChecks
                     kind + " distinguishes filtered applications from unmatched searches.");
                 var requests = 0;
                 vm.RequestOpenDesktopDisplaySettingsAsync = () => { requests++; return Task.CompletedTask; };
-                configure.Focus();
+                Move(Key.Down, PhysicalKey.ArrowDown);
+                Check(configure.IsFocused && requests == 0, kind + " Down reaches filter settings without opening them.");
+                Move(Key.Up, PhysicalKey.ArrowUp);
+                Check(search.IsFocused && search.Text == "relaxkonos.proxy-server" && requests == 0,
+                    kind + " Up returns from filter settings with the query intact.");
+                Move(Key.Down, PhysicalKey.ArrowDown);
                 Move(Key.Enter, PhysicalKey.Enter);
                 Check(requests == 1 && !vm.IsStartOpen && settings.OnlyReadyApplications,
                     kind + " opens display settings without changing the readiness filter.");
