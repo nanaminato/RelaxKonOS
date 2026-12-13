@@ -379,6 +379,8 @@ internal static class ApplicationReadinessShellChecks
                 var names = tiles.Select(tile => ((Grid)tile.Content!).Children[1].Bounds.Top).ToArray();
                 Check(names.Max() - names.Min() < 1, kind + " keeps names aligned with and without status labels.");
             }
+            var field = shell.View.GetVisualDescendants().OfType<TextBox>().Single(box => box.IsEffectivelyVisible);
+            CheckPlaceholder(field, $"{kind} {language} {(dark ? "dark" : "light")}");
             using var bitmap = new RenderTargetBitmap(new PixelSize(1000, 720)); bitmap.Render(host);
             bitmap.Save(Path.Combine(directory, kind + "-" + language + (dark ? "-dark.png" : "-light.png")), new PngBitmapEncoderOptions());
             {
@@ -898,6 +900,30 @@ internal static class ApplicationReadinessShellChecks
         }
         Console.WriteLine("Readiness shell previews: " + directory);
     }
+    private static void CheckPlaceholder(TextBox field, string scenario)
+    {
+        var hint = field.GetVisualDescendants().OfType<TextBlock>()
+            .Single(block => block.Name == "PART_Placeholder");
+        if (hint.Foreground is not Avalonia.Media.ISolidColorBrush foreground ||
+            field.Background is not Avalonia.Media.ISolidColorBrush background)
+            throw new Exception($"{scenario}: cannot measure launcher placeholder contrast.");
+
+        static double Linear(byte component)
+        {
+            var value = component / 255d;
+            return value <= 0.04045 ? value / 12.92 : Math.Pow((value + 0.055) / 1.055, 2.4);
+        }
+        static double Luminance(Avalonia.Media.Color color) =>
+            0.2126 * Linear(color.R) + 0.7152 * Linear(color.G) + 0.0722 * Linear(color.B);
+
+        var text = Luminance(foreground.Color);
+        var surface = Luminance(background.Color);
+        var contrast = (Math.Max(text, surface) + 0.05) / (Math.Min(text, surface) + 0.05);
+        Check(hint.IsEffectivelyVisible && hint.Text == field.PlaceholderText && hint.Opacity == 1 &&
+            foreground.Opacity == 1 && foreground.Color.A == 255 && contrast >= 4.5,
+            $"{scenario} launcher placeholder uses opaque text with {contrast:F2}:1 contrast on the field surface.");
+    }
+
     private static void Check(bool condition, string message)
     {
         if (!condition) throw new InvalidOperationException(message);

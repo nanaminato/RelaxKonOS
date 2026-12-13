@@ -76,6 +76,11 @@
        controls borderless. Use a legible neutral palette colour rather than a subtle divider.
        Pin the unfocused template border too, so Fluent hover/disabled states retain it. -->
   <Style Selector="TextBox"><Setter Property="Background" Value="{DynamicResource SurfaceRaisedBrush}" /><Setter Property="BorderBrush" Value="{DynamicResource TextTertiaryBrush}" /><Setter Property="BorderThickness" Value="1" /><Setter Property="CornerRadius" Value="{DynamicResource ControlCornerRadius}" /><Setter Property="Padding" Value="{DynamicResource ControlPadding}" /><Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" /><Setter Property="CaretBrush" Value="{DynamicResource AccentBrush}" /></Style>
+  <!-- The Fluent placeholder otherwise halves the opacity of an already translucent brush. -->
+  <Style Selector="TextBox:not(:disabled) /template/ TextBlock#PART_Placeholder">
+    <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+    <Setter Property="Opacity" Value="1" />
+  </Style>
   <Style Selector="TextBox:not(:focus) /template/ Border#PART_BorderElement"><Setter Property="BorderBrush" Value="{DynamicResource TextTertiaryBrush}" /><Setter Property="BorderThickness" Value="1" /></Style>
   <Style Selector="TextBox:focus /template/ Border#PART_BorderElement"><Setter Property="BorderBrush" Value="{DynamicResource FocusBorderBrush}" /><Setter Property="BorderThickness" Value="{DynamicResource FocusRingThickness}" /></Style>
   <!-- Selected text is painted behind the glyphs, not inverted with them, so it takes the palette's
