@@ -38,7 +38,7 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
         button.Bind(ToolTip.TipProperty, LocExtension.CreateBinding(key));
     }
 
-    protected static Grid LauncherResults(ItemsControl items, TextBox search, Control launcher)
+    protected static Grid LauncherResults(ItemsControl items, TextBox search, Control launcher, bool overWallpaper = false)
     {
         var scroller = new ScrollViewer
         {
@@ -58,11 +58,12 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
         };
         message.Bind(TextBlock.TextProperty, LocExtension.CreateBinding("shell.launcher.no_matching_apps"));
         ThemeResources.Bind(message, TextBlock.ForegroundProperty, "TextSecondaryBrush");
-        message.Bind(Visual.IsVisibleProperty, new Binding(nameof(DesktopShellViewModel.HasNoSearchMatches)));
+
         var reason = new TextBlock { TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center };
         reason.Bind(TextBlock.TextProperty, LocExtension.CreateBinding("shell.launcher.filtered_apps"));
         ThemeResources.Bind(reason, TextBlock.ForegroundProperty, "TextSecondaryBrush");
         var configure = new Button { Name = "ConfigureLauncherFilter", HorizontalAlignment = HorizontalAlignment.Center };
+        configure.Classes.Add("primary");
         configure.Bind(ContentControl.ContentProperty, LocExtension.CreateBinding("shell.desktop_display.configure_ellipsis"));
         configure.Bind(Button.CommandProperty, new Binding(nameof(DesktopShellViewModel.OpenDesktopDisplaySettingsCommand)));
         configure.Click += (_, _) =>
@@ -74,8 +75,30 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
             Content = new StackPanel { Margin = new Thickness(12), Spacing = 8, Children = { reason, configure } },
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
         };
-        filtered.Bind(Visual.IsVisibleProperty, new Binding(nameof(DesktopShellViewModel.HasFilteredMatches)));
-        return new Grid { Children = { scroller, message, filtered } };
+        Control Notice(Control content, string visibility)
+        {
+            if (overWallpaper)
+            {
+                var surface = new Border
+                {
+                    Name = "LauncherNotice" + visibility, Child = content, MaxWidth = 430,
+                    HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Top,
+                };
+                ThemeResources.BindSurface(surface, "SurfaceRaisedBrush", cornerRadiusKey: "OverlayCornerRadius");
+                content = surface;
+            }
+            content.Bind(Visual.IsVisibleProperty, new Binding(visibility));
+            return content;
+        }
+        return new Grid
+        {
+            Children =
+            {
+                scroller,
+                Notice(message, nameof(DesktopShellViewModel.HasNoSearchMatches)),
+                Notice(filtered, nameof(DesktopShellViewModel.HasFilteredMatches)),
+            },
+        };
     }
 
     protected static StackPanel TaskbarActivityMark(TaskbarGroupViewModel group, bool vertical = false)

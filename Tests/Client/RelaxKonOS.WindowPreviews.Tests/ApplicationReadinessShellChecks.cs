@@ -660,6 +660,21 @@ internal static class ApplicationReadinessShellChecks
                 Dispatcher.UIThread.RunJobs();
                 var empty = shell.View.GetVisualDescendants().OfType<TextBlock>()
                     .Single(text => text.Text == LocalizedText.Get("shell.launcher.no_matching_apps") && text.IsEffectivelyVisible);
+                void CheckNotice(Control content, string state)
+                {
+                    if (kind != "macos") return;
+                    var surface = content.GetVisualAncestors().OfType<Border>()
+                        .Single(border => border.Name == "LauncherNotice" + state);
+                    Check(surface.IsEffectivelyVisible &&
+                        surface.Background is Avalonia.Media.ISolidColorBrush { Color.A: 255, Opacity: 1 } &&
+                        content.TranslatePoint(default, surface) is { } origin &&
+                        new Rect(surface.Bounds.Size).Contains(new Rect(origin, content.Bounds.Size)),
+                        $"Launchpad gives {state} an opaque surface in {language}.");
+                    using var snapshot = new RenderTargetBitmap(new PixelSize((int)host.Bounds.Width, (int)host.Bounds.Height));
+                    snapshot.Render(host);
+                    snapshot.Save(Path.Combine(directory, $"launchpad-{state}-{language}-{dark}.png"), new PngBitmapEncoderOptions());
+                }
+                CheckNotice(empty, nameof(vm.HasNoSearchMatches));
                 var point = empty.TranslatePoint(default, host);
                 Check(point is { } position && position.X >= 0 && position.X + empty.Bounds.Width <= host.ClientSize.Width,
                     kind + " keeps localized empty results inside the narrow window.");
@@ -873,7 +888,8 @@ internal static class ApplicationReadinessShellChecks
                     kind + " selects the query when the readiness filter removes the focused application.");
                 Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
                 var configure = shell.View.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "ConfigureLauncherFilter");
-                Check(configure.IsEffectivelyVisible && !vm.HasNoSearchMatches && vm.StartSearchResults.Count == 0,
+                CheckNotice(configure, nameof(vm.HasFilteredMatches));
+                Check(configure.IsEffectivelyVisible && configure.Classes.Contains("primary") && !vm.HasNoSearchMatches && vm.StartSearchResults.Count == 0,
                     kind + " distinguishes filtered applications from unmatched searches.");
                 var requests = 0;
                 vm.RequestOpenDesktopDisplaySettingsAsync = () => { requests++; return Task.CompletedTask; };
