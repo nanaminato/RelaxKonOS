@@ -8,7 +8,7 @@ public sealed class ConditionalFileEditor(IFileService files)
 {
     public async Task<ConditionalFileWriteResult?> SaveAsync(ConditionalFileWriteRequest request, CancellationToken ct)
     {
-        if (request.Content is null || request.Content.Length > TextFileCodec.MaximumBytes)
+        if (request.Content is null || request.Content.Length > ConditionalFileWrite.MaximumBytes)
             throw new InvalidDataException("Editor content exceeds the size limit.");
         if (!Path.IsPathFullyQualified(request.Path)) throw new ArgumentException("An absolute path is required.");
         if (request.ExpectedVersion is { } version)

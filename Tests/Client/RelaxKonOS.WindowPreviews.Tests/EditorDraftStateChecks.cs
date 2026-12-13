@@ -140,6 +140,10 @@ internal static class EditorDraftStateChecks
         Pump(() => refresh.IsCompleted);
         Check(save.Result && refresh.IsCompletedSuccessfully && doc.Version == latest && doc.Text == "next"
             && !doc.IsDirty && !doc.HasExternalChanges, "A read begun before a successful save cannot restore the old baseline.");
+        model.IsProjectWorkspace = true;
+        model.Text = new string('界', RelaxKonOS.Protocol.Git.GitTextFileWrite.MaximumBytes / 3 + 1);
+        Check(!model.SaveDocumentAsync(doc).GetAwaiter().GetResult() && writer.Calls == 4 && doc.IsDirty
+            && model.StatusText.Contains("project_limit"), "Project saves enforce the byte limit after encoding.");
         model.Text = "new draft";
         doc.Version = null;
         Check(!model.SaveDocumentAsync(doc).GetAwaiter().GetResult() && writer.Calls == 4 && files.WriteCount == 0,

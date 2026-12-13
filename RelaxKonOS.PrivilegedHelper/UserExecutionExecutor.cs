@@ -115,7 +115,7 @@ public static class UserExecutionExecutor
             UserExecutionOperationKind.FileRead => await ReadAsync(path!, request.Offset!.Value, request.ExpectedBytes!.Value),
             UserExecutionOperationKind.FileReadText => await ReadTextAsync(path!),
             UserExecutionOperationKind.FileWrite => await WriteAsync(path!, request.ContentBase64!),
-            UserExecutionOperationKind.FileWriteIfMatch => GitTextFileWrite.ReplaceIfVersion(path!,
+            UserExecutionOperationKind.FileWriteIfMatch => ConditionalFileWrite.ReplaceIfVersion(path!,
                 Convert.FromBase64String(request.ContentBase64!), request.ExpectedSha256!),
             UserExecutionOperationKind.FileDelete => Delete(path!),
             UserExecutionOperationKind.FileRename => Rename(path!, request.NewName!, home),

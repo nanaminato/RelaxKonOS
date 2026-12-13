@@ -590,6 +590,11 @@ public sealed partial class CodeEditorViewModel : ObservableObject, IDisposable
             SetStatus("code_editor.status.unrepresentable", encoding);
             return false;
         }
+        if (IsProjectWorkspace && content.Length > GitTextFileWrite.MaximumBytes)
+        {
+            SetStatus("code_editor.status.project_limit", GitTextFileWrite.MaximumBytes / 1024);
+            return false;
+        }
         var saved = false;
         IsSaving = true;
         try

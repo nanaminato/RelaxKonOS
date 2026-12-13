@@ -93,7 +93,7 @@ internal static class WindowsUserExecutionExecutor
             UserExecutionOperationKind.FileReadText => ReadText(ValidatePath(request.Path!), cancellationToken),
             UserExecutionOperationKind.FileWrite => Write(ValidatePath(request.Path!),
                 Decode(request.ContentBase64!), cancellationToken),
-            UserExecutionOperationKind.FileWriteIfMatch => GitTextFileWrite.ReplaceIfVersion(
+            UserExecutionOperationKind.FileWriteIfMatch => ConditionalFileWrite.ReplaceIfVersion(
                 ValidatePath(request.Path!), Decode(request.ContentBase64!), request.ExpectedSha256!),
             UserExecutionOperationKind.FileDelete => Delete(ValidatePath(request.Path!), cancellationToken),
             UserExecutionOperationKind.FileRename => Rename(ValidatePath(request.Path!), request.NewName!),

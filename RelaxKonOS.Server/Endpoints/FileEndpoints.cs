@@ -66,7 +66,7 @@ public static class FileEndpoints
             TextResult(async () => await new ConditionalFileEditor(fs).SaveAsync(request, ct) is { } saved
                 ? Results.Ok(saved) : Problem(409, "text-file-changed", "Reload or save a copy before saving.")))
             .RequireAuthorization(FileAuthorizationPolicies.Write).WithTags("Files")
-            .WithMetadata(new RequestSizeLimitAttribute(1024 * 1024));
+            .WithMetadata(new RequestSizeLimitAttribute(ConditionalFileWrite.MaximumRequestBytes));
 
         files.MapGet(FileApiRoutes.Text, (string path, IFileService fs, CancellationToken ct) =>
             TextResult(async () => Results.Ok(await new TextFileEditor(fs).ReadAsync(path, ct))))

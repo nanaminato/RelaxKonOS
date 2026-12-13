@@ -77,7 +77,7 @@ public static class TextEditorChecks
             var createRefused = await conditional.SaveAsync(new(rawPath, originalBytes, null), default) is null;
             Check(createRefused && (await File.ReadAllBytesAsync(rawPath)).SequenceEqual(replacement), "Save-as cannot overwrite an existing file");
             var oversizeRefused = false;
-            try { await conditional.SaveAsync(new(rawPath, new byte[TextFileCodec.MaximumBytes + 1], receipt.Version), default); }
+            try { await conditional.SaveAsync(new(rawPath, new byte[ConditionalFileWrite.MaximumBytes + 1], receipt.Version), default); }
             catch (InvalidDataException) { oversizeRefused = true; }
             Check(oversizeRefused, "Editor writes enforce the byte limit before mutation");
             var versionRefused = false;
@@ -89,6 +89,29 @@ public static class TextEditorChecks
             catch (ArgumentException) { relativeRefused = true; }
             Check(relativeRefused, "Editor creation rejects relative destinations");
             Check(Directory.GetFiles(root).Length == 3, "Failed exclusive creation cleans its staging file");
+            var sample = Path.Combine(root, "boundary.txt");
+            foreach (var size in new[] { 0, 1, 262143, 262144, 262145, 524288, 1048576,
+                ConditionalFileWrite.MaximumBytes - 1, ConditionalFileWrite.MaximumBytes })
+            {
+                var content = new byte[size];
+                Array.Fill(content, (byte)'a');
+                var request = new ConditionalFileWriteRequest(sample, content, null);
+                var initial = await conditional.SaveAsync(request, default);
+                Check(initial?.Version == GitTextFileWrite.Version(content) &&
+                    (await File.ReadAllBytesAsync(sample)).SequenceEqual(content), $"Exclusive create {size}");
+                if (size > 0) content[^1] = (byte)'b';
+                var overwrite = request with { ExpectedVersion = initial!.Version };
+                Check(JsonSerializer.SerializeToUtf8Bytes(overwrite, RelaxKonOsJsonOptions.Default).Length
+                    <= ConditionalFileWrite.MaximumRequestBytes, $"HTTP envelope fits {size}");
+                if (size > GitTextFileWrite.MaximumBytes)
+                    Reject(() => GitTextFileWrite.ReplaceIfVersion(sample, content, initial.Version),
+                        $"Git retains its independent byte limit at {size}");
+                var updated = await conditional.SaveAsync(overwrite, default);
+                Check(updated?.Version == GitTextFileWrite.Version(content)
+                    && await conditional.SaveAsync(new(sample, [], new string('0', 64)), default) is null
+                    && (await File.ReadAllBytesAsync(sample)).SequenceEqual(content), $"Replace and reject stale bytes {size}");
+                File.Delete(sample);
+            }
         }
         finally { Directory.Delete(root, recursive: true); }
         Check(JsonSerializer.Serialize(new SaveTextFileRequest("x", new string('a', 64), "utf-8", false), RelaxKonOsJsonOptions.Default)

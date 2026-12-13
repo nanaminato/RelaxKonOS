@@ -1,5 +1,13 @@
 # 内置应用无状态化实施记录
 
+## E0-09 · P1-04 通用条件写与 Git 容量分离
+
+通用条件请求原始字节上限采用现有有效用户传输的 12 MiB，JSON 请求体预算 17 MiB。Git 项目保存另按编码后的 256 KiB 限制，Git 冲突文件、TextFileCodec 保留独立上限。通用覆盖在同一排他句柄分块计算 SHA-256 后原位写入，不能保证断电原子性或阻止不遵循协作锁的写入者。
+
+Windows E0 上 Helper Debug 构建成功。Server.Tests 的 --text-editor-only 66 项、--uploads-only 98 项、--user-execution-only 通过。LocalFileService 临时文件验证 0、1、262143、262144、262145、524288、1048576、12582911、12582912 字节的排他创建、替换、过期版本拒绝、磁盘内容及序列化请求大小，另拒绝 12582913 字节。WindowPreviews 的 --notepad-only、--image-viewer-only、--project-editor-only 通过，覆盖 Git 中文编码后超限拦截。容量夹具复跑 44 组，独立包仍复现双窗口静默覆盖。
+
+本次未实测 HTTP 请求体中间件、跨身份进程或 SSH。12 MiB 仅是这一条条件接口的预算，不能证明覆盖所有普通写场景，尤其不能从上传接口的限制推导普通 PUT 限制。阶段保持未放行。
+
 ## E0-08 · P1-04 独立应用 HTTP 容量与冲突基线
 
 基于 81e24f644，Windows E0，运行 `dotnet run --project Tests/Client/RelaxKonOS.WindowPreviews.Tests -- --editor-capacity-only`。宿主工厂、ExplorerClient 和 A02、A03 正式包类均走实际代码。HTTP 处理器使用内存文件，另存路径由测试指定。首次夹具默认拒绝写权限，修正为按实际应用请求授予后复测。此入口记录基线，输出 unsafe-overwrite 即表明安全验收失败，即使进程退出 0。

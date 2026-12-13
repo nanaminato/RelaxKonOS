@@ -30,7 +30,7 @@ public sealed class LocalFileService(IServerModeResolver mode) : IFileService
     {
         EnsureUserModePath(path);
         cancellationToken.ThrowIfCancellationRequested();
-        return Task.FromResult(GitTextFileWrite.ReplaceIfVersion(path, content, expectedSha256));
+        return Task.FromResult(ConditionalFileWrite.ReplaceIfVersion(path, content, expectedSha256));
     }
 
     public async Task<byte[]> ReadTextBytesAsync(string path, CancellationToken cancellationToken = default)

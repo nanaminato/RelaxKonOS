@@ -61,8 +61,8 @@ public sealed class UserExecutionFileService(LocalFileService direct, IUserExecu
         CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        if (content.Length > RelaxKonOS.Protocol.Git.GitTextFileWrite.MaximumBytes)
-            throw new ArgumentException("Git text file is too large.", nameof(content));
+        if (content.Length > ConditionalFileWrite.MaximumBytes)
+            throw new ArgumentException("Editor file is too large.", nameof(content));
         return RunAsync<bool>(UserExecutionOperationKind.FileWriteIfMatch, path,
             content: Convert.ToBase64String(content), expectedSha256: expectedSha256);
     }
