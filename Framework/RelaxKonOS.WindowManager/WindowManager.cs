@@ -546,6 +546,7 @@ public sealed class WindowManager : IWindowManager
         // activate directly (clicking a non-modal owner activates the owner, not its child).
         var chain = BuildModalChain(window);
         var target = chain[^1];
+        if (_active != target) _active?.View.RememberSelection();
 
         foreach (var w in chain)
         {
@@ -575,7 +576,7 @@ public sealed class WindowManager : IWindowManager
             ActiveWindowChanged?.Invoke(this, target);
         }
 
-        target.View.Focus();
+        target.View.FocusContent();
     }
 
     public void Minimize(ManagedWindow window)
@@ -583,6 +584,7 @@ public sealed class WindowManager : IWindowManager
         if (window.Info.State == WindowState.Minimized)
             return;
 
+        window.View.RememberSelection();
         _preMinimizeState[window.Info.Id] = window.Info.State;
         window.Thumbnail.Refresh(force: true);
         CancelOwnedModalSessions(window);

@@ -206,7 +206,10 @@ public class RemoteWindow : TemplatedControl
         AddHandler(GotFocusEvent, (_, e) =>
         {
             if (e.Source is Control control && control != this)
+            {
                 _lastChildFocus = new(control);
+                _draftSelection = null;
+            }
             if (e.NavigationMethod != NavigationMethod.Pointer || e.Source is not Button { Name: "PART_Close" })
                 _beforeCaptionClose = null;
         }, handledEventsToo: true);
@@ -286,6 +289,36 @@ public class RemoteWindow : TemplatedControl
 
     private WeakReference<Control>? _lastChildFocus;
     private WeakReference<Control>? _beforeCaptionClose;
+
+    private (WeakReference<string> Text, int Start, int End)? _draftSelection;
+
+    internal void RememberSelection()
+    {
+        if (_lastChildFocus?.TryGetTarget(out var child) == true && child is TextBox { IsFocused: true, Text: { } text } box)
+            _draftSelection = box.SelectionStart == box.SelectionEnd
+                ? null : (new WeakReference<string>(text), box.SelectionStart, box.SelectionEnd);
+    }
+
+    internal void FocusContent()
+    {
+        if (IsKeyboardFocusWithin) return;
+        var selection = _draftSelection;
+        _draftSelection = null;
+        // Never reactivate a caption command or a control from a replaced page.
+        if (_lastChildFocus?.TryGetTarget(out var child) != true || Content is not Control content ||
+            !this.IsVisualAncestorOf(child) || (child != content && !content.IsVisualAncestorOf(child)) ||
+            !child.IsEffectivelyEnabled || !child.IsEffectivelyVisible || !child.Focus())
+        {
+            Focus();
+            return;
+        }
+        if (child is TextBox box && selection is { } saved &&
+            saved.Text.TryGetTarget(out var text) && ReferenceEquals(text, box.Text))
+        {
+            box.SelectionStart = saved.Start;
+            box.SelectionEnd = saved.End;
+        }
+    }
 
     internal Control? ModalOpener(bool closing)
     {

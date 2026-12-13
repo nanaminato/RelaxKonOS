@@ -235,15 +235,40 @@ static void CheckWindowStackFallback()
         var first = Open("First");
         var second = Open("Second");
         var newest = Open("Newest");
+        host.UpdateLayout();
         windows.Focus(first);
+        var editor = (TextBox)first.View.Content!;
+        editor.Text = "draft";
+        Check(editor.Focus(), "Focus the draft before switching windows.");
+        editor.SelectionStart = 1;
+        editor.SelectionEnd = 4;
         windows.Focus(second);
         windows.Minimize(second);
+        Check(editor.IsFocused && editor.SelectionStart == 1 && editor.SelectionEnd == 4,
+            "Returning to the editor preserves keyboard focus and the draft selection.");
         Check(windows.ActiveWindow == first && first.IsActive && !second.IsActive,
             "Minimizing returns to the most recently focused visible window.");
         windows.ToggleTaskbar(second);
         windows.Close(second);
         Check(windows.ActiveWindow == first && !second.IsActive && !second.Info.IsFocused,
             "Closing follows stacking order and releases the closed window's focus.");
+        Check(editor.IsFocused, "Closing the foreground window returns typing to the previous editor.");
+        editor.SelectionStart = 1;
+        editor.SelectionEnd = 4;
+        windows.Focus(newest);
+        editor.Text = "updated";
+        windows.Focus(first);
+        Check(editor.IsFocused && !(editor.SelectionStart == 1 && editor.SelectionEnd == 4),
+            "A background update invalidates the old text selection.");
+        windows.Focus(newest);
+        editor.IsEnabled = false;
+        windows.Focus(first);
+        Check(first.View.IsFocused, "A disabled editor falls back to the window frame.");
+        editor.IsEnabled = true;
+        Check(editor.Focus(), "The editor can take focus again.");
+        windows.Minimize(first);
+        windows.ToggleTaskbar(first);
+        Check(editor.IsFocused, "Restoring from the taskbar resumes keyboard input.");
         windows.EnterFullScreen(first);
         using var overview = new WindowOverviewController(windows);
         Check(overview.CycleApplication(1) && newest.IsActive && !overlay.IsHitTestVisible &&
