@@ -194,7 +194,7 @@ class UploadCoordinator(
         private set
 
     /** The session the running transfer is using, so [cancel] can abandon exactly that one. */
-    private var activeUploadId: String? = null
+    @Volatile private var activeUploadId: String? = null
 
     /** Highest byte count shown so far, so a resynchronisation can never rewind the bar. */
     private var shownBytes = 0L
@@ -216,7 +216,7 @@ class UploadCoordinator(
     fun owns(entry: UploadResumeEntry): Boolean = entry.serverKey == serverKey()
 
     @Synchronized
-    private inline fun updateCard(change: (UploadState) -> UploadState) {
+    private fun updateCard(change: (UploadState) -> UploadState) {
         val current = stateFlow.value ?: return
         if (current.loginId == currentLogin()) stateFlow.value = change(current)
     }
@@ -259,6 +259,7 @@ class UploadCoordinator(
     }
 
     /** Stops network work while retaining a resumable session after a service interruption. */
+    @Synchronized
     fun interrupt(expectedLease: Long = lease) { if (expectedLease == lease) job?.cancel() }
 
     /**
@@ -271,22 +272,31 @@ class UploadCoordinator(
      */
     @Synchronized
     fun cancel(expectedLease: Long = lease) {
-        if (expectedLease != lease) return
+        if (expectedLease != lease || clearingEntry) return
         val owner = stateFlow.value?.loginId ?: return
         if (owner != currentLogin()) return
         val running = job ?: return
         val uploadId = activeUploadId
+        if (uploadId != null) clearingEntry = true
         running.cancel()
         if (uploadId == null) return
         // The abandon work belongs to the coordinator, not to the job being cancelled: running it inside
         // that job would stop it at the first suspension point.
-        scope.launch {
+        scope.launch(dispatcher) {
             withContext(NonCancellable) {
+                // Let the worker finish recording progress before retiring its checkpoint.
+                try {
+                    running.join()
+                    journal.remove(uploadId)?.let { stager.discardCache(it.sourceKey) }
+                    refreshResumable()
+                } finally {
+                    synchronized(this@UploadCoordinator) {
+                        if (lease == expectedLease) stateFlow.value = null
+                        clearingEntry = false
+                    }
+                }
                 abortSession(uploadId, owner)
-                journal.remove(uploadId)?.let { stager.discardCache(it.sourceKey) }
             }
-            if (lease == expectedLease) stateFlow.value = null
-            refreshResumable()
         }
     }
 
@@ -314,6 +324,7 @@ class UploadCoordinator(
     }
 
     /** Clears a finished or failed card. A running transfer is not dismissed by this. */
+    @Synchronized
     fun dismiss() {
         if (isRunning) return
         stateFlow.value = null

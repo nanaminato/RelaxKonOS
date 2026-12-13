@@ -649,6 +649,45 @@ class UploadCoordinatorTest {
     }
 
     @Test
+    fun `a pending cancel receipt cannot expose a retired checkpoint or clear a newer transfer`() = runTest {
+        signIn()
+        reopenable = document()
+        val saved = entry(confirmedOffset = 0L)
+        journal.record(saved)
+        val response = CompletableDeferred<Unit>()
+        val parked = CompletableDeferred<Unit>()
+        gateway.onUploadSession = { _, _, _ -> ApiResult.Success(remoteSession(offset = 0L)) }
+        gateway.onSendUploadChunk = { _, _, _, _, length, source, _ ->
+            drain(source, length)
+            parked.await()
+            UploadChunkResult.Confirmed(0L)
+        }
+        gateway.onAbortUpload = { _, _, _ -> response.await(); ApiResult.Success(Unit) }
+        val uploads = start(this, StandardTestDispatcher(testScheduler))
+        uploads.resume(saved)
+        advanceUntilIdle()
+        val lease = uploads.lease
+        uploads.cancel(lease)
+        uploads.cancel(lease)
+        advanceUntilIdle()
+        assertTrue(journal.entries(SERVER_KEY).isEmpty())
+        assertTrue(uploads.resumable.value.isEmpty())
+        assertFalse(uploads.isRunning)
+        uploads.resume(saved)
+        assertEquals(lease, uploads.lease)
+        gateway.onCreateUploadSession = { _, _, _, _, _, _, _ -> ApiResult.Success(remoteSession(uploadId = "new")) }
+        acceptAllChunks()
+        uploads.start("/other", document())
+        advanceUntilIdle()
+        val newer = uploads.state.value
+        assertEquals(UploadStage.Finished, newer?.stage)
+        response.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(newer, uploads.state.value)
+        assertEquals(listOf(SESSION), gateway.abortedUploadIds)
+    }
+
+    @Test
     fun `cancelling abandons the session and deletes the entry with its cache copy`() = runTest {
         signIn()
         val target = document()

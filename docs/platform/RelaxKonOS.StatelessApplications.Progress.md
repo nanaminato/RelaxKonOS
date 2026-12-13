@@ -1,5 +1,11 @@
 # 内置应用无状态化实施记录
 
+## E0-97 · 03-T09、04-T10、07-T08 跨端样本及上传取消隔离
+
+Windows AMD64，JBR 25.0.4.1、Gradle 9.7.1，项目原有 toolchainVersion=25。使用 e83989383 的隔离源码副本，覆盖本次修改的两个 Kotlin 文件及工作区原始协议样本，核对 SHA-256。离线执行 `:app:testDebugUnitTest --tests '*Upload*' --tests '*Component*' --tests '*TerminalSettings*'`，退出 0。JUnit XML 共 12 类 111 项，组件 46、终端设置 16、上传 49，失败、错误和跳过均为零。Gradle 测试资源中 invalid-state-cases.json 和 partial-package.json 的 SHA-256 分别为 `F42C5ACAA45D6A78970532225EEE4BE730226099ECB4552711611F26598C9192` 和 `F584629131AEC49DCA2932BEEE3F5A88B89425911080C71BCAFC78A28C5E46D1`，与工作区一致。
+
+[文件传输](../../Client/RelaxKonOS.Client.Android/docs/features/FileTransfers.md)新增延迟取消回执用例，验证重复取消、旧续传项和迟到响应不会污染后续任务。使用测试网关，未覆盖实机传输、界面及服务端重装。JDK 25 专项已补测，未解除四模式验收限制。
+
 ## E0-96 · 04-T04 非法字节与外部编码变化
 
 Windows AMD64，Release --notepad-only、--editor-capacity-only、--project-editor-only 均通过。新用例使用截断的 UTF-8、UTF-16 LE、UTF-32 BE。记事本拒绝用解码失败的文件替换草稿。代码编辑器外部刷新和强制重新打开均保留原文本、版本和外部变化标记。换成有效 UTF-16 BE 后恢复刷新，保留合法的 U+FFFD。严格解码只能检测当前编码下的非法字节，不能发现所有误选编码。
