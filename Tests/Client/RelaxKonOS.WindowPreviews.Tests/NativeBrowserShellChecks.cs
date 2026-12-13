@@ -92,6 +92,7 @@ internal static class NativeBrowserShellChecks
                     await CheckPage("overview", true);
                     coordinator.HideOverview();
                     await CheckPage("overview dismissed", false);
+                    await NativeShellScaleChecks.CheckFullScreenSwitchAsync(windows, coordinator, owner, layer, point => probe = point, CheckPage);
                 }
                 finally
                 {

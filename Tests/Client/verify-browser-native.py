@@ -38,7 +38,7 @@ def run(runner, package, shells=None):
             result = subprocess.run(
                 [os.path.abspath(runner), *options],
                 env=dict(os.environ, WEBVIEW2_USER_DATA_FOLDER=profile),
-                timeout=60,
+                timeout=105 if shells else 60,
             )
             expected = 4 if shells else 1
             if result.returncode == 0 and len(completed) != expected:

@@ -42,7 +42,7 @@ internal static class NativeShellScaleChecks
             try
             {
                 AppBuilder.Configure<PreviewTestApp>().UsePlatformDetect().SetupWithoutStarting();
-                using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+                using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(90));
                 Dispatcher.UIThread.Post(async () =>
                 {
                     try { await verify(); result.TrySetResult(); }
@@ -70,6 +70,39 @@ internal static class NativeShellScaleChecks
 
     [DllImport("user32.dll", SetLastError = true)]
     private static extern bool PostMessageW(nint hwnd, uint message, nuint keyState, nint coordinates);
+
+    internal static async Task CheckFullScreenSwitchAsync(RelaxKonOS.WindowManager.WindowManager windows,
+        SystemUiCoordinator coordinator, ManagedWindow owner, Control surface, Action<PixelPoint> setProbe,
+        Func<string, bool, Task> check)
+    {
+        PixelPoint Center() => surface.PointToScreen(new Point(surface.Bounds.Width / 2, surface.Bounds.Height / 2));
+        windows.EnterFullScreen(owner);
+        await Task.Delay(250);
+        var probe = Center();
+        setProbe(probe);
+        await check("full screen", false);
+        var panel = new Border { Background = Avalonia.Media.Brushes.DimGray };
+        var regular = windows.Create(new WindowCreateOptions(new AppId("test.app0"), "Regular",
+            panel, new Rect(12, 12, 650, 380)));
+        try
+        {
+            await Task.Delay(150);
+            if (!regular.IsActive || !new Avalonia.Rect(panel.Bounds.Size).Contains(panel.PointToClient(probe)))
+                throw new Exception("Regular window did not cover the full-screen probe.");
+            await check("regular window over full screen", true);
+            if (!coordinator.CycleApplication(1) || !owner.IsActive || !owner.IsFullScreen)
+                throw new Exception("Could not switch back to full screen.");
+            await check("full screen reactivated", false);
+        }
+        finally
+        {
+            windows.ForceClose(regular);
+            windows.ExitFullScreen(owner);
+        }
+        await Task.Delay(250);
+        setProbe(Center());
+        await check("regular size restored", false);
+    }
 
     internal static async Task CheckConnectionPanelAsync(Window host, PixelPoint probe, Func<string, bool, Task> check)
     {

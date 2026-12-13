@@ -90,6 +90,7 @@ try
                 await CheckAsync("overview", true);
                 coordinator.HideOverview();
                 await CheckAsync("overview dismissed", false);
+                await NativeShellScaleChecks.CheckFullScreenSwitchAsync(windows, coordinator, owner, surface, point => probe = point, CheckAsync);
             }
             finally { windows.ForceClose(owner); }
         }));
