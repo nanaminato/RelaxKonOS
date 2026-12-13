@@ -118,13 +118,7 @@ internal static class NativeVideoChecks
                 content.Content = view;
             }
             var surface = view.VideoSurface;
-            uint? Sample(PixelPoint point)
-            {
-                if (GetAncestor(WindowFromPoint(point), 2) != window.TryGetPlatformHandle()!.Handle) return null;
-                var dc = GetDC(0);
-                try { return GetPixel(dc, point.X, point.Y); }
-                finally { ReleaseDC(0, dc); }
-            }
+            uint? Sample(PixelPoint point) => SampleWindow(window, point);
 
             async Task CheckFrames(int width, int height, PixelPoint? probe = null)
             {
@@ -268,8 +262,15 @@ internal static class NativeVideoChecks
         }
     }
 
+    internal static uint? SampleWindow(Window window, PixelPoint point)
+    {
+        if (GetAncestor(WindowFromPoint(point), 2) != window.TryGetPlatformHandle()!.Handle) return null;
+        var dc = GetDC(0);
+        try { return GetPixel(dc, point.X, point.Y); }
+        finally { ReleaseDC(0, dc); }
+    }
     // Planar 4:2:0 at ten frames per second, alternating solid colors every half second.
-    private static void WriteFrames(string path)
+    internal static void WriteFrames(string path)
     {
         using var file = File.Create(path);
         file.Write("YUV4MPEG2 W160 H90 F10:1 Ip A1:1 C420jpeg\n"u8);

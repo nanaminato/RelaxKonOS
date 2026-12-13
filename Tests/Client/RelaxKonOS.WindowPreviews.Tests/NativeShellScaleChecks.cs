@@ -71,7 +71,7 @@ internal static class NativeShellScaleChecks
     [DllImport("user32.dll", SetLastError = true)]
     private static extern bool PostMessageW(nint hwnd, uint message, nuint keyState, nint coordinates);
 
-    private static async Task ClickAsync(TopLevel host, Control control, bool right = false)
+    internal static async Task ClickAsync(TopLevel host, Control control, bool right = false)
     {
         var hwnd = host.TryGetPlatformHandle()!.Handle;
         var center = control.PointToScreen(new Point(control.Bounds.Width / 2, control.Bounds.Height / 2));
@@ -278,7 +278,8 @@ internal static class NativeShellScaleChecks
         if (windows.Windows.Count != 0) throw new InvalidOperationException("Discard left a window open.");
     }
 
-    private static async Task VerifyAsync(bool closeChecks, ThemeKind theme)
+    internal static async Task VerifyAsync(bool closeChecks, ThemeKind theme,
+        Func<Window, RelaxKonOS.WindowManager.WindowManager, SystemUiCoordinator, DesktopShellViewModel, IDesktopShell, Task>? exercise = null)
     {
         using var appearance = new AppearanceService(Application.Current!, new SystemStyleRegistry());
         var settings = new ShellSettings(appearance);
@@ -332,7 +333,7 @@ internal static class NativeShellScaleChecks
         ((DesktopClipboardProxy)(object)snapshot).Handler = (method, args) =>
             method.Name == "get_Language" ? "en-US" : method.Name == "Get" ? args![1] : null;
         var host = new MainWindow { WindowState = WindowState.Normal, Width = 1000, Height = 720,
-            ShowInTaskbar = false, ShowActivated = false };
+            ShowInTaskbar = false, ShowActivated = exercise != null, Topmost = exercise != null };
         var surface = host.FindControl<ContentControl>("ShellHost")!;
         var title = host.FindControl<Border>("WindowTitleBar")!;
         host.FindControl<Border>("DesktopLoadingOverlay")!.IsVisible = false;
@@ -363,6 +364,15 @@ internal static class NativeShellScaleChecks
                 await shell.ActivateAsync(default);
                 if (shell is Windows11Shell && shell.View.FindControl<Grid>("DesktopArea")?.Background != settings.CurrentWallpaper)
                     throw new InvalidOperationException("The packaged desktop did not bind the host wallpaper.");
+                if (exercise != null)
+                {
+                    await Task.Delay(200);
+                    await exercise(host, windows, coordinator, vm, shell);
+                    await shell.DeactivateAsync(default);
+                    windows.Detach();
+                    surface.Content = null;
+                    continue;
+                }
                 if (closeChecks)
                 {
                     await VerifyCloseAsync(host, windows, coordinator, vm, shell, theme);

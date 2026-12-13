@@ -44,4 +44,7 @@
   <ItemGroup>
     <ProjectReference Include="../../../Applications/RelaxKonOS.App.Explorer/RelaxKonOS.App.Explorer.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="RelaxKonOS.ShellVideo.Tests" />
+  </ItemGroup>
 </Project>

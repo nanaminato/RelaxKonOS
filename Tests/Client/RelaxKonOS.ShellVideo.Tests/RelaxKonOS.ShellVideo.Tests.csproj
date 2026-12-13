@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <ApplicationManifest>../../../Client/RelaxKonOS.Client.Desktop/app.manifest</ApplicationManifest>
+    <TargetFramework>net10.0</TargetFramework>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <CopyConflictingTransitiveContent>false</CopyConflictingTransitiveContent>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../RelaxKonOS.WindowPreviews.Tests/RelaxKonOS.WindowPreviews.Tests.csproj" />
+    <ProjectReference Include="../RelaxKonOS.VideoPlayer.Tests/RelaxKonOS.VideoPlayer.Tests.csproj" />
+    <Content Include="../../../examples/VideoPlayer/Localization/*.json"
+             Link="Localization/%(Filename)%(Extension)" CopyToOutputDirectory="IfDifferent" />
+  </ItemGroup>
+</Project>
