@@ -634,13 +634,22 @@ internal static class Windows11DesktopChecks
         var originalDesktop = state.Desktop!;
         state.PublishDesktop(originalDesktop with
         {
-            DesktopEntries = Enumerable.Range(0, 8).Select(i => entries[1] with { Id = $"file-{i}" }).ToArray()
+            DesktopEntries = Enumerable.Range(0, 8).Select(i => entries[1] with { Id = $"file-{i}", DisplayName = $"报告{i}.txt" }).ToArray()
         });
         Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
         buttons = Icons();
         buttons[0].Focus(NavigationMethod.Tab);
         Move(Key.End, PhysicalKey.End);
         Check(buttons[7].IsFocused && InDesktop(7) && vm.DesktopEntries[7].IsSelected, "End selects and reveals the eighth column.");
+        view.FindControl<Grid>("DesktopArea")!.Focus();
+        host.KeyTextInput("报告");
+        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+        Check(buttons[0].IsFocused && InDesktop(0), "Committed Chinese text finds the first desktop prefix from the wallpaper.");
+        host.KeyTextInput("5");
+        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+        Check(buttons[5].IsFocused && InDesktop(5) && vm.DesktopEntries.Single(item => item.IsSelected).Id == "file-7",
+            "Continued typing reveals a later icon without replacing the desktop selection.");
+        Move(Key.End, PhysicalKey.End);
         var beforeRefresh = state.Desktop!;
         var selectedIcon = buttons[7];
         var inserted = entries[1] with { Id = "incoming", DisplayName = "New file" };
@@ -1413,6 +1422,10 @@ internal static class Windows11DesktopChecks
         applicationField.Focus();
         Move(Key.F6, PhysicalKey.F6);
         Check(appKey && applicationField.IsFocused, "The application keeps its F6 shortcut.");
+        applicationField.SelectAll();
+        host.KeyTextInput(vm.DesktopEntries[0].DisplayName);
+        Check(applicationField.IsFocused && applicationField.Text == vm.DesktopEntries[0].DisplayName,
+            "Typing an icon name inside an application stays in the editor.");
         Check(quickButton.Focus(), "taskbar opener can receive keyboard focus.");
         var shellInput = new TextBox { Text = "shell dialog text", Margin = new Thickness(20) };
         RelaxKonOS.WindowManager.ModalDialog<bool>? shellModal = null;

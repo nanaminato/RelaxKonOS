@@ -123,10 +123,21 @@ internal static class DesktopClipboardChecks
             host.MouseMove(start);
             host.MouseUp(start, MouseButton.Left);
             Check(icon.IsDesktopSelected && second.IsDesktopSelected, presentation.Descriptor.Id + ": reverse marquee uses normalized desktop coordinates.");
+            host.KeyTextInput("b.bin");
+            Dispatcher.UIThread.RunJobs();
+            Check(buttons[1].IsFocused && icon.IsDesktopSelected && second.IsDesktopSelected,
+                presentation.Descriptor.Id + ": name lookup from the wallpaper preserves the complete marquee.");
             var center = buttons[0].TranslatePoint(new Point(45, 40), host)!.Value;
             host.MouseDown(center, MouseButton.Left, RawInputModifiers.Control);
             host.MouseUp(center, MouseButton.Left, RawInputModifiers.Control);
             Check(!icon.IsDesktopSelected && second.IsDesktopSelected, presentation.Descriptor.Id + ": Ctrl-click toggles only the pointed icon.");
+            buttons[1].Focus();
+            host.KeyTextInput("A.B");
+            Dispatcher.UIThread.RunJobs();
+            Check(buttons[0].IsFocused && !icon.IsDesktopSelected && second.IsDesktopSelected,
+                presentation.Descriptor.Id + ": typing an icon name moves focus without changing the selection.");
+            host.KeyTextInput("missing");
+            Check(buttons[0].IsFocused, "An unmatched desktop query leaves focus in place.");
             void Shortcut(Key key, PhysicalKey physical)
             {
                 host.KeyPress(key, RawInputModifiers.Control, physical, null);

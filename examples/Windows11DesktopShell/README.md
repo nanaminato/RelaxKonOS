@@ -8,6 +8,8 @@ Press F5 on the wallpaper or a desktop icon to refresh the desktop. Page Up and 
 
 Click a desktop icon, then Shift-click another icon to select the range between them. Hold Shift and use the arrow keys, Home or End to adjust the same range. Reverse direction to shrink it.
 
+With focus on the wallpaper or a desktop icon, type a name to reveal a matching icon. Pause for more than one second to start a new lookup. Typing moves focus and preserves the selection. Press Space to select the focused icon or Enter to open it.
+
 Press F6 or Shift+F6 to move forward or backward between the desktop, Start, taskbar applications and quick settings. The desktop prefers a selected icon. The taskbar prefers the active application and skips an empty strip. Moving focus does not open a panel or activate an application.
 
 Use Left and Right to move between Start, the taskbar applications and the system tray. Within the application list, Home and End move to the first and last application.
