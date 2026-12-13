@@ -13,21 +13,35 @@ public static class LauncherInteraction
     public static IEnumerable<T> Search<T>(IEnumerable<T> apps, string text,
         Func<T, string> name, Func<T, string> id, Func<T, string?> description)
     {
-        var query = text.Trim();
-        if (query.Length == 0) return apps;
+        var terms = text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        if (terms.Length == 0) return apps;
+        var query = string.Join(' ', terms);
+        const StringComparison localized = StringComparison.CurrentCultureIgnoreCase;
+        const StringComparison identifier = StringComparison.OrdinalIgnoreCase;
 
         int Rank(T app)
         {
             var title = name(app);
-            if (title.Equals(query, StringComparison.CurrentCultureIgnoreCase)
-                || id(app).Equals(query, StringComparison.OrdinalIgnoreCase)) return 0;
-            if (title.StartsWith(query, StringComparison.CurrentCultureIgnoreCase)) return 1;
-            if (title.Contains(query, StringComparison.CurrentCultureIgnoreCase)) return 2;
-            if (id(app).Contains(query, StringComparison.OrdinalIgnoreCase)) return 3;
-            return description(app)?.Contains(query, StringComparison.CurrentCultureIgnoreCase) == true ? 4 : 5;
+            var key = id(app);
+            if (title.Equals(query, localized) || key.Equals(query, identifier)) return 0;
+            if (title.StartsWith(query, localized)) return 1;
+            if (title.Contains(query, localized)) return 2;
+            if (key.Contains(query, identifier)) return 3;
+
+            // Prefer matches in the visible title and ID over description-only hits.
+            var rank = 4;
+            var details = description(app);
+            foreach (var term in terms)
+            {
+                if (title.Contains(term, localized)) continue;
+                if (key.Contains(term, identifier)) rank = Math.Max(rank, 5);
+                else if (details?.Contains(term, localized) == true) rank = 6;
+                else return -1;
+            }
+            return rank;
         }
 
-        return apps.Select(app => (App: app, Rank: Rank(app))).Where(item => item.Rank < 5)
+        return apps.Select(app => (App: app, Rank: Rank(app))).Where(item => item.Rank >= 0)
             .OrderBy(item => item.Rank).Select(item => item.App);
     }
 

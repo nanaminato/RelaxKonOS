@@ -27,6 +27,7 @@ internal static class Windows11DesktopChecks
         var actions = DispatchProxy.Create<IShellActions, DesktopClipboardProxy>();
         var overviewCalls = 0;
         var activatedStyles = new List<string>();
+        var launchedIds = new List<string>();
         var openedDesktopIds = new List<string>();
         var pasteCalls = 0;
         var propertiesRequests = new List<string>();
@@ -36,6 +37,7 @@ internal static class Windows11DesktopChecks
         ((DesktopClipboardProxy)(object)actions).Handler = (method, args) =>
         {
             if (method.Name == nameof(IShellActions.ActivateDesktopStyleAsync)) activatedStyles.Add((string)args![0]!);
+            if (method.Name == nameof(IShellActions.LaunchAsync)) launchedIds.Add(((RelaxKonOS.Core.Applications.AppId)args![0]!).Value);
             if (method.Name == nameof(IShellActions.OpenDesktopEntryAsync)) openedDesktopIds.Add((string)args![0]!);
             if (method.Name == nameof(IShellActions.PasteDesktopAsync)) pasteCalls++;
             if (method.Name == nameof(IShellActions.ExecuteDesktopEntryActionAsync) && args![1] is DesktopEntryAction.Paste)
@@ -179,6 +181,21 @@ internal static class Windows11DesktopChecks
         vm.ToggleStartCommand.Execute(null);
         host.UpdateLayout();
         var search = view.GetVisualDescendants().OfType<TextBox>().First(text => text.IsEffectivelyVisible);
+        var remote = terminal with { DisplayName = "Remote Console", Description = "管理主机", Availability = null };
+        var fallback = new ShellApplicationEntry(new RelaxKonOS.Core.Applications.AppId("test.other"), "Other", "O", "console remote");
+        state.PublishDesktop(state.Desktop! with { Applications = [fallback, remote] });
+        search.Focus();
+        search.Text = "主机　TERMINAL   remote";
+        Check(vm.FilteredApplications.SequenceEqual([remote]), "Start combines description, ID and name across whitespace.");
+        search.Text = "主机 remote absent";
+        Check(vm.IsSearchEmpty, "A missing keyword excludes a partial match.");
+        search.Text = "console  REMOTE";
+        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+        Check(vm.FilteredApplications.SequenceEqual([remote, fallback]), "Reordered title terms outrank a description match.");
+        Move(Key.Enter, PhysicalKey.Enter);
+        Check(launchedIds.SequenceEqual(["test.terminal"]) && !vm.IsStartOpen, "Enter launches only the first ranked match.");
+        vm.ToggleStartCommand.Execute(null);
+        host.UpdateLayout();
         var catalog = Enumerable.Range(0, 25).Select(index => new ShellApplicationEntry(
             new RelaxKonOS.Core.Applications.AppId("test.tool" + index), "Tool " + index, "T", null)).ToArray();
         var exact = new ShellApplicationEntry(new RelaxKonOS.Core.Applications.AppId("test.exact"), "Tool", "T", null);
@@ -846,6 +863,7 @@ internal static class Windows11DesktopChecks
         var batchMenu = (ContextMenu)typeof(DesktopShortcutsView).GetMethod("CreateContextMenu", BindingFlags.NonPublic | BindingFlags.Static)!.Invoke(null, [vm, selectedEntry])!;
         Check(Equals(batchMenu.ItemsSource!.OfType<MenuItem>().Single().Header, vm.RemoveFromDesktop), "multi-shortcut menu offers removal from the desktop.");
 
+        var beforePinned = actionCalls;
         foreach (var command in new[] { vm.OpenSettingsCommand, vm.OpenPersonalizationCommand, vm.RefreshDesktopCommand, vm.ShowDesktopCommand })
         {
             vm.ToggleStartCommand.Execute(null);
@@ -856,7 +874,8 @@ internal static class Windows11DesktopChecks
             host.MouseDown(point, MouseButton.Left); host.MouseUp(point, MouseButton.Left);
             Check(!vm.IsStartOpen, "clicking a pinned action dismisses Start.");
         }
-        Check(actionCalls == 4, "each pinned action reaches its host command exactly once.");
+        Check(actionCalls == beforePinned + 4, "each pinned action reaches its host command exactly once.");
+        var beforeQuick = actionCalls;
         foreach (var command in new[] { vm.OpenPersonalizationCommand, vm.OpenDisplaySettingsCommand, vm.OpenSettingsCommand })
         {
             vm.ToggleQuickSettingsCommand.Execute(null);
@@ -868,7 +887,7 @@ internal static class Windows11DesktopChecks
             host.MouseDown(point, MouseButton.Left); host.MouseUp(point, MouseButton.Left);
             Check(!vm.IsQuickSettingsOpen, "clicking a quick setting dismisses its panel.");
         }
-        Check(actionCalls == 6 && overlayCalls == 1, "quick settings routes each action to its host once.");
+        Check(actionCalls == beforeQuick + 2 && overlayCalls == 1, "quick settings routes each action to its host once.");
         vm.ToggleStartCommand.Execute(null);
         vm.OpenDisplaySettingsCommand.Execute(null);
         Check(overlayCalls == 2 && !vm.IsStartOpen, "display settings dismisses Start before opening its dialog.");

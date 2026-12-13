@@ -92,6 +92,9 @@ internal static class ApplicationReadinessShellChecks
                 "Component Center, Settings and apps without independent components remain visible");
             Check(applications.IsRegistered(appId) && vm.TaskbarGroups.Any(group => group.AppId == appId),
                 "Readiness filtering neither unregisters the application nor removes pinned launch paths");
+            vm.StartSearchQuery = "SERVER　proxy";
+            Check(vm.HasFilteredMatches && !vm.StartSearchResults.Any(app => app.Id == appId),
+                "Readiness notices use the same reordered keywords as the launcher.");
             vm.StartSearchQuery = "proxy";
             Check(vm.HasFilteredMatches && !vm.StartSearchResults.Any(app => app.Id == appId),
                 "Application search explains a readiness-filtered match");
@@ -707,6 +710,10 @@ internal static class ApplicationReadinessShellChecks
                 host.KeyPress(Key.Up, RawInputModifiers.None, PhysicalKey.ArrowUp, null);
                 host.KeyRelease(Key.Up, RawInputModifiers.None, PhysicalKey.ArrowUp, null);
                 Check(search.IsFocused, kind + " returns from the first result to search.");
+                search.Text = "SERVER　proxy";
+                Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                Check(vm.StartSearchResults.Any(app => app.Id.Value == "relaxkonos.proxy-server"),
+                    kind + " matches reordered keywords in application IDs.");
                 search.Text = "RELAXKONOS.PROXY-SERVER";
                 Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
                 Check(vm.StartSearchResults.First().Id.Value == "relaxkonos.proxy-server",
