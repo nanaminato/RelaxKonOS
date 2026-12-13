@@ -60,6 +60,9 @@ internal static class HelpCenterChecks
                     search.Text = "Docker";
                     await Task.Delay(35);
                     Check(search.IsFocused && search.Bounds.Width > 100, label + " search remains accessible");
+                    await Press(0x28); // Down
+                    await Press(0x26); // Up
+                    Check(search.IsFocused && search.SelectedText == "Docker", label + " return from first result");
                     await Press(0x0d); // Enter
                     Check(scroll.IsFocused && scroll.IsEffectivelyVisible && scroll.Viewport.Width > 0 &&
                         scroll.Extent.Width <= scroll.Viewport.Width + 1, label + " reader fits the viewport");
@@ -156,6 +159,13 @@ internal static class HelpCenterChecks
             host.KeyPress(Key.F, RawInputModifiers.Control, PhysicalKey.F, null);
             Dispatcher.UIThread.RunJobs();
             Check(search.IsFocused && tree.IsEffectivelyVisible, "Ctrl+F opens contents");
+            var initialGuide = model.CurrentDocument;
+            host.KeyPress(Key.Down, RawInputModifiers.None, PhysicalKey.ArrowDown, null);
+            Dispatcher.UIThread.RunJobs();
+            Check(tree.IsKeyboardFocusWithin && tree.SelectedItem == tree.Items[0], "Down enters unfiltered contents");
+            host.KeyPress(Key.Up, RawInputModifiers.None, PhysicalKey.ArrowUp, null);
+            Dispatcher.UIThread.RunJobs();
+            Check(search.IsFocused && model.CurrentDocument == initialGuide, "Up returns from contents without opening a guide");
             search.Text = "absent";
             Dispatcher.UIThread.RunJobs();
             Check(tree.ItemCount == 0 && view.GetVisualDescendants().OfType<TextBlock>()
@@ -209,6 +219,11 @@ internal static class HelpCenterChecks
             host.KeyPress(Key.Down, RawInputModifiers.None, PhysicalKey.ArrowDown, null);
             Dispatcher.UIThread.RunJobs();
             Check(tree.IsKeyboardFocusWithin, "Down enters filtered results");
+            host.KeyPress(Key.Up, RawInputModifiers.None, PhysicalKey.ArrowUp, null);
+            Dispatcher.UIThread.RunJobs();
+            Check(search.IsFocused && search.SelectedText == " UNINSTALL ", "Up selects the full query for editing");
+            host.KeyPress(Key.Down, RawInputModifiers.None, PhysicalKey.ArrowDown, null);
+            Dispatcher.UIThread.RunJobs();
             host.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
             Dispatcher.UIThread.RunJobs();
             Check(search.IsFocused && string.IsNullOrEmpty(search.Text), "clearing results restores typing focus");

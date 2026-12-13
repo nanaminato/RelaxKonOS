@@ -190,12 +190,17 @@ public sealed class HelpCenterView : UserControl
                 };
                 reader.Offset = new Vector(reader.Offset.X, Math.Clamp(offset, 0, bottom));
             }
-            else if (search.IsFocused && e.Key == Key.Down && !string.IsNullOrWhiteSpace(search.Text)
+            else if (search.IsFocused && e.Key == Key.Down
                      && _tree.ContainerFromIndex(0) is TreeViewItem first)
             {
                 _tree.SelectedItem = first.DataContext;
                 first.Focus(NavigationMethod.Directional);
                 first.BringIntoView();
+            }
+            else if (e.Key == Key.Up && _tree.ContainerFromIndex(0) is TreeViewItem { IsFocused: true })
+            {
+                search.Focus(NavigationMethod.Directional);
+                search.SelectAll();
             }
             else if (e.Key == Key.Escape && (search.IsFocused || _tree.IsKeyboardFocusWithin)
                      && !string.IsNullOrEmpty(search.Text))
