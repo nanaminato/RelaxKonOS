@@ -15,6 +15,10 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
     {
         OnPropertyChanged(nameof(Labels));
         OnPropertyChanged(nameof(RefreshDetailsLabel));
+        RefreshStackPreview();
+        OnPropertyChanged(nameof(StatusText));
+        OnPropertyChanged(nameof(OperationStatus));
+        foreach (var row in StackOperations) row.RefreshLocalization();
     }
 
 
@@ -84,9 +88,21 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
     [ObservableProperty] private string _stackName = string.Empty;
     [ObservableProperty] private string _composeYaml = string.Empty;
     /// <summary>What the server's Compose parser resolved for the current draft. Empty until a preview runs.</summary>
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasStackPreview))]
-    private string _stackPreviewText = string.Empty;
+    private DockerLabel _stackPreview;
+    private void SetStackPreview(DockerLabel preview)
+    {
+        _stackPreview = preview;
+        RefreshStackPreview();
+    }
+
+    private void RefreshStackPreview()
+    {
+        StackPreviewText = _stackPreview.Resolve();
+        OnPropertyChanged(nameof(StackPreviewText));
+        OnPropertyChanged(nameof(HasStackPreview));
+    }
+
+    public string StackPreviewText { get; private set; } = string.Empty;
     public bool HasStackPreview => StackPreviewText.Length != 0;
     public bool HasStackInput => !string.IsNullOrWhiteSpace(StackName) && !string.IsNullOrWhiteSpace(ComposeYaml);
     private long _draftRevision;
@@ -97,13 +113,14 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
     private void InvalidatePreview()
     {
         _draftRevision++;
-        StackPreviewText = string.Empty;
+        SetStackPreview(default);
         OnPropertyChanged(nameof(HasStackInput));
     }
 
     internal void ClearStackDraft()
     {
-        StackName = ComposeYaml = StackPreviewText = string.Empty;
+        StackName = ComposeYaml = string.Empty;
+        SetStackPreview(default);
     }
 
     [ObservableProperty] private string _containerName = string.Empty;
@@ -414,10 +431,10 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
     {
         if (IsLoading || !HasStackInput) return;
         var revision = _draftRevision;
-        StackPreviewText = string.Empty;
+        SetStackPreview(default);
         if (!await EnsureDockerAvailableAsync())
         {
-            StackPreviewText = StatusText.Resolve();
+            SetStackPreview(StatusText);
             return;
         }
         IsLoading = true;
@@ -425,17 +442,16 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
         {
             var preview = await resources.PreviewStackAsync(new DockerStackDefinitionDto(StackName.Trim(), ComposeYaml));
             if (revision != _draftRevision) return;
-            StackPreviewText = FormatPreview(preview);
+            SetStackPreview(new DockerLabel(() => FormatPreview(preview)));
             StatusText = text.Ref("docker.stack.preview_succeeded", preview.ProjectName, preview.Services.Count, preview.Volumes.Count, preview.Networks.Count);
         }
         catch (Exception exception)
         {
             if (revision != _draftRevision) return;
             StatusText = exception is DockerStackRequestException refusal
-                ? text.Ref("docker.action.failed", text.Get("docker.stack.validate"),
-                    ProblemText(refusal.ProblemCode, "docker.stack.validation_failed"))
+                ? StackFailure("docker.stack.validate", refusal.ProblemCode, "docker.stack.validation_failed")
                 : text.Ref("docker.stack.validation_failed");
-            StackPreviewText = StatusText.Resolve();
+            SetStackPreview(StatusText);
         }
         finally { IsLoading = false; }
     }
@@ -446,15 +462,15 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
         if (IsLoading) return false;
         if (!HasStackInput)
         {
-            StackPreviewText = text.Get("docker.stack.required");
+            SetStackPreview(text.Ref("docker.stack.required"));
             return false;
         }
         if (!await EnsureDockerAvailableAsync())
         {
-            StackPreviewText = StatusText.Resolve();
+            SetStackPreview(StatusText);
             return false;
         }
-        StackPreviewText = string.Empty;
+        SetStackPreview(default);
         var name = StackName.Trim();
         var title = text.Format("docker.operation.stack", OperationText("deploy"), name);
         IsLoading = true;
@@ -479,8 +495,7 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
         {
             if (exception is DockerStackRequestException refusal)
             {
-                StatusText = text.Ref("docker.action.failed", text.Get("docker.stack.deploy"),
-                    ProblemText(refusal.ProblemCode, "docker.stack.refused"));
+                StatusText = StackFailure("docker.stack.deploy", refusal.ProblemCode, "docker.stack.refused");
                 await ShowUnavailableForProblemAsync(refusal.ProblemCode);
             }
             else
@@ -488,7 +503,7 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
                 // A status probe cannot establish whether the server recorded this deployment.
                 StatusText = text.Ref(submitting ? "docker.stack.receipt_unknown" : "docker.stack.validation_failed");
             }
-            StackPreviewText = StatusText.Resolve();
+            SetStackPreview(StatusText);
             CompleteOperation(StatusText);
             IsOperationRunning = false;
             IsLoading = false;
@@ -539,7 +554,7 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
             if (read != _stackRead) return;
             Replace(StackServices, services);
             Replace(StackOperations, operations.Select(operation =>
-                new StackOperationRow(operation, OperationTextFor(operation.Kind), StateText(operation.State))));
+                new StackOperationRow(operation, this)));
         }
         catch (Exception)
         {
@@ -908,6 +923,9 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
         operation.Services.Select(service => $"{service.Service} · {service.State} · {service.Status}")
             .Prepend($"{text.Get("docker.stack.observed_services")}:");
 
+    private DockerLabel StackFailure(string actionKey, string problemCode, string fallbackKey) =>
+        new(() => text.Format("docker.action.failed", text.Get(actionKey), ProblemText(problemCode, fallbackKey)));
+
     private string FormatPreview(DockerStackPreviewDto preview) => string.Join(Environment.NewLine, new[]
     {
         $"{text.Get("docker.stack.preview_version")}: {preview.DefinitionVersion[..12]}",
@@ -1178,13 +1196,19 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
 /// Read-only projection of one durable stack operation. The history grid binds to display text, so the
 /// kind and the state are localized in one place instead of leaking enum names onto the screen.
 /// </summary>
-public sealed class StackOperationRow(DockerStackOperationDto operation, string kindLabel, string stateLabel)
+public sealed class StackOperationRow(DockerStackOperationDto operation, DockerManagerViewModel owner) : ObservableObject
 {
-    public Guid OperationId { get; } = operation.OperationId;
-    public string Operation { get; } = kindLabel;
-    public string Result { get; } = stateLabel;
+    public Guid OperationId => operation.OperationId;
+    public string Operation => owner.OperationTextFor(operation.Kind);
+    public string Result => owner.StateText(operation.State);
+    internal void RefreshLocalization()
+    {
+        OnPropertyChanged(nameof(Operation));
+        OnPropertyChanged(nameof(Result));
+        OnPropertyChanged(nameof(Created));
+    }
     /// <summary>Empty for a success; the stable code is shown verbatim because it is what a support
     /// request or a bug report has to name.</summary>
-    public string Problem { get; } = operation.ProblemCode ?? string.Empty;
-    public string Created { get; } = operation.CreatedAt.ToLocalTime().ToString("g");
+    public string Problem => operation.ProblemCode ?? string.Empty;
+    public string Created => operation.CreatedAt.ToLocalTime().ToString("g");
 }

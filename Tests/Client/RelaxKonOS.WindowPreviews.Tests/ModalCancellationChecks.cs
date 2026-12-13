@@ -187,8 +187,8 @@ internal static class ModalCancellationChecks
                 CheckDockerFailures(manager, owner, new DockerManagerViewModel(client, model.Labels), stub);
                 CheckDockerMirrors(canvas, model.Labels);
                 CheckDockerProxy(canvas, new DockerProxyStatusViewModel(client, model.Labels), stub);
-                CheckComposeEditor(manager, owner, new DockerManagerViewModel(client, model.Labels) { IsDockerAvailable = true }, stub);
-                CheckResourceTables(canvas, new DockerManagerViewModel(client, model.Labels) { IsDockerAvailable = true }, stub);
+                CheckComposeEditor(manager, owner, new DockerManagerViewModel(client, model.Labels) { IsDockerAvailable = true }, stub, settings);
+                CheckResourceTables(canvas, new DockerManagerViewModel(client, model.Labels) { IsDockerAvailable = true }, stub, settings);
                 CheckResourceDialogs(manager, owner, new DockerManagerViewModel(client, model.Labels) { IsDockerAvailable = true }, stub);
             }
         }
@@ -388,7 +388,7 @@ internal static class ModalCancellationChecks
         canvas.Children.Remove(view);
     }
 
-    private static void CheckComposeEditor(WindowManagerService manager, IExternalAppWindowHandle owner, DockerManagerViewModel vm, DockerSubmissionStub stub)
+    private static void CheckComposeEditor(WindowManagerService manager, IExternalAppWindowHandle owner, DockerManagerViewModel vm, DockerSubmissionStub stub, ShellSettings settings)
     {
         vm.StackName = "existing";
         vm.ComposeYaml = string.Join(Environment.NewLine, Enumerable.Repeat("# long line " + new string('x', 200), 80));
@@ -437,6 +437,19 @@ internal static class ModalCancellationChecks
             vm.ComposeYaml == document && feedback.Text == vm.StackPreviewText &&
             vm.StackPreviewText.Contains(vm.Labels.Get("docker.problem.stack_invalid_compose")) &&
             top >= -1 && top < scroll.Bounds.Height - 12, $"Rejection keeps YAML and exposes the error at {top}.");
+        var originalLanguage = settings.Language;
+        void ChangeLanguage(string language)
+        {
+            settings.Language = language;
+            vm.RefreshLocalization();
+            Dispatcher.UIThread.RunJobs();
+        }
+        var alternate = originalLanguage == "ja-JP" ? "en-US" : "ja-JP";
+        var refusal = feedback.Text;
+        ChangeLanguage(alternate);
+        Check(feedback.Text != refusal && feedback.Text!.Contains(vm.Labels.Get("docker.problem.stack_invalid_compose")) &&
+            yaml.Text == document, "A visible rejection follows the language without changing YAML.");
+        ChangeLanguage(originalLanguage);
         stub.PendingPreview = new();
         stub.PendingPreview.SetException(new IOException("private provider detail"));
         view.FindControl<Button>("Validate")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -466,6 +479,12 @@ internal static class ModalCancellationChecks
         Check(feedback.Bounds.Height > scroll.Bounds.Height && Math.Abs(top) <= 1 &&
             feedback.Text!.Contains(new string('c', 12)) && stub.Submissions == before + 2,
             $"Retry shows the start of a long Compose preview without deploying again (top {top}).");
+        var preview = feedback.Text;
+        ChangeLanguage(alternate);
+        Check(feedback.Text != preview && feedback.Text!.StartsWith(vm.Labels.Get("docker.stack.preview_version")) &&
+            feedback.Text.Contains("volume-80") && yaml.Text == document && stub.Submissions == before + 2,
+            "Changing language keeps the validated definition and its preview data.");
+        ChangeLanguage(originalLanguage);
         manager.Close(window);
         Check(WaitForDialogClosed(manager, edit)
             && !vm.HasStackPreview && !vm.HasStackInput, "Unchanged edit closes without leaving a preview.");
@@ -480,7 +499,7 @@ internal static class ModalCancellationChecks
             "Blank deployment closes without a discard prompt.");
     }
 
-    private static void CheckResourceTables(Canvas canvas, DockerManagerViewModel vm, DockerSubmissionStub stub)
+    private static void CheckResourceTables(Canvas canvas, DockerManagerViewModel vm, DockerSubmissionStub stub, ShellSettings settings)
     {
         vm.Networks.Add(new("net-id", "net", "bridge", "local"));
         vm.Volumes.Add(new("vol", "local", "/data"));
@@ -548,6 +567,20 @@ internal static class ModalCancellationChecks
                 host.KeyRelease(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
                 Dispatcher.UIThread.RunJobs();
                 Check(operations.IsKeyboardFocusWithin, "Escape returns to the operations table.");
+                var selected = vm.StackOperations[1];
+                var previousKind = selected.Operation;
+                var previousState = selected.Result;
+                var language = settings.Language;
+                settings.Language = language == "ja-JP" ? "en-US" : "ja-JP";
+                vm.RefreshLocalization();
+                Dispatcher.UIThread.RunJobs();
+                Check(ReferenceEquals(operations.SelectedItem, selected) && receipt.Text == secondId.ToString("D") &&
+                    selected.Operation != previousKind && selected.Result != previousState &&
+                    operations.GetVisualDescendants().OfType<TextBlock>().Any(label => label.Text == selected.Operation),
+                    "History relabels visible rows without replacing the selected receipt.");
+                settings.Language = language;
+                vm.RefreshLocalization();
+                Dispatcher.UIThread.RunJobs();
                 var retry = page.FindControl<Button>("RefreshDetails")!;
                 var failed = page.FindControl<TextBlock>("DetailsFailure")!;
                 var empty = page.FindControl<TextBlock>("EmptyOperations")!;
