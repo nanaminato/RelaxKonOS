@@ -36,6 +36,8 @@
     "network_inspector.response_headers": "响应标头",
     "network_inspector.payload": "请求体",
     "network_inspector.body": "响应体",
+    "network_inspector.previous": "上一条请求 (Alt+↑)",
+    "network_inspector.next": "下一条请求 (Alt+↓)",
     "network_inspector.close_details": "关闭详情",
     "network_inspector.request_url": "请求网址",
     "network_inspector.request_method": "请求方法",

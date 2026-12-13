@@ -36,6 +36,8 @@
     "network_inspector.response_headers": "レスポンス ヘッダー",
     "network_inspector.payload": "ペイロード",
     "network_inspector.body": "本文",
+    "network_inspector.previous": "前のリクエスト (Alt+↑)",
+    "network_inspector.next": "次のリクエスト (Alt+↓)",
     "network_inspector.close_details": "詳細を閉じる",
     "network_inspector.request_url": "リクエスト URL",
     "network_inspector.request_method": "リクエスト メソッド",

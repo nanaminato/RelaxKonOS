@@ -1,6 +1,8 @@
 using System.Reflection;
 using Avalonia.Controls;
+using Avalonia;
 using Avalonia.Headless;
+using Avalonia.Controls.Primitives;
 using Avalonia.VisualTree;
 using Avalonia.Interactivity;
 using Avalonia.Media.Imaging;
@@ -199,6 +201,18 @@ internal static class NetworkInspectorChecks
             "Short request headers preserve redaction and stay aligned.");
         tabs.SelectedIndex = 3;
         Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+        var previous = view.FindControl<Button>("PreviousRequest")!;
+        var next = view.FindControl<Button>("NextRequest")!;
+        Check(!previous.IsEnabled && next.IsEffectivelyVisible && next.Focus(), "Compact navigation starts at the first request.");
+        Click(next);
+        Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+        Check(table.SelectedIndex == 1 && tabs.SelectedIndex == 3 && view.FindControl<TextBlock>("DetailTitle")!.Text == "query",
+            "Next updates the selected request without leaving Response Headers.");
+        window.KeyPress(Avalonia.Input.Key.Up, Avalonia.Input.RawInputModifiers.Alt, Avalonia.Input.PhysicalKey.ArrowUp, null);
+        window.KeyRelease(Avalonia.Input.Key.Up, Avalonia.Input.RawInputModifiers.Alt, Avalonia.Input.PhysicalKey.ArrowUp, null);
+        Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+        Check(table.SelectedIndex == 0 && !previous.IsEnabled && tabs.SelectedIndex == 3,
+            "Alt+Up returns to the first request in the same tab.");
         var contentType = Pair("ResponseHeadersList", "Content-Type");
         Check(contentType.Value.Bounds.Y >= contentType.Label.Bounds.Bottom && contentType.Value.Bounds.Width > 260,
             "A long response header uses the full narrow width.");
@@ -225,6 +239,31 @@ internal static class NetworkInspectorChecks
         window.KeyPress(Avalonia.Input.Key.F, Avalonia.Input.RawInputModifiers.Control, Avalonia.Input.PhysicalKey.F, null);
         Dispatcher.UIThread.RunJobs();
         Check(filter.IsFocused && filter.SelectedText == "method:GET", "Ctrl+F selects the current query for replacement.");
+        window.Width = 920;
+        Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+        var statusHeader = table.GetVisualDescendants().OfType<DataGridColumnHeader>()
+            .Single(header => Equals(header.Content, table.Columns[1].Header));
+        void PointerClick(Control control)
+        {
+            var point = control.TranslatePoint(new Avalonia.Point(control.Bounds.Width / 2, control.Bounds.Height / 2), window)!.Value;
+            window.MouseDown(point, Avalonia.Input.MouseButton.Left);
+            window.MouseUp(point, Avalonia.Input.MouseButton.Left);
+            Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+        }
+        PointerClick(statusHeader);
+        PointerClick(statusHeader);
+        table.SelectedIndex = 0;
+        Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+        Check(table.SelectedItem is NetworkInspectorRow { StatusCode: 500 } && !next.IsEffectivelyVisible,
+            "Descending status order puts the failed request first in the split view.");
+        window.Width = 320;
+        Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+        PointerClick(next);
+        Check(table.SelectedItem is NetworkInspectorRow { StatusCode: 404 },
+            "Next follows the filtered grid sort instead of recording order.");
+        for (var i = 2; i < RowCount(table); i++) PointerClick(next);
+        Check(!next.IsEnabled && previous.IsEnabled && table.SelectedIndex == RowCount(table) - 1 &&
+            details.IsKeyboardFocusWithin, "The last result disables Next without dropping keyboard focus.");
         developer.SetEnabled(false);
         Dispatcher.UIThread.RunJobs();
         var banner = view.FindControl<Border>("UnavailableBanner")!;
@@ -249,6 +288,9 @@ internal static class NetworkInspectorChecks
         Directory.CreateDirectory(directory);
         // Capture through the compositor: rendering the control straight into a bitmap drops the
         // text options the window applies, which showed up as unreadable tab captions.
+        if (name.StartsWith("network-inspector-narrow", StringComparison.Ordinal))
+            Check(view.GetVisualDescendants().OfType<TabItem>().Count(tab => tab.Bounds.Width >= tab.DesiredSize.Width - 1) == 5,
+                $"{language} detail tabs fit the translated captions after switching language.");
         var frame = window.CaptureRenderedFrame();
         if (frame is not null)
         {

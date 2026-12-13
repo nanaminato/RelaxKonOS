@@ -1120,7 +1120,7 @@ Windows 本机 `--task-manager-package-http` 使用临时回环服务和普通�
 
 | 编号 / 界面 | 结构证据 | 分别审查的重点 | 状态 |
 |---|---|---|---|
-| UI-149 [NetworkInspectorView](../../Client/RelaxKonOS.Client/Services/Diagnostics/NetworkInspectorView.axaml) | 窄窗独立搜索行、单栏详情，长地址和长请求头按实测宽度分行，短字段保持对齐，Ctrl+F 选中查询，Esc 返回列表。录制中等待请求，零匹配可同时清除文字和类型筛选并返回输入框 | 窄窗口、状态与目标一致性 | 真实录制器受控请求，320/920/1180 布局切换、焦点、过滤、录制新增与开发者模式关闭通过。Windows Release `--network-inspector-only` 复核 320 × 520 中文浅色、英日文深色概览，验证请求头脱敏、响应头换行和放宽至 920 后网址选区保留 |
+| UI-149 [NetworkInspectorView](../../Client/RelaxKonOS.Client/Services/Diagnostics/NetworkInspectorView.axaml) | 窄窗独立搜索行、单栏详情，长地址和长请求头按实测宽度分行，短字段保持对齐。单栏详情可用上一条、下一条按钮，详情区 Alt+↑/↓ 依照列表排序和筛选切换请求，保留当前标签。Ctrl+F 选中查询，Esc 返回列表。录制中等待请求，零匹配可同时清除文字和类型筛选并返回输入框 | 窄窗口、状态与目标一致性 | 真实录制器受控请求，320/920/1180 布局切换、焦点、过滤、录制新增与开发者模式关闭通过。Windows Release `--network-inspector-only` 复核 320 × 520 中文浅色、英日文深色概览，验证请求头脱敏、响应头换行和放宽至 920 后网址选区保留。切换语言后复核五个标签的宽度。按状态码降序筛选 GET 请求后点击下一条，检查 500 到 404 的切换和末项的焦点 |
 | UI-150 [ComponentOfficialDownloadsView](../../Applications/RelaxKonOS.App.ComponentCenter/ComponentOfficialDownloadsView.axaml) | 手动下载、选择地址与打开浏览器 | 移除无调用的旧弹窗，窄窗来源与版本换行，浏览器启动失败保留链接 | 四组件双版本长链接 320 宽选中、模拟浏览器失败与重试、Release 包通过 |
 
 ### 登录

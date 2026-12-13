@@ -392,6 +392,18 @@
                         </StackPanel>
                         <TextBlock x:Name="DetailSummary" Grid.Column="2" FontSize="12" VerticalAlignment="Center"
                                    Foreground="{DynamicResource TextSecondaryBrush}" />
+                        <StackPanel x:Name="RequestNavigation" Grid.Column="2" Orientation="Horizontal" Spacing="2" IsVisible="False">
+                            <Button x:Name="PreviousRequest" Classes="tab-close" Width="28" Height="28" Click="ChangeRequest_Click"
+                                    ToolTip.Tip="{loc:Loc network_inspector.previous}" AutomationProperties.Name="{loc:Loc network_inspector.previous}">
+                                <Path Width="12" Height="7" Stretch="Uniform" StrokeThickness="1.6" StrokeLineCap="Round"
+                                      Stroke="{DynamicResource TextPrimaryBrush}" Data="M1 7 L7 1 L13 7" />
+                            </Button>
+                            <Button x:Name="NextRequest" Classes="tab-close" Width="28" Height="28" Click="ChangeRequest_Click"
+                                    ToolTip.Tip="{loc:Loc network_inspector.next}" AutomationProperties.Name="{loc:Loc network_inspector.next}">
+                                <Path Width="12" Height="7" Stretch="Uniform" StrokeThickness="1.6" StrokeLineCap="Round"
+                                      Stroke="{DynamicResource TextPrimaryBrush}" Data="M1 1 L7 7 L13 1" />
+                            </Button>
+                        </StackPanel>
                         <Button x:Name="BackToList" Grid.Column="3" Classes="tab-close" Width="24" Height="24" VerticalAlignment="Center"
                                 Click="CloseDetails_Click" AutomationProperties.Name="{loc:Loc network_inspector.close_details}" ToolTip.Tip="{loc:Loc network_inspector.close_details}">
                             <Path Width="10" Height="10" Stretch="Uniform" StrokeThickness="1.6" StrokeLineCap="Round"

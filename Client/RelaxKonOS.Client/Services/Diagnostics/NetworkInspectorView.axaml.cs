@@ -160,6 +160,30 @@ internal sealed partial class NetworkInspectorView : UserControl, IDisposable
         ShowDetails(row.Id);
     }
 
+    private void ChangeRequest_Click(object? sender, RoutedEventArgs args) =>
+        ChangeRequest(sender == PreviousRequest ? -1 : 1);
+
+    private void ChangeRequest(int direction)
+    {
+        var index = RequestsGrid.SelectedIndex;
+        if (index < 0 || index + direction < 0 || index + direction >= _rows.Count) return;
+        // DataGrid indices follow the sorted, filtered view rather than recorder order.
+        RequestsGrid.SelectedIndex = index + direction;
+        if (ListPane.IsVisible && RequestsGrid.SelectedItem is { } row)
+            RequestsGrid.ScrollIntoView(row, RequestsGrid.Columns[0]);
+    }
+
+    private void UpdateRequestNavigation()
+    {
+        var index = RequestsGrid.SelectedIndex;
+        var previous = index > 0;
+        var next = index >= 0 && index < _rows.Count - 1;
+        if ((!previous && PreviousRequest.IsFocused) || (!next && NextRequest.IsFocused))
+            BackToList.Focus(NavigationMethod.Directional);
+        PreviousRequest.IsEnabled = previous;
+        NextRequest.IsEnabled = next;
+    }
+
     private void CloseDetails()
     {
         _selectedId = null;
@@ -182,6 +206,7 @@ internal sealed partial class NetworkInspectorView : UserControl, IDisposable
 
         SetDetailsVisible(true);
         _selectedEntry = entry;
+        UpdateRequestNavigation();
 
         var method = MethodLabel(entry);
         DetailMethodText.Text = method;
@@ -268,6 +293,10 @@ internal sealed partial class NetworkInspectorView : UserControl, IDisposable
         var singlePane = Bounds.Width < 600 || totalHeight < 320;
         if (singlePane && ListPane.IsKeyboardFocusWithin)
             BackToList.Focus();
+        if (!singlePane && RequestNavigation.IsKeyboardFocusWithin)
+            BackToList.Focus(NavigationMethod.Directional);
+        RequestNavigation.IsVisible = singlePane;
+        DetailSummary.IsVisible = !singlePane;
         ListPane.IsVisible = !singlePane;
         DetailsSplitter.IsVisible = !singlePane;
         ContentGrid.RowDefinitions[2].Height = new GridLength(singlePane ? 0 : 5);
@@ -303,7 +332,6 @@ internal sealed partial class NetworkInspectorView : UserControl, IDisposable
         Grid.SetColumn(SearchArea, narrow ? 0 : 2);
         Grid.SetColumnSpan(SearchArea, narrow ? 4 : 1);
         SearchArea.Margin = new Avalonia.Thickness(0, narrow ? 6 : 0, 0, 0);
-        DetailSummary.IsVisible = !narrow;
         if (_detailsVisible)
             Dispatcher.UIThread.Post(ApplyDetailsHeight);
     }
@@ -458,7 +486,13 @@ internal sealed partial class NetworkInspectorView : UserControl, IDisposable
 
     private void OnEntryCompleted(object? sender, NetworkDiagnosticEntry entry) => Dispatcher.UIThread.Post(Refresh);
     private void OnStateChanged(object? sender, NetworkDiagnosticsState state) => Dispatcher.UIThread.Post(Refresh);
-    private void OnLanguageChanged(object? sender, EventArgs args) => Dispatcher.UIThread.Post(Refresh);
+    private void OnLanguageChanged(object? sender, EventArgs args) => Dispatcher.UIThread.Post(() =>
+    {
+        Refresh();
+        // A translated caption can change width without changing the wrapped strip's total height.
+        DetailTabs.ItemsPanelRoot?.InvalidateMeasure();
+        DetailTabs.ItemsPanelRoot?.InvalidateArrange();
+    }, DispatcherPriority.Loaded);
 
     private void OnGridPointerWheel(object? sender, PointerWheelEventArgs args)
     {
@@ -470,6 +504,11 @@ internal sealed partial class NetworkInspectorView : UserControl, IDisposable
     {
         switch (args.Key)
         {
+            case Key.Up or Key.Down when args.KeyModifiers == KeyModifiers.Alt &&
+                _detailsVisible && DetailsPanel.IsKeyboardFocusWithin:
+                ChangeRequest(args.Key == Key.Up ? -1 : 1);
+                args.Handled = true;
+                break;
             case Key.Escape:
             {
                 if (_detailsVisible)

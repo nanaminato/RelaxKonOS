@@ -36,6 +36,8 @@
     "network_inspector.response_headers": "Response Headers",
     "network_inspector.payload": "Payload",
     "network_inspector.body": "Body",
+    "network_inspector.previous": "Previous request (Alt+↑)",
+    "network_inspector.next": "Next request (Alt+↓)",
     "network_inspector.close_details": "Close details",
     "network_inspector.request_url": "Request URL",
     "network_inspector.request_method": "Request Method",
