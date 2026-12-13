@@ -283,7 +283,7 @@ internal static class NativeShellScaleChecks
     {
         using var appearance = new AppearanceService(Application.Current!, new SystemStyleRegistry());
         var settings = new ShellSettings(appearance);
-        if (closeChecks) settings.ShowTaskbarWindowPreviews = true;
+        if (closeChecks || exercise != null) settings.ShowTaskbarWindowPreviews = true;
         var ssh = new SshDesktopSession(null!, settings);
         var language = new LocalizationService(settings, ssh);
         var preferences = new DesktopDevicePreferences(Path.Combine(Path.GetTempPath(),

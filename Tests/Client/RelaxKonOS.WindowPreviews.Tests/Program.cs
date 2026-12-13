@@ -894,9 +894,13 @@ static void RunDesktopShellInteractionRegression(Window host, ShellSettings sett
         }
         else Pump(450);
         Check(ReferenceEquals(vm.OpenTaskbarGroup, currentGroup), $"Real shell round {round + 1}: preview opens again after the previous thumbnail click.");
+        Check(RelaxKonOS.UI.NativeSurfaceLayer.GetFlyoutOpen(surfaces.Surfaces.WindowHost),
+            "Taskbar previews cover native content during pointer interaction.");
         var target = round == 2 ? other : round >= 4 || round % 2 == 0 ? first : second;
         var card = shell.View.GetVisualDescendants().OfType<Button>().Single(button =>
             ReferenceEquals(button.Command, vm.ActivateTaskbarWindowCommand) && ReferenceEquals(button.CommandParameter, target));
+        Check(card.Bounds.Width >= 210 && card.Bounds.Height >= 130,
+            "The preview action fills the card below its header.");
         var cardPoint = card.TranslatePoint(new Point(80, 60), host)!.Value;
         host.MouseMove(cardPoint);
         Pump(500);
@@ -913,6 +917,8 @@ static void RunDesktopShellInteractionRegression(Window host, ShellSettings sett
         windows.ActiveWindowChanged -= observedActivation;
         Pump(50);
         Check(target.IsActive && vm.OpenTaskbarGroup is null, $"Real shell round {round + 1}: clicking the thumbnail activates the window.");
+        Check(!RelaxKonOS.UI.NativeSurfaceLayer.GetFlyoutOpen(surfaces.Surfaces.WindowHost),
+            "Activating the thumbnail releases native content.");
         if (activeChanges) Check(previewCollapsedBeforeActivation, "Real shell: the preview releases focus before application activation.");
     }
     windows.Close(first);

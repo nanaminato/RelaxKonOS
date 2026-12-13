@@ -625,7 +625,7 @@ SSH 隧道登录按当前方式提示输入密码或多行私钥。切换方式�
 
 2026-12-13 在 Windows x64 上运行 `Tests/Client/verify-browser-native.py`，用安装后的浏览器包、独立 WebView2 配置和回环页面检查覆盖层。测试窗口直接设置启动器和概览标记，网页中心从绿色变为蓝色前景，关闭启动器后仍为蓝色，关闭概览后恢复绿色。目标页只请求一次，原 WebView 实例、地址草稿和选中页保持不变。浏览器包需要更新后的共享 UI 程序集。测试没有经实体桌面按钮进入或覆盖 macOS 原生引擎，Linux 继续使用系统浏览器。
 
-四套桌面浏览器联测（2026-12-13）：Windows x64 执行 `python Tests/Client/verify-browser-native.py <WindowPreviews 测试程序路径> --shells light`，再以 `--shells dark` 复验。每轮在正式 MainWindow 和窗口管理器中挂载三个内置桌面与 Windows 11 示例，使用项目引用的 BrowserMainView 和临时 WebView2 配置。向测试窗口发送鼠标消息打开启动器和 Windows 11 快捷设置，通过系统界面协调器打开概览。检查网页取样点由绿色变为非绿色、关闭后恢复绿色，原标签和地址草稿保留。每轮 23 个检查点通过，回环服务器各收到 4 次目标页请求。安装包加载另由上面的独立测试覆盖。
+四套桌面浏览器联测（2026-12-13）：Windows x64 执行 `python Tests/Client/verify-browser-native.py <WindowPreviews 测试程序路径> --shells light`，再以 `--shells dark` 复验。每轮在正式 MainWindow 和窗口管理器中挂载三个内置桌面与 Windows 11 示例，使用项目引用的 BrowserMainView 和临时 WebView2 配置。向测试窗口发送鼠标消息打开启动器和 Windows 11 快捷设置，通过系统界面协调器打开概览。检查网页取样点由绿色变为非绿色、关闭后恢复绿色，原标签和地址草稿保留。内置 Windows 另向任务栏按钮派发 ↑，验证取样点位于预览卡片内，Esc 关闭后网页恢复且焦点返回按钮。每轮 26 个检查点通过，回环服务器各收到 4 次目标页请求。无头桌面回归另以鼠标悬停并点击预览，检查标题下方的操作区域铺满卡片，打开和关闭时窗口画布的遮挡标记同步切换。安装包加载另由上面的独立测试覆盖。
 
 Windows Release 无头测试覆盖标签双向循环、地址草稿隔离、关闭相邻标签、模拟重定向开始和完成时保留输入（含主动清空）、按 Esc 恢复最终网址。Windows x64 原生回环测试向已安装应用的 RemoteWindow 派发按下和释放事件，验证 Ctrl+T、Ctrl+Tab、Ctrl+Shift+Tab 和 Ctrl+W 在三个标签间切换后恢复地址草稿及同一个 WebView。网页由独立测试窗口承载，网页获取焦点后实体按键能否传给应用仍待验证。
 

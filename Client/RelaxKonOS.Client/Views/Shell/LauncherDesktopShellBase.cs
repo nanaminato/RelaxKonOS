@@ -311,8 +311,11 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
                 _backdrop.ContextMenu = CreateDesktopContextMenu(_vm);
         };
         _localization.LanguageChanged += _languageChanged;
-        _windowHost.Bind(RelaxKonOS.UI.NativeSurfaceLayer.FlyoutOpenProperty,
-            new Binding(nameof(DesktopShellViewModel.IsStartOpen)) { Source = _vm });
+        var overlays = new MultiBinding { Converter = BoolConverters.Or };
+        overlays.Bindings.Add(new Binding(nameof(DesktopShellViewModel.IsStartOpen)) { Source = _vm });
+        if (this is WindowsLikeDesktopShell)
+            overlays.Bindings.Add(new Binding(nameof(DesktopShellViewModel.IsTaskbarPreviewOpen)) { Source = _vm });
+        _windowHost.Bind(RelaxKonOS.UI.NativeSurfaceLayer.FlyoutOpenProperty, overlays);
         BuildLayout(_vm);
         // Full-screen windows and system dialogs must cover every launcher chrome, rather than
         // merely the regular work area that deliberately avoids a taskbar or Dock.
