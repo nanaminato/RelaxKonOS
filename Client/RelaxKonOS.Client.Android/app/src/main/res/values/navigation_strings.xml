@@ -54,7 +54,10 @@
     <string name="manage_processes_read_failed">Could not load processes. Refresh to retry.</string>
     <string name="manage_processes_access_denied">No permission to view processes.</string>
     <string name="manage_processes_stale">Out of date. Refresh to continue.</string>
-    <string name="manage_processes_empty">No process matched.</string>
+    <string name="manage_processes_empty">No processes to display.</string>
+    <string name="manage_processes_no_matches">No processes match “%1$s”.</string>
+    <string name="manage_processes_showing_all">Showing all processes</string>
+    <string name="manage_processes_showing_filter">Showing results for “%1$s”</string>
     <string name="manage_processes_filter">Filter by name</string>
     <string name="manage_processes_host_permission">The host OS denied termination. Adjust permissions on the host; this endpoint does not use an app administrator grant.</string>
     <string name="manage_processes_instance_changed">The original process exited or its PID now belongs to a different instance. Refresh the list before choosing another target.</string>

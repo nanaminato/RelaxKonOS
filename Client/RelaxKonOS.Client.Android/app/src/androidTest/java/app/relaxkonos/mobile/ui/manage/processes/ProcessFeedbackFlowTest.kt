@@ -243,6 +243,38 @@ class ProcessFeedbackFlowTest {
         rule.runOnIdle { assertEquals(1, exits); assertEquals(0, kills) }
     }
 
+    @Test fun filteredEmptyResultNamesTheAppliedQueryAndClearsOnlyOnce() {
+        failFirstRead = false
+        show(compact = true)
+        rule.runOnIdle { model.startProcessObserving() }
+        rule.waitUntil(5_000) { model.processItems.isNotEmpty() }
+        rule.onNodeWithContentDescription(text(R.string.manage_processes_filter)).performClick()
+        val field = rule.onNode(hasSetTextAction())
+        field.performTextInput("worker")
+        rule.onNodeWithText(text(R.string.manage_processes_showing_all)).assertIsDisplayed()
+        field.performImeAction()
+        rule.waitUntil(5_000) { reads == 2 && !model.processesLoading }
+        field.performTextReplacement("missing")
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        rule.onNodeWithText(context.getString(R.string.manage_processes_showing_filter, "worker")).assertIsDisplayed()
+        listedProcesses = emptyList()
+        field.performImeAction()
+        rule.waitUntil(5_000) { reads == 3 && !model.processesLoading }
+        field.performTextReplacement("draft")
+        rule.onNodeWithText(context.getString(R.string.manage_processes_no_matches, "missing")).assertIsDisplayed()
+        rule.onNodeWithText(text(R.string.manage_processes_empty)).assertDoesNotExist()
+        rule.onNodeWithText(text(R.string.catalog_clear_search)).performScrollTo().performClick()
+        rule.waitUntil(5_000) { reads == 4 && !model.processesLoading }
+        field.assertIsFocused()
+        rule.onNodeWithText(text(R.string.manage_processes_empty)).assertIsDisplayed()
+        rule.onNodeWithText(text(R.string.catalog_clear_search)).assertDoesNotExist()
+        rule.runOnIdle {
+            assertEquals(listOf(null, "worker", "missing", null), queries)
+            assertEquals("", model.processFilter)
+            assertEquals(0, kills)
+        }
+    }
+
     @Test fun closingSearchDropsDraftAndOnlyReloadsAppliedFilters() {
         failFirstRead = false
         show(compact = true)

@@ -54,7 +54,10 @@
     <string name="manage_processes_read_failed">プロセスを読み込めません。更新して再試行してください。</string>
     <string name="manage_processes_access_denied">プロセスを表示する権限がありません。</string>
     <string name="manage_processes_stale">一覧が古くなっています。更新してください。</string>
-    <string name="manage_processes_empty">一致するプロセスがありません。</string>
+    <string name="manage_processes_empty">表示するプロセスはありません。</string>
+    <string name="manage_processes_no_matches">「%1$s」に一致するプロセスはありません。</string>
+    <string name="manage_processes_showing_all">すべてのプロセスを表示中</string>
+    <string name="manage_processes_showing_filter">「%1$s」の結果を表示中</string>
     <string name="manage_processes_filter">名前で絞り込む</string>
     <string name="manage_processes_host_permission">ホスト OS が終了を拒否しました。ホスト側の権限を確認してください。この操作はアプリ内の管理者承認を使用しません。</string>
     <string name="manage_processes_instance_changed">元のプロセスが終了したか PID が別のプロセスに再利用されました。一覧を更新して対象を選び直してください。</string>

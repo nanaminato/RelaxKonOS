@@ -3,6 +3,8 @@ package app.relaxkonos.mobile.ui.manage.processes
 import app.relaxkonos.mobile.ui.common.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.ImeAction
@@ -209,6 +211,17 @@ internal fun ProcessesContent(
                         onClear = ::clearSearch,
                     ),
                     label = { Text(stringResource(R.string.manage_processes_filter)) },
+                    supportingText = if (viewModel.processItems.isNotEmpty() &&
+                        viewModel.processFilter.trim() != viewModel.appliedFilter.orEmpty()) {
+                        {
+                            val applied = viewModel.appliedFilter
+                            Text(
+                                if (applied == null) stringResource(R.string.manage_processes_showing_all)
+                                else stringResource(R.string.manage_processes_showing_filter, applied),
+                                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    } else null,
                     leadingIcon = { DesktopIcon(icon = DesktopIcons.search, size = 20.dp) },
                     shape = MaterialTheme.shapes.medium,
                 )
@@ -274,12 +287,21 @@ internal fun ProcessesContent(
             }
         }
         if (viewModel.processItems.isEmpty()) {
+            val applied = viewModel.appliedFilter
+            val issue = viewModel.processReadIssue
+            val noMatches = !viewModel.processesLoading && issue == null && applied != null
             EmptyState(
-                text = stringResource(
-                    if (viewModel.processesLoading) R.string.common_loading
-                    else viewModel.processReadIssue ?: R.string.manage_processes_empty,
-                ),
+                text = when {
+                    viewModel.processesLoading -> stringResource(R.string.common_loading)
+                    issue != null -> stringResource(issue)
+                    noMatches -> stringResource(R.string.manage_processes_no_matches, applied.orEmpty())
+                    else -> stringResource(R.string.manage_processes_empty)
+                },
+                modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()),
                 icon = DesktopIcons.processes,
+                action = if (noMatches && canSearch) {
+                    { TextButton(onClick = ::clearSearch) { Text(stringResource(R.string.catalog_clear_search)) } }
+                } else null,
             )
         } else {
             val listState = key(viewModel.appliedFilter, viewModel.processPage, viewModel.processSort, viewModel.processDescending,
