@@ -928,9 +928,17 @@ internal static class OfficialRoappChecks
                         try
                         {
                             using var rejected = new MemoryStream();
+                            Check(!files.IsConnected && files.Connection is null, "Changing the host key must expire the existing capability.");
+                            var staleRejected = false;
+                            try { await files.DownloadFileAsync(connection, SftpFixturePath("fixture.txt"), rejected, _ => { }); }
+                            catch (InvalidOperationException) { staleRejected = true; }
+                            Check(staleRejected && rejected.Length == 0, "A stale file capability returned host bytes.");
+
+                            // A new channel bound to the modified pin must still fail the actual host-key handshake.
+                            ISshFileSession fresh = sshFixture;
                             try
                             {
-                                await files.DownloadFileAsync(connection, SftpFixturePath("fixture.txt"), rejected, _ => { });
+                                await fresh.DownloadFileAsync(fresh.Connection!, SftpFixturePath("fixture.txt"), rejected, _ => { });
                                 throw new InvalidOperationException("A mismatched SSH host key was accepted.");
                             }
                             catch (Renci.SshNet.Common.SshConnectionException)
