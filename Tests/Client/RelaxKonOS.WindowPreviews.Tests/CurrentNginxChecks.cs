@@ -306,6 +306,26 @@ internal static class CurrentNginxChecks
             Capture(new WebServerInstancesPageView { DataContext = manager }, platform + "-manager-" + width, width);
             Capture(new CurrentNginxSelectionView { DataContext = center }, platform + "-selection-" + width, width);
         }
+        var previousSite = manager.Sites.Single();
+        var opened = new List<string>();
+        manager.OpenFileBrowserAtPathAsync = path => { opened.Add(path); return Task.CompletedTask; };
+        var pendingSites = new TaskCompletionSource<IReadOnlyList<WebServerSiteDto>?>();
+        host.ReadSites = _ => pendingSites.Task;
+        var reloadSites = manager.RefreshSitesCommand.ExecuteAsync(null);
+        Check(!manager.OpenSiteDirectoryCommand.CanExecute(previousSite), "A pending site refresh disables old directory actions.");
+        pendingSites.SetResult(null);
+        Dispatcher.UIThread.RunJobs();
+        reloadSites.GetAwaiter().GetResult();
+        manager.OpenSiteDirectoryCommand.ExecuteAsync(previousSite).GetAwaiter().GetResult();
+        Check(opened.Count == 0 && manager.Sites.Contains(previousSite), "Failed reads retain the row without opening stale paths.");
+        host.ReadSites = _ => Task.FromResult<IReadOnlyList<WebServerSiteDto>?>([previousSite with { RootPath = "/srv/new" }]);
+        manager.RefreshSitesCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        var replacement = manager.Sites.Single();
+        Check(!manager.OpenSiteDirectoryCommand.CanExecute(previousSite) && manager.OpenSiteDirectoryCommand.CanExecute(replacement),
+            "Only the refreshed row can open the new directory.");
+        manager.OpenSiteDirectoryCommand.ExecuteAsync(previousSite).GetAwaiter().GetResult();
+        manager.OpenSiteDirectoryCommand.ExecuteAsync(replacement).GetAwaiter().GetResult();
+        Check(opened.SequenceEqual(["/srv/new"]), "Directory activation uses the current path exactly once.");
         var candidate = new WebServerIntegrationCandidateDto("external", "nginx", WebServerType.Nginx,
             "/external/nginx", "/external/nginx.conf", "1.28", DateTimeOffset.UtcNow);
         center.IntegrationCandidates.Add(candidate);
@@ -426,12 +446,17 @@ internal static class CurrentNginxChecks
             }
             if (view is WebServerSitesPageView { DataContext: WebServerManagerViewModel model })
             {
+                model.OpenFileBrowserAtPathAsync = _ => Task.CompletedTask;
                 var list = view.GetVisualDescendants().OfType<DataGrid>().Single();
                 list.SelectedItem = model.Sites.Single();
                 Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
                 var details = view.FindControl<ScrollViewer>("CompactSiteDetails")!;
                 Check(list.Columns[1].IsVisible == (width >= 920) && details.IsVisible == (width < 920),
                     "The narrow site list moves secondary columns below the selected row.");
+                var open = details.IsVisible ? view.FindControl<Button>("OpenSelectedDirectory")! :
+                    list.GetVisualDescendants().OfType<Button>().Single(button => Equals(button.Content, "/var/www/docs"));
+                Check(open.IsEffectivelyEnabled && open.Command == model.OpenSiteDirectoryCommand &&
+                    ReferenceEquals(open.CommandParameter, model.SelectedSite), "Directory buttons bind the current site in both layouts.");
                 if (details.IsVisible)
                 {
                     var domains = view.FindControl<SelectableTextBlock>("SiteDomains")!;

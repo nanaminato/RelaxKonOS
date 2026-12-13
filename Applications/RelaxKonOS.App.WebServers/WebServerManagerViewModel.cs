@@ -180,7 +180,7 @@ public sealed partial class WebServerManagerViewModel : ObservableObject, IDispo
     private bool _isSavingSite;
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(SaveSiteCommand), nameof(DeleteSiteCommand), nameof(NewSiteCommand), nameof(EditSiteCommand))]
-    [NotifyCanExecuteChangedFor(nameof(OpenSiteTimelineCommand))]
+    [NotifyCanExecuteChangedFor(nameof(OpenSiteTimelineCommand), nameof(OpenSiteDirectoryCommand))]
     private bool _siteFactsAvailable;
     private long _siteReadVersion;
     [ObservableProperty] private WebServerStatusText _siteStatusText = string.Empty;
@@ -859,10 +859,16 @@ public sealed partial class WebServerManagerViewModel : ObservableObject, IDispo
         SiteBindingsBatch = string.Empty;
     }
 
-    public async Task OpenSiteDirectoryAsync(string? path)
+    private bool CanOpenSiteDirectory(WebServerSiteDto? site) =>
+        HasReadPermission && SiteFactsAvailable && OpenFileBrowserAtPathAsync is not null &&
+        site is { HasRootPath: true } && site.ServerId == SelectedServer?.Id &&
+        Sites.Any(current => ReferenceEquals(current, site));
+
+    [RelayCommand(CanExecute = nameof(CanOpenSiteDirectory))]
+    private async Task OpenSiteDirectoryAsync(WebServerSiteDto? site)
     {
-        if (!string.IsNullOrWhiteSpace(path) && OpenFileBrowserAtPathAsync is not null)
-            await OpenFileBrowserAtPathAsync(path);
+        if (!CanOpenSiteDirectory(site)) return;
+        await OpenFileBrowserAtPathAsync!(site!.RootPath!);
     }
 
     private static WebServerSiteBindingEditor ParseSiteBinding(string value)

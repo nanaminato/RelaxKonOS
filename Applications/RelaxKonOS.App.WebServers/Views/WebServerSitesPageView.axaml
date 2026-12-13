@@ -41,8 +41,9 @@
                     <DataGridTemplateColumn Header="{ReflectionBinding #SitesPage.DataContext.CurrentLanguage, Converter={x:Static loc:LocExtension.Converter}, ConverterParameter=webservers.site.column.service_address}" Width="300" MinWidth="190">
                         <DataGridTemplateColumn.CellTemplate>
                             <DataTemplate x:DataType="protocol:WebServerSiteDto">
-                                <Button Content="{Binding ServiceAddress}" Tag="{Binding RootPath}" Click="ServiceAddress_Click"
-                                        IsEnabled="{Binding HasRootPath}" HorizontalContentAlignment="Left"
+                                <Button Content="{Binding ServiceAddress}" Command="{ReflectionBinding $parent[UserControl].DataContext.OpenSiteDirectoryCommand}"
+                                        CommandParameter="{Binding}"
+                                        HorizontalContentAlignment="Left"
                                         ToolTip.Tip="{ReflectionBinding $parent[UserControl].DataContext.CurrentLanguage, Converter={x:Static loc:LocExtension.Converter}, ConverterParameter=webservers.site.service_address_tooltip}" />
                             </DataTemplate>
                         </DataGridTemplateColumn.CellTemplate>
@@ -64,7 +65,7 @@
                 <SelectableTextBlock x:Name="SiteAddress" Text="{Binding SelectedSite.ServiceAddress}" TextWrapping="Wrap"
                                      AutomationProperties.Name="{loc:Loc webservers.site.column.service_address}" />
                 <Button Content="{loc:Loc webservers.site.service_address_tooltip}" IsVisible="{Binding SelectedSite.HasRootPath}"
-                        Tag="{Binding SelectedSite.RootPath}" Click="ServiceAddress_Click" HorizontalAlignment="Left" />
+                        x:Name="OpenSelectedDirectory" Command="{Binding OpenSiteDirectoryCommand}" CommandParameter="{Binding SelectedSite}" HorizontalAlignment="Left" />
             </StackPanel>
         </ScrollViewer>
     </Grid>

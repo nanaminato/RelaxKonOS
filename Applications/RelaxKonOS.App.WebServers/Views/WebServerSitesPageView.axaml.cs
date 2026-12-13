@@ -1,8 +1,8 @@
 using RelaxKonOS.App.WebServers;
 using Avalonia.Controls;
 using Avalonia.Input;
-using Avalonia.VisualTree;
 using Avalonia.Interactivity;
+using Avalonia.VisualTree;
 
 namespace RelaxKonOS.App.WebServers.Views;
 
@@ -45,12 +45,5 @@ public partial class WebServerSitesPageView : UserControl
             || DataContext is not WebServerManagerViewModel model || !model.EditSiteCommand.CanExecute(null)) return;
         e.Handled = true;
         model.EditSiteCommand.Execute(null);
-    }
-
-    private async void ServiceAddress_Click(object? sender, RoutedEventArgs e)
-    {
-        if (sender is Control { Tag: string path }
-            && DataContext is WebServerManagerViewModel viewModel)
-            await viewModel.OpenSiteDirectoryAsync(path);
     }
 }
