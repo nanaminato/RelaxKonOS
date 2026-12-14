@@ -86,6 +86,6 @@
     <string name="guardian_title">プロセスガーディアン</string>
     <string name="guardian_unavailable">Guardian Agent は利用できません</string>
     <string name="guardian_unknown">操作結果を確認できません。次の操作の前にリモート状態を読み込んでください。</string>
-    <string name="taskmanager_back_to_list">プロセス一覧に戻る</string>
+    <string name="taskmanager_close_details">プロセスの詳細を閉じる</string>
     <string name="taskmanager_close_filter">検索を閉じてフィルターを解除</string>
 </resources>

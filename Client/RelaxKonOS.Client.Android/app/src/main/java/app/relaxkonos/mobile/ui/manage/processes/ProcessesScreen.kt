@@ -61,6 +61,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -349,13 +351,13 @@ internal fun ProcessesContent(
                 SideEffect { twoPanes = split }
                 val selected = viewModel.processSelected
                 if (!split && selected != null) {
-                    ProcessDetails(selected, viewModel, Modifier.fillMaxSize())
+                    ProcessDetails(selected, viewModel, Modifier.fillMaxSize(), split = false)
                 } else {
                     Column(Modifier.fillMaxSize()) {
                         if (split) {
                             Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.lg)) {
                                 ProcessList(viewModel, listState, Modifier.width((360 * scale).coerceAtMost(460f).dp))
-                                if (selected != null) ProcessDetails(selected, viewModel, Modifier.weight(1f))
+                                if (selected != null) ProcessDetails(selected, viewModel, Modifier.weight(1f), split = true)
                                 else Text(stringResource(R.string.manage_processes_select_details), modifier = Modifier.weight(1f))
                             }
                         } else ProcessList(viewModel, listState, Modifier.weight(1f).fillMaxWidth())
@@ -455,10 +457,8 @@ private fun ProcessList(model: ManageViewModel, state: LazyListState, modifier: 
 }
 
 @Composable
-private fun ProcessDetails(process: RemoteProcess, model: ManageViewModel, modifier: Modifier) {
+private fun ProcessDetails(process: RemoteProcess, model: ManageViewModel, modifier: Modifier, split: Boolean) {
     val rows = listOf(
-        R.string.manage_processes_sort_name to process.name,
-        R.string.manage_processes_sort_pid to process.pid.toString(),
         R.string.manage_processes_sort_cpu to stringResource(R.string.home_value_percent, process.cpuPercent),
         R.string.manage_processes_sort_memory to formatSize(process.memoryBytes).orEmpty(),
         R.string.home_label_user to (process.userName ?: stringResource(R.string.monitor_unknown)),
@@ -466,21 +466,35 @@ private fun ProcessDetails(process: RemoteProcess, model: ManageViewModel, modif
         R.string.manage_processes_started_at to (process.startTime ?: stringResource(R.string.monitor_unknown)),
     )
     val detailState = key(process.pid, process.startTime) { rememberLazyListState() }
-    LazyColumn(modifier.testTag("process-details"), state = detailState, verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
-        item {
-            TextButton(onClick = { model.selectProcess(null) }) { Text(stringResource(R.string.taskmanager_back_to_list)) }
-            Text(process.name, style = MaterialTheme.typography.titleLarge)
-        }
-        items(rows) { (label, value) ->
-            Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-                Text(stringResource(label), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                SelectionContainer { Text(value, style = MaterialTheme.typography.bodyLarge) }
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            SelectionContainer(Modifier.weight(1f)) {
+                Text(stringResource(R.string.manage_processes_pid, process.pid),
+                    style = MaterialTheme.typography.titleMedium, modifier = Modifier.testTag("process-identity"))
+            }
+            if (split) IconButton(onClick = { model.selectProcess(null) }) {
+                Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.taskmanager_close_details))
             }
         }
-        item {
-            Button(onClick = { model.requestKill(process) }, enabled = process.startTime != null && !model.processesLoading && model.processReadIssue == null,
-                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)) { Text(stringResource(R.string.manage_processes_kill)) }
-            if (process.startTime == null) Text(stringResource(R.string.manage_processes_instance_unavailable))
+        LazyColumn(Modifier.weight(1f).fillMaxWidth().testTag("process-details"),
+            state = detailState, verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
+            item {
+                SelectionContainer {
+                    Text(process.name, style = MaterialTheme.typography.titleLarge,
+                        modifier = Modifier.semantics { heading() })
+                }
+            }
+            items(rows) { (label, value) ->
+                Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+                    Text(stringResource(label), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    SelectionContainer { Text(value, style = MaterialTheme.typography.bodyLarge) }
+                }
+            }
+            item {
+                Button(onClick = { model.requestKill(process) }, enabled = process.startTime != null && !model.processesLoading && model.processReadIssue == null,
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)) { Text(stringResource(R.string.manage_processes_kill)) }
+                if (process.startTime == null) Text(stringResource(R.string.manage_processes_instance_unavailable))
+            }
         }
     }
 }

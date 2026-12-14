@@ -572,9 +572,15 @@ class ProcessFeedbackFlowTest {
         rule.waitUntil(5_000) { model.processItems.size == 2 }
         rule.onNodeWithText(process.name).performClick()
         rule.onNodeWithTag("process-details").performScrollToNode(hasText(text(R.string.manage_processes_kill)))
-        rule.onNodeWithText(text(R.string.taskmanager_back_to_list)).assertIsNotDisplayed()
+        val close = rule.onNodeWithContentDescription(text(R.string.taskmanager_close_details))
+        close.assertIsDisplayed()
+        rule.onNodeWithTag("process-identity").assertIsDisplayed().assertTextContains("42", substring = true)
         rule.onNodeWithText("another-worker").performClick()
-        rule.onNodeWithText(text(R.string.taskmanager_back_to_list)).assertIsDisplayed()
+        rule.onNodeWithTag("process-identity").assertTextContains("43", substring = true)
+        rule.onNode(hasText("another-worker") and hasAnyAncestor(hasTestTag("process-details"))).assertIsDisplayed()
+        close.performClick()
+        rule.runOnIdle { assertNull(model.processSelected); assertEquals(0, exits) }
+        rule.onNodeWithText("another-worker").performClick()
         rule.onNodeWithContentDescription(text(R.string.common_back)).performClick()
         rule.runOnIdle { assertEquals(1, exits); assertEquals(43, model.processSelected?.pid); assertEquals(0, kills) }
     }
@@ -597,9 +603,9 @@ class ProcessFeedbackFlowTest {
         rule.onNodeWithText(confirmationSummary()).assertIsDisplayed()
         rule.onNodeWithText(text(R.string.common_cancel)).performClick()
         rule.waitUntil(5_000) { model.killTarget == null }
-        // Lazy content outside the viewport is not composed; scroll the container before finding its button.
-        details.performScrollToNode(hasText(text(R.string.taskmanager_back_to_list)))
-        rule.onNodeWithText(text(R.string.taskmanager_back_to_list)).performClick()
+        rule.onNodeWithTag("process-identity").assertIsDisplayed().assertTextContains("42", substring = true)
+        rule.onNodeWithContentDescription(text(R.string.taskmanager_close_details)).assertDoesNotExist()
+        rule.onNodeWithContentDescription(text(R.string.common_back)).assertIsDisplayed().performClick()
         rule.runOnIdle { assertNull(model.processSelected); assertEquals(0, kills) }
         rule.onNodeWithText(process.name).assertIsDisplayed()
     }
