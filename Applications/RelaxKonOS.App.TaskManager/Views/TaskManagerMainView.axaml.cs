@@ -78,6 +78,12 @@ public partial class TaskManagerMainView : UserControl
         FilterBox.AddHandler(KeyDownEvent, FilterBox_KeyDown, RoutingStrategies.Tunnel);
         ProcessToolbar.AddHandler(KeyDownEvent, Match_KeyDown, RoutingStrategies.Tunnel);
         ProcessesGrid.AddHandler(KeyDownEvent, Match_KeyDown, RoutingStrategies.Tunnel);
+        ProcessesGrid.AddHandler(TextInputEvent, (_, e) =>
+        {
+            if (string.IsNullOrEmpty(e.Text) || e.Text.Any(char.IsControl) || !ResumeFilter()) return;
+            FilterBox.RaiseEvent(new TextInputEventArgs { RoutedEvent = TextInputEvent, Text = e.Text });
+            e.Handled = true;
+        }, RoutingStrategies.Tunnel);
         ProcessesGrid.LayoutUpdated += (_, _) =>
         {
             // Column dragging changes the usable width without resizing the grid.
@@ -245,6 +251,14 @@ public partial class TaskManagerMainView : UserControl
     private void Match_Click(object? sender, RoutedEventArgs e) =>
         FocusMatch(sender == PreviousMatch ? -1 : 1);
 
+    private bool ResumeFilter()
+    {
+        if (!ProcessesGrid.IsKeyboardFocusWithin || ViewModel is not { CanInteract: true } ||
+            FilterBox.Text is not { Length: > 0 } query || !FilterBox.Focus(NavigationMethod.Directional)) return false;
+        FilterBox.SelectionStart = FilterBox.SelectionEnd = FilterBox.CaretIndex = query.Length;
+        return true;
+    }
+
     private void Match_KeyDown(object? sender, KeyEventArgs e)
     {
         if (e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None &&
@@ -252,6 +266,18 @@ public partial class TaskManagerMainView : UserControl
         {
             FilterBox.Focus(NavigationMethod.Directional);
             model.ClearFilterCommand.Execute(null);
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Back && (e.KeyModifiers == KeyModifiers.None ||
+                 e.KeyModifiers == (OperatingSystem.IsMacOS() ? KeyModifiers.Alt : KeyModifiers.Control)) && ResumeFilter())
+        {
+            FilterBox.RaiseEvent(new KeyEventArgs { RoutedEvent = KeyDownEvent, Key = e.Key, KeyModifiers = e.KeyModifiers });
+            e.Handled = true;
+        }
+        else if (((e.Key == Key.V && e.KeyModifiers is KeyModifiers.Control or KeyModifiers.Meta) ||
+                  (e.Key == Key.Insert && e.KeyModifiers == KeyModifiers.Shift)) && ResumeFilter())
+        {
+            FilterBox.Paste();
             e.Handled = true;
         }
         else if (e.Key == Key.F3 && e.KeyModifiers is KeyModifiers.None or KeyModifiers.Shift)

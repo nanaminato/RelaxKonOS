@@ -289,6 +289,38 @@ internal static class TaskManagerSortingChecks
         Check(filter.IsFocused && vm.ProcessFilter == "" && vm.SelectedProcess == found && InView(found!),
             "Escape from the grid clears the search and reveals the same selected process.");
         Console.WriteLine("PASS: Process search restores browsing position and selected identity on Escape.");
+        void EnterResults()
+        {
+            host.KeyPress(Key.Down, RawInputModifiers.None, PhysicalKey.ArrowDown, null);
+            host.KeyRelease(Key.Down, RawInputModifiers.None, PhysicalKey.ArrowDown, null);
+            Pump();
+            Check(grid.IsKeyboardFocusWithin, "Down focuses the filtered list.");
+        }
+        filter.SetCurrentValue(TextBox.TextProperty, "worker-108");
+        Pump();
+        filter.SelectAll();
+        EnterResults();
+        host.KeyTextInput("0");
+        Pump();
+        Check(filter.IsFocused && vm.ProcessFilter == "worker-1080", "Typing on a result appends to the filter.");
+        EnterResults();
+        host.KeyPress(Key.Back, RawInputModifiers.None, PhysicalKey.Backspace, null);
+        host.KeyRelease(Key.Back, RawInputModifiers.None, PhysicalKey.Backspace, null);
+        Pump();
+        Check(filter.IsFocused && vm.ProcessFilter == "worker-108", "Backspace edits the active filter.");
+        EnterResults();
+        void PasteSuffix(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+        {
+            e.Handled = true;
+            filter.SelectedText = "0";
+        }
+        filter.PastingFromClipboard += PasteSuffix;
+        host.KeyPress(Key.V, RawInputModifiers.Control, PhysicalKey.V, null);
+        host.KeyRelease(Key.V, RawInputModifiers.Control, PhysicalKey.V, null);
+        filter.PastingFromClipboard -= PasteSuffix;
+        Pump();
+        Check(filter.IsFocused && vm.ProcessFilter == "worker-1080", "Paste continues the previous filter.");
+        Console.WriteLine("PASS: Process results resume typing, backspace and paste in the filter.");
         CheckMetricGaps(host, language);
         CheckPerformanceRecovery(language);
         CheckInvalidation(host, language);

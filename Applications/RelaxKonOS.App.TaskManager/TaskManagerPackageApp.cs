@@ -20,7 +20,7 @@ public sealed class TaskManagerPackageApp : IExternalRemoteApplication
     public ApplicationManifest Manifest { get; } = new(
         Id: new AppId("relaxkonos.taskmanager"),
         DisplayName: "Task Manager",
-        Version: "1.0.1",
+        Version: "1.0.2",
         IconGlyph: "📊",
         Description: "View CPU, memory, disk, network and GPU usage and the process list; end tasks here",
         RequestedPermissions: [AppPermissions.ServerMetricsRead, AppPermissions.ServerProcessesManage],
@@ -59,7 +59,7 @@ public sealed class TaskManagerPackageApp : IExternalRemoteApplication
         owner.Closed.Register(model.Stop);
         owner.Window.KeyDown += (_, e) =>
         {
-            if (e.Key == RemoteKey.Letter('F') && e.Modifiers == RemoteKeyModifiers.Control)
+            if (e.Key == RemoteKey.Letter('F') && e.Modifiers is RemoteKeyModifiers.Control or RemoteKeyModifiers.Meta)
             {
                 view.FocusProcessFilter();
                 e.Handled = true;
