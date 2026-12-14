@@ -5,9 +5,17 @@
     <string name="module_packages_preview">ダウンロードして確認</string>
     <string name="module_packages_more">次のページ</string>
     <string name="module_packages_receipts">送信済み操作を確認</string>
-    <string name="module_packages_install_note">発行者、ハッシュ、要求権限を確認してから、選択したバージョンをインストールまたは更新します。既存データは保持されます。サーバーの再起動が必要になる場合があります。</string>
     <string name="module_packages_remove_note">データとクラウドアカウントを保持してパッケージを削除します。先に無効化してください。依存関係と再起動の要否はサーバーが確認します。</string>
     <string name="module_packages_stop">停止</string>
     <string name="module_packages_restart">再起動</string>
     <string name="module_packages_remove">アンインストール</string>
+    <string name="module_packages_runtime">実行環境：%1$s</string>
+    <string name="module_packages_source">提供元：%1$s</string>
+    <string name="module_packages_publisher">発行元：%1$s</string>
+    <string name="module_packages_permissions">要求された権限</string>
+    <string name="module_packages_no_permissions">権限の要求なし</string>
+    <string name="module_packages_submitted">送信済み。操作 ID：%1$s</string>
+    <string name="module_packages_apply_version">%1$s をインストール</string>
+    <string name="module_packages_install_note">既存のデータは保持されます。サーバーの再起動が必要になる場合があります。</string>
+    <string name="module_packages_verify">インストール前に発行元、SHA-256、要求された権限を確認してください。</string>
 </resources>

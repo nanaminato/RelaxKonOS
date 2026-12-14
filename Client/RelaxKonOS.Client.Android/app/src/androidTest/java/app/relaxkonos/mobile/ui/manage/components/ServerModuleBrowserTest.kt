@@ -13,6 +13,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
 import app.relaxkonos.mobile.R
+import app.relaxkonos.mobile.core.net.ModulePackagePlan
 import app.relaxkonos.mobile.core.net.ServerModuleFact
 import app.relaxkonos.mobile.core.net.ServerModulePlan
 import app.relaxkonos.mobile.core.net.ServerModuleResidencyPolicy
@@ -101,6 +102,35 @@ class ServerModuleBrowserTest {
             expired.value = true
         }
         rule.onNodeWithText(text(R.string.server_modules_expired)).performScrollTo().assertIsDisplayed()
+        confirm.assertIsNotEnabled()
+    }
+
+    @Test fun packageReviewShowsTrustDetailsAndPreventsResubmission() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val digest = "ac".repeat(32)
+        val plan = mutableStateOf(ModulePackagePlan("id", "files", "2.3", "store", "owner", digest,
+            "2035-01-01T00:00:00Z", "linux-x64", emptyList(), null, "{}"))
+        val expired = mutableStateOf(false)
+        var calls = 0
+        rule.setContent {
+            ModulePackageReviewDialog("service", plan.value, false, expired.value, onDismiss = {}) { calls++ }
+        }
+        val confirm = rule.onNodeWithText(context.getString(R.string.module_packages_apply_version, "2.3"))
+        rule.onNodeWithText(context.getString(R.string.module_packages_source, "store")).assertExists()
+        rule.onNodeWithText(context.getString(R.string.module_packages_publisher, "owner")).assertExists()
+        rule.onNodeWithText(digest).performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText(text(R.string.module_packages_no_permissions)).performScrollTo().assertIsDisplayed()
+        confirm.performClick()
+        rule.runOnIdle { assertEquals(1, calls); expired.value = true }
+        confirm.assertIsNotEnabled()
+        rule.onNodeWithText(text(R.string.server_modules_expired)).performScrollTo().assertIsDisplayed()
+        rule.runOnIdle {
+            expired.value = false
+            plan.value = plan.value.copy(privileges = listOf("read-files"), operationId = "op1")
+        }
+        rule.onNodeWithText(text(R.string.module_packages_no_permissions)).assertDoesNotExist()
+        rule.onNodeWithText("read-files").assertExists()
+        rule.onNodeWithText(context.getString(R.string.module_packages_submitted, "op1")).performScrollTo().assertIsDisplayed()
         confirm.assertIsNotEnabled()
     }
 

@@ -446,13 +446,7 @@ internal fun ServerModuleReviewDialog(
                 review.blockers.forEach {
                     Text(stringResource(R.string.server_modules_blocked, it), color = MaterialTheme.colorScheme.error)
                 }
-                if (expired) {
-                    Text(stringResource(R.string.server_modules_expired), color = MaterialTheme.colorScheme.error)
-                } else {
-                    val expiry = java.time.OffsetDateTime.parse(review.expiresAt).atZoneSameInstant(java.time.ZoneId.systemDefault())
-                    Text(stringResource(R.string.server_modules_expires,
-                        expiry.format(java.time.format.DateTimeFormatter.ofLocalizedDateTime(java.time.format.FormatStyle.MEDIUM))))
-                }
+                ModulePlanExpiry(review.expiresAt, expired)
             }
         },
         confirmButton = {
@@ -464,4 +458,15 @@ internal fun ServerModuleReviewDialog(
             TextButton(enabled = !busy, onClick = onDismiss) { Text(stringResource(R.string.common_cancel)) }
         },
     )
+}
+
+@Composable
+internal fun ModulePlanExpiry(expiresAt: String, expired: Boolean) {
+    if (expired) {
+        Text(stringResource(R.string.server_modules_expired), color = MaterialTheme.colorScheme.error)
+    } else {
+        val expiry = java.time.OffsetDateTime.parse(expiresAt).atZoneSameInstant(java.time.ZoneId.systemDefault())
+        Text(stringResource(R.string.server_modules_expires,
+            expiry.format(java.time.format.DateTimeFormatter.ofLocalizedDateTime(java.time.format.FormatStyle.MEDIUM))))
+    }
 }

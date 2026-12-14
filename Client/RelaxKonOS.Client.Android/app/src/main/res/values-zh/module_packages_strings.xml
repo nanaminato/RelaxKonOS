@@ -5,9 +5,17 @@
     <string name="module_packages_preview">下载并预览</string>
     <string name="module_packages_more">下一页</string>
     <string name="module_packages_receipts">查询已提交操作</string>
-    <string name="module_packages_install_note">核对发布者、摘要及请求权限后，才安装或更新到所选版本。保留已有数据，可能需要重启服务器。</string>
     <string name="module_packages_remove_note">卸载模块包并保留数据和网盘账号。请先禁用模块；服务端会检查依赖及重启要求。</string>
     <string name="module_packages_stop">停止</string>
     <string name="module_packages_restart">重启</string>
     <string name="module_packages_remove">卸载</string>
+    <string name="module_packages_runtime">运行环境：%1$s</string>
+    <string name="module_packages_source">来源：%1$s</string>
+    <string name="module_packages_publisher">发布者：%1$s</string>
+    <string name="module_packages_permissions">请求的权限</string>
+    <string name="module_packages_no_permissions">未请求权限</string>
+    <string name="module_packages_submitted">已提交，操作编号为 %1$s</string>
+    <string name="module_packages_apply_version">安装 %1$s</string>
+    <string name="module_packages_install_note">保留已有数据，可能需要重启服务器。</string>
+    <string name="module_packages_verify">安装前请核对发布者、SHA-256 摘要和请求的权限。</string>
 </resources>

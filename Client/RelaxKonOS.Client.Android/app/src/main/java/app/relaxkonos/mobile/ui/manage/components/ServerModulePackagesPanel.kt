@@ -6,6 +6,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -121,18 +122,14 @@ internal fun ServerModulePackagesPanel(owner: SessionState.Active, onBack: () ->
             expired = true
         }
     }
-    BackHandler { if (plan != null) plan = null else onBack() }
+    BackHandler {
+        if (plan == null) onBack() else if (!busy) plan = null
+    }
     plan?.let { review ->
-        AlertDialog(onDismissRequest = { if (!busy) plan = null }, title = { Text(stringResource(R.string.server_modules_review)) },
-            text = { Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                Text(owner.serviceId)
-                Text("${review.moduleId} · ${review.version} · ${review.runtime}")
-                Text("${review.sourceId} / ${review.publisherId}")
-                Text(review.sha256)
-                Text(stringResource(R.string.module_packages_install_note))
-                review.privileges.forEach { Text(it) }
-                Text(review.expiresAt)
-            } }, confirmButton = { TextButton(enabled = !busy && !expired && review.operationId == null, onClick = {
+        ModulePackageReviewDialog(owner.serviceId, review, busy, expired, onDismiss = { plan = null }) {
+            if (!java.time.Instant.now().isBefore(java.time.OffsetDateTime.parse(review.expiresAt).toInstant())) {
+                expired = true
+            } else {
                 task {
                     // Persisted before dispatch; a lost reply never causes an automatic second apply.
                     status = "module-awaiting-reconnection"
@@ -143,12 +140,12 @@ internal fun ServerModulePackagesPanel(owner: SessionState.Active, onBack: () ->
                         is ApiResult.Transport -> status = "module-state-unavailable"
                     }
                 }
-            }) { Text(stringResource(R.string.server_modules_confirm)) } },
-            dismissButton = { TextButton(enabled = !busy, onClick = { plan = null }) { Text(stringResource(R.string.common_cancel)) } })
+            }
+        }
     }
     Column(modifier.fillMaxSize().padding(Spacing.lg).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
         ScreenHeader(stringResource(R.string.module_packages_title), onBack = onBack)
-        Text(stringResource(R.string.module_packages_install_note))
+        Text(stringResource(R.string.module_packages_verify))
         Text(owner.serviceId)
         if (busy) WaitingBar(Modifier.fillMaxWidth())
         if (status.isNotBlank()) Text(status)
@@ -188,4 +185,49 @@ internal fun ServerModulePackagesPanel(owner: SessionState.Active, onBack: () ->
         }
         page?.nextOffset?.let { next -> OutlinedButton(enabled = !busy, onClick = { search(next) }) { Text(stringResource(R.string.module_packages_more)) } }
     }
+}
+
+@Composable
+internal fun ModulePackageReviewDialog(
+    serviceId: String,
+    review: ModulePackagePlan,
+    busy: Boolean,
+    expired: Boolean,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = { if (!busy) onDismiss() },
+        title = { Text(stringResource(R.string.module_packages_title)) },
+        text = {
+            Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                Text(review.moduleId, style = MaterialTheme.typography.titleMedium)
+                Text(stringResource(R.string.server_modules_version, review.version))
+                Text(stringResource(R.string.server_modules_service, serviceId))
+                Text(stringResource(R.string.module_packages_runtime, review.runtime))
+                Text(stringResource(R.string.module_packages_source, review.sourceId))
+                Text(stringResource(R.string.module_packages_publisher, review.publisherId))
+                Text("SHA-256", style = MaterialTheme.typography.labelLarge)
+                SelectionContainer { Text(review.sha256, style = MaterialTheme.typography.bodySmall) }
+                Text(stringResource(R.string.module_packages_permissions), style = MaterialTheme.typography.labelLarge)
+                if (review.privileges.isEmpty()) Text(stringResource(R.string.module_packages_no_permissions))
+                review.privileges.forEach { Text(it) }
+                Text(stringResource(R.string.module_packages_install_note))
+                if (review.operationId != null) {
+                    Text(stringResource(R.string.module_packages_submitted, review.operationId))
+                } else {
+                    ModulePlanExpiry(review.expiresAt, expired)
+                }
+            }
+        },
+        confirmButton = {
+            Button(enabled = !busy && !expired && review.operationId == null, onClick = onConfirm) {
+                Text(stringResource(R.string.module_packages_apply_version, review.version))
+            }
+        },
+        dismissButton = {
+            TextButton(enabled = !busy, onClick = onDismiss) { Text(stringResource(R.string.common_cancel)) }
+        },
+    )
 }
