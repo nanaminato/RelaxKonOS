@@ -8,6 +8,8 @@
     "taskbar.pinned": "ピン留め済み",
     "taskbar.pin": "タスクバーにピン留め",
     "taskbar.unpin": "タスクバーからピン留めを外す",
+    "taskbar.close_start": "スタート メニューを閉じる",
+    "taskbar.close_quick_settings": "クイック設定を閉じる",
     "taskbar.start": "スタート",
     "taskbar.search": "検索",
     "taskbar.empty_view": "開いているウィンドウはありません。",

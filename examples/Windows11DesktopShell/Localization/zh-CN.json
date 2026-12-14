@@ -8,6 +8,8 @@
     "taskbar.pinned": "已固定",
     "taskbar.pin": "固定到任务栏",
     "taskbar.unpin": "从任务栏取消固定",
+    "taskbar.close_start": "关闭开始菜单",
+    "taskbar.close_quick_settings": "关闭快速设置",
     "taskbar.start": "开始",
     "taskbar.search": "搜索",
     "taskbar.empty_view": "当前没有打开的窗口。",

@@ -8,6 +8,8 @@
     "taskbar.pinned": "Pinned",
     "taskbar.pin": "Pin to taskbar",
     "taskbar.unpin": "Unpin from taskbar",
+    "taskbar.close_start": "Close Start menu",
+    "taskbar.close_quick_settings": "Close quick settings",
     "taskbar.start": "Start",
     "taskbar.search": "Search",
     "taskbar.empty_view": "No windows are open.",

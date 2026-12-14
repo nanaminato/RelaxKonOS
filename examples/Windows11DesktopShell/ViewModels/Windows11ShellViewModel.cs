@@ -144,6 +144,8 @@ public sealed class Windows11ShellViewModel : ObservableObject, IDisposable
     public string Clock { get => _clock; private set => SetProperty(ref _clock, value); }
     public string Date { get => _date; private set => SetProperty(ref _date, value); }
 
+    public string CloseStart => T("taskbar.close_start", "Close Start menu");
+    public string CloseQuickSettings => T("taskbar.close_quick_settings", "Close quick settings");
     public string Start => T("taskbar.start", "Start");
     public string Search => T("taskbar.search", "Search");
     public string EmptyTaskView => T("taskbar.empty_view", "No windows are open.");

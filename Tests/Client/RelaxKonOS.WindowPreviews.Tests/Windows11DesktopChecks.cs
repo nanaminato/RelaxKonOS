@@ -137,6 +137,16 @@ internal static class Windows11DesktopChecks
             host.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
             host.KeyRelease(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
             Check(opener.IsFocused && !vm.IsStartOpen && !vm.IsQuickSettingsOpen, "Escape restores focus to " + openerName + ".");
+            opener.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            host.UpdateLayout();
+            var quick = openerName == "QuickSettingsButton";
+            var dismiss = view.FindControl<Button>(quick ? "CloseQuickSettingsButton" : "CloseStartButton")!;
+            var peer = Avalonia.Automation.Peers.ControlAutomationPeer.CreatePeerForElement(dismiss)!;
+            Check(dismiss.IsEffectivelyVisible && !dismiss.Focusable &&
+                peer.GetName() == (quick ? "Close quick settings" : "Close Start menu"), "Named dismissal for " + openerName);
+            ((Avalonia.Automation.Provider.IInvokeProvider)peer).Invoke();
+            Dispatcher.UIThread.RunJobs();
+            Check(opener.IsFocused && !vm.IsStartOpen && !vm.IsQuickSettingsOpen, "Automation restores focus to " + openerName);
         }
         var quickButton = view.FindControl<Button>("QuickSettingsButton")!;
         void PressTaskbar(Button button)
