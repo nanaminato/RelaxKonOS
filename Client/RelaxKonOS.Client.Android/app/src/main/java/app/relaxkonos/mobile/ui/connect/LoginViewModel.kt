@@ -479,7 +479,11 @@ class LoginViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         val entered = serverUrl
-        if (entered.isBlank()) {
+        // Discovery can change which saved credential applies, but cannot supply an account.
+        if (entered.isBlank() || identifier.isBlank() ||
+            (endpointDiscoveryState == EndpointDiscoveryState.Found && passwordText.isBlank() &&
+                decision is LoginDecision.RequirePassword)
+        ) {
             submitResolved(activity)
             return
         }

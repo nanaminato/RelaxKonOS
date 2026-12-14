@@ -1,6 +1,8 @@
 package app.relaxkonos.mobile.ui.connect
 
 import androidx.lifecycle.ViewModelStore
+import androidx.test.core.app.ActivityScenario
+import app.relaxkonos.mobile.MainActivity
 import androidx.test.platform.app.InstrumentationRegistry
 import app.relaxkonos.mobile.RelaxKonApplication
 import app.relaxkonos.mobile.security.model.SavedLogin
@@ -29,6 +31,27 @@ class RecentServerLoginTest {
     @After fun cleanup() {
         instrumentation.runOnMainSync { store.clear() }
         inserted.forEach { app.container.profiles.remove(it.serviceId, it.identifier) }
+    }
+
+    @Test fun incompleteDirectLoginRequestsTheMissingFieldBeforeDiscovery() {
+        save("https://desktop-preview.invalid", Long.MAX_VALUE)
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                val login = LoginViewModel(app)
+                store.put("recent-login", login)
+                login.changeServer("https://desktop-preview.invalid")
+                login.changeIdentifier("  ")
+                login.submit(activity)
+                assertEquals(EndpointDiscoveryState.Idle, login.endpointDiscoveryState)
+                assertEquals(LoginField.Identifier, login.focusRequest)
+                assertTrue(login.connectionDetailsOpen)
+                login.changeServer("")
+                login.submit(activity)
+                assertEquals(LoginField.Server, login.focusRequest)
+                assertEquals(EndpointDiscoveryState.Idle, login.endpointDiscoveryState)
+                assertFalse(login.isLoggingIn)
+            }
+        }
     }
 
     @Test fun newestSuccessfulServerIsSelectedWithoutConnecting() {
