@@ -27,7 +27,10 @@
     <string name="nginx_integrate_confirm">Add this existing Nginx to management? The server backs up its configuration, adds a managed include, validates it and may reload Nginx.</string>
     <string name="nginx_integrated">Integrated host installation</string>
     <string name="nginx_intro">Manage Nginx on the connected server. Installation and lifecycle changes may affect hosted websites.</string>
-    <string name="nginx_lifecycle_confirm">Apply this lifecycle change? Existing website connections may be interrupted.</string>
+    <string name="nginx_start_confirm">Start this Nginx instance with its current configuration?</string>
+    <string name="nginx_stop_confirm">Stopping this instance takes its sites offline.</string>
+    <string name="nginx_restart_confirm">Restarting may briefly interrupt traffic to these sites.</string>
+    <string name="nginx_reload_confirm">Reload the current configuration for this instance?</string>
     <string name="nginx_managed">RelaxKonOS managed installation</string>
     <string name="nginx_operation">Operation %1$s · %2$s</string>
     <string name="nginx_operation_id">Web operation ID</string>

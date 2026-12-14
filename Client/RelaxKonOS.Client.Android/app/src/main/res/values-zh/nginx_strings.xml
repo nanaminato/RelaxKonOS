@@ -27,7 +27,10 @@
     <string name="nginx_integrate_confirm">将此已有 Nginx 接入 RelaxKonOS 管理？服务器将备份配置、添加 RelaxKonOS 的配置引用、校验配置，并可能重载 Nginx。</string>
     <string name="nginx_integrated">已接管的服务器安装</string>
     <string name="nginx_intro">管理当前服务器上的 Nginx。安装及生命周期变更可能影响已托管网站。</string>
-    <string name="nginx_lifecycle_confirm">执行此生命周期变更？现有网站连接可能中断。</string>
+    <string name="nginx_start_confirm">使用当前配置启动此 Nginx 实例？</string>
+    <string name="nginx_stop_confirm">停止后，此实例上的网站将无法访问。</string>
+    <string name="nginx_restart_confirm">重启可能短暂中断此实例上的网站服务。</string>
+    <string name="nginx_reload_confirm">让此实例重新加载当前配置？</string>
     <string name="nginx_managed">由 RelaxKonOS 安装并管理</string>
     <string name="nginx_operation">操作 %1$s · %2$s</string>
     <string name="nginx_operation_id">Web 操作 ID</string>

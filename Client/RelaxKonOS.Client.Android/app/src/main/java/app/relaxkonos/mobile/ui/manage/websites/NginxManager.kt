@@ -111,11 +111,11 @@ internal fun NginxManager(onChanged: () -> Unit, section: String, onRecords: () 
             val selected = state.servers.firstOrNull { it.id == state.selectedId }
             if (maxWidth >= 600.dp) Row(horizontalArrangement = Arrangement.spacedBy(Spacing.md)) {
                 Column(Modifier.weight(1f)) { InstanceList(state) { model.select(it); instanceDetailsVisible = true } }
-                Column(Modifier.weight(2f)) { selected?.let { InstanceDetails(it, state, canManage, model, section, onRecords) { message, action -> confirmation = message to action } } }
+                Column(Modifier.weight(2f)) { selected?.let { InstanceDetails(it, state, canManage, model, sessionEpoch) } }
             } else Column {
                 if (selected == null || !instanceDetailsVisible) InstanceList(state) { model.select(it); instanceDetailsVisible = true } else {
                     TextButton(onClick = { instanceDetailsVisible = false }) { Text(stringResource(R.string.common_back)) }
-                    InstanceDetails(selected, state, canManage, model, section, onRecords) { message, action -> confirmation = message to action }
+                    InstanceDetails(selected, state, canManage, model, sessionEpoch)
                 }
             }
         } }
@@ -227,8 +227,7 @@ private fun InstanceList(state: NginxState, onSelect: (String) -> Unit) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun InstanceDetails(server: WebServer, state: NginxState, canManage: Boolean, model: NginxViewModel, section: String, onRecords: () -> Unit,
-    confirm: (Int, () -> Unit) -> Unit) {
+private fun InstanceDetails(server: WebServer, state: NginxState, canManage: Boolean, model: NginxViewModel, sessionEpoch: Int) {
     Text(stringResource(if (server.managementMode == "managed") R.string.nginx_managed else R.string.nginx_integrated))
     Text(server.executablePath, style = MaterialTheme.typography.bodySmall)
     Text(server.configurationPath ?: stringResource(R.string.nginx_configuration_missing), style = MaterialTheme.typography.bodySmall)
@@ -245,7 +244,6 @@ private fun InstanceDetails(server: WebServer, state: NginxState, canManage: Boo
         test.valid -> R.string.websites_config_valid
         else -> R.string.websites_config_invalid }))
     test?.problemCode?.takeIf(String::isNotBlank)?.let { Text(nginxProblemLabel(it)) }
-WorkspaceSection(section == "instances") {
     if (canManage) {
         val blocker = when {
             state.busy || state.loading -> R.string.nginx_controls_refreshing
@@ -257,15 +255,60 @@ WorkspaceSection(section == "instances") {
         }
         blocker?.let { Text(stringResource(it), style = MaterialTheme.typography.bodySmall) }
     }
-    if (canManage) FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+    if (canManage) key(sessionEpoch, state.requestVersion) {
+        NginxInstanceActions(server, status, !model.mutationsBlocked && state.pending.none { it.target == server.id }) {
+            model.lifecycle(server, it, sessionEpoch, state.requestVersion)
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun NginxInstanceActions(server: WebServer, status: WebServerStatus?, enabled: Boolean,
+    onAction: (WebServerAction) -> Unit) {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val phase by lifecycle.currentStateAsState()
+    val ready = enabled && phase.isAtLeast(Lifecycle.State.RESUMED)
+    var review by remember(server, status, ready) { mutableStateOf<WebServerAction?>(null) }
+    DisposableEffect(server, status, ready) { onDispose { review = null } }
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
         WebServerAction.entries.filter { it.supported(server) }.forEach { action ->
-            OutlinedButton(enabled = !model.mutationsBlocked && state.pending.none { it.target == server.id },
-                onClick = { confirm(if (action == WebServerAction.EnableAcmeHttp01) R.string.nginx_acme_confirm else R.string.nginx_lifecycle_confirm) { model.lifecycle(server, action) } }) {
+            OutlinedButton(enabled = ready && action.availableFor(server, status), onClick = { review = action }) {
                 Text(nginxActionLabel(action))
             }
         }
-    }}
-
+    }
+    review?.let { action ->
+        val label = nginxActionLabel(action)
+        val impact = when (action) {
+            WebServerAction.Start -> R.string.nginx_start_confirm
+            WebServerAction.Stop -> R.string.nginx_stop_confirm
+            WebServerAction.Restart -> R.string.nginx_restart_confirm
+            WebServerAction.Reload -> R.string.nginx_reload_confirm
+            WebServerAction.EnableAcmeHttp01 -> R.string.nginx_acme_confirm
+        }
+        AlertDialog(
+            onDismissRequest = { review = null },
+            title = { Text(label) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                    Text(stringResource(impact))
+                    Text("Nginx · " + server.id, style = MaterialTheme.typography.titleSmall)
+                    Text(server.executablePath)
+                    server.configurationPath?.takeIf { it.isNotBlank() }?.let { Text(it) }
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    if (review == action && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                        review = null
+                        onAction(action)
+                    }
+                }) { Text(label) }
+            },
+            dismissButton = { TextButton(onClick = { review = null }) { Text(stringResource(R.string.common_cancel)) } },
+        )
+    }
 }
 
 @Composable

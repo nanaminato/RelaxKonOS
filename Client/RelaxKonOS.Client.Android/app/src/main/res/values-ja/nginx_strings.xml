@@ -27,7 +27,10 @@
     <string name="nginx_integrate_confirm">この Nginx を管理に追加しますか？サーバーは設定をバックアップし、管理対象の include を追加して検証します。Nginx が再読み込みされる場合があります。</string>
     <string name="nginx_integrated">管理に追加済みのインストール</string>
     <string name="nginx_intro">接続先サーバーの Nginx を管理します。インストールや実行状態の変更は公開サイトに影響する場合があります。</string>
-    <string name="nginx_lifecycle_confirm">実行状態を変更しますか？サイトへの接続が中断する場合があります。</string>
+    <string name="nginx_start_confirm">現在の設定でこの Nginx インスタンスを起動しますか？</string>
+    <string name="nginx_stop_confirm">停止すると、このインスタンスのサイトにアクセスできなくなります。</string>
+    <string name="nginx_restart_confirm">再起動すると、このインスタンスのサイトが一時的に停止する場合があります。</string>
+    <string name="nginx_reload_confirm">このインスタンスの設定を再読み込みしますか？</string>
     <string name="nginx_managed">RelaxKonOS 管理のインストール</string>
     <string name="nginx_operation">操作 %1$s · %2$s</string>
     <string name="nginx_operation_id">Web 操作 ID</string>

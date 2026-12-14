@@ -52,6 +52,36 @@ class NginxTaskFlowTest {
         override fun write(bytes: ByteArray) { this.bytes = bytes.copyOf() }
     }
     private fun text(id: Int) = InstrumentationRegistry.getInstrumentation().targetContext.getString(id)
+    @Test fun instanceActionsCheckStatusAndNameTheTargetBeforeSubmission() {
+        val server = WebServer("east", "nginx", "managed", null, true, true, "test",
+            "/opt/nginx", "/etc/nginx.conf", 1L, true, true, true, true, false)
+        val status = androidx.compose.runtime.mutableStateOf(WebServerStatus("east", "running", ""))
+        val submitted = mutableListOf<WebServerAction>()
+        rule.setContent { MaterialTheme { NginxInstanceActions(server, status.value, true) { submitted.add(it) } } }
+        fun button(id: Int) = rule.onNode(hasText(text(id)) and hasClickAction() and !hasAnyAncestor(isDialog()))
+        button(R.string.nginx_start).assertIsNotEnabled()
+        button(R.string.nginx_restart).performClick()
+        rule.onNodeWithText(text(R.string.nginx_restart_confirm)).assertIsDisplayed()
+        rule.onNodeWithText("Nginx · east").assertIsDisplayed()
+        rule.onNodeWithText(server.executablePath).assertIsDisplayed()
+        rule.onNodeWithText("/etc/nginx.conf").assertIsDisplayed()
+        rule.runOnIdle { status.value = WebServerStatus("east", "stopped", "") }
+        rule.onNode(isDialog()).assertDoesNotExist()
+        button(R.string.nginx_start).assertIsEnabled()
+        button(R.string.nginx_stop).assertIsNotEnabled()
+        button(R.string.nginx_restart).assertIsNotEnabled()
+        rule.runOnIdle { status.value = WebServerStatus("other", "running", "") }
+        button(R.string.nginx_reload).assertIsNotEnabled()
+        rule.runOnIdle { status.value = WebServerStatus("east", "running", "") }
+        button(R.string.nginx_stop).performClick()
+        rule.onNodeWithText(text(R.string.nginx_stop_confirm)).assertIsDisplayed()
+        rule.onNodeWithText(text(R.string.common_cancel)).performClick()
+        rule.runOnIdle { assertTrue(submitted.isEmpty()) }
+        button(R.string.nginx_restart).performClick()
+        rule.onNode(hasText(text(R.string.nginx_restart)) and hasClickAction() and hasAnyAncestor(isDialog())).performClick()
+        rule.runOnIdle { assertEquals(listOf(WebServerAction.Restart), submitted) }
+    }
+
     @After fun cleanup() { rule.runOnUiThread { store.clear() } }
     private fun start() {
         val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as RelaxKonApplication

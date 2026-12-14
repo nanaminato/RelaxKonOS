@@ -31,6 +31,13 @@ internal data class NginxState(
     val problemCode: String? = null, val uncertain: Boolean = false,
 )
 
+internal fun WebServerAction.availableFor(server: WebServer, status: WebServerStatus?): Boolean {
+    if (!supported(server)) return false
+    if (this == WebServerAction.EnableAcmeHttp01) return true
+    if (status?.instanceId != server.id) return false
+    return status.runtimeState == if (this == WebServerAction.Start) "stopped" else "running"
+}
+
 internal sealed class NginxCancellation(val owner: SessionState.Active, val id: String) {
     class Web(owner: SessionState.Active, val operation: WebServerOperation) : NginxCancellation(owner, operation.operationId)
     class Installation(owner: SessionState.Active, val operation: InstallationOperation) : NginxCancellation(owner, operation.operationId)
@@ -220,10 +227,12 @@ internal class NginxViewModel(private val session: AuthSession, private val gate
         if (mutationsBlocked || state.candidates.none { it.id == candidate.id } || state.pending.any { it.target == candidate.id }) return
         webMutation { active -> webServers.integrate(active, candidate, elevationAnswers) }
     }
-    fun lifecycle(server: WebServer, action: WebServerAction) {
-        if (mutationsBlocked || state.pending.any { it.target == server.id }) return
+    fun lifecycle(server: WebServer, action: WebServerAction, epoch: Int, version: Long) {
+        if (sessionEpoch != epoch || activeSession !== owner || owner?.privilegedOperations != true ||
+            state.requestVersion != version || state.selectedId != server.id ||
+            mutationsBlocked || state.pending.any { it.target == server.id }) return
         val current = state.servers.firstOrNull { it.id == server.id } ?: return
-        if (!action.supported(current)) return
+        if (current != server || !action.availableFor(current, state.statuses[current.id])) return
         webMutation { active -> webServers.lifecycle(active, current, action, elevationAnswers) }
     }
     fun resume(pending: PendingWebServerRequest) {
