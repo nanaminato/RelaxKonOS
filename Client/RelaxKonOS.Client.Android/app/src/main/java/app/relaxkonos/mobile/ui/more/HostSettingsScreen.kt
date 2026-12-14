@@ -163,7 +163,10 @@ internal fun HostSettingsContent(editor: HostSettingsEditor, onBack: (() -> Unit
                 val windows = owner.serverPlatform.equals("windows", true)
                 val loaded = if (windows) editor.windowsEnvironments.isNotEmpty() else editor.environment != null
                 var query by remember(owner, loaded) { mutableStateOf("") }
-                if (loaded) EnvironmentSearch(query) { query = it }
+                if (loaded) EnvironmentSearch(
+                    query,
+                    canClearOnBack = !editor.busy && !editor.dirty && !editor.environmentEditing && editor.plan == null,
+                ) { query = it }
                 if (windows) {
                     listOf(HostEnvironmentScope.HostUser, HostEnvironmentScope.HostMachine).forEach { targetScope ->
                         WindowsEnvironmentGroup(editor, targetScope, query)
@@ -686,8 +689,13 @@ internal fun EnvironmentPathList(
 }
 
 @Composable
-internal fun EnvironmentSearch(query: String, onQuery: (String) -> Unit) {
+internal fun EnvironmentSearch(query: String, canClearOnBack: Boolean, onQuery: (String) -> Unit) {
+    val manager = LocalFocusManager.current
     val focus = remember { FileSearchFocus() }
+    BackHandler(enabled = canClearOnBack && query.isNotEmpty()) {
+        manager.clearFocus()
+        focus.clear(refocus = false, onQuery = onQuery)
+    }
     FileSearchField(query, onQuery, stringResource(R.string.host_settings_variable_filter),
         focus.shortcuts(Modifier.fillMaxWidth(), query, onQuery), search = focus)
 }
@@ -695,8 +703,11 @@ internal fun EnvironmentSearch(query: String, onQuery: (String) -> Unit) {
 @Composable
 private fun matchingVariables(variables: List<HostEnvironmentVariable>, query: String) =
     remember(variables, query) {
-        val term = query.trim()
-        if (term.isEmpty()) variables else variables.filter { it.name.contains(term, ignoreCase = true) }
+        val terms = searchTerms(query.foldCatalogWidth())
+        if (terms.isEmpty()) variables else variables.filter { variable ->
+            val name = variable.name.foldCatalogWidth()
+            terms.all { name.contains(it, ignoreCase = true) }
+        }
     }
 
 @Composable
@@ -759,7 +770,8 @@ internal fun WindowsEnvironmentRows(variables: List<HostEnvironmentVariable>, qu
     val selected = matches.firstOrNull { it.name == selectedName }
     LaunchedEffect(selected) { if (selected == null) selectedName = null }
     if (query.isNotBlank()) EnvironmentCount(matches.size, query)
-    LazyColumn(Modifier.fillMaxWidth().heightIn(max=280.dp).selectableGroup()) {
+    val state = rememberFileListState("environment", query)
+    LazyColumn(Modifier.fillMaxWidth().heightIn(max = 280.dp).selectableGroup(), state = state) {
         itemsIndexed(matches,key={_,variable -> variable.name}) { _,variable ->
             EnvironmentChoice(selectedName == variable.name, enabled, { selectedName = variable.name }) {
                 if (selectedName == variable.name) {

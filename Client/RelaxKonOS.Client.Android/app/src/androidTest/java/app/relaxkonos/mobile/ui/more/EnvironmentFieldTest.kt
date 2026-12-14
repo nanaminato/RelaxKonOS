@@ -89,7 +89,7 @@ class EnvironmentFieldTest {
         rule.setContent {
             RelaxKonOSTheme(ColorMode.Light, false) {
                 Column(Modifier.width(300.dp)) {
-                    EnvironmentSearch(query.value) { query.value = it }
+                    EnvironmentSearch(query.value, canClearOnBack = true) { query.value = it }
                     WindowsEnvironmentRows(variables, query.value, true) { variable, delete ->
                         actions += "${variable?.name}/$delete"
                     }
@@ -103,6 +103,11 @@ class EnvironmentFieldTest {
         field.performTextReplacement(" path ")
         edit.assertIsEnabled()
         rule.onNodeWithText("LANG").assertDoesNotExist()
+        field.performTextReplacement("ＰＡＴＨ　app")
+        edit.assertIsEnabled()
+        rule.onNodeWithText("LANG").assertDoesNotExist()
+        field.performTextReplacement("app only")
+        edit.assertIsNotEnabled()
         field.performTextReplacement("value-only")
         rule.onNodeWithText(context.getString(R.string.host_settings_variable_no_matches)).assertIsDisplayed()
         edit.assertIsNotEnabled()
@@ -113,6 +118,58 @@ class EnvironmentFieldTest {
         rule.onNodeWithText("LANG").performClick()
         edit.performClick()
         rule.runOnIdle { assertEquals(listOf("LANG/false"), actions) }
+    }
+
+    @Test fun windowsFilterRestoresTheUnfilteredListPosition() {
+        val query = mutableStateOf("")
+        val variables = List(60) {
+            HostEnvironmentVariable("VAR_$it", "v", null, "string", "hostMachine", false, false, emptyList())
+        }
+        rule.setContent {
+            RelaxKonOSTheme(ColorMode.Light, false) {
+                Column(Modifier.width(300.dp)) {
+                    WindowsEnvironmentRows(variables, query.value, true) { _, _ -> error("Filtering must not edit") }
+                }
+            }
+        }
+        rule.onNode(hasScrollToIndexAction()).performScrollToIndex(42)
+        rule.onNodeWithText("VAR_42").assertIsDisplayed()
+        rule.runOnIdle { query.value = "ＶＡＲ　_12" }
+        rule.onNodeWithText("VAR_12").assertIsDisplayed()
+        rule.runOnIdle { query.value = "" }
+        rule.onNodeWithText("VAR_42").assertIsDisplayed()
+    }
+
+    @Test fun systemBackClearsFilterBeforeLeavingAndDefersToEditor() {
+        val query = mutableStateOf("　")
+        val editing = mutableStateOf(true)
+        var exits = 0
+        lateinit var dispatcher: androidx.activity.OnBackPressedDispatcher
+        rule.setContent {
+            dispatcher = checkNotNull(androidx.activity.compose.LocalOnBackPressedDispatcherOwner.current).onBackPressedDispatcher
+            androidx.activity.compose.BackHandler { exits++ }
+            RelaxKonOSTheme(ColorMode.Light, false) {
+                EnvironmentSearch(query.value, canClearOnBack = !editing.value) { query.value = it }
+            }
+        }
+        rule.runOnIdle {
+            dispatcher.onBackPressed()
+            assertEquals(1, exits)
+            assertEquals("　", query.value)
+            editing.value = false
+        }
+        for (draft in listOf("　", "path")) {
+            rule.runOnIdle { query.value = draft }
+            rule.runOnIdle {
+                dispatcher.onBackPressed()
+                assertEquals("", query.value)
+                assertEquals(1, exits)
+            }
+        }
+        rule.runOnIdle {
+            dispatcher.onBackPressed()
+            assertEquals(2, exits)
+        }
     }
 
     @Test fun platformNames() = verify(isName = true)
