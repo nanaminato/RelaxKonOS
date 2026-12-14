@@ -76,6 +76,12 @@ if (args is ["--native-squid"])
     NativeShellScaleChecks.RunNative(SquidWorkspaceChecks.VerifyNativeAsync);
     return;
 }
+if (args is ["--native-shell-scale", "en-US" or "zh-CN" or "ja-JP"] or
+    ["--native-shell-scale", "en-US" or "zh-CN" or "ja-JP", "--dark"])
+{
+    NativeShellScaleChecks.Run(false, args.Length == 3, args[1]);
+    return;
+}
 if (args is ["--native-shell-scale" or "--native-shell-close"] or ["--native-shell-scale" or "--native-shell-close", "--dark"])
 {
     NativeShellScaleChecks.Run(args[0] == "--native-shell-close", args.Length == 2);

@@ -31,8 +31,8 @@ using RelaxKonOS.WindowManager;
 
 internal static class NativeShellScaleChecks
 {
-    public static void Run(bool closeChecks, bool dark) =>
-        RunNative(() => VerifyAsync(closeChecks, dark ? ThemeKind.Dark : ThemeKind.Light));
+    public static void Run(bool closeChecks, bool dark, string? locale = null) =>
+        RunNative(() => VerifyAsync(closeChecks, dark ? ThemeKind.Dark : ThemeKind.Light, locale: locale));
 
     internal static void RunNative(Func<Task> verify)
     {
@@ -388,10 +388,11 @@ internal static class NativeShellScaleChecks
     }
 
     internal static async Task VerifyAsync(bool closeChecks, ThemeKind theme,
-        Func<Window, RelaxKonOS.WindowManager.WindowManager, SystemUiCoordinator, DesktopShellViewModel, IDesktopShell, Task>? exercise = null)
+        Func<Window, RelaxKonOS.WindowManager.WindowManager, SystemUiCoordinator, DesktopShellViewModel, IDesktopShell, Task>? exercise = null, string? locale = null)
     {
         using var appearance = new AppearanceService(Application.Current!, new SystemStyleRegistry());
         var settings = new ShellSettings(appearance);
+        if (locale != null) settings.Language = locale;
         if (closeChecks || exercise != null) settings.ShowTaskbarWindowPreviews = true;
         var ssh = new SshDesktopSession(null!, settings);
         var language = new LocalizationService(settings, ssh);
@@ -410,7 +411,13 @@ internal static class NativeShellScaleChecks
         var vm = new DesktopShellViewModel(windows, apps, settings,
             language, DispatchProxy.Create<IAuthSession, UnusedPreviewServices>(), ssh, () => { },
             null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null);
-        var launcherName = closeChecks || exercise != null ? "Native" : "Native application with a very long installation and component management title for the international desktop deployment verification workspace";
+        var launcherName = locale switch
+        {
+            "zh-CN" => "跨区域服务器应用安装与组件管理中心（国际化工作区部署、长标题显示、系统组件配置与多语言窗口无障碍键盘导航验证）",
+            "ja-JP" => "複数リージョンのサーバーアプリケーションのインストールとコンポーネント管理センター（国際化ワークスペースの検証）",
+            _ when closeChecks || exercise != null => "Native",
+            _ => "Native application with a very long installation and component management title for the international desktop deployment verification workspace"
+        };
         vm.StartSearchResults.Add(new AppEntryViewModel(new(new("test.native"), launcherName, "N"), apps));
         var groups = Enumerable.Range(0, closeChecks ? 1 : 18).Select(index => new ShellTaskbarEntry(
             new($"test.app{index}"), $"Application {index}", "A", null, true, 0, false, false)).ToArray();
@@ -441,7 +448,8 @@ internal static class NativeShellScaleChecks
             Clock: vm.Clock, DateText: vm.DateText));
         var snapshot = DispatchProxy.Create<ILocalizationSnapshot, DesktopClipboardProxy>();
         ((DesktopClipboardProxy)(object)snapshot).Handler = (method, args) =>
-            method.Name == "get_Language" ? "en-US" : method.Name == "Get" ? args![1] : null;
+            method.Name == "get_Language" ? language.CurrentLanguage :
+            method.Name == "Get" ? language.Get((string)args![0]!, (string)args[1]!) : null;
         var host = new MainWindow { WindowState = WindowState.Normal, Width = 1000, Height = 720,
             ShowInTaskbar = false, ShowActivated = exercise != null, Topmost = exercise != null };
         var surface = host.FindControl<ContentControl>("ShellHost")!;
@@ -463,7 +471,7 @@ internal static class NativeShellScaleChecks
                 void CaptureScale(string stage)
                 {
                     var target = (Control)host.Content!;
-                    var output = Path.Combine(AppContext.BaseDirectory, "preview-qa", "native-scale", theme.ToString());
+                    var output = Path.Combine(AppContext.BaseDirectory, "preview-qa", "native-scale", locale ?? string.Empty, theme.ToString());
                     Directory.CreateDirectory(output);
                     using var frame = new RenderTargetBitmap(PixelSize.FromSize(target.Bounds.Size, 1));
                     frame.Render(target);
@@ -511,7 +519,7 @@ internal static class NativeShellScaleChecks
                 if (shell.View.DataContext is Windows11ShellViewModel external)
                 {
                     external.ToggleStartCommand.Execute(null);
-                    external.SearchQuery = "Native";
+                    external.SearchQuery = locale switch { "zh-CN" => "服务器", "ja-JP" => "サーバー", _ => "Native" };
                 }
                 else vm.IsStartOpen = true;
                 foreach (var scale in DesktopDevicePreferences.ScaleChoices)
@@ -520,6 +528,9 @@ internal static class NativeShellScaleChecks
                     await Task.Delay(120);
                     host.UpdateLayout();
                     var search = shell.View.GetVisualDescendants().OfType<TextBox>().Single(b => b.IsEffectivelyVisible);
+                    if (locale != null && (language.CurrentLanguage != locale ||
+                        search.PlaceholderText != language.Get("shell.launcher.search_applications", "")))
+                        throw new InvalidOperationException($"{shell.Descriptor.Id} {scale}% expected {locale}, got '{search.PlaceholderText}'.");
                     var start = search.TranslatePoint(default, host)!.Value;
                     var end = search.TranslatePoint(new Point(search.Bounds.Width, search.Bounds.Height), host)!.Value;
                     var scroller = shell.View.GetVisualDescendants().OfType<ItemsControl>()
