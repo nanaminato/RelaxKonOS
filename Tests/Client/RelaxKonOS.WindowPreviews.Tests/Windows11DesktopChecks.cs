@@ -930,7 +930,7 @@ internal static class Windows11DesktopChecks
         Check(vm.SearchQuery.Length == 0 && vm.IsPinnedOpen, "closing Start resets its search.");
         var styleEntries = Enumerable.Range(1, 8).Select(i =>
             new ShellDesktopStyleEntry($"style-{i}", $"桌面 {i} · Long desktop style name for accessibility", "1.0")).ToArray();
-        var currentStyle = new ShellDesktopStyleEntry("com.example.windows11-desktop", "Windows 11", "1.7.13");
+        var currentStyle = new ShellDesktopStyleEntry("com.example.windows11-desktop", "Windows 11", "1.7.14");
         state.PublishDesktop(state.Desktop! with { DesktopStyles = [currentStyle] });
         Check(!vm.HasDesktopStyles && vm.DesktopStyleEntries.Count == 0, "The current shell alone needs no switcher.");
         host.Width = 320;
@@ -1584,6 +1584,27 @@ internal static class Windows11DesktopChecks
         var zone = view.FindControl<TextBlock>("QuickHostZone")!;
         state.PublishDesktop(state.Desktop! with { HostZoneText = hostZone });
         Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+        var tallHeight = host.Height;
+        host.Height = 240;
+        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+        var titleInQuickSettings = view.FindControl<TextBlock>("QuickTitle")!;
+        var compactDatePoint = quickDate.TranslatePoint(default, quickScroll)!.Value;
+        var compactTimePoint = quickClock.TranslatePoint(default, quickScroll)!.Value;
+        Check(!titleInQuickSettings.IsVisible && quickClock.IsEffectivelyVisible && quickClock.Text == "11:59 PM" &&
+            compactDatePoint.X + quickDate.Bounds.Width <= compactTimePoint.X && compactTimePoint.Y >= 0 &&
+            compactTimePoint.Y + quickClock.Bounds.Height <= quickScroll.Viewport.Height &&
+            quickDate.TextLayout.TextLines.All(line => !line.HasCollapsed),
+            "Short quick settings keep the complete date and clock side by side without clipping.");
+        using (var compactFrame = new Avalonia.Media.Imaging.RenderTargetBitmap(new PixelSize((int)host.Width, (int)host.Height)))
+        {
+            compactFrame.Render(host);
+            compactFrame.Save(Path.Combine(previewDirectory, "windows11-quick-short.png"), new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
+        }
+        host.Height = tallHeight;
+        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+        Check(titleInQuickSettings.IsEffectivelyVisible && Grid.GetRow(quickDate) == 1 &&
+            Grid.GetColumnSpan(quickDate) == 2 && vm.IsQuickSettingsOpen,
+            "Expanding the open panel restores its title and full-width date.");
         Check(zone.IsEffectivelyVisible && zone.Text == hostZone &&
             Avalonia.Automation.AutomationProperties.GetHelpText(quickButton) == $"11:59 PM · {longDate} · {hostZone}" &&
             zone.TextLayout.TextLines.All(line => !line.HasCollapsed), "Quick settings shows the full remote time zone.");

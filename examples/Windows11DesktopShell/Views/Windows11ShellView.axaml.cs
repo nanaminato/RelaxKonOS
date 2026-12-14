@@ -223,8 +223,10 @@ public partial class Windows11ShellView : UserControl
                 ? Avalonia.Layout.HorizontalAlignment.Stretch : Avalonia.Layout.HorizontalAlignment.Right;
             QuickPanel.Width = Math.Min(340, Math.Max(0, e.NewSize.Width - 24));
             var shortPanel = e.NewSize.Height < 300;
-            QuickHeading.IsVisible = !shortPanel;
-            QuickDate.Margin = new Thickness(4, 0, 4, shortPanel ? 0 : 6);
+            QuickTitle.IsVisible = !shortPanel;
+            Grid.SetRow(QuickDate, shortPanel ? 0 : 1);
+            Grid.SetColumnSpan(QuickDate, shortPanel ? 1 : 2);
+            QuickDate.Margin = shortPanel ? default : new Thickness(0, 4, 0, 6);
             QuickPanel.Padding = new Thickness(shortPanel ? 8 : 16);
             var compact = e.NewSize.Height < 470;
             var narrow = e.NewSize.Width < 400;

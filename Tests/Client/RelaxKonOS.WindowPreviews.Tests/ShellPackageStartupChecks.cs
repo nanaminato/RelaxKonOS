@@ -384,6 +384,17 @@ internal static class ShellPackageStartupChecks
             var zone = view.FindControl<TextBlock>("QuickHostZone")!;
             if (!zone.IsEffectivelyVisible || zone.Text != workspace.HostZoneText)
                 throw new InvalidOperationException("The installed shell lost the remote time zone.");
+            window.Width = 320;
+            window.Height = 210;
+            Pump();
+            var compactScroll = view.FindControl<ScrollViewer>("QuickScroll")!;
+            var clockPoint = clock.TranslatePoint(default, compactScroll)!.Value;
+            var datePoint = date.TranslatePoint(default, compactScroll)!.Value;
+            if (!clock.IsEffectivelyVisible || clockPoint.Y < 0 ||
+                clockPoint.Y + clock.Bounds.Height > compactScroll.Viewport.Height + 1 ||
+                datePoint.X + date.Bounds.Width > clockPoint.X || date.TextLayout.TextLines.Any(line => line.HasCollapsed))
+                throw new InvalidOperationException("The installed compact clock overlaps the long date or scrolls out of view.");
+            Console.WriteLine("PASS: installed short quick settings show both the clock and the long date.");
             workspace.HostZoneText = "";
             window.UpdateLayout();
             if (zone.IsVisible || !string.IsNullOrEmpty(zone.Text))

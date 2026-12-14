@@ -572,6 +572,8 @@ Windows 11 快速设置在手动滚动后保留键盘焦点。焦点按钮被遮
 
 Windows Release 无头测试 `--shell-package-startup` 加载 Windows 11 示例包 1.7.13，通过菜单键打开两个同名窗口的任务栏分组。验证切换到 #1 后，关闭子菜单仍将 #2 对应到原窗口，执行关闭后 #1 保持激活。此项检查读取辅助功能名称并触发菜单点击事件，不覆盖系统读屏播报和原生鼠标命中。
 
+Windows 11 示例包 1.7.14 在桌面高度不足 300 DIP 时将日期和时间并排显示，保留时区。Windows Release 无头测试 `--windows11-only` 在 400 × 240 DIP 检查长日期、时钟和扩大后的布局，`--shell-package-startup` 在 320 × 210 DIP 验证安装后重新激活的面板、时区清空和 Esc 返回任务栏。截图见测试输出 `preview-qa/readiness/windows11-quick-short.png`。
+
 Windows 11 示例包 1.7.13 的空任务视图提示跟随语言切换。Windows Release `--windows11-only` 在 1000 × 700 DIP 验证开始菜单和任务栏两个入口的中英日切换，Esc 仅关闭提示并返回触发按钮，保留搜索词。隔离安装后验证有窗口时打开任务视图及四套桌面切换。
 
 Windows 11 示例包 1.7.12 在快速设置标题旁显示宿主时间，低于 300 DIP 时隐藏标题行。任务栏按钮的无障碍帮助包含时间、完整日期和可用的时区。Windows Release `--windows11-only` 验证跨午夜更新和时区移除，复核 400 × 700 DIP 英文浅色预览。`--shell-package-startup` 验证隔离安装及四套桌面切换后时间更新。

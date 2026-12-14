@@ -12,7 +12,7 @@ With focus on the wallpaper or a desktop icon, type a name to reveal a matching 
 
 If Task View has no windows to show, press Esc to dismiss the message and return to the button in Start or on the taskbar. Start stays open and keeps your search.
 
-Quick settings shows the host clock beside the heading and the full date below it. On short desktops the heading and clock give way to the actions. The taskbar button exposes the time, full date and available host time zone to screen readers.
+Quick settings shows the host clock beside the heading and the full date below it. Below 300 DIP in height, the date shares a row with the clock and wraps as needed. The heading returns when the desktop grows taller. The taskbar button exposes the time, full date and available host time zone to screen readers.
 
 On a workspace desktop, open the taskbar clock and choose **Time & language** to change date and time formats. SSH desktops omit this action.
 
