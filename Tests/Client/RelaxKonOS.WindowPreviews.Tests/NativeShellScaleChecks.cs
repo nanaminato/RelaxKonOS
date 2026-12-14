@@ -387,6 +387,20 @@ internal static class NativeShellScaleChecks
         if (windows.Windows.Count != 0) throw new InvalidOperationException("Discard left a window open.");
     }
 
+    private static IEnumerable<(string Name, AppearancePreferencesDto Preferences)> SamplePalettes(ThemeKind theme)
+    {
+        var baseline = AppearancePreferencesDto.Default with { Mode = theme };
+        foreach (var name in new[] { "aurora", "ember" })
+        {
+            var path = Path.Combine(AppContext.BaseDirectory, "preview-themes", $"{name}.relaxkonos-theme.json");
+            var imported = System.Text.Json.JsonSerializer.Deserialize<ThemePaletteDto>(
+                File.ReadAllText(path), System.Text.Json.JsonSerializerOptions.Web);
+            if (!ThemePaletteImport.TryNormalize(imported, [], null, out var palette, out var error) || palette == null)
+                throw new InvalidOperationException($"Invalid sample theme {name}: {error}.");
+            yield return (name, baseline with { PaletteId = "custom:" + palette.Id, CustomPalettes = [palette] });
+        }
+    }
+
     private static Avalonia.Media.Color Composite(object? layer, Avalonia.Media.Color background)
     {
         if (layer is not Avalonia.Media.ISolidColorBrush brush)
@@ -402,6 +416,7 @@ internal static class NativeShellScaleChecks
     {
         using var appearance = new AppearanceService(Application.Current!, new SystemStyleRegistry());
         var settings = new ShellSettings(appearance);
+        var palettes = locale == null ? [] : SamplePalettes(theme).ToArray();
         if (locale != null) settings.Language = locale;
         if (closeChecks || exercise != null) settings.ShowTaskbarWindowPreviews = true;
         var ssh = new SshDesktopSession(null!, settings);
@@ -557,7 +572,7 @@ internal static class NativeShellScaleChecks
                     var tile = scroller.GetVisualDescendants().OfType<Button>().First(b =>
                         b.Classes.Contains("launcher-app") || b.Classes.Contains("start-tile"));
                     CheckVisible(tile, scroller);
-                    if (shell is MacosLikeDesktopShell)
+                    void CheckLaunchpadContrast()
                     {
                         var backdrop = tile.GetVisualAncestors().OfType<Border>()
                             .First(border => border.IsVisualAncestorOf(search));
@@ -574,6 +589,7 @@ internal static class NativeShellScaleChecks
                             if (scale == 100) Console.WriteLine($"PASS: Launchpad {key ?? "idle"} on white: {ratio:F2}:1.");
                         }
                     }
+                    if (shell is MacosLikeDesktopShell) CheckLaunchpadContrast();
                     if (!tile.Focus(NavigationMethod.Directional))
                         throw new InvalidOperationException("Cannot focus native launcher result.");
                     await Task.Delay(75);
@@ -602,6 +618,29 @@ internal static class NativeShellScaleChecks
                         }
                     }
                     if (scale is 100 or 200) CaptureScale($"launcher-{scale}");
+                    if (locale != null && shell is MacosLikeDesktopShell)
+                    {
+                        var baseline = AppearancePreferencesDto.Default with { Mode = theme };
+                        foreach (var (name, custom) in palettes)
+                        {
+                            appearance.Apply(theme, custom, SystemStyleIds.MacOsLike);
+                            await Task.Delay(75);
+                            host.UpdateLayout();
+                            CheckLaunchpadContrast();
+                            ApplicationReadinessShellChecks.CheckPlaceholder(search, $"{name} {theme} {locale} {scale}%");
+                            var colors = ThemePaletteDefaults.Resolve(custom, theme == ThemeKind.Dark);
+                            if (!tile.IsFocused || search.Foreground is not Avalonia.Media.ISolidColorBrush foreground ||
+                                foreground.Color != Avalonia.Media.Color.Parse(colors["TextPrimary"]))
+                                throw new InvalidOperationException($"{name}: Launchpad lost focus or retained the old search color.");
+                            if (scale is 100 or 200) CaptureScale($"{name}-{scale}");
+                            Console.WriteLine($"PASS: {name} {theme} {locale} {scale}% Launchpad contrast and focus.");
+                        }
+                        appearance.Apply(theme, baseline, SystemStyleIds.MacOsLike);
+                        host.UpdateLayout();
+                        CheckLaunchpadContrast();
+                        ApplicationReadinessShellChecks.CheckPlaceholder(search, $"Restored {theme} {locale} {scale}%");
+                        if (!tile.IsFocused) throw new InvalidOperationException("Restoring the palette moved Launchpad focus.");
+                    }
                     search.Focus(NavigationMethod.Directional);
                     await Task.Delay(50);
                     if (ToolTip.GetIsOpen(tile)) throw new InvalidOperationException("Launcher tip remained after focus moved.");

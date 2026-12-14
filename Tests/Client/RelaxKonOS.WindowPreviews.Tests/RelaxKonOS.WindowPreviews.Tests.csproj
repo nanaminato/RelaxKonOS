@@ -48,4 +48,7 @@
   <ItemGroup>
     <InternalsVisibleTo Include="RelaxKonOS.ShellVideo.Tests" />
   </ItemGroup>
+  <ItemGroup>
+    <None Include="../../../examples/themes/*.relaxkonos-theme.json" Link="preview-themes/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>

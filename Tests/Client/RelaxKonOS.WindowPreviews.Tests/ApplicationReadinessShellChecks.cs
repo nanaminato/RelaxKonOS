@@ -1266,7 +1266,7 @@ internal static class ApplicationReadinessShellChecks
         }
         Console.WriteLine("Readiness shell previews: " + directory);
     }
-    private static void CheckPlaceholder(TextBox field, string scenario)
+    internal static void CheckPlaceholder(TextBox field, string scenario)
     {
         var hint = field.GetVisualDescendants().OfType<TextBlock>()
             .Single(block => block.Name == "PART_Placeholder");
