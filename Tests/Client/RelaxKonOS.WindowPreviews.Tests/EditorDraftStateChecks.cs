@@ -468,6 +468,10 @@ internal static class EditorDraftStateChecks
             host.Height = 320;
             Dispatcher.UIThread.RunJobs();
             host.UpdateLayout();
+            var status = view.FindControl<TextBlock>("StatusMessage")!;
+            var metrics = view.FindControl<WrapPanel>("TextMetrics")!;
+            Check(!status.IsEffectivelyVisible && metrics.IsEffectivelyVisible && model.EncodingName == "UTF-8",
+                "Opening text leaves only the editor metrics, including encoding.");
             var output = Directory.CreateDirectory(Path.Combine(System.AppContext.BaseDirectory, "preview-qa", "code-editor"));
             using (var frame = host.CaptureRenderedFrame())
                 frame?.Save(Path.Combine(output.FullName, "replace-compact.png"));
@@ -495,6 +499,13 @@ internal static class EditorDraftStateChecks
             Check(replaceInput.TranslatePoint(default, smallViewport) is { } inputPoint && inputPoint.Y >= -1 &&
                 inputPoint.Y + replaceInput.Bounds.Height <= smallViewport.Viewport.Height + 1,
                 "The replacement field scrolls into view in a short editor.");
+            var freeHeight = editor.Bounds.Height;
+            model.SetStatus("code_editor.status.open_failed", "offline");
+            Dispatcher.UIThread.RunJobs();
+            host.UpdateLayout();
+            Check(status.IsEffectivelyVisible && status.Bounds.Width >= 280 && metrics.Bounds.Y >= status.Bounds.Bottom &&
+                editor.Bounds.Height < freeHeight, "Feedback gets its own row only when needed.");
+            model.SetStatus(null);
             host.Width = 900;
             host.Height = 600;
             Dispatcher.UIThread.RunJobs();

@@ -325,6 +325,7 @@ internal static class FusedApplicationChecks
             Resize(codeWindow, 1000); Pump();
             Check(Math.Abs(sidebar.ActualWidth - 340) < 1, "Resizing reset the user's sidebar width.");
             Resize(codeWindow, 320); Pump();
+            code.SetStatus("code_editor.status.open_failed", "offline"); Pump();
             var message = codeView.FindControl<TextBlock>("StatusMessage")!;
             Check(message.Bounds.Width >= 280 && codeView.FindControl<WrapPanel>("TextMetrics")!.Bounds.Y >= message.Bounds.Bottom,
                 "Narrow editor metrics must leave a full row for status feedback.");

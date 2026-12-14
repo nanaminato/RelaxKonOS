@@ -59,7 +59,7 @@ public sealed partial class CodeEditorViewModel : ObservableObject, IDisposable
     private object?[] _statusArguments = [];
     public string StatusText => _statusKey is { } key ? Format(key, _statusArguments) : string.Empty;
 
-    public void SetStatus(string key, params object?[] arguments)
+    public void SetStatus(string? key, params object?[] arguments)
     {
         _statusKey = key;
         _statusArguments = arguments;
@@ -519,7 +519,7 @@ public sealed partial class CodeEditorViewModel : ObservableObject, IDisposable
             existing.IsReadOnly = _conditionalWriter is not null && bytes.Length > TextFileCodec.MaximumBytes;
             ActivateDocument(existing);
             if (contentKind == CodeEditorContentKind.Text)
-                SetStatus("code_editor.status.opened", Path.GetFileName(path), encoding);
+                SetStatus(null);
             else
                 SetStatus("code_editor.preview.opened", Path.GetFileName(path));
         }

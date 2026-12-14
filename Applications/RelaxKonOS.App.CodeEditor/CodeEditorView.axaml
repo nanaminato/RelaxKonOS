@@ -1,5 +1,6 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:fileIcons="clr-namespace:RelaxKonOS.UI.Imaging;assembly=RelaxKonOS.UI" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:converters="using:Avalonia.Data.Converters"
              xmlns:loc="clr-namespace:RelaxKonOS.App.CodeEditor"
              xmlns:editor="clr-namespace:AvaloniaEdit;assembly=AvaloniaEdit"
              xmlns:codeEditorApp="clr-namespace:RelaxKonOS.App.CodeEditor;assembly=RelaxKonOS.App.CodeEditor"
@@ -305,7 +306,8 @@
                     <TextBlock Text="{Binding NewlineText}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" />
                     <TextBlock Text="{Binding CaretPosition}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" />
                 </WrapPanel>
-                <TextBlock x:Name="StatusMessage" Text="{Binding StatusText}" ToolTip.Tip="{Binding StatusText}"
+                <TextBlock x:Name="StatusMessage" IsVisible="{Binding StatusText, Converter={x:Static converters:StringConverters.IsNotNullOrEmpty}}"
+                           Text="{Binding StatusText}" ToolTip.Tip="{Binding StatusText}"
                            VerticalAlignment="Center" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}"
                            TextTrimming="CharacterEllipsis" />
             </DockPanel>

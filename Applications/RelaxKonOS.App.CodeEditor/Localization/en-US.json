@@ -17,7 +17,6 @@
         "code_editor.status.save_or_discard": "Save or discard edits before reopening with another encoding.",
         "code_editor.status.connect_before_open": "Connect to RelaxKonOS Server before opening files.",
         "code_editor.status.file_missing": "File no longer exists.",
-        "code_editor.status.opened": "Opened {0} as {1}",
         "code_editor.status.open_failed": "Cannot open file: {0}",
         "code_editor.status.folder_loaded": "Loaded folder {0}",
         "code_editor.status.folder_load_failed": "Could not load folder {0}: {1}",
