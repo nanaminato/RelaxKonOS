@@ -119,7 +119,7 @@
     <string name="login_tunnel_trust">信任并连接</string>
     <string name="login_tunnel_user">SSH 用户名</string>
     <string name="owner_device_add">添加 Windows 10/11 设备</string>
-    <string name="owner_device_add_subtitle">将此 Android 设备与已有所有者设备注册的 Windows 工作站配对。</string>
+    <string name="owner_device_add_subtitle">扫描 Windows 电脑上的二维码，或粘贴配对码。</string>
     <string name="owner_device_add_title">添加 Windows 10/11 设备</string>
     <string name="owner_device_confirm">配对并登录</string>
     <string name="owner_device_confirm_message">要与 %1$s 配对吗？此配对码将在 %2$s 过期。</string>
@@ -132,7 +132,7 @@
     <string name="owner_device_pairing_code">配对码</string>
     <string name="owner_device_pairing_code_required">请粘贴已注册 Windows 设备提供的配对码。</string>
     <string name="owner_device_pairing_description">粘贴由 Windows 10 或 Windows 11 电脑创建的一次性配对码。Android 设备会在本机保留私钥，绝不会发送 Windows 密码。</string>
-    <string name="owner_device_pairing_invalid">配对码无效、已过期，或者未指向 HTTP(S) 服务器。</string>
+    <string name="owner_device_pairing_invalid">配对码无效或已过期。请在电脑上重新生成。</string>
     <string name="owner_device_pairing_title">Windows 配对设备</string>
     <string name="owner_device_scan_camera">扫描二维码</string>
     <string name="owner_device_scan_failed">无法扫描此二维码。请使用更清晰的图片，或粘贴配对码。</string>

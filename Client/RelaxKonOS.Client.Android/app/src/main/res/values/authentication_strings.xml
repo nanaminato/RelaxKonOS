@@ -134,7 +134,7 @@
     <string name="login_tunnel_trust">Trust and connect</string>
     <string name="login_tunnel_user">SSH username</string>
     <string name="owner_device_add">Add Windows 10/11 device</string>
-    <string name="owner_device_add_subtitle">Pair this Android device with a Windows workstation that already has an enrolled owner device.</string>
+    <string name="owner_device_add_subtitle">Scan the QR code or paste the pairing code from the Windows PC.</string>
     <string name="owner_device_add_title">Add Windows 10/11 device</string>
     <string name="owner_device_confirm">Pair and sign in</string>
     <string name="owner_device_confirm_message">Pair with %1$s? The pairing code expires %2$s.</string>
@@ -147,7 +147,7 @@
     <string name="owner_device_pairing_code">Pairing code</string>
     <string name="owner_device_pairing_code_required">Paste a pairing code from an enrolled Windows device.</string>
     <string name="owner_device_pairing_description">Paste the one-time pairing code created on the Windows 10 or 11 computer. The Android device keeps its private key locally and never sends the Windows password.</string>
-    <string name="owner_device_pairing_invalid">This pairing code is invalid, expired, or does not name an HTTP(S) server.</string>
+    <string name="owner_device_pairing_invalid">Invalid or expired code. Get a new code from the PC.</string>
     <string name="owner_device_pairing_title">Windows paired device</string>
     <string name="owner_device_scan_camera">Scan QR code</string>
     <string name="owner_device_scan_failed">Could not scan this QR code. Try a clearer image or paste the pairing code.</string>

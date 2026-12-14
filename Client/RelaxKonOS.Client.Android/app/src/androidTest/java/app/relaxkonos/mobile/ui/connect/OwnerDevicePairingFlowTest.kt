@@ -2,7 +2,10 @@ package app.relaxkonos.mobile.ui.connect
 
 import android.util.Base64
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.semantics.SemanticsActions
@@ -29,10 +32,11 @@ class OwnerDevicePairingFlowTest {
     private var closes = 0
     private var cameras = 0
     private fun text(id: Int) = rule.activity.getString(id)
-    private fun show() {
+    private fun show(modifier: Modifier = Modifier) {
         val container = (rule.activity.application as RelaxKonApplication).container
         rule.setContent { CompositionLocalProvider(LocalAppContainer provides container) { MaterialTheme {
             if (visible.value) OwnerDevicePairingContent(
+                modifier = modifier,
                 code = { code.value }, busy = { busy.value }, scanning = { scanning.value },
                 message = null, scanMessage = null, onDismissMessage = {}, onDismissScanMessage = {},
                 onCodeChange = { code.value = it }, onPair = { submitted += it },
@@ -47,6 +51,24 @@ class OwnerDevicePairingFlowTest {
     }
     private fun callback(id: Int): () -> Boolean = requireNotNull(rule.onNodeWithText(text(id))
         .fetchSemanticsNode().config[SemanticsActions.OnClick].action)
+    @Test fun keyboardReviewKeepsInvalidCodeEditableAndNeverPairsAutomatically() {
+        code.value = ""
+        show(Modifier.size(320.dp, 400.dp))
+        val field = rule.onNode(hasSetTextAction())
+        rule.onNodeWithText(text(R.string.owner_device_pair_next)).assertIsNotEnabled()
+        field.performScrollTo().performClick().performTextReplacement("x".repeat(1600))
+        field.performImeAction()
+        field.assertIsFocused()
+        rule.onNodeWithText(text(R.string.owner_device_pairing_invalid)).assertIsDisplayed()
+        rule.runOnIdle { assertEquals(1600, code.value.length); assertTrue(submitted.isEmpty()) }
+        field.performTextReplacement(payload("corrected"))
+        rule.onNodeWithText(text(R.string.owner_device_pairing_invalid)).assertDoesNotExist()
+        field.performImeAction()
+        rule.onNodeWithText(text(R.string.owner_device_confirm_title)).assertIsDisplayed()
+        rule.onNodeWithText(text(R.string.common_cancel)).performClick()
+        rule.runOnIdle { assertEquals(payload("corrected"), code.value); assertTrue(submitted.isEmpty()) }
+    }
+
     @Test fun confirmationConsumesOnlyItsDisplayedPayloadOnce() {
         show(); open()
         val confirm = callback(R.string.owner_device_confirm)

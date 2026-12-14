@@ -11,6 +11,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.rememberScrollState
@@ -24,6 +32,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -169,7 +178,9 @@ internal fun OwnerDevicePairingContent(
     var attached by remember { mutableStateOf(false) }
     var closed by remember { mutableStateOf(false) }
     var invitation by remember { mutableStateOf<PairingConfirmation?>(null) }
-    var invalid by remember { mutableStateOf(false) }
+    val keyboard = LocalSoftwareKeyboardController.current
+    val pairingField = remember { FocusRequester() }
+    var invalid by remember(code()) { mutableStateOf(false) }
     DisposableEffect(lifecycleOwner) {
         attached = true
         val observer = LifecycleEventObserver { _, event ->
@@ -185,6 +196,18 @@ internal fun OwnerDevicePairingContent(
         closed = true
         invitation = null
         onClose()
+    }
+    fun review() {
+        if (!canAct() || currentScanning() || invitation != null) return
+        val payload = currentCode()
+        if (payload.isBlank()) return
+        invitation = runCatching { PairingConfirmation(payload, OwnerDevicePairingInvitation.parse(payload)) }
+            .getOrElse {
+                invalid = true
+                pairingField.requestFocus()
+                null
+            }
+        if (invitation != null) keyboard?.hide()
     }
     BackHandler { close() }
     Column(
@@ -207,11 +230,22 @@ internal fun OwnerDevicePairingContent(
         OutlinedTextField(
             value = code(),
             onValueChange = {
-                if (canAct() && !currentScanning()) { invitation = null; invalid = false; onCodeChange(it) }
+                if (canAct() && !currentScanning()) { invitation = null; onCodeChange(it) }
             },
             label = { Text(stringResource(R.string.owner_device_pairing_code)) },
-            modifier = Modifier.fillMaxWidth(),
-            minLines = 4,
+            modifier = Modifier.fillMaxWidth().focusRequester(pairingField),
+            minLines = 3,
+            maxLines = 5,
+            isError = invalid,
+            supportingText = if (invalid) {
+                {
+                    val hint = remember { BringIntoViewRequester() }
+                    Text(stringResource(R.string.owner_device_pairing_invalid), Modifier.bringIntoViewRequester(hint))
+                    LaunchedEffect(Unit) { hint.bringIntoView() }
+                }
+            } else null,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next, autoCorrectEnabled = false),
+            keyboardActions = KeyboardActions(onNext = { review() }),
             enabled = !busy() && !scanning(),
             shape = MaterialTheme.shapes.medium,
         )
@@ -225,19 +259,13 @@ internal fun OwnerDevicePairingContent(
             enabled = !busy() && !scanning(), modifier = Modifier.fillMaxWidth(),
         ) { Text(stringResource(R.string.owner_device_scan_image)) }
         OperationMessageDialog(
-            if (invalid) stringResource(R.string.owner_device_pairing_invalid) else scanMessage?.let { stringResource(it) },
-            onDismiss = { invalid = false; onDismissScanMessage() },
+            scanMessage?.let { stringResource(it) },
+            onDismiss = onDismissScanMessage,
         )
 
         Button(
-            onClick = {
-                if (canAct() && !currentScanning()) {
-                    val payload = currentCode()
-                    invitation = runCatching { PairingConfirmation(payload, OwnerDevicePairingInvitation.parse(payload)) }
-                        .getOrElse { invalid = true; null }
-                }
-            },
-            enabled = !busy() && !scanning(),
+            onClick = ::review,
+            enabled = !busy() && !scanning() && code().isNotBlank(),
             modifier = Modifier.fillMaxWidth(),
         ) { Text(stringResource(R.string.owner_device_pair_next)) }
     }

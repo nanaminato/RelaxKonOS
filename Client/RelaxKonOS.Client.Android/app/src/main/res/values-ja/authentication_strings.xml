@@ -120,7 +120,7 @@
     <string name="login_tunnel_trust">信頼して接続</string>
     <string name="login_tunnel_user">SSH ユーザー名</string>
     <string name="owner_device_add">Windows 10/11 デバイスを追加</string>
-    <string name="owner_device_add_subtitle">この Android デバイスを、所有者デバイスが登録済みの Windows ワークステーションとペアリングします。</string>
+    <string name="owner_device_add_subtitle">Windows PC の QR コードを読み取るか、ペアリングコードを貼り付けます。</string>
     <string name="owner_device_add_title">Windows 10/11 デバイスを追加</string>
     <string name="owner_device_confirm">ペアリングしてサインイン</string>
     <string name="owner_device_confirm_message">%1$s とペアリングしますか？このペアリングコードは %2$s に期限切れになります。</string>
@@ -133,7 +133,7 @@
     <string name="owner_device_pairing_code">ペアリングコード</string>
     <string name="owner_device_pairing_code_required">登録済み Windows デバイスのペアリングコードを貼り付けてください。</string>
     <string name="owner_device_pairing_description">Windows 10 または Windows 11 のコンピューターで作成した使い捨てペアリングコードを貼り付けます。Android デバイスは秘密鍵をローカルに保管し、Windows パスワードを送信しません。</string>
-    <string name="owner_device_pairing_invalid">ペアリングコードが無効か期限切れ、または HTTP(S) サーバーを示していません。</string>
+    <string name="owner_device_pairing_invalid">コードが無効か期限切れです。PC で再発行してください。</string>
     <string name="owner_device_pairing_title">Windows ペアリング済みデバイス</string>
     <string name="owner_device_scan_camera">QR コードをスキャン</string>
     <string name="owner_device_scan_failed">この QR コードをスキャンできませんでした。より鮮明な画像を試すか、ペアリングコードを貼り付けてください。</string>
