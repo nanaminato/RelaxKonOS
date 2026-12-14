@@ -184,6 +184,18 @@ internal sealed class WindowsTaskbarPreview : IDisposable
         var content = new Grid();
         content.Children.Add(image);
         content.Children.Add(fallback);
+        var minimized = LocalizedText.Get("shell.overview.minimized", "Minimized");
+        var label = new TextBlock { Text = minimized, FontSize = 12, TextTrimming = TextTrimming.CharacterEllipsis };
+        ThemeResources.Bind(label, TextBlock.ForegroundProperty, "TextPrimaryBrush");
+        var badge = new Border
+        {
+            Name = "PreviewMinimized", Child = label, IsHitTestVisible = false,
+            HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Bottom,
+            Margin = new Thickness(10), Padding = new Thickness(6, 2), CornerRadius = new CornerRadius(4),
+        };
+        ThemeResources.Bind(badge, Border.BackgroundProperty, "SurfaceRaisedBrush");
+        badge.Bind(Visual.IsVisibleProperty, new Binding("!IsOnScreen") { Source = window });
+        content.Children.Add(badge);
         var activate = new Button
         {
             Content = content,
@@ -196,6 +208,12 @@ internal sealed class WindowsTaskbarPreview : IDisposable
             CommandParameter = window,
         };
         activate.Bind(AutomationProperties.NameProperty, new Binding(nameof(window.Title)) { Source = window });
+        activate.Bind(ToolTip.TipProperty, new Binding(nameof(window.Title)) { Source = window });
+        activate.Bind(AutomationProperties.HelpTextProperty, new Binding(nameof(window.IsOnScreen))
+        {
+            Source = window,
+            Converter = new Avalonia.Data.Converters.FuncValueConverter<bool, string>(visible => visible ? "" : minimized),
+        });
         ObserveCardButton(activate, "activate", window);
 
         var title = new TextBlock
@@ -203,6 +221,7 @@ internal sealed class WindowsTaskbarPreview : IDisposable
             Name = "PreviewTitle", FontSize = 12, TextTrimming = TextTrimming.CharacterEllipsis,
             VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 4, 0),
         };
+        title.Bind(ToolTip.TipProperty, new Binding(nameof(window.Title)) { Source = window });
         title.Bind(TextBlock.TextProperty, new Binding(nameof(window.Title)) { Source = window });
         activate.LostFocus += (_, _) => title.SetCurrentValue(TextBlock.TextProperty, window.Title);
         activate.TextInput += (_, e) =>
@@ -232,7 +251,7 @@ internal sealed class WindowsTaskbarPreview : IDisposable
         {
             Source = window, StringFormat = closeLabel + " {0}",
         });
-        ToolTip.SetTip(close, closeLabel);
+        close.Bind(ToolTip.TipProperty, close.GetObservable(AutomationProperties.NameProperty));
         ObserveCardButton(close, "close", window);
         close.Click += (_, _) =>
         {

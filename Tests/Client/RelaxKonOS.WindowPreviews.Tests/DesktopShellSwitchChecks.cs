@@ -774,6 +774,7 @@ internal static class DesktopShellSwitchChecks
                         Move(Key.Up, PhysicalKey.ArrowUp);
                         Move(Key.Home, PhysicalKey.Home);
                         ExpectPreview(first);
+                        windows.Minimize(more[6]);
                         more[6].Title = new string('W', 80) + "报告";
                         Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
                         host.KeyTextInput("报告");
@@ -783,6 +784,13 @@ internal static class DesktopShellSwitchChecks
                             .Single(block => block.Name == "PreviewTitle" && block.Text == "…报告");
                         var matchStrip = matchTitle.GetVisualAncestors().OfType<ScrollViewer>().First();
                         var matchCard = matchTitle.GetVisualAncestors().OfType<ItemsControl>().First().ContainerFromItem(more[6])!;
+                        var statusBadge = matchCard.GetVisualDescendants().OfType<Border>().Single(b => b.Name == "PreviewMinimized");
+                        var previewAction = statusBadge.GetVisualAncestors().OfType<Button>().First();
+                        if (!statusBadge.IsEffectivelyVisible || statusBadge.IsHitTestVisible ||
+                            statusBadge.Child is not TextBlock { Text: { Length: > 0 } minimizedText } ||
+                            Avalonia.Automation.AutomationProperties.GetHelpText(previewAction) != minimizedText ||
+                            !Equals(ToolTip.GetTip(previewAction), more[6].Title) || !Equals(ToolTip.GetTip(matchTitle), more[6].Title))
+                            throw new Exception("Minimized previews must expose the state and full renamed document title.");
                         if (matchCard.TranslatePoint(default, matchStrip) is not { } matchOrigin || matchOrigin.X < -1 ||
                             matchOrigin.X + matchCard.Bounds.Width > matchStrip.Viewport.Width + 1)
                             throw new Exception("Typing did not reveal the full matching preview.");
@@ -915,7 +923,8 @@ internal static class DesktopShellSwitchChecks
                         if (host.FocusManager?.GetFocusedElement() is not Button close ||
                             close.Command != vm.CloseTaskbarWindowCommand || close.CommandParameter != extra)
                             throw new Exception("Tab must reach the selected preview's close button.");
-                        if (Avalonia.Automation.AutomationProperties.GetName(close)?.Contains(extra.Title) != true)
+                        if (!Equals(ToolTip.GetTip(close), Avalonia.Automation.AutomationProperties.GetName(close)) ||
+                            Avalonia.Automation.AutomationProperties.GetName(close)?.Contains(extra.Title) != true)
                             throw new Exception("Accessible close action must identify the target document.");
                         if (close.Content is not Avalonia.Controls.Shapes.Path { IsHitTestVisible: false, Data: not null } glyph
                             || glyph.Bounds.Width <= 0 || glyph.Bounds.Height <= 0
