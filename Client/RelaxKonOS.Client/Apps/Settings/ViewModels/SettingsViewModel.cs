@@ -198,7 +198,7 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable, I
             var samePage = SelectedPage?.Route == "network/adapter";
             if (samePage && adapter != editor.SelectedAdapter)
             {
-                if (!_restoringNavigation) _navigation.Remember(CurrentNavigationRoute, SearchQuery);
+                if (!_restoringNavigation) _navigation.Remember(new(CurrentNavigationRoute, SearchQuery));
                 OnPropertyChanging(nameof(SelectedPage));
             }
             if (!editor.SelectAdapterForNavigation(adapter)) return SettingsPageSelection.Blocked;
@@ -214,7 +214,7 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable, I
             if (!apps.RegisteredApps.Any(entry => entry.App.Id.Value.Equals(id, StringComparison.OrdinalIgnoreCase))) return SettingsPageSelection.Missing;
             if (SelectedPage?.Route == pageRoute && apps.SelectedApp?.Id.Value != id)
             {
-                if (!_restoringNavigation) _navigation.Remember(CurrentNavigationRoute, SearchQuery);
+                if (!_restoringNavigation) _navigation.Remember(new(CurrentNavigationRoute, SearchQuery));
                 OnPropertyChanging(nameof(SelectedPage));
             }
             if (!apps.SelectApplication(id)) return SettingsPageSelection.Missing;

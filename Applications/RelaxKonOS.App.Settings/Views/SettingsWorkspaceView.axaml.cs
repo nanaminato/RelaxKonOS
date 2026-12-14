@@ -35,6 +35,8 @@ public partial class SettingsWorkspaceView : UserControl
         }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
         _navigation = new SettingsNavigationPresentation(SettingsPageScroll, PageContent, PageHeading, () =>
             {
+                if (DataContext is ISettingsNavigationPresentation { RestoredSearchResultId: { } id } &&
+                    SearchMatches.RestoreResult(id)) return;
                 // Showing results for the first keystroke must not select that character.
                 if (!SettingsSearchBar.SearchBox.IsFocused) SettingsSearchBar.FocusSearch();
             },

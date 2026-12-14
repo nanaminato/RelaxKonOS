@@ -19,6 +19,8 @@ public sealed partial class SettingsViewModel
     private readonly ISettingsNavigationState _navigation;
     private bool _restoringNavigation;
     private string? _locatedSettingId;
+    private string? _restoredSearchResultId;
+    string? ISettingsNavigationPresentation.RestoredSearchResultId => _restoredSearchResultId;
     public Func<string, string> Labels => key => _navigationLocalization.Get(key, key);
     ICommand ISettingsWorkspace.BackCommand => BackCommand;
     ICommand ISettingsWorkspace.ForwardCommand => ForwardCommand;
@@ -83,7 +85,7 @@ public sealed partial class SettingsViewModel
 
     partial void OnSelectedPageChanging(SettingsPageViewModel? value)
     {
-        if (!_restoringNavigation && SelectedPage is { } current && current != value) _navigation.Remember(CurrentNavigationRoute, SearchQuery);
+        if (!_restoringNavigation && SelectedPage is { } current && current != value) _navigation.Remember(new(CurrentNavigationRoute, SearchQuery));
     }
     partial void OnSelectedPageChanged(SettingsPageViewModel? value)
     {
@@ -108,6 +110,7 @@ public sealed partial class SettingsViewModel
     }
     partial void OnSearchQueryChanged(string value)
     {
+        _restoredSearchResultId = null;
         SearchResults = _navigation.Search(value);
         OnPropertyChanged(nameof(HasSearch)); OnPropertyChanged(nameof(HasNoResults));
     }
@@ -131,7 +134,7 @@ public sealed partial class SettingsViewModel
         if (_restoringNavigation || !(forward ? CanGoForward() : CanGoBack())) return;
         var current = new SettingsNavigationLocation(CurrentNavigationRoute, SearchQuery)
         {
-            SettingId = HasSearch ? null : _locatedSettingId
+            SettingId = HasSearch ? _restoredSearchResultId : _locatedSettingId
         };
         _restoringNavigation = true;
         try
@@ -139,6 +142,7 @@ public sealed partial class SettingsViewModel
             var location = _navigation.Move(forward, current, SelectPage);
             if (location is null) return;
             SearchQuery = location.SearchQuery;
+            _restoredSearchResultId = HasSearch ? location.SettingId : null;
             SearchLocationStatus = "";
             _locatedSettingId = null;
             if (!HasSearch && location.SettingId is { } id && CurrentNavigationRoute == location.Route &&
@@ -151,7 +155,8 @@ public sealed partial class SettingsViewModel
     private void OpenSearchResult(SettingsSearchEntry entry)
     {
         if (!Pages.Any(page => page.Route == entry.Route)) return;
-        if (SelectedPage is not null) _navigation.Remember(CurrentNavigationRoute, SearchQuery);
+        if (SelectedPage is not null)
+            _navigation.Remember(new(CurrentNavigationRoute, SearchQuery) { SettingId = entry.SettingId });
         _restoringNavigation = true;
         try { SelectPage(entry.Route); SearchQuery = ""; }
         finally { _restoringNavigation = false; NotifyHistoryCommands(); }

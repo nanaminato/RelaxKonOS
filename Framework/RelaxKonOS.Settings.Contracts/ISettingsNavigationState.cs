@@ -11,7 +11,7 @@ public sealed record SettingsNavigationLocation(string Route, string SearchQuery
 public interface ISettingsNavigationState
 {
     bool CanGoBack { get; }
-    void Remember(string route, string searchQuery);
+    void Remember(SettingsNavigationLocation location);
     bool CanGoForward { get; }
     SettingsNavigationLocation? Move(bool forward, SettingsNavigationLocation current,
         Func<string, SettingsPageSelection> selectPage);

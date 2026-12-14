@@ -11,9 +11,9 @@ public sealed class SettingsNavigationState : ISettingsNavigationState
     public bool CanGoBack => _history.Count > 0;
     public bool CanGoForward => _forward.Count > 0;
 
-    public void Remember(string route, string searchQuery)
+    public void Remember(SettingsNavigationLocation location)
     {
-        _history.Push(new(route, searchQuery));
+        _history.Push(location);
         _forward.Clear();
     }
 

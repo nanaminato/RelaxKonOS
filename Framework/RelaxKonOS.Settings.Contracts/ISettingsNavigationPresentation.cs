@@ -10,6 +10,7 @@ public interface ISettingsNavigationPresentation : INotifyPropertyChanging, INot
     Func<string, string> Labels { get; }
     bool HasSearch { get; }
     bool IsRestoringNavigation { get; }
+    string? RestoredSearchResultId { get; }
     string SearchLocationStatus { get; set; }
     event Action<SettingsSearchEntry>? SearchResultOpened;
     event Action? NavigationContextReset;

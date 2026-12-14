@@ -13,7 +13,7 @@ public sealed class SettingsPackageApp : IExternalRemoteApplication, IExternalAp
     public ApplicationManifest Manifest { get; } = new(
         Id: Id,
         DisplayName: "Settings",
-        Version: "1.0.12",
+        Version: "1.0.13",
         IconGlyph: "⚙️",
         Description: "Personalization and system settings",
         RequestedPermissions: [AppPermissions.DesktopWallpaperWrite, AppPermissions.ServerCertificatesRead, AppPermissions.ServerCertificatesManage],

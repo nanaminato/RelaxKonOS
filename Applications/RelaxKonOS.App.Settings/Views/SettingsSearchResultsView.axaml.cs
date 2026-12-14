@@ -39,6 +39,22 @@ public partial class SettingsSearchResultsView : UserControl
         var index = key == Key.Up ? Matches.Items.Count - 1 : 0;
         Matches.SelectedIndex = index;
         if (key == Key.Enter) return OpenSelectedResult();
+        return FocusResult(index);
+    }
+
+    internal bool RestoreResult(string id)
+    {
+        for (var i = 0; i < Matches.Items.Count; i++)
+        {
+            if (Matches.Items[i] is not SettingsSearchEntry entry || entry.SettingId != id) continue;
+            Matches.SelectedIndex = i;
+            return FocusResult(i);
+        }
+        return false;
+    }
+
+    private bool FocusResult(int index)
+    {
         Matches.ScrollIntoView(index);
         Matches.UpdateLayout();
         return Matches.ContainerFromIndex(index)?.Focus(NavigationMethod.Directional) == true;

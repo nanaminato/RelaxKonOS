@@ -467,18 +467,43 @@ internal static class SettingsWindowChecks
             Click(window, regionRow);
             Check(!model.HasSearch && model.SearchLocationStatus.Length > 0, "Single click did not reveal the selected result.");
             model.BackCommand.Execute(null); Pump();
-            resultList.SelectedItem = model.SearchResults.Single(item => item.SettingId == region.SettingId);
+            Check(resultList.SelectedItem is RelaxKonOS.Settings.Contracts.SettingsSearchEntry restoredMatch &&
+                restoredMatch.SettingId == region.SettingId && resultList.IsKeyboardFocusWithin,
+                "Back must focus the clicked setting in the restored results.");
             resultList.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
             Pump();
             Check(model.SearchLocationStatus.Length > 0 && scroll.Offset.Y > rememberedOffset,
                 "Root settings search did not reveal the lower setting.");
             model.BackCommand.Execute(null); Pump();
-            Check(model.SearchQuery == "region", "Same-page search Back lost the query.");
+            Check(model.SearchQuery == "region" && resultList.IsKeyboardFocusWithin &&
+                resultList.ContainerFromIndex(resultList.SelectedIndex)?.IsKeyboardFocusWithin == true,
+                "Same-page search Back lost the query or keyboard result focus.");
             window.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null); Pump();
             Check(model.SearchQuery.Length == 0 && Math.Abs(scroll.Offset.Y - rememberedOffset) < 1,
                 $"Escape did not restore pre-search page position: query={model.SearchQuery}, offset={scroll.Offset.Y}, expected={rememberedOffset}.");
             window.KeyPress(Key.F, RawInputModifiers.Control, PhysicalKey.F, null); Pump();
             Check(ReferenceEquals(window.FocusManager?.GetFocusedElement(), view.SearchBar.SearchBox), "Ctrl+F did not focus top search.");
+
+            model.SearchQuery = "a"; Pump();
+            var lastPage = model.SearchResults.Last(item => item.SettingId.StartsWith("page.", StringComparison.Ordinal));
+            var lastPageIndex = resultList.Items.IndexOf(lastPage);
+            Check(lastPageIndex > 0 && resultList.ContainerFromIndex(lastPageIndex) is null,
+                "The history test requires a virtualized page result.");
+            resultList.SelectedItem = lastPage;
+            resultList.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
+            Pump();
+            Check(!model.HasSearch && model.SelectedPage?.Route == lastPage.Route, "Could not open the distant result.");
+            for (var visit = 0; visit < 2; visit++)
+            {
+                if (visit > 0) { model.ForwardCommand.Execute(null); Pump(); }
+                model.BackCommand.Execute(null); Pump();
+                Check(resultList.SelectedIndex == lastPageIndex &&
+                    resultList.ContainerFromIndex(lastPageIndex) is { IsKeyboardFocusWithin: true } row &&
+                    row.TranslatePoint(default, resultList) is { } position &&
+                    position.Y >= 0 && position.Y < resultList.Bounds.Height,
+                    "History must scroll the distant result into view and focus it on each return.");
+            }
+            window.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null); Pump();
 
             auth.State = AuthSessionState.Authenticated;
             model.OpenPageCommand.Execute("personalization/colors"); Pump();
