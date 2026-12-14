@@ -13,6 +13,15 @@ public partial class ServerMonitorMainView : UserControl
     public ServerMonitorMainView()
     {
         InitializeComponent();
+        RestartTimeline.Click += (_, _) =>
+        {
+            // A refresh may have caught up while the button was pressed.
+            if (!RestartTimeline.IsEffectivelyVisible ||
+                DataContext is not ServerMonitorViewModel { HasOlderSample: true } model ||
+                !model.ClearHistoryCommand.CanExecute(null)) return;
+            model.ClearHistoryCommand.Execute(null);
+            if (!RefreshMetrics.Focus(NavigationMethod.Directional)) AutoRefreshToggle.Focus(NavigationMethod.Directional);
+        };
         CpuReading.Click += (_, _) => CpuChart.TogglePeak();
         MemoryReading.Click += (_, _) => MemoryChart.TogglePeak();
         NetworkReading.Click += (_, _) => NetworkChart.TogglePeak();

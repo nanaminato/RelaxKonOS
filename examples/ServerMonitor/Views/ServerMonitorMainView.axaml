@@ -54,6 +54,13 @@
       <TabItem Header="{Binding Labels.Performance}">
         <ScrollViewer x:Name="OverviewScroll" Padding="0,10,0,0" HorizontalScrollBarVisibility="Disabled">
           <StackPanel Spacing="14">
+            <Border Classes="card" IsVisible="{Binding HasOlderSample}">
+              <StackPanel Spacing="8">
+                <TextBlock Text="{Binding Labels.ClockHint}" TextWrapping="Wrap" />
+                <Button x:Name="RestartTimeline" Content="{Binding Labels.Clear}" HorizontalAlignment="Left"
+                        AutomationProperties.HelpText="{Binding Labels.ClockHint}" />
+              </StackPanel>
+            </Border>
             <Grid x:Name="MetricsGrid" ColumnDefinitions="*,*,*" ColumnSpacing="12" RowSpacing="12">
               <Border Classes="card">
                 <StackPanel Spacing="4"><TextBlock Text="CPU" Classes="muted" /><TextBlock Text="{Binding CpuPercentText}" FontSize="28" FontWeight="SemiBold" /><TextBlock Text="{Binding UptimeText}" Classes="muted" /></StackPanel>

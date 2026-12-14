@@ -206,6 +206,10 @@ internal static class ServerMonitorCapabilityChecks
             Check(model.StatusText == model.Labels.OlderSample && model.CpuHistory.Count == count,
                 "Changing language preserves the stale sample notice without adding a reading.");
             var monitorTabs = view.FindControl<TabControl>("MonitorTabs")!;
+            var restartTimeline = view.FindControl<Button>("RestartTimeline")!;
+            Check(restartTimeline.IsEffectivelyVisible && restartTimeline.Content?.ToString() == model.Labels.Clear &&
+                Avalonia.Automation.AutomationProperties.GetHelpText(restartTimeline) == model.Labels.ClockHint,
+                "Performance offers a localized timeline reset with its consequence.");
             monitorTabs.SelectedIndex = 1;
             Dispatcher.UIThread.RunJobs();
             window.UpdateLayout();
@@ -215,6 +219,9 @@ internal static class ServerMonitorCapabilityChecks
             monitorTabs.SelectedIndex = 0;
             Dispatcher.UIThread.RunJobs();
             Read(new(AppCapabilityResult.Succeeded, sample));
+            restartTimeline.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            Check(!restartTimeline.IsEffectivelyVisible && model.CpuHistory.Count == count,
+                "A late reset click cannot clear a recovered timeline.");
             Check(!model.HasOlderSample && model.StatusText.Length == 0 && model.CpuHistory.Count == count,
                 "Catching up clears the clock warning without duplicating the reading.");
             Read(new(AppCapabilityResult.Unavailable, null));
@@ -645,7 +652,16 @@ internal static class ServerMonitorCapabilityChecks
             Read(new(AppCapabilityResult.Unavailable, null));
             Read(new(AppCapabilityResult.Succeeded, devices));
             Check(model.HasOlderSample && model.Networks.Count == 0, "Earlier device readings stay hidden after an outage.");
-            model.ClearHistoryCommand.Execute(null);
+            restartTimeline.BringIntoView();
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+            var resetPoint = restartTimeline.TranslatePoint(new Point(12, 12), window)!.Value;
+            window.MouseDown(resetPoint, MouseButton.Left);
+            window.MouseUp(resetPoint, MouseButton.Left);
+            Dispatcher.UIThread.RunJobs();
+            Check(!restartTimeline.IsEffectivelyVisible && view.FindControl<Button>("RefreshMetrics")!.IsFocused &&
+                model.CpuHistory.Count == 0 && model.NetworkHistory.Count == 0 && model.MemoryHistory.Count == 0,
+                "Reset from Performance clears all charts and returns focus to Refresh.");
             Check(!model.HasOlderSample && model.StatusText == model.Labels.WaitingForSample && model.Networks.Count == 0,
                 "Reset after a gap waits for another reading.");
             Read(new(AppCapabilityResult.Succeeded, devices));
