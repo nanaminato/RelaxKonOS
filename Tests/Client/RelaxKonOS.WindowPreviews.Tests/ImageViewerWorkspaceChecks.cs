@@ -98,6 +98,14 @@ internal static class ImageViewerWorkspaceChecks
             CheckZoomSelection(false, null);
             KeyPress(officialWindow, Key.OemMinus, KeyModifiers.Control);
             Check(model.ZoomPercent == 100, "Ctrl+- did not zoom out.");
+            KeyPress(officialWindow, Key.OemPlus, KeyModifiers.Meta | KeyModifiers.Shift);
+            KeyPress(officialWindow, Key.R, KeyModifiers.Meta);
+            Check(model.ZoomPercent == 125 && model.Rotation == 90, "Command zoom and rotation use the same image controls.");
+            KeyPress(officialWindow, Key.R, KeyModifiers.Control | KeyModifiers.Meta);
+            Check(model.Rotation == 90, "Combined system modifiers must not rotate the image.");
+            KeyPress(officialWindow, Key.R, KeyModifiers.Meta | KeyModifiers.Shift);
+            KeyPress(officialWindow, Key.D0, KeyModifiers.Meta);
+            Check(model.ZoomPercent == 100 && model.Rotation == 0, "Command shortcuts restore orientation and actual size.");
             KeyPress(officialWindow, Key.F, KeyModifiers.None);
             Check(model.ZoomPercent > 100 && model.DisplayWidth > 120, "F did not fit the image to the viewer.");
             var oriented = officialView.FindControl<LayoutTransformControl>("OrientedImage")!;
@@ -604,6 +612,12 @@ internal static class ImageViewerWorkspaceChecks
             fixture.SettingsResult = Task.FromCanceled(new CancellationToken(true));
             OpenPermissions();
             Check(denied.NeedsPermission && denied.StatusText == "无法打开权限设置。", "Cancelling settings lost the retry action.");
+            KeyPress(manager.Windows.Single(), Key.F5, KeyModifiers.Control);
+            Check(denied.StatusText == "无法打开权限设置。", "Modified F5 must not issue a retry.");
+            KeyPress(manager.Windows.Single(), Key.F5, KeyModifiers.None);
+            Dispatcher.UIThread.RunJobs();
+            Check(denied.CanRetry && denied.NeedsPermission && denied.StatusText == "请在设置中允许此应用读取服务器文件。",
+                "F5 retries the original file and rechecks permission.");
             fixture.SettingsResult = Task.CompletedTask;
             OpenPermissions();
             Check(fixture.SettingsVisits == 3 && !denied.HasImage && denied.NeedsPermission

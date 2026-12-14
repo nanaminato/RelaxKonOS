@@ -40,7 +40,7 @@
                 <Button x:Name="ViewerMore" Classes="header-action" Content="⋯" ToolTip.Tip="{Binding MoreText}" AutomationProperties.Name="{Binding MoreText}">
                     <Button.Flyout><MenuFlyout>
                         <MenuItem Header="{Binding OpenText}" Command="{Binding OpenImageCommand}" InputGesture="Ctrl+O" />
-                        <MenuItem Header="{Binding RetryText}" Command="{Binding RetryCommand}" IsVisible="{Binding CanRetry}" />
+                        <MenuItem Header="{Binding RetryText}" InputGesture="F5" Command="{Binding RetryCommand}" IsVisible="{Binding CanRetry}" />
                         <MenuItem Header="{Binding PermissionsText}" Command="{Binding ShowPermissionsCommand}" IsVisible="{Binding NeedsPermission}" />
                         <Separator />
                         <MenuItem Header="{Binding RotateRightText}" Command="{Binding RotateRightCommand}" InputGesture="Ctrl+R" />

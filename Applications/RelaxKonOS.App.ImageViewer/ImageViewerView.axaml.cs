@@ -58,7 +58,7 @@ public partial class ImageViewerView : UserControl
                 e.Handled = true;
                 return;
             }
-            if (!e.Handled && viewModel.HasImage && e.Modifiers == RemoteKeyModifiers.Control &&
+            if (!e.Handled && viewModel.HasImage && e.Modifiers is RemoteKeyModifiers.Control or RemoteKeyModifiers.Meta &&
                 e.Key.Value is "Home" or "End")
             {
                 _finishPan?.Invoke(false);
@@ -101,33 +101,23 @@ public partial class ImageViewerView : UserControl
                     return;
                 }
             }
-            switch (e.Modifiers)
+            var primary = e.Modifiers is RemoteKeyModifiers.Control or RemoteKeyModifiers.Meta;
+            var shifted = e.Modifiers is (RemoteKeyModifiers.Control | RemoteKeyModifiers.Shift)
+                or (RemoteKeyModifiers.Meta | RemoteKeyModifiers.Shift);
+            System.Windows.Input.ICommand? command = e.Key.Value switch
             {
-                case RemoteKeyModifiers.Control when e.Key == RemoteKey.Letter('R'):
-                    WindowShortcut.TryExecute(e, e.Key, e.Modifiers, viewModel.RotateRightCommand);
-                    break;
-                case RemoteKeyModifiers.Control | RemoteKeyModifiers.Shift when e.Key == RemoteKey.Letter('R'):
-                    WindowShortcut.TryExecute(e, e.Key, e.Modifiers, viewModel.RotateLeftCommand);
-                    break;
-                case RemoteKeyModifiers.Control when e.Key == RemoteKey.Letter('O'):
-                    WindowShortcut.TryExecute(e, e.Key, RemoteKeyModifiers.Control, viewModel.OpenImageCommand);
-                    break;
-                case RemoteKeyModifiers.Control | RemoteKeyModifiers.Shift when e.Key.Value == "OemPlus":
-                case RemoteKeyModifiers.Control when e.Key.Value is "Add" or "OemPlus":
-                    WindowShortcut.TryExecute(e, e.Key, e.Modifiers, viewModel.ZoomInCommand);
-                    break;
-                case RemoteKeyModifiers.Control when e.Key.Value is "Subtract" or "OemMinus":
-                    WindowShortcut.TryExecute(e, e.Key, RemoteKeyModifiers.Control, viewModel.ZoomOutCommand);
-                    break;
-                default:
-                {
-                    if (e.Key == RemoteKey.Letter('F'))
-                        WindowShortcut.TryExecute(e, RemoteKey.Letter('F'), RemoteKeyModifiers.None, viewModel.FitToViewCommand);
-                    else
-                        WindowShortcut.TryExecute(e, RemoteKey.Digit(0), RemoteKeyModifiers.Control, viewModel.ResetZoomCommand);
-                    break;
-                }
-            }
+                "F5" when e.Modifiers == RemoteKeyModifiers.None => viewModel.RetryCommand,
+                "F" when e.Modifiers == RemoteKeyModifiers.None => viewModel.FitToViewCommand,
+                "R" when primary => viewModel.RotateRightCommand,
+                "R" when shifted => viewModel.RotateLeftCommand,
+                "O" when primary => viewModel.OpenImageCommand,
+                "OemPlus" when primary || shifted => viewModel.ZoomInCommand,
+                "Add" when primary => viewModel.ZoomInCommand,
+                "Subtract" or "OemMinus" when primary => viewModel.ZoomOutCommand,
+                _ when primary && e.Key == RemoteKey.Digit(0) => viewModel.ResetZoomCommand,
+                _ => null
+            };
+            if (command != null) WindowShortcut.TryExecute(e, e.Key, e.Modifiers, command);
         };
     }
 
@@ -264,7 +254,7 @@ public partial class ImageViewerView : UserControl
 
     private void ZoomAtPointer(object? sender, PointerWheelEventArgs e)
     {
-        if (e.KeyModifiers != KeyModifiers.Control || e.Delta.Y == 0 ||
+        if (e.KeyModifiers is not (KeyModifiers.Control or KeyModifiers.Meta) || e.Delta.Y == 0 ||
             DataContext is not ImageViewerViewModel { HasImage: true } model)
         {
             _wheelRemainder = 0;
