@@ -56,7 +56,7 @@ internal sealed class WindowsTaskbarPreview : IDisposable
     private Point? _pointerPosition;
     private bool _pointerPositionKnown;
     private bool _keyboardMode;
-    private bool _openingWithSpace;
+    private bool _suppressSpace;
     private bool _enterHeld;
     private readonly WindowTitleSearch _titleSearch = new();
     private ManagedWindow? _pendingClose;
@@ -348,7 +348,7 @@ internal sealed class WindowsTaskbarPreview : IDisposable
         {
             ResetTimers();
             _keyboardMode = false;
-            _openingWithSpace = false;
+            _suppressSpace = false;
             _enterHeld = false;
             _anchor = null;
             _panel.IsVisible = false;
@@ -498,8 +498,8 @@ internal sealed class WindowsTaskbarPreview : IDisposable
     private void OnKeyUp(object? sender, KeyEventArgs e)
     {
         if (e.Key == Key.Enter) _enterHeld = false;
-        if (e.Key != Key.Space || !_openingWithSpace) return;
-        _openingWithSpace = false;
+        if (e.Key != Key.Space || !_suppressSpace) return;
+        _suppressSpace = false;
         // Focus moved during key-down. The new button must not click on the opener's release.
         if (_panel.IsKeyboardFocusWithin) e.Handled = true;
     }
@@ -512,7 +512,7 @@ internal sealed class WindowsTaskbarPreview : IDisposable
         var selected = group.Windows.FirstOrDefault(window => window.IsActive)
             ?? group.Windows.FirstOrDefault(window => window.IsOnScreen)
             ?? group.Windows[0];
-        _openingWithSpace = e.Key == Key.Space;
+        _suppressSpace = e.Key == Key.Space;
         _enterHeld = e.Key == Key.Enter;
         FocusCard(selected, _vm.ActivateTaskbarWindowCommand);
         e.Handled = true;
@@ -521,7 +521,7 @@ internal sealed class WindowsTaskbarPreview : IDisposable
     private void OnKeyDown(object? sender, KeyEventArgs e)
     {
         // Repeated key-down events still belong to the opener or the previous card's close action.
-        if (_panel.IsKeyboardFocusWithin && (e.Key == Key.Space && _openingWithSpace || e.Key == Key.Enter && _enterHeld))
+        if (_panel.IsKeyboardFocusWithin && (e.Key == Key.Space && _suppressSpace || e.Key == Key.Enter && _enterHeld))
         {
             e.Handled = true;
             return;
@@ -551,8 +551,23 @@ internal sealed class WindowsTaskbarPreview : IDisposable
         }
 
         if (!_panel.IsKeyboardFocusWithin || _vm.OpenTaskbarGroup is not { } current) return;
+        if (e.KeyModifiers != KeyModifiers.None && e.Key is Key.Enter or Key.Space)
+        {
+            // Ignore repeats until release even if the modifier is released first.
+            if (e.Key == Key.Enter) _enterHeld = true;
+            else _suppressSpace = true;
+            e.Handled = true;
+            return;
+        }
         if (e.Key is Key.Left or Key.Right or Key.Home or Key.End or Key.PageUp or Key.PageDown or Key.Tab)
+        {
+            if (e.KeyModifiers != KeyModifiers.None && !(e.Key == Key.Tab && e.KeyModifiers == KeyModifiers.Shift))
+            {
+                e.Handled = true;
+                return;
+            }
             _titleSearch.Reset();
+        }
         _keyboardMode = true;
         if (e.Source is not Button { CommandParameter: ManagedWindow window } button) return;
         if (e.Key == Key.Enter && ReferenceEquals(button.Command, _vm.CloseTaskbarWindowCommand))

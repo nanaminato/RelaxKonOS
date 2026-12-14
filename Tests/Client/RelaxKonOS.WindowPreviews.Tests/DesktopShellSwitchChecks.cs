@@ -959,6 +959,23 @@ internal static class DesktopShellSwitchChecks
                         more[0].Title = new string('W', 80) + "南区 报告";
                         more[6].Title = new string('W', 80) + "北区 报告";
                         Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                        void CheckModifiedPreviewActions()
+                        {
+                            var focused = host.FocusManager!.GetFocusedElement();
+                            foreach (var (key, physical) in new[] { (Key.Enter, PhysicalKey.Enter), (Key.Space, PhysicalKey.Space) })
+                            {
+                                host.KeyPress(key, RawInputModifiers.Control, physical, null);
+                                host.KeyPress(key, RawInputModifiers.None, physical, null);
+                                host.KeyRelease(key, RawInputModifiers.None, physical, null);
+                                Dispatcher.UIThread.RunJobs();
+                                if (!ReferenceEquals(focused, host.FocusManager.GetFocusedElement()) ||
+                                    !more[^1].IsActive || windows.Windows.Count != 11 || vm.OpenTaskbarGroup is null)
+                                    throw new Exception($"Modified {key} or its repeat changed a taskbar preview.");
+                            }
+                        }
+                        CheckModifiedPreviewActions();
+                        Move(Key.Home, PhysicalKey.Home, RawInputModifiers.Control);
+                        ExpectPreview(more[6]);
                         Move(Key.F3, PhysicalKey.F3);
                         ExpectPreview(more[0]);
                         var otherCard = matchTitle.GetVisualAncestors().OfType<ItemsControl>().First().ContainerFromItem(more[0])!;
@@ -990,6 +1007,7 @@ internal static class DesktopShellSwitchChecks
                         if (!ReferenceEquals(closeFocus.CommandParameter, more[1]) ||
                             !ReferenceEquals(closeFocus.Command, vm.CloseTaskbarWindowCommand))
                             throw new Exception("Tab did not reach the current preview close action.");
+                        CheckModifiedPreviewActions();
                         Move(Key.PageDown, PhysicalKey.PageDown);
                         var pagedClose = (Button)host.FocusManager.GetFocusedElement()!;
                         var strip = pagedClose.GetVisualAncestors().OfType<ScrollViewer>().First();
