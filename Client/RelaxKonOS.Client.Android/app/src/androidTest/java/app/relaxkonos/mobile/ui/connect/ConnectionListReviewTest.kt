@@ -5,6 +5,8 @@ import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
@@ -124,7 +126,9 @@ class ConnectionListReviewTest {
         rule.onNodeWithText(identity).assertIsDisplayed()
     }
 
+    @OptIn(ExperimentalTestApi::class)
     @Test fun searchCombinesNameHostAndAccountWithoutSelectingOrChangingCredentials() {
+        InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
         val records = (1..5).map { SavedLogin("https://team.invalid", "user$it", it.toLong(), "Office $it") }
         var selected: SavedLogin? = null
         var writes = 0
@@ -139,7 +143,9 @@ class ConnectionListReviewTest {
         rule.onNodeWithText("Office 1").assertDoesNotExist()
         search.performTextReplacement("absent")
         rule.onNodeWithText(text(R.string.connections_no_matches)).assertExists()
-        rule.onNodeWithContentDescription(text(R.string.catalog_clear_search)).performClick()
+        val clear = rule.onNodeWithContentDescription(text(R.string.catalog_clear_search))
+        clear.performSemanticsAction(SemanticsActions.RequestFocus)
+        clear.assertIsFocused().performKeyInput { pressKey(Key.Enter) }
         rule.onNodeWithText("Office 1").assertExists()
         search.assertIsFocused().performTextInput("ＵＳＥＲ５　team  office")
         search.assertTextContains("ＵＳＥＲ５　team  office").performImeAction()
@@ -189,8 +195,9 @@ class ConnectionListReviewTest {
         search.assertIsDisplayed().performTextReplacement("record 13")
         rule.onNodeWithText("Record 13").assertIsDisplayed()
         last.assertDoesNotExist()
-        rule.onNodeWithContentDescription(text(R.string.catalog_clear_search)).performClick()
-        search.assertIsFocused().assertIsDisplayed()
+        InstrumentationRegistry.getInstrumentation().setInTouchMode(true)
+        rule.onNodeWithContentDescription(text(R.string.catalog_clear_search)).performTouchInput { click() }
+        search.assertIsNotFocused().assertIsDisplayed().assertTextContains("")
         last.assertIsDisplayed()
     }
 
@@ -212,7 +219,19 @@ class ConnectionListReviewTest {
         val search = rule.onNode(hasSetTextAction())
         val last = rule.onNodeWithText("Record 7")
         last.performScrollTo().assertIsDisplayed()
-        search.assertIsNotDisplayed().performScrollTo().assertIsDisplayed().performTextInput("user-7")
+        search.assertIsNotDisplayed()
+        val previousPosition = last.fetchSemanticsNode().positionInRoot.y
+        // Set the filter without moving focus, which would scroll the field into view first.
+        search.performSemanticsAction(SemanticsActions.SetText) {
+            it(androidx.compose.ui.text.AnnotatedString("user-1"))
+        }
+        last.assertDoesNotExist()
+        rule.onNodeWithContentDescription(text(R.string.catalog_clear_search))
+            .performScrollTo().performTouchInput { click() }
+        search.assertIsNotFocused().assertTextContains("")
+        assertEquals(previousPosition, last.fetchSemanticsNode().positionInRoot.y, 1f)
+        last.assertIsDisplayed()
+        search.performScrollTo().assertIsDisplayed().performTextInput("user-7")
         rule.onNodeWithText("Record 0").assertDoesNotExist()
         search.performImeAction()
         last.assertIsDisplayed()

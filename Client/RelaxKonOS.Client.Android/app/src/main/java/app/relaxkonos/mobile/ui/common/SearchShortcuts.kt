@@ -19,18 +19,23 @@ import app.relaxkonos.mobile.R
 import androidx.compose.ui.input.key.*
 
 @Composable
-internal fun ClearSearchButton(onClear: (refocus: Boolean) -> Unit) {
+internal fun searchClearAction(onClear: (refocus: Boolean) -> Unit): () -> Unit {
     val input = LocalInputModeManager.current
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
-    Button(onClick = {
+    return {
         val refocus = input.inputMode == InputMode.Keyboard
         if (!refocus) {
             keyboard?.hide()
             focus.clearFocus()
         }
         onClear(refocus)
-    }) { Text(stringResource(R.string.catalog_clear_search)) }
+    }
+}
+
+@Composable
+internal fun ClearSearchButton(onClear: (refocus: Boolean) -> Unit) {
+    Button(onClick = searchClearAction(onClear)) { Text(stringResource(R.string.catalog_clear_search)) }
 }
 
 internal fun String.foldCatalogWidth(): String {

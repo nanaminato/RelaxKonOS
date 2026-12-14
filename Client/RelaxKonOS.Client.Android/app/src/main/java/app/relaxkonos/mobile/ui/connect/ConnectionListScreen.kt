@@ -20,6 +20,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInParent
 import kotlinx.coroutines.launch
+import app.relaxkonos.mobile.ui.common.searchClearAction
 import app.relaxkonos.mobile.ui.common.searchClearIcon
 import app.relaxkonos.mobile.ui.common.searchShortcuts
 import androidx.compose.foundation.background
@@ -323,6 +324,9 @@ internal fun ConnectionDirectory(
                 field.requestFocus()
                 if (short) scope.launch { directory.scrollTo(0) }
             }
+            fun clearFromButton(refocus: Boolean) {
+                if (refocus) clearQuery() else query = TextFieldValue()
+            }
             val shortcuts = if (searchable) Modifier.searchShortcuts(query.text, focus = {
                 field.requestFocus()
                 query = query.copy(selection = TextRange(0, query.text.length), composition = null)
@@ -342,7 +346,7 @@ internal fun ConnectionDirectory(
                         keyboard?.hide()
                         if (terms.isNotEmpty()) scope.launch { scroll.scrollTo(if (short) resultsTop else 0) }
                     }),
-                    trailingIcon = searchClearIcon(query.text, onClear = ::clearQuery),
+                    trailingIcon = searchClearIcon(query.text, onClear = searchClearAction(::clearFromButton)),
                 )
                 Column(
                     modifier = if (short) Modifier.onPlaced { resultsTop = it.positionInParent().y.toInt() }
@@ -351,9 +355,7 @@ internal fun ConnectionDirectory(
                 ) {
                     if (terms.isNotEmpty() && devices.isEmpty() && accounts.isEmpty()) {
                         EmptyState(text = stringResource(R.string.connections_no_matches), action = if (short) {
-                            { ClearSearchButton { refocus ->
-                                if (refocus) clearQuery() else query = TextFieldValue()
-                            } }
+                            { ClearSearchButton(::clearFromButton) }
                         } else null)
                     } else {
                         content(devices, accounts)
