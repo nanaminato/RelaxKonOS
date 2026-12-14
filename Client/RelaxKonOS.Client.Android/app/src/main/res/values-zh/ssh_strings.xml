@@ -44,6 +44,7 @@
     <string name="ssh_files_forward">前进</string>
     <string name="ssh_files_go">前往</string>
     <string name="ssh_files_image_unreadable">无法解码此图片。</string>
+    <string name="ssh_files_effective_name">去掉首尾空白后的名称：%1$s</string>
     <string name="ssh_files_invalid_name">名称须为 1–255 个字符，不能包含路径分隔符或控制字符，也不能是 . 或 ..。</string>
     <string name="ssh_files_link">符号链接</string>
     <string name="ssh_files_missing">不存在</string>

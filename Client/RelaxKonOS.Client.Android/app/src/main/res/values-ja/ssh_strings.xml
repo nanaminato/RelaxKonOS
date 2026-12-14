@@ -44,6 +44,7 @@
     <string name="ssh_files_forward">進む</string>
     <string name="ssh_files_go">移動</string>
     <string name="ssh_files_image_unreadable">この画像をデコードできませんでした。</string>
+    <string name="ssh_files_effective_name">前後の空白を除いた名前：%1$s</string>
     <string name="ssh_files_invalid_name">1～255 文字で入力してください。区切り文字、制御文字、名前 . と .. は使用できません。</string>
     <string name="ssh_files_link">シンボリックリンク</string>
     <string name="ssh_files_missing">存在しない</string>

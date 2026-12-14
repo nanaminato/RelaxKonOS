@@ -44,6 +44,7 @@
     <string name="ssh_files_forward">Forward</string>
     <string name="ssh_files_go">Go</string>
     <string name="ssh_files_image_unreadable">This image could not be decoded.</string>
+    <string name="ssh_files_effective_name">Name after trimming spaces: %1$s</string>
     <string name="ssh_files_invalid_name">Use 1–255 characters without path separators or control characters. Names . and .. are reserved.</string>
     <string name="ssh_files_link">Symbolic link</string>
     <string name="ssh_files_missing">Missing</string>

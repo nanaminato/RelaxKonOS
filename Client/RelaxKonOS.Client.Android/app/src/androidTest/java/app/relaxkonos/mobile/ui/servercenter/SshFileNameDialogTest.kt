@@ -33,6 +33,34 @@ class SshFileNameDialogTest {
         rule.runOnIdle { assertEquals(listOf("backup.gz"), submitted) }
     }
 
+    @Test fun originalSpacesRequireAnEditAndOnlyChangedTrimmedNamesHaveAPreview() {
+        val entry = SshFileEntry("/ notes.txt ", " notes.txt ", false, false)
+        val value = mutableStateOf(entry.name)
+        var submissions = 0
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        rule.setContent { MaterialTheme {
+            NameDialog("Name", value.value, { value.value = it }, { submissions++ }, {},
+                false, false, null, entry)
+        } }
+        val field = rule.onNode(hasSetTextAction())
+        val save = rule.onNodeWithText(context.getString(R.string.ssh_files_rename))
+        val preview = rule.onNodeWithText(context.getString(R.string.ssh_files_effective_name, "new name.txt"))
+        save.assertIsNotEnabled()
+        field.performImeAction()
+        rule.runOnIdle { assertEquals(0, submissions) }
+        field.performTextReplacement("　new name.txt ")
+        preview.assertExists()
+        save.assertIsEnabled()
+        field.performTextReplacement("new name.txt")
+        preview.assertDoesNotExist()
+        field.performTextReplacement(" bad/name ")
+        save.assertIsNotEnabled()
+        rule.onNodeWithText(context.getString(R.string.ssh_files_effective_name, "bad/name")).assertDoesNotExist()
+        field.performTextReplacement("notes.txt")
+        field.performImeAction()
+        rule.runOnIdle { assertEquals(1, submissions) }
+    }
+
     @Test fun restoredDraftPlacesCursorAfterTheEditedName() {
         val entry = SshFileEntry("/original.txt", "original.txt", false, false)
         val value = mutableStateOf("edited")

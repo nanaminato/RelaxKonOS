@@ -248,6 +248,18 @@ class SshFilesControllerTest {
         connectFailure = null; model.createDirectory(intent); model.createDirectory(intent); dispatcher.drain()
         assertEquals(1, writes); assertNull(model.state.value.newDirectory); assertNull(model.state.value.nameIntent); assertCleared()
     }
+    @Test fun unchangedPaddedRemoteNameDoesNotReconnectOrWrite() {
+        val original = SshFileEntry("/ notes.txt ", " notes.txt ", false, false, 1)
+        model.resume("isolated-host"); dispatcher.drain(); model.beginRename(original)
+        val intent = requireNotNull(model.state.value.nameIntent)
+        val before = connects
+        model.rename(intent); dispatcher.drain()
+        assertEquals(before, connects)
+        assertEquals(0, writes)
+        assertEquals(original.name, model.state.value.renameName)
+        assertSame(original, model.state.value.renameTarget)
+    }
+
     @Test fun unchangedRenameDoesNotReconnectOrWrite() {
         val original = SshFileEntry("/notes.txt", "notes.txt", false, false, 1)
         model.resume("isolated-host"); dispatcher.drain(); model.beginRename(original)

@@ -531,8 +531,10 @@ internal fun SshFileNameEditor(state: SshFilesUiState, model: SshFilesController
 @Composable
 internal fun NameDialog(title: String, value: String, onValue: (String) -> Unit, onConfirm: () -> Unit, onDismiss: () -> Unit,
     busy: Boolean, unknown: Boolean, problem: String?, target: SshFileEntry? = null) {
-    val valid = SshFileTransferRules.safeName(value.trim())
-    val allowed = !busy && !unknown && valid && value.trim() != target?.name
+    val effectiveName = value.trim()
+    val valid = SshFileTransferRules.safeName(effectiveName)
+    val changed = value != target?.name && effectiveName != target?.name
+    val allowed = !busy && !unknown && valid && changed
     fun submit() { if (allowed) onConfirm() }
     AlertDialog(
         modifier = Modifier.imePadding(),
@@ -544,6 +546,10 @@ internal fun NameDialog(title: String, value: String, onValue: (String) -> Unit,
                 if (unknown) Text(stringResource(R.string.ssh_files_unknown), color = MaterialTheme.colorScheme.error)
                 FileNameField(value, onValue, target?.name.orEmpty(), target?.isDirectory == false, !busy && !unknown,
                     R.string.ssh_files_invalid_name.takeUnless { valid }, ::submit)
+                if (valid && changed && effectiveName != value) {
+                    Text(stringResource(R.string.ssh_files_effective_name, effectiveName),
+                        style = MaterialTheme.typography.bodySmall)
+                }
             }
         },
         confirmButton = {
