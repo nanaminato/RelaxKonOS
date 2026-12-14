@@ -367,9 +367,8 @@ public sealed class SystemUiCoordinator : ObservableObject, IDisposable
 
         if (key != Key.Tab) return false;
 
-        // Win+Tab is the task-view gesture; Alt+Tab steps straight through windows the way the
-        // quick switch does on every desktop, and Shift reverses it.
-        if (modifiers.HasFlag(KeyModifiers.Meta))
+        // Task view stays open after release. Leave unrelated modified Tab chords to the app.
+        if (modifiers == KeyModifiers.Meta || modifiers == (KeyModifiers.Control | KeyModifiers.Alt))
         {
             // A second Win+Tab must not close the view that the first one opened, so this gesture
             // only opens. When a shell/system modal owns the desktop the key is still consumed, so
@@ -378,9 +377,12 @@ public sealed class SystemUiCoordinator : ObservableObject, IDisposable
             return true;
         }
 
-        if (modifiers.HasFlag(KeyModifiers.Alt))
-            return CycleApplication(modifiers.HasFlag(KeyModifiers.Shift) ? -1 : 1);
-        return false;
+        return modifiers switch
+        {
+            KeyModifiers.Alt => CycleApplication(1),
+            KeyModifiers.Alt | KeyModifiers.Shift => CycleApplication(-1),
+            _ => false
+        };
     }
 
     private void RestoreFocus(FocusReturn? target)

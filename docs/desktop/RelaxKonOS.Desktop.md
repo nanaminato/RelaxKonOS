@@ -330,11 +330,11 @@ macOS、Ubuntu 的 Dock、关闭缩略图预览的 Windows 任务栏及 Windows 
 
 Windows 风格任务栏上按 ↑ 打开窗口预览。预览内带修饰键的回车和空格不会激活或关闭窗口，先松开修饰键产生的连按也会忽略。Ctrl+Home 等组合键保留标题搜索，可继续按 F3 查找。左右键和 Home、End 切换窗口，从缩略图按 Tab 到达该窗口的关闭按钮。关闭按钮的无障碍名称包含窗口标题。键盘请求关闭窗口后，等窗口实际移除时再聚焦相邻缩略图。若用户已切换预览目标、退出预览或应用弹出保存确认，则不再转移焦点。取消保存确认会保留原窗口。按 Esc 返回任务栏分组。
 
-任务视图由宿主 `SystemUiCoordinator` 管理。Windows、macOS 和 Ubuntu 风格均按实际排版处理 ↑ 和 ↓，跨行时保留列位置，末行不足时选中最接近的窗口。左右键和 Tab、Shift+Tab 按顺序循环，Home 和 End 定位首尾。任务视图已打开时，再按 Win+Tab 保留当前查询和高亮。除 Shift+Tab 外，带修饰键的方向键、翻页键、Home、End 和 Tab 均不触发概览导航。控制器通过 `IWindowOverviewController.SelectIndex` 更新高亮，按 Enter 激活窗口，未搜索时也可按空格激活。搜索期间空格追加到查询中。匹配窗口的标题下方显示短线，选中边框只标记可用回车激活的窗口。选中窗口失配时保留原位置并隐藏边框，清空搜索后恢复边框。短线不拦截点击。无结果时，搜索词旁显示“未找到窗口”，悬停可查看修改和清除快捷键。短窗口收起底部提示时仍保留这条反馈。带修饰键的 Enter、空格或 Delete 不激活或关闭窗口，先松开修饰键也不会触发连按。关闭选中的窗口后，高亮留在原位置，末项关闭后移至前一项。关闭其他窗口时保留原选中窗口。按 Esc 退出时，若原窗口仍在且原控件可用，键盘焦点返回该控件。普通文本框内容未变化时恢复原选区。
+任务视图由宿主 `SystemUiCoordinator` 管理。客户端收到 Win+Tab 或 Ctrl+Alt+Tab 时打开任务视图，松开按键后仍可选择窗口。Alt+Tab 和 Alt+Shift+Tab 直接正向或反向切换窗口。Windows、macOS 和 Ubuntu 风格均按实际排版处理 ↑ 和 ↓，跨行时保留列位置，末行不足时选中最接近的窗口。左右键和 Tab、Shift+Tab 按顺序循环，Home 和 End 定位首尾。任务视图已打开时，再按 Win+Tab 或 Ctrl+Alt+Tab 保留当前查询和高亮。除 Shift+Tab 外，带修饰键的方向键、翻页键、Home、End 和 Tab 均不触发概览导航。控制器通过 `IWindowOverviewController.SelectIndex` 更新高亮，按 Enter 激活窗口，未搜索时也可按空格激活。搜索期间空格追加到查询中。匹配窗口的标题下方显示短线，选中边框只标记可用回车激活的窗口。选中窗口失配时保留原位置并隐藏边框，清空搜索后恢复边框。短线不拦截点击。无结果时，搜索词旁显示“未找到窗口”，悬停可查看修改和清除快捷键。短窗口收起底部提示时仍保留这条反馈。带修饰键的 Enter、空格或 Delete 不激活或关闭窗口，先松开修饰键也不会触发连按。关闭选中的窗口后，高亮留在原位置，末项关闭后移至前一项。关闭其他窗口时保留原选中窗口。按 Esc 退出时，若原窗口仍在且原控件可用，键盘焦点返回该控件。普通文本框内容未变化时恢复原选区。
 
 预览面板位于 Shell 内部，层级低于全屏窗口和系统模态覆盖层。设置中的 `ShowTaskbarWindowPreviews` 控制任务栏预览；关闭此设置时，多窗口图标点击直接切换到选定窗口。
 
-本版范围为 RelaxKonOS 内部窗口，不包含虚拟桌面管理、悬停缩略图时临时透视桌面的 Peek 效果或 Windows 宿主全局快捷键接管。Windows 系统可能优先处理 `Win+Tab`，客户端任务栏的任务视图按钮是可靠入口。
+本版范围为 RelaxKonOS 内部窗口，不包含虚拟桌面管理、悬停缩略图时临时透视桌面的 Peek 效果或 Windows 宿主全局快捷键接管。Windows 系统可能优先处理 `Win+Tab` 和 `Ctrl+Alt+Tab`，客户端任务栏的任务视图按钮是可靠入口。
 
 验证命令：`dotnet run --project Tests/Client/RelaxKonOS.WindowPreviews.Tests/RelaxKonOS.WindowPreviews.Tests.csproj -p:UsedAvaloniaProducts=`。测试使用 Headless + Skia 验证真实像素、最小化缓存、恢复刷新、原生内容降级、关闭清理、悬停延迟、移入保持、换组、屏幕边缘定位与 `Esc`，并使用真实 `WindowsLikeDesktopShell` 和 `DesktopShellViewModel` 验证六轮连续点击后再悬停、跨应用切换、多窗口变为单窗口、预览控件身份保持和焦点移交顺序；截图输出到测试项目的 `bin/Debug/net10.0/preview-qa/`。
 

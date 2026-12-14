@@ -506,7 +506,14 @@ static void CheckOverviewKeyboard(string recipe, bool scaled = false)
             var cards = switcher.FindControl<ItemsControl>("PART_Cards")!;
             Check(cards.Opacity == 1 && cards.RenderTransform is null, "Reduced motion shows cards immediately.");
         }
-        systemUi.ShowOverview();
+        var originalWindow = windows.ActiveWindow;
+        foreach (var chord in new[] { KeyModifiers.Control, KeyModifiers.Control | KeyModifiers.Shift,
+            KeyModifiers.Control | KeyModifiers.Meta, KeyModifiers.Meta | KeyModifiers.Alt })
+            Check(!systemUi.HandleKey(Key.Tab, chord) && !systemUi.IsOverviewVisible &&
+                windows.ActiveWindow == originalWindow, $"{chord}+Tab remains available to applications.");
+        const KeyModifiers taskView = KeyModifiers.Control | KeyModifiers.Alt;
+        Check(systemUi.HandleKey(Key.Tab, taskView) && systemUi.IsOverviewVisible &&
+            windows.ActiveWindow == originalWindow, "Ctrl+Alt+Tab opens task view without switching windows.");
         Dispatcher.UIThread.RunJobs();
         var scroll = switcher.FindControl<ScrollViewer>("OverviewScroll")!;
         var heading = switcher.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Classes.Contains("overview-heading"));
@@ -519,6 +526,9 @@ static void CheckOverviewKeyboard(string recipe, bool scaled = false)
             "Overview labels remain readable over desktop content.");
         Check(scroll.Extent.Height > scroll.Viewport.Height, "Test requires overflowing cards.");
         for (var i = systemUi.SelectedIndex; i > 0; i--) systemUi.HandleKey(Key.Left, KeyModifiers.None);
+        Check(systemUi.HandleKey(Key.Tab, taskView) && systemUi.IsOverviewVisible &&
+            systemUi.SelectedIndex == 0 && windows.ActiveWindow == originalWindow,
+            "Holding Ctrl+Alt+Tab preserves the selected card.");
         var previousCards = systemUi.Cards.ToArray();
         systemUi.HandleKey(Key.Tab, KeyModifiers.Shift);
         Dispatcher.UIThread.RunJobs();
