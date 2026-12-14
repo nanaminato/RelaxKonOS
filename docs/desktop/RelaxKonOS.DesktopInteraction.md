@@ -45,9 +45,11 @@
 
 外壳布局和应用窗口系统风格可以独立设置；切换外壳不修改用户壁纸、应用窗口配色或远端文件。macOS Dock 预留是固定工作区取舍，本次不实现自动隐藏。
 
-## Shell API 1.3
+## Shell API 1.4
 
-`IShellActions.SetDesktopSelection(IReadOnlyList<string>)` 以条目 ID 一次提交完整选择，替换单条选择 API。宿主忽略失效 ID，清空数组表示取消全部选择。不保留旧方法或兼容解析；示例 manifest 同步为 1.3，需要重建外置包。
+桌面图标区、任务栏与 Dock 共用 `LauncherInteraction.EnableSteppedWheel`，替换原有的横向滚轮和任务栏滚轮方法。旧包引用的入口已移除，必须用当前 SDK 重新编译。宿主依据清单中的 `shellApiVersion` 检查包是否可用。
+
+`IShellActions.SetDesktopSelection(IReadOnlyList<string>)` 以条目 ID 一次提交完整选择，替换单条选择 API。宿主忽略失效 ID，清空数组表示取消全部选择。不保留旧方法或兼容解析；示例 manifest 同步为 1.4，需要重建外置包。
 
 `ShellDesktopEntry.IsShortcut` 区分角标语义。Windows 11 示例为自身显示集合复制条目，在仅选择变化时更新可观察的 `IsSelected`，避免重建图标和打断双击、焦点及上下文菜单。
 
@@ -82,7 +84,7 @@ dotnet build examples/Windows11DesktopShell -p:UsedAvaloniaProducts=
 
 安装预览读取经过清单校验的 `iconPath` 对应 ZIP 条目，最多读取 2 MiB，按 72 像素宽解码。图片不可用时显示清单字形；未声明字形时显示通用包图标。远端包完成本地暂存后使用同一流程；切换包、跳过或关闭预览时释放图片。
 
-Windows 11 示例包和工厂版本同步为 1.5.1。`--desktop-clipboard-only` 同时覆盖真实开始菜单按钮点击、命令调用前关闭状态、普通／系统模态输入和安装预览图片与回退。`--windows11-only` 覆盖窗口内右键不外溢到桌面菜单、窗口边界截断未处理上下文请求，以及壁纸右键仍正常打开菜单；`--desktop-shell-switch-only` 对三个内置外壳各两轮断言同一条归属（壁纸答、应用窗口不答），因为内置外壳的桌面菜单本来就挂在 `WindowHost` 的兄弟节点 `_backdrop` 上。真实服务复查可设置 `RK_REVIEW_EXTERNAL_PACKAGE` 为待测 `.roapp` 路径后运行 `--desktop-live-review`，它检查安装图标、安装测试包、暂时切换外壳，并确认显示设置的复选框命中及取消后遮罩移除。
+Windows 11 示例包和工厂版本同步为 1.6.0。`--desktop-clipboard-only` 同时覆盖真实开始菜单按钮点击、命令调用前关闭状态、普通／系统模态输入和安装预览图片与回退。`--windows11-only` 覆盖窗口内右键不外溢到桌面菜单、窗口边界截断未处理上下文请求，以及壁纸右键仍正常打开菜单；`--desktop-shell-switch-only` 对三个内置外壳各两轮断言同一条归属（壁纸答、应用窗口不答），因为内置外壳的桌面菜单本来就挂在 `WindowHost` 的兄弟节点 `_backdrop` 上。真实服务复查可设置 `RK_REVIEW_EXTERNAL_PACKAGE` 为待测 `.roapp` 路径后运行 `--desktop-live-review`，它检查安装图标、安装测试包、暂时切换外壳，并确认显示设置的复选框命中及取消后遮罩移除。
 
 ### 选择布局、快捷方式删除与任务栏固定
 
@@ -92,7 +94,7 @@ Windows 11 示例包和工厂版本同步为 1.5.1。`--desktop-clipboard-only` 
 
 应用可从桌面单选菜单、应用列表或任务栏固定／取消固定。`desktopDisplay.pinnedAppIds` 按用户固定顺序持久化到工作区，服务端限制 256 项、裁剪空白并去重。固定项与桌面可见列表独立；关闭最后一个窗口后仍保留入口，点击后启动应用；运行中固定项复用同一窗口组，不额外生成一份入口。卸载或暂不兼容的应用不显示，但保留固定意图以便重新可用时恢复。
 
-Shell API 1.3 增加任务栏条目投影、固定状态和 `SetTaskbarPinnedAsync`，快捷方式 ID 使用链接自身 UUID，避免同名链接冲突。外部外壳只提交意图，应用启动、窗口激活和偏好保存仍由宿主负责。客户端、服务端和外置包需同步更新；不保留旧 API 适配层。`--desktop-actions-only` 验证布局不变、混合菜单、应用删除与显示配置、链接删除、批量文件删除确认，以及固定项启动、窗口关闭、取消固定与偏好往返。
+Shell API 提供任务栏条目投影、固定状态和 `SetTaskbarPinnedAsync`，快捷方式 ID 使用链接自身 UUID，避免同名链接冲突。外部外壳只提交意图，应用启动、窗口激活和偏好保存仍由宿主负责。客户端、服务端和外置包需同步更新；不保留旧 API 适配层。`--desktop-actions-only` 验证布局不变、混合菜单、应用删除与显示配置、链接删除、批量文件删除确认，以及固定项启动、窗口关闭、取消固定与偏好往返。
 
 ## 应用依赖状态与就绪筛选
 
