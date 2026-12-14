@@ -22,7 +22,6 @@ import androidx.compose.ui.layout.positionInParent
 import kotlinx.coroutines.launch
 import app.relaxkonos.mobile.ui.common.searchClearIcon
 import app.relaxkonos.mobile.ui.common.searchShortcuts
-import app.relaxkonos.mobile.ui.common.ActionLabel
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -38,12 +37,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Surface
@@ -75,8 +70,6 @@ import app.relaxkonos.mobile.ui.common.IconBadge
 import app.relaxkonos.mobile.ui.common.ListRow
 import app.relaxkonos.mobile.ui.common.formatTimestamp
 import app.relaxkonos.mobile.ui.icons.ServerPlatformBadge
-import app.relaxkonos.mobile.ui.icons.DesktopIcon
-import app.relaxkonos.mobile.ui.icons.DesktopIcons
 import app.relaxkonos.mobile.ui.icons.hostPlatformMark
 import app.relaxkonos.mobile.ui.theme.Radius
 import app.relaxkonos.mobile.ui.theme.Spacing
@@ -219,7 +212,11 @@ fun ConnectionListScreen(
                     key(login.serviceId, login.identifier) {
                         SwipeableSavedLoginEntry(
                             login = login,
-                            statusLabel = credentialStatusLabel(credentialStatus(login)),
+                            status = credentialStatus(login),
+                            expanded = currentRecord(actionTarget) == login,
+                            onDismiss = { actionTarget = null },
+                            onForget = { openConfirmation(login, true) },
+                            onDelete = { openConfirmation(login, false) },
                             onSelect = { currentRecord(login)?.let { current -> leave { onSelected(current) } } },
                             onManage = { if (canAct()) { dismissActions(); actionTarget = currentRecord(login) } },
                         )
@@ -254,30 +251,6 @@ fun ConnectionListScreen(
                 }
             },
             onDismiss = { if (confirmationToken === token && canAct()) dismissActions() },
-        )
-    }
-
-    currentRecord(actionTarget)?.let { login ->
-        AlertDialog(
-            onDismissRequest = { actionTarget = null },
-            title = { Text(stringResource(R.string.connections_actions_title)) },
-            text = {
-                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                    Text(login.displayName ?: login.serviceId)
-                    Text(login.identifier, style = MaterialTheme.typography.bodyMedium)
-                    OutlinedButton(
-                        enabled = credentialStatus(login) != CredentialStatus.None,
-                        onClick = { openConfirmation(login, true) },
-                        modifier = Modifier.fillMaxWidth(),
-                    ) { Text(stringResource(R.string.connections_forget_password)) }
-                    Button(
-                        onClick = { openConfirmation(login, false) },
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
-                    ) { ActionLabel(R.string.common_delete) }
-                }
-            },
-            confirmButton = { TextButton(onClick = { actionTarget = null }) { Text(stringResource(R.string.common_close)) } },
         )
     }
 
@@ -432,7 +405,11 @@ private fun PlatformTrademarkLegend() {
 @Composable
 private fun SwipeableSavedLoginEntry(
     login: SavedLogin,
-    statusLabel: String,
+    status: CredentialStatus,
+    expanded: Boolean,
+    onDismiss: () -> Unit,
+    onForget: () -> Unit,
+    onDelete: () -> Unit,
     onSelect: () -> Unit,
     onManage: () -> Unit,
 ) {
@@ -479,7 +456,7 @@ private fun SwipeableSavedLoginEntry(
                         else R.string.connections_direct_server,
                     ),
                     login.identifier,
-                    statusLabel,
+                    credentialStatusLabel(status),
                     formatTimestamp(login.lastUsedEpochMillis),
                 ).joinToString(" · "),
                 // The host's own operating system once the server has said what it is, the generic
@@ -489,12 +466,10 @@ private fun SwipeableSavedLoginEntry(
                     ServerPlatformBadge(login.serviceId)
                 },
                 trailing = {
-                    IconButton(onClick = onManage) {
-                        DesktopIcon(
-                            icon = DesktopIcons.overflow,
-                            contentDescription = stringResource(R.string.connections_actions_title),
-                        )
-                    }
+                    LoginRecordMenu(
+                        login, status, expanded, onOpen = onManage, onDismiss = onDismiss,
+                        onForget = onForget, onDelete = onDelete,
+                    )
                 },
                 onClick = onSelect,
             )

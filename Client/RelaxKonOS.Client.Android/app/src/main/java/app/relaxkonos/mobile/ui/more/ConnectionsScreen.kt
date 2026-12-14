@@ -1,21 +1,15 @@
 package app.relaxkonos.mobile.ui.more
 
-import app.relaxkonos.mobile.ui.common.ActionLabel
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.IconButton
 import androidx.compose.ui.Alignment
-import app.relaxkonos.mobile.ui.icons.DesktopIcon
-import app.relaxkonos.mobile.ui.icons.DesktopIcons
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.key
 import app.relaxkonos.mobile.ui.connect.ConnectionDirectory
+import app.relaxkonos.mobile.ui.connect.LoginRecordMenu
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -266,32 +260,11 @@ private fun LoginActions(
         TextButton(enabled = enabled, onClick = onSwitch) {
             Text(stringResource(R.string.more_switch_login))
         }
-        Box {
-            var expanded by remember(login, enabled) { mutableStateOf(false) }
-            IconButton(enabled = enabled, onClick = { expanded = true }) {
-                DesktopIcon(
-                    DesktopIcons.overflow,
-                    contentDescription = listOf(stringResource(R.string.connections_actions_title),
-                        login.serviceId, login.identifier).joinToString(" · "),
-                )
-            }
-            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.connections_forget_password)) },
-                    enabled = status != CredentialStatus.None,
-                    onClick = {
-                        expanded = false
-                        onForget()
-                    },
-                )
-                DropdownMenuItem(
-                    text = { ActionLabel(R.string.common_delete) },
-                    onClick = {
-                        expanded = false
-                        onDelete()
-                    },
-                )
-            }
-        }
+        var expanded by remember(login, enabled) { mutableStateOf(false) }
+        LoginRecordMenu(
+            login, status, expanded, enabled = enabled,
+            onOpen = { expanded = true }, onDismiss = { expanded = false },
+            onForget = onForget, onDelete = onDelete,
+        )
     }
 }

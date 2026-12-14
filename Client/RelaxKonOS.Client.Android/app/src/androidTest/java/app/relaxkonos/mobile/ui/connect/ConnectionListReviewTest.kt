@@ -59,7 +59,7 @@ class ConnectionListReviewTest {
                 if (attempts == 1) throw IllegalStateException("private storage diagnostic")
             }, {}, onDeleteOwnerDevice = {}) }
         } }
-        rule.onNodeWithContentDescription(text(R.string.connections_actions_title)).performClick()
+        rule.onNodeWithContentDescription(text(R.string.connections_actions_title), substring = true).performClick()
         rule.onAllNodesWithText(text(R.string.common_delete)).filter(hasClickAction()).onLast().performClick()
         rule.onAllNodesWithText(text(R.string.common_delete)).filter(hasClickAction()).onLast().performClick()
         rule.onNodeWithText(text(R.string.connections_mutation_failed)).assertExists()
@@ -77,7 +77,7 @@ class ConnectionListReviewTest {
         rule.setContent { CompositionLocalProvider(LocalAppContainer provides container) {
             MaterialTheme { ConnectionListScreen(logins.value, emptyList(), { CredentialStatus.None }, {}, {}, {}, { deleted++ }, {}, onDeleteOwnerDevice = {}) }
         } }
-        rule.onNodeWithContentDescription(text(R.string.connections_actions_title)).performClick()
+        rule.onNodeWithContentDescription(text(R.string.connections_actions_title), substring = true).performClick()
         rule.onAllNodesWithText(text(R.string.common_delete)).filter(hasClickAction()).onLast().performClick()
         rule.onNodeWithText(text(R.string.connections_delete_title)).assertExists()
         rule.runOnIdle { logins.value = emptyList() }
@@ -94,7 +94,7 @@ class ConnectionListReviewTest {
         rule.setContent { CompositionLocalProvider(LocalAppContainer provides container) {
             MaterialTheme { ConnectionListScreen(listOf(login), emptyList(), { status.value }, {}, {}, { forgotten++ }, {}, {}, onDeleteOwnerDevice = {}) }
         } }
-        rule.onNodeWithContentDescription(text(R.string.connections_actions_title)).performClick()
+        rule.onNodeWithContentDescription(text(R.string.connections_actions_title), substring = true).performClick()
         rule.onAllNodesWithText(text(R.string.connections_forget_password)).filter(hasClickAction()).onLast().assertIsNotEnabled()
         rule.runOnIdle { status.value = CredentialStatus.Unavailable }
         rule.onAllNodesWithText(text(R.string.connections_forget_password)).filter(hasClickAction()).onLast().assertIsEnabled().performClick()
@@ -103,6 +103,27 @@ class ConnectionListReviewTest {
         rule.onNodeWithText(text(R.string.common_cancel)).assertIsEnabled().performClick()
         rule.runOnIdle { assertEquals(0, forgotten) }
     }
+    @Test fun swipeShowsTheSameAccountMenuWithoutSelectingOrDeleting() {
+        val login = SavedLogin("https://test.invalid", "alice", 1L, "Review record")
+        val container = (InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as RelaxKonApplication).container
+        rule.setContent { CompositionLocalProvider(LocalAppContainer provides container) {
+            MaterialTheme { ConnectionListScreen(listOf(login), emptyList(), { CredentialStatus.None },
+                { error("Unexpected login") }, {}, { error("Unexpected forget") }, { error("Unexpected delete") }, {},
+                onDeleteOwnerDevice = {}) }
+        } }
+        val identity = "${login.serviceId}\n${login.identifier}"
+        val menu = rule.onNodeWithContentDescription("${text(R.string.connections_actions_title)} · ${login.serviceId} · ${login.identifier}")
+        rule.onNodeWithText("Review record").performScrollTo().performTouchInput { swipeLeft() }
+        rule.onNodeWithText(identity).assertIsDisplayed()
+        rule.onNode(isPopup()).assertExists()
+        rule.onNode(hasText(text(R.string.connections_forget_password)) and hasClickAction())
+            .assertIsNotEnabled()
+        InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+        rule.onNodeWithText(identity).assertDoesNotExist()
+        menu.performClick()
+        rule.onNodeWithText(identity).assertIsDisplayed()
+    }
+
     @Test fun searchCombinesNameHostAndAccountWithoutSelectingOrChangingCredentials() {
         val records = (1..5).map { SavedLogin("https://team.invalid", "user$it", it.toLong(), "Office $it") }
         var selected: SavedLogin? = null
@@ -232,14 +253,14 @@ class ConnectionListReviewTest {
                     { selected++ }, {}, { forgotten += it }, { deleted += it }, {}, onDeleteOwnerDevice = {}) }
             }
         }
-        rule.onAllNodesWithContentDescription(text(R.string.connections_actions_title)).onFirst().performClick()
+        rule.onAllNodesWithContentDescription(text(R.string.connections_actions_title), substring = true).onFirst().performClick()
         rule.onAllNodesWithText(text(R.string.connections_forget_password)).filter(hasClickAction()).onLast()
             .performScrollTo().assertIsDisplayed().performClick()
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         rule.onNodeWithText(context.getString(R.string.connections_forget_message, first.serviceId, first.identifier)).assertExists()
         rule.onNodeWithText(text(R.string.common_cancel)).performClick()
         rule.runOnIdle { assertTrue(forgotten.isEmpty()); assertTrue(deleted.isEmpty()) }
-        rule.onAllNodesWithContentDescription(text(R.string.connections_actions_title)).onFirst().performClick()
+        rule.onAllNodesWithContentDescription(text(R.string.connections_actions_title), substring = true).onFirst().performClick()
         rule.onAllNodesWithText(text(R.string.common_delete)).filter(hasClickAction()).onLast()
             .performScrollTo().assertIsDisplayed().performClick()
         rule.onNodeWithText(context.getString(R.string.connections_delete_message, first.serviceId, first.identifier)).assertExists()

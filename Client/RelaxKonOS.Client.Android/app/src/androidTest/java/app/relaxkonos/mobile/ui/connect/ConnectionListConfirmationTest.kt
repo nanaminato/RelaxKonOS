@@ -32,7 +32,7 @@ class ConnectionListConfirmationTest {
     }
     private fun open(deleting: Boolean) {
         val label = if (deleting) R.string.common_delete else R.string.connections_forget_password
-        rule.onNodeWithContentDescription(text(R.string.connections_actions_title)).performClick()
+        rule.onNodeWithContentDescription(text(R.string.connections_actions_title), substring = true).performClick()
         rule.onAllNodesWithText(text(label)).filter(hasClickAction()).onFirst().performScrollTo().performClick()
         rule.onNodeWithText(text(if (deleting) R.string.connections_delete_title else R.string.connections_forget_title)).assertExists()
     }
