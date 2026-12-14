@@ -208,6 +208,14 @@ internal static class SettingsWindowChecks
             var menu = view.FindControl<Button>("NavigationMenuButton")!;
             var drawer = view.FindControl<Grid>("NavigationDrawer")!;
             var scroll = view.FindControl<ScrollViewer>("SettingsPageScroll")!;
+            var originalBackEnabled = view.Header.BackButton.IsEffectivelyEnabled;
+            var originalPage = model.SelectedPage;
+            Click(window, menu);
+            Check(view.Header.BackButton.IsEffectivelyEnabled, "Title-bar Back cannot dismiss the first-page drawer.");
+            Click(window, view.Header.BackButton); Pump();
+            Check(!drawer.IsVisible && model.SelectedPage == originalPage && menu.IsFocused &&
+                view.Header.BackButton.IsEffectivelyEnabled == originalBackEnabled,
+                "Closing the first-page drawer must restore menu focus and Back availability.");
             Click(window, menu); Check(drawer.IsVisible, "Compact menu did not open.");
             Check(ReferenceEquals(window.FocusManager?.GetFocusedElement(), view.FindControl<Button>("CloseNavigationButton")), "Drawer did not take focus.");
             var drawerList = view.FindControl<ListBox>("DrawerNavigationList")!;
@@ -238,6 +246,12 @@ internal static class SettingsWindowChecks
             Check(Math.Abs(scroll.Offset.Y - rememberedOffset) < 1, "Returning to a page lost its scroll offset.");
             var historyForward = view.Header.FindControl<Button>("HeaderForwardButton")!;
             Check(historyForward.IsEffectivelyEnabled, "Returning to a page did not enable Forward.");
+            Click(window, menu);
+            Check(!historyForward.IsEffectivelyEnabled, "Title-bar Forward should pause while the drawer is open.");
+            Click(window, view.Header.BackButton); Pump();
+            Check(!drawer.IsVisible && model.SelectedPage?.Route == "time-language" && menu.IsFocused &&
+                historyForward.IsEffectivelyEnabled && Math.Abs(scroll.Offset.Y - rememberedOffset) < 1,
+                "Title-bar Back consumed a visit while closing the navigation drawer.");
             Click(window, menu);
             window.KeyPress(Key.BrowserBack, RawInputModifiers.None, PhysicalKey.BrowserBack, null);
             window.KeyRelease(Key.BrowserBack, RawInputModifiers.None, PhysicalKey.BrowserBack, null);

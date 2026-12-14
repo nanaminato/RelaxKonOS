@@ -183,8 +183,13 @@
                 <Grid RowDefinitions="Auto,Auto,*,Auto" RowSpacing="12">
                     <Grid ColumnDefinitions="*,Auto">
                         <TextBlock Text="{settingsApp:Loc settings.title}" FontSize="22" FontWeight="SemiBold" VerticalAlignment="Center" />
-                        <Button x:Name="CloseNavigationButton" Grid.Column="1" Content="×" Click="OnCloseNavigationClick"
-                                AutomationProperties.Name="{settingsApp:Loc settings.navigation.close_menu}" />
+                        <Button x:Name="CloseNavigationButton" Grid.Column="1" Click="OnCloseNavigationClick"
+                                Width="36" Height="36" Padding="0" Background="Transparent" BorderThickness="0"
+                                ToolTip.Tip="{settingsApp:Loc settings.navigation.close_menu}"
+                                AutomationProperties.Name="{settingsApp:Loc settings.navigation.close_menu}">
+                            <Path Data="M5,5 L19,19 M19,5 L5,19" Stroke="{DynamicResource TextPrimaryBrush}"
+                                  StrokeThickness="1.5" Width="14" Height="14" Stretch="Uniform" />
+                        </Button>
                     </Grid>
                     <StackPanel Grid.Row="1" Spacing="6">
                         <TextBlock Text="{Binding ConnectionSummary}" TextWrapping="Wrap" Classes="subtle" />

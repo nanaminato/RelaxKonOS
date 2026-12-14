@@ -22,6 +22,12 @@ public partial class SettingsHeaderView : UserControl
 
     public SettingsHeaderView() => InitializeComponent();
 
+    internal void SetDrawerNavigation(ICommand? closeDrawer)
+    {
+        HeaderBackButton.SetCurrentValue(Button.CommandProperty, closeDrawer ?? BackCommand);
+        HeaderForwardButton.IsEnabled = closeDrawer is null;
+    }
+
     /// <summary>The back action; also the element the title bar's leading edge is measured from.</summary>
     public Button BackButton => HeaderBackButton;
 

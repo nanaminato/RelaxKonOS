@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.VisualTree;
+using CommunityToolkit.Mvvm.Input;
 using RelaxKonOS.Settings.Contracts;
 
 namespace RelaxKonOS.App.Settings.Views;
@@ -160,6 +161,7 @@ public partial class SettingsWorkspaceView : UserControl
     private void OnOpenNavigationClick(object? sender, Avalonia.Interactivity.RoutedEventArgs args)
     {
         NavigationDrawer.IsVisible = true;
+        SettingsHeader.SetDrawerNavigation(new RelayCommand(() => CloseNavigationDrawer()));
         if (DataContext is ISettingsWorkspace model)
         {
             DrawerNavigationList.SetCurrentValue(ListBox.SelectedItemProperty, model.SelectedCategory);
@@ -174,6 +176,7 @@ public partial class SettingsWorkspaceView : UserControl
     {
         if (!NavigationDrawer.IsVisible) return;
         NavigationDrawer.IsVisible = false;
+        SettingsHeader.SetDrawerNavigation(null);
         if (restoreFocus && NavigationMenuButton.IsEffectivelyVisible) NavigationMenuButton.Focus();
     }
 
