@@ -78,7 +78,12 @@
                           AutomationProperties.Name="{loc:Loc task_manager.performance}">
                     <ComboBox.ItemTemplate>
                         <DataTemplate x:DataType="vm:PerformanceResourceItem">
-                            <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Title}" />
+                            <Grid ColumnDefinitions="*,Auto" ToolTip.Tip="{Binding DisplayTitle}" AutomationProperties.Name="{Binding DisplayTitle}">
+                                <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" />
+                                <TextBlock Grid.Column="1" Text="{Binding IdentityHint}" IsVisible="{Binding !!IdentityHint}"
+                                           Margin="8,0,0,0" MaxWidth="132" TextTrimming="LeadingCharacterEllipsis"
+                                           Foreground="{DynamicResource TextSecondaryBrush}" />
+                            </Grid>
                         </DataTemplate>
                     </ComboBox.ItemTemplate>
                 </ComboBox>
@@ -89,7 +94,10 @@
                                 <Grid ColumnDefinitions="16,*,Auto">
                                     <Ellipse Width="12" Height="12" VerticalAlignment="Top" Margin="0,3,7,0"><Ellipse.Fill><SolidColorBrush Color="{Binding AccentColor}" /></Ellipse.Fill></Ellipse>
                                     <StackPanel Grid.Column="1" Spacing="1">
-                                        <TextBlock Text="{Binding Title}" FontSize="14" TextTrimming="CharacterEllipsis" />
+                                        <TextBlock Text="{Binding Title}" FontSize="14" TextTrimming="CharacterEllipsis"
+                                                   ToolTip.Tip="{Binding DisplayTitle}" />
+                                        <TextBlock Text="{Binding IdentityHint}" IsVisible="{Binding !!IdentityHint}"
+                                                   Classes="metric-label" TextTrimming="LeadingCharacterEllipsis" ToolTip.Tip="{Binding IdentityHint}" />
                                         <TextBlock Text="{Binding Metric}" FontSize="11" Opacity="0.82" TextTrimming="CharacterEllipsis" />
                                     </StackPanel>
                                     <TextBlock Grid.Column="2" Text="{Binding SideDetail}" FontSize="10" Opacity="0.55" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" MaxWidth="62" />
@@ -99,11 +107,14 @@
                     </ListBox>
                 </Border>
 
-                <ScrollViewer x:Name="PerformanceScroll" Grid.Row="1" Grid.Column="1">
+                <ScrollViewer x:Name="PerformanceScroll" HorizontalScrollBarVisibility="Disabled" Grid.Row="1" Grid.Column="1">
                     <Grid x:Name="PerformanceContent" Margin="26,16,24,22" RowDefinitions="Auto,Auto,Auto,Auto,Auto" RowSpacing="7" VerticalAlignment="Top">
                         <Grid Grid.Row="0" ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto">
                             <StackPanel>
                                 <TextBlock x:Name="ResourceTitle" TextTrimming="CharacterEllipsis" Text="{Binding SelectedPerformanceItem.Title}" FontSize="30" FontWeight="SemiBold" />
+                                <SelectableTextBlock x:Name="ResourceIdentity" Text="{Binding SelectedPerformanceItem.IdentityHint}"
+                                                     IsVisible="{Binding !!SelectedPerformanceItem.IdentityHint}"
+                                                     FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}" />
                                 <TextBlock Text="{Binding SelectedPerformanceItem.Subtitle}" FontSize="12" Opacity="0.65" TextTrimming="CharacterEllipsis" />
                             </StackPanel>
                             <TextBlock x:Name="ResourceMetric" Grid.Column="1" TextWrapping="Wrap" Text="{Binding SelectedPerformanceItem.Metric}" FontSize="19" VerticalAlignment="Bottom" Margin="12,0,0,2" />
@@ -114,7 +125,7 @@
                         </Grid>
                         <Border x:Name="PlotArea" Grid.Row="2" Height="270" ClipToBounds="True">
                             <charts:PerformanceLineChart x:Name="PerformanceChart" SampleIndex="{Binding InspectedIndex, Mode=TwoWay}"
-                                AutomationProperties.Name="{Binding SelectedPerformanceItem.Title}" AutomationProperties.HelpText="{Binding TrendLabel}"
+                                AutomationProperties.Name="{Binding SelectedPerformanceItem.DisplayTitle}" AutomationProperties.HelpText="{Binding TrendLabel}"
                                 ToolTip.Tip="{loc:Loc task_manager.performance.inspect}" Values="{Binding SelectedPerformanceItem.History}" Maximum="{Binding SelectedPerformanceItem.ChartMaximum}" LineColor="{Binding SelectedPerformanceItem.AccentColor}" />
                         </Border>
                         <Grid Grid.Row="3" ColumnDefinitions="*,Auto" Margin="0,4,0,10">

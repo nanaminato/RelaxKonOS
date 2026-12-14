@@ -515,10 +515,19 @@ public sealed partial class TaskManagerViewModel : ObservableObject, IAsyncDispo
         PerformanceItems.Clear();
         ResetTrend();
         if (Info is null) return;
-        PerformanceItems.Add(new PerformanceResourceItem(PerformanceResourceKind.Cpu, "cpu", "CPU", Info.Cpu.Model ?? _text.Get("task_manager.processor"), Color.Parse("#0078D4"), _text.Ref("task_manager.metric.collecting")));
-        PerformanceItems.Add(new PerformanceResourceItem(PerformanceResourceKind.Memory, "memory", _text.Get("task_manager.memory"), FormatBytes(Info.Memory.TotalBytes), Color.Parse("#8A2BE2"), _text.Ref("task_manager.metric.collecting")));
-        foreach (var disk in Info.Disks.OrderBy(DiskSortKey, StringComparer.OrdinalIgnoreCase)) PerformanceItems.Add(new PerformanceResourceItem(PerformanceResourceKind.Disk, disk.Id, DiskTitle(disk), disk.Model ?? _text.Get("task_manager.disk_io"), Color.Parse("#A65E00"), _text.Ref("task_manager.metric.collecting")));
-        foreach (var network in Info.Networks) PerformanceItems.Add(new PerformanceResourceItem(PerformanceResourceKind.Network, network.Id, network.Name, _text.Get("task_manager.network_adapter"), Color.Parse("#C45A00"), _text.Ref("task_manager.metric.collecting")));
+        var resources = new List<PerformanceResourceItem>();
+        resources.Add(new PerformanceResourceItem(PerformanceResourceKind.Cpu, "cpu", "CPU", Info.Cpu.Model ?? _text.Get("task_manager.processor"), Color.Parse("#0078D4"), _text.Ref("task_manager.metric.collecting")));
+        resources.Add(new PerformanceResourceItem(PerformanceResourceKind.Memory, "memory", _text.Get("task_manager.memory"), FormatBytes(Info.Memory.TotalBytes), Color.Parse("#8A2BE2"), _text.Ref("task_manager.metric.collecting")));
+        foreach (var disk in Info.Disks.OrderBy(DiskSortKey, StringComparer.OrdinalIgnoreCase)) resources.Add(new PerformanceResourceItem(PerformanceResourceKind.Disk, disk.Id, DiskTitle(disk), disk.Model ?? _text.Get("task_manager.disk_io"), Color.Parse("#A65E00"), _text.Ref("task_manager.metric.collecting")));
+        foreach (var network in Info.Networks) resources.Add(new PerformanceResourceItem(PerformanceResourceKind.Network, network.Id, network.Name, _text.Get("task_manager.network_adapter"), Color.Parse("#C45A00"), _text.Ref("task_manager.metric.collecting")));
+        var counts = resources.CountBy(resource => resource.Title, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(StringComparer.OrdinalIgnoreCase);
+        foreach (var resource in resources)
+        {
+            if (resource.UsesStandardDetails && counts[resource.Title] > 1 && resource.Title != resource.Id)
+                resource.IdentityHint = resource.Id;
+            PerformanceItems.Add(resource);
+        }
         SelectedPerformanceItem = selected is null ? PerformanceItems.FirstOrDefault() : PerformanceItems.FirstOrDefault(x => x.Kind == selected.Value.Kind && x.Id == selected.Value.Id) ?? PerformanceItems.FirstOrDefault();
     }
 
@@ -925,7 +934,7 @@ public enum PerformanceResourceKind { Cpu, Memory, Disk, Network }
 public sealed partial class PerformanceResourceItem : ObservableObject
 {
     public PerformanceResourceItem(PerformanceResourceKind kind, string id, string title, string subtitle, Color accentColor, TaskManagerLabel initialMetric)
-    { Kind = kind; Id = id; Title = title; Subtitle = subtitle; AccentColor = accentColor; History = []; _metric = initialMetric; }
+    { Kind = kind; Id = id; Title = string.IsNullOrWhiteSpace(title) ? id : title; Subtitle = subtitle; AccentColor = accentColor; History = []; _metric = initialMetric; }
 
     public PerformanceResourceKind Kind { get; }
     public bool IsCpu => Kind == PerformanceResourceKind.Cpu;
@@ -934,6 +943,9 @@ public sealed partial class PerformanceResourceItem : ObservableObject
     public string Id { get; }
     public string Title { get; }
     public string Subtitle { get; }
+    public string? IdentityHint { get; internal set; }
+    public string DisplayTitle => IdentityHint is null ? Title : $"{Title} · {IdentityHint}";
+    public override string ToString() => DisplayTitle;
     public Color AccentColor { get; }
     public ObservableCollection<double?> History { get; }
     [ObservableProperty] private TaskManagerLabel _metric;

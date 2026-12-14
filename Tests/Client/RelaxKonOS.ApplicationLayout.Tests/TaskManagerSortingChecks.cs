@@ -322,6 +322,7 @@ internal static class TaskManagerSortingChecks
         Check(filter.IsFocused && vm.ProcessFilter == "worker-1080", "Paste continues the previous filter.");
         Console.WriteLine("PASS: Process results resume typing, backspace and paste in the filter.");
         CheckMetricGaps(host, language);
+        CheckResourceNames(host, language);
         CheckPerformanceRecovery(language);
         CheckInvalidation(host, language);
         Console.WriteLine("PASS: Actual mouse clicks sort all six process columns in both directions; column resize does not trigger sorting.");
@@ -515,6 +516,64 @@ internal static class TaskManagerSortingChecks
         Console.WriteLine("PASS: Task Manager inspects retained samples, gaps, rates and live rollovers.");
         Console.WriteLine("PASS: Task Manager leaves gaps in the rendered trend and preserves valid zero readings.");
         host.Content = null;
+    }
+
+    private static void CheckResourceNames(Window host, ISystemLanguage language)
+    {
+        var vm = new TaskManagerViewModel(null!, null!, null!, language) { IsAutoRefresh = false };
+        var info = new PerformanceInfoDto(new("CPU", 1, 1, null, null), new(100, null), [],
+            [new("disk-a", "Data", null, []), new("disk-b", "Data", null, [])],
+            [new("net-a", "Ethernet", null, []), new("net-b", "Ethernet", null, []), new("net-c", " ", null, [])],
+            new(false, false, false, false, false, false, false, false));
+        void Rebuild()
+        {
+            vm.Info = info;
+            typeof(TaskManagerViewModel).GetMethod("BuildPerformanceItems", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .Invoke(vm, null);
+            Pump();
+        }
+        Rebuild();
+        Check(vm.PerformanceItems.Single(item => item.Id == "net-c").DisplayTitle == "net-c" &&
+            vm.PerformanceItems.Count(item => item.IdentityHint != null) == 4, "Only duplicate names need a second identifier.");
+        vm.ActiveTab = TaskManagerTab.Performance;
+        vm.SelectedPerformanceItem = vm.PerformanceItems.Single(item => item.Id == "net-b");
+        var view = new TaskManagerMainView { DataContext = vm };
+        host.Content = view;
+        host.Width = 1100;
+        host.Height = 750;
+        Pump();
+        var list = view.FindControl<ListBox>("ResourceList")!;
+        var hint = view.FindControl<SelectableTextBlock>("ResourceIdentity")!;
+        Check(list.GetVisualDescendants().OfType<TextBlock>().Any(label => label.Text == "net-b" && label.IsEffectivelyVisible)
+            && hint.IsEffectivelyVisible && hint.Text == "net-b", "Sidebar and chart identify the selected adapter.");
+        host.Width = 360;
+        Pump();
+        var picker = view.FindControl<ComboBox>("ResourcePicker")!;
+        Check(picker.IsEffectivelyVisible && picker.GetVisualDescendants().OfType<TextBlock>()
+            .Any(label => label.Text == "net-b" && label.IsEffectivelyVisible), "The compact picker distinguishes equal names.");
+        var longId = "adapter-" + new string('x', 64) + "-42";
+        info = info with { Networks = [info.Networks[0], info.Networks[1] with { Id = longId }] };
+        Rebuild();
+        vm.SelectedPerformanceItem = vm.PerformanceItems.Single(item => item.Id == longId);
+        Pump();
+        var identity = picker.GetVisualDescendants().OfType<TextBlock>().Single(label => label.Text == longId);
+        Check(identity.TextTrimming == Avalonia.Media.TextTrimming.LeadingCharacterEllipsis &&
+            identity.Bounds.Width <= 132 && hint.Text == longId && hint.TextLayout.TextLines.Count > 1,
+            $"The picker keeps the ID suffix and the detail wraps the full identifier: {identity.Bounds} {identity.TextTrimming} {hint.Bounds} {hint.TextLayout.TextLines.Count} {hint.Text}.");
+        var output = Path.Combine(System.AppContext.BaseDirectory, "layout-qa");
+        Directory.CreateDirectory(output);
+        using (var frame = new Avalonia.Media.Imaging.RenderTargetBitmap(new PixelSize(360, 750)))
+        {
+            frame.Render(host);
+            frame.Save(Path.Combine(output, "task-manager-device.png"), Avalonia.Media.Imaging.PngBitmapEncoderOptions.Default);
+        }
+        info = info with { Networks = [info.Networks[1]] };
+        Rebuild();
+        Check(vm.SelectedPerformanceItem?.Id == longId && !hint.IsVisible &&
+            vm.SelectedPerformanceItem.DisplayTitle == "Ethernet", "Refresh keeps the adapter and removes the obsolete qualifier.");
+        host.Content = null;
+        host.Width = 1100;
+        Console.WriteLine("PASS: Task Manager distinguishes duplicate resource names and preserves selection by ID.");
     }
 
     private static void CheckPerformanceRecovery(ISystemLanguage language)
