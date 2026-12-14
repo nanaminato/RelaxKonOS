@@ -2,6 +2,8 @@ package app.relaxkonos.mobile.ui.more
 
 import java.time.Instant
 import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 import java.util.Locale
 import kotlin.math.abs
 
@@ -120,6 +122,13 @@ internal object HostTimeZoneChoices {
         }
     }
 
+    fun observedLabel(zoneId: String, atEpochMillis: Long?, locale: Locale): String? {
+        if (atEpochMillis == null) return null
+        val zone = runCatching { ZoneId.of(zoneId) }.getOrNull() ?: return null
+        return DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT)
+            .withLocale(locale).withZone(zone).format(Instant.ofEpochMilli(atEpochMillis))
+    }
+
     /**
      * `UTC+08:00` for an ID, or `null` when this phone cannot resolve an ID the host offered.
      *
@@ -128,7 +137,8 @@ internal object HostTimeZoneChoices {
      * is newer than the phone's can name an ID this build does not know, and that is a missing label
      * rather than a failure.
      */
-    fun offsetLabel(zoneId: String, atEpochMillis: Long): String? {
+    fun offsetLabel(zoneId: String, atEpochMillis: Long?): String? {
+        if (atEpochMillis == null) return null
         val minutes = runCatching {
             ZoneId.of(zoneId).rules.getOffset(Instant.ofEpochMilli(atEpochMillis)).totalSeconds / 60
         }.getOrNull() ?: return null

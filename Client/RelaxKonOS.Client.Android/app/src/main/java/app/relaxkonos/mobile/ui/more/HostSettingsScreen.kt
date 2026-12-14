@@ -104,15 +104,16 @@ internal fun HostSettingsContent(editor: HostSettingsEditor, onBack: (() -> Unit
         when(editor.kind) {
             HostSettingKind.Time -> editor.time?.let { facts ->
                 val deviceZone = remember { java.util.TimeZone.getDefault().id }
-                val observedMillis = IsoInstant.toEpochMillis(facts.observedAt)
-                // Offsets are read at the moment the host reported, so a label can never disagree with
-                // the "current value" it sits next to.
-                val offsetAt = observedMillis ?: System.currentTimeMillis()
+                val offsetAt = IsoInstant.toEpochMillis(facts.observedAt)
+                val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
+                val observed = remember(facts.zoneId, offsetAt, locale) {
+                    HostTimeZoneChoices.observedLabel(facts.zoneId, offsetAt, locale)
+                }
                 SectionCard(stringResource(R.string.host_settings_current)) {
                     KeyValueRow(stringResource(R.string.host_settings_zone), facts.zoneId)
                     KeyValueRow(stringResource(R.string.host_settings_zone_offset), HostTimeZoneChoices.offsetLabel(facts.zoneId,offsetAt) ?: "—")
                     KeyValueRow(stringResource(R.string.host_settings_effect_label), stringResource(effectLabel(facts.effectiveState)))
-                    KeyValueRow(stringResource(R.string.host_settings_observed), formatTimestamp(observedMillis).orEmpty())
+                    KeyValueRow(stringResource(R.string.host_settings_observed), observed ?: "—")
                 }
                 SectionCard(stringResource(R.string.host_settings_zone), subtitle=stringResource(R.string.host_settings_zones,facts.zones.size)) {
                     var browsing by remember { mutableStateOf(false) }
@@ -347,7 +348,7 @@ private fun SettingsReview(title:String,confirm:String,onDismiss:()->Unit,onConf
  */
 @Composable
 internal fun HostTimeZonePicker(zones: List<String>, hostZone: String, deviceZone: String, current: String,
-    offsetAt: Long, enabled: Boolean, onSelect: (String) -> Unit, onDismiss: () -> Unit, modifier: Modifier = Modifier) {
+    offsetAt: Long?, enabled: Boolean, onSelect: (String) -> Unit, onDismiss: () -> Unit, modifier: Modifier = Modifier) {
     var input by remember { mutableStateOf(TextFieldValue()) }
     val query = input.text
     Dialog(onDismissRequest=onDismiss,properties=DialogProperties(usePlatformDefaultWidth=false)) {
@@ -438,7 +439,7 @@ internal fun HostTimeZonePicker(zones: List<String>, hostZone: String, deviceZon
  * row would be the thing that drifts the next time either list changes.
  */
 @Composable
-private fun TimeZoneRow(zone: String, hostZone: String, deviceZone: String, current: String, offsetAt: Long,
+private fun TimeZoneRow(zone: String, hostZone: String, deviceZone: String, current: String, offsetAt: Long?,
     enabled: Boolean, onSelect: () -> Unit) {
     ListRow(title=zone,selected=zone==current,
         supporting=listOfNotNull(HostTimeZoneChoices.offsetLabel(zone,offsetAt),

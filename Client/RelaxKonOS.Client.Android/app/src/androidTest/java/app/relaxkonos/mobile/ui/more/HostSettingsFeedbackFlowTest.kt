@@ -47,7 +47,7 @@ class HostSettingsFeedbackFlowTest {
     private fun text(id: Int) = context.getString(id)
     private val target = HostSettingsTarget("host/time", "hostMachine", null)
     private val revision = "A".repeat(64)
-    private val facts = HostTimeSettings("UTC", listOf("UTC", "Asia/Tokyo"), revision,
+    private var facts = HostTimeSettings("UTC", listOf("UTC", "Asia/Tokyo"), revision,
         "2026-10-01T00:00:00Z", "review", target, HostSettingsCapability("available", null), "immediate")
     private val plan = HostSettingsPlan("ca57b835-8242-47bb-8a2b-c3a5f4658a6b", target, revision,
         "2099-10-01T00:00:00Z", listOf(HostSettingsDifference("host.time.zone", "UTC", "Asia/Tokyo")),
@@ -128,6 +128,18 @@ class HostSettingsFeedbackFlowTest {
         button(R.string.common_dismiss).performClick()
         rule.waitUntil(5_000) { rule.onAllNodesWithText(text(R.string.common_dismiss)).fetchSemanticsNodes().isEmpty() }
     }
+    @Test fun hostObservationUsesReportedZoneAcrossMidnight() {
+        facts = facts.copy(zoneId = "Asia/Tokyo", observedAt = "2026-10-01T17:15:00Z")
+        show()
+        val expected = java.time.LocalDateTime.of(2026, 10, 2, 2, 15).format(
+            java.time.format.DateTimeFormatter.ofLocalizedDateTime(
+                java.time.format.FormatStyle.MEDIUM, java.time.format.FormatStyle.SHORT
+            ).withLocale(rule.activity.resources.configuration.locales[0])
+        )
+        rule.onNodeWithText(expected).performScrollTo().assertIsDisplayed()
+        rule.runOnIdle { assertEquals(0, writes) }
+    }
+
     @Test fun repeatedImmediateReadFailureReopensFeedback() {
         show()
         rule.runOnIdle { cancelRead = true; editor.load() }
