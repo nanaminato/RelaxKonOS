@@ -50,6 +50,7 @@ class ProcessFeedbackFlowTest {
     private var readError: Int? = null
     private var failPage: Int? = null
     private var reads = 0
+    private val delayedSearch = kotlinx.coroutines.CompletableDeferred<Unit>()
     private val queries = mutableListOf<String?>()
     private var kills = 0
     private fun text(id: Int) = InstrumentationRegistry.getInstrumentation().targetContext.getString(id)
@@ -64,6 +65,10 @@ class ProcessFeedbackFlowTest {
                 pages.add(page)
                 queries.add(filter)
                 reads++
+                if (filter == "pending-query") {
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { delayedSearch.await() }
+                    return ApiResult.Success(ProcessPage(emptyList(), 0, process.startTime!!))
+                }
                 if (page == failPage) return ApiResult.Problem(503, "test", null)
                 readError?.let { return ApiResult.Problem(it, "test", null) }
                 if (reads == 1 && failFirstRead) error("private process provider detail")
@@ -265,6 +270,33 @@ class ProcessFeedbackFlowTest {
         rule.waitUntil(5_000) { reads == 4 && !model.processesLoading }
         field.assertIsFocused()
         rule.runOnIdle { assertEquals(listOf(null, "worker", "worker", null), queries) }
+    }
+
+    @Test fun backDuringSearchRestoresListAndIgnoresLateEmptyResult() {
+        failFirstRead = false
+        var exits = 0
+        show(wide = true, onBack = { exits++ })
+        rule.runOnIdle { model.startProcessObserving() }
+        rule.waitUntil(5_000) { model.processItems.isNotEmpty() }
+        rule.onNodeWithContentDescription(text(R.string.manage_processes_filter)).performClick()
+        val field = rule.onNode(hasSetTextAction())
+        field.performTextInput("pending-query")
+        field.performImeAction()
+        try {
+            rule.waitUntil(5_000) { reads == 2 && model.readingProcesses }
+            rule.runOnIdle { rule.activity.onBackPressedDispatcher.onBackPressed() }
+            field.assertDoesNotExist()
+            rule.waitUntil(5_000) { reads == 3 && !model.processesLoading }
+        } finally {
+            delayedSearch.complete(Unit)
+        }
+        rule.runOnIdle {
+            assertEquals(listOf(null, "pending-query", null), queries)
+            assertEquals(listedProcesses, model.processItems)
+            assertEquals(null, model.appliedFilter)
+            assertEquals(0, exits)
+            assertEquals(0, kills)
+        }
     }
 
     @OptIn(ExperimentalTestApi::class)

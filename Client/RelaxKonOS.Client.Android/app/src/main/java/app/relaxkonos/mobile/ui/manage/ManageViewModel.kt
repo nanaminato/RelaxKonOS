@@ -47,6 +47,21 @@ class ManageViewModel(private val session: AuthSession, private val system: Syst
     private var processJob: Job? = null
     private var killJob: Job? = null
     private var processGeneration = 0
+    var readingProcesses by mutableStateOf(false)
+        private set
+
+    fun resetProcessSearch() {
+        if (processesLoading && !readingProcesses) return
+        processFilter = ""
+        if (appliedFilter == null) return
+        if (readingProcesses) {
+            processGeneration++
+            processJob?.cancel()
+            readingProcesses = false
+            processesLoading = false
+        }
+        searchProcesses()
+    }
     private var processObserving = false
     var appliedFilter by mutableStateOf<String?>(null)
         private set
@@ -193,6 +208,7 @@ class ManageViewModel(private val session: AuthSession, private val system: Syst
     fun stopProcessObserving() {
         processObserving = false
         processGeneration++; processJob?.cancel(); processJob = null
+        readingProcesses = false
         if (killJob?.isActive != true) processesLoading = false
         cancelKill()
     }
@@ -202,6 +218,7 @@ class ManageViewModel(private val session: AuthSession, private val system: Syst
         if (!current(active) || !processesAvailable || !processObserving || processesLoading) return
         val filter = appliedFilter
         val sort = processSort; val descending = processDescending; val generation = ++processGeneration
+        readingProcesses = true
         processesLoading = true; dismissProcessMessage()
         processJob = viewModelScope.launch {
             var requestedPage = page.coerceAtLeast(1)
@@ -248,7 +265,10 @@ class ManageViewModel(private val session: AuthSession, private val system: Syst
                     }
                 }
             } finally {
-                if (current(active) && generation == processGeneration) processesLoading = false
+                if (current(active) && generation == processGeneration) {
+                    readingProcesses = false
+                    processesLoading = false
+                }
             }
         }
     }

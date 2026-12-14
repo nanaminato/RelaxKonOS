@@ -150,8 +150,7 @@ internal fun ProcessesContent(
     fun resetSearch() {
         selection = TextRange.Zero
         composition = null
-        viewModel.updateProcessFilter("")
-        if (viewModel.appliedFilter != null) viewModel.searchProcesses()
+        viewModel.resetProcessSearch()
     }
     val keyboard = LocalSoftwareKeyboardController.current
     val searchText = viewModel.processFilter.ifEmpty { viewModel.appliedFilter.orEmpty() }
@@ -168,7 +167,8 @@ internal fun ProcessesContent(
         resetSearch()
     }
     val canRefresh = active && viewModel.processesAvailable && !viewModel.processesLoading
-    val canSearch = canRefresh && !singleDetail
+    val canSearch = active && viewModel.processesAvailable && !singleDetail &&
+        (!viewModel.processesLoading || viewModel.readingProcesses)
     fun refreshPage() = viewModel.loadProcesses()
     val canCloseSearch = canSearch && showSearch
     BackHandler(enabled = canCloseSearch) { closeSearch() }
@@ -235,7 +235,7 @@ internal fun ProcessesContent(
                     }),
                     trailingIcon = searchClearIcon(
                         searchText,
-                        enabled = !viewModel.processesLoading,
+                        enabled = canSearch,
                         onClear = ::clearSearch,
                     ),
                     label = { Text(stringResource(R.string.manage_processes_filter)) },
@@ -280,7 +280,7 @@ internal fun ProcessesContent(
             androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
             IconButton(
                 onClick = { if (showSearch) closeSearch() else showSearch = true },
-                enabled = !viewModel.processesLoading,
+                enabled = canSearch,
                 modifier = Modifier.focusRequester(searchToggle),
             ) {
                 if (showSearch) {
