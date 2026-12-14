@@ -27,6 +27,9 @@ import app.relaxkonos.mobile.core.net.*
 import app.relaxkonos.mobile.data.SystemRepository
 import app.relaxkonos.mobile.servercenter.ServerConnectionIdentityRules
 import java.io.File
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.*
@@ -58,7 +61,7 @@ class MonitorFeedbackFlowTest {
     private lateinit var emitSample: (PerformanceSnapshot) -> Unit
     private val compact = androidx.compose.runtime.mutableStateOf(false)
     private lateinit var restoration: androidx.compose.ui.test.junit4.StateRestorationTester
-    private fun show(live: Boolean = false, wide: Boolean = false, metrics: Boolean = true, onBack: (() -> Unit)? = null) {
+    private fun show(live: Boolean = false, streamSamples: Boolean = false, wide: Boolean = false, metrics: Boolean = true, onBack: (() -> Unit)? = null) {
         val app = context.applicationContext as RelaxKonApplication
         val gateway = object : RelaxKonGateway by app.container.gateway {
             override suspend fun login(serverUrl: String, identifier: String, password: CharArray) = ApiResult.Success(
@@ -81,8 +84,17 @@ class MonitorFeedbackFlowTest {
                 connections++
                 object : PerformanceConnection {
                     override suspend fun connect() { if (!live) error("isolated offline transport") }
-                    override suspend fun subscribe() = Unit
-                    override suspend fun disconnect() = Unit
+                    private var stream: kotlinx.coroutines.Job? = null
+                    override suspend fun subscribe() {
+                        if (streamSamples) stream = model.viewModelScope.launch {
+                            var sequence = sample.sequence
+                            while (true) {
+                                emit(sample.copy(sequence = ++sequence))
+                                delay(1_000)
+                            }
+                        }
+                    }
+                    override suspend fun disconnect() { stream?.cancel() }
                 }
             })
             store.put("monitor", model)
@@ -273,8 +285,9 @@ class MonitorFeedbackFlowTest {
     @OptIn(androidx.compose.ui.test.ExperimentalTestApi::class)
     @Test fun keyboardRefreshIgnoresModifiersAndKeepsResourceQuery() {
         failed = false
-        show()
-        rule.waitUntil(5_000) { model.state.value.phase == PerformancePhase.Snapshot }
+        // Offline fallback reconnects automatically, independently of keyboard input.
+        show(live = true, streamSamples = true)
+        rule.waitUntil(5_000) { model.state.value.phase == PerformancePhase.Live }
         rule.onNodeWithContentDescription(text(R.string.common_search)).performClick()
         val field = rule.onNode(hasSetTextAction())
         field.performTextInput("cpu")
@@ -282,7 +295,7 @@ class MonitorFeedbackFlowTest {
         field.performKeyInput { withKeyDown(Key.CtrlLeft) { pressKey(Key.F5) } }
         rule.runOnIdle { assertEquals(before, connections) }
         field.performKeyInput { pressKey(Key.F5) }
-        rule.waitUntil(5_000) { connections > before && model.state.value.phase == PerformancePhase.Snapshot }
+        rule.waitUntil(5_000) { connections == before + 1 && model.state.value.phase == PerformancePhase.Live }
         field.assertTextContains("cpu")
     }
 
