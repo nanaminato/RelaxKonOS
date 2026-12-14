@@ -78,6 +78,8 @@
     <string name="host_settings_user">ホストユーザー</string>
     <string name="host_settings_value">値全体（空の値も可）</string>
     <string name="host_settings_variable">変数名</string>
+    <string name="host_settings_variable_filter">変数名で絞り込む</string>
+    <string name="host_settings_variable_no_matches">一致する変数がありません</string>
     <string name="host_settings_variable_count">変数 %1$d 件</string>
     <string name="host_settings_warning">展開またはパスの警告があります。適用前に元の値全体を確認してください。</string>
     <string name="host_settings_zone">タイムゾーン ID</string>

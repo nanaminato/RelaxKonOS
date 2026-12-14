@@ -160,17 +160,22 @@ internal fun HostSettingsContent(editor: HostSettingsEditor, onBack: (() -> Unit
                     Text(stringResource(R.string.host_settings_environment_authorization_required),color=MaterialTheme.colorScheme.error)
                     Button(onClick={editor.load()},enabled=!editor.dirty) { Text(stringResource(R.string.host_settings_environment_retry)) }
                 }
-                if (owner.serverPlatform.equals("windows",true)) {
+                val windows = owner.serverPlatform.equals("windows", true)
+                val loaded = if (windows) editor.windowsEnvironments.isNotEmpty() else editor.environment != null
+                var query by remember(owner, loaded) { mutableStateOf("") }
+                if (loaded) EnvironmentSearch(query) { query = it }
+                if (windows) {
                     listOf(HostEnvironmentScope.HostUser, HostEnvironmentScope.HostMachine).forEach { targetScope ->
-                        WindowsEnvironmentGroup(editor, targetScope)
+                        WindowsEnvironmentGroup(editor, targetScope, query)
                     }
                 } else {
                 editor.environment?.let { facts ->
                     Text(facts.target.resourceId,style=MaterialTheme.typography.bodySmall)
                     Text(stringResource(R.string.host_settings_effect,stringResource(effectLabel(facts.effectiveState))))
                     KeyValueRow(stringResource(R.string.host_settings_observed),formatTimestamp(IsoInstant.toEpochMillis(facts.observedAt)).orEmpty())
-                    Text(stringResource(R.string.host_settings_variable_count,facts.variables.size))
-                    facts.variables.forEach { variable ->
+                    val matches = matchingVariables(facts.variables, query)
+                    EnvironmentCount(matches.size, query)
+                    matches.forEach { variable ->
                         TextButton(onClick={editor.beginEnvironmentEdit(editor.environmentScope,variable)},enabled=!editor.busy && !editor.dirty && !editor.environmentEditing && variable.rawValue != null) { Text(variable.name) }
                         Text(variable.rawValue ?: stringResource(R.string.host_settings_masked),style=MaterialTheme.typography.bodySmall)
                         variable.expandedPreview?.takeIf { it!=variable.rawValue }?.let { Text(stringResource(R.string.host_settings_expanded,it),style=MaterialTheme.typography.bodySmall) }
@@ -678,26 +683,59 @@ internal fun EnvironmentPathList(
 }
 
 @Composable
-private fun WindowsEnvironmentGroup(editor: HostSettingsEditor, targetScope: HostEnvironmentScope) {
-    val facts=editor.windowsEnvironments[targetScope]
-    var selectedName by remember(facts?.revision,targetScope) { mutableStateOf<String?>(null) }
-    val selected=facts?.variables?.firstOrNull { it.name==selectedName }
-    val enabled=!editor.busy && !editor.dirty && !editor.environmentEditing
-    SectionCard(stringResource(if(targetScope==HostEnvironmentScope.HostUser) R.string.host_settings_user else R.string.host_settings_machine)) {
-        if(facts!=null) {
-            LazyColumn(Modifier.fillMaxWidth().heightIn(max=280.dp).selectableGroup()) {
-                itemsIndexed(facts.variables,key={_,variable -> variable.name}) { _,variable ->
-                    EnvironmentChoice(selectedName == variable.name, enabled, { selectedName = variable.name }) {
-                        Text(variable.name, Modifier.weight(0.4f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(variable.rawValue ?: stringResource(R.string.host_settings_masked),
-                            Modifier.weight(0.6f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                }
+internal fun EnvironmentSearch(query: String, onQuery: (String) -> Unit) {
+    val focus = remember { FileSearchFocus() }
+    FileSearchField(query, onQuery, stringResource(R.string.host_settings_variable_filter),
+        focus.shortcuts(Modifier.fillMaxWidth(), query, onQuery), search = focus)
+}
+
+@Composable
+private fun matchingVariables(variables: List<HostEnvironmentVariable>, query: String) =
+    remember(variables, query) {
+        val term = query.trim()
+        if (term.isEmpty()) variables else variables.filter { it.name.contains(term, ignoreCase = true) }
+    }
+
+@Composable
+private fun EnvironmentCount(count: Int, query: String) {
+    Text(if (count == 0 && query.isNotBlank()) stringResource(R.string.host_settings_variable_no_matches)
+        else stringResource(R.string.host_settings_variable_count, count), style = MaterialTheme.typography.bodySmall)
+}
+
+@Composable
+internal fun WindowsEnvironmentRows(variables: List<HostEnvironmentVariable>, query: String, enabled: Boolean,
+    onEdit: (HostEnvironmentVariable?, Boolean) -> Unit) {
+    val matches = matchingVariables(variables, query)
+    var selectedName by remember { mutableStateOf<String?>(null) }
+    val selected = matches.firstOrNull { it.name == selectedName }
+    LaunchedEffect(selected) { if (selected == null) selectedName = null }
+    if (query.isNotBlank()) EnvironmentCount(matches.size, query)
+    LazyColumn(Modifier.fillMaxWidth().heightIn(max=280.dp).selectableGroup()) {
+        itemsIndexed(matches,key={_,variable -> variable.name}) { _,variable ->
+            EnvironmentChoice(selectedName == variable.name, enabled, { selectedName = variable.name }) {
+                Text(variable.name, Modifier.weight(0.4f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(variable.rawValue ?: stringResource(R.string.host_settings_masked),
+                    Modifier.weight(0.6f), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            FlowRow(horizontalArrangement=Arrangement.spacedBy(Spacing.sm)) {
-                TextButton(onClick={editor.beginEnvironmentEdit(targetScope,null)},enabled=enabled) { Text(stringResource(R.string.host_settings_path_new)) }
-                TextButton(onClick={editor.beginEnvironmentEdit(targetScope,selected)},enabled=enabled && selected!=null && selected.rawValue!=null) { Text(stringResource(R.string.common_edit)) }
-                TextButton(onClick={editor.beginEnvironmentEdit(targetScope,selected,true)},enabled=enabled && selected!=null) { ActionLabel(R.string.common_delete) }
+        }
+    }
+    FlowRow(horizontalArrangement=Arrangement.spacedBy(Spacing.sm)) {
+        TextButton(onClick={onEdit(null, false)},enabled=enabled) { Text(stringResource(R.string.host_settings_path_new)) }
+        TextButton(onClick={onEdit(selected, false)},enabled=enabled && selected!=null && selected.rawValue!=null) { Text(stringResource(R.string.common_edit)) }
+        TextButton(onClick={onEdit(selected, true)},enabled=enabled && selected!=null) { ActionLabel(R.string.common_delete) }
+    }
+}
+
+@Composable
+private fun WindowsEnvironmentGroup(editor: HostSettingsEditor, targetScope: HostEnvironmentScope, query: String) {
+    val facts = editor.windowsEnvironments[targetScope]
+    val enabled = !editor.busy && !editor.dirty && !editor.environmentEditing
+    SectionCard(stringResource(if(targetScope==HostEnvironmentScope.HostUser) R.string.host_settings_user else R.string.host_settings_machine)) {
+        if (facts != null) {
+            key(targetScope, facts.revision) {
+                WindowsEnvironmentRows(facts.variables, query, enabled) { variable, delete ->
+                    editor.beginEnvironmentEdit(targetScope, variable, delete)
+                }
             }
         } else if(targetScope in editor.environmentAuthorizationScopes) {
             Text(stringResource(R.string.host_settings_environment_authorization_required),color=MaterialTheme.colorScheme.error)

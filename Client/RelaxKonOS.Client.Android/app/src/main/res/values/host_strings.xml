@@ -78,6 +78,8 @@
     <string name="host_settings_user">Host user</string>
     <string name="host_settings_value">Full value (empty is allowed)</string>
     <string name="host_settings_variable">Variable name</string>
+    <string name="host_settings_variable_filter">Filter variable names</string>
+    <string name="host_settings_variable_no_matches">No matching variables</string>
     <string name="host_settings_variable_count">%1$d variables</string>
     <string name="host_settings_warning">The host reports an expansion or path warning. Check the full raw value before applying.</string>
     <string name="host_settings_zone">Time zone ID</string>

@@ -78,6 +78,8 @@
     <string name="host_settings_user">服务器用户</string>
     <string name="host_settings_value">完整值（可为空）</string>
     <string name="host_settings_variable">变量名</string>
+    <string name="host_settings_variable_filter">筛选变量名</string>
+    <string name="host_settings_variable_no_matches">没有匹配的变量</string>
     <string name="host_settings_variable_count">%1$d 个变量</string>
     <string name="host_settings_warning">服务器报告展开或路径警告；应用前核对完整原始值。</string>
     <string name="host_settings_zone">时区 ID</string>
