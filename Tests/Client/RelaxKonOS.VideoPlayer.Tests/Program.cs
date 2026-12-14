@@ -276,6 +276,16 @@ try
             if (model.ElapsedText != "0:01" || Math.Abs(player.Time - 1250) > 100)
                 throw new Exception($"Seek failed: {model.ElapsedText}, VLC {player.Time}");
             Console.WriteLine("PASS paused seek");
+            var timeToggle = view.FindControl<Button>("ToggleTime")!;
+            if (!Equals(timeToggle.Content, "0:12") || !Equals(ToolTip.GetTip(timeToggle), "Show remaining time"))
+                throw new Exception("Timeline must initially offer remaining time");
+            if (!timeToggle.Focus()) throw new Exception("Time display must be keyboard accessible.");
+            Press(Key.Enter, RawInputModifiers.None);
+            slider.Focus();
+            Dispatcher.UIThread.RunJobs();
+            if (!Equals(timeToggle.Content, "−0:11") || !Equals(ToolTip.GetTip(timeToggle), "Show total duration") ||
+                Math.Abs(player.Time - 1250) > 100 || model.IsPlaying)
+                throw new Exception($"Time display changed paused playback or showed {timeToggle.Content}");
             slider.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Left });
             Dispatcher.UIThread.RunJobs();
             if (slider.Value != 0 || player.Time > 100)
@@ -298,10 +308,16 @@ try
                     throw new Exception($"Preview drifted or sought before release: {model.Position}, VLC {player.Time}");
             }
             DragTimeline();
+            if (!Equals(timeToggle.Content, $"−0:{12 - (int)model.Position:00}"))
+                throw new Exception($"Remaining time did not follow drag: {timeToggle.Content}");
             var soundSlider = view.FindControl<Slider>("VideoVolume")!;
             if (!soundSlider.Focus()) throw new Exception("Cannot move focus from the timeline.");
             hostWindow.MouseUp(middle, MouseButton.Left);
             hostWindow.UpdateLayout();
+            if (!Equals(timeToggle.Content, "−0:12")) throw new Exception("Cancelled preview left stale remaining time.");
+            model.ToggleTimeCommand.Execute(null);
+            if (!Equals(timeToggle.Content, "0:12")) throw new Exception("Cannot restore duration display.");
+            Console.WriteLine("PASS duration and remaining time follow preview and cancellation");
             if (!soundSlider.IsFocused || model.Position > 0.1 || player.Time > 100)
                 throw new Exception($"Focus change committed a preview: {model.Position}, VLC {player.Time}");
             foreach (var modifier in new[] { RawInputModifiers.None, RawInputModifiers.Control })
@@ -344,6 +360,10 @@ try
                 hostWindow.Height = height;
                 Dispatcher.UIThread.RunJobs();
                 hostWindow.UpdateLayout();
+                var endPoint = timeToggle.TranslatePoint(new Point(timeToggle.Bounds.Width, 0), hostWindow)!.Value;
+                if (slider.Bounds.Width < 96 || slider.Bounds.Right > timeToggle.Bounds.Left ||
+                    endPoint.X > hostWindow.ClientSize.Width || timeToggle.Bounds.Height < 32)
+                    throw new Exception($"Time toggle overlaps or constrains the slider at {width}: {slider.Bounds}, {timeToggle.Bounds}, {endPoint}, {hostWindow.ClientSize}.");
                 var sound = view.FindControl<Slider>("VideoVolume")!;
                 var origin = sound.TranslatePoint(default, hostWindow)!.Value;
                 if (sound.Bounds.Width < 48 || origin.Y + sound.Bounds.Height > hostWindow.ClientSize.Height)
@@ -427,6 +447,8 @@ try
             Console.WriteLine("PASS compact player skip shortcuts");
             language.Change("ja-JP");
             Expect("一時停止中", "再生");
+            if (!Equals(ToolTip.GetTip(timeToggle), "残り時間を表示")) throw new Exception("Missing Japanese time action");
+            model.ToggleTimeCommand.Execute(null);
             CheckControls(800);
             CheckControls(540, 420);
             CheckControls(540);
@@ -434,6 +456,8 @@ try
             CheckControls(320);
             language.Change("zh-CN");
             Expect("已暂停", "播放");
+            if (!Equals(ToolTip.GetTip(timeToggle), "显示总时长")) throw new Exception("Missing Chinese time action");
+            model.ToggleTimeCommand.Execute(null);
             CheckControls(800);
             CheckControls(540, 420);
             CheckControls(540);

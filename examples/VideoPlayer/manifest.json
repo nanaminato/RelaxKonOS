@@ -2,7 +2,7 @@
   "id": "com.relaxkonos.example.video-player",
   "permissionModelVersion": 2,
   "displayName": "Video Player",
-  "version": "0.2.3-dev",
+  "version": "0.2.4-dev",
   "entryAssembly": "lib/net10.0/RelaxKonOS.Example.VideoPlayer.dll",
   "entryType": "RelaxKonOS.Examples.VideoPlayer.VideoPlayerApp",
   "iconPath": "assets/icon.png",

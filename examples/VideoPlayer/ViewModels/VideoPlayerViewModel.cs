@@ -58,8 +58,10 @@ public sealed partial class VideoPlayerViewModel : ObservableObject, IDisposable
     [ObservableProperty] private bool _canSeek;
     [ObservableProperty] private double _duration;
     [ObservableProperty] private string _seekLabel = string.Empty;
-    [ObservableProperty] private string _elapsedText = "0:00";
-    [ObservableProperty] private string _durationText = "–:––";
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(TimelineEndText))]
+    private string _elapsedText = "0:00";
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(TimelineEndText))]
+    private string _durationText = "–:––";
 
     [ObservableProperty] private string _backwardText = string.Empty;
     [ObservableProperty] private string _forwardText = string.Empty;
@@ -155,6 +157,28 @@ public sealed partial class VideoPlayerViewModel : ObservableObject, IDisposable
 
     [RelayCommand(CanExecute = nameof(CanControlPlayback))]
     private void VolumeDown() => Volume -= 5;
+
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(TimelineEndText)), NotifyPropertyChangedFor(nameof(TimeToggleHint))]
+    private bool _showRemaining;
+
+    public string TimelineEndText => ShowRemaining && Duration > 0
+        ? "−" + FormatTime(Math.Max(0, Math.Floor(Duration) - Math.Floor(Position)))
+        : DurationText;
+
+    public string TimeToggleHint => ShowRemaining
+        ? _localizer.Get("command.show_duration", "Show total duration")
+        : _localizer.Get("command.show_remaining", "Show remaining time");
+
+    [RelayCommand(CanExecute = nameof(HasDuration))]
+    private void ToggleTime() => ShowRemaining = !ShowRemaining;
+
+    private bool HasDuration => Duration > 0;
+
+    partial void OnDurationChanged(double value)
+    {
+        ToggleTimeCommand.NotifyCanExecuteChanged();
+        OnPropertyChanged(nameof(TimelineEndText));
+    }
 
     private static string FormatTime(double seconds)
     {
@@ -327,6 +351,7 @@ public sealed partial class VideoPlayerViewModel : ObservableObject, IDisposable
     {
         OnPropertyChanged(nameof(RetryText));
         OnPropertyChanged(nameof(VolumeLabel));
+        OnPropertyChanged(nameof(TimeToggleHint));
         OnPropertyChanged(nameof(MuteText));
         PlayPauseText = _playbackStatus == PlaybackStatus.Playing
             ? _localizer.Get("command.pause", "Pause")

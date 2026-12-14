@@ -27,6 +27,8 @@
     "status.failed": "Unable to play this video.",
     "command.play": "Play",
     "command.pause": "Pause",
+    "command.show_duration": "Show total duration",
+    "command.show_remaining": "Show remaining time",
     "command.seek": "Playback position"
   }
 }

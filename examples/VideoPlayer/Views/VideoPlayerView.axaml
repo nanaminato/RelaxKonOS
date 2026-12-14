@@ -43,12 +43,15 @@
     </Border>
     <Border Grid.Row="2" IsVisible="{Binding CanControlPlayback}" Background="{DynamicResource SurfaceBrush}" Padding="14,4">
       <Grid RowDefinitions="Auto,Auto" RowSpacing="4">
-        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="6">
           <TextBlock Text="{Binding ElapsedText}" VerticalAlignment="Center" />
           <Slider Grid.Column="1" x:Name="Timeline" Height="32" MinHeight="0" Minimum="0" Maximum="{Binding Duration}"
                   Value="{Binding Position, Mode=TwoWay}" SmallChange="5" LargeChange="15"
                   IsEnabled="{Binding CanSeek}" AutomationProperties.Name="{Binding SeekLabel}" />
-          <TextBlock Grid.Column="2" Text="{Binding DurationText}" VerticalAlignment="Center" />
+          <Button Grid.Column="2" x:Name="ToggleTime" Content="{Binding TimelineEndText}" Command="{Binding ToggleTimeCommand}"
+                  MinWidth="48" MinHeight="32" Padding="4,0" VerticalAlignment="Center" HorizontalContentAlignment="Center"
+                  ToolTip.Tip="{Binding TimeToggleHint}" AutomationProperties.Name="{Binding TimeToggleHint}"
+                  AutomationProperties.HelpText="{Binding TimelineEndText}" />
         </Grid>
         <Grid Grid.Row="1" RowDefinitions="Auto,Auto" ColumnDefinitions="*,Auto">
           <StackPanel x:Name="PlaybackActions" VerticalAlignment="Center" Orientation="Horizontal" HorizontalAlignment="Center" Spacing="8">

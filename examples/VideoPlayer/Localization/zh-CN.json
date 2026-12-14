@@ -27,6 +27,8 @@
     "status.failed": "无法播放此视频。",
     "command.play": "播放",
     "command.pause": "暂停",
+    "command.show_duration": "显示总时长",
+    "command.show_remaining": "显示剩余时间",
     "command.seek": "播放进度"
   }
 }
