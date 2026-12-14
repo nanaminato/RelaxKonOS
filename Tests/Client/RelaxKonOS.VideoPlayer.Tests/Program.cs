@@ -487,10 +487,12 @@ try
             if (uri == path)
             {
                 model.Volume = 0;
+                model.ToggleTimeCommand.Execute(null);
+                if (!model.ShowRemaining) throw new Exception("Time preference did not change before replacement");
                 await using var replacement = new LibVlcPlaybackService();
                 replacement.Attach(new VideoPlayerView().VideoSurface);
-                using var next = new VideoPlayerViewModel(new LocalMedia(path), path, replacement, localizer)
-                    { Audio = model.Audio };
+                var next = new VideoPlayerViewModel(new LocalMedia(path), path, replacement, localizer)
+                    { Preferences = model.Preferences };
                 await next.OpenAsync(connection, default);
                 var timeout = Environment.TickCount64 + 3000;
                 while (!next.IsPlaying && Environment.TickCount64 < timeout)
@@ -502,7 +504,19 @@ try
                 next.ToggleMuteCommand.Execute(null);
                 if (!SpinWait.SpinUntil(() => replacement.Volume == 40, 1000))
                     throw new Exception("Replacement lost previous volume");
-                Console.WriteLine("PASS replacement remembers muted volume");
+                if (!next.ShowRemaining || next.TimeToggleHint != "Show total duration")
+                    throw new Exception("Replacement lost the selected time display");
+                await using var independentPlayback = new LibVlcPlaybackService();
+                using (var separate = new VideoPlayerViewModel(new LocalMedia(path), path, independentPlayback, localizer))
+                {
+                    if (separate.ShowRemaining || separate.Volume != 100)
+                        throw new Exception("Playback preferences leaked to a new window");
+                }
+                next.Dispose();
+                next.ToggleTimeCommand.Execute(null);
+                if (next.ToggleTimeCommand.CanExecute(null) || !model.ShowRemaining)
+                    throw new Exception("A disposed player changed window preferences");
+                Console.WriteLine("PASS replacement remembers mute and time display within one window");
             }
             var deadline = Environment.TickCount64 + 3000;
             while (!forward.IsEffectivelyEnabled && Environment.TickCount64 < deadline)

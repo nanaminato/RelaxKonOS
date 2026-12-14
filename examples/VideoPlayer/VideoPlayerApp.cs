@@ -14,7 +14,7 @@ public sealed class VideoPlayerApp : IExternalRemoteApplication, IExternalFileOp
     public ApplicationManifest Manifest { get; } = new(
         new AppId("com.relaxkonos.example.video-player"),
         "Video Player",
-        "0.2.4-dev",
+        "0.2.5-dev",
         "🎞️",
         "VLC-based remote video player for Windows",
         [AppPermissions.ServerFilesRead],
@@ -65,7 +65,7 @@ public sealed class VideoPlayerApp : IExternalRemoteApplication, IExternalFileOp
                     Manifest.SupportedFileExtensions!.Select(extension => "*" + extension).ToArray())]));
         }
 
-        var audio = new VideoPlayerViewModel.WindowAudio();
+        var preferences = new VideoPlayerViewModel.WindowPreferences();
         VideoPlayerWindowLifetime? current = null;
         VideoPlayerHomeViewModel home = null!;
         home = new VideoPlayerHomeViewModel(localizer, context.ServerConnection, PickAsync,
@@ -75,7 +75,7 @@ public sealed class VideoPlayerApp : IExternalRemoteApplication, IExternalFileOp
         {
             if (window.Closed.IsCancellationRequested) return;
             var playback = new LibVlcPlaybackService();
-            var model = new VideoPlayerViewModel(context.Media, file, playback, localizer) { Picker = home, Audio = audio };
+            var model = new VideoPlayerViewModel(context.Media, file, playback, localizer) { Picker = home, Preferences = preferences };
             var view = new VideoPlayerView { DataContext = model };
             current?.Dispose();
             current = new VideoPlayerWindowLifetime(window.Window, playback, model,

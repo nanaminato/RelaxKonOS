@@ -121,22 +121,23 @@ public sealed partial class VideoPlayerViewModel : ObservableObject, IDisposable
         }
     }
 
-    public sealed class WindowAudio
+    public sealed class WindowPreferences
     {
         internal int Level = 100;
         internal int AudibleLevel = 100;
+        internal bool ShowRemaining;
     }
 
-    public WindowAudio Audio { get; init; } = new();
+    public WindowPreferences Preferences { get; init; } = new();
 
     public int Volume
     {
-        get => Audio.Level;
+        get => Preferences.Level;
         set
         {
             var level = Math.Clamp(value, 0, 100);
-            if (!CanControlPlayback || !SetProperty(ref Audio.Level, level)) return;
-            if (level > 0) Audio.AudibleLevel = level;
+            if (!CanControlPlayback || !SetProperty(ref Preferences.Level, level)) return;
+            if (level > 0) Preferences.AudibleLevel = level;
             _playback.Volume = level;
             OnPropertyChanged(nameof(IsMuted));
             OnPropertyChanged(nameof(MuteText));
@@ -150,7 +151,7 @@ public sealed partial class VideoPlayerViewModel : ObservableObject, IDisposable
         : _localizer.Get("command.mute", "Mute");
 
     [RelayCommand(CanExecute = nameof(CanControlPlayback))]
-    private void ToggleMute() => Volume = Volume == 0 ? Audio.AudibleLevel : 0;
+    private void ToggleMute() => Volume = Volume == 0 ? Preferences.AudibleLevel : 0;
 
     [RelayCommand(CanExecute = nameof(CanControlPlayback))]
     private void VolumeUp() => Volume += 5;
@@ -158,8 +159,7 @@ public sealed partial class VideoPlayerViewModel : ObservableObject, IDisposable
     [RelayCommand(CanExecute = nameof(CanControlPlayback))]
     private void VolumeDown() => Volume -= 5;
 
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(TimelineEndText)), NotifyPropertyChangedFor(nameof(TimeToggleHint))]
-    private bool _showRemaining;
+    public bool ShowRemaining => Preferences.ShowRemaining;
 
     public string TimelineEndText => ShowRemaining && Duration > 0
         ? "−" + FormatTime(Math.Max(0, Math.Floor(Duration) - Math.Floor(Position)))
@@ -170,9 +170,16 @@ public sealed partial class VideoPlayerViewModel : ObservableObject, IDisposable
         : _localizer.Get("command.show_remaining", "Show remaining time");
 
     [RelayCommand(CanExecute = nameof(HasDuration))]
-    private void ToggleTime() => ShowRemaining = !ShowRemaining;
+    private void ToggleTime()
+    {
+        if (!HasDuration) return;
+        Preferences.ShowRemaining = !ShowRemaining;
+        OnPropertyChanged(nameof(ShowRemaining));
+        OnPropertyChanged(nameof(TimelineEndText));
+        OnPropertyChanged(nameof(TimeToggleHint));
+    }
 
-    private bool HasDuration => Duration > 0;
+    private bool HasDuration => CanControlPlayback && Duration > 0;
 
     partial void OnDurationChanged(double value)
     {
@@ -322,6 +329,7 @@ public sealed partial class VideoPlayerViewModel : ObservableObject, IDisposable
 
     partial void OnCanControlPlaybackChanged(bool value)
     {
+        ToggleTimeCommand.NotifyCanExecuteChanged();
         TogglePlayPauseCommand.NotifyCanExecuteChanged();
         ToggleMuteCommand.NotifyCanExecuteChanged();
         VolumeUpCommand.NotifyCanExecuteChanged();
