@@ -22,7 +22,7 @@ if (SystemLanguageResolver.Resolve(CultureInfo.GetCultureInfo("zh-TW")) != "zh-C
 var navigation = new SettingsNavigationState();
 navigation.Remember("personalization/colors", "强调色");
 navigation.Remember("personalization/colors", "palette");
-var latest = new SettingsNavigationLocation("system", "");
+var latest = new SettingsNavigationLocation("system", "") { SettingId = "host.name" };
 var palette = new SettingsNavigationLocation("personalization/colors", "palette");
 var accent = new SettingsNavigationLocation("personalization/colors", "强调色");
 if (navigation.Back(latest) != palette || navigation.Back(palette) != accent || navigation.CanGoBack)
@@ -39,6 +39,12 @@ Console.WriteLine("Settings navigation: search queries, back, forward, branching
 var entries = Enumerable.Range(0, 200).Select(i => new SettingsSearchEntry($"setting.{i}", "system",
     $"Environment {i}", "System", "HostMachine", i % 2 == 0 ? "HelperUnavailable" : "",
     $"environment {i} PATH 路径 环境变量 パス 環境変数")).ToArray();
+navigation.ReplaceSearchEntries([entries[0]]);
+if (navigation.FindTarget("system", "setting.0") != entries[0] || navigation.FindTarget("other", "setting.0") != null)
+    throw new Exception("History lookup ignored the current page.");
+navigation.ReplaceSearchEntries([entries[1]]);
+if (navigation.FindTarget("system", "setting.0") != null)
+    throw new Exception("History lookup revealed a removed setting.");
 navigation.ReplaceSearchEntries(entries);
 foreach (var term in new[] { "path", "路径", "環境変数" })
     if (navigation.Search(term).Count != 200) throw new Exception("alias or case search failed");

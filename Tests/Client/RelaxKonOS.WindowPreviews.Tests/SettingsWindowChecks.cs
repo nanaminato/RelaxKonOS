@@ -294,8 +294,19 @@ internal static class SettingsWindowChecks
             window.KeyRelease(Key.BrowserForward, RawInputModifiers.None, PhysicalKey.BrowserForward, null);
             Pump();
             Check(!model.HasSearch && !model.ForwardCommand.CanExecute(null), "Forward from a search failed.");
+            Check(model.SearchLocationStatus.Contains(region.Title) && scroll.Offset.Y > rememberedOffset,
+                "Forward reopened the page without revealing the original setting.");
             model.BackCommand.Execute(null); Pump();
             Check(model.SearchQuery == targetQuery, "Repeated navigation lost the original search query.");
+            settings.Language = "ja-JP"; Pump();
+            model.ForwardCommand.Execute(null); Pump();
+            var translatedRegion = localization.Get("settings.region_format", "");
+            Check(translatedRegion.Length > 0 && translatedRegion != region.Title &&
+                model.SearchLocationStatus.Contains(translatedRegion) && scroll.Offset.Y > rememberedOffset,
+                "Forward must resolve the setting in the current language, not reuse an old title.");
+            model.BackCommand.Execute(null); Pump();
+            settings.Language = "zh-CN"; Pump();
+            Check(model.SearchQuery == targetQuery, "Changing language overwrote the history query.");
             model.SearchQuery = "region"; Pump();
             var searchResults = view.GetVisualDescendants().OfType<SettingsSearchResultsView>().Single();
             var resultList = searchResults.GetVisualDescendants().OfType<ListBox>().Single();

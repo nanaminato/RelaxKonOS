@@ -37,6 +37,9 @@ public sealed class SettingsNavigationState : ISettingsNavigationState
         _forward.Clear();
     }
 
+    public SettingsSearchEntry? FindTarget(string route, string settingId) =>
+        _entries.FirstOrDefault(entry => entry.Route == route && entry.SettingId == settingId);
+
     public void ReplaceSearchEntries(IEnumerable<SettingsSearchEntry> entries) => _entries = entries.ToArray();
 
     public IReadOnlyList<SettingsSearchEntry> Search(string query)

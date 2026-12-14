@@ -18,6 +18,7 @@ public sealed partial class SettingsViewModel
     private CancellationTokenSource _catalogLifetime = new();
     private readonly ISettingsNavigationState _navigation;
     private bool _restoringNavigation;
+    private string? _locatedSettingId;
     public Func<string, string> Labels => key => _navigationLocalization.Get(key, key);
     ICommand ISettingsWorkspace.BackCommand => BackCommand;
     ICommand ISettingsWorkspace.ForwardCommand => ForwardCommand;
@@ -86,6 +87,7 @@ public sealed partial class SettingsViewModel
     }
     partial void OnSelectedPageChanged(SettingsPageViewModel? value)
     {
+        _locatedSettingId = null;
         SearchLocationStatus = "";
         NotifySaveFeedback();
         OnPropertyChanged(nameof(PageScopeDescription));
@@ -127,7 +129,10 @@ public sealed partial class SettingsViewModel
     private void MoveInHistory(bool forward)
     {
         if (_restoringNavigation || !(forward ? CanGoForward() : CanGoBack())) return;
-        var current = new SettingsNavigationLocation(CurrentNavigationRoute, SearchQuery);
+        var current = new SettingsNavigationLocation(CurrentNavigationRoute, SearchQuery)
+        {
+            SettingId = HasSearch ? null : _locatedSettingId
+        };
         _restoringNavigation = true;
         try
         {
@@ -135,6 +140,10 @@ public sealed partial class SettingsViewModel
             SelectPage(location.Route);
             SearchQuery = location.SearchQuery;
             SearchLocationStatus = "";
+            _locatedSettingId = null;
+            if (!HasSearch && location.SettingId is { } id && CurrentNavigationRoute == location.Route &&
+                _navigation.FindTarget(location.Route, id) is { } target)
+                RevealSearchResult(target);
         }
         finally { _restoringNavigation = false; NotifyHistoryCommands(); }
     }
@@ -146,6 +155,12 @@ public sealed partial class SettingsViewModel
         _restoringNavigation = true;
         try { SelectPage(entry.Route); SearchQuery = ""; }
         finally { _restoringNavigation = false; NotifyHistoryCommands(); }
+        RevealSearchResult(entry);
+    }
+
+    private void RevealSearchResult(SettingsSearchEntry entry)
+    {
+        _locatedSettingId = entry.SettingId;
         SearchResultOpened?.Invoke(entry);
     }
 
@@ -253,6 +268,7 @@ public sealed partial class SettingsViewModel
     {
         if (_navigationDisposed) return;
         _catalogLifetime.Cancel(); _catalogLifetime.Dispose(); _catalogLifetime = new CancellationTokenSource();
+        _locatedSettingId = null;
         _navigation.ClearHistory(); NotifyHistoryCommands();
         SearchLocationStatus = "";
         NavigationContextReset?.Invoke();
