@@ -1,4 +1,5 @@
 using System.Globalization;
+using static RelaxKonOS.Shell.LauncherInteraction;
 using Avalonia.Controls;
 using Avalonia.Media;
 using Avalonia.Input;
@@ -117,12 +118,13 @@ public sealed class WindowTitleSearch
 
     private int FindMatch<T>(IReadOnlyList<T> windows, Func<T, string> title)
     {
+        var query = FoldWidth(_query);
         var partial = -1;
         for (var index = 0; index < windows.Count; index++)
         {
-            var value = title(windows[index]);
-            if (value.StartsWith(_query, StringComparison.CurrentCultureIgnoreCase)) return index;
-            if (partial < 0 && value.Contains(_query, StringComparison.CurrentCultureIgnoreCase)) partial = index;
+            var value = FoldWidth(title(windows[index]));
+            if (value.StartsWith(query, StringComparison.CurrentCultureIgnoreCase)) return index;
+            if (partial < 0 && value.Contains(query, StringComparison.CurrentCultureIgnoreCase)) partial = index;
         }
         if (partial < 0 && !IsPersistent)
         {
@@ -134,7 +136,7 @@ public sealed class WindowTitleSearch
     }
 
     public bool Matches(string title) =>
-        _query.Length > 0 && title.Contains(_query, StringComparison.CurrentCultureIgnoreCase);
+        _query.Length > 0 && FoldWidth(title).Contains(FoldWidth(_query), StringComparison.CurrentCultureIgnoreCase);
 
     public int FindNext<T>(IReadOnlyList<T> windows, Func<T, string> title, int current, bool previous)
     {
@@ -150,7 +152,9 @@ public sealed class WindowTitleSearch
     public string RevealMatch(string title, IEnumerable<string> titles, TextBlock label)
     {
         if (_query.Length == 0) return title;
-        var matchStart = title.IndexOf(_query, StringComparison.CurrentCultureIgnoreCase);
+        // Width folding preserves UTF-16 offsets for slicing the original title.
+        var query = FoldWidth(_query);
+        var matchStart = FoldWidth(title).IndexOf(query, StringComparison.CurrentCultureIgnoreCase);
         if (matchStart < 0) return title;
 
         var face = new Typeface(label.FontFamily, label.FontStyle, label.FontWeight, label.FontStretch);
@@ -169,7 +173,7 @@ public sealed class WindowTitleSearch
         foreach (var other in titles)
         {
             if (other == title) continue;
-            var otherStart = other.IndexOf(_query, StringComparison.CurrentCultureIgnoreCase);
+            var otherStart = FoldWidth(other).IndexOf(query, StringComparison.CurrentCultureIgnoreCase);
             if (otherStart < 0) continue;
             var shared = title.AsSpan(matchStart).CommonPrefixLength(other.AsSpan(otherStart));
             if (shared == title.Length - matchStart && shared == other.Length - otherStart)

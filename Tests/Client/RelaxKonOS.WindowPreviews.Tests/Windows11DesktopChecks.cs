@@ -17,6 +17,12 @@ internal static class Windows11DesktopChecks
     public static Task RunAsync()
     {
         void Check(bool value, string message) { if (!value) throw new Exception(message); Console.WriteLine("PASS: Windows 11: " + message); }
+        var lookup = new WindowTitleSearch { IsPersistent = true };
+        string[] titles = ["Notes 12", "１２ Notes", "Other"];
+        Check(lookup.Find("１2", titles, x => x) == 1 && lookup.Query == "１2",
+            "Mixed-width input prefers a title prefix and preserves the search text.");
+        Check(lookup.FindNext(titles, x => x, 1, false) == 0 && lookup.FindNext(titles, x => x, 0, true) == 1,
+            "Title cycling matches full-width and ASCII digits in both directions.");
         var state = new ShellStateStore();
         var entries = new[]
         {
@@ -1737,7 +1743,7 @@ internal static class Windows11DesktopChecks
         Check(Avalonia.Automation.AutomationProperties.GetName(lastDocument) == documents[^1].Title &&
             Equals(ToolTip.GetTip(lastDocument), documents[^1].Title),
             "Trimming keeps the full document title available to assistive technology and pointer users.");
-        host.KeyTextInput("Archive");
+        host.KeyTextInput("Ａrchｉve");
         Dispatcher.UIThread.RunJobs(); groupMenu.UpdateLayout();
         var archive = groupMenu.Items.OfType<MenuItem>().Single(item => item.IsFocused);
         Check(archive.Header is TextBlock { Text: { } archiveText } && archiveText.Contains("Archive") &&
