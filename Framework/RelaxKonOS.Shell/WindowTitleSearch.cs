@@ -24,29 +24,44 @@ public sealed class WindowTitleSearch
         foreach (var group in paths.GroupBy(path => path.Name, StringComparer.OrdinalIgnoreCase))
         {
             var first = group.First();
-            if (first.Directory.Length == 0 || first.Name.Length == 0) continue;
+            if (first.Name.Length == 0) continue;
             if (group.Count() == 1)
             {
-                if (directories[first.Directory] > 1) tails.Add(first.Title);
+                if (first.Directory.Length > 0 && directories[first.Directory] > 1) tails.Add(first.Title);
                 continue;
             }
 
-            // A long shared root can hide the only difference between North/report and
-            // South/report. Keep the beginning when drives or early directories differ.
-            var prefix = first.Title.Length;
-            var suffix = first.Title.Length;
-            foreach (var path in group.Skip(1))
-            {
-                prefix = first.Title.AsSpan(0, prefix).CommonPrefixLength(path.Title);
-                suffix = Math.Min(suffix, path.Title.Length);
-                var shared = 0;
-                while (shared < suffix && first.Title[^(shared + 1)] == path.Title[^(shared + 1)]) shared++;
-                suffix = shared;
-            }
-            if (prefix > Math.Max(suffix, first.Name.Length))
-                foreach (var path in group) tails.Add(path.Title);
+            // Compare each directory with its closest neighbours. A third copy on a
+            // different drive must not hide the difference between North and South.
+            var folders = group.Select(path => path.Directory).Distinct(StringComparer.Ordinal).ToArray();
+            if (folders.Length < 2) continue;
+            var starts = SharedLengths(folders);
+            var ends = SharedLengths(folders.Select(folder => new string(folder.Reverse().ToArray())).ToArray());
+            var useTail = new HashSet<string>(StringComparer.Ordinal);
+            for (var i = 0; i < folders.Length; i++)
+                if (starts[i] > ends[i] + first.Name.Length) useTail.Add(folders[i]);
+            foreach (var path in group)
+                if (useTail.Contains(path.Directory)) tails.Add(path.Title);
         }
         return tails;
+    }
+
+    // In ordinal order the longest common prefix occurs with an adjacent entry.
+    private static int[] SharedLengths(string[] keys)
+    {
+        var lengths = new int[keys.Length];
+        var previous = -1;
+        foreach (var index in Enumerable.Range(0, keys.Length).OrderBy(i => keys[i], StringComparer.Ordinal))
+        {
+            if (previous >= 0)
+            {
+                var shared = keys[index].AsSpan().CommonPrefixLength(keys[previous]);
+                lengths[previous] = Math.Max(lengths[previous], shared);
+                lengths[index] = shared;
+            }
+            previous = index;
+        }
+        return lengths;
     }
 
     private string _query = string.Empty;

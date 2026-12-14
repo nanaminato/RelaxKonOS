@@ -993,12 +993,15 @@ internal static class DesktopShellSwitchChecks
                             .Single(block => block.Name == "PreviewTitle" && block.Text == more[6].Title);
                         if (pathLabel.TextTrimming != Avalonia.Media.TextTrimming.LeadingCharacterEllipsis)
                             throw new Exception("Shared preview paths hide their filename.");
+                        var backupTitle = more[1].Title;
+                        more[1].Title = "/backup/Report.txt";
                         more[0].Title = pathPrefix + "North/report.txt";
                         more[6].Title = pathPrefix + "South/report.txt";
                         Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
                         if (pathLabel.TextTrimming != Avalonia.Media.TextTrimming.LeadingCharacterEllipsis ||
                             !Equals(ToolTip.GetTip(pathLabel), more[6].Title))
                             throw new Exception("Preview must distinguish parent folders while retaining the complete path.");
+                        more[1].Title = backupTitle;
                         more[0].Title = savedTitle;
                         Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
                         if (pathLabel.TextTrimming != Avalonia.Media.TextTrimming.CharacterEllipsis)

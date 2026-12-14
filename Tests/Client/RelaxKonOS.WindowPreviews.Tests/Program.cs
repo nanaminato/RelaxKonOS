@@ -695,6 +695,14 @@ static void CheckOverviewKeyboard(string recipe, bool scaled = false)
         Check(pathLabel.TextTrimming == Avalonia.Media.TextTrimming.LeadingCharacterEllipsis &&
             pathLabel.Text == targetWindow.Title && systemUi.Cards.Count(card => card.ShowFileName) == 2,
             "Identical filenames under a long common root retain their distinguishing folders.");
+        var backupCard = systemUi.Cards[0];
+        var backupWindow = windows.Windows.Single(item => item.Info.Id == backupCard.WindowId);
+        var backupTitle = backupWindow.Title;
+        backupWindow.Title = @"D:\Backup\Report.txt";
+        Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+        Check(!backupCard.ShowFileName && titleTarget.ShowFileName && systemUi.Cards[1].ShowFileName,
+            "A copy on another drive leaves both neighbouring folders distinguishable.");
+        backupWindow.Title = backupTitle;
         sibling.Title = previousTitle;
         Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
         Check(pathLabel.TextTrimming == Avalonia.Media.TextTrimming.CharacterEllipsis,

@@ -632,7 +632,7 @@ Windows x64 Release 无头测试 `--overview-keyboard-only` 覆盖三种布局�
 
 ### 长路径中的同名窗口
 
-窗口标题为同名文件路径时，若公共前缀比公共后缀和文件名都长，则优先保留路径末尾，便于区分父目录。不同盘符仍从开头显示。Windows Release 无头测试 `--overview-keyboard-only`、`--desktop-shell-switch-only` 和 `--windows11-only` 覆盖三种概览布局及两档缩放、Windows 缩略图改名和分组关闭菜单的原始标题。
+同名文件路径分别比较各自与其他目录的最长共同前缀和后缀。共同前缀长于共同后缀加文件名时优先保留末尾。例如，同一长目录下的 North/report.txt 和 South/report.txt 显示各自的父目录，另一个盘符下的备份仍从盘符开始显示。Windows Release 无头测试 `--overview-keyboard-only`、`--desktop-shell-switch-only` 和 `--windows11-only` 覆盖三种概览布局及两档缩放、Windows 缩略图改名和分组关闭菜单的原始标题。
 
 当匹配词之后的路径超出标题宽度时，窗口概览、分组菜单和 Windows 缩略图共用按可用宽度计算的标题摘要。匹配词后内容相同则优先保留前面的区别，长目录相同则尝试保留后面的文件名。原始窗口标题不变。
 
