@@ -142,8 +142,8 @@ public partial class DesktopDisplayDialogs : UserControl
 
     private void HandleSearchKey(object? sender, KeyEventArgs e)
     {
-        if (IsSaving || !SearchBar.IsEffectivelyVisible) return;
-        if (e.Key == Key.F && e.KeyModifiers is KeyModifiers.Control or KeyModifiers.Meta)
+        if (IsSaving || !AppListViewer.IsEffectivelyVisible) return;
+        if (SearchBar.IsVisible && e.Key == Key.F && e.KeyModifiers is KeyModifiers.Control or KeyModifiers.Meta)
         {
             AppSearch.Focus();
             AppSearch.SelectAll();
@@ -158,6 +158,25 @@ public partial class DesktopDisplayDialogs : UserControl
                  AppList.Children.FirstOrDefault(row => row.IsVisible) is CheckBox first)
         {
             first.Focus(NavigationMethod.Directional);
+        }
+        else if (e.KeyModifiers == KeyModifiers.None && AppList.IsKeyboardFocusWithin &&
+                 e.Key is Key.Up or Key.Down or Key.Home or Key.End)
+        {
+            var rows = AppList.Children.OfType<CheckBox>().Where(row => row.IsVisible).ToArray();
+            var current = Array.FindIndex(rows, row => row.IsFocused);
+            if (current < 0) return;
+            var next = e.Key switch
+            {
+                Key.Home => 0,
+                Key.End => rows.Length - 1,
+                Key.Up => current - 1,
+                _ => Math.Min(current + 1, rows.Length - 1)
+            };
+            if (next < 0)
+            {
+                if (SearchBar.IsVisible) AppSearch.Focus(NavigationMethod.Directional);
+            }
+            else rows[next].Focus(NavigationMethod.Directional);
         }
         else return;
         e.Handled = true;

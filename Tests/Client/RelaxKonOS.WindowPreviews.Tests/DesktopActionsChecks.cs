@@ -24,6 +24,67 @@ using RelaxKonOS.Shell;
 
 internal static class DesktopActionsChecks
 {
+    private static void VerifyDisplayModal(ApplicationManager applications, Action<bool, string> check, bool shortList = false)
+    {
+        var canvas = new Canvas { Width = 800, Height = 600 };
+        var host = new Window { Content = canvas, Width = 800, Height = 600 };
+        var manager = new RelaxKonOS.WindowManager.WindowManager();
+        manager.Attach(canvas);
+        void Press(Key key, PhysicalKey physical)
+        {
+            host.KeyPress(key, RawInputModifiers.None, physical, null);
+            host.KeyRelease(key, RawInputModifiers.None, physical, null);
+            Dispatcher.UIThread.RunJobs();
+        }
+        try
+        {
+            host.Show();
+            var result = manager.ShowShellDialogAsync<bool>("Display", dialog =>
+                new DesktopDisplayDialogs(new ShellSettings(null!) { ShowBuiltInApps = true }, applications,
+                    _ => throw new InvalidOperationException(), dialog.Close, false),
+                new RelaxKonOS.Core.Primitives.Size(560, 520));
+            Dispatcher.UIThread.RunJobs();
+            var view = canvas.GetVisualDescendants().OfType<DesktopDisplayDialogs>().Single();
+            view.FindControl<RadioButton>("CustomAppsRadio")!.IsChecked = true;
+            var search = view.FindControl<TextBox>("AppSearch")!;
+            if (shortList)
+            {
+                Dispatcher.UIThread.RunJobs();
+                var rows = view.FindControl<StackPanel>("AppList")!.Children.OfType<CheckBox>().ToArray();
+                rows[0].Focus();
+                Press(Key.End, PhysicalKey.End);
+                check(!search.IsEffectivelyVisible && rows[^1].IsFocused, "Short lists support End without search.");
+                Press(Key.Up, PhysicalKey.ArrowUp);
+                Press(Key.Up, PhysicalKey.ArrowUp);
+                check(rows[0].IsFocused, "Up stays on the first app without a search box.");
+                Press(Key.Escape, PhysicalKey.Escape);
+                check(result.IsCompletedSuccessfully, "Unfiltered short lists cancel immediately.");
+                return;
+            }
+            search.Text = "actions.fi";
+            Dispatcher.UIThread.RunJobs();
+            search.Focus();
+            var matches = view.FindControl<StackPanel>("AppList")!.Children.OfType<CheckBox>()
+                .Where(row => row.IsVisible).ToArray();
+            Press(Key.Down, PhysicalKey.ArrowDown);
+            Press(Key.End, PhysicalKey.End);
+            check(matches.Length == 2 && matches[1].IsFocused, "End reaches the last visible application.");
+            Press(Key.Home, PhysicalKey.Home);
+            check(matches[0].IsFocused, "Home reaches the first visible application.");
+            Press(Key.Up, PhysicalKey.ArrowUp);
+            check(search.IsFocused, "Up from the first match returns to search.");
+            Press(Key.Down, PhysicalKey.ArrowDown);
+            Press(Key.Down, PhysicalKey.ArrowDown);
+            check(matches[1].IsFocused, "Down stays within the filtered applications.");
+            Press(Key.Escape, PhysicalKey.Escape);
+            check(!result.IsCompleted && search.IsFocused && string.IsNullOrEmpty(search.Text),
+                "The shell keeps the modal open when Escape clears its filter.");
+            Press(Key.Escape, PhysicalKey.Escape);
+            check(result.IsCompletedSuccessfully && !result.Result, "A second Escape cancels the shell modal.");
+        }
+        finally { host.Close(); }
+    }
+
     private static void VerifyDisplayDialog(ApplicationManager applications, Action<bool, string> check)
     {
         var settings = new ShellSettings(null!) { ShowBuiltInApps = true, ShowServerDesktopFiles = true };
@@ -151,6 +212,8 @@ internal static class DesktopActionsChecks
         foreach (var id in new[] { "first", "second", "third", "fourth", "fifth" })
             catalog.Register(new ActionApplication("actions." + id));
         VerifyDisplayDialog(catalog, Check);
+        VerifyDisplayModal(catalog, Check);
+        VerifyDisplayModal(applications, Check, shortList: true);
         var previewCatalog = new ApplicationManager(manager, services);
         foreach (var name in new[] { "Remote desktop and application connection manager", "Calendar", "Files", "Photos", "Terminal" })
             previewCatalog.Register(new ActionApplication("preview." + name.Split(' ')[0].ToLowerInvariant(), name));
