@@ -260,6 +260,38 @@ internal static class ShellPackageStartupChecks
             if (coordinator.IsOverviewVisible || windows.ActiveWindow != first)
                 throw new InvalidOperationException("Installed task view failed to switch windows.");
             windows.Close(first);
+            var twin = windows.Create(new WindowCreateOptions(second.Info.OwnerAppId, second.Title, new Border(), bounds));
+            Pump();
+
+            TaskbarWindowMenu OpenGroup()
+            {
+                var button = view.GetVisualDescendants().OfType<Button>()
+                    .Single(b => b.DataContext is ShellTaskbarEntry entry && entry.Id == second.Info.OwnerAppId);
+                button.Focus();
+                Press(Key.Apps, PhysicalKey.ContextMenu);
+                return button.ContextMenu is TaskbarWindowMenu { IsOpen: true } menu ? menu :
+                    throw new InvalidOperationException("Installed taskbar could not open the grouped window menu.");
+            }
+
+            var switchRows = OpenGroup().Items.OfType<MenuItem>().Where(row => row.Tag != null &&
+                (Equals(row.Tag, second.Info.Id) || Equals(row.Tag, twin.Info.Id))).ToArray();
+            if (switchRows.Length != 2 || !Equals(switchRows[0].Tag, second.Info.Id) ||
+                Avalonia.Automation.AutomationProperties.GetName(switchRows[0]) != "Second #1" ||
+                Avalonia.Automation.AutomationProperties.GetName(switchRows[1]) != "Second #2")
+                throw new InvalidOperationException("Installed taskbar lost the numbers for identical titles.");
+            switchRows[0].RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
+            Pump();
+            if (windows.ActiveWindow != second)
+                throw new InvalidOperationException("The first numbered action activated the wrong window.");
+            var closeTwin = OpenGroup().Items.OfType<MenuItem>().SelectMany(row => row.Items.OfType<MenuItem>())
+                .Single(row => Equals(row.Tag, twin.Info.Id));
+            if (Avalonia.Automation.AutomationProperties.GetName(closeTwin)?.EndsWith("Second #2") != true)
+                throw new InvalidOperationException("Activation changed the duplicate number in the close menu.");
+            closeTwin.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
+            Pump();
+            if (windows.Windows.Contains(twin) || windows.ActiveWindow != second)
+                throw new InvalidOperationException("Closing the second numbered window must preserve the first.");
+            Console.WriteLine("PASS: installed Windows 11 switched and closed identical titles by stable window ID.");
             windows.Close(second);
             window.Width = 320;
             window.Height = 360;
