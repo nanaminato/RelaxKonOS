@@ -224,7 +224,9 @@ public sealed class WindowsLikeDesktopShell() : LauncherDesktopShellBase(BuiltIn
         sound.Opacity = 0.55;
         var audioHint = new TextBlock { Margin = new Thickness(8), TextWrapping = TextWrapping.Wrap };
         audioHint.Bind(TextBlock.TextProperty, LocExtension.CreateBinding(audioUnavailable));
-        sound.Flyout = new Flyout { Content = audioHint };
+        var audioFlyout = new Flyout { Content = audioHint };
+        EnableHintDismissal(sound, audioFlyout, audioHint);
+        sound.Flyout = audioFlyout;
         tray.Children.Add(sound);
         systemArea.Children.Add(tray);
         var clock = new StackPanel

@@ -80,19 +80,7 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
             VerticalAlignment = VerticalAlignment.Center,
             Flyout = flyout
         };
-        // The read-only SSH flyout has no action to receive Escape.
-        if (!vm.IsWorkspaceDesktop)
-        {
-            panel.Focusable = true;
-            flyout.Opened += (_, _) => panel.Focus(NavigationMethod.Directional);
-            panel.AddHandler(InputElement.KeyDownEvent, (_, e) =>
-            {
-                if (e.Key != Key.Escape || e.KeyModifiers != KeyModifiers.None || !flyout.IsOpen) return;
-                e.Handled = true;
-                flyout.Hide();
-                button.Focus(NavigationMethod.Directional);
-            }, RoutingStrategies.Tunnel);
-        }
+        if (!vm.IsWorkspaceDesktop) EnableHintDismissal(button, flyout, panel);
         button.Bind(AutomationProperties.HelpTextProperty, new Binding(nameof(vm.HostZoneText)) { Source = vm });
         button.Bind(AutomationProperties.NameProperty, new MultiBinding
         {
@@ -100,6 +88,20 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
             Bindings = { new Binding(nameof(vm.Clock)), new Binding(nameof(vm.DateText)) }
         });
         return button;
+    }
+
+    // A read-only flyout needs its own focus target so Escape cannot reach the launcher underneath.
+    protected static void EnableHintDismissal(Button anchor, Flyout flyout, Control content)
+    {
+        content.Focusable = true;
+        flyout.Opened += (_, _) => content.Focus(NavigationMethod.Directional);
+        content.AddHandler(InputElement.KeyDownEvent, (_, e) =>
+        {
+            if (e.Key != Key.Escape || e.KeyModifiers != KeyModifiers.None || !flyout.IsOpen) return;
+            e.Handled = true;
+            flyout.Hide();
+            anchor.Focus(NavigationMethod.Directional);
+        }, RoutingStrategies.Tunnel);
     }
 
     protected static void BindActionLabel(Button button, string key)
@@ -593,7 +595,9 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
         {
             var message = new TextBlock { MaxWidth = 240, TextWrapping = TextWrapping.Wrap };
             message.Bind(TextBlock.TextProperty, LocExtension.CreateBinding("shell.overview.empty"));
-            hint = new Flyout { Content = message };
+            var empty = new Flyout { Content = message };
+            EnableHintDismissal(anchor, empty, message);
+            hint = empty;
             FlyoutBase.SetAttachedFlyout(anchor, hint);
         }
         hint.ShowAt(anchor);

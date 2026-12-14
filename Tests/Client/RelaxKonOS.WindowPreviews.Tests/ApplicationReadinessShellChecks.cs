@@ -526,8 +526,11 @@ internal static class ApplicationReadinessShellChecks
                         if (width == 1000)
                         {
                             Check(audio.Focus(), "Windows audio hint takes focus.");
-                            audio.Flyout!.ShowAt(audio);
-                            Dispatcher.UIThread.RunJobs();
+                            LauncherShortcut(Key.Enter, PhysicalKey.Enter, RawInputModifiers.None);
+                            Check(audio.Flyout!.IsOpen, "Enter opens the Windows remote audio hint.");
+                            LauncherShortcut(Key.Escape, PhysicalKey.Escape, RawInputModifiers.None);
+                            Check(!audio.Flyout.IsOpen && audio.IsFocused, "Escape returns to the Windows audio icon.");
+                            LauncherShortcut(Key.Enter, PhysicalKey.Enter, RawInputModifiers.None);
                         }
                         if (width == 320)
                             Check(!audio.Flyout!.IsOpen && controls.Single(b => b.Command == vm.OpenNetworkSettingsCommand).IsFocused,
@@ -1339,8 +1342,9 @@ internal static class ApplicationReadinessShellChecks
                     Check(hint is { IsOpen: true, Content: TextBlock message } &&
                         message.Text == LocalizedText.Get("shell.overview.empty"),
                         "Task View explains an empty window list in " + language);
-                    hint!.Hide();
-                    Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                    Move(Key.Escape, PhysicalKey.Escape);
+                    Check(!hint!.IsOpen && taskView.IsFocused && vm.IsStartOpen && search.Text == "notes",
+                        "Escape closes only the empty Task View hint and returns to its button.");
                     search.Focus();
                     var taskPoint = taskView.TranslatePoint(new Point(taskView.Bounds.Width / 2, taskView.Bounds.Height / 2), host)!.Value;
                     host.MouseDown(taskPoint, MouseButton.Left);
@@ -1393,8 +1397,9 @@ internal static class ApplicationReadinessShellChecks
                         !windowButton.ContextMenu!.IsOpen && emptyHint is { IsOpen: true, Content: TextBlock message } &&
                         message.Text == LocalizedText.Get("shell.overview.empty"),
                         "Window overview explains an empty list without clearing Launchpad.");
-                    emptyHint!.Hide();
-                    Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                    Move(Key.Escape, PhysicalKey.Escape);
+                    Check(!emptyHint!.IsOpen && windowButton.IsFocused && vm.IsStartOpen && search.Text == "notes",
+                        "Escape closes only the empty overview hint and preserves Launchpad.");
                     overviewAvailable = true;
                     OpenOverview();
                     Check(overviewCalls == 2 && !vm.IsStartOpen && !emptyHint.IsOpen,

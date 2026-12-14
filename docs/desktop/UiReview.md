@@ -588,6 +588,10 @@ Windows x64 Release 的 WindowPreviews `--database-only` 在 320 × 210 DIP、�
 
 Windows Release 下用 WindowPreviews 的 `--welcome-only` 验证中英日三语、320 × 360 DIP、关闭提示后的焦点、重试目标及切换语言。已检查默认浅色截图，日文操作按钮可换行。启动结果由测试应用模拟。
 
+### 内置桌面只读提示
+
+Windows 风格任务栏的远程音频提示、空任务视图提示和 macOS 风格窗口菜单的空概览提示均支持 Esc 关闭并返回触发按钮。开始菜单和启动台保持打开，搜索词不变。Windows Release 无头测试 `--readiness-only` 覆盖中英日和浅深主题，另验证音频提示打开时缩窄窗口会将焦点移到网络按钮。
+
 ### 内置桌面时钟
 
 Windows、macOS 和 Ubuntu 风格桌面的时钟可点击或聚焦后按 Enter 查看宿主日期与时间。面板跟随宿主更新，宿主时间不可用时沿用占位符。窄屏隐藏或截短日期时仍可查看完整日期。工作区面板打开后自动聚焦“时间和语言”，SSH 只读面板由自身接收焦点。三套内置桌面均已通过 Windows Release 无头键盘测试，按 Esc 关闭并将焦点交还时钟，不触发设置。
