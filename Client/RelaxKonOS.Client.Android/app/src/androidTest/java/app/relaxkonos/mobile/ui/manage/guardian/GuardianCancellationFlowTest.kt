@@ -330,6 +330,27 @@ class GuardianCancellationFlowTest {
         rule.onNode(isDialog()).assertExists()
     }
 
+    @Test fun actionReviewsDescribeTheTargetAndImpactBeforeAnyWrite() {
+        show(withWorkload = true)
+        rule.runOnIdle { model.select("job") }
+        rule.waitUntil(5_000) { model.state.value.definition != null }
+        listOf(
+            R.string.guardian_start to R.string.guardian_start_message,
+            R.string.guardian_stop to R.string.guardian_stop_message,
+            R.string.guardian_restart to R.string.guardian_restart_message,
+        ).forEach { (label, message) ->
+            openAction(label)
+            rule.onNodeWithText(context.getString(message, "Job", "job")).assertIsDisplayed()
+            rule.onNode(hasText(text(label)) and hasAnyAncestor(isDialog()) and hasClickAction()).assertIsDisplayed()
+            rule.onNode(hasText(text(R.string.common_cancel)) and hasAnyAncestor(isDialog())).performClick()
+            rule.runOnIdle {
+                Assert.assertNull(model.actionReview)
+                Assert.assertEquals(0, actions)
+                Assert.assertTrue(deletions.isEmpty())
+            }
+        }
+    }
+
     @Test fun deletionNamesTheTargetAndOnlySubmitsTheCurrentReviewOnce() {
         show(withWorkload = true)
         rule.runOnIdle { model.select("job") }

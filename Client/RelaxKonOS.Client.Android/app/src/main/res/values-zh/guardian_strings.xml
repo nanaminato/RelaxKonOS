@@ -1,7 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Keep this feature file and its resource keys aligned across values, values-zh and values-ja. -->
 <resources>
-    <string name="guardian_action_confirm">确认对守护程序“%2$s”（ID：%3$s）执行%1$s？</string>
+    <string name="guardian_start_message">启动“%1$s”（ID %2$s）？</string>
+    <string name="guardian_stop_message">“%1$s”（ID %2$s）将停止运行，依赖它的服务可能不可用。</string>
+    <string name="guardian_restart_message">重启“%1$s”（ID %2$s）会中断正在处理的请求。</string>
     <string name="guardian_add_argument">添加参数</string>
     <string name="guardian_admin_name">管理员账号</string>
     <string name="guardian_admin_password">管理员密码</string>

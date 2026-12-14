@@ -171,9 +171,13 @@ internal fun GuardianContent(owner: SessionState.Active, onBack: () -> Unit, mod
         AlertDialog(onDismissRequest = { model.dismissAction(review) },
             title = { Text(if (deleting) stringResource(R.string.guardian_delete_title) else label) },
             text = {
-                val message = if (deleting) stringResource(R.string.guardian_delete_message, target.name, target.id)
-                    else stringResource(R.string.guardian_action_confirm, label, target.name, target.id)
-                Text(message, Modifier.verticalScroll(rememberScrollState()))
+                val message = when (action) {
+                    "start" -> R.string.guardian_start_message
+                    "stop" -> R.string.guardian_stop_message
+                    "restart" -> R.string.guardian_restart_message
+                    else -> R.string.guardian_delete_message
+                }
+                Text(stringResource(message, target.name, target.id), Modifier.verticalScroll(rememberScrollState()))
             },
             confirmButton = {
                 TextButton(
