@@ -4,6 +4,7 @@
              Background="{DynamicResource SurfaceBrush}" Foreground="{DynamicResource TextPrimaryBrush}">
   <UserControl.KeyBindings>
     <KeyBinding Gesture="Ctrl+O" Command="{Binding OpenCommand}" />
+    <KeyBinding Gesture="Meta+O" Command="{Binding OpenCommand}" />
   </UserControl.KeyBindings>
   <ScrollViewer HorizontalScrollBarVisibility="Disabled">
     <StackPanel Margin="16" Spacing="10" VerticalAlignment="Center" MaxWidth="380">
@@ -14,6 +15,7 @@
                  IsVisible="{Binding HintText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
                  Foreground="{DynamicResource TextSecondaryBrush}" />
       <Button x:Name="OpenVideo" Content="{Binding OpenText}" Command="{Binding OpenCommand}"
+              ToolTip.Tip="{Binding OpenHint}" AutomationProperties.AcceleratorKey="{Binding OpenShortcut}"
               Classes.primary="{Binding !NeedsPermission}"
               HorizontalAlignment="Center" Padding="20,8" />
       <Button x:Name="OpenPermissions" Classes="primary" Content="{Binding SettingsText}" Command="{Binding SettingsCommand}"

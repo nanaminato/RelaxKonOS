@@ -31,6 +31,8 @@ public sealed partial class VideoPlayerHomeViewModel : ObservableObject, IDispos
     }
 
     public string OpenText => _localizer.Get("command.open", "Open video");
+    public string OpenShortcut => OperatingSystem.IsMacOS() ? "⌘O" : "Ctrl+O";
+    public string OpenHint => $"{OpenText} ({OpenShortcut})";
     public string SettingsText => _localizer.Get("command.permissions", "App permissions");
     public bool ShowPickerFeedback => Available && (_failure != Failure.None || NeedsPermission);
     public string HintText => !_connection.IsCurrent ? _localizer.Get("status.expired", "Connection changed. Reopen the video.")

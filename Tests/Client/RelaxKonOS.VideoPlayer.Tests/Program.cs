@@ -64,6 +64,12 @@ try
         host.KeyRelease(Key.O, RawInputModifiers.Control, PhysicalKey.O, "o");
         Dispatcher.UIThread.RunJobs();
         if (picks != 1 || selected != null || home.HintText != "") throw new Exception("Ctrl+O cancellation failed");
+        host.KeyPress(Key.O, RawInputModifiers.Meta, PhysicalKey.O, "o");
+        host.KeyRelease(Key.O, RawInputModifiers.Meta, PhysicalKey.O, "o");
+        Dispatcher.UIThread.RunJobs();
+        if (picks != 2 || selected != null || !Equals(ToolTip.GetTip(button), home.OpenHint) ||
+            Avalonia.Automation.AutomationProperties.GetAcceleratorKey(button) != home.OpenShortcut)
+            throw new Exception("Home picker shortcut or hint missing");
         result = new(AppCapabilityResult.PermissionDenied);
         await home.OpenCommand.ExecuteAsync(null);
         language.Change("zh-CN");
@@ -109,9 +115,10 @@ try
         Console.WriteLine("PASS late picker result ignored");
     }
     var playbackConnection = new PlaybackConnection();
+    var playbackPicks = 0;
     var nextFile = new ServerFilePickResult(AppCapabilityResult.Succeeded);
     using (var picker = new VideoPlayerHomeViewModel(localizer, new PlaybackConnection(),
-        () => Task.FromResult(nextFile), () => Task.CompletedTask, file => selected = file))
+        () => { playbackPicks++; return Task.FromResult(nextFile); }, () => Task.CompletedTask, file => selected = file))
     await using (var player = new LibVlcPlaybackService())
     {
         var denied = new LocalMedia(path, Task.FromResult(new ExternalMediaLeaseResult(AppCapabilityResult.PermissionDenied, null)));
@@ -131,6 +138,13 @@ try
         Dispatcher.UIThread.RunJobs();
         if (selected != null || model.FileName != "old.mp4" || !picker.NeedsPermission)
             throw new Exception("Cancelling the playback picker changed the selection");
+        window.KeyPress(Key.O, RawInputModifiers.Meta, PhysicalKey.O, "o");
+        window.KeyRelease(Key.O, RawInputModifiers.Meta, PhysicalKey.O, "o");
+        Dispatcher.UIThread.RunJobs();
+        if (playbackPicks != 2 || selected != null || model.FileName != "old.mp4" || !picker.NeedsPermission ||
+            !Equals(ToolTip.GetTip(open), picker.OpenHint) ||
+            Avalonia.Automation.AutomationProperties.GetAcceleratorKey(open) != picker.OpenShortcut)
+            throw new Exception("Playback shortcut must preserve the current video on cancel");
         var retry = view.FindControl<Button>("RetryVideo")!;
         var permissions = view.FindControl<Button>("VideoPermissions")!;
         var name = view.FindControl<TextBlock>("VideoName")!;

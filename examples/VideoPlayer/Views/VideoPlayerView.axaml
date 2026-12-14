@@ -6,6 +6,7 @@
              Background="{DynamicResource SurfaceBrush}" Foreground="{DynamicResource TextPrimaryBrush}">
   <UserControl.KeyBindings>
     <KeyBinding Gesture="Ctrl+O" Command="{Binding Picker.OpenCommand}" />
+    <KeyBinding Gesture="Meta+O" Command="{Binding Picker.OpenCommand}" />
     <KeyBinding Gesture="Ctrl+Left" Command="{Binding SkipBackwardCommand}" />
     <KeyBinding Gesture="Ctrl+Right" Command="{Binding SkipForwardCommand}" />
     <KeyBinding Gesture="Ctrl+Up" Command="{Binding VolumeUpCommand}" />
@@ -21,7 +22,8 @@
         <TextBlock x:Name="VideoName" Text="{Binding FileName}" TextTrimming="CharacterEllipsis"
                    ToolTip.Tip="{Binding FileName}" VerticalAlignment="Center" FontWeight="SemiBold" />
         <Button Grid.Column="1" x:Name="OpenAnotherVideo" Content="{Binding Picker.OpenText}"
-                Command="{Binding Picker.OpenCommand}" VerticalAlignment="Center" />
+                Command="{Binding Picker.OpenCommand}"
+              ToolTip.Tip="{Binding Picker.OpenHint}" AutomationProperties.AcceleratorKey="{Binding Picker.OpenShortcut}" VerticalAlignment="Center" />
         <StackPanel Grid.Row="1" Grid.ColumnSpan="2" Spacing="6">
           <TextBlock Text="{Binding StatusText}" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}"
                      IsVisible="{Binding StatusText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
