@@ -45,30 +45,37 @@ public partial class LoginView : UserControl
             model.ConnectCommand.Execute(null);
             if (!model.ConnectCommand.IsRunning) _passwordCaret = null;
         };
-        CancelConnection.PropertyChanged += (_, change) =>
+        CancelConnection.PropertyChanged += TrackCancellation;
+        CancelDeviceSignIn.PropertyChanged += TrackCancellation;
+        void TrackCancellation(object? sender, AvaloniaPropertyChangedEventArgs change)
         {
             if (change.Property != IsVisibleProperty || _viewModel is not { } model) return;
-            var running = CancelConnection.IsVisible;
+            if (sender is not Button cancel) return;
+            var device = cancel == CancelDeviceSignIn;
+            var command = device ? model.ConnectOwnerDeviceCommand : model.ConnectCommand;
+            var running = cancel.IsVisible;
             var caret = _passwordCaret;
             if (!running) _passwordCaret = null;
             Dispatcher.UIThread.Post(() =>
             {
-                if (_viewModel != model || running != model.ConnectCommand.IsRunning ||
+                if (_viewModel != model || running != command.IsRunning ||
                     !IsEffectivelyVisible || TopLevel.GetTopLevel(this) is not { } top) return;
-                if (running) CancelConnection.Focus(NavigationMethod.Tab);
+                if (running) cancel.Focus(NavigationMethod.Tab);
                 else
                 {
-                    if (top.FocusManager?.GetFocusedElement() is { } focused && focused != CancelConnection) return;
+                    if (top.FocusManager?.GetFocusedElement() is { } focused && focused != cancel) return;
                     if (caret is int position && PasswordInput.Focus(NavigationMethod.Directional))
                         PasswordInput.CaretIndex = Math.Min(position, PasswordInput.Text?.Length ?? 0);
-                    else ConnectButton.Focus(NavigationMethod.Tab);
+                    else (device ? DeviceSignIn : ConnectButton).Focus(NavigationMethod.Tab);
                 }
             }, DispatcherPriority.Input);
-        };
+        }
         KeyDown += (_, args) =>
         {
-            if (args.Key != Key.Escape || _viewModel?.ConnectCommand.CanBeCanceled != true) return;
-            _viewModel.ConnectCommand.Cancel();
+            if (args.Key != Key.Escape || args.KeyModifiers != KeyModifiers.None || _viewModel is not { } model) return;
+            var command = model.ConnectOwnerDeviceCommand.IsRunning ? model.ConnectOwnerDeviceCommand : model.ConnectCommand;
+            if (!command.CanBeCanceled) return;
+            command.Cancel();
             args.Handled = true;
         };
     }

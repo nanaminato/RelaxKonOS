@@ -202,7 +202,7 @@
                         <Grid x:Name="DeviceRow" ColumnDefinitions="*,Auto" ColumnSpacing="12">
                             <TextBlock Text="{Binding OwnerDeviceSignInHeading}" FontWeight="SemiBold"
                                        Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center" />
-                            <Button Classes="connect-button" Content="{Binding ConnectOwnerDeviceText}"
+                            <Button x:Name="DeviceSignIn" Classes="connect-button" Content="{Binding ConnectOwnerDeviceText}"
                                     Command="{Binding ConnectOwnerDeviceCommand}" Grid.Column="1" VerticalAlignment="Center" />
                         </Grid>
                         <StackPanel IsVisible="{Binding OwnerDevicePassphraseInputVisible}" Spacing="4">
@@ -250,7 +250,10 @@
                 <Button x:Name="CancelConnection" Classes="connect-button" Content="{Binding CancelText}"
                         HorizontalAlignment="Right" Margin="0,6,0,0"
                         Command="{Binding ConnectCancelCommand}" IsVisible="{Binding ConnectCommand.IsRunning}" />
-                <WrapPanel IsVisible="{Binding !ConnectCommand.IsRunning}" HorizontalAlignment="Right"
+                <Button x:Name="CancelDeviceSignIn" Classes="connect-button" Content="{Binding CancelText}"
+                        HorizontalAlignment="Right" Margin="0,6,0,0"
+                        Command="{Binding ConnectOwnerDeviceCancelCommand}" IsVisible="{Binding ConnectOwnerDeviceCommand.IsRunning}" />
+                <WrapPanel IsVisible="{Binding !IsConnecting}" HorizontalAlignment="Right"
                            ItemSpacing="8" LineSpacing="6" Margin="0,6,0,0">
                     <Button Classes="connect-button" Content="{Binding LocalInstallText}" Command="{Binding InstallOnThisComputerCommand}"
                             IsVisible="{Binding LocalInstallationAvailable}" />

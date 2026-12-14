@@ -492,7 +492,7 @@ public partial class LoginViewModel : ObservableObject
         finally { IsConnecting = false; }
     }
 
-    [RelayCommand(CanExecute = nameof(CanConnectOwnerDevice))]
+    [RelayCommand(CanExecute = nameof(CanConnectOwnerDevice), IncludeCancelCommand = true)]
     private async Task ConnectOwnerDeviceAsync(CancellationToken ct)
     {
         using var lifetime = LinkWindowCancellation(ct);

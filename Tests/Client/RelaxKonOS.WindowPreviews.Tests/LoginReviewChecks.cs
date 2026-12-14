@@ -1,4 +1,5 @@
 using System.Reflection;
+using Avalonia;
 using Avalonia.Controls;
 using RelaxKonOS.Client.Services;
 using RelaxKonOS.Client.Services.Auth;
@@ -206,7 +207,7 @@ internal static class LoginReviewChecks
                     void WaitForCompletion()
                     {
                         var deadline = Environment.TickCount64 + 3000;
-                        while (vm.ConnectCommand.IsRunning && Environment.TickCount64 < deadline)
+                        while ((vm.ConnectCommand.IsRunning || vm.ConnectOwnerDeviceCommand.IsRunning) && Environment.TickCount64 < deadline)
                         {
                             Dispatcher.UIThread.RunJobs();
                             Thread.Sleep(5);
@@ -233,6 +234,28 @@ internal static class LoginReviewChecks
                         Check(!vm.IsConnecting && !vm.HasError && connect.IsFocused,
                             "Activating Cancel restores the Connect button.");
                     }
+                    vm.ToggleOwnerDeviceOptionsCommand.Execute(null);
+                    Dispatcher.UIThread.RunJobs();
+                    var device = view.FindControl<Button>("DeviceSignIn")!;
+                    var cancelDevice = view.FindControl<Button>("CancelDeviceSignIn")!;
+                    foreach (var escape in new[] { true, false })
+                    {
+                        Check(device.Focus(), "Device sign-in accepts keyboard focus.");
+                        Press(Key.Enter, PhysicalKey.Enter);
+                        Check(vm.ConnectOwnerDeviceCommand.IsRunning && cancelDevice.IsFocused &&
+                            !cancel.IsVisible && !connect.IsEffectivelyVisible, "Device sign-in exposes its own cancel action.");
+                        if (escape) Press(Key.Escape, PhysicalKey.Escape);
+                        else Press(Key.Space, PhysicalKey.Space);
+                        WaitForCompletion();
+                        Check(device.IsFocused && !cancelDevice.IsVisible && !vm.IsConnecting && !vm.HasError,
+                            "Canceling device discovery returns to device sign-in without a failure.");
+                        window.UpdateLayout();
+                        var formScroll = device.FindAncestorOfType<ScrollViewer>()!;
+                        Check(device.TranslatePoint(default, formScroll) is { } point && point.Y >= 0 &&
+                            point.Y + device.Bounds.Height <= formScroll.Viewport.Height + 1,
+                            "Restored device sign-in stays in view at 320 by 400.");
+                    }
+                    vm.ToggleOwnerDeviceOptionsCommand.Execute(null);
                     probe.Hold = false;
                     window.Height = 740;
                     Dispatcher.UIThread.RunJobs();
