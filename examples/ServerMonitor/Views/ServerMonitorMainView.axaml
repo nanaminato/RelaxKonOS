@@ -38,8 +38,12 @@
         </Grid>
       </Button>
       <StackPanel Grid.Row="1" Grid.ColumnSpan="2" Spacing="4">
-        <TextBlock x:Name="LastReading" Text="{Binding LastUpdatedText}" Classes="muted" FontSize="12"
-                   IsVisible="{Binding LastUpdatedText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+        <WrapPanel VerticalAlignment="Center">
+          <CheckBox x:Name="AutoRefreshToggle" Content="{Binding Labels.AutoRefresh}" Margin="0,0,12,0"
+                    IsChecked="{Binding AutoRefresh, Mode=TwoWay}" IsEnabled="{Binding CanSchedule}" />
+          <TextBlock x:Name="LastReading" Text="{Binding LastUpdatedText}" Classes="muted" FontSize="12"
+                     VerticalAlignment="Center" IsVisible="{Binding LastUpdatedText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+        </WrapPanel>
         <TextBlock x:Name="MonitorStatus" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" Text="{Binding StatusText}" IsVisible="{Binding StatusText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" Classes="muted" />
         <Button x:Name="OpenPermissions" Content="{Binding Labels.Permissions}" Command="{Binding OpenPermissionsCommand}"
                 IsVisible="{Binding NeedsPermission}" HorizontalAlignment="Left" />

@@ -730,6 +730,9 @@ internal static class ServerMonitorCapabilityChecks
             var polling = model.StartAsync(closed.Token);
             Check(!polling.IsCompleted && model.CpuHistory.Count == 1, "A refresh is pending while the latest sample remains visible.");
             var pollingReads = fixture.Reads;
+            var auto = view.FindControl<CheckBox>("AutoRefreshToggle")!;
+            auto.IsChecked = false;
+            Check(!model.AutoRefresh && timestamp.IsEffectivelyVisible, "Pausing leaves the latest timestamp visible.");
             Check(!busy.IsEffectivelyVisible && activeTab.Focus(), "Automatic refresh does not flash a manual progress label.");
             RefreshFromKeyboard();
             RefreshFromKeyboard();
@@ -740,7 +743,7 @@ internal static class ServerMonitorCapabilityChecks
             Task.Run(session.NotifyStateChanged).GetAwaiter().GetResult();
             Dispatcher.UIThread.RunJobs();
             Check(!busy.IsEffectivelyVisible && model.Networks.Count == 0 && model.CpuHistory.Count == 0 && model.CpuPercentText == "—"
-                && model.StatusText == model.Labels.Reopen && !model.RefreshCommand.CanExecute(null),
+                && model.StatusText == model.Labels.Reopen && !model.RefreshCommand.CanExecute(null) && !auto.IsEffectivelyEnabled,
                 "Replacing the server clears the old dashboard and disables refresh immediately.");
             fixture.Pending.SetResult(new ServerMetricsResult(AppCapabilityResult.Succeeded,
                 new ServerMetricsSnapshot(DateTimeOffset.Now, 90, 1, [90], 100, 90, 10, 90, [], [], [], 42)));
@@ -795,6 +798,24 @@ internal static class ServerMonitorCapabilityChecks
                     && store.Load().RefreshIntervalMilliseconds == milliseconds,
                     "Changing the selector replaces the pending delay and persists the interval.");
             }
+            var auto = view.FindControl<CheckBox>("AutoRefreshToggle")!;
+            auto.IsChecked = false;
+            var paused = fixture.Reads;
+            selector.SelectedItem = model.RefreshOptions.Single(option => option.Milliseconds == 1000);
+            var wait = System.Diagnostics.Stopwatch.StartNew();
+            while (wait.ElapsedMilliseconds < 1250)
+            {
+                Thread.Sleep(5);
+                Dispatcher.UIThread.RunJobs();
+            }
+            Check(fixture.Reads == paused, "Changing the interval while paused does not schedule a read.");
+            var once = model.RefreshCommand.ExecuteAsync(null);
+            Dispatcher.UIThread.RunJobs();
+            Check(once.IsCompletedSuccessfully && fixture.Reads == paused + 1 && !model.AutoRefresh,
+                "Manual refresh samples once without resuming polling.");
+            auto.IsChecked = true;
+            Dispatcher.UIThread.RunJobs();
+            Check(fixture.Reads == paused + 2, "Resuming automatic refresh immediately requests a sample.");
         }
         finally
         {

@@ -105,6 +105,11 @@ public sealed partial class ServerMonitorViewModel : ObservableObject
 
     [ObservableProperty] private bool _settingsUnsaved;
     private CancellationTokenSource? _refreshDelay;
+    [ObservableProperty] private bool _autoRefresh = true;
+    public bool CanSchedule => CanRefresh();
+
+    // Wake the loop on either transition. An in-flight read may also belong to F5.
+    partial void OnAutoRefreshChanged(bool value) => _refreshDelay?.Cancel();
 
     public async Task StartAsync(CancellationToken closed)
     {
@@ -114,10 +119,10 @@ public sealed partial class ServerMonitorViewModel : ObservableObject
         {
             while (!_shutdown.IsCancellationRequested)
             {
-                await RefreshCoreAsync(_shutdown.Token);
+                if (AutoRefresh) await RefreshCoreAsync(_shutdown.Token);
                 using var delay = CancellationTokenSource.CreateLinkedTokenSource(_shutdown.Token);
                 _refreshDelay = delay;
-                delay.CancelAfter(_settings.RefreshIntervalMilliseconds);
+                if (AutoRefresh) delay.CancelAfter(_settings.RefreshIntervalMilliseconds);
                 try { await Task.Delay(Timeout.Infinite, delay.Token); }
                 catch (OperationCanceledException) when (delay.IsCancellationRequested) { }
                 finally { _refreshDelay = null; }
@@ -145,6 +150,7 @@ public sealed partial class ServerMonitorViewModel : ObservableObject
         ClearHistory();
         ClearReadings(text => text.Reopen);
         RefreshCommand.NotifyCanExecuteChanged();
+        OnPropertyChanged(nameof(CanSchedule));
     }
 
     partial void OnNeedsPermissionChanged(bool value)
@@ -258,7 +264,7 @@ public sealed partial class ServerMonitorViewModel : ObservableObject
     {
         if (value is null) return;
         UpdateHistoryLabels(value);
-        _refreshDelay?.CancelAfter(value.Milliseconds);
+        if (AutoRefresh) _refreshDelay?.CancelAfter(value.Milliseconds);
         SaveSettings(_settings with { RefreshIntervalMilliseconds = value.Milliseconds });
     }
 

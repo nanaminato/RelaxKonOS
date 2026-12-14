@@ -195,6 +195,12 @@ internal static class ExamplePackageChecks
             }
             if (expected == "OpenPermissions")
             {
+                var auto = view.FindControl<CheckBox>("AutoRefreshToggle")!;
+                if (!auto.IsEffectivelyVisible || auto.IsChecked != true || !auto.Focus())
+                    throw new InvalidOperationException("Installed monitor must start with automatic refresh enabled.");
+                host.KeyPress(Key.Space, RawInputModifiers.None, PhysicalKey.Space, null);
+                host.KeyRelease(Key.Space, RawInputModifiers.None, PhysicalKey.Space, null);
+                if (auto.IsChecked != false) throw new InvalidOperationException("Space did not pause the installed monitor.");
                 var permissions = view.FindControl<Button>(expected)!;
                 if (!permissions.Focus() || requests.Opened == new AppId(id))
                     throw new InvalidOperationException("Monitor permissions must wait for explicit activation.");
