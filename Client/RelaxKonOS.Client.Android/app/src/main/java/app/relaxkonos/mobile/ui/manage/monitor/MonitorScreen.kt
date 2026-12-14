@@ -5,7 +5,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.activity.compose.BackHandler
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.input.key.*
+import app.relaxkonos.mobile.ui.common.refreshShortcut
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.*
@@ -137,15 +137,7 @@ internal fun MonitorContent(model: MonitorViewModel, onBack: (() -> Unit)?, modi
     val shortcuts = if (canSearch) Modifier.searchShortcuts(query.text, ::openSearch, ::clearQuery,
         if (searching) ::closeSearch else null) else Modifier
     val canRefresh = active && model.available && state.phase != PerformancePhase.Connecting
-    val refreshKeys = Modifier.onPreviewKeyEvent { event ->
-        if (canRefresh && event.key == Key.F5 && event.type == KeyEventType.KeyDown &&
-            !event.isCtrlPressed && !event.isAltPressed && !event.isMetaPressed && !event.isShiftPressed &&
-            event.nativeKeyEvent.repeatCount == 0) {
-            model.retry()
-            true
-        } else false
-    }
-    Column(modifier.then(shortcuts).then(refreshKeys).fillMaxSize().padding(Spacing.lg), verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
+    Column(modifier.then(shortcuts).refreshShortcut(canRefresh, model::retry).fillMaxSize().padding(Spacing.lg), verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
         ScreenHeader(title = stringResource(R.string.manage_monitor_title),
             onBack = if (showSingleDetail) ({ model.select(null) }) else if (searching) ::closeSearch else onBack)
         if (!model.available) { EmptyHint(stringResource(R.string.error_capability_missing)); return@Column }

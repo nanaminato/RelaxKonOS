@@ -251,11 +251,20 @@ class ProcessFeedbackFlowTest {
             assertEquals("worker", model.appliedFilter)
             assertEquals(2, reads)
         }
+        field.performKeyInput { withKeyDown(Key.ShiftLeft) { pressKey(Key.F5) } }
+        rule.runOnIdle { assertEquals(2, reads) }
+        field.performKeyInput { pressKey(Key.F5) }
+        rule.waitUntil(5_000) { reads == 3 && !model.processesLoading }
+        field.assertIsFocused().assertTextContains("other")
+        rule.runOnIdle {
+            assertEquals("worker", model.appliedFilter)
+            assertEquals(listOf(null, "worker", "worker"), queries)
+        }
         refresh.performSemanticsAction(SemanticsActions.RequestFocus)
         refresh.performKeyInput { pressKey(Key.Escape) }
-        rule.waitUntil(5_000) { reads == 3 && !model.processesLoading }
+        rule.waitUntil(5_000) { reads == 4 && !model.processesLoading }
         field.assertIsFocused()
-        rule.runOnIdle { assertEquals(listOf(null, "worker", null), queries) }
+        rule.runOnIdle { assertEquals(listOf(null, "worker", "worker", null), queries) }
     }
 
     @OptIn(ExperimentalTestApi::class)

@@ -20,6 +20,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import app.relaxkonos.mobile.ui.common.searchClearIcon
+import app.relaxkonos.mobile.ui.common.refreshShortcut
 import app.relaxkonos.mobile.ui.common.searchShortcuts
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -164,7 +165,9 @@ internal fun ProcessesContent(
         showSearch = false
         resetSearch()
     }
-    val canSearch = active && !singleDetail && viewModel.processesAvailable && !viewModel.processesLoading
+    val canRefresh = active && viewModel.processesAvailable && !viewModel.processesLoading
+    val canSearch = canRefresh && !singleDetail
+    fun refreshPage() = viewModel.loadProcesses()
     val canCloseSearch = canSearch && showSearch
     BackHandler(enabled = canCloseSearch) { closeSearch() }
     val shortcuts = if (canSearch) {
@@ -180,7 +183,8 @@ internal fun ProcessesContent(
     // search field is expanded only on request (or while a filter is applied), and the sorting bar,
     // the sample time and the execution mode share compact rows.
     Column(
-        modifier = modifier.then(shortcuts).fillMaxSize().padding(horizontal = Spacing.lg, vertical = Spacing.md),
+        modifier = modifier.then(shortcuts).refreshShortcut(canRefresh, ::refreshPage)
+            .fillMaxSize().padding(horizontal = Spacing.lg, vertical = Spacing.md),
         verticalArrangement = Arrangement.spacedBy(Spacing.sm),
     ) {
         ScreenHeader(
@@ -254,7 +258,7 @@ internal fun ProcessesContent(
         }
 
         val refresh: @Composable () -> Unit = {
-            FilledTonalIconButton(onClick = { viewModel.loadProcesses() }, enabled = !viewModel.processesLoading) {
+            FilledTonalIconButton(onClick = ::refreshPage, enabled = canRefresh) {
                 DesktopIcon(DesktopIcons.refresh, size = 22.dp, contentDescription = stringResource(R.string.common_refresh))
             }
         }

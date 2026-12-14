@@ -48,6 +48,16 @@ private val UnicodeSpaces = Regex("""[\s\p{Z}]+""")
 
 internal fun searchTerms(query: String) = query.split(UnicodeSpaces).filter(String::isNotEmpty)
 
+internal fun Modifier.refreshShortcut(enabled: Boolean, refresh: () -> Unit): Modifier =
+    onPreviewKeyEvent { event ->
+        if (!enabled || event.key != Key.F5 || event.type != KeyEventType.KeyDown ||
+            event.isCtrlPressed || event.isAltPressed || event.isMetaPressed || event.isShiftPressed ||
+            event.nativeKeyEvent.repeatCount != 0
+        ) return@onPreviewKeyEvent false
+        refresh()
+        true
+    }
+
 internal fun Modifier.searchShortcuts(
     query: String,
     focus: () -> Unit,
