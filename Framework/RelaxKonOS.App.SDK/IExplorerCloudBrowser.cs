@@ -30,7 +30,7 @@ public interface IExplorerCloudBrowser
     void Reset();
     Func<ExplorerCloudFilePickRequest, Task<string[]?>>? PickHostFiles { get; set; }
     Func<StartFileOperationRequest, Action<FileOperationDto>, Action?, Task>? SubmitTransfer { get; set; }
-    Func<string, string, string, Task<bool>>? ConfirmRevokeAsync { get; set; }
+    Func<string, string, string, Task<bool>>? RequestConfirmAsync { get; set; }
     event EventHandler? CloseRequested;
     event Action<CloudConnectionDto?, bool>? ConfigurationRequested;
     event Action<IReadOnlyList<CloudConnectionDto>>? ConnectionsChanged;

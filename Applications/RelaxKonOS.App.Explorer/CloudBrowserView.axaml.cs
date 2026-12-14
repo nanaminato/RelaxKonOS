@@ -32,7 +32,6 @@ public partial class CloudBrowserView : UserControl, IExplorerCloudBrowser, IExp
     private Guid? _savedConnection;
     private bool _available;
     private bool _hasDirectory;
-    private CloudEntryRow? _pendingDelete;
     private (Guid Connection, CloudEntryDto Entry)? _cutEntry;
 
     private readonly Func<string, string> _localize = key => key;
@@ -147,7 +146,7 @@ public partial class CloudBrowserView : UserControl, IExplorerCloudBrowser, IExp
 
     public Func<ExplorerCloudFilePickRequest, Task<string[]?>>? PickHostFiles { get; set; }
     public Func<StartFileOperationRequest, Action<FileOperationDto>, Action?, Task>? SubmitTransfer { get; set; }
-    public Func<string, string, string, Task<bool>>? ConfirmRevokeAsync { get; set; }
+    public Func<string, string, string, Task<bool>>? RequestConfirmAsync { get; set; }
 
     public event EventHandler? CloseRequested;
     public event Action<CloudConnectionDto?, bool>? ConfigurationRequested;
@@ -178,7 +177,6 @@ public partial class CloudBrowserView : UserControl, IExplorerCloudBrowser, IExp
 
     public void Reset()
     {
-        _pendingDelete = null;
         _cutEntry = null;
         StopLoading();
         _lifetime.Cancel();
@@ -435,7 +433,8 @@ public partial class CloudBrowserView : UserControl, IExplorerCloudBrowser, IExp
         var writable = CurrentConnection?.CanWrite == true;
         var canMutate = writable;
         CutButton.IsVisible = PasteButton.IsVisible = DeleteButton.IsVisible = canMutate;
-        CutButton.IsEnabled = DeleteButton.IsEnabled = directoryReady && CloudEntries.SelectedItem is CloudEntryRow;
+        CutButton.IsEnabled = canMutate && directoryReady && CloudEntries.SelectedItem is CloudEntryRow;
+        DeleteButton.IsEnabled = CutButton.IsEnabled && RequestConfirmAsync is not null;
         PasteButton.IsEnabled = directoryReady && _cutEntry is { } cut && cut.Connection == CurrentConnection?.Id;
         FolderName.IsVisible = CreateFolderButton.IsVisible = writable;
         UploadButton.IsVisible = writable && PickHostFiles is not null && SubmitTransfer is not null;
@@ -463,11 +462,6 @@ public partial class CloudBrowserView : UserControl, IExplorerCloudBrowser, IExp
     }
     private void Entries_SelectionChanged(object? sender, SelectionChangedEventArgs e)
     {
-        if (_pendingDelete is not null)
-        {
-            _pendingDelete = null;
-            Status.Text = null;
-        }
         UpdateButtons();
     }
 
@@ -480,22 +474,28 @@ public partial class CloudBrowserView : UserControl, IExplorerCloudBrowser, IExp
         if (entry is null || !_entries.Contains(entry)) return;
 
         CloudEntries.SelectedItem = entry;
-        var enabled = entry.IsDirectory ? OpenButton.IsEnabled : DownloadButton.IsEnabled;
-        if (!enabled) return;
-        var menuItem = new MenuItem { Header = entry.IsDirectory ? Text("open") : Localize("common.download") };
-        menuItem.Click += async (_, _) =>
-        {
-            if (!_entries.Contains(entry) || !ReferenceEquals(CloudEntries.SelectedItem, entry)) return;
-            if (entry.IsDirectory) await OpenEntryAsync(entry);
-            else await DownloadEntryAsync(entry);
-        };
         var menu = new ContextMenu { Placement = PlacementMode.Pointer };
+        void Add(Button command, Action<object?, RoutedEventArgs> invoke)
+        {
+            if (!command.IsEnabled || !command.IsVisible) return;
+            var action = new MenuItem { Header = command.Content };
+            action.Click += (sender, args) =>
+            {
+                if (command.IsEnabled && command.IsVisible && _entries.Contains(entry) &&
+                    ReferenceEquals(CloudEntries.SelectedItem, entry)) invoke(sender, args);
+            };
+            menu.Items.Add(action);
+        }
+        Add(OpenButton, Open_Click);
+        Add(DownloadButton, Download_Click);
+        Add(CutButton, Cut_Click);
+        Add(DeleteButton, Delete_Click);
+        if (menu.Items.Count == 0) return;
         CloudEntries.ContextMenu = menu;
         menu.Closed += (_, _) =>
         {
             if (ReferenceEquals(CloudEntries.ContextMenu, menu)) CloudEntries.ContextMenu = null;
         };
-        menu.Items.Add(menuItem);
         menu.Open(CloudEntries);
         e.Handled = true;
     }
@@ -667,17 +667,18 @@ public partial class CloudBrowserView : UserControl, IExplorerCloudBrowser, IExp
 
     private async void Delete_Click(object? sender, RoutedEventArgs e)
     {
-        if (CurrentConnection is not { CanWrite: true } source || CloudEntries.SelectedItem is not CloudEntryRow row) return;
-        if (!ReferenceEquals(row, _pendingDelete))
-        {
-            _pendingDelete = row;
-            Status.Text = Text(row.IsDirectory ? "confirm_delete_tree" : "confirm_delete_entry") + " " + row.Name;
-            return;
-        }
-        _pendingDelete = null;
+        if (!DeleteButton.IsEnabled || CurrentConnection is not { CanWrite: true } source ||
+            CloudEntries.SelectedItem is not CloudEntryRow row || RequestConfirmAsync is not { } confirm) return;
         var folders = _folders.ToArray();
         await RunAsync(async ct =>
         {
+            var title = Localize("common.delete");
+            var message = Format(row.IsDirectory ? "explorer.cloud.confirm_delete_tree" : "explorer.cloud.confirm_delete_entry",
+                row.Name, source.Name);
+            if (!await confirm(title, message, title)) return;
+            ct.ThrowIfCancellationRequested();
+            if (CurrentConnection is not { CanWrite: true } current || current.Id != source.Id ||
+                !ReferenceEquals(CloudEntries.SelectedItem, row) || !_entries.Contains(row)) return;
             InvalidateConnection(source.Id);
             await _client!.DeleteCloudEntryAsync(source.Id, row.Reference, ct);
             if (_cutEntry is { } cut && cut.Connection == source.Id && cut.Entry.Reference == row.Reference)
@@ -692,7 +693,7 @@ public partial class CloudBrowserView : UserControl, IExplorerCloudBrowser, IExp
         await RunAsync(async ct =>
         {
             var title = Text("revoke");
-            if (ConfirmRevokeAsync is not { } confirm
+            if (RequestConfirmAsync is not { } confirm
                 || !await confirm(title, Format("explorer.cloud.confirm_revoke", source.Name), title))
                 return;
             ct.ThrowIfCancellationRequested();

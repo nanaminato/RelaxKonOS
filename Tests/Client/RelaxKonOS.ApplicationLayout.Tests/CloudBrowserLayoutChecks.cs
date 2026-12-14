@@ -103,6 +103,9 @@ internal static class CloudBrowserLayoutChecks
         AssertScopeRejected(() => source.CloudConnectionsAsync(default));
         AssertScopeRejected(() => source.RevokeCloudConnectionAsync(Guid.NewGuid(), default));
         Set(view, "_client", source);
+        var prompts = new List<string>();
+        var approval = new TaskCompletionSource<bool>();
+        view.RequestConfirmAsync = (_, message, _) => { prompts.Add(message); return approval.Task; };
         ExplorerCloudFilePickRequest? picked = null;
         StartFileOperationRequest? submitted = null;
         view.PickHostFiles = options =>
@@ -167,6 +170,25 @@ internal static class CloudBrowserLayoutChecks
         Check(submitted?.Cloud?.Reference == "ref-report", "Cloud context download uses the requested row");
         menu.Close();
         Pump(host);
+        var delete = view.FindControl<Button>("DeleteButton")!;
+        var remove = menu.Items.OfType<MenuItem>().Single(item => Equals(item.Header, LocalizedText.Get("common.delete")));
+        remove.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
+        delete.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        Check(prompts.Count == 1 && prompts[0].Contains(accountName) && prompts[0].Contains(entries[2].Name) &&
+            !delete.IsEnabled, "Cloud deletion opens a single confirmation for the selected file and account");
+        approval.SetResult(false);
+        Pump(host);
+        Check(delete.IsEnabled && entries.Count == 4, "Cancelling a cloud deletion retains the entries");
+        approval = new TaskCompletionSource<bool>();
+        grid.SelectedItem = entries[0];
+        delete.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        Check(prompts.Count == 2 && prompts[1] == string.Format(LocalizedText.Get("explorer.cloud.confirm_delete_tree"),
+            entries[0].Name, accountName), "Deleting a cloud folder warns about its contents");
+        grid.SelectedItem = entries[2];
+        approval.SetResult(true);
+        Pump(host);
+        Check(entries.Count == 4 && string.IsNullOrEmpty(view.FindControl<TextBlock>("Status")!.Text),
+            "A changed selection invalidates cloud deletion approval");
         var cache = Get(view, "_directoryCache")!;
         void Seed(string folder, CloudDirectoryDto page) =>
             cache.GetType().GetMethod("Put")!.Invoke(cache, [accounts[0].Id, folder, page]);

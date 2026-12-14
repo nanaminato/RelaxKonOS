@@ -103,7 +103,7 @@ internal sealed partial class ExplorerHostWorkspace
             });
             cloudBrowser.CloseRequested += (_, _) => view.CloseCloudStorage();
             cloudBrowser.ConnectionsChanged += view.SetCloudAccounts;
-            cloudBrowser.ConfirmRevokeAsync = (title, message, label) =>
+            cloudBrowser.RequestConfirmAsync = (title, message, label) =>
                 viewModel.RequestConfirmAsync?.Invoke(title, message, label) ?? Task.FromResult(false);
         }
         async Task DiscoverCloudStorageAsync(CancellationToken ct)
