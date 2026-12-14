@@ -36,7 +36,7 @@
                           CanUserReorderColumns="False" SelectionMode="Single"
                           HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto">
                     <DataGrid.Columns>
-                        <DataGridTextColumn Header="{ReflectionBinding #CertificateList.DataContext.CurrentLanguage, Converter={x:Static loc:LocExtension.Converter}, ConverterParameter=certificates.column.domain}" Binding="{ReflectionBinding PrimaryDomain}" Width="220" />
+                        <DataGridTextColumn Header="{ReflectionBinding #CertificateList.DataContext.CurrentLanguage, Converter={x:Static loc:LocExtension.Converter}, ConverterParameter=certificates.column.domain}" SortMemberPath="PrimaryDomain" Width="220" />
                         <DataGridTextColumn Header="{ReflectionBinding #CertificateList.DataContext.CurrentLanguage, Converter={x:Static loc:LocExtension.Converter}, ConverterParameter=certificates.column.status}" SortMemberPath="Status" Width="110" />
                         <DataGridTextColumn Header="{ReflectionBinding #CertificateList.DataContext.CurrentLanguage, Converter={x:Static loc:LocExtension.Converter}, ConverterParameter=certificates.column.kind}" SortMemberPath="Kind" Width="120" />
                         <DataGridTextColumn Header="{ReflectionBinding #CertificateList.DataContext.CurrentLanguage, Converter={x:Static loc:LocExtension.Converter}, ConverterParameter=certificates.column.challenge}" SortMemberPath="ChallengeType" Width="130" />

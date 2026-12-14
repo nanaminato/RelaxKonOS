@@ -56,6 +56,15 @@ public partial class CertificateListView : UserControl
             ListBody.Height = Math.Max(e.NewSize.Height, e.NewSize.Width < 500 ? 560 : 440);
             CertificatesGrid.Columns[0].Width = new DataGridLength(Math.Clamp(e.NewSize.Width - 136, 120, 260));
         };
+        ((DataGridTextColumn)CertificatesGrid.Columns[0]).Binding = new MultiBinding
+        {
+            Converter = new DomainLabelConverter(),
+            Bindings =
+            {
+                new Binding("."),
+                new Binding("DataContext.CertificateFilter") { Source = this },
+            },
+        };
         foreach (var column in CertificatesGrid.Columns.OfType<DataGridTextColumn>()
             .Where(column => column.SortMemberPath is nameof(CertificateDto.Kind) or nameof(CertificateDto.Status) or nameof(CertificateDto.ChallengeType)))
         {
@@ -68,6 +77,21 @@ public partial class CertificateListView : UserControl
                     new Binding($"DataContext.{nameof(CertificateManagerViewModel.CurrentLanguage)}") { Source = this },
                 },
             };
+        }
+    }
+
+    private sealed class DomainLabelConverter : Avalonia.Data.Converters.IMultiValueConverter
+    {
+        public object Convert(IList<object?> values, Type targetType, object? parameter, System.Globalization.CultureInfo culture)
+        {
+            if (values is not [CertificateDto row, string query]) return string.Empty;
+            foreach (var term in query.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
+            {
+                if (row.PrimaryDomain.Contains(term, StringComparison.OrdinalIgnoreCase)) continue;
+                var alias = row.SubjectAlternativeNames.FirstOrDefault(name => name.Contains(term, StringComparison.OrdinalIgnoreCase));
+                if (alias != null) return $"{alias} · {row.PrimaryDomain}";
+            }
+            return row.PrimaryDomain;
         }
     }
 

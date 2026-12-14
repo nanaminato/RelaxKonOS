@@ -119,9 +119,16 @@ internal static class ExamplePackageChecks
         await Click("ShowListButton");
         var search = Find<TextBox>("CertificateSearch");
         var grid = Find<DataGrid>("CertificatesGrid");
+        bool HasDomain(string label) => grid.GetVisualDescendants().OfType<TextBlock>()
+            .Any(block => block.IsEffectivelyVisible && block.Text == label);
+        search.Text = " ALIAS1 second ";
+        await Dispatcher.UIThread.InvokeAsync(host.UpdateLayout, DispatcherPriority.Background);
+        if (!grid.ItemsSource.Cast<CertificateDto>().SequenceEqual(server.Rows.Skip(1)) ||
+            !HasDomain("alias1.test · second.example.test"))
+            throw new InvalidOperationException("Installed certificate search did not explain the alternate domain match.");
         search.Text = "second.example.test";
         await Dispatcher.UIThread.InvokeAsync(host.UpdateLayout, DispatcherPriority.Background);
-        if (!grid.ItemsSource.Cast<CertificateDto>().SequenceEqual(server.Rows.Skip(1)))
+        if (!grid.ItemsSource.Cast<CertificateDto>().SequenceEqual(server.Rows.Skip(1)) || !HasDomain("second.example.test"))
             throw new InvalidOperationException("Installed certificate search did not isolate the second row.");
         await Click("OverviewButton");
         await Click("ListButton");
@@ -198,7 +205,7 @@ internal static class ExamplePackageChecks
             certificates = DispatchProxy.Create<IServerCertificates, CertificateEditorClient>();
             var now = DateTimeOffset.UtcNow;
             ((CertificateEditorClient)(object)certificates).Rows = new[] { "first.example.test", "second.example.test" }
-                .Select((domain, index) => new CertificateDto(Guid.NewGuid(), domain, [domain], null,
+                .Select((domain, index) => new CertificateDto(Guid.NewGuid(), domain, [domain, $"alias{index}.test"], null,
                     null, null, now, now.AddDays(10 + index), CertificateStatus.Active, CertificateChallengeType.Dns01,
                     CertificateKeyAlgorithm.EcdsaP256, null, null, null, null, now, now)).ToArray();
         }
