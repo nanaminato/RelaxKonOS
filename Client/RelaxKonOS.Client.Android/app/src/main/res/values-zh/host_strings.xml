@@ -55,7 +55,10 @@
     <string name="host_settings_preview">预览变更</string>
     <string name="host_settings_query">查询原操作</string>
     <string name="host_settings_recovery">需要恢复；已禁止自动重提</string>
-    <string name="host_settings_review_note">确认精确远端目标与差异。服务端预览不展示环境变量值；不会自动请求重启。</string>
+    <string name="host_settings_target">目标</string>
+    <string name="host_settings_after">变更后</string>
+    <string name="host_settings_review_expired">计划已过期，请取消后重新预览。</string>
+    <string name="host_settings_review_note">环境变量值已隐藏。</string>
     <string name="host_settings_rollback">回滚原操作</string>
     <string name="host_settings_rollback_note">使用原操作最新观测版本恢复。外部变更会导致冲突；不会自动重启服务器。</string>
     <string name="host_settings_rolled_back">已回滚</string>
@@ -106,4 +109,5 @@
     <string name="host_settings_linux_name_rule">只能使用英文字母、数字和下划线，不能以数字开头。</string>
     <string name="host_settings_value_length">变量值过长，请缩短至 32767 个字符以内。</string>
     <string name="host_settings_value_invalid">请移除变量值中的无效字符。</string>
+    <string name="host_settings_replace_value">替换值</string>
 </resources>

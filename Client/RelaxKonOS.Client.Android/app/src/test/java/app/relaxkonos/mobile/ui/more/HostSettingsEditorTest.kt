@@ -30,12 +30,12 @@ class HostSettingsEditorTest {
         "2026-10-01T00:00:00Z", "review", target, HostSettingsCapability("available", null), "immediate")
     private val plan = HostSettingsPlan("ca57b835-8242-47bb-8a2b-c3a5f4658a6b", target, revision,
         "2099-10-01T00:00:00Z", emptyList(), "hostTimeChange", "host/time", "immediate", "")
-    private suspend fun TestScope.editor(): HostSettingsEditor {
+    private suspend fun TestScope.editor(nowMillis: () -> Long = System::currentTimeMillis): HostSettingsEditor {
         gateway.onLogin = { _, _, _ -> ApiResult.Success(loginSession().let { it.copy(server = it.server.copy(privilegedOperations = true)) }) }
         session.login(ServerConnectionIdentityRules.direct("https://settings-review.invalid"), "review", "test".toCharArray()) {}
         val owner = session.state.value as SessionState.Active
         gateway.onHostTime = { ApiResult.Success(facts) }
-        return HostSettingsEditor(owner, repository, { session.state.value === owner }, this, ElevationAnswerProvider.Declines)
+        return HostSettingsEditor(owner, repository, { session.state.value === owner }, this, ElevationAnswerProvider.Declines, nowMillis)
             .also { it.lifecycle(true); runCurrent() }
     }
     @Test fun `failed refresh removes stale editable facts and can reload`() = runTest {
@@ -83,6 +83,23 @@ class HostSettingsEditorTest {
         assertFalse(editor.busy); assertNull(editor.time)
         assertEquals(R.string.error_connectivity, editor.error)
     }
+    @Test fun `expired preview cannot write and dismissal keeps draft`() = runTest {
+        var now = System.currentTimeMillis()
+        val editor = editor { now }
+        var writes = 0
+        gateway.onHostPreview = { _, _, _, _, _, _, _ -> ApiResult.Success(plan) }
+        gateway.onHostApply = { _, _ -> writes++; error("expired plan") }
+        editor.value = "Asia/Tokyo"
+        editor.preview(); runCurrent()
+        assertNotNull(editor.plan)
+        now = plan.expiryMillis()
+        editor.apply(); runCurrent()
+        assertEquals(0, writes)
+        editor.dismissPlan()
+        assertEquals("Asia/Tokyo", editor.value)
+        assertTrue(editor.canPreview)
+    }
+
     @Test fun `cancelled apply exposes original recovery reference without another write`() = runTest {
         val editor = editor(); var writes = 0
         gateway.onHostPreview = { _, _, _, _, _, _, _ -> ApiResult.Success(plan) }

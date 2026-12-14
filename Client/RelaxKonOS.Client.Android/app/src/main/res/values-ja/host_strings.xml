@@ -55,7 +55,10 @@
     <string name="host_settings_preview">変更を確認</string>
     <string name="host_settings_query">元の操作を確認</string>
     <string name="host_settings_recovery">復旧が必要・自動再送は停止されています</string>
-    <string name="host_settings_review_note">対象ホストと差分を確認してください。環境変数の値はプレビューに表示されません。再起動は自動実行しません。</string>
+    <string name="host_settings_target">対象</string>
+    <string name="host_settings_after">変更後</string>
+    <string name="host_settings_review_expired">期限切れです。キャンセルして再度プレビューしてください。</string>
+    <string name="host_settings_review_note">環境変数の値は非表示です。</string>
     <string name="host_settings_rollback">元の操作をロールバック</string>
     <string name="host_settings_rollback_note">元の操作で確認した最新リビジョンで復元します。外部の変更は競合となり、自動的には再起動しません。</string>
     <string name="host_settings_rolled_back">ロールバック済み</string>
@@ -106,4 +109,5 @@
     <string name="host_settings_linux_name_rule">半角英数字とアンダースコアを使用し、先頭に数字を付けないでください。</string>
     <string name="host_settings_value_length">変数の値を 32767 文字以内にしてください。</string>
     <string name="host_settings_value_invalid">値から無効な文字を削除してください。</string>
+    <string name="host_settings_replace_value">値を置き換え</string>
 </resources>

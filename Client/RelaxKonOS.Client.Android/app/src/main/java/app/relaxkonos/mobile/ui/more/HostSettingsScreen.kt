@@ -233,23 +233,67 @@ internal fun HostSettingsContent(editor: HostSettingsEditor, onBack: (() -> Unit
         }
     }
     editor.plan?.let { plan ->
-        SettingsReview(title=stringResource(R.string.host_settings_preview),confirm=stringResource(R.string.host_settings_apply),onDismiss=editor::dismissPlan,onConfirm=editor::apply) {
-            Text(plan.target.resourceId); Text(stringResource(R.string.host_settings_effect,stringResource(effectLabel(plan.effectiveState))))
-            Text(stringResource(R.string.host_settings_review_note))
-            plan.differences.forEach { diff ->
-                Text(if(editor.kind==HostSettingKind.Environment) diff.settingId else stringResource(editor.kind.label()))
-                val before = if(diff.before=="[configured]") stringResource(R.string.host_settings_configured) else diff.before ?: "—"
-                val after = if(diff.after=="[configured]") stringResource(R.string.host_settings_configured) else diff.after ?: "—"
-                Text("$before → $after")
-            }
-            Text(stringResource(R.string.host_settings_plan_expiry,plan.expiresAt))
-        }
+        HostPlanReview(plan, editor.kind, editor.busy, editor::dismissPlan, editor::apply)
     }
     editor.rollbackReview?.let { review -> SettingsReview(stringResource(R.string.host_settings_rollback),stringResource(R.string.host_settings_rollback),editor::dismissRollback,editor::rollback) {
         Text(review.first.id); Text(review.first.target.resourceId); Text(stringResource(R.string.host_settings_rollback_note))
     } }
     if(editor.leaveReview) SettingsReview(stringResource(R.string.host_settings_discard),stringResource(R.string.host_settings_discard),editor::dismissLeave,editor::confirmLeave) { Text(stringResource(R.string.host_settings_leave)) }
 }
+@Composable
+internal fun HostPlanReview(
+    plan: HostSettingsPlan,
+    kind: HostSettingKind,
+    busy: Boolean,
+    onDismiss: () -> Unit,
+    onApply: () -> Unit,
+) {
+    val expiry = remember(plan.expiresAt) { plan.expiryMillis() }
+    var expired by remember(plan.id, expiry) { mutableStateOf(expiry <= System.currentTimeMillis()) }
+    LaunchedEffect(plan.id, expiry) {
+        while (!expired) {
+            val remaining = expiry - System.currentTimeMillis()
+            if (remaining <= 0) expired = true else delay(remaining.coerceAtMost(30_000L))
+        }
+    }
+    SettingsReview(
+        title = stringResource(R.string.host_settings_preview),
+        confirm = stringResource(R.string.host_settings_apply),
+        onDismiss = onDismiss,
+        onConfirm = {
+            if (expiry <= System.currentTimeMillis()) expired = true
+            else if (!busy) onApply()
+        },
+        confirmEnabled = !expired && !busy,
+        dismissEnabled = !busy,
+    ) {
+        if (expired) {
+            Text(stringResource(R.string.host_settings_review_expired), color = MaterialTheme.colorScheme.error)
+        } else {
+            val localTime = java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.MEDIUM)
+                .format(java.util.Date(expiry))
+            Text(stringResource(R.string.host_settings_plan_expiry, localTime))
+        }
+        KeyValueRow(stringResource(R.string.host_settings_target), plan.target.resourceId)
+        KeyValueRow(stringResource(R.string.host_settings_effect_label), stringResource(effectLabel(plan.effectiveState)))
+        if (kind == HostSettingKind.Environment) Text(stringResource(R.string.host_settings_review_note))
+        plan.differences.forEach { diff ->
+            Text(if (kind == HostSettingKind.Environment) diff.settingId else stringResource(kind.label()),
+                style = MaterialTheme.typography.titleSmall)
+            if (kind == HostSettingKind.Environment) {
+                Text(stringResource(when {
+                    diff.after == null -> R.string.common_delete
+                    diff.before == null -> R.string.host_settings_path_new
+                    else -> R.string.host_settings_replace_value
+                }))
+            } else {
+                KeyValueRow(stringResource(R.string.host_settings_current), diff.before ?: "—")
+                KeyValueRow(stringResource(R.string.host_settings_after), diff.after ?: "—")
+            }
+        }
+    }
+}
+
 @Composable
 private fun SettingsReview(title:String,confirm:String,onDismiss:()->Unit,onConfirm:()->Unit,confirmEnabled:Boolean=true,dismissEnabled:Boolean=true,content:@Composable ColumnScope.()->Unit) {
     Dialog(onDismissRequest={if(dismissEnabled) onDismiss()},properties=DialogProperties(usePlatformDefaultWidth=false)) {

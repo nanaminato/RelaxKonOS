@@ -7,8 +7,12 @@ import app.relaxkonos.mobile.core.net.*
 import app.relaxkonos.mobile.data.*
 import app.relaxkonos.mobile.ui.common.*
 import kotlinx.coroutines.*
+
+internal fun HostSettingsPlan.expiryMillis(): Long = IsoInstant.toEpochMillis(expiresAt) ?: 0L
+
 internal class HostSettingsEditor(val owner: SessionState.Active, private val repository: HostSettingsRepository,
-    private val current: () -> Boolean, private val scope: CoroutineScope, private val provider: ElevationAnswerProvider) {
+    private val current: () -> Boolean, private val scope: CoroutineScope, private val provider: ElevationAnswerProvider,
+    private val nowMillis: () -> Long = System::currentTimeMillis) {
     var kind by mutableStateOf(HostSettingKind.Time); private set
     var environmentScope by mutableStateOf(HostEnvironmentScope.HostMachine); private set
     var time by mutableStateOf<HostTimeSettings?>(null); private set
@@ -131,7 +135,7 @@ internal class HostSettingsEditor(val owner: SessionState.Active, private val re
     fun dismissPlan() { plan = null }
     fun apply() {
         val reviewed = plan ?: return
-        if (!resumed || busy) return
+        if (!resumed || busy || reviewed.expiryMillis() <= nowMillis()) return
         plan = null
         execute(true) {
             try { consume(repository.apply(owner,kind,reviewed,provider)) { operations = operations + (it.id to it); writeInFlight = false } }

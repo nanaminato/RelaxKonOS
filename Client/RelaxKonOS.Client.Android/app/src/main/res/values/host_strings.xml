@@ -55,7 +55,10 @@
     <string name="host_settings_preview">Preview change</string>
     <string name="host_settings_query">Read original operation</string>
     <string name="host_settings_recovery">Recovery required; automatic resubmission is blocked</string>
-    <string name="host_settings_review_note">Confirm the exact remote target and differences. Environment values stay hidden in the server preview. No automatic restart is requested.</string>
+    <string name="host_settings_target">Target</string>
+    <string name="host_settings_after">After change</string>
+    <string name="host_settings_review_expired">Plan expired. Cancel and preview again.</string>
+    <string name="host_settings_review_note">Environment values are hidden.</string>
     <string name="host_settings_rollback">Roll back original operation</string>
     <string name="host_settings_rollback_note">Restore the original operation using its latest observed revision. External changes cause a conflict; the host is not restarted automatically.</string>
     <string name="host_settings_rolled_back">Rolled back</string>
@@ -106,4 +109,5 @@
     <string name="host_settings_linux_name_rule">Use A–Z, a–z, digits and underscores. Do not start with a digit.</string>
     <string name="host_settings_value_length">Shorten the value. The limit is 32767 characters.</string>
     <string name="host_settings_value_invalid">Remove invalid characters from the value.</string>
+    <string name="host_settings_replace_value">Replace value</string>
 </resources>
