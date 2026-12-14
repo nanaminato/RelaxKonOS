@@ -32,7 +32,7 @@ internal static class FusedApplicationChecks
     {
         public int Reads { get; private set; }
         public Task<IReadOnlyList<ArchiveEntryDto>> ListAsync(CancellationToken cancellationToken) =>
-            Task.FromResult<IReadOnlyList<ArchiveEntryDto>>([new("Empty/", true, 0), new("Monthly report " + new string('a', 80) + ".txt", false, 12)]);
+            Task.FromResult<IReadOnlyList<ArchiveEntryDto>>([new("Docs/Empty/", true, 0), new("Monthly report " + new string('a', 80) + ".txt", false, 12)]);
         public Task<byte[]> ReadEntryAsync(string member, CancellationToken cancellationToken)
         {
             Reads++;
@@ -83,14 +83,40 @@ internal static class FusedApplicationChecks
             host.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
             host.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
             Pump();
+            host.Width = 320;
+            Pump();
+            void OpenEmpty()
+            {
+                list.SelectedIndex = 0;
+                Pump();
+                list.ContainerFromIndex(0)!.Focus();
+                host.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+                host.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+                Pump();
+            }
+            OpenEmpty();
             Check(list.Items.Count == 0 && source.Reads == 1 && view.GetVisualDescendants().OfType<TextBlock>()
                 .Any(block => block.Text == LocalizedText.Get("explorer.empty_view")),
                 $"Empty archive folder: items={list.Items.Count}, reads={source.Reads}, address={address.Text}.");
             host.KeyPress(Key.Up, RawInputModifiers.Alt, PhysicalKey.ArrowUp, null);
             host.KeyRelease(Key.Up, RawInputModifiers.Alt, PhysicalKey.ArrowUp, null);
             Pump();
-            Check(list.Items.Count == 2 && list.SelectedIndex == 0 && source.Reads == 1,
+            Check(list.Items.Count == 1 && list.SelectedIndex == 0 && source.Reads == 1,
                 "Alt+Up restores the empty folder selection without opening the neighboring file.");
+            OpenEmpty();
+            var parents = view.GetVisualDescendants().OfType<Button>().Single(button => button.Flyout is MenuFlyout);
+            var popup = (MenuFlyout)parents.Flyout!;
+            var point = parents.TranslatePoint(new Point(10, 10), host)!.Value;
+            host.MouseDown(point, MouseButton.Left);
+            host.MouseUp(point, MouseButton.Left);
+            Pump();
+            Check(popup.IsOpen && popup.Items.Count == 2, "The compact archive parent menu should open.");
+            ((MenuItem)popup.Items[0]!).Focus();
+            host.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+            host.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+            Pump();
+            Check(!popup.IsOpen && !parents.IsVisible && list.Items.Count == 2 && list.SelectedIndex == 0 &&
+                list.IsKeyboardFocusWithin && source.Reads == 1, $"Archive root: popup={popup.IsOpen}, parents={parents.IsVisible}, rows={list.Items.Count}, selection={list.SelectedIndex}, focus={host.FocusManager?.GetFocusedElement()}, reads={source.Reads}.");
         }
         finally { host.Close(); }
     }

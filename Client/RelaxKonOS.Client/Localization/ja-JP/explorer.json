@@ -286,6 +286,7 @@
         "explorer.cache.refreshing": "キャッシュを表示中。更新しています…",
         "explorer.cache.refresh_failed": "更新できません。一覧が古い可能性があります。再試行してください。",
         "explorer.archive.loading": "アーカイブを読み込み中…",
+        "explorer.archive.parents": "上位フォルダーに移動",
         "explorer.archive.preview_hint": "フォルダーを開くか、ファイルを選択してプレビューします。",
         "explorer.archive.preview_too_large": "プレビューできるファイルは16 MiB以下です。",
         "explorer.archive.preview_unsupported": "この形式はプレビューできません。展開して開いてください。",

@@ -44,6 +44,32 @@ public static class ArchiveBrowserChecks
         check(fake.Reads.Count == 1, "Oversize archive entries are rejected before requesting content");
         list.SelectedItem = list.Items.Cast<object>().Single(item => item.ToString()!.Contains("app.exe"));
         check(fake.Reads.Count == 1, "Unsupported archive members are never executed or fetched for preview");
+        using var nestedSource = new ExplorerArchiveSource(new ArchiveClientFake { Nested = true }, "/deep.zip",
+            (_, _) => Task.FromResult<string?>(null));
+        using var nested = new ArchiveBrowserView(nestedSource, "/deep.zip", key => LocalizedText.Get(key));
+        await nested.LoadAsync();
+        var nestedRoot = (Grid)nested.Content!;
+        var parents = (Button)((DockPanel)nestedRoot.Children[0]).Children[1];
+        var members = (ListBox)((Grid)nestedRoot.Children[1]).Children[0];
+        void EnterFolder()
+        {
+            members.SelectedIndex = 0;
+            members.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
+        }
+        EnterFolder();
+        check(!parents.IsVisible, "Single-level archive folders need only the Up button");
+        EnterFolder();
+        EnterFolder();
+        var choices = ((MenuFlyout)parents.Flyout!).Items.OfType<MenuItem>().ToArray();
+        check(parents.IsVisible && choices.Select(item => ((TextBlock)item.Header!).Text)
+            .SequenceEqual(["deep.zip", "docs", "drafts"]), "Archive parents run from the root to the immediate parent");
+        choices[1].RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        check(members.SelectedItem?.ToString() == "drafts" && !parents.IsVisible,
+            "Jumping to an ancestor selects its child folder");
+        EnterFolder();
+        members.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Home, KeyModifiers = KeyModifiers.Alt });
+        check(members.SelectedItem?.ToString() == "docs" && !parents.IsVisible, "Alt+Home restores the root selection");
+
         var encrypted = new EncryptedClientFake();
         var prompts = new List<bool>();
         using var encryptedSource = new ExplorerArchiveSource(encrypted, "/locked.7z",
@@ -103,10 +129,11 @@ public static class ArchiveBrowserChecks
 
     private sealed class ArchiveClientFake : IArchiveClient
     {
+        public bool Nested { get; init; }
         public bool FailNext { get; set; }
         public List<string> Reads { get; } = [];
         public Task<IReadOnlyList<ArchiveEntryDto>> ListArchiveAsync(string path, ArchiveCredentials? credentials, CancellationToken ct) =>
-            Task.FromResult<IReadOnlyList<ArchiveEntryDto>>([
+            Task.FromResult<IReadOnlyList<ArchiveEntryDto>>(Nested ? [new("docs/drafts/current/note.txt", false, 1)] : [
                 new("folder/note.txt", false, 27), new("large.txt", false, ArchivePreviewLimits.MaximumBytes + 1), new("app.exe", false, 5)]);
         public Task<byte[]> ReadArchiveEntryAsync(string path, string entryName, ArchiveCredentials? credentials, CancellationToken ct)
         {

@@ -286,6 +286,7 @@
         "explorer.cache.refreshing": "Showing cached files; refreshing…",
         "explorer.cache.refresh_failed": "Refresh failed. Files may be out of date. Try again.",
         "explorer.archive.loading": "Reading archive…",
+        "explorer.archive.parents": "Go to parent folder",
         "explorer.archive.preview_hint": "Open a folder or select a file to preview.",
         "explorer.archive.preview_too_large": "Preview files must be 16 MiB or smaller.",
         "explorer.archive.preview_unsupported": "Preview is unavailable for this file type. Extract it to open.",

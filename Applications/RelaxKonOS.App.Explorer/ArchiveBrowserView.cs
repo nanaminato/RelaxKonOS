@@ -26,6 +26,11 @@ public sealed class ArchiveBrowserView : UserControl, IExplorerArchiveView
         Content = new PathIcon { Data = Geometry.Parse("M11 20 V6.5 L6.7 10.8 L5.3 9.4 L12 2.7 L18.7 9.4 L17.3 10.8 L13 6.5 V20 Z"), Width = 16, Height = 16 },
         Margin = new Thickness(0, 0, 8, 0), IsEnabled = false
     };
+    private readonly Button _parents = new()
+    {
+        Content = new PathIcon { Data = Geometry.Parse("M2 6 L8 12 L14 6 L13 5 L8 10 L3 5 Z"), Width = 12, Height = 8 },
+        Margin = new Thickness(0, 0, 8, 0), IsVisible = false
+    };
     private readonly ListBox _list = new()
     {
         ItemTemplate = new FuncDataTemplate<Row>((row, _) =>
@@ -92,7 +97,10 @@ public sealed class ArchiveBrowserView : UserControl, IExplorerArchiveView
         AutomationProperties.SetName(_up, upLabel);
         ToolTip.SetTip(_up, upLabel);
         _up.Click += (_, _) => GoUp();
-        header.Children.Add(_up); header.Children.Add(_address); root.Children.Add(header);
+        var parentsLabel = _label("explorer.archive.parents");
+        AutomationProperties.SetName(_parents, parentsLabel);
+        ToolTip.SetTip(_parents, parentsLabel);
+        header.Children.Add(_up); header.Children.Add(_parents); header.Children.Add(_address); root.Children.Add(header);
         ScrollViewer.SetHorizontalScrollBarVisibility(_list, Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled);
         var panes = new Grid { ColumnDefinitions = new ColumnDefinitions("2*,3*"), ColumnSpacing = 12, RowSpacing = 12 };
         panes.SizeChanged += (_, e) =>
@@ -113,7 +121,12 @@ public sealed class ArchiveBrowserView : UserControl, IExplorerArchiveView
         };
         root.AddHandler(KeyDownEvent, (_, e) =>
         {
-            if (e.Key == Key.Up && e.KeyModifiers == KeyModifiers.Alt && _up.IsEnabled)
+            if (e.Key == Key.Home && e.KeyModifiers == KeyModifiers.Alt && _up.IsEnabled)
+            {
+                ReturnTo(0);
+                e.Handled = true;
+            }
+            else if (e.Key == Key.Up && e.KeyModifiers == KeyModifiers.Alt && _up.IsEnabled)
             {
                 GoUp();
                 e.Handled = true;
@@ -163,16 +176,60 @@ public sealed class ArchiveBrowserView : UserControl, IExplorerArchiveView
             : archive + "/…/" + folder[(separator + 1)..] + "/";
         ToolTip.SetTip(_address, path);
         AutomationProperties.SetName(_address, path);
+        _parents.IsVisible = separator >= 0;
+        _parents.Flyout = separator < 0 ? null : ParentFolders(archive, folder);
+    }
+
+    private MenuFlyout ParentFolders(string archive, string folder)
+    {
+        var menu = new MenuFlyout();
+        var start = 0;
+        var caption = archive;
+        while (true)
+        {
+            var offset = start;
+            var item = new MenuItem
+            {
+                Header = new TextBlock { Text = caption, MaxWidth = 240, TextTrimming = TextTrimming.CharacterEllipsis }
+            };
+            AutomationProperties.SetName(item, caption);
+            ToolTip.SetTip(item, caption);
+            item.Click += (_, _) =>
+            {
+                if (_disposed || !ReferenceEquals(_parents.Flyout, menu)) return;
+                menu.Hide();
+                ReturnTo(offset);
+            };
+            menu.Items.Add(item);
+            var end = folder.IndexOf('/', start);
+            if (end < 0) break;
+            caption = folder[start..end];
+            start = end + 1;
+        }
+        return menu;
     }
 
     private void GoUp()
     {
         if (_prefix.Length == 0) return;
         var child = _prefix.TrimEnd('/');
-        Navigate(child[..(child.LastIndexOf('/') + 1)]);
+        ReturnTo(child.LastIndexOf('/') + 1);
+    }
+
+    private void ReturnTo(int offset)
+    {
+        var child = _prefix[.._prefix.IndexOf('/', offset)];
+        Navigate(_prefix[..offset]);
         _list.SelectedItem = _list.Items.OfType<Row>().FirstOrDefault(row => row.Directory && row.Path == child);
         if (_list.SelectedIndex >= 0) _list.ScrollIntoView(_list.SelectedIndex);
         _list.Focus();
+        var selected = _list.SelectedItem;
+        Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+        {
+            if (!_disposed && selected is not null && ReferenceEquals(selected, _list.SelectedItem) &&
+                _list.IsEffectivelyVisible && _list.ContainerFromIndex(_list.SelectedIndex) is { } container)
+                container.Focus(NavigationMethod.Directional);
+        }, Avalonia.Threading.DispatcherPriority.Loaded);
     }
 
     private void Navigate(string path)
