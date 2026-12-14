@@ -427,7 +427,7 @@ public sealed partial class TaskManagerViewModel : ObservableObject, IAsyncDispo
             ProcessNotice = default;
             _allProcesses = page.Items.ToList();
             RebuildFilteredProcesses(SelectedProcess);
-            StatusText = UpdatedStatus(page.SampledAt, Snapshot);
+            StatusText = UpdatedStatus(Snapshot?.Timestamp ?? page.SampledAt, Snapshot);
         }
         catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
         catch (Exception error)
@@ -556,7 +556,7 @@ public sealed partial class TaskManagerViewModel : ObservableObject, IAsyncDispo
 
     private void UpdateItem(PerformanceResourceItem item, PerformanceRealtimeSnapshotDto snapshot)
     {
-        if (snapshot.Health.IsStale)
+        if (snapshot.Health.IsStale || snapshot.Health.Error is not null)
         {
             item.MarkUnavailable();
             return;
@@ -865,11 +865,19 @@ public sealed partial class TaskManagerViewModel : ObservableObject, IAsyncDispo
     private string FormatRate(long bytes) => Converters.BytesConverter.FormatBytes(bytes) + _text.Get("task_manager.metric.per_second");
     private static double? ValidPercent(double? percent) => percent is >= 0 and <= 100 ? percent : null;
     private static string FormatPercent(double? percent) => ValidPercent(percent) is { } value ? $"{value:0}%" : "—";
-    private TaskManagerLabel UpdatedStatus(DateTimeOffset time, PerformanceRealtimeSnapshotDto? sample) =>
-        _readingsExpired || sample?.Health.IsStale == true
-            ? _text.Ref("task_manager.status.stale")
-            : _text.Ref("task_manager.status.updated", time.LocalDateTime,
-                ValidPercent(sample?.Cpu.TotalPercent) is { } value ? $"{value:0.0}%" : "—");
+    private TaskManagerLabel UpdatedStatus(DateTimeOffset time, PerformanceRealtimeSnapshotDto? sample)
+    {
+        if (_readingsExpired) return _text.Ref("task_manager.status.stale");
+        if (sample is { Health: var health } && (health.IsStale || health.Error is not null))
+        {
+            var key = health.Error is null ? "task_manager.status.stale" : "task_manager.status.sampler_error";
+            return health.LastSuccessfulSampleAt is { } last
+                ? _text.Ref(key + "_since", last.LocalDateTime)
+                : _text.Ref(key);
+        }
+        return _text.Ref("task_manager.status.updated", time.LocalDateTime,
+            ValidPercent(sample?.Cpu.TotalPercent) is { } value ? $"{value:0.0}%" : "—");
+    }
     private static string FormatLatency(double? milliseconds) => milliseconds is null ? "—" : $"{milliseconds.Value:0.0} ms";
     private string DiskSortKey(DiskInfoDto disk)
     {

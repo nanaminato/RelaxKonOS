@@ -302,17 +302,25 @@ internal static class TaskManagerSortingChecks
             vm.PerformanceItems.Add(new PerformanceResourceItem(kind, "test", "Test", "", Avalonia.Media.Colors.Blue, ""));
         var apply = typeof(TaskManagerViewModel).GetMethod("ApplySnapshot", BindingFlags.NonPublic | BindingFlags.Instance)!;
         var origin = DateTimeOffset.UnixEpoch;
-        void Sample(long sequence, double cpu, long total, bool stale = false, bool reset = false, long? rate = null)
+        void Sample(long sequence, double cpu, long total, bool stale = false, bool reset = false, long? rate = null, string? error = null, DateTimeOffset? last = null)
         {
             var snapshot = new PerformanceRealtimeSnapshotDto(sequence, origin.AddSeconds(sequence * 2),
                 new(cpu, null, null, null, null, [], null), new(total, 0, 0, null, null, null, null),
                 [],
                 rate is long read ? [new("test", read, read, 0, 0, null, null, null)] : [],
                 rate is long rx ? [new("test", 0, 0, rx, 0, 0, 0, null, null, null, null)] : [],
-                10, new(stale, null, null));
+                10, new(stale, last, error));
             apply.Invoke(vm, [snapshot, reset]);
         }
-        Sample(1, 50, 100);
+        Sample(1, 99, 100, rate: 1024, error: "private detail", last: origin);
+        Check(vm.PerformanceItems.All(item => item.History.Last() == null && item.Metric.ToString() == "—") &&
+            vm.StatusText.ToString().Contains(origin.LocalDateTime.ToString("HH:mm:ss")) &&
+            !vm.StatusText.ToString().Contains("private detail"),
+            "Sampler errors hide all readings and identify the last successful sample.");
+        Sample(2, 99, 100, rate: 1024, error: "private detail");
+        Check(vm.StatusText.ToString() == TaskManagerLocalization.Resolve(language, "task_manager.status.sampler_error"),
+            "Sampler failures without a previous timestamp use the localized status.");
+        Sample(1, 50, 100, reset: true);
         Check(!TaskManagerLocalization.Resolve(language, "task_manager.status.updated").Contains("{2}") &&
             !TaskManagerLocalization.Resolve(language, "task_manager.status.stale").Contains("{0}"),
             "Sampling status does not repeat a potentially outdated filter count.");
@@ -645,7 +653,15 @@ internal static class TaskManagerSortingChecks
             Pump();
         }
         var many = Enumerable.Range(1, 100).Select(i => new ProcessInfoDto(i, $"previous-{i}", 1, i * 100, "user", now, 1, null)).ToArray();
+        var earlier = new PerformanceRealtimeSnapshotDto(1, now.AddMinutes(-5),
+            new(40, null, null, null, null, [], null), new(100, 0, 0, null, null, null, null),
+            [], [], [], 10, new(false, null, null));
+        typeof(TaskManagerViewModel).GetMethod("ApplySnapshot", BindingFlags.NonPublic | BindingFlags.Instance)!
+            .Invoke(vm, [earlier, false]);
+        var performanceStatus = vm.StatusText.ToString();
         Sample(many);
+        Check(vm.StatusText.ToString() == performanceStatus && performanceStatus.Contains("40"),
+            "A process-only refresh must not advance the CPU sample timestamp.");
         row = vm.FilteredProcesses.Single(item => item.Process.Id == 25);
         grid.SelectedItem = row;
         grid.ScrollIntoView(row, grid.Columns[0]);
