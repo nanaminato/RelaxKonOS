@@ -19,14 +19,12 @@
     <string name="nginx_controls_unverified">サーバーの状態を一部確認できませんでした。インスタンスを更新してください。</string>
     <string name="nginx_copy_diagnostics">ログをコピー</string>
     <string name="nginx_diagnostics">Nginx 診断ログ</string>
-    <string name="nginx_discover">インスタンスを検出</string>
     <string name="nginx_helper_failed">サーバーの権限ヘルパーを利用できません。ヘルパーを修復してから再試行してください。</string>
     <string name="nginx_install">Nginx をインストール</string>
     <string name="nginx_install_confirm">サーバーのパッケージと設定が変更されることを確認し、インストールに同意します。</string>
     <string name="nginx_integrate">管理に追加</string>
     <string name="nginx_integrate_confirm">この Nginx を管理に追加しますか？サーバーは設定をバックアップし、管理対象の include を追加して検証します。Nginx が再読み込みされる場合があります。</string>
     <string name="nginx_integrated">管理に追加済みのインストール</string>
-    <string name="nginx_intro">接続先サーバーの Nginx を管理します。インストールや実行状態の変更は公開サイトに影響する場合があります。</string>
     <string name="nginx_start_confirm">現在の設定でこの Nginx インスタンスを起動しますか？</string>
     <string name="nginx_stop_confirm">停止すると、このインスタンスのサイトにアクセスできなくなります。</string>
     <string name="nginx_restart_confirm">再起動すると、このインスタンスのサイトが一時的に停止する場合があります。</string>

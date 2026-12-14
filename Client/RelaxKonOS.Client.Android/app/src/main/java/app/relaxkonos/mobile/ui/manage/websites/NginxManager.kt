@@ -5,6 +5,11 @@ import app.relaxkonos.mobile.ui.common.rememberUsageOpenDocument
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -62,7 +67,8 @@ internal fun NginxManager(onChanged: () -> Unit, section: String, onRecords: () 
         lifecycle.addObserver(observer)
         onDispose { lifecycle.removeObserver(observer); model.dismissCancellation() }
     }
-    OperationMessageDialog(if (state.busy) null else state.problemCode?.let { nginxProblemLabel(it) } ?: if (state.uncertain) stringResource(R.string.nginx_uncertain) else null, tone = if (state.problemCode == null) StatusTone.Warning else StatusTone.Danger)
+    val showRefresh = section == "instances" && state.problemCode == "webserver.runtime_unverified"
+    OperationMessageDialog(if (state.busy || showRefresh) null else state.problemCode?.let { nginxProblemLabel(it) } ?: if (state.uncertain) stringResource(R.string.nginx_uncertain) else null, tone = if (state.problemCode == null) StatusTone.Warning else StatusTone.Danger)
     LaunchedEffect(owner, sessionEpoch, section) { if (owner != null) model.refresh() }
     LaunchedEffect(owner, sessionEpoch, section, resumed, state.busy, state.requestVersion, state.operation, state.installation,
         state.operationVerified, state.installationVerified, state.uncertain, state.problemCode, state.siteDraft,
@@ -90,10 +96,7 @@ internal fun NginxManager(onChanged: () -> Unit, section: String, onRecords: () 
         if (section != "records" && (state.uncertain || state.pending.isNotEmpty() || state.pendingInstallation || state.operation?.state?.active == true || state.installation?.state?.active == true)) TextButton(onClick = onRecords) { Text(stringResource(R.string.workspace_records_attention)) }
         WorkspaceSection(section != "records") {
         WorkspaceSection(section == "instances") {
-        Text(stringResource(R.string.nginx_intro), style = MaterialTheme.typography.bodySmall)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-            TextButton(onClick = model::refresh, enabled = !state.busy) { Text(stringResource(R.string.nginx_discover)) }
-        }
+        NginxInstanceRefresh(showRefresh, state.busy || state.loading, model::refresh)
         }
         RefreshProgressIndicator(visible = state.busy || state.loading)
 
@@ -259,6 +262,20 @@ private fun InstanceDetails(server: WebServer, state: NginxState, canManage: Boo
         NginxInstanceActions(server, status, !model.mutationsBlocked && state.pending.none { it.target == server.id }) {
             model.lifecycle(server, it, sessionEpoch, state.requestVersion)
         }
+    }
+}
+
+@Composable
+internal fun NginxInstanceRefresh(unverified: Boolean, loading: Boolean, refresh: () -> Unit) {
+    val requester = remember { BringIntoViewRequester() }
+    Column(Modifier.bringIntoViewRequester(requester)) {
+        if (unverified) {
+            Text(stringResource(R.string.nginx_runtime_unverified),
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                color = MaterialTheme.colorScheme.error)
+            LaunchedEffect(Unit) { requester.bringIntoView() }
+        }
+        TextButton(onClick = refresh, enabled = !loading) { ActionLabel(R.string.common_refresh) }
     }
 }
 

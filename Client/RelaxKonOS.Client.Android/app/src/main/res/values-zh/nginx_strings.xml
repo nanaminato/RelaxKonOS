@@ -19,14 +19,12 @@
     <string name="nginx_controls_unverified">部分服务器状态未能核实，请刷新实例后再操作。</string>
     <string name="nginx_copy_diagnostics">复制日志</string>
     <string name="nginx_diagnostics">Nginx 诊断日志</string>
-    <string name="nginx_discover">发现实例</string>
     <string name="nginx_helper_failed">服务器提权 Helper 不可用。请修复 Helper 后重试。</string>
     <string name="nginx_install">安装 Nginx</string>
     <string name="nginx_install_confirm">我确认安装及其对服务器系统包和配置的变更。</string>
     <string name="nginx_integrate">接管安装</string>
     <string name="nginx_integrate_confirm">将此已有 Nginx 接入 RelaxKonOS 管理？服务器将备份配置、添加 RelaxKonOS 的配置引用、校验配置，并可能重载 Nginx。</string>
     <string name="nginx_integrated">已接管的服务器安装</string>
-    <string name="nginx_intro">管理当前服务器上的 Nginx。安装及生命周期变更可能影响已托管网站。</string>
     <string name="nginx_start_confirm">使用当前配置启动此 Nginx 实例？</string>
     <string name="nginx_stop_confirm">停止后，此实例上的网站将无法访问。</string>
     <string name="nginx_restart_confirm">重启可能短暂中断此实例上的网站服务。</string>

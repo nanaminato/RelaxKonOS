@@ -19,14 +19,12 @@
     <string name="nginx_controls_unverified">Some server state could not be verified. Refresh the instance before continuing.</string>
     <string name="nginx_copy_diagnostics">Copy diagnostics</string>
     <string name="nginx_diagnostics">Nginx diagnostics</string>
-    <string name="nginx_discover">Discover instances</string>
     <string name="nginx_helper_failed">The privileged host helper is unavailable. Repair the host helper before retrying.</string>
     <string name="nginx_install">Install Nginx</string>
     <string name="nginx_install_confirm">I confirm installation and its changes to host packages and configuration.</string>
     <string name="nginx_integrate">Integrate installation</string>
     <string name="nginx_integrate_confirm">Add this existing Nginx to management? The server backs up its configuration, adds a managed include, validates it and may reload Nginx.</string>
     <string name="nginx_integrated">Integrated host installation</string>
-    <string name="nginx_intro">Manage Nginx on the connected server. Installation and lifecycle changes may affect hosted websites.</string>
     <string name="nginx_start_confirm">Start this Nginx instance with its current configuration?</string>
     <string name="nginx_stop_confirm">Stopping this instance takes its sites offline.</string>
     <string name="nginx_restart_confirm">Restarting may briefly interrupt traffic to these sites.</string>

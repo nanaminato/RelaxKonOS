@@ -52,6 +52,25 @@ class NginxTaskFlowTest {
         override fun write(bytes: ByteArray) { this.bytes = bytes.copyOf() }
     }
     private fun text(id: Int) = InstrumentationRegistry.getInstrumentation().targetContext.getString(id)
+    @Test fun staleInstanceOffersRefreshWithoutRepeatingTheAction() {
+        val state = androidx.compose.runtime.mutableStateOf(NginxState(problemCode = "webserver.runtime_unverified"))
+        var reads = 0
+        rule.setContent {
+            MaterialTheme {
+                NginxInstanceRefresh(state.value.problemCode != null, state.value.loading) {
+                    reads++
+                    state.value = NginxState(loading = true)
+                }
+            }
+        }
+        rule.onNodeWithText(text(R.string.nginx_runtime_unverified)).assertIsDisplayed()
+        rule.onNodeWithText(text(R.string.common_refresh)).performClick()
+        rule.onNodeWithText(text(R.string.nginx_runtime_unverified)).assertDoesNotExist()
+        rule.onNodeWithText(text(R.string.common_refresh)).assertIsNotEnabled()
+        rule.runOnIdle { assertEquals(1, reads); state.value = NginxState() }
+        rule.onNodeWithText(text(R.string.common_refresh)).assertIsEnabled()
+    }
+
     @Test fun instanceActionsCheckStatusAndNameTheTargetBeforeSubmission() {
         val server = WebServer("east", "nginx", "managed", null, true, true, "test",
             "/opt/nginx", "/etc/nginx.conf", 1L, true, true, true, true, false)
