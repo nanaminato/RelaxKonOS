@@ -105,11 +105,28 @@ public partial class LoginView : UserControl
                 foreach (var profile in RelaxKonOS.Shell.LauncherInteraction.Search(source, query, user, address, _ => null))
                 {
                     var text = label(profile);
+                    var endpoint = new TextBlock
+                    {
+                        Text = address(profile), FontSize = 12, TextWrapping = Avalonia.Media.TextWrapping.Wrap
+                    };
+                    RelaxKonOS.UI.Themes.ThemeResources.Bind(endpoint, TextBlock.ForegroundProperty, "TextSecondaryBrush");
                     var button = new Button
                     {
                         HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch,
                         HorizontalContentAlignment = Avalonia.Layout.HorizontalAlignment.Stretch,
-                        Content = new TextBlock { Text = text, TextTrimming = Avalonia.Media.TextTrimming.CharacterEllipsis }
+                        Content = new StackPanel
+                        {
+                            Spacing = 2,
+                            Children =
+                            {
+                                new TextBlock
+                                {
+                                    Text = user(profile), FontWeight = Avalonia.Media.FontWeight.SemiBold,
+                                    TextWrapping = Avalonia.Media.TextWrapping.Wrap
+                                },
+                                endpoint
+                            }
+                        }
                     };
                     Avalonia.Automation.AutomationProperties.SetName(button, text);
                     ToolTip.SetTip(button, text);
@@ -145,11 +162,25 @@ public partial class LoginView : UserControl
         }, RoutingStrategies.Tunnel);
         ProfileSearchPanel.AddHandler(KeyDownEvent, (_, e) =>
         {
+            if (e.Key == Key.F && e.KeyModifiers is KeyModifiers.Control or KeyModifiers.Meta)
+            {
+                ProfileSearch.Focus(NavigationMethod.Directional);
+                ProfileSearch.SelectAll();
+                e.Handled = true;
+                return;
+            }
             if (e.KeyModifiers != KeyModifiers.None) return;
             if (e.Key == Key.Escape)
             {
                 popup.Hide();
                 FindProfile.Focus();
+            }
+            else if (e.Key is Key.Home or Key.End && ProfileResults.IsKeyboardFocusWithin &&
+                     ProfileResults.Children.Count > 0)
+            {
+                var rows = ProfileResults.Children;
+                var target = e.Key == Key.Home ? rows[0] : rows[^1];
+                if (target.Focus(NavigationMethod.Directional)) target.BringIntoView();
             }
             else if (e.Key is Key.Down or Key.Up || (e.Key == Key.Enter && ProfileSearch.IsFocused))
             {

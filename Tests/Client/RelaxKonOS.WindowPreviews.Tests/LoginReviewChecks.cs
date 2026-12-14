@@ -383,6 +383,21 @@ internal static class LoginReviewChecks
             var results = view.FindControl<StackPanel>("ProfileResults")!;
             Check(search.IsFocused && results.Children.Count == 5 && search.PlaceholderText == vm.SearchProfilesText,
                 "Ctrl+F opens a localized saved connection search.");
+            var historyScroll = view.FindControl<ScrollViewer>("ProfileScroll")!;
+            SearchKey(Key.Down, PhysicalKey.ArrowDown);
+            SearchKey(Key.End, PhysicalKey.End);
+            Check(results.Children[^1].IsFocused && historyScroll.Offset.Y > 0 &&
+                results.Children[^1].TranslatePoint(default, historyScroll) is { } end &&
+                end.Y + results.Children[^1].Bounds.Height <= historyScroll.Viewport.Height + 1,
+                "End reveals the final saved connection without applying it.");
+            SearchKey(Key.Home, PhysicalKey.Home);
+            Check(results.Children[0].IsFocused && historyScroll.Offset.Y <= 1 &&
+                vm.SelectedProfile == second && vm.Password == "", "Home restores the first result without replacing the draft.");
+            SearchKey(Key.Up, PhysicalKey.ArrowUp);
+            search.Text = "preview";
+            Dispatcher.UIThread.RunJobs();
+            SearchKey(Key.Home, PhysicalKey.Home);
+            Check(search.IsFocused && search.CaretIndex == 0, "Home inside the query still moves the caret.");
             search.Text = "test-only-value";
             Dispatcher.UIThread.RunJobs();
             Check(results.Children.Count == 0 && view.FindControl<TextBlock>("ProfileSearchEmpty")!.IsEffectivelyVisible,
@@ -392,6 +407,19 @@ internal static class LoginReviewChecks
             SearchKey(Key.Down, PhysicalKey.ArrowDown);
             Check(results.Children.Count == 1 && results.Children[0].IsFocused && vm.SelectedProfile == second && vm.Password == "",
                 "Browsing cross-field matches keeps the original login draft.");
+            var result = (Button)results.Children[0];
+            var lines = ((StackPanel)result.Content!).Children.OfType<TextBlock>().ToArray();
+            Check(lines.Length == 2 && lines[0].Text == first.Identifier && lines[1].Text == server &&
+                lines[1].TextLayout.TextLines.Count > 1 && lines[1].TextLayout.TextLines.All(line => !line.HasCollapsed) &&
+                lines[1].Bounds.Width <= result.Bounds.Width && Equals(ToolTip.GetTip(result), first.PickerLabel),
+                "Long saved endpoints wrap below the account and expose the complete port.");
+            foreach (var modifier in new[] { RawInputModifiers.Control, RawInputModifiers.Meta })
+            {
+                SearchKey(Key.F, PhysicalKey.F, modifier);
+                Check(search.IsFocused && search.SelectedText == search.Text && vm.SelectedProfile == second &&
+                    vm.Password == "", "Find reselects the query without applying a saved connection.");
+                SearchKey(Key.Down, PhysicalKey.ArrowDown);
+            }
             SearchKey(Key.Escape, PhysicalKey.Escape);
             Check(!find.Flyout!.IsOpen && vm.SelectedProfile == second && vm.Password == "" && find.IsFocused,
                 "Cancelling a search preserves the login and returns focus.");
@@ -438,6 +466,9 @@ internal static class LoginReviewChecks
                 Equals(ToolTip.GetTip(results.Children[0]), "echo@team.invalid:2222") &&
                 vm.Identifier == "draft" && vm.ServerUrl == "draft.invalid:22" && vm.Password == "draft-only",
                 "Searching SSH hosts preserves the draft until explicit selection.");
+            var sshLines = ((StackPanel)((Button)results.Children[0]).Content!).Children.OfType<TextBlock>();
+            Check(sshLines.Select(line => line.Text).SequenceEqual(["echo", "team.invalid:2222"]),
+                "SSH results separate the account from the host and port.");
             SearchKey(Key.Enter, PhysicalKey.Enter);
             Check(vm.ServerUrl == "team.invalid:2222" && vm.Identifier == "echo",
                 $"SSH result uses requested endpoint and user (address={vm.ServerUrl}, user={vm.Identifier}).");
