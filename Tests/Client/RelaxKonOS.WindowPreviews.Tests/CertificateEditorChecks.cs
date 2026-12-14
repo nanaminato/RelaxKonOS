@@ -413,6 +413,43 @@ internal static class CertificateEditorChecks
             Pump();
             Check(view.GetVisualDescendants().OfType<DataGrid>().Single() == grid && grid.SelectedItem == first,
                 "Switching pages and resizing preserves the certificate table and its selection.");
+            void ClickSection(string name)
+            {
+                var button = view.GetVisualDescendants().OfType<Button>().Single(b => b.Name == name);
+                button.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                Pump();
+            }
+            vm.CertificateFilter = "site-10";
+            var filtered = vm.VisibleCertificates.OfType<CertificateDto>().Single();
+            vm.SelectedCertificate = filtered;
+            Pump();
+            ClickSection("OverviewButton");
+            ClickSection("ListButton");
+            Check(vm.CertificateFilter == "site-10" && grid.SelectedItem == filtered,
+                "Sidebar navigation retains the current filter and selection.");
+            ClickSection("OverviewButton");
+            var added = first with { Id = Guid.NewGuid(), PrimaryDomain = "earlier.example.test", NotAfter = today };
+            vm.Certificates.Add(added);
+            Pump();
+            CertificateDto FirstExpiry() => view.GetVisualDescendants().OfType<Button>()
+                .Where(button => button.IsEffectivelyVisible).Select(button => button.DataContext)
+                .OfType<CertificateExpiryRow>().First().Certificate;
+            Check(FirstExpiry() == added, "A newly available certificate appears in the overview without a reload.");
+            vm.Certificates.Remove(added);
+            Pump();
+            Check(FirstExpiry() == first, "Removing a certificate immediately updates the expiry order.");
+            ClickSection("ShowListButton");
+            Check(!vm.HasCertificateFilter && vm.VisibleCertificates.Count == vm.Certificates.Count &&
+                grid.SelectedItem == filtered, "View all restores the full list and preserves the selected certificate.");
+            vm.CertificateFilter = "absent.example.invalid";
+            Pump();
+            ClickSection("OverviewButton");
+            window.Width = 320;
+            Pump();
+            ClickSection("ShowListButton");
+            Check(!vm.NoCertificateMatches && !vm.HasCertificateFilter && vm.SelectedCertificate is null &&
+                vm.VisibleCertificates.Count == vm.Certificates.Count,
+                "View all recovers an empty filtered list without selecting an unrelated certificate.");
         }
         finally { window.Close(); }
     }

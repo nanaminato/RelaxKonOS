@@ -10,7 +10,7 @@ namespace RelaxKonOS.App.Certificates;
 public sealed class CertificatePackageApp : IExternalRemoteApplication
 {
     public ApplicationManifest Manifest { get; } = new(new AppId("relaxkonos.certificates"),
-        "Certificate Manager", "1.0.0", "🔐", "Manage TLS certificates on the RelaxKonOS Server",
+        "Certificate Manager", "1.0.1", "🔐", "Manage TLS certificates on the RelaxKonOS Server",
         [AppPermissions.ServerCertificatesRead, AppPermissions.ServerCertificatesManage],
         ServerRequirements: new ApplicationServerRequirements(Capabilities: [ServerCapabilities.Certificates]),
         InstancePolicy: ApplicationInstancePolicy.SingleWindow);

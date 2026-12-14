@@ -18,7 +18,12 @@ public partial class CertificateOverviewView : UserControl
         InitializeComponent();
     }
 
-    private void ShowList_Click(object? sender, RoutedEventArgs e) => _showList();
+    private void ShowList_Click(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is CertificateManagerViewModel model)
+            model.CertificateFilter = string.Empty;
+        _showList();
+    }
 
     private void OpenCertificate_Click(object? sender, RoutedEventArgs e)
     {

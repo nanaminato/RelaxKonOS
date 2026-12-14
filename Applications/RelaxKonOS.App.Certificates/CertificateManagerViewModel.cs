@@ -38,8 +38,13 @@ public sealed partial class CertificateManagerViewModel : ObservableObject
 
     public CertificateManagerViewModel(IServerCertificates client, IAppPermissionScope permissions, ISystemLanguage language)
     {
-        VisibleCertificates = new DataGridCollectionView(Certificates);
-        Certificates.CollectionChanged += (_, _) => NotifyFilterResults();
+        // Filtered DataGridCollectionView can apply a removal at the unfiltered source index.
+        // Enumerate the current rows on refresh instead of forwarding positional changes.
+        VisibleCertificates = new DataGridCollectionView(Certificates.Select(static row => row));
+        Certificates.CollectionChanged += (_, _) =>
+        {
+            if (!_replacingList) RefreshRows();
+        };
         _client = client;
         _language = language;
         _statusText = Status("certificates.status.loading");
@@ -167,6 +172,16 @@ public sealed partial class CertificateManagerViewModel : ObservableObject
         };
         SelectedCertificate = selection != null && VisibleCertificates.Contains(selection) ? selection : null;
         NotifyFilterResults();
+    }
+
+    private bool _replacingList;
+    private void RefreshRows()
+    {
+        var selected = SelectedCertificate;
+        VisibleCertificates.Refresh();
+        SelectedCertificate = selected != null && VisibleCertificates.Contains(selected) ? selected : null;
+        NotifyFilterResults();
+        OnPropertyChanged(nameof(ExpiryRows));
     }
 
     private void NotifyFilterResults()
@@ -310,8 +325,17 @@ public sealed partial class CertificateManagerViewModel : ObservableObject
                 return;
             }
             var selectedId = SelectedCertificate?.Id;
-            ClearList();
-            foreach (var certificate in certificates) Certificates.Add(certificate);
+            _replacingList = true;
+            try
+            {
+                ClearList();
+                foreach (var certificate in certificates) Certificates.Add(certificate);
+            }
+            finally
+            {
+                _replacingList = false;
+                RefreshRows();
+            }
             SelectedCertificate = Certificates.FirstOrDefault(certificate => certificate.Id == selectedId && VisibleCertificates.Contains(certificate));
             StatusText = certificates.Count == 0
                 ? Status("certificates.status.empty")
@@ -330,7 +354,6 @@ public sealed partial class CertificateManagerViewModel : ObservableObject
         finally
         {
             IsLoading = false;
-            OnPropertyChanged(nameof(ExpiryRows));
         }
     }
 
@@ -339,7 +362,6 @@ public sealed partial class CertificateManagerViewModel : ObservableObject
         SelectedCertificate = null;
         Certificates.Clear();
         IsListStale = false;
-        if (!IsLoading) OnPropertyChanged(nameof(ExpiryRows));
     }
 
     [RelayCommand(CanExecute = nameof(CanManage))]

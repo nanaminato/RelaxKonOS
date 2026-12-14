@@ -2,7 +2,7 @@
   "id": "relaxkonos.certificates",
   "displayName": "Certificate Manager",
   "description": "Manage TLS certificates on the RelaxKonOS Server",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "permissionModelVersion": 2,
   "entryAssembly": "lib/net10.0/RelaxKonOS.App.Certificates.dll",
   "entryType": "RelaxKonOS.App.Certificates.CertificatePackageApp",
