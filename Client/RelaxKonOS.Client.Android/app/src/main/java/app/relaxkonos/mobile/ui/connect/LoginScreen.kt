@@ -27,6 +27,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -166,6 +167,14 @@ fun LoginScreen(
                                 if (!it.isFocused) viewModel.discoverServerEndpoint()
                             },
                             label = { Text(stringResource(R.string.login_server_address)) },
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = KeyboardType.Uri,
+                                autoCorrectEnabled = false,
+                                imeAction = ImeAction.Next,
+                            ),
+                            keyboardActions = KeyboardActions(onNext = {
+                                if (!viewModel.isLoggingIn) identifierFocus.requestFocus()
+                            }),
                             supportingText = { serverFieldSupport(viewModel.managedHostName, viewModel.endpointDiscoveryState) },
                             singleLine = true,
                             // A managed login has no address to edit: its transport address is the tunnel's,
@@ -187,7 +196,8 @@ fun LoginScreen(
                                 if (showPassword && !viewModel.managedLoginSelected) passwordFocus.requestFocus()
                             }),
                             singleLine = true,
-                            enabled = !viewModel.isLoggingIn && viewModel.endpointDiscoveryState != EndpointDiscoveryState.Checking,
+                            // Address discovery does not consume the account. Keep IME focus while it runs.
+                            enabled = !viewModel.isLoggingIn,
                             shape = MaterialTheme.shapes.medium,
                         )
                     }

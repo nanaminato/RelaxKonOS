@@ -34,9 +34,11 @@ class RecentLoginPageTest {
                     instrumentation.uiAutomation.takeScreenshot().compress(Bitmap.CompressFormat.PNG, 100, out)
                 }
                 rule.onNodeWithText(context.getString(R.string.desktop_connection_settings)).performScrollTo().performClick()
-                rule.onNodeWithText(context.getString(R.string.login_server_address)).performScrollTo().assertIsDisplayed()
+                val address = rule.onNode(hasSetTextAction() and hasText(context.getString(R.string.login_server_address)))
+                address.performScrollTo().performClick()
+                address.assertIsFocused().performImeAction()
                 val account = rule.onNode(hasSetTextAction() and hasText(login.identifier))
-                account.performScrollTo().performClick()
+                account.assertIsEnabled().assertIsFocused().assertIsDisplayed()
                 account.performImeAction()
                 rule.onNode(hasSetTextAction() and hasText(context.getString(R.string.login_password)))
                     .assertIsFocused()
