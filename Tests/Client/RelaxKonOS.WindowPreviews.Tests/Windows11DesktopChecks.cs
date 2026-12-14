@@ -1865,6 +1865,20 @@ internal static class Windows11DesktopChecks
             Equals(ToolTip.GetTip(directClose), $"{vm.CloseWindowLabel} Renamed · {vm.MinimizedLabel}") &&
             Avalonia.Automation.AutomationProperties.GetHelpText(directClose) == vm.MinimizedLabel,
             "Direct close identifies a single minimized document without a submenu.");
+        void CheckWindowKeys(MenuItem row)
+        {
+            row.Focus();
+            foreach (var (key, code) in new[] { (Key.Enter, PhysicalKey.Enter), (Key.Space, PhysicalKey.Space) })
+            {
+                host.KeyPress(key, RawInputModifiers.Control, code, null);
+                host.KeyPress(key, RawInputModifiers.None, code, null);
+                host.KeyRelease(key, RawInputModifiers.None, code, null);
+                Dispatcher.UIThread.RunJobs();
+                Check(row.IsFocused && groupButton.ContextMenu!.IsOpen && activated == 20 && closedId == 10,
+                    $"Modified {key} and its repeat preserve the focused window menu action.");
+            }
+        }
+        CheckWindowKeys(directClose);
         documents = [new(new(30), "Replacement", false, false)];
         directClose.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
         Check(closedId == 10 && !groupButton.ContextMenu.IsOpen,
@@ -1923,6 +1937,9 @@ internal static class Windows11DesktopChecks
         Move(Key.Back, PhysicalKey.Backspace);
         Check(report.IsFocused && ((TextBlock)report.Header!).Text!.EndsWith("…报告") &&
             activated == 20 && closedId == 10, "Backspace corrects a whole grapheme and restores the matching menu excerpt.");
+        CheckWindowKeys(report);
+        Move(Key.Home, PhysicalKey.Home, RawInputModifiers.Control);
+        Check(report.IsFocused, "Ctrl+Home preserves the current window match.");
         var otherReport = groupMenu.Items.OfType<MenuItem>().Single(item => Equals(item.Tag, documents[42].Id));
         Move(Key.F3, PhysicalKey.F3);
         Check(otherReport.IsFocused && otherReport.Header is TextBlock { Text: { } otherText } &&
@@ -1976,6 +1993,7 @@ internal static class Windows11DesktopChecks
         Move(Key.F3, PhysicalKey.F3, RawInputModifiers.Shift);
         Move(Key.Back, PhysicalKey.Backspace);
         Check(closeRows[0].IsFocused && closedId == 10, "Typing and F3 never retarget a close command.");
+        CheckWindowKeys(closeRows[0]);
         Move(Key.End, PhysicalKey.End);
         Check(closeRows[^1].IsFocused && closeGroup.IsSubMenuOpen && closedId == 10,
             "End reaches the last close candidate without closing it.");

@@ -92,6 +92,7 @@ public sealed class TaskbarWindowMenu : ContextMenu
                 var name = $"{label} {target.Title}";
                 AutomationProperties.SetName(close, name);
                 DescribeWindow(close, target, name, _minimizedLabel(), _activeLabel());
+                GuardWindowKeys([close]);
                 close.Click += (_, _) => InvokeWindow(target.Id, _close);
             }
             else
@@ -105,6 +106,7 @@ public sealed class TaskbarWindowMenu : ContextMenu
     public static MenuItem[] CreateWindowItems(IReadOnlyList<ShellTaskbarWindow> windows, Action<WindowId> action, string minimizedLabel, string activeLabel, string? label = null)
     {
         var rows = windows.Select(window => WindowItem(window, action, minimizedLabel, activeLabel, label)).ToArray();
+        GuardWindowKeys(rows);
         var search = new WindowTitleSearch();
         foreach (var row in rows)
         {
@@ -165,7 +167,8 @@ public sealed class TaskbarWindowMenu : ContextMenu
                 e.Handled = true;
                 return;
             }
-            if (e.Key is Key.Home or Key.End or Key.Up or Key.Down or Key.PageUp or Key.PageDown)
+            if (e.KeyModifiers == KeyModifiers.None &&
+                e.Key is Key.Home or Key.End or Key.Up or Key.Down or Key.PageUp or Key.PageDown)
                 search.Reset();
             if (e.KeyModifiers != KeyModifiers.None || e.Key is not (Key.Home or Key.End or Key.PageUp or Key.PageDown) ||
                 sender is not MenuItem current || current.FindAncestorOfType<ScrollViewer>() is not { } scroll ||
@@ -187,6 +190,35 @@ public sealed class TaskbarWindowMenu : ContextMenu
                 scroll.UpdateLayout();
                 target.BringIntoView();
             }
+        }
+    }
+
+    private static void GuardWindowKeys(MenuItem[] rows)
+    {
+        // A held key can repeat without its modifier after focus moves to another row.
+        var enterHeld = false;
+        var spaceHeld = false;
+        foreach (var row in rows)
+        {
+            row.AddHandler(KeyDownEvent, Down, RoutingStrategies.Tunnel);
+            row.AddHandler(KeyUpEvent, Up, RoutingStrategies.Tunnel);
+        }
+
+        void Down(object? sender, KeyEventArgs e)
+        {
+            if (e.Key == Key.Enter && (enterHeld || e.KeyModifiers != KeyModifiers.None))
+                enterHeld = e.Handled = true;
+            else if (e.Key == Key.Space && (spaceHeld || e.KeyModifiers != KeyModifiers.None))
+                spaceHeld = e.Handled = true;
+            else if (e.KeyModifiers != KeyModifiers.None &&
+                     e.Key is Key.Home or Key.End or Key.Up or Key.Down or Key.PageUp or Key.PageDown)
+                e.Handled = true;
+        }
+
+        void Up(object? sender, KeyEventArgs e)
+        {
+            if (e.Key == Key.Enter && enterHeld) { enterHeld = false; e.Handled = true; }
+            if (e.Key == Key.Space && spaceHeld) { spaceHeld = false; e.Handled = true; }
         }
     }
 
