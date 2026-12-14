@@ -333,10 +333,20 @@ public partial class Windows11ShellView : UserControl
         if (sender is not Button button || DataContext is not Windows11ShellViewModel vm) return;
         FlyoutBase.GetAttachedFlyout(button)?.Hide();
         if (vm.TryShowWindowOverview()) return;
-        var hint = new Flyout
+        var message = new TextBlock
         {
-            Content = new TextBlock { Text = vm.EmptyTaskView, MaxWidth = 240, TextWrapping = Avalonia.Media.TextWrapping.Wrap }
+            Focusable = true, MaxWidth = 240, TextWrapping = Avalonia.Media.TextWrapping.Wrap
         };
+        message.Bind(TextBlock.TextProperty, new Avalonia.Data.Binding(nameof(vm.EmptyTaskView)) { Source = vm });
+        var hint = new Flyout { Content = message };
+        hint.Opened += (_, _) => message.Focus(NavigationMethod.Directional);
+        message.AddHandler(KeyDownEvent, (_, key) =>
+        {
+            if (key.Key != Key.Escape || key.KeyModifiers != KeyModifiers.None || !hint.IsOpen) return;
+            key.Handled = true;
+            hint.Hide();
+            button.Focus(NavigationMethod.Directional);
+        }, RoutingStrategies.Tunnel);
         FlyoutBase.SetAttachedFlyout(button, hint);
         hint.ShowAt(button);
     }

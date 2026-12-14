@@ -10,6 +10,8 @@ Click a desktop icon, then Shift-click another icon to select the range between 
 
 With focus on the wallpaper or a desktop icon, type a name to reveal a matching icon. Pause for more than one second to start a new lookup. Typing moves focus and preserves the selection. Press Space to select the focused icon or Enter to open it.
 
+If Task View has no windows to show, press Esc to dismiss the message and return to the button in Start or on the taskbar. Start stays open and keeps your search.
+
 Quick settings shows the host clock beside the heading and the full date below it. On short desktops the heading and clock give way to the actions. The taskbar button exposes the time, full date and available host time zone to screen readers.
 
 On a workspace desktop, open the taskbar clock and choose **Time & language** to change date and time formats. SSH desktops omit this action.

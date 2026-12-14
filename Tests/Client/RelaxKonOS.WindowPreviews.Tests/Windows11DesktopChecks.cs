@@ -880,8 +880,22 @@ internal static class Windows11DesktopChecks
             var hint = Avalonia.Controls.Primitives.FlyoutBase.GetAttachedFlyout(source) as Flyout;
             Check(vm.IsStartOpen && hint is { IsOpen: true, Content: TextBlock text } &&
                 text.Text == vm.EmptyTaskView, "Empty Task View keeps Start open and explains why at " + source.Name);
-            hint!.Hide();
-            Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+            var originalQuery = vm.SearchQuery;
+            var message = (TextBlock)hint!.Content!;
+            var previousCulture = culture;
+            foreach (var locale in new[] { "zh-CN", "ja-JP", previousCulture })
+            {
+                var previous = culture;
+                culture = locale;
+                languageChanged?.Invoke(language, new ShellLanguageChangedEventArgs(previous, locale));
+                Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                Check(hint.IsOpen && message.IsFocused && message.Text == vm.EmptyTaskView &&
+                    message.TextLayout.TextLines.All(line => !line.HasCollapsed),
+                    $"{source.Name} keeps the open Task View hint focused and readable in {locale}.");
+            }
+            Move(Key.Escape, PhysicalKey.Escape);
+            Check(!hint.IsOpen && source.IsFocused && vm.IsStartOpen && vm.SearchQuery == originalQuery,
+                $"Escape dismisses only the Task View hint and returns to {source.Name}.");
         }
         CheckEmptyOverview(pinnedOverview);
         queryField.Text = "files";
@@ -905,7 +919,7 @@ internal static class Windows11DesktopChecks
         Check(vm.SearchQuery.Length == 0 && vm.IsPinnedOpen, "closing Start resets its search.");
         var styleEntries = Enumerable.Range(1, 8).Select(i =>
             new ShellDesktopStyleEntry($"style-{i}", $"桌面 {i} · Long desktop style name for accessibility", "1.0")).ToArray();
-        var currentStyle = new ShellDesktopStyleEntry("com.example.windows11-desktop", "Windows 11", "1.7.12");
+        var currentStyle = new ShellDesktopStyleEntry("com.example.windows11-desktop", "Windows 11", "1.7.13");
         state.PublishDesktop(state.Desktop! with { DesktopStyles = [currentStyle] });
         Check(!vm.HasDesktopStyles && vm.DesktopStyleEntries.Count == 0, "The current shell alone needs no switcher.");
         host.Width = 320;
