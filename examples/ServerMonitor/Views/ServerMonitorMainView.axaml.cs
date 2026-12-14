@@ -35,18 +35,29 @@ public partial class ServerMonitorMainView : UserControl
             DeviceFilter.Text = string.Empty;
         }
         ClearDeviceFilter.Click += (_, _) => ClearFilter();
+        Control? searchOrigin = null;
+        GotFocus += (_, _) =>
+        {
+            if (!DeviceSearch.IsKeyboardFocusWithin) searchOrigin = null;
+        };
+        DetachedFromVisualTree += (_, _) => searchOrigin = null;
         AddHandler(KeyDownEvent, (_, e) =>
         {
             if (MonitorTabs.SelectedIndex != 0) return;
             if (e.Key == Key.F && e.KeyModifiers is KeyModifiers.Control or KeyModifiers.Meta)
             {
+                if (!DeviceSearch.IsKeyboardFocusWithin) searchOrigin = e.Source as Control;
                 DeviceFilter.Focus(NavigationMethod.Directional);
                 DeviceFilter.SelectAll();
                 RevealDevices();
             }
             else if (e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None &&
-                     (DeviceFilter.IsFocused || ClearDeviceFilter.IsFocused) && !string.IsNullOrEmpty(DeviceFilter.Text))
-                ClearFilter();
+                     DeviceSearch.IsKeyboardFocusWithin)
+            {
+                if (!string.IsNullOrEmpty(DeviceFilter.Text)) ClearFilter();
+                else if (searchOrigin is not { IsEffectivelyVisible: true, IsEffectivelyEnabled: true } origin ||
+                         !origin.Focus(NavigationMethod.Directional)) return;
+            }
             else return;
             e.Handled = true;
         }, Avalonia.Interactivity.RoutingStrategies.Tunnel);

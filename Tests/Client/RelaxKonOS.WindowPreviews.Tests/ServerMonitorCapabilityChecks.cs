@@ -436,6 +436,23 @@ internal static class ServerMonitorCapabilityChecks
                 "Escape restores all rows and retains filter focus.");
             Check(model.ShowDisks && model.ShowNetworks && model.ShowGpus && !model.NoDeviceMatch,
                 "Clearing the filter restores all device groups.");
+            Inspect(Key.F, PhysicalKey.F, RawInputModifiers.Control);
+            Inspect(Key.Escape, PhysicalKey.Escape);
+            window.UpdateLayout();
+            var overview = view.FindControl<ScrollViewer>("OverviewScroll")!;
+            Check(historyCharts[0].IsFocused && historyCharts[0].TranslatePoint(default, overview) is { } restored &&
+                restored.Y >= 0 && restored.Y + historyCharts[0].Bounds.Height <= overview.Viewport.Height + 1,
+                "Escape from empty search reveals the original chart after repeated Ctrl+F.");
+            historyCharts[1].Focus();
+            Inspect(Key.F, PhysicalKey.F, RawInputModifiers.Meta);
+            Check(filter.IsFocused, "Command+F opens device search.");
+            Inspect(Key.Escape, PhysicalKey.Escape);
+            Check(historyCharts[1].IsFocused, "A new search returns to its own chart.");
+            Inspect(Key.F, PhysicalKey.F, RawInputModifiers.Control);
+            historyCharts[2].Focus();
+            filter.Focus();
+            Inspect(Key.Escape, PhysicalKey.Escape);
+            Check(filter.IsFocused, "Leaving search discards its previous return target.");
             window.Height = 600;
             var charts = view.FindControl<Grid>("ChartsGrid")!;
             foreach (var width in new[] { 960, 340, 420, 680, 960 })
