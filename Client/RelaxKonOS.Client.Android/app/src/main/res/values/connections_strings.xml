@@ -31,4 +31,5 @@
     <string name="connections_windows_device_support">Windows 10/11 · paired device-key sign-in</string>
     <string name="connections_remove_device">Remove connection</string>
     <string name="connections_remove_device_message">Remove the connection and pairing key saved on this phone for %1$s? Pair again to reconnect. Server-side device authorization remains; revoke it on the server to remove that authorization.</string>
+    <string name="connections_record_changed">This connection changed. Choose a connection from the updated list.</string>
 </resources>

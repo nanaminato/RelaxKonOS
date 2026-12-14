@@ -23,6 +23,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -81,6 +84,7 @@ internal fun ConnectionsContent(controller: ConnectionsActions, session: Session
     var forgetTarget by remember(active, resumed, session) { mutableStateOf<SavedLogin?>(null) }
     var deleteTarget by remember(active, resumed, session) { mutableStateOf<SavedLogin?>(null) }
     var mutationFailed by remember(forgetTarget, deleteTarget) { mutableStateOf(false) }
+    var recordChanged by remember(controller, active, resumed, session) { mutableStateOf(false) }
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(controller, lifecycleOwner, active, resumed, session) {
         attached = true
@@ -107,9 +111,21 @@ internal fun ConnectionsContent(controller: ConnectionsActions, session: Session
         deleteTarget = null
         mutationFailed = false
     }
+    fun switchLogin(login: SavedLogin) {
+        if (!canMutate()) return
+        dismissConfirmation()
+        if (login !in controller.logins) {
+            recordChanged = true
+            revision++
+            return
+        }
+        recordChanged = false
+        onSwitchLogin(login)
+    }
     fun openConfirmation(open: () -> Unit) {
         if (!canMutate()) return
         dismissConfirmation()
+        recordChanged = false
         confirmationToken = Any()
         open()
     }
@@ -148,7 +164,14 @@ internal fun ConnectionsContent(controller: ConnectionsActions, session: Session
         key(session?.sessionInstanceId) {
             ConnectionDirectory(
                 logins, emptyList(), active = active,
-                header = { ScreenHeader(title = stringResource(R.string.connections_title), onBack = onBack) },
+                header = {
+                    ScreenHeader(title = stringResource(R.string.connections_title), onBack = onBack)
+                    if (recordChanged) Text(
+                        stringResource(R.string.connections_record_changed),
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                },
                 footer = {
                     // Host lifecycle is intentionally adjacent to saved logins, but remains a separate record
                     // type: removing a login above never removes this device's SSH host information.
@@ -183,23 +206,19 @@ internal fun ConnectionsContent(controller: ConnectionsActions, session: Session
                                 actions = {
                                     LoginActions(
                                         login, status, enabled = active && resumed,
-                                        onSwitch = { if (canMutate()) { dismissConfirmation(); onSwitchLogin(login) } },
+                                        onSwitch = { switchLogin(login) },
                                         onForget = { openConfirmation { forgetTarget = login } },
                                         onDelete = { openConfirmation { deleteTarget = login } },
                                     )
                                 },
                             ) {
                                 Text(login.displayName ?: login.serviceId, style = MaterialTheme.typography.bodyLarge)
-                                if (login.displayName != null) {
+                                if (login.displayName != null && login.displayName != login.serviceId) {
                                     Text(login.serviceId, style = MaterialTheme.typography.bodySmall)
                                 }
+                                Text(login.identifier, style = MaterialTheme.typography.bodyMedium)
                                 Text(
-                                    listOfNotNull(login.identifier, formatTimestamp(login.lastUsedEpochMillis)).joinToString(" · "),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                                Text(
-                                    credentialStatusLabel(status),
+                                    listOfNotNull(credentialStatusLabel(status), formatTimestamp(login.lastUsedEpochMillis)).joinToString(" · "),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )

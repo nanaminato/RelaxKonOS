@@ -116,6 +116,26 @@ class ConnectionsConfirmationTest {
         rule.runOnIdle { assertEquals(0, mutations) }
     }
 
+    @Test fun changedRecordRequiresNewSelectionBeforeSwitchingSessions() {
+        val container = (rule.activity.application as RelaxKonApplication).container
+        val selected = mutableListOf<SavedLogin>()
+        rule.setContent { CompositionLocalProvider(LocalAppContainer provides container) { MaterialTheme {
+            ConnectionsContent(actions, null, null, { selected.add(it) }, {}, true)
+        } } }
+        val switch = rule.onNodeWithText(text(R.string.more_switch_login))
+        val updated = login.copy(displayName = "Renamed")
+        switch.performScrollTo().assertIsDisplayed()
+        rule.runOnIdle { records = listOf(updated) }
+        switch.performClick()
+        rule.onNodeWithText(text(R.string.connections_record_changed)).assertIsDisplayed()
+        rule.onNodeWithText("Renamed").assertExists()
+        rule.onNodeWithText(login.identifier).assertExists()
+        rule.runOnIdle { assertTrue(selected.isEmpty()); assertEquals(0, mutations) }
+        switch.performScrollTo().performClick()
+        rule.runOnIdle { assertEquals(listOf(updated), selected) }
+        rule.onNodeWithText(text(R.string.connections_record_changed)).assertDoesNotExist()
+    }
+
     @Test fun filteredMenuConfirmsOnlyTheMatchingAccount() {
         records = (1..6).map { SavedLogin("https://office.invalid", "member$it", it.toLong(), "Office") }
         show()
