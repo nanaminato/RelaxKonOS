@@ -24,10 +24,12 @@ try
     var store = new LoginTunnelStore(directory);
     var tunnel = SshLoginTunnelProfile.Create("192.168.1.2", 22, "ssh-user", "https://127.0.0.1:5000");
     store.Save(tunnel);
+    var credentials = DispatchProxy.Create<ISshCredentialStore, PickerCredentials>();
+    var lookup = (PickerCredentials)(object)credentials;
     var vm = new LoginViewModel(DispatchProxy.Create<IAuthSession, SelectionAuthStub>(),
         new LoginLocalizationService(new LocalLanguageStore()),
         new ServerEndpointResolver(new HttpClient(), new ServerCertificateTrust(directory)),
-        new SshDesktopSession(null!, new RelaxKonOS.Client.Services.ShellSettings(null!)), targets, keys, new SshCredentialStore(directory),
+        new SshDesktopSession(null!, new RelaxKonOS.Client.Services.ShellSettings(null!)), targets, keys, credentials,
         new ServerCenterConnectionResolver(keys, targets, new SshNetServerCenterTransportFactory()), store);
     var tunnelLogin = new SavedLoginProfile(tunnel.ServiceId, "server-user", "server-password", DateTimeOffset.UtcNow) { DisplayName = tunnel.DisplayText };
     var directLogin = new SavedLoginProfile("https://192.168.1.2:5000", "direct-user", null, DateTimeOffset.UtcNow);
@@ -118,6 +120,49 @@ try
     address.Text = "https://third.example:5000";
     Dispatcher.UIThread.RunJobs();
     Check(vm.Password == "manual-secret", "Unbound manually entered credentials remain editable when correcting an address.");
+    var ssh = new SavedSshLoginProfile("host.invalid", 2222, "review", DateTimeOffset.UtcNow);
+    var saved = new SshCredentialRecord(ssh.Host, ssh.Port, ssh.UserName, SshCredentialKind.Password,
+        "fixture-only", null, DateTimeOffset.UtcNow);
+    vm.UseSshLogin = true;
+    vm.SavedSshHosts.Add(ssh);
+    lookup.Response = Task.FromResult<SshCredentialRecord?>(saved);
+    vm.SelectedSshHost = ssh;
+    Dispatcher.UIThread.RunJobs();
+    Check(vm.Password == saved.Secret && vm.RememberPassword, "SSH selection fills its own saved password.");
+    vm.UseSshLogin = false;
+    Check(vm.Password.Length == 0, "Leaving SSH clears the saved password.");
+    vm.UseSshLogin = true;
+    Dispatcher.UIThread.RunJobs();
+    Check(vm.Password == saved.Secret, "Returning to SSH retains a synchronously restored password.");
+    vm.IsPasswordVisible = true;
+    vm.Identifier = "another-user";
+    Check(vm.Password.Length == 0 && !vm.RememberPassword && !vm.IsPasswordVisible,
+        "Editing the SSH account clears and masks the saved password.");
+    vm.SelectedSshHost = null;
+    vm.SelectedSshHost = ssh;
+    Check(vm.Password == saved.Secret, "Reselecting the SSH login fills it again.");
+    vm.ServerUrl = "host.invalid:2223";
+    Check(vm.Password.Length == 0 && !vm.RememberPassword, "Changing only the SSH port detaches the password.");
+    vm.Password = "manual";
+    vm.ServerUrl = "other.invalid:22";
+    Check(vm.Password == "manual", "Correcting an unbound SSH draft keeps manual input.");
+    var pending = new TaskCompletionSource<SshCredentialRecord?>();
+    lookup.Response = pending.Task;
+    vm.SelectedSshHost = null;
+    vm.SelectedSshHost = ssh;
+    vm.Password = "temporary";
+    vm.Password = "";
+    pending.SetResult(saved);
+    Dispatcher.UIThread.RunJobs();
+    Check(vm.Password.Length == 0 && !vm.RememberPassword, "Late SSH lookup cannot undo a deliberate clear.");
+    var afterClose = new TaskCompletionSource<SshCredentialRecord?>();
+    lookup.Response = afterClose.Task;
+    vm.SelectedSshHost = null;
+    vm.SelectedSshHost = ssh;
+    vm.CancelWindowOperations();
+    afterClose.SetResult(saved);
+    Dispatcher.UIThread.RunJobs();
+    Check(vm.Password.Length == 0, "Closing login prevents late SSH password restoration.");
     window.Close();
 }
 finally { Directory.Delete(directory, true); }
@@ -137,6 +182,16 @@ class SelectionAuthStub : DispatchProxy
     {
         "add_StateChanged" or "remove_StateChanged" => null,
         "get_State" => AuthSessionState.Unauthenticated,
+        _ => throw new NotSupportedException(method?.Name)
+    };
+}
+
+class PickerCredentials : DispatchProxy
+{
+    public Task<SshCredentialRecord?> Response { get; set; } = Task.FromResult<SshCredentialRecord?>(null);
+    protected override object? Invoke(MethodInfo? method, object?[]? args) => method?.Name switch
+    {
+        nameof(ISshCredentialStore.FindAsync) => Response,
         _ => throw new NotSupportedException(method?.Name)
     };
 }

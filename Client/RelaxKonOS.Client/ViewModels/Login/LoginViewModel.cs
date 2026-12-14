@@ -78,6 +78,8 @@ public partial class LoginViewModel : ObservableObject
     private bool _loadingSavedProfiles;
     private bool _loadingSavedSshHosts;
     private bool _applyingSshHost;
+    private int _sshEditRevision;
+    private SavedSshLoginProfile? _sshPasswordOwner;
 
     public LoginViewModel(IAuthSession session, LoginLocalizationService localization, ServerEndpointResolver endpointResolver,
         SshDesktopSession sshDesktop, IHostTargetStore sshTargets, ISshHostKeyTrustStore hostKeys,
@@ -133,6 +135,9 @@ public partial class LoginViewModel : ObservableObject
         OnPropertyChanged(nameof(ShowAddressPicker));
         OnPropertyChanged(nameof(CanSearchSavedProfiles));
         IsPasswordVisible = false;
+        _sshEditRevision++;
+        _sshPasswordOwner = null;
+        Password = string.Empty;
         OnPropertyChanged(nameof(TunnelOptionsVisible));
         OnPropertyChanged(nameof(OwnerDeviceAvailable));
         OnPropertyChanged(nameof(WindowsOwnerDeviceBootstrapAvailable));
@@ -154,7 +159,6 @@ public partial class LoginViewModel : ObservableObject
             ServerUrl = _relaxServerUrl;
             Identifier = _relaxIdentifier;
         }
-        Password = string.Empty;
         ClearPendingHostKey();
         ClearError();
         StatusMessage = string.Empty;
@@ -322,6 +326,7 @@ public partial class LoginViewModel : ObservableObject
 
     partial void OnServerUrlChanged(string value)
     {
+        if (UseSshLogin) CheckSshPasswordOwner();
         if (!UseSshLogin && SelectedProfile is { ServiceIdKind: ServerServiceIdKind.DirectUrl } profile
             && !SameDirectEndpoint(value, profile.DirectServerUrl))
             DetachSelectedProfileCredential();
@@ -331,6 +336,7 @@ public partial class LoginViewModel : ObservableObject
     }
     partial void OnIdentifierChanged(string value)
     {
+        if (UseSshLogin) CheckSshPasswordOwner();
         if (!UseSshLogin && SelectedProfile is { } profile
             && !string.Equals(value.Trim(), profile.Identifier, StringComparison.Ordinal))
             DetachSelectedProfileCredential();
@@ -338,7 +344,23 @@ public partial class LoginViewModel : ObservableObject
         ClearError();
         if (UseServerCredentialsForTunnel) _ = RefreshTunnelCredentialStatusAsync();
     }
-    partial void OnPasswordChanged(string value) => ClearError();
+    partial void OnPasswordChanged(string value)
+    {
+        _sshEditRevision++;
+        _sshPasswordOwner = null;
+        ClearError();
+    }
+
+    private void CheckSshPasswordOwner()
+    {
+        _sshEditRevision++;
+        if (_sshPasswordOwner is not { } owner ||
+            (owner.MatchesAddress(ServerUrl) && string.Equals(Identifier.Trim(), owner.UserName, StringComparison.Ordinal)))
+            return;
+        IsPasswordVisible = false;
+        Password = string.Empty;
+        RememberPassword = false;
+    }
 
     private void DetachSelectedProfileCredential()
     {
@@ -672,13 +694,18 @@ public partial class LoginViewModel : ObservableObject
         }
         finally { _applyingSshHost = false; }
         RememberServer = true;
+        RememberPassword = false;
+        var revision = ++_sshEditRevision;
+        var lifetime = _windowLifetime.Token;
         var credential = await _sshCredentials.FindAsync(
             ServerCenterSshEndpoint.Create(profile.Host, profile.Port, profile.UserName));
+        if (lifetime.IsCancellationRequested || revision != _sshEditRevision) return;
         if (!UseSshLogin || Password.Length != 0 || !ReferenceEquals(SelectedSshHost, profile) || !profile.MatchesAddress(ServerUrl)
             || !string.Equals(Identifier.Trim(), profile.UserName, StringComparison.Ordinal)) return;
         IsPasswordVisible = false;
         Password = credential is { Kind: SshCredentialKind.Password } ? credential.Secret : string.Empty;
         RememberPassword = !string.IsNullOrEmpty(Password);
+        if (RememberPassword) _sshPasswordOwner = profile;
     }
 
     /// <summary>
