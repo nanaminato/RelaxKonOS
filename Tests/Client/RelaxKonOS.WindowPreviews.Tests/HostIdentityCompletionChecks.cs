@@ -15,8 +15,9 @@ internal static class HostIdentityCompletionChecks
             var service = DispatchProxy.Create<IHostIdentityService, IdentityCompletionServiceStub>();
             var stub = (IdentityCompletionServiceStub)service;
             stub.Effective = effective;
+            var clock = new HostAuthorizationClock();
             using var vm = new HostIdentityEditorViewModel(service,
-                DispatchProxy.Create<IAuthSession, LanguageSessionStub>(), localization);
+                DispatchProxy.Create<IAuthSession, LanguageSessionStub>(), localization, clock);
             vm.RequestAuthorizationAsync = _ => Task.FromResult(true);
             Check(!vm.CanEdit && !vm.ShowApplyAction && !vm.ShowQueryAction, "Unloaded state");
             vm.ReloadCommand.ExecuteAsync(null).GetAwaiter().GetResult();
@@ -31,10 +32,17 @@ internal static class HostIdentityCompletionChecks
             vm.ResetDraftCommand.Execute(null);
             Check(!vm.HasDraft && !vm.CanApply && vm.DraftName == vm.PendingHostName, "Reset draft to current value");
             vm.DraftName = "new-host";
+            vm.RequestAuthorizationAsync = _ => { clock.Expired = true; return Task.FromResult(true); };
+            vm.ApplyCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+            Check(stub.ApplyCalls == 0 && vm.HasDraft && vm.CanApply && !vm.CanQuery,
+                "Expiry during authorization preserves the draft without submitting");
+            var expiredId = stub.PlanId;
+            clock.Expired = false;
             vm.RequestAuthorizationAsync = _ => Task.FromResult(false);
             vm.ApplyCommand.ExecuteAsync(null).GetAwaiter().GetResult();
             Check(stub.ApplyCalls == 0 && vm.HasDraft && vm.CanEdit && vm.CanApply, "Cancelled authorization preserves draft without writing");
             var preparedId = stub.PlanId;
+            Check(preparedId != expiredId, "Retry prepares a fresh plan after expiration");
             Check(preparedId != Guid.Empty, "Cancelled authorization retained the prepared plan");
             vm.RequestAuthorizationAsync = _ => Task.FromResult(true);
             var applying = vm.ApplyCommand.ExecuteAsync(null);

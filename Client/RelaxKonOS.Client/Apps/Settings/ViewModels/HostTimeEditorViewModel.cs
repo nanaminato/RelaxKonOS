@@ -19,15 +19,27 @@ public sealed partial class HostTimeEditorViewModel : ObservableObject, IDisposa
     private readonly LocalizationService _localization;
     private HostSettingsConnection? _connection;
     private HostTimeSnapshot? _snapshot;
+    private readonly TimeProvider _clock;
     private SettingsPlan? _plan;
+
+    private bool RejectExpiredPlan(SettingsPlan plan)
+    {
+        if (plan.ExpiresAt > _clock.GetUtcNow()) return false;
+        _plan = null;
+        SetStatus("settings.host.plan_expired");
+        return true;
+    }
+
     private SettingsOperation? _completedOperation;
     private bool _submitted;
     private bool _disposed;
     private CancellationTokenSource _lifetime = new();
     private string _statusKey = "settings.host_time.load_prompt";
 
-    public HostTimeEditorViewModel(IHostTimeService service, IAuthSession session, LocalizationService localization)
+    public HostTimeEditorViewModel(IHostTimeService service, IAuthSession session, LocalizationService localization,
+        TimeProvider? clock = null)
     {
+        _clock = clock ?? TimeProvider.System;
         _service = service;
         _session = session;
         _localization = localization;
@@ -133,12 +145,13 @@ public sealed partial class HostTimeEditorViewModel : ObservableObject, IDisposa
         var connection = Connection();
         // Preparation remains a server contract, not a separate user action.
         var plan = _plan;
-        if (plan is null || plan.ExpiresAt <= DateTimeOffset.UtcNow)
+        if (plan is null || plan.ExpiresAt <= _clock.GetUtcNow())
         {
             plan = await _service.PreviewAsync(connection,
                 new TimeZonePreviewRequest(_snapshot!.Value.Revision, Guid.NewGuid().ToString("N"), new TimeZoneChange(SelectedZone!)), ct);
             ct.ThrowIfCancellationRequested();
             if (!_service.IsCurrent(connection)) throw new InvalidOperationException("settings.connection_changed");
+            if (RejectExpiredPlan(plan)) return;
             _plan = plan;
         }
         // Authentication UI is invoked only by the user's explicit Apply action.
@@ -146,6 +159,7 @@ public sealed partial class HostTimeEditorViewModel : ObservableObject, IDisposa
         { SetStatus("settings.host_time.authorization_cancelled"); return; }
         ct.ThrowIfCancellationRequested();
         if (!_service.IsCurrent(connection) || _plan != plan) throw new InvalidOperationException("settings.connection_changed");
+        if (RejectExpiredPlan(plan)) return;
         _submitted = true;
         SetStatus("settings.host_time.applying");
         UpdateCommands();

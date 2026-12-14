@@ -433,6 +433,7 @@
         "settings.host_time.rollback": "恢复原时区",
         "settings.host_time.load_prompt": "请先加载远程主机。",
         "settings.host_time.loaded": "已加载远程快照。选择时区后点击“应用”。",
+        "settings.host.plan_expired": "变更计划已过期。输入已保留，请重新点击“应用”。",
         "settings.host_time.authorization_cancelled": "授权已取消，未发送应用请求。",
         "settings.host_time.outcome_unknown": "结果尚不确定。请先查询确认结果，不要重复写入。",
         "settings.host_time.failed": "请求失败，草稿已保留。",

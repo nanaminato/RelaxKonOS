@@ -12,8 +12,9 @@ internal static class HostTimeCompletionChecks
     {
         var service = DispatchProxy.Create<IHostTimeService, TimeCompletionServiceStub>();
         var stub = (TimeCompletionServiceStub)service;
+        var clock = new HostAuthorizationClock();
         using var vm = new HostTimeEditorViewModel(service,
-            DispatchProxy.Create<IAuthSession, LanguageSessionStub>(), localization);
+            DispatchProxy.Create<IAuthSession, LanguageSessionStub>(), localization, clock);
         vm.RequestAuthorizationAsync = _ => Task.FromResult(true);
         vm.ReloadCommand.ExecuteAsync(null).GetAwaiter().GetResult();
         vm.SelectedZone = "not-in-remote-catalog";
@@ -23,10 +24,17 @@ internal static class HostTimeCompletionChecks
         vm.ResetDraftCommand.Execute(null);
         Check(!vm.HasDraft && !vm.CanApply && vm.SelectedZone == vm.CurrentZone, "Reset draft to current value");
         vm.SelectedZone = "UTC";
+        vm.RequestAuthorizationAsync = _ => { clock.Expired = true; return Task.FromResult(true); };
+        vm.ApplyCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        Check(stub.ApplyCalls == 0 && vm.HasDraft && vm.CanApply && !vm.CanQuery,
+            "Expiry during authorization preserves the draft without submitting");
+        var expiredId = stub.PlanId;
+        clock.Expired = false;
         vm.RequestAuthorizationAsync = _ => Task.FromResult(false);
         vm.ApplyCommand.ExecuteAsync(null).GetAwaiter().GetResult();
         Check(stub.ApplyCalls == 0 && vm.HasDraft && vm.CanEdit && vm.CanApply, "Cancelled authorization preserves draft without writing");
         var preparedId = stub.PlanId;
+        Check(preparedId != expiredId, "Retry prepares a fresh plan after expiration");
         Check(preparedId != Guid.Empty, "Cancelled authorization retained the prepared plan");
         vm.RequestAuthorizationAsync = _ => Task.FromResult(true);
         var applying = vm.ApplyCommand.ExecuteAsync(null);
@@ -109,4 +117,10 @@ public class TimeCompletionServiceStub : DispatchProxy
             default: throw new NotSupportedException(method.Name);
         }
     }
+}
+
+internal sealed class HostAuthorizationClock : TimeProvider
+{
+    public bool Expired { get; set; }
+    public override DateTimeOffset GetUtcNow() => Expired ? DateTimeOffset.MaxValue : DateTimeOffset.UtcNow;
 }

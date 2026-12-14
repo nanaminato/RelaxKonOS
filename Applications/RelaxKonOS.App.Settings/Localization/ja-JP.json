@@ -433,6 +433,7 @@
         "settings.host_time.rollback": "元のタイムゾーンに戻す",
         "settings.host_time.load_prompt": "リモートホストを読み込んでください。",
         "settings.host_time.loaded": "リモートの状態を読み込みました。タイムゾーンを選択して「適用」をクリックしてください。",
+        "settings.host.plan_expired": "変更プランの有効期限が切れました。入力内容は保持されています。もう一度［適用］を選択してください。",
         "settings.host_time.authorization_cancelled": "認証がキャンセルされました。適用リクエストは送信されていません。",
         "settings.host_time.outcome_unknown": "結果が不明です。再度書き込む前に照会して結果を確認してください。",
         "settings.host_time.failed": "リクエストに失敗しました。編集内容は保持されています。",
