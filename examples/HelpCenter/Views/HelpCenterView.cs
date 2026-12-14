@@ -60,17 +60,26 @@ public sealed class HelpCenterView : UserControl
         var left = new DockPanel { Margin = new Thickness(16), LastChildFill = true };
         DockPanel.SetDock(languagePicker, Dock.Top);
         left.Children.Add(languagePicker);
-        var search = new TextBox();
+        var search = new TextBox { MinHeight = 36, VerticalContentAlignment = VerticalAlignment.Center };
+        var glyph = new Avalonia.Controls.Shapes.Path
+        {
+            Width = 16, Height = 16, Stretch = Stretch.Uniform, StrokeThickness = 1.6,
+            Data = Geometry.Parse("M17,10 A7,7 0 1 1 3,10 A7,7 0 1 1 17,10 M15,15 L21,21"),
+            Margin = new Thickness(10, 0, 0, 0), HorizontalAlignment = HorizontalAlignment.Left,
+            VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false
+        };
+        ThemeResources.Bind(glyph, Avalonia.Controls.Shapes.Path.StrokeProperty, "TextSecondaryBrush");
         ThemeResources.Bind(search, TextBox.PlaceholderForegroundProperty, "TextPrimaryBrush");
         var clear = new Button
         {
-            Name = "ClearGuideSearch", Content = "×", Width = 32, Padding = default,
-            HorizontalContentAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Stretch
+            Name = "ClearGuideSearch", Width = 32, Height = 30, Padding = default,
+            Content = new PathIcon { Width = 14, Height = 14, Data = Geometry.Parse(
+                "M1 0 L7 6 L13 0 L14 1 L8 7 L14 13 L13 14 L7 8 L1 14 L0 13 L6 7 L0 1 Z") },
+            HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center,
+            HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 0, 3, 0), BorderThickness = default, Background = Brushes.Transparent
         };
-        var searchRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Margin = new Thickness(0, 10, 0, 0) };
-        Grid.SetColumn(clear, 1);
-        searchRow.Children.Add(search);
-        searchRow.Children.Add(clear);
+        var searchRow = new Grid { Margin = new Thickness(0, 10, 0, 0), Children = { search, glyph, clear } };
         void ClearSearch()
         {
             search.Focus();
@@ -232,12 +241,26 @@ public sealed class HelpCenterView : UserControl
             _document.ClearMatch();
             UpdateMatches();
             clear.IsVisible = !string.IsNullOrEmpty(search.Text);
+            search.Padding = new Thickness(34, 0, clear.IsVisible ? 38 : 8, 0);
             var nodes = viewModel.Search(search.Text);
             _tree.ItemsSource = nodes;
             _tree.SelectedItem = FindDocument(nodes, viewModel.CurrentDocument);
             empty.IsVisible = nodes.Count == 0;
         }
         search.TextChanged += (_, _) => Filter();
+        bool ResumeQuery()
+        {
+            if (!_tree.IsKeyboardFocusWithin || string.IsNullOrWhiteSpace(search.Text) ||
+                !search.Focus(NavigationMethod.Directional)) return false;
+            search.SelectionStart = search.SelectionEnd = search.CaretIndex = search.Text.Length;
+            return true;
+        }
+        _tree.AddHandler(TextInputEvent, (_, e) =>
+        {
+            if (string.IsNullOrWhiteSpace(e.Text) || e.Text.Any(char.IsControl) || !ResumeQuery()) return;
+            search.RaiseEvent(new TextInputEventArgs { RoutedEvent = TextInputEvent, Text = e.Text });
+            e.Handled = true;
+        }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
         toggle.Click += (_, _) =>
         {
             if (browsing) FocusReader();
@@ -293,6 +316,11 @@ public sealed class HelpCenterView : UserControl
                     _ => reader.Offset.Y + page,
                 };
                 reader.Offset = new Vector(reader.Offset.X, Math.Clamp(offset, 0, bottom));
+            }
+            else if (e.Key == Key.Back && search.Text is { Length: > 0 } query && ResumeQuery())
+            {
+                search.SelectionStart = System.Globalization.StringInfo.ParseCombiningCharacters(query)[^1];
+                search.SelectedText = string.Empty;
             }
             else if (search.IsFocused && e.Key == Key.Down
                      && _tree.ContainerFromIndex(0) is TreeViewItem first)

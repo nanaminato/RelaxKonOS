@@ -319,9 +319,22 @@ internal static class HelpCenterChecks
             scroll.Offset = secondPosition;
             Press(Key.F, PhysicalKey.F, RawInputModifiers.Meta);
             Check(search.IsFocused && tree.IsEffectivelyVisible, "Command+F opens compact contents.");
+            var emptySearchWidth = search.Bounds.Width;
+            search.Text = "dock";
+            Dispatcher.UIThread.RunJobs();
+            Press(Key.Down, PhysicalKey.ArrowDown);
+            Check(tree.IsKeyboardFocusWithin, "A partial search allows result navigation.");
+            host.KeyTextInput("er");
+            Dispatcher.UIThread.RunJobs();
+            Check(search.IsFocused && search.Text == "docker", "Typing in results continues the guide search.");
+            Press(Key.Down, PhysicalKey.ArrowDown);
+            Press(Key.Back, PhysicalKey.Backspace);
+            Check(search.IsFocused && search.Text == "docke", "Backspace in results edits the guide query.");
             search.Text = "missing";
             Dispatcher.UIThread.RunJobs();
             var clear = view.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "ClearGuideSearch");
+            Check(search.Bounds.Width == emptySearchWidth && clear.TranslatePoint(default, search)!.Value.X >=
+                search.Bounds.Width - search.Padding.Right, "The clear action fits inside the stable search field.");
             var clearPoint = clear.TranslatePoint(new Point(12, 12), host)!.Value;
             host.MouseDown(clearPoint, MouseButton.Left);
             host.MouseUp(clearPoint, MouseButton.Left);
