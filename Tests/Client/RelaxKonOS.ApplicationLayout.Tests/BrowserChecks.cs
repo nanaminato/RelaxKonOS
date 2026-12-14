@@ -44,9 +44,21 @@ internal static class BrowserChecks
         var model = new BrowserViewModel(client, Language);
         model.LoadAsync().GetAwaiter().GetResult();
         Check(model.Bookmarks.Count == 100 && model.History.Count == 100, "Initial browser collections are paged");
+        model.CollectionFilter = "ＥＸＡＭＰＬＥ　.test/１４９";
+        Check(model.NoCollectionMatches && model.CanLoadMoreBookmarks, "No loaded match keeps pagination available.");
         model.LoadMoreBookmarksCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        Check(model.VisibleBookmarks.Single().Url.EndsWith("/149") && model.Bookmarks.Count == 150,
+            "Loading more reapplies the title and URL filter without changing the underlying list.");
+        model.SwitchToHistoryCommand.Execute(null);
+        Check(model.CollectionFilter == "", "Switching collections clears the filter.");
+        model.CollectionFilter = "Visit .test/128";
         Check(model.Bookmarks.Count == 150 && !model.HasMoreBookmarks, "Second bookmark page is accessible");
         model.LoadMoreHistoryCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        Check(model.VisibleHistory.Single().ShowDateHeading && !model.NoCollectionMatches,
+            "A filtered visit retains its date heading after paging.");
+        model.SwitchToBookmarksCommand.Execute(null);
+        model.IsSidebarVisible = false;
+        Check(!model.HistoryRows[128].ShowDateHeading, "Clearing the filter restores the complete history grouping.");
         Check(model.History.Count == 130 && !model.HasMoreHistory, "Second history page is accessible");
 
         // Test navigation without a native adapter: tab selection must not issue a new navigation.
@@ -138,6 +150,25 @@ internal static class BrowserChecks
             Check(!browser.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text?.Contains("[missing:") == true), "Browser labels resolve");
             model.SwitchToBookmarksCommand.Execute(null);
             Dispatcher.UIThread.RunJobs();
+            var bookmarkList = browser.FindControl<ListBox>("BookmarksList")!;
+            var collectionScroll = bookmarkList.GetVisualDescendants().OfType<ScrollViewer>().First();
+            bookmarkList.ScrollIntoView(30);
+            Dispatcher.UIThread.RunJobs();
+            host.UpdateLayout();
+            var originalOffset = collectionScroll.Offset.Y;
+            Check(originalOffset > 0, "Bookmark fixture scrolled before filtering.");
+            var filter = browser.FindControl<TextBox>("CollectionSearch")!;
+            filter.Focus();
+            filter.SetCurrentValue(TextBox.TextProperty, "missing-entry");
+            Dispatcher.UIThread.RunJobs();
+            Check(model.NoCollectionMatches && browser.FindControl<Button>("ClearCollectionFilter")!.IsEffectivelyVisible &&
+                !browser.FindControl<Button>("CollectionOptions")!.IsVisible, "Filtering hides whole-list actions.");
+            host.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+            host.KeyRelease(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+            Dispatcher.UIThread.RunJobs();
+            Check(model.IsSidebarVisible && filter.IsFocused && model.CollectionFilter == "", "Escape clears before closing.");
+            Check(Math.Abs(originalOffset - collectionScroll.Offset.Y) < 1, "Clearing a filter restores the previous bookmark position.");
+            collectionScroll.Offset = default;
             browser.FindControl<Button>("SidebarSelector")!.Focus();
             host.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
             host.KeyRelease(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);

@@ -199,8 +199,15 @@
                         </Button>
                     </Grid>
                     <Grid Grid.Row="1" ColumnDefinitions="*,Auto" Margin="20,0,8,8">
-                        <TextBlock Text="{Binding CollectionCountText}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding CollectionCountText}" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="12" VerticalAlignment="Center" />
-                        <Button Grid.Column="1" Classes="browser-action" ToolTip.Tip="{loc:Loc browser.collection_options}" AutomationProperties.Name="{loc:Loc browser.collection_options}">
+                        <TextBox x:Name="CollectionSearch" MinWidth="0" Text="{Binding CollectionFilter, Mode=TwoWay}"
+                                 PlaceholderText="{loc:Loc browser.filter_loaded}" AutomationProperties.Name="{loc:Loc browser.filter_loaded}"
+                                 ToolTip.Tip="{Binding CollectionCountText}" AutomationProperties.HelpText="{Binding CollectionCountText}" />
+                        <Button x:Name="ClearCollectionFilter" Grid.Column="1" Classes="browser-action" Click="ClearCollectionFilter_Click"
+                                ToolTip.Tip="{loc:Loc browser.clear_filter}" AutomationProperties.Name="{loc:Loc browser.clear_filter}"
+                                IsVisible="{Binding !!CollectionFilter.Length}">
+                            <PathIcon Width="14" Height="14" Data="{StaticResource BrowserCloseIcon}" />
+                        </Button>
+                        <Button x:Name="CollectionOptions" IsVisible="{Binding !CollectionFilter.Length}" Grid.Column="1" Classes="browser-action" ToolTip.Tip="{loc:Loc browser.collection_options}" AutomationProperties.Name="{loc:Loc browser.collection_options}">
                             <PathIcon Width="16" Height="16" Data="{StaticResource BrowserMoreIcon}" />
                             <Button.Flyout>
                                 <MenuFlyout Opened="MenuOpened" Closed="MenuClosed">
@@ -210,7 +217,7 @@
                             </Button.Flyout>
                         </Button>
                     </Grid>
-                    <ListBox Grid.Row="2" x:Name="BookmarksList" Classes="browser-collection" ItemsSource="{Binding Bookmarks}" Margin="8,0"
+                    <ListBox Grid.Row="2" x:Name="BookmarksList" Classes="browser-collection" ItemsSource="{Binding VisibleBookmarks}" Margin="8,0"
                              Background="Transparent" BorderThickness="0" IsVisible="{Binding !IsHistorySidebar}">
                         <ListBox.ItemTemplate>
                             <DataTemplate x:DataType="dto:BookmarkDto">
@@ -242,7 +249,7 @@
                             </DataTemplate>
                         </ListBox.ItemTemplate>
                     </ListBox>
-                    <ListBox Grid.Row="2" x:Name="HistoryList" Classes="browser-collection" ItemsSource="{Binding HistoryRows}" Margin="8,0"
+                    <ListBox Grid.Row="2" x:Name="HistoryList" Classes="browser-collection" ItemsSource="{Binding VisibleHistory}" Margin="8,0"
                              Background="Transparent" BorderThickness="0" IsVisible="{Binding IsHistorySidebar}">
                         <ListBox.ItemTemplate>
                             <DataTemplate x:DataType="vm:BrowserHistoryRow">
@@ -282,6 +289,9 @@
                     <StackPanel Grid.Row="2" Margin="24" VerticalAlignment="Center" IsVisible="{Binding IsHistoryEmpty}">
                         <TextBlock Text="{loc:Loc browser.empty_history}" TextWrapping="Wrap" TextAlignment="Center" Opacity="0.6" />
                     </StackPanel>
+                    <TextBlock Grid.Row="2" IsVisible="{Binding NoCollectionMatches}" Text="{loc:Loc browser.no_loaded_matches}"
+                               VerticalAlignment="Center" TextWrapping="Wrap" TextAlignment="Center" Margin="16"
+                               Foreground="{DynamicResource TextSecondaryBrush}" AutomationProperties.LiveSetting="Polite" />
                     <StackPanel Grid.Row="3" Margin="16,8" HorizontalAlignment="Stretch">
                         <Button Content="{loc:Loc browser.load_more}" Command="{Binding LoadMoreBookmarksCommand}" IsVisible="{Binding CanLoadMoreBookmarks}" IsEnabled="{Binding !IsSyncingCollections}" HorizontalContentAlignment="Center" />
                         <Button Content="{loc:Loc browser.load_more}" Command="{Binding LoadMoreHistoryCommand}" IsVisible="{Binding CanLoadMoreHistory}" IsEnabled="{Binding !IsSyncingCollections}" HorizontalContentAlignment="Center" />

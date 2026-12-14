@@ -4,6 +4,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
+using Avalonia.VisualTree;
 using System.ComponentModel;
 using System.Diagnostics;
 using RelaxKonOS.App.Browser;
@@ -101,6 +102,12 @@ public partial class BrowserMainView : UserControl
         SidebarPanel.KeyDown += (_, e) =>
         {
             if (e.Key != Key.Escape || e.Handled) return;
+            if (ViewModel is { CollectionFilter.Length: > 0 })
+            {
+                ClearCollectionFilter_Click(null, e);
+                e.Handled = true;
+                return;
+            }
             if (ViewModel is { } model) model.IsSidebarVisible = false;
             if (SidebarButton.IsVisible) SidebarButton.Focus();
             else BrowserMenuButton.Focus();
@@ -314,6 +321,7 @@ public partial class BrowserMainView : UserControl
             _observedViewModel.Tabs.CollectionChanged -= TabsChanged;
         }
 
+        _unfilteredPosition = null;
         _observedViewModel = viewModel;
         if (viewModel is null)
             return;
@@ -336,10 +344,30 @@ public partial class BrowserMainView : UserControl
     private void UpdateBookmarkVisibility() =>
         BookmarkButton.IsVisible = !IsCompactNavigation && ViewModel?.HasAddressDraft != true;
 
+    private Vector? _unfilteredPosition;
+
+    private void TrackCollectionPosition(BrowserViewModel model)
+    {
+        var list = model.IsHistorySidebar ? HistoryList : BookmarksList;
+        if (list.GetVisualDescendants().OfType<ScrollViewer>().FirstOrDefault() is not { } scroll) return;
+        if (model.HasCollectionFilter) _unfilteredPosition ??= scroll.Offset;
+        var target = model.HasCollectionFilter ? default : _unfilteredPosition ?? default;
+        if (!model.HasCollectionFilter) _unfilteredPosition = null;
+        var query = model.CollectionFilter;
+        Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+        {
+            if (ViewModel != model || model.CollectionFilter != query || !list.IsEffectivelyVisible) return;
+            list.UpdateLayout();
+            scroll.Offset = target;
+        }, Avalonia.Threading.DispatcherPriority.Loaded);
+    }
+
     private void ViewModel_PropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName == nameof(BrowserViewModel.IsSidebarVisible) && sender is BrowserViewModel viewModel)
             UpdateSidebarLayout(viewModel.IsSidebarVisible);
+        else if (e.PropertyName == nameof(BrowserViewModel.HasCollectionFilter) && sender is BrowserViewModel collection)
+            TrackCollectionPosition(collection);
         else if (e.PropertyName == nameof(BrowserViewModel.HasAddressDraft))
             UpdateBookmarkVisibility();
         else if (e.PropertyName == nameof(BrowserViewModel.SelectedTab))
@@ -402,6 +430,12 @@ public partial class BrowserMainView : UserControl
     private void FocusAddress_Click(object? sender, RoutedEventArgs e) => FocusAddressBox();
 
     // ---- 地址栏 ----
+
+    private void ClearCollectionFilter_Click(object? sender, RoutedEventArgs e)
+    {
+        if (ViewModel is { } model) model.CollectionFilter = "";
+        CollectionSearch.Focus();
+    }
 
     private void Go_Click(object? sender, RoutedEventArgs e)
     {

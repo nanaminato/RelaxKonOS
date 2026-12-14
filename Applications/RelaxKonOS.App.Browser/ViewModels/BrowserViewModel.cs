@@ -45,11 +45,14 @@ public sealed partial class BrowserViewModel : BrowserLocalizedObject
         History = new ObservableCollection<HistoryEntryDto>();
         Bookmarks.CollectionChanged += (_, _) =>
         {
+            if (!IsHistorySidebar && HasCollectionFilter && !IsSyncingCollections) RefreshFilter();
             OnPropertyChanged(nameof(HasBookmarks));
             OnPropertyChanged(nameof(IsBookmarksEmpty));
             OnPropertyChanged(nameof(CollectionCountText));
         };
         History.CollectionChanged += OnHistoryCollectionChanged;
+        VisibleBookmarks = Bookmarks;
+        VisibleHistory = HistoryRows;
         AddTab();
     }
 
@@ -130,8 +133,52 @@ public sealed partial class BrowserViewModel : BrowserLocalizedObject
     public ObservableCollection<BrowserHistoryRow> HistoryRows { get; } = new();
     public bool HasBookmarks => Bookmarks.Count > 0;
     public bool HasHistory => History.Count > 0;
-    public bool IsBookmarksEmpty => !IsHistorySidebar && !HasBookmarks;
-    public bool IsHistoryEmpty => IsHistorySidebar && !HasHistory;
+    [ObservableProperty] private string _collectionFilter = "";
+    public bool HasCollectionFilter => !string.IsNullOrWhiteSpace(CollectionFilter);
+    public IReadOnlyList<BookmarkDto> VisibleBookmarks { get; private set; } = [];
+    public IReadOnlyList<BrowserHistoryRow> VisibleHistory { get; private set; } = [];
+    public bool NoCollectionMatches => HasCollectionFilter &&
+        (IsHistorySidebar ? VisibleHistory.Count : VisibleBookmarks.Count) == 0;
+
+    partial void OnActiveSidebarTabChanging(SidebarTab value) => CollectionFilter = "";
+    partial void OnCollectionFilterChanged(string value)
+    {
+        OnPropertyChanged(nameof(HasCollectionFilter));
+        RefreshFilter();
+    }
+
+    partial void OnIsSyncingCollectionsChanged(bool value)
+    {
+        if (!value && HasCollectionFilter) RefreshFilter();
+    }
+
+    private void RefreshFilter()
+    {
+        var terms = RelaxKonOS.Core.Input.SearchText.FoldWidth(CollectionFilter)
+            .Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        bool Matches(string? title, string url)
+        {
+            var name = RelaxKonOS.Core.Input.SearchText.FoldWidth(title ?? "");
+            var address = RelaxKonOS.Core.Input.SearchText.FoldWidth(url);
+            return terms.All(term => name.Contains(term, StringComparison.OrdinalIgnoreCase) ||
+                address.Contains(term, StringComparison.OrdinalIgnoreCase));
+        }
+
+        VisibleBookmarks = HasCollectionFilter && !IsHistorySidebar
+            ? Bookmarks.Where(item => Matches(item.Title, item.Url)).ToArray() : Bookmarks;
+        VisibleHistory = HasCollectionFilter && IsHistorySidebar
+            ? HistoryRows.Where(row => Matches(row.Item.Title, row.Item.Url)).ToArray() : HistoryRows;
+        for (var i = 0; i < VisibleHistory.Count; i++)
+            VisibleHistory[i].ShowDateHeading = i == 0 || VisibleHistory[i].Date != VisibleHistory[i - 1].Date;
+        OnPropertyChanged(nameof(VisibleBookmarks));
+        OnPropertyChanged(nameof(VisibleHistory));
+        OnPropertyChanged(nameof(NoCollectionMatches));
+        OnPropertyChanged(nameof(IsBookmarksEmpty));
+        OnPropertyChanged(nameof(IsHistoryEmpty));
+    }
+
+    public bool IsBookmarksEmpty => !HasCollectionFilter && !IsHistorySidebar && !HasBookmarks;
+    public bool IsHistoryEmpty => !HasCollectionFilter && IsHistorySidebar && !HasHistory;
     public bool IsHistorySidebar => ActiveSidebarTab == SidebarTab.History;
     public string SidebarTitle => Text.Get(IsHistorySidebar ? "browser.history" : "browser.bookmarks");
     public string CollectionCountText => Text.Format("browser.collection_count", IsHistorySidebar ? History.Count : Bookmarks.Count);
@@ -169,6 +216,7 @@ public sealed partial class BrowserViewModel : BrowserLocalizedObject
                 for (var i = 0; i < HistoryRows.Count; i++) UpdateDateBoundary(i);
                 break;
         }
+        if (IsHistorySidebar && HasCollectionFilter && !IsSyncingCollections) RefreshFilter();
         OnPropertyChanged(nameof(HasHistory));
         OnPropertyChanged(nameof(IsHistoryEmpty));
         OnPropertyChanged(nameof(CollectionCountText));
