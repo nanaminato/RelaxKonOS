@@ -4,10 +4,10 @@
              x:Class="RelaxKonOS.App.Notepad.NotepadSettingsView"
              x:DataType="notepad:NotepadViewModel"
              Classes="builtin-app" Background="{DynamicResource SurfaceBrush}">
-    <Grid RowDefinitions="*,Auto" Margin="16" RowSpacing="12">
-        <ScrollViewer HorizontalScrollBarVisibility="Disabled">
-            <StackPanel Spacing="12">
-                <StackPanel Spacing="4">
+    <Grid RowDefinitions="*,Auto" Margin="16,12" RowSpacing="8">
+        <ScrollViewer x:Name="SettingsScroll" HorizontalScrollBarVisibility="Disabled" AllowAutoHide="False">
+            <StackPanel Spacing="8">
+                <StackPanel x:Name="FontSetting" Spacing="4">
                     <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8" MinHeight="28">
                         <TextBlock Text="{ReflectionBinding Labels[common.font_size]}" TextWrapping="Wrap" VerticalAlignment="Center" />
                         <TextBlock Grid.Column="1" x:Name="FontPreview" Text="Aa 123" FontSize="{Binding FontSize}"
@@ -17,7 +17,7 @@
                               AutomationProperties.Name="{ReflectionBinding Labels[common.font_size]}"
                               ItemsSource="{Binding FontSizes}" SelectedItem="{Binding FontSize, Mode=TwoWay}" />
                 </StackPanel>
-                <StackPanel Spacing="4">
+                <StackPanel x:Name="EncodingSetting" Spacing="4">
                     <TextBlock Text="{ReflectionBinding Labels[notepad.settings.default_encoding]}" TextWrapping="Wrap" />
                     <ComboBox x:Name="DefaultEncodingPicker" HorizontalAlignment="Stretch"
                               AutomationProperties.Name="{ReflectionBinding Labels[notepad.settings.default_encoding]}"

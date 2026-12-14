@@ -12,7 +12,7 @@ public sealed class NotepadApp : IExternalRemoteApplication, IExternalFileOpenAp
 {
     private static readonly IReadOnlyList<string> Extensions = LoadExtensions();
 
-    public ApplicationManifest Manifest { get; } = new(new AppId("relaxkonos.notepad"), "Notebook", "1.0.2", "📝",
+    public ApplicationManifest Manifest { get; } = new(new AppId("relaxkonos.notepad"), "Notebook", "1.0.3", "📝",
         RequestedPermissions: [AppPermissions.ServerFilesRead, AppPermissions.ServerFilesWrite],
         SupportedFileExtensions: Extensions, SupportsExtensionlessFiles: true, SupportsTextFiles: true);
 

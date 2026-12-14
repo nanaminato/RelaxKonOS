@@ -425,6 +425,13 @@ internal static class NotepadWorkspaceChecks
                     Pump();
                     Check(view.FindControl<TextBlock>("FontPreview")!.FontSize == 20 && model.DefaultEncodingName == "UTF-8 BOM"
                         && model.EncodingName == "UTF-8" && !model.IsDirty, "Preferences changed the open document.");
+                    var scroll = view.FindControl<ScrollViewer>("SettingsScroll")!;
+                    void SaveSettings(string suffix)
+                    {
+                        using var frame = window.CaptureRenderedFrame() ?? throw new Exception("Missing settings preview.");
+                        frame.Save(Path.Combine(output.FullName, $"notepad-settings-{culture}-{theme}{suffix}.png"));
+                    }
+                    SaveSettings("-regular");
                     window.Width = 320;
                     window.Height = 212;
                     Pump();
@@ -438,8 +445,22 @@ internal static class NotepadWorkspaceChecks
                     }
                     Check(Avalonia.Automation.AutomationProperties.GetName(encoding) == model.Labels["notepad.settings.default_encoding"],
                         "The encoding picker needs a localized accessible name.");
-                    using var frame = window.CaptureRenderedFrame() ?? throw new Exception("Missing settings preview.");
-                    frame.Save(Path.Combine(output.FullName, $"notepad-settings-{culture}-{theme}.png"));
+                    Check(scroll.Extent.Height <= scroll.Viewport.Height + 0.5,
+                        $"Settings need unnecessary scrolling in {culture}: {scroll.Extent} / {scroll.Viewport}.");
+                    SaveSettings("");
+                    window.Height = 176;
+                    Pump();
+                    Check(scroll.Extent.Height > scroll.Viewport.Height, "Short windows retain scroll access.");
+                    foreach (var picker in new[] { encoding, size, encoding })
+                    {
+                        Check(picker.Focus(NavigationMethod.Tab), "Tab reaches the setting.");
+                        Pump();
+                        var group = view.FindControl<StackPanel>(picker == size ? "FontSetting" : "EncodingSetting")!;
+                        var top = group.TranslatePoint(default, scroll)!.Value.Y;
+                        Check(top >= -0.5 && top + group.Bounds.Height <= scroll.Viewport.Height + 0.5,
+                            $"Focused {picker.Name} clipped in {culture}: {top} / {scroll.Viewport}.");
+                    }
+                    SaveSettings("-short");
                     encoding.Focus();
                     encoding.IsDropDownOpen = true;
                     Pump();
