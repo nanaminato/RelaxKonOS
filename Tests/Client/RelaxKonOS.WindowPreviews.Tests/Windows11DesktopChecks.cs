@@ -372,6 +372,19 @@ internal static class Windows11DesktopChecks
         Check(catalogScroll.IsKeyboardFocusWithin, "Down enters All apps after clearing the query.");
         StartShortcut(Key.Left, PhysicalKey.ArrowLeft, RawInputModifiers.Alt);
         Check(vm.IsStartOpen && vm.IsPinnedOpen && search.IsFocused, "Alt+Left returns from All apps to pins.");
+        vm.ToggleAllAppsCommand.Execute(null);
+        search.Text = "tool";
+        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+        Move(Key.Down, PhysicalKey.ArrowDown);
+        Move(Key.BrowserBack, PhysicalKey.BrowserBack, RawInputModifiers.Control);
+        Check(vm.IsSearching && catalogScroll.IsKeyboardFocusWithin, "Modified Back preserves the focused result.");
+        Move(Key.BrowserBack, PhysicalKey.BrowserBack);
+        Check(vm.IsAllAppsOpen && !vm.HasSearchText && search.IsFocused, "Back clears results before leaving All apps.");
+        var backPoint = search.TranslatePoint(new Point(12, 12), host)!.Value;
+        host.MouseDown(backPoint, MouseButton.XButton1);
+        host.MouseUp(backPoint, MouseButton.XButton1);
+        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+        Check(vm.IsStartOpen && vm.IsPinnedOpen && search.IsFocused, "Mouse Back restores pinned apps and search focus.");
         search.Text = "tool";
         host.UpdateLayout(); Dispatcher.UIThread.RunJobs();
         Check(vm.FilteredApplications.First() == exact, "Exact app name precedes partial matches.");
@@ -833,7 +846,7 @@ internal static class Windows11DesktopChecks
         Check(vm.SearchQuery.Length == 0 && vm.IsPinnedOpen, "closing Start resets its search.");
         var styleEntries = Enumerable.Range(1, 8).Select(i =>
             new ShellDesktopStyleEntry($"style-{i}", $"桌面 {i} · Long desktop style name for accessibility", "1.0")).ToArray();
-        var currentStyle = new ShellDesktopStyleEntry("com.example.windows11-desktop", "Windows 11", "1.7.8");
+        var currentStyle = new ShellDesktopStyleEntry("com.example.windows11-desktop", "Windows 11", "1.7.9");
         state.PublishDesktop(state.Desktop! with { DesktopStyles = [currentStyle] });
         Check(!vm.HasDesktopStyles && vm.DesktopStyleEntries.Count == 0, "The current shell alone needs no switcher.");
         host.Width = 320;

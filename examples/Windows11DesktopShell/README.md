@@ -22,7 +22,7 @@ On the taskbar, focus an application with multiple windows and press Up to open 
 
 On the taskbar, use Page Up and Page Down to move focus through applications one page at a time. The same keys page through grouped windows and the Close submenu without activating or closing a window. In either list, press Home or End to focus the first or last window.
 
-In Start, press Ctrl+F to select the current search text. From a result, type to extend the query or press Backspace to remove its last character and resume editing. If the ready-only filter hides all matches, press Down to focus Display settings, then Enter to open it or Up to resume searching. Alt+Left clears any text first (including spaces), then returns from All apps to pinned apps. Esc closes Start.
+In Start, press Ctrl+F to select the current search text. From a result, type to extend the query or press Backspace to remove its last character and resume editing. If the ready-only filter hides all matches, press Down to focus Display settings, then Enter to open it or Up to resume searching. Alt+Left, the browser Back key or the mouse Back button clears any text first (including spaces), then returns from All apps to pinned apps. Esc closes Start.
 
 This project is a self-contained external RelaxKonOS desktop shell. It intentionally references only
 `RelaxKonOS.Shell`; it does not depend on the Client project or its service container.
