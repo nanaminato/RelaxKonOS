@@ -686,6 +686,13 @@ internal static class DesktopShellSwitchChecks
                 if (!tasks[1].IsFocused) throw new Exception($"F3 missed the next task in {next.Descriptor.Id}.");
                 Move(Key.F3, PhysicalKey.F3, RawInputModifiers.Shift);
                 if (!tasks[0].IsFocused) throw new Exception("Shift+F3 did not return to the first task.");
+                foreach (var modifier in new[] { RawInputModifiers.Control, RawInputModifiers.Meta })
+                {
+                    Move(Key.G, PhysicalKey.G, modifier);
+                    if (!tasks[1].IsFocused) throw new Exception($"{modifier}+G missed the next task in {next.Descriptor.Id}, focused index {Array.FindIndex(tasks, task => task.IsFocused)}.");
+                    Move(Key.G, PhysicalKey.G, modifier | RawInputModifiers.Shift);
+                    if (!tasks[0].IsFocused) throw new Exception($"{modifier}+Shift+G did not return to the first task.");
+                }
                 Move(Key.Home, PhysicalKey.Home);
                 host.KeyTextInput(((TaskbarGroupViewModel)tasks[^1].CommandParameter!).DisplayName);
                 SettleTasks();
@@ -1002,6 +1009,10 @@ internal static class DesktopShellSwitchChecks
                         }
                         CheckModifiedPreviewActions();
                         Move(Key.Home, PhysicalKey.Home, RawInputModifiers.Control);
+                        ExpectPreview(more[6]);
+                        Move(Key.G, PhysicalKey.G, RawInputModifiers.Control);
+                        ExpectPreview(more[0]);
+                        Move(Key.G, PhysicalKey.G, RawInputModifiers.Control | RawInputModifiers.Shift);
                         ExpectPreview(more[6]);
                         Move(Key.F3, PhysicalKey.F3);
                         ExpectPreview(more[0]);

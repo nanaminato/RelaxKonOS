@@ -618,6 +618,8 @@ Windows x64 Release 的 `--overview-keyboard-only` 覆盖三种概览布局在 1
 
 ### 任务栏窗口标题查找
 
+窗口概览、任务栏、Dock、分组窗口菜单、Windows 缩略图和桌面图标在已有搜索词时支持 Ctrl+G 或 Command+G 查找下一项，加 Shift 反向查找。Windows Release 无头测试 `--overview-keyboard-only`、`--desktop-shell-switch-only` 和 `--desktop-clipboard-only` 覆盖三种桌面样式的概览、任务按钮、Windows 缩略图以及框选图标后查找。Command 使用模拟 Meta 输入，分组菜单未单独验证新组合键。
+
 分组窗口列表支持输入标题后用 F3、Shift+F3 前后循环。窗口概览、任务栏菜单和 Windows 缩略图共用匹配标题展示逻辑。Windows 缩略图的激活按钮支持 F3 与 Shift+F3，关闭按钮不参与匹配。Release --desktop-shell-switch-only 验证跨视口循环定位、同后缀标题区分、失配恢复原文，以及活动窗口和窗口数量不变。长标题匹配后缀相同时，在空间允许时保留区分标题的文字，跳过相同的路径前缀。三套概览布局在 100% 和 200% 下验证相同路径的南区、北区月报及动态改名，完整标题仍由工具提示和无障碍名称提供。Windows 11 示例的 48 窗口回归验证相同中文后缀的区分、滚动定位、失配还原标题、浏览不激活窗口和关闭子菜单不响应查找。窗口概览与桌面切换专项同时通过。
 
 ### 桌面图标跨列移动

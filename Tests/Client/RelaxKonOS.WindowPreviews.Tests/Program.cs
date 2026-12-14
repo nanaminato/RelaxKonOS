@@ -769,6 +769,13 @@ static void CheckOverviewKeyboard(string recipe, bool scaled = false)
         Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
         Check(controller.SelectedWindowId == titleTarget.WindowId && titleTarget.DisplayTitle == "…月报" &&
             windows.ActiveWindow == activeBeforeSearch && editor.Text == "draft", "Shift+F3 returns without activation.");
+        foreach (var modifier in new[] { KeyModifiers.Control, KeyModifiers.Meta })
+        {
+            Check(systemUi.HandleKey(Key.G, modifier) && controller.SelectedWindowId == otherCard.WindowId &&
+                systemUi.HandleKey(Key.G, modifier | KeyModifiers.Shift) && controller.SelectedWindowId == titleTarget.WindowId &&
+                windows.ActiveWindow == activeBeforeSearch && editor.Text == "draft",
+                $"{modifier}+G cycles overview matches without activation.");
+        }
         var matchedBeforeRename = targetWindow.Title;
         targetWindow.Title = "Renamed";
         Dispatcher.UIThread.RunJobs(); window.UpdateLayout();

@@ -144,6 +144,15 @@ internal static class DesktopClipboardChecks
                 presentation.Descriptor.Id + ": F3 preserves the marquee.");
             Press(Key.F3, PhysicalKey.F3, RawInputModifiers.Shift);
             Check(buttons[0].IsFocused, "Shift+F3 returns to the previous desktop match.");
+            Press(Key.G, PhysicalKey.G, RawInputModifiers.Control | RawInputModifiers.Alt);
+            Check(buttons[0].IsFocused, "Ctrl+Alt+G must not cycle desktop matches.");
+            host.KeyTextInput(".bin");
+            Press(Key.G, PhysicalKey.G, RawInputModifiers.Control);
+            Check(buttons[1].IsFocused && icon.IsDesktopSelected && second.IsDesktopSelected,
+                presentation.Descriptor.Id + ": Ctrl+G preserves the marquee.");
+            Press(Key.G, PhysicalKey.G, RawInputModifiers.Control | RawInputModifiers.Shift);
+            Check(buttons[0].IsFocused && icon.IsDesktopSelected && second.IsDesktopSelected,
+                presentation.Descriptor.Id + ": Ctrl+Shift+G returns without changing selection.");
             Press(Key.F3, PhysicalKey.F3, RawInputModifiers.None);
             Dispatcher.UIThread.RunJobs();
             CheckIconFocus(buttons[1], true);

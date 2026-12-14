@@ -31,6 +31,13 @@ public sealed class WindowTitleSearch
     private const int InputTimeoutMs = 1000;
 
     public string Query => _query;
+
+    public bool IsCycleShortcut(Key key, KeyModifiers modifiers)
+    {
+        var chord = modifiers & ~KeyModifiers.Shift;
+        return key == Key.F3 && chord == KeyModifiers.None ||
+            key == Key.G && _query.Length > 0 && chord is KeyModifiers.Control or KeyModifiers.Meta;
+    }
     public bool IsPersistent { get; init; }
 
     public void Reset() => _query = _missedQuery = string.Empty;
@@ -102,8 +109,7 @@ public sealed class WindowTitleSearch
         {
             var correcting = e.Key == Key.Back && e.KeyModifiers == KeyModifiers.None;
             if (e.Source is not Button { IsFocused: true } current) return;
-            if (!correcting && (e.Key != Key.F3 || e.KeyModifiers is not (KeyModifiers.None or KeyModifiers.Shift) ||
-                     _query.Length == 0)) return;
+            if (!correcting && (_query.Length == 0 || !IsCycleShortcut(e.Key, e.KeyModifiers))) return;
             var buttons = candidates();
             var index = Array.IndexOf(buttons, current);
             if (index < 0) return;
@@ -114,13 +120,14 @@ public sealed class WindowTitleSearch
                 if (match >= 0 && match != index) Reveal(buttons, match, e);
                 return;
             }
-            var next = FindNext(buttons, title, index, e.KeyModifiers == KeyModifiers.Shift);
+            var next = FindNext(buttons, title, index, e.KeyModifiers.HasFlag(KeyModifiers.Shift));
             Reveal(buttons, next < 0 && Matches(title(current)) ? index : next, e);
         }, RoutingStrategies.Tunnel);
 
         items.AddHandler(InputElement.PointerPressedEvent, (_, _) => Reset(), RoutingStrategies.Tunnel);
         items.AddHandler(InputElement.KeyDownEvent, (_, e) =>
         {
+            if (IsCycleShortcut(e.Key, e.KeyModifiers)) return;
             if (e.Key is Key.Left or Key.Right or Key.Up or Key.Down or Key.Home or Key.End or Key.PageUp or Key.PageDown
                 or Key.Escape or Key.Tab or Key.Enter or Key.Space or Key.F6 || e.KeyModifiers.HasFlag(KeyModifiers.Control))
                 Reset();

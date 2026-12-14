@@ -324,8 +324,8 @@ public sealed class SystemUiCoordinator : ObservableObject, IDisposable
                 _shortRow = null;
             switch (key)
             {
-                case Key.F3 when modifiers is KeyModifiers.None or KeyModifiers.Shift:
-                    CycleMatch(modifiers == KeyModifiers.Shift ? -1 : 1);
+                case var shortcut when _titleSearch.IsCycleShortcut(shortcut, modifiers):
+                    CycleMatch(modifiers.HasFlag(KeyModifiers.Shift) ? -1 : 1);
                     return true;
                 case Key.Escape:
                     HideOverview();

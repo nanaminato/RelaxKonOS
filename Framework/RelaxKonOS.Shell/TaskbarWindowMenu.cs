@@ -177,11 +177,11 @@ public sealed class TaskbarWindowMenu : ContextMenu
                 else if (row.Header is TextBlock title) title.Text = windows[rowIndex].Title;
                 return;
             }
-            if (label is null && e.Key == Key.F3 && e.KeyModifiers is KeyModifiers.None or KeyModifiers.Shift &&
+            if (label is null && search.IsCycleShortcut(e.Key, e.KeyModifiers) &&
                 sender is MenuItem { IsFocused: true } focused)
             {
                 var match = search.FindNext(windows, static window => window.Title,
-                    Array.IndexOf(rows, focused), e.KeyModifiers == KeyModifiers.Shift);
+                    Array.IndexOf(rows, focused), e.KeyModifiers.HasFlag(KeyModifiers.Shift));
                 if (match >= 0) FocusMatch(match);
                 e.Handled = true;
                 return;

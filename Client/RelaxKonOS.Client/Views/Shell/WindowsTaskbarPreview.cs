@@ -601,11 +601,11 @@ internal sealed class WindowsTaskbarPreview : IDisposable
                 .FirstOrDefault(block => block.Name == "PreviewTitle")?.SetCurrentValue(TextBlock.TextProperty, window.Title);
             return;
         }
-        if (e.Key == Key.F3 && e.KeyModifiers is KeyModifiers.None or KeyModifiers.Shift &&
+        if (_titleSearch.IsCycleShortcut(e.Key, e.KeyModifiers) &&
             ReferenceEquals(button.Command, _vm.ActivateTaskbarWindowCommand))
         {
             var match = _titleSearch.FindNext(current.Windows, static item => item.Title,
-                index, e.KeyModifiers == KeyModifiers.Shift);
+                index, e.KeyModifiers.HasFlag(KeyModifiers.Shift));
             if (match >= 0) FocusMatch(current, match);
             e.Handled = true;
             return;
