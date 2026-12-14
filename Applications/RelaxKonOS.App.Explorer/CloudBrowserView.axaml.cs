@@ -51,6 +51,7 @@ public partial class CloudBrowserView : UserControl, IExplorerCloudBrowser, IExp
     public CloudBrowserView()
     {
         InitializeComponent();
+        BreadcrumbNavigation.Attach(CrumbScroll);
         SizeChanged += (_, e) => UpdateLayoutMode(e.NewSize);
         CloudEntries.ItemsSource = _entries;
         CloudEntries.AddHandler(KeyDownEvent, Entries_KeyDown, RoutingStrategies.Tunnel);
@@ -318,7 +319,12 @@ public partial class CloudBrowserView : UserControl, IExplorerCloudBrowser, IExp
         var crumbs = new List<CloudBreadcrumb> { new(name, 0, _folders.Count == 0) };
         for (var depth = 0; depth < _folders.Count; depth++)
             crumbs.Add(new CloudBreadcrumb(_folders[depth].Name, depth + 1, depth + 1 == _folders.Count));
-        Breadcrumbs.ItemsSource = crumbs;
+        // Paging and status updates must not replace the focused ancestor.
+        if (Breadcrumbs.ItemsSource is not IEnumerable<CloudBreadcrumb> previous || !previous.SequenceEqual(crumbs))
+        {
+            Breadcrumbs.ItemsSource = crumbs;
+            BreadcrumbNavigation.RevealLocation(CrumbScroll);
+        }
         LocationBar.IsVisible = Current is not null;
         var count = _entries.Count;
         EntryCount.Text = !_hasDirectory ? "" : count == 0

@@ -231,6 +231,42 @@ internal static class CloudBrowserLayoutChecks
         cache.GetType().GetMethod("Append")!.Invoke(cache,
             [accounts[0].Id, "ref-2026", "second", new CloudDirectoryDto(parent[1..], "third")]);
         Seed("ref-photos", new([new("ref-child", "child.txt", false, 8, null)], null));
+        var trail = view.FindControl<ScrollViewer>("CrumbScroll")!;
+        var longFolder = new string('W', 150);
+        folders.Add(new("ref-long", longFolder, true, null, null));
+        folders.Add(new("ref-nested", "Nested", true, null, null));
+        Invoke(view, "PresentPath");
+        Pump(host);
+        var crumbs = trail.GetVisualDescendants().OfType<Button>().ToArray();
+        var endOffset = trail.Offset.X;
+        Check(endOffset > 0 && crumbs[^1].TranslatePoint(default, trail)!.Value.X + crumbs[^1].Bounds.Width <= trail.Viewport.Width + 1,
+            "A long cloud path opens at the current folder");
+        host.MouseWheel(trail.TranslatePoint(new Point(32, 12), host)!.Value, new Vector(0, 1), RawInputModifiers.None);
+        Pump(host);
+        Check(trail.Offset.X < endOffset, "The wheel reveals cloud ancestors");
+        void TrailKey(Key key, PhysicalKey physical)
+        {
+            host.KeyPress(key, RawInputModifiers.None, physical, null);
+            host.KeyRelease(key, RawInputModifiers.None, physical, null);
+            Pump(host);
+        }
+        crumbs[^1].Focus(NavigationMethod.Tab);
+        TrailKey(Key.Home, PhysicalKey.Home);
+        Check(crumbs[0].IsFocused && trail.Offset.X <= 1, "Home reveals the cloud account");
+        TrailKey(Key.End, PhysicalKey.End);
+        TrailKey(Key.Left, PhysicalKey.ArrowLeft);
+        Check(crumbs[^2].IsFocused && crumbs[^2].Bounds.Width <= trail.Viewport.Width + 1 &&
+            Equals(ToolTip.GetTip(crumbs[^2]), longFolder), "Long cloud folders fit and expose the full name");
+        TrailKey(Key.Left, PhysicalKey.ArrowLeft);
+        var offsetBeforeRefresh = trail.Offset;
+        Invoke(view, "PresentPath");
+        Pump(host);
+        Check(crumbs[1].IsFocused && trail.Offset == offsetBeforeRefresh && folders.Count == 3,
+            "Refreshing an unchanged cloud path keeps keyboard focus and position");
+        TrailKey(Key.Enter, PhysicalKey.Enter);
+        Check(folders.Count == 1 && folders[0].Reference == "ref-2026", "Enter opens the chosen cloud ancestor");
+        Fill();
+        Pump(host);
         void Press(Key key, PhysicalKey physical, RawInputModifiers modifiers = RawInputModifiers.None)
         {
             Check(grid.IsKeyboardFocusWithin, $"Cloud table has keyboard focus before {key}");

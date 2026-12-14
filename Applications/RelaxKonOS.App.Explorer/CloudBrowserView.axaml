@@ -215,7 +215,13 @@
                                     <DataTemplate>
                                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                             <Button Classes="crumb" Content="{Binding Label}" Tag="{Binding Depth}"
-                                                    Click="Breadcrumb_Click" ToolTip.Tip="{Binding Label}" />
+                                                    MaxWidth="{Binding $parent[ScrollViewer].Viewport.Width}"
+                                                    AutomationProperties.Name="{Binding Label}"
+                                                    Click="Breadcrumb_Click" ToolTip.Tip="{Binding Label}">
+                                                <Button.ContentTemplate>
+                                                    <DataTemplate><TextBlock Text="{Binding}" TextTrimming="CharacterEllipsis" /></DataTemplate>
+                                                </Button.ContentTemplate>
+                                            </Button>
                                             <PathIcon Width="9" Height="9" VerticalAlignment="Center"
                                                       IsVisible="{Binding !IsLast}"
                                                       Foreground="{DynamicResource TextTertiaryBrush}"
