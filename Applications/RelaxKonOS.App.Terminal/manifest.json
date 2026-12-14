@@ -2,7 +2,7 @@
   "id": "relaxkonos.terminal",
   "displayName": "Terminal",
   "description": "Open terminal sessions in RelaxKonOS",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "permissionModelVersion": 2,
   "entryAssembly": "lib/net10.0/RelaxKonOS.App.Terminal.dll",
   "entryType": "RelaxKonOS.App.Terminal.TerminalPackageApp",

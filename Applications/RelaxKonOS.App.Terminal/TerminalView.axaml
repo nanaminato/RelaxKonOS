@@ -5,7 +5,7 @@
              x:DataType="terminal:TerminalTabViewModel"
              Background="{DynamicResource SurfaceBrush}" Classes="builtin-app">
     <Grid RowDefinitions="Auto,*">
-        <Border Grid.Row="0" Background="{DynamicResource SurfaceRaisedBrush}" BorderBrush="{DynamicResource BorderDefaultBrush}" BorderThickness="0,0,0,1">
+        <Border x:Name="SessionHeader" Grid.Row="0" Background="{DynamicResource SurfaceRaisedBrush}" BorderBrush="{DynamicResource BorderDefaultBrush}" BorderThickness="0,0,0,1">
             <Grid ColumnDefinitions="Auto,*" MinHeight="30" Margin="4,0">
                 <!-- The session menu is a flyout rather than a menu bar: a web-rendered session is a
                      native child window that sits above Avalonia's own drawing, so the view has to
@@ -23,6 +23,7 @@
                         <MenuFlyout Opened="SessionMenu_Opened" Closed="SessionMenu_Closed">
                             <MenuItem x:Name="MenuCopyItem" Header="{Binding CopyLabel}" InputGesture="Ctrl+Shift+C" Click="OnCopyClicked" IsEnabled="False"/>
                             <MenuItem Header="{Binding PasteLabel}" IsEnabled="{Binding CanPaste}" InputGesture="Ctrl+Shift+V" Click="OnPasteClicked"/>
+                            <MenuItem Header="{Binding FindLabel}" InputGesture="Ctrl+Shift+F" Click="OnFindClicked"/>
                             <MenuItem Header="{Binding SelectAllLabel}" Click="OnSelectAllClicked"/>
                             <MenuItem Header="{Binding ClearLabel}" Click="OnClearClicked"/>
                             <Separator/>
@@ -37,6 +38,25 @@
                            Margin="6,0" />
             </Grid>
         </Border>
+        <Grid x:Name="FindBar" IsVisible="False" ColumnDefinitions="*,Auto,Auto,Auto,Auto"
+              Margin="4,2" ColumnSpacing="2" KeyboardNavigation.TabNavigation="Cycle">
+            <TextBox x:Name="FindBox" MinWidth="0" MaxLength="256" PlaceholderText="{Binding FindLabel}"
+                     AutomationProperties.Name="{Binding FindLabel}" />
+            <TextBlock Grid.Column="1" x:Name="FindCount" VerticalAlignment="Center" MaxWidth="88"
+                       TextTrimming="CharacterEllipsis" AutomationProperties.LiveSetting="Polite" />
+            <Button Grid.Column="2" x:Name="PreviousMatch" Width="32" Height="32" Padding="0"
+                    AutomationProperties.Name="{Binding PreviousLabel}" ToolTip.Tip="{Binding PreviousLabel}">
+                <Path Stroke="{DynamicResource TextPrimaryBrush}" StrokeThickness="1.5" Data="M0,6 L6,0 L12,6" />
+            </Button>
+            <Button Grid.Column="3" x:Name="NextMatch" Width="32" Height="32" Padding="0"
+                    AutomationProperties.Name="{Binding NextLabel}" ToolTip.Tip="{Binding NextLabel}">
+                <Path Stroke="{DynamicResource TextPrimaryBrush}" StrokeThickness="1.5" Data="M0,0 L6,6 L12,0" />
+            </Button>
+            <Button Grid.Column="4" x:Name="CloseFind" Width="32" Height="32" Padding="0"
+                    AutomationProperties.Name="{Binding CloseFindLabel}" ToolTip.Tip="{Binding CloseFindLabel}">
+                <Path Stroke="{DynamicResource TextPrimaryBrush}" StrokeThickness="1.5" Data="M0,0 L10,10 M0,10 L10,0" />
+            </Button>
+        </Grid>
         <Border Grid.Row="1" x:Name="TerminalFrame" Padding="6,8,6,4">
             <Grid x:Name="TerminalHost" />
         </Border>

@@ -70,6 +70,12 @@ Terminal 应用通过 SDK 使用桌面宿主提供的会话发现、PTY 控制�
 2. 自动重连、JWT 鉴权、强类型 Hub 契约（`Hub<ITerminalHubClient>`）。
 3. 无需额外引入裸 WebSocket 端点与手写握手机制。
 
+### 查找当前标签的输出
+
+按 Ctrl+Shift+F 或从会话菜单、右键菜单选择“查找输出”。输入文字后在当前终端缓冲区定位，显示匹配序号和总数。查找框内按 Enter 或 Shift+Enter 前后切换，查找栏内也可用 F3 和 Shift+F3。按 Esc 结束查找并返回终端。查找词不作为命令发送。
+
+桌面终端 1.1.0 通过 `ITerminalSurface` 的 `StartSearch`、`MoveSearch`、`EndSearch` 和 `SearchStatus` 访问当前引擎的本地查找。后台标签暂停刷新计数。
+
 ### 1.1 从其他内置应用打开终端
 
 `RelaxKonOS.AppSDK.IOpenTerminalApplication` 定义了“在指定远程目录中新建终端”的应用契约。内置应用通过

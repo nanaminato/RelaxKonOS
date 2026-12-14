@@ -119,6 +119,15 @@ public sealed class BuiltInTerminalSurface : ITerminalSurface
         try { _control.SelectAll(); } catch { /* best effort */ }
     }
 
+    public void StartSearch(string text) => _control.StartSearch(text);
+    public void MoveSearch(bool previous)
+    {
+        if (previous) _control.SelectPreviousSearchMatch();
+        else _control.SelectNextSearchMatch();
+    }
+    public void EndSearch() => _control.EndSearch();
+    public (int Position, int Total) SearchStatus => (_control.SearchSelectedDisplayIndex + 1, _control.SearchTotal);
+
     public void ClearScreen()
     {
         try

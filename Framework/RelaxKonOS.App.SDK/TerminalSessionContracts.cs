@@ -30,6 +30,12 @@ public interface ITerminalSurface : IDisposable
 
     void ClearScreen();
 
+    /// <summary>Search the local terminal buffer without writing to the transport.</summary>
+    void StartSearch(string text);
+    void MoveSearch(bool previous);
+    void EndSearch();
+    (int Position, int Total) SearchStatus { get; }
+
     void ApplyAppearance(TerminalSettingsDto appearance);
 
     void ApplyLabels(IReadOnlyDictionary<string, string> labels);

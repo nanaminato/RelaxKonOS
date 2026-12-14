@@ -18,6 +18,8 @@ public partial class TerminalView : UserControl, ITerminalTabContent
     private readonly MenuItem _copyItem = new() { IsEnabled = false };
     private readonly MenuItem _pasteItem = new() { IsEnabled = false };
     private readonly MenuItem _selectAllItem = new();
+    private readonly MenuItem _findItem = new() { InputGesture = KeyGesture.Parse("Ctrl+Shift+F") };
+    private readonly DispatcherTimer _findTimer = new() { Interval = TimeSpan.FromMilliseconds(150) };
     private readonly MenuItem _clearItem = new();
     private readonly ContextMenu _contextMenu;
     private ITerminalSurface? _surface;
@@ -31,7 +33,21 @@ public partial class TerminalView : UserControl, ITerminalTabContent
         _pasteItem.Click += OnPasteClicked;
         _selectAllItem.Click += OnSelectAllClicked;
         _clearItem.Click += OnClearClicked;
-        _contextMenu = new ContextMenu { Items = { _copyItem, _pasteItem, _selectAllItem, new Separator(), _clearItem } };
+        _findItem.Click += OnFindClicked;
+        _contextMenu = new ContextMenu { Items = { _copyItem, _pasteItem, _findItem, _selectAllItem, new Separator(), _clearItem } };
+        AddHandler(KeyDownEvent, OnFindKey, RoutingStrategies.Tunnel);
+        PreviousMatch.Click += (_, _) => MoveMatch(true);
+        NextMatch.Click += (_, _) => MoveMatch(false);
+        CloseFind.Click += (_, _) => EndFind(true);
+        // The engine completes searches asynchronously without a status event.
+        _findTimer.Tick += (_, _) => RefreshFindCount();
+        FindBox.TextChanged += (_, _) =>
+        {
+            if (!FindBar.IsVisible || _surface is null) return;
+            if (FindBox.Text is { Length: > 0 } text) _surface.StartSearch(text);
+            else _surface.EndSearch();
+            RefreshFindCount();
+        };
     }
 
     protected override async void OnLoaded(RoutedEventArgs e)
@@ -55,6 +71,7 @@ public partial class TerminalView : UserControl, ITerminalTabContent
         {
             vm.PropertyChanged -= OnViewModelPropertyChanged;
             vm.SurfaceChanged -= OnSurfaceChanged;
+            EndFind(false);
             vm.Detach();
         }
         ReleaseSurface();
@@ -89,6 +106,7 @@ public partial class TerminalView : UserControl, ITerminalTabContent
     {
         if (_surface is not { } surface)
             return;
+        EndFind(false);
         surface.SelectionChanged -= OnSurfaceSelectionChanged;
         surface.View.PointerPressed -= OnTerminalPressed;
         surface.View.ContextMenu = null;
@@ -101,6 +119,8 @@ public partial class TerminalView : UserControl, ITerminalTabContent
     public void SetNativeSurfaceVisible(bool visible)
     {
         _nativeVisible = visible;
+        if (visible && FindBar.IsVisible) _findTimer.Start();
+        else _findTimer.Stop();
         ApplyNativeVisibility();
     }
 
@@ -132,11 +152,67 @@ public partial class TerminalView : UserControl, ITerminalTabContent
 
     private void RefreshContextLabels(TerminalTabViewModel model)
     {
+        _findItem.Header = model.FindLabel;
         _copyItem.Header = model.CopyLabel;
         _pasteItem.Header = model.PasteLabel;
         _pasteItem.IsEnabled = model.CanPaste;
         _selectAllItem.Header = model.SelectAllLabel;
         _clearItem.Header = model.ClearLabel;
+    }
+
+    private void OnFindClicked(object? sender, RoutedEventArgs e) => BeginFind();
+
+    private void BeginFind()
+    {
+        if (_surface is null || !IsEffectivelyVisible) return;
+        SessionHeader.IsVisible = false;
+        FindBar.IsVisible = true;
+        RefreshFindCount();
+        _findTimer.Start();
+        FindBox.Focus(NavigationMethod.Tab);
+        FindBox.SelectAll();
+    }
+
+    private void EndFind(bool restoreFocus)
+    {
+        if (!FindBar.IsVisible) return;
+        _findTimer.Stop();
+        FindBar.IsVisible = false;
+        SessionHeader.IsVisible = true;
+        FindBox.Clear();
+        _surface?.EndSearch();
+        if (restoreFocus) FocusTerminal();
+    }
+
+    private void RefreshFindCount()
+    {
+        if (_surface is null || DataContext is not TerminalTabViewModel model) return;
+        var (position, total) = _surface.SearchStatus;
+        var empty = string.IsNullOrEmpty(FindBox.Text);
+        FindCount.Text = empty ? "" : total <= 0 ? model.NoMatchesLabel : $"{position} / {total}";
+        PreviousMatch.IsEnabled = NextMatch.IsEnabled = !empty && total > 1;
+    }
+
+    private void MoveMatch(bool previous)
+    {
+        if (_surface is null || !NextMatch.IsEnabled) return;
+        _surface.MoveSearch(previous);
+        RefreshFindCount();
+    }
+
+    private void OnFindKey(object? sender, KeyEventArgs e)
+    {
+        if (e.Handled || _surface is null) return;
+        if (e.Key == Key.F && e.KeyModifiers == (KeyModifiers.Control | KeyModifiers.Shift))
+            BeginFind();
+        else if (!FindBar.IsVisible) return;
+        else if (e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None)
+            EndFind(true);
+        else if (FindBar.IsKeyboardFocusWithin && (e.Key == Key.F3 || e.Key == Key.Enter && FindBox.IsFocused) &&
+                 e.KeyModifiers is KeyModifiers.None or KeyModifiers.Shift)
+            MoveMatch(e.KeyModifiers == KeyModifiers.Shift);
+        else return;
+        e.Handled = true;
     }
 
     private async void OnCopyClicked(object? sender, RoutedEventArgs e)
@@ -162,8 +238,9 @@ public partial class TerminalView : UserControl, ITerminalTabContent
 
     private void FocusTerminal()
     {
-        if (IsVisible)
-            _surface?.Focus();
+        if (!IsEffectivelyVisible) return;
+        if (FindBar.IsVisible) FindBox.Focus(NavigationMethod.Tab);
+        else _surface?.Focus();
     }
 
     public void FocusSession() => Dispatcher.UIThread.Post(FocusTerminal);

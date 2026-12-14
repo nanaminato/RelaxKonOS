@@ -2,6 +2,7 @@ using Avalonia;
 using RelaxKonOS.App.Terminal;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Headless;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using System.Text.Json;
@@ -135,6 +136,36 @@ internal static class TerminalWorkspaceChecks
         Check(model.CanPaste && paste.IsEnabled && model.HasLiveSession, "Connected session did not enable paste.");
         paste.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
         Check(first.Pastes == 1, "Paste did not target the active session.");
+        window.Width = 320;
+        first.View.Focus();
+        void Press(Key key, PhysicalKey physical, RawInputModifiers modifiers = default)
+        {
+            window.KeyPress(key, modifiers, physical, null);
+            window.KeyRelease(key, modifiers, physical, null);
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+        }
+        Press(Key.F, PhysicalKey.F, RawInputModifiers.Control | RawInputModifiers.Shift);
+        var find = view.FindControl<TextBox>("FindBox")!;
+        var count = view.FindControl<TextBlock>("FindCount")!;
+        var next = view.FindControl<Button>("NextMatch")!;
+        Check(find.IsFocused && find.Bounds.Width > 80 && !next.IsEnabled, "Compact search must take focus.");
+        window.KeyTextInput("item");
+        Dispatcher.UIThread.RunJobs();
+        Check(first.Query == "item" && count.Text == "1 / 3", "Typing did not start local search.");
+        Press(Key.Enter, PhysicalKey.Enter);
+        Check(count.Text == "2 / 3", "Enter did not advance the search.");
+        next.Focus();
+        Press(Key.F3, PhysicalKey.F3, RawInputModifiers.Shift);
+        Check(count.Text == "3 / 3", "Shift+F3 did not reach the previous match from a button.");
+        Press(Key.Escape, PhysicalKey.Escape);
+        Check(first.View.IsFocused && first.Query == "" && !find.IsEffectivelyVisible, "Escape did not restore the session.");
+        ((MenuItem)menu.Items[2]!).RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
+        window.KeyTextInput("missing");
+        Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+        Check(find.IsFocused && count.Text == model.NoMatchesLabel && !next.IsEnabled && find.Bounds.Width > 60,
+            "No-match feedback must leave the compact input available.");
+        Press(Key.Escape, PhysicalKey.Escape);
         first.Disconnect();
         Dispatcher.UIThread.RunJobs();
         var disconnected = model.StatusText;
@@ -165,15 +196,15 @@ internal static class TerminalWorkspaceChecks
         Console.WriteLine("Terminal connection, paste, delayed start and process exit checks passed.");
     }
 
-    private sealed class SessionProbe : IExternalTerminal
+    private sealed class SessionProbe(ITerminalSurface? surface = null) : IExternalTerminal
     {
         public bool CanOpenAdministratorTerminal => false;
         public Session Active { get; private set; } = null!;
         public IExternalTerminalSession CreateSession(string engine, string? id, string? directory, bool administrator)
-            => Active = new Session();
+            => Active = new Session(surface);
     }
 
-    private sealed class Session : IExternalTerminalSession, ITerminalSurface
+    private sealed class Session(ITerminalSurface? surface) : IExternalTerminalSession, ITerminalSurface
     {
         public event EventHandler? Disconnected;
         public event EventHandler<int>? ProcessExited;
@@ -184,17 +215,22 @@ internal static class TerminalWorkspaceChecks
         public bool IsRemote => true;
         public bool HasAuthenticatedServer => true;
         public string? SessionId => null;
-        public ITerminalSurface Surface => this;
-        public Control View { get; } = new Border();
+        public ITerminalSurface Surface => surface ?? this;
+        public Control View { get; } = new Border { Focusable = true };
         public bool HasSelection => true;
         public void Disconnect() => Disconnected?.Invoke(this, EventArgs.Empty);
         public void Exit() => ProcessExited?.Invoke(this, 0);
         public Task StartAsync(CancellationToken cancellationToken) => Start.Task;
         public Task CopySelectionAsync() => Task.CompletedTask;
         public Task PasteAsync() { Pastes++; return Task.CompletedTask; }
-        public void Focus() { }
+        public void Focus() => View.Focus();
         public void SelectAll() { }
         public void ClearScreen() { }
+        public string Query = "";
+        public void StartSearch(string text) { Query = text; SearchStatus = text == "item" ? (1, 3) : (0, 0); }
+        public void MoveSearch(bool previous) => SearchStatus = (previous ? 3 : 2, 3);
+        public void EndSearch() { Query = ""; SearchStatus = default; }
+        public (int Position, int Total) SearchStatus { get; private set; }
         public void ApplyAppearance(TerminalSettingsDto appearance) { }
         public void ApplyLabels(IReadOnlyDictionary<string, string> labels) { }
         public void SetNativeVisible(bool visible) { }
@@ -357,6 +393,47 @@ internal static class TerminalWorkspaceChecks
         Check(surface.Control.Screen!.ScrollbackLimit == 0 && cursor!.CursorStyle == RoyalTerminal.Terminal.TerminalCursorStyle.Underline && cursor.CursorBlinking,
             "Live appearance changes must affect history and cursor without restarting a transport.");
         Check(transport.Starts == 1 && transport.InputBytes == 0, "Appearance changes must never become shell input or restart a session.");
+        transport.Emit("first item\r\nsecond item\r\n");
+        for (var i = 0; i < 20; i++) { Dispatcher.UIThread.RunJobs(); Thread.Sleep(5); }
+        surface.StartSearch("item");
+        var until = DateTime.UtcNow.AddSeconds(3);
+        while (surface.SearchStatus.Total != 2 && DateTime.UtcNow < until) { Dispatcher.UIThread.RunJobs(); Thread.Sleep(5); }
+        var startMatch = surface.SearchStatus;
+        surface.MoveSearch(false);
+        var nextMatch = surface.SearchStatus;
+        surface.MoveSearch(true);
+        Console.WriteLine($"Search {preference}: {startMatch} -> {nextMatch} -> {surface.SearchStatus}");
+        Check(startMatch.Total == 2 && nextMatch != startMatch && surface.SearchStatus == startMatch,
+            "Local search did not navigate the rendered output.");
+        surface.EndSearch();
+        Check(transport.InputBytes == 0 && transport.Starts == 1, "Searching wrote to or restarted the PTY.");
+        window.Content = null;
+        var probe = new SessionProbe(surface);
+        var viewer = new TerminalView { DataContext = new TerminalViewModel(null, probe) };
+        window.Content = viewer;
+        Dispatcher.UIThread.RunJobs();
+        probe.Active.Start.SetResult();
+        Dispatcher.UIThread.RunJobs();
+        surface.Focus();
+        var findKeys = RawInputModifiers.Control | RawInputModifiers.Shift;
+        window.KeyPress(Key.F, findKeys, PhysicalKey.F, null);
+        window.KeyRelease(Key.F, findKeys, PhysicalKey.F, null);
+        Dispatcher.UIThread.RunJobs();
+        var field = viewer.FindControl<TextBox>("FindBox")!;
+        Check(field.IsFocused, "The live terminal did not yield focus to search.");
+        window.KeyTextInput("item");
+        var count = viewer.FindControl<TextBlock>("FindCount")!;
+        until = DateTime.UtcNow.AddSeconds(3);
+        while (count.Text != "1 / 2" && DateTime.UtcNow < until) { Dispatcher.UIThread.RunJobs(); Thread.Sleep(5); }
+        Check(count.Text == "1 / 2", $"Search did not expose the live matches: {count.Text}.");
+        window.KeyPress(Key.F3, default, PhysicalKey.F3, null);
+        window.KeyRelease(Key.F3, default, PhysicalKey.F3, null);
+        Check(count.Text == "2 / 2", "F3 did not advance the actual terminal match.");
+        window.KeyPress(Key.Escape, default, PhysicalKey.Escape, null);
+        window.KeyRelease(Key.Escape, default, PhysicalKey.Escape, null);
+        Dispatcher.UIThread.RunJobs();
+        Check(!field.IsEffectivelyVisible && surface.View.IsFocused && transport.InputBytes == 0,
+            $"Closing live search lost terminal focus or sent {transport.InputBytes} bytes.");
         window.Close(); surface.StopSession();
         Console.WriteLine($"Terminal {preference} presentation checks passed (cursor, blink, history, no PTY input/restart).");
     }
@@ -369,7 +446,12 @@ internal static class TerminalWorkspaceChecks
         public int Starts; public int InputBytes;
         public TaskCompletionSource? StartGate;
         public bool IsRunning { get; private set; }
-        public event Action<byte[], int>? DataReceived { add { } remove { } }
+        public event Action<byte[], int>? DataReceived;
+        public void Emit(string text)
+        {
+            var bytes = System.Text.Encoding.UTF8.GetBytes(text);
+            DataReceived?.Invoke(bytes, bytes.Length);
+        }
         public event Action<int>? ProcessExited { add { } remove { } }
         public async ValueTask StartAsync(RoyalTerminal.Terminal.ITerminalTransportOptions options, CancellationToken cancellationToken)
         {

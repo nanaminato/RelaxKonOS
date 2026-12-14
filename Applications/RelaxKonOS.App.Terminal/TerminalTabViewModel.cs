@@ -25,6 +25,11 @@ public abstract partial class TerminalTabViewModel(ISystemLanguage? language, st
     public abstract void Detach();
     public string CloseTabLabel => Label("terminal.close_tab");
     public string MenuLabel => Label("terminal.menu");
+    public string FindLabel => Label("terminal.context.find");
+    public string PreviousLabel => Label("terminal.context.previous_match");
+    public string NextLabel => Label("terminal.context.next_match");
+    public string CloseFindLabel => Label("terminal.context.close_find");
+    public string NoMatchesLabel => Label("terminal.context.no_matches");
     public string CopyLabel => Label("terminal.context.copy");
     public string PasteLabel => Label("terminal.context.paste");
     public string SelectAllLabel => Label("terminal.context.select_all");

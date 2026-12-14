@@ -913,6 +913,10 @@ Windows Release 无头 `--ssh-files-only` 以离线长目录验证四种视图�
 
 未完成：多屏视觉复核、未知写入核实、Terminal 真实断网验收。
 
+### 桌面终端输出查找
+
+Windows Release 无头 `--terminal-tabs-only` 验证 320 DIP 查找框、按钮焦点、无结果提示和 Esc 返回。托管与原生 VT 引擎使用模拟传输输出两行匹配文本，验证快捷键打开、计数、前后定位和关闭。两种引擎均未写入 PTY 或重启连接，未连接真实服务器。
+
 ### 2026-10-11：终端标签栏的 + 落位与溢出浏览
 
 - 结构：`TerminalWorkspaceView` 把标签条与「新建标签」放进同一个横向 `ScrollViewer`（`TabScroller`），`+` 因此紧跟最后一个标签，而不是钉在窗口右缘；右侧新增「所有标签页」下拉（`TabPickerButton`/`TabPicker`），列出与标签条同一 `Tabs` 集合的会话。
