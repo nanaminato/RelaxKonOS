@@ -223,6 +223,32 @@ class ApplicationCatalogTest {
     }
 
     @OptIn(ExperimentalTestApi::class)
+    @Test fun wordStartsRankBeforeEmbeddedMatchesWithoutLaunching() {
+        lateinit var inputMode: InputModeManager
+        val opened = mutableListOf<String>()
+        rule.setContent {
+            inputMode = LocalInputModeManager.current
+            RelaxKonOSTheme(ColorMode.Light, false) {
+                ApplicationCatalog(listOf("Intermediate", "Remote Terminal", "Intermediate－Terminal").map { title ->
+                    CatalogApplication(title, title, "", DesktopIcons.navFiles) { opened.add(title) }
+                })
+            }
+        }
+        val input = rule.onNode(hasSetTextAction())
+        input.performTextInput("Ｔｅｒｍ")
+        rule.runOnIdle { inputMode.requestInputMode(InputMode.Keyboard) }
+        input.performImeAction()
+        rule.onNodeWithText("Remote Terminal").assertIsFocused()
+        fun bounds(title: String) = rule.onNodeWithText(title).fetchSemanticsNode().boundsInRoot
+        val later = bounds("Intermediate－Terminal")
+        val embedded = bounds("Intermediate")
+        org.junit.Assert.assertTrue(later.top < embedded.top || (later.top == embedded.top && later.left < embedded.left))
+        rule.runOnIdle { org.junit.Assert.assertTrue(opened.isEmpty()) }
+        rule.onNodeWithText("Remote Terminal").performKeyInput { pressKey(Key.Enter) }
+        rule.runOnIdle { assertEquals(listOf("Remote Terminal"), opened) }
+    }
+
+    @OptIn(ExperimentalTestApi::class)
     @Test fun searchPrioritizesTitlesAndDoesNotLaunchOnSubmit() {
         var opened = 0
         lateinit var inputMode: InputModeManager

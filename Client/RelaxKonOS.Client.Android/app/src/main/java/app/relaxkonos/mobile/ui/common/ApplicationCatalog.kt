@@ -51,6 +51,18 @@ internal data class CatalogApplication(
     @param:DrawableRes val icon: Int, val open: () -> Unit,
 )
 
+private fun String.matchesWordStart(term: String): Boolean {
+    var index = indexOf(term, ignoreCase = true)
+    while (index > 0) {
+        val before = this[index - 1]
+        if (before.isWhitespace() || before.category in CharCategory.DASH_PUNCTUATION..CharCategory.OTHER_PUNCTUATION ||
+            before.category == CharCategory.INITIAL_QUOTE_PUNCTUATION || before.category == CharCategory.FINAL_QUOTE_PUNCTUATION
+        ) return true
+        index = indexOf(term, index + 1, ignoreCase = true)
+    }
+    return index == 0
+}
+
 /** Search is local; capability-filtered applications are the only entries supplied by the caller. */
 @Composable
 internal fun ApplicationCatalog(applications: List<CatalogApplication>, modifier: Modifier = Modifier) {
@@ -67,9 +79,10 @@ internal fun ApplicationCatalog(applications: List<CatalogApplication>, modifier
         val rank = when {
             title.equals(term, ignoreCase = true) -> 0
             title.startsWith(term, ignoreCase = true) -> 1
-            title.contains(term, ignoreCase = true) -> 2
-            terms.all { title.contains(it, ignoreCase = true) } -> 3
-            terms.all { title.contains(it, ignoreCase = true) || description.contains(it, ignoreCase = true) } -> 4
+            title.matchesWordStart(term) -> 2
+            title.contains(term, ignoreCase = true) -> 3
+            terms.all { title.contains(it, ignoreCase = true) } -> 4
+            terms.all { title.contains(it, ignoreCase = true) || description.contains(it, ignoreCase = true) } -> 5
             else -> return@mapNotNull null
         }
         rank to app
