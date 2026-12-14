@@ -151,6 +151,7 @@ if (args is ["--catalog-live-desktop", var liveCatalogServer, var liveCatalogPac
     ApplicationCatalogLiveChecks.Run(liveCatalogServer, liveCatalogPackage, liveCatalogPhase);
     return;
 }
+if (args.Contains("--choice-palette-only")) { ChoicePaletteChecks.Run(appearance); return; }
 if (args.Contains("--combo-palette-only")) { ComboBoxPaletteChecks.Run(appearance); return; }
 if (args.Contains("--field-focus-only")) { CheckFieldFocus(appearance); return; }
 static void CheckFieldFocus(AppearanceService appearance)
