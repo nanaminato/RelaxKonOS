@@ -352,6 +352,7 @@ public sealed partial class VideoPlayerViewModel : ObservableObject, IDisposable
     }
 
     internal static readonly float[] Speeds = [0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f];
+    private bool _speedFailed;
     internal float Speed { get; private set; } = 1f;
     public bool CanChangeSpeed => !_disposed && _playbackStatus is PlaybackStatus.Playing or PlaybackStatus.Paused;
     public string SpeedText => $"{Speed:0.##}×";
@@ -360,12 +361,13 @@ public sealed partial class VideoPlayerViewModel : ObservableObject, IDisposable
     internal void ChangeSpeed(float speed)
     {
         if (!CanChangeSpeed || !Speeds.Contains(speed)) return;
-        if (!_playback.TrySetSpeed(speed))
-        {
-            StatusText = _localizer.Get("status.speed_failed", "Could not change playback speed.");
-            return;
-        }
-        Speed = speed;
+        UpdatePlaybackSpeed(speed, _playback.SetSpeed(speed));
+    }
+
+    internal void UpdatePlaybackSpeed(float requested, float actual)
+    {
+        _speedFailed = Math.Abs(actual - requested) >= 0.01f;
+        Speed = _speedFailed ? actual : requested;
         if (ShowRemaining) OnPropertyChanged(nameof(TimelineEndText));
         RefreshLocalizedText();
     }
@@ -374,6 +376,7 @@ public sealed partial class VideoPlayerViewModel : ObservableObject, IDisposable
 
     private void SetStatus(PlaybackStatus status)
     {
+        _speedFailed = false;
         _playbackStatus = status;
         OnPropertyChanged(nameof(IsPlaying));
         OnPropertyChanged(nameof(CanChangeSpeed));
@@ -398,6 +401,7 @@ public sealed partial class VideoPlayerViewModel : ObservableObject, IDisposable
         StopText = _localizer.Get("command.stop", "Stop");
         StatusText = _playbackStatus switch
         {
+            _ when _speedFailed => _localizer.Get("status.speed_failed", "Could not change playback speed."),
             PlaybackStatus.Preparing => _localizer.Get("status.preparing", "Preparing video…"),
             PlaybackStatus.CreatingLease => _localizer.Get("status.creating_lease", "Creating a protected playback connection…"),
             PlaybackStatus.PermissionDenied when Picker != null => string.Empty,

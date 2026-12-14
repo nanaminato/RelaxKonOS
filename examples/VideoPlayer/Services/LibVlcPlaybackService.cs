@@ -26,8 +26,14 @@ public sealed class LibVlcPlaybackService : IAsyncDisposable
         set { if (_player is { } player) player.Volume = Math.Clamp(value, 0, 100); }
     }
 
-    internal bool TrySetSpeed(float speed) =>
-        _player is { } player && player.SetRate(speed) == 0 && Math.Abs(player.Rate - speed) < 0.01f;
+    internal float SetSpeed(float speed)
+    {
+        if (_player is not { } player) return 1f;
+        player.SetRate(speed);
+        // A new stream may reject the previous stream's rate.
+        var actual = player.Rate;
+        return float.IsFinite(actual) && actual > 0 ? actual : 1f;
+    }
 
     public void Seek(long milliseconds)
     {

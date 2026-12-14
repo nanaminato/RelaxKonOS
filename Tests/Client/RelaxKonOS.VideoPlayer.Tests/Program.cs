@@ -308,7 +308,15 @@ try
             SelectSpeed(1f, 2f);
             if (!Equals(timeToggle.Content, "−0:06") || model.ElapsedText != "0:01" || model.DurationText != "0:12")
                 throw new Exception($"Unexpected time at double speed: {timeToggle.Content}");
-            SelectSpeed(2f, 0.5f);
+            // Simulate a replacement stream accepting only normal speed.
+            model.UpdatePlaybackSpeed(2f, 1f);
+            Dispatcher.UIThread.RunJobs();
+            if (!Equals(speedButton.Content, "1×") || !Equals(timeToggle.Content, "−0:11") ||
+                model.StatusText != "Could not change playback speed.")
+                throw new Exception("Rejected speed left the controls or estimate out of sync.");
+            SelectSpeed(1f, 0.5f);
+            if (model.StatusText != "Paused") throw new Exception("Speed error survived a successful selection.");
+            Console.WriteLine("PASS rejected speed updates selection, estimate and feedback");
             if (!Equals(timeToggle.Content, "−0:22"))
                 throw new Exception($"Unexpected time at half speed: {timeToggle.Content}");
             slider.Focus();
