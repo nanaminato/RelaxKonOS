@@ -182,6 +182,32 @@ class MobileApplicationsTest {
         rule.runOnIdle { assertEquals(listOf(Routes.FILES), routes) }
     }
 
+    @Test fun wideFeaturesScrollIndependentlyAndLargeTextReturnsToOneColumn() {
+        val scale = mutableStateOf(1f)
+        rule.setContent {
+            MaterialTheme {
+                CompositionLocalProvider(LocalDensity provides Density(1f, scale.value)) {
+                    MobileApplicationsContent(owner, null, Modifier.requiredSize(760.dp, 420.dp), { true }) {
+                        routes.add(it.route)
+                    }
+                }
+            }
+        }
+        val settings = rule.onNodeWithText(label(R.string.mobile_apps_os_open))
+        val search = rule.onNode(hasSetTextAction())
+        val settingsBounds = settings.assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        check(search.assertIsDisplayed().fetchSemanticsNode().boundsInRoot.left >= settingsBounds.right)
+        rule.onNodeWithText(label(R.string.more_diagnostics)).performScrollTo().assertIsDisplayed()
+        assertEquals(settingsBounds, settings.fetchSemanticsNode().boundsInRoot)
+        search.performScrollTo().performTextInput("fixture-no-match")
+        rule.runOnIdle { scale.value = 1.6f }
+        search.performScrollTo().assertTextContains("fixture-no-match")
+        rule.onNode(hasScrollAction() and hasAnyDescendant(hasText(label(R.string.mobile_apps_os_open))) and
+            hasAnyDescendant(hasSetTextAction())).assertExists()
+        rule.onNodeWithText(label(R.string.mobile_apps_no_matches)).performScrollTo().assertIsDisplayed()
+        rule.runOnIdle { assertEquals(emptyList<String>(), routes) }
+    }
+
     @Test fun availableRowsFollowLoginAndCapabilityChanges() {
         page()
         val files = rule.onNodeWithText(label(R.string.nav_files))

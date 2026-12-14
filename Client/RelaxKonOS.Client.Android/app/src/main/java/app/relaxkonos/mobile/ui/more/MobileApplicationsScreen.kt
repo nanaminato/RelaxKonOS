@@ -27,6 +27,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -74,13 +75,27 @@ internal fun MobileApplicationsContent(
     openSettings: () -> Boolean,
     onFeature: (MobileFeature) -> Unit,
 ) {
+    BoxWithConstraints(modifier.fillMaxSize()) {
+        val wide = owner != null && maxWidth >= 680.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
+        ApplicationsLayout(owner, onBack, wide, openSettings, onFeature)
+    }
+}
+
+@Composable
+private fun ApplicationsLayout(
+    owner: SessionState.Active?,
+    onBack: (() -> Unit)?,
+    wide: Boolean,
+    openSettings: () -> Boolean,
+    onFeature: (MobileFeature) -> Unit,
+) {
     var failed by remember { mutableStateOf(false) }
-    val scroll = key(owner?.sessionInstanceId) { rememberScrollState() }
+    val scroll = key(owner?.sessionInstanceId, wide) { rememberScrollState() }
     var input by key(owner?.sessionInstanceId) {
         rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue()) }
     }
     val query = input.text
-    var origin by rememberSaveable(owner?.sessionInstanceId) { mutableStateOf<Int?>(null) }
+    var origin by rememberSaveable(owner?.sessionInstanceId, wide) { mutableStateOf<Int?>(null) }
     var focusedRoute by remember(owner?.sessionInstanceId) { mutableStateOf<String?>(null) }
     var originRoute by remember(owner?.sessionInstanceId) { mutableStateOf<String?>(null) }
     val originFocus = remember { FocusRequester() }
@@ -118,12 +133,8 @@ internal fun MobileApplicationsContent(
         field.requestFocus()
         input = input.copy(selection = TextRange(0, query.length), composition = null)
     }
-    val navigation = if (owner == null) modifier else modifier.searchShortcuts(query, ::focusSearch, ::clearSearch)
-    Column(
-        navigation.fillMaxSize().verticalScroll(scroll).padding(Spacing.lg),
-        verticalArrangement = Arrangement.spacedBy(Spacing.md),
-    ) {
-        ScreenHeader(stringResource(R.string.mobile_apps_title), onBack = onBack)
+    val navigation = if (owner == null) Modifier else Modifier.searchShortcuts(query, ::focusSearch, ::clearSearch)
+    val clientCard = @Composable {
         SectionCard(stringResource(R.string.about_client_title)) {
             KeyValueRow(stringResource(R.string.about_client_version), BuildConfig.VERSION_NAME)
             Text(stringResource(R.string.mobile_apps_package, LocalContext.current.packageName),
@@ -139,6 +150,8 @@ internal fun MobileApplicationsContent(
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
             }
         }
+    }
+    val featuresCard = @Composable {
         SectionCard(
             title = stringResource(R.string.mobile_apps_builtin),
             subtitle = if (owner != null) stringResource(R.string.mobile_apps_builtin_note) else null,
@@ -211,9 +224,33 @@ internal fun MobileApplicationsContent(
                 }
             }
         }
+    }
+    val remoteCard = @Composable {
         SectionCard(stringResource(R.string.mobile_apps_remote)) {
             Text(stringResource(R.string.mobile_apps_remote_note), style = MaterialTheme.typography.bodyMedium)
             Text(stringResource(R.string.mobile_apps_packages_note), style = MaterialTheme.typography.bodyMedium)
+        }
+    }
+    val gap = Arrangement.spacedBy(Spacing.md)
+    if (wide) {
+        Column(navigation.fillMaxSize().padding(Spacing.lg), verticalArrangement = gap) {
+            ScreenHeader(stringResource(R.string.mobile_apps_title), onBack = onBack)
+            Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = gap) {
+                Column(Modifier.weight(0.45f).verticalScroll(rememberScrollState()), verticalArrangement = gap) {
+                    clientCard()
+                    remoteCard()
+                }
+                Column(Modifier.weight(0.55f).verticalScroll(scroll)) {
+                    featuresCard()
+                }
+            }
+        }
+    } else {
+        Column(navigation.fillMaxSize().verticalScroll(scroll).padding(Spacing.lg), verticalArrangement = gap) {
+            ScreenHeader(stringResource(R.string.mobile_apps_title), onBack = onBack)
+            clientCard()
+            featuresCard()
+            remoteCard()
         }
     }
 }
