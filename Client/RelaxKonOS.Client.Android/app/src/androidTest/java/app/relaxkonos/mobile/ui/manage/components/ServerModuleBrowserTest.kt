@@ -14,6 +14,7 @@ import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
 import app.relaxkonos.mobile.R
 import app.relaxkonos.mobile.core.net.ServerModuleFact
+import app.relaxkonos.mobile.core.net.ServerModulePlan
 import app.relaxkonos.mobile.core.net.ServerModuleResidencyPolicy
 import org.junit.Assert.*
 import org.junit.Rule
@@ -67,6 +68,40 @@ class ServerModuleBrowserTest {
         rule.runOnIdle { targets.value = listOf(first) }
         field.assert(hasText("300"))
         rule.onNodeWithText(text(R.string.server_modules_strategy_idle_delayed)).assertIsSelected()
+    }
+
+    @Test fun reviewReflectsRestartAndGuardsConfirmation() {
+        val plan = mutableStateOf(ServerModulePlan("id", "service", "2035-01-01T00:00:00Z",
+            emptyList(), emptyList(), emptyList(), "{}", "Wake", listOf("module"), false))
+        val expired = mutableStateOf(false)
+        val busy = mutableStateOf(false)
+        var calls = 0
+        rule.setContent {
+            ServerModuleReviewDialog(plan.value, busy.value, expired.value, onDismiss = {}) { calls++ }
+        }
+        val confirm = rule.onNodeWithText(text(R.string.server_modules_apply_wake))
+        val restart = rule.onNodeWithText(text(R.string.server_modules_restart_note))
+        restart.assertDoesNotExist()
+        confirm.performClick()
+        rule.runOnIdle {
+            assertEquals(1, calls)
+            busy.value = true
+        }
+        confirm.assertIsNotEnabled()
+        rule.onNodeWithText(text(R.string.common_cancel)).assertIsNotEnabled()
+        rule.runOnIdle {
+            busy.value = false
+            plan.value = plan.value.copy(restartRequired = true, blockers = listOf("dependency"))
+        }
+        restart.performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("dependency", substring = true).assertExists()
+        confirm.assertIsNotEnabled()
+        rule.runOnIdle {
+            plan.value = plan.value.copy(blockers = emptyList())
+            expired.value = true
+        }
+        rule.onNodeWithText(text(R.string.server_modules_expired)).performScrollTo().assertIsDisplayed()
+        confirm.assertIsNotEnabled()
     }
 
     @get:Rule val rule = createComposeRule()

@@ -9,7 +9,6 @@
     <string name="server_modules_enable">预览启用</string>
     <string name="server_modules_disable">预览停用</string>
     <string name="server_modules_details">详情</string>
-    <string name="server_modules_restart_note">模块变更保留业务数据和外部软件。启停提交后，请通过部署宿主重启服务器使其生效。</string>
     <string name="server_modules_pending">仅待重启</string>
     <string name="server_modules_wake">预览唤醒</string>
     <string name="server_modules_sleep">尝试释放内存</string>
@@ -46,4 +45,15 @@
     <string name="server_modules_wake_time">上次唤醒耗时：%1$s 毫秒</string>
     <string name="server_modules_mixed_policy">所选模块的设置不同，请指定统一的策略和宽限期。</string>
     <string name="server_modules_grace_range">请输入 0 至 604800 秒。</string>
+    <string name="server_modules_apply_enable">启用</string>
+    <string name="server_modules_apply_disable">禁用</string>
+    <string name="server_modules_apply_wake">唤醒</string>
+    <string name="server_modules_apply_policy">应用策略</string>
+    <string name="server_modules_service">服务：%1$s</string>
+    <string name="server_modules_added">新增：%1$s</string>
+    <string name="server_modules_removed">移出：%1$s</string>
+    <string name="server_modules_blocked">无法应用：%1$s</string>
+    <string name="server_modules_expires">有效期至 %1$s</string>
+    <string name="server_modules_expired">计划已过期，请关闭后重新预览。</string>
+    <string name="server_modules_restart_note">请通过部署宿主重启服务器使变更生效。</string>
 </resources>

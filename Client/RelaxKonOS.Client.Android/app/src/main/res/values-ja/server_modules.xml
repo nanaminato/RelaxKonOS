@@ -9,7 +9,6 @@
     <string name="server_modules_enable">有効化をプレビュー</string>
     <string name="server_modules_disable">無効化をプレビュー</string>
     <string name="server_modules_details">詳細</string>
-    <string name="server_modules_restart_note">業務データと外部ソフトウェアは保持されます。変更を反映するには配置ホストからサーバーを再起動してください。</string>
     <string name="server_modules_pending">再起動待ちのみ</string>
     <string name="server_modules_wake">起動をプレビュー</string>
     <string name="server_modules_sleep">メモリ解放を試す</string>
@@ -46,4 +45,15 @@
     <string name="server_modules_wake_time">前回の起動時間：%1$s ミリ秒</string>
     <string name="server_modules_mixed_policy">設定が異なります。選択したモジュールに共通のポリシーと猶予時間を指定してください。</string>
     <string name="server_modules_grace_range">0～604800 秒で入力してください。</string>
+    <string name="server_modules_apply_enable">有効にする</string>
+    <string name="server_modules_apply_disable">無効にする</string>
+    <string name="server_modules_apply_wake">起動</string>
+    <string name="server_modules_apply_policy">ポリシーを適用</string>
+    <string name="server_modules_service">サービス：%1$s</string>
+    <string name="server_modules_added">追加：%1$s</string>
+    <string name="server_modules_removed">除外：%1$s</string>
+    <string name="server_modules_blocked">適用できません：%1$s</string>
+    <string name="server_modules_expires">有効期限：%1$s</string>
+    <string name="server_modules_expired">期限切れです。閉じて再度プレビューしてください。</string>
+    <string name="server_modules_restart_note">変更を反映するには配置ホストからサーバーを再起動してください。</string>
 </resources>

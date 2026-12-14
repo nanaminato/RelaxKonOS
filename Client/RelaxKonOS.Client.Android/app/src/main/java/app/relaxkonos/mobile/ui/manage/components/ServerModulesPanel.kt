@@ -72,7 +72,7 @@ internal fun ServerModulesPanel(owner: SessionState.Active, onBack: () -> Unit, 
         lifecycle.addObserver(observer)
         onDispose { lifecycle.removeObserver(observer); actionJob?.cancel() }
     }
-    BackHandler(plan != null || policyEditing || detail != null) { if (plan != null) plan = null else if (policyEditing) policyEditing = false else detail = null }
+    BackHandler(plan != null || policyEditing || detail != null) { if (plan != null) { if (!busy) plan = null } else if (policyEditing) policyEditing = false else detail = null }
     LaunchedEffect(owner, lifecycle, revision) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             facts = null
@@ -132,19 +132,10 @@ internal fun ServerModulesPanel(owner: SessionState.Active, onBack: () -> Unit, 
         },
     )
     plan?.let { review ->
-        AlertDialog(onDismissRequest = { if (!busy) plan = null },
-            title = { Text(stringResource(R.string.server_modules_review)) },
-            text = { Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                Text(review.serviceId)
-                Text("${review.action}: ${review.moduleIds.joinToString()} · restart=${review.restartRequired}")
-                if (review.action == "Remove") Text(stringResource(R.string.module_packages_remove_note))
-                review.policy?.let { Text(policyLabel(it)) }
-                Text("+ ${review.added.joinToString()}\n− ${review.removed.joinToString()}")
-                Text(stringResource(R.string.server_modules_restart_note))
-                Text(review.expiresAt)
-                review.blockers.forEach { Text(it) }
-            } },
-            confirmButton = { TextButton(enabled = !busy && !planExpired && review.blockers.isEmpty(), onClick = {
+        ServerModuleReviewDialog(review, busy, planExpired, onDismiss = { plan = null }) {
+            if (busy || !java.time.Instant.now().isBefore(java.time.OffsetDateTime.parse(review.expiresAt).toInstant())) {
+                if (!busy) planExpired = true
+            } else {
                 busy = true
                 actionJob = scope.launch {
                     try {
@@ -158,8 +149,8 @@ internal fun ServerModulesPanel(owner: SessionState.Active, onBack: () -> Unit, 
                     catch (_: Exception) { status = "module-state-unavailable"; plan = null }
                     finally { busy = false }
                 }
-            }) { Text(stringResource(R.string.server_modules_confirm)) } },
-            dismissButton = { TextButton(enabled = !busy, onClick = { plan = null }) { Text(stringResource(R.string.common_cancel)) } })
+            }
+        }
     }
     Column(modifier.fillMaxSize().padding(Spacing.lg), verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
         ScreenHeader(stringResource(R.string.server_modules_title), onBack = { if (detail != null) detail = null else onBack() })
@@ -272,7 +263,6 @@ internal fun ServerModuleBrowser(
                     if (targets.isNotEmpty()) {
                         Text(stringResource(R.string.server_modules_selected, targets.joinToString { it.id }),
                             style = MaterialTheme.typography.titleSmall)
-                        Text(stringResource(R.string.server_modules_restart_note), style = MaterialTheme.typography.bodySmall)
                         if (targets.size == selected.size) actions(targets)
                     }
                     if (matches.isEmpty()) {
@@ -417,5 +407,61 @@ internal fun ServerModulePolicyDialog(
             }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_cancel)) } },
+    )
+}
+
+@Composable
+internal fun ServerModuleReviewDialog(
+    review: ServerModulePlan,
+    busy: Boolean,
+    expired: Boolean,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit,
+) {
+    val action = when (review.action) {
+        "Enable" -> R.string.server_modules_apply_enable
+        "Disable" -> R.string.server_modules_apply_disable
+        "Wake" -> R.string.server_modules_apply_wake
+        "TrySleep" -> R.string.server_modules_sleep
+        "Stop" -> R.string.module_packages_stop
+        "Restart" -> R.string.module_packages_restart
+        "Remove" -> R.string.module_packages_remove
+        "SetResidencyPolicy" -> R.string.server_modules_apply_policy
+        else -> null
+    }
+    AlertDialog(
+        onDismissRequest = { if (!busy) onDismiss() },
+        title = { Text(stringResource(R.string.server_modules_review)) },
+        text = {
+            Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                Text(stringResource(R.string.server_modules_service, review.serviceId))
+                Text(stringResource(R.string.server_modules_selected, review.moduleIds.joinToString()))
+                if (review.action == "Remove") Text(stringResource(R.string.module_packages_remove_note))
+                review.policy?.let { Text(policyLabel(it)) }
+                if (review.added.isNotEmpty()) Text(stringResource(R.string.server_modules_added, review.added.joinToString()))
+                if (review.removed.isNotEmpty()) Text(stringResource(R.string.server_modules_removed, review.removed.joinToString()))
+                if (review.restartRequired) Text(stringResource(R.string.server_modules_restart_note))
+                if (action == null) Text(stringResource(R.string.server_modules_blocked, review.action))
+                review.blockers.forEach {
+                    Text(stringResource(R.string.server_modules_blocked, it), color = MaterialTheme.colorScheme.error)
+                }
+                if (expired) {
+                    Text(stringResource(R.string.server_modules_expired), color = MaterialTheme.colorScheme.error)
+                } else {
+                    val expiry = java.time.OffsetDateTime.parse(review.expiresAt).atZoneSameInstant(java.time.ZoneId.systemDefault())
+                    Text(stringResource(R.string.server_modules_expires,
+                        expiry.format(java.time.format.DateTimeFormatter.ofLocalizedDateTime(java.time.format.FormatStyle.MEDIUM))))
+                }
+            }
+        },
+        confirmButton = {
+            Button(enabled = action != null && !busy && !expired && review.blockers.isEmpty(), onClick = onConfirm) {
+                Text(stringResource(action ?: R.string.server_modules_confirm))
+            }
+        },
+        dismissButton = {
+            TextButton(enabled = !busy, onClick = onDismiss) { Text(stringResource(R.string.common_cancel)) }
+        },
     )
 }

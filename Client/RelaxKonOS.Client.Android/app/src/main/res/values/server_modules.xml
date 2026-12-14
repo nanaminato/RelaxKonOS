@@ -9,7 +9,6 @@
     <string name="server_modules_enable">Preview enable</string>
     <string name="server_modules_disable">Preview disable</string>
     <string name="server_modules_details">Details</string>
-    <string name="server_modules_restart_note">Module changes preserve business data and external software. Restart the server through its deployment host to take effect.</string>
     <string name="server_modules_pending">Pending restart only</string>
     <string name="server_modules_wake">Preview wake</string>
     <string name="server_modules_sleep">Try to release memory</string>
@@ -46,4 +45,15 @@
     <string name="server_modules_wake_time">Last wake duration: %1$s ms</string>
     <string name="server_modules_mixed_policy">Settings differ. Choose a policy and enter a grace period for all selected modules.</string>
     <string name="server_modules_grace_range">Enter 0 to 604800 seconds.</string>
+    <string name="server_modules_apply_enable">Enable</string>
+    <string name="server_modules_apply_disable">Disable</string>
+    <string name="server_modules_apply_wake">Wake</string>
+    <string name="server_modules_apply_policy">Apply policy</string>
+    <string name="server_modules_service">Service: %1$s</string>
+    <string name="server_modules_added">Added: %1$s</string>
+    <string name="server_modules_removed">Removed: %1$s</string>
+    <string name="server_modules_blocked">Cannot apply: %1$s</string>
+    <string name="server_modules_expires">Valid until %1$s</string>
+    <string name="server_modules_expired">Plan expired. Close and preview again.</string>
+    <string name="server_modules_restart_note">Restart the server through its deployment host to apply changes.</string>
 </resources>
