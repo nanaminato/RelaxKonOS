@@ -128,8 +128,16 @@ class MobileApplicationsTest {
         rule.onNodeWithText(label(R.string.mobile_apps_packages_note)).performScrollTo().assertIsDisplayed()
         rule.runOnIdle {
             assertEquals(listOf(Routes.FILES, Routes.TERMINAL), routes)
+            session.value = owner.copy(capabilities = setOf(ServerCapabilities.PROXY_SERVER))
+        }
+        val server = rule.onNodeWithText(label(R.string.proxy_server_title))
+        rule.onNodeWithText(label(R.string.mihomo_title)).assertDoesNotExist()
+        server.performScrollTo().assertHasClickAction().performClick()
+        rule.runOnIdle {
+            assertEquals(Routes.MANAGE_PROXY_SERVER, routes.last())
             session.value = owner.copy(sessionInstanceId = "new-login")
         }
+        server.assertDoesNotExist()
         rule.onNodeWithText(label(R.string.mobile_apps_title)).assertIsDisplayed()
         terminal.assertDoesNotExist()
         files.performScrollTo().assertIsDisplayed()

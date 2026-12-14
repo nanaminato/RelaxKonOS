@@ -92,6 +92,7 @@ internal fun MobileApplicationsContent(
                     key(owner.sessionInstanceId, feature.route) {
                         ListRow(
                             title = stringResource(feature.title),
+                            leading = { IconBadge(icon = feature.icon) },
                             trailing = { DesktopIcon(DesktopIcons.disclosure, size = 20.dp) },
                             onClick = { onFeature(feature) },
                         )

@@ -90,14 +90,14 @@
     <!-- Manage -->
     <string name="manage_title">Manage</string>
     <string name="mobile_apps_builtin">Built-in features</string>
-    <string name="mobile_apps_builtin_note">These features update with the app. Access depends on your server and permissions.</string>
+    <string name="mobile_apps_builtin_note">Updated with the app. Availability depends on your server and permissions.</string>
     <string name="mobile_apps_os_note">Clearing storage removes saved connections and credentials from this device. Server data stays intact.</string>
     <string name="mobile_apps_os_failed">Could not open app settings. Go to Settings → Apps → RelaxKonOS.</string>
-    <string name="mobile_apps_os_open">Open Android app settings</string>
+    <string name="mobile_apps_os_open">Android app settings</string>
     <string name="mobile_apps_package">Android package: %1$s</string>
-    <string name="mobile_apps_packages_note">Desktop .roapp and shell packages run and are managed on the desktop only.</string>
+    <string name="mobile_apps_packages_note">Run and manage .roapp and shell packages on the desktop.</string>
     <string name="mobile_apps_remote">Remote and desktop applications</string>
-    <string name="mobile_apps_remote_note">Manage containers and runtimes on their server pages. Android permissions cannot grant server admin access.</string>
+    <string name="mobile_apps_remote_note">Manage containers and runtimes on the server. Android permissions do not grant server admin access.</string>
     <string name="mobile_apps_subtitle">Version, permissions and built-in features</string>
     <string name="mobile_apps_title">Applications</string>
     <string name="more_group_personal">Personal settings</string>
