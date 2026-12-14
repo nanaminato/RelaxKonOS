@@ -14,7 +14,7 @@ When the taskbar fills up, use the arrows beside the applications to reveal the 
 
 Press F6 or Shift+F6 to move forward or backward between the desktop, Start, taskbar applications and quick settings. The desktop prefers a selected icon. The taskbar prefers the active application and skips an empty strip. With an application button focused, type part of an app name to reveal it. Press Enter to activate the button. Moving focus does not open a panel or activate an application.
 
-Select the clock or settings icon to see the full host date in Quick settings. Escape returns focus to the shared tray button.
+Select the clock or settings icon to see the full host date, time zone and current UTC offset in Quick settings. If host time becomes unavailable, the zone disappears even while the panel remains open. Escape returns focus to the shared tray button.
 
 Use Left and Right to move between Start, the taskbar applications and the system tray. Within the application list, Home and End move to the first and last application.
 
@@ -37,7 +37,7 @@ The example demonstrates:
 - shell actions for settings, display settings, desktop refresh, and Show Desktop;
 - correct registration of normal-window, full-screen-window, overlay, and input-backdrop surfaces;
 - work-area reporting that reserves the taskbar.
-- Shell API 1.6 stepped wheel navigation, desktop/taskbar projections and pin actions, bulk desktop selection, marquee selection, modifier-click, shortcut badges, and stable icon controls during selection updates;
+- Shell API 1.7 stepped wheel navigation, desktop/taskbar projections and pin actions, bulk desktop selection, marquee selection, modifier-click, shortcut badges, and stable icon controls during selection updates;
 - host-provided application artwork on desktop entries, with `iconGlyph` used only as the fallback;
 - detailed vector desktop icons for a computer, folder, document, and recycle bin.
 

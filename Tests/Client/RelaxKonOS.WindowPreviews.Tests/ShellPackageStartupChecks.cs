@@ -341,10 +341,18 @@ internal static class ShellPackageStartupChecks
                 throw new InvalidOperationException("The round trip did not return to the installed package.");
             Click("QuickSettingsButton");
             workspace.DateText = "Wednesday, September 30, 2026";
+            workspace.HostZoneText = "UTC+05:45 · Asia/Kathmandu";
             window.UpdateLayout();
             var date = view.FindControl<TextBlock>("QuickDate")!;
             if (!date.IsEffectivelyVisible || date.Text != workspace.DateText)
                 throw new InvalidOperationException("The reactivated package lost live clock updates.");
+            var zone = view.FindControl<TextBlock>("QuickHostZone")!;
+            if (!zone.IsEffectivelyVisible || zone.Text != workspace.HostZoneText)
+                throw new InvalidOperationException("The installed shell lost the remote time zone.");
+            workspace.HostZoneText = "";
+            window.UpdateLayout();
+            if (zone.IsVisible || !string.IsNullOrEmpty(zone.Text))
+                throw new InvalidOperationException("The installed shell retained a stale time zone.");
             Press(Key.Escape, PhysicalKey.Escape);
             if (!view.FindControl<Button>("QuickSettingsButton")!.IsFocused)
                 throw new InvalidOperationException("The reactivated package lost tray focus.");

@@ -51,7 +51,9 @@
 
 外壳布局和应用窗口系统风格可以独立设置；切换外壳不修改用户壁纸、应用窗口配色或远端文件。macOS Dock 预留是固定工作区取舍，本次不实现自动隐藏。
 
-## Shell API 1.6
+## Shell API 1.7
+
+外置桌面通过 `ShellDesktopState.HostZoneText` 获取宿主时区显示文本。时区变化会独立更新桌面状态，即使时钟和日期文本未变。Windows 11 示例在快速设置展开时更新此行，收到空字符串时隐藏它。
 
 `TaskbarWindowMenu` 构造函数和 `CreateWindowItems` 都要求提供当前窗口的本地化说明 `activeLabel`，与最小化说明分开传入。窗口切换和关闭菜单按 `IsActive` 标记当前窗口，焦点移动不更改此状态。宿主在加载前拒绝旧版本接口的桌面包。
 
@@ -59,7 +61,7 @@
 
 桌面图标区、任务栏与 Dock 共用 `LauncherInteraction.EnableSteppedWheel`，替换原有的横向滚轮和任务栏滚轮方法。旧包引用的入口已移除，必须用当前 SDK 重新编译。宿主依据清单中的 `shellApiVersion` 检查包是否可用。
 
-`IShellActions.SetDesktopSelection(IReadOnlyList<string>)` 以条目 ID 一次提交完整选择，替换单条选择 API。宿主忽略失效 ID，清空数组表示取消全部选择。不保留旧方法或兼容解析；示例 manifest 同步为 1.6，需要重建外置包。
+`IShellActions.SetDesktopSelection(IReadOnlyList<string>)` 以条目 ID 一次提交完整选择，替换单条选择 API。宿主忽略失效 ID，清空数组表示取消全部选择。不保留旧方法或兼容解析；示例 manifest 同步为 1.7，需要重建外置包。
 
 `ShellDesktopEntry.IsShortcut` 区分角标语义。Windows 11 示例为自身显示集合复制条目，在仅选择变化时更新可观察的 `IsSelected`，避免重建图标和打断双击、焦点及上下文菜单。
 

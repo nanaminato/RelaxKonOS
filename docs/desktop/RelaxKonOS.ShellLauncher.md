@@ -1,6 +1,6 @@
 # RelaxKonOS 桌面 Shell 与启动器设计
 
-> 当前实现：内置 Windows-like、macOS-like、Ubuntu-like 布局及外部桌面包。接口以 `Framework/RelaxKonOS.Shell/ShellContracts.cs` 为准，当前 Shell API 为 1.6。外部桌面包需引用当前 SDK 重新编译，并同步更新清单和包版本。
+> 当前实现：内置 Windows-like、macOS-like、Ubuntu-like 布局及外部桌面包。接口以 `Framework/RelaxKonOS.Shell/ShellContracts.cs` 为准，当前 Shell API 为 1.7。外部桌面包需引用当前 SDK 重新编译，并同步更新清单和包版本。
 
 ## 1. 职责与边界
 
@@ -26,7 +26,7 @@ Shell 渲染桌面、启动器、任务栏/Dock、菜单栏及布局相关弹层
 
 macOS 风格启动台使用壁纸文字配套的阴影画刷覆盖背景，避免浅色壁纸影响应用名称和组件状态的可读性。搜索框和列表切换按钮保留独立表面。
 
-外置桌面从 `ShellDesktopState.Clock` 和 `DateText` 读取宿主按服务器时区、语言和用户格式生成的显示文本。服务器时间不可用时沿用宿主的占位提示。Windows 11 示例按窗口宽度为时钟预留固定空间，日期截断时可悬停查看全文。
+外置桌面从 `ShellDesktopState.Clock` 和 `DateText` 读取宿主按服务器时区、语言和用户格式生成的显示文本。`ShellDesktopState.HostZoneText` 提供当前 UTC 偏移和时区标识。服务器时间不可用时沿用宿主的占位提示，时区文本为空时隐藏对应行并清空无障碍提示。Windows 11 示例按窗口宽度为时钟预留固定空间，日期截断时可悬停查看全文。
 
 宿主通过 `ShellDesktopState.ConnectionUser` 提供当前 SSH 或服务端连接的用户名。Windows 11 示例在开始菜单页脚显示该名称，名称过长时可悬停查看全文。未提供名称时隐藏账户标识。
 

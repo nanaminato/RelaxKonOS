@@ -21,6 +21,7 @@ public sealed class Windows11ShellViewModel : ObservableObject, IDisposable
     private IBrush? _wallpaper;
     private IBrush? _desktopItemLabelForeground;
     private string _clock = string.Empty;
+    private string _hostZoneText = string.Empty;
     private string _date = string.Empty;
     private bool _disposed;
 
@@ -145,6 +146,12 @@ public sealed class Windows11ShellViewModel : ObservableObject, IDisposable
     public IBrush? DesktopItemLabelForeground { get => _desktopItemLabelForeground ?? Brushes.White; private set => SetProperty(ref _desktopItemLabelForeground, value); }
     public string Clock { get => _clock; private set => SetProperty(ref _clock, value); }
     public string Date { get => _date; private set => SetProperty(ref _date, value); }
+    public string HostZoneText
+    {
+        get => _hostZoneText;
+        private set { if (SetProperty(ref _hostZoneText, value)) OnPropertyChanged(nameof(HasHostZone)); }
+    }
+    public bool HasHostZone => HostZoneText.Length > 0;
 
     public string CloseStart => T("taskbar.close_start", "Close Start menu");
     public string CloseQuickSettings => T("taskbar.close_quick_settings", "Close quick settings");
@@ -318,6 +325,7 @@ public sealed class Windows11ShellViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(IsWorkspaceDesktop));
         Clock = state?.Clock ?? "—:—";
         Date = state?.DateText ?? "—";
+        HostZoneText = state?.HostZoneText ?? string.Empty;
         if (ConnectionUser != state?.ConnectionUser)
         {
             ConnectionUser = state?.ConnectionUser;
