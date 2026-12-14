@@ -153,6 +153,16 @@ internal static class ApplicationReadinessShellChecks
                 var clock = buttons.Single(b => b.Name == "HostClockButton");
                 Check(clock.Flyout is Flyout { Content: StackPanel clockPanel } && !clockPanel.Children.OfType<Button>().Any(),
                     shell.GetType().Name + " omits workspace time settings on SSH.");
+                Check(clock.Focus(), "The SSH clock accepts keyboard focus.");
+                host.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+                host.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+                Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                Check(clock.Flyout!.IsOpen, "Enter opens the read-only SSH clock.");
+                host.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+                host.KeyRelease(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+                Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                Check(!clock.Flyout.IsOpen && clock.IsFocused,
+                    shell.GetType().Name + " Escape dismisses the read-only SSH clock and restores focus.");
                 Check(buttons.All(b => b.Command != vm.OpenTaskManagerCommand),
                     shell.GetType().Name + " omits Task Manager on the SSH desktop.");
                 var start = buttons.First(b => b.Command == vm.ToggleStartCommand);
@@ -487,9 +497,14 @@ internal static class ApplicationReadinessShellChecks
                     vm.DateText = savedDate;
                     var action = ((StackPanel)flyout.Content!).Children.OfType<Button>().Single();
                     var expectedLabel = language switch { "zh-CN" => "时间和语言", "ja-JP" => "時刻と言語", _ => "Time & language" };
-                    Check(Equals(action.Content, expectedLabel) && action.Focus(),
-                        $"{kind} exposes the localized time action in {language}.");
+                    Check(Equals(action.Content, expectedLabel) && action.IsFocused,
+                        $"{kind} focuses the localized time action in {language}.");
                     var beforeClock = clockRequests;
+                    LauncherShortcut(Key.Escape, PhysicalKey.Escape, RawInputModifiers.None);
+                    Check(!flyout.IsOpen && button.IsFocused && clockRequests == beforeClock,
+                        $"{kind} Escape returns to the clock without opening settings.");
+                    LauncherShortcut(Key.Enter, PhysicalKey.Enter, RawInputModifiers.None);
+                    Check(flyout.IsOpen && action.IsFocused, $"{kind} reopens with the time action focused.");
                     LauncherShortcut(Key.Enter, PhysicalKey.Enter, RawInputModifiers.None);
                     Check(!flyout.IsOpen && clockRequests == beforeClock + 1,
                         $"{kind} closes the clock and opens Time & language once.");

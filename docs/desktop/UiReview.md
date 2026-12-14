@@ -590,7 +590,7 @@ Windows Release 下用 WindowPreviews 的 `--welcome-only` 验证中英日三语
 
 ### 内置桌面时钟
 
-Windows、macOS 和 Ubuntu 风格桌面的时钟可点击或聚焦后按 Enter 查看宿主日期与时间。面板跟随宿主更新，宿主时间不可用时沿用占位符。窄屏隐藏或截短日期时仍可查看完整日期。
+Windows、macOS 和 Ubuntu 风格桌面的时钟可点击或聚焦后按 Enter 查看宿主日期与时间。面板跟随宿主更新，宿主时间不可用时沿用占位符。窄屏隐藏或截短日期时仍可查看完整日期。工作区面板打开后自动聚焦“时间和语言”，SSH 只读面板由自身接收焦点。三套内置桌面均已通过 Windows Release 无头键盘测试，按 Esc 关闭并将焦点交还时钟，不触发设置。
 
 Windows Release 无头测试 `--readiness-only` 覆盖中英日、明暗主题、320 DIP 打开面板、日期失效以及顶栏文字边界。另用 `--desktop-shell-switch-only` 检查内置桌面切换。
 
