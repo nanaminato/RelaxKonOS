@@ -381,7 +381,7 @@
                                        FontSize="18" FontWeight="SemiBold" VerticalAlignment="Center"
                                        MaxWidth="132" TextWrapping="Wrap" TextAlignment="Right" />
                             <TextBlock x:Name="QuickDate" Grid.Row="1" Grid.ColumnSpan="2" Classes="primary"
-                                       Text="{Binding Date}" Margin="0,4,0,6" VerticalAlignment="Center" TextWrapping="Wrap" />
+                                       Text="{Binding FullDate}" Margin="0,4,0,6" VerticalAlignment="Center" TextWrapping="Wrap" />
                         </Grid>
                         <TextBlock x:Name="QuickHostZone" Text="{Binding HostZoneText}" IsVisible="{Binding HasHostZone}"
                                    Foreground="{DynamicResource TextSecondaryBrush}" FontSize="12" Margin="4,0,4,6" TextWrapping="Wrap" />

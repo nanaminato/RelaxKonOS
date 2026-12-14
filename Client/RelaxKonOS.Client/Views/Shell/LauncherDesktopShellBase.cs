@@ -44,7 +44,7 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
         });
         ThemeResources.Bind(zone, TextBlock.ForegroundProperty, "TextSecondaryBrush");
         time.Bind(TextBlock.TextProperty, new Binding(nameof(vm.Clock)) { Source = vm });
-        date.Bind(TextBlock.TextProperty, new Binding(nameof(vm.DateText)) { Source = vm });
+        date.Bind(TextBlock.TextProperty, new Binding(nameof(vm.FullDateText)) { Source = vm });
         ThemeResources.Bind(time, TextBlock.ForegroundProperty, "TextPrimaryBrush");
         ThemeResources.Bind(date, TextBlock.ForegroundProperty, "TextPrimaryBrush");
         var panel = new StackPanel { MinWidth = 204, MaxWidth = 232, Spacing = 4, Children = { time, date, zone } };

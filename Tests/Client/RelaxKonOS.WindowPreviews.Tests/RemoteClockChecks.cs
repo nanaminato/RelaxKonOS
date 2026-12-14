@@ -45,12 +45,14 @@ internal static class RemoteClockChecks
         if (vm.Clock != expected.ToString(settings.TimeFormat == "12h" ? "h:mm tt" : "HH:mm", culture)
             || vm.DateText != expected.ToString(string.IsNullOrWhiteSpace(settings.DateFormat) ? "M/d ddd" : settings.DateFormat, culture))
             throw new InvalidOperationException("Taskbar must use server time and zone, including the next-day date.");
+        if (vm.FullDateText != expected.ToString("D", culture))
+            throw new InvalidOperationException("Clock details must show the full server date.");
         if (vm.HostZoneText != "UTC+14:00 · Pacific/Kiritimati")
             throw new InvalidOperationException("Clock details must use the host offset and zone.");
         failed = true;
-        if (Create() is not { Clock: "—:—", HostZoneText: "" }) throw new InvalidOperationException("Failed synchronization must not show local time.");
+        if (Create() is not { Clock: "—:—", HostZoneText: "", FullDateText: "—" }) throw new InvalidOperationException("Failed synchronization must not show local time.");
         authenticated = false;
-        if (Create() is not { Clock: "—:—", HostZoneText: "" }) throw new InvalidOperationException("Disconnected clock must not show local time.");
+        if (Create() is not { Clock: "—:—", HostZoneText: "", FullDateText: "—" }) throw new InvalidOperationException("Disconnected clock must not show local time.");
         Console.WriteLine("PASS: Taskbar uses remote time/time zone and hides local time on failure or disconnect.");
     }
 }

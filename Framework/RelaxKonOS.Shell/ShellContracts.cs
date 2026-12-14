@@ -112,7 +112,8 @@ public sealed record ShellDesktopState(
     string? ConnectionUser = null,
     string Clock = "—:—",
     string DateText = "—",
-    string HostZoneText = "");
+    string HostZoneText = "",
+    string FullDateText = "—");
 
 public sealed record ShellTaskbarWindow(WindowId Id, string Title, bool IsActive, bool IsMinimized);
 

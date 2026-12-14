@@ -55,13 +55,16 @@ internal static class ApplicationReadinessShellChecks
             }
             var originalTime = vm.Clock;
             var originalDate = vm.DateText;
+            var originalFullDate = vm.FullDateText;
             var catalog = adapter.Current.Applications;
             vm.Clock = "23:59";
             vm.DateText = "2032/01/02";
-            Check(state.Desktop is { Clock: "23:59", DateText: "2032/01/02" }
+            vm.FullDateText = "Friday, January 2, 2032";
+            Check(state.Desktop is { Clock: "23:59", DateText: "2032/01/02", FullDateText: "Friday, January 2, 2032" }
                 && ReferenceEquals(catalog, state.Desktop.Applications), "Host clock updates preserve the projected app catalog.");
             vm.Clock = originalTime;
             vm.DateText = originalDate;
+            vm.FullDateText = originalFullDate;
             settings.ShowBuiltInApps = true; settings.VisibleAppIds = []; settings.OnlyReadyApplications = false;
             vm.PopulateDesktop(); Dispatcher.UIThread.RunJobs();
             vm.OpenTerminalCommand.Execute(null);
@@ -477,24 +480,24 @@ internal static class ApplicationReadinessShellChecks
                     LauncherShortcut(Key.Enter, PhysicalKey.Enter, RawInputModifiers.None);
                     var flyout = (Flyout)button.Flyout!;
                     var fields = ((StackPanel)flyout.Content!).Children.OfType<TextBlock>().ToArray();
-                    Check(flyout.IsOpen && fields[0].Text == vm.Clock && fields[1].Text == vm.DateText,
+                    Check(flyout.IsOpen && fields[0].Text == vm.Clock && fields[1].Text == vm.FullDateText,
                         kind + " opens the full date from the compact clock.");
+                    // Property bindings are synchronous. Running the live timer here can overwrite the fixture.
                     var savedZone = vm.HostZoneText;
                     vm.HostZoneText = "UTC+05:45 · Asia/Kathmandu";
-                    Dispatcher.UIThread.RunJobs();
                     Check(fields[2].IsVisible && fields[2].Text == vm.HostZoneText &&
                         Avalonia.Automation.AutomationProperties.GetHelpText(button) == vm.HostZoneText,
                         kind + " exposes the host time zone visually and to screen readers.");
                     vm.HostZoneText = string.Empty;
-                    Dispatcher.UIThread.RunJobs();
                     Check(!fields[2].IsVisible && string.IsNullOrEmpty(Avalonia.Automation.AutomationProperties.GetHelpText(button)),
                         kind + " removes the previous time zone when host time is unavailable.");
                     vm.HostZoneText = savedZone;
-                    var savedDate = vm.DateText;
-                    vm.DateText = "—";
-                    Dispatcher.UIThread.RunJobs();
+                    var savedDate = vm.FullDateText;
+                    vm.FullDateText = "Friday, January 2, 2032";
+                    Check(fields[1].Text == vm.FullDateText, kind + " updates details independently of the tray date.");
+                    vm.FullDateText = "—";
                     Check(fields[1].Text == "—", kind + " drops stale host dates while open.");
-                    vm.DateText = savedDate;
+                    vm.FullDateText = savedDate;
                     var action = ((StackPanel)flyout.Content!).Children.OfType<Button>().Single();
                     var expectedLabel = language switch { "zh-CN" => "时间和语言", "ja-JP" => "時刻と言語", _ => "Time & language" };
                     var actionLabel = action.GetVisualDescendants().OfType<TextBlock>().Single();
@@ -511,8 +514,10 @@ internal static class ApplicationReadinessShellChecks
                         fields[0].TextLayout.TextLines.All(line => !line.HasCollapsed),
                         $"{kind} wraps long custom time formats without widening the panel.");
                     // Do not dispatch the live clock timer between setting the sample and rendering it.
-                    vm.Clock = "11:59 PM";
-                    vm.DateText = "Wednesday, September 30, 2026";
+                    var sample = new DateTime(2026, 9, 30, 23, 59, 0);
+                    var sampleCulture = System.Globalization.CultureInfo.GetCultureInfo(language);
+                    vm.Clock = sample.ToString("t", sampleCulture);
+                    vm.FullDateText = sample.ToString("D", sampleCulture);
                     vm.HostZoneText = "UTC+05:45 · Asia/Kathmandu";
                     popupRoot.UpdateLayout();
                     var icons = action.GetVisualDescendants().OfType<Viewbox>().ToArray();
@@ -528,7 +533,7 @@ internal static class ApplicationReadinessShellChecks
                         clockImage.Save(Path.Combine(directory, $"{kind}-clock-{language}-{dark}.png"), new PngBitmapEncoderOptions());
                     }
                     vm.Clock = timeBefore;
-                    vm.DateText = savedDate;
+                    vm.FullDateText = savedDate;
                     vm.HostZoneText = savedZone;
                     var beforeClock = clockRequests;
                     LauncherShortcut(Key.Escape, PhysicalKey.Escape, RawInputModifiers.None);

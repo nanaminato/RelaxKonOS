@@ -944,7 +944,7 @@ internal static class Windows11DesktopChecks
         Check(vm.SearchQuery.Length == 0 && vm.IsPinnedOpen, "closing Start resets its search.");
         var styleEntries = Enumerable.Range(1, 8).Select(i =>
             new ShellDesktopStyleEntry($"style-{i}", $"桌面 {i} · Long desktop style name for accessibility", "1.0")).ToArray();
-        var currentStyle = new ShellDesktopStyleEntry("com.example.windows11-desktop", "Windows 11", "1.7.17");
+        var currentStyle = new ShellDesktopStyleEntry("com.example.windows11-desktop", "Windows 11", "1.7.18");
         state.PublishDesktop(state.Desktop! with { DesktopStyles = [currentStyle] });
         Check(!vm.HasDesktopStyles && vm.DesktopStyleEntries.Count == 0, "The current shell alone needs no switcher.");
         host.Width = 320;
@@ -1576,7 +1576,7 @@ internal static class Windows11DesktopChecks
         var taskbarItems = Enumerable.Range(0, 18).Select(index => new ShellTaskbarEntry(
             new($"test.item{index}"), $"Item {index}", "I", null, true, 0, false, false)).ToArray();
         const string longDate = "Wednesday, September 30, 2026";
-        state.PublishDesktop(state.Desktop! with { TaskbarEntries = taskbarItems, Clock = "11:59 PM", DateText = longDate });
+        state.PublishDesktop(state.Desktop! with { TaskbarEntries = taskbarItems, Clock = "11:59 PM", DateText = longDate, FullDateText = longDate });
         Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
         var strip = view.FindControl<ScrollViewer>("TaskbarApplicationScroller")!;
         var tray = view.FindControl<StackPanel>("SystemTray")!;
@@ -1652,7 +1652,7 @@ internal static class Windows11DesktopChecks
             clockFrame.Render(view);
             clockFrame.Save(Path.Combine(previewDirectory, "windows11-clock.png"), new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
         }
-        state.PublishDesktop(state.Desktop! with { Clock = "12:00 AM", DateText = "Thursday, October 1, 2026" });
+        state.PublishDesktop(state.Desktop! with { Clock = "12:00 AM", DateText = "Thursday, October 1, 2026", FullDateText = "Thursday, October 1, 2026" });
         Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
         Check(quickClock.Text == "12:00 AM" && quickDate.Text == "Thursday, October 1, 2026" &&
             Avalonia.Automation.AutomationProperties.GetHelpText(quickButton) == "12:00 AM · Thursday, October 1, 2026",
@@ -1668,7 +1668,7 @@ internal static class Windows11DesktopChecks
         Dispatcher.UIThread.RunJobs();
         Check(strip.Offset.X > 0, "A vertical wheel scrolls horizontal taskbar groups.");
         var beforeTick = strip.Offset.X;
-        state.PublishDesktop(state.Desktop! with { Clock = "—:—", DateText = "—" });
+        state.PublishDesktop(state.Desktop! with { Clock = "—:—", DateText = "—", FullDateText = "—" });
         Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
         Check(time.Text == "—:—" && date.Text == "—" && strip.Offset.X == beforeTick
             && strip.TranslatePoint(new Point(20, 20), host)!.Value == wheelPoint,

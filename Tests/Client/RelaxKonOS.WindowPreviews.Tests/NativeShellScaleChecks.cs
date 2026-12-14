@@ -548,9 +548,10 @@ internal static class NativeShellScaleChecks
         state.Publish(vm);
         vm.Clock = "23:59";
         vm.DateText = "2026-12-12";
+        vm.FullDateText = new DateTime(2026, 12, 12).ToString("D", System.Globalization.CultureInfo.GetCultureInfo(language.CurrentLanguage));
         state.PublishDesktop(new ShellDesktopState([new(new("test.native"), launcherName, "N", null)], [], true,
             IsWorkspaceDesktop: true, Wallpaper: settings.CurrentWallpaper, TaskbarEntries: groups,
-            Clock: vm.Clock, DateText: vm.DateText));
+            Clock: vm.Clock, DateText: vm.DateText, FullDateText: vm.FullDateText));
         var snapshot = DispatchProxy.Create<ILocalizationSnapshot, DesktopClipboardProxy>();
         ((DesktopClipboardProxy)(object)snapshot).Handler = (method, args) =>
             method.Name == "get_Language" ? language.CurrentLanguage :

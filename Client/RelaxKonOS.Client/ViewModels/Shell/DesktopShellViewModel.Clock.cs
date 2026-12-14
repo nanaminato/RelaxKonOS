@@ -18,6 +18,7 @@ public partial class DesktopShellViewModel
 
     [ObservableProperty] private string _clock = string.Empty;
     [ObservableProperty] private string _dateText = string.Empty;
+    [ObservableProperty] private string _fullDateText = "—";
     [ObservableProperty] private string _hostZoneText = string.Empty;
 
     private void StartClock()
@@ -32,7 +33,7 @@ public partial class DesktopShellViewModel
             if (_clockConnection is null || _serverTimeZone is null)
             {
                 Clock = "—:—";
-                DateText = "—";
+                DateText = FullDateText = "—";
                 HostZoneText = string.Empty;
                 return;
             }
@@ -42,6 +43,7 @@ public partial class DesktopShellViewModel
             Clock = now.ToString(timeFmt, culture);
             var dateFmt = string.IsNullOrWhiteSpace(_settings.DateFormat) ? "M/d ddd" : _settings.DateFormat;
             DateText = now.ToString(dateFmt, culture);
+            FullDateText = now.ToString("D", culture);
             HostZoneText = FormattableString.Invariant($"UTC{now:zzz} · {_serverTimeZone.Id}");
         }
 
