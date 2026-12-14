@@ -17,6 +17,9 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.input.key.*
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -78,4 +81,18 @@ internal fun FileSearchField(
         keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
         trailingIcon = searchClearIcon(query, enabled) { search.clear(onQuery = onQuery) },
     )
+}
+
+@Composable
+internal fun Modifier.pickerResults(hasResults: Boolean): Modifier {
+    val keyboard = LocalSoftwareKeyboardController.current
+    val focus = LocalFocusManager.current
+    return this.onPreviewKeyEvent { event ->
+        if (event.type != KeyEventType.KeyDown || event.key != Key.DirectionDown ||
+            event.isAltPressed || event.isMetaPressed || event.isCtrlPressed || event.isShiftPressed
+        ) return@onPreviewKeyEvent false
+        keyboard?.hide()
+        if (hasResults) focus.moveFocus(FocusDirection.Down)
+        true
+    }
 }

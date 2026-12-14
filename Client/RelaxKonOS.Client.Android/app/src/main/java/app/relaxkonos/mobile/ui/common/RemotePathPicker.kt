@@ -13,8 +13,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusDirection
-import androidx.compose.ui.input.key.*
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -237,14 +235,7 @@ internal fun ColumnScope.RemotePathResults(
     }
     val entries = candidates.filter { matches(it.name) }.sortedWith(compareByDescending<RemoteEntry> { it.isDirectory }.thenBy(String.CASE_INSENSITIVE_ORDER) { it.name })
     FileSearchField(query, { query = it }, stringResource(R.string.common_search),
-        shortcuts.fillMaxWidth().onPreviewKeyEvent { event ->
-            if (event.type != KeyEventType.KeyDown || event.key != Key.DirectionDown ||
-                event.isAltPressed || event.isMetaPressed || event.isCtrlPressed || event.isShiftPressed
-            ) return@onPreviewKeyEvent false
-            keyboard?.hide()
-            if (error == null && entries.isNotEmpty()) focus.moveFocus(FocusDirection.Down)
-            true
-        }, search = search)
+        shortcuts.fillMaxWidth().pickerResults(error == null && entries.isNotEmpty()), search = search)
     RefreshProgressIndicator(visible = listing == null && error == null)
     val listState = rememberFileListState(path, term)
     Box(shortcuts.weight(1f).fillMaxWidth()) {

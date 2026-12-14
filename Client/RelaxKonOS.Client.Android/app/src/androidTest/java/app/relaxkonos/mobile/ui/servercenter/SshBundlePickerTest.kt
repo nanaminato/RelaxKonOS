@@ -3,6 +3,7 @@ package app.relaxkonos.mobile.ui.servercenter
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -81,6 +82,7 @@ class SshBundlePickerTest {
         rule.runOnIdle { assertEquals(bundle, selected); assertFalse(closed) }
     }
 
+    @OptIn(ExperimentalTestApi::class)
     @Test fun searchingBundlesResetsOnNavigationAndBackReturnsToParent() {
         InstrumentationRegistry.getInstrumentation().setInTouchMode(true)
         val folder = SshFileEntry("/releases", "releases", true, false)
@@ -115,7 +117,15 @@ class SshBundlePickerTest {
         rule.onNodeWithText(text(R.string.ssh_bundle_folder_empty)).assertIsDisplayed()
         rule.onNodeWithText(text(R.string.catalog_clear_search)).assertDoesNotExist()
         rule.runOnIdle { state.value = state.value.copy(entries = listOf(folder)) }
+        InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
+        val field = rule.onNode(hasSetTextAction())
+        field.requestFocus().performKeyInput { pressKey(Key.DirectionDown) }
+        field.assertIsFocused()
         search("REL")
+        field.performKeyInput { pressKey(Key.DirectionDown) }
+        rule.onNodeWithText(folder.name).assertIsFocused()
+        rule.runOnIdle { assertTrue(selected.isEmpty()) }
+        InstrumentationRegistry.getInstrumentation().setInTouchMode(true)
         rule.onNodeWithText(folder.name).performClick()
         rule.onNodeWithText(bundle.name).assertIsDisplayed()
         search("app releases")

@@ -9,6 +9,7 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import app.relaxkonos.mobile.ui.common.ActionLabel
 import app.relaxkonos.mobile.ui.common.DirectoryButton
 import app.relaxkonos.mobile.ui.common.FileSearchField
+import app.relaxkonos.mobile.ui.common.pickerResults
 import app.relaxkonos.mobile.ui.common.FileSearchFocus
 import app.relaxkonos.mobile.ui.common.NoFileMatches
 import androidx.compose.ui.platform.LocalFocusManager
@@ -115,6 +116,11 @@ internal fun SshBundlePickerContent(
         val search = remember(state.path) { FileSearchFocus() }
         val term = query.trim()
         val matches = remember(term) { FileBrowserPolicy.nameFilter(term) }
+        val ready = state.connected && !state.busy && state.problem == null
+        val candidates = state.entries.filter {
+            !it.isSymbolicLink && (it.isDirectory || it.name.endsWith(".zip", ignoreCase = true))
+        }
+        val entries = candidates.filter { matches(it.name) }
         val listState = rememberFileListState(state.path, term)
         val canGoUp = state.path != "/" && !state.busy
         fun up() {
@@ -145,7 +151,8 @@ internal fun SshBundlePickerContent(
                         DesktopIcon(DesktopIcons.refresh, contentDescription = stringResource(R.string.common_refresh))
                     }
                 }
-                FileSearchField(query, { query = it }, stringResource(R.string.common_search), Modifier.fillMaxWidth(), search = search)
+                FileSearchField(query, { query = it }, stringResource(R.string.common_search),
+                    Modifier.fillMaxWidth().pickerResults(ready && entries.isNotEmpty()), search = search)
                 RefreshProgressIndicator(visible = state.busy)
                 LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = listState) {
                     if (state.problem != null) item {
@@ -155,11 +162,7 @@ internal fun SshBundlePickerContent(
                             TextButton(onClick = onRetry, enabled = !state.busy) { ActionLabel(R.string.common_retry) }
                         }
                     }
-                    if (state.connected && !state.busy && state.problem == null) {
-                        val candidates = state.entries.filter {
-                            !it.isSymbolicLink && (it.isDirectory || it.name.endsWith(".zip", ignoreCase = true))
-                        }
-                        val entries = candidates.filter { matches(it.name) }
+                    if (ready) {
                         if (candidates.isEmpty()) item {
                             Text(stringResource(R.string.ssh_bundle_folder_empty))
                         } else if (entries.isEmpty()) item {
