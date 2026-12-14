@@ -425,6 +425,10 @@ internal static class HelpCenterChecks
             Press(Key.Home, PhysicalKey.Home);
             search.Focus();
             Check(model.Search("bash").Count == 0, "Hidden code fence labels are not results.");
+            Check(model.Search("##").Count == 0 && model.Search("# Docker").Count == 0,
+                "Formatting markers cannot return a guide without a readable match.");
+            Check(model.Search("workloads").Single().Document?.Route == "docker/uninstall",
+                "List item text remains searchable after removing its marker.");
             search.Text = "Docker SYSTEMCTL enable";
             Dispatcher.UIThread.RunJobs();
             Check(tree.ItemCount == 1 && scroll.Offset.Y == 0, "Filtering leaves reading position unchanged.");

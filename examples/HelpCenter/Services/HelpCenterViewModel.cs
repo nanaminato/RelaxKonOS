@@ -48,8 +48,7 @@ public sealed class HelpCenterViewModel : INotifyPropertyChanged
 
         return _content.Documents.Values
             .Where(doc => terms.All(term => doc.Title.Contains(term, comparison) ||
-                doc.Markdown.Split('\n').Any(line => !line.StartsWith("```", StringComparison.Ordinal) &&
-                    line.Contains(term, comparison))))
+                doc.Blocks.Any(block => block.Text.Contains(term, comparison))))
             .Select(doc => new HelpTreeNode(doc.Title, doc, [])).ToArray();
     }
 

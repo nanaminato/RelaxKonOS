@@ -100,7 +100,13 @@ public sealed record HelpLanguage(string Code, string DisplayName)
     public override string ToString() => DisplayName;
 }
 
-public sealed record HelpDocument(string Id, string Route, string Title, string Markdown);
+public sealed class HelpDocument(string id, string route, string title, string markdown)
+{
+    public string Id { get; } = id;
+    public string Route { get; } = route;
+    public string Title { get; } = title;
+    internal IReadOnlyList<GuideBlock> Blocks { get; } = GuideBlock.Parse(markdown);
+}
 public sealed record HelpTreeNode(string Title, HelpDocument? Document, IReadOnlyList<HelpTreeNode> Children);
 
 public sealed class LocalizedHelpContent(

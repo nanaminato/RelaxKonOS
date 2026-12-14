@@ -117,18 +117,6 @@ public sealed class MarkdownDocumentView : UserControl
             return;
         }
 
-        var lines = document.Markdown.Replace("\r\n", "\n").Split('\n');
-        var paragraph = new List<string>();
-        var codeLines = new List<string>();
-        var inCode = false;
-
-        void FlushParagraph()
-        {
-            if (paragraph.Count == 0) return;
-            _content.Children.Add(CreateText(string.Join(" ", paragraph), 16));
-            paragraph.Clear();
-        }
-
         void AddListItem(string marker, string text)
         {
             var row = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), Margin = new Thickness(8, 0, 0, 0) };
@@ -141,12 +129,11 @@ public sealed class MarkdownDocumentView : UserControl
             _content.Children.Add(row);
         }
 
-        void FlushCode()
+        void AddCode(string code)
         {
-            if (codeLines.Count == 0) return;
             var text = new TextBlock
             {
-                Text = string.Join(Environment.NewLine, codeLines),
+                Text = code,
                 FontFamily = FontFamily.Default,
                 TextWrapping = TextWrapping.Wrap,
             };
@@ -154,61 +141,32 @@ public sealed class MarkdownDocumentView : UserControl
             var block = new Border { CornerRadius = new CornerRadius(6), Padding = new Thickness(14), Child = text };
             ThemeResources.Bind(block, Border.BackgroundProperty, "SurfaceSunkenBrush");
             _content.Children.Add(block);
-            codeLines.Clear();
         }
 
-        foreach (var rawLine in lines)
+        foreach (var block in document.Blocks)
         {
-            var line = rawLine.TrimEnd();
-            if (line.StartsWith("```", StringComparison.Ordinal))
+            switch (block.Kind)
             {
-                FlushParagraph();
-                if (inCode) FlushCode();
-                inCode = !inCode;
-                continue;
+                case GuideBlockKind.Code:
+                    AddCode(block.Text);
+                    break;
+                case GuideBlockKind.ListItem:
+                    AddListItem(block.Marker, block.Text);
+                    break;
+                case GuideBlockKind.Rule:
+                    var rule = new Border { Height = 1, Margin = new Thickness(0, 8) };
+                    ThemeResources.Bind(rule, Border.BackgroundProperty, "BorderDefaultBrush");
+                    _content.Children.Add(rule);
+                    break;
+                case GuideBlockKind.Heading:
+                    var size = block.Level switch { 1 => 28, 2 => 22, _ => 18 };
+                    _content.Children.Add(CreateText(block.Text, size, FontWeight.SemiBold));
+                    break;
+                case GuideBlockKind.Paragraph:
+                    _content.Children.Add(CreateText(block.Text, 16));
+                    break;
             }
-            if (inCode)
-            {
-                codeLines.Add(rawLine);
-                continue;
-            }
-            if (string.IsNullOrWhiteSpace(line))
-            {
-                FlushParagraph();
-                continue;
-            }
-            if (line is "---" or "***")
-            {
-                FlushParagraph();
-                var rule = new Border { Height = 1, Margin = new Thickness(0, 8) };
-                ThemeResources.Bind(rule, Border.BackgroundProperty, "BorderDefaultBrush");
-                _content.Children.Add(rule);
-                continue;
-            }
-            var heading = line.TakeWhile(character => character == '#').Count();
-            if (heading > 0 && line.Length > heading && line[heading] == ' ')
-            {
-                FlushParagraph();
-                _content.Children.Add(CreateText(line[(heading + 1)..], heading == 1 ? 28 : heading == 2 ? 22 : 18, FontWeight.SemiBold));
-                continue;
-            }
-            if (line.StartsWith("- ", StringComparison.Ordinal) || line.StartsWith("* ", StringComparison.Ordinal))
-            {
-                FlushParagraph();
-                AddListItem("•", line[2..]);
-                continue;
-            }
-            var number = line.IndexOf(". ", StringComparison.Ordinal);
-            if (number > 0 && line[..number].All(char.IsDigit))
-            {
-                FlushParagraph();
-                AddListItem(line[..(number + 1)], line[(number + 2)..]);
-                continue;
-            }
-            paragraph.Add(line.Trim());
         }
-        FlushParagraph();
-        if (inCode) FlushCode();
     }
 
     private static TextBlock CreateText(string text, double fontSize, FontWeight? weight = null) => new()
