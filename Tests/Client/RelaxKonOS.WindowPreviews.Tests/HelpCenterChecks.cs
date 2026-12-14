@@ -449,7 +449,7 @@ internal static class HelpCenterChecks
                 search.PlaceholderText == "ガイドを検索", "deep link selection");
             Check(!back.IsEnabled && !forward.IsEnabled && Avalonia.Automation.AutomationProperties.GetName(back) == "戻る",
                 "Switching languages resets and translates guide history.");
-            Check(model.Search("アンインストール Docker").Single().Document?.Route == "docker/uninstall",
+            Check(model.Search("アンインストール Ｄｏｃｋｅｒ").Single().Document?.Route == "docker/uninstall",
                 "Japanese title terms match in reverse order.");
             model.Navigate(new Uri("help://guide/absent"));
             Check(model.Status == "ガイドが見つかりません", "localized missing guide");
@@ -464,7 +464,9 @@ internal static class HelpCenterChecks
                 "Formatting markers cannot return a guide without a readable match.");
             Check(model.Search("workloads").Single().Document?.Route == "docker/uninstall",
                 "List item text remains searchable after removing its marker.");
-            search.Text = "Docker SYSTEMCTL enable";
+            Check(model.Search("ｄｏｃｋｅｒ　－－ｎｏｗ").Any(row => row.Document?.Route == "docker/install"),
+                "Full-width command flags locate the original code.");
+            search.Text = "Ｄｏｃｋｅｒ　ＳＹＳＴＥＭＣＴＬ enable";
             Dispatcher.UIThread.RunJobs();
             Check(tree.ItemCount == 1 && scroll.Offset.Y == 0, "Filtering leaves reading position unchanged.");
             Press(Key.Enter, PhysicalKey.Enter);

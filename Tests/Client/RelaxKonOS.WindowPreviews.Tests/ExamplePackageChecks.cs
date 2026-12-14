@@ -326,9 +326,10 @@ internal static class ExamplePackageChecks
                 host.KeyPress(Key.F, RawInputModifiers.Control, PhysicalKey.F, null);
                 host.KeyRelease(Key.F, RawInputModifiers.Control, PhysicalKey.F, null);
                 var search = view.GetVisualDescendants().OfType<TextBox>().Single(box => box.IsFocused);
-                host.KeyTextInput("Docker");
+                host.KeyTextInput("Ｄｏｃｋｅｒ　卸载");
                 await Dispatcher.UIThread.InvokeAsync(host.UpdateLayout, DispatcherPriority.Background);
-                if (!Action("ClearGuideSearch").IsEffectivelyVisible || search.Text != "Docker")
+                if (!Action("ClearGuideSearch").IsEffectivelyVisible || search.Text != "Ｄｏｃｋｅｒ　卸载" ||
+                    view.GetVisualDescendants().OfType<TreeView>().Single().ItemCount != 1)
                     throw new InvalidOperationException("Installed Help Center search did not show its clear action.");
                 host.KeyPress(Key.Escape, default, PhysicalKey.Escape, null);
                 host.KeyRelease(Key.Escape, default, PhysicalKey.Escape, null);

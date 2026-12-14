@@ -229,8 +229,9 @@ public sealed class HelpCenterView : UserControl
         {
             viewModel.Open(document);
             if (keyboard || compact) FocusReader();
+            var title = HelpCenterViewModel.FoldWidth(document.Title);
             var terms = HelpCenterViewModel.SearchTerms(search.Text)
-                .Where(term => !document.Title.Contains(term, StringComparison.OrdinalIgnoreCase)).ToArray();
+                .Where(term => !title.Contains(term, StringComparison.OrdinalIgnoreCase)).ToArray();
             if (terms.Length == 0) return;
             reader.UpdateLayout();
             _document.RevealMatch(reader, terms);

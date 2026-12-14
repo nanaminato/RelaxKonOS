@@ -38,22 +38,34 @@ public sealed class HelpCenterViewModel : INotifyPropertyChanged
         var terms = SearchTerms(query);
         var phrase = string.Join(' ', terms);
         const StringComparison comparison = StringComparison.OrdinalIgnoreCase;
-        var titles = _content.Documents.Values
-            .Where(doc => terms.All(term => doc.Title.Contains(term, comparison)))
-            .OrderByDescending(doc => doc.Title.Equals(phrase, comparison))
-            .ThenByDescending(doc => doc.Title.StartsWith(phrase, comparison))
-            .ThenByDescending(doc => doc.Title.Contains(phrase, comparison))
-            .Select(doc => new HelpTreeNode(doc.Title, doc, [])).ToArray();
+        var documents = _content.Documents.Values.Select(doc => (Document: doc, Title: FoldWidth(doc.Title))).ToArray();
+        var titles = documents
+            .Where(item => terms.All(term => item.Title.Contains(term, comparison)))
+            .OrderByDescending(item => item.Title.Equals(phrase, comparison))
+            .ThenByDescending(item => item.Title.StartsWith(phrase, comparison))
+            .ThenByDescending(item => item.Title.Contains(phrase, comparison))
+            .Select(item => new HelpTreeNode(item.Document.Title, item.Document, [])).ToArray();
         if (titles.Length > 0) return titles;
 
-        return _content.Documents.Values
-            .Where(doc => terms.All(term => doc.Title.Contains(term, comparison) ||
-                doc.Blocks.Any(block => block.Text.Contains(term, comparison))))
-            .Select(doc => new HelpTreeNode(doc.Title, doc, [])).ToArray();
+        return documents
+            .Where(item => terms.All(term => item.Title.Contains(term, comparison) ||
+                item.Document.Blocks.Any(block => FoldWidth(block.Text).Contains(term, comparison))))
+            .Select(item => new HelpTreeNode(item.Document.Title, item.Document, [])).ToArray();
     }
 
     internal static string[] SearchTerms(string? query) =>
-        query?.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries) ?? [];
+        FoldWidth(query ?? string.Empty).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+
+    // Fold only ASCII width variants for comparison. Guide text and copied commands stay intact.
+    internal static string FoldWidth(string text)
+    {
+        var start = text.AsSpan().IndexOfAnyInRange('！', '～');
+        if (start < 0) return text;
+        var chars = text.ToCharArray();
+        for (var i = start; i < chars.Length; i++)
+            if (chars[i] is >= '！' and <= '～') chars[i] = (char)(chars[i] - 0xFEE0);
+        return new string(chars);
+    }
 
     public void SelectLanguage(string requestedLanguage) =>
         ChangeLanguage(_catalog.ResolveLanguage(requestedLanguage), null);
