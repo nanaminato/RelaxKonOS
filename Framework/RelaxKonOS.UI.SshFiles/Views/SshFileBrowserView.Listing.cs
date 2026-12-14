@@ -64,6 +64,12 @@ internal partial class SshFileBrowserView
 
     private void SearchBox_KeyDown(object? sender, KeyEventArgs e)
     {
+        if (e.Key == Key.F && e.KeyModifiers == KeyModifiers.Control && sender is TextBox search)
+        {
+            search.SelectAll();
+            e.Handled = true;
+            return;
+        }
         if (e.Key != Key.Escape) return;
         ClearFilter_Click(sender, e);
     }

@@ -539,8 +539,21 @@ internal static class SshFileBrowserLayoutChecks
                 target.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = key, KeyModifiers = modifiers });
                 Pump();
             }
+            KeyPress(browser, Key.F, KeyModifiers.Control);
+            var search = browser.FindControl<TextBox>("SearchBox")!;
+            search.Text = "draft";
+            search.CaretIndex = 3;
+            KeyPress(search, Key.F, KeyModifiers.Control);
+            Check(search.IsFocused && search.SelectedText == "draft" && browser.SearchText == "draft",
+                "Repeated Ctrl+F selects the current SSH filter without clearing it.");
+            KeyPress(search, Key.Escape);
             KeyPress(browser, Key.L, KeyModifiers.Control);
             address.Text = "/typo";
+            address.CaretIndex = 2;
+            var readsBeforeReselect = stub.DirectoryReads;
+            KeyPress(address, Key.L, KeyModifiers.Control);
+            Check(address.IsFocused && address.SelectedText == "/typo" && stub.DirectoryReads == readsBeforeReselect && tab.Path == "/demo",
+                "Repeated Ctrl+L selects the SSH path draft without replacing it or navigating.");
             stub.Read = new();
             KeyPress(address, Key.Enter);
             Check(address.IsReadOnly && !back.IsEnabled, "SSH address must wait for the pending read.");

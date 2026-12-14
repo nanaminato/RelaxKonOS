@@ -80,9 +80,9 @@ internal partial class SshFileBrowserView
 
     private void SetAddressEditing(bool editing)
     {
+        if (!editing || !AddressBox.IsVisible) AddressBox.Text = _path;
         AddressBox.IsVisible = editing;
         AddressDisplay.IsVisible = !editing;
-        AddressBox.Text = _path;
         if (!editing) return;
         AddressBox.Focus();
         AddressBox.SelectAll();
