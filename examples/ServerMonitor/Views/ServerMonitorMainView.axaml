@@ -22,6 +22,9 @@
   <UserControl.Styles>
     <Style Selector="TextBlock"><Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" /></Style>
     <Style Selector="TextBlock.muted"><Setter Property="TextWrapping" Value="Wrap" /><Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" /></Style>
+    <Style Selector="Border.app-panel">
+      <Setter Property="Padding" Value="12" />
+    </Style>
     <Style Selector="Border.card">
       <Setter Property="Background" Value="{DynamicResource SurfaceBrush}" />
       <Setter Property="BorderBrush" Value="{DynamicResource BorderDefaultBrush}" />
@@ -32,8 +35,8 @@
   </UserControl.Styles>
 
   <DockPanel LastChildFill="True">
-    <Grid DockPanel.Dock="Top" Margin="20,18,20,10" ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto">
-      <TextBlock x:Name="MonitorTitle" Text="{Binding Labels.Title}" TextWrapping="Wrap" FontSize="25" FontWeight="SemiBold" />
+    <Grid DockPanel.Dock="Top" Margin="20,16,20,12" ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto">
+      <TextBlock x:Name="MonitorTitle" Text="{Binding Labels.Title}" TextWrapping="Wrap" Classes="app-title" />
       <Button x:Name="RefreshMetrics" Grid.Column="1" Command="{Binding RefreshCommand}" VerticalAlignment="Center"
               ToolTip.Tip="F5" AutomationProperties.Name="{Binding Labels.Refresh}">
         <Grid>
@@ -48,9 +51,20 @@
           <TextBlock x:Name="LastReading" Text="{Binding LastUpdatedText}" Classes="muted" FontSize="12"
                      VerticalAlignment="Center" IsVisible="{Binding LastUpdatedText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
         </WrapPanel>
-        <TextBlock x:Name="MonitorStatus" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" Text="{Binding StatusText}" IsVisible="{Binding StatusText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" Classes="muted" />
-        <Button x:Name="OpenPermissions" Content="{Binding Labels.Permissions}" Command="{Binding OpenPermissionsCommand}"
-                IsVisible="{Binding NeedsPermission}" HorizontalAlignment="Left" />
+        <Border Classes.app-panel="{Binding NeedsPermission}"
+                IsVisible="{Binding StatusText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+          <Grid ColumnDefinitions="Auto,*">
+            <Path IsVisible="{Binding NeedsPermission}" Margin="0,2,12,0" VerticalAlignment="Top"
+                  Data="M 2,8 H 16 V 18 H 2 Z M 5,8 V 5 A 4,4 0 0 1 13,5 V 8 M 9,11 V 15"
+                  Stroke="{DynamicResource TextSecondaryBrush}" StrokeThickness="1.5" />
+            <StackPanel Grid.Column="1" Spacing="8">
+              <TextBlock x:Name="MonitorStatus" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" Text="{Binding StatusText}" />
+              <Button x:Name="OpenPermissions" Classes="primary" Content="{Binding Labels.Permissions}"
+                      Command="{Binding OpenPermissionsCommand}" AutomationProperties.HelpText="{Binding StatusText}"
+                      IsVisible="{Binding NeedsPermission}" HorizontalAlignment="Left" />
+            </StackPanel>
+          </Grid>
+        </Border>
       </StackPanel>
     </Grid>
 

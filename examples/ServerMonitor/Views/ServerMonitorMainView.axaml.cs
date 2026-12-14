@@ -13,6 +13,16 @@ public partial class ServerMonitorMainView : UserControl
     public ServerMonitorMainView()
     {
         InitializeComponent();
+        OpenPermissions.LostFocus += (_, _) =>
+        {
+            if (DataContext is not ServerMonitorViewModel model) return;
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (model.NeedsPermission || !ReferenceEquals(DataContext, model) ||
+                    TopLevel.GetTopLevel(this) is not { } host || host.FocusManager?.GetFocusedElement() is not null) return;
+                if (!RefreshMetrics.Focus(NavigationMethod.Directional)) AutoRefreshToggle.Focus(NavigationMethod.Directional);
+            }, DispatcherPriority.Input);
+        };
         RestartTimeline.Click += (_, _) =>
         {
             // A refresh may have caught up while the button was pressed.

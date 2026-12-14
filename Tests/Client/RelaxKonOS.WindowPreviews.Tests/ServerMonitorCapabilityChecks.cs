@@ -384,6 +384,7 @@ internal static class ServerMonitorCapabilityChecks
             Check(model.StatusText == model.Labels.PermissionPath, "Polling retains the manual path if settings cannot open.");
             model.OpenPermissionsCommand.ExecuteAsync(null).GetAwaiter().GetResult();
             Check(permissionRequests == 2 && model.NeedsPermission, "Opening settings does not imply a grant.");
+            Check(permissions.Focus(NavigationMethod.Tab), "Permission recovery accepts keyboard focus.");
             var pendingSettings = model.OpenPermissionsCommand.ExecuteAsync(null);
             Check(!pendingSettings.IsCompleted && !permissions.IsEffectivelyEnabled, "Opening settings suppresses duplicate requests.");
             Read(null);
@@ -393,6 +394,7 @@ internal static class ServerMonitorCapabilityChecks
                 "A delayed settings failure cannot overwrite recovered metrics.");
             Check(!permissions.IsEffectivelyVisible && !model.OpenPermissionsCommand.CanExecute(null),
                 "The permission action disappears on the first authorized reading.");
+            Check(view.FindControl<Button>("RefreshMetrics")!.IsFocused, "Permission recovery returns focus to Refresh.");
             Check(model.NetworkMaximum == 4194304 && model.CpuHistory.Count == 1, "New permission starts a clean series.");
             var networkPeak = view.FindControl<TextBlock>("NetworkPeak")!;
             Check(networkPeak.Text == model.NetworkPeakText && networkPeak.Text != model.Labels.NoSamples,
@@ -790,6 +792,8 @@ internal static class ServerMonitorCapabilityChecks
                     "The localized performance tab fits beside Settings.");
                 Check(settingsTab.IsFocused && status.IsEffectivelyVisible && status.Text == model.Labels.Denied &&
                     status.TextLayout.Width <= status.Bounds.Width + 1 && permissions.IsEffectivelyVisible &&
+                    permissions.Classes.Contains("primary") && permissions.Bounds.Width <= status.Bounds.Width + 1 &&
+                    Avalonia.Automation.AutomationProperties.GetHelpText(permissions) == status.Text &&
                     !timestamp.IsEffectivelyVisible && tabs.Bounds.Height > 100,
                     "Settings keeps the localized denial and permission action in view without taking focus.");
                 using var frame = new Avalonia.Media.Imaging.RenderTargetBitmap(
