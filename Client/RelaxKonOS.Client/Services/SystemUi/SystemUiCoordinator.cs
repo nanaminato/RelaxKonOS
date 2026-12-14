@@ -21,7 +21,14 @@ public sealed partial class WindowOverviewCard : ObservableObject
 
     [ObservableProperty] private WindowOverviewItem _item;
 
-    [ObservableProperty] private bool _isSelected;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(ShowSelection))]
+    private bool _isSelected;
+
+    // A missing query preserves the selection. An unmatched query preserves only its position.
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(ShowSelection)), NotifyPropertyChangedFor(nameof(IsTitleMatch))]
+    private bool? _matchesQuery;
+    public bool IsTitleMatch => MatchesQuery == true;
+    public bool ShowSelection => IsSelected && MatchesQuery != false;
 
     [ObservableProperty] private string? _matchedTitle;
     public string DisplayTitle => MatchedTitle ?? Item.Title;
@@ -86,6 +93,8 @@ public sealed class SystemUiCoordinator : ObservableObject, IDisposable
 
     private void NotifySearch()
     {
+        foreach (var card in Cards)
+            card.MatchesQuery = IsSearching ? _titleSearch.Matches(card.Item.Title) : null;
         OnPropertyChanged(nameof(SearchText));
         OnPropertyChanged(nameof(IsSearching));
         OnPropertyChanged(nameof(MatchPosition));

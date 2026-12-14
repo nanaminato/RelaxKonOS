@@ -187,7 +187,7 @@
                     <ItemsControl.ItemTemplate>
                         <DataTemplate x:DataType="su:WindowOverviewCard">
                             <Border Classes="overview-card"
-                                    Classes.selected="{Binding IsSelected}"
+                                    Classes.selected="{Binding ShowSelection}"
                                     Classes.active="{Binding Item.IsActive}"
                                     Classes.minimized="{Binding Item.IsMinimized}">
                                 <Grid>
@@ -213,6 +213,10 @@
                                                        Text="{Binding DisplayTitle}" Margin="14,0,14,14" />
                                         </Grid>
                                     </Button>
+                                    <Border Classes="overview-match" IsVisible="{Binding IsTitleMatch}"
+                                            Background="{DynamicResource FocusRingBrush}" CornerRadius="2"
+                                            Width="32" Height="3" Margin="0,0,0,6" IsHitTestVisible="False"
+                                            HorizontalAlignment="Center" VerticalAlignment="Bottom" />
                                     <TextBlock Classes="overview-minimized" Text="{loc:Loc shell.overview.minimized}"
                                                Margin="12,7,44,0" VerticalAlignment="Top" FontSize="12"
                                                Foreground="{DynamicResource TextSecondaryBrush}" TextTrimming="CharacterEllipsis"

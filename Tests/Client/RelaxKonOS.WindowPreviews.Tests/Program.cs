@@ -605,6 +605,15 @@ static void CheckOverviewKeyboard(string recipe, bool scaled = false)
         var counter = switcher.FindControl<TextBlock>("OverviewPosition")!;
         Check(!systemUi.HasMultipleMatches && queryDisplay.IsEffectivelyVisible && queryDisplay.Text == "月报" &&
             counter.Text == "1 / 1", "Single results show the title query and its position.");
+        void CheckMatchMarks(int count, int rings)
+        {
+            var borders = grid.GetVisualDescendants().OfType<Border>().ToArray();
+            var marks = borders.Where(b => b.Classes.Contains("overview-match") && b.IsEffectivelyVisible).ToArray();
+            Check(marks.Length == count && marks.All(b => b.Background != null && b.Bounds.Height >= 3 && !b.IsHitTestVisible) &&
+                borders.Count(b => b.Classes.Contains("overview-card") && b.Classes.Contains("selected")) == rings,
+                $"Overview shows {count} title marks and {rings} actionable selection rings.");
+        }
+        CheckMatchMarks(1, 1);
         var otherCard = systemUi.Cards[1];
         var otherWindow = windows.Windows.Single(item => item.Info.Id == otherCard.WindowId);
         var originalTitle = otherWindow.Title;
@@ -615,6 +624,7 @@ static void CheckOverviewKeyboard(string recipe, bool scaled = false)
             var directory = Directory.CreateDirectory(Path.Combine(System.AppContext.BaseDirectory, "preview-qa"));
             frame.Save(Path.Combine(directory.FullName, $"overview-find-{recipe}-{scaled}.png"));
         }
+        CheckMatchMarks(2, 1);
         Check(counter.Text == "2 / 2" && systemUi.HasMultipleMatches && hint.GetVisualDescendants().OfType<TextBlock>()
             .Single(t => t.IsVisible).Text!.Contains("Shift+F3"), "A renamed match exposes title navigation.");
         var previousMatch = switcher.FindControl<Button>("PreviousOverviewMatch")!;
@@ -698,11 +708,13 @@ static void CheckOverviewKeyboard(string recipe, bool scaled = false)
         Check(controller.SelectedWindowId == titleTarget.WindowId && titleTarget.DisplayTitle == targetWindow.Title,
             "Unmatched input preserves the overview selection and removes the old suffix.");
         Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+        CheckMatchMarks(0, 0);
         var clearQuery = switcher.FindControl<Button>("ClearOverviewQuery")!;
         var clearPoint = clearQuery.TranslatePoint(new Point(16, 16), window)!.Value;
         window.MouseDown(clearPoint, MouseButton.Left);
         window.MouseUp(clearPoint, MouseButton.Left);
         Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+        CheckMatchMarks(0, 1);
         Check(!systemUi.IsSearching && switcher.IsFocused && systemUi.IsOverviewVisible && windows.ActiveWindow == activeBeforeSearch,
             "Clear must leave the overview ready for another query.");
         var candidates = systemUi.Cards.Where(card => card.WindowId != controller.SelectedWindowId).Take(2)
