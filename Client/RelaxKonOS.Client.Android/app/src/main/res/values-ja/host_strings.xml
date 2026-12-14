@@ -20,7 +20,8 @@
     <string name="host_settings_effect_label">反映方法</string>
     <string name="host_settings_environment">環境変数</string>
     <string name="host_settings_environment_authorization_required">承認が必要です</string>
-    <string name="host_settings_environment_note">必要な場合は自動的に承認を求め、承認後はすべての値を表示します。空の値は保存され、削除は変数を除去します。編集は値全体を置き換えます。</string>
+    <string name="host_settings_environment_note">編集すると値全体が置き換わります。変数を削除するには［削除］を選びます。</string>
+    <string name="host_settings_empty_value">（空文字列）</string>
     <string name="host_settings_environment_retry">もう一度承認を申請</string>
     <string name="host_settings_expand">値の環境変数参照を展開</string>
     <string name="host_settings_expand_hint" formatted="false">例：%USERPROFILE% はユーザーディレクトリのパスに置き換わります。</string>

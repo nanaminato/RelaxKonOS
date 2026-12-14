@@ -20,7 +20,8 @@
     <string name="host_settings_effect_label">生效方式</string>
     <string name="host_settings_environment">环境变量</string>
     <string name="host_settings_environment_authorization_required">需要授权</string>
-    <string name="host_settings_environment_note">需要权限时会自动申请授权，授权后完整显示所有值。空字符串是有效值，删除会移除变量；编辑替换完整值。</string>
+    <string name="host_settings_environment_note">编辑会替换完整值。移除变量请用“删除”。</string>
+    <string name="host_settings_empty_value">（空字符串）</string>
     <string name="host_settings_environment_retry">再次申请权限</string>
     <string name="host_settings_expand">展开值中的环境变量引用</string>
     <string name="host_settings_expand_hint" formatted="false">例如：%USERPROFILE% 会替换为用户目录路径。</string>

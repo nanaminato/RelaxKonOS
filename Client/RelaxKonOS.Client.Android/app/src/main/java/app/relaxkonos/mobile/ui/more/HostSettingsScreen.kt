@@ -177,7 +177,7 @@ internal fun HostSettingsContent(editor: HostSettingsEditor, onBack: (() -> Unit
                     EnvironmentCount(matches.size, query)
                     matches.forEach { variable ->
                         TextButton(onClick={editor.beginEnvironmentEdit(editor.environmentScope,variable)},enabled=!editor.busy && !editor.dirty && !editor.environmentEditing && variable.rawValue != null) { Text(variable.name) }
-                        Text(variable.rawValue ?: stringResource(R.string.host_settings_masked),style=MaterialTheme.typography.bodySmall)
+                        Text(environmentValueLabel(variable), style = MaterialTheme.typography.bodySmall)
                         variable.expandedPreview?.takeIf { it!=variable.rawValue }?.let { Text(stringResource(R.string.host_settings_expanded,it),style=MaterialTheme.typography.bodySmall) }
                         if(variable.warnings.isNotEmpty()) Text(stringResource(R.string.host_settings_warning),style=MaterialTheme.typography.bodySmall)
                     }
@@ -711,6 +711,13 @@ private fun EnvironmentCount(count: Int, query: String) {
 }
 
 @Composable
+private fun environmentValueLabel(variable: HostEnvironmentVariable): String = when {
+    variable.masked || variable.rawValue == null -> stringResource(R.string.host_settings_masked)
+    variable.rawValue.isEmpty() -> stringResource(R.string.host_settings_empty_value)
+    else -> variable.rawValue
+}
+
+@Composable
 internal fun WindowsEnvironmentRows(variables: List<HostEnvironmentVariable>, query: String, enabled: Boolean,
     onEdit: (HostEnvironmentVariable?, Boolean) -> Unit) {
     val matches = matchingVariables(variables, query)
@@ -721,9 +728,23 @@ internal fun WindowsEnvironmentRows(variables: List<HostEnvironmentVariable>, qu
     LazyColumn(Modifier.fillMaxWidth().heightIn(max=280.dp).selectableGroup()) {
         itemsIndexed(matches,key={_,variable -> variable.name}) { _,variable ->
             EnvironmentChoice(selectedName == variable.name, enabled, { selectedName = variable.name }) {
-                Text(variable.name, Modifier.weight(0.4f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(variable.rawValue ?: stringResource(R.string.host_settings_masked),
-                    Modifier.weight(0.6f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (selectedName == variable.name) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+                        Text(variable.name, style = MaterialTheme.typography.titleSmall)
+                        Text(environmentValueLabel(variable), style = MaterialTheme.typography.bodySmall,
+                            maxLines = 3, overflow = TextOverflow.Ellipsis)
+                        if (!variable.masked) variable.expandedPreview?.takeIf { it != variable.rawValue }?.let {
+                            Text(stringResource(R.string.host_settings_expanded, it), style = MaterialTheme.typography.bodySmall,
+                                maxLines = 3, overflow = TextOverflow.Ellipsis)
+                        }
+                        if (variable.warnings.isNotEmpty()) {
+                            Text(stringResource(R.string.host_settings_warning), style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                } else {
+                    Text(variable.name, Modifier.weight(0.4f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(environmentValueLabel(variable), Modifier.weight(0.6f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
             }
         }
     }

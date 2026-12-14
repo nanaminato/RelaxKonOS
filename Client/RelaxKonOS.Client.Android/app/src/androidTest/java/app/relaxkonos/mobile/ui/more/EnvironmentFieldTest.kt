@@ -21,6 +21,36 @@ import org.junit.Test
 class EnvironmentFieldTest {
     @get:Rule val rule = createComposeRule()
 
+    @Test fun selectedWindowsVariableShowsItsPreviewAndWarningsOnlyWhileSelected() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val item = HostEnvironmentVariable("USER_TOOLS_DIRECTORY", "%ROOT%", "C:/tools", "expandString",
+            "hostUser", false, false, listOf("preview"))
+        val entries = listOf(item,
+            item.copy(name = "EMPTY", rawValue = "", expandedPreview = null, warnings = emptyList()),
+            item.copy(name = "MASKED", rawValue = null, expandedPreview = null, masked = true, warnings = emptyList()))
+        rule.setContent {
+            RelaxKonOSTheme(ColorMode.Dark, true) {
+                Column(Modifier.width(300.dp)) {
+                    WindowsEnvironmentRows(entries, "", true) { _, _ -> error("Selection must not submit a change") }
+                }
+            }
+        }
+        val warning = rule.onNodeWithText(context.getString(R.string.host_settings_warning))
+        val preview = rule.onNodeWithText(context.getString(R.string.host_settings_expanded, "C:/tools"))
+        warning.assertDoesNotExist()
+        preview.assertDoesNotExist()
+        rule.onNodeWithText(item.name).performClick().assertIsSelected()
+        preview.assertIsDisplayed()
+        warning.assertIsDisplayed()
+        rule.onNodeWithText(context.getString(R.string.host_settings_empty_value)).performScrollTo().performClick()
+        warning.assertDoesNotExist()
+        preview.assertDoesNotExist()
+        val edit = rule.onNodeWithText(context.getString(R.string.common_edit))
+        edit.assertIsEnabled()
+        rule.onNodeWithText(context.getString(R.string.host_settings_masked)).performScrollTo().performClick()
+        edit.assertIsNotEnabled()
+    }
+
     @Test fun filteringUsesOnlyNamesAndDropsHiddenActionTargets() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val query = mutableStateOf("")
