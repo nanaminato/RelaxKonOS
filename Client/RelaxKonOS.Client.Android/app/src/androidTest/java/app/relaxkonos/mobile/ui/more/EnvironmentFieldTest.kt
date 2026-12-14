@@ -21,6 +21,34 @@ import org.junit.Test
 class EnvironmentFieldTest {
     @get:Rule val rule = createComposeRule()
 
+    @Test fun linuxRowsKeepNewAndWarningsVisibleAndEditTheOriginalValue() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val entry = HostEnvironmentVariable("TOOLS", "/tools/".repeat(32), "expanded", "string",
+            "hostMachine", false, false, listOf("warning"))
+        val edits = mutableListOf<HostEnvironmentVariable?>()
+        rule.setContent {
+            RelaxKonOSTheme(ColorMode.Light, false) {
+                Column(Modifier.width(300.dp)) {
+                    LinuxEnvironmentRows(listOf(entry), "", true) { edits.add(it) }
+                }
+            }
+        }
+        val preview = rule.onNodeWithText(context.getString(R.string.host_settings_expanded, "expanded"))
+        val warning = rule.onNodeWithText(context.getString(R.string.host_settings_warning))
+        val add = rule.onNodeWithText(context.getString(R.string.host_settings_path_new))
+        warning.assertIsDisplayed()
+        preview.assertDoesNotExist()
+        rule.onNodeWithText(context.getString(R.string.common_expand)).performClick()
+        preview.performScrollTo().assertIsDisplayed()
+        add.assertIsDisplayed()
+        rule.onNodeWithText(context.getString(R.string.common_collapse)).performScrollTo().performClick()
+        preview.assertDoesNotExist()
+        warning.assertIsDisplayed()
+        rule.onNodeWithText("TOOLS").performClick()
+        add.performClick()
+        rule.runOnIdle { assertEquals(listOf(entry, null), edits) }
+    }
+
     @Test fun selectedWindowsVariableShowsItsPreviewAndWarningsOnlyWhileSelected() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val item = HostEnvironmentVariable("USER_TOOLS_DIRECTORY", "%ROOT%", "C:/tools", "expandString",

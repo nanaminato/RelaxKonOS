@@ -169,20 +169,15 @@ internal fun HostSettingsContent(editor: HostSettingsEditor, onBack: (() -> Unit
                         WindowsEnvironmentGroup(editor, targetScope, query)
                     }
                 } else {
-                editor.environment?.let { facts ->
-                    Text(facts.target.resourceId,style=MaterialTheme.typography.bodySmall)
-                    Text(stringResource(R.string.host_settings_effect,stringResource(effectLabel(facts.effectiveState))))
-                    KeyValueRow(stringResource(R.string.host_settings_observed),formatTimestamp(IsoInstant.toEpochMillis(facts.observedAt)).orEmpty())
-                    val matches = matchingVariables(facts.variables, query)
-                    EnvironmentCount(matches.size, query)
-                    matches.forEach { variable ->
-                        TextButton(onClick={editor.beginEnvironmentEdit(editor.environmentScope,variable)},enabled=!editor.busy && !editor.dirty && !editor.environmentEditing && variable.rawValue != null) { Text(variable.name) }
-                        Text(environmentValueLabel(variable), style = MaterialTheme.typography.bodySmall)
-                        variable.expandedPreview?.takeIf { it!=variable.rawValue }?.let { Text(stringResource(R.string.host_settings_expanded,it),style=MaterialTheme.typography.bodySmall) }
-                        if(variable.warnings.isNotEmpty()) Text(stringResource(R.string.host_settings_warning),style=MaterialTheme.typography.bodySmall)
+                    editor.environment?.let { facts ->
+                        Text(facts.target.resourceId, style = MaterialTheme.typography.bodySmall)
+                        Text(stringResource(R.string.host_settings_effect, stringResource(effectLabel(facts.effectiveState))))
+                        KeyValueRow(stringResource(R.string.host_settings_observed),
+                            formatTimestamp(IsoInstant.toEpochMillis(facts.observedAt)).orEmpty())
+                        LinuxEnvironmentRows(facts.variables, query, !editor.busy && !editor.dirty && !editor.environmentEditing) {
+                            editor.beginEnvironmentEdit(editor.environmentScope, it)
+                        }
                     }
-                    TextButton(onClick={editor.beginEnvironmentEdit(editor.environmentScope,null)},enabled=!editor.busy && !editor.dirty && !editor.environmentEditing) { Text(stringResource(R.string.host_settings_path_new)) }
-                }
                 }
 
             }
@@ -715,6 +710,45 @@ private fun environmentValueLabel(variable: HostEnvironmentVariable): String = w
     variable.masked || variable.rawValue == null -> stringResource(R.string.host_settings_masked)
     variable.rawValue.isEmpty() -> stringResource(R.string.host_settings_empty_value)
     else -> variable.rawValue
+}
+
+@Composable
+internal fun LinuxEnvironmentRows(variables: List<HostEnvironmentVariable>, query: String, enabled: Boolean,
+    onEdit: (HostEnvironmentVariable?) -> Unit) {
+    val matches = matchingVariables(variables, query)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+        TextButton(enabled = enabled, onClick = { onEdit(null) }) { Text(stringResource(R.string.host_settings_path_new)) }
+        Box(Modifier.heightIn(min = 48.dp), contentAlignment = Alignment.CenterStart) {
+            EnvironmentCount(matches.size, query)
+        }
+    }
+    val state = rememberFileListState("environment", query)
+    LazyColumn(Modifier.fillMaxWidth().heightIn(max = 360.dp), state = state) {
+        items(matches, key = { it.name }) { variable ->
+            var expanded by remember(variable) { mutableStateOf(false) }
+            var overflow by remember(variable) { mutableStateOf(false) }
+            val preview = variable.expandedPreview?.takeIf { !variable.masked && it != variable.rawValue }
+            Column(Modifier.fillMaxWidth().padding(vertical = Spacing.xs)) {
+                TextButton(enabled = enabled && !variable.masked && variable.rawValue != null,
+                    onClick = { onEdit(variable) }) { Text(variable.name) }
+                if (variable.warnings.isNotEmpty()) {
+                    Text(stringResource(R.string.host_settings_warning), style = MaterialTheme.typography.bodySmall)
+                }
+                val raw = environmentValueLabel(variable)
+                Text(raw, style = MaterialTheme.typography.bodySmall,
+                    maxLines = if (expanded) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis,
+                    onTextLayout = { if (!expanded) overflow = it.hasVisualOverflow })
+                if (expanded && preview != null) {
+                    Text(stringResource(R.string.host_settings_expanded, preview), style = MaterialTheme.typography.bodySmall)
+                }
+                if (expanded || overflow || preview != null) {
+                    TextButton(onClick = { expanded = !expanded }) {
+                        Text(stringResource(if (expanded) R.string.common_collapse else R.string.common_expand))
+                    }
+                }
+            }
+        }
+    }
 }
 
 @Composable
