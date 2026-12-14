@@ -1357,6 +1357,7 @@ internal static class Windows11DesktopChecks
         var wheelPoint = strip.TranslatePoint(new Point(20, 20), host)!.Value;
         Check(strip.Bounds.Width >= 46 && strip.TranslatePoint(new Point(strip.Bounds.Width, 0), host)!.Value.X <=
             tray.TranslatePoint(default, host)!.Value.X, "The crowded taskbar reserves space for quick settings.");
+        DesktopShellSwitchChecks.CheckFineWheel(host, strip, 46);
         host.MouseMove(wheelPoint);
         host.MouseWheel(wheelPoint, new Vector(0, -1), RawInputModifiers.None);
         Dispatcher.UIThread.RunJobs();

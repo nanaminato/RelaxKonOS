@@ -17,6 +17,31 @@ using RelaxKonOS.WindowManager;
 
 internal static class DesktopShellSwitchChecks
 {
+    internal static void CheckFineWheel(Window host, ScrollViewer strip, double step, bool vertical = false)
+    {
+        var saved = strip.Offset;
+        var point = strip.TranslatePoint(new Point(20, 20), host)!.Value;
+        double Offset() => vertical ? strip.Offset.Y : strip.Offset.X;
+        void Wheel(double delta, double expected)
+        {
+            host.MouseWheel(point, new Vector(0, delta), RawInputModifiers.None);
+            Dispatcher.UIThread.RunJobs();
+            host.UpdateLayout();
+            if (Math.Abs(Offset() - expected) > 0.01)
+                throw new Exception($"Wheel {delta} left the task strip at {Offset()}, expected {expected}.");
+        }
+        strip.Offset = default;
+        host.UpdateLayout();
+        host.MouseMove(point);
+        Wheel(-0.25, 0);
+        Wheel(-0.75, step);
+        Wheel(-0.5, step);
+        Wheel(0.5, step);
+        Wheel(0.5, 0);
+        strip.Offset = saved;
+        host.UpdateLayout();
+    }
+
     internal static void CheckTaskbarHits(Window host, ScrollViewer strip, bool vertical = false)
     {
         // Hit testing reads the last rendered scene, not just the updated layout.
@@ -412,6 +437,7 @@ internal static class DesktopShellSwitchChecks
                     if (pages.Any(b => b.IsVisible) || dockStrip.Viewport.Height < 48 ||
                         dockStrip.VerticalScrollBarVisibility != Avalonia.Controls.Primitives.ScrollBarVisibility.Auto)
                         throw new Exception($"Short Ubuntu Dock lost its last usable row: {dockStrip.Viewport}.");
+                    CheckFineWheel(host, dockStrip, 48, vertical: true);
                     host.Height = 240;
                     SettleTasks();
                     if (pages.Any(b => !b.IsVisible)) throw new Exception("Ubuntu Dock did not restore paging.");
@@ -441,6 +467,8 @@ internal static class DesktopShellSwitchChecks
                         .Select(i => new TaskbarGroupViewModel(new AppId($"test.pages{i}"), $"Task {i}", [])).ToArray();
                     foreach (var task in moreTasks) vm.TaskbarGroups.Add(task);
                     SettleTasks();
+                    CheckFineWheel(host, TaskButton(moreTasks[^1]).FindAncestorOfType<ScrollViewer>()!,
+                        next is WindowsLikeDesktopShell ? 40 : 50);
                     if (arrows.Any(b => !b.IsEffectivelyVisible || b.Focusable))
                         throw new Exception("Crowded strips need pointer paging without extra keyboard stops.");
                     if (next is WindowsLikeDesktopShell)

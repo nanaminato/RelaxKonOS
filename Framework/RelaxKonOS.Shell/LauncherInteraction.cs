@@ -260,6 +260,41 @@ public static class LauncherInteraction
         panel.SizeChanged += (_, _) => UpdatePages();
     }
 
+    /// <summary>Accumulate fine wheel input without parking icons between taskbar slots.</summary>
+    public static void EnableTaskbarWheel(ScrollViewer strip, double slot, bool vertical = false)
+    {
+        double remainder = 0;
+        double lastOffset = 0;
+        ulong lastTime = 0;
+        strip.AddHandler(InputElement.PointerWheelChangedEvent, (_, e) =>
+        {
+            if (e.KeyModifiers != KeyModifiers.None || e.Delta.X != 0 || e.Delta.Y == 0)
+            {
+                remainder = 0;
+                return;
+            }
+            var limit = vertical ? strip.Extent.Height - strip.Viewport.Height : strip.Extent.Width - strip.Viewport.Width;
+            var offset = vertical ? strip.Offset.Y : strip.Offset.X;
+            var delta = -e.Delta.Y;
+            if (limit <= 0 || (delta < 0 && offset <= 0) || (delta > 0 && offset >= limit))
+            {
+                remainder = 0;
+                return;
+            }
+            if (e.Timestamp - lastTime > 500 || lastOffset != offset || remainder * delta < 0)
+                remainder = 0;
+            lastTime = e.Timestamp;
+            lastOffset = offset;
+            remainder += delta;
+            e.Handled = true;
+            var steps = Math.Truncate(remainder + Math.Sign(remainder) * 1e-9);
+            if (steps == 0) return;
+            lastOffset = Math.Clamp(offset + steps * slot, 0, limit);
+            remainder = lastOffset <= 0 || lastOffset >= limit ? 0 : remainder - steps;
+            strip.Offset = vertical ? new Vector(0, lastOffset) : new Vector(lastOffset, 0);
+        }, RoutingStrategies.Tunnel);
+    }
+
     /// <summary>Map wheel motion to horizontal DIP steps. Negative steps follow right-to-left columns.</summary>
     public static void EnableHorizontalWheel(ScrollViewer strip, double step)
     {

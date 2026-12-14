@@ -206,7 +206,7 @@ public sealed class WindowsLikeDesktopShell() : LauncherDesktopShellBase(BuiltIn
         };
         LauncherInteraction.AttachTaskbarNavigation(groups, runningApps);
         KeepTaskbarFocus(groups, start, vm);
-        LauncherInteraction.EnableHorizontalWheel(runningApps, 40);
+        LauncherInteraction.EnableTaskbarWheel(runningApps, 40);
         var pages = HorizontalTaskbar(runningApps, slotWidth: 40, minimumArrow: 20);
         Grid.SetColumn(pages, 1);
         layout.Children.Add(pages);

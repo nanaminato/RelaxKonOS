@@ -68,7 +68,9 @@ macOS 风格桌面的“窗口”菜单在概览和全屏命令下方按应用�
 
 内置 Windows 开启缩略图后，聚焦正在运行的应用并按 ↑ 打开预览条。多窗口分组也可按 Enter 或空格打开。优先聚焦活动窗口，左右方向键和 Home、End 在窗口之间切换，Tab 在预览和关闭按钮间循环。按 Enter 激活选中的缩略图，按 Esc 返回任务栏。键盘浏览期间，鼠标移出预览区域不会触发延时关闭。
 
-`LauncherInteraction.EnableHorizontalWheel(strip, step)` 将纵向滚轮输入换算为横向位移，保留触控板的横向手势。横向任务栏与 Dock 每格移动 48 DIP。桌面图标每格移动一列，Windows、Ubuntu 和 Windows 11 示例使用 102 DIP，macOS 从右向左排列，使用 −102 DIP。应用过多时保持启动器入口可见，Ubuntu 将固定快捷方式和窗口分组放在同一个纵向滚动区。
+`LauncherInteraction.EnableTaskbarWheel` 将纵向滚轮的小步输入累积到整格后再移动。反向、间隔超过 500 毫秒或滚动位置发生外部变化后重新累积。Windows、Windows 11 示例、macOS、Ubuntu 每格分别移动 40、46、50、48 DIP。触控板横向手势仍由原生滚动区处理。
+
+`LauncherInteraction.EnableHorizontalWheel(strip, step)` 将桌面图标区的纵向滚轮输入换算为横向位移。桌面图标每格移动一列，Windows、Ubuntu 和 Windows 11 示例使用 102 DIP，macOS 从右向左排列，使用 −102 DIP。应用过多时保持启动器入口可见，Ubuntu 将固定快捷方式和窗口分组放在同一个纵向滚动区。
 
 ## 2. 窗口承载与切换
 
