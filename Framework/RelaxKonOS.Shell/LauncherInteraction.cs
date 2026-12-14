@@ -639,6 +639,8 @@ public static class LauncherInteraction
                 if (FocusResult(next) && vertical) preferredX = columnX;
             }
             else if (e.Key == Key.Up) search.Focus(NavigationMethod.Directional);
+            // A wheel or scrollbar can move the focused tile offscreen even at the grid boundary.
+            else current.BringIntoView();
             e.Handled = true;
         }
     }

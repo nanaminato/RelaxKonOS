@@ -475,6 +475,14 @@ internal static class Windows11DesktopChecks
         Move(Key.End, PhysicalKey.End);
         Check(tiles[^1].IsFocused && view.FindControl<ScrollViewer>("AppResults")!.Offset.Y > 0,
             "End scrolls the last result into view.");
+        catalogScroll.Offset = default;
+        Dispatcher.UIThread.RunJobs();
+        host.UpdateLayout();
+        Check(tiles[^1].IsFocused && catalogScroll.Offset.Y == 0, "Manual scrolling leaves keyboard focus on the last result.");
+        Move(Key.PageDown, PhysicalKey.PageDown);
+        Check(tiles[^1].IsFocused && tiles[^1].TranslatePoint(default, catalogScroll) is { } revealedResult &&
+            revealedResult.Y >= -1 && revealedResult.Y + tiles[^1].Bounds.Height <= catalogScroll.Viewport.Height + 1 &&
+            vm.SearchQuery == "tool", "Paging at the boundary reveals the focused result after manual scrolling.");
         Move(Key.Up, PhysicalKey.ArrowUp);
         Check(tiles[22].IsFocused, "End uses the last tile's actual column.");
         Move(Key.Right, PhysicalKey.ArrowRight);
