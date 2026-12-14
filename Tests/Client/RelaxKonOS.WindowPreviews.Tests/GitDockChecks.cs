@@ -24,11 +24,59 @@ internal static class GitDockChecks
 {
     public static void Run(ShellSettings settings)
     {
+        CheckConsoleReading();
         var task = RunAsync(settings); var deadline = DateTime.UtcNow.AddSeconds(45);
         while (!task.IsCompleted && DateTime.UtcNow < deadline) { Dispatcher.UIThread.RunJobs(); Thread.Sleep(1); }
         if (!task.IsCompleted) throw new TimeoutException("Git dock checks timed out.");
         task.GetAwaiter().GetResult();
     }
+    private static void CheckConsoleReading()
+    {
+        var console = new GitConsoleView(key => LocalizedText.Get(key));
+        var host = new Window { Width = 320, Height = 180, Content = console };
+        GitConsoleEntryDto Entry(int i) => new(i, DateTimeOffset.UtcNow, "git status", $"line {i}", "", 0);
+        console.Append(Enumerable.Range(1, 45).Select(Entry));
+        host.Show();
+        try
+        {
+            void Pump() { Dispatcher.UIThread.RunJobs(); host.UpdateLayout(); }
+            Pump();
+            var text = console.GetVisualDescendants().OfType<TextBox>().Single();
+            var scroll = text.FindAncestorOfType<ScrollViewer>()!;
+            bool Latest() => scroll.Offset.Y > 0 && scroll.Offset.Y >= scroll.Extent.Height - scroll.Viewport.Height - 1;
+            Check(Latest(), "A console opened after output arrives shows the latest entry.");
+            scroll.Offset = new Vector(0, 100);
+            text.SelectionStart = text.Text!.IndexOf("line 3", StringComparison.Ordinal);
+            text.SelectionEnd = text.SelectionStart + 6;
+            Pump();
+            var position = scroll.Offset;
+            console.Append([Entry(46)]);
+            Pump();
+            Check(scroll.Offset == position && text.SelectedText == "line 3", "Incoming output preserves the selection and reading position.");
+            text.ClearSelection();
+            var tools = console.GetVisualDescendants().OfType<Button>().Where(b => b.Content is Avalonia.Controls.Shapes.Path).ToArray();
+            var latest = tools.Single(b => b.Name == "LatestOutput");
+            Check(latest.Focus(), "Latest output is keyboard accessible.");
+            host.KeyPress(Key.Enter, default, PhysicalKey.Enter, null);
+            host.KeyRelease(Key.Enter, default, PhysicalKey.Enter, null);
+            Pump();
+            Check(Latest(), "Jump to the last entry.");
+            console.Append([Entry(47)]);
+            Pump();
+            Check(Latest(), "New output follows the bottom again.");
+            var wrap = (Avalonia.Controls.Primitives.ToggleButton)tools.Single(b => b.Name == "WrapConsole");
+            wrap.Focus();
+            host.KeyPress(Key.Space, default, PhysicalKey.Space, null);
+            host.KeyRelease(Key.Space, default, PhysicalKey.Space, null);
+            Pump();
+            Check(wrap.IsChecked == true && text.TextWrapping == Avalonia.Media.TextWrapping.Wrap, "Wrap shows the current setting.");
+            using var frame = host.CaptureRenderedFrame()!;
+            var output = Directory.CreateDirectory(Path.Combine(System.AppContext.BaseDirectory, "preview-qa"));
+            frame.Save(Path.Combine(output.FullName, "git-console.png"), PngBitmapEncoderOptions.Default);
+        }
+        finally { host.Close(); }
+    }
+
     private sealed class BranchPresenter(Window host) : IGitDialogPresenter
     {
         public Task<TResult?> ShowDialogAsync<TResult>(ManagedWindow owner, string title,

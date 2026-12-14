@@ -1,6 +1,8 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
+using Avalonia.Threading;
 using Avalonia.Media;
 using RelaxKonOS.Protocol.Git;
 
@@ -13,30 +15,56 @@ public sealed class GitConsoleView : UserControl
     private readonly TextBlock _status;
     private readonly Dictionary<Button, string> _toolKeys = [];
     private bool _unavailable;
-    private bool _wrap;
+    private bool _followOnLoad;
     public event EventHandler? ClearRequested;
     private readonly Func<string, string> _localize;
 
     public GitConsoleView(Func<string, string> localize)
     {
         _localize = localize;
-        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("32,*"), RowDefinitions = new RowDefinitions("Auto,*") };
-        var tools = new StackPanel { Margin = new Thickness(1, 5), Spacing = 3 };
-        Button Tool(string symbol, string key, Action action)
+        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), RowDefinitions = new RowDefinitions("Auto,*") };
+        var tools = new StackPanel { Margin = new Thickness(4), Spacing = 4 };
+        void Tool(Button button, string geometry, string key, Action action)
         {
-            var button = new Button { Content = symbol, Width = 28, MinWidth = 0, Height = 26, HorizontalContentAlignment = HorizontalAlignment.Center, Padding = new Thickness(0), Background = Brushes.Transparent, BorderThickness = new Thickness(0) };
-            ToolTip.SetTip(button, _localize(key)); Avalonia.Automation.AutomationProperties.SetName(button, _localize(key));
-            button.Click += (_, _) => action(); tools.Children.Add(button); _toolKeys[button] = key; return button;
+            button.Width = button.Height = 32;
+            button.MinWidth = button.MinHeight = 0;
+            button.Padding = default;
+            button.HorizontalContentAlignment = HorizontalAlignment.Center;
+            button.VerticalContentAlignment = VerticalAlignment.Center;
+            button.Content = new Avalonia.Controls.Shapes.Path
+            {
+                Classes = { "command-mark" }, Data = Geometry.Parse(geometry)
+            };
+            button.Click += (_, _) => action();
+            tools.Children.Add(button);
+            _toolKeys[button] = key;
         }
         _output = new TextBox { Name = "GitConsoleOutput", IsReadOnly = true, AcceptsReturn = true, BorderThickness = new Thickness(0), Background = Brushes.Transparent,
             FontFamily = new FontFamily("Cascadia Code,Consolas,Menlo,monospace"), FontSize = 12, Padding = new Thickness(9, 6), TextWrapping = TextWrapping.NoWrap };
         _scroll = new ScrollViewer { Content = _output, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto };
-        Tool("↵", "git.dock.soft_wrap", () => { _wrap = !_wrap; _output.TextWrapping = _wrap ? TextWrapping.Wrap : TextWrapping.NoWrap; _scroll.HorizontalScrollBarVisibility = _wrap ? Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled : Avalonia.Controls.Primitives.ScrollBarVisibility.Auto; });
-        Tool("↓", "git.dock.scroll_end", () => _scroll.ScrollToEnd());
-        Tool("×", "git.dock.clear_console", () => { _output.Text = ""; ClearRequested?.Invoke(this, EventArgs.Empty); });
+        var wrap = new ToggleButton { Name = "WrapConsole" };
+        Tool(wrap, "M 2,3 H 14 M 2,7 H 11 A 3,3 0 0 1 11,13 H 7 M 9,11 L 7,13 9,15 M 2,13 H 4", "git.dock.soft_wrap", () =>
+        {
+            var enabled = wrap.IsChecked == true;
+            _output.TextWrapping = enabled ? TextWrapping.Wrap : TextWrapping.NoWrap;
+            _scroll.HorizontalScrollBarVisibility = enabled ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Auto;
+        });
+        Tool(new Button { Name = "LatestOutput" }, "M 8,1 V 11 M 3,6 L 8,11 13,6 M 2,15 H 14", "git.dock.scroll_end", _scroll.ScrollToEnd);
+        Tool(new Button { Name = "ClearConsole" }, "M 2,4 H 14 M 6,2 H 10 M 4,4 L 5,14 H 11 L 12,4 M 8,7 V 11", "git.dock.clear_console", () =>
+        {
+            _output.Text = "";
+            ClearRequested?.Invoke(this, EventArgs.Empty);
+        });
+        Loaded += (_, _) => { if (_followOnLoad) FollowLatest(); };
         _status = new TextBlock { Classes = { "subtle" }, Margin = new Thickness(10, 5), FontSize = 11, IsVisible = false };
         Grid.SetColumn(_status, 1); grid.Children.Add(_status);
-        Grid.SetRowSpan(tools, 2); grid.Children.Add(tools); Grid.SetColumn(_scroll, 1); Grid.SetRow(_scroll, 1); grid.Children.Add(_scroll); Content = grid;
+        var toolScroll = new ScrollViewer { Content = tools, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
+        Grid.SetRowSpan(toolScroll, 2);
+        grid.Children.Add(toolScroll);
+        Grid.SetColumn(_scroll, 1);
+        Grid.SetRow(_scroll, 1);
+        grid.Children.Add(_scroll);
+        Content = grid;
         RefreshLocalization();
     }
     public void ShowUnavailable(bool unavailable)
@@ -53,11 +81,32 @@ public sealed class GitConsoleView : UserControl
     public void Append(IEnumerable<GitConsoleEntryDto> entries)
     {
         ShowUnavailable(false);
+        var start = _output.SelectionStart;
+        var end = _output.SelectionEnd;
+        var follow = start == end && _scroll.Offset.Y >= _scroll.Extent.Height - _scroll.Viewport.Height - 1;
         var text = _output.Text ?? "";
         foreach (var entry in entries)
             text += $"[{entry.Timestamp.ToLocalTime():HH:mm:ss}] {entry.Command}\n{entry.Output}{(entry.Output.EndsWith('\n') || entry.Output.Length == 0 ? "" : "\n")}{entry.Error}{(entry.Error.EndsWith('\n') || entry.Error.Length == 0 ? "" : "\n")}[{_localize("git.dock.exit_code")}: {entry.ExitCode}]\n\n";
-        _output.Text = text.Length <= 256 * 1024 ? text : text[^ (256 * 1024)..];
-        _scroll.ScrollToEnd();
+        var removed = Math.Max(0, text.Length - 256 * 1024);
+        _output.Text = text[removed..];
+        if (start != end)
+        {
+            _output.SelectionStart = Math.Max(0, start - removed);
+            _output.SelectionEnd = Math.Max(0, end - removed);
+        }
+        if (follow) FollowLatest();
+    }
+
+    private void FollowLatest()
+    {
+        _followOnLoad = !IsLoaded;
+        if (_followOnLoad) return;
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (!IsLoaded || _output.SelectionStart != _output.SelectionEnd) return;
+            _scroll.UpdateLayout();
+            _scroll.ScrollToEnd();
+        }, DispatcherPriority.Loaded);
     }
     public string Text => _output.Text ?? "";
 }
