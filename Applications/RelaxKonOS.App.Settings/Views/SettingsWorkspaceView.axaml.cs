@@ -49,6 +49,9 @@ public partial class SettingsWorkspaceView : UserControl
             NavigationLayout.ColumnDefinitions[0].Width = new GridLength(compact ? 0 : 250);
             Sidebar.IsVisible = !compact;
             CompactNavigation.IsVisible = compact;
+            // Reserve space for the drawer title, About and at least one category.
+            DrawerConnection.IsVisible = args.NewSize.Height >= 320;
+            DrawerConnection.MaxHeight = Math.Max(0, args.NewSize.Height - 264);
             SettingsHeader.TitleText.IsVisible = args.NewSize.Width >= 360;
             if (!compact && NavigationDrawer.IsVisible)
             {

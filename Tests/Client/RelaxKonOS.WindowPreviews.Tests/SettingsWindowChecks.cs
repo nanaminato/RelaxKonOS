@@ -463,6 +463,16 @@ internal static class SettingsWindowChecks
             Check(point.Y < view.Bounds.Height && point.Y + timeTarget.Bounds.Height > 0 && scroll.Viewport.Height > 0,
                 "Magnified root frame prevents access to page controls.");
             Capture(window, new PixelSize(320, 240), Path.Combine(output, "window-time-language-small-viewport.png"));
+            Click(window, menu);
+            Capture(window, new PixelSize(320, 240), Path.Combine(output, "window-navigation-drawer.png"));
+            Check(drawer.IsVisible && drawerList.Bounds.Height >= 56, "Short drawer cannot display a category.");
+            Click(window, view.FindControl<Button>("CloseNavigationButton")!);
+            Check(!drawer.IsVisible && menu.IsFocused, "Short drawer cannot return to its menu.");
+            Click(window, menu);
+            drawerList.ScrollIntoView(model.NavigationPages.Single(page => page.Route == "personalization")); Pump();
+            Click(window, drawerList.GetVisualDescendants().OfType<Button>().Single(button => Equals(button.Tag, "personalization")));
+            Check(!drawer.IsVisible && model.SelectedPage?.Route == "personalization", "Short drawer cannot activate a category.");
+            model.OpenPageCommand.Execute("time-language"); Pump();
             window.Width = 640; window.Height = 480; Pump();
             Click(window, menu); Check(drawer.IsVisible, "Drawer cannot reopen after repeated navigation.");
             window.Width = 1024; Pump(); Check(!drawer.IsVisible, "Wide layout retained the compact drawer.");

@@ -191,10 +191,12 @@
                                   StrokeThickness="1.5" Width="14" Height="14" Stretch="Uniform" />
                         </Button>
                     </Grid>
-                    <StackPanel Grid.Row="1" Spacing="6">
-                        <TextBlock Text="{Binding ConnectionSummary}" TextWrapping="Wrap" Classes="subtle" />
-                        <SelectableTextBlock Text="{Binding ConnectionAddress}" TextWrapping="Wrap" />
-                    </StackPanel>
+                    <ScrollViewer x:Name="DrawerConnection" Grid.Row="1" HorizontalScrollBarVisibility="Disabled">
+                        <StackPanel Spacing="6">
+                            <TextBlock Text="{Binding ConnectionSummary}" TextWrapping="Wrap" Classes="subtle" />
+                            <SelectableTextBlock Text="{Binding ConnectionAddress}" TextWrapping="Wrap" />
+                        </StackPanel>
+                    </ScrollViewer>
                     <ListBox x:Name="DrawerNavigationList" Grid.Row="2" ItemsSource="{Binding NavigationPages}" SelectedItem="{Binding SelectedCategory, Mode=OneWay}" KeyDown="OnDrawerKeyDown"
                              Background="Transparent" BorderThickness="0" AutomationProperties.Name="{settingsApp:Loc settings.search.category}"
                              ScrollViewer.HorizontalScrollBarVisibility="Disabled">
