@@ -114,14 +114,9 @@ public static class LauncherInteraction
             .OrderBy(item => item.Rank).Select(item => item.App);
     }
 
-    /// <summary>Move focus along the taskbar without activating a window.</summary>
-    public static void AttachTaskbarNavigation(ItemsControl items, ScrollViewer scroller, bool vertical = false)
+    private static void RevealBeforeActivation(Control items, ScrollViewer scroller, bool vertical, string? tileClass = null)
     {
-        KeepFocusVisible(items, scroller);
-        new WindowTitleSearch().AttachButtonSearch(items, () => NavigableButtons(items),
-            b => AutomationProperties.GetName(b) ?? string.Empty);
-        AttachButtonNavigation(items, vertical);
-        // Pointer paging can move a keyboard-focused task completely out of sight.
+        // Pointer paging can move a keyboard-focused button completely out of sight.
         Key? revealing = null;
         items.AddHandler(InputElement.LostFocusEvent, (_, _) => revealing = null, RoutingStrategies.Tunnel);
         items.AddHandler(InputElement.KeyUpEvent, (_, e) =>
@@ -133,7 +128,8 @@ public static class LauncherInteraction
         items.AddHandler(InputElement.KeyDownEvent, (_, e) =>
         {
             if (e.KeyModifiers != KeyModifiers.None || e.Key is not (Key.Enter or Key.Space) ||
-                e.Source is not Button { IsFocused: true } button) return;
+                e.Source is not Button { IsFocused: true } button ||
+                (tileClass != null && !button.Classes.Contains(tileClass))) return;
             if (revealing == e.Key)
             {
                 e.Handled = true;
@@ -148,6 +144,16 @@ public static class LauncherInteraction
             e.Handled = true;
             button.BringIntoView();
         }, RoutingStrategies.Tunnel);
+    }
+
+    /// <summary>Move focus along the taskbar without activating a window.</summary>
+    public static void AttachTaskbarNavigation(ItemsControl items, ScrollViewer scroller, bool vertical = false)
+    {
+        KeepFocusVisible(items, scroller);
+        new WindowTitleSearch().AttachButtonSearch(items, () => NavigableButtons(items),
+            b => AutomationProperties.GetName(b) ?? string.Empty);
+        AttachButtonNavigation(items, vertical);
+        RevealBeforeActivation(items, scroller, vertical);
         items.AddHandler(InputElement.KeyDownEvent, (_, e) =>
         {
             if (e.KeyModifiers != KeyModifiers.None || e.Key is not (Key.PageUp or Key.PageDown) ||
@@ -493,6 +499,7 @@ public static class LauncherInteraction
     public static void Attach(TextBox search, Control items, ScrollViewer scroller, string tileClass)
     {
         KeepFocusVisible(items, scroller);
+        RevealBeforeActivation(items, scroller, vertical: true, tileClass);
         // Pointer users already have hover tips. Anchor keyboard tips to the focused
         // tile, even when the pointer is parked on another monitor.
         Button? keyboardTarget = null;

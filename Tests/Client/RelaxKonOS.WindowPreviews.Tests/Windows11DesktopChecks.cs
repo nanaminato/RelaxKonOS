@@ -483,6 +483,19 @@ internal static class Windows11DesktopChecks
         Check(tiles[^1].IsFocused && tiles[^1].TranslatePoint(default, catalogScroll) is { } revealedResult &&
             revealedResult.Y >= -1 && revealedResult.Y + tiles[^1].Bounds.Height <= catalogScroll.Viewport.Height + 1 &&
             vm.SearchQuery == "tool", "Paging at the boundary reveals the focused result after manual scrolling.");
+        var launchesBeforeScroll = launchedIds.Count;
+        foreach (var (key, physical) in new[] { (Key.Enter, PhysicalKey.Enter), (Key.Space, PhysicalKey.Space) })
+        {
+            catalogScroll.Offset = default;
+            host.UpdateLayout();
+            host.KeyPress(key, default, physical, null);
+            Dispatcher.UIThread.RunJobs();
+            host.UpdateLayout();
+            Move(key, physical);
+            Check(tiles[^1].IsFocused && catalogScroll.Offset.Y > 0 && vm.IsStartOpen &&
+                vm.SearchQuery == "tool" && launchedIds.Count == launchesBeforeScroll,
+                $"Holding {key} reveals a hidden application without launching it.");
+        }
         Move(Key.Up, PhysicalKey.ArrowUp);
         Check(tiles[22].IsFocused, "End uses the last tile's actual column.");
         Move(Key.Right, PhysicalKey.ArrowRight);
