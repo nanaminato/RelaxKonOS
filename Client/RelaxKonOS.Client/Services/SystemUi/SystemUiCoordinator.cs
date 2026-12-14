@@ -30,6 +30,7 @@ public sealed partial class WindowOverviewCard : ObservableObject
     public bool IsTitleMatch => MatchesQuery == true;
     public bool ShowSelection => IsSelected && MatchesQuery != false;
 
+    [ObservableProperty] private bool _showFileName;
     [ObservableProperty] private string? _matchedTitle;
     public string DisplayTitle => MatchedTitle ?? Item.Title;
     partial void OnMatchedTitleChanged(string? value) => OnPropertyChanged(nameof(DisplayTitle));
@@ -420,6 +421,7 @@ public sealed class SystemUiCoordinator : ObservableObject, IDisposable
             SelectedIndex != items.Count - 1 || items[^1].WindowId != saved.LastWindow))
             _shortRow = null;
         var existing = _cards.ToDictionary(card => card.WindowId);
+        var tails = WindowTitleSearch.DistinctFileTitles(items.Select(item => item.Title));
 
         for (var i = 0; i < items.Count; i++)
         {
@@ -440,6 +442,7 @@ public sealed class SystemUiCoordinator : ObservableObject, IDisposable
                 card = new WindowOverviewCard(item) { IsSelected = isSelected };
                 _cards.Insert(Math.Min(i, _cards.Count), card);
             }
+            card.ShowFileName = tails.Contains(item.Title);
         }
 
         while (_cards.Count > items.Count) _cards.RemoveAt(_cards.Count - 1);

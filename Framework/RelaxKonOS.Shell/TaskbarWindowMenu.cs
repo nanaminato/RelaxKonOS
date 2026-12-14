@@ -105,21 +105,9 @@ public sealed class TaskbarWindowMenu : ContextMenu
     /// <summary>Build searchable rows for one menu opening. The caller revalidates the selected window ID.</summary>
     public static MenuItem[] CreateWindowItems(IReadOnlyList<ShellTaskbarWindow> windows, Action<WindowId> action, string minimizedLabel, string activeLabel, string? label = null)
     {
-        // Keep the filename visible for siblings, but retain directory context for duplicate names.
-        var paths = windows.Select(window =>
-        {
-            var title = window.Title;
-            var split = Math.Max(title.LastIndexOf('/'), title.LastIndexOf('\\')) + 1;
-            return (Directory: title[..split], Name: title[split..]);
-        }).ToArray();
-        var directories = paths.CountBy(path => path.Directory, StringComparer.Ordinal).ToDictionary();
-        var names = paths.CountBy(path => path.Name, StringComparer.OrdinalIgnoreCase).ToDictionary(StringComparer.OrdinalIgnoreCase);
-        var rows = windows.Select((window, index) =>
-        {
-            var (directory, name) = paths[index];
-            var showTail = directory.Length > 0 && name.Length > 0 && directories[directory] > 1 && names[name] == 1;
-            return WindowItem(window, action, minimizedLabel, activeLabel, label, showTail);
-        }).ToArray();
+        var tails = WindowTitleSearch.DistinctFileTitles(windows.Select(window => window.Title));
+        var rows = windows.Select(window => WindowItem(window, action, minimizedLabel, activeLabel, label,
+            tails.Contains(window.Title))).ToArray();
         GuardWindowKeys(rows);
         var search = new WindowTitleSearch();
         foreach (var row in rows)

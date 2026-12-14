@@ -231,6 +231,10 @@ internal sealed class WindowsTaskbarPreview : IDisposable
             Name = "PreviewTitle", FontSize = 12, TextTrimming = TextTrimming.CharacterEllipsis,
             VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 4, 0),
         };
+        title.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == ToolTip.TipProperty) ScheduleTitleLayout();
+        };
         title.Bind(ToolTip.TipProperty, new Binding(nameof(window.Title)) { Source = window });
         title.Bind(TextBlock.TextProperty, new Binding(nameof(window.Title)) { Source = window });
         activate.LostFocus += (_, _) => title.SetCurrentValue(TextBlock.TextProperty, window.Title);
@@ -364,6 +368,7 @@ internal sealed class WindowsTaskbarPreview : IDisposable
         _hoverBridge.IsVisible = true;
         group.Windows.CollectionChanged += OnPreviewWindowsChanged;
         _cards.ItemsSource = group.Windows;
+        ScheduleTitleLayout();
         if (_anchor is null || !_buttons.TryGetValue(_anchor, out var anchored) || !ReferenceEquals(anchored, group))
             _anchor = _buttons.FirstOrDefault(pair => ReferenceEquals(pair.Value, group)).Key;
         RefreshThumbnails();
@@ -372,8 +377,26 @@ internal sealed class WindowsTaskbarPreview : IDisposable
         Trace("group.changed.shown");
     }
 
+    private bool _titleLayoutPending;
+
+    private void ScheduleTitleLayout()
+    {
+        if (_titleLayoutPending) return;
+        _titleLayoutPending = true;
+        Dispatcher.UIThread.Post(() =>
+        {
+            _titleLayoutPending = false;
+            if (_vm.OpenTaskbarGroup is not { } group) return;
+            var tails = WindowTitleSearch.DistinctFileTitles(group.Windows.Select(window => window.Title));
+            foreach (var label in _cards.GetVisualDescendants().OfType<TextBlock>())
+                if (label.Name == "PreviewTitle" && ToolTip.GetTip(label) is string title)
+                    label.TextTrimming = tails.Contains(title) ? TextTrimming.LeadingCharacterEllipsis : TextTrimming.CharacterEllipsis;
+        }, DispatcherPriority.Loaded);
+    }
+
     private void OnPreviewWindowsChanged(object? sender, NotifyCollectionChangedEventArgs e)
     {
+        ScheduleTitleLayout();
         if (e.Action != NotifyCollectionChangedAction.Remove || _pendingClose is not { } closing ||
             e.OldItems?.Contains(closing) != true || _vm.OpenTaskbarGroup is not { } group) return;
 

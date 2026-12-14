@@ -592,6 +592,20 @@ static void CheckOverviewKeyboard(string recipe, bool scaled = false)
         var activeBeforeSearch = windows.ActiveWindow;
         var titleTarget = systemUi.Cards.Last();
         var targetWindow = windows.Windows.Single(item => item.Info.Id == titleTarget.WindowId);
+        var sibling = windows.Windows.Single(item => item.Info.Id == systemUi.Cards[1].WindowId);
+        var previousTitle = sibling.Title;
+        var folderPath = "/" + new string('W', 100) + "/";
+        targetWindow.Title = folderPath + "North.txt";
+        sibling.Title = folderPath + "South.txt";
+        Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+        var pathLabel = grid.ContainerFromIndex(systemUi.Cards.Count - 1)!.GetVisualDescendants().OfType<TextBlock>()
+            .Single(block => block.Classes.Contains("overview-card-title"));
+        Check(pathLabel.TextTrimming == Avalonia.Media.TextTrimming.LeadingCharacterEllipsis &&
+            pathLabel.TextLayout.TextLines.Any(line => line.HasCollapsed), "Shared paths expose the filename in task view.");
+        sibling.Title = previousTitle;
+        Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+        Check(pathLabel.TextTrimming == Avalonia.Media.TextTrimming.CharacterEllipsis,
+            "Renaming a sibling restores normal overview trimming.");
         targetWindow.Title = new string('W', 100) + "月报";
         Dispatcher.UIThread.RunJobs();
         Check(titleTarget.Item.Title == targetWindow.Title, "Renamed windows update their overview title.");

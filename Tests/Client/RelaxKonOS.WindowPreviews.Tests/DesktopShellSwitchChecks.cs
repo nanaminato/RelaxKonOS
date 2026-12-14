@@ -935,6 +935,19 @@ internal static class DesktopShellSwitchChecks
                         Move(Key.Up, PhysicalKey.ArrowUp);
                         Move(Key.Home, PhysicalKey.Home);
                         ExpectPreview(first);
+                        var pathPrefix = "/" + new string('W', 100) + "/";
+                        var savedTitle = more[0].Title;
+                        more[0].Title = pathPrefix + "North.txt";
+                        more[6].Title = pathPrefix + "South.txt";
+                        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                        var pathLabel = next.View.GetVisualDescendants().OfType<TextBlock>()
+                            .Single(block => block.Name == "PreviewTitle" && block.Text == more[6].Title);
+                        if (pathLabel.TextTrimming != Avalonia.Media.TextTrimming.LeadingCharacterEllipsis)
+                            throw new Exception("Shared preview paths hide their filename.");
+                        more[0].Title = savedTitle;
+                        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                        if (pathLabel.TextTrimming != Avalonia.Media.TextTrimming.CharacterEllipsis)
+                            throw new Exception("Preview retained stale sibling path trimming.");
                         windows.Minimize(more[6]);
                         more[6].Title = new string('W', 80) + "报告";
                         Dispatcher.UIThread.RunJobs(); host.UpdateLayout();

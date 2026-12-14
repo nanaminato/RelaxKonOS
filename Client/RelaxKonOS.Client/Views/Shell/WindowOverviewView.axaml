@@ -65,6 +65,9 @@
             <Setter Property="TextTrimming" Value="CharacterEllipsis" />
             <Setter Property="VerticalAlignment" Value="Center" />
         </Style>
+        <Style Selector="TextBlock.overview-card-title.filename">
+            <Setter Property="TextTrimming" Value="LeadingCharacterEllipsis" />
+        </Style>
         <Style Selector="Border.overview-card.active TextBlock.overview-card-title">
             <Setter Property="FontWeight" Value="SemiBold" />
         </Style>
@@ -213,7 +216,7 @@
                                                            Foreground="{DynamicResource TextSecondaryBrush}"
                                                            IsVisible="{Binding !Item.HasIconImage}" />
                                             </StackPanel>
-                                            <TextBlock Grid.Row="1" Classes="overview-card-title"
+                                            <TextBlock Grid.Row="1" Classes="overview-card-title" Classes.filename="{Binding ShowFileName}"
                                                        Text="{Binding DisplayTitle}" Margin="14,0,14,14" />
                                         </Grid>
                                     </Button>

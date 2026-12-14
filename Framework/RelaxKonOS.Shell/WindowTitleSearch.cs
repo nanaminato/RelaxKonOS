@@ -10,6 +10,21 @@ namespace RelaxKonOS.Shell;
 /// <summary>Incremental title lookup for windows, desktop icons and taskbar buttons. Never activates a match.</summary>
 public sealed class WindowTitleSearch
 {
+    public static HashSet<string> DistinctFileTitles(IEnumerable<string> titles)
+    {
+        // Keep the filename visible for siblings, but retain directory context for duplicate names.
+        var paths = titles.Select(title =>
+        {
+            var split = Math.Max(title.LastIndexOf('/'), title.LastIndexOf('\\')) + 1;
+            return (Title: title, Directory: title[..split], Name: title[split..]);
+        }).ToArray();
+        var directories = paths.CountBy(path => path.Directory, StringComparer.Ordinal).ToDictionary();
+        var names = paths.CountBy(path => path.Name, StringComparer.OrdinalIgnoreCase).ToDictionary(StringComparer.OrdinalIgnoreCase);
+        return paths.Where(path => path.Directory.Length > 0 && path.Name.Length > 0 &&
+                directories[path.Directory] > 1 && names[path.Name] == 1)
+            .Select(path => path.Title).ToHashSet(StringComparer.Ordinal);
+    }
+
     private string _query = string.Empty;
     private long _lastInput;
     private string _missedQuery = string.Empty;
