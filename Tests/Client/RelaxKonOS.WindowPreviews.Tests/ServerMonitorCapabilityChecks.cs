@@ -220,7 +220,18 @@ internal static class ServerMonitorCapabilityChecks
             Read(new(AppCapabilityResult.Unavailable, null));
             Read(new(AppCapabilityResult.Succeeded, sample));
             Check(model.CpuHistory.Count == count + 1 && model.CpuHistory.Last() is null && model.CpuPercentText == "—"
-                && model.StatusText == model.Labels.Unavailable, "Replayed samples cannot revive unavailable readings.");
+                && model.StatusText == model.Labels.WaitingForSample && !model.HasOlderSample,
+                "A successful replay clears the outage notice without reviving unavailable readings.");
+            model.AutoRefresh = false;
+            foreach (var language in new[] { "zh-CN", "en-US", "ja-JP" })
+            {
+                model.SelectLanguage(language);
+                Check(model.StatusText == model.Labels.ManualRefreshNeeded && model.StatusText.Contains("F5") &&
+                    model.LastUpdatedText.Length == 0 && model.CpuHistory.Count == count + 1,
+                    "Paused recovery offers manual refresh without reviving stale metrics.");
+            }
+            model.AutoRefresh = true;
+            Check(model.StatusText == model.Labels.WaitingForSample, "Resuming switches back to automatic recovery.");
             Read(new(AppCapabilityResult.Succeeded, sample with { Timestamp = sample.Timestamp.AddMinutes(-5) }));
             Check(model.HasOlderSample && model.StatusText == model.Labels.OlderAfterGap &&
                 model.CpuPercentText == "—" && model.CpuHistory.Count == count + 1 && model.CpuHistory.Last() is null,

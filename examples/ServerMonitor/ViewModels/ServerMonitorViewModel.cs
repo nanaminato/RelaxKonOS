@@ -112,6 +112,7 @@ public sealed partial class ServerMonitorViewModel : ObservableObject
     private TimeSpan? _pausedInterval;
     partial void OnAutoRefreshChanged(bool value)
     {
+        StatusText = _status(Labels);
         if (!value) _pausedInterval ??= TimeSpan.FromMilliseconds(_settings.RefreshIntervalMilliseconds);
         _refreshDelay?.Cancel();
     }
@@ -335,7 +336,7 @@ public sealed partial class ServerMonitorViewModel : ObservableObject
         {
             if (snapshot.Timestamp < latest)
                 SetStatus(text => _lastSample is null ? text.OlderAfterGap : text.OlderSample, olderSample: true);
-            else if (HasOlderSample)
+            else if (HasOlderSample || _lastSample is null)
                 ClearClockWarning();
             return;
         }
@@ -361,7 +362,9 @@ public sealed partial class ServerMonitorViewModel : ObservableObject
     }
 
     private void ClearClockWarning() =>
-        SetStatus(_lastSample is null ? text => text.WaitingForSample : _ => string.Empty);
+        SetStatus(_lastSample is null
+            ? text => AutoRefresh ? text.WaitingForSample : text.ManualRefreshNeeded
+            : _ => string.Empty);
 
     private void ClearReadings(Func<MonitorText, string> status)
     {

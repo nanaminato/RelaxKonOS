@@ -44,8 +44,9 @@ public sealed class MonitorText(string language)
     public string NoDisks => Pick("没有磁盘数据", "No disk data", "ディスクデータなし");
     public string NoNetworks => Pick("没有网卡数据", "No adapter data", "アダプターのデータなし");
     public string NoGpu => Pick("没有 GPU 数据", "No GPU data", "GPU データなし");
-    public string OlderAfterGap => Pick("样本时间早于上次读数，等待新数据。", "Sample predates the last reading. Waiting for new data.", "前回より古いサンプルです。新しいデータを待っています。");
+    public string OlderAfterGap => Pick("样本时间早于上次读数。", "Sample predates the last reading.", "前回より古いサンプルです。");
     public string ClockHint => Pick("如果服务器时间已调早，清空图表可从下一次采样重新开始。", "If the server clock was set back, clear the charts to start again with the next sample.", "サーバーの時計を戻した場合は、グラフをクリアすると次のサンプルから記録できます。");
+    public string ManualRefreshNeeded => Pick("暂无新读数。稍后按 F5 刷新。", "No new reading. Press F5 to refresh later.", "新しいデータはありません。しばらくしてから F5 キーで更新してください。");
     public string WaitingForSample => Pick("等待下一次采样。", "Waiting for the next sample.", "次のサンプルを待っています。");
     public string OlderSample => Pick("收到较早的样本，仍显示上次读数。", "Older sample received. Showing the last reading.", "古いサンプルを受信したため、前回の値を表示しています。");
     public string Updated => Pick("更新于 {0:HH:mm:ss}", "Updated {0:HH:mm:ss}", "{0:HH:mm:ss} 更新");
