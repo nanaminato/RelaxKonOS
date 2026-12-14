@@ -717,6 +717,17 @@ internal static class SshFileBrowserLayoutChecks
                 Check(ReferenceEquals(originalTab.ViewportAnchor, anchor) && grid.SelectedItems.Count == 0,
                     $"SSH tab lost its position or selected a file in mode {index}.");
                 view.CloseTab(other); Pump();
+                view.SearchText = "file1"; Pump();
+                view.NewTab(); Pump();
+                Check(view.ActiveTab.FilterOrigin is null, "New SSH tabs do not inherit a search origin.");
+                view.CloseTab(view.ActiveTab); Pump();
+                view.SearchText = "no-such-entry"; Pump();
+                Check(!grid.ItemsSource.Cast<SshFileEntry>().Any(), "Expected an empty SSH filter result.");
+                view.SearchText = ""; Pump(); host.UpdateLayout();
+                view.NewTab(); Pump();
+                Check(ReferenceEquals(originalTab.ViewportAnchor, anchor) && originalTab.Selection.Count == 0,
+                    $"Clearing the SSH filter did not restore the unselected reading position in mode {index}.");
+                view.CloseTab(view.ActiveTab); Pump();
                 var added = Enumerable.Range(0, 35).Select(i =>
                     new SshDirectoryItem($"added{index}-{i}", $"/demo/added{index}-{i}", false, false, 1, DateTime.Now));
                 stub.Read = new();
@@ -732,6 +743,18 @@ internal static class SshFileBrowserLayoutChecks
                         row.TranslatePoint(default, list) is { } point && point.X >= 0 && point.X < list.Bounds.Width &&
                         point.Y >= 0 && point.Y < list.Bounds.Height),
                     $"SSH refresh lost the visible file after insertion in mode {index}.");
+                view.SearchText = "file65"; Pump();
+                var match = grid.ItemsSource.Cast<SshFileEntry>().Single();
+                grid.SelectedItem = match;
+                view.SearchText = ""; Pump(); host.UpdateLayout();
+                Check(grid.SelectedItems.Count == 1 && ReferenceEquals(grid.SelectedItems[0], match),
+                    $"Clearing the SSH filter lost the selected file in mode {index}.");
+                Check(list.GetVisualDescendants().OfType<Control>().Any(row =>
+                    row is DataGridRow or ListBoxItem && ReferenceEquals(row.DataContext, match) &&
+                    row.TranslatePoint(default, list) is { } pos && pos.X >= 0 && pos.X < list.Bounds.Width &&
+                    pos.Y >= 0 && pos.Y < list.Bounds.Height),
+                    $"Clearing the SSH filter hid the selected result in mode {index}.");
+                grid.SelectedItems.Clear();
                 var first = grid.ItemsSource.Cast<SshFileEntry>().First();
                 if (grid.IsVisible) grid.ScrollIntoView(first, null);
                 else icons.ScrollIntoView(first);

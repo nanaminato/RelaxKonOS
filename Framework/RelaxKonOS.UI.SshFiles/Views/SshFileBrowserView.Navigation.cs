@@ -176,7 +176,11 @@ internal partial class SshFileBrowserView
         // At the beginning, show new leading entries instead of scrolling past them.
         if (anchor is not null && ReferenceEquals(anchor, EntriesGrid.ItemsSource.Cast<SshFileEntry>().FirstOrDefault()))
             anchor = null;
-        if (_path != absolute) _presentation.ClearSelection();
+        if (_path != absolute)
+        {
+            _activeTab.FilterOrigin = null;
+            _presentation.ClearSelection();
+        }
         _path = absolute;
         _homePath ??= _path;
         AddressBox.Text = _path;
@@ -234,6 +238,7 @@ internal partial class SshFileBrowserView
                     tab.Entries = [];
                     tab.Selection.Clear();
                     tab.ViewportAnchor = null;
+                    tab.FilterOrigin = null;
                     tab.IsStale = false;
                 }
             if (disconnected || path == _path)

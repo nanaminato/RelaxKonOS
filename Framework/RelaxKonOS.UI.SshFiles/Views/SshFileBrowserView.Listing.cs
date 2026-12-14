@@ -12,7 +12,25 @@ internal partial class SshFileBrowserView
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
         base.OnPropertyChanged(change);
-        if (change.Property == SearchTextProperty && _viewReady) ApplyView();
+        if (change.Property != SearchTextProperty || !_viewReady) return;
+        var filtering = !string.IsNullOrWhiteSpace(SearchText);
+        var wasFiltering = !string.IsNullOrWhiteSpace(change.OldValue as string);
+        if (filtering && !wasFiltering && !_showingCachedFiles &&
+            _presentation.CaptureViewportAnchor<SshFileEntry>() is { } start &&
+            !ReferenceEquals(start, EntriesGrid.ItemsSource.Cast<SshFileEntry>().FirstOrDefault()))
+            _activeTab.FilterOrigin = (start.Path, start.IsDirectory, start.IsLink);
+
+        ApplyView();
+        if (filtering || !wasFiltering) return;
+        var origin = _activeTab.FilterOrigin;
+        _activeTab.FilterOrigin = null;
+        // Keep a selected result in sight when the unfiltered list grows again.
+        if (EntriesGrid.SelectedItems.OfType<SshFileEntry>().FirstOrDefault() is { } selected)
+            _presentation.RevealViewportAnchor(selected);
+        else if (!_showingCachedFiles && origin is { } saved &&
+                 EntriesGrid.ItemsSource.Cast<SshFileEntry>().FirstOrDefault(entry =>
+                     (entry.Path, entry.IsDirectory, entry.IsLink) == saved) is { } restored)
+            _presentation.RevealViewportAnchor(restored);
     }
 
     private void NavigationToolbar_SizeChanged(object? sender, SizeChangedEventArgs e)
