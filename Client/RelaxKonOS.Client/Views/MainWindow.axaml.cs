@@ -50,6 +50,7 @@ public partial class MainWindow : Window
     private bool _isDisconnecting;
     private bool _closeKeyHeld;
     private bool _overviewDeleteHeld;
+    private Key? _overviewActivationKey;
     private readonly DoubleTransition _disconnectOverlayFade = new() { Property = OpacityProperty };
     private readonly CancellationTokenSource _desktopLifetime = new();
 
@@ -102,8 +103,17 @@ public partial class MainWindow : Window
         {
             if (e.Key == Key.F4) _closeKeyHeld = false;
             if (e.Key == Key.Delete) _overviewDeleteHeld = false;
+            if (e.Key == _overviewActivationKey)
+            {
+                _overviewActivationKey = null;
+                e.Handled = true;
+            }
         }, RoutingStrategies.Tunnel, handledEventsToo: true);
-        Deactivated += (_, _) => _closeKeyHeld = _overviewDeleteHeld = false;
+        Deactivated += (_, _) =>
+        {
+            _closeKeyHeld = _overviewDeleteHeld = false;
+            _overviewActivationKey = null;
+        };
         HostSurface.AddHandler(InputElement.PointerPressedEvent, DismissConnectionInfo, RoutingStrategies.Tunnel);
         var overlays = new MultiBinding { Converter = BoolConverters.Or };
         foreach (var overlay in new Control[] { ConnectionInfo, WindowOverview, DesktopLoadingOverlay, DisconnectingOverlay })
@@ -530,7 +540,7 @@ public partial class MainWindow : Window
         // A close can synchronously transfer focus to a dialog or another app.
         // Consume repeats at the host until the original physical key is released.
         var close = e.Key == Key.F4 && e.KeyModifiers == KeyModifiers.Alt;
-        if (_isDisconnecting || (close && _closeKeyHeld) || (e.Key == Key.Delete && _overviewDeleteHeld))
+        if (_isDisconnecting || e.Key == _overviewActivationKey || (close && _closeKeyHeld) || (e.Key == Key.Delete && _overviewDeleteHeld))
         {
             e.Handled = true;
             return;
@@ -545,8 +555,11 @@ public partial class MainWindow : Window
         // Closing the final card can expose an editor before Delete is released.
         if (e.Key == Key.Delete && _systemUi?.IsOverviewVisible == true)
             _overviewDeleteHeld = true;
+        var activating = e.Key is Key.Enter or Key.Space && _systemUi?.IsOverviewVisible == true;
         if (_systemUi?.HandleKey(e.Key, e.KeyModifiers) == true)
         {
+            // Only guard a focus transfer. Space can also extend a title search inside the overview.
+            if (activating && !_systemUi.IsOverviewVisible) _overviewActivationKey = e.Key;
             if (close) _closeKeyHeld = true;
             e.Handled = true;
         }

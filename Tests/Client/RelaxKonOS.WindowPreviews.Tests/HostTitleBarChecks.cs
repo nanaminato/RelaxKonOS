@@ -154,6 +154,29 @@ internal static class HostTitleBarChecks
             PressDelete();
             window.KeyRelease(Key.Delete, RawInputModifiers.None, PhysicalKey.Delete, null);
             Check(string.IsNullOrEmpty(survivor.Text), "Releasing Delete restores normal editor input.");
+            foreach (var (key, physical) in new[] { (Key.Enter, PhysicalKey.Enter), (Key.Space, PhysicalKey.Space) })
+            {
+                var received = 0;
+                void Count(object? sender, KeyEventArgs args)
+                {
+                    if (args.Key == key) received++;
+                }
+                survivor.AddHandler(InputElement.KeyDownEvent, Count, Avalonia.Interactivity.RoutingStrategies.Tunnel);
+                survivor.AddHandler(InputElement.KeyUpEvent, Count, Avalonia.Interactivity.RoutingStrategies.Tunnel);
+                coordinator.ShowOverview();
+                Pump();
+                window.KeyPress(key, RawInputModifiers.None, physical, null);
+                Pump();
+                Check(!coordinator.IsOverviewVisible && survivor.Focus(), $"{key} activates the selected window.");
+                window.KeyPress(key, RawInputModifiers.None, physical, null);
+                window.KeyRelease(key, RawInputModifiers.None, physical, null);
+                Check(received == 0, $"Holding {key} through activation must not send input to the document.");
+                window.KeyPress(key, RawInputModifiers.None, physical, null);
+                window.KeyRelease(key, RawInputModifiers.None, physical, null);
+                Check(received > 0, $"A new {key} press reaches the document.");
+                survivor.RemoveHandler(InputElement.KeyDownEvent, Count);
+                survivor.RemoveHandler(InputElement.KeyUpEvent, Count);
+            }
             windows.ForceClose(windows.Windows.Single());
             Pump();
             loading.IsVisible = true;
