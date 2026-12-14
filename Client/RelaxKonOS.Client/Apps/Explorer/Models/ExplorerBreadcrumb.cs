@@ -1,8 +1,12 @@
 namespace RelaxKonOS.Client.Apps.Explorer.Models;
 
 /// <summary>Remote paths must be parsed independently of the client operating system.</summary>
-public sealed record ExplorerBreadcrumb(string Label, string? Path)
+public sealed class ExplorerBreadcrumb(string label, string? path) : CommunityToolkit.Mvvm.ComponentModel.ObservableObject
 {
+    private string _label = label;
+    public string Label { get => _label; internal set => SetProperty(ref _label, value); }
+    public string? Path { get; } = path;
+
     public static bool IsRoot(string path) => FromPath(path).Count <= 1;
 
     public static IReadOnlyList<ExplorerBreadcrumb> FromPath(string? path)

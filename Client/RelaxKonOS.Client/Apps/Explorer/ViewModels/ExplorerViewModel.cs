@@ -1,4 +1,5 @@
 using RelaxKonOS.UI.FileBrowser;
+using RelaxKonOS.UI.Imaging;
 // 数据流移植自 Jaya ExplorerViewModel / NavigationViewModel / AddressbarViewModel / ToolbarViewModel /
 // StatusbarViewModel（BSD-3），合并为单一 VM 适配 RelaxKonOS DI 约定（去 ServiceLocator/EventAggregator）。
 // Copyright (c) 2020, Rubal Walia. 原始许可见 LICENSE-jaya.txt 与 THIRD_PARTY_NOTICES.md。
@@ -347,8 +348,21 @@ public sealed partial class ExplorerViewModel : ObservableObject, IDisposable
         _showPickerCounts = true;
     }
 
+    private void RefreshNavigationLabels()
+    {
+        // Keep the focused breadcrumb, expanded nodes and server-provided names intact.
+        var computer = LocalizedText.Get("explorer.computer");
+        if (Breadcrumbs.FirstOrDefault() is { Path: null } root) root.Label = computer;
+        foreach (var node in Nodes)
+        {
+            if (node.IsComputer) node.Label = computer;
+            else if (node.IconKind == TreeNodeIconKind.Home) node.Label = LocalizedText.Get("explorer.home");
+        }
+    }
+
     internal void RefreshPickerLabels()
     {
+        RefreshNavigationLabels();
         OnPropertyChanged(nameof(PickerStatusText));
         OnPropertyChanged(nameof(PickerEntryLabel));
         OnPropertyChanged(nameof(PickerConfirmLabel));

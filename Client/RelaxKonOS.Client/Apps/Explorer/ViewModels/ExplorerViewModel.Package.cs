@@ -29,6 +29,7 @@ public sealed partial class ExplorerViewModel : IExplorerBrowserModel
         OnPropertyChanged(nameof(StatusText));
         OnPropertyChanged(nameof(SelectionSummary));
         RefreshColumnHeaders();
+        RefreshNavigationLabels();
     }
 
     public string Localize(string key) => LocalizedText.Get(key);

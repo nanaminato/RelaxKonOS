@@ -194,6 +194,10 @@ internal static class FusedApplicationChecks
         var fake = (HeaderFiles)(object)files;
         using var explorer = new ExplorerViewModel(files,
             windowTabs: new ExplorerTabs(LocalizedText.Get, ExplorerBreadcrumb.IsRoot));
+        fake.Locations = [new(SpecialFolderKind.Home, "Remote home", "/home"),
+            new(SpecialFolderKind.Documents, "My documents", "/home/docs")];
+        explorer.LoadRootAsync().GetAwaiter().GetResult();
+        fake.Locations = [];
         explorer.NavigateToAsync("/a").GetAwaiter().GetResult();
         var first = explorer.ActiveTab!;
         explorer.NavigateToAsync("/a/child").GetAwaiter().GetResult();
@@ -597,11 +601,22 @@ internal static class FusedApplicationChecks
             var selectedBeforeLanguage = wideGrid.SelectedItems.Cast<object>().ToArray();
             var readsBeforeLanguage = fake.DirectoryReads;
             var browserLanguage = settings.Language;
+            var rootButton = explorerView.FindControl<ScrollViewer>("BreadcrumbScroll")!
+                .GetVisualDescendants().OfType<Button>().First();
+            var treeHome = explorer.Nodes.Single(node => node.Path == "/home");
+            var treePc = explorer.Nodes.Single(node => node.IsComputer);
+            var pathBeforeLanguage = explorer.Breadcrumbs.Select(crumb => crumb.Path).ToArray();
             foreach (var locale in new[] { "en-US", "zh-CN", "ja-JP" })
             {
                 settings.Language = locale;
                 Pump();
                 var labels = explorerView.GetVisualDescendants().OfType<TextBlock>().Select(block => block.Text).ToArray();
+                var pc = locale switch { "zh-CN" => "此电脑", "ja-JP" => "PC", _ => "This PC" };
+                Check(rootButton.IsAttachedToVisualTree() && Equals(rootButton.Content, pc) &&
+                    treePc.Label == pc && treeHome.Label == LocalizedText.Get("explorer.home") &&
+                    treeHome.Children.Single().Label == "My documents" &&
+                    pathBeforeLanguage.SequenceEqual(explorer.Breadcrumbs.Select(crumb => crumb.Path)),
+                    $"Explorer must update system labels in place without translating server names ({locale}).");
                 Check(labels.Contains(explorer.StatusText.ToString()) && labels.Contains(explorer.SelectionSummary)
                     && wideGrid.Columns.Select(column => column.Header).SequenceEqual(new object[]
                     {
@@ -1420,6 +1435,7 @@ internal static class FusedApplicationChecks
 
 public class HeaderFiles : DispatchProxy
 {
+    public IReadOnlyList<SpecialLocationDto> Locations { get; set; } = [];
     public TaskCompletionSource<IReadOnlyList<DriveDto>>? PendingDrives { get; set; }
     public CancellationToken DirectoryToken { get; private set; }
     public CancellationToken DriveToken { get; private set; }
@@ -1445,7 +1461,7 @@ public class HeaderFiles : DispatchProxy
             return PendingInfo.Task;
         }
         if (method.Name == nameof(IExplorerClient.GetSpecialLocationsAsync))
-            return Task.FromResult<IReadOnlyList<SpecialLocationDto>>([]);
+            return Task.FromResult(Locations);
         if (method.Name == nameof(IExplorerClient.GetDrivesAsync))
         {
             DriveToken = (CancellationToken)args![0]!;
