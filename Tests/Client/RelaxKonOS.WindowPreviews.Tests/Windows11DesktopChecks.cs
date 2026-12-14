@@ -1278,6 +1278,12 @@ internal static class Windows11DesktopChecks
             "Hidden matches offer settings without exposing launch targets.");
         search.Focus();
         search.SelectAll();
+        Check(Avalonia.Automation.AutomationProperties.GetHelpText(filterButton) == vm.FilteredApps,
+            "Filter settings expose the reason for hidden matches.");
+        Move(Key.Up, PhysicalKey.ArrowUp);
+        Check(filterButton.IsFocused && overlayCalls == 2, "Up reaches the only available filter action.");
+        Move(Key.Down, PhysicalKey.ArrowDown);
+        Check(search.IsFocused && overlayCalls == 2, "Down returns to search without changing filters.");
         Move(Key.Down, PhysicalKey.ArrowDown);
         Check(filterButton.IsFocused && overlayCalls == 2, "Down reaches filter settings without invoking them.");
         host.KeyTextInput("界");

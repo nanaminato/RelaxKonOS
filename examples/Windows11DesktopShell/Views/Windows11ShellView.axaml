@@ -321,7 +321,7 @@
                     <ScrollViewer Grid.Row="2" Grid.ColumnSpan="2" IsVisible="{Binding HasFilteredMatches}" HorizontalScrollBarVisibility="Disabled">
                         <StackPanel Margin="24,8" Spacing="8">
                             <TextBlock Text="{Binding FilteredApps}" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}" />
-                            <Button x:Name="ConfigureLauncherFilter" Classes="primary" Command="{Binding OpenDisplaySettingsCommand}" Content="{Binding DisplaySettings}" />
+                            <Button x:Name="ConfigureLauncherFilter" Classes="primary" AutomationProperties.HelpText="{Binding FilteredApps}" Command="{Binding OpenDisplaySettingsCommand}" Content="{Binding DisplaySettings}" />
                         </StackPanel>
                     </ScrollViewer>
                     <Border x:Name="StartFooter" Grid.Row="3" Grid.ColumnSpan="2" Background="{DynamicResource SurfaceHoverBrush}" BorderBrush="{DynamicResource BorderDefaultBrush}" BorderThickness="0,1,0,0"

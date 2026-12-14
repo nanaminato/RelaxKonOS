@@ -402,7 +402,7 @@ public static class LauncherInteraction
         };
         search.AddHandler(InputElement.KeyDownEvent, (_, e) =>
         {
-            if (e.Key != Key.Down || e.KeyModifiers != KeyModifiers.None ||
+            if (e.Key is not (Key.Down or Key.Up) || e.KeyModifiers != KeyModifiers.None ||
                 !action.IsEffectivelyVisible || !action.IsEffectivelyEnabled) return;
             if (!action.Focus(NavigationMethod.Directional)) return;
             action.BringIntoView();
@@ -410,7 +410,7 @@ public static class LauncherInteraction
         }, RoutingStrategies.Tunnel);
         action.AddHandler(InputElement.KeyDownEvent, (_, e) =>
         {
-            if (e.Key == Key.Up && e.KeyModifiers == KeyModifiers.None)
+            if (e.Key is Key.Up or Key.Down && e.KeyModifiers == KeyModifiers.None)
                 e.Handled = search.Focus(NavigationMethod.Directional);
         }, RoutingStrategies.Tunnel);
     }

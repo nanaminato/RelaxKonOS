@@ -1180,6 +1180,12 @@ internal static class ApplicationReadinessShellChecks
                     kind + " distinguishes filtered applications from unmatched searches.");
                 var requests = 0;
                 vm.RequestOpenDesktopDisplaySettingsAsync = () => { requests++; return Task.CompletedTask; };
+                Check(Avalonia.Automation.AutomationProperties.GetHelpText(configure) == LocalizedText.Get("shell.launcher.filtered_apps"),
+                    "Filter settings expose the reason for hidden matches.");
+                Move(Key.Up, PhysicalKey.ArrowUp);
+                Check(configure.IsFocused && requests == 0, "Up reaches the only available filter action.");
+                Move(Key.Down, PhysicalKey.ArrowDown);
+                Check(search.IsFocused && requests == 0, "Down returns to search without changing filters.");
                 Move(Key.Down, PhysicalKey.ArrowDown);
                 Check(configure.IsFocused && requests == 0, kind + " Down reaches filter settings without opening them.");
                 Move(Key.Back, PhysicalKey.Backspace);
