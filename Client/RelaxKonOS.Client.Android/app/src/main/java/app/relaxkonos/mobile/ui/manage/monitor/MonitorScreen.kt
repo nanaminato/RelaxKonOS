@@ -5,6 +5,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.activity.compose.BackHandler
 import androidx.compose.ui.Alignment
+import app.relaxkonos.mobile.core.foldSearchWidth
 import app.relaxkonos.mobile.ui.common.refreshShortcut
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.selection.toggleable
@@ -119,13 +120,26 @@ internal fun MonitorContent(model: MonitorViewModel, onBack: (() -> Unit)?, modi
     BackHandler(enabled = active && (showSingleDetail || searching)) {
         if (showSingleDetail) model.select(null) else closeSearch()
     }
-    val terms = remember(query.text) { searchTerms(query.text) }
+    val terms = remember(query.text) { searchTerms(query.text.foldSearchWidth()) }
     val mounts = remember(state.info) { state.info?.filesystems?.associate { it.id to it.mountPoint }.orEmpty() }
+    val matchDetails = mutableMapOf<String, List<String>>()
     val visible = if (terms.isEmpty()) resources else resources.filter { resource ->
-        val kind = resourceKindLabel(resource)
+        val kind = resourceKindLabel(resource).foldSearchWidth()
+        val title = resourceTitle(resource).foldSearchWidth()
         val mount = if (resource.kind == PerformanceKind.Filesystem) mounts[resource.id] else null
-        terms.all { term -> kind.contains(term, true) || resource.id.contains(term, true) ||
-            resource.name?.contains(term, true) == true || mount?.contains(term, true) == true }
+        val path = mount?.foldSearchWidth()
+        val id = resource.id.foldSearchWidth()
+        val details = linkedSetOf<String>()
+        for (term in terms) {
+            when {
+                title.contains(term, true) || kind.contains(term, true) -> continue
+                mount != null && path?.contains(term, true) == true -> details.add(mount)
+                id.contains(term, true) -> details.add(resource.id)
+                else -> return@filter false
+            }
+        }
+        if (details.isNotEmpty()) matchDetails[resource.key] = details.toList()
+        true
     }
     val allResources = key(model.sessionId, state.accessDenied) { rememberLazyListState() }
     val listState = if (terms.isEmpty()) allResources else
@@ -217,7 +231,7 @@ internal fun MonitorContent(model: MonitorViewModel, onBack: (() -> Unit)?, modi
                             trailingIcon = searchClearIcon(query.text, onClear = ::clearQuery),
                         )
                         if (visible.isEmpty()) EmptyHint(stringResource(R.string.manage_search_empty))
-                        else ResourceList(visible, selected, state, choose, listState, Modifier.weight(1f).fillMaxWidth())
+                        else ResourceList(visible, matchDetails, selected, state, choose, listState, Modifier.weight(1f).fillMaxWidth())
                     }
                 }
                 selected?.let { PerformanceDetails(it, state, detailState, Modifier.weight(1f)) }
@@ -242,7 +256,8 @@ private fun resourceKindLabel(resource: PerformanceResource): String = stringRes
 })
 
 @Composable
-private fun ResourceList(resources: List<PerformanceResource>, selected: PerformanceResource?, state: PerformanceState,
+private fun ResourceList(resources: List<PerformanceResource>, matchDetails: Map<String, List<String>>,
+    selected: PerformanceResource?, state: PerformanceState,
     select: (PerformanceResource) -> Unit, listState: LazyListState, modifier: Modifier) {
     val reading = state.currentReading
     LazyColumn(modifier, state = listState, verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
@@ -264,6 +279,10 @@ private fun ResourceList(resources: List<PerformanceResource>, selected: Perform
                             }
                         }
                         DesktopIcon(DesktopIcons.disclosure, size = 18.dp)
+                    }
+                    matchDetails[resource.key]?.forEach { detail ->
+                        Text(detail, style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     val value = when (resource.kind) {
                         PerformanceKind.Cpu -> percent(reading?.cpu?.totalPercent)

@@ -439,8 +439,17 @@ class MonitorFeedbackFlowTest {
         rule.waitUntil(5_000) { model.state.value.phase == PerformancePhase.Snapshot }
         rule.onNodeWithContentDescription(text(R.string.common_search)).performClick()
         val field = rule.onNode(hasSetTextAction())
-        field.performTextInput("volume  /DATA")
+        field.performTextInput("volume 16")
+        rule.onNodeWithText("/data/archive").assertDoesNotExist()
+        rule.onNodeWithText("fs16").assertDoesNotExist()
+        field.performTextReplacement("ＶＯＬＵＭＥ　／ＤＡＴＡ ＦＳ１６")
+        rule.onNodeWithText("/data/archive").assertIsDisplayed()
+        rule.onNodeWithText("fs16").assertIsDisplayed()
+        rule.runOnIdle { assertNull(model.selected) }
+        field.performTextReplacement("volume  /DATA")
+        rule.onNodeWithText("fs16").assertDoesNotExist()
         restoration.emulateSavedInstanceStateRestore()
+        rule.onNodeWithText("/data/archive").assertIsDisplayed()
         field.assertTextContains("volume  /DATA")
         rule.onNodeWithText("Volume 16").performScrollTo().performClick()
         rule.runOnIdle { assertEquals("fs16", model.selected?.id) }
