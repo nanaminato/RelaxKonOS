@@ -113,14 +113,12 @@ internal fun HostSettingsContent(editor: HostSettingsEditor, onBack: (() -> Unit
                 }
                 SectionCard(stringResource(R.string.host_settings_zone), subtitle=stringResource(R.string.host_settings_zones,facts.zones.size)) {
                     var browsing by remember { mutableStateOf(false) }
-                    // An ID the host does not list cannot be previewed, so the field has to say why instead
-                    // of leaving the user with a disabled button.
-                    val supported = editor.value.isBlank() || editor.value in facts.zones
-                    val unsupported: (@Composable () -> Unit)? = if(supported) null else { { Text(stringResource(R.string.host_settings_zone_unsupported)) } }
-                    OutlinedTextField(editor.value,{ if(it.length<=256) editor.value=it },label={Text(stringResource(R.string.host_settings_zone))},
-                        enabled=!editor.busy,singleLine=true,isError=!supported,supportingText=unsupported,
-                        trailingIcon=if(editor.value.isEmpty()) null else { { IconButton(onClick={editor.value=""},enabled=!editor.busy) { Icon(Icons.Filled.Close,contentDescription=stringResource(R.string.host_settings_zone_clear)) } } },
-                        modifier=Modifier.fillMaxWidth())
+                    val choices = remember(facts.zones, facts.zoneId, deviceZone, editor.value) {
+                        HostTimeZoneChoices.suggestions(facts.zones, editor.value, facts.zoneId, deviceZone)
+                    }
+                    HostZoneField(editor.value, editor.value in facts.zones, choices.isNotEmpty(), !editor.busy) {
+                        editor.value = it
+                    }
                     // Typing is the shortcut, not the only way in: knowing that Shanghai lives under
                     // Asia, or that the list runs to hundreds of IDs, is not something to ask of the user.
                     TextButton(onClick={browsing=true},enabled=!editor.busy) { Text(stringResource(R.string.host_settings_zone_browse)) }
@@ -128,9 +126,7 @@ internal fun HostSettingsContent(editor: HostSettingsEditor, onBack: (() -> Unit
                     // laying the first twelve of them out inline pushed the plan actions off the page.
                     val featured = editor.value.isBlank()
                     val matches = HostTimeZoneChoices.matchCount(facts.zones,editor.value)
-                    val choices = HostTimeZoneChoices.suggestions(facts.zones,editor.value,facts.zoneId,deviceZone)
-                    if (choices.isEmpty()) EmptyHint(stringResource(R.string.host_settings_zone_no_match))
-                    else {
+                    if (choices.isNotEmpty()) {
                         Text(stringResource(if(featured) R.string.host_settings_zone_featured else R.string.host_settings_zone_matches,matches),style=MaterialTheme.typography.titleSmall)
                         LazyColumn(Modifier.fillMaxWidth().heightIn(max=264.dp)) {
                             itemsIndexed(choices,key={_,zone -> zone}) { index,zone ->
@@ -146,11 +142,10 @@ internal fun HostSettingsContent(editor: HostSettingsEditor, onBack: (() -> Unit
             }
             HostSettingKind.Identity -> editor.identity?.let { facts ->
                 KeyValueRow(stringResource(R.string.host_settings_current),facts.name)
-                KeyValueRow(stringResource(R.string.host_settings_pending_name),facts.pendingName)
+                if (facts.pendingName != facts.name) KeyValueRow(stringResource(R.string.host_settings_pending_name), facts.pendingName)
                 KeyValueRow(stringResource(R.string.host_settings_observed),formatTimestamp(IsoInstant.toEpochMillis(facts.observedAt)).orEmpty())
                 Text(stringResource(R.string.host_settings_effect,stringResource(effectLabel(facts.effectiveState))))
-                OutlinedTextField(editor.value,{ if(it.length<=facts.maximumLength) editor.value=it },label={Text(stringResource(R.string.host_settings_hostname))},enabled=!editor.busy,singleLine=true,modifier=Modifier.fillMaxWidth())
-                Text(stringResource(R.string.host_settings_hostname_rule,facts.maximumLength),style=MaterialTheme.typography.bodySmall)
+                HostNameField(editor.value, facts.maximumLength, !editor.busy) { editor.value = it }
             }
             HostSettingKind.Environment -> {
                 Text(stringResource(R.string.host_settings_environment_note),style=MaterialTheme.typography.bodySmall)
@@ -401,6 +396,47 @@ private fun regionLabel(area: String) = when(area) {
 private fun HostSettingKind.label() = when(this) { HostSettingKind.Time -> R.string.host_settings_time; HostSettingKind.Identity -> R.string.host_settings_identity; HostSettingKind.Environment -> R.string.host_settings_environment }
 private fun effectLabel(value:String) = when(value) { "immediate" -> R.string.host_settings_immediate; "newProcess" -> R.string.host_settings_new_process; "newLogin" -> R.string.host_settings_new_login; "serviceRestart" -> R.string.host_settings_service_restart; "hostRestart" -> R.string.host_settings_host_restart; else -> R.string.host_settings_unknown }
 private fun stateLabel(value:String) = when(value) { "prepared" -> R.string.host_settings_prepared; "applying" -> R.string.host_settings_applying; "applied" -> R.string.host_settings_applied; "failed" -> R.string.host_settings_failed; "partiallyApplied" -> R.string.host_settings_partial; "unknown" -> R.string.host_settings_unknown; "awaitingConfirmation" -> R.string.host_settings_awaiting; "rolledBack" -> R.string.host_settings_rolled_back; "recoveryRequired" -> R.string.host_settings_recovery; else -> R.string.host_settings_unknown }
+
+@Composable
+internal fun HostNameField(value: String, maximum: Int, enabled: Boolean, onChange: (String) -> Unit) {
+    val invalid = !HostSettingsRules.hostname(value, maximum)
+    OutlinedTextField(
+        value = value,
+        onValueChange = onChange,
+        label = { Text(stringResource(R.string.host_settings_hostname)) },
+        enabled = enabled,
+        singleLine = true,
+        isError = invalid,
+        supportingText = if (!invalid) null else {{
+            Text(stringResource(if (value.length > maximum) R.string.host_settings_hostname_length
+                else R.string.host_settings_hostname_rule, maximum))
+        }},
+        modifier = Modifier.fillMaxWidth(),
+    )
+}
+
+@Composable
+internal fun HostZoneField(value: String, exact: Boolean, hasChoices: Boolean, enabled: Boolean, onChange: (String) -> Unit) {
+    val searching = value.isNotBlank() && !exact
+    OutlinedTextField(
+        value = value,
+        onValueChange = onChange,
+        label = { Text(stringResource(R.string.host_settings_zone)) },
+        enabled = enabled,
+        singleLine = true,
+        isError = searching && !hasChoices,
+        supportingText = if (!searching) null else {{
+            Text(stringResource(if (hasChoices) R.string.host_settings_zone_pick_match
+                else R.string.host_settings_zone_unsupported))
+        }},
+        trailingIcon = if (value.isEmpty()) null else {{
+            IconButton(onClick = { onChange("") }, enabled = enabled) {
+                Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.host_settings_zone_clear))
+            }
+        }},
+        modifier = Modifier.fillMaxWidth(),
+    )
+}
 
 @Composable
 internal fun EnvironmentField(

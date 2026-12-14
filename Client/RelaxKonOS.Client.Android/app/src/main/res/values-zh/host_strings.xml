@@ -30,7 +30,9 @@
     <string name="host_settings_history">变更记录</string>
     <string name="host_settings_host_restart">需另行重启服务器</string>
     <string name="host_settings_hostname">新主机名</string>
-    <string name="host_settings_hostname_rule">最多 %1$d 个字母、数字及中间连字符；不能全为数字。</string>
+    <string name="host_settings_hostname_rule">请输入 1 至 %1$d 个英文字母、数字或中间连字符，不能全为数字。</string>
+    <string name="host_settings_hostname_length">主机名最多 %1$d 个字符。</string>
+    <string name="host_settings_zone_pick_match">请从匹配结果中选择时区。</string>
     <string name="host_settings_identity">主机名</string>
     <string name="host_settings_immediate">立即生效</string>
     <string name="host_settings_leave">放弃当前设置草稿并离开？</string>

@@ -30,7 +30,9 @@
     <string name="host_settings_history">変更履歴</string>
     <string name="host_settings_host_restart">ホストの再起動が別途必要</string>
     <string name="host_settings_hostname">新しいホスト名</string>
-    <string name="host_settings_hostname_rule">最大 %1$d 文字。英数字と途中のハイフンを使用でき、数字のみは不可です。</string>
+    <string name="host_settings_hostname_rule">半角英数字と途中のハイフンで 1～%1$d 文字にしてください。数字だけでは指定できません。</string>
+    <string name="host_settings_hostname_length">ホスト名は %1$d 文字以内にしてください。</string>
+    <string name="host_settings_zone_pick_match">候補からタイムゾーンを選択してください。</string>
     <string name="host_settings_identity">ホスト名</string>
     <string name="host_settings_immediate">即時に反映</string>
     <string name="host_settings_leave">現在の設定下書きを破棄して移動しますか？</string>
