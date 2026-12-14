@@ -146,7 +146,11 @@
                         <TextBlock x:Name="OverviewQuery" Text="{Binding SearchText}" FontWeight="SemiBold"
                                    Foreground="{DynamicResource TextPrimaryBrush}" />
                     </ScrollViewer>
-                    <TextBlock x:Name="OverviewPosition" Grid.Column="1" Text="{Binding MatchPosition}"
+                    <TextBlock x:Name="OverviewNoMatches" Grid.Column="1" IsVisible="{Binding HasNoMatches}"
+                               Text="{loc:Loc shell.overview.no_matches}" VerticalAlignment="Center"
+                               ToolTip.Tip="{loc:Loc shell.overview.edit}" AutomationProperties.LiveSetting="Polite"
+                               Foreground="{DynamicResource TextSecondaryBrush}" />
+                    <TextBlock x:Name="OverviewPosition" Grid.Column="1" IsVisible="{Binding !HasNoMatches}" Text="{Binding MatchPosition}"
                                VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite" Foreground="{DynamicResource TextPrimaryBrush}" />
                     <StackPanel Grid.Column="2" IsVisible="{Binding CanCycleMatches}" Orientation="Horizontal" Spacing="2">
                         <Button x:Name="PreviousOverviewMatch" Width="32" Height="32" Padding="0" Focusable="False"

@@ -693,7 +693,13 @@ static void CheckOverviewKeyboard(string recipe, bool scaled = false)
         Check(!systemUi.HasMultipleMatches && titleTarget.DisplayTitle == "…月报",
             "Renaming away removes the match navigation hint and extra prefix.");
         window.KeyTextInput("👩‍💻");
-        Check(counter.Text == "0 / 0" && systemUi.HandleKey(Key.Enter, KeyModifiers.None) &&
+        Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+        var noMatches = switcher.FindControl<TextBlock>("OverviewNoMatches")!;
+        Check(noMatches.IsEffectivelyVisible && !counter.IsEffectivelyVisible &&
+            !string.IsNullOrWhiteSpace(noMatches.Text) && !noMatches.Text.StartsWith("shell.") &&
+            ToolTip.GetTip(noMatches) is string editHint && !editHint.Contains(noMatches.Text),
+            "The query shows a localized no-match message with separate editing guidance.");
+        Check(systemUi.HandleKey(Key.Enter, KeyModifiers.None) &&
             systemUi.IsOverviewVisible && windows.ActiveWindow == activeBeforeSearch, "Unmatched queries must not switch windows.");
         var beforeDelete = windows.Windows.Count;
         Check(systemUi.HandleKey(Key.Delete, KeyModifiers.None) && windows.Windows.Count == beforeDelete &&
@@ -757,9 +763,10 @@ static void CheckOverviewKeyboard(string recipe, bool scaled = false)
         {
             Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
             Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
-            var right = queryDisplay.TranslatePoint(new Point(queryDisplay.Bounds.Width, 0), counter)!.Value.X;
+            var feedback = systemUi.HasNoMatches ? noMatches : counter;
+            var right = queryDisplay.TranslatePoint(new Point(queryDisplay.Bounds.Width, 0), feedback)!.Value.X;
             Check(queryDisplay.Text == expected && !queryDisplay.TextLayout.TextLines.Any(line => line.HasCollapsed) &&
-                right <= 1 && right >= -10 && counter.Bounds.Width > 0 &&
+                right <= 1 && right >= -10 && feedback.IsEffectivelyVisible && feedback.Bounds.Width >= feedback.TextLayout.Width - 1 &&
                 clearQuery.TranslatePoint(new Point(clearQuery.Bounds.Width, 0), switcher)!.Value.X <= switcher.Bounds.Width,
                 $"The newest query characters and controls remain visible ({right}, {expected.Length}).");
         }
@@ -775,6 +782,8 @@ static void CheckOverviewKeyboard(string recipe, bool scaled = false)
         Check(systemUi.HasMultipleMatches && nextMatch.IsEffectivelyVisible, "Long titles retain cycling actions.");
         window.KeyTextInput("X");
         CheckQueryTail(longQuery + "X");
+        using (var frame = window.CaptureRenderedFrame() ?? throw new Exception("Missing empty search frame."))
+            frame.Save(Path.Combine(System.AppContext.BaseDirectory, "preview-qa", $"overview-empty-{recipe}-{scaled}.png"));
         systemUi.HandleKey(Key.Back, KeyModifiers.None);
         CheckQueryTail(longQuery);
         systemUi.HandleKey(Key.Back, KeyModifiers.Control);
