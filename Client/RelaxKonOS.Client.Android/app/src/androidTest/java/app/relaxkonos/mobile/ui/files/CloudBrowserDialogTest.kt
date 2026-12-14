@@ -136,6 +136,42 @@ class CloudBrowserDialogTest {
         rule.onNodeWithText("first-0.txt").assertIsDisplayed()
     }
 
+    @Test fun ancestorJumpRestoresOpaquePageAndScrollWithoutVisitingIntermediateFolders() {
+        val calls = mutableListOf<Pair<String, String?>>()
+        val parents = rule.onNodeWithContentDescription(label(R.string.files_parent_folders))
+        rule.setContent {
+            RelaxKonOSTheme(ColorMode.Light, false) {
+                CloudDirectoryDialog(CloudConnection("three", "Team", "s3", false), false, null, {},
+                    fetch = { ref, cursor ->
+                        calls.add(ref to cursor)
+                        when (ref) {
+                            "" -> CloudDirectory(listOf(CloudEntry("proj:17", "Projects", true, null)), null)
+                            "proj:17" -> if (cursor == null) CloudDirectory(emptyList(), "a+b/=")
+                                else CloudDirectory(List(50) { CloudEntry("key:$it", "Group $it", true, null) }, null)
+                            "key:36" -> CloudDirectory(listOf(CloudEntry("sub:8", "Archive", true, null)), null)
+                            "sub:8" -> CloudDirectory(List(50) { CloudEntry("note:$it", "note$it.txt", false, 1) }, null)
+                            else -> error("Unexpected folder")
+                        }
+                    }, upload = { error("Read-only") }, download = { error("Unexpected download") })
+            }
+        }
+        click("Projects")
+        parents.assertDoesNotExist()
+        rule.onNodeWithContentDescription(label(R.string.cloud_next_page)).performClick()
+        click("Group 36")
+        click("Archive")
+        rule.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("note45.txt"))
+        rule.onNodeWithContentDescription(label(R.string.cloud_parent)).assertIsDisplayed()
+        parents.assertIsDisplayed().performClick()
+        rule.onNodeWithText("Projects").performClick()
+        rule.onNodeWithText("Group 36").assertIsDisplayed()
+        rule.onNodeWithContentDescription(label(R.string.cloud_previous_page)).assertIsEnabled()
+        rule.runOnIdle {
+            assertEquals(listOf("" to null, "proj:17" to null, "proj:17" to "a+b/=", "key:36" to null,
+                "sub:8" to null, "proj:17" to "a+b/="), calls)
+        }
+    }
+
     @Test fun returningToLongDirectoryRestoresScrollAndTransferTargets() {
         val entries = (1..40).map { CloudEntry("id$it", "Folder $it", true, null) }
         var uploaded: String? = null
@@ -151,7 +187,7 @@ class CloudBrowserDialogTest {
         click("Folder 36")
         click(label(R.string.cloud_upload))
         click("note.txt")
-        click(label(R.string.cloud_parent))
+        rule.onNodeWithContentDescription(label(R.string.cloud_parent)).performClick()
         rule.onNodeWithText("Folder 36").assertIsDisplayed()
         rule.runOnIdle {
             assertEquals("id36", uploaded)

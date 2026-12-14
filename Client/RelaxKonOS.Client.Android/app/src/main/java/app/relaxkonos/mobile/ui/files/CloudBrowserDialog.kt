@@ -18,6 +18,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -141,6 +142,30 @@ private class CloudLocation(
 }
 
 @Composable
+private fun CloudParents(current: CloudLocation, enabled: Boolean, navigate: (CloudLocation) -> Unit) {
+    var expanded by remember(current, enabled) { mutableStateOf(false) }
+    Box {
+        IconButton(enabled = enabled, onClick = { expanded = true }) {
+            DesktopIcon(DesktopIcons.overflow, contentDescription = stringResource(R.string.files_parent_folders))
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            for (folder in generateSequence(current.parent) { it.parent }) {
+                DropdownMenuItem(
+                    text = { Text(folder.name, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+                    trailingIcon = if (folder.pageNumber > 1) {
+                        { Text(stringResource(R.string.cloud_page_number, folder.pageNumber)) }
+                    } else null,
+                    onClick = {
+                        expanded = false
+                        if (enabled) navigate(folder)
+                    },
+                )
+            }
+        }
+    }
+}
+
+@Composable
 internal fun CloudDirectoryDialog(
     connection: CloudConnection,
     transferring: Boolean,
@@ -180,7 +205,15 @@ internal fun CloudDirectoryDialog(
             if (parent == null) onDismiss() else navigate(parent)
         },
         title = {
-            Text(current.name, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                current.parent?.let { parent ->
+                    IconButton(enabled = !busy, onClick = { navigate(parent) }) {
+                        DesktopIcon(DesktopIcons.parentDirectory, contentDescription = stringResource(R.string.cloud_parent))
+                    }
+                }
+                Text(current.name, Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                if (current.parent?.parent != null) CloudParents(current, !busy, ::navigate)
+            }
         },
         text = {
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -191,9 +224,6 @@ internal fun CloudDirectoryDialog(
                 LazyColumn(Modifier.weight(1f, fill = false).heightIn(max = 360.dp), state = scroll) {
                     item {
                         FlowRow {
-                            current.parent?.let { parent ->
-                                TextButton(enabled = !busy, onClick = { navigate(parent) }) { Text(stringResource(R.string.cloud_parent)) }
-                            }
                             TextButton(enabled = !busy, onClick = { navigate(current) }) { Text(stringResource(R.string.cloud_refresh)) }
                             if (connection.canWrite) {
                                 TextButton(enabled = !busy && page != null, onClick = { if (request == null) upload(current.reference) }) {
@@ -217,7 +247,7 @@ internal fun CloudDirectoryDialog(
                     Row(
                         Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
                         IconButton(enabled = !busy && current.previous != null,
                             onClick = { current.previous?.let(::navigate) }) {
