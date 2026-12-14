@@ -63,6 +63,7 @@ public partial class DesktopDisplayDialogs : UserControl
         {
             var appCheckBox = new CheckBox
             {
+                Tag = item,
                 Content = $"{item.IconGlyph}  {item.DisplayName}",
                 IsChecked = item.IsVisible,
                 Padding = new Avalonia.Thickness(4, 2),
@@ -102,7 +103,24 @@ public partial class DesktopDisplayDialogs : UserControl
     {
         AllAppsRadio.IsEnabled = _buffer.ShowBuiltInApps;
         CustomAppsRadio.IsEnabled = _buffer.ShowBuiltInApps;
-        AppListViewer.IsVisible = _buffer.ShowBuiltInApps && !_buffer.ShowAllBuiltInApps;
+        var custom = _buffer.ShowBuiltInApps && !_buffer.ShowAllBuiltInApps;
+        AppSearch.IsVisible = custom && AppList.Children.Count >= 5;
+        if (!custom) AppSearch.Clear();
+        AppListViewer.IsVisible = custom;
+        EmptySearch.IsVisible = custom && !AppList.Children.Any(child => child.IsVisible);
+    }
+
+    private void AppSearch_OnTextChanged(object? sender, TextChangedEventArgs e)
+    {
+        var query = AppSearch.Text?.Trim() ?? "";
+        foreach (var child in AppList.Children)
+        {
+            if (child.Tag is AppVisibilityItem item)
+                child.IsVisible = item.DisplayName.Contains(query, StringComparison.CurrentCultureIgnoreCase)
+                    || item.App.Id.Value.Contains(query, StringComparison.OrdinalIgnoreCase);
+        }
+        AppListViewer.Offset = default;
+        EmptySearch.IsVisible = AppListViewer.IsVisible && !AppList.Children.Any(child => child.IsVisible);
     }
 
     private void CancelOrSkipButton_OnClick(object? sender, RoutedEventArgs e)
@@ -143,6 +161,7 @@ public partial class DesktopDisplayDialogs : UserControl
             Progress.IsVisible = false;
             Editor.IsEnabled = true;
             CancelOrSkipButton.IsEnabled = SaveButton.IsEnabled = true;
+            if (SaveError.IsVisible) SaveButton.Focus();
         }
         _settings.ShowBuiltInApps = draft.ShowBuiltInApps;
         _settings.OnlyReadyApplications = draft.OnlyReadyApplications;

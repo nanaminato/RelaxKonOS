@@ -34,6 +34,12 @@
                                  GroupName="built-in-apps"
                                  Content="{loc:Loc shell.desktop_display.show_selected_apps}"
                                  IsCheckedChanged="CustomAppsRadio_OnIsCheckedChanged" />
+                    <TextBox x:Name="AppSearch" IsVisible="False"
+                             Watermark="{loc:Loc shell.launcher.search_applications}"
+                             AutomationProperties.Name="{loc:Loc shell.launcher.search_applications}"
+                             TextChanged="AppSearch_OnTextChanged" />
+                    <TextBlock x:Name="EmptySearch" IsVisible="False" TextWrapping="Wrap"
+                               AutomationProperties.LiveSetting="Polite" Text="{loc:Loc shell.launcher.no_matching_apps}" />
                     <ScrollViewer x:Name="AppListViewer"
                                   Background="Transparent"
                                   MaxHeight="160"
@@ -63,8 +69,13 @@
         </ScrollViewer>
 
         <ProgressBar x:Name="Progress" Grid.Row="1" Height="3" IsIndeterminate="True" IsVisible="False" />
-        <TextBlock x:Name="SaveError" Grid.Row="1" Text="{loc:Loc shell.desktop_display.save_failed}"
-                   TextWrapping="Wrap" Foreground="{DynamicResource ErrorBrush}" IsVisible="False" />
+        <Grid Grid.Row="1" ColumnDefinitions="Auto,*" IsVisible="{Binding #SaveError.IsVisible}">
+            <PathIcon x:Name="ErrorMark" Width="16" Height="16" VerticalAlignment="Top"
+                      Margin="0,2,8,0" Foreground="{DynamicResource DangerBrush}"
+                      Data="F0 M8,0 A8,8 0 1 1 7.99,0 Z M7,3 H9 V9 H7 Z M7,11 H9 V13 H7 Z" />
+            <TextBlock x:Name="SaveError" Grid.Column="1" AutomationProperties.LiveSetting="Assertive"
+                       TextWrapping="Wrap" Foreground="{DynamicResource DangerBrush}" IsVisible="False" />
+        </Grid>
         <StackPanel Grid.Row="2"
                     Orientation="Horizontal"
                     HorizontalAlignment="Right"

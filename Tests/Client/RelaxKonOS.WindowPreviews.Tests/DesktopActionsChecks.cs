@@ -55,6 +55,20 @@ internal static class DesktopActionsChecks
             check(!list.IsVisible, "All apps hides the redundant checklist.");
             view.FindControl<RadioButton>("CustomAppsRadio")!.IsChecked = true;
             check(list.IsVisible, "Selecting individual apps reveals the checklist.");
+            var search = view.FindControl<TextBox>("AppSearch")!;
+            var rows = view.FindControl<StackPanel>("AppList")!.Children.Cast<CheckBox>().ToArray();
+            search.Text = " ACTIONS.FI ";
+            Dispatcher.UIThread.RunJobs();
+            check(search.IsEffectivelyVisible && rows.Count(row => row.IsVisible) == 2, "Search matches app IDs ignoring case and surrounding spaces.");
+            foreach (var row in rows.Where(row => row.IsVisible)) row.IsChecked = false;
+            search.Text = "missing";
+            Dispatcher.UIThread.RunJobs();
+            check(view.FindControl<TextBlock>("EmptySearch")!.IsEffectivelyVisible, "Empty searches explain the missing results.");
+            search.Clear();
+            Dispatcher.UIThread.RunJobs();
+            check(rows.All(row => row.IsVisible) && rows.Count(row => row.IsChecked == true) == 3, "Clearing search retains selections.");
+            search.Text = "second";
+            Dispatcher.UIThread.RunJobs();
             files.IsChecked = false;
             Click(save);
             Click(save);
@@ -66,10 +80,14 @@ internal static class DesktopActionsChecks
             check(error.IsVisible && settings.ShowServerDesktopFiles && !view.IsSaving && files.IsChecked == false,
                 "A rejected save keeps the desktop unchanged and the draft editable.");
             Click(save);
+            var mark = view.FindControl<PathIcon>("ErrorMark")!;
+            check(save.IsFocused && mark.IsEffectivelyVisible && error.Foreground != null && Equals(error.Foreground, mark.Foreground)
+                && Avalonia.Automation.AutomationProperties.GetLiveSetting(error) == Avalonia.Automation.AutomationLiveSetting.Assertive,
+                "Failed saves show accessible feedback and restore keyboard focus for retry.");
             check(calls == 2 && error.IsVisible && closed.Count == 0 && settings.ShowServerDesktopFiles,
                 "A failed display write stays open for retry.");
             Click(save);
-            check(calls == 3 && closed.SequenceEqual([true]) && !settings.ShowServerDesktopFiles && settings.VisibleAppIds.Count == 2,
+            check(calls == 3 && closed.SequenceEqual([true]) && !settings.ShowServerDesktopFiles && settings.VisibleAppIds.Count == 3,
                 "Only a successful retry applies the selected display settings.");
         }
         finally { window.Close(); }
@@ -89,7 +107,10 @@ internal static class DesktopActionsChecks
         var firstApp = new ActionApplication("actions.first");
         var secondApp = new ActionApplication("actions.second");
         applications.Register(firstApp); applications.Register(secondApp);
-        VerifyDisplayDialog(applications, Check);
+        var catalog = new ApplicationManager(manager, services);
+        foreach (var id in new[] { "first", "second", "third", "fourth", "fifth" })
+            catalog.Register(new ActionApplication("actions." + id));
+        VerifyDisplayDialog(catalog, Check);
         var session = DispatchProxy.Create<IAuthSession, SettingsWindowSession>();
         var auth = (SettingsWindowSession)(object)session;
         auth.State = AuthSessionState.Authenticated;
