@@ -319,7 +319,12 @@ public sealed class SystemUiCoordinator : ObservableObject, IDisposable
             if (HasUnmatchedSelection && key is Key.Enter or Key.Space or Key.Delete)
                 return true;
             if (key is Key.Home or Key.End or Key.PageUp or Key.PageDown or Key.Left or Key.Right or Key.Up or Key.Down or Key.Tab)
+            {
+                // A repeated Win+Tab or a modified cursor key must not discard a title search.
+                if (modifiers != KeyModifiers.None && !(key == Key.Tab && modifiers == KeyModifiers.Shift))
+                    return true;
                 ResetSearch();
+            }
             if (key is Key.Home or Key.End or Key.Left or Key.Right or Key.Tab or Key.Delete)
                 _shortRow = null;
             switch (key)
@@ -345,7 +350,7 @@ public sealed class SystemUiCoordinator : ObservableObject, IDisposable
                     MoveRow(key == Key.Up ? -1 : 1);
                     return true;
                 case Key.Left:
-                case Key.Tab when modifiers.HasFlag(KeyModifiers.Shift):
+                case Key.Tab when modifiers == KeyModifiers.Shift:
                     MoveSelection(-1);
                     return true;
                 case Key.Right:
@@ -373,7 +378,6 @@ public sealed class SystemUiCoordinator : ObservableObject, IDisposable
             // A second Win+Tab must not close the view that the first one opened, so this gesture
             // only opens. When a shell/system modal owns the desktop the key is still consumed, so
             // Tab cannot reach inside the prompt and move focus there.
-            if (_overview.IsOverviewVisible) return true;
             ShowOverview();
             return true;
         }
