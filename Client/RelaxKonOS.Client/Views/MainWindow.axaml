@@ -219,7 +219,7 @@
             <StackPanel Spacing="8">
                 <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextWrapping="Wrap" />
                 <TextBlock Text="{Binding Message}" TextWrapping="Wrap" />
-                <Button Content="{loc:Loc settings.device.dismiss}" Command="{Binding DismissCommand}" HorizontalAlignment="Right" />
+                <Button Content="{loc:Loc settings.device.dismiss}" Click="DismissNotification" HorizontalAlignment="Right" />
             </StackPanel>
         </Border>
 

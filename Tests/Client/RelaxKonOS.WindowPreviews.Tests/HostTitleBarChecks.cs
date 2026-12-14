@@ -89,6 +89,31 @@ internal static class HostTitleBarChecks
             var dismiss = Control<Button>(window, "DismissShellFailureButton");
             var existing = new TextBox();
             shellHost.Content = existing;
+            Pump();
+            var notifications = services.GetRequiredService<DesktopNotificationService>();
+            var banner = Control<Border>(window, "NotificationBanner");
+            foreach (var key in new[] { Key.Escape, Key.Enter })
+            {
+                Check(existing.Focus(), "The editor accepts focus before the notification.");
+                notifications.Notify("Automation", "Finished");
+                Pump();
+                Check(existing.IsFocused && banner.IsVisible, "Notifications do not interrupt editing.");
+                var closeBanner = banner.GetVisualDescendants().OfType<Button>().Single();
+                window.MouseMove(closeBanner.TranslatePoint(new Point(8, 8), window)!.Value);
+                Pump();
+                Check(!notifications.IsAutoDismissScheduled, "Hover pauses the countdown.");
+                Check(closeBanner.Focus(NavigationMethod.Tab), "Keyboard reaches the notification.");
+                window.MouseMove(new Point(80, 120));
+                Pump();
+                Check(!notifications.IsAutoDismissScheduled, "Keyboard focus keeps the banner open after pointer exit.");
+                Check(existing.Focus() && notifications.IsAutoDismissScheduled, "Leaving with both inputs resumes dismissal.");
+                Check(closeBanner.Focus(NavigationMethod.Tab), "Keyboard returns to the notification.");
+                var physical = key == Key.Escape ? PhysicalKey.Escape : PhysicalKey.Enter;
+                window.KeyPress(key, RawInputModifiers.None, physical, null);
+                window.KeyRelease(key, RawInputModifiers.None, physical, null);
+                Pump();
+                Check(!banner.IsVisible && existing.IsFocused, $"{key} dismisses and returns focus to the editor.");
+            }
             for (var attempt = 0; attempt < 2; attempt++)
             {
                 Check(!runtime.SelectDesktopStyleAsync(factory.Descriptor.Id).GetAwaiter().GetResult(),

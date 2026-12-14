@@ -64,6 +64,12 @@ public partial class MainWindow : Window
         _isPinned = _devicePreferences.Value.KeepConnectionBarVisible;
         _notifications = App.Services.GetRequiredService<DesktopNotificationService>();
         NotificationBanner.DataContext = _notifications;
+        HostSurface.AddHandler(InputElement.LostFocusEvent, (_, e) =>
+        {
+            if (_notifications.HasNotification && e.Source is Control previous &&
+                !NotificationBanner.IsVisualAncestorOf(previous))
+                _notificationReturnFocus = new(previous);
+        }, RoutingStrategies.Bubble, handledEventsToo: true);
         NotificationBanner.PropertyChanged += (_, change) =>
         {
             if (change.Property == IsPointerOverProperty || change.Property == IsKeyboardFocusWithinProperty)
@@ -539,6 +545,19 @@ public partial class MainWindow : Window
         }
     }
 
+    private WeakReference<Control>? _notificationReturnFocus;
+
+    private void DismissNotification(object? sender, RoutedEventArgs e)
+    {
+        var restore = NotificationBanner.IsKeyboardFocusWithin;
+        _notifications.DismissCommand.Execute(null);
+        if (restore && _notificationReturnFocus?.TryGetTarget(out var previous) == true &&
+            HostSurface.IsVisualAncestorOf(previous) && previous.IsEffectivelyVisible && previous.IsEffectivelyEnabled)
+            previous.Focus();
+        _notificationReturnFocus = null;
+        e.Handled = true;
+    }
+
     private void PreviewSystemKey(object? sender, KeyEventArgs e)
     {
         if (e.Handled) return;
@@ -548,6 +567,11 @@ public partial class MainWindow : Window
         if (_isDisconnecting || e.Key == _overviewActivationKey || (close && _closeKeyHeld) || (e.Key == Key.Delete && _overviewDeleteHeld))
         {
             e.Handled = true;
+            return;
+        }
+        if (e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None && NotificationBanner.IsKeyboardFocusWithin)
+        {
+            DismissNotification(sender, e);
             return;
         }
         if (ConnectionInfo.IsVisible && (close || e.Key == Key.Escape))
