@@ -99,6 +99,12 @@ public sealed partial class ServerFilePickerView : UserControl
 
     private void PickerKeyDown(object? sender, KeyEventArgs e)
     {
+        if (e.Key == Key.Enter && e.KeyModifiers != KeyModifiers.None &&
+            (PickerName.IsFocused || PickerAddress.IsFocused || FileList.IsKeyboardFocusWithin))
+        {
+            e.Handled = true;
+            return;
+        }
         if (PickerName.IsFocused && e.Key == Key.Enter && e.KeyModifiers == KeyModifiers.None && _model is { } model)
         {
             if (!model.IsBusy && model.HasPendingPickerAddress)
@@ -129,6 +135,7 @@ public sealed partial class ServerFilePickerView : UserControl
         {
             System.Windows.Input.ICommand? command = (e.KeyModifiers, e.Key) switch
             {
+                (KeyModifiers.None, Key.Back) when FileList.IsKeyboardFocusWithin => browser.GoBackCommand,
                 (KeyModifiers.Alt, Key.Left) => browser.GoBackCommand,
                 (KeyModifiers.Alt, Key.Right) => browser.GoForwardCommand,
                 (KeyModifiers.Alt, Key.Up) => browser.GoUpCommand,

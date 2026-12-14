@@ -921,6 +921,9 @@ internal static class FusedApplicationChecks
             Check(picker.AddressbarPath == "/corrected" && pickerAddress.IsFocused && !pickerResult.IsCompleted,
                 "Correcting the selected address should navigate without accepting the picker.");
             pickerAddress.Text = pickerPath;
+            PickerKey(Key.Enter, PhysicalKey.Enter, RawInputModifiers.Control);
+            Check(picker.AddressbarPath == "/corrected" && pickerAddress.Text == pickerPath && !pickerResult.IsCompleted,
+                "Ctrl+Enter must leave the pending picker address intact.");
             PickerKey(Key.Enter, PhysicalKey.Enter, RawInputModifiers.None);
             PickerKey(Key.F, PhysicalKey.F);
             Check(filter.IsFocused && !clear.IsVisible, "Ctrl+F enters an empty picker filter.");
@@ -965,8 +968,24 @@ internal static class FusedApplicationChecks
             PickerKey(Key.F5, PhysicalKey.F5, RawInputModifiers.None);
             Check(filter.IsFocused && pickerFiles.DirectoryReads == reads && picker.AddressbarPath == "/long-picker/folder",
                 "Editing the filter must not navigate or refresh.");
+            filter.SetCurrentValue(TextBox.TextProperty, "ab");
+            filter.SelectionStart = filter.SelectionEnd = filter.CaretIndex = 2;
+            PickerKey(Key.Back, PhysicalKey.Backspace, RawInputModifiers.None);
+            Check(filter.IsFocused && picker.SearchText == "a" && pickerFiles.DirectoryReads == reads &&
+                picker.AddressbarPath == "/long-picker/folder", "Backspace edits the filter without navigating.");
+            PickerKey(Key.Escape, PhysicalKey.Escape, RawInputModifiers.None);
             PickerKey(Key.Down, PhysicalKey.ArrowDown, RawInputModifiers.None);
             Check(pickerView.FindControl<Grid>("FileList")!.IsKeyboardFocusWithin, "Down enters the picker list.");
+            PickerKey(Key.Enter, PhysicalKey.Enter, RawInputModifiers.Shift);
+            Check(!pickerResult.IsCompleted && picker.AddressbarPath == "/long-picker/folder" && pickerFiles.DirectoryReads == reads,
+                "Shift+Enter must not open a picker entry or accept a file.");
+            PickerKey(Key.Back, PhysicalKey.Backspace, RawInputModifiers.None);
+            Check(!pickerResult.IsCompleted && picker.AddressbarPath == "/long-picker" && pickerFiles.DirectoryReads == reads + 1,
+                "Backspace in the picker list goes back one history entry.");
+            NavigateKey(Key.Right, PhysicalKey.ArrowRight);
+            Check(picker.AddressbarPath == "/long-picker/folder", "Forward restores the directory after Backspace.");
+            filter.Focus();
+            PickerKey(Key.Down, PhysicalKey.ArrowDown, RawInputModifiers.None);
             PickerKey(Key.Left, PhysicalKey.ArrowLeft, RawInputModifiers.Alt);
             Check(!pickerResult.IsCompleted && picker.AddressbarPath == "/long-picker", "Alt+Left goes back in picker history.");
             NavigateKey(Key.Right, PhysicalKey.ArrowRight);
