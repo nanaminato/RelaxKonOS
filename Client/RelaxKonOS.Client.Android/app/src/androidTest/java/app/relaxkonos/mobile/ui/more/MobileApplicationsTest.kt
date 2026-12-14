@@ -11,6 +11,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -111,6 +112,27 @@ class MobileApplicationsTest {
         rule.onNodeWithText(label(R.string.server_information_unavailable)).performScrollTo().assertIsDisplayed()
         rule.onNodeWithText(label(R.string.nav_files)).assertDoesNotExist()
         rule.runOnIdle { assertEquals(2, calls) }
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test fun searchShowsResultsWithoutLaunchingAndBackClearsTheQuery() {
+        page()
+        val field = rule.onNode(hasSetTextAction())
+        val files = rule.onNode(hasText(label(R.string.nav_files)) and !hasSetTextAction())
+        field.performScrollTo().performTextInput(label(R.string.nav_files))
+        field.performImeAction()
+        files.assertIsDisplayed()
+        rule.runOnIdle { assertEquals(emptyList<String>(), routes) }
+        field.performScrollTo().performClick().performKeyInput { pressKey(Key.DirectionDown) }
+        files.assertIsFocused().performKeyInput { withKeyDown(Key.CtrlLeft) { pressKey(Key.F) } }
+        field.assertIsFocused().performTextInput("nonexistent-feature-123")
+        field.assertTextContains("nonexistent-feature-123")
+        field.performImeAction()
+        rule.onNodeWithText(label(R.string.mobile_apps_no_matches)).assertIsDisplayed()
+        rule.runOnIdle { rule.activity.onBackPressedDispatcher.onBackPressed() }
+        rule.onNodeWithContentDescription(label(R.string.catalog_clear_search)).assertDoesNotExist()
+        files.performScrollTo().assertIsDisplayed()
+        rule.runOnIdle { assertEquals(emptyList<String>(), routes) }
     }
 
     @Test fun searchReflectsCapabilitiesAndResetsWithSession() {

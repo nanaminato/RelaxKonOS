@@ -4,7 +4,19 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.input.key.*
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.TextFieldValue
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -63,13 +75,27 @@ internal fun MobileApplicationsContent(
 ) {
     var failed by remember { mutableStateOf(false) }
     val scroll = key(owner?.sessionInstanceId) { rememberScrollState() }
-    var query by key(owner?.sessionInstanceId) { rememberSaveable { mutableStateOf("") } }
+    var input by key(owner?.sessionInstanceId) {
+        rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue()) }
+    }
+    val query = input.text
+    val keyboard = LocalSoftwareKeyboardController.current
+    val focus = LocalFocusManager.current
+    BackHandler(enabled = owner != null && query.isNotEmpty()) {
+        keyboard?.hide()
+        focus.clearFocus()
+        input = TextFieldValue()
+    }
     val field = remember { FocusRequester() }
     fun clearSearch() {
-        query = ""
+        input = TextFieldValue()
         field.requestFocus()
     }
-    val navigation = if (owner == null) modifier else modifier.searchShortcuts(query, { field.requestFocus() }, ::clearSearch)
+    fun focusSearch() {
+        field.requestFocus()
+        input = input.copy(selection = TextRange(0, query.length), composition = null)
+    }
+    val navigation = if (owner == null) modifier else modifier.searchShortcuts(query, ::focusSearch, ::clearSearch)
     Column(
         navigation.fillMaxSize().verticalScroll(scroll).padding(Spacing.lg),
         verticalArrangement = Arrangement.spacedBy(Spacing.md),
@@ -98,28 +124,45 @@ internal fun MobileApplicationsContent(
             if (owner == null) {
                 EmptyHint(stringResource(R.string.server_information_unavailable))
             } else {
+                val search = remember(query) { CatalogSearch(query) }
+                val matches = MobileFeatureCatalog.entries.filter { it.available(owner.capabilities) }.mapNotNull { feature ->
+                    search.rank(stringResource(feature.title), stringResource(feature.description))?.let { it to feature }
+                }.sortedBy { it.first }
+                val first = remember { FocusRequester() }
+                val result = remember { BringIntoViewRequester() }
+                val scope = rememberCoroutineScope()
+                fun showResults() {
+                    keyboard?.hide()
+                    if (matches.isNotEmpty()) first.requestFocus()
+                    scope.launch { result.bringIntoView() }
+                }
                 OutlinedTextField(
-                    value = query,
-                    onValueChange = { query = it },
-                    modifier = Modifier.fillMaxWidth().focusRequester(field),
+                    value = input,
+                    onValueChange = { input = it },
+                    modifier = Modifier.fillMaxWidth().focusRequester(field).onPreviewKeyEvent { event ->
+                        if (event.type != KeyEventType.KeyDown || event.key != Key.DirectionDown ||
+                            event.isAltPressed || event.isCtrlPressed || event.isMetaPressed || event.isShiftPressed
+                        ) return@onPreviewKeyEvent false
+                        showResults()
+                        true
+                    },
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = { showResults() }),
                     singleLine = true,
                     label = { Text(stringResource(R.string.mobile_apps_search)) },
                     leadingIcon = { DesktopIcon(DesktopIcons.search, size = 20.dp) },
                     trailingIcon = searchClearIcon(query, onClear = ::clearSearch),
                 )
-                val search = remember(query) { CatalogSearch(query) }
-                val matches = MobileFeatureCatalog.entries.filter { it.available(owner.capabilities) }.mapNotNull { feature ->
-                    search.rank(stringResource(feature.title), stringResource(feature.description))?.let { it to feature }
-                }.sortedBy { it.first }
                 if (matches.isEmpty()) {
                     Text(stringResource(R.string.mobile_apps_no_matches),
-                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                        modifier = Modifier.bringIntoViewRequester(result).semantics { liveRegion = LiveRegionMode.Polite },
                         style = MaterialTheme.typography.bodyMedium)
                 }
-                matches.forEach { (_, feature) ->
+                matches.forEachIndexed { index, (_, feature) ->
                     key(owner.sessionInstanceId, feature.route) {
                         ListRow(
                             title = stringResource(feature.title),
+                            modifier = if (index == 0) Modifier.focusRequester(first).bringIntoViewRequester(result) else Modifier,
                             leading = { IconBadge(icon = feature.icon) },
                             trailing = { DesktopIcon(DesktopIcons.disclosure, size = 20.dp) },
                             onClick = { onFeature(feature) },
