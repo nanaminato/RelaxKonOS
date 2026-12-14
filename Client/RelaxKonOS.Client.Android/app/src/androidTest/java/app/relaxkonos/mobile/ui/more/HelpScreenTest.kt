@@ -28,6 +28,32 @@ class HelpScreenTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
     private fun label(id: Int) = rule.activity.getString(id)
 
+    @OptIn(ExperimentalTestApi::class)
+    @Test fun fullWidthQueryMovesToTheFeatureBeforeExplicitActivation() {
+        lateinit var mode: InputModeManager
+        val opened = mutableListOf<String>()
+        rule.setContent {
+            mode = LocalInputModeManager.current
+            MaterialTheme {
+                CompositionLocalProvider(LocalDensity provides Density(1f, 1.5f)) {
+                    Box(Modifier.requiredSize(320.dp, 420.dp)) {
+                        HelpContent(null, {}, capabilities = setOf(ServerCapabilities.DOCKER)) { opened.add(it.route) }
+                    }
+                }
+            }
+        }
+        val field = rule.onNode(hasSetTextAction())
+        field.performTextInput("Ｄｏｃｋｅｒ")
+        rule.runOnIdle { mode.requestInputMode(InputMode.Keyboard) }
+        field.assertTextContains("Ｄｏｃｋｅｒ").performKeyInput { pressKey(Key.DirectionDown) }
+        val task = rule.onNode(hasText(label(R.string.docker_title)) and
+            hasText(label(R.string.docker_subtitle)) and hasClickAction())
+        task.assertIsFocused().assertIsDisplayed().assertHeightIsAtLeast(56.dp)
+        rule.runOnIdle { assertEquals(emptyList<String>(), opened) }
+        task.performKeyInput { pressKey(Key.Enter) }
+        rule.runOnIdle { assertEquals(listOf(Routes.MANAGE_DOCKER), opened) }
+    }
+
     @Test fun searchOnlyOffersAvailableFeaturesAndRequiresExplicitActivation() {
         val capabilities = mutableStateOf<Set<String>?>(null)
         val routes = mutableListOf<String>()

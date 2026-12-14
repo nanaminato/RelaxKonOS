@@ -3,6 +3,7 @@ package app.relaxkonos.mobile.ui.more
 import androidx.activity.compose.BackHandler
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.key.*
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -60,7 +61,7 @@ internal fun HelpContent(
 ) {
     var input by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue()) }
     val query = input.text
-    val terms = remember(query) { searchTerms(query) }
+    val terms = remember(query) { searchTerms(query.foldCatalogWidth()) }
     val term = terms.joinToString(" ")
     val focus = LocalFocusManager.current
     val inputMode = LocalInputModeManager.current
@@ -75,7 +76,7 @@ internal fun HelpContent(
     }
     @Composable fun matches(vararg ids: Int): Boolean {
         if (terms.isEmpty()) return true
-        val labels = ids.map { stringResource(it) }
+        val labels = ids.map { stringResource(it).foldCatalogWidth() }
         return terms.all { word -> labels.any { it.contains(word, ignoreCase = true) } }
     }
 
@@ -87,6 +88,7 @@ internal fun HelpContent(
         it.available(capabilities) && matches(R.string.help_tasks_title, it.title, it.description)
     }
     val tasks = features.isNotEmpty() || (capabilities == null && matches(R.string.help_tasks_title, R.string.help_sign_in))
+    val firstTask = remember { FocusRequester() }
     val noMatches = !connect && !install && !tasks && !recovery && !guides
     BoxWithConstraints(modifier.fillMaxSize()) {
         val short = maxHeight < 240.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
@@ -115,7 +117,16 @@ internal fun HelpContent(
         Column(page.fillMaxWidth().padding(horizontal = Spacing.lg), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
             ScreenHeader(stringResource(R.string.help_title), onBack = onBack, compact = short)
             OutlinedTextField(
-                input, { input = it }, Modifier.fillMaxWidth().focusRequester(field).onPlaced { fieldTop = it.positionInParent().y.toInt() },
+                input, { input = it }, Modifier.fillMaxWidth().focusRequester(field)
+                    .onPlaced { fieldTop = it.positionInParent().y.toInt() }
+                    .onPreviewKeyEvent { event ->
+                        if (term.isEmpty() || features.isEmpty() || connect || install ||
+                            event.type != KeyEventType.KeyDown || event.key != Key.DirectionDown ||
+                            event.isCtrlPressed || event.isShiftPressed || event.isMetaPressed || event.isAltPressed
+                        ) return@onPreviewKeyEvent false
+                        keyboard?.hide()
+                        firstTask.requestFocus()
+                    },
                 singleLine = true, label = { Text(stringResource(R.string.help_search)) },
                 leadingIcon = { DesktopIcon(DesktopIcons.search, size = 20.dp) },
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
@@ -149,19 +160,24 @@ internal fun HelpContent(
                 }
                 if (tasks) SectionCard(stringResource(R.string.help_tasks_title), contentSpacing = Spacing.sm) {
                     if (capabilities == null) Text(stringResource(R.string.help_sign_in))
-                    features.forEach { feature ->
+                    features.forEachIndexed { index, feature ->
                         key(feature.route) {
-                            Row(
-                                Modifier.fillMaxWidth().clickable(role = Role.Button) { onFeature(feature) }
-                                    .heightIn(min = 48.dp).padding(vertical = Spacing.sm),
-                                verticalAlignment = Alignment.CenterVertically,
+                            Column(
+                                Modifier.fillMaxWidth()
+                                    .then(if (index == 0) Modifier.focusRequester(firstTask) else Modifier)
+                                    .clickable(role = Role.Button) { onFeature(feature) }
+                                    .heightIn(min = 56.dp).padding(vertical = Spacing.sm),
+                                verticalArrangement = Arrangement.spacedBy(Spacing.xs),
                             ) {
-                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-                                    Text(stringResource(feature.title), style = MaterialTheme.typography.titleSmall)
-                                    Text(stringResource(feature.description), style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Row(verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                                    DesktopIcon(feature.icon, size = 24.dp)
+                                    Text(stringResource(feature.title), Modifier.weight(1f),
+                                        style = MaterialTheme.typography.titleSmall)
+                                    DesktopIcon(DesktopIcons.disclosure, size = 20.dp)
                                 }
-                                DesktopIcon(DesktopIcons.disclosure, size = 20.dp)
+                                Text(stringResource(feature.description), style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                     }

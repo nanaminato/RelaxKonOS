@@ -51,17 +51,6 @@ internal data class CatalogApplication(
     @param:DrawableRes val icon: Int, val open: () -> Unit,
 )
 
-private fun String.foldCatalogWidth(): String {
-    if (none { it in '！'..'～' || it == '　' }) return this
-    return buildString(length) {
-        for (ch in this@foldCatalogWidth) append(when (ch) {
-            in '！'..'～' -> ch - 0xFEE0
-            '　' -> ' '
-            else -> ch
-        })
-    }
-}
-
 /** Search is local; capability-filtered applications are the only entries supplied by the caller. */
 @Composable
 internal fun ApplicationCatalog(applications: List<CatalogApplication>, modifier: Modifier = Modifier) {
