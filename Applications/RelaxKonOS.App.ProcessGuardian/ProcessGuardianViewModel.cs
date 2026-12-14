@@ -61,7 +61,7 @@ public sealed partial class ProcessGuardianViewModel(IServerGuardian client,
             : installer ? "guardian.install.installer_failed"
             : _offerInstaller ? "guardian.install.center_missing" : "guardian.install.center_failed"));
     }
-    public Func<string, string, string, Task<bool>>? ConfirmDeleteAsync { get; set; }
+    public Func<string, string, string, Task<bool>>? ConfirmWorkloadAsync { get; set; }
     public Func<bool, Task>? ShowEditorAsync { get; set; }
     public Func<GuardianWorkloadDto, Task>? ShowLogsAsync { get; set; }
     public Func<Task>? CloseEditorAsync { get; set; }
@@ -149,13 +149,13 @@ public sealed partial class ProcessGuardianViewModel(IServerGuardian client,
     private async Task DeleteWorkloadAsync(GuardianWorkloadDto? workload)
     {
         workload ??= SelectedWorkload;
-        if (workload is null || ConfirmDeleteAsync is null || !CanManage()) return;
+        if (workload is null || ConfirmWorkloadAsync is null || !CanManage()) return;
         bool Current() => Workloads.Any(row => ReferenceEquals(row, workload));
         if (!Current()) return;
         IsLoading = true;
         try
         {
-            if (!await ConfirmDeleteAsync(localize("guardian.delete.title"),
+            if (!await ConfirmWorkloadAsync(localize("guardian.delete.title"),
                     Message("guardian.delete.confirm", workload.Name, workload.Id)(),
                     localize("guardian.action.delete"))) return;
             if (!Current() || mayManage?.Invoke() == false)
@@ -210,6 +210,27 @@ public sealed partial class ProcessGuardianViewModel(IServerGuardian client,
         if (workload is null || !CanManage() || !Workloads.Any(row => ReferenceEquals(row, workload))) return;
         IsLoading = true;
         string ActionName() => localize("guardian.action." + action);
+        if (action is "stop" or "restart")
+        {
+            var approved = false;
+            try
+            {
+                if (ConfirmWorkloadAsync is null || !await ConfirmWorkloadAsync(localize($"guardian.{action}.title"),
+                    Message($"guardian.{action}.confirm", workload.Name, workload.Id)(), ActionName())) return;
+                if (mayManage?.Invoke() == false || !Workloads.Any(row => ReferenceEquals(row, workload)))
+                {
+                    SetStatus(Message("guardian.action.changed"));
+                    return;
+                }
+                approved = true;
+            }
+            catch (Exception)
+            {
+                SetStatus(Message("guardian.action.confirm_failed"));
+                return;
+            }
+            finally { if (!approved) IsLoading = false; }
+        }
         Func<string> feedback;
         try
         {

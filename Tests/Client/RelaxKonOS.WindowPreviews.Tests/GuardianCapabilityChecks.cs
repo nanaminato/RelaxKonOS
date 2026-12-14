@@ -113,6 +113,9 @@ internal static class GuardianCapabilityChecks
             var updated = chosen with { ProcessId = 777 };
             var service = (GuardianCapabilityClient)(object)guardian;
             service.Rows = [.. Enumerable.Range(1, 30).Select(i => chosen with { Id = $"id-{i}" }), updated];
+            rows.ConfirmWorkloadAsync = (title, message, action) => Task.FromResult(
+                title == Label("guardian.restart.title") && action == Label("guardian.action.restart") &&
+                message.Contains(chosen.Name) && message.Contains(chosen.Id));
             rows.RestartWorkloadCommand.ExecuteAsync(chosen).GetAwaiter().GetResult();
             Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
             var restored = grid.GetVisualDescendants().OfType<Button>().SingleOrDefault(b =>
@@ -410,7 +413,7 @@ internal static class GuardianCapabilityChecks
         var target = new GuardianWorkloadDto("worker-1", "Worker", "Running", "Running", 123, 0);
         delete.Workloads.Add(target);
         var prompts = 0;
-        delete.ConfirmDeleteAsync = (title, message, action) =>
+        delete.ConfirmWorkloadAsync = (title, message, action) =>
         {
             if (title != "guardian.delete.title" || message != "Worker / worker-1" || action != "guardian.action.delete")
                 throw new InvalidOperationException("Incorrect delete confirmation.");
@@ -429,6 +432,34 @@ internal static class GuardianCapabilityChecks
         if (prompts != 4 || calls.Writes != 2 || calls.DeletedId != target.Id || delete.Workloads.Count != 0)
             throw new InvalidOperationException("Confirmed delete must refresh the workload list exactly once.");
 
+        var control = new ProcessGuardianViewModel(client, () => "fixture", () => true,
+            key => key.EndsWith(".confirm") ? "{0} / {1}" : key, _ => null, () => allowed);
+        control.Workloads.Add(target);
+        var decision = new TaskCompletionSource<bool>();
+        var asked = 0;
+        control.ConfirmWorkloadAsync = (title, message, action) =>
+        {
+            if (title == "guardian.stop.title" && message == "Worker / worker-1" && action == "guardian.action.stop") asked++;
+            return decision.Task;
+        };
+        var pendingStop = control.StopWorkloadCommand.ExecuteAsync(target);
+        await control.RestartWorkloadCommand.ExecuteAsync(target);
+        if (asked != 1 || !control.IsLoading || calls.Writes != 2 || control.StartWorkloadCommand.CanExecute(target))
+            throw new InvalidOperationException("A pending stop must lock changes before submission.");
+        decision.SetResult(false);
+        await pendingStop;
+        control.ConfirmWorkloadAsync = (_, _, _) => { allowed = false; return Task.FromResult(true); };
+        await control.RestartWorkloadCommand.ExecuteAsync(target);
+        allowed = true;
+        control.ConfirmWorkloadAsync = (_, _, _) => { control.Workloads[0] = target with { }; return Task.FromResult(true); };
+        await control.StopWorkloadCommand.ExecuteAsync(target);
+        if (calls.Writes != 2 || control.IsLoading || control.StatusText != "guardian.action.changed")
+            throw new InvalidOperationException("Cancelled or stale actions must not reach the host.");
+        control.ConfirmWorkloadAsync = (_, _, _) => throw new InvalidOperationException();
+        await control.StopWorkloadCommand.ExecuteAsync(control.Workloads.Single());
+        if (calls.Writes != 2 || control.IsLoading || control.StatusText != "guardian.action.confirm_failed")
+            throw new InvalidOperationException("A failed prompt is not an unknown server write.");
+
         var verb = "重启";
         var actions = new ProcessGuardianViewModel(client, () => "fixture", () => true, key => key switch
         {
@@ -439,6 +470,7 @@ internal static class GuardianCapabilityChecks
             _ => key
         }, _ => null);
         actions.Workloads.Add(target);
+        actions.ConfirmWorkloadAsync = (_, _, _) => Task.FromResult(true);
         var current = target with { ProcessId = 456 };
         calls.Rows = [current];
         var reads = calls.Reads;
@@ -464,6 +496,18 @@ internal static class GuardianCapabilityChecks
         if (actions.StatusText != "guardian.status.available" || calls.Writes != 5 || calls.Reads != reads + 4)
             throw new InvalidOperationException("Manual refresh must only read current state.");
 
+        var stopped = current with { ProcessId = null, ActualState = "Stopped" };
+        calls.Rows = [stopped];
+        calls.ActionResult = new(true, "");
+        var confirmations = 0;
+        actions.ConfirmWorkloadAsync = (_, _, _) => { confirmations++; return Task.FromResult(true); };
+        await actions.StopWorkloadCommand.ExecuteAsync(current);
+        if (calls.Writes != 6 || confirmations != 1 || !ReferenceEquals(restored, stopped))
+            throw new InvalidOperationException("Stop should confirm once and restore the actual stopped row.");
+        calls.Rows = [current];
+        await actions.StartWorkloadCommand.ExecuteAsync(stopped);
+        if (calls.Writes != 7 || confirmations != 1 || !ReferenceEquals(restored, current))
+            throw new InvalidOperationException("Start should stay direct and restore the running row.");
         Console.WriteLine("Guardian SDK permission and lifetime checks passed.");
     }
 

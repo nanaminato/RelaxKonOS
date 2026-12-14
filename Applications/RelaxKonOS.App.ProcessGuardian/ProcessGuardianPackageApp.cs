@@ -15,7 +15,7 @@ public sealed class ProcessGuardianPackageApp : IExternalRemoteApplication
     private const string TitleKey = "application.relaxkonos.processguardian.display_name";
     private const string HelperKey = "common.problem.privileged_helper_unavailable";
 
-    public ApplicationManifest Manifest { get; } = new(new AppId("relaxkonos.processguardian"), "Process Guardian", "1.0.0", "🛡",
+    public ApplicationManifest Manifest { get; } = new(new AppId("relaxkonos.processguardian"), "Process Guardian", "1.1.0", "🛡",
         "View and manage workloads supervised by the Guardian Agent",
         [AppPermissions.ServerGuardianRead, AppPermissions.ServerGuardianManage],
         ServerRequirements: new ApplicationServerRequirements(Capabilities: [ServerCapabilities.Guardian]),
@@ -57,7 +57,7 @@ public sealed class ProcessGuardianPackageApp : IExternalRemoteApplication
             new Rect(80, 60, 1240, 700), Manifest.IconGlyph);
         model.OpenApplication = id => context.Activations.Activate(
             RelaxKonOsActivationUris.LaunchApplication(new AppId(id)));
-        model.ConfirmDeleteAsync = async (title, message, confirm) =>
+        model.ConfirmWorkloadAsync = async (title, message, confirm) =>
             await window.ConfirmAsync(title, message, confirm) && !window.Closed.IsCancellationRequested;
         model.SaveWithAdministratorApprovalAsync = definition => host.SaveWithAdministratorApprovalAsync(window, definition);
         model.ShowPrivilegedHelperUnavailableAsync = _ => window.ShowDialogAsync<bool>(
