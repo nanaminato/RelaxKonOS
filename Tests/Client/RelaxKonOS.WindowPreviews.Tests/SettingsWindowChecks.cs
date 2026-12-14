@@ -708,6 +708,8 @@ internal static class SettingsWindowChecks
             model.BackCommand.Execute(null); Pump();
             Check(model.SelectedPage?.Route == "network/adapter" && networkEditor.SelectedAdapter == adapter,
                 "Back history restored a different adapter than the recorded detail page.");
+            for (var i = 0; i < 12; i++)
+                apps.RegisterBuiltIn(new BreadcrumbApplication($"fixture.list-{i}", $"List fixture {i:D2}"));
             apps.RegisterBuiltIn(new BreadcrumbApplication("relaxkonos.taskmanager", "Task Manager"));
             apps.RegisterBuiltIn(new BreadcrumbApplication("relaxkonos.breadcrumb-test", "Second application")); Pump();
             var defaultAppsPage = model.Pages.OfType<DefaultAppsPageViewModel>().Single();
@@ -790,6 +792,8 @@ internal static class SettingsWindowChecks
             Click(window, view.FindControl<Button>("ParentBreadcrumb")!);
             Check(appsEditor.IsInstalledApps && appsEditor.AppFilter == " TASKMANAGER " && appsEditor.VisibleApps.Count == 1,
                 "Returning from app details lost the filter.");
+            Check(window.FocusManager?.GetFocusedElement() is Button { CommandParameter: RelaxKonOS.Core.Applications.ApplicationInfo restored } &&
+                restored.Id == firstApp.Id, "Returning from details lost the application row.");
             appsEditor.AppFilter = secondApp.DisplayName; Pump();
             Check(appsEditor.VisibleApps.Any(item => item.App.Id == secondApp.Id), "Localized name search omitted a matching app.");
             var appButton = view.GetVisualDescendants().OfType<Button>()
@@ -798,8 +802,12 @@ internal static class SettingsWindowChecks
             Click(window, appButton);
             Check(model.SelectedPage?.Route == "apps/detail" && appsEditor.SelectedApp?.Id == secondApp.Id,
                 "Clicking the localized match did not open the second application.");
+            appsEditor.AppFilter = "missing-application-query"; Pump();
+            model.BackCommand.Execute(null); Pump();
+            Check(view.GetVisualDescendants().OfType<AppsPageView>().Single().FindControl<TextBox>("AppSearch")!.IsFocused,
+                "Returning to a hidden app did not focus the filter.");
             appsEditor.AppFilter = ""; Pump();
-            model.BackCommand.Execute(null); Pump(); model.BackCommand.Execute(null); Pump();
+            model.BackCommand.Execute(null); Pump();
             Check(model.SelectedPage?.Route == "apps/detail" && appsEditor.SelectedApp?.Id == firstApp.Id, "Back history restored a different application.");
             settings.Appearance = settings.Appearance with { Mode = RelaxKonOS.Protocol.Desktop.ThemeKind.Light };
             foreach (var culture in new[] { "zh-CN", "en-US", "ja-JP" })
@@ -823,6 +831,19 @@ internal static class SettingsWindowChecks
             model.SelectApplicationPermissionsAsync("missing.application").GetAwaiter().GetResult(); Pump();
             Check(model.SelectedPage?.Route == "apps" && appsEditor.IsInstalledApps,
                 "Missing application activation left old application details inside the list page.");
+            managed.View.Width = 320; managed.View.Height = 480; Pump();
+            scroll.Offset = default; Pump();
+            var lastApp = appsEditor.VisibleApps[^1].App;
+            appsEditor.ShowAppDetailsCommand.Execute(lastApp); Pump();
+            model.BackCommand.Execute(null); Pump();
+            Check(window.FocusManager?.GetFocusedElement() is Button { CommandParameter: RelaxKonOS.Core.Applications.ApplicationInfo last } &&
+                last.Id == lastApp.Id && scroll.Offset.Y > 0, "Narrow list failed to reveal the last app on return.");
+            var lastRow = (Button)window.FocusManager!.GetFocusedElement()!;
+            var viewport = lastRow.GetVisualAncestors().OfType<Avalonia.Controls.Presenters.ScrollContentPresenter>().First();
+            var top = lastRow.TranslatePoint(default, viewport)!.Value.Y;
+            Check(top >= -1 && top + lastRow.Bounds.Height <= viewport.Bounds.Height + 1,
+                $"Narrow app row clipped at {top}, height {lastRow.Bounds.Height}, viewport {viewport.Bounds.Height}.");
+            managed.View.Width = 1080; managed.View.Height = 780; Pump();
             appsEditor.ShowAppDetailsCommand.Execute(secondApp); Pump();
             Check(model.SelectedPage?.Route == "apps/detail" && appsEditor.SelectedApp?.Id == secondApp.Id,
                 "The history fixture must open the second app.");

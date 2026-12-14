@@ -2,6 +2,7 @@ using System.ComponentModel;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using RelaxKonOS.Settings.Contracts;
 
 namespace RelaxKonOS.App.Settings.Views;
@@ -31,6 +32,7 @@ public sealed class SettingsNavigationPresentation
     private readonly Dictionary<string, Vector> _scrollOffsets = new();
     private int _navigationGeneration;
     private bool _wasSearching;
+    private bool _leavingAppDetails;
     private SettingsSearchHighlight? _highlight;
     private readonly DispatcherTimer _highlightTimer = new() { Interval = TimeSpan.FromSeconds(3) };
 
@@ -57,6 +59,8 @@ public sealed class SettingsNavigationPresentation
 
     private void OnModelPropertyChanging(object? sender, PropertyChangingEventArgs args)
     {
+        if (args.PropertyName == nameof(ISettingsNavigationPresentation.SelectedPage))
+            _leavingAppDetails = _observedModel is { HasSearch: false, SelectedPage.Route: "apps/detail" };
         if (_observedModel is not { HasSearch: false, SelectedPage: not null } model) return;
         if (args.PropertyName == nameof(ISettingsNavigationPresentation.SelectedPage)
             || args.PropertyName == nameof(ISettingsNavigationPresentation.SearchQuery) && !model.IsRestoringNavigation)
@@ -86,10 +90,15 @@ public sealed class SettingsNavigationPresentation
         ClearHighlight();
         var generation = ++_navigationGeneration;
         var route = _observedModel?.CurrentNavigationRoute;
+        var returningToApps = _leavingAppDetails && route == "apps";
+        _leavingAppDetails = false;
         Dispatcher.UIThread.Post(() =>
         {
             if (generation != _navigationGeneration || route != _observedModel?.CurrentNavigationRoute) return;
             _scroll.Offset = route is not null && _scrollOffsets.TryGetValue(route, out var offset) ? offset : default;
+            if (returningToApps && _observedModel?.HasSearch == false)
+                _pageContent.GetVisualDescendants().OfType<AppsPageView>()
+                    .FirstOrDefault(view => view.IsEffectivelyVisible)?.RestoreApplicationFocus();
         }, DispatcherPriority.Loaded);
     }
 
@@ -121,6 +130,7 @@ public sealed class SettingsNavigationPresentation
         ++_navigationGeneration;
         _scrollOffsets.Clear();
         _wasSearching = false;
+        _leavingAppDetails = false;
         ClearHighlight();
         _closeDrawer();
     }
