@@ -76,6 +76,8 @@ fun ListRow(
     trailing: (@Composable () -> Unit)? = null,
     onClick: (() -> Unit)? = null,
     selected: Boolean = false,
+    titleMaxLines: Int = 2,
+    subtitleMaxLines: Int = 2,
 ) {
     val shape = RoundedCornerShape(Radius.md)
     Row(
@@ -99,7 +101,7 @@ fun ListRow(
             Text(
                 title,
                 style = MaterialTheme.typography.bodyLarge,
-                maxLines = 2,
+                maxLines = titleMaxLines,
                 overflow = TextOverflow.Ellipsis,
             )
             if (subtitle != null) {
@@ -107,7 +109,7 @@ fun ListRow(
                     subtitle,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
+                    maxLines = subtitleMaxLines,
                     overflow = TextOverflow.Ellipsis,
                 )
             }

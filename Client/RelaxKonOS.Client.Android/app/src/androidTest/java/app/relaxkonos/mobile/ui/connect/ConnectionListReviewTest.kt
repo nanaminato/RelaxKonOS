@@ -239,6 +239,36 @@ class ConnectionListReviewTest {
     @get:Rule val rule = createComposeRule()
     private fun text(id: Int) = InstrumentationRegistry.getInstrumentation().targetContext.getString(id)
 
+    @Test fun longAddressAndAccountRemainCompleteWhenOnlyThePortDiffers() {
+        val host = "https://" + "example-".repeat(5) + "server.invalid"
+        val user = "operations-team-member"
+        val first = SavedLogin("$host:5000", user, 1L, "Office")
+        val second = first.copy(serviceId = "$host:5001")
+        var selected: SavedLogin? = null
+        val container = (InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as RelaxKonApplication).container
+        rule.setContent {
+            val density = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(density.density, 1.5f), LocalAppContainer provides container) {
+                MaterialTheme { ConnectionListScreen(listOf(first, second), emptyList(), { CredentialStatus.None },
+                    { selected = it }, {}, { error("unexpected change") }, { error("unexpected deletion") }, {}, onDeleteOwnerDevice = {}) }
+            }
+        }
+        for (record in listOf(first, second)) {
+            val identity = "$user\n${record.serviceId}"
+            val layouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+            rule.onNodeWithText(identity, useUnmergedTree = true).performScrollTo()
+                .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult) { it(layouts) }
+            val layout = layouts.single()
+            assertTrue(layout.lineCount > 2)
+            assertFalse(layout.hasVisualOverflow)
+            assertFalse(layout.isLineEllipsized(layout.lineCount - 1))
+            assertEquals(identity.length, layout.getLineEnd(layout.lineCount - 1))
+        }
+        rule.runOnIdle { assertNull(selected) }
+        rule.onNodeWithText("$user\n${second.serviceId}").performClick()
+        rule.runOnIdle { assertEquals(second, selected) }
+    }
+
     @Test fun longNameActionsRemainReachableAndConfirmationAddressesOnlyTheSelectedAccount() {
         val first = SavedLogin("https://test.invalid", "alice", 1L, "Long server name ".repeat(50))
         val second = first.copy(identifier = "bob", displayName = "Other account")

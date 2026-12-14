@@ -371,6 +371,7 @@ private fun OwnerDeviceEntry(serviceId: String, onSelect: () -> Unit, onRemove: 
     ListRow(
         title = stringResource(R.string.connections_windows_device),
         subtitle = serviceId,
+        subtitleMaxLines = Int.MAX_VALUE,
         supporting = stringResource(R.string.connections_windows_device_support),
         trailing = {
             TextButton(onClick = onRemove) { Text(stringResource(R.string.connections_remove_device)) }
@@ -448,14 +449,18 @@ private fun SwipeableSavedLoginEntry(
         Surface(shape = RoundedCornerShape(Radius.md), color = MaterialTheme.colorScheme.surface) {
             ListRow(
                 title = login.displayName ?: login.serviceId,
-                subtitle = login.displayName?.let { login.directServerUrl },
+                titleMaxLines = if (login.displayName == null || login.displayName == login.serviceId) Int.MAX_VALUE else 2,
+                subtitle = listOfNotNull(
+                    login.identifier,
+                    login.directServerUrl?.takeIf { login.displayName != null && login.displayName != it },
+                ).joinToString("\n"),
+                subtitleMaxLines = Int.MAX_VALUE,
                 supporting = listOf(
                     stringResource(
                         if (login.serviceIdKind == app.relaxkonos.mobile.servercenter.ServerServiceIdKind.SshTunnelProfile) R.string.login_tunnel_toggle
                         else if (login.directServerUrl == null) R.string.connections_managed_server
                         else R.string.connections_direct_server,
                     ),
-                    login.identifier,
                     credentialStatusLabel(status),
                     formatTimestamp(login.lastUsedEpochMillis),
                 ).joinToString(" · "),
