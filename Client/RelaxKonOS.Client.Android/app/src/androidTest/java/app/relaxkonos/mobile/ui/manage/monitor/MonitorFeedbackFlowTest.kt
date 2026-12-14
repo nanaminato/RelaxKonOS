@@ -106,6 +106,23 @@ class MonitorFeedbackFlowTest {
             InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot().compress(Bitmap.CompressFormat.PNG, 100, it)
         }
     }
+    @Test fun trendSkipsSamplerErrorsAndPairsSimultaneousReadingsBySequence() {
+        val read = text(R.string.monitor_read)
+        val write = text(R.string.monitor_write)
+        val samples = listOf(sample.copy(health = sample.health.copy(error = "failed")),
+            sample.copy(sequence = 2), sample.copy(sequence = 3))
+        rule.setContent {
+            MaterialTheme {
+                TrendChart(samples, { if (it.sequence == 1L) 999999.0 else it.sequence * 1024.0 },
+                    { if (it.sequence == 2L) null else 128.0 }, read, write, true)
+            }
+        }
+        rule.onNodeWithContentDescription(context.getString(R.string.monitor_trend_description, 2)).assertIsDisplayed()
+        fun rate(bytes: Long) = context.getString(R.string.monitor_rate, Formatter.formatFileSize(context, bytes))
+        rule.onNodeWithText(context.getString(R.string.monitor_trend_peak, read, rate(3072))).performClick()
+        rule.onNodeWithText("$write · " + rate(128)).assertIsDisplayed()
+    }
+
     @Test fun switchingPeaksShowsTheOtherSeriesAtTheSelectedSecond() {
         val read = text(R.string.monitor_read)
         val write = text(R.string.monitor_write)

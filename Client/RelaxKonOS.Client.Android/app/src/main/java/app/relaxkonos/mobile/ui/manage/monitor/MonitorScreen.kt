@@ -434,7 +434,8 @@ internal fun TrendChart(history: List<PerformanceSnapshot>, primary: (Performanc
     val firstColor = MaterialTheme.colorScheme.primary
     val secondColor = MaterialTheme.colorScheme.tertiary
     val grid = MaterialTheme.colorScheme.outlineVariant
-    val description = stringResource(R.string.monitor_trend_description, history.size)
+    val validSamples = first.indices.count { first[it].value != null || second.getOrNull(it)?.value != null }
+    val description = stringResource(R.string.monitor_trend_description, validSamples)
     SectionCard(title = stringResource(R.string.monitor_trend), leading = DesktopIcons.system) {
         if (firstPeak == null && secondPeak == null) EmptyHint(stringResource(R.string.monitor_trend_empty))
         else {
@@ -451,7 +452,9 @@ internal fun TrendChart(history: List<PerformanceSnapshot>, primary: (Performanc
                 if (secondLabel != null) {
                     val other = if (inspectSecond == true) first else second
                     val label = if (inspectSecond == true) firstLabel else secondLabel
-                    val reading = other.firstOrNull { it.timeMillis == inspected.timeMillis }?.value
+                    // Consecutive sequences can share a timestamp. Pair values from the same snapshot.
+                    val selected = if (inspectSecond == true) second else first
+                    val reading = other.getOrNull(selected.indexOfFirst { it === inspected })?.value
                     val value = if (rateChart) rate(reading?.toLong()) else percent(reading)
                     Text("$label · $value", style = MaterialTheme.typography.bodySmall)
                 }

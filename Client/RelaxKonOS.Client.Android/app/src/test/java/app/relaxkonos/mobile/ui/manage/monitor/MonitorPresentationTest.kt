@@ -33,6 +33,19 @@ class MonitorPresentationTest {
         assertFalse(monitorUsesTwoPanes(1500f, 300f, 1.5f))
         assertTrue(monitorUsesTwoPanes(1500f, 500f, 1.5f))
     }
+    @Test fun samplerErrorsBreakTheTrendAndCannotSetThePeak() {
+        val source = PerformanceWire.snapshot(PerformanceWireTest.SNAPSHOT)
+        val healthy = source.copy(health = source.health.copy(isStale = false, error = null))
+        val points = trendPoints(listOf(
+            healthy.copy(sequence = 1, timestamp = "2026-10-01T00:00:00Z"),
+            healthy.copy(sequence = 2, timestamp = "2026-10-01T00:00:01Z", health = healthy.health.copy(error = "unavailable")),
+            healthy.copy(sequence = 3, timestamp = "2026-10-01T00:00:02Z"),
+        )) { if (it.sequence == 2L) 99.0 else it.sequence.toDouble() }
+        assertEquals(listOf(1.0, null, 3.0), points.map { it.value })
+        assertEquals(listOf(1, 1), trendSegments(points).map { it.size })
+        assertEquals(points.last(), latestPeak(points))
+    }
+
     @Test fun invalidRatesAreExcludedBeforeComputingTheScaleAndPeaks() {
         val sample = PerformanceWire.snapshot(PerformanceWireTest.SNAPSHOT)
         val values = listOf(0.0, Double.NaN, Double.POSITIVE_INFINITY, -1.0, 4096.0)
