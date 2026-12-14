@@ -166,14 +166,14 @@ internal partial class SshFileBrowserView
         var candidates = _entries.Where(file =>
             (_showHidden || !file.Name.StartsWith('.')) &&
             (!IsPackagePicker || file.IsDirectory || file.Name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)));
-        var selectedPaths = Selection().Select(entry => entry.Path).ToHashSet(StringComparer.Ordinal);
+        var selected = Selection().Select(entry => (entry.Path, entry.IsDirectory, entry.IsLink)).ToHashSet();
         var sorted = candidates.Where(file => matches(file.Name)).ToArray();
         _hasFilteredOutEntries = filtering && sorted.Length == 0 && candidates.Any();
         UpdateCutAppearance();
         Array.Sort(sorted, CompareEntries);
         EntriesGrid.ItemsSource = sorted;
         foreach (var entry in sorted)
-            if (selectedPaths.Contains(entry.Path)) EntriesGrid.SelectedItems.Add(entry);
+            if (selected.Contains((entry.Path, entry.IsDirectory, entry.IsLink))) EntriesGrid.SelectedItems.Add(entry);
         UpdateControls();
     }
 

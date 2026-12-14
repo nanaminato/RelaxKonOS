@@ -632,6 +632,17 @@ internal static class SshFileBrowserLayoutChecks
             Refresh(null);
             Check(!browser.IsShowingCachedFiles && browser.ActiveTab.Entries.Length == 1,
                 "Successful SSH refresh must clear the stale marker.");
+            item = item with { Size = 15 };
+            Refresh(null);
+            Check(grid.SelectedItem is SshFileEntry { Size: 15 }, "An updated SSH file should retain selection on the new row.");
+            foreach (var replacement in new[] { item with { IsDirectory = true }, item, item with { IsLink = true }, item })
+            {
+                item = replacement;
+                Refresh(null);
+                Check(grid.SelectedItem == null && grid.SelectedItems.Count == 0,
+                    "A replacement at the same SSH path must not inherit selection across file, directory or link changes.");
+                grid.SelectedItem = grid.ItemsSource.Cast<SshFileEntry>().Single();
+            }
             Refresh(new SshDirectoryAccessDeniedException(new IOException("raw-detail")));
             Check(browser.Tabs.All(tab => tab.Entries.Length == 0) && grid.SelectedItem == null &&
                 !string.IsNullOrEmpty(status.Text) && !status.Text.Contains("raw-detail"),
