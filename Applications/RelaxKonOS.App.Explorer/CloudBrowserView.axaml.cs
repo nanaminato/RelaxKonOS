@@ -32,7 +32,7 @@ public partial class CloudBrowserView : UserControl, IExplorerCloudBrowser, IExp
     private Guid? _savedConnection;
     private bool _available;
     private bool _hasDirectory;
-    private (Guid Connection, CloudEntryDto Entry)? _cutEntry;
+    private (Guid Connection, string? Parent, CloudEntryDto Entry)? _cutEntry;
 
     private readonly Func<string, string> _localize = key => key;
     private readonly Func<string?, string> _providerName = protocol => protocol ?? "";
@@ -70,8 +70,14 @@ public partial class CloudBrowserView : UserControl, IExplorerCloudBrowser, IExp
     private void UpdateIdleStatus()
     {
         var showAccount = CompactAccounts.IsVisible && Current is not null;
-        StatusHint.IsVisible = !Status.IsVisible && !showAccount;
-        AccountSummary.IsVisible = !Status.IsVisible && showAccount;
+        var cutName = _cutEntry is { } cut && cut.Connection == CurrentConnection?.Id ? cut.Entry.Name : null;
+        CutSummary.Text = cutName is null ? null : Format("explorer.cloud.cut_entry", cutName);
+        ToolTip.SetTip(CutSummary, CutSummary.Text);
+        CutSummary.IsVisible = !Status.IsVisible && cutName is not null;
+        CancelCutButton.IsVisible = cutName is not null && _loading is null;
+        CancelCutButton.IsEnabled = !_busy;
+        StatusHint.IsVisible = !Status.IsVisible && cutName is null && !showAccount;
+        AccountSummary.IsVisible = !Status.IsVisible && cutName is null && showAccount;
     }
 
     private void UpdateLayoutMode(Size size)
@@ -435,7 +441,8 @@ public partial class CloudBrowserView : UserControl, IExplorerCloudBrowser, IExp
         CutButton.IsVisible = PasteButton.IsVisible = DeleteButton.IsVisible = canMutate;
         CutButton.IsEnabled = canMutate && directoryReady && CloudEntries.SelectedItem is CloudEntryRow;
         DeleteButton.IsEnabled = CutButton.IsEnabled && RequestConfirmAsync is not null;
-        PasteButton.IsEnabled = directoryReady && _cutEntry is { } cut && cut.Connection == CurrentConnection?.Id;
+        PasteButton.IsEnabled = canMutate && directoryReady && CanPasteHere();
+        UpdateIdleStatus();
         FolderName.IsVisible = CreateFolderButton.IsVisible = writable;
         UploadButton.IsVisible = writable && PickHostFiles is not null && SubmitTransfer is not null;
         UploadFolderButton.IsVisible = UploadButton.IsVisible;
@@ -552,6 +559,10 @@ public partial class CloudBrowserView : UserControl, IExplorerCloudBrowser, IExp
             case (KeyModifiers.None, Key.Apps) or (KeyModifiers.Shift, Key.F10):
                 if (CloudEntries.SelectedItem is CloudEntryRow entry && _entries.Contains(entry))
                     e.Handled = OpenEntryMenu(entry, keyboard: true);
+                break;
+            case (KeyModifiers.None, Key.Escape) when CancelCutButton.IsVisible && CancelCutButton.IsEnabled:
+                e.Handled = true;
+                CancelCut_Click(sender, e);
                 break;
             case (KeyModifiers.Control, Key.X) when CutButton.IsEnabled:
                 e.Handled = true;
@@ -679,14 +690,27 @@ public partial class CloudBrowserView : UserControl, IExplorerCloudBrowser, IExp
     private void Cut_Click(object? sender, RoutedEventArgs e)
     {
         if (CurrentConnection is not { CanWrite: true } source || CloudEntries.SelectedItem is not CloudEntryRow row) return;
-        _cutEntry = (source.Id, row.Entry);
-        Status.Text = Text("cut_entry") + " " + row.Name;
+        _cutEntry = (source.Id, _folders.LastOrDefault()?.Reference, row.Entry);
+        Status.Text = "";
         UpdateButtons();
     }
 
+    private void CancelCut_Click(object? sender, RoutedEventArgs e)
+    {
+        if (_busy || _loading is not null || _cutEntry?.Connection != CurrentConnection?.Id) return;
+        _cutEntry = null;
+        UpdateButtons();
+        CloudEntries.Focus();
+    }
+
+    private bool CanPasteHere() =>
+        _cutEntry is { } cut && cut.Connection == CurrentConnection?.Id &&
+        cut.Parent != _folders.LastOrDefault()?.Reference &&
+        (!cut.Entry.IsDirectory || !_folders.Any(folder => folder.Reference == cut.Entry.Reference));
+
     private async void Paste_Click(object? sender, RoutedEventArgs e)
     {
-        if (CurrentConnection is not { CanWrite: true } source || _cutEntry is not { } cut || cut.Connection != source.Id) return;
+        if (!PasteButton.IsEnabled || !CanPasteHere() || CurrentConnection is not { CanWrite: true } source || _cutEntry is not { } cut) return;
         var folders = _folders.ToArray();
         await RunAsync(async ct =>
         {

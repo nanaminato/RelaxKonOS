@@ -150,6 +150,11 @@
                                FontSize="12" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource TextSecondaryBrush}" />
                     <TextBlock x:Name="Status" FontSize="12" TextTrimming="CharacterEllipsis" IsVisible="False"
                                Foreground="{DynamicResource TextSecondaryBrush}" />
+                    <TextBlock x:Name="CutSummary" IsVisible="False" TextTrimming="CharacterEllipsis"
+                               VerticalAlignment="Center" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" />
+                    <Button Grid.Column="1" x:Name="CancelCutButton" IsVisible="False"
+                            Click="CancelCut_Click" Content="{loc:Loc explorer.cloud.cancel_cut}"
+                            Padding="8,2" MinHeight="24" />
                     <Button Grid.Column="1" x:Name="StopLoadingButton" IsVisible="False"
                             Click="StopLoading_Click" Content="{loc:Loc common.cancel}"
                             Padding="8,2" MinHeight="24" />

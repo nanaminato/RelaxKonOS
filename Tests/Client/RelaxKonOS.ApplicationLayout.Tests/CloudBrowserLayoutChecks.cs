@@ -228,7 +228,14 @@ internal static class CloudBrowserLayoutChecks
                 "Escape should return to the selected cloud folder");
         }
         Press(Key.X, PhysicalKey.X, RawInputModifiers.Control);
-        Check(view.FindControl<Button>("PasteButton")!.IsEnabled, "Ctrl+X enables cloud paste for the same writable account");
+        var paste = view.FindControl<Button>("PasteButton")!;
+        var cancelCut = view.FindControl<Button>("CancelCutButton")!;
+        var summary = view.FindControl<TextBlock>("CutSummary")!;
+        Check(!paste.IsEnabled && cancelCut.IsVisible && summary.IsVisible && summary.Text!.Contains("Photos"),
+            "The source directory shows the cut item without permitting a redundant move");
+        Press(Key.Escape, PhysicalKey.Escape);
+        Check(!cancelCut.IsVisible && !summary.IsVisible && grid.SelectedIndex == 0, "Escape cancels only the cloud cut");
+        Press(Key.X, PhysicalKey.X, RawInputModifiers.Control);
         Press(Key.Delete, PhysicalKey.Delete, RawInputModifiers.Shift);
         Check(prompts.Count == 2, "Modified Delete cannot submit a cloud action");
         approval = new TaskCompletionSource<bool>();
@@ -245,6 +252,19 @@ internal static class CloudBrowserLayoutChecks
             Press(Key.Enter, PhysicalKey.Enter);
             Check(entries.Count == 1 && entries[0].Reference == "ref-child" && folders.Count == 2,
                 "Enter opens only the selected cloud directory");
+            Check(!paste.IsEnabled && summary.IsVisible && summary.Text!.Contains("Photos"),
+                "A cut folder cannot move into itself");
+            folders.Add(new CloudEntryDto("nested", "Nested", true, null, null));
+            Invoke(view, "UpdateButtons");
+            Check(!paste.IsEnabled, "A cut folder cannot move into its descendants");
+            folders.RemoveAt(folders.Count - 1);
+            if (key == Key.Back)
+            {
+                cancelCut.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                Check(!cancelCut.IsVisible && grid.IsKeyboardFocusWithin, "Cancelling a cut restores table focus");
+                grid.SelectedItem = entries[0];
+                Press(Key.X, PhysicalKey.X, RawInputModifiers.Control);
+            }
             Press(key, physical, modifiers);
             Check(folders.Count == 1 && grid.SelectedItem is CloudEntryRow { Reference: "ref-photos" },
                 "Cloud parent navigation restores the folder by reference");
@@ -252,6 +272,8 @@ internal static class CloudBrowserLayoutChecks
                 view.FindControl<Button>("MoreButton") is { IsVisible: true, IsEnabled: true } &&
                 Equals(Get(view, "_cursor"), "third"), "A second-page folder retains its position and the next cloud cursor");
         }
+        Check(paste.IsEnabled && summary.IsVisible && summary.Text!.Contains("child.txt"),
+            "Returning to a different directory keeps the pending file visible and enables paste");
         grid.SelectedItem = entries[2];
         Press(Key.F5, PhysicalKey.F5);
         Check(grid.SelectedItem is CloudEntryRow { Reference: "ref-report" } && entries.Count == 4 &&
@@ -282,6 +304,14 @@ internal static class CloudBrowserLayoutChecks
                 !list.IsEffectivelyVisible && grid.Bounds.Width >= 300 && grid.Bounds.Height >= 120,
                 $"Narrow cloud layout: selector {selector.Bounds}, table {grid.Bounds}");
             Check(grid.SelectedItem is CloudEntryRow { Reference: "ref-report" }, "Resizing preserves the cloud selection");
+            grid.Focus();
+            Press(Key.X, PhysicalKey.X, RawInputModifiers.Control);
+            Check(cancelCut.IsEffectivelyVisible && summary.IsEffectivelyVisible &&
+                summary.Text == string.Format(LocalizedText.Get("explorer.cloud.cut_entry"), "annual-report.pdf") &&
+                summary.Bounds.Width >= 80 && cancelCut.Bounds.Width >= 44,
+                $"Compact pending move: {summary.Bounds}, cancel: {cancelCut.Bounds}");
+            cancelCut.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            Pump(host);
             Check(grid.Columns.Count(column => column.IsVisible) == 1 &&
                 grid.GetVisualDescendants().OfType<TextBlock>().Any(text => text.IsEffectivelyVisible && text.Text == entries[2].Summary)
                 && view.FindControl<TextBlock>("AccountSummary")!.IsEffectivelyVisible, "Narrow layout keeps metadata and access visible");
