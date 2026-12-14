@@ -14,6 +14,10 @@ import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
 import app.relaxkonos.mobile.R
 import app.relaxkonos.mobile.core.net.ModulePackagePlan
+import app.relaxkonos.mobile.core.net.ModuleStoreItem
+import app.relaxkonos.mobile.core.net.ModuleStorePage
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import app.relaxkonos.mobile.core.net.ServerModuleFact
 import app.relaxkonos.mobile.core.net.ServerModulePlan
 import app.relaxkonos.mobile.core.net.ServerModuleResidencyPolicy
@@ -132,6 +136,40 @@ class ServerModuleBrowserTest {
         rule.onNodeWithText("read-files").assertExists()
         rule.onNodeWithText(context.getString(R.string.module_packages_submitted, "op1")).performScrollTo().assertIsDisplayed()
         confirm.assertIsNotEnabled()
+    }
+
+    @Test fun trustedSearchUsesServerOffsetsAndDropsStaleResults() {
+        val requests = mutableListOf<Pair<String, Int>>()
+        lateinit var deliver: (ModuleStorePage) -> Unit
+        val item = ModuleStoreItem("source", "release", "files", "1", "linux-x64", 2048, listOf("blocked"))
+        val first = ModuleStorePage(listOf(item), 17, emptyList())
+        val last = ModuleStorePage(emptyList(), null, emptyList())
+        rule.setContent {
+            androidx.compose.foundation.layout.Column(Modifier.verticalScroll(rememberScrollState())) {
+                ModuleStoreBrowser(true, { query, offset, result ->
+                    requests.add(query to offset)
+                    deliver = result
+                }, { fail("Blocked package") })
+            }
+        }
+        val field = rule.onNode(hasSetTextAction())
+        field.performTextReplacement(" files ")
+        field.performImeAction()
+        rule.runOnIdle { assertEquals("files" to 0, requests.last()); deliver(first) }
+        rule.onNodeWithText(text(R.string.module_packages_preview)).assertIsNotEnabled()
+        val next = rule.onNodeWithText(text(R.string.module_packages_more))
+        val previous = rule.onNodeWithText(text(R.string.module_packages_previous))
+        previous.assertIsNotEnabled()
+        next.performScrollTo().performClick()
+        rule.runOnIdle { assertEquals("files" to 17, requests.last()); deliver(last) }
+        rule.onNodeWithText(text(R.string.module_packages_empty)).assertExists()
+        next.assertIsNotEnabled()
+        previous.performScrollTo().performClick()
+        rule.runOnIdle { assertEquals("files" to 0, requests.last()) }
+        rule.onNodeWithText(text(R.string.catalog_clear_search)).performScrollTo().performClick()
+        rule.runOnIdle { deliver(first) }
+        next.assertDoesNotExist()
+        rule.onNodeWithText(text(R.string.module_packages_preview)).assertDoesNotExist()
     }
 
     @get:Rule val rule = createComposeRule()

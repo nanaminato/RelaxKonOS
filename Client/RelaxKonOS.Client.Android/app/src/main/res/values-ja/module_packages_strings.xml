@@ -18,4 +18,7 @@
     <string name="module_packages_apply_version">%1$s をインストール</string>
     <string name="module_packages_install_note">既存のデータは保持されます。サーバーの再起動が必要になる場合があります。</string>
     <string name="module_packages_verify">インストール前に発行元、SHA-256、要求された権限を確認してください。</string>
+    <string name="module_packages_previous">前のページ</string>
+    <string name="module_packages_page">%1$d ページ</string>
+    <string name="module_packages_empty">一致するモジュールパッケージがありません。</string>
 </resources>

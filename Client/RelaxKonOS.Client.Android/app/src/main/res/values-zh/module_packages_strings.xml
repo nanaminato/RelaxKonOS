@@ -18,4 +18,7 @@
     <string name="module_packages_apply_version">安装 %1$s</string>
     <string name="module_packages_install_note">保留已有数据，可能需要重启服务器。</string>
     <string name="module_packages_verify">安装前请核对发布者、SHA-256 摘要和请求的权限。</string>
+    <string name="module_packages_previous">上一页</string>
+    <string name="module_packages_page">第 %1$d 页</string>
+    <string name="module_packages_empty">没有匹配的模块包。</string>
 </resources>

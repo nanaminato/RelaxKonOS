@@ -18,4 +18,7 @@
     <string name="module_packages_apply_version">Install %1$s</string>
     <string name="module_packages_install_note">Existing data is kept. A server restart may be required.</string>
     <string name="module_packages_verify">Check the publisher, SHA-256 and requested permissions before installing.</string>
+    <string name="module_packages_previous">Previous page</string>
+    <string name="module_packages_page">Page %1$d</string>
+    <string name="module_packages_empty">No matching module packages.</string>
 </resources>

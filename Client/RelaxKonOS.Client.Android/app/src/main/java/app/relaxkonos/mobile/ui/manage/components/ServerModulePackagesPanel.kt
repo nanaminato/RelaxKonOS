@@ -6,7 +6,12 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.input.ImeAction
+import android.text.format.Formatter
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -40,8 +45,6 @@ internal fun ServerModulePackagesPanel(owner: SessionState.Active, onBack: () ->
     var plan by remember(owner) { mutableStateOf<ModulePackagePlan?>(null) }
     var expired by remember(owner) { mutableStateOf(false) }
     var status by remember(owner) { mutableStateOf("") }
-    var query by remember(owner) { mutableStateOf("") }
-    var page by remember(owner) { mutableStateOf<ModuleStorePage?>(null) }
     fun task(action: suspend () -> Unit) {
         if (busy || !owner.controller || !lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return
         busy = true
@@ -159,31 +162,98 @@ internal fun ServerModulePackagesPanel(owner: SessionState.Active, onBack: () ->
                 else -> status = "module-state-unavailable"
             }
         } }) { Text(stringResource(R.string.module_packages_receipts)) }
-        OutlinedTextField(value = query, enabled = !busy, onValueChange = { query = it; page = null }, label = { Text(stringResource(R.string.server_modules_search)) })
-        fun search(offset: Int) { task {
-            when (container.serverModules.read(owner)) {
-                is ApiResult.Success -> when (val result = container.serverModules.store(owner, query, offset)) {
-                    is ApiResult.Success -> { page = result.value; status = result.value.blockers.joinToString("\n") }
-                    is ApiResult.Problem -> status = result.code
-                    is ApiResult.Transport -> status = "module-state-unavailable"
-                }
-                else -> status = "module-state-unavailable"
-            }
-        } }
-        OutlinedButton(enabled = !busy && owner.controller, onClick = { search(0) }) { Text(stringResource(R.string.module_packages_search)) }
-        page?.items?.forEach { item ->
-            Card(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(Spacing.md)) {
-                    Text("${item.moduleId} · ${item.version} · ${item.rid}")
-                    Text("${item.sourceId} · ${item.bytes} B")
-                    item.blockers.forEach { Text(it) }
-                    OutlinedButton(enabled = !busy && item.blockers.isEmpty(), onClick = { task { accept(container.serverModules.downloadPackage(owner, item)) } }) {
-                        Text(stringResource(R.string.module_packages_preview))
+        key(owner) {
+            ModuleStoreBrowser(
+                enabled = owner.controller && !busy,
+                onSearch = { query, offset, deliver ->
+                    task {
+                        when (container.serverModules.read(owner)) {
+                            is ApiResult.Success -> when (val result = container.serverModules.store(owner, query, offset)) {
+                                is ApiResult.Success -> { status = ""; deliver(result.value) }
+                                is ApiResult.Problem -> status = result.code
+                                is ApiResult.Transport -> status = "module-state-unavailable"
+                            }
+                            else -> status = "module-state-unavailable"
+                        }
                     }
+                },
+                onPreview = { item -> task { accept(container.serverModules.downloadPackage(owner, item)) } },
+            )
+        }
+    }
+}
+
+@Composable
+internal fun ModuleStoreBrowser(
+    enabled: Boolean,
+    onSearch: (String, Int, (ModuleStorePage) -> Unit) -> Unit,
+    onPreview: (ModuleStoreItem) -> Unit,
+) {
+    var query by remember { mutableStateOf("") }
+    var page by remember { mutableStateOf<ModuleStorePage?>(null) }
+    var offsets by remember { mutableStateOf(listOf(0)) }
+    var revision by remember { mutableIntStateOf(0) }
+    val focus = LocalFocusManager.current
+    fun edit(value: String) {
+        revision++
+        query = value
+        page = null
+        offsets = listOf(0)
+    }
+    fun search(path: List<Int>) {
+        if (!enabled) return
+        focus.clearFocus()
+        val request = ++revision
+        onSearch(query.trim(), path.last()) { result ->
+            if (request == revision) {
+                offsets = path
+                page = result
+            }
+        }
+    }
+    OutlinedTextField(
+        value = query, onValueChange = ::edit, modifier = Modifier.fillMaxWidth(),
+        label = { Text(stringResource(R.string.server_modules_search)) },
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+        keyboardActions = KeyboardActions(onSearch = { search(listOf(0)) }),
+    )
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+        Button(enabled = enabled, onClick = { search(listOf(0)) }) {
+            Text(stringResource(R.string.module_packages_search))
+        }
+        if (query.isNotEmpty()) TextButton(onClick = { edit("") }) {
+            Text(stringResource(R.string.catalog_clear_search))
+        }
+    }
+    val results = page ?: return
+    results.blockers.forEach { Text(stringResource(R.string.server_modules_blocked, it)) }
+    if (results.items.isEmpty() && results.blockers.isEmpty()) Text(stringResource(R.string.module_packages_empty))
+    val next = results.nextOffset?.takeIf { it > offsets.last() }
+    if (offsets.size > 1 || next != null) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+            OutlinedButton(enabled = enabled && offsets.size > 1, onClick = { search(offsets.dropLast(1)) }) {
+                Text(stringResource(R.string.module_packages_previous))
+            }
+            Text(stringResource(R.string.module_packages_page, offsets.size), Modifier.padding(vertical = Spacing.md))
+            OutlinedButton(enabled = enabled && next != null, onClick = { next?.let { search(offsets + it) } }) {
+                Text(stringResource(R.string.module_packages_more))
+            }
+        }
+    }
+    results.items.forEach { item ->
+        Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(Spacing.md), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                Text(item.moduleId, style = MaterialTheme.typography.titleMedium)
+                Text(stringResource(R.string.server_modules_version, item.version) + " · " + item.rid +
+                    " · " + Formatter.formatFileSize(LocalContext.current, item.bytes))
+                Text(stringResource(R.string.module_packages_source, item.sourceId))
+                item.blockers.forEach { Text(stringResource(R.string.server_modules_blocked, it)) }
+                OutlinedButton(enabled = enabled && item.blockers.isEmpty(), onClick = { onPreview(item) }) {
+                    Text(stringResource(R.string.module_packages_preview))
                 }
             }
         }
-        page?.nextOffset?.let { next -> OutlinedButton(enabled = !busy, onClick = { search(next) }) { Text(stringResource(R.string.module_packages_more)) } }
     }
 }
 
