@@ -64,6 +64,13 @@ internal static class ComponentCenterWorkspaceChecks
                 Check(view.FindControl<ComponentCenterLayout>("WorkspaceLayout")!.FindControl<ComponentCenterNavigationView>("Navigation")!.FindControl<TreeView>("ComponentTree")!.ItemCount == 0, "Search hides nonmatching components");
                 search.Text = "SING-BOX"; Dispatcher.UIThread.RunJobs();
                 Check(view.FindControl<ComponentCenterLayout>("WorkspaceLayout")!.FindControl<ComponentCenterNavigationView>("Navigation")!.FindControl<TreeView>("ComponentTree")!.ItemCount == 1, "Search matches component identity without case");
+                var categoryName = model.VisibleRoots.Single().Label.Resolve();
+                search.Text = $" BOX　{categoryName}  sing ";
+                Dispatcher.UIThread.RunJobs();
+                Check(model.VisibleRoots.Single().VisibleChildren.Single().ComponentId == "sing-box" && model.Drafts.Count == 1,
+                    "Component search combines localized category, name and ID terms without losing drafts.");
+                search.Text = "SING-BOX";
+                Dispatcher.UIThread.RunJobs();
                 Check(!model.CanPreview, "An unknown installation cannot execute a saved draft");
                 Check(view.FindControl<Border>("DraftFooter") is null
                     && !view.FindControl<ComponentCenterLayout>("WorkspaceLayout")!.FindControl<ComponentCenterNavigationView>("Navigation")!.FindControl<TreeView>("ComponentTree")!.GetVisualDescendants().OfType<CheckBox>().Any()

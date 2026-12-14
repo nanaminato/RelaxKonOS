@@ -73,12 +73,22 @@ public partial class ComponentTreeNode : ObservableObject, IComponentCenterTreeI
         StatusDanger = tone == ComponentStatusTone.Danger;
         StatusIdle = tone == ComponentStatusTone.Idle;
     }
-    public bool Filter(IComponentCenterSearchState search, Func<ComponentTreeNode, bool> eligible, bool parentMatches = false)
+    public bool Filter(IComponentCenterSearchState search, Func<ComponentTreeNode, bool> eligible) =>
+        FilterPath(search, eligible, "", "");
+
+    private bool FilterPath(IComponentCenterSearchState search, Func<ComponentTreeNode, bool> eligible,
+        string parentLabels, string parentIds)
     {
-        var match = parentMatches || search.Matches(Label.Resolve(), Id, ComponentId);
-        var visible = Children.Where(child => child.Filter(search, eligible, match)).ToArray();
+        if (ComponentId is not null)
+            return eligible(this) && (string.IsNullOrWhiteSpace(search.Text) ||
+                search.Matches(parentLabels + Label.Resolve(), parentIds + Id, ComponentId));
+
+        // Match one path at a time so siblings never contribute terms to each other.
+        var labels = parentLabels + Label.Resolve() + " ";
+        var ids = parentIds + Id + " ";
+        var visible = Children.Where(child => child.FilterPath(search, eligible, labels, ids)).ToArray();
         if (!VisibleChildren.SequenceEqual(visible)) { VisibleChildren.Clear(); foreach (var child in visible) VisibleChildren.Add(child); }
-        return ComponentId is not null ? match && eligible(this) : visible.Length > 0;
+        return visible.Length > 0;
     }
 }
 

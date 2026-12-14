@@ -1784,6 +1784,12 @@ internal static class SettingsWindowChecks
                 "The installed Component Center must create its editable catalog draft.");
             Check(model?.SearchState.GetType().Assembly == packageAssembly,
                 "The installed Component Center must create its search state.");
+            model!.Navigate(ComponentCenterPage.All);
+            model.Search = "BOX　category:network  sing";
+            Check(model.VisibleRoots.Single().VisibleChildren.Single().ComponentId == "sing-box",
+                "Installed component search matches the category and component on the same path.");
+            model.Search = "";
+            model.Navigate(ComponentCenterPage.Updates);
             foreach (var (property, viewName) in new[]
             {
                 (nameof(ComponentCenterLayout.NginxView), nameof(CurrentNginxSelectionView)),

@@ -32,6 +32,14 @@ internal static class ComponentSelectionChecks
         var search = new ComponentCenterSearchState { Text = " FIRST " };
         Check(root.Filter(search, _ => true) && root.VisibleChildren.SequenceEqual(new[] { first })
             && second.IsChecked == true, "Search hides unmatched nodes without discarding their selected intents");
+        search.Text = " FIRST　netWork ";
+        Check(root.Filter(search, _ => true) && root.VisibleChildren.SequenceEqual(new[] { first }),
+            "Search combines category and component terms in either order");
+        search.Text = "first second";
+        Check(!root.Filter(search, _ => true), "Sibling components cannot satisfy each other's terms");
+        search.Text = " network  ";
+        Check(root.Filter(search, item => item == second) && root.VisibleChildren.SequenceEqual(new[] { second }),
+            "Matching a category still respects the page eligibility filter");
         search.Text = "missing";
         Check(!root.Filter(search, _ => true) && root.VisibleChildren.Count == 0, "Nonmatching trees are removed from results");
         search.Text = "";

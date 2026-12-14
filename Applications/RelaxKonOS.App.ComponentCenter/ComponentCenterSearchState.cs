@@ -5,7 +5,7 @@ namespace RelaxKonOS.App.ComponentCenter;
 public sealed class ComponentCenterSearchState : IComponentCenterSearchState
 {
     private string _text = "";
-    private string _query = "";
+    private string[] _terms = [];
 
     public string Text
     {
@@ -13,13 +13,12 @@ public sealed class ComponentCenterSearchState : IComponentCenterSearchState
         set
         {
             _text = value;
-            _query = value.Trim();
+            _terms = value.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
         }
     }
 
     public bool Matches(string label, string rowId, string? componentId) =>
-        _query.Length == 0
-        || label.Contains(_query, StringComparison.CurrentCultureIgnoreCase)
-        || rowId.Contains(_query, StringComparison.OrdinalIgnoreCase)
-        || componentId?.Contains(_query, StringComparison.OrdinalIgnoreCase) == true;
+        _terms.All(term => label.Contains(term, StringComparison.CurrentCultureIgnoreCase)
+            || rowId.Contains(term, StringComparison.OrdinalIgnoreCase)
+            || componentId?.Contains(term, StringComparison.OrdinalIgnoreCase) == true);
 }
