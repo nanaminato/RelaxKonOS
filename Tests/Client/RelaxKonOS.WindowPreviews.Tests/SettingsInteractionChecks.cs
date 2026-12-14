@@ -1209,7 +1209,13 @@ internal static class SettingsInteractionChecks
             picker.Focus();
             Check(picker.TextFilter!("York UTC-04:00", matches[0]) && !picker.TextFilter!("York UTC-05:00", matches[0]),
                 "City and offset fragments must match the same time zone.");
-            picker.Text = "York UTC-04:00";
+            Check(picker.TextFilter!("－４　Ｙｏｒｋ", matches[0]) &&
+                picker.TextFilter!("Kathmandu +5:45", "UTC+05:45 · Asia/Kathmandu") &&
+                !picker.TextFilter!("+5:30", "UTC+05:45 · Asia/Kathmandu") &&
+                !picker.TextFilter!("+8", "UTC-08:00 · Etc/GMT+8") &&
+                picker.TextFilter!("Etc/GMT+8", "UTC-08:00 · Etc/GMT+8"),
+                "Offset tokens must match the observed offset, not a number in the server ID.");
+            picker.Text = "Ｙｏｒｋ　ＵＴＣ－４";
             picker.IsDropDownOpen = true;
             Dispatcher.UIThread.RunJobs();
             pickerWindow.KeyPress(Key.Down, RawInputModifiers.None, PhysicalKey.ArrowDown, null);
