@@ -93,20 +93,22 @@ internal fun HelpContent(
         val scope = rememberCoroutineScope()
         var resultTop by remember { mutableIntStateOf(0) }
         var fieldTop by remember { mutableIntStateOf(0) }
-        fun focusSearch(target: androidx.compose.foundation.ScrollState) {
-            field.requestFocus()
-            if (short) scope.launch {
-                // Clearing swaps the filtered scroll state for the previously scrolled guide.
-                if (target !== scroll) withFrameNanos { }
-                target.scrollTo(fieldTop)
+        var refocusAfterClear by remember { mutableStateOf(false) }
+        if (refocusAfterClear && scroll === directory) {
+            // Restore focus on the guide, after the filtered scroll container has detached.
+            LaunchedEffect(Unit) {
+                field.requestFocus()
+                if (short) directory.scrollTo(fieldTop)
+                refocusAfterClear = false
             }
         }
         fun clearSearch() {
             input = TextFieldValue()
-            focusSearch(directory)
+            refocusAfterClear = true
         }
         val keys = Modifier.searchShortcuts(query, {
-            focusSearch(scroll)
+            field.requestFocus()
+            if (short) scope.launch { scroll.scrollTo(fieldTop) }
             input = input.copy(selection = TextRange(0, query.length), composition = null)
         }, ::clearSearch)
         val page = if (short) keys.verticalScroll(scroll) else keys
