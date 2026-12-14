@@ -232,10 +232,15 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
                 Height = 16,
             },
             Padding = new Thickness(0),
-            Width = 34,
+            Width = 32,
+            Height = 30,
+            Margin = new Thickness(0, 0, 3, 0),
+            HorizontalAlignment = HorizontalAlignment.Right,
             HorizontalContentAlignment = HorizontalAlignment.Center,
             VerticalContentAlignment = VerticalAlignment.Center,
-            VerticalAlignment = VerticalAlignment.Stretch,
+            VerticalAlignment = VerticalAlignment.Center,
+            Background = Brushes.Transparent,
+            BorderThickness = default,
         };
         ThemeResources.Bind((VectorPath)clear.Content, VectorPath.StrokeProperty, "TextPrimaryBrush");
         BindActionLabel(clear, "shell.launcher.clear_search");
@@ -259,12 +264,25 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
         }
         var pins = ListSwitch("ShowLauncherPins", "shell.launcher.pinned", nameof(vm.CanShowPinnedApps), true);
         var all = ListSwitch("ShowAllLauncherApps", "shell.launcher.all_apps", nameof(vm.CanShowAllApps), false);
+        var glyph = ShellIconFactory.Line(ShellIconFactory.Search, 20, "TextSecondaryBrush");
+        glyph.Name = "LauncherSearchGlyph";
+        glyph.IsHitTestVisible = false;
+        glyph.HorizontalAlignment = HorizontalAlignment.Left;
+        glyph.VerticalAlignment = VerticalAlignment.Center;
+        glyph.Margin = new Thickness(8, 0, 0, 0);
+        search.VerticalContentAlignment = VerticalAlignment.Center;
+        void UpdatePadding() => search.Padding = new Thickness(34, 0, clear.IsVisible ? 38 : 8, 0);
+        clear.PropertyChanged += (_, change) =>
+        {
+            if (change.Property == Visual.IsVisibleProperty) UpdatePadding();
+        };
+        UpdatePadding();
         // Whitespace is editable but does not filter the catalog, so both actions can be visible.
         var actions = new StackPanel
         {
             Orientation = Orientation.Horizontal,
             Spacing = 4,
-            Children = { clear, pins, all },
+            Children = { pins, all },
         };
         Grid.SetColumn(actions, 1);
         var row = new Grid
@@ -273,7 +291,7 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
             ColumnSpacing = 6,
             Margin = search.Margin,
             MaxWidth = search.MaxWidth,
-            Children = { search, actions },
+            Children = { search, glyph, clear, actions },
         };
         search.Margin = default;
         KeyboardNavigation.SetTabNavigation(launcher, KeyboardNavigationMode.Cycle);

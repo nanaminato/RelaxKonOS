@@ -858,9 +858,20 @@ internal static class ApplicationReadinessShellChecks
                         kind + " keeps clear and " + name + " separate in narrow search.");
                 }
                 host.Width = 320;
+                Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                var emptyWidth = search.Bounds.Width;
+                var searchGlyph = shell.View.GetVisualDescendants().OfType<Viewbox>().Single(v => v.Name == "LauncherSearchGlyph");
+                Check(!searchGlyph.IsHitTestVisible && searchGlyph.IsEffectivelyVisible &&
+                    searchGlyph.TranslatePoint(new Point(searchGlyph.Bounds.Width, 0), search)!.Value.X <= search.Padding.Left,
+                    kind + " keeps the search icon outside the editable text.");
                 search.Text = "   ";
                 Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
                 CheckSeparateActions("ShowAllLauncherApps");
+                Check(search.Bounds.Width == emptyWidth &&
+                    clearDraft.TranslatePoint(default, search)!.Value.X >= search.Bounds.Width - search.Padding.Right &&
+                    clearDraft.TranslatePoint(new Point(clearDraft.Bounds.Width, 0), search)!.Value.X <= search.Bounds.Width &&
+                    search.Bounds.Width - search.Padding.Left - search.Padding.Right >= 48,
+                    kind + " keeps a stable input width and a separate inline clear target.");
                 Check(clearDraft.IsEffectivelyVisible && vm.CanShowAllApps && vm.StartSearchResults.Count == 1,
                     kind + " keeps the All apps action and pinned list available for a whitespace draft.");
                 LauncherShortcut(Key.Left, PhysicalKey.ArrowLeft, RawInputModifiers.Alt);
