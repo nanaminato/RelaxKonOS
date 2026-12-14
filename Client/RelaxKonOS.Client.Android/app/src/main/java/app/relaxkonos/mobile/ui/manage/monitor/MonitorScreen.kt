@@ -5,6 +5,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.activity.compose.BackHandler
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.input.key.*
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.*
@@ -135,9 +136,19 @@ internal fun MonitorContent(model: MonitorViewModel, onBack: (() -> Unit)?, modi
     }
     val shortcuts = if (canSearch) Modifier.searchShortcuts(query.text, ::openSearch, ::clearQuery,
         if (searching) ::closeSearch else null) else Modifier
-    Column(modifier.then(shortcuts).fillMaxSize().padding(Spacing.lg), verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
+    val canRefresh = active && model.available && state.phase != PerformancePhase.Connecting
+    val refreshKeys = Modifier.onPreviewKeyEvent { event ->
+        if (canRefresh && event.key == Key.F5 && event.type == KeyEventType.KeyDown &&
+            !event.isCtrlPressed && !event.isAltPressed && !event.isMetaPressed && !event.isShiftPressed &&
+            event.nativeKeyEvent.repeatCount == 0) {
+            model.retry()
+            true
+        } else false
+    }
+    Column(modifier.then(shortcuts).then(refreshKeys).fillMaxSize().padding(Spacing.lg), verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
         ScreenHeader(title = stringResource(R.string.manage_monitor_title),
             onBack = if (showSingleDetail) ({ model.select(null) }) else if (searching) ::closeSearch else onBack)
+        if (!model.available) { EmptyHint(stringResource(R.string.error_capability_missing)); return@Column }
         val sample = state.snapshot
         val healthIssue = when {
             sample?.health?.error != null -> R.string.monitor_sampler_error
@@ -158,7 +169,7 @@ internal fun MonitorContent(model: MonitorViewModel, onBack: (() -> Unit)?, modi
             if (canSearch && !searching) IconButton(onClick = ::openSearch) {
                 DesktopIcon(DesktopIcons.search, size = 22.dp, contentDescription = stringResource(R.string.common_search))
             }
-            FilledTonalIconButton(onClick = model::retry, enabled = state.phase != PerformancePhase.Connecting) {
+            FilledTonalIconButton(onClick = model::retry, enabled = canRefresh) {
                 DesktopIcon(DesktopIcons.refresh, size = 22.dp, contentDescription = stringResource(R.string.common_refresh))
             }
         }
@@ -175,13 +186,18 @@ internal fun MonitorContent(model: MonitorViewModel, onBack: (() -> Unit)?, modi
                 Text(stringResource(label, formatTimestamp(time).orEmpty()), style = MaterialTheme.typography.bodySmall)
             }
         }
-        state.problem?.failureMessage()?.let { problem -> ActionFeedback(problem, onRetry = model::retry, onDismiss = model::dismissProblem) }
-        if (!model.available) { EmptyHint(stringResource(R.string.error_capability_missing)); return@Column }
+        state.problem?.failureMessage()?.let { problem ->
+            ActionFeedback(problem, onRetry = if (canRefresh) model::retry else null, onDismiss = model::dismissProblem)
+        }
         if (state.accessDenied) {
             EmptyHint(stringResource(R.string.monitor_access_denied))
             return@Column
         }
-        if (resources.isEmpty()) { EmptyHint(stringResource(if (state.phase == PerformancePhase.Connecting) R.string.common_loading else R.string.manage_monitor_empty)); return@Column }
+        if (resources.isEmpty()) {
+            if (state.phase == PerformancePhase.Live || state.phase == PerformancePhase.Snapshot)
+                EmptyHint(stringResource(R.string.manage_monitor_empty))
+            return@Column
+        }
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
             val twoPanes = monitorUsesTwoPanes(maxWidth.value, maxHeight.value, LocalDensity.current.fontScale)
             SideEffect {

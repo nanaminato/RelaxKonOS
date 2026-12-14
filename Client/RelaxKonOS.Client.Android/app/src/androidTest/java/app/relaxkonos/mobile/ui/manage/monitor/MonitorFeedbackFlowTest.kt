@@ -57,11 +57,11 @@ class MonitorFeedbackFlowTest {
     private lateinit var emitSample: (PerformanceSnapshot) -> Unit
     private val compact = androidx.compose.runtime.mutableStateOf(false)
     private lateinit var restoration: androidx.compose.ui.test.junit4.StateRestorationTester
-    private fun show(live: Boolean = false, wide: Boolean = false, onBack: (() -> Unit)? = null) {
+    private fun show(live: Boolean = false, wide: Boolean = false, metrics: Boolean = true, onBack: (() -> Unit)? = null) {
         val app = context.applicationContext as RelaxKonApplication
         val gateway = object : RelaxKonGateway by app.container.gateway {
             override suspend fun login(serverUrl: String, identifier: String, password: CharArray) = ApiResult.Success(
-                LoginSession("review", "review", ServerDescriptor("linux", setOf(ServerCapabilities.METRICS)),
+                LoginSession("review", "review", ServerDescriptor("linux", if (metrics) setOf(ServerCapabilities.METRICS) else emptySet()),
                     AuthTokens("test-access", "test-refresh", null, null), workspaceId = "11111111-1111-1111-1111-111111111111"))
             override suspend fun performanceInfo(serverUrl: String, accessToken: String) = ApiResult.Success(info)
             override suspend fun networkAddresses(serverUrl: String, accessToken: String) = ApiResult.Success(emptyList<NetworkAddress>())
@@ -252,6 +252,36 @@ class MonitorFeedbackFlowTest {
         rule.waitUntil(5_000) { model.state.value.snapshot?.sequence == 4L }
         rule.onNodeWithText(context.getString(R.string.home_value_percent, 60.0)).assertIsDisplayed()
         rule.runOnIdle { assertEquals(listOf(1L, 2L, 4L), model.state.value.history.map { it.sequence }) }
+    }
+
+    @Test fun unsupportedHostShowsOnlyCapabilityGuidanceAndNeverRetries() {
+        show(metrics = false)
+        rule.onNodeWithText(text(R.string.error_capability_missing)).assertIsDisplayed()
+        rule.onNodeWithText(text(R.string.common_loading)).assertDoesNotExist()
+        rule.onNodeWithText(text(R.string.manage_monitor_empty)).assertDoesNotExist()
+        rule.onNodeWithContentDescription(text(R.string.common_refresh)).assertDoesNotExist()
+        rule.runOnIdle { model.retry() }
+        rule.runOnIdle {
+            assertEquals(0, reads)
+            assertEquals(0, connections)
+            assertEquals(PerformanceState(), model.state.value)
+        }
+    }
+
+    @OptIn(androidx.compose.ui.test.ExperimentalTestApi::class)
+    @Test fun keyboardRefreshIgnoresModifiersAndKeepsResourceQuery() {
+        failed = false
+        show()
+        rule.waitUntil(5_000) { model.state.value.phase == PerformancePhase.Snapshot }
+        rule.onNodeWithContentDescription(text(R.string.common_search)).performClick()
+        val field = rule.onNode(hasSetTextAction())
+        field.performTextInput("cpu")
+        val before = rule.runOnIdle { connections }
+        field.performKeyInput { withKeyDown(Key.CtrlLeft) { pressKey(Key.F5) } }
+        rule.runOnIdle { assertEquals(before, connections) }
+        field.performKeyInput { pressKey(Key.F5) }
+        rule.waitUntil(5_000) { connections > before && model.state.value.phase == PerformancePhase.Snapshot }
+        field.assertTextContains("cpu")
     }
 
     @Test fun failedSnapshotCanRetryAndOpenDetailsThenReturnAtLargeFont() {

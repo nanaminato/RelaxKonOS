@@ -35,7 +35,10 @@ internal class MonitorViewModel(
     }
     fun observe() { visible = true; owner?.takeIf { available }?.let(observer::observe) }
     fun stopObserving() { visible = false; observer.stop() }
-    fun retry() { if (visible) owner?.let(observer::retry) }
+    fun retry() {
+        if (visible && available && state.value.phase != PerformancePhase.Connecting)
+            owner?.let(observer::retry)
+    }
     fun dismissProblem() = observer.dismissProblem()
     fun select(resource: PerformanceResource?) { selected = resource }
 }
