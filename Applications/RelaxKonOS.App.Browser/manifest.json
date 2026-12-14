@@ -2,7 +2,7 @@
   "id": "relaxkonos.browser",
   "displayName": "Remote Browser",
   "description": "Browse the web and sync bookmarks and history with RelaxKonOS Server",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "permissionModelVersion": 2,
   "entryAssembly": "lib/net10.0/RelaxKonOS.App.Browser.dll",
   "entryType": "RelaxKonOS.App.Browser.BrowserPackageApp",

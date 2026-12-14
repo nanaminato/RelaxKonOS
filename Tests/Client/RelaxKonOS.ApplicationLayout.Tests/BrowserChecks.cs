@@ -177,9 +177,52 @@ internal static class BrowserChecks
             var originalOffset = collectionScroll.Offset.Y;
             Check(originalOffset > 0, "Bookmark fixture scrolled before filtering.");
             var filter = browser.FindControl<TextBox>("CollectionSearch")!;
-            filter.Focus();
+            void Move(Key key, PhysicalKey physical, RawInputModifiers modifiers = default)
+            {
+                host.KeyPress(key, modifiers, physical, null);
+                host.KeyRelease(key, modifiers, physical, null);
+                Dispatcher.UIThread.RunJobs();
+                host.UpdateLayout();
+            }
+            void CheckKeyboard(ListBox list, string query)
+            {
+                filter.Focus();
+                filter.SetCurrentValue(TextBox.TextProperty, query);
+                Dispatcher.UIThread.RunJobs();
+                void CheckRow(int index)
+                {
+                    var row = list.ContainerFromIndex(index);
+                    Check(row?.GetVisualDescendants().OfType<Button>().Any(button =>
+                        button.IsFocused && button.Classes.Contains("browser-entry")) == true,
+                        $"{list.Name}: expected focus on the open action of row {index}.");
+                }
+                Move(Key.Down, PhysicalKey.ArrowDown);
+                CheckRow(0);
+                Move(Key.Down, PhysicalKey.ArrowDown);
+                CheckRow(1);
+                Move(Key.End, PhysicalKey.End);
+                CheckRow(list.ItemCount - 1);
+                var last = list.ContainerFromIndex(list.ItemCount - 1)!;
+                var viewport = list.GetVisualDescendants().OfType<ScrollViewer>().First();
+                Check(last.TranslatePoint(default, viewport) is { } origin && origin.Y >= -1 &&
+                    origin.Y + last.Bounds.Height <= viewport.Viewport.Height + 1, "End reveals the complete final row.");
+                if (culture == "zh-CN" && width == 320 && model.IsHistorySidebar)
+                    Capture(browser, width, output, $"Browser-Keyboard-{theme}-{width}.png");
+                Move(Key.Home, PhysicalKey.Home);
+                CheckRow(0);
+                Move(Key.Up, PhysicalKey.ArrowUp);
+                Check(filter.IsFocused && filter.SelectedText == query, "Up returns to the selected filter.");
+                Move(Key.Up, PhysicalKey.ArrowUp);
+                CheckRow(list.ItemCount - 1);
+                Move(Key.F, PhysicalKey.F, RawInputModifiers.Control);
+                Check(filter.IsFocused && filter.SelectedText == query && model.IsSidebarVisible,
+                    "Ctrl+F resumes filtering without navigation.");
+            }
+            CheckKeyboard(bookmarkList, "example");
             filter.SetCurrentValue(TextBox.TextProperty, "missing-entry");
             Dispatcher.UIThread.RunJobs();
+            Move(Key.Down, PhysicalKey.ArrowDown);
+            Check(filter.IsFocused, "An empty result never moves focus to another action.");
             Check(model.NoCollectionMatches && browser.FindControl<Button>("ClearCollectionFilter")!.IsEffectivelyVisible &&
                 !browser.FindControl<Button>("CollectionOptions")!.IsVisible, "Filtering hides whole-list actions.");
             host.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
@@ -198,6 +241,7 @@ internal static class BrowserChecks
             host.UpdateLayout();
             var historyOffset = historyScroll.Offset.Y;
             Check(historyOffset > 0 && model.CollectionFilter == "", "History opens unfiltered.");
+            CheckKeyboard(historyList, "visit");
             filter.SetCurrentValue(TextBox.TextProperty, "missing-visit");
             Dispatcher.UIThread.RunJobs();
             model.SwitchToBookmarksCommand.Execute(null);
@@ -252,10 +296,13 @@ internal static class BrowserChecks
             }
             if (width < 480)
             {
-                var link = browser.GetVisualDescendants().OfType<Button>().First(b => b.Classes.Contains("browser-entry") && b.IsEffectivelyVisible);
+                filter.Focus();
+                Move(Key.Down, PhysicalKey.ArrowDown);
                 Uri? requested = null;
                 model.ViewNavigateRequested = uri => requested = uri;
-                link.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                if (theme == ThemeKind.Light) Move(Key.Enter, PhysicalKey.Enter);
+                else browser.GetVisualDescendants().OfType<Button>().Single(b => b.Classes.Contains("browser-entry") && b.IsFocused)
+                    .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 Dispatcher.UIThread.RunJobs();
                 Check(requested is not null && !model.IsSidebarVisible && browser.FindControl<Grid>("PageContent")!.IsVisible,
                     "Opening a compact collection entry returns to the page.");

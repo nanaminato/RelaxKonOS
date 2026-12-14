@@ -24,10 +24,14 @@
             <Setter Property="HorizontalContentAlignment" Value="Stretch" />
             <Setter Property="VerticalContentAlignment" Value="Center" />
             <Setter Property="MinHeight" Value="58" />
-            <Setter Property="Padding" Value="10,8" />
+            <Setter Property="Padding" Value="8,6" />
             <Setter Property="Background" Value="Transparent" />
-            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="BorderThickness" Value="2" />
+            <Setter Property="BorderBrush" Value="Transparent" />
             <Setter Property="CornerRadius" Value="10" />
+        </Style>
+        <Style Selector="Button.browser-entry:focus-visible">
+            <Setter Property="BorderBrush" Value="{DynamicResource FocusBorderBrush}" />
         </Style>
         <Style Selector="ListBox.browser-collection ListBoxItem /template/ ContentPresenter#PART_ContentPresenter">
             <Setter Property="Padding" Value="2" />

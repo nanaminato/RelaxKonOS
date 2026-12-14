@@ -99,6 +99,7 @@ public partial class BrowserMainView : UserControl
             WebViewHost.Content = new RelaxKonOS.UI.NativeSurfaceLayer { Child = _surfaces };
         Loaded += OnLoaded;
         Unloaded += OnUnloaded;
+        SidebarPanel.AddHandler(KeyDownEvent, NavigateCollection, RoutingStrategies.Tunnel);
         SidebarPanel.KeyDown += (_, e) =>
         {
             if (e.Key != Key.Escape || e.Handled) return;
@@ -437,6 +438,58 @@ public partial class BrowserMainView : UserControl
     private void FocusAddress_Click(object? sender, RoutedEventArgs e) => FocusAddressBox();
 
     // ---- 地址栏 ----
+
+    private void NavigateCollection(object? sender, KeyEventArgs e)
+    {
+        if (e.Handled || _openMenus != 0 || ViewModel is not { } model) return;
+        if (e.Key == Key.F && e.KeyModifiers is KeyModifiers.Control or KeyModifiers.Meta)
+        {
+            CollectionSearch.Focus(NavigationMethod.Directional);
+            CollectionSearch.SelectAll();
+            e.Handled = true;
+            return;
+        }
+        if (e.KeyModifiers != KeyModifiers.None) return;
+        var list = model.IsHistorySidebar ? HistoryList : BookmarksList;
+        int index;
+        if (CollectionSearch.IsFocused)
+        {
+            if (e.Key is not (Key.Up or Key.Down)) return;
+            index = e.Key == Key.Down ? 0 : list.ItemCount - 1;
+        }
+        else
+        {
+            if (e.Source is not Button button || !button.Classes.Contains("browser-entry") ||
+                button.FindAncestorOfType<ListBoxItem>() is not { } row) return;
+            var current = list.IndexFromContainer(row);
+            if (current < 0) return;
+            if (current == 0 && e.Key == Key.Up)
+            {
+                CollectionSearch.Focus(NavigationMethod.Directional);
+                CollectionSearch.SelectAll();
+                e.Handled = true;
+                return;
+            }
+            index = e.Key switch
+            {
+                Key.Down => Math.Min(current + 1, list.ItemCount - 1),
+                Key.Up => current - 1,
+                Key.Home => 0,
+                Key.End => list.ItemCount - 1,
+                _ => -1
+            };
+            if (index < 0) return;
+        }
+
+        e.Handled = true;
+        if (list.ItemCount == 0) return;
+        // Realize the row before focusing its open action, never the adjacent menu.
+        list.ScrollIntoView(index);
+        list.UpdateLayout();
+        var target = list.ContainerFromIndex(index)?.GetVisualDescendants().OfType<Button>()
+            .FirstOrDefault(b => b.Classes.Contains("browser-entry"));
+        if (target?.Focus(NavigationMethod.Directional) == true) target.BringIntoView();
+    }
 
     private void ClearCollectionFilter_Click(object? sender, RoutedEventArgs e)
     {
