@@ -130,7 +130,11 @@
     <string name="monitor_receive_dropped">接收丢包</string>
     <string name="monitor_receive_errors">接收错误</string>
     <string name="monitor_sample_time">采样于 %1$s</string>
-    <string name="monitor_sample_unhealthy">上一份样本已过期或采样器报告异常。</string>
+    <string name="monitor_connected">已连接</string>
+    <string name="monitor_sample_stale">采样数据已过期</string>
+    <string name="monitor_sampler_error">采样器异常</string>
+    <string name="monitor_last_success">上次成功采样：%1$s</string>
+    <string name="monitor_last_report">上次上报：%1$s</string>
     <string name="monitor_send">发送速率</string>
     <string name="monitor_send_dropped">发送丢包</string>
     <string name="monitor_send_errors">发送错误</string>

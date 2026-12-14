@@ -130,7 +130,11 @@
     <string name="monitor_receive_dropped">Receive drops</string>
     <string name="monitor_receive_errors">Receive errors</string>
     <string name="monitor_sample_time">Sampled at %1$s</string>
-    <string name="monitor_sample_unhealthy">The last sample is stale or the sampler reported a problem.</string>
+    <string name="monitor_connected">Connected</string>
+    <string name="monitor_sample_stale">Sample is stale</string>
+    <string name="monitor_sampler_error">Sampler error</string>
+    <string name="monitor_last_success">Last successful sample: %1$s</string>
+    <string name="monitor_last_report">Last report: %1$s</string>
     <string name="monitor_send">Send speed</string>
     <string name="monitor_send_dropped">Send drops</string>
     <string name="monitor_send_errors">Send errors</string>

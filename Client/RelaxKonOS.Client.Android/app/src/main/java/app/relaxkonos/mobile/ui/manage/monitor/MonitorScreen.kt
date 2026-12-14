@@ -130,15 +130,22 @@ internal fun MonitorContent(model: MonitorViewModel, onBack: (() -> Unit)?, modi
     Column(modifier.then(shortcuts).fillMaxSize().padding(Spacing.lg), verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
         ScreenHeader(title = stringResource(R.string.manage_monitor_title),
             onBack = if (showSingleDetail) ({ model.select(null) }) else if (searching) ::closeSearch else onBack)
+        val sample = state.snapshot
+        val healthIssue = when {
+            sample?.health?.error != null -> R.string.monitor_sampler_error
+            sample?.isStale == true -> R.string.monitor_sample_stale
+            else -> null
+        }
+        val live = state.phase == PerformancePhase.Live && sample != null && healthIssue == null
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 StatusChip(stringResource(when (state.phase) {
-                    PerformancePhase.Live -> R.string.monitor_live
+                    PerformancePhase.Live -> if (live) R.string.monitor_live else R.string.monitor_connected
                     PerformancePhase.Connecting -> R.string.monitor_connecting
                     PerformancePhase.Snapshot -> R.string.monitor_snapshot_mode
                     PerformancePhase.Failed -> R.string.monitor_unavailable
                     PerformancePhase.Idle -> R.string.common_loading
-                }), tone = if (state.phase == PerformancePhase.Live && state.snapshot?.health?.isStale != true) StatusTone.Success else StatusTone.Warning)
+                }), tone = if (live) StatusTone.Success else StatusTone.Warning)
             }
             if (canSearch && !searching) IconButton(onClick = ::openSearch) {
                 DesktopIcon(DesktopIcons.search, size = 22.dp, contentDescription = stringResource(R.string.common_search))
@@ -147,9 +154,18 @@ internal fun MonitorContent(model: MonitorViewModel, onBack: (() -> Unit)?, modi
                 DesktopIcon(DesktopIcons.refresh, size = 22.dp, contentDescription = stringResource(R.string.common_refresh))
             }
         }
-        state.snapshot?.let { sample ->
-            Text(stringResource(R.string.monitor_sample_time, formatTimestamp(IsoInstant.toEpochMillis(sample.timestamp)).orEmpty()), style = MaterialTheme.typography.bodySmall)
-            if (sample.health.isStale || sample.health.error != null) Text(stringResource(R.string.monitor_sample_unhealthy), color = MaterialTheme.colorScheme.error)
+        if (sample != null) {
+            val lastSuccess = sample.lastSampleMillis.takeIf { healthIssue != null }
+            val time = lastSuccess ?: IsoInstant.toEpochMillis(sample.timestamp)
+            val label = when {
+                lastSuccess != null -> R.string.monitor_last_success
+                healthIssue != null || state.phase == PerformancePhase.Failed -> R.string.monitor_last_report
+                else -> R.string.monitor_sample_time
+            }
+            Column {
+                if (healthIssue != null) Text(stringResource(healthIssue), color = MaterialTheme.colorScheme.error)
+                Text(stringResource(label, formatTimestamp(time).orEmpty()), style = MaterialTheme.typography.bodySmall)
+            }
         }
         state.problem?.failureMessage()?.let { problem -> ActionFeedback(problem, onRetry = model::retry, onDismiss = model::dismissProblem) }
         if (!model.available) { EmptyHint(stringResource(R.string.error_capability_missing)); return@Column }

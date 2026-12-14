@@ -130,7 +130,11 @@
     <string name="monitor_receive_dropped">受信ドロップ</string>
     <string name="monitor_receive_errors">受信エラー</string>
     <string name="monitor_sample_time">採取時刻 %1$s</string>
-    <string name="monitor_sample_unhealthy">前回のデータが古いか、採取時に問題が発生しました。</string>
+    <string name="monitor_connected">接続済み</string>
+    <string name="monitor_sample_stale">サンプルが古くなっています</string>
+    <string name="monitor_sampler_error">サンプリングエラー</string>
+    <string name="monitor_last_success">前回の取得成功：%1$s</string>
+    <string name="monitor_last_report">前回の報告：%1$s</string>
     <string name="monitor_send">送信速度</string>
     <string name="monitor_send_dropped">送信ドロップ</string>
     <string name="monitor_send_errors">送信エラー</string>

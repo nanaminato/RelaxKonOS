@@ -183,6 +183,35 @@ class MonitorFeedbackFlowTest {
             useUnmergedTree = true).assertCountEquals(0)
     }
 
+    @Test fun liveTransportDoesNotMarkUnhealthySamplesAsLive() {
+        failed = false
+        show(live = true)
+        rule.waitUntil(5_000) { model.state.value.snapshot != null && connections > 0 }
+        fun send(sequence: Long, health: PerformanceHealth) {
+            rule.runOnIdle {
+                emitSample(sample.copy(sequence = sequence, timestamp = "2026-10-01T00:0${sequence}:00Z", health = health))
+            }
+            rule.waitUntil(5_000) { model.state.value.snapshot?.sequence == sequence }
+        }
+        fun timestamp(id: Int, value: String) = context.getString(id,
+            java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT)
+                .format(java.util.Date(IsoInstant.requireEpochMillis(value))))
+        send(2, PerformanceHealth(false, sample.timestamp, "private sampler detail"))
+        rule.onNodeWithText(text(R.string.monitor_live)).assertDoesNotExist()
+        rule.onNodeWithText(text(R.string.monitor_connected)).assertIsDisplayed()
+        rule.onNodeWithText(text(R.string.monitor_sampler_error)).assertIsDisplayed()
+        rule.onNodeWithText("private sampler detail", substring = true).assertDoesNotExist()
+        rule.onNodeWithText(timestamp(R.string.monitor_last_success, sample.timestamp)).assertIsDisplayed()
+        send(3, PerformanceHealth(true, null, null))
+        rule.onNodeWithText(text(R.string.monitor_live)).assertDoesNotExist()
+        rule.onNodeWithText(text(R.string.monitor_sample_stale)).assertIsDisplayed()
+        rule.onNodeWithText(timestamp(R.string.monitor_last_report, "2026-10-01T00:03:00Z")).assertIsDisplayed()
+        send(4, PerformanceHealth(false, null, null))
+        rule.onNodeWithText(text(R.string.monitor_live)).assertIsDisplayed()
+        rule.onNodeWithText(text(R.string.monitor_sample_stale)).assertDoesNotExist()
+        rule.onNodeWithText(timestamp(R.string.monitor_sample_time, "2026-10-01T00:04:00Z")).assertIsDisplayed()
+    }
+
     @Test fun lateFrameCannotRewindLiveCpuReadings() {
         failed = false
         show(live = true)
