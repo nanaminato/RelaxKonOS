@@ -108,6 +108,22 @@ public class WorkspaceHistoryChecks : DispatchProxy
             Side(MouseButton.XButton1);
             check(model.AddressbarPath == "/slow" && !model.HasSelection,
                 "A workspace change drops saved selections even at matching paths");
+            model.CaptureViewportAnchor = () => model.Entries.FirstOrDefault();
+            FileSystemEntryDto? revealed = null;
+            model.RevealViewportAnchor = entry => revealed = entry;
+            Side(MouseButton.XButton2);
+            fake.Pending = new TaskCompletionSource<DirectoryDto>();
+            fake.Pending.SetResult(original);
+            Side(MouseButton.XButton1);
+            check(revealed is null && !model.HasSelection, "A replaced anchor never targets a different entry type");
+            Side(MouseButton.XButton2);
+            fake.Pending = new TaskCompletionSource<DirectoryDto>();
+            fake.Pending.SetResult(original with { Directories = [original.Directories.Single() with
+                { Path = "/slow/added", Name = "added" }, original.Directories.Single()] });
+            revealed = null;
+            Side(MouseButton.XButton1);
+            check(revealed?.Path == "/slow/folder" && model.Entries.IndexOf(revealed) == 1 && !model.HasSelection,
+                "A new preceding row does not move the viewport anchor or select the file");
         }
         finally { host.Close(); }
     }

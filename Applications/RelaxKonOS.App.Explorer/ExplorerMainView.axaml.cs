@@ -318,11 +318,49 @@ public partial class ExplorerMainView : UserControl, IExplorerBrowserView
         EntriesTableWidth = width;
     }
 
+    private FileSystemEntryDto? CaptureViewportAnchor()
+    {
+        if (!EntriesScrollViewer.IsEffectivelyVisible) return null;
+        Control list = EntriesGrid.IsVisible ? EntriesGrid : _presentation.Items;
+        var horizontal = ViewModel?.ViewMode == ExplorerViewMode.List;
+        var first = double.PositiveInfinity;
+        FileSystemEntryDto? anchor = null;
+        foreach (var row in list.GetVisualDescendants().OfType<Control>())
+        {
+            if (row is not (DataGridRow or ListBoxItem) || !row.IsEffectivelyVisible ||
+                row.DataContext is not FileSystemEntryDto entry || row.TranslatePoint(default, list) is not { } point) continue;
+            var position = horizontal ? point.X : point.Y;
+            if (position < 0 || position >= first || position >= (horizontal ? list.Bounds.Width : list.Bounds.Height)) continue;
+            first = position;
+            anchor = entry;
+        }
+        return anchor;
+    }
+
+    private void RevealViewportAnchor(FileSystemEntryDto entry)
+    {
+        if (ViewModel is not { } model || !EntriesScrollViewer.IsEffectivelyVisible) return;
+        UpdateLayout();
+        // Approach from the end so the saved row or column aligns with the leading edge.
+        if (EntriesGrid.IsVisible)
+        {
+            EntriesGrid.ScrollIntoView(model.Entries[^1], null);
+            EntriesGrid.ScrollIntoView(entry, null);
+        }
+        else
+        {
+            _presentation.Items.ScrollIntoView(model.Entries[^1]);
+            _presentation.Items.ScrollIntoView(entry);
+        }
+    }
+
     private void ExplorerMainView_DataContextChanged(object? sender, EventArgs e)
     {
         if (_attachedViewModel is not null)
         {
             _attachedViewModel.RequestRenameFocus = null;
+            _attachedViewModel.RevealViewportAnchor = null;
+            _attachedViewModel.CaptureViewportAnchor = null;
             _attachedViewModel.PropertyChanged -= ViewModel_PropertyChanged;
             _attachedViewModel.TabChanges.CollectionChanged -= TabsChanged;
             _attachedViewModel.Entries.CollectionChanged -= ComputerEntriesChanged;
@@ -334,6 +372,8 @@ public partial class ExplorerMainView : UserControl, IExplorerBrowserView
         if (_attachedViewModel is not null)
         {
             _attachedViewModel.RequestRenameFocus = FocusRenameEditor;
+            _attachedViewModel.RevealViewportAnchor = RevealViewportAnchor;
+            _attachedViewModel.CaptureViewportAnchor = CaptureViewportAnchor;
             _attachedViewModel.PropertyChanged += ViewModel_PropertyChanged;
             // Every tab that arrives or leaves re-divides the row, so the share is recomputed from
             // the tab count rather than from the strip's own size.

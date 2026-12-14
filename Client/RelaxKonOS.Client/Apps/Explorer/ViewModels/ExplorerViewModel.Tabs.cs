@@ -27,7 +27,7 @@ public sealed partial class ExplorerViewModel
 
     private void SaveTab(IExplorerBrowserTab tab)
     {
-        RememberSelection();
+        RememberVisit();
         tab.Path = AddressbarPath;
         tab.Navigation = new ExplorerTabNavigation(_history.ToArray(), _historyIndex, SearchText, ViewPreferences);
     }
@@ -49,11 +49,11 @@ public sealed partial class ExplorerViewModel
             tab.Path = AddressbarPath;
             _history.Clear();
             _history.AddRange(tab.Navigation.History);
-            if (_history.Count == 0) _history.Add(new(AddressbarPath, []));
+            if (_history.Count == 0) _history.Add(new(AddressbarPath, [], null));
             _historyIndex = Math.Clamp(tab.Navigation.HistoryIndex, 0, _history.Count - 1);
             if (tab.Navigation.Preferences is { } preferences) ApplyViewPreferences(preferences, applyCachePolicy: false);
             SearchText = tab.Navigation.SearchText;
-            RestoreHistorySelection();
+            RestoreVisit();
             RefreshHistoryCommands();
             return true;
         }

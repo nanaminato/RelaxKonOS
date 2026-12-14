@@ -17,7 +17,8 @@ public sealed record ExplorerViewPreferences(
     bool FileListCacheEnabled = false);
 
 public sealed record ExplorerHistoryEntry(
-    string? Path, IReadOnlyList<(string Path, FileSystemEntryType Type)> Selection);
+    string? Path, IReadOnlyList<(string Path, FileSystemEntryType Type)> Selection,
+    (string Path, FileSystemEntryType Type)? ViewportAnchor);
 
 public sealed record ExplorerTabNavigation(
     IReadOnlyList<ExplorerHistoryEntry> History, int HistoryIndex, string SearchText, ExplorerViewPreferences? Preferences);

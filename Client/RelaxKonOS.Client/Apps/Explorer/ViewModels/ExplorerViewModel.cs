@@ -107,6 +107,8 @@ public sealed partial class ExplorerViewModel : ObservableObject, IDisposable
     [ObservableProperty] private FileSystemEntryDto? _editingEntry;
     [ObservableProperty] private string _renameDraft = string.Empty;
     public Action<FileSystemEntryDto>? RequestRenameFocus { get; set; }
+    public Func<FileSystemEntryDto?>? CaptureViewportAnchor { get; set; }
+    public Action<FileSystemEntryDto>? RevealViewportAnchor { get; set; }
     private bool _isRenameBusy;
     public bool IsRenameBusy => _isRenameBusy;
     [ObservableProperty] private string? _addressbarPath;

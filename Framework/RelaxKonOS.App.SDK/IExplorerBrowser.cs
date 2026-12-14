@@ -51,6 +51,8 @@ public interface IExplorerBrowserModel : INotifyPropertyChanged, IExplorerLabels
     bool CanSaveToHost { get; }
     bool CanQueueOperations { get; }
     Action<FileSystemEntryDto>? RequestRenameFocus { get; set; }
+    Func<FileSystemEntryDto?>? CaptureViewportAnchor { get; set; }
+    Action<FileSystemEntryDto>? RevealViewportAnchor { get; set; }
     Task NavigateToAsync(string? path);
     Task AddressbarGoAsync(string? path);
     void CancelAddressEdit();

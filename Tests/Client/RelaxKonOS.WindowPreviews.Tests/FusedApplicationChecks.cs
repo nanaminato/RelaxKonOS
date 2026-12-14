@@ -408,6 +408,30 @@ internal static class FusedApplicationChecks
             Check(explorer.SelectedEntries.All(e => !e.Path.StartsWith("/long-picker/")), "Selection leaked across tabs.");
             explorer.SwitchTabAsync(historyTab).GetAwaiter().GetResult(); Pump();
             Check(wideGrid.SelectedItems.Count == 2 && explorer.CanGoForward, "Switching back lost selection or forward history.");
+            wideGrid.SelectedItems.Clear();
+            foreach (var mode in Enum.GetValues<RelaxKonOS.UI.FileBrowser.ExplorerViewMode>())
+            {
+                explorer.ViewMode = mode;
+                Pump(); host.UpdateLayout();
+                var target = explorer.Entries[52];
+                var icons = explorerView.GetVisualDescendants().OfType<ListBox>()
+                    .Single(list => ReferenceEquals(list.ItemsSource, explorer.Entries));
+                if (wideGrid.IsVisible) wideGrid.ScrollIntoView(target, null);
+                else icons.ScrollIntoView(target);
+                Pump(); host.UpdateLayout();
+                var anchor = explorer.CaptureViewportAnchor!();
+                Check(anchor != null && explorer.Entries.IndexOf(anchor) > 0 && !explorer.HasSelection,
+                    $"Expected a scrolled folder without selection in {mode}.");
+                explorer.NavigateToAsync("/a").GetAwaiter().GetResult(); Pump(); host.UpdateLayout();
+                explorer.GoBackCommand.ExecuteAsync(null).GetAwaiter().GetResult(); Pump(); host.UpdateLayout();
+                var restored = explorer.CaptureViewportAnchor!();
+                Check(restored?.Path == anchor!.Path && !explorer.HasSelection,
+                    $"Expected {anchor.Path} in {mode}, restored {restored?.Path}.");
+                explorer.SwitchTabAsync(second).GetAwaiter().GetResult(); Pump(); host.UpdateLayout();
+                explorer.SwitchTabAsync(historyTab).GetAwaiter().GetResult(); Pump(); host.UpdateLayout();
+                Check(explorer.CaptureViewportAnchor!()?.Path == anchor.Path && !explorer.HasSelection,
+                    $"Switching tabs lost the first visible entry in {mode}.");
+            }
             explorer.CloseTabCommand.ExecuteAsync(historyTab).GetAwaiter().GetResult(); Pump();
             wideGrid.SelectedItems.Clear();
             foreach (var item in explorer.Entries) wideGrid.SelectedItems.Add(item);

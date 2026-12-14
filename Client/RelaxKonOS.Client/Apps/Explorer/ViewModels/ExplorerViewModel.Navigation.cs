@@ -242,22 +242,31 @@ public sealed partial class ExplorerViewModel
 
     public Task NavigateToAsync(string? path) => NavigateLocationAsync(path, fromAddress: false);
 
-    private void RememberSelection()
+    private void RememberVisit()
     {
         if (IsPickerMode || IsShowingCachedFiles || _historyIndex < 0) return;
         var visit = _history[_historyIndex];
         if (!PathEquals(visit.Path, AddressbarPath)) return;
+        var anchor = HasSelection ? null : CaptureViewportAnchor?.Invoke();
         _history[_historyIndex] = visit with
         {
-            Selection = GetSelectedEntries().Select(entry => (entry.Path, entry.Type)).ToArray()
+            Selection = GetSelectedEntries().Select(entry => (entry.Path, entry.Type)).ToArray(),
+            ViewportAnchor = anchor is null ? null : (anchor.Path, anchor.Type)
         };
     }
 
-    private void RestoreHistorySelection()
+    private void RestoreVisit()
     {
         if (IsPickerMode || IsShowingCachedFiles || _historyIndex < 0) return;
         var visit = _history[_historyIndex];
-        if (visit.Selection.Count == 0 || !PathEquals(visit.Path, AddressbarPath)) return;
+        if (!PathEquals(visit.Path, AddressbarPath)) return;
+        if (visit.Selection.Count == 0)
+        {
+            if (visit.ViewportAnchor is { } anchor &&
+                Entries.FirstOrDefault(entry => (entry.Path, entry.Type) == anchor) is { } row)
+                RevealViewportAnchor?.Invoke(row);
+            return;
+        }
         var wanted = visit.Selection.ToHashSet();
         var visible = Entries.Where(entry => wanted.Contains((entry.Path, entry.Type))).ToArray();
         if (visible.Length == 0) return;
@@ -269,13 +278,13 @@ public sealed partial class ExplorerViewModel
     private async Task NavigateLocationAsync(string? path, bool fromAddress)
     {
         if (_isSwitchingTabs) return;
-        RememberSelection();
+        RememberVisit();
         var navigated = await NavigateToAsyncCore(path, interactive: true, fromAddress: fromAddress);
         if (!navigated) return;
         if (_historyIndex >= 0 && PathEquals(_history[_historyIndex].Path, AddressbarPath)) return;
         if (_historyIndex < _history.Count - 1)
             _history.RemoveRange(_historyIndex + 1, _history.Count - _historyIndex - 1);
-        _history.Add(new(AddressbarPath, []));
+        _history.Add(new(AddressbarPath, [], null));
         _historyIndex = _history.Count - 1;
         RefreshHistoryCommands();
     }
@@ -291,11 +300,11 @@ public sealed partial class ExplorerViewModel
         {
             _listingScope = scope;
             // A path can identify unrelated files in a different session or workspace.
-            for (var i = 0; i < _history.Count; i++) _history[i] = _history[i] with { Selection = [] };
+            for (var i = 0; i < _history.Count; i++) _history[i] = _history[i] with { Selection = [], ViewportAnchor = null };
             foreach (var tab in Tabs)
                 tab.Navigation = tab.Navigation with
                 {
-                    History = tab.Navigation.History.Select(visit => visit with { Selection = [] }).ToArray()
+                    History = tab.Navigation.History.Select(visit => visit with { Selection = [], ViewportAnchor = null }).ToArray()
                 };
             ClearDirectoryReadings();
         }
@@ -547,11 +556,11 @@ public sealed partial class ExplorerViewModel
 
     private async Task VisitAsync(int index)
     {
-        RememberSelection();
+        RememberVisit();
         if (await NavigateToAsyncCore(_history[index].Path, interactive: true))
         {
             _historyIndex = index;
-            RestoreHistorySelection();
+            RestoreVisit();
         }
         RefreshHistoryCommands();
     }
