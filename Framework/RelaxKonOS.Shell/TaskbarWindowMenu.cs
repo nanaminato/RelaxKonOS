@@ -123,8 +123,17 @@ public sealed class TaskbarWindowMenu : ContextMenu
     public static MenuItem[] CreateWindowItems(IReadOnlyList<ShellTaskbarWindow> windows, Action<WindowId> action, string minimizedLabel, string activeLabel, string? label = null)
     {
         var tails = WindowTitleSearch.DistinctFileTitles(windows.Select(window => window.Title));
-        var rows = windows.Select(window => WindowItem(window, action, minimizedLabel, activeLabel, label,
-            tails.Contains(window.Title))).ToArray();
+        var numbers = new string?[windows.Count];
+        foreach (var group in Enumerable.Range(0, windows.Count)
+            .GroupBy(index => windows[index].Title, StringComparer.OrdinalIgnoreCase))
+        {
+            if (group.Count() < 2) continue;
+            var number = 0;
+            foreach (var index in group) numbers[index] = $"#{++number}";
+        }
+        var titles = new TextBlock[windows.Count];
+        var rows = windows.Select((window, index) => WindowItem(window, action, minimizedLabel, activeLabel, label,
+            tails.Contains(window.Title), numbers[index], out titles[index])).ToArray();
         GuardWindowKeys(rows);
         var search = new WindowTitleSearch();
         foreach (var row in rows)
@@ -143,8 +152,8 @@ public sealed class TaskbarWindowMenu : ContextMenu
             var index = search.Find(e.Text, windows, static window => window.Title);
             if (index < 0)
             {
-                if (sender is MenuItem { Header: TextBlock title } row)
-                    title.Text = windows[Array.IndexOf(rows, row)].Title;
+                var current = Array.IndexOf(rows, (MenuItem)sender);
+                titles[current].Text = windows[current].Title;
                 return;
             }
             FocusMatch(index);
@@ -156,7 +165,8 @@ public sealed class TaskbarWindowMenu : ContextMenu
             if (target.Focus(NavigationMethod.Directional))
             {
                 // A matching filename can be beyond the ellipsis of a long shared path.
-                if (target.Header is TextBlock title && (title.Text != windows[index].Title || title.TextLayout.TextLines.Any(line => line.HasCollapsed)))
+                var title = titles[index];
+                if (title.Text != windows[index].Title || title.TextLayout.TextLines.Any(line => line.HasCollapsed))
                 {
                     title.Text = search.RevealMatch(windows[index].Title, windows.Select(window => window.Title), title);
                 }
@@ -174,7 +184,7 @@ public sealed class TaskbarWindowMenu : ContextMenu
                 if (!search.TryCorrect(windows, static window => window.Title, rowIndex, out var corrected)) return;
                 e.Handled = true;
                 if (corrected >= 0) FocusMatch(corrected);
-                else if (row.Header is TextBlock title) title.Text = windows[rowIndex].Title;
+                else titles[rowIndex].Text = windows[rowIndex].Title;
                 return;
             }
             if (label is null && search.IsCycleShortcut(e.Key, e.KeyModifiers) &&
@@ -241,7 +251,7 @@ public sealed class TaskbarWindowMenu : ContextMenu
         }
     }
 
-    private static MenuItem WindowItem(ShellTaskbarWindow window, Action<WindowId> action, string minimizedLabel, string activeLabel, string? actionLabel, bool showTail)
+    private static MenuItem WindowItem(ShellTaskbarWindow window, Action<WindowId> action, string minimizedLabel, string activeLabel, string? actionLabel, bool showTail, string? number, out TextBlock title)
     {
         var label = new TextBlock
         {
@@ -249,8 +259,21 @@ public sealed class TaskbarWindowMenu : ContextMenu
             TextTrimming = showTail ? TextTrimming.LeadingCharacterEllipsis : TextTrimming.CharacterEllipsis,
             FontWeight = window.IsActive ? FontWeight.SemiBold : FontWeight.Normal,
         };
+        title = label;
         var item = new MenuItem { Header = label, Tag = window.Id };
-        AutomationProperties.SetName(item, actionLabel is null ? window.Title : $"{actionLabel} {window.Title}");
+        var name = window.Title;
+        if (number != null)
+        {
+            // Keep the number outside the text replaced by search or truncated by the menu.
+            var header = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), MaxWidth = 280 };
+            var badge = new TextBlock { Text = number, Margin = new Thickness(8, 0, 0, 0), FontWeight = FontWeight.SemiBold };
+            Grid.SetColumn(badge, 1);
+            item.Header = header;
+            header.Children.Add(label);
+            header.Children.Add(badge);
+            name = $"{name} {number}";
+        }
+        AutomationProperties.SetName(item, actionLabel is null ? name : $"{actionLabel} {name}");
         if (window.IsMinimized)
             item.Icon = new TextBlock { Text = "−", FontSize = 16, IsHitTestVisible = false };
         else if (window.IsActive)
@@ -259,7 +282,7 @@ public sealed class TaskbarWindowMenu : ContextMenu
             marker.Bind(Avalonia.Controls.Shapes.Shape.FillProperty, item.GetObservable(ForegroundProperty));
             item.Icon = marker;
         }
-        DescribeWindow(item, window, window.Title, minimizedLabel, activeLabel);
+        DescribeWindow(item, window, name, minimizedLabel, activeLabel);
         item.LostFocus += (_, _) => label.Text = window.Title;
         item.Click += (_, _) => action(window.Id);
         return item;

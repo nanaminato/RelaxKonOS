@@ -400,6 +400,22 @@ static void CheckWindowStackFallback()
         Check(overview.CycleApplication(1) && first.IsActive && !overview.CycleApplication(-1),
             "Alt+Tab restores the only minimized window once.");
         windows.Minimize(first);
+        var menuTitles = new[]
+        {
+            new ShellTaskbarWindow(first.Info.Id, "Report", false, true),
+            new ShellTaskbarWindow(newest.Info.Id, "report", true, false)
+        };
+        foreach (var verb in new string?[] { null, "Close" })
+        {
+            var selected = first.Info.Id;
+            var rows = TaskbarWindowMenu.CreateWindowItems(menuTitles, id => selected = id, "Minimized", "Active", verb);
+            Check(rows[0].Header is Grid header && header.Children.OfType<TextBlock>().Last().Text == "#1" &&
+                Equals(ToolTip.GetTip(rows[0]), "Report #1 · Minimized") &&
+                Avalonia.Automation.AutomationProperties.GetName(rows[1]) == (verb == null ? "report #2" : "Close report #2"),
+                "Switch and close menus distinguish duplicate titles without losing state.");
+            rows[1].RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
+            Check(selected == newest.Info.Id, "Numbered actions target the correct window ID.");
+        }
         var middle = Open("Middle");
         windows.Minimize(middle);
         var latest = Open("Latest");
