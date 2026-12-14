@@ -5,6 +5,13 @@ enum class WebServerAction(val route: String, val elevation: String = "nginxLife
     Start("start"), Stop("stop"), Restart("restart"), Reload("reload"),
     EnableAcmeHttp01("enableacmehttp01", "nginxConfigurationWrite");
     val kind: String get() = if (this == EnableAcmeHttp01) "enable-acme-http01" else route
+    fun availableFor(server: WebServer, status: WebServerStatus?): Boolean =
+        supported(server) && acceptsStatus(server.id, status)
+
+    fun acceptsStatus(id: String, status: WebServerStatus?): Boolean =
+        this == EnableAcmeHttp01 || (status?.instanceId == id &&
+            status.runtimeState == if (this == Start) "stopped" else "running")
+
     fun supported(server: WebServer): Boolean = when (this) {
         Start -> server.canStart
         Stop -> server.canStop

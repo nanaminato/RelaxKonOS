@@ -324,6 +324,8 @@ class FakeGateway : RelaxKonGateway {
     override suspend fun saveWebServerSite(serverUrl: String, accessToken: String, instanceId: String, request: WebServerSiteRequest): ApiResult<WebServerSite> = requireNotNull(onSaveWebSite)(instanceId, request)
     override suspend fun deleteWebServerSite(serverUrl: String, accessToken: String, instanceId: String, siteId: String, expectedUpdatedAt: String): ApiResult<Unit> = requireNotNull(onDeleteWebSite)(instanceId, siteId, expectedUpdatedAt)
     var onWebDiscover: () -> ApiResult<List<WebServer>> = { ApiResult.Success(emptyList()) }
+    var onWebStatus: (String) -> ApiResult<WebServerStatus> = { ApiResult.Transport(null) }
+    override suspend fun webServerStatus(serverUrl: String, accessToken: String, instanceId: String) = onWebStatus(instanceId)
     var onWebLifecycle: (String, WebServerAction, String) -> ApiResult<WebServerOperation> = { _, _, _ -> ApiResult.Transport(null) }
     var onWebOperation: (String) -> ApiResult<WebServerOperation> = { ApiResult.Transport(null) }
     override suspend fun discoverWebServers(serverUrl: String, accessToken: String): ApiResult<List<WebServer>> = onWebDiscover()

@@ -64,4 +64,5 @@
     <string name="nginx_upload_bytes">Uploaded %1$d bytes</string>
     <string name="nginx_version">Version (for example 1.31.3)</string>
     <string name="nginx_windows_install">Windows installs an official Nginx ZIP. Select a release version matching the archive, or download on the server.</string>
+    <string name="nginx_runtime_unverified">Nginx status changed or could not be verified. No action was submitted. Refresh and try again.</string>
 </resources>

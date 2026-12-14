@@ -334,6 +334,7 @@ internal fun nginxProblemLabel(code: String): String = when {
         "webserver.site_certificate_not_usable", "webserver.site_certificate_unverified" -> R.string.certificates_binding_unverified
         "webserver.site_certificate_domain_mismatch" -> R.string.certificates_binding_domain
         "elevation-required", "webserver.elevation_required", "webserver.config_elevation_required", "webserver.install_elevation_required" -> R.string.error_elevation_required
+        "webserver.runtime_unverified" -> R.string.nginx_runtime_unverified
         "webserver.site_changed" -> R.string.websites_site_changed
         "webserver.site_already_exists", "webserver.site_binding_conflict", "webserver.site_conflict" -> R.string.websites_site_conflict
         "webserver.site_config_test_failed", "webserver.site_upstream_unresolvable" -> R.string.websites_site_config_failed

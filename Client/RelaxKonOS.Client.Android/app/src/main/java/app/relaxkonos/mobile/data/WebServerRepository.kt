@@ -73,10 +73,18 @@ class WebServerRepository(private val gateway: RelaxKonGateway, private val sess
         val knownId = pending.operationId
         if (knownId != null) return@withLock operation(owner, knownId).also { if (it is ApiResult.Success) journal.complete(pending) }
         NginxDiagnostics.event("web.submit action=${pending.action} target=${pending.target} attempted=${pending.attempted} knownId=$knownId")
-        journal.update(pending.copy(attempted = true))
+        val refused = ApiResult.Problem(409, "webserver.runtime_unverified", null)
         val action = if (pending.action == "integrate") null else WebServerAction.entries.single { it.route == pending.action }
         val result = elevations.withElevation(action?.elevation ?: "nginxConfigurationWrite", pending.target, provider) { url, token ->
             verify(owner)
+            if (!pending.attempted && action != null && action != WebServerAction.EnableAcmeHttp01) {
+                val observed = gateway.webServerStatus(url, token, pending.target)
+                verify(owner)
+                if (observed is ApiResult.Problem && observed.status == 401) return@withElevation observed
+                if (observed !is ApiResult.Success || !action.acceptsStatus(pending.target, observed.value))
+                    return@withElevation refused
+            }
+            journal.update(pending.copy(attempted = true))
             if (action == null) gateway.integrateWebServer(url, token, pending.target, true, pending.key)
             else gateway.webServerLifecycle(url, token, pending.target, action, pending.key)
         }
@@ -90,7 +98,8 @@ class WebServerRepository(private val gateway: RelaxKonGateway, private val sess
             journal.complete(pending)
             NginxDiagnostics.event("web.journal.completed operation=${result.value.operationId}")
         }
-        if (result is ApiResult.Problem && !pending.attempted && result.status in setOf(400, 401, 403, 404)) journal.complete(pending)
+        if (result === refused || (result is ApiResult.Problem && !pending.attempted &&
+                result.status in setOf(400, 401, 403, 404))) journal.complete(pending)
         result
     }
     suspend fun compensate(owner: SessionState.Active, original: WebServerOperation, provider: ElevationAnswerProvider): ApiResult<WebServerOperation> =

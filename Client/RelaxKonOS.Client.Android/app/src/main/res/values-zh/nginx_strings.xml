@@ -64,4 +64,5 @@
     <string name="nginx_upload_bytes">已上传 %1$d 字节</string>
     <string name="nginx_version">版本（例如 1.31.3）</string>
     <string name="nginx_windows_install">Windows 安装官方 Nginx ZIP。选择与包匹配的版本，或由服务器下载。</string>
+    <string name="nginx_runtime_unverified">Nginx 状态已变化或无法确认，操作未提交。请刷新后重试。</string>
 </resources>

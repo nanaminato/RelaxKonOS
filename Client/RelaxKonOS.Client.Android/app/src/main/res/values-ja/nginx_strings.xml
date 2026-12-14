@@ -64,4 +64,5 @@
     <string name="nginx_upload_bytes">%1$d バイトをアップロード済み</string>
     <string name="nginx_version">バージョン（例：1.31.3）</string>
     <string name="nginx_windows_install">Windows では公式の Nginx ZIP を使用します。アーカイブと一致するバージョンを指定するか、サーバーでダウンロードしてください。</string>
+    <string name="nginx_runtime_unverified">Nginx の状態が変わったか、確認できませんでした。操作は送信されていません。更新してから再試行してください。</string>
 </resources>

@@ -31,11 +31,45 @@ class WebServerRepositoryTest {
     private val server = WebPublishingWire.servers(WEB_SERVER).single()
     private val operation = WebPublishingWire.operation(WEB_OPERATION)
     private suspend fun signIn(): SessionState.Active {
+        gateway.onWebStatus = { ApiResult.Success(WebServerStatus(it, "running", "")) }
         val login = loginSession().let { it.copy(server = it.server.copy(capabilities = setOf(ServerCapabilities.WEB_SERVER), privilegedOperations = true)) }
         gateway.onLogin = { _, _, _ -> ApiResult.Success(login) }
         session.login(ServerConnectionIdentityRules.direct("https://example.test"), "alice", "pw".toCharArray()) {}
         return session.state.value as SessionState.Active
     }
+    @Test fun `new operations require matching live state before dispatch`() = runTest {
+        val owner = signIn()
+        gateway.onWebLifecycle = { _, _, _ -> error("Unexpected submission") }
+        for (action in listOf(WebServerAction.Start, WebServerAction.Stop, WebServerAction.Restart, WebServerAction.Reload)) {
+            val expected = if (action == WebServerAction.Start) "stopped" else "running"
+            for (status in listOf(WebServerStatus(server.id, if (expected == "running") "stopped" else "running", ""),
+                WebServerStatus("other", expected, ""), null)) {
+                gateway.onWebStatus = { if (status == null) ApiResult.Transport(null) else ApiResult.Success(status) }
+                val result = repository.lifecycle(owner, server, action, ElevationAnswerProvider.Declines)
+                assertEquals("webserver.runtime_unverified", (result as ApiResult.Problem).code)
+                assertTrue(journal.pending(owner).isEmpty())
+            }
+        }
+    }
+
+    @Test fun `status change during elevation prevents authorized dispatch`() = runTest {
+        val owner = signIn()
+        var calls = 0
+        gateway.onWebLifecycle = { _, _, _ ->
+            calls++
+            ApiResult.Problem(403, ProblemCodes.ELEVATION_REQUIRED, null)
+        }
+        gateway.onElevation = { _, _, _, _, _, _ ->
+            gateway.onWebStatus = { ApiResult.Success(WebServerStatus(it, "stopped", "")) }
+            ApiResult.Success(ElevationGrant(true, null))
+        }
+        val result = repository.lifecycle(owner, server, WebServerAction.Reload,
+            ElevationAnswerProvider { _, _ -> ElevationAnswer("admin", "secret".toCharArray()) })
+        assertEquals("webserver.runtime_unverified", (result as ApiResult.Problem).code)
+        assertEquals(1, calls)
+        assertTrue(journal.pending(owner).isEmpty())
+    }
+
     @Test fun `unknown request persists original key and replay queries facts first`() = runTest {
         val owner = signIn()
         var facts = false
@@ -44,6 +78,7 @@ class WebServerRepositoryTest {
         repository.lifecycle(owner, server, WebServerAction.Reload, ElevationAnswerProvider.Declines)
         val pending = WebServerRequestJournal(storage).pending(owner).single()
         assertTrue(pending.attempted)
+        gateway.onWebStatus = { error("Original request may have changed the state") }
         gateway.onWebDiscover = { facts = true; ApiResult.Success(listOf(server)) }
         gateway.onWebLifecycle = { _, _, key -> assertTrue(facts); keys += key; ApiResult.Success(operation) }
         assertTrue(repository.resume(owner, pending, ElevationAnswerProvider.Declines) is ApiResult.Success)

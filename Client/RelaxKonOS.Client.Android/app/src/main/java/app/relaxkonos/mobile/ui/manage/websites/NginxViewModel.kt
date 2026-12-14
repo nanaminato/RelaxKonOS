@@ -31,12 +31,6 @@ internal data class NginxState(
     val problemCode: String? = null, val uncertain: Boolean = false,
 )
 
-internal fun WebServerAction.availableFor(server: WebServer, status: WebServerStatus?): Boolean {
-    if (!supported(server)) return false
-    if (this == WebServerAction.EnableAcmeHttp01) return true
-    if (status?.instanceId != server.id) return false
-    return status.runtimeState == if (this == WebServerAction.Start) "stopped" else "running"
-}
 
 internal sealed class NginxCancellation(val owner: SessionState.Active, val id: String) {
     class Web(owner: SessionState.Active, val operation: WebServerOperation) : NginxCancellation(owner, operation.operationId)
@@ -233,7 +227,13 @@ internal class NginxViewModel(private val session: AuthSession, private val gate
             mutationsBlocked || state.pending.any { it.target == server.id }) return
         val current = state.servers.firstOrNull { it.id == server.id } ?: return
         if (current != server || !action.availableFor(current, state.statuses[current.id])) return
-        webMutation { active -> webServers.lifecycle(active, current, action, elevationAnswers) }
+        webMutation { active ->
+            val result = webServers.lifecycle(active, current, action, elevationAnswers)
+            verify(active)
+            if (result is ApiResult.Problem && result.code == "webserver.runtime_unverified")
+                state = state.copy(statuses = state.statuses - current.id)
+            result
+        }
     }
     fun resume(pending: PendingWebServerRequest) {
         if (state.busy || state.loading || state.operation?.state?.active == true || state.installation?.state?.active == true || state.pendingInstallation) return
