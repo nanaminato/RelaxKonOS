@@ -205,6 +205,7 @@ public sealed class WindowsLikeDesktopShell() : LauncherDesktopShellBase(BuiltIn
             VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
         };
         LauncherInteraction.AttachTaskbarNavigation(groups, runningApps);
+        runningApps.ScrollChanged += (_, _) => _previews?.OnTaskbarScrolled(runningApps);
         KeepTaskbarFocus(groups, start, vm);
         LauncherInteraction.EnableSteppedWheel(runningApps, 40);
         var pages = HorizontalTaskbar(runningApps, slotWidth: 40, minimumArrow: 20);

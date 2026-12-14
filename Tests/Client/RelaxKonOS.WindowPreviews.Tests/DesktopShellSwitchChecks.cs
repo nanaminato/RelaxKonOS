@@ -891,8 +891,34 @@ internal static class DesktopShellSwitchChecks
                         Move(Key.Up, PhysicalKey.ArrowUp);
                         if (!vm.IsTaskbarPreviewOpen || groupButton.TranslatePoint(default, previewStrip)!.Value.X < -0.5)
                             throw new Exception("Up opened a preview with no visible anchor.");
+                        previewStrip.Offset = new Vector(previewStrip.Extent.Width, 0);
+                        SettleTasks();
+                        if (!vm.IsTaskbarPreviewOpen) throw new Exception("Scrolling dismissed a keyboard preview.");
+                        var beforeResize = host.Width;
+                        host.Width = 340;
+                        SettleTasks();
+                        if (host.FocusManager?.GetFocusedElement() is not Button previewCard ||
+                            !ReferenceEquals(previewCard.Command, vm.ActivateTaskbarWindowCommand) ||
+                            previewCard.TranslatePoint(default, host) is not { } cardOrigin ||
+                            cardOrigin.X < 0 || cardOrigin.X + previewCard.Bounds.Width > host.Bounds.Width + 1)
+                            throw new Exception("Resizing clipped the keyboard preview after scrolling.");
+                        host.Width = beforeResize;
+                        SettleTasks();
                         Move(Key.Escape, PhysicalKey.Escape);
-                        if (!groupButton.IsFocused) throw new Exception("Esc lost the preview anchor.");
+                        SettleTasks();
+                        if (!groupButton.IsFocused || groupButton.TranslatePoint(default, previewStrip)!.Value.X < -0.5)
+                            throw new Exception("Esc lost the preview anchor.");
+                        launcher.Focus();
+                        vm.ShowTaskbarPreview((TaskbarGroupViewModel)groupButton.CommandParameter!);
+                        SettleTasks();
+                        if (!vm.IsTaskbarPreviewOpen) throw new Exception("Expected a non-keyboard preview.");
+                        previewStrip.Offset = new Vector(previewStrip.Extent.Width, 0);
+                        SettleTasks();
+                        if (vm.IsTaskbarPreviewOpen || !launcher.IsFocused)
+                            throw new Exception("Scrolling away left a detached preview or stole focus.");
+                        previewStrip.Offset = default;
+                        SettleTasks();
+                        Console.WriteLine("PASS: Scrolling dismisses only the offscreen pointer preview.");
                         foreach (var item in previewOverflow) vm.TaskbarGroups.Remove(item);
                         SettleTasks();
                         Console.WriteLine("PASS: Keyboard previews respect taskbar scrolling.");

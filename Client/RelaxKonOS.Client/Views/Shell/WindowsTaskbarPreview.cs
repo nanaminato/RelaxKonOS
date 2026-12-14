@@ -299,12 +299,33 @@ internal sealed class WindowsTaskbarPreview : IDisposable
         _pending = null;
     }
 
+    private static bool IsClipped(Button button, ScrollViewer strip)
+    {
+        if (button.TranslatePoint(default, strip) is not { } point) return true;
+        return point.X < -0.5 || point.X + button.Bounds.Width > strip.Viewport.Width + 0.5;
+    }
+
+    internal void OnTaskbarScrolled(ScrollViewer strip)
+    {
+        if (_hoveredButton is { } hovered && IsClipped(hovered, strip)) _hoveredButton = null;
+        if (_pending is { } pending && IsClipped(pending, strip)) CancelPendingHover();
+        if (!_panel.IsVisible || _anchor is not { } anchor) return;
+        if (IsClipped(anchor, strip))
+        {
+            // Keep a keyboard-owned preview stable until its user leaves it.
+            if (!_panel.IsKeyboardFocusWithin) Dismiss("anchor.scrolled");
+            return;
+        }
+        Position();
+    }
+
     private void OpenPending()
     {
         _open.Stop();
         Trace("open.timerOrSwitch");
         if (_pending is not { } button || !_buttons.TryGetValue(button, out var group)) { Trace("open.cancelled.noAnchor"); return; }
         _pending = null;
+        if (button.FindAncestorOfType<ScrollViewer>() is { } strip && IsClipped(button, strip)) return;
         _close.Stop();
         _anchor = button;
         _vm.ShowTaskbarPreview(group);
@@ -371,10 +392,14 @@ internal sealed class WindowsTaskbarPreview : IDisposable
     private void Position()
     {
         if (!_panel.IsVisible || _anchor?.TranslatePoint(default, Host) is not { } point) return;
+        var keepPosition = _panel.IsKeyboardFocusWithin &&
+            _anchor.FindAncestorOfType<ScrollViewer>() is { } strip && IsClipped(_anchor, strip);
         _panel.MaxWidth = Math.Max(1, Host.Bounds.Width - 16);
         _panel.Measure(new Size(_panel.MaxWidth, double.PositiveInfinity));
         var width = _panel.DesiredSize.Width;
-        Canvas.SetLeft(_panel, Math.Clamp(point.X + _anchor.Bounds.Width / 2 - width / 2,
+        var left = keepPosition && _lastPanelPosition is { } previous
+            ? previous.X : point.X + _anchor.Bounds.Width / 2 - width / 2;
+        Canvas.SetLeft(_panel, Math.Clamp(left,
             8, Math.Max(8, Host.Bounds.Width - width - 8)));
         var top = Math.Max(8, point.Y - _panel.DesiredSize.Height - 6);
         Canvas.SetTop(_panel, top);
