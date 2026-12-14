@@ -401,11 +401,40 @@ internal static class ComponentCenterWorkspaceChecks
                 Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
                 using (var frame = window.CaptureRenderedFrame())
                     frame?.Save(Path.Combine(output, language + (dark ? "-dark-" : "-light-") + "CatalogSearch.png"));
+                window.Width = 360; window.Height = 400;
+                Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+                result.BringIntoView();
+                Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+                using (var small = window.CaptureRenderedFrame())
+                    small?.Save(Path.Combine(output, language + (dark ? "-dark-" : "-light-") + "ShortSearch.png"));
+                var pages = navigationView.FindControl<ComboBox>("CompactPage")!;
+                Check(pages.IsEffectivelyVisible && pages.SelectedItem == model.SelectedNavigation &&
+                    pages.ItemCount == model.BrowsePages.Count(), "Short navigation retains all page choices.");
+                var tree = navigationView.FindControl<TreeView>("ComponentTree")!;
+                Check(result.TranslatePoint(default, tree) is { } location && location.Y >= -1 &&
+                    location.Y + result.Bounds.Height <= tree.Bounds.Height + 1 && search.IsFocused,
+                    $"Short navigation must keep the selected result visible ({tree.Bounds}).");
                 var center = result.TranslatePoint(new Point(result.Bounds.Width / 2, result.Bounds.Height / 2), window)!.Value;
                 window.MouseDown(center, MouseButton.Left);
                 window.MouseUp(center, MouseButton.Left);
                 Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
                 Check(details.IsVisible && !navigationPane.IsVisible, "Tapping a preselected result opens component details.");
+                navigationToggle.Focus();
+                SearchKey(Key.Space, PhysicalKey.Space);
+                Check(pages.Focus(), "Compact page chooser accepts keyboard focus.");
+                pages.IsDropDownOpen = true;
+                Dispatcher.UIThread.RunJobs();
+                SearchKey(Key.Escape, PhysicalKey.Escape);
+                Check(!pages.IsDropDownOpen && navigationPane.IsVisible && search.Text == "SING-BOX",
+                    "Closing the page chooser preserves the current filter and navigation.");
+                pages.SelectedItem = model.BrowsePages.Single(item => item.Page == ComponentCenterPage.Installed);
+                Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+                Check(model.SelectedPage == ComponentCenterPage.Installed && details.IsVisible && !navigationPane.IsVisible,
+                    "The compact chooser navigates to the installed page.");
+                model.Navigate(ComponentCenterPage.All);
+                search.Text = "SING-BOX";
+                window.Width = 640; window.Height = 720;
+                Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
                 navigationToggle.Focus();
                 SearchKey(Key.F, PhysicalKey.F, RawInputModifiers.Control);
                 var clearSearch = navigationView.FindControl<Button>("ClearSearch")!;

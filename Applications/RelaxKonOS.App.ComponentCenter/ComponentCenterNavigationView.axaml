@@ -4,8 +4,7 @@
  xmlns:local="using:RelaxKonOS.App.ComponentCenter"
  x:Class="RelaxKonOS.App.ComponentCenter.ComponentCenterNavigationView"
  x:DataType="sdk:IComponentCenterNavigation">
- <!-- Search and the page list stay put; only the catalog scrolls. A single scroller around the
-      whole rail used to carry both away as soon as the catalog outgrew the window. -->
+ <!-- Keep page selection and search reachable while the catalog scrolls. -->
  <Grid RowDefinitions="Auto,Auto,Auto,Auto,*" Margin="10,12,10,12">
    <Grid Name="SearchRow" ColumnDefinitions="*,Auto" ColumnSpacing="4" IsVisible="{Binding ShowComponentBrowser}" Margin="2,0,2,10">
     <TextBox x:Name="Search" Classes="search-field" Padding="32,6,10,6"
@@ -20,7 +19,16 @@
           Stroke="{DynamicResource TextTertiaryBrush}"
           Data="M10.5 10.5 L14.5 14.5 M11 6.5 A4.5 4.5 0 1 1 2 6.5 A4.5 4.5 0 1 1 11 6.5" />
    </Grid>
-   <StackPanel Grid.Row="1" Spacing="2" Margin="0,0,0,12">
+   <ComboBox x:Name="CompactPage" Grid.Row="1" Margin="2,0,2,10" HorizontalAlignment="Stretch"
+             HorizontalContentAlignment="Stretch" IsVisible="False" AutomationProperties.Name="{local:Loc component_center.browse}"
+             ItemsSource="{Binding BrowsePages}" SelectedItem="{Binding SelectedNavigation, Mode=TwoWay}">
+    <ComboBox.ItemTemplate>
+     <DataTemplate x:DataType="sdk:IComponentCenterPageItem">
+      <TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis" />
+     </DataTemplate>
+    </ComboBox.ItemTemplate>
+   </ComboBox>
+   <StackPanel x:Name="PageList" Grid.Row="1" Spacing="2" Margin="0,0,0,12">
     <TextBlock Classes="rail-label" Text="{local:Loc component_center.browse}" Margin="10,0,0,6" />
     <ListBox x:Name="PageNavigation" Classes="page-nav" ItemsSource="{Binding BrowsePages}"
              SelectedItem="{Binding SelectedNavigation, Mode=TwoWay}">

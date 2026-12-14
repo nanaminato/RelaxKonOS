@@ -34,7 +34,7 @@ public partial class ComponentCenterLayout : UserControl
         };
         AddHandler(KeyDownEvent, (_, e) =>
         {
-            if (e.Handled || DataContext is not IComponentCenterNavigation { ShowComponentBrowser: true } model) return;
+            if (e.Handled || Navigation.CompactPage.IsDropDownOpen || DataContext is not IComponentCenterNavigation { ShowComponentBrowser: true } model) return;
             if (e.Key == Key.F && e.KeyModifiers is KeyModifiers.Control or KeyModifiers.Meta)
             {
                 if (_compact) NavigationToggle.IsChecked = true;
