@@ -56,10 +56,10 @@
                  reserving that width in every language. -->
             <Setter Property="MinWidth" Value="56" />
         </Style>
-        <Style Selector="TextBlock.detail-value">
+        <Style Selector="SelectableTextBlock.detail-value">
             <Setter Property="FontSize" Value="12" />
             <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
-            <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+            <Setter Property="TextTrimming" Value="LeadingCharacterEllipsis" />
         </Style>
 
         <!-- Every button in this window centres its label; a row of actions must read as a row
@@ -210,27 +210,30 @@
                                      three labelled rows the full card can afford. -->
                                 <Grid ColumnDefinitions="*,Auto,*" IsVisible="{Binding ShowCompactRoute}">
                                     <SelectableTextBlock Classes="route-path" Classes.source-only="{Binding !HasDestination}"
-                                        Text="{Binding SourceLocation}" ToolTip.Tip="{Binding SourceLocation}"
+                                        Text="{Binding SourceLocation}" ToolTip.Tip="{Binding SourceTip}"
                                         AutomationProperties.Name="{loc:Loc explorer.operations.issue_source}" />
                                     <TextBlock Grid.Column="1" Text="→" Margin="6,0" Classes="operation-metric"
                                                IsVisible="{Binding HasDestination}" />
                                     <SelectableTextBlock Grid.Column="2" Classes="route-path" IsVisible="{Binding HasDestination}"
-                                        Text="{Binding DestinationLocation}" ToolTip.Tip="{Binding DestinationLocation}"
+                                        Text="{Binding DestinationLocation}" ToolTip.Tip="{Binding DestinationTip}"
                                         AutomationProperties.Name="{loc:Loc explorer.operations.issue_destination}" />
                                 </Grid>
 
                                 <StackPanel IsVisible="{Binding ShowTransferDetails}" Spacing="8">
                                     <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8" RowDefinitions="Auto,Auto,Auto" RowSpacing="5">
                                         <TextBlock Text="{loc:Loc explorer.operations.name_label}" Classes="detail-label" IsVisible="{Binding HasCurrentFile}" />
-                                        <TextBlock Grid.Column="1" Text="{Binding CurrentFileName}" Classes="detail-value"
+                                        <SelectableTextBlock Grid.Column="1" Text="{Binding CurrentFileName}" Classes="detail-value"
+                                                   AutomationProperties.Name="{loc:Loc explorer.operations.name_label}"
                                                    IsVisible="{Binding HasCurrentFile}" ToolTip.Tip="{Binding Snapshot.CurrentPath}" />
                                         <TextBlock Grid.Row="1" Text="{loc:Loc explorer.operations.from_label}" Classes="detail-label" />
-                                        <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding SourceLocation}" Classes="detail-value"
-                                                   ToolTip.Tip="{Binding Locations}" />
+                                        <SelectableTextBlock Grid.Row="1" Grid.Column="1" Text="{Binding SourceLocation}" Classes="detail-value"
+                                                   AutomationProperties.Name="{loc:Loc explorer.operations.issue_source}"
+                                                   ToolTip.Tip="{Binding SourceTip}" />
                                         <TextBlock Grid.Row="2" Text="{loc:Loc explorer.operations.to_label}" Classes="detail-label"
                                                    IsVisible="{Binding HasDestination}" />
-                                        <TextBlock Grid.Row="2" Grid.Column="1" Text="{Binding DestinationLocation}" Classes="detail-value"
-                                                   IsVisible="{Binding HasDestination}" ToolTip.Tip="{Binding Locations}" />
+                                        <SelectableTextBlock Grid.Row="2" Grid.Column="1" Text="{Binding DestinationLocation}" Classes="detail-value"
+                                                   AutomationProperties.Name="{loc:Loc explorer.operations.issue_destination}"
+                                                   IsVisible="{Binding HasDestination}" ToolTip.Tip="{Binding DestinationTip}" />
                                     </Grid>
                                     <TextBlock Text="{Binding Counts}" Classes="operation-metric" TextWrapping="Wrap" />
                                 </StackPanel>

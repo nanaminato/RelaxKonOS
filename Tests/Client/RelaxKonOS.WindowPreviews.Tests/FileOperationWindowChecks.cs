@@ -37,6 +37,7 @@ internal static class FileOperationWindowChecks
             using (var fixture = new Fixture(language))
             {
                 fixture.Render(Path.Combine(output, $"{(dark ? "dark" : "light")}-{language}.png"), 520, 400);
+                fixture.CheckSinglePaths();
                 fixture.ShowMultiple();
                 fixture.CheckRoutes(Path.Combine(output, $"routes-{(dark ? "dark" : "light")}-{language}.png"));
                 fixture.ShowCompactConflict();
@@ -128,6 +129,34 @@ internal static class FileOperationWindowChecks
                 Issue = new(Guid.NewGuid(), "conflict", _second.Snapshot.CurrentPath!,
                     _second.Snapshot.Items[0].DestinationPath, "Destination already exists.", [FileOperationDecision.Replace, FileOperationDecision.Skip]),
             };
+        }
+
+        public void CheckSinglePaths()
+        {
+            var original = _card.Snapshot;
+            var fields = View.GetVisualDescendants().OfType<SelectableTextBlock>()
+                .Where(label => label.Classes.Contains("detail-value") && label.IsEffectivelyVisible).ToArray();
+            Check(fields.Length == 3 && Equals(ToolTip.GetTip(fields[1]), @"C:\Users\Alice\Videos") &&
+                Equals(ToolTip.GetTip(fields[2]), "/home/alice/Desktop"), "Each folder is shown once in its own tooltip.");
+            var source = "/home/" + new string('x', 120) + "/Documents";
+            var target = "/mnt/" + new string('y', 120) + "/Archive";
+            var name = new string('z', 120) + ".txt";
+            _card.Snapshot = original with { CurrentPath = source + "/" + name,
+                Items = [new(source + "/" + name, target + "/" + name)] };
+            Pump(); _host.UpdateLayout(); Pump();
+            foreach (var (field, expected) in fields.Zip(new[] { name, source, target }))
+            {
+                field.SelectAll();
+                Check(field.SelectedText == expected && field.TextLayout.TextLines.Single().HasCollapsed,
+                    "The full file name and both long folders can be selected independently.");
+                field.ClearSelection();
+            }
+            _card.Snapshot = original with { Items = [new("/a/x"), new("/a/y"), new("/b/x"), new("/c/x"), new("/d/x")] };
+            Pump(); _host.UpdateLayout(); Pump();
+            Check(!fields[2].IsEffectivelyVisible && Equals(ToolTip.GetTip(fields[1]),
+                string.Join(Environment.NewLine, "/a", "/b", "/c", "…")), "Folder previews deduplicate and limit long lists.");
+            _card.Snapshot = original;
+            Pump(); _host.UpdateLayout(); Pump();
         }
 
         public void CheckRoutes(string path)

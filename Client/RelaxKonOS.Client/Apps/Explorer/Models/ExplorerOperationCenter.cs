@@ -369,8 +369,13 @@ public sealed partial class ExplorerOperationCard(ExplorerOperationCenter center
     public string Summary => LocalizedText.Format("explorer.operations.items_selected", Snapshot.Items.Count);
     public string CurrentFileName => string.IsNullOrWhiteSpace(Snapshot.CurrentPath)
         ? StateText : FileName(Snapshot.CurrentPath);
-    public string SourceLocation => LocationsFor(false);
-    public string DestinationLocation => LocationsFor(true);
+    private string[]? _sourceFolders, _destinationFolders;
+    private string[] SourceFolders => _sourceFolders ??= LocationsFor(false);
+    private string[] DestinationFolders => _destinationFolders ??= LocationsFor(true);
+    public string SourceLocation => LocationSummary(SourceFolders);
+    public string DestinationLocation => LocationSummary(DestinationFolders);
+    public string SourceTip => LocationTip(SourceFolders);
+    public string DestinationTip => LocationTip(DestinationFolders);
     private bool CanShowSpeed => _metrics.IsReady && Snapshot.State == FileOperationState.Running && !Missing && !HasError;
     public string SpeedText => CanShowSpeed ? FileTransferMetrics.FormatBytes(_metrics.BytesPerSecond) + "/s"
         : LocalizedText.Get("explorer.operations.calculating");
@@ -412,14 +417,23 @@ public sealed partial class ExplorerOperationCard(ExplorerOperationCenter center
         var name = normalized[(normalized.LastIndexOf(ExplorerPath.IsWindows(normalized) ? '\\' : '/') + 1)..];
         return string.IsNullOrEmpty(name) ? path : name;
     }
-    private string LocationsFor(bool destination)
-    {
-        var paths = Snapshot.Items.Select(item => destination ? item.DestinationPath : item.SourcePath)
+    // Three distinct folders plus one lookahead are enough for both the summary and tooltip.
+    private string[] LocationsFor(bool destination) =>
+        Snapshot.Items.Select(item => destination ? item.DestinationPath : item.SourcePath)
             .Where(path => !string.IsNullOrWhiteSpace(path)).Select(path => destination && Snapshot.Kind == FileOperationKind.Extract
                 ? path! : ExplorerPath.Parent(path!) ?? path!)
-            .Distinct(StringComparer.Ordinal).ToArray();
-        return paths.Length switch { 0 => string.Empty, 1 => paths[0], _ => LocalizedText.Get("explorer.operations.multiple_locations") };
-    }
+            .Distinct(StringComparer.Ordinal).Take(4).ToArray();
+
+    private static string LocationSummary(string[] paths) => paths.Length switch
+    {
+        0 => string.Empty,
+        1 => paths[0],
+        _ => LocalizedText.Get("explorer.operations.multiple_locations")
+    };
+
+    private static string LocationTip(string[] paths) =>
+        string.Join(Environment.NewLine, paths.Take(3)) + (paths.Length > 3 ? Environment.NewLine + "…" : string.Empty);
+
     partial void OnDetailsExpandedChanged(bool value) { OnPropertyChanged(nameof(DetailsToggleLabel)); OnPropertyChanged(nameof(ShowTransferDetails)); }
     partial void OnCompactChanged(bool value) => RefreshPresentation();
     partial void OnMissingChanged(bool value) => RefreshPresentation();
@@ -430,9 +444,6 @@ public sealed partial class ExplorerOperationCard(ExplorerOperationCenter center
     /// <summary>A host upload is its own kind of task, even though it moves bytes as a copy.</summary>
     public string Title => LocalizedText.Get(IsUpload ? "explorer.operations.upload" : $"explorer.operations.kind.{Snapshot.Kind}");
     public string StateText => Missing ? LocalizedText.Get("explorer.operations.missing") : LocalizedText.Get($"explorer.operations.state.{Snapshot.State}");
-    public string Locations => string.Join(Environment.NewLine, Snapshot.Items.Take(3).Select(i =>
-        i.DestinationPath is null ? i.SourcePath : $"{i.SourcePath} → {i.DestinationPath}"))
-        + (Snapshot.Items.Count > 3 ? Environment.NewLine + "…" : string.Empty);
     public string Counts => LocalizedText.Format("explorer.operations.items_processed", Snapshot.ProcessedItems, Snapshot.SkippedItems);
     public string Bytes => Snapshot.CurrentTotalBytes > 0 ? $"{Snapshot.CurrentBytes:N0} / {Snapshot.CurrentTotalBytes:N0} B" : string.Empty;
     public double Progress => Snapshot.CurrentTotalBytes > 0 ? Math.Clamp(Snapshot.CurrentBytes * 100d / Snapshot.CurrentTotalBytes, 0, 100) : 0;
@@ -470,6 +481,7 @@ public sealed partial class ExplorerOperationCard(ExplorerOperationCenter center
         + (Snapshot.DetailsTruncated ? Environment.NewLine + LocalizedText.Get("explorer.operations.truncated") : string.Empty);
     partial void OnSnapshotChanged(FileOperationDto oldValue, FileOperationDto newValue)
     {
+        _sourceFolders = _destinationFolders = null;
         if (oldValue.Issue?.Id != newValue.Issue?.Id) ApplyToAll = false;
         RefreshMeasurements();
     }
@@ -482,7 +494,7 @@ public sealed partial class ExplorerOperationCard(ExplorerOperationCenter center
     }
     private void RefreshPresentation()
     {
-        foreach (var name in new[] { nameof(Title), nameof(StateText), nameof(Locations), nameof(Counts), nameof(Bytes),
+        foreach (var name in new[] { nameof(Title), nameof(StateText), nameof(SourceTip), nameof(DestinationTip), nameof(Counts), nameof(Bytes),
             nameof(DetailsToggleLabel), nameof(ShowTransferDetails), nameof(ShowDetailsToggle), nameof(ShowMetrics), nameof(HasError), nameof(NeedsAttention), nameof(HasDestination), nameof(HasCurrentFile), nameof(HasMeasuredProgress), nameof(ProgressText), nameof(ProgressScope),
             nameof(Summary), nameof(CurrentFileName), nameof(SourceLocation), nameof(DestinationLocation), nameof(SpeedText),
             nameof(CompactProgress), nameof(ShowCompactRoute),
