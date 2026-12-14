@@ -346,6 +346,37 @@ internal static class PortForwardSubmissionChecks
             if (window.Clipboard!.TryGetTextAsync().GetAwaiter().GetResult() != first.LocalUri.AbsoluteUri ||
                 !feedback.IsEffectivelyVisible || feedback.Text != model.Labels("port_forwarding.copied"))
                 throw new Exception("Copy must preserve the full local URL and show feedback.");
+            model.SshHost = "example.test";
+            model.SaveConnectionSettingsCommand.Execute(null);
+            window.Height = 260;
+            Layout();
+            using (var compact = new RenderTargetBitmap(new PixelSize(320, 260)))
+            {
+                compact.Render(window);
+                compact.Save(Path.Combine(output, $"short-{language.CurrentLanguage}.png"), PngBitmapEncoderOptions.Default);
+            }
+            var rowHeight = list.ContainerFromIndex(0)?.Bounds.Height ?? 0;
+            if (!model.HasStatus || !feedback.IsEffectivelyVisible || rowHeight < 40 || list.Bounds.Height < rowHeight)
+                throw new Exception($"Short list clipped its first row: {list.Bounds.Height}/{rowHeight}.");
+            fake.FailSave = true;
+            fake.SaveError = new string('x', 240);
+            model.SshHost = "second.test";
+            model.SaveConnectionSettingsCommand.Execute(null);
+            Layout();
+            var statusArea = view.FindControl<ScrollViewer>("StatusArea")!;
+            if (statusArea.Extent.Height <= statusArea.Viewport.Height || list.Bounds.Height < rowHeight)
+                throw new Exception("Long status should scroll without hiding the selected forward.");
+            fake.FailSave = false;
+            list.ContainerFromIndex(0)!.Focus();
+            window.KeyPress(Key.Down, default, PhysicalKey.ArrowDown, null);
+            window.KeyRelease(Key.Down, default, PhysicalKey.ArrowDown, null);
+            Layout();
+            var last = list.ContainerFromIndex(1)!;
+            var top = last.TranslatePoint(default, list)!.Value.Y;
+            if (list.SelectedIndex != 1 || top < -1 || top + last.Bounds.Height > list.Bounds.Height + 1)
+                throw new Exception($"Keyboard selection clipped: {top} + {last.Bounds.Height} / {list.Bounds.Height}.");
+            window.Height = 460;
+            Layout();
             list.SelectedIndex = 1;
             Layout();
             if (feedback.IsVisible) throw new Exception("Copy feedback followed another selection.");
@@ -491,6 +522,7 @@ public class PendingForwardService : DispatchProxy
 {
     public int Saves, Starts, Reads;
     public bool FailSave, Denied;
+    public string SaveError = "test settings refusal";
     public IReadOnlyList<PortForwardInfo> Items = [];
     public Guid? UpdatedId;
     public TaskCompletionSource<PortForwardInfo> Pending = new();
@@ -504,7 +536,7 @@ public class PendingForwardService : DispatchProxy
         "UpdateAsync" => Update((Guid)args![0]!),
         _ => throw new NotSupportedException(method.Name)
     };
-    private object? Save() { Saves++; if (FailSave) throw new IOException("test settings refusal"); return null; }
+    private object? Save() { Saves++; if (FailSave) throw new IOException(SaveError); return null; }
     private IReadOnlyList<PortForwardInfo> Read() { Reads++; if (Denied) throw new UnauthorizedAccessException(); return Items; }
     private Task<PortForwardInfo> Start() { Starts++; return Pending.Task; }
     private Task<PortForwardInfo> Update(Guid id) { UpdatedId = id; return Task.FromResult(Items.Single(item => item.Id == id)); }

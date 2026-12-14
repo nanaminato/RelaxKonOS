@@ -46,6 +46,12 @@ public partial class PortForwardingForwardsView : UserControl
     public PortForwardingForwardsView()
     {
         InitializeComponent();
+        SizeChanged += (_, e) =>
+        {
+            var compact = e.NewSize.Height < 230;
+            ForwardLayout.Classes.Set("short-list", compact);
+            ForwardLayout.RowSpacing = compact ? 4 : 12;
+        };
         Loaded += (_, _) =>
         {
             Observe(DataContext as PortForwardingViewModel);

@@ -40,7 +40,7 @@
     "port_forwarding.error.target_invalid": "http://localhost:7000 のような loopback 宛先を入力してください。",
     "port_forwarding.copy_address": "ローカル アドレスをコピー",
     "port_forwarding.copied": "ローカル アドレスをコピーしました",
-    "port_forwarding.copy_failed": "コピーできませんでした。もう一度お試しください。",
+    "port_forwarding.copy_failed": "コピーできません。再試行してください。",
     "port_forwarding.test": "テスト",
     "port_forwarding.status.test_succeeded": "転送に到達できました（HTTP {0} {1}）。",
     "port_forwarding.error.target_timeout": "転送先のサービスが 5 秒以内に応答しませんでした。",

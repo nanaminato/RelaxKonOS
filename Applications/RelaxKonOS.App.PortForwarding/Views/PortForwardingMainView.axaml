@@ -22,7 +22,7 @@
                 <TextBlock x:Name="PermissionNotice" IsVisible="{Binding AccessDenied}"
                            Text="{loc:Loc port_forwarding.permission.required}" TextWrapping="Wrap" VerticalAlignment="Center" />
                 <ContentControl x:Name="ContentHost" IsVisible="{Binding !AccessDenied}" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" />
-                <ScrollViewer Grid.Row="1" MaxHeight="64" Margin="0,8,0,0" IsVisible="{Binding HasStatus}"
+                <ScrollViewer x:Name="StatusArea" Grid.Row="1" MaxHeight="64" Margin="0,8,0,0" IsVisible="{Binding HasStatus}"
                               HorizontalScrollBarVisibility="Disabled">
                     <TextBlock Text="{Binding StatusText}" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}" />
                 </ScrollViewer>

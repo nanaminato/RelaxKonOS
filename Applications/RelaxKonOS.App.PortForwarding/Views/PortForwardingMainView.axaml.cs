@@ -20,8 +20,14 @@ public partial class PortForwardingMainView : UserControl
         InitializeComponent();
         RelaxKonOS.WindowManager.CompactWorkspaceNavigation.Install(this, WorkspaceBody,
             LocExtension.CreateBinding(this, "common.view"));
-        SizeChanged += (_, e) => PageBody.Margin = e.NewSize.Width < 620
-            ? new Avalonia.Thickness(12, 4, 12, 12) : new Avalonia.Thickness(18, 16);
+        SizeChanged += (_, e) =>
+        {
+            var compact = e.NewSize.Height < 340;
+            PageBody.Margin = compact ? new Avalonia.Thickness(12, 2, 12, 4)
+                : e.NewSize.Width < 620 ? new Avalonia.Thickness(12, 4, 12, 12) : new Avalonia.Thickness(18, 16);
+            StatusArea.MaxHeight = compact ? 28 : 64;
+            StatusArea.Margin = new Avalonia.Thickness(0, compact ? 2 : 8, 0, 0);
+        };
         _forwards.Bind(DataContextProperty, new Avalonia.Data.Binding(nameof(DataContext)) { Source = this });
         ShowPage("forwards", ForwardsButton);
     }
