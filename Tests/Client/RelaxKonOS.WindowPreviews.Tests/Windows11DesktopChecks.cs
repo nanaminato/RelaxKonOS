@@ -281,6 +281,17 @@ internal static class Windows11DesktopChecks
         search.Text = "console  REMOTE";
         Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
         Check(vm.FilteredApplications.SequenceEqual([remote, fallback]), "Reordered title terms outrank a description match.");
+        var incidental = fallback with { DisplayName = "Internet Administrator" };
+        var byId = fallback with { Id = new("test.net"), DisplayName = "Admin" };
+        var byDescription = fallback with { Id = new("test.detail"), DisplayName = "Admin", Description = "Network" };
+        var byWords = remote with { Id = new("test.network"), DisplayName = "Network Administration" };
+        var laterWord = remote with { Id = new("test.later"), DisplayName = "Internet-Network Admin" };
+        state.PublishDesktop(state.Desktop! with { Applications = [byDescription, byId, incidental, byWords, laterWord] });
+        search.Text = "ＡＤＭ　net";
+        Check(vm.FilteredApplications.SequenceEqual([byWords, laterWord, incidental, byId, byDescription]),
+            "Reordered prefixes at word boundaries precede incidental title, ID and description hits.");
+        search.Text = "net adm";
+        Check(vm.FilteredApplications.First() == byWords, "The best abbreviated title remains first in either query order.");
         var embedded = fallback with { DisplayName = "Intermediate" };
         var word = remote with { DisplayName = "Remote Terminal" };
         var suffix = remote with { Id = new("test.suffix"), DisplayName = "Intermediate-Terminal" };

@@ -70,31 +70,40 @@ public static class LauncherInteraction
         const StringComparison localized = StringComparison.CurrentCultureIgnoreCase;
         const StringComparison identifier = StringComparison.OrdinalIgnoreCase;
 
+        // Search every occurrence: an embedded hit can precede a later word start.
+        static bool AtWordStart(string title, string term, int match)
+        {
+            for (; match >= 0 && match < title.Length; match = title.IndexOf(term, match + 1, localized))
+                if (match == 0 || char.IsWhiteSpace(title[match - 1]) || char.IsPunctuation(title[match - 1]))
+                    return true;
+            return false;
+        }
+
         int Rank(T app)
         {
             var title = FoldWidth(name(app));
             var key = FoldWidth(id(app));
             if (title.Equals(query, localized) || key.Equals(query, identifier)) return 0;
             if (title.StartsWith(query, localized)) return 1;
-            // Enter launches the first hit. Prefer a word start even when an earlier
-            // occurrence in the same title is embedded in another word.
             var match = title.IndexOf(query, localized);
-            if (match >= 0)
-            {
-                for (; match > 0 && match < title.Length; match = title.IndexOf(query, match + 1, localized))
-                    if (char.IsWhiteSpace(title[match - 1]) || char.IsPunctuation(title[match - 1])) return 2;
-                return 3;
-            }
-            if (key.Contains(query, identifier)) return 4;
+            if (match >= 0 && AtWordStart(title, query, match)) return 2;
+            if (match >= 0 && terms.Length == 1) return 4;
+            if (match < 0 && key.Contains(query, identifier)) return 5;
 
-            // Prefer matches in the visible title and ID over description-only hits.
-            var rank = 5;
-            var details = description(app) is { } info ? FoldWidth(info) : null;
+            // Enter launches the first hit. Prefer complete sets of title word prefixes
+            // over incidental substrings, then matches requiring the ID or description.
+            var rank = 3;
+            string? details = null;
             foreach (var term in terms)
             {
-                if (title.Contains(term, localized)) continue;
-                if (key.Contains(term, identifier)) rank = Math.Max(rank, 6);
-                else if (details?.Contains(term, localized) == true) rank = 7;
+                var index = title.IndexOf(term, localized);
+                if (index >= 0)
+                {
+                    if (rank == 3 && !AtWordStart(title, term, index)) rank = match >= 0 ? 4 : 6;
+                    continue;
+                }
+                if (key.Contains(term, identifier)) rank = Math.Max(rank, 7);
+                else if ((details ??= FoldWidth(description(app) ?? "")).Contains(term, localized)) rank = 8;
                 else return -1;
             }
             return rank;
