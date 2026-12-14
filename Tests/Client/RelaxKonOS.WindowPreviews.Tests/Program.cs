@@ -55,6 +55,10 @@ if (args is ["--example-packages-only", var imageArchive, var monitorArchive, va
     ExamplePackageChecks.RunIsolated(imageArchive, monitorArchive, helpArchive);
     return;
 }
+if (args is ["--video-package-only", ..])
+    throw new ArgumentException("Use --video-package-only <video.roapp>.");
+if (args is ["--example-packages-only", ..])
+    throw new ArgumentException("Use --example-packages-only <image.roapp> <monitor.roapp> <help.roapp>.");
 LanguageSwitchDiagnostics.Initialize(Path.Combine(AppContext.BaseDirectory, "preview-qa", "logs"));
 TaskbarPreviewDiagnostics.Initialize(Path.Combine(AppContext.BaseDirectory, "preview-qa", "logs"));
 if (args is ["--native-browser-shells", var address, var mode])
@@ -1218,16 +1222,22 @@ Check(overview.Items.All(item => item.WindowId != second.Info.Id), "Closed windo
 manager.Close(first);
 Check(!overview.IsOverviewVisible, "Closing the final window dismisses task view.");
 // Earlier shell-switch checks also activate windows through the same command.
-var thumbnailTraceStart = File.ReadLines(TaskbarPreviewDiagnostics.FilePath).Count();
+static IEnumerable<string> ReadPreviewTrace()
+{
+    var current = TaskbarPreviewDiagnostics.FilePath;
+    var previous = current + ".previous";
+    return File.Exists(previous) ? File.ReadLines(previous).Concat(File.ReadLines(current)) : File.ReadLines(current);
+}
+var thumbnailTraceStart = ReadPreviewTrace().Count();
 RunDesktopShellInteractionRegression(host, settings, localization, services);
 host.Close();
-using (var startup = JsonDocument.Parse(File.ReadLines(TaskbarPreviewDiagnostics.FilePath).First()))
+var traceLines = ReadPreviewTrace().ToArray();
+using (var startup = JsonDocument.Parse(traceLines.First()))
 {
     Check(startup.RootElement.GetProperty("event").GetString() == "session.start"
         && startup.RootElement.GetProperty("data").GetProperty("buildId").GetGuid() != Guid.Empty,
         "Trace identifies the running executable and client build.");
 }
-var traceLines = File.ReadAllLines(TaskbarPreviewDiagnostics.FilePath);
 var traceEvents = new List<string>();
 long previousSequence = 0;
 foreach (var line in traceLines)
