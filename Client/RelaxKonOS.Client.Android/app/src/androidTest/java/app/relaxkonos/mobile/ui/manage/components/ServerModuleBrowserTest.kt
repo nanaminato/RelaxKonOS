@@ -40,6 +40,35 @@ class ServerModuleBrowserTest {
         rule.onNodeWithText(context.getString(R.string.server_modules_current_policy, delay)).assertIsDisplayed()
     }
 
+    @Test fun mixedPoliciesRequireExplicitValuesAndDiscardCancelledEdits() {
+        val first = module("one", false)
+        val second = module("two", false).copy(desiredPolicy = ServerModuleResidencyPolicy("KeepLoaded", 60))
+        val targets = mutableStateOf(listOf(first, second))
+        var preview: Pair<String, Int>? = null
+        rule.setContent {
+            if (targets.value.isNotEmpty()) ServerModulePolicyDialog(targets.value, false,
+                onDismiss = { targets.value = emptyList() }, onPreview = { strategy, grace -> preview = strategy to grace })
+        }
+        val field = rule.onNode(hasSetTextAction())
+        val confirm = rule.onNodeWithText(text(R.string.server_modules_policy_preview))
+        rule.onNodeWithText(text(R.string.server_modules_mixed_policy)).assertExists()
+        field.performTextReplacement("0")
+        confirm.assertIsNotEnabled()
+        rule.onNodeWithText(text(R.string.server_modules_strategy_keep_loaded)).performScrollTo().performClick()
+        confirm.assertIsEnabled()
+        field.performTextReplacement("604801")
+        confirm.assertIsNotEnabled()
+        rule.onNodeWithText(text(R.string.server_modules_grace_range)).assertExists()
+        field.performTextReplacement("604800")
+        confirm.performClick()
+        rule.runOnIdle { assertEquals("KeepLoaded" to 604800, preview) }
+        rule.onNodeWithText(text(R.string.common_cancel)).performClick()
+        field.assertDoesNotExist()
+        rule.runOnIdle { targets.value = listOf(first) }
+        field.assert(hasText("300"))
+        rule.onNodeWithText(text(R.string.server_modules_strategy_idle_delayed)).assertIsSelected()
+    }
+
     @get:Rule val rule = createComposeRule()
     private fun text(id: Int) = InstrumentationRegistry.getInstrumentation().targetContext.getString(id)
     private fun module(id: String, pending: Boolean) = ServerModuleFact(

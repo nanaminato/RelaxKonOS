@@ -44,4 +44,6 @@
     <string name="server_modules_used">最終使用：%1$s</string>
     <string name="server_modules_released">最終解放：%1$s</string>
     <string name="server_modules_wake_time">前回の起動時間：%1$s ミリ秒</string>
+    <string name="server_modules_mixed_policy">設定が異なります。選択したモジュールに共通のポリシーと猶予時間を指定してください。</string>
+    <string name="server_modules_grace_range">0～604800 秒で入力してください。</string>
 </resources>

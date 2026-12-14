@@ -44,4 +44,6 @@
     <string name="server_modules_used">Last used: %1$s</string>
     <string name="server_modules_released">Last released: %1$s</string>
     <string name="server_modules_wake_time">Last wake duration: %1$s ms</string>
+    <string name="server_modules_mixed_policy">Settings differ. Choose a policy and enter a grace period for all selected modules.</string>
+    <string name="server_modules_grace_range">Enter 0 to 604800 seconds.</string>
 </resources>

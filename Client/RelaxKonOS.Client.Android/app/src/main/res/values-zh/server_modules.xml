@@ -44,4 +44,6 @@
     <string name="server_modules_used">上次使用：%1$s</string>
     <string name="server_modules_released">上次释放：%1$s</string>
     <string name="server_modules_wake_time">上次唤醒耗时：%1$s 毫秒</string>
+    <string name="server_modules_mixed_policy">所选模块的设置不同，请指定统一的策略和宽限期。</string>
+    <string name="server_modules_grace_range">请输入 0 至 604800 秒。</string>
 </resources>

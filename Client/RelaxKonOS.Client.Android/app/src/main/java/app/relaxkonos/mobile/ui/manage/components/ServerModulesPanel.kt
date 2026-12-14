@@ -2,7 +2,11 @@ package app.relaxkonos.mobile.ui.manage.components
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -48,8 +52,6 @@ internal fun ServerModulesPanel(owner: SessionState.Active, onBack: () -> Unit, 
     var operations by remember(owner) { mutableStateOf("") }
     var revision by remember(owner) { mutableIntStateOf(0) }
     var policyEditing by remember(owner) { mutableStateOf(false) }
-    var policyStrategy by remember(owner) { mutableStateOf("IdleDelayed") }
-    var policyGrace by remember(owner) { mutableStateOf("300") }
     var selected by remember(owner) { mutableStateOf(setOf<String>()) }
     var detail by remember(owner, initialModuleId) { mutableStateOf(initialModuleId) }
     var plan by remember(owner) { mutableStateOf<ServerModulePlan?>(null) }
@@ -75,7 +77,7 @@ internal fun ServerModulesPanel(owner: SessionState.Active, onBack: () -> Unit, 
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             facts = null
             while (true) {
-                if (!busy && plan == null) {
+                if (!busy && plan == null && !policyEditing) {
                     busy = true
                     try {
                         when (val result = container.serverModules.read(owner)) {
@@ -120,20 +122,15 @@ internal fun ServerModulesPanel(owner: SessionState.Active, onBack: () -> Unit, 
             finally { busy = false }
         }
     }
-    if (policyEditing) AlertDialog(onDismissRequest = { policyEditing = false },
-        title = { Text(stringResource(R.string.server_modules_policy)) },
-        text = { Column(Modifier.heightIn(max = 400.dp).verticalScroll(rememberScrollState())) {
-            listOf("KeepLoaded" to R.string.server_modules_strategy_keep_loaded, "IdleDelayed" to R.string.server_modules_strategy_idle_delayed,
-                "ReleaseOnLogout" to R.string.server_modules_strategy_release_on_logout).forEach { (value, label) ->
-                Row { RadioButton(selected = policyStrategy == value, onClick = { policyStrategy = value }); Text(stringResource(label)) }
-            }
-            OutlinedTextField(value = policyGrace, onValueChange = { policyGrace = it }, label = { Text(stringResource(R.string.server_modules_grace)) })
-            Text(stringResource(R.string.server_modules_restart_note))
-        } },
-        confirmButton = { TextButton(enabled = !busy && policyGrace.toIntOrNull()?.let { it in 0..604800 } == true, onClick = {
-            policyEditing = false; preview("SetResidencyPolicy", policyStrategy, policyGrace.toInt())
-        }) { Text(stringResource(R.string.server_modules_policy_preview)) } },
-        dismissButton = { TextButton(onClick = { policyEditing = false }) { Text(stringResource(R.string.common_cancel)) } })
+    if (policyEditing) ServerModulePolicyDialog(
+        targets = facts.orEmpty().filter { it.id in selected },
+        busy = busy,
+        onDismiss = { policyEditing = false },
+        onPreview = { strategy, grace ->
+            policyEditing = false
+            preview("SetResidencyPolicy", strategy, grace)
+        },
+    )
     plan?.let { review ->
         AlertDialog(onDismissRequest = { if (!busy) plan = null },
             title = { Text(stringResource(R.string.server_modules_review)) },
@@ -211,7 +208,6 @@ internal fun ServerModulesPanel(owner: SessionState.Active, onBack: () -> Unit, 
                         OutlinedButton(enabled = !busy && targets.all { "Wake" in it.allowedActions }, onClick = { preview("Wake") }) { Text(stringResource(R.string.server_modules_wake)) }
                         OutlinedButton(enabled = !busy && targets.all { "TrySleep" in it.allowedActions }, onClick = { preview("TrySleep") }) { Text(stringResource(R.string.server_modules_sleep)) }
                         OutlinedButton(enabled = !busy && targets.all { "SetResidencyPolicy" in it.allowedActions }, onClick = {
-                            targets.first().desiredPolicy?.let { policyStrategy = it.strategy; policyGrace = it.idleGraceSeconds.toString() }
                             policyEditing = true
                         }) { Text(stringResource(R.string.server_modules_policy)) }
                     }
@@ -364,4 +360,62 @@ internal fun ServerModuleFacts(row: ServerModuleFact, detailed: Boolean) {
     row.lastReleasedAt?.let { Text(stringResource(R.string.server_modules_released, it)) }
     row.lastWakeMilliseconds?.let { Text(stringResource(R.string.server_modules_wake_time, it.toString())) }
     row.deniedActions.forEach { Text(it) }
+}
+
+@Composable
+internal fun ServerModulePolicyDialog(
+    targets: List<ServerModuleFact>,
+    busy: Boolean,
+    onDismiss: () -> Unit,
+    onPreview: (String, Int) -> Unit,
+) {
+    val policies = targets.map { it.desiredPolicy }.distinct()
+    val mixed = policies.size > 1
+    val initial = policies.singleOrNull()
+    var strategy by remember(targets) { mutableStateOf(initial?.strategy ?: if (mixed) "" else "IdleDelayed") }
+    var grace by remember(targets) { mutableStateOf(initial?.idleGraceSeconds?.toString() ?: if (mixed) "" else "300") }
+    val seconds = grace.toIntOrNull()?.takeIf { it in 0..604800 }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.server_modules_policy)) },
+        text = {
+            Column(Modifier.heightIn(max = 400.dp).verticalScroll(rememberScrollState())) {
+                Text(stringResource(R.string.server_modules_selected, targets.joinToString { it.id }))
+                if (mixed) Text(stringResource(R.string.server_modules_mixed_policy))
+                Column(Modifier.selectableGroup()) {
+                    listOf(
+                        "KeepLoaded" to R.string.server_modules_strategy_keep_loaded,
+                        "IdleDelayed" to R.string.server_modules_strategy_idle_delayed,
+                        "ReleaseOnLogout" to R.string.server_modules_strategy_release_on_logout,
+                    ).forEach { (value, label) ->
+                        val selected = strategy == value
+                        Row(
+                            Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                                .selectable(selected, role = Role.RadioButton) { strategy = value },
+                            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                        ) {
+                            RadioButton(selected, onClick = null, modifier = Modifier.padding(horizontal = Spacing.sm))
+                            Text(stringResource(label))
+                        }
+                    }
+                }
+                OutlinedTextField(
+                    value = grace,
+                    onValueChange = { grace = it },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    label = { Text(stringResource(R.string.server_modules_grace)) },
+                    isError = seconds == null && grace.isNotEmpty(),
+                    supportingText = { Text(stringResource(R.string.server_modules_grace_range)) },
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = !busy && targets.isNotEmpty() && strategy.isNotEmpty() && seconds != null,
+                onClick = { seconds?.let { onPreview(strategy, it) } }) {
+                Text(stringResource(R.string.server_modules_policy_preview))
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_cancel)) } },
+    )
 }
