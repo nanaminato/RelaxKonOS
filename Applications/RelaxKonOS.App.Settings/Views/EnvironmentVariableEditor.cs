@@ -67,21 +67,22 @@ public static class EnvironmentVariableEditor
             Spacing = 7,
             Margin = new Thickness(0, 0, 0, 16),
         };
-        void AddPathButton(string key, Action action)
+        Button AddPathButton(string key, Action action)
         {
             var button = new Button { Content = labels(key), MinWidth = 82 };
             button.Click += (_, _) => action();
             pathButtons.Children.Add(button);
+            return button;
         }
         AddPathButton("common.new", () => { pathEditor.Add(); pathEntry.Focus(); });
-        AddPathButton("settings.environment.edit", () => { if (pathEditor.HasSelection) pathEntry.Focus(); });
-        AddPathButton("common.delete", pathEditor.RemoveSelected);
-        AddPathButton("settings.environment.path_up", () =>
+        var edit = AddPathButton("settings.environment.edit", () => { if (pathEditor.HasSelection) pathEntry.Focus(); });
+        var remove = AddPathButton("common.delete", pathEditor.RemoveSelected);
+        var up = AddPathButton("settings.environment.path_up", () =>
         {
             pathEditor.MoveSelected(-1);
             if (pathEditor.SelectedEntry is { } entry) pathList.ScrollIntoView(entry);
         });
-        AddPathButton("settings.environment.path_down", () =>
+        var down = AddPathButton("settings.environment.path_down", () =>
         {
             pathEditor.MoveSelected(1);
             if (pathEditor.SelectedEntry is { } entry) pathList.ScrollIntoView(entry);
@@ -104,8 +105,25 @@ public static class EnvironmentVariableEditor
         Avalonia.Automation.AutomationProperties.SetLiveSetting(hint, Avalonia.Automation.AutomationLiveSetting.Polite);
         Avalonia.Automation.AutomationProperties.SetName(name, labels("settings.environment.name"));
         Avalonia.Automation.AutomationProperties.SetName(value, labels("settings.environment.value"));
+        Avalonia.Automation.AutomationProperties.SetName(pathEntry, labels("settings.environment.path_entry"));
         void UpdateHint()
         {
+            if (isPath)
+            {
+                var index = pathEditor.SelectedEntry is { } selected ? pathEditor.Entries.IndexOf(selected) : -1;
+                edit.IsEnabled = remove.IsEnabled = index >= 0;
+                up.IsEnabled = index > 0;
+                down.IsEnabled = index >= 0 && index < pathEditor.Entries.Count - 1;
+                var error = pathEditor.ErrorKey;
+                save.IsEnabled = error == null;
+                var message = error ?? (existing?.Masked == true ? "settings.environment.masked"
+                    : pathEditor.Entries.Count == 0 || pathEditor.Entries.Any(entry => entry.Value.Length == 0)
+                        ? "settings.environment.path_current_directory" : null);
+                hint.Text = message == null ? "" : labels(message);
+                hint.IsVisible = message != null;
+                Avalonia.Automation.AutomationProperties.SetHelpText(pathEntry, hint.Text);
+                return;
+            }
             var valid = EnvironmentValidation.IsValidName(name.Text?.Trim(), windows);
             save.IsEnabled = valid;
             var problem = valid || string.IsNullOrEmpty(name.Text) ? ""
@@ -117,6 +135,11 @@ public static class EnvironmentVariableEditor
                 : valid && !isPath && string.IsNullOrEmpty(value.Text) ? labels("settings.environment.edit_hint") : "";
             hint.IsVisible = hint.Text.Length > 0;
         }
+        if (isPath)
+        {
+            pathEditor.Changed += UpdateHint;
+            pathEditor.PropertyChanged += (_, _) => UpdateHint();
+        }
         name.TextChanged += (_, _) => UpdateHint();
         value.TextChanged += (_, _) => UpdateHint();
         UpdateHint();
@@ -124,7 +147,7 @@ public static class EnvironmentVariableEditor
         {
             var variableName = name.Text?.Trim() ?? "";
             var variableValue = isPath ? pathEditor.JoinedValue : value.Text ?? "";
-            if (!EnvironmentValidation.IsValidName(variableName, windows)
+            if ((isPath && pathEditor.ErrorKey != null) || !EnvironmentValidation.IsValidName(variableName, windows)
                 || variableValue.Length > EnvironmentValidation.MaximumValueLength)
                 return;
             complete(new EnvironmentMutation(variableName, EnvironmentMutationKind.Set, variableValue,
@@ -197,6 +220,13 @@ internal sealed partial class EnvironmentPathEditor : ObservableObject
     public bool HasSelection => SelectedEntry is not null;
     public string JoinedValue => string.Join(_separator, Entries.Select(entry => entry.Value));
     private readonly string _separator;
+    public event Action? Changed;
+    public string? ErrorKey => Entries.Any(entry => entry.Value.Contains(_separator, StringComparison.Ordinal))
+        ? "settings.environment.path_separator"
+        : Entries.Sum(entry => (long)entry.Value.Length) + Entries.Count - 1 > EnvironmentValidation.MaximumValueLength
+            ? "settings.environment.path_length" : null;
+
+    private void EntryChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs args) => Changed?.Invoke();
 
     public EnvironmentPathEditor(string value, bool isPath, string separator)
     {
@@ -204,6 +234,15 @@ internal sealed partial class EnvironmentPathEditor : ObservableObject
         Entries = new ObservableCollection<EnvironmentPathEntry>(isPath
             ? value.Split(separator, StringSplitOptions.None).Select(entry => new EnvironmentPathEntry(entry))
             : Array.Empty<EnvironmentPathEntry>());
+        foreach (var entry in Entries) entry.PropertyChanged += EntryChanged;
+        Entries.CollectionChanged += (_, e) =>
+        {
+            if (e.OldItems != null)
+                foreach (EnvironmentPathEntry entry in e.OldItems) entry.PropertyChanged -= EntryChanged;
+            if (e.NewItems != null)
+                foreach (EnvironmentPathEntry entry in e.NewItems) entry.PropertyChanged += EntryChanged;
+            Changed?.Invoke();
+        };
     }
 
     partial void OnSelectedEntryChanged(EnvironmentPathEntry? value) => OnPropertyChanged(nameof(HasSelection));

@@ -66,6 +66,52 @@ internal static class SettingsWindowChecks
         Check(mutation == new EnvironmentMutation("PATH", EnvironmentMutationKind.Set, pathValue, EnvironmentValueKind.ExpandString),
             "The PATH editor lost an empty segment or the existing value kind.");
 
+        foreach (var windowsPath in new[] { true, false })
+        {
+            EnvironmentMutation? savedPath = null;
+            var originalPath = windowsPath ? @"C:\bin;D:\tools" : "/bin:/tools";
+            var pathControl = EnvironmentVariableEditor.Create(pathVariable with { RawValue = originalPath }, windowsPath,
+                key => key, () => Task.FromResult<string?>(null), () => { }, change => savedPath = change);
+            var pathWindow = new Window { Content = pathControl, Width = 360, Height = 480 };
+            pathWindow.Show();
+            Pump();
+            Button Command(string key) => pathControl.GetVisualDescendants().OfType<Button>().Single(b => Equals(b.Content, key));
+            var list = pathControl.GetVisualDescendants().OfType<ListBox>().Single();
+            var pathInput = pathControl.GetVisualDescendants().OfType<TextBox>().Single(box => !box.IsReadOnly);
+            var up = Command("settings.environment.path_up");
+            var down = Command("settings.environment.path_down");
+            var submit = Command(windowsPath ? "common.save" : "settings.environment.set");
+            Check(!up.IsEnabled && !down.IsEnabled && !Command("common.delete").IsEnabled, "PATH actions need a selection.");
+            list.SelectedIndex = 0;
+            Pump();
+            Check(!up.IsEnabled && down.IsEnabled, "The first PATH entry only moves down.");
+            pathInput.SetCurrentValue(TextBox.TextProperty, "");
+            Pump();
+            Check(submit.IsEnabled && pathControl.GetVisualDescendants().OfType<TextBlock>().Any(block =>
+                block.IsEffectivelyVisible && block.Text == "settings.environment.path_current_directory"),
+                "Empty PATH entries remain valid with a current-directory warning.");
+            pathInput.SetCurrentValue(TextBox.TextProperty, new string('x', EnvironmentValidation.MaximumValueLength));
+            Pump();
+            Check(!submit.IsEnabled && pathControl.GetVisualDescendants().OfType<TextBlock>().Any(block =>
+                block.IsEffectivelyVisible && block.Text == "settings.environment.path_length"),
+                "The limit includes all PATH entries and separators.");
+            pathInput.SetCurrentValue(TextBox.TextProperty, originalPath);
+            Pump();
+            submit.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            Check(savedPath == null && !submit.IsEnabled && pathInput.Text == originalPath &&
+                pathControl.GetVisualDescendants().OfType<TextBlock>().Any(block => block.IsEffectivelyVisible &&
+                    block.Text == "settings.environment.path_separator"), "A pasted separator must not split a PATH item.");
+            pathInput.SetCurrentValue(TextBox.TextProperty, windowsPath ? @"C:\bin" : "/bin");
+            Pump();
+            down.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            Pump();
+            Check(up.IsEnabled && !down.IsEnabled && list.SelectedIndex == 1 && submit.IsEnabled,
+                "Moving a corrected PATH entry keeps the selection and updates available actions.");
+            submit.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            Check(savedPath?.Value == (windowsPath ? @"D:\tools;C:\bin" : "/tools:/bin"), "PATH order was not preserved.");
+            pathWindow.Close();
+        }
+
         foreach (var isWindows in new[] { true, false })
         {
             EnvironmentMutation? result = null;
