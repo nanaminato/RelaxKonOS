@@ -2,6 +2,7 @@
     "Culture": "zh-CN",
     "Strings": {
         "notepad.edit": "编辑",
+        "notepad.clear_query": "清空查找内容",
         "notepad.find": "查找",
         "notepad.match_case": "区分大小写",
         "notepad.replace": "替换",

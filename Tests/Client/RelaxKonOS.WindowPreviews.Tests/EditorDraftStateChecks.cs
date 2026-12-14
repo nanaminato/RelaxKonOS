@@ -235,7 +235,15 @@ internal static class EditorDraftStateChecks
             query.Text = "invalid";
             Check(!position.IsVisible, "Editing the query removes the previous count.");
             Press(Key.Enter, PhysicalKey.Enter);
-            Check(view.FindControl<TextBlock>("NoMatches")!.IsEffectivelyVisible, "A missing term has inline feedback.");
+            var missing = view.FindControl<TextBlock>("NoMatches")!;
+            Check(missing.IsEffectivelyVisible, "A missing term has inline feedback.");
+            var clear = view.FindControl<Button>("ClearQuery")!;
+            Check(clear.IsEffectivelyVisible && clear.Bounds.Width > 0 && clear.Focus(), "Clear is keyboard accessible.");
+            Press(Key.Space, PhysicalKey.Space);
+            Check(query.IsFocused && query.Text == string.Empty && !clear.IsVisible && !missing.IsVisible &&
+                  !view.FindControl<Button>("ReplaceOne")!.IsEnabled && !view.FindControl<Button>("NextMatch")!.IsEnabled &&
+                  replacement.Text == "star" && editor.SelectedText == "SUN" && !model.IsDirty,
+                "Clear resets search feedback and preserves the replacement, selection and document.");
             Press(Key.Escape, PhysicalKey.Escape);
             Check(editor.IsFocused && editor.SelectedText == "SUN", "Escape restores editing at the match.");
             Press(Key.H, PhysicalKey.H, RawInputModifiers.Control);

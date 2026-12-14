@@ -71,6 +71,11 @@ public partial class NotepadView : UserControl
             if (change.Property == TextBox.SelectionStartProperty || change.Property == TextBox.SelectionEndProperty)
                 MatchPosition.IsVisible = false;
         };
+        ClearQuery.Click += (_, _) =>
+        {
+            Query.Focus();
+            Query.Text = string.Empty;
+        };
         Previous.Click += (_, _) => Find(true);
         NextMatch.Click += (_, _) => Find(false);
         CloseSearch.Click += (_, _) => HideSearch();
@@ -131,7 +136,7 @@ public partial class NotepadView : UserControl
     private void UpdateSearch()
     {
         ResetMatches();
-        Previous.IsEnabled = NextMatch.IsEnabled = ReplaceOne.IsEnabled = !string.IsNullOrEmpty(Query.Text);
+        ClearQuery.IsVisible = Previous.IsEnabled = NextMatch.IsEnabled = ReplaceOne.IsEnabled = !string.IsNullOrEmpty(Query.Text);
     }
 
     private void HandleSearchKeys(object? sender, KeyEventArgs e)

@@ -2,6 +2,7 @@
     "Culture": "en-US",
     "Strings": {
         "notepad.edit": "Edit",
+        "notepad.clear_query": "Clear search",
         "notepad.find": "Find",
         "notepad.match_case": "Match case",
         "notepad.replace": "Replace",

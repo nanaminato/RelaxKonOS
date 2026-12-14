@@ -48,7 +48,17 @@
             <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto" ColumnSpacing="4">
                 <Grid ColumnDefinitions="*,Auto" ColumnSpacing="4">
                     <TextBox x:Name="Query" PlaceholderText="{ReflectionBinding Labels[notepad.find]}"
-                             AutomationProperties.Name="{ReflectionBinding Labels[notepad.find]}" />
+                             AutomationProperties.Name="{ReflectionBinding Labels[notepad.find]}">
+                        <TextBox.InnerRightContent>
+                            <Button x:Name="ClearQuery" Width="28" Height="28" MinHeight="0" Padding="0"
+                                    Background="Transparent" BorderThickness="0" HorizontalContentAlignment="Center"
+                                    VerticalContentAlignment="Center" ToolTip.Tip="{ReflectionBinding Labels[notepad.clear_query]}"
+                                    AutomationProperties.Name="{ReflectionBinding Labels[notepad.clear_query]}">
+                                <Path Width="10" Height="10" Data="M0,0 L10,10 M10,0 L0,10" StrokeThickness="1.4"
+                                      Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
+                            </Button>
+                        </TextBox.InnerRightContent>
+                    </TextBox>
                     <TextBlock x:Name="MatchPosition" Grid.Column="1" VerticalAlignment="Center" IsVisible="False"
                                FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}"
                                AutomationProperties.LiveSetting="Polite" />
