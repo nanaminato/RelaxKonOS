@@ -11,6 +11,7 @@
         "image_viewer.rotate_left": "左に回転",
         "image_viewer.reset_zoom": "ズームをリセット",
         "image_viewer.fit_to_view": "フィット",
+        "image_viewer.fit_width": "幅に合わせる",
         "image_viewer.fit_to_view_hint": "表示領域に合わせる (F)",
         "image_viewer.session.server": "RelaxKonOS Server デスクトップ",
         "image_viewer.session.ssh": "SSH デスクトップ",

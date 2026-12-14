@@ -483,6 +483,18 @@ internal static class ImageViewerWorkspaceChecks
                 && rotatedEnd.Y < left.Y && Math.Abs(left.X - rotatedEnd.X) < 1
                 && pilotViewport.Extent.Width < landscape.Width && pilotViewport.Extent.Height > landscape.Height,
                 "The Japanese pilot rotates left at manual zoom and exchanges the scroll axes.");
+            KeyPress(pilotWindow, Key.W, KeyModifiers.None);
+            Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+            var widthAction = pilotView.FindControl<MenuItem>("FitWidthAction")!;
+            Check(widthAction.IsChecked && pilotModel.FitWidthText == "幅に合わせる" &&
+                !pilotView.FindControl<MenuItem>("FitAction")!.IsChecked &&
+                pilotViewport.Extent.Width <= pilotViewport.Viewport.Width + 1 &&
+                pilotViewport.Extent.Height > pilotViewport.Viewport.Height &&
+                Math.Abs(pilotImage.Bounds.Height - (pilotViewport.Viewport.Width - 72)) <= 2,
+                $"Width fit should leave only vertical scrolling: {pilotViewport.Bounds} {pilotViewport.Extent} {pilotViewport.Viewport} {pilotImage.Bounds}.");
+            pilotModel.SelectZoomCommand.Execute(400);
+            Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+            Check(!widthAction.IsChecked, "A preset leaves fit-width mode.");
             KeyPress(pilotWindow, Key.End, KeyModifiers.Control);
             Check(pilotViewport.Offset.Y > 0 &&
                 Math.Abs(pilotViewport.Offset.Y + pilotViewport.Viewport.Height - pilotViewport.Extent.Height) < 1 &&
@@ -757,6 +769,15 @@ internal static class ImageViewerWorkspaceChecks
         model.SetViewportSize(192, 132);
         model.RotateRightCommand.Execute(null);
         Check(model.ZoomPercent == 50, "Fit must use the rotated height.");
+        model.FitWidthCommand.Execute(null);
+        Check(model.ZoomPercent == 200, "Tall images can fill the available width.");
+        model.SetViewportSize(252, 132);
+        Check(model.ZoomPercent == 300, "Fit width follows resize independently of height.");
+        model.RotateLeftCommand.Execute(null);
+        Check(model.ZoomPercent == 150, "Fit width follows the displayed orientation.");
+        model.RotateRightCommand.Execute(null);
+        model.SetViewportSize(192, 132);
+        model.FitToViewCommand.Execute(null);
         model.RotateLeftCommand.Execute(null);
         Check(model.ZoomPercent == 100, "Fit restores the source aspect ratio.");
         model.SetViewportSize(73, 200);

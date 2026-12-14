@@ -22,13 +22,15 @@ public sealed partial class ImageViewerViewModel : ObservableObject, IDisposable
     private bool _disposed;
     private bool _expired;
     private IDisposable? _connectionObservation;
-    private bool _fitToViewport;
-    internal bool FitToViewport
+    internal enum ZoomMode { Manual, Fit, Width }
+    private ZoomMode _mode;
+    internal ZoomMode Mode
     {
-        get => _fitToViewport;
-        private set => SetProperty(ref _fitToViewport, value);
+        get => _mode;
+        private set => SetProperty(ref _mode, value);
     }
     private double _viewportWidth;
+    private double _scrollableWidth;
     private double _viewportHeight;
 
     public ImageViewerViewModel(ISystemLanguage language, Func<string, CancellationToken, Task<byte[]?>>? readFile,
@@ -99,6 +101,7 @@ public sealed partial class ImageViewerViewModel : ObservableObject, IDisposable
     public string MoreText => Text("image_viewer.more");
     public string RotateRightText => Text("image_viewer.rotate_right");
     public string RotateLeftText => Text("image_viewer.rotate_left");
+    public string FitWidthText => Text("image_viewer.fit_width");
     public string FitText => Text("image_viewer.fit_to_view");
     public string ResetZoomText => Text("image_viewer.reset_zoom");
     public string ShortcutsText => Text("image_viewer.shortcuts");
@@ -137,6 +140,7 @@ public sealed partial class ImageViewerViewModel : ObservableObject, IDisposable
         ResetZoomCommand.NotifyCanExecuteChanged();
         ToggleZoomCommand.NotifyCanExecuteChanged();
         FitToViewCommand.NotifyCanExecuteChanged();
+        FitWidthCommand.NotifyCanExecuteChanged();
         RotateRightCommand.NotifyCanExecuteChanged();
         RotateLeftCommand.NotifyCanExecuteChanged();
     }
@@ -172,11 +176,11 @@ public sealed partial class ImageViewerViewModel : ObservableObject, IDisposable
     private void Rotate(int degrees)
     {
         Rotation = (Rotation + degrees) % 360;
-        if (_fitToViewport) FitToView();
+        if (Mode != ZoomMode.Manual) ApplyFit(Mode);
         else ManualZoomChanged?.Invoke();
     }
 
-    private bool IsActualSize => !_fitToViewport && ZoomPercent == 100;
+    private bool IsActualSize => Mode == ZoomMode.Manual && ZoomPercent == 100;
     public string ToggleZoomText => $"{ZoomText} · {(IsActualSize ? FitText : ResetZoomText)}";
 
     [RelayCommand(CanExecute = nameof(HasImage))]
@@ -190,7 +194,7 @@ public sealed partial class ImageViewerViewModel : ObservableObject, IDisposable
 
     private void SetManualZoom(double percent)
     {
-        FitToViewport = false;
+        Mode = ZoomMode.Manual;
         var next = Math.Clamp(percent, Math.Min(1, ZoomPercent), 400);
         if (next == ZoomPercent)
         {
@@ -202,25 +206,33 @@ public sealed partial class ImageViewerViewModel : ObservableObject, IDisposable
     }
 
     [RelayCommand(CanExecute = nameof(HasImage))]
-    private void FitToView()
+    private void FitToView() => ApplyFit(ZoomMode.Fit);
+
+    [RelayCommand(CanExecute = nameof(HasImage))]
+    private void FitWidth() => ApplyFit(ZoomMode.Width);
+
+    private void ApplyFit(ZoomMode mode)
     {
         var wasActualSize = IsActualSize;
-        FitToViewport = true;
+        Mode = mode;
         if (wasActualSize) OnPropertyChanged(nameof(ToggleZoomText));
         if (PixelWidth <= 0 || PixelHeight <= 0 || _viewportWidth <= 0 || _viewportHeight <= 0) return;
 
         // Match the canvas padding. Large images may need less than one percent to fit.
         var sideways = Rotation is 90 or 270;
-        var scale = Math.Min(Math.Max(1, _viewportWidth - 72) / (sideways ? PixelHeight : PixelWidth),
-                             Math.Max(1, _viewportHeight - 72) / (sideways ? PixelWidth : PixelHeight));
+        var availableWidth = mode == ZoomMode.Width ? _scrollableWidth : _viewportWidth;
+        var scale = Math.Max(1, availableWidth - 72) / (sideways ? PixelHeight : PixelWidth);
+        if (mode == ZoomMode.Fit)
+            scale = Math.Min(scale, Math.Max(1, _viewportHeight - 72) / (sideways ? PixelWidth : PixelHeight));
         ZoomPercent = Math.Min(scale * 100, 400);
     }
 
-    public void SetViewportSize(double width, double height)
+    public void SetViewportSize(double width, double height, double? scrollableWidth = null)
     {
+        _scrollableWidth = scrollableWidth ?? width;
         _viewportWidth = width;
         _viewportHeight = height;
-        if (_fitToViewport && HasImage) FitToView();
+        if (Mode != ZoomMode.Manual && HasImage) ApplyFit(Mode);
     }
 
     private Func<Task<string?>>? _requestImageAsync;
@@ -410,7 +422,7 @@ public sealed partial class ImageViewerViewModel : ObservableObject, IDisposable
     {
         if (_disposed) return;
         foreach (var property in new[] { nameof(ViewerTitle), nameof(DocumentName), nameof(DimensionsText), nameof(SessionText),
-                     nameof(ShowPathText), nameof(RetryText), nameof(PermissionsText), nameof(OpenText), nameof(ImageFilterText), nameof(ZoomLevelText), nameof(ZoomInText), nameof(ZoomOutText), nameof(MoreText), nameof(RotateRightText), nameof(RotateLeftText), nameof(FitText), nameof(ResetZoomText),
+                     nameof(ShowPathText), nameof(RetryText), nameof(PermissionsText), nameof(OpenText), nameof(ImageFilterText), nameof(ZoomLevelText), nameof(ZoomInText), nameof(ZoomOutText), nameof(MoreText), nameof(RotateRightText), nameof(RotateLeftText), nameof(FitText), nameof(FitWidthText), nameof(ResetZoomText),
                      nameof(ShortcutsText), nameof(ToggleZoomText), nameof(StatusText) })
             OnPropertyChanged(property);
     }

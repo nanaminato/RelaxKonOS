@@ -11,6 +11,7 @@
         "image_viewer.rotate_left": "向左旋转",
         "image_viewer.reset_zoom": "重置缩放",
         "image_viewer.fit_to_view": "适应",
+        "image_viewer.fit_width": "适应宽度",
         "image_viewer.fit_to_view_hint": "适应查看区域（F）",
         "image_viewer.session.server": "RelaxKonOS Server 桌面",
         "image_viewer.session.ssh": "SSH 桌面",

@@ -39,8 +39,9 @@ public partial class ImageViewerView : UserControl
         window.Title = viewModel.ViewerTitle;
         void UpdateZoomChecks()
         {
-            var manual = viewModel.HasImage && !viewModel.FitToViewport;
-            FitAction.IsChecked = viewModel.HasImage && viewModel.FitToViewport;
+            var manual = viewModel.HasImage && viewModel.Mode == ImageViewerViewModel.ZoomMode.Manual;
+            FitAction.IsChecked = viewModel.HasImage && viewModel.Mode == ImageViewerViewModel.ZoomMode.Fit;
+            FitWidthAction.IsChecked = viewModel.HasImage && viewModel.Mode == ImageViewerViewModel.ZoomMode.Width;
             ResetZoomAction.IsChecked = manual && viewModel.ZoomPercent == 100;
             foreach (var item in ZoomLevels.Items.OfType<MenuItem>())
                 item.IsChecked = manual && item.CommandParameter is int percent && viewModel.ZoomPercent == percent;
@@ -55,7 +56,7 @@ public partial class ImageViewerView : UserControl
                 pathPopup.Hide();
             }
             if (e.PropertyName == nameof(ImageViewerViewModel.ViewerTitle)) window.Title = viewModel.ViewerTitle;
-            if (e.PropertyName is nameof(ImageViewerViewModel.ZoomPercent) or nameof(ImageViewerViewModel.FitToViewport)
+            if (e.PropertyName is nameof(ImageViewerViewModel.ZoomPercent) or nameof(ImageViewerViewModel.Mode)
                 or nameof(ImageViewerViewModel.HasImage)) UpdateZoomChecks();
             if (e.PropertyName is nameof(ImageViewerViewModel.ZoomPercent) or nameof(ImageViewerViewModel.Rotation))
             {
@@ -126,6 +127,7 @@ public partial class ImageViewerView : UserControl
             System.Windows.Input.ICommand? command = e.Key.Value switch
             {
                 "F5" when e.Modifiers == RemoteKeyModifiers.None => viewModel.RetryCommand,
+                "W" when e.Modifiers == RemoteKeyModifiers.None => viewModel.FitWidthCommand,
                 "F" when e.Modifiers == RemoteKeyModifiers.None => viewModel.FitToViewCommand,
                 "R" when primary => viewModel.RotateRightCommand,
                 "R" when shifted => viewModel.RotateLeftCommand,
@@ -158,6 +160,10 @@ public partial class ImageViewerView : UserControl
         ImageViewport.AddHandler(PointerWheelChangedEvent, ZoomAtPointer, RoutingStrategies.Tunnel);
         ImageViewport.PointerExited += (_, _) => _wheelRemainder = 0;
         ImageViewport.SizeChanged += (_, _) => ReportViewportSize();
+        ImageViewport.ScrollChanged += (_, change) =>
+        {
+            if (change.ViewportDelta.X != 0) ReportViewportSize();
+        };
         AttachedToVisualTree += (_, _) => ReportViewportSize();
     }
 
@@ -322,6 +328,11 @@ public partial class ImageViewerView : UserControl
     {
         EmptyHint.MaxWidth = Math.Max(80, ImageViewport.Bounds.Width - 72);
         if (DataContext is ImageViewerViewModel viewModel)
-            viewModel.SetViewportSize(ImageViewport.Bounds.Width, ImageViewport.Bounds.Height);
+        {
+            // Width fit must leave room for the vertical scrollbar and layout rounding.
+            var width = ImageViewport.Viewport.Width;
+            viewModel.SetViewportSize(ImageViewport.Bounds.Width, ImageViewport.Bounds.Height,
+                width > 1 ? width - 1 : ImageViewport.Bounds.Width);
+        }
     }
 }

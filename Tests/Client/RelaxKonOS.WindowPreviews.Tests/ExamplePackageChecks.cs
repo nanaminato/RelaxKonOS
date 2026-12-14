@@ -656,6 +656,9 @@ internal static class ExamplePackageChecks
                 if (oriented.LayoutTransform is not Avalonia.Media.RotateTransform { Angle: 90 })
                     throw new InvalidOperationException("Installed image viewer did not rotate the document.");
                 CheckRenderedImage(true);
+                Shortcut(Key.W, KeyModifiers.None);
+                if (!viewer.FindControl<MenuItem>("FitWidthAction")!.IsChecked || preset.IsChecked)
+                    throw new InvalidOperationException("Installed viewer failed to switch to fit width.");
                 Shortcut(Key.F, KeyModifiers.None);
                 if (!viewer.FindControl<MenuItem>("FitAction")!.IsChecked || preset.IsChecked)
                     throw new InvalidOperationException("Fit did not replace the installed viewer's manual preset.");
