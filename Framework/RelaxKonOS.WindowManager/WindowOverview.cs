@@ -212,14 +212,15 @@ public sealed class WindowOverviewController : IWindowOverviewController, IDispo
     public bool CycleApplication(int direction)
     {
         Rebuild();
-        if (_items.Count < 2 || direction == 0) return false;
+        if (_items.Count == 0 || direction == 0) return false;
 
         var step = direction > 0 ? 1 : -1;
         var current = IndexOfActive();
-        // A modal can currently be active while the overview intentionally excludes it. In that
-        // case no regular window is active, so forward cycling begins with the MRU item.
-        var start = current < 0 ? -1 : current;
-        var next = (start + step + _items.Count) % _items.Count;
+        // With no active regular window, enter the MRU list from the requested end.
+        var next = current < 0
+            ? (step > 0 ? 0 : _items.Count - 1)
+            : (current + step + _items.Count) % _items.Count;
+        if (next == current) return false;
         var target = FindManaged(_items[next].WindowId);
 
         if (target is null) return false;

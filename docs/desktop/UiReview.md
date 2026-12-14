@@ -900,6 +900,8 @@ Windows 11 示例的开始菜单和快捷设置为焦点边框预留 1 DIP。Win
 
 ### 窗口层次与焦点恢复
 
+所有窗口都最小化时，Alt+Tab 恢复最近使用的窗口，Alt+Shift+Tab 恢复最久未使用的窗口。只有一个窗口时，快捷切换可恢复它，已激活时不重复聚焦。共享窗口管理器的单窗口与三窗口场景由 `--overview-keyboard-only` 覆盖。
+
 Windows Release 无头测试 `--overview-keyboard-only` 验证 Alt+Tab 切离全屏、概览切回、全屏弹窗保留及重新挂载桌面后返回所属窗口。Windows 单屏 `--native-shell-close` 在四套桌面上实际点击新建的普通窗口，验证后台全屏层不拦截鼠标，普通窗口关闭后原应用恢复全屏。
 
 Windows Release 无头测试 `--overview-keyboard-only` 在 800 × 520 宿主验证关闭与最小化按可见层次恢复焦点、隐藏任务清除活动标记、全屏遮罩释放和任务栏恢复。另通过内置桌面切换、Windows 11 示例、宿主标题栏及四套桌面的 Windows 单屏原生关闭、取消和草稿焦点回归。

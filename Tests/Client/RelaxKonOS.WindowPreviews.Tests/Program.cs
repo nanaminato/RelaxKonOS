@@ -397,6 +397,18 @@ static void CheckWindowStackFallback()
         windows.Minimize(first);
         Check(windows.ActiveWindow == null && !first.IsActive && !first.Info.IsFocused && !overlay.IsHitTestVisible,
             "Minimizing the last task clears both active indicators.");
+        Check(overview.CycleApplication(1) && first.IsActive && !overview.CycleApplication(-1),
+            "Alt+Tab restores the only minimized window once.");
+        windows.Minimize(first);
+        var middle = Open("Middle");
+        windows.Minimize(middle);
+        var latest = Open("Latest");
+        windows.Minimize(latest);
+        Check(overview.CycleApplication(-1) && first.IsActive,
+            "Reverse switching from the desktop starts with the least recently used window.");
+        windows.Minimize(first);
+        Check(overview.CycleApplication(1) && first.IsActive,
+            "Forward switching from the desktop restores the most recently used window.");
     }
     finally { host.Close(); }
 }
