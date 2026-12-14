@@ -60,6 +60,15 @@ public static class LauncherInteraction
         }
     }
 
+    // Search every occurrence: an embedded hit can precede a later word start.
+    internal static bool AtWordStart(string title, string term, int match)
+    {
+        for (; match >= 0 && match < title.Length; match = title.IndexOf(term, match + 1, StringComparison.CurrentCultureIgnoreCase))
+            if (match == 0 || char.IsWhiteSpace(title[match - 1]) || char.IsPunctuation(title[match - 1]))
+                return true;
+        return false;
+    }
+
     /// <summary>Preserves catalog order within each match group and for empty queries.</summary>
     public static IEnumerable<T> Search<T>(IEnumerable<T> apps, string text,
         Func<T, string> name, Func<T, string> id, Func<T, string?> description)
@@ -69,15 +78,6 @@ public static class LauncherInteraction
         var query = string.Join(' ', terms);
         const StringComparison localized = StringComparison.CurrentCultureIgnoreCase;
         const StringComparison identifier = StringComparison.OrdinalIgnoreCase;
-
-        // Search every occurrence: an embedded hit can precede a later word start.
-        static bool AtWordStart(string title, string term, int match)
-        {
-            for (; match >= 0 && match < title.Length; match = title.IndexOf(term, match + 1, localized))
-                if (match == 0 || char.IsWhiteSpace(title[match - 1]) || char.IsPunctuation(title[match - 1]))
-                    return true;
-            return false;
-        }
 
         int Rank(T app)
         {

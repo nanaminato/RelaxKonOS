@@ -198,20 +198,35 @@ public sealed class WindowTitleSearch
     private int FindMatch<T>(IReadOnlyList<T> windows, Func<T, string> title)
     {
         var query = FoldWidth(_query);
-        var partial = -1;
+        const StringComparison comparison = StringComparison.CurrentCultureIgnoreCase;
+        var best = -1;
+        var bestRank = int.MaxValue;
         for (var index = 0; index < windows.Count; index++)
         {
             var value = FoldWidth(title(windows[index]));
-            if (value.StartsWith(query, StringComparison.CurrentCultureIgnoreCase)) return index;
-            if (partial < 0 && value.Contains(query, StringComparison.CurrentCultureIgnoreCase)) partial = index;
+            if (value.Equals(query, comparison)) return index;
+            var match = value.IndexOf(query, comparison);
+            if (match < 0) continue;
+
+            // A full filename beats a backup with the same prefix. Do not reorder
+            // the windows themselves: F3 still steps through them in display order.
+            var split = Math.Max(value.LastIndexOf('/'), value.LastIndexOf('\\')) + 1;
+            var name = value.AsSpan(split);
+            var rank = name.Equals(query.AsSpan(), comparison) ? 1 :
+                match == 0 ? 2 :
+                name.StartsWith(query.AsSpan(), comparison) ? 3 :
+                AtWordStart(value, query, match) ? 4 : 5;
+            if (rank >= bestRank) continue;
+            bestRank = rank;
+            best = index;
         }
-        if (partial < 0 && !IsPersistent)
+        if (best < 0 && !IsPersistent)
         {
             // Only Backspace resumes a failed query. New text starts a fresh lookup.
             _missedQuery = _query;
             _query = string.Empty;
         }
-        return partial;
+        return best;
     }
 
     public bool Matches(string title) =>

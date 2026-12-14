@@ -1027,6 +1027,23 @@ static void CheckOverviewKeyboard(string recipe, bool scaled = false)
         var candidates = systemUi.Cards.Where(card => card.WindowId != controller.SelectedWindowId).Take(2)
             .Select(card => windows.Windows.Single(item => item.Info.Id == card.WindowId)).ToArray();
         var savedTitles = candidates.Select(item => item.Title).ToArray();
+        void CheckTitlePriority(string earlier, string later, string query)
+        {
+            candidates[0].Title = earlier;
+            candidates[1].Title = later;
+            Dispatcher.UIThread.RunJobs();
+            window.KeyTextInput(query);
+            Check(controller.SelectedWindowId == candidates[1].Info.Id && windows.ActiveWindow == activeBeforeSearch,
+                $"Title lookup prefers {later} over {earlier} without activation.");
+            systemUi.HandleKey(Key.F3, KeyModifiers.None);
+            Check(controller.SelectedWindowId == candidates[0].Info.Id && windows.ActiveWindow == activeBeforeSearch,
+                "F3 still reaches the earlier partial match.");
+            systemUi.HandleKey(Key.Back, KeyModifiers.Control);
+        }
+        CheckTitlePriority("report.txt.bak", "/work/report.txt", "ｒeport.txt");
+        CheckTitlePriority(@"C:\work\report.txt", "report.txt", "report.txt");
+        CheckTitlePriority("/work/oldreport.txt", "/work/report.txt.bak", "report");
+        CheckTitlePriority("Intermediate", "Intermediate-Terminal", "term");
         candidates[0].Title = "Notes - Project42";
         candidates[1].Title = "Project42 - Plan";
         Dispatcher.UIThread.RunJobs();
