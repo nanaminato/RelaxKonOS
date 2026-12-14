@@ -58,8 +58,8 @@ public partial class LoginViewModel : ObservableObject
                 ? T("login.error.certificate_untrusted", "The TLS certificate was not trusted. Confirm the server certificate to connect.")
                 : T("login.error.certificate_invalid", "The TLS certificate is expired, does not match the server name, or has another validation error. Correct the server certificate.")
             : resolution.IsValidInput
-                ? T("login.error.server_unavailable", "Could not find a RelaxKonOS login endpoint at this address. Check the host and port.")
-                : T("login.error.invalid_server", "The server address is invalid. Enter a host name or a complete HTTP(S) address, for example: host:port."));
+                ? T("login.error.server_unavailable", "Login service not found. Check the host and port.")
+                : T("login.error.invalid_server", "Invalid address. Enter a host name, host:port, or HTTP(S) URL."));
 
     private readonly IAuthSession _session;
     private readonly LoginLocalizationService _localization;
@@ -463,7 +463,7 @@ public partial class LoginViewModel : ObservableObject
         }
         catch (UriFormatException)
         {
-            ErrorMessage = T("login.error.invalid_server", "The server address is invalid. Enter a host name or a complete HTTP(S) address, for example: host:port.");
+            ErrorMessage = T("login.error.invalid_server", "Invalid address. Enter a host name, host:port, or HTTP(S) URL.");
             HasError = true;
             StatusMessage = string.Empty;
         }
@@ -1006,11 +1006,11 @@ public partial class LoginViewModel : ObservableObject
             return sock.SocketErrorCode switch
             {
                 SocketError.ConnectionRefused =>
-                    T("login.error.connection_refused", "Unable to connect to the server: the connection was refused. Confirm that the server is running and that the address and port are correct (the development default is http://localhost:5090)."),
+                    T("login.error.connection_refused", "Connection refused. Check that the server is running and verify the address and port."),
                 SocketError.ConnectionReset =>
                     T("login.error.connection_reset", "Unable to connect to the server: the remote host closed the connection. Confirm that the server is running and that the client and server use the same protocol (do not mix HTTP and HTTPS)."),
                 SocketError.TimedOut =>
-                    T("login.error.timeout", "Timed out while connecting to the server. Check the network or server address."),
+                    T("login.error.timeout", "Connection timed out. Check your network and the server address."),
                 _ => $"{T("login.error.unable_to_connect", "Unable to connect to the server:")} {sock.Message}",
             };
         }

@@ -463,6 +463,22 @@ internal static class LoginReviewChecks
                 ReferenceEquals(sshPicker.SelectedItem, vm.SelectedSshHost), "Returning to SSH preserves the exact account on a shared host.");
             vm.UseSshLogin = false;
             window.Height = 400;
+            var error = view.FindControl<SelectableTextBlock>("LoginError")!;
+            var mark = view.FindControl<PathIcon>("ErrorMark")!;
+            foreach (var culture in new[] { "en-US", "zh-CN", "ja-JP" })
+            {
+                localization.SetLanguage(culture);
+                vm.ErrorMessage = localization.Get("login.error.connection_refused", "");
+                vm.HasError = true;
+                Dispatcher.UIThread.RunJobs();
+                window.UpdateLayout();
+                Check(!string.IsNullOrEmpty(error.Text) && !error.Text.Contains("localhost") && !error.Text.Contains("](") &&
+                    mark.IsEffectivelyVisible && mark.Bounds.Width > 0 && error.Foreground != null &&
+                    Equals(error.Foreground, mark.Foreground) &&
+                    Avalonia.Automation.AutomationProperties.GetLiveSetting(error) == Avalonia.Automation.AutomationLiveSetting.Assertive,
+                    $"{culture} refused connections show actionable feedback with a persistent error icon.");
+                window.CaptureRenderedFrame()?.Save(Path.Combine(directory, $"refused-{culture}-320.png"));
+            }
             vm.ErrorMessage = new string('X', 800);
             vm.HasError = true;
             Dispatcher.UIThread.RunJobs();

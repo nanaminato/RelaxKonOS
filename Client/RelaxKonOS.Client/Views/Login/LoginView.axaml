@@ -248,14 +248,21 @@
                 BorderBrush="{DynamicResource BorderDefaultBrush}" BorderThickness="0,1,0,0" Padding="28,14">
             <StackPanel>
                 <ProgressBar IsIndeterminate="True" IsVisible="{Binding IsConnecting}" Height="3" Margin="0,0,0,8" />
-                <ScrollViewer x:Name="Feedback" IsVisible="{Binding HasFeedback}" MaxHeight="92" HorizontalScrollBarVisibility="Disabled">
-                    <Grid>
-                        <TextBlock Text="{Binding StatusMessage}" IsVisible="{Binding !HasError}"
-                                   Foreground="{DynamicResource TextPrimaryBrush}" FontSize="13" TextWrapping="Wrap" />
-                        <SelectableTextBlock Classes="error" Text="{Binding ErrorMessage}" IsVisible="{Binding HasError}"
-                                             Foreground="{DynamicResource ErrorBrush}" FontSize="13" TextWrapping="Wrap" />
-                    </Grid>
-                </ScrollViewer>
+                <Grid ColumnDefinitions="Auto,*" IsVisible="{Binding HasFeedback}">
+                    <PathIcon x:Name="ErrorMark" IsVisible="{Binding HasError}" Width="16" Height="16"
+                              Margin="0,1,8,0" VerticalAlignment="Top" Foreground="{DynamicResource DangerBrush}"
+                              Data="F0 M8,0 A8,8 0 1 1 7.99,0 Z M7,3 H9 V9 H7 Z M7,11 H9 V13 H7 Z" />
+                    <ScrollViewer x:Name="Feedback" Grid.Column="1" MaxHeight="92" HorizontalScrollBarVisibility="Disabled">
+                        <Grid>
+                            <TextBlock Text="{Binding StatusMessage}" IsVisible="{Binding !HasError}"
+                                       AutomationProperties.LiveSetting="Polite"
+                                       Foreground="{DynamicResource TextPrimaryBrush}" FontSize="13" TextWrapping="Wrap" />
+                            <SelectableTextBlock x:Name="LoginError" Text="{Binding ErrorMessage}" IsVisible="{Binding HasError}"
+                                                 AutomationProperties.LiveSetting="Assertive"
+                                                 Foreground="{DynamicResource DangerBrush}" FontSize="13" TextWrapping="Wrap" />
+                        </Grid>
+                    </ScrollViewer>
+                </Grid>
                 <Button x:Name="CancelConnection" Classes="connect-button" Content="{Binding CancelText}"
                         HorizontalAlignment="Right" Margin="0,6,0,0"
                         Command="{Binding ConnectCancelCommand}" IsVisible="{Binding ConnectCommand.IsRunning}" />
