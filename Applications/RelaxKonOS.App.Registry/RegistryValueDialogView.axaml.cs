@@ -1,4 +1,5 @@
 using Avalonia.Controls;
+using Avalonia.VisualTree;
 using Avalonia.Interactivity;
 using RelaxKonOS.AppSDK;
 
@@ -10,6 +11,7 @@ public partial class RegistryValueDialogView : UserControl
     public RegistryValueDialogView()
     {
         InitializeComponent();
+        AddRow.Click += (_, _) => ListInput.Focus();
         ValidationError.PropertyChanged += (_, e) =>
         {
             if (e.Property == TextBlock.TextProperty && !string.IsNullOrEmpty(ValidationError.Text))
@@ -38,8 +40,16 @@ public partial class RegistryValueDialogView : UserControl
 
     private void RemoveListItem_Click(object? sender, RoutedEventArgs e)
     {
-        if (sender is Button { DataContext: RegistryListItem item } && DataContext is RegistryValueDialogViewModel vm)
-            vm.RemoveListItemCommand.Execute(item);
+        if (sender is not Button { DataContext: RegistryListItem item } ||
+            DataContext is not RegistryValueDialogViewModel { CanEdit: true } vm) return;
+        var index = vm.ListItems.IndexOf(item);
+        if (index < 0) return;
+        var next = index + 1 < vm.ListItems.Count ? index + 1 : index - 1;
+        var target = next < 0 ? ListInput : ListRows.ContainerFromIndex(next)?
+            .GetVisualDescendants().OfType<TextBox>().FirstOrDefault() ?? ListInput;
+        vm.RemoveListItemCommand.Execute(item);
+        target.Focus();
+        target.BringIntoView();
     }
 
     private void PickColor_Click(object? sender, RoutedEventArgs e)

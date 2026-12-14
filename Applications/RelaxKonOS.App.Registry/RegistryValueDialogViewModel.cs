@@ -99,7 +99,7 @@ public sealed partial class RegistryValueDialogViewModel : RegistryDialogModel
 
     /// <summary>Structured string list: add or remove rows instead of hand-writing JSON.</summary>
     public ObservableCollection<RegistryListItem> ListItems { get; } = [];
-    [ObservableProperty] private string _newListItem = "";
+    [ObservableProperty, NotifyCanExecuteChangedFor(nameof(AddListItemCommand))] private string _newListItem = "";
     public bool HasListItems => ListItems.Count > 0;
 
     /// <summary>A small, valid swatch set so a colour never needs to be typed or guessed.</summary>
@@ -247,7 +247,9 @@ public sealed partial class RegistryValueDialogViewModel : RegistryDialogModel
         finally { IsSaving = false; }
     }
 
-    [RelayCommand]
+    private bool CanAddListItem => !string.IsNullOrWhiteSpace(NewListItem);
+
+    [RelayCommand(CanExecute = nameof(CanAddListItem))]
     private void AddListItem()
     {
         var item = NewListItem?.Trim() ?? "";

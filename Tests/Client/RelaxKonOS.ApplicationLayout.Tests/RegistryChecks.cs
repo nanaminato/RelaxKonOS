@@ -2,6 +2,9 @@ using RelaxKonOS.App.Registry;
 using IServerRegistry = RelaxKonOS.AppSDK.IServerRegistry;
 using System.Text.Json;
 using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Input;
+using Avalonia.VisualTree;
 using RelaxKonOS.Client.Apps.Registry;
 using RelaxKonOS.Client.Localization;
 using RelaxKonOS.Client.Services.Auth;
@@ -499,6 +502,46 @@ internal static class RegistryChecks
             var numeric = surface.DataContext is RegistryValueDialogViewModel { ValueType: RegistryValueType.Number };
             var window = new Window { Width = numeric ? 600 : 900, Height = numeric ? 320 : 620, Content = surface };
             window.Show();
+            if (surface.DataContext is RegistryValueDialogViewModel { IsStringList: true } list)
+            {
+                window.Width = 360;
+                window.Height = 420;
+                void Pump()
+                {
+                    Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+                    window.UpdateLayout();
+                }
+                void PressButton(Button button)
+                {
+                    Check(button.Focus(), "The list action must accept keyboard focus.");
+                    window.KeyPress(Key.Space, default, PhysicalKey.Space, null);
+                    window.KeyRelease(Key.Space, default, PhysicalKey.Space, null);
+                    Pump();
+                }
+                Pump();
+                var input = surface.FindControl<TextBox>("ListInput")!;
+                var add = surface.FindControl<Button>("AddRow")!;
+                var rows = surface.FindControl<ItemsControl>("ListRows")!;
+                Button RemoveAt(int index) => rows.ContainerFromIndex(index)!.GetVisualDescendants().OfType<Button>().Single();
+                bool Editing(int index) => rows.ContainerFromIndex(index)!.GetVisualDescendants().OfType<TextBox>().Single().IsFocused;
+                input.SetCurrentValue(TextBox.TextProperty, "　 ");
+                Pump();
+                Check(!add.IsEffectivelyEnabled, "A blank row cannot be added.");
+                foreach (var value in new[] { "browser", "editor" })
+                {
+                    input.SetCurrentValue(TextBox.TextProperty, value);
+                    Pump();
+                    PressButton(add);
+                    Check(input.IsFocused && !add.IsEffectivelyEnabled, "Adding returns focus to the empty input.");
+                }
+                PressButton(RemoveAt(1));
+                Check(list.ListItems.Count == 2 && list.ListItems[1].Value == "editor" && Editing(1),
+                    "Removing a middle row focuses the following value.");
+                PressButton(RemoveAt(1));
+                Check(Editing(0), "Removing the last row focuses the preceding value.");
+                PressButton(RemoveAt(0));
+                Check(input.IsFocused && list.ListItems.Count == 0, "Removing the only row returns focus to the new item.");
+            }
             if (surface is RegistryKeyDialogView or RegistryRenameDialogView)
             {
                 window.Width = 320;

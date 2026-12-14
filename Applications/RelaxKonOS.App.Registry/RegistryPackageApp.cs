@@ -11,7 +11,7 @@ namespace RelaxKonOS.App.Registry;
 /// <summary>Registry package editor for the current user's RelaxKonOS configuration hive.</summary>
 public sealed class RegistryPackageApp : IExternalRemoteApplication
 {
-    public ApplicationManifest Manifest { get; } = new(new AppId("relaxkonos.registry"), "Registry", "1.0.0", "⚙", "Browse supported RelaxKonOS configuration values", [AppPermissions.ServerRegistryRead, AppPermissions.ServerRegistryWrite], InstancePolicy: ApplicationInstancePolicy.SingleWindow);
+    public ApplicationManifest Manifest { get; } = new(new AppId("relaxkonos.registry"), "Registry", "1.0.1", "⚙", "Browse supported RelaxKonOS configuration values", [AppPermissions.ServerRegistryRead, AppPermissions.ServerRegistryWrite], InstancePolicy: ApplicationInstancePolicy.SingleWindow);
 
     public Task ActivateAsync(IExternalAppContext sdk, CancellationToken cancellationToken = default)
     {

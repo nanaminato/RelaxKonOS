@@ -59,22 +59,22 @@
     <Border Grid.Row="2" IsVisible="{Binding IsStringList}" Padding="8" CornerRadius="4">
       <DockPanel>
         <Grid DockPanel.Dock="Bottom" ColumnDefinitions="*,Auto" ColumnSpacing="6" Margin="0,8,0,0">
-          <TextBox Text="{Binding NewListItem, Mode=TwoWay}" MinWidth="0" PlaceholderText="{loc:Loc registry.editor.list_item}">
+          <TextBox x:Name="ListInput" AutomationProperties.Name="{loc:Loc registry.editor.list_item}" Text="{Binding NewListItem, Mode=TwoWay}" MinWidth="0" PlaceholderText="{loc:Loc registry.editor.list_item}">
             <TextBox.KeyBindings>
               <KeyBinding Gesture="Enter" Command="{Binding AddListItemCommand}"/>
             </TextBox.KeyBindings>
           </TextBox>
-          <Button Grid.Column="1" Content="{loc:Loc registry.editor.list_add}" Command="{Binding AddListItemCommand}"/>
+          <Button x:Name="AddRow" Grid.Column="1" Content="{loc:Loc registry.editor.list_add}" Command="{Binding AddListItemCommand}"/>
         </Grid>
         <ScrollViewer MinHeight="140" MaxHeight="380" VerticalScrollBarVisibility="Auto">
           <StackPanel>
             <TextBlock Text="{loc:Loc registry.editor.list_empty}" Opacity="0.6" IsVisible="{Binding !HasListItems}"/>
-            <ItemsControl ItemsSource="{Binding ListItems}">
+            <ItemsControl x:Name="ListRows" ItemsSource="{Binding ListItems}">
               <ItemsControl.ItemTemplate>
                 <DataTemplate DataType="registry:RegistryListItem">
                   <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6" Margin="0,2">
-                    <TextBox Text="{Binding Value, Mode=TwoWay}" MinWidth="0"/>
-                    <Button Grid.Column="1" Content="✕" AutomationProperties.Name="{loc:Loc registry.menu.delete}" Click="RemoveListItem_Click"/>
+                    <TextBox AutomationProperties.Name="{loc:Loc registry.column.data}" Text="{Binding Value, Mode=TwoWay}" MinWidth="0"/>
+                    <Button Grid.Column="1" Content="✕" ToolTip.Tip="{loc:Loc registry.menu.delete}" AutomationProperties.HelpText="{Binding Value}" AutomationProperties.Name="{loc:Loc registry.menu.delete}" Click="RemoveListItem_Click"/>
                   </Grid>
                 </DataTemplate>
               </ItemsControl.ItemTemplate>
