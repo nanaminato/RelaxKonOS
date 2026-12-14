@@ -5,7 +5,7 @@
     "minimal": [],
     "standard": [
       { "appId": "relaxkonos.imageviewer", "minimumVersion": "1.0.0", "installPolicy": "offline" },
-      { "appId": "relaxkonos.notepad", "minimumVersion": "1.0.0", "installPolicy": "offline" },
+      { "appId": "relaxkonos.notepad", "minimumVersion": "1.0.1", "installPolicy": "offline" },
       { "appId": "relaxkonos.component-center", "minimumVersion": "1.0.2", "installPolicy": "offline" },
       { "appId": "relaxkonos.explorer", "minimumVersion": "1.0.4", "installPolicy": "offline" },
       { "appId": "relaxkonos.server-center", "minimumVersion": "1.0.0", "installPolicy": "offline" },
@@ -32,7 +32,7 @@
       { "appId": "relaxkonos.browser", "minimumVersion": "1.0.0", "installPolicy": "interactive" },
       { "appId": "relaxkonos.event-alerts", "minimumVersion": "1.0.0", "installPolicy": "interactive" },
       { "appId": "relaxkonos.imageviewer", "minimumVersion": "1.0.0", "installPolicy": "offline" },
-      { "appId": "relaxkonos.notepad", "minimumVersion": "1.0.0", "installPolicy": "offline" },
+      { "appId": "relaxkonos.notepad", "minimumVersion": "1.0.1", "installPolicy": "offline" },
       { "appId": "relaxkonos.registry", "minimumVersion": "1.0.0", "installPolicy": "interactive" },
       { "appId": "relaxkonos.ssh-files", "minimumVersion": "1.0.0", "installPolicy": "interactive" },
       { "appId": "relaxkonos.taskmanager", "minimumVersion": "1.0.1", "installPolicy": "interactive" },

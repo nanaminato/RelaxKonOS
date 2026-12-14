@@ -76,7 +76,12 @@ public partial class NotepadView : UserControl
         CloseSearch.Click += (_, _) => HideSearch();
         ReplaceOne.Click += (_, _) => ReplaceCurrent();
         UpdateSearch();
-        SizeChanged += (_, e) => { HeaderMenu.IsVisible = e.NewSize.Width >= 600; CompactMenu.IsVisible = !HeaderMenu.IsVisible; };
+        SizeChanged += (_, e) =>
+        {
+            HeaderMenu.IsVisible = e.NewSize.Width >= 600;
+            CompactMenu.IsVisible = !HeaderMenu.IsVisible;
+            DockPanel.SetDock(TextMetrics, HeaderMenu.IsVisible ? Dock.Right : Dock.Bottom);
+        };
     }
 
     private void OpenFind(object? sender, RoutedEventArgs args) => ShowSearch(false);

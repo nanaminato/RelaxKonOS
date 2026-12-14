@@ -1,5 +1,6 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:converters="using:Avalonia.Data.Converters"
              xmlns:notepad="clr-namespace:RelaxKonOS.App.Notepad"
              x:Class="RelaxKonOS.App.Notepad.NotepadView"
              x:Name="Root"
@@ -92,15 +93,21 @@
                  CaretBrush="{DynamicResource AccentBrush}" />
 
         <Border Grid.Row="3" Classes="app-statusbar">
-            <Grid ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="14">
-                <TextBlock Text="{Binding StatusText}" ToolTip.Tip="{Binding StatusText}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" TextTrimming="CharacterEllipsis" />
-                <Button Grid.Column="1" Content="{Binding EncodingName}" FontSize="12" Padding="4,0"
-                        IsVisible="{Binding HasOpenFile}" ToolTip.Tip="{ReflectionBinding Labels[common.file_encoding]}"
-                        IsEnabled="{Binding CanEditDocument}"
-                        Command="{Binding ChooseEncodingCommand}" />
-                <TextBlock Grid.Column="2" Text="{Binding LineCountText}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" />
-                <TextBlock Grid.Column="3" Text="{Binding CharacterCountText}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" />
-            </Grid>
+            <DockPanel>
+                <WrapPanel x:Name="TextMetrics" DockPanel.Dock="Right" ItemSpacing="14" HorizontalAlignment="Right">
+                    <Button Content="{Binding EncodingName}" FontSize="12" Padding="4,0"
+                            IsVisible="{Binding HasOpenFile}" ToolTip.Tip="{ReflectionBinding Labels[common.file_encoding]}"
+                            IsEnabled="{Binding CanEditDocument}"
+                            Command="{Binding ChooseEncodingCommand}" />
+                    <TextBlock Text="{Binding LineCountText}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" />
+                    <TextBlock Text="{Binding CharacterCountText}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" />
+                </WrapPanel>
+                <TextBlock x:Name="StatusMessage" Text="{Binding StatusText}" ToolTip.Tip="{Binding StatusText}"
+                           IsVisible="{Binding StatusText, Converter={x:Static converters:StringConverters.IsNotNullOrEmpty}}"
+                           AutomationProperties.LiveSetting="Polite" VerticalAlignment="Center" Margin="0,0,8,0"
+                           FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}"
+                           TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" />
+            </DockPanel>
         </Border>
     </Grid>
 </UserControl>

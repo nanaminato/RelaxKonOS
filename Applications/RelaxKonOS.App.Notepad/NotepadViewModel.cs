@@ -16,7 +16,7 @@ public sealed partial class NotepadViewModel : ObservableObject, IDisposable
     private string? _savedText = string.Empty;
     internal event Action? DocumentApplied;
     private int _documentRevision;
-    private string _statusKey = "notepad.status.ready";
+    private string? _statusKey;
     private object?[] _statusArguments = [];
 
     public NotepadViewModel(NotepadText labels, Func<string, CancellationToken, Task<byte[]?>>? read,
@@ -45,7 +45,7 @@ public sealed partial class NotepadViewModel : ObservableObject, IDisposable
     public NotepadText Labels { get; private set; }
     public string Title => Labels["notepad.title"];
     public bool CanEditDocument => !IsSaving;
-    public string StatusText => string.Format(Labels[_statusKey], _statusArguments);
+    public string StatusText => _statusKey is { } key ? string.Format(Labels[key], _statusArguments) : string.Empty;
     public string LineCountText => string.Format(Labels["common.line_count_format"], Text.Count(character => character == '\n') + 1);
     public string CharacterCountText => string.Format(Labels["common.character_count_format"], Text.Length);
     public string DocumentName => CurrentPath is null ? Labels["notepad.document.untitled"] : FileName(CurrentPath);
@@ -88,7 +88,7 @@ public sealed partial class NotepadViewModel : ObservableObject, IDisposable
         if (!await CanReplaceAsync()) return;
         _documentRevision++;
         ApplyDocument(null, string.Empty, DefaultEncodingName);
-        SetStatus("notepad.status.new_document");
+        SetStatus(null);
     }
 
     [RelayCommand]
@@ -164,7 +164,7 @@ public sealed partial class NotepadViewModel : ObservableObject, IDisposable
             if (bytes is null) { SetStatus("notepad.status.file_missing"); return; }
             var encoding = requestedEncoding ?? DefaultEncodingName;
             ApplyDocument(path, TextFileEncodings.Decode(bytes, encoding), encoding);
-            SetStatus("notepad.status.opened", FileName(path), encoding);
+            SetStatus(null);
         }
         catch (OperationCanceledException) when (_closed.IsCancellationRequested) { }
         catch (UnauthorizedAccessException) when (revision == _documentRevision) { SetStatus("notepad.permission_denied"); }
@@ -254,7 +254,7 @@ public sealed partial class NotepadViewModel : ObservableObject, IDisposable
 
     private static string FileName(string path) => Path.GetFileName(path.Replace('\\', '/'));
 
-    private void SetStatus(string key, params object?[] arguments)
+    private void SetStatus(string? key, params object?[] arguments)
     {
         _statusKey = key;
         _statusArguments = arguments;

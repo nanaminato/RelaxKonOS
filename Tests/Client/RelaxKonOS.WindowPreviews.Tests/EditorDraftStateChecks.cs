@@ -286,12 +286,20 @@ internal static class EditorDraftStateChecks
                 !view.FindControl<Button>("NextMatch")!.IsEffectivelyEnabled, "Empty search disables navigation and replacement.");
             query.Text = "first";
             replacement.Text = "old draft";
+            host.Width = 320;
             _ = model.OpenPathAsync("/missing");
             Dispatcher.UIThread.RunJobs();
+            host.UpdateLayout();
+            var message = view.FindControl<TextBlock>("StatusMessage")!;
+            var metrics = view.FindControl<WrapPanel>("TextMetrics")!;
+            Check(message.IsEffectivelyVisible && message.Bounds.Width >= 280 && metrics.Bounds.Y >= message.Bounds.Bottom &&
+                message.TextLayout.TextLines.All(line => !line.HasCollapsed), "A missing file gets full-width feedback above the metrics.");
             Check(query.Text == "first" && replacement.Text == "old draft" && model.IsDirty,
                 "A failed open keeps the current search and draft.");
             _ = model.OpenPathAsync("/other.txt");
             Dispatcher.UIThread.RunJobs();
+            Check(!message.IsEffectivelyVisible && metrics.IsEffectivelyVisible && string.IsNullOrEmpty(model.StatusText),
+                "Opening text clears stale errors without repeating the file name and encoding.");
             Check(editor.IsFocused && !query.IsEffectivelyVisible && string.IsNullOrEmpty(query.Text) &&
                 string.IsNullOrEmpty(replacement.Text) && !query.CanUndo && !replacement.CanUndo && !editor.CanUndo &&
                 !editor.CanRedo && editor.CaretIndex == 0, "Opening another file resets selection, search and edit history.");
