@@ -15,10 +15,17 @@ internal static class LoginReviewChecks
     private sealed class AddressProbe : HttpMessageHandler
     {
         public int Count { get; private set; }
+        public bool Hold { get; set; }
+        private static async Task<HttpResponseMessage> WaitForCancel(CancellationToken token)
+        {
+            await Task.Delay(Timeout.Infinite, token);
+            throw new InvalidOperationException();
+        }
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             Check(request.Method == HttpMethod.Options && request.RequestUri?.Host == "demo.example",
                 "Leaving the address only probes the preview endpoint.");
+            if (Hold) return WaitForCancel(cancellationToken);
             Count++;
             return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.MethodNotAllowed));
         }
@@ -171,6 +178,44 @@ internal static class LoginReviewChecks
                 Dispatcher.UIThread.RunJobs();
                 Check(password.IsFocused && password.RevealPassword && password.CaretIndex == 3,
                     "Revealing the password preserves the editing position.");
+                if (!ssh)
+                {
+                    probe.Hold = true;
+                    void Press(Key key, PhysicalKey physical)
+                    {
+                        window.KeyPress(key, RawInputModifiers.None, physical, null);
+                        window.KeyRelease(key, RawInputModifiers.None, physical, null);
+                        Dispatcher.UIThread.RunJobs();
+                    }
+                    var cancel = view.FindControl<Button>("CancelConnection")!;
+                    Press(Key.Enter, PhysicalKey.Enter);
+                    Check(vm.IsConnecting && cancel.IsFocused && !password.RevealPassword,
+                        "Submitting from the password focuses Cancel and masks the password.");
+                    Press(Key.Escape, PhysicalKey.Escape);
+                    void WaitForCompletion()
+                    {
+                        var deadline = Environment.TickCount64 + 3000;
+                        while (vm.ConnectCommand.IsRunning && Environment.TickCount64 < deadline)
+                        {
+                            Dispatcher.UIThread.RunJobs();
+                            Thread.Sleep(5);
+                        }
+                        Dispatcher.UIThread.RunJobs();
+                    }
+                    WaitForCompletion();
+                    Check(!vm.IsConnecting && !vm.HasError && !cancel.IsVisible && password.IsFocused &&
+                        password.CaretIndex == 3 && !password.RevealPassword && vm.Password == "example-value",
+                        "Escape during endpoint discovery restores masked password editing without an error.");
+                    var connect = view.FindControl<Button>("ConnectButton")!;
+                    connect.Focus();
+                    Press(Key.Enter, PhysicalKey.Enter);
+                    Check(cancel.IsFocused && vm.IsConnecting, "Button submission focuses Cancel.");
+                    Press(Key.Space, PhysicalKey.Space);
+                    WaitForCompletion();
+                    probe.Hold = false;
+                    Check(!vm.IsConnecting && !vm.HasError && connect.IsFocused,
+                        "Activating Cancel restores the Connect button.");
+                }
                 vm.ShowOptions = false;
                 vm.ShowOptions = true;
                 Dispatcher.UIThread.RunJobs();

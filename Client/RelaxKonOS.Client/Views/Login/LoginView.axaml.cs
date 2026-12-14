@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Threading;
 using RelaxKonOS.Client.ViewModels.Login;
 using System.ComponentModel;
 using RelaxKonOS.Client.Services.Auth;
@@ -11,6 +12,7 @@ namespace RelaxKonOS.Client.Views.Login;
 public partial class LoginView : UserControl
 {
     private LoginViewModel? _viewModel;
+    private int? _passwordCaret;
     private bool _hostKeyDialogOpen;
     private bool _certificateDialogOpen;
 
@@ -33,6 +35,35 @@ public partial class LoginView : UserControl
             if (args.Key != Key.Enter || args.KeyModifiers != KeyModifiers.None ||
                 !PasswordInput.IsEffectivelyVisible || !PasswordInput.IsEffectivelyEnabled) return;
             args.Handled = PasswordInput.Focus(NavigationMethod.Tab);
+        };
+        PasswordInput.KeyDown += (_, args) =>
+        {
+            if (args.Key != Key.Enter || args.KeyModifiers != KeyModifiers.None ||
+                _viewModel is not { } model || !model.ConnectCommand.CanExecute(null)) return;
+            args.Handled = true;
+            _passwordCaret = PasswordInput.CaretIndex;
+            model.ConnectCommand.Execute(null);
+            if (!model.ConnectCommand.IsRunning) _passwordCaret = null;
+        };
+        CancelConnection.PropertyChanged += (_, change) =>
+        {
+            if (change.Property != IsVisibleProperty || _viewModel is not { } model) return;
+            var running = CancelConnection.IsVisible;
+            var caret = _passwordCaret;
+            if (!running) _passwordCaret = null;
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (_viewModel != model || running != model.ConnectCommand.IsRunning ||
+                    !IsEffectivelyVisible || TopLevel.GetTopLevel(this) is not { } top) return;
+                if (running) CancelConnection.Focus(NavigationMethod.Tab);
+                else
+                {
+                    if (top.FocusManager?.GetFocusedElement() is { } focused && focused != CancelConnection) return;
+                    if (caret is int position && PasswordInput.Focus(NavigationMethod.Directional))
+                        PasswordInput.CaretIndex = Math.Min(position, PasswordInput.Text?.Length ?? 0);
+                    else ConnectButton.Focus(NavigationMethod.Tab);
+                }
+            }, DispatcherPriority.Input);
         };
         KeyDown += (_, args) =>
         {
@@ -79,6 +110,7 @@ public partial class LoginView : UserControl
             _viewModel.ConfirmTunnelHostKeyAsync = null;
             _viewModel.ShowLocalInstallationAsync = null;
         }
+        _passwordCaret = null;
         _viewModel = DataContext as LoginViewModel;
         if (_viewModel is not null)
         {
