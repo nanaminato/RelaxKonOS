@@ -46,6 +46,9 @@ class PasswordTextFieldTest {
             rule.runOnIdle { org.junit.Assert.assertEquals("sample", input.value) }
         }
         reveal()
+        field.performImeAction()
+        masked()
+        reveal()
         rule.runOnIdle { enabled.value = false }
         masked()
         rule.runOnIdle { enabled.value = true }

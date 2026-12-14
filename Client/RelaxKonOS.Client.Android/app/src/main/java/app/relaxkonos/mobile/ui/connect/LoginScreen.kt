@@ -24,6 +24,10 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.getValue
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.ImeAction
@@ -89,6 +93,8 @@ fun LoginScreen(
     val serverFocus = remember { FocusRequester() }
     val identifierFocus = remember { FocusRequester() }
     val passwordFocus = remember { FocusRequester() }
+    val connectAction = remember { BringIntoViewRequester() }
+    val scope = rememberCoroutineScope()
 
     // A click that cannot proceed moves the caret to the field it is waiting for, instead of only
     // showing a sentence about it.
@@ -207,6 +213,7 @@ fun LoginScreen(
                             onValueChange = { viewModel.changePassword(it) },
                             label = stringResource(R.string.login_password),
                             modifier = Modifier.focusRequester(passwordFocus),
+                            onDone = { scope.launch { connectAction.bringIntoView() } },
                             enabled = !viewModel.isLoggingIn,
                             supportingText = credentialStatusLine(viewModel.credentialStatus),
                         )
@@ -257,7 +264,7 @@ fun LoginScreen(
                     Button(
                         onClick = { if (viewModel.managedLoginSelected) onOpenServerCenter() else viewModel.submit(activity) },
                         enabled = !viewModel.isLoggingIn && viewModel.endpointDiscoveryState != EndpointDiscoveryState.Checking,
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().bringIntoViewRequester(connectAction),
                     ) { Text(stringResource(if (viewModel.managedLoginSelected) R.string.server_center_open else actionLabel)) }
                     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
                         TextButton(onClick = { viewModel.openConnections() }, enabled = !viewModel.isLoggingIn && viewModel.endpointDiscoveryState != EndpointDiscoveryState.Checking) {

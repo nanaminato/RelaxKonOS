@@ -10,7 +10,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -30,6 +32,7 @@ fun PasswordTextField(
     label: String,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    onDone: () -> Unit = {},
     supportingText: (@Composable () -> Unit)? = null,
 ) {
     var revealed by remember(enabled) { mutableStateOf(false) }
@@ -40,7 +43,12 @@ fun PasswordTextField(
         modifier = modifier.fillMaxWidth(),
         label = { Text(label) },
         singleLine = true,
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
+        keyboardActions = KeyboardActions(onDone = {
+            revealed = false
+            defaultKeyboardAction(ImeAction.Done)
+            onDone()
+        }),
         enabled = enabled,
         // Shares the caller's field shape so the password box never looks like a different control.
         shape = MaterialTheme.shapes.medium,
