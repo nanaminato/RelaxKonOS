@@ -66,7 +66,6 @@
         "shell.desktop_display.welcome_heading": "欢迎使用 RelaxKonOS！",
         "shell.desktop_display.welcome_description": "选择桌面内容。以后可右键单击桌面或按 Ctrl+Shift+D 更改。",
         "shell.desktop_display.target_changed": "桌面会话已更改，请重新打开桌面显示设置。",
-        "shell.desktop_display.built_in_apps": "应用快捷方式",
         "shell.desktop_display.show_built_in_apps": "显示应用快捷方式",
         "shell.desktop_display.show_all_built_in_apps": "全部应用",
         "shell.desktop_display.selected_count": "共选中 {0} 项",

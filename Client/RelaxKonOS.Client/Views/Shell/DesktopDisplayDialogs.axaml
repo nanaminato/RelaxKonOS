@@ -17,23 +17,21 @@
                            FontSize="14"
                            Opacity="0.85" />
 
-                <TextBlock Text="{loc:Loc shell.desktop_display.built_in_apps}"
-                           FontSize="15"
-                           FontWeight="SemiBold"
-                           Margin="0,4,0,0" />
                 <CheckBox x:Name="ShowAppsToggle"
                           Content="{loc:Loc shell.desktop_display.show_built_in_apps}"
-                          Padding="8,2"
+                          FontSize="15" FontWeight="SemiBold" Padding="8,2"
                           IsCheckedChanged="ShowAppsToggle_OnIsCheckedChanged" />
-                <StackPanel Margin="20,4,0,0" Spacing="8">
-                    <RadioButton x:Name="AllAppsRadio"
-                                 GroupName="built-in-apps"
-                                 Content="{loc:Loc shell.desktop_display.show_all_built_in_apps}"
-                                 IsCheckedChanged="AllAppsRadio_OnIsCheckedChanged" />
-                    <RadioButton x:Name="CustomAppsRadio"
-                                 GroupName="built-in-apps"
-                                 Content="{loc:Loc shell.desktop_display.show_selected_apps}"
-                                 IsCheckedChanged="CustomAppsRadio_OnIsCheckedChanged" />
+                <StackPanel x:Name="ShortcutOptions" Margin="20,0,0,0" Spacing="8">
+                    <WrapPanel>
+                        <RadioButton x:Name="AllAppsRadio" Margin="0,0,16,0"
+                                     GroupName="built-in-apps"
+                                     Content="{loc:Loc shell.desktop_display.show_all_built_in_apps}"
+                                     IsCheckedChanged="AllAppsRadio_OnIsCheckedChanged" />
+                        <RadioButton x:Name="CustomAppsRadio"
+                                     GroupName="built-in-apps"
+                                     Content="{loc:Loc shell.desktop_display.show_selected_apps}"
+                                     IsCheckedChanged="CustomAppsRadio_OnIsCheckedChanged" />
+                    </WrapPanel>
                     <TextBlock x:Name="SelectionSummary" IsVisible="False" TextWrapping="Wrap"
                                AutomationProperties.LiveSetting="Polite" />
                     <Grid x:Name="SearchBar" IsVisible="False">

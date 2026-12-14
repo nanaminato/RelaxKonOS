@@ -113,8 +113,7 @@ public partial class DesktopDisplayDialogs : UserControl
 
     private void UpdateAppsControls()
     {
-        AllAppsRadio.IsEnabled = _buffer.ShowBuiltInApps;
-        CustomAppsRadio.IsEnabled = _buffer.ShowBuiltInApps;
+        ShortcutOptions.IsVisible = _buffer.ShowBuiltInApps;
         var custom = _buffer.ShowBuiltInApps && !_buffer.ShowAllBuiltInApps;
         SelectionSummary.IsVisible = custom;
         if (custom) UpdateSelectionSummary();

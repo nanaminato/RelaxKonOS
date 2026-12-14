@@ -188,8 +188,13 @@ internal static class DesktopActionsChecks
             "Clearing the last app explains the effect before saving.");
         var show = empty.FindControl<CheckBox>("ShowAppsToggle")!;
         show.IsChecked = false;
-        check(!summaryText.IsVisible, "Disabled shortcuts hide the custom selection summary.");
+        var options = empty.FindControl<StackPanel>("ShortcutOptions")!;
+        check(!summaryText.IsVisible && !options.IsVisible && empty.FindControl<CheckBox>("ReadyAppsToggle")!.IsVisible,
+            "Turning off shortcuts collapses only the shortcut options.");
         show.IsChecked = true;
+        check(options.IsVisible && summaryText.IsVisible &&
+              empty.FindControl<StackPanel>("AppList")!.Children.Cast<CheckBox>().All(row => row.IsChecked == false),
+            "Restoring shortcuts preserves the custom draft.");
         Click(empty.FindControl<Button>("SaveButton")!);
         check(!settings.ShowBuiltInApps, "The saved desktop matches the empty selection hint.");
 

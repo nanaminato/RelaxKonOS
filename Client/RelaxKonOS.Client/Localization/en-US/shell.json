@@ -66,7 +66,6 @@
         "shell.desktop_display.welcome_heading": "Welcome to RelaxKonOS!",
         "shell.desktop_display.welcome_description": "Choose what to show. To change it later, right-click the desktop or press Ctrl+Shift+D.",
         "shell.desktop_display.target_changed": "The desktop session changed. Reopen desktop display settings.",
-        "shell.desktop_display.built_in_apps": "Application shortcuts",
         "shell.desktop_display.show_built_in_apps": "Show app shortcuts",
         "shell.desktop_display.show_all_built_in_apps": "All apps",
         "shell.desktop_display.selected_count": "Total selected: {0}",
