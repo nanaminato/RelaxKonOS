@@ -303,10 +303,25 @@
                                     <Button x:Name="DeleteButton" Classes="cloud-command" Click="Delete_Click"
                                             Content="{loc:Loc common.delete}" />
                                     <Border Classes="cloud-divider" />
-                                    <TextBox x:Name="FolderName" Width="168" Height="32"
-                                             PlaceholderText="{loc:Loc explorer.cloud.new_folder}" />
-                                    <Button x:Name="CreateFolderButton" Classes="cloud-command" Click="CreateFolder_Click"
-                                            Content="{loc:Loc explorer.cloud.create_folder}" />
+                                    <Button x:Name="CreateFolderButton" Classes="cloud-command"
+                                            Content="{loc:Loc explorer.cloud.create_folder}">
+                                        <Button.Flyout>
+                                            <Flyout Opened="FolderEditor_Opened" Closed="FolderEditor_Closed">
+                                                <StackPanel Width="232" Spacing="8">
+                                                    <TextBlock Text="{loc:Loc explorer.cloud.create_folder}" FontWeight="SemiBold" />
+                                                    <TextBox x:Name="FolderName" PlaceholderText="{loc:Loc explorer.cloud.new_folder}"
+                                                             AutomationProperties.Name="{loc:Loc explorer.cloud.new_folder}"
+                                                             TextChanged="FolderName_Changed" KeyDown="FolderName_KeyDown" />
+                                                    <TextBlock x:Name="FolderProblem" IsVisible="False" TextWrapping="Wrap" />
+                                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+                                                        <Button x:Name="SubmitFolder" Classes="cloud-command" IsEnabled="False"
+                                                                Click="CreateFolder_Click" Content="{loc:Loc common.create}" />
+                                                        <Button Classes="cloud-command" Click="CancelFolder_Click" Content="{loc:Loc common.cancel}" />
+                                                    </StackPanel>
+                                                </StackPanel>
+                                            </Flyout>
+                                        </Button.Flyout>
+                                    </Button>
                                     <Button x:Name="UploadButton" Classes="cloud-command" Click="Upload_Click"
                                             Content="{loc:Loc common.upload}" />
                                     <Button x:Name="UploadFolderButton" Classes="cloud-command" Click="UploadFolder_Click"

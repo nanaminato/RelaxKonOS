@@ -384,6 +384,7 @@
         "explorer.cloud.confirm_delete_entry": "「{1}」のファイル「{0}」を削除しますか？",
         "explorer.cloud.confirm_delete_tree": "「{1}」のフォルダー「{0}」とその内容をすべて削除しますか？",
         "explorer.cloud.upload_folder": "フォルダーをアップロード",
+        "explorer.cloud.invalid_folder_name": "パスを含まない有効なフォルダー名を入力してください。",
         "explorer.cloud.new_folder": "フォルダー名",
         "explorer.cloud.create_folder": "フォルダーを作成",
         "explorer.cloud.enable_writes": "書き込みを許可（置換、移動、削除を含む）",

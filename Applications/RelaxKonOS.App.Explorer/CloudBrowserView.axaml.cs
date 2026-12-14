@@ -183,6 +183,7 @@ public partial class CloudBrowserView : UserControl, IExplorerCloudBrowser, IExp
 
     public void Reset()
     {
+        CreateFolderButton.Flyout?.Hide();
         _cutEntry = null;
         StopLoading();
         _lifetime.Cancel();
@@ -443,11 +444,14 @@ public partial class CloudBrowserView : UserControl, IExplorerCloudBrowser, IExp
         DeleteButton.IsEnabled = CutButton.IsEnabled && RequestConfirmAsync is not null;
         PasteButton.IsEnabled = canMutate && directoryReady && CanPasteHere();
         UpdateIdleStatus();
-        FolderName.IsVisible = CreateFolderButton.IsVisible = writable;
+        CreateFolderButton.IsVisible = writable;
         UploadButton.IsVisible = writable && PickHostFiles is not null && SubmitTransfer is not null;
         UploadFolderButton.IsVisible = UploadButton.IsVisible;
         UploadFolderButton.IsEnabled = directoryReady;
-        FolderName.IsEnabled = CreateFolderButton.IsEnabled = UploadButton.IsEnabled = directoryReady;
+        CreateFolderButton.IsEnabled = directoryReady && writable;
+        UploadButton.IsEnabled = directoryReady;
+        FolderName.IsReadOnly = !CreateFolderButton.IsEnabled;
+        SubmitFolder.IsEnabled = CreateFolderButton.IsEnabled && ValidFolderName(FolderName.Text);
         OpenButton.IsEnabled = !_busy && browsing && CloudEntries.SelectedItem is CloudEntryRow { IsDirectory: true };
         DownloadButton.IsEnabled = selected && PickHostFiles is not null && SubmitTransfer is not null
             && CloudEntries.SelectedItem is CloudEntryRow;
@@ -539,7 +543,7 @@ public partial class CloudBrowserView : UserControl, IExplorerCloudBrowser, IExp
         _cursor = null;
         _folders.AddRange(_navigation.Get(source.Id));
         PresentPath();
-        FolderName.Text = null;
+        CreateFolderButton.Flyout?.Hide();
         UpdateButtons();
         return RunAsync(ct => LoadAsync(source.Id, _folders.ToArray(), null, ct), loading: true);
     }
@@ -675,16 +679,59 @@ public partial class CloudBrowserView : UserControl, IExplorerCloudBrowser, IExp
         });
     }
 
+    private static bool ValidFolderName(string? name) =>
+        !string.IsNullOrWhiteSpace(name) && name.Length <= 4096 && name is not ("." or "..")
+        && !name.Any(c => char.IsControl(c) || c is '/' or '\\');
+
+    private void FolderEditor_Opened(object? sender, EventArgs e) => FolderName.Focus();
+
+    private void FolderEditor_Closed(object? sender, EventArgs e)
+    {
+        FolderName.Text = null;
+        FolderProblem.IsVisible = false;
+    }
+
+    private void CancelFolder_Click(object? sender, RoutedEventArgs e) => CreateFolderButton.Flyout?.Hide();
+
+    private void FolderName_Changed(object? sender, TextChangedEventArgs e)
+    {
+        if (SubmitFolder is null) return;
+        var valid = ValidFolderName(FolderName.Text);
+        SubmitFolder.IsEnabled = CreateFolderButton.IsEnabled && valid;
+        FolderProblem.Text = Text("invalid_folder_name");
+        FolderProblem.IsVisible = !valid && !string.IsNullOrEmpty(FolderName.Text);
+    }
+
+    private void FolderName_KeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.KeyModifiers != KeyModifiers.None) return;
+        if (e.Key == Key.Escape) CancelFolder_Click(sender, e);
+        else if (e.Key == Key.Enter) CreateFolder_Click(sender, e);
+        else return;
+        e.Handled = true;
+    }
+
     private async void CreateFolder_Click(object? sender, RoutedEventArgs e)
     {
-        if (CurrentConnection is not { CanWrite: true } source || FolderName.Text is not { Length: > 0 } name) return;
+        if (CreateFolderButton.Flyout is not { IsOpen: true } editor || !CreateFolderButton.IsEnabled ||
+            CurrentConnection is not { CanWrite: true } source || FolderName.Text is not { } name ||
+            !ValidFolderName(name)) return;
+        var folders = _folders.ToArray();
+        FolderProblem.IsVisible = false;
         await RunAsync(async ct =>
         {
-            await _client!.CreateCloudFolderAsync(source.Id, _folders.LastOrDefault()?.Reference, name, ct);
+            await _client!.CreateCloudFolderAsync(source.Id, folders.LastOrDefault()?.Reference, name, ct);
             ct.ThrowIfCancellationRequested();
-            FolderName.Text = null;
-            await LoadAsync(source.Id, _folders.ToArray(), null, ct, reload: true);
+            editor.Hide();
+            await LoadAsync(source.Id, folders, null, ct, reload: true);
         });
+        if (editor.IsOpen && !string.IsNullOrEmpty(Status.Text))
+        {
+            FolderProblem.Text = Status.Text;
+            Status.Text = "";
+            FolderProblem.IsVisible = true;
+            FolderName.Focus();
+        }
     }
 
     private void Cut_Click(object? sender, RoutedEventArgs e)

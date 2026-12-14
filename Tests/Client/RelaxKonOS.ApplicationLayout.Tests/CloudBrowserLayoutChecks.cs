@@ -103,6 +103,37 @@ internal static class CloudBrowserLayoutChecks
         AssertScopeRejected(() => source.CloudConnectionsAsync(default));
         AssertScopeRejected(() => source.RevokeCloudConnectionAsync(Guid.NewGuid(), default));
         Set(view, "_client", source);
+        var createFolder = view.FindControl<Button>("CreateFolderButton")!;
+        var editor = (Flyout)createFolder.Flyout!;
+        editor.ShowAt(createFolder);
+        Pump(host);
+        var nameField = view.FindControl<TextBox>("FolderName")!;
+        var create = view.FindControl<Button>("SubmitFolder")!;
+        var problem = view.FindControl<TextBlock>("FolderProblem")!;
+        Check(editor.IsOpen && nameField.IsFocused && !create.IsEnabled, "New cloud folder starts with an empty focused field");
+        foreach (var invalid in new[] { "  ", ".", "..", "a/b", "a\\b", new string('a', 4097) })
+        {
+            nameField.Text = invalid;
+            Pump(host);
+            Check(!create.IsEnabled && problem.IsVisible, "Cloud folder names cannot be paths, blank or oversized");
+        }
+        nameField.Text = "Reports 2026";
+        Pump(host);
+        Check(create.IsEnabled && !problem.IsVisible, "A corrected folder name clears validation feedback");
+        host.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+        host.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+        Pump(host);
+        Check(editor.IsOpen && problem.IsVisible && nameField.IsFocused && nameField.Text == "Reports 2026" &&
+            create.IsEnabled, "A rejected create keeps the cloud name ready for correction");
+        host.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+        host.KeyRelease(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+        Pump(host);
+        Check(!editor.IsOpen && string.IsNullOrEmpty(nameField.Text), "Escape discards the cloud folder draft");
+        editor.ShowAt(createFolder);
+        Pump(host);
+        Check(!problem.IsVisible && !create.IsEnabled && nameField.IsFocused, "Reopening starts with a clean folder editor");
+        editor.Hide();
+        Pump(host);
         var prompts = new List<string>();
         var approval = new TaskCompletionSource<bool>();
         view.RequestConfirmAsync = (_, message, _) => { prompts.Add(message); return approval.Task; };
@@ -304,6 +335,15 @@ internal static class CloudBrowserLayoutChecks
                 !list.IsEffectivelyVisible && grid.Bounds.Width >= 300 && grid.Bounds.Height >= 120,
                 $"Narrow cloud layout: selector {selector.Bounds}, table {grid.Bounds}");
             Check(grid.SelectedItem is CloudEntryRow { Reference: "ref-report" }, "Resizing preserves the cloud selection");
+            createFolder.BringIntoView();
+            Pump(host);
+            editor.ShowAt(createFolder);
+            Pump(host);
+            Check(nameField.IsFocused && nameField.Bounds.Width >= 180 && create.Bounds.Width > 0 &&
+                TopLevel.GetTopLevel(nameField)!.Bounds.Width <= host.Bounds.Width,
+                $"The {language} cloud folder editor must fit a compact window");
+            editor.Hide();
+            Pump(host);
             grid.Focus();
             Press(Key.X, PhysicalKey.X, RawInputModifiers.Control);
             Check(cancelCut.IsEffectivelyVisible && summary.IsEffectivelyVisible &&

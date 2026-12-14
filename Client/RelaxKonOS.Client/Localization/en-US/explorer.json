@@ -384,6 +384,7 @@
         "explorer.cloud.confirm_delete_entry": "Delete the file “{0}” from “{1}”?",
         "explorer.cloud.confirm_delete_tree": "Delete the folder “{0}” and all its contents from “{1}”?",
         "explorer.cloud.upload_folder": "Upload folder",
+        "explorer.cloud.invalid_folder_name": "Enter a valid folder name without a path.",
         "explorer.cloud.new_folder": "Folder name",
         "explorer.cloud.create_folder": "Create folder",
         "explorer.cloud.enable_writes": "Allow writes, including replacing, moving and deleting",

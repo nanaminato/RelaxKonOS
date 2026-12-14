@@ -384,6 +384,7 @@
         "explorer.cloud.confirm_delete_entry": "删除“{1}”中的文件“{0}”？",
         "explorer.cloud.confirm_delete_tree": "删除“{1}”中的文件夹“{0}”及其全部内容？",
         "explorer.cloud.upload_folder": "上传文件夹",
+        "explorer.cloud.invalid_folder_name": "请输入有效的文件夹名称，不要填写路径。",
         "explorer.cloud.new_folder": "文件夹名称",
         "explorer.cloud.create_folder": "新建文件夹",
         "explorer.cloud.enable_writes": "允许写入（包括替换、移动和删除）",
