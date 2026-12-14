@@ -218,6 +218,10 @@ public partial class DesktopShellViewModel
         _applications.Activate(new AppActivationRequest(RelaxKonOsActivationUris.SettingsPersonalization));
 
     [RelayCommand]
+    private void OpenTimeLanguage() =>
+        _applications.Activate(new AppActivationRequest(RelaxKonOsActivationUris.SettingsTimeLanguage));
+
+    [RelayCommand]
     private void OpenTaskManager() => LaunchApplication("relaxkonos.taskmanager");
 
     /// <summary>Opens Help Center through its manifest-declared external <c>help://</c> scheme.</summary>

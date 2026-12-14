@@ -130,6 +130,7 @@ public static class RelaxKonOsActivationUris
         return true;
     }
 
+    public static Uri SettingsTimeLanguage { get; } = new("relaxkonos://settings/time-language");
     public static Uri SettingsPersonalization { get; } = new("relaxkonos://settings/personalization");
     public static Uri SettingsApplications { get; } = new("relaxkonos://settings/apps");
     public static Uri SettingsEnvironment { get; } = new("relaxkonos://settings/system/environment");

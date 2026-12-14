@@ -375,6 +375,15 @@
                                 <TextBlock Grid.Column="1" Text="{Binding Personalization}" TextWrapping="Wrap" VerticalAlignment="Center" />
                             </Grid>
                         </Button>
+                        <Button x:Name="QuickTimeLanguage" Classes="quick-action" AutomationProperties.Name="{Binding TimeLanguage}"
+                                IsVisible="{Binding IsWorkspaceDesktop}" Command="{Binding OpenTimeLanguageCommand}">
+                            <Grid ColumnDefinitions="20,*" ColumnSpacing="12">
+                                <Path Data="M10,1 A9,9 0 1 1 10,19 A9,9 0 1 1 10,1 M10,4 L10,10 L14,12"
+                                      Stroke="{DynamicResource TextPrimaryBrush}" StrokeThickness="1.5"
+                                      Width="18" Height="18" Stretch="Uniform" VerticalAlignment="Center" />
+                                <TextBlock Grid.Column="1" Text="{Binding TimeLanguage}" TextWrapping="Wrap" VerticalAlignment="Center" />
+                            </Grid>
+                        </Button>
                         <Button x:Name="QuickOpenSettings" Classes="quick-action" AutomationProperties.Name="{Binding OpenSettings}"
                                 Command="{Binding OpenSettingsCommand}">
                             <Grid ColumnDefinitions="20,*" ColumnSpacing="12">

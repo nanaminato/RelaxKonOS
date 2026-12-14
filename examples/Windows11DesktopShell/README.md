@@ -10,6 +10,8 @@ Click a desktop icon, then Shift-click another icon to select the range between 
 
 With focus on the wallpaper or a desktop icon, type a name to reveal a matching icon. Pause for more than one second to start a new lookup. Typing moves focus and preserves the selection. Press Space to select the focused icon or Enter to open it.
 
+On a workspace desktop, open the taskbar clock and choose **Time & language** to change date and time formats. SSH desktops omit this action.
+
 When the taskbar fills up, use the arrows beside the applications to reveal the next or previous group without switching windows. The arrows appear when the application strip overflows and can fit at least one 46 DIP button plus both arrows. Below 354 DIP, the clock opens quick settings without a separate glyph when multiple apps are present. Wheel and keyboard controls remain available.
 
 Press F6 or Shift+F6 to move forward or backward between the desktop, Start, taskbar applications and quick settings. The desktop prefers a selected icon. The taskbar prefers the active application and skips an empty strip. With an application button focused, type part of an app name to reveal it. Press Enter to activate the button. Moving focus does not open a panel or activate an application.

@@ -36,6 +36,7 @@ public sealed class Windows11ShellViewModel : ObservableObject, IDisposable
         CloseFlyoutsCommand = new DelegateCommand(CloseFlyouts);
         OpenSettingsCommand = new DelegateCommand(() => RunAfterClosingFlyouts(() => _context.Actions.OpenSettings(SettingsRoute.Root)));
         OpenPersonalizationCommand = new DelegateCommand(() => RunAfterClosingFlyouts(() => _context.Actions.OpenSettings(SettingsRoute.Personalization)));
+        OpenTimeLanguageCommand = new DelegateCommand(() => RunAfterClosingFlyouts(() => _context.Actions.OpenSettings(SettingsRoute.TimeLanguage)));
         OpenDisplaySettingsCommand = new DelegateCommand(() => RunAfterClosingFlyoutsAsync(() => _context.Overlays.ShowDesktopDisplaySettingsAsync()));
         RefreshDesktopCommand = new DelegateCommand(() => RunAfterClosingFlyoutsAsync(() => _context.Actions.RefreshDesktopAsync()));
         ShowDesktopCommand = new DelegateCommand(() => RunAfterClosingFlyouts(_context.Actions.ShowDesktop));
@@ -104,6 +105,7 @@ public sealed class Windows11ShellViewModel : ObservableObject, IDisposable
     public ICommand CloseFlyoutsCommand { get; }
     public ICommand OpenSettingsCommand { get; }
     public ICommand OpenPersonalizationCommand { get; }
+    public ICommand OpenTimeLanguageCommand { get; }
     public ICommand OpenDisplaySettingsCommand { get; }
     public ICommand RefreshDesktopCommand { get; }
     public ICommand ShowDesktopCommand { get; }
@@ -196,6 +198,7 @@ public sealed class Windows11ShellViewModel : ObservableObject, IDisposable
     public bool IsPinnedOpen => !IsApplicationListOpen;
     public string? ConnectionUser { get; private set; }
     public bool HasConnectionUser => !string.IsNullOrWhiteSpace(ConnectionUser);
+    public string TimeLanguage => T("quick.time_language", "Time & language");
     public string OpenSettings => T("quick.open_settings", "Open settings");
     public string DesktopStylesTitle => T("desktop.styles", "Desktop styles");
     public string View => T("common.view", "View");

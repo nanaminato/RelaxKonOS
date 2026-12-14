@@ -380,7 +380,17 @@ internal sealed class DesktopShellActions(ShellStateStore state, IWindowManager 
     }
     public void MinimizeWindow(WindowId windowId) { var w = windows.Windows.FirstOrDefault(x => x.Info.Id == windowId); if (w is not null) windows.Minimize(w); }
     public void CloseWindow(WindowId windowId) { var w = windows.Windows.FirstOrDefault(x => x.Info.Id == windowId); if (w is not null) windows.Close(w); }
-    public void OpenSettings(SettingsRoute route) => (route == SettingsRoute.Personalization ? Vm.OpenPersonalizationCommand : Vm.OpenSettingsCommand).Execute(null);
+    public void OpenSettings(SettingsRoute route)
+    {
+        var command = route switch
+        {
+            SettingsRoute.Root => Vm.OpenSettingsCommand,
+            SettingsRoute.Personalization => Vm.OpenPersonalizationCommand,
+            SettingsRoute.TimeLanguage => Vm.OpenTimeLanguageCommand,
+            _ => throw new ArgumentOutOfRangeException(nameof(route))
+        };
+        command.Execute(null);
+    }
     public void OpenDesktopFolder() => Vm.OpenDesktopFolderCommand.Execute(null);
     public void OpenFileExplorer() => Vm.OpenFileExplorerCommand.Execute(null);
     public void OpenTerminal() => Vm.OpenTerminalCommand.Execute(null);

@@ -83,12 +83,15 @@ internal static class Windows11DesktopChecks
         var previousHandler = ((DesktopClipboardProxy)(object)actions).Handler;
         var actionCalls = 0;
         var desktopRefreshes = 0;
+        var timeLanguageRequests = 0;
         var filtered = false;
         ((DesktopClipboardProxy)(object)actions).Handler = (method, values) =>
         {
             if (method.Name is nameof(IShellActions.OpenSettings) or nameof(IShellActions.ShowDesktop) or nameof(IShellActions.RefreshDesktopAsync) or nameof(IShellActions.LaunchAsync))
             {
                 Check(activeModel is { IsStartOpen: false, IsQuickSettingsOpen: false }, "flyouts close before forwarding " + method.Name + ".");
+                if (method.Name == nameof(IShellActions.OpenSettings) && Equals(values![0], SettingsRoute.TimeLanguage))
+                    timeLanguageRequests++;
                 if (method.Name == nameof(IShellActions.RefreshDesktopAsync)) desktopRefreshes++;
                 actionCalls++;
             }
@@ -229,6 +232,11 @@ internal static class Windows11DesktopChecks
         quickScroll.Offset = default;
         Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
         Check(quickScroll.Offset.Y == 0, "A manual scroll can move away from the focused quick setting.");
+        Move(Key.Up, PhysicalKey.ArrowUp);
+        var timeLanguage = view.FindControl<Button>("QuickTimeLanguage")!;
+        Check(timeLanguage.IsFocused && timeLanguage.TranslatePoint(default, quickScroll) is { } timeActionPoint &&
+            timeActionPoint.Y >= -1 && timeActionPoint.Y + timeLanguage.Bounds.Height <= quickScroll.Viewport.Height + 1,
+            "Up reveals Time & language in a short tray.");
         Move(Key.Up, PhysicalKey.ArrowUp);
         Check(personalization.IsFocused, "Up moves to the previous quick setting.");
         Move(Key.Home, PhysicalKey.Home);
@@ -846,7 +854,7 @@ internal static class Windows11DesktopChecks
         Check(vm.SearchQuery.Length == 0 && vm.IsPinnedOpen, "closing Start resets its search.");
         var styleEntries = Enumerable.Range(1, 8).Select(i =>
             new ShellDesktopStyleEntry($"style-{i}", $"桌面 {i} · Long desktop style name for accessibility", "1.0")).ToArray();
-        var currentStyle = new ShellDesktopStyleEntry("com.example.windows11-desktop", "Windows 11", "1.7.9");
+        var currentStyle = new ShellDesktopStyleEntry("com.example.windows11-desktop", "Windows 11", "1.7.10");
         state.PublishDesktop(state.Desktop! with { DesktopStyles = [currentStyle] });
         Check(!vm.HasDesktopStyles && vm.DesktopStyleEntries.Count == 0, "The current shell alone needs no switcher.");
         host.Width = 320;
@@ -1289,7 +1297,7 @@ internal static class Windows11DesktopChecks
         }
         Check(actionCalls == beforePinned + 4, "each pinned action reaches its host command exactly once.");
         var beforeQuick = actionCalls;
-        foreach (var command in new[] { vm.OpenPersonalizationCommand, vm.OpenDisplaySettingsCommand, vm.OpenSettingsCommand })
+        foreach (var command in new[] { vm.OpenPersonalizationCommand, vm.OpenDisplaySettingsCommand, vm.OpenTimeLanguageCommand, vm.OpenSettingsCommand })
         {
             vm.ToggleQuickSettingsCommand.Execute(null);
             host.UpdateLayout();
@@ -1300,7 +1308,7 @@ internal static class Windows11DesktopChecks
             host.MouseDown(point, MouseButton.Left); host.MouseUp(point, MouseButton.Left);
             Check(!vm.IsQuickSettingsOpen, "clicking a quick setting dismisses its panel.");
         }
-        Check(actionCalls == beforeQuick + 2 && overlayCalls == 1, "quick settings routes each action to its host once.");
+        Check(actionCalls == beforeQuick + 3 && timeLanguageRequests == 1 && overlayCalls == 1, "quick settings routes each action to its host once.");
         vm.ToggleStartCommand.Execute(null);
         vm.OpenDisplaySettingsCommand.Execute(null);
         Check(overlayCalls == 2 && !vm.IsStartOpen, "display settings dismisses Start before opening its dialog.");
@@ -1456,7 +1464,7 @@ internal static class Windows11DesktopChecks
         vm.CloseFlyoutsCommand.Execute(null);
         quickButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
-        Check(!view.FindControl<Button>("QuickDisplaySettings")!.IsEffectivelyVisible &&
+        Check(!timeLanguage.IsEffectivelyVisible && !view.FindControl<Button>("QuickDisplaySettings")!.IsEffectivelyVisible &&
             view.FindControl<Button>("QuickPersonalization")!.IsFocused,
             "Quick settings skips the unavailable display action.");
         Move(Key.End, PhysicalKey.End);

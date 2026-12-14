@@ -2358,7 +2358,7 @@ internal static class SettingsWindowChecks
                 appList.SelectedApp?.Id.Value == "relaxkonos.taskmanager",
                 "Installed Settings did not open the unique application match.");
             Console.WriteLine("PASS: installed Settings permission filters, draft visibility and unique app search.");
-            Check(applications.Activate(new AppActivationRequest(new Uri("relaxkonos://settings/time-language"))).IsAccepted,
+            Check(applications.Activate(new AppActivationRequest(RelaxKonOsActivationUris.SettingsTimeLanguage)).IsAccepted,
                 "The installed Settings package did not accept the time and language route.");
             Pump();
             Check(installedWorkspace.SelectedPage?.Presentation is ISettingsTimeLanguageEditor timeLanguage

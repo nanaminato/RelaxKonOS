@@ -186,7 +186,7 @@ public sealed record ShellDesktopEntry(
 /// <summary>An installed external desktop style that can be selected from another shell.</summary>
 public sealed record ShellDesktopStyleEntry(string Id, string DisplayName, string Version);
 
-public enum SettingsRoute { Root, Personalization }
+public enum SettingsRoute { Root, Personalization, TimeLanguage }
 public enum DesktopEntryAction { Open, OpenWith, Copy, Cut, Paste, Delete, ShowInExplorer, Properties, PinToTaskbar, UnpinFromTaskbar, Rename }
 
 public interface IShellActions

@@ -422,7 +422,7 @@ public partial class Windows11ShellView : UserControl
     private void NavigateQuickSettings(object? sender, KeyEventArgs e)
     {
         if (e.KeyModifiers != KeyModifiers.None || e.Key is not (Key.Up or Key.Down or Key.Home or Key.End or Key.PageUp or Key.PageDown)) return;
-        var actions = new[] { QuickDisplaySettings, QuickPersonalization, QuickOpenSettings }
+        var actions = new[] { QuickDisplaySettings, QuickPersonalization, QuickTimeLanguage, QuickOpenSettings }
             .Where(button => button.IsEffectivelyVisible && button.IsEffectivelyEnabled).ToArray();
         if (actions.Length == 0) return;
         var current = Array.FindIndex(actions, button => button.IsKeyboardFocusWithin);
