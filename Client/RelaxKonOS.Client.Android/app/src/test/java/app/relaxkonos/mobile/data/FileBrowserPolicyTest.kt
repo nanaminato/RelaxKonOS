@@ -15,6 +15,13 @@ class FileBrowserPolicyTest {
         assertEquals(listOf("a.txt"), FileBrowserPolicy.visible(entries, "A.T", true, FileSort.Name, false).map { it.name })
         assertEquals(listOf("a.txt", "b.png"), FileBrowserPolicy.visible(entries.filterNot { it.isDirectory || it.name.startsWith('.') || it.isHidden }, "", true, FileSort.Size, true).map { it.name })
     }
+    @Test fun searchMatchesBothWidthsWithoutMergingOrRenamingFiles() {
+        val files = listOf(entry("part2.png"), entry("ＰＡＲＴ２.png"), entry("part2-hidden.png", hidden = true))
+        val matches = FileBrowserPolicy.visible(files, "．ＰＮＧ　part２", false, FileSort.Name, false)
+        assertEquals(setOf("/part2.png", "/ＰＡＲＴ２.png"), matches.map { it.path }.toSet())
+        assertTrue(matches.all { it.path == "/" + it.name })
+    }
+
     @Test fun naturalNamesCompareAllNumberGroupsBeforeBreakingTiesBySpelling() {
         val expected = listOf("项0", "项00", "项02a2", "项2A2", "项02a10", "项10", "项" + "9".repeat(80), "项1" + "0".repeat(80))
         val rows = expected.reversed().map { entry(it) }

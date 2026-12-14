@@ -93,7 +93,7 @@ class SshBundlePickerTest {
                     onUp = {}, onRetry = {}, onOpen = { selected = it.path })
             }
         }
-        rule.onNode(hasSetTextAction()).performTextReplacement("PART")
+        rule.onNode(hasSetTextAction()).performTextReplacement("ＰＡＲＴ")
         fun top(name: String) = rule.onNodeWithText(name).fetchSemanticsNode().boundsInRoot.top
         assertTrue(top("part20") < top("part2.zip") && top("part2.zip") < top("part10.zip"))
         rule.onNodeWithText("part2.zip").performClick()

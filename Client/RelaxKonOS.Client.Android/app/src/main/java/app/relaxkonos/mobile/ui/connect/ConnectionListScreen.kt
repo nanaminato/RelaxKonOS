@@ -1,5 +1,6 @@
 package app.relaxkonos.mobile.ui.connect
 
+import app.relaxkonos.mobile.core.foldSearchWidth
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.runtime.key
 import androidx.compose.ui.focus.FocusRequester
@@ -14,7 +15,6 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.input.ImeAction
 import app.relaxkonos.mobile.ui.common.ClearSearchButton
 import app.relaxkonos.mobile.ui.common.searchTerms
-import app.relaxkonos.mobile.ui.common.foldCatalogWidth
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.layout.onPlaced
@@ -296,9 +296,9 @@ internal fun ConnectionDirectory(
 ) {
     var query by remember { mutableStateOf(TextFieldValue()) }
     val field = remember { FocusRequester() }
-    val terms = remember(query.text) { searchTerms(query.text.foldCatalogWidth()) }
+    val terms = remember(query.text) { searchTerms(query.text.foldSearchWidth()) }
     fun matches(vararg fields: String?) = terms.all { term ->
-        fields.any { it?.foldCatalogWidth()?.contains(term, ignoreCase = true) == true }
+        fields.any { it?.foldSearchWidth()?.contains(term, ignoreCase = true) == true }
     }
     val devices = ownerDeviceServiceIds.filter { matches(it) }
     val accounts = logins.filter { matches(it.displayName, it.serviceId, it.identifier) }

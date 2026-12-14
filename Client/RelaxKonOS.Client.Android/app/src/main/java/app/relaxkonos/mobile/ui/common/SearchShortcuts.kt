@@ -38,17 +38,6 @@ internal fun ClearSearchButton(onClear: (refocus: Boolean) -> Unit) {
     Button(onClick = searchClearAction(onClear)) { Text(stringResource(R.string.catalog_clear_search)) }
 }
 
-internal fun String.foldCatalogWidth(): String {
-    if (none { it in '！'..'～' || it == '　' }) return this
-    return buildString(length) {
-        for (ch in this@foldCatalogWidth) append(when (ch) {
-            in '！'..'～' -> ch - 0xFEE0
-            '　' -> ' '
-            else -> ch
-        })
-    }
-}
-
 private val UnicodeSpaces = Regex("""[\s\p{Z}]+""")
 
 internal fun searchTerms(query: String) = query.split(UnicodeSpaces).filter(String::isNotEmpty)

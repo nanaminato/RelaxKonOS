@@ -1,5 +1,6 @@
 package app.relaxkonos.mobile.data
 
+import app.relaxkonos.mobile.core.foldSearchWidth
 import app.relaxkonos.mobile.core.net.RemoteEntry
 import java.util.Locale
 
@@ -45,8 +46,11 @@ object FileBrowserPolicy {
 
     internal fun nameFilter(query: String): (String) -> Boolean {
         if (query.isBlank()) return { true }
-        val terms = query.split(spaces).filter(String::isNotEmpty)
-        return { name -> terms.all { name.contains(it, ignoreCase = true) } }
+        val terms = query.foldSearchWidth().split(spaces).filter(String::isNotEmpty)
+        return { name ->
+            val searchable = name.foldSearchWidth()
+            terms.all { searchable.contains(it, ignoreCase = true) }
+        }
     }
 
     fun validName(name: String): Boolean = name.isNotBlank() && name !in setOf(".", "..") &&

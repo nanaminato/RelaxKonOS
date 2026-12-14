@@ -1,5 +1,6 @@
 package app.relaxkonos.mobile.ui.more
 
+import app.relaxkonos.mobile.core.foldSearchWidth
 import androidx.activity.compose.BackHandler
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.input.InputMode
@@ -62,7 +63,7 @@ internal fun HelpContent(
 ) {
     var input by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue()) }
     val query = input.text
-    val terms = remember(query) { searchTerms(query.foldCatalogWidth()) }
+    val terms = remember(query) { searchTerms(query.foldSearchWidth()) }
     val term = terms.joinToString(" ")
     val focus = LocalFocusManager.current
     val inputMode = LocalInputModeManager.current
@@ -77,7 +78,7 @@ internal fun HelpContent(
     }
     @Composable fun matches(vararg ids: Int): Boolean {
         if (terms.isEmpty()) return true
-        val labels = ids.map { stringResource(it).foldCatalogWidth() }
+        val labels = ids.map { stringResource(it).foldSearchWidth() }
         return terms.all { word -> labels.any { it.contains(word, ignoreCase = true) } }
     }
 

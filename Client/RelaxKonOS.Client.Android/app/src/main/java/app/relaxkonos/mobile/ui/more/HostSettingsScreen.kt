@@ -1,5 +1,6 @@
 package app.relaxkonos.mobile.ui.more
 
+import app.relaxkonos.mobile.core.foldSearchWidth
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -703,9 +704,9 @@ internal fun EnvironmentSearch(query: String, canClearOnBack: Boolean, onQuery: 
 @Composable
 private fun matchingVariables(variables: List<HostEnvironmentVariable>, query: String) =
     remember(variables, query) {
-        val terms = searchTerms(query.foldCatalogWidth())
+        val terms = searchTerms(query.foldSearchWidth())
         if (terms.isEmpty()) variables else variables.filter { variable ->
-            val name = variable.name.foldCatalogWidth()
+            val name = variable.name.foldSearchWidth()
             terms.all { name.contains(it, ignoreCase = true) }
         }
     }

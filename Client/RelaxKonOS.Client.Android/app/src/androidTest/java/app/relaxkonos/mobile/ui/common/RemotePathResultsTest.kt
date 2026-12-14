@@ -62,7 +62,7 @@ class RemotePathResultsTest {
                 }
             }
         }
-        rule.onNode(hasSetTextAction()).performTextReplacement("PART")
+        rule.onNode(hasSetTextAction()).performTextReplacement("ＰＡＲＴ")
         fun top(name: String) = rule.onNodeWithText(name).fetchSemanticsNode().boundsInRoot.top
         check(top("part20") < top("part2.png") && top("part2.png") < top("part10.png"))
         rule.onNodeWithText("part2.png").performClick()

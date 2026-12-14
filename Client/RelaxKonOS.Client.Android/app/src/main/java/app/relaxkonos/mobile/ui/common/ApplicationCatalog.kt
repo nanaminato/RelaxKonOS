@@ -1,5 +1,6 @@
 package app.relaxkonos.mobile.ui.common
 
+import app.relaxkonos.mobile.core.foldSearchWidth
 import android.icu.text.BreakIterator
 import androidx.activity.compose.BackHandler
 import androidx.annotation.DrawableRes
@@ -66,13 +67,13 @@ private fun String.matchesWordStart(term: String): Boolean {
 }
 
 internal class CatalogSearch(query: String) {
-    private val terms = searchTerms(query.foldCatalogWidth())
+    private val terms = searchTerms(query.foldSearchWidth())
     val term = terms.joinToString(" ")
 
     fun rank(name: String, details: String): Int? {
         if (terms.isEmpty()) return 0
-        val title = name.foldCatalogWidth()
-        val description = details.foldCatalogWidth()
+        val title = name.foldSearchWidth()
+        val description = details.foldSearchWidth()
         return when {
             title.equals(term, ignoreCase = true) -> 0
             title.startsWith(term, ignoreCase = true) -> 1
