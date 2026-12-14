@@ -996,9 +996,11 @@ internal static class ApplicationReadinessShellChecks
                 LauncherShortcut(Key.BrowserBack, PhysicalKey.BrowserBack, RawInputModifiers.Control);
                 Check(!search.IsFocused && vm.StartSearchQuery == other.Id.Value,
                     kind + " leaves modified Back to the focused result.");
+                host.KeyPress(Key.BrowserBack, RawInputModifiers.None, PhysicalKey.BrowserBack, null);
+                Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
                 LauncherShortcut(Key.BrowserBack, PhysicalKey.BrowserBack, RawInputModifiers.None);
                 Check(vm.CanShowAllApps && vm.StartSearchQuery.Length == 0 && search.IsFocused,
-                    kind + " restores pins and search focus with Browser Back.");
+                    kind + " holding Browser Back clears only the query and restores focus.");
                 void SideButton(MouseButton button)
                 {
                     var point = search.TranslatePoint(new Point(12, 12), host)!.Value;

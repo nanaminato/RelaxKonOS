@@ -412,25 +412,17 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
             if (!Restore(target)) Restore(alternateOpener);
         }
 
-        bool NavigateBack()
+        LauncherInteraction.AttachBackNavigation(launcher, () => vm.IsStartOpen, () =>
         {
             if (vm.StartSearchQuery.Length != 0) vm.StartSearchQuery = string.Empty;
             else if (vm.CanShowAllApps) vm.ShowLauncherPins(false);
             else
             {
                 DismissLauncher();
-                return true;
+                return;
             }
             search.Focus(NavigationMethod.Directional);
-            return true;
-        }
-
-        launcher.AddHandler(InputElement.PointerPressedEvent, (_, e) =>
-        {
-            if (!e.Handled && vm.IsStartOpen && e.KeyModifiers == KeyModifiers.None &&
-                e.GetCurrentPoint(launcher).Properties.PointerUpdateKind == PointerUpdateKind.XButton1Pressed)
-                e.Handled = NavigateBack();
-        }, RoutingStrategies.Tunnel);
+        });
         launcher.AddHandler(InputElement.KeyDownEvent, (_, e) =>
         {
             if (e.Handled || !vm.IsStartOpen) return;
@@ -439,12 +431,6 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
                 if (!search.Focus(NavigationMethod.Directional)) return;
                 search.SelectAll();
                 e.Handled = true;
-                return;
-            }
-            if ((e.Key == Key.Left && e.KeyModifiers == KeyModifiers.Alt) ||
-                (e.Key == Key.BrowserBack && e.KeyModifiers == KeyModifiers.None))
-            {
-                e.Handled = NavigateBack();
                 return;
             }
             if (e.Key != Key.Escape || e.KeyModifiers != KeyModifiers.None) return;

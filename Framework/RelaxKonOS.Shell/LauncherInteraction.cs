@@ -14,6 +14,52 @@ namespace RelaxKonOS.Shell;
 /// <summary>Search and keyboard behavior shared by desktop application launchers.</summary>
 public static class LauncherInteraction
 {
+    public static void AttachBackNavigation(Control launcher, Func<bool> isOpen, Action back)
+    {
+        launcher.AddHandler(InputElement.PointerPressedEvent, (_, e) =>
+        {
+            if (e.Handled || !isOpen() || e.KeyModifiers != KeyModifiers.None ||
+                e.GetCurrentPoint(launcher).Properties.PointerUpdateKind != PointerUpdateKind.XButton1Pressed) return;
+            e.Handled = true;
+            back();
+        }, RoutingStrategies.Tunnel);
+
+        launcher.AddHandler(InputElement.KeyDownEvent, (_, e) =>
+        {
+            if (e.Handled || !isOpen() ||
+                !(e.Key == Key.Left && e.KeyModifiers == KeyModifiers.Alt ||
+                  e.Key == Key.BrowserBack && e.KeyModifiers == KeyModifiers.None)) return;
+            e.Handled = true;
+            // The first step can move focus outside the launcher. Catch repeats at the host
+            // until release, including when Alt comes up before the arrow.
+            if (TopLevel.GetTopLevel(launcher) is { } host)
+            {
+                var held = e.Key;
+                void IgnoreRepeat(object? sender, KeyEventArgs key)
+                {
+                    if (key.Key == held) key.Handled = true;
+                }
+                void Release(object? sender, KeyEventArgs key)
+                {
+                    if (key.Key == held) Reset();
+                }
+                void Cancel(object? sender, EventArgs args) => Reset();
+                void Reset()
+                {
+                    host.RemoveHandler(InputElement.KeyDownEvent, IgnoreRepeat);
+                    host.RemoveHandler(InputElement.KeyUpEvent, Release);
+                    launcher.DetachedFromVisualTree -= Cancel;
+                    if (host is Window window) window.Deactivated -= Cancel;
+                }
+                host.AddHandler(InputElement.KeyDownEvent, IgnoreRepeat, RoutingStrategies.Tunnel);
+                host.AddHandler(InputElement.KeyUpEvent, Release, RoutingStrategies.Tunnel, handledEventsToo: true);
+                launcher.DetachedFromVisualTree += Cancel;
+                if (host is Window window) window.Deactivated += Cancel;
+            }
+            back();
+        }, RoutingStrategies.Tunnel);
+    }
+
     public static ContextMenu PinMenu(Func<MenuItem> action) => new LauncherPinMenu(action);
 
     private sealed class LauncherPinMenu : ContextMenu

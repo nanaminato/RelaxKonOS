@@ -40,13 +40,9 @@ public partial class Windows11ShellView : UserControl
         LauncherInteraction.PreserveSearchPosition(StartLayer, LauncherSearch, AppResults, () =>
             DataContext is Windows11ShellViewModel { IsAllAppsOpen: true } ? AppResults : QuickActionsScroll);
         StartLayer.AddHandler(KeyDownEvent, NavigateStart, RoutingStrategies.Tunnel);
-        StartLayer.AddHandler(PointerPressedEvent, (_, e) =>
-        {
-            if (!e.Handled && e.KeyModifiers == KeyModifiers.None &&
-                e.GetCurrentPoint(StartLayer).Properties.PointerUpdateKind == PointerUpdateKind.XButton1Pressed &&
-                DataContext is Windows11ShellViewModel { IsStartOpen: true } vm)
-                e.Handled = NavigateStartBack(vm);
-        }, RoutingStrategies.Tunnel);
+        LauncherInteraction.AttachBackNavigation(StartLayer,
+            () => DataContext is Windows11ShellViewModel { IsStartOpen: true },
+            NavigateStartBack);
         LauncherInteraction.AttachFilterAction(LauncherSearch, ConfigureLauncherFilter);
         LauncherInteraction.Attach(LauncherSearch, AppTiles, AppResults, "start-tile");
         PinnedTiles.ItemsPanel = AppTiles.ItemsPanel;
@@ -403,7 +399,7 @@ public partial class Windows11ShellView : UserControl
 
     private void NavigateStart(object? sender, KeyEventArgs e)
     {
-        if (e.Handled || DataContext is not Windows11ShellViewModel { IsStartOpen: true } vm) return;
+        if (e.Handled || DataContext is not Windows11ShellViewModel { IsStartOpen: true }) return;
         if (e.Key == Key.F && e.KeyModifiers is KeyModifiers.Control or KeyModifiers.Meta)
         {
             if (!LauncherSearch.Focus(NavigationMethod.Directional)) return;
@@ -411,22 +407,19 @@ public partial class Windows11ShellView : UserControl
             e.Handled = true;
             return;
         }
-        if ((e.Key == Key.Left && e.KeyModifiers == KeyModifiers.Alt) ||
-            (e.Key == Key.BrowserBack && e.KeyModifiers == KeyModifiers.None))
-            e.Handled = NavigateStartBack(vm);
     }
 
-    private bool NavigateStartBack(Windows11ShellViewModel vm)
+    private void NavigateStartBack()
     {
+        if (DataContext is not Windows11ShellViewModel vm) return;
         if (vm.HasSearchText) vm.SearchQuery = string.Empty;
         else if (vm.IsAllAppsOpen) vm.ToggleAllAppsCommand.Execute(null);
         else
         {
             DismissPanel(vm);
-            return true;
+            return;
         }
         LauncherSearch.Focus(NavigationMethod.Directional);
-        return true;
     }
 
     private void AppGrid_SizeChanged(object? sender, SizeChangedEventArgs e)
