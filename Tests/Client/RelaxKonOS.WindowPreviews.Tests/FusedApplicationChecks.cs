@@ -576,6 +576,17 @@ internal static class FusedApplicationChecks
             var searchBox = explorerView.ActiveSearchBox;
             Check(TopLevel.GetTopLevel(searchBox) is not null, "Compact search did not open a usable popup.");
             searchBox.SetCurrentValue(TextBox.TextProperty, " .TXT　noTE "); Pump();
+            searchBox.SelectionStart = 1;
+            searchBox.SelectionEnd = 5;
+            Resize(explorerWindow, 960); Pump();
+            var inlineSearch = explorerView.ActiveSearchBox;
+            Check(inlineSearch != searchBox && inlineSearch.IsFocused && inlineSearch.SelectedText == ".TXT",
+                "Expanding Explorer should retain the current filter selection.");
+            inlineSearch.SelectionStart = 6;
+            inlineSearch.SelectionEnd = 10;
+            Resize(explorerWindow, 320); Pump();
+            Check(searchBox.IsFocused && searchBox.SelectedText == "noTE",
+                "Narrowing Explorer should restore the current selection in the popup.");
             Check(explorer.Entries.Count == 1 && explorer.Entries[0].Name == "note.txt" &&
                 explorer.SelectedEntries.Count == 0, "Compact search combines extension and name without a hidden selection.");
             searchBox.SetCurrentValue(TextBox.TextProperty, "note"); Pump();

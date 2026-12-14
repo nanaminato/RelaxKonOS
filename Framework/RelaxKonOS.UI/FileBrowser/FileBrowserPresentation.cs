@@ -252,6 +252,40 @@ public sealed class FileBrowserPresentation
         }, RoutingStrategies.Tunnel);
     }
 
+    public static void LayoutSearch(double width, Control inlineHost, TextBox inlineInput,
+        Button button, Flyout flyout, TextBox popupInput)
+    {
+        var compact = width < 600;
+        var source = button.IsVisible ? popupInput : inlineInput;
+        var transfer = compact != button.IsVisible && source.IsFocused;
+        var selection = (source.SelectionStart, source.SelectionEnd);
+        if (compact != button.IsVisible) flyout.Hide();
+        button.IsVisible = compact;
+        inlineHost.IsVisible = !compact;
+        inlineInput.Width = Math.Clamp(width * 0.24, 140, 260);
+        if (!transfer) return;
+
+        // Wait for the compact button to be arranged before anchoring its popup.
+        if (compact)
+        {
+            if (!button.Focus()) return;
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (!button.IsVisible || !button.IsFocused || !button.IsEffectivelyVisible) return;
+                flyout.ShowAt(button);
+                RestoreSelection(popupInput);
+            }, DispatcherPriority.Loaded);
+        }
+        else RestoreSelection(inlineInput);
+
+        void RestoreSelection(TextBox target)
+        {
+            if (!target.IsFocused && !target.Focus()) return;
+            target.SelectionStart = selection.SelectionStart;
+            target.SelectionEnd = selection.SelectionEnd;
+        }
+    }
+
     public void AttachFilterNavigation(TextBox filter, Action? dismiss = null)
     {
         filter.AddHandler(InputElement.KeyDownEvent, (_, e) =>

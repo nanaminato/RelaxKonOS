@@ -54,7 +54,6 @@ public partial class ExplorerMainView : UserControl, IExplorerBrowserView
     private DataGridColumnHeader? _pressedSortHeader;
     private double _pressedSortHeaderWidth;
     private readonly Flyout _searchFlyout;
-    private bool _compactSearch;
 
     /// <summary>Combined live width of the details columns, used to constrain row layout.</summary>
     public double EntriesTableWidth
@@ -280,12 +279,8 @@ public partial class ExplorerMainView : UserControl, IExplorerBrowserView
     private void NavigationToolbar_SizeChanged(object? sender, SizeChangedEventArgs e)
     {
         GoUpButton.IsVisible = RefreshButton.IsVisible = e.NewSize.Width >= 520;
-        var compact = e.NewSize.Width < 600;
-        if (compact != _compactSearch) _searchFlyout.Hide();
-        _compactSearch = compact;
-        CompactSearchButton.IsVisible = compact;
-        InlineSearchHost.IsVisible = !compact;
-        SearchBox.Width = Math.Clamp(e.NewSize.Width * 0.24, 140, 260);
+        FileBrowserPresentation.LayoutSearch(e.NewSize.Width, InlineSearchHost, SearchBox,
+            CompactSearchButton, _searchFlyout, CompactSearchBox);
     }
 
     private void CommandToolbar_SizeChanged(object? sender, SizeChangedEventArgs e)
@@ -420,11 +415,11 @@ public partial class ExplorerMainView : UserControl, IExplorerBrowserView
 
     public bool IsTextEditing => TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() is TextBox;
 
-    public TextBox ActiveSearchBox => _compactSearch ? CompactSearchBox : SearchBox;
+    public TextBox ActiveSearchBox => CompactSearchButton.IsVisible ? CompactSearchBox : SearchBox;
 
     public void FocusSearchBox()
     {
-        if (_compactSearch) _searchFlyout.ShowAt(CompactSearchButton);
+        if (CompactSearchButton.IsVisible) _searchFlyout.ShowAt(CompactSearchButton);
         ActiveSearchBox.Focus();
         ActiveSearchBox.SelectAll();
     }

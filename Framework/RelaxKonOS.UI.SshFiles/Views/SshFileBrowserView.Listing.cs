@@ -36,36 +36,8 @@ internal partial class SshFileBrowserView
     private void NavigationToolbar_SizeChanged(object? sender, SizeChangedEventArgs e)
     {
         UpButton.IsVisible = RefreshButton.IsVisible = e.NewSize.Width >= 520;
-        var compact = e.NewSize.Width < 600;
-        var source = _compactSearch ? CompactSearchBox : SearchBox;
-        var transfer = compact != _compactSearch && source.IsFocused;
-        var selection = (source.SelectionStart, source.SelectionEnd);
-        if (compact != _compactSearch) _searchFlyout.Hide();
-        _compactSearch = compact;
-        CompactSearchButton.IsVisible = compact;
-        InlineSearchHost.IsVisible = !compact;
-        SearchBox.Width = Math.Clamp(e.NewSize.Width * 0.24, 140, 260);
-        if (!transfer) return;
-
-        // Wait for the compact button to be arranged before anchoring its popup.
-        if (compact)
-        {
-            if (!CompactSearchButton.Focus()) return;
-            Dispatcher.UIThread.Post(() =>
-            {
-                if (!_compactSearch || !CompactSearchButton.IsFocused || !CompactSearchButton.IsEffectivelyVisible) return;
-                _searchFlyout.ShowAt(CompactSearchButton);
-                RestoreSelection(CompactSearchBox);
-            }, DispatcherPriority.Loaded);
-        }
-        else RestoreSelection(SearchBox);
-
-        void RestoreSelection(TextBox target)
-        {
-            if (!target.IsFocused && !target.Focus()) return;
-            target.SelectionStart = selection.SelectionStart;
-            target.SelectionEnd = selection.SelectionEnd;
-        }
+        FileBrowserPresentation.LayoutSearch(e.NewSize.Width, InlineSearchHost, SearchBox,
+            CompactSearchButton, _searchFlyout, CompactSearchBox);
     }
 
     private void CommandToolbar_SizeChanged(object? sender, SizeChangedEventArgs e)
@@ -81,8 +53,8 @@ internal partial class SshFileBrowserView
 
     public void FocusSearchBox()
     {
-        if (_compactSearch) _searchFlyout.ShowAt(CompactSearchButton);
-        var search = _compactSearch ? CompactSearchBox : SearchBox;
+        if (CompactSearchButton.IsVisible) _searchFlyout.ShowAt(CompactSearchButton);
+        var search = CompactSearchButton.IsVisible ? CompactSearchBox : SearchBox;
         search.Focus(); search.SelectAll();
     }
 

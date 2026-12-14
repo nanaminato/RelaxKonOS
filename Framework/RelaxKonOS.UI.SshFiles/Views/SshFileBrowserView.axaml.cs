@@ -68,7 +68,6 @@ internal partial class SshFileBrowserView : UserControl
     private DataGridColumnHeader? _pressedSortHeader;
     private double _pressedSortHeaderWidth;
     private readonly Flyout _searchFlyout;
-    private bool _compactSearch;
     private int _treeSelectionRevision;
     public Action? CloseAction { get; set; }
 
