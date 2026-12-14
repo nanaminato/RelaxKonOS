@@ -72,7 +72,11 @@ internal partial class SshFileBrowserView
         _listingGeneration++; _listingCache.Clear();
         if (paths.Length == 0) return;
         var moved = paths.ToHashSet(StringComparer.Ordinal);
-        foreach (var tab in _tabs) tab.Entries = tab.Entries.Where(entry => !moved.Contains(entry.Path)).ToArray();
+        foreach (var tab in _tabs)
+        {
+            tab.Entries = tab.Entries.Where(entry => !moved.Contains(entry.Path)).ToArray();
+            tab.Selection.RemoveWhere(entry => moved.Contains(entry.Path));
+        }
         _entries = _entries.Where(entry => !moved.Contains(entry.Path)).ToArray();
         if (_viewReady) ApplyView();
     }

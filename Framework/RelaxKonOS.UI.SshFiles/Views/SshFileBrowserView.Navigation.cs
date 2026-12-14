@@ -223,6 +223,7 @@ internal partial class SshFileBrowserView
                 if (disconnected || tab.Path == path)
                 {
                     tab.Entries = [];
+                    tab.Selection.Clear();
                     tab.IsStale = false;
                 }
             if (disconnected || path == _path)

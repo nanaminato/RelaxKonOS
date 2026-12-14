@@ -140,6 +140,8 @@ internal partial class SshFileBrowserView
         _listingGeneration++;
         CancelRename();
         CaptureActiveTab();
+        _activeTab.Selection.Clear();
+        _activeTab.Selection.UnionWith(Selection());
         _activeTab = tab;
         var hiddenChanged = _showHidden != tab.ShowHidden;
         _syncingTabs = true;
@@ -160,7 +162,20 @@ internal partial class SshFileBrowserView
             FolderTabs.SelectedItem = FolderPicker.SelectedItem = tab;
         }
         finally { _viewReady = ready; _syncingTabs = false; }
-        ApplyView(); StatusMessage = _showingCachedFiles ? StaleDirectoryMessage() : "";
+        ApplyView();
+        // Tabs can share a snapshot, but their selections belong to the individual tab.
+        if (tab.Selection.Count > 0)
+        {
+            foreach (var entry in EntriesGrid.ItemsSource.Cast<SshFileEntry>().Where(tab.Selection.Contains))
+                EntriesGrid.SelectedItems.Add(entry);
+            tab.Selection.Clear();
+            if (EntriesGrid.SelectedItem is SshFileEntry first)
+            {
+                if (EntriesGrid.IsVisible) EntriesGrid.ScrollIntoView(first, null);
+                else _presentation.Items.ScrollIntoView(first);
+            }
+        }
+        StatusMessage = _showingCachedFiles ? StaleDirectoryMessage() : "";
         Dispatcher.UIThread.Post(ScrollActiveTabIntoView, DispatcherPriority.Background);
         _ = hiddenChanged ? RebuildNavigationTreeAsync() : SyncNavigationTreeAsync();
     }

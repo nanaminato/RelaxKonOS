@@ -28,6 +28,7 @@ internal static class SshFileBrowserLayoutChecks
         CheckExternalSessionBinding();
         CheckLateResponses();
         CheckRefreshFailures();
+        CheckTabSelection();
         CheckAddressHistory();
         for (var mode = 0; mode < 4; mode++) CheckRenameFocus(mode);
         var original = settings.ToPreferences();
@@ -597,6 +598,39 @@ internal static class SshFileBrowserLayoutChecks
         finally { host.Close(); }
     }
 
+    private static void CheckTabSelection()
+    {
+        var session = DispatchProxy.Create<ISshFileSession, DeferredSession>();
+        var stub = (DeferredSession)session;
+        stub.Read.SetResult(("/demo", Enumerable.Range(0, 3).Select(i =>
+            new SshDirectoryItem($"file{i}", $"/demo/file{i}", false, false, 10, DateTime.Now)).ToArray()));
+        var view = CreateView(session);
+        var host = new Window { Content = view, Width = 800, Height = 540 };
+        host.Show();
+        try
+        {
+            Pump();
+            var grid = view.FindControl<DataGrid>("EntriesGrid")!;
+            var fixture = grid.ItemsSource.Cast<SshFileEntry>().ToArray();
+            grid.SelectedItem = fixture[2];
+            var originalTab = view.ActiveTab;
+            grid.SelectedItems.Add(fixture[0]);
+            view.NewTab(); Pump();
+            var duplicate = view.ActiveTab;
+            Check(grid.SelectedItems.Count == 0, "A new SSH tab inherited another tab's selection.");
+            grid.SelectedItem = fixture[1];
+            view.SwitchTab(originalTab); Pump();
+            Check(grid.SelectedItems.Count == 2 && grid.SelectedItems.Contains(fixture[0]) && grid.SelectedItems.Contains(fixture[2]),
+                "Returning to a shared SSH directory lost its independent multiple selection.");
+            view.SwitchTab(duplicate); Pump();
+            Check(grid.SelectedItems.Count == 1 && ReferenceEquals(grid.SelectedItem, fixture[1]),
+                "SSH tabs at the same path shared a selection.");
+            view.CloseTab(duplicate); Pump();
+            Check(view.ActiveTab == originalTab && grid.SelectedItems.Count == 2, $"Closing an SSH tab lost the neighbor selection (tabs={view.Tabs.Count}, same={view.ActiveTab == originalTab}, selected={grid.SelectedItems.Count}).");
+        }
+        finally { host.Close(); }
+    }
+
     private static void CheckRefreshFailures()
     {
         var session = DispatchProxy.Create<ISshFileSession, DeferredSession>();
@@ -610,6 +644,8 @@ internal static class SshFileBrowserLayoutChecks
         {
             Pump();
             var first = browser.ActiveTab;
+            var initialGrid = browser.FindControl<DataGrid>("EntriesGrid")!;
+            initialGrid.SelectedItem = initialGrid.ItemsSource.Cast<SshFileEntry>().Single();
             browser.NewTab();
             Pump();
             var grid = browser.FindControl<DataGrid>("EntriesGrid")!;
@@ -644,7 +680,7 @@ internal static class SshFileBrowserLayoutChecks
                 grid.SelectedItem = grid.ItemsSource.Cast<SshFileEntry>().Single();
             }
             Refresh(new SshDirectoryAccessDeniedException(new IOException("raw-detail")));
-            Check(browser.Tabs.All(tab => tab.Entries.Length == 0) && grid.SelectedItem == null &&
+            Check(browser.Tabs.All(tab => tab.Entries.Length == 0 && tab.Selection.Count == 0) && grid.SelectedItem == null &&
                 !string.IsNullOrEmpty(status.Text) && !status.Text.Contains("raw-detail"),
                 "Denied SSH refresh must clear same-folder snapshots and selection.");
             browser.SwitchTab(first);
