@@ -41,7 +41,9 @@ public sealed class TaskbarWindowMenu : ContextMenu
         // ContextMenu.Open does not raise the context-request Opening event.
         Populate(current);
         Open(button);
-        var active = current.FirstOrDefault(window => window.IsActive) ?? current[0];
+        var active = current.FirstOrDefault(window => window.IsActive)
+            ?? current.FirstOrDefault(window => !window.IsMinimized)
+            ?? current[0];
         var target = Items.OfType<MenuItem>().First(item => Equals(item.Tag, active.Id));
         if (target.Focus(NavigationMethod.Tab))
         {
@@ -67,9 +69,11 @@ public sealed class TaskbarWindowMenu : ContextMenu
             var close = new MenuItem { Header = label };
             if (current.Count == 1)
             {
-                var id = current[0].Id;
-                AutomationProperties.SetName(close, $"{label} {current[0].Title}");
-                close.Click += (_, _) => InvokeWindow(id, _close);
+                var target = current[0];
+                var name = $"{label} {target.Title}";
+                AutomationProperties.SetName(close, name);
+                DescribeWindow(close, target, name, _minimizedLabel());
+                close.Click += (_, _) => InvokeWindow(target.Id, _close);
             }
             else
                 close.ItemsSource = CreateWindowItems(current, id => InvokeWindow(id, _close), _minimizedLabel(), label);
@@ -167,14 +171,17 @@ public sealed class TaskbarWindowMenu : ContextMenu
         var item = new MenuItem { Header = label, Tag = window.Id };
         AutomationProperties.SetName(item, actionLabel is null ? window.Title : $"{actionLabel} {window.Title}");
         if (window.IsMinimized)
-        {
             item.Icon = new TextBlock { Text = "−", FontSize = 16, IsHitTestVisible = false };
-            AutomationProperties.SetHelpText(item, minimizedLabel);
-        }
-        ToolTip.SetTip(item, window.IsMinimized ? $"{window.Title} · {minimizedLabel}" : window.Title);
+        DescribeWindow(item, window, window.Title, minimizedLabel);
         item.LostFocus += (_, _) => label.Text = window.Title;
         item.Click += (_, _) => action(window.Id);
         return item;
+    }
+
+    private static void DescribeWindow(MenuItem item, ShellTaskbarWindow window, string text, string minimizedLabel)
+    {
+        if (window.IsMinimized) AutomationProperties.SetHelpText(item, minimizedLabel);
+        ToolTip.SetTip(item, window.IsMinimized ? $"{text} · {minimizedLabel}" : text);
     }
 
     private void InvokeWindow(WindowId id, Action<WindowId> action)

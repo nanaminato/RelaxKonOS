@@ -1728,6 +1728,25 @@ internal static class Windows11DesktopChecks
         stale.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
         Check(!groupButton.ContextMenu.IsOpen && activated == 20,
             "A stale menu item cannot activate a window removed while the list was open.");
+        documents = [documents[0] with { IsActive = false, IsMinimized = true }];
+        host.MouseDown(groupPoint, MouseButton.Right); host.MouseUp(groupPoint, MouseButton.Right);
+        Dispatcher.UIThread.RunJobs();
+        var directClose = groupButton.ContextMenu.Items.OfType<MenuItem>().Single(item => Equals(item.Header, vm.CloseWindowLabel));
+        Check(groupButton.ContextMenu.IsOpen && directClose.Items.Count == 0 &&
+            Equals(ToolTip.GetTip(directClose), $"{vm.CloseWindowLabel} Renamed · {vm.MinimizedLabel}") &&
+            Avalonia.Automation.AutomationProperties.GetHelpText(directClose) == vm.MinimizedLabel,
+            "Direct close identifies a single minimized document without a submenu.");
+        documents = [new(new(30), "Replacement", false, false)];
+        directClose.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        Check(closedId == 10 && !groupButton.ContextMenu.IsOpen,
+            "A replacement window cannot inherit an open close command.");
+        documents = [new(new(10), "Hidden", false, true), documents[0]];
+        groupButton.Focus();
+        Move(Key.Up, PhysicalKey.ArrowUp);
+        Check(groupButton.ContextMenu.Items.OfType<MenuItem>().Any(row => row.IsFocused && Equals(row.Tag, documents[1].Id))
+            && activated == 20, "Background groups focus a visible document before a minimized one.");
+        groupButton.ContextMenu.Close();
+        Dispatcher.UIThread.RunJobs();
         documents = Enumerable.Range(1, 48).Select(index => new ShellTaskbarWindow(
             new(index), $"Document {index} " + new string('W', 100) + (index is 23 or 43 ? "报告" : ""), index == 48, false)).ToArray();
         var sharedTail = "Archive/" + new string('W', 100);
