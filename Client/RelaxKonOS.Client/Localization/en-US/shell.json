@@ -100,6 +100,7 @@
     "shell.launcher.search_applications": "Search apps",
         "shell.launcher.show_applications": "Show Applications",
         "shell.launcher.previous_apps": "Previous apps",
+        "shell.clock.time_language": "Time & language",
         "shell.launcher.next_apps": "Next apps",
         "shell.launcher.show_desktop": "Show desktop",
         "shell.launcher.start": "Start",

@@ -150,6 +150,9 @@ internal static class ApplicationReadinessShellChecks
                 var host = new Window { Width = 800, Height = 600, Content = shell.View };
                 host.Show(); Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
                 var buttons = shell.View.GetVisualDescendants().OfType<Button>().Where(b => b.IsEffectivelyVisible).ToList();
+                var clock = buttons.Single(b => b.Name == "HostClockButton");
+                Check(clock.Flyout is Flyout { Content: StackPanel clockPanel } && !clockPanel.Children.OfType<Button>().Any(),
+                    shell.GetType().Name + " omits workspace time settings on SSH.");
                 Check(buttons.All(b => b.Command != vm.OpenTaskManagerCommand),
                     shell.GetType().Name + " omits Task Manager on the SSH desktop.");
                 var start = buttons.First(b => b.Command == vm.ToggleStartCommand);
@@ -412,8 +415,14 @@ internal static class ApplicationReadinessShellChecks
             var overviewCalls = 0;
             var overviewAvailable = true;
             var actions = DispatchProxy.Create<IShellActions, DesktopClipboardProxy>();
-            ((DesktopClipboardProxy)(object)actions).Handler = (method, _) =>
+            var clockRequests = 0;
+            ((DesktopClipboardProxy)(object)actions).Handler = (method, arguments) =>
             {
+                if (method.Name == nameof(IShellActions.OpenSettings) && Equals(arguments![0], SettingsRoute.TimeLanguage))
+                {
+                    clockRequests++;
+                    return null;
+                }
                 if (method.Name != nameof(IShellActions.ShowWindowOverview)) throw new InvalidOperationException(method.Name);
                 overviewCalls++;
                 return overviewAvailable;
@@ -476,8 +485,14 @@ internal static class ApplicationReadinessShellChecks
                     Dispatcher.UIThread.RunJobs();
                     Check(fields[1].Text == "—", kind + " drops stale host dates while open.");
                     vm.DateText = savedDate;
-                    flyout.Hide();
-                    Dispatcher.UIThread.RunJobs();
+                    var action = ((StackPanel)flyout.Content!).Children.OfType<Button>().Single();
+                    var expectedLabel = language switch { "zh-CN" => "时间和语言", "ja-JP" => "時刻と言語", _ => "Time & language" };
+                    Check(Equals(action.Content, expectedLabel) && action.Focus(),
+                        $"{kind} exposes the localized time action in {language}.");
+                    var beforeClock = clockRequests;
+                    LauncherShortcut(Key.Enter, PhysicalKey.Enter, RawInputModifiers.None);
+                    Check(!flyout.IsOpen && clockRequests == beforeClock + 1,
+                        $"{kind} closes the clock and opens Time & language once.");
                 }
                 if (kind == "windows")
                 {

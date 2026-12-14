@@ -100,6 +100,7 @@
     "shell.launcher.search_applications": "アプリを検索",
         "shell.launcher.show_applications": "アプリケーションを表示",
         "shell.launcher.previous_apps": "前のアプリ一覧",
+        "shell.clock.time_language": "時刻と言語",
         "shell.launcher.next_apps": "次のアプリ一覧",
         "shell.launcher.show_desktop": "デスクトップを表示",
         "shell.launcher.start": "スタート",

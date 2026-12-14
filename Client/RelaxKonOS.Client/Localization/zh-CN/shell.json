@@ -100,6 +100,7 @@
     "shell.launcher.search_applications": "搜索应用",
         "shell.launcher.show_applications": "显示应用程序",
         "shell.launcher.previous_apps": "上一页应用",
+        "shell.clock.time_language": "时间和语言",
         "shell.launcher.next_apps": "下一页应用",
         "shell.launcher.show_desktop": "显示桌面",
         "shell.launcher.start": "开始",

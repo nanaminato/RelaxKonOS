@@ -32,7 +32,7 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
 {
     protected readonly Grid Root = new();
 
-    protected static Button ClockButton(DesktopShellViewModel vm, Control face)
+    protected Button ClockButton(DesktopShellViewModel vm, Control face)
     {
         var time = new TextBlock { FontSize = 24, FontWeight = FontWeight.SemiBold };
         var date = new TextBlock { MaxWidth = 232, TextWrapping = TextWrapping.Wrap };
@@ -47,6 +47,27 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
         date.Bind(TextBlock.TextProperty, new Binding(nameof(vm.DateText)) { Source = vm });
         ThemeResources.Bind(time, TextBlock.ForegroundProperty, "TextPrimaryBrush");
         ThemeResources.Bind(date, TextBlock.ForegroundProperty, "TextPrimaryBrush");
+        var panel = new StackPanel { Spacing = 4, Children = { time, date, zone } };
+        var flyout = new Flyout { Content = panel };
+        if (vm.IsWorkspaceDesktop)
+        {
+            var settings = new Button
+            {
+                Name = "ClockTimeLanguage",
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                HorizontalContentAlignment = HorizontalAlignment.Left,
+                Margin = new Thickness(0, 8, 0, 0),
+                MinHeight = 36
+            };
+            settings.Bind(ContentControl.ContentProperty, LocExtension.CreateBinding("shell.clock.time_language"));
+            settings.Click += (_, _) =>
+            {
+                if (!flyout.IsOpen || !vm.IsWorkspaceDesktop) return;
+                flyout.Hide();
+                _context?.Actions.OpenSettings(SettingsRoute.TimeLanguage);
+            };
+            panel.Children.Add(settings);
+        }
         var button = new Button
         {
             Name = "HostClockButton",
@@ -57,7 +78,7 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
             BorderThickness = new Thickness(1),
             Background = Brushes.Transparent,
             VerticalAlignment = VerticalAlignment.Center,
-            Flyout = new Flyout { Content = new StackPanel { Spacing = 4, Children = { time, date, zone } } }
+            Flyout = flyout
         };
         button.Bind(AutomationProperties.HelpTextProperty, new Binding(nameof(vm.HostZoneText)) { Source = vm });
         button.Bind(AutomationProperties.NameProperty, new MultiBinding
