@@ -286,6 +286,56 @@ class FilesNavigationTest {
         rule.runOnIdle { assertEquals(listOf("/other"), visits) }
     }
 
+    @Test fun selectedFileNamesRevealTheirSuffixInBothBrowsers() {
+        val name = "quarterly-report-".repeat(4) + "final-17.pdf"
+        val selecting = mutableStateOf(false)
+        val checked = mutableStateOf(false)
+        val ssh = mutableStateOf(false)
+        rule.setContent {
+            RelaxKonOSTheme(ColorMode.Light, false) {
+                CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1.6f)) {
+                    Box(Modifier.width(320.dp)) {
+                        val toggle = { checked.value = !checked.value }
+                        if (ssh.value) {
+                            app.relaxkonos.mobile.ui.servercenter.SshFileRow(
+                                SshFileEntry("/$name", name, false, false), selecting.value, checked.value,
+                                showingDetails = true, busy = false, onToggle = toggle, onOpen = toggle,
+                            ) { Text("menu") }
+                        } else {
+                            FileEntryRow(
+                                RemoteEntry("/$name", name, false, null, null, null), selecting.value, checked.value,
+                                showingDetails = true, batchRunning = false, mutationBusy = false,
+                                onOpen = toggle, onDetails = { error("Unexpected navigation") },
+                            ) { Text("menu") }
+                        }
+                    }
+                }
+            }
+        }
+        val row = rule.onNodeWithText(name)
+        fun checkName(full: Boolean) {
+            val layouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+            rule.onNodeWithText(name, useUnmergedTree = true)
+                .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+            val layout = layouts.single()
+            assertEquals(!full, layout.hasVisualOverflow)
+            if (full) assertEquals(name.length, layout.getLineEnd(layout.lineCount - 1))
+            else assertEquals(2, layout.lineCount)
+        }
+        for (isSsh in listOf(false, true)) {
+            rule.runOnIdle { ssh.value = isSsh; selecting.value = false }
+            row.assertIsSelected()
+            checkName(true)
+            rule.runOnIdle { selecting.value = true }
+            row.assertIsNotSelected()
+            checkName(false)
+            row.performClick().assertIsSelected()
+            checkName(true)
+            row.performClick().assertIsNotSelected()
+            checkName(false)
+        }
+    }
+
     @Test fun rowSelectionReflectsChecksAndRootOpensPropertiesDirectly() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val file = RemoteEntry("/file", "file", false, null, null, null)

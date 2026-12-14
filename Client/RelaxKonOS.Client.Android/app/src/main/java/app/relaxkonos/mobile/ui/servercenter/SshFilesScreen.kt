@@ -381,17 +381,13 @@ private fun SshFilesContent(hostId: String, modifier: Modifier) {
         LazyColumn(listModifier, state = fileListState, verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
             if (visibleEntries.isEmpty()) item { SshEmptyFileList(state) { search.clear(it, model::search) } }
             items(visibleEntries, key = { it.path }) { entry ->
-                ListRow(
-                    title = entry.name,
-                    subtitle = if (entry.isDirectory) stringResource(R.string.ssh_files_folder) else formatSize(entry.size),
-                    supporting = formatTimestamp(entry.modifiedAtEpochMillis),
-                    leading = { if (state.selecting) Checkbox(checked = entry.path in state.selectedPaths, onCheckedChange = { model.toggle(entry) }, enabled = !state.busy)
-                        else IconBadge(DesktopIcons.fileFor(entry.name, entry.isDirectory)) },
-                    trailing = { SshEntryMenu(entry, model::beginRename, { model.askDelete(it) }, { model.requestDownload(it) },
-                        { model.clipboard(it, false) }, { model.clipboard(it, true) }, state.busy, state.unknown) },
-                    onClick = { model.open(entry) },
-                    selected = if (state.selecting) entry.path in state.selectedPaths else state.selected?.path == entry.path,
-                )
+                SshFileRow(
+                    entry, state.selecting, entry.path in state.selectedPaths, state.selected?.path == entry.path,
+                    state.busy, onToggle = { model.toggle(entry) }, onOpen = { model.open(entry) },
+                ) {
+                    SshEntryMenu(entry, model::beginRename, { model.askDelete(it) }, { model.requestDownload(it) },
+                        { model.clipboard(it, false) }, { model.clipboard(it, true) }, state.busy, state.unknown)
+                }
             }
             state.selected?.takeIf { !it.isDirectory }?.let { selected ->
                 item(key = "selected-preview") {
@@ -416,6 +412,33 @@ private fun SshFilesContent(hostId: String, modifier: Modifier) {
     SshFileApprovals(state, model)
     SshFileNameEditor(state, model)
     if (state.deleteEntries.isNotEmpty()) SshFileDeleteConfirmation(state.deleteEntries, state.busy, model::delete, model::dismissDelete)
+}
+
+@Composable
+internal fun SshFileRow(
+    entry: SshFileEntry,
+    selecting: Boolean,
+    checked: Boolean,
+    showingDetails: Boolean,
+    busy: Boolean,
+    onToggle: () -> Unit,
+    onOpen: () -> Unit,
+    menu: @Composable () -> Unit,
+) {
+    val selected = if (selecting) checked else showingDetails
+    ListRow(
+        title = entry.name,
+        titleMaxLines = if (selected) Int.MAX_VALUE else 2,
+        subtitle = if (entry.isDirectory) stringResource(R.string.ssh_files_folder) else formatSize(entry.size),
+        supporting = formatTimestamp(entry.modifiedAtEpochMillis),
+        leading = {
+            if (selecting) Checkbox(checked = checked, onCheckedChange = { onToggle() }, enabled = !busy)
+            else IconBadge(DesktopIcons.fileFor(entry.name, entry.isDirectory))
+        },
+        trailing = menu,
+        onClick = onOpen,
+        selected = selected,
+    )
 }
 
 @Composable

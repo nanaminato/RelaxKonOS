@@ -590,15 +590,17 @@ internal fun FileEntryRow(
 ) {
     val mutable = FileBrowserPolicy.mutable(entry)
     val selectable = mutable && !batchRunning
+    val selected = if (selectionMode) checked else showingDetails
     ListRow(
         title = entry.name,
+        titleMaxLines = if (selected) Int.MAX_VALUE else 2,
         supporting = listOfNotNull(
             stringResource(if (entry.isDrive) R.string.files_kind_drive else if (entry.isDirectory) R.string.files_kind_directory else R.string.files_kind_file),
             formatSize(entry.sizeBytes),
             formatTimestamp(entry.modifiedAtMillis),
         ).joinToString(" · "),
         leading = { IconBadge(icon = if (entry.isDrive) DesktopIcons.storage else DesktopIcons.fileFor(entry.name, entry.isDirectory)) },
-        selected = if (selectionMode) checked else showingDetails,
+        selected = selected,
         trailing = {
             when {
                 selectionMode -> Checkbox(checked = checked, onCheckedChange = null, enabled = selectable)
