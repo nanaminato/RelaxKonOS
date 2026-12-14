@@ -1,6 +1,7 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using RelaxKonOS.AppSDK;
+using RelaxKonOS.Protocol.Registry;
 
 namespace RelaxKonOS.App.Registry;
 
@@ -11,6 +12,20 @@ public abstract partial class RegistryDialogModel(ISystemLanguage? language, Act
     [NotifyCanExecuteChangedFor(nameof(CancelCommand))]
     [NotifyPropertyChangedFor(nameof(CanEdit))]
     private bool _isSaving;
+
+    protected string FormatTarget(RegistryEntryDto entry)
+    {
+        var address = entry.Address;
+        if (address.Scope == RegistryScope.Server)
+            return $"{address.ServerId} · {Text.Get("registry.scope.server", "Server instance")} ({address.ScopeId:D}) · {entry.Path}";
+
+        var owner = string.IsNullOrWhiteSpace(entry.OwnerUsername)
+            ? address.OwnerUserId?.ToString("D") : entry.OwnerUsername;
+        var path = entry.Path;
+        if (path != address.Scope.ToString() && !path.StartsWith(address.Scope + "\\", StringComparison.Ordinal))
+            path = $"{address.Scope} → {path}";
+        return $"{address.ServerId} · {owner} · {path}";
+    }
 
     public bool CanEdit => !IsSaving;
     public abstract bool HasChanges { get; }

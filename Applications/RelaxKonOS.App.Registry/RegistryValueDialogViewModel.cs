@@ -115,10 +115,8 @@ public sealed partial class RegistryValueDialogViewModel : RegistryDialogModel
     partial void OnValueTextChanged(string value) => OnPropertyChanged(nameof(ColorPreview));
     public bool CanChangeIdentity => Entry is null;
     public bool CanReset => Entry?.Schema.DefaultValue is not null;
-    public string TargetLabel => Entry is { } entry
-        ? entry.Scope == RegistryScope.Server ? $"{entry.Address.ServerId} → {Text.Get("registry.scope.server", "Server instance")} ({entry.Address.ScopeId:D}) → {Path}"
-        : $"{entry.Address.ServerId} → {entry.OwnerUsername} ({entry.Address.OwnerUserId:D}) → {entry.Address.Scope} → {Path}"
-        : Path;
+    public string TargetLabel => Entry is { } entry ? FormatTarget(entry) : Path;
+    public string? OwnerId => Entry?.Address.OwnerUserId?.ToString("D");
     public string JsonTargetLabel => _row?.Document is { } document ? TargetLabel + " → " + document.Name + " → " + string.Join(" → ", _row.JsonPath) : TargetLabel;
     [ObservableProperty] private bool _booleanValue;
 

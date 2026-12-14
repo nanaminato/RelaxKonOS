@@ -1,6 +1,7 @@
 using RelaxKonOS.App.Registry;
 using IServerRegistry = RelaxKonOS.AppSDK.IServerRegistry;
 using System.Text.Json;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
@@ -229,7 +230,12 @@ internal static class RegistryChecks
         Check(requested?.Source.Name == "Alpha", "F2 rename did not open the fixed-target dialog for the selected value.");
 
         var rename = new RegistryRenameDialogViewModel(requested!, client.ForUser(client.Other), _ => { }, _ => { });
-        Check(rename.TargetLabel.Contains("alice"), "The rename dialog must name the fixed target owner.");
+        Check(rename.TargetLabel == @"server · alice · Workspace\Custom → Alpha" && rename.OwnerId == client.Other.ToString("D"),
+            "Rename shows a single scope and retains the fixed owner ID.");
+        var anonymous = new RegistryValueDialogViewModel(RegistryEntryRow.From(custom with { OwnerUsername = " " }),
+            client.ForUser(client.Other), _ => { }, _ => { });
+        Check(anonymous.TargetLabel == $@"server · {client.Other:D} · Workspace\Custom",
+            "When the username is unavailable, show the owner ID without empty brackets.");
         Check(!rename.SaveCommand.CanExecute(null), "Unchanged names cannot be submitted.");
         rename.NewName = "wrong/path";
         await rename.SaveCommand.ExecuteAsync(null);
@@ -559,6 +565,14 @@ internal static class RegistryChecks
             if (numeric || surface is RegistryView || surface.DataContext is RegistryValueDialogViewModel { IsStructuredJson: true })
             {
                 Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+                if (numeric)
+                {
+                    window.UpdateLayout();
+                    var notice = surface.FindControl<TextBlock>("ApplyNotice")!;
+                    var footer = surface.FindControl<Border>("ActionFooter")!;
+                    Check(notice.IsEffectivelyVisible && notice.Bounds.Height > 0 &&
+                        notice.TranslatePoint(default, footer) is { } point && point.Y + notice.Bounds.Height <= 0, "The apply notice must fit above the numeric editor footer.");
+                }
                 var output = System.IO.Path.Combine(AppContext.BaseDirectory, "layout-qa");
                 System.IO.Directory.CreateDirectory(output);
                 using var bitmap = new Avalonia.Media.Imaging.RenderTargetBitmap(new Avalonia.PixelSize(numeric ? 600 : 900, numeric ? 320 : 620));

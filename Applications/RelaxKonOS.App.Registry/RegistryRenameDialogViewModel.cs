@@ -19,9 +19,8 @@ public sealed partial class RegistryRenameDialogViewModel : RegistryDialogModel
     [ObservableProperty] private string _newName;
     [ObservableProperty] private string? _error;
 
-    public string TargetLabel => _entry.Scope == RegistryScope.Server
-        ? $"{_entry.Address.ServerId} · {Text.Get("registry.scope.server", "Server instance")} ({_entry.Address.ScopeId:D}) · {_entry.Path} → {CurrentName}"
-        : $"{_entry.Address.ServerId} · {_entry.OwnerUsername ?? _entry.Address.OwnerUserId?.ToString()} · {_entry.Path} → {CurrentName}";
+    public string TargetLabel => $"{FormatTarget(_entry)} → {CurrentName}";
+    public string? OwnerId => _entry.Address.OwnerUserId?.ToString("D");
     public string CurrentName => _entry.Name;
 
     public RegistryRenameDialogViewModel(RegistryEntryRow row, IServerRegistry client, Action<bool> close, Action<RegistryEntryDto> renamed) : base(row.Language, close)

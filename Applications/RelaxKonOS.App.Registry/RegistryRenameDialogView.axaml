@@ -8,7 +8,7 @@
   <Grid RowDefinitions="*,Auto">
     <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
       <StackPanel Margin="20,16" Spacing="8">
-        <SelectableTextBlock Text="{Binding TargetLabel}" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap"/>
+        <SelectableTextBlock Text="{Binding TargetLabel}" ToolTip.Tip="{Binding OwnerId}" AutomationProperties.HelpText="{Binding OwnerId}" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap"/>
         <TextBlock Text="{loc:Loc registry.rename.placeholder}" FontWeight="SemiBold"/>
         <TextBox x:Name="NameInput" Text="{Binding NewName, Mode=TwoWay}" IsEnabled="{Binding CanEdit}"
                  AutomationProperties.Name="{loc:Loc registry.rename.placeholder}">

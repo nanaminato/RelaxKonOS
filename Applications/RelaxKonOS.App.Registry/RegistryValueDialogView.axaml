@@ -19,15 +19,15 @@
   </UserControl.Styles>
   <Grid RowDefinitions="*,Auto" IsEnabled="{Binding CanEdit}">
     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-    <Grid Margin="16" RowDefinitions="Auto,Auto,*,Auto">
+    <Grid Margin="16,10" RowDefinitions="Auto,Auto,*,Auto">
     <StackPanel Grid.Row="0" Margin="0,0,0,12" Spacing="6">
       <TextBlock Text="{Binding DisplayName}" IsVisible="{Binding IsServerRuntimeSetting}" FontWeight="SemiBold"/>
-      <TextBlock Text="{Binding JsonTargetLabel}" TextWrapping="Wrap" HorizontalAlignment="Left"/>
+      <SelectableTextBlock Text="{Binding JsonTargetLabel}" Foreground="{DynamicResource TextSecondaryBrush}" ToolTip.Tip="{Binding OwnerId}" AutomationProperties.HelpText="{Binding OwnerId}" TextWrapping="Wrap" HorizontalAlignment="Left"/>
     </StackPanel>
 
     <Grid Grid.Row="1" ColumnDefinitions="*,Auto" ColumnSpacing="8" HorizontalAlignment="Stretch">
       <TextBox AutomationProperties.Name="{loc:Loc registry.column.name}" PlaceholderText="{loc:Loc registry.column.name}" Text="{Binding Name, Mode=TwoWay}" IsReadOnly="{Binding !CanChangeIdentity}" MinWidth="0" HorizontalAlignment="Stretch"/>
-      <ComboBox Grid.Column="1" Width="120" HorizontalAlignment="Left" IsVisible="{Binding CanChangeIdentity}" ItemsSource="{Binding ValueTypes}" SelectedItem="{Binding ValueType, Mode=TwoWay}"/>
+      <ComboBox AutomationProperties.Name="{loc:Loc registry.column.type}" Grid.Column="1" Width="120" HorizontalAlignment="Left" IsVisible="{Binding CanChangeIdentity}" ItemsSource="{Binding ValueTypes}" SelectedItem="{Binding ValueType, Mode=TwoWay}"/>
       <TextBlock Grid.Column="1" Text="{Binding ValueTypeText}" IsVisible="{Binding !CanChangeIdentity}" VerticalAlignment="Center"/>
     </Grid>
 
@@ -39,13 +39,13 @@
     <!-- Number: bounded numeric entry. -->
     <StackPanel Grid.Row="2" IsVisible="{Binding IsNumber}" VerticalAlignment="Top" Spacing="6" Margin="0,12,0,0">
       <TextBlock Text="{loc:Loc registry.column.data}"/>
-      <NumericUpDown Height="34" HorizontalAlignment="Stretch" Value="{Binding NumberValue, Mode=TwoWay}" Minimum="{Binding Minimum}" Maximum="{Binding Maximum}"/>
+      <NumericUpDown AutomationProperties.Name="{loc:Loc registry.column.data}" Height="34" HorizontalAlignment="Stretch" Value="{Binding NumberValue, Mode=TwoWay}" Minimum="{Binding Minimum}" Maximum="{Binding Maximum}"/>
     </StackPanel>
 
     <!-- Integer: numeric entry with an optional hexadecimal display; the server always receives a number. -->
     <StackPanel Grid.Row="2" IsVisible="{Binding IsInteger}" VerticalAlignment="Top" Spacing="8" Margin="0,12,0,0">
       <TextBlock Text="{loc:Loc registry.column.data}"/>
-      <NumericUpDown Height="34" HorizontalAlignment="Stretch" IsVisible="{Binding !IsHex}" Value="{Binding NumberValue, Mode=TwoWay}" Minimum="{Binding Minimum}" Maximum="{Binding Maximum}"/>
+      <NumericUpDown AutomationProperties.Name="{loc:Loc registry.column.data}" Height="34" HorizontalAlignment="Stretch" IsVisible="{Binding !IsHex}" Value="{Binding NumberValue, Mode=TwoWay}" Minimum="{Binding Minimum}" Maximum="{Binding Maximum}"/>
       <TextBox HorizontalAlignment="Stretch" IsVisible="{Binding IsHex}" Text="{Binding HexText, Mode=TwoWay}" FontFamily="Consolas" PlaceholderText="0x0"/>
       <CheckBox Content="{loc:Loc registry.editor.hex}" IsChecked="{Binding IsHex, Mode=TwoWay}"/>
     </StackPanel>
@@ -126,12 +126,12 @@
 
     <StackPanel Grid.Row="3" Margin="0,12,0,0">
       <CheckBox IsVisible="{Binding IsJson}" Content="{loc:Loc registry.editor.raw_json}" IsChecked="{Binding IsRawJson, Mode=TwoWay}"/>
-      <TextBlock x:Name="ValidationError" Text="{Binding Error}" Foreground="{DynamicResource DangerBrush}" TextWrapping="Wrap" HorizontalAlignment="Left"/>
-      <TextBlock Text="{Binding ApplyText}" IsVisible="{Binding !CanChangeIdentity}" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap"/>
+      <TextBlock x:Name="ValidationError" IsVisible="{Binding !!Error}" Text="{Binding Error}" Foreground="{DynamicResource DangerBrush}" TextWrapping="Wrap" HorizontalAlignment="Left"/>
+      <TextBlock x:Name="ApplyNotice" Text="{Binding ApplyText}" IsVisible="{Binding !CanChangeIdentity}" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap"/>
     </StackPanel>
     </Grid>
     </ScrollViewer>
-    <Border Grid.Row="1" Background="{DynamicResource SurfaceSunkenBrush}" Padding="16,12">
+    <Border x:Name="ActionFooter" Grid.Row="1" Background="{DynamicResource SurfaceSunkenBrush}" Padding="16,12">
       <WrapPanel HorizontalAlignment="Right" ItemSpacing="8" LineSpacing="6">
         <Button Content="{loc:Loc registry.reset}" IsVisible="{Binding CanReset}" Command="{Binding ResetCommand}"/>
         <Button Classes="primary" Content="{loc:Loc registry.save}" Command="{Binding SaveCommand}"/>
