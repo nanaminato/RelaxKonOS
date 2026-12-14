@@ -33,7 +33,7 @@ internal static class ExamplePackageChecks
         public Task OpenSettingsAsync(AppId id) { Opened = id; return Task.CompletedTask; }
     }
 
-    private sealed class SilentLease(string path) : IExternalMediaService, IExternalMediaLease
+    private sealed class SilentLease(string path, string expectedFile) : IExternalMediaService, IExternalMediaLease
     {
         public Uri PlaybackUri { get; } = new(path);
         public DateTimeOffset ExpiresAt => DateTimeOffset.MaxValue;
@@ -42,7 +42,7 @@ internal static class ExamplePackageChecks
         public Task<ExternalMediaLeaseResult> OpenPlaybackAsync(string file, CancellationToken cancellationToken = default)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (file != "/test/silent.mp4") throw new InvalidOperationException("Unexpected media path.");
+            if (file != expectedFile) throw new InvalidOperationException("Unexpected media path.");
             Requests++;
             return Task.FromResult(new ExternalMediaLeaseResult(AppCapabilityResult.Succeeded, this));
         }
@@ -358,12 +358,14 @@ internal static class ExamplePackageChecks
             if (expected == "OpenVideo")
             {
                 var (pilot, files, fixture) = FileEntry();
-                var sample = Path.Combine(root, nativeVideo ? "frames.y4m" : "silent.wav");
-                if (nativeVideo) SilentPlaybackSample.WriteFrames(sample);
+                await using var stream = nativeVideo ? new SilentVideoStream() : null;
+                var sample = Path.Combine(root, "silent.wav");
+                if (stream != null) await stream.StartAsync();
                 else SilentPlaybackSample.Write(sample);
-                var lease = new SilentLease(sample);
+                var file = nativeVideo ? "/test/sample.avi" : "/test/silent.mp4";
+                var lease = new SilentLease(stream?.Url ?? sample, file);
                 fixture.Media = lease;
-                await pilot.OpenFileAsync(files, "/test/silent.mp4");
+                await pilot.OpenFileAsync(files, file);
                 await Dispatcher.UIThread.InvokeAsync(host.UpdateLayout, DispatcherPriority.Background);
                 var player = windows.Windows.Single();
                 var surface = ((Control)player.View.Content!).GetVisualDescendants().OfType<UserControl>()
@@ -386,7 +388,7 @@ internal static class ExamplePackageChecks
                     var video = surface.FindControl<Control>("PlayerSurface")!;
                     var red = false;
                     var green = false;
-                    await Until(() =>
+                    bool AlternatingFrames()
                     {
                         if (!playing.IsVisible || !video.IsEffectivelyVisible || video.Bounds.Height < 48) return false;
                         var center = video.PointToScreen(new Point(video.Bounds.Width / 2, video.Bounds.Height / 2));
@@ -396,8 +398,23 @@ internal static class ExamplePackageChecks
                         red |= r > 180 && g < 70;
                         green |= g > 180 && r < 70;
                         return red && green;
-                    }, "visible red and green frames");
-                    Console.WriteLine($"PASS: Installed player rendered alternating frames at {video.Bounds.Size}.");
+                    }
+                    await Until(AlternatingFrames, "visible red and green frames");
+                    await Until(() => timeline.IsEnabled && timeline.Maximum == 24, "24-second seekable video");
+                    timeline.SetCurrentValue(Slider.ValueProperty, 18d);
+                    await Until(() =>
+                    {
+                        var center = video.PointToScreen(new Point(video.Bounds.Width / 2, video.Bounds.Height / 2));
+                        return timeline.Value >= 18 && NativeWindowPixel.SampleWindow(host, center) is { } color &&
+                            ((color >> 16) & 255) > 180 && (color & 255) < 70;
+                    }, "blue frame after seek");
+                    await Until(() => playing.IsVisible && timeline.Value >= 19, "continued playback after forward seek");
+                    red = green = false;
+                    timeline.SetCurrentValue(Slider.ValueProperty, 2d);
+                    await Until(() => timeline.Value is >= 2 and < 12 && AlternatingFrames(), "red and green after backward seek");
+                    await Until(() => playing.IsVisible && timeline.Value is >= 4 and < 12, "continued playback after backward seek");
+                    if (stream!.RangeRequests == 0) throw new InvalidOperationException("Missing HTTP range request.");
+                    Console.WriteLine($"PASS: Installed MJPEG playback at {video.Bounds.Size}, HTTP ranges={stream.RangeRequests}, forward and backward seeks.");
                 }
                 else
                 {
