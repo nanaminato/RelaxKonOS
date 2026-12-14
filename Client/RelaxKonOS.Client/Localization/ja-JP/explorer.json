@@ -296,7 +296,7 @@
         "explorer.archive.password_invalid": "パスワードが違うか、暗号化データが破損しています。再入力してください。",
         "explorer.archive.password_mismatch": "パスワードが一致しません。",
         "explorer.archive.password_invalid_input": "改行とNULを含まない1～1024文字を入力してください。",
-        "explorer.archive.password_cancelled": "入力をキャンセルしました。再試行するにはアーカイブを開き直してください。",
+        "explorer.archive.password_cancelled": "パスワードの入力をキャンセルしました。",
         "explorer.archive.encrypted_zip": "暗号化ZIP…",
         "explorer.archive.encrypted_7z": "暗号化7z…",
         "explorer.archive.password_retry": "パスワードを入力して再試行",

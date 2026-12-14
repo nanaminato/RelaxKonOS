@@ -296,7 +296,7 @@
         "explorer.archive.password_invalid": "The password is incorrect or encrypted data is damaged. Try again.",
         "explorer.archive.password_mismatch": "The passwords do not match.",
         "explorer.archive.password_invalid_input": "Use 1–1024 characters without newlines or NUL.",
-        "explorer.archive.password_cancelled": "Password entry cancelled. Reopen the archive to retry.",
+        "explorer.archive.password_cancelled": "Password entry cancelled.",
         "explorer.archive.encrypted_zip": "Encrypted ZIP…",
         "explorer.archive.encrypted_7z": "Encrypted 7z…",
         "explorer.archive.password_retry": "Enter password and retry",

@@ -53,13 +53,38 @@ public static class ArchiveBrowserChecks
         check(prompts.SequenceEqual(new[] { false, true }) && encrypted.Attempts.SequenceEqual(new string?[] { null, "wrong", "correct" }),
             "Archive browser prompts and retries incorrect passwords");
         lockedView.Dispose();
+        var requests = 0;
         using var cancelledSource = new ExplorerArchiveSource(new EncryptedClientFake(), "/locked.7z",
-            (_, _) => Task.FromResult<string?>(null));
+            (_, _) => Task.FromResult<string?>(++requests == 1 ? null : "correct"));
         using var cancelledView = new ArchiveBrowserView(cancelledSource, "/locked.7z", key => LocalizedText.Get(key));
         await cancelledView.LoadAsync();
         var cancelledPanes = (Grid)((Grid)cancelledView.Content!).Children[1];
-        check(((ListBox)cancelledPanes.Children[0]).Items.Count == 0 && ((ContentControl)cancelledPanes.Children[1]).Content is TextBlock,
-            "Cancelled decryption leaves a readable empty preview state");
+        static Button Retry(ContentControl pane) =>
+            ((StackPanel)((ScrollViewer)pane.Content!).Content!).Children.OfType<Button>().Single();
+        var retry = Retry((ContentControl)cancelledPanes.Children[1]);
+        check(((ListBox)cancelledPanes.Children[0]).Items.Count == 0 && requests == 1 &&
+            Equals(retry.Content, LocalizedText.Get("explorer.archive.password_retry")),
+            "Cancelled decryption waits for an explicit password retry");
+        retry.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        retry.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        check(requests == 2 && ((ListBox)cancelledPanes.Children[0]).Items.Count == 1,
+            "Retry lists the same archive once without reopening it");
+
+        list.SelectedIndex = 0;
+        list.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
+        fake.FailNext = true;
+        list.SelectedIndex = 0;
+        var retryEntry = Retry(preview);
+        retryEntry.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        check(fake.Reads.Count == 3 && list.SelectedIndex == 0 && preview.Content is TextBox { IsReadOnly: true },
+            "Retry preserves the selected member and reads it once");
+        list.SelectedIndex = -1;
+        fake.FailNext = true;
+        list.SelectedIndex = 0;
+        var stale = Retry(preview);
+        list.SelectedIndex = -1;
+        stale.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        check(fake.Reads.Count == 4 && preview.Content is TextBlock, "An old retry cannot reopen a deselected member");
     }
 
     private sealed class EncryptedClientFake : IArchiveClient
@@ -78,6 +103,7 @@ public static class ArchiveBrowserChecks
 
     private sealed class ArchiveClientFake : IArchiveClient
     {
+        public bool FailNext { get; set; }
         public List<string> Reads { get; } = [];
         public Task<IReadOnlyList<ArchiveEntryDto>> ListArchiveAsync(string path, ArchiveCredentials? credentials, CancellationToken ct) =>
             Task.FromResult<IReadOnlyList<ArchiveEntryDto>>([
@@ -85,6 +111,11 @@ public static class ArchiveBrowserChecks
         public Task<byte[]> ReadArchiveEntryAsync(string path, string entryName, ArchiveCredentials? credentials, CancellationToken ct)
         {
             Reads.Add(entryName);
+            if (FailNext)
+            {
+                FailNext = false;
+                throw new IOException("Read interrupted");
+            }
             return Task.FromResult(System.Text.Encoding.UTF8.GetBytes("<script>plain text</script>"));
         }
     }

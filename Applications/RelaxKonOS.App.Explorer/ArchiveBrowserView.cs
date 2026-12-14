@@ -146,8 +146,10 @@ public sealed class ArchiveBrowserView : UserControl, IExplorerArchiveView
             _entries = await _source.ListAsync(_lifetime.Token);
             if (!_lifetime.IsCancellationRequested) Navigate("");
         }
-        catch (OperationCanceledException) { if (!_lifetime.IsCancellationRequested) _content.Content = Message("explorer.archive.password_cancelled"); }
-        catch (Exception ex) { if (!_lifetime.IsCancellationRequested) _content.Content = Error(ex); }
+        catch (Exception ex)
+        {
+            if (!_lifetime.IsCancellationRequested) ShowReadFailure(ex, LoadAsync);
+        }
     }
 
     private void UpdateAddress()
@@ -227,11 +229,39 @@ public sealed class ArchiveBrowserView : UserControl, IExplorerArchiveView
                 _content.Content = new TextBox { Text = text, IsReadOnly = true, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap };
             }
         }
-        catch (OperationCanceledException) { if (!token.IsCancellationRequested) _content.Content = Message("explorer.archive.password_cancelled"); }
-        catch (Exception ex) { if (!token.IsCancellationRequested) _content.Content = Error(ex); }
+        catch (Exception ex)
+        {
+            if (!token.IsCancellationRequested) ShowReadFailure(ex, () => PreviewAsync(row));
+        }
     }
 
     private TextBlock Message(string key) => new() { Text = _label(key), TextWrapping = TextWrapping.Wrap };
+
+    private void ShowReadFailure(Exception error, Func<Task> retry)
+    {
+        var cancelled = error is OperationCanceledException;
+        var action = new Button
+        {
+            Content = _label(cancelled ? "explorer.archive.password_retry" : "explorer.operations.retry"),
+            HorizontalAlignment = HorizontalAlignment.Left
+        };
+        var panel = new ScrollViewer
+        {
+            HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
+            Content = new StackPanel
+            {
+                Spacing = 8,
+                Children = { cancelled ? Message("explorer.archive.password_cancelled") : Error(error), action }
+            }
+        };
+        action.Click += async (_, _) =>
+        {
+            if (_disposed || !action.IsEnabled || !ReferenceEquals(_content.Content, panel)) return;
+            action.IsEnabled = false;
+            await retry();
+        };
+        _content.Content = panel;
+    }
 
     private TextBlock Error(Exception error) => new()
     {

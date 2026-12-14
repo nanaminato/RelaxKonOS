@@ -296,7 +296,7 @@
         "explorer.archive.password_invalid": "密码不正确，或加密数据已损坏。请重新输入。",
         "explorer.archive.password_mismatch": "两次输入的密码不一致。",
         "explorer.archive.password_invalid_input": "密码须为 1–1024 个字符，不能包含换行或 NUL。",
-        "explorer.archive.password_cancelled": "已取消输入密码。可重新打开压缩包后重试。",
+        "explorer.archive.password_cancelled": "已取消输入密码。",
         "explorer.archive.encrypted_zip": "加密 ZIP…",
         "explorer.archive.encrypted_7z": "加密 7z…",
         "explorer.archive.password_retry": "输入密码并重试",
