@@ -273,7 +273,7 @@ public sealed class MacosLikeDesktopShell() : LauncherDesktopShellBase(BuiltInSh
             HorizontalAlignment = HorizontalAlignment.Center,
         };
         apps.Bind(ItemsControl.ItemsSourceProperty, new Binding(nameof(vm.StartSearchResults)));
-        var scroller = LauncherResults(apps, search, overlay, overWallpaper: true, tileWidth: 124);
+        var scroller = LauncherResults(apps, search, overlay, overWallpaper: true, tileWidth: LauncherTileWidth);
         apps.ItemTemplate = new FuncDataTemplate<AppEntryViewModel>((app, _) => MacosAppTile(vm, app, scroller));
         Grid.SetRow(scroller, 1);
         layout.Children.Add(scroller);
@@ -283,7 +283,7 @@ public sealed class MacosLikeDesktopShell() : LauncherDesktopShellBase(BuiltInSh
 
     private static Button MacosAppTile(DesktopShellViewModel vm, AppEntryViewModel app, Grid results)
     {
-        var button = LauncherGridTile(vm, app, results, MacosIcon(app, 58), tileWidth: 124, overWallpaper: true);
+        var button = LauncherGridTile(vm, app, results, MacosIcon(app, 58), tileWidth: LauncherTileWidth, overWallpaper: true);
         button.Classes.Add("wallpaper-app");
         // Let selecting an app run its existing launch command, rather than treating the app
         // tile itself as a blank Launchpad click.

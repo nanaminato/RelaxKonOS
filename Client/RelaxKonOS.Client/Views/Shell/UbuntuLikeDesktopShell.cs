@@ -99,10 +99,9 @@ public sealed class UbuntuLikeDesktopShell() : LauncherDesktopShellBase(BuiltInS
             HorizontalAlignment = HorizontalAlignment.Center,
         };
         apps.Bind(ItemsControl.ItemsSourceProperty, new Binding(nameof(vm.StartSearchResults)));
-        const double tileWidth = 136;
-        var scroller = LauncherResults(apps, search, panel, tileWidth: tileWidth);
+        var scroller = LauncherResults(apps, search, panel, tileWidth: LauncherTileWidth);
         apps.ItemTemplate = new FuncDataTemplate<AppEntryViewModel>((app, _) =>
-            LauncherGridTile(vm, app, scroller, UbuntuAppIcon(app, 56), tileWidth));
+            LauncherGridTile(vm, app, scroller, UbuntuAppIcon(app, 56), LauncherTileWidth));
         Grid.SetRow(scroller, 1);
         layout.Children.Add(scroller);
         panel.Child = layout;

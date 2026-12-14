@@ -911,12 +911,14 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
         return showIcons;
     }
 
+    protected const double LauncherTileWidth = 136;
+
     protected static Button LauncherGridTile(DesktopShellViewModel vm, AppEntryViewModel app,
         Grid results, Control icon, double tileWidth, bool overWallpaper = false)
     {
-        var captionWidth = tileWidth - 26;
+        var captionWidth = tileWidth - 18;
         // Reserve two lines for the name or component status even when the artwork shrinks.
-        var content = new Grid { RowDefinitions = new RowDefinitions("*,36"), MaxWidth = tileWidth - 18 };
+        var content = new Grid { RowDefinitions = new RowDefinitions("*,36"), MaxWidth = captionWidth };
         content.Children.Add(new Viewbox
         {
             Child = icon,
@@ -948,7 +950,7 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
             HorizontalAlignment = HorizontalAlignment.Stretch,
             HorizontalContentAlignment = HorizontalAlignment.Stretch,
             VerticalContentAlignment = VerticalAlignment.Stretch,
-            Padding = new Thickness(4, 1),
+            Padding = new Thickness(1),
             Margin = new Thickness(4, 2),
             Command = vm.LaunchCommand,
             CommandParameter = app.Id,

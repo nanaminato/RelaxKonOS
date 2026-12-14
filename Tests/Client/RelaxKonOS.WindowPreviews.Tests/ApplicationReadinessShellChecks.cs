@@ -684,6 +684,12 @@ internal static class ApplicationReadinessShellChecks
                             $"{kind} fits two columns and search at 320 × {height}, viewport {viewport.Viewport}, positions {left}, {right}.");
                     if (kind is "macos" or "ubuntu")
                     {
+                        var badges = gridTiles.Where(tile => tile.DataContext is AppEntryViewModel { HasAvailabilityBadge: true })
+                            .Select(tile => tile.GetVisualDescendants().OfType<TextBlock>().Single(label =>
+                                label.Text == ((AppEntryViewModel)tile.DataContext!).AvailabilityLabel)).ToArray();
+                        Check(badges.Length > 0 && badges.All(label => label.IsEffectivelyVisible &&
+                            label.TextLayout.TextLines.All(line => !line.HasCollapsed)),
+                            $"{kind} shows complete component status at 320 × {height} in {language} (dark={dark}).");
                         var secondRow = gridTiles[3].TranslatePoint(default, viewport)!.Value;
                         Check(secondRow.Y > left.Y && secondRow.Y + gridTiles[3].Bounds.Height <= viewport.Viewport.Height + 1
                             && (height == 320 || gridTiles[0].Bounds.Height >= 118),
