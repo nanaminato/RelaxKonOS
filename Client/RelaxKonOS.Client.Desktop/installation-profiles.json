@@ -10,7 +10,7 @@
       { "appId": "relaxkonos.explorer", "minimumVersion": "1.0.2", "installPolicy": "offline" },
       { "appId": "relaxkonos.server-center", "minimumVersion": "1.0.0", "installPolicy": "offline" },
       { "appId": "relaxkonos.settings", "minimumVersion": "1.0.2", "installPolicy": "offline" },
-      { "appId": "relaxkonos.terminal", "minimumVersion": "1.1.0", "installPolicy": "offline" }
+      { "appId": "relaxkonos.terminal", "minimumVersion": "1.1.1", "installPolicy": "offline" }
     ],
     "developer": [
       { "appId": "relaxkonos.file-services", "minimumVersion": "1.0.0", "installPolicy": "interactive" },
@@ -40,7 +40,7 @@
       { "appId": "relaxkonos.explorer", "minimumVersion": "1.0.2", "installPolicy": "offline" },
       { "appId": "relaxkonos.server-center", "minimumVersion": "1.0.0", "installPolicy": "offline" },
       { "appId": "relaxkonos.settings", "minimumVersion": "1.0.2", "installPolicy": "offline" },
-      { "appId": "relaxkonos.terminal", "minimumVersion": "1.1.0", "installPolicy": "offline" },
+      { "appId": "relaxkonos.terminal", "minimumVersion": "1.1.1", "installPolicy": "offline" },
       { "appId": "relaxkonos.welcome", "minimumVersion": "1.0.0", "installPolicy": "interactive" }
     ]
   }

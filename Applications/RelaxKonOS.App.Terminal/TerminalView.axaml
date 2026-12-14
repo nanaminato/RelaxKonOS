@@ -34,11 +34,11 @@
                         </MenuFlyout>
                     </Button.Flyout>
                 </Button>
-                <TextBlock Grid.Column="1" AutomationProperties.LiveSetting="Polite" Text="{Binding StatusText}" ToolTip.Tip="{Binding Title}" FontSize="11" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center"
+                <TextBlock Grid.Column="1" AutomationProperties.LiveSetting="Polite" x:Name="SessionStatus" Text="{Binding StatusText}" ToolTip.Tip="{Binding StatusText}" FontSize="11" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center"
                            Margin="6,0" />
             </Grid>
         </Border>
-        <Grid x:Name="FindBar" IsVisible="False" ColumnDefinitions="*,Auto,Auto,Auto,Auto"
+        <Grid x:Name="FindBar" IsVisible="False" RowDefinitions="Auto,Auto" ColumnDefinitions="*,Auto,Auto,Auto,Auto"
               Margin="4,2" ColumnSpacing="2" KeyboardNavigation.TabNavigation="Cycle">
             <TextBox x:Name="FindBox" MinWidth="0" MaxLength="256" PlaceholderText="{Binding FindLabel}"
                      AutomationProperties.Name="{Binding FindLabel}" />
@@ -59,6 +59,10 @@
                     AutomationProperties.Name="{Binding CloseFindLabel}" ToolTip.Tip="{Binding CloseFindLabel}">
                 <Path Stroke="{DynamicResource TextPrimaryBrush}" StrokeThickness="1.5" Data="M0,0 L10,10 M0,10 L10,0" />
             </Button>
+            <TextBlock Grid.Row="1" Grid.ColumnSpan="5" x:Name="FindSessionStatus"
+                       IsVisible="{Binding !CanPaste}" Text="{Binding StatusText}" ToolTip.Tip="{Binding StatusText}"
+                       AutomationProperties.LiveSetting="Polite" Foreground="{DynamicResource TextSecondaryBrush}"
+                       Margin="6,2" FontSize="12" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" />
         </Grid>
         <Border Grid.Row="1" x:Name="TerminalFrame" Padding="6,8,6,4">
             <Grid x:Name="TerminalHost" />

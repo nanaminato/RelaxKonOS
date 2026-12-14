@@ -917,6 +917,8 @@ Windows Release 无头 `--ssh-files-only` 以离线长目录验证四种视图�
 
 Windows Release 无头 `--terminal-tabs-only` 验证 320 DIP 查找框、按钮焦点、无结果提示和 Esc 返回。托管与原生 VT 引擎使用模拟传输输出两行匹配文本，验证快捷键打开、计数、前后定位和关闭。两种引擎均未写入 PTY 或重启连接，未连接真实服务器。另用 `--official-roapp-only` 隔离安装 1.1.0，使用已安装程序集创建查找界面并接入托管引擎与模拟传输。窗口从 640×320 缩至 320×320，验证匹配计数、按钮居中和焦点。查看 `installed-terminal-find.png` 和 `installed-terminal-previous.png`，确认新输出及挂接前输出的高亮。安装、更新、失败保留、重启和卸载回归通过。
 
+1.1.1 在 320×320 英文模拟会话下验证查找期间断线、保留查询与焦点、继续查找及关闭后状态提示。截图见 `terminal-find-disconnected.png`。Release 安装包回归及回环 SignalR 断线输入隔离检查通过。
+
 ### 2026-10-11：终端标签栏的 + 落位与溢出浏览
 
 - 结构：`TerminalWorkspaceView` 把标签条与「新建标签」放进同一个横向 `ScrollViewer`（`TabScroller`），`+` 因此紧跟最后一个标签，而不是钉在窗口右缘；右侧新增「所有标签页」下拉（`TabPickerButton`/`TabPicker`），列出与标签条同一 `Tabs` 集合的会话。

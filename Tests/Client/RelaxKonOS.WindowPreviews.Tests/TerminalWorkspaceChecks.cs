@@ -165,10 +165,29 @@ internal static class TerminalWorkspaceChecks
         Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
         Check(find.IsFocused && count.Text == model.NoMatchesLabel && !next.IsEnabled && find.Bounds.Width > 60,
             "No-match feedback must leave the compact input available.");
-        Press(Key.Escape, PhysicalKey.Escape);
+        var status = view.FindControl<TextBlock>("FindSessionStatus")!;
+        Check(!status.IsEffectivelyVisible, "A connected search should leave room for output.");
         first.Disconnect();
-        Dispatcher.UIThread.RunJobs();
+        Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
         var disconnected = model.StatusText;
+        Check(find.IsFocused && find.Text == "missing" && status.IsEffectivelyVisible &&
+            status.Text == disconnected && status.Bounds.Height > 0 && status.Bounds.Width <= window.ClientSize.Width &&
+            status.TextLayout.TextLines.All(line => !line.HasCollapsed) && Equals(ToolTip.GetTip(status), disconnected),
+            "Disconnect during search must show the complete status without losing the query.");
+        find.SelectAll();
+        window.KeyTextInput("item");
+        Dispatcher.UIThread.RunJobs();
+        Press(Key.Enter, PhysicalKey.Enter);
+        Check(count.Text == "2 / 3" && status.IsEffectivelyVisible, "Disconnected output should remain searchable.");
+        using (var frame = window.CaptureRenderedFrame())
+        {
+            var folder = Directory.CreateDirectory(Path.Combine(System.AppContext.BaseDirectory, "preview-qa"));
+            frame!.Save(Path.Combine(folder.FullName, "terminal-find-disconnected.png"), Avalonia.Media.Imaging.PngBitmapEncoderOptions.Default);
+        }
+        Press(Key.Escape, PhysicalKey.Escape);
+        var headerStatus = view.FindControl<TextBlock>("SessionStatus")!;
+        Check(!status.IsEffectivelyVisible && headerStatus.IsEffectivelyVisible &&
+            Equals(ToolTip.GetTip(headerStatus), disconnected), "Closing search must retain the disconnect explanation.");
         Check(!model.CanPaste && !paste.IsEnabled && !model.HasLiveSession && !model.HasExited
             && ((MenuItem)menu.Items[0]!).IsEnabled, "Disconnect did not retain copy while preventing input.");
         paste.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
