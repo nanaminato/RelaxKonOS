@@ -17,18 +17,21 @@ public sealed class SettingsNavigationState : ISettingsNavigationState
         _forward.Clear();
     }
 
-    public SettingsNavigationLocation Back(SettingsNavigationLocation current)
+    public SettingsNavigationLocation? Move(bool forward, SettingsNavigationLocation current,
+        Func<string, SettingsPageSelection> selectPage)
     {
-        var target = _history.Pop();
-        _forward.Push(current);
-        return target;
-    }
-
-    public SettingsNavigationLocation Forward(SettingsNavigationLocation current)
-    {
-        var target = _forward.Pop();
-        _history.Push(current);
-        return target;
+        var source = forward ? _forward : _history;
+        var destination = forward ? _history : _forward;
+        while (source.TryPeek(out var target))
+        {
+            var result = selectPage(target.Route);
+            if (result == SettingsPageSelection.Blocked) return null;
+            source.Pop();
+            if (result == SettingsPageSelection.Missing) continue;
+            destination.Push(current);
+            return target;
+        }
+        return null;
     }
 
     public void ClearHistory()

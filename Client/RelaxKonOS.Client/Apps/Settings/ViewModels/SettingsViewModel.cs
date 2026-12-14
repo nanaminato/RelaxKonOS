@@ -185,23 +185,23 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable, I
 
     [ObservableProperty] private SettingsPageViewModel? _selectedPage;
 
-    public void SelectPage(string route)
+    public SettingsPageSelection SelectPage(string route)
     {
-        if (IsLocal && !IsLocalRoute(route)) return;
+        if (IsLocal && !IsLocalRoute(route)) return SettingsPageSelection.Missing;
         if (route.StartsWith("network/adapter/", StringComparison.OrdinalIgnoreCase))
         {
             var editor = Pages.OfType<NetworkPageViewModel>().Single().HostNetwork;
             var id = Uri.UnescapeDataString(route["network/adapter/".Length..]);
             var adapter = editor.Adapters.FirstOrDefault(item => item.Value.Id == id);
-            if (adapter is null) return;
-            if (editor.HasPendingConfirmation && adapter != editor.SelectedAdapter) return;
+            if (adapter is null) return editor.CanBrowse ? SettingsPageSelection.Missing : SettingsPageSelection.Blocked;
+            if (!editor.CanBrowse && adapter != editor.SelectedAdapter) return SettingsPageSelection.Blocked;
             var samePage = SelectedPage?.Route == "network/adapter";
             if (samePage && adapter != editor.SelectedAdapter)
             {
                 if (!_restoringNavigation) _navigation.Remember(CurrentNavigationRoute, SearchQuery);
                 OnPropertyChanging(nameof(SelectedPage));
             }
-            if (!editor.SelectAdapterForNavigation(adapter)) return;
+            if (!editor.SelectAdapterForNavigation(adapter)) return SettingsPageSelection.Blocked;
             route = "network/adapter";
             if (samePage) { OnPropertyChanged(nameof(SelectedPage)); NotifyHistoryCommands(); }
         }
@@ -211,20 +211,22 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable, I
             var pageRoute = permissionsPage ? "apps/permissions" : "apps/detail";
             var id = Uri.UnescapeDataString(route[(pageRoute.Length + 1)..]);
             var apps = Pages.OfType<AppsPageViewModel>().Single().Editor;
-            if (!apps.RegisteredApps.Any(entry => entry.App.Id.Value.Equals(id, StringComparison.OrdinalIgnoreCase))) return;
+            if (!apps.RegisteredApps.Any(entry => entry.App.Id.Value.Equals(id, StringComparison.OrdinalIgnoreCase))) return SettingsPageSelection.Missing;
             if (SelectedPage?.Route == pageRoute && apps.SelectedApp?.Id.Value != id)
             {
                 if (!_restoringNavigation) _navigation.Remember(CurrentNavigationRoute, SearchQuery);
                 OnPropertyChanging(nameof(SelectedPage));
             }
-            if (!apps.SelectApplication(id)) return;
+            if (!apps.SelectApplication(id)) return SettingsPageSelection.Missing;
             if (permissionsPage) Pages.OfType<ApplicationPermissionsPageViewModel>().Single().Open();
             route = pageRoute;
             if (SelectedPage?.Route == pageRoute) { OnPropertyChanged(nameof(SelectedPage)); NotifyHistoryCommands(); }
         }
         if (route == "apps") Pages.OfType<AppsPageViewModel>().Single().Editor.SelectList();
         var page = Pages.FirstOrDefault(page => string.Equals(page.Route, route, StringComparison.OrdinalIgnoreCase));
-        if (page is not null) SelectedPage = page;
+        if (page is null) return SettingsPageSelection.Missing;
+        SelectedPage = page;
+        return SettingsPageSelection.Opened;
     }
 
     /// <summary>Host activation entry point for a specific application's permission editor.</summary>

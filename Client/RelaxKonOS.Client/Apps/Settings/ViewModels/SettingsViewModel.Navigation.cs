@@ -136,8 +136,8 @@ public sealed partial class SettingsViewModel
         _restoringNavigation = true;
         try
         {
-            var location = forward ? _navigation.Forward(current) : _navigation.Back(current);
-            SelectPage(location.Route);
+            var location = _navigation.Move(forward, current, SelectPage);
+            if (location is null) return;
             SearchQuery = location.SearchQuery;
             SearchLocationStatus = "";
             _locatedSettingId = null;

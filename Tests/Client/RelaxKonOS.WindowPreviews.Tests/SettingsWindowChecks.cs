@@ -774,6 +774,23 @@ internal static class SettingsWindowChecks
             model.SelectApplicationPermissionsAsync("missing.application").GetAwaiter().GetResult(); Pump();
             Check(model.SelectedPage?.Route == "apps" && appsEditor.IsInstalledApps,
                 "Missing application activation left old application details inside the list page.");
+            appsEditor.ShowAppDetailsCommand.Execute(secondApp); Pump();
+            Check(model.SelectedPage?.Route == "apps/detail" && appsEditor.SelectedApp?.Id == secondApp.Id,
+                "The history fixture must open the second app.");
+            model.OpenPageCommand.Execute("about"); Pump();
+            var removedApp = appsEditor.RegisteredApps.Single(item => item.App.Id == secondApp.Id);
+            var fixtureEntries = (System.Collections.IList)appsEditor.RegisteredApps;
+            var removedIndex = fixtureEntries.IndexOf(removedApp);
+            fixtureEntries.Remove(removedApp);
+            model.BackCommand.Execute(null); Pump();
+            Check(model.SelectedPage?.Route == "apps" && appsEditor.IsInstalledApps,
+                "Back stopped at a removed application instead of reaching the previous available page.");
+            model.ForwardCommand.Execute(null); Pump();
+            Check(model.SelectedPage?.Route == "about" && !model.ForwardCommand.CanExecute(null),
+                "Skipping a removed app duplicated the origin in forward history.");
+            fixtureEntries.Insert(removedIndex, removedApp);
+            model.BackCommand.Execute(null); Pump();
+            Check(model.SelectedPage?.Route == "apps", "Reinstalling an app revived discarded history.");
             var dragPoint = managed.View.TranslatePoint(new Point(850, 28), window)!.Value;
             oldBounds = managed.Info.Bounds;
             window.MouseDown(dragPoint, MouseButton.Left);

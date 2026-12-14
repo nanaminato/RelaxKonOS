@@ -25,16 +25,37 @@ navigation.Remember("personalization/colors", "palette");
 var latest = new SettingsNavigationLocation("system", "") { SettingId = "host.name" };
 var palette = new SettingsNavigationLocation("personalization/colors", "palette");
 var accent = new SettingsNavigationLocation("personalization/colors", "强调色");
-if (navigation.Back(latest) != palette || navigation.Back(palette) != accent || navigation.CanGoBack)
+SettingsNavigationLocation? Move(bool forward, SettingsNavigationLocation current) =>
+    navigation.Move(forward, current, _ => SettingsPageSelection.Opened);
+if (Move(false, latest) != palette || Move(false, palette) != accent || navigation.CanGoBack)
     throw new Exception("Back navigation lost same-page search context or ordering.");
-if (navigation.Forward(accent) != palette || navigation.Forward(palette) != latest || navigation.CanGoForward)
+if (Move(true, accent) != palette || Move(true, palette) != latest || navigation.CanGoForward)
     throw new Exception("Forward navigation lost search context or ordering.");
-navigation.Back(latest);
+Move(false, latest);
 navigation.Remember("system", "hostname");
 if (navigation.CanGoForward) throw new Exception("New navigation retained the forward branch.");
-navigation.Back(latest);
+Move(false, latest);
 navigation.ClearHistory();
 if (navigation.CanGoBack || navigation.CanGoForward) throw new Exception("Connection changes retained old navigation context.");
+navigation.Remember("system", "retained");
+navigation.Remember("network/adapter/removed", "stale");
+if (navigation.Move(false, latest, _ => SettingsPageSelection.Blocked) != null ||
+    !navigation.CanGoBack || navigation.CanGoForward)
+    throw new Exception("A temporary navigation guard consumed a visit.");
+var attempts = new List<string>();
+var reached = navigation.Move(false, latest, route =>
+{
+    attempts.Add(route);
+    return route == "system" ? SettingsPageSelection.Opened : SettingsPageSelection.Missing;
+});
+if (reached?.SearchQuery != "retained" || !attempts.SequenceEqual(["network/adapter/removed", "system"]) ||
+    navigation.CanGoBack || Move(true, reached) != latest || navigation.CanGoForward)
+    throw new Exception("Skipping a missing adapter must record the origin exactly once.");
+navigation.ClearHistory();
+navigation.Remember("apps/detail/removed", "obsolete");
+if (navigation.Move(false, latest, _ => SettingsPageSelection.Missing) != null ||
+    navigation.CanGoBack || navigation.CanGoForward)
+    throw new Exception("Exhausting unavailable routes left a phantom page.");
 Console.WriteLine("Settings navigation: search queries, back, forward, branching and connection reset passed.");
 var entries = Enumerable.Range(0, 200).Select(i => new SettingsSearchEntry($"setting.{i}", "system",
     $"Environment {i}", "System", "HostMachine", i % 2 == 0 ? "HelperUnavailable" : "",
