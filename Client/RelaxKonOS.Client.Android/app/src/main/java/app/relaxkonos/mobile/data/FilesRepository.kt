@@ -47,14 +47,14 @@ class FilesRepository(
     }
 
 
-    suspend fun createDirectory(path: String, provider: ElevationAnswerProvider): ApiResult<Unit> =
+    suspend fun createDirectory(path: String, provider: ElevationAnswerProvider): ApiResult<String> =
         elevations.withPathElevation(
             // The new directory must be covered by the grant, so the parent scope is elevated.
             path = parentOf(path),
             capability = FileElevationCapabilities.CREATE_DIRECTORY,
             includeDescendants = true,
             provider = provider,
-        ) { serverUrl, accessToken -> gateway.createDirectory(serverUrl, accessToken, path) }
+        ) { serverUrl, accessToken -> gateway.createDirectory(serverUrl, accessToken, path) }.withDestination(path)
 
     suspend fun delete(path: String, provider: ElevationAnswerProvider): ApiResult<Unit> =
         elevations.withPathElevation(
@@ -64,13 +64,15 @@ class FilesRepository(
             provider = provider,
         ) { serverUrl, accessToken -> gateway.delete(serverUrl, accessToken, path) }
 
-    suspend fun rename(sourcePath: String, newName: String, provider: ElevationAnswerProvider): ApiResult<Unit> =
-        elevations.withPathElevation(
+    suspend fun rename(sourcePath: String, newName: String, provider: ElevationAnswerProvider): ApiResult<String> {
+        val destination = childOf(parentOf(sourcePath), newName)
+        return elevations.withPathElevation(
             path = sourcePath,
             capability = FileElevationCapabilities.RENAME,
-            relatedPaths = listOf(join(parentOf(sourcePath), newName)),
+            relatedPaths = listOf(destination),
             provider = provider,
-        ) { serverUrl, accessToken -> gateway.rename(serverUrl, accessToken, sourcePath, newName) }
+        ) { serverUrl, accessToken -> gateway.rename(serverUrl, accessToken, sourcePath, newName) }.withDestination(destination)
+    }
 
     suspend fun move(sourcePath: String, destinationPath: String, provider: ElevationAnswerProvider): ApiResult<Unit> =
         transfer(sourcePath, destinationPath, FileElevationCapabilities.MOVE, provider) { serverUrl, accessToken ->
@@ -188,7 +190,11 @@ class FilesRepository(
         else -> "$parent/$name"
     }
 
-    private fun join(parent: String, name: String): String = childOf(parent, name)
+    private fun ApiResult<Unit>.withDestination(path: String): ApiResult<String> = when (this) {
+        is ApiResult.Success -> ApiResult.Success(path)
+        is ApiResult.Problem -> this
+        is ApiResult.Transport -> this
+    }
 
     private fun isDriveRoot(path: String): Boolean =
         path.length == 3 && path[1] == ':' && (path[2] == '/' || path[2] == '\\')

@@ -40,6 +40,29 @@ class FilesRepositoryTest {
         assertEquals("/etc/new", repository.childOf("/etc", "new"))
     }
 
+    @Test fun `name operations report only successful destination paths`() = runTest {
+        signIn()
+        val provider = ElevationAnswerProvider.Declines
+        val name = "报告 2.pdf"
+        for ((source, destination) in listOf("/old" to "/$name", "/srv/old" to "/srv/$name",
+            "C:\\old" to "C:\\$name", "C:\\work\\old" to "C:\\work\\$name")) {
+            gateway.onRename = { _, _, path, newName ->
+                assertEquals(source, path)
+                assertEquals(name, newName)
+                ApiResult.Success(Unit)
+            }
+            assertEquals(ApiResult.Success(destination), repository.rename(source, name, provider))
+        }
+        gateway.onCreateDirectory = { _, _, _ -> ApiResult.Success(Unit) }
+        assertEquals(ApiResult.Success("/srv/new"), repository.createDirectory("/srv/new", provider))
+        val conflict = ApiResult.Problem(409, "conflict", null)
+        gateway.onRename = { _, _, _, _ -> conflict }
+        assertEquals(conflict, repository.rename("/old", name, provider))
+        val unknown = ApiResult.Transport("timeout")
+        gateway.onCreateDirectory = { _, _, _ -> unknown }
+        assertEquals(unknown, repository.createDirectory("/srv/new", provider))
+    }
+
     @Test
     fun `move elevates only source and destination directories before retrying`() = runTest {
         signIn()

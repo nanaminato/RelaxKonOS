@@ -629,9 +629,13 @@ class FilesViewModel(application: Application) : AndroidViewModel(application) {
                     is ApiResult.Success -> {
                         nameRequest = null
                         val kind = if (entry == null) RecentOperationKind.CreateDirectory else RecentOperationKind.Rename
-                        container.recentOperations.record(owner.sessionInstanceId, kind, target)
-                        if (entry == null) message = UiMessage(R.string.files_created, listOf(target), tone = StatusTone.Success)
-                        else applyRename(entry, name)
+                        container.recentOperations.record(owner.sessionInstanceId, kind, result.value)
+                        if (entry == null) {
+                            message = UiMessage(R.string.files_created, listOf(result.value), tone = StatusTone.Success)
+                        } else {
+                            applyRename(entry, name, result.value)
+                            message = UiMessage(R.string.files_renamed, listOf(name), tone = StatusTone.Success)
+                        }
                         reload()
                     }
                     else -> if (result is ApiResult.Transport || (result is ApiResult.Problem && result.status >= 500)) {
@@ -645,8 +649,7 @@ class FilesViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private fun applyRename(target: RemoteEntry, newName: String) {
-        val newPath = container.files.childOf(container.files.parentOf(target.path), newName)
+    private fun applyRename(target: RemoteEntry, newName: String, newPath: String) {
         selection.paths = checkedPaths.map { if (it == target.path) newPath else it }.toSet()
         clipboard = clipboard?.let { copy -> copy.copy(entries = copy.entries.map {
             if (it.path == target.path) it.copy(path = newPath, name = newName) else it
