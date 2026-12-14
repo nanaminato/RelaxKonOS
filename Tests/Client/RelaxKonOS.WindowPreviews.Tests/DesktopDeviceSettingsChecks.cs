@@ -137,7 +137,21 @@ internal static class DesktopDeviceSettingsChecks
             auth.State = AuthSessionState.Authenticated;
             using var notifications = new DesktopNotificationService(preferences, session, new SilentDiagnostics());
             notifications.Notify("Test", "Visible"); Dispatcher.UIThread.RunJobs();
-            Check(notifications.HasNotification, "Notifications enabled");
+            Check(notifications.HasNotification && notifications.IsAutoDismissScheduled, "Notifications enabled");
+            notifications.SetReading(true);
+            Check(!notifications.IsAutoDismissScheduled, "Reading pauses dismissal");
+            notifications.Notify("Next", "Replacement"); Dispatcher.UIThread.RunJobs();
+            Check(notifications.Message == "Replacement" && !notifications.IsAutoDismissScheduled,
+                "Replacement stays visible while reading");
+            notifications.SetReading(false);
+            Check(notifications.IsAutoDismissScheduled, "Leaving restarts dismissal");
+            notifications.SetReading(true);
+            notifications.DismissCommand.Execute(null);
+            notifications.SetReading(false);
+            Check(!notifications.HasNotification && !notifications.IsAutoDismissScheduled, "Dismiss while reading");
+            notifications.Notify("Test", "Visible"); Dispatcher.UIThread.RunJobs();
+            Check(notifications.IsAutoDismissScheduled, "New banner starts with its own countdown");
+            notifications.SetReading(true);
             daily.DoNotDisturb = true; Dispatcher.UIThread.RunJobs();
             Check(!notifications.HasNotification, "Do not disturb removes existing banner");
             notifications.Notify("Test", "Suppressed"); Dispatcher.UIThread.RunJobs();

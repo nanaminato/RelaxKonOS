@@ -18,6 +18,8 @@ public sealed partial class DesktopNotificationService : ObservableObject, IAuto
     [ObservableProperty] private string _title = "";
     [ObservableProperty] private string _message = "";
     [ObservableProperty] private bool _hasNotification;
+    private bool _reading;
+    internal bool IsAutoDismissScheduled => _timer.IsEnabled;
     private bool _disposed;
     private int _generation;
 
@@ -42,12 +44,33 @@ public sealed partial class DesktopNotificationService : ObservableObject, IAuto
             Title = title;
             Message = message;
             HasNotification = true;
-            _timer.Stop(); _timer.Start();
+            RestartCountdown();
         });
     }
 
     [RelayCommand]
-    private void Dismiss() { _timer.Stop(); HasNotification = false; Title = ""; Message = ""; }
+    private void Dismiss()
+    {
+        _timer.Stop();
+        _reading = false;
+        HasNotification = false;
+        Title = "";
+        Message = "";
+    }
+
+    internal void SetReading(bool reading)
+    {
+        if (_disposed || !HasNotification || _reading == reading) return;
+        _reading = reading;
+        RestartCountdown();
+    }
+
+    private void RestartCountdown()
+    {
+        _timer.Stop();
+        if (!_reading && !_disposed) _timer.Start();
+    }
+
     private void OnTimer(object? sender, EventArgs e) => Dismiss();
     private void OnPreferencesChanged(object? sender, EventArgs e)
     {

@@ -64,6 +64,11 @@ public partial class MainWindow : Window
         _isPinned = _devicePreferences.Value.KeepConnectionBarVisible;
         _notifications = App.Services.GetRequiredService<DesktopNotificationService>();
         NotificationBanner.DataContext = _notifications;
+        NotificationBanner.PropertyChanged += (_, change) =>
+        {
+            if (change.Property == IsPointerOverProperty || change.Property == IsKeyboardFocusWithinProperty)
+                _notifications.SetReading(NotificationBanner.IsPointerOver || NotificationBanner.IsKeyboardFocusWithin);
+        };
         _runtime = App.Services.GetService<ShellRuntime>();
         if (_runtime is not null)
         {
