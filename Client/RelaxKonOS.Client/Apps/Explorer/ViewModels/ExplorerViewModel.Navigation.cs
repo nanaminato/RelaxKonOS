@@ -268,7 +268,12 @@ public sealed partial class ExplorerViewModel
                 RevealViewportAnchor?.Invoke(row);
             return;
         }
-        var wanted = visit.Selection.ToHashSet();
+        RestoreSelection(visit.Selection);
+    }
+
+    private void RestoreSelection(IEnumerable<(string Path, FileSystemEntryType Type)> selected)
+    {
+        var wanted = selected.ToHashSet();
         var visible = Entries.Where(entry => wanted.Contains((entry.Path, entry.Type))).ToArray();
         if (visible.Length == 0) return;
         SelectedEntry = visible[0];
@@ -374,7 +379,10 @@ public sealed partial class ExplorerViewModel
             var locationChanged = !PathEquals(AddressbarPath, confirmedPath);
             // Capture the latest selection and viewport only once the new listing is ready.
             var restore = preserveVisit && !locationChanged && !IsShowingCachedFiles && !IsPickerMode;
-            if (restore) RememberVisit();
+            // Manual refresh preserves what the user is reading, even when the selection is offscreen.
+            var reading = restore ? CaptureViewportAnchor?.Invoke() : null;
+            var atStart = reading is not null && ReferenceEquals(Entries.FirstOrDefault(), reading);
+            var selection = restore ? GetSelectedEntries() : null;
             IsShowingCachedFiles = false;
             CancelRename();
             _directoryEntries.Clear();
@@ -385,7 +393,16 @@ public sealed partial class ExplorerViewModel
             IsEditingAddress = false;
             if (locationChanged) SearchText = string.Empty;
             ApplyEntryFilter();
-            if (restore) RestoreVisit();
+            if (restore)
+            {
+                if (selection is { Count: > 0 }) RestoreSelection(selection.Select(entry => (entry.Path, entry.Type)));
+                if (reading is not null)
+                {
+                    var target = atStart ? Entries.FirstOrDefault() :
+                        Entries.FirstOrDefault(entry => entry.Path == reading.Path && entry.Type == reading.Type);
+                    if (target is not null) RevealViewportAnchor?.Invoke(target);
+                }
+            }
             UpdatePickerEntryName();
             UpdateBreadcrumbs();
             ShowListingStatus(status);

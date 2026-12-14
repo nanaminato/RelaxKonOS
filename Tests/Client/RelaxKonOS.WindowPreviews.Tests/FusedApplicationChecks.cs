@@ -412,14 +412,33 @@ internal static class FusedApplicationChecks
             Check(wideGrid.SelectedItems.Count == 2 && explorer.SelectedEntries.Count == 2 && explorer.CanGoForward &&
                 explorer.SelectedEntries.All(e => wideGrid.SelectedItems.Contains(e) && explorer.Entries.Any(item => ReferenceEquals(item, e))),
                 "Refreshing a long folder must preserve visible selection and forward history.");
+            wideGrid.ScrollIntoView(explorer.Entries[32], null);
+            Pump(); host.UpdateLayout();
+            var reading = explorer.CaptureViewportAnchor!();
+            explorer.RefreshCommand.ExecuteAsync(null).GetAwaiter().GetResult(); Pump(); host.UpdateLayout();
+            Check(reading != null && explorer.CaptureViewportAnchor!()?.Path == reading.Path && wideGrid.SelectedItems.Count == 2,
+                "Refresh jumped back to a selection outside the current viewport.");
             wideGrid.SelectedItems.Clear();
             foreach (var mode in Enum.GetValues<RelaxKonOS.UI.FileBrowser.ExplorerViewMode>())
             {
                 explorer.ViewMode = mode;
                 Pump(); host.UpdateLayout();
-                var target = explorer.Entries[52];
                 var icons = explorerView.GetVisualDescendants().OfType<ListBox>()
                     .Single(list => ReferenceEquals(list.ItemsSource, explorer.Entries));
+                if (wideGrid.IsVisible) wideGrid.ScrollIntoView(explorer.Entries[0], null);
+                else icons.ScrollIntoView(explorer.Entries[0]);
+                Pump(); host.UpdateLayout();
+                var originalListing = HeaderFiles.Directory("/long-picker");
+                var earlier = Enumerable.Range(0, 40).Select(i => originalListing.Directories[0] with
+                    { Name = $"added-{i}", Path = $"/long-picker/added-{i}" });
+                fake.Pending = new();
+                fake.Pending.SetResult(originalListing with { Directories = earlier.Concat(originalListing.Directories).ToArray() });
+                explorer.RefreshCommand.ExecuteAsync(null).GetAwaiter().GetResult(); Pump(); host.UpdateLayout();
+                fake.Pending = null;
+                Check(explorer.Entries[0].Name.StartsWith("added-") && explorer.CaptureViewportAnchor!() == explorer.Entries[0] &&
+                    !explorer.HasSelection, $"Refresh hid new leading entries in {mode}.");
+                explorer.RefreshCommand.ExecuteAsync(null).GetAwaiter().GetResult(); Pump(); host.UpdateLayout();
+                var target = explorer.Entries[52];
                 if (wideGrid.IsVisible) wideGrid.ScrollIntoView(target, null);
                 else icons.ScrollIntoView(target);
                 Pump(); host.UpdateLayout();
