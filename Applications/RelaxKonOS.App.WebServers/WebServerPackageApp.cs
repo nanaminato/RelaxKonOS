@@ -13,7 +13,7 @@ namespace RelaxKonOS.App.WebServers;
 public sealed class WebServerPackageApp : IExternalRemoteApplication
 {
     public ApplicationManifest Manifest { get; } = new(new AppId("relaxkonos.webservers"),
-        "Web Server Manager", "1.0.0", "🌐", "Manage web servers on the RelaxKonOS Server",
+        "Web Server Manager", "1.1.0", "🌐", "Manage web servers on the RelaxKonOS Server",
         [AppPermissions.ServerWebServersRead, AppPermissions.ServerWebServersManage, AppPermissions.ServerComponentsRead,
             AppPermissions.ServerCertificatesRead, AppPermissions.ServerFilesRead],
         ServerRequirements: new ApplicationServerRequirements(Capabilities: [ServerCapabilities.WebServer]),

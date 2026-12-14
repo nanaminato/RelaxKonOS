@@ -388,6 +388,23 @@ internal static class CurrentNginxChecks
         };
         manager.ToggleManagedCommand.ExecuteAsync(null).GetAwaiter().GetResult();
         Check(host.Actions.Count == 1 && !manager.IsLoading, "Cancelled stop does not reach the server.");
+        manager.ConfirmServiceActionAsync = (_, _) =>
+        {
+            host.State = WebServerRuntimeState.Stopped;
+            return Task.FromResult(true);
+        };
+        manager.RestartCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        Check(host.Actions.Count == 1 && manager.SelectedRuntimeState == WebServerRuntimeState.Stopped &&
+            manager.OperationText.Resolve() == WebServerLocalization.Resolve(Language, "webservers.operation.state_changed"),
+            "A stop during restart confirmation must not start the instance again.");
+        host.State = WebServerRuntimeState.Running;
+        manager.ToggleManagedCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        Check(host.Actions.Count == 1 && manager.IsManagedServerRunning, "Do not start an instance that is already running.");
+        host.State = WebServerRuntimeState.Unknown;
+        manager.ReloadCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        Check(host.Actions.Count == 1 && !manager.ShowPowerAction, "Unknown live status blocks a stale reload.");
+        host.State = WebServerRuntimeState.Running;
+        manager.RefreshStatusCommand.ExecuteAsync(null).GetAwaiter().GetResult();
         manager.ConfirmServiceActionAsync = (_, _) => Task.FromResult(true);
         host.FailAfterStop = true;
         manager.ToggleManagedCommand.ExecuteAsync(null).GetAwaiter().GetResult();
@@ -395,9 +412,15 @@ internal static class CurrentNginxChecks
             "Lost stop response triggers a fresh status read.");
         host.State = WebServerRuntimeState.Running;
         manager.RefreshStatusCommand.ExecuteAsync(null).GetAwaiter().GetResult();
-        host.Current = "first";
         manager.RestartCommand.ExecuteAsync(null).GetAwaiter().GetResult();
-        Check(host.Actions.Count == 2 && manager.SelectedServer is null, "Current instance change blocks restart.");
+        Check(host.Actions.SequenceEqual(new[] { WebServerLifecycleAction.Start, WebServerLifecycleAction.Stop,
+                WebServerLifecycleAction.Restart }) && manager.IsManagedServerRunning,
+            "Confirmed restart dispatches once and refreshes its observed status.");
+        host.Current = "first";
+        host.State = WebServerRuntimeState.Stopped;
+        manager.RestartCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        Check(host.Actions.Count == 3 && manager.SelectedServer is null,
+            "An instance change clears the old target even if its runtime state also changed.");
         host.Current = null;
         manager.SynchronizeCurrentNginxAsync().GetAwaiter().GetResult();
         Check(manager.SelectedServer is null && !manager.NewSiteCommand.CanExecute(null), "An unavailable selection disables site creation.");

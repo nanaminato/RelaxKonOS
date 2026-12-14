@@ -1296,6 +1296,8 @@ Windows 本机 `--task-manager-package-http` 使用临时回环服务和普通�
 
 ### WebServers
 
+桌面 1.1.0 在 Windows Release 无头 `--current-nginx-only` 模拟 Windows 和 Linux 实例。授权后复核实际状态，验证重复启动、确认期间已停止、未知状态重载均不提交，实例及状态同时变化时清空旧目标，正常重启只提交一次并回读。三语确认文案保留程序路径。已核对归档程序集并通过隔离安装、更新、失败保留、重启及卸载测试。未操作真实 Nginx 服务。
+
 2026-12-14 Windows Release 默认浅色与缩放运行 `--current-nginx-only`，模拟 Linux 和 Windows 站点。320、520、1060 DIP 宽度下用 Enter 打开目录，模拟失败后保留站点状态，重试同一路径成功即撤下错误。刷新时撤销旧站点重试。复核 320×320 中文截图，窄窗复用详情中的可复制地址，宽窗错误区显示路径。已校验 WebServers.roapp 与 Release 主程序集，未连接真实服务器。
 
 | 编号 / 界面 | 结构证据 | 分别审查的重点 | 状态 |

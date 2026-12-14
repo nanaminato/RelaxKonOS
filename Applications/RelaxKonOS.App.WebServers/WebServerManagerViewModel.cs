@@ -358,6 +358,8 @@ public sealed partial class WebServerManagerViewModel : ObservableObject, IDispo
     [RelayCommand(CanExecute = nameof(CanReload))]
     private Task ReloadAsync() => RunElevatedLifecycleAsync("reload", WebServerLifecycleAction.Reload, HostElevationCapability.NginxLifecycle);
 
+    private sealed class ServiceStateChangedException : Exception;
+
     private async Task RunElevatedLifecycleAsync(string kind, WebServerLifecycleAction action, HostElevationCapability capability)
     {
         bool Allowed() => action switch
@@ -387,6 +389,18 @@ public sealed partial class WebServerManagerViewModel : ObservableObject, IDispo
         {
             ct.ThrowIfCancellationRequested();
             if (!HasManagePermission || target != _siteTargetVersion) throw new OperationCanceledException();
+            var stateChanged = false;
+            // The same instance can stop or start while its prompt or elevation is open.
+            if (action is WebServerLifecycleAction.Start or WebServerLifecycleAction.Stop
+                or WebServerLifecycleAction.Restart or WebServerLifecycleAction.Reload)
+            {
+                var expected = action == WebServerLifecycleAction.Start
+                    ? WebServerRuntimeState.Stopped : WebServerRuntimeState.Running;
+                var observed = await _client.GetStatusAsync(server.Id, ct);
+                ct.ThrowIfCancellationRequested();
+                if (!HasManagePermission || target != _siteTargetVersion) throw new OperationCanceledException();
+                stateChanged = observed?.InstanceId != server.Id || observed.RuntimeState != expected;
+            }
             var current = await _client.GetCurrentNginxAsync(ct);
             if (!HasManagePermission || target != _siteTargetVersion) throw new OperationCanceledException();
             if (current?.ServerId != server.Id)
@@ -396,6 +410,7 @@ public sealed partial class WebServerManagerViewModel : ObservableObject, IDispo
                 throw new OperationCanceledException();
             }
             ct.ThrowIfCancellationRequested();
+            if (stateChanged) throw new ServiceStateChangedException();
             return await _client.ApplyLifecycleAsync(server.Id, action, ct);
         }, ct));
     }
@@ -936,6 +951,11 @@ public sealed partial class WebServerManagerViewModel : ObservableObject, IDispo
                     await ShowPrivilegedHelperUnavailableAsyncIfNeeded(operation.ProblemCode);
                     break;
             }
+        }
+        catch (ServiceStateChangedException)
+        {
+            if (HasReadPermission && target == _siteTargetVersion)
+                OperationText = Status("webservers.operation.state_changed");
         }
         catch (OperationCanceledException)
         {
