@@ -320,6 +320,76 @@ internal static class ExamplePackageChecks
                 if (!scroll.IsFocused) throw new InvalidOperationException("Installed Help Center did not resume reading.");
             }
             windows.Close(window);
+            if (expected == "EmptyHint")
+            {
+                // Use the installed entry assembly with an isolated, in-memory SDK file service.
+                var manifest = System.Text.Json.Nodes.JsonNode.Parse(
+                    File.ReadAllBytes(Path.Combine(installed.InstallationPath, "manifest.json")))!;
+                var entry = AssemblyLoadContext.GetLoadContext(assembly)!.Assemblies.Single(candidate =>
+                    candidate.GetName().Name == Path.GetFileNameWithoutExtension(manifest["entryAssembly"]!.GetValue<string>()));
+                var pilot = (IExternalFileOpenApplication)Activator.CreateInstance(
+                    entry.GetType(manifest["entryType"]!.GetValue<string>(), throwOnError: true)!)!;
+                var files = DispatchProxy.Create<IExternalAppContext, ImageViewerPackageFixture>();
+                var fixture = (ImageViewerPackageFixture)(object)files;
+                fixture.Initialize(windows, language, new AppId(id));
+                fixture.Connection = new ExternalServerConnection(memory.Capture(auth));
+                await pilot.OpenFileAsync(files, "/test/pilot.svg");
+                await Dispatcher.UIThread.InvokeAsync(host.UpdateLayout, DispatcherPriority.Background);
+                var document = windows.Windows.Single();
+                var viewer = (Control)document.View.Content!;
+                var image = viewer.FindControl<Image>("PreviewImage")!;
+                if (viewer.GetType().Assembly != assembly || fixture.ReadPath != "/test/pilot.svg" ||
+                    image.Source == null || !image.IsEffectivelyVisible)
+                    throw new InvalidOperationException("Installed image package failed to display its SDK file.");
+
+                var more = viewer.FindControl<Button>("ViewerMore")!;
+                var menu = (MenuFlyout)more.Flyout!;
+                menu.ShowAt(more);
+                await Dispatcher.UIThread.InvokeAsync(host.UpdateLayout, DispatcherPriority.Background);
+                var zoom = viewer.FindControl<MenuItem>("ZoomLevels")!;
+                zoom.Open();
+                await Dispatcher.UIThread.InvokeAsync(host.UpdateLayout, DispatcherPriority.Background);
+                var preset = zoom.Items.OfType<MenuItem>().Single(item => item.CommandParameter is 150);
+                if (!preset.Focus()) throw new InvalidOperationException("Installed 150% action was unreachable.");
+                host.KeyPress(Key.Enter, default, PhysicalKey.Enter, null);
+                host.KeyRelease(Key.Enter, default, PhysicalKey.Enter, null);
+                await Dispatcher.UIThread.InvokeAsync(host.UpdateLayout, DispatcherPriority.Background);
+                if (menu.IsOpen || !preset.IsChecked || image.Width != 180 || image.Height != 90)
+                    throw new InvalidOperationException($"Unexpected installed zoom: {image.Width}x{image.Height}, checked={preset.IsChecked}.");
+
+                void CheckRenderedImage(bool rotated)
+                {
+                    var bounds = image.TranslatePoint(new Point(image.Bounds.Width / 2, image.Bounds.Height / 2), viewer)!.Value;
+                    using var frame = new RenderTargetBitmap(PixelSize.FromSize(viewer.Bounds.Size, 1));
+                    frame.Render(viewer);
+                    using var stream = new MemoryStream();
+                    frame.Save(stream, PngBitmapEncoderOptions.Default);
+                    stream.Position = 0;
+                    using var pixels = SkiaSharp.SKBitmap.Decode(stream);
+                    bool Red(int dx, int dy) => pixels.GetPixel((int)bounds.X + dx, (int)bounds.Y + dy)
+                        is { Red: > 230, Green: < 30, Blue: < 30, Alpha: > 230 };
+                    // At 150% the red rectangle extends 90 pixels along its long axis and 45 along its short axis.
+                    if (!Red(0, 0) || Red(65, 0) == rotated || Red(0, 65) != rotated)
+                        throw new InvalidOperationException($"Wrong rendered SVG orientation at {bounds}, rotated={rotated}.");
+                }
+                CheckRenderedImage(false);
+                void Shortcut(Key key, KeyModifiers mods)
+                {
+                    document.View.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = key, KeyModifiers = mods });
+                    document.View.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyUpEvent, Key = key, KeyModifiers = mods });
+                    host.UpdateLayout();
+                }
+                Shortcut(Key.R, KeyModifiers.Control);
+                var oriented = viewer.FindControl<LayoutTransformControl>("OrientedImage")!;
+                if (oriented.LayoutTransform is not Avalonia.Media.RotateTransform { Angle: 90 })
+                    throw new InvalidOperationException("Installed image viewer did not rotate the document.");
+                CheckRenderedImage(true);
+                Shortcut(Key.F, KeyModifiers.None);
+                if (!viewer.FindControl<MenuItem>("FitAction")!.IsChecked || preset.IsChecked)
+                    throw new InvalidOperationException("Fit did not replace the installed viewer's manual preset.");
+                Console.WriteLine("PASS: Installed pilot opened SVG, applied 150%, rotated and restored fit.");
+                windows.Close(document);
+            }
             if (windows.Windows.Count != 0 || !await packages.UninstallAsync(id) || packages.FindInstalled(id) != null ||
                 apps.IsRegistered(new AppId(id)))
                 throw new InvalidOperationException($"Failed to close and uninstall {id}.");
