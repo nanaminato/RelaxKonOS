@@ -14,6 +14,12 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.input.ImeAction
 import app.relaxkonos.mobile.ui.common.ClearSearchButton
 import app.relaxkonos.mobile.ui.common.searchTerms
+import app.relaxkonos.mobile.ui.common.foldCatalogWidth
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInParent
+import kotlinx.coroutines.launch
 import app.relaxkonos.mobile.ui.common.searchClearIcon
 import app.relaxkonos.mobile.ui.common.searchShortcuts
 import app.relaxkonos.mobile.ui.common.ActionLabel
@@ -313,17 +319,13 @@ internal fun ConnectionDirectory(
 ) {
     var query by remember { mutableStateOf(TextFieldValue()) }
     val field = remember { FocusRequester() }
-    val terms = remember(query.text) { searchTerms(query.text) }
+    val terms = remember(query.text) { searchTerms(query.text.foldCatalogWidth()) }
     fun matches(vararg fields: String?) = terms.all { term ->
-        fields.any { it?.contains(term, ignoreCase = true) == true }
+        fields.any { it?.foldCatalogWidth()?.contains(term, ignoreCase = true) == true }
     }
     val devices = ownerDeviceServiceIds.filter { matches(it) }
     val accounts = logins.filter { matches(it.displayName, it.serviceId, it.identifier) }
     val searchable = logins.size + ownerDeviceServiceIds.size >= 5 || query.text.isNotEmpty()
-    fun clearQuery() {
-        query = TextFieldValue()
-        field.requestFocus()
-    }
     if (logins.isEmpty() && ownerDeviceServiceIds.isEmpty()) {
         EmptyState(text = stringResource(R.string.connections_empty))
     } else {
@@ -336,14 +338,22 @@ internal fun ConnectionDirectory(
         }
         val directory = rememberScrollState()
         val scroll = if (terms.isEmpty()) directory else key(terms) { rememberScrollState() }
-        val shortcuts = if (searchable) Modifier.searchShortcuts(query.text, focus = {
-            field.requestFocus()
-            query = query.copy(selection = TextRange(0, query.text.length), composition = null)
-        }, clear = ::clearQuery) else Modifier
-        BoxWithConstraints(shortcuts) {
+        BoxWithConstraints {
             val short = maxHeight < 180.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
+            val scope = rememberCoroutineScope()
+            var resultsTop by remember { mutableIntStateOf(0) }
+            fun clearQuery() {
+                query = TextFieldValue()
+                field.requestFocus()
+                if (short) scope.launch { directory.scrollTo(0) }
+            }
+            val shortcuts = if (searchable) Modifier.searchShortcuts(query.text, focus = {
+                field.requestFocus()
+                query = query.copy(selection = TextRange(0, query.text.length), composition = null)
+                if (short) scope.launch { scroll.scrollTo(0) }
+            }, clear = ::clearQuery) else Modifier
             Column(
-                modifier = if (short) Modifier.verticalScroll(scroll) else Modifier,
+                modifier = if (short) shortcuts.verticalScroll(scroll) else shortcuts,
                 verticalArrangement = Arrangement.spacedBy(Spacing.sm),
             ) {
                 if (searchable) OutlinedTextField(
@@ -351,11 +361,15 @@ internal fun ConnectionDirectory(
                     modifier = Modifier.fillMaxWidth().focusRequester(field),
                     label = { Text(stringResource(R.string.connections_search)) },
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
+                    keyboardActions = KeyboardActions(onSearch = {
+                        keyboard?.hide()
+                        if (terms.isNotEmpty()) scope.launch { scroll.scrollTo(if (short) resultsTop else 0) }
+                    }),
                     trailingIcon = searchClearIcon(query.text, onClear = ::clearQuery),
                 )
                 Column(
-                    modifier = if (short) Modifier else Modifier.weight(1f, fill = false).verticalScroll(scroll),
+                    modifier = if (short) Modifier.onPlaced { resultsTop = it.positionInParent().y.toInt() }
+                        else Modifier.weight(1f, fill = false).verticalScroll(scroll),
                     verticalArrangement = Arrangement.spacedBy(Spacing.sm),
                 ) {
                     if (devices.isEmpty() && accounts.isEmpty()) {
@@ -364,8 +378,10 @@ internal fun ConnectionDirectory(
                                 if (refocus) clearQuery() else query = TextFieldValue()
                             } }
                         } else null)
-                    } else PlatformTrademarkLegend()
-                    content(devices, accounts)
+                    } else {
+                        content(devices, accounts)
+                        PlatformTrademarkLegend()
+                    }
                 }
             }
         }

@@ -113,14 +113,15 @@ class ConnectionListReviewTest {
                 { selected = it }, { error("Unexpected pairing") }, { writes++ }, { writes++ }, {}, { writes++ }) }
         } }
         val search = rule.onNode(hasSetTextAction())
-        search.performTextInput("paired")
+        search.performTextInput("ｐａｉｒｅｄ")
         rule.onNodeWithText("https://paired.invalid").assertExists()
         rule.onNodeWithText("Office 1").assertDoesNotExist()
         search.performTextReplacement("absent")
         rule.onNodeWithText(text(R.string.connections_no_matches)).assertExists()
         rule.onNodeWithContentDescription(text(R.string.catalog_clear_search)).performClick()
         rule.onNodeWithText("Office 1").assertExists()
-        search.assertIsFocused().performTextInput("USER5　team  office")
+        search.assertIsFocused().performTextInput("ＵＳＥＲ５　team  office")
+        search.assertTextContains("ＵＳＥＲ５　team  office").performImeAction()
         rule.onNodeWithText("Office 1").assertDoesNotExist()
         rule.onNodeWithText("https://paired.invalid").assertDoesNotExist()
         rule.runOnIdle { assertNull(selected); assertEquals(0, writes) }
@@ -192,7 +193,9 @@ class ConnectionListReviewTest {
         last.performScrollTo().assertIsDisplayed()
         search.assertIsNotDisplayed().performScrollTo().assertIsDisplayed().performTextInput("user-7")
         rule.onNodeWithText("Record 0").assertDoesNotExist()
-        last.performScrollTo().assertIsDisplayed()
+        search.performImeAction()
+        last.assertIsDisplayed()
+        rule.onNodeWithText(text(R.string.connections_platform_trademarks)).performScrollTo().assertIsDisplayed()
         search.performScrollTo().assertIsDisplayed().assertTextContains("user-7")
         search.performTextReplacement("absent")
         search.performImeAction()
