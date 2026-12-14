@@ -340,11 +340,14 @@ internal static class ShellPackageStartupChecks
                 !string.Equals(view.GetType().Assembly.Location, entry, StringComparison.OrdinalIgnoreCase))
                 throw new InvalidOperationException("The round trip did not return to the installed package.");
             Click("QuickSettingsButton");
+            workspace.Clock = "11:59 PM";
             workspace.DateText = "Wednesday, September 30, 2026";
             workspace.HostZoneText = "UTC+05:45 · Asia/Kathmandu";
             window.UpdateLayout();
             var date = view.FindControl<TextBlock>("QuickDate")!;
-            if (!date.IsEffectivelyVisible || date.Text != workspace.DateText)
+            var clock = view.FindControl<TextBlock>("QuickClock")!;
+            if (!clock.IsEffectivelyVisible || clock.Text != workspace.Clock ||
+                !date.IsEffectivelyVisible || date.Text != workspace.DateText)
                 throw new InvalidOperationException("The reactivated package lost live clock updates.");
             var zone = view.FindControl<TextBlock>("QuickHostZone")!;
             if (!zone.IsEffectivelyVisible || zone.Text != workspace.HostZoneText)

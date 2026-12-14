@@ -234,7 +234,7 @@
                 </Grid>
 
                 <StackPanel x:Name="SystemTray" Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,0,8,0">
-                    <Button x:Name="QuickSettingsButton" AutomationProperties.HelpText="{Binding HostZoneText}" Classes="taskbar" Width="NaN" Click="OpenPanel_OnClick" ToolTip.Tip="{Binding QuickSettings}" AutomationProperties.Name="{Binding QuickSettings}">
+                    <Button x:Name="QuickSettingsButton" AutomationProperties.HelpText="{Binding ClockSummary}" Classes="taskbar" Width="NaN" Click="OpenPanel_OnClick" ToolTip.Tip="{Binding QuickSettings}" AutomationProperties.Name="{Binding QuickSettings}">
                         <StackPanel Orientation="Horizontal">
                             <Grid x:Name="QuickIconSlot" Width="44">
                                 <Path Data="{StaticResource IconQuickSettings}" Stroke="{DynamicResource TextPrimaryBrush}" StrokeThickness="1.7" Fill="Transparent" Width="20" Height="20" Stretch="Uniform" />
@@ -374,8 +374,13 @@
                     BorderThickness="1" CornerRadius="{DynamicResource OverlayCornerRadius}" BoxShadow="{DynamicResource ElevationShadow}">
                 <ScrollViewer x:Name="QuickScroll" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
                     <StackPanel Spacing="4">
-                        <TextBlock x:Name="QuickHeading" Classes="primary" Text="{Binding QuickSettings}"
-                                   FontSize="18" FontWeight="SemiBold" Margin="4,0,4,0" TextWrapping="Wrap" />
+                        <Grid x:Name="QuickHeading" ColumnDefinitions="*,Auto" ColumnSpacing="8" Margin="4,0">
+                            <TextBlock Classes="primary" Text="{Binding QuickSettings}" VerticalAlignment="Center"
+                                       FontSize="18" FontWeight="SemiBold" TextWrapping="Wrap" />
+                            <TextBlock x:Name="QuickClock" Grid.Column="1" Classes="primary" Text="{Binding Clock}"
+                                       FontSize="18" FontWeight="SemiBold" VerticalAlignment="Center"
+                                       MaxWidth="132" TextWrapping="Wrap" TextAlignment="Right" />
+                        </Grid>
                         <TextBlock x:Name="QuickDate" Classes="primary" Text="{Binding Date}" Margin="4,0,4,6" TextWrapping="Wrap" />
                         <TextBlock x:Name="QuickHostZone" Text="{Binding HostZoneText}" IsVisible="{Binding HasHostZone}"
                                    Foreground="{DynamicResource TextSecondaryBrush}" FontSize="12" Margin="4,0,4,6" TextWrapping="Wrap" />

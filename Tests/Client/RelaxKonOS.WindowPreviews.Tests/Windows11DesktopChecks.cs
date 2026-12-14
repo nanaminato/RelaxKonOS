@@ -905,7 +905,7 @@ internal static class Windows11DesktopChecks
         Check(vm.SearchQuery.Length == 0 && vm.IsPinnedOpen, "closing Start resets its search.");
         var styleEntries = Enumerable.Range(1, 8).Select(i =>
             new ShellDesktopStyleEntry($"style-{i}", $"桌面 {i} · Long desktop style name for accessibility", "1.0")).ToArray();
-        var currentStyle = new ShellDesktopStyleEntry("com.example.windows11-desktop", "Windows 11", "1.7.11");
+        var currentStyle = new ShellDesktopStyleEntry("com.example.windows11-desktop", "Windows 11", "1.7.12");
         state.PublishDesktop(state.Desktop! with { DesktopStyles = [currentStyle] });
         Check(!vm.HasDesktopStyles && vm.DesktopStyleEntries.Count == 0, "The current shell alone needs no switcher.");
         host.Width = 320;
@@ -1549,6 +1549,9 @@ internal static class Windows11DesktopChecks
         host.MouseDown(clockPoint, MouseButton.Left); host.MouseUp(clockPoint, MouseButton.Left);
         Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
         var quickDate = view.FindControl<TextBlock>("QuickDate")!;
+        var quickClock = view.FindControl<TextBlock>("QuickClock")!;
+        Check(quickClock.IsEffectivelyVisible && quickClock.Text == time.Text &&
+            quickClock.TextLayout.TextLines.All(line => !line.HasCollapsed), "Quick settings mirrors the host clock.");
         Check(vm.IsQuickSettingsOpen && quickDate.IsEffectivelyVisible && quickDate.Text == longDate &&
             quickDate.TextLayout.TextLines.All(line => !line.HasCollapsed),
             "Clicking the compact date exposes the full host date without a hover tooltip.");
@@ -1557,14 +1560,21 @@ internal static class Windows11DesktopChecks
         state.PublishDesktop(state.Desktop! with { HostZoneText = hostZone });
         Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
         Check(zone.IsEffectivelyVisible && zone.Text == hostZone &&
-            Avalonia.Automation.AutomationProperties.GetHelpText(quickButton) == hostZone &&
+            Avalonia.Automation.AutomationProperties.GetHelpText(quickButton) == $"11:59 PM · {longDate} · {hostZone}" &&
             zone.TextLayout.TextLines.All(line => !line.HasCollapsed), "Quick settings shows the full remote time zone.");
         state.PublishDesktop(state.Desktop! with { HostZoneText = "" });
         Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
         Check(!zone.IsVisible && string.IsNullOrEmpty(zone.Text), "An open tray clears the stale host time zone.");
-        state.PublishDesktop(state.Desktop! with { DateText = "Thursday, October 1, 2026" });
+        using (var clockFrame = new Avalonia.Media.Imaging.RenderTargetBitmap(new PixelSize(400, (int)host.Height)))
+        {
+            clockFrame.Render(view);
+            clockFrame.Save(Path.Combine(previewDirectory, "windows11-clock.png"), new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
+        }
+        state.PublishDesktop(state.Desktop! with { Clock = "12:00 AM", DateText = "Thursday, October 1, 2026" });
         Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
-        Check(quickDate.Text == "Thursday, October 1, 2026", "An open tray follows host date changes.");
+        Check(quickClock.Text == "12:00 AM" && quickDate.Text == "Thursday, October 1, 2026" &&
+            Avalonia.Automation.AutomationProperties.GetHelpText(quickButton) == "12:00 AM · Thursday, October 1, 2026",
+            "Midnight updates both clock surfaces and removes the old zone from accessible help.");
         Move(Key.Escape, PhysicalKey.Escape);
         Check(!vm.IsQuickSettingsOpen && quickButton.IsFocused, "Escape restores the shared clock and settings button.");
         var wheelPoint = strip.TranslatePoint(new Point(20, 20), host)!.Value;

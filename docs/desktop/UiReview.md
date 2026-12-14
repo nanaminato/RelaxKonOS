@@ -516,6 +516,8 @@ Windows 11 示例桌面同进程补验（2026-12-13）：`--native-video` 在 80
 
 Windows 11 快速设置在手动滚动后保留键盘焦点。焦点按钮被遮挡时，首次按回车或空格先将它滚回视野，长按不会打开设置。Windows Release 无头测试 `--windows11-only` 在 320 × 210 DIP 验证这两种按键和按钮可见范围，`--desktop-shell-switch-only` 回归三套内置桌面。该行为由宿主共享 Shell 程序集提供。
 
+Windows 11 示例包 1.7.12 在快速设置标题旁显示宿主时间，低于 300 DIP 时隐藏标题行。任务栏按钮的无障碍帮助包含时间、完整日期和可用的时区。Windows Release `--windows11-only` 验证跨午夜更新和时区移除，复核 400 × 700 DIP 英文浅色预览。`--shell-package-startup` 验证隔离安装及四套桌面切换后时间更新。
+
 Windows 11 示例包 1.7.11 的固定应用和全部应用共用两行标题。带可用性提示的磁贴缩小图标，状态单独显示在标题下方。Windows Release `--windows11-only` 在 320 × 360 和 320 × 700 下检查两列布局、标题换行和状态行边界，超长标题仍可通过键盘焦点查看。隔离安装启动和四种桌面切换通过。
 
 Windows 11 示例包 1.7.10 的工作区时钟面板增加“时间和语言”，通过 `SettingsRoute.TimeLanguage` 打开 `relaxkonos://settings/time-language`。SSH 桌面隐藏此项。Windows Release `--windows11-only` 验证短窗口键盘定位、单次转发和 SSH 可见性，`--shell-package-startup` 验证安装后渲染及与三种内置桌面切换，`--settings-package-only` 验证已安装设置包接收时间和语言地址并打开对应编辑器。

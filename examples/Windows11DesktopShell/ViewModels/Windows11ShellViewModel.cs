@@ -154,6 +154,7 @@ public sealed class Windows11ShellViewModel : ObservableObject, IDisposable
         private set { if (SetProperty(ref _hostZoneText, value)) OnPropertyChanged(nameof(HasHostZone)); }
     }
     public bool HasHostZone => HostZoneText.Length > 0;
+    public string ClockSummary => HasHostZone ? $"{Clock} · {Date} · {HostZoneText}" : $"{Clock} · {Date}";
 
     public string CloseStart => T("taskbar.close_start", "Close Start menu");
     public string CloseQuickSettings => T("taskbar.close_quick_settings", "Close quick settings");
@@ -326,9 +327,11 @@ public sealed class Windows11ShellViewModel : ObservableObject, IDisposable
     {
         var state = _context.State.Desktop;
         OnPropertyChanged(nameof(IsWorkspaceDesktop));
+        var previousClock = (Clock, Date, HostZoneText);
         Clock = state?.Clock ?? "—:—";
         Date = state?.DateText ?? "—";
         HostZoneText = state?.HostZoneText ?? string.Empty;
+        if (previousClock != (Clock, Date, HostZoneText)) OnPropertyChanged(nameof(ClockSummary));
         if (ConnectionUser != state?.ConnectionUser)
         {
             ConnectionUser = state?.ConnectionUser;
