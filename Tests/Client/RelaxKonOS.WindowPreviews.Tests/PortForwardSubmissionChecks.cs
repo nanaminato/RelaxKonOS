@@ -357,6 +357,7 @@ internal static class PortForwardSubmissionChecks
                 throw new Exception("Ctrl+C did not copy the newly selected address.");
             list.SelectedIndex = 0;
             Layout();
+            list.ContainerFromIndex(0)!.Focus();
             var replacement = first with { RemotePort = 7001 };
             fake.Items = [other, replacement];
             model.RefreshCommand.Execute(null);
@@ -365,11 +366,17 @@ internal static class PortForwardSubmissionChecks
                 throw new Exception("A refreshed forward should follow its ID, not its position.");
             PortForwardInfo? edited = null;
             model.ShowForwardEditorAsync = row => { edited = row; return Task.CompletedTask; };
-            list.ContainerFromIndex(list.SelectedIndex)!.Focus();
+            if (list.ContainerFromIndex(list.SelectedIndex)?.IsFocused != true)
+                throw new Exception("Refresh lost keyboard focus on the selected forward.");
             window.KeyPress(Key.Enter, default, PhysicalKey.Enter, null);
             window.KeyRelease(Key.Enter, default, PhysicalKey.Enter, null);
             Layout();
             if (edited != replacement) throw new Exception("Enter did not edit the current forward.");
+            list.ContainerFromIndex(list.SelectedIndex)!.Focus();
+            model.RefreshCommand.Execute(null);
+            search.Focus();
+            Layout();
+            if (!search.IsFocused) throw new Exception("A deferred refresh stole focus from search.");
             window.Width = 820;
             Layout();
             Click("ConnectionButton");
@@ -379,8 +386,15 @@ internal static class PortForwardSubmissionChecks
             fake.Items = [other];
             model.RefreshCommand.Execute(null);
             Layout();
+            if (!search.IsFocused) throw new Exception("Removing the focused row must return to search.");
             if (actions.IsVisible || model.SelectedForward != null)
                 throw new Exception("A removed forward must not transfer its actions to a different target.");
+            search.Text = "no-match";
+            Layout();
+            Click("ConnectionButton");
+            Click("ForwardsButton");
+            if (!search.IsFocused || search.Text != "no-match")
+                throw new Exception("Returning to an empty result should resume search.");
             Click("ConnectionButton");
             model.SshHost = "test";
             model.SaveConnectionSettingsCommand.Execute(null);

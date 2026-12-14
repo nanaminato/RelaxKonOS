@@ -8,18 +8,54 @@ namespace RelaxKonOS.App.PortForwarding.Views;
 public partial class PortForwardingForwardsView : UserControl
 {
     private IDisposable? _copyLabel;
+    private PortForwardingViewModel? _observed;
+
+    private void Observe(PortForwardingViewModel? model)
+    {
+        if (_observed is not null) _observed.PropertyChanging -= BeforeRowsChange;
+        _observed = model;
+        if (model is not null) model.PropertyChanging += BeforeRowsChange;
+    }
+
+    private void BeforeRowsChange(object? sender, System.ComponentModel.PropertyChangingEventArgs e)
+    {
+        if (e.PropertyName != nameof(PortForwardingViewModel.VisibleForwards) ||
+            !ForwardList.IsKeyboardFocusWithin) return;
+        var top = TopLevel.GetTopLevel(this);
+        Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+        {
+            if (!ReferenceEquals(sender, _observed) || !ForwardList.IsEffectivelyVisible ||
+                !ForwardList.IsEffectivelyEnabled || top is null || TopLevel.GetTopLevel(this) != top) return;
+            // A user may have started editing or moved to another command during refresh.
+            if (!ForwardList.IsKeyboardFocusWithin && top.FocusManager?.GetFocusedElement() is not null) return;
+            FocusResultOrSearch();
+        }, Avalonia.Threading.DispatcherPriority.Loaded);
+    }
+
+    private void FocusResultOrSearch()
+    {
+        if (ForwardList.SelectedIndex >= 0)
+        {
+            ForwardList.ScrollIntoView(ForwardList.SelectedIndex);
+            ForwardList.UpdateLayout();
+            if (ForwardList.ContainerFromIndex(ForwardList.SelectedIndex)?.Focus() == true) return;
+        }
+        ForwardSearch.Focus();
+    }
 
     public PortForwardingForwardsView()
     {
         InitializeComponent();
         Loaded += (_, _) =>
         {
-            if (ForwardList.SelectedItem is { } selected)
-            {
-                ForwardList.ScrollIntoView(selected);
-                ForwardList.ContainerFromIndex(ForwardList.SelectedIndex)?.Focus();
-            }
+            Observe(DataContext as PortForwardingViewModel);
+            if (ForwardList.SelectedIndex >= 0 || _observed?.HasFilter == true) FocusResultOrSearch();
             else NewButton.Focus();
+        };
+        Unloaded += (_, _) => Observe(null);
+        DataContextChanged += (_, _) =>
+        {
+            if (IsLoaded) Observe(DataContext as PortForwardingViewModel);
         };
         void ClearSearch()
         {
@@ -40,9 +76,7 @@ public partial class PortForwardingForwardsView : UserControl
             else if (ForwardSearch.IsFocused && e.Key == Key.Down && e.KeyModifiers == KeyModifiers.None && ForwardList.ItemCount > 0)
             {
                 if (ForwardList.SelectedIndex < 0) ForwardList.SelectedIndex = 0;
-                ForwardList.ScrollIntoView(ForwardList.SelectedIndex);
-                ForwardList.UpdateLayout();
-                ForwardList.ContainerFromIndex(ForwardList.SelectedIndex)?.Focus();
+                FocusResultOrSearch();
             }
             else return;
             e.Handled = true;

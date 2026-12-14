@@ -12,7 +12,7 @@ namespace RelaxKonOS.App.PortForwarding;
 
 public sealed class PortForwardingPackageApp : IExternalRemoteApplication
 {
-    public ApplicationManifest Manifest { get; } = new(new AppId("relaxkonos.port-forwarding"), "Port Forwarding", "1.0.1", "↔",
+    public ApplicationManifest Manifest { get; } = new(new AppId("relaxkonos.port-forwarding"), "Port Forwarding", "1.0.2", "↔",
         "Local SSH forwards to remote loopback services", [AppPermissions.DesktopPortForwardingManage],
         InstancePolicy: ApplicationInstancePolicy.SingleWindow);
 
