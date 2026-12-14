@@ -1,5 +1,6 @@
 package app.relaxkonos.mobile.ui.more
 
+import app.relaxkonos.mobile.ui.common.foldCatalogWidth
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -108,9 +109,10 @@ internal object HostTimeZoneChoices {
     private val offsetToken = Regex("""(?:UTC)?[+-][0-9]{1,2}(?::[0-9]{0,2})?""", RegexOption.IGNORE_CASE)
 
     private class ZoneSearch(private val raw: String, private val atEpochMillis: Long?) {
-        private val terms = raw.split(spaces)
+        private val terms = raw.foldCatalogWidth().split(spaces)
         private val offset = terms.firstOrNull(offsetToken::matches)
-        private val needle = terms.filterNot { it == offset }.joinToString("_")
+        private val names = terms.filterNot { it == offset }
+        private val needle = names.joinToString("_")
         private val prefix = offset?.let {
             val signed = it.uppercase(Locale.ROOT).removePrefix("UTC")
             val hour = signed.substring(1).substringBefore(':')
@@ -131,6 +133,7 @@ internal object HostTimeZoneChoices {
                 id.substringAfter('/').startsWith(needle, ignoreCase = true) ||
                     id.substringAfterLast('/').startsWith(needle, ignoreCase = true) -> 3
                 id.contains(needle, ignoreCase = true) -> 4
+                names.size > 1 && names.all { id.contains(it, ignoreCase = true) } -> 5
                 else -> null
             }
         }

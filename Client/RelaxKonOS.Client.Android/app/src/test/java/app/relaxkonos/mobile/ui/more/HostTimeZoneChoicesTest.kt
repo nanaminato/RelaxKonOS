@@ -17,6 +17,18 @@ private val ZONES = listOf(
 private const val WINTER = 1768435200000L
 
 class HostTimeZoneChoicesTest {
+    @Test fun regionCityAndOffsetCanBeCombinedInAnyOrder() {
+        val query = "Ｓｈａｎｇ　ＵＴＣ＋８ asia"
+        val expected = listOf("Asia/Shanghai")
+        assertEquals(expected, HostTimeZoneChoices.matches(WINTER, ZONES, query))
+        assertEquals(expected, HostTimeZoneChoices.suggestions(WINTER, ZONES, query, "Etc/UTC", "Asia/Tokyo"))
+        assertEquals(1, HostTimeZoneChoices.matchCount(WINTER, ZONES, query))
+        assertEquals(emptyList<String>(), HostTimeZoneChoices.matches(WINTER, ZONES, "Shanghai +9 Asia"))
+        assertEquals(emptyList<String>(), HostTimeZoneChoices.matches(null, ZONES, query))
+        assertEquals(listOf("America/New_York", "America/York_New"),
+            HostTimeZoneChoices.matches(null, listOf("America/York_New", "America/New_York"), "New York"))
+    }
+
     @Test fun offsetFiltersUseTheObservationAndKeepOriginalIds() {
         val zones = listOf("America/New_York", "America/Toronto", "Asia/Kathmandu", "Mars/Olympus")
         val summer = java.time.Instant.parse("2026-07-01T12:00:00Z").toEpochMilli()

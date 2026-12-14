@@ -202,7 +202,7 @@ class SettingsGroupsTest {
         search.assertIsFocused()
         rule.onNodeWithText(zones[64]).assertIsDisplayed()
         rule.runOnIdle { assertEquals(null, selected) }
-        search.performTextInput("City03")
+        search.performTextInput("Ｃｉｔｙ０３　asia")
         rule.onNodeWithText(zones[3]).performClick()
         rule.runOnIdle { assertEquals(zones[3], selected) }
     }
