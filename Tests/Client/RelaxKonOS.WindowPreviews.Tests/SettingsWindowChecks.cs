@@ -2197,6 +2197,7 @@ public class SettingsWindowSession : DispatchProxy
 {
     public AuthSessionState State = AuthSessionState.Unauthenticated;
     public UserDto? User { get; set; }
+    public string BaseUrl { get; set; } = "http://test.invalid/";
     private event EventHandler<AuthSessionStateChangedEventArgs>? Changed;
     private readonly AuthTokens tokens = new("test", "test", DateTimeOffset.UtcNow.AddHours(1), DateTimeOffset.UtcNow.AddDays(1));
     private WorkspaceDto workspace = new(Guid.NewGuid(), Guid.NewGuid(), "Test workspace", WorkspaceState.Running, DateTimeOffset.UtcNow, null);
@@ -2209,7 +2210,7 @@ public class SettingsWindowSession : DispatchProxy
         if (method.Name == "remove_StateChanged") { Changed -= (EventHandler<AuthSessionStateChangedEventArgs>)args![0]!; return null; }
         return method.Name switch
         {
-            "get_State" => State, "get_ServiceId" => "test-service", "get_EffectiveBaseUrl" => "http://test.invalid/",
+            "get_State" => State, "get_ServiceId" => "test-service", "get_EffectiveBaseUrl" => BaseUrl,
             "get_Tokens" => tokens, "get_CurrentWorkspace" => workspace, "get_CurrentSession" => session, "get_CurrentUser" => User,
             _ when method.Name.StartsWith("get_") => method.ReturnType.IsValueType ? Activator.CreateInstance(method.ReturnType) : null,
             _ => throw new InvalidOperationException(method.Name)

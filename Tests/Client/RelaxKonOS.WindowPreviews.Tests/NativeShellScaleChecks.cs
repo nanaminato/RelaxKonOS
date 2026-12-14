@@ -117,7 +117,8 @@ internal static class NativeShellScaleChecks
         host.UpdateLayout();
         if (user.IsVisible) throw new InvalidOperationException("Missing user left a dangling account marker.");
         bar.DataContext = null;
-        session.User = new(Guid.NewGuid(), "workspace-operator", RelaxKonOS.Protocol.Common.HostPlatformKind.Linux,
+        session.BaseUrl = "https://workspace-production-east.example.invalid:8443/";
+        session.User = new(Guid.NewGuid(), "workspace-operator-international-東京-上海", RelaxKonOS.Protocol.Common.HostPlatformKind.Linux,
             "fixture", DateTimeOffset.UtcNow, null);
         bar.DataContext = vm;
         host.UpdateLayout();
@@ -141,6 +142,25 @@ internal static class NativeShellScaleChecks
             host.UpdateLayout();
         }
         double Left() => bar.TranslatePoint(default, host)!.Value.X;
+        var opener = host.FindControl<Button>("InfoButton")!;
+        var server = host.FindControl<TextBlock>("ConnectionServerLabel")!;
+        var account = user.Children.OfType<TextBlock>().Last();
+        if (!server.TextLayout.TextLines.Any(line => line.HasCollapsed) ||
+            !account.TextLayout.TextLines.Any(line => line.HasCollapsed) ||
+            !Equals(ToolTip.GetTip(server), session.BaseUrl) || !Equals(ToolTip.GetTip(user), session.User.Username) ||
+            Avalonia.Automation.AutomationProperties.GetHelpText(opener) != session.BaseUrl ||
+            Avalonia.Automation.AutomationProperties.GetHelpText(handle) != session.User.Username)
+            throw new InvalidOperationException("Truncated connection values need complete tooltips and accessible descriptions.");
+        var panel = host.FindControl<Border>("ConnectionInfo")!;
+        panel.DataContext = vm;
+        if (!opener.Focus(Avalonia.Input.NavigationMethod.Tab)) throw new InvalidOperationException("Cannot focus connection info.");
+        Press(0x0d, 0x1c); // Enter
+        if (!panel.IsEffectivelyVisible || !host.FindControl<Button>("CloseConnectionInfo")!.IsFocused ||
+            host.FindControl<SelectableTextBlock>("ConnectionServerValue")!.Text != session.BaseUrl ||
+            host.FindControl<SelectableTextBlock>("ConnectionUserValue")!.Text != session.User.Username)
+            throw new InvalidOperationException("Keyboard connection details lost the original values or focus.");
+        Press(0x1b, 0x01); // Escape
+        if (panel.IsVisible || !opener.IsFocused) throw new InvalidOperationException("Escape did not return to connection info.");
         if (!host.FindControl<Button>("PinButton")!.Focus(Avalonia.Input.NavigationMethod.Tab))
             throw new InvalidOperationException("Cannot focus connection bar pin.");
         Press(0x09, 0x0f); // Tab
