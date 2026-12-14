@@ -126,6 +126,17 @@
   <Style Selector="TextPresenter"><Setter Property="SelectionBrush" Value="{DynamicResource TextSelectionBrush}" /></Style>
   <Style Selector="CheckBox"><Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" /></Style><Style Selector="RadioButton"><Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" /></Style><Style Selector="ToggleSwitch"><Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" /></Style>
   <Style Selector="ComboBox"><Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" /><Setter Property="Background" Value="{DynamicResource SurfaceRaisedBrush}" /><Setter Property="BorderBrush" Value="{DynamicResource BorderDefaultBrush}" /></Style><Style Selector="ComboBoxItem"><Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" /></Style><Style Selector="ComboBoxItem:pointerover"><Setter Property="Background" Value="{DynamicResource SurfaceHoverBrush}" /></Style><Style Selector="ComboBoxItem:selected"><Setter Property="Background" Value="{DynamicResource SelectionBackgroundBrush}" /><Setter Property="Foreground" Value="{DynamicResource SelectionForegroundBrush}" /></Style>
+  <!-- Reserve the selection rail on every row so labels stay aligned during keyboard navigation. -->
+  <Style Selector="ComboBoxItem">
+    <Setter Property="BorderThickness" Value="3,0,0,0" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+  </Style>
+  <Style Selector="ComboBoxItem:selected">
+    <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+  </Style>
+  <Style Selector="ComboBoxItem:selected:disabled">
+    <Setter Property="BorderBrush" Value="{DynamicResource TextDisabledBrush}" />
+  </Style>
   <Style Selector="TabItem"><Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" /></Style><Style Selector="TabItem:selected"><Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" /></Style><Style Selector="ProgressBar"><Setter Property="Foreground" Value="{DynamicResource AccentBrush}" /><Setter Property="Background" Value="{DynamicResource SurfaceSunkenBrush}" /></Style>
   <Style Selector="DataGrid"><Setter Property="Background" Value="{DynamicResource SurfaceBrush}" /><Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" /><Setter Property="BorderBrush" Value="{DynamicResource BorderDefaultBrush}" /></Style><Style Selector="DataGridRow:pointerover"><Setter Property="Background" Value="{DynamicResource SurfaceHoverBrush}" /></Style><Style Selector="DataGridRow:selected"><Setter Property="Background" Value="{DynamicResource SelectionBackgroundBrush}" /><Setter Property="Foreground" Value="{DynamicResource SelectionForegroundBrush}" /></Style>
   <Style Selector="ListBoxItem"><Setter Property="Padding" Value="{DynamicResource ControlPadding}" /><Setter Property="CornerRadius" Value="{DynamicResource ControlCornerRadius}" /><Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" /></Style><Style Selector="ListBoxItem:pointerover /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="{DynamicResource SurfaceHoverBrush}" /></Style><Style Selector="ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="{DynamicResource SelectionBackgroundBrush}" /><Setter Property="TextElement.Foreground" Value="{DynamicResource SelectionForegroundBrush}" /></Style>

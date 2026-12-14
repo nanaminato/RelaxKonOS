@@ -95,6 +95,48 @@
        one key the theme reads gives both surfaces the palette's text-selection role, so a selection
        over syntax-highlighted code stays readable in every palette instead of hiding it. -->
   <SolidColorBrush x:Key="TextAreaSelectionBrush" Color="{DynamicResource TextSelectionColor}" />
+  <!-- The popup has its own visual root. Map Fluent states as well as the closed control. -->
+  <SolidColorBrush x:Key="ComboBoxBackground" Color="{DynamicResource SurfaceRaisedColor}" />
+  <SolidColorBrush x:Key="ComboBoxBackgroundUnfocused" Color="{DynamicResource SurfaceRaisedColor}" />
+  <SolidColorBrush x:Key="ComboBoxDropDownBackground" Color="{DynamicResource SurfaceRaisedColor}" />
+  <SolidColorBrush x:Key="ComboBoxBackgroundPointerOver" Color="{DynamicResource SurfaceHoverColor}" />
+  <SolidColorBrush x:Key="ComboBoxItemBackgroundPointerOver" Color="{DynamicResource SurfaceHoverColor}" />
+  <SolidColorBrush x:Key="ComboBoxBackgroundPressed" Color="{DynamicResource SurfacePressedColor}" />
+  <SolidColorBrush x:Key="ComboBoxItemBackgroundPressed" Color="{DynamicResource SurfacePressedColor}" />
+  <SolidColorBrush x:Key="ComboBoxBackgroundDisabled" Color="{DynamicResource SurfaceSunkenColor}" />
+  <SolidColorBrush x:Key="ComboBoxForeground" Color="{DynamicResource TextPrimaryColor}" />
+  <SolidColorBrush x:Key="ComboBoxForegroundFocused" Color="{DynamicResource TextPrimaryColor}" />
+  <SolidColorBrush x:Key="ComboBoxForegroundFocusedPressed" Color="{DynamicResource TextPrimaryColor}" />
+  <SolidColorBrush x:Key="ComboBoxDropDownGlyphForeground" Color="{DynamicResource TextPrimaryColor}" />
+  <SolidColorBrush x:Key="ComboBoxDropDownGlyphForegroundFocused" Color="{DynamicResource TextPrimaryColor}" />
+  <SolidColorBrush x:Key="ComboBoxDropDownGlyphForegroundFocusedPressed" Color="{DynamicResource TextPrimaryColor}" />
+  <SolidColorBrush x:Key="ComboBoxItemForeground" Color="{DynamicResource TextPrimaryColor}" />
+  <SolidColorBrush x:Key="ComboBoxItemForegroundPointerOver" Color="{DynamicResource TextPrimaryColor}" />
+  <SolidColorBrush x:Key="ComboBoxItemForegroundPressed" Color="{DynamicResource TextPrimaryColor}" />
+  <SolidColorBrush x:Key="ComboBoxPlaceHolderForeground" Color="{DynamicResource TextSecondaryColor}" />
+  <SolidColorBrush x:Key="ComboBoxPlaceHolderForegroundFocusedPressed" Color="{DynamicResource TextSecondaryColor}" />
+  <SolidColorBrush x:Key="ComboBoxForegroundDisabled" Color="{DynamicResource TextDisabledColor}" />
+  <SolidColorBrush x:Key="ComboBoxDropDownGlyphForegroundDisabled" Color="{DynamicResource TextDisabledColor}" />
+  <SolidColorBrush x:Key="ComboBoxItemForegroundDisabled" Color="{DynamicResource TextDisabledColor}" />
+  <SolidColorBrush x:Key="ComboBoxItemForegroundSelectedDisabled" Color="{DynamicResource TextDisabledColor}" />
+  <SolidColorBrush x:Key="ComboBoxBorderBrush" Color="{DynamicResource BorderDefaultColor}" />
+  <SolidColorBrush x:Key="ComboBoxBorderBrushDisabled" Color="{DynamicResource BorderDefaultColor}" />
+  <SolidColorBrush x:Key="ComboBoxDropDownBorderBrush" Color="{DynamicResource BorderStrongColor}" />
+  <SolidColorBrush x:Key="ComboBoxBorderBrushPointerOver" Color="{DynamicResource BorderStrongColor}" />
+  <SolidColorBrush x:Key="ComboBoxBorderBrushPressed" Color="{DynamicResource FocusBorderColor}" />
+  <SolidColorBrush x:Key="ComboBoxBackgroundBorderBrushFocused" Color="{DynamicResource FocusBorderColor}" />
+  <SolidColorBrush x:Key="ComboBoxBackgroundBorderBrushUnfocused" Color="{DynamicResource TextTertiaryColor}" />
+  <SolidColorBrush x:Key="ComboBoxItemBackgroundSelected" Color="{DynamicResource SelectionBackgroundColor}" />
+  <SolidColorBrush x:Key="ComboBoxItemBackgroundSelectedPointerOver" Color="{DynamicResource SelectionBackgroundColor}" />
+  <SolidColorBrush x:Key="ComboBoxItemBackgroundSelectedPressed" Color="{DynamicResource SelectionBackgroundColor}" />
+  <SolidColorBrush x:Key="ComboBoxItemBackgroundSelectedDisabled" Color="{DynamicResource SelectionBackgroundColor}" />
+  <SolidColorBrush x:Key="ComboBoxItemForegroundSelected" Color="{DynamicResource SelectionForegroundColor}" />
+  <SolidColorBrush x:Key="ComboBoxItemForegroundSelectedPointerOver" Color="{DynamicResource SelectionForegroundColor}" />
+  <SolidColorBrush x:Key="ComboBoxItemForegroundSelectedPressed" Color="{DynamicResource SelectionForegroundColor}" />
+  <SolidColorBrush x:Key="ComboBoxItemBorderBrushSelected" Color="{DynamicResource AccentColor}" />
+  <SolidColorBrush x:Key="ComboBoxItemBorderBrushSelectedPointerOver" Color="{DynamicResource AccentColor}" />
+  <SolidColorBrush x:Key="ComboBoxItemBorderBrushSelectedPressed" Color="{DynamicResource AccentColor}" />
+
   <!-- Fluent replaces the field brushes on focus and hover, including in high contrast. -->
   <SolidColorBrush x:Key="TextControlBackgroundFocused" Color="{DynamicResource SurfaceRaisedColor}" />
   <SolidColorBrush x:Key="TextControlBackgroundPointerOver" Color="{DynamicResource SurfaceRaisedColor}" />
