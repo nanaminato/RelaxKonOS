@@ -142,6 +142,24 @@ internal static class SshFileBrowserLayoutChecks
             view.FocusSearchBox(); Pump();
             var compact = view.FindControl<TextBox>("CompactSearchBox")!;
             Check(ReferenceEquals(host.FocusManager?.GetFocusedElement(), compact), "Compact SSH search did not focus its popup.");
+            void ResizeSearch(int width)
+            {
+                window.View.Width = width;
+                window.Info.Bounds = new CoreRect(10, 10, width, 640);
+                Pump(); host.UpdateLayout(); Pump();
+            }
+            compact.SetCurrentValue(TextBox.TextProperty, "photo.png"); Pump();
+            compact.SelectionStart = 2;
+            compact.SelectionEnd = 5;
+            ResizeSearch(960);
+            var expanded = view.FindControl<TextBox>("SearchBox")!;
+            Check(expanded.IsFocused && expanded.SelectedText == "oto" && view.SearchText == "photo.png",
+                "Expanding SSH search should preserve focus and the selected substring.");
+            expanded.SelectionStart = 6;
+            expanded.SelectionEnd = 9;
+            ResizeSearch(320);
+            Check(compact.IsFocused && compact.SelectedText == "png" && view.SearchText == "photo.png",
+                "Narrowing SSH search should reopen the filter with its selection intact.");
             compact.SetCurrentValue(TextBox.TextProperty, "hidden .hid"); Pump();
             Check(!view.FindControl<DataGrid>("EntriesGrid")!.ItemsSource.Cast<SshFileEntry>().Any(),
                 "A multi-term match cannot expose a hidden SSH entry.");
