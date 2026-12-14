@@ -83,6 +83,29 @@ class HelpScreenTest {
         rule.runOnIdle { assertEquals(emptyList<String>(), opened) }
     }
 
+    @Test fun installSearchRetainsServerCenterAndPackageHelpStaysSeparate() {
+        var opened = 0
+        rule.setContent {
+            MaterialTheme {
+                HelpContent(null, { opened++ }, capabilities = null) { error("Unexpected feature launch") }
+            }
+        }
+        val field = rule.onNode(hasSetTextAction())
+        val action = rule.onNodeWithText(label(R.string.server_center_open))
+        action.assertExists()
+        field.performTextInput("ＺＩＰ")
+        rule.onNodeWithText(label(R.string.help_install_title)).assertExists()
+        rule.onNodeWithText(label(R.string.help_connect_title)).assertDoesNotExist()
+        rule.onNodeWithText(label(R.string.help_packages_title)).assertDoesNotExist()
+        rule.runOnIdle { assertEquals(0, opened) }
+        action.performScrollTo().performClick()
+        field.performTextReplacement(".roapp")
+        rule.onNodeWithText(label(R.string.help_packages_title)).assertExists()
+        rule.onNodeWithText(label(R.string.help_install_title)).assertDoesNotExist()
+        action.assertDoesNotExist()
+        rule.runOnIdle { assertEquals(1, opened) }
+    }
+
     @Test fun searchOnlyOffersAvailableFeaturesAndRequiresExplicitActivation() {
         val capabilities = mutableStateOf<Set<String>?>(null)
         val routes = mutableListOf<String>()

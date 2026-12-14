@@ -82,7 +82,8 @@ internal fun HelpContent(
     }
 
     val connect = matches(R.string.help_connect_title, R.string.help_connect_body, R.string.server_center_open)
-    val install = matches(R.string.help_install_title, R.string.help_install_body, R.string.help_packages_body)
+    val install = matches(R.string.help_install_title, R.string.help_install_body)
+    val packages = matches(R.string.help_packages_title, R.string.help_packages_body)
     val recovery = matches(R.string.help_recovery_title, R.string.help_recovery_body)
     val guides = matches(R.string.help_guides_title, R.string.help_guides_body)
     val search = remember(query) { CatalogSearch(query) }
@@ -96,7 +97,7 @@ internal fun HelpContent(
     val preferTasks = term.isNotEmpty() && ranked.firstOrNull()?.first?.let { it <= 1 } == true
     val tasks = features.isNotEmpty() || (capabilities == null && matches(R.string.help_tasks_title, R.string.help_sign_in))
     val firstTask = remember { FocusRequester() }
-    val noMatches = !connect && !install && !tasks && !recovery && !guides
+    val noMatches = !connect && !install && !packages && !tasks && !recovery && !guides
     BoxWithConstraints(modifier.fillMaxSize()) {
         val short = maxHeight < 240.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
         val scope = rememberCoroutineScope()
@@ -135,7 +136,7 @@ internal fun HelpContent(
                 input, { input = it }, Modifier.fillMaxWidth().focusRequester(field)
                     .onPlaced { fieldTop = it.positionInParent().y.toInt() }
                     .onPreviewKeyEvent { event ->
-                        if (term.isEmpty() || features.isEmpty() || (!preferTasks && (connect || install)) ||
+                        if (term.isEmpty() || features.isEmpty() || (!preferTasks && (connect || install || packages)) ||
                             event.type != KeyEventType.KeyDown || event.key != Key.DirectionDown ||
                             event.isCtrlPressed || event.isShiftPressed || event.isMetaPressed || event.isAltPressed
                         ) return@onPreviewKeyEvent false
@@ -172,6 +173,11 @@ internal fun HelpContent(
                     }
                     if (install) SectionCard(stringResource(R.string.help_install_title)) {
                         Text(stringResource(R.string.help_install_body))
+                        if (!connect) {
+                            TextButton(onClick = onOpenServerCenter) { Text(stringResource(R.string.server_center_open)) }
+                        }
+                    }
+                    if (packages) SectionCard(stringResource(R.string.help_packages_title)) {
                         Text(stringResource(R.string.help_packages_body))
                     }
                 }
