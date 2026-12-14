@@ -122,7 +122,8 @@ internal fun MonitorContent(model: MonitorViewModel, onBack: (() -> Unit)?, modi
     }
     val terms = remember(query.text) { searchTerms(query.text.foldSearchWidth()) }
     val mounts = remember(state.info) { state.info?.filesystems?.associate { it.id to it.mountPoint }.orEmpty() }
-    val matchDetails = mutableMapOf<String, List<String>>()
+    val identities = remember(resources, mounts) { resourceIdentities(resources, mounts) }
+    val matchDetails = identities.mapValuesTo(mutableMapOf()) { listOf(it.value) }
     val visible = if (terms.isEmpty()) resources else resources.filter { resource ->
         val kind = resourceKindLabel(resource).foldSearchWidth()
         val title = resourceTitle(resource).foldSearchWidth()
@@ -130,6 +131,7 @@ internal fun MonitorContent(model: MonitorViewModel, onBack: (() -> Unit)?, modi
         val path = mount?.foldSearchWidth()
         val id = resource.id.foldSearchWidth()
         val details = linkedSetOf<String>()
+        identities[resource.key]?.let(details::add)
         for (term in terms) {
             when {
                 title.contains(term, true) || kind.contains(term, true) -> continue
@@ -234,7 +236,7 @@ internal fun MonitorContent(model: MonitorViewModel, onBack: (() -> Unit)?, modi
                         else ResourceList(visible, matchDetails, selected, state, choose, listState, Modifier.weight(1f).fillMaxWidth())
                     }
                 }
-                selected?.let { PerformanceDetails(it, state, detailState, Modifier.weight(1f)) }
+                selected?.let { PerformanceDetails(it, identities[it.key], state, detailState, Modifier.weight(1f)) }
             }
         }
     }
@@ -314,7 +316,7 @@ private fun ResourceList(resources: List<PerformanceResource>, matchDetails: Map
 }
 
 @Composable
-private fun PerformanceDetails(resource: PerformanceResource, state: PerformanceState, listState: LazyListState, modifier: Modifier) {
+private fun PerformanceDetails(resource: PerformanceResource, identity: String?, state: PerformanceState, listState: LazyListState, modifier: Modifier) {
     val info = state.info; val snapshot = state.currentReading
     val rows = metricRows(resource, state)
     val primary: (PerformanceSnapshot) -> Double? = when (resource.kind) {
@@ -333,10 +335,19 @@ private fun PerformanceDetails(resource: PerformanceResource, state: Performance
     val firstLabel = stringResource(when (resource.kind) { PerformanceKind.Disk -> R.string.monitor_read; PerformanceKind.Network -> R.string.monitor_receive; else -> R.string.monitor_utilization })
     val secondLabel = if (secondary != null) stringResource(if (resource.kind == PerformanceKind.Disk) R.string.monitor_write else R.string.monitor_send) else null
     LazyColumn(modifier, state = listState, verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
-        item { Text(resourceTitle(resource), style = MaterialTheme.typography.titleLarge) }
+        item {
+            Column {
+                Text(resourceTitle(resource), style = MaterialTheme.typography.titleLarge)
+                if (identity != null) SelectionContainer {
+                    Text(identity, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
         item { key(resource.key) { TrendChart(state.history, primary, secondary, firstLabel, secondLabel, rateChart) } }
         item { SectionCard(title = stringResource(R.string.monitor_details), leading = DesktopIcons.system) {
-            rows.forEach { (label, value) -> MetricRow(stringResource(label), value) }
+            rows.forEach { (label, value) ->
+                if (label != R.string.monitor_mount || value != identity) MetricRow(stringResource(label), value)
+            }
         } }
         if (resource.kind == PerformanceKind.Cpu) {
             if (info?.capabilities?.perLogicalCpu == false || snapshot?.cpu?.perLogicalCpuPercent.isNullOrEmpty()) {

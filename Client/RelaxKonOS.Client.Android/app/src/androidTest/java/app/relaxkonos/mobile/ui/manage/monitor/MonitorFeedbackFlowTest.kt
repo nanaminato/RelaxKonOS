@@ -432,6 +432,44 @@ class MonitorFeedbackFlowTest {
         rule.onAllNodesWithText(memory).assertCountEquals(2)
     }
 
+    @Test fun duplicateResourcesKeepIdentityAcrossFilteringAndDetails() {
+        failed = false
+        info = info.copy(
+            filesystems = listOf(FilesystemInfo("fs1", "Data", "/north"), FilesystemInfo("fs2", "Data", "/south")),
+            networks = listOf(NetworkInterfaceInfo("nic1", "Ethernet", null, emptyList()),
+                NetworkInterfaceInfo("nic2", "Ethernet", null, emptyList())),
+        )
+        show()
+        rule.waitUntil(5_000) { model.state.value.phase == PerformancePhase.Snapshot }
+        rule.onNode(hasScrollAction()).performScrollToNode(hasText("/south"))
+        rule.onNodeWithText("/south").assertIsDisplayed()
+        rule.onNodeWithContentDescription(text(R.string.common_search)).performClick()
+        val field = rule.onNode(hasSetTextAction())
+        field.performTextInput("ＤＡＴＡ /south")
+        rule.onNodeWithText("/north").assertDoesNotExist()
+        rule.onAllNodesWithText("/south").assertCountEquals(1)
+        rule.onNodeWithText("/south").performClick()
+        rule.runOnIdle { assertEquals("fs2", model.selected?.id) }
+        rule.onNodeWithText("/south").assertIsDisplayed()
+        rule.onNode(hasScrollAction()).performScrollToNode(hasText(text(R.string.monitor_total)))
+        rule.onNodeWithText(text(R.string.monitor_mount)).assertDoesNotExist()
+        rule.onNodeWithContentDescription(text(R.string.common_back)).performClick()
+        field.performTextReplacement("ＮＩＣ２")
+        rule.onNodeWithText("nic1").assertDoesNotExist()
+        rule.onNodeWithText("nic2").performClick()
+        rule.runOnIdle { assertEquals("nic2", model.selected?.id) }
+        field.assertDoesNotExist()
+        rule.onNodeWithText("nic2").assertIsDisplayed()
+        rule.onNodeWithContentDescription(text(R.string.common_back)).performClick()
+        field.assertTextContains("ＮＩＣ２")
+    }
+
+    @Test fun duplicateMountsUseDeviceIdsInsteadOfAmbiguousPaths() {
+        val devices = listOf("a", "b").map { PerformanceResource(PerformanceKind.Filesystem, it, "Data") }
+        val labels = resourceIdentities(devices, mapOf("a" to "/data", "b" to "/data"))
+        assertEquals(listOf("a", "b"), devices.map { labels[it.key] })
+    }
+
     @Test fun resourceSearchMatchesPathsAndResetsOnLogin() {
         failed = false
         info = info.copy(filesystems = listOf(FilesystemInfo("fs16", "Volume 16", "/data/archive")))

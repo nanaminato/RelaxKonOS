@@ -1,5 +1,6 @@
 package app.relaxkonos.mobile.ui.manage.monitor
 
+import app.relaxkonos.mobile.core.foldSearchWidth
 import app.relaxkonos.mobile.core.net.*
 
 internal val PerformanceState.currentReading: PerformanceSnapshot?
@@ -19,6 +20,26 @@ internal fun performanceResources(info: PerformanceInfo?, snapshot: PerformanceS
     addResources(PerformanceKind.Disk, info?.disks?.associate { it.id to it.name }.orEmpty(), snapshot?.disks?.map { it.id }.orEmpty())
     addResources(PerformanceKind.Network, info?.networks?.associate { it.id to it.name }.orEmpty(), snapshot?.networks?.map { it.id }.orEmpty())
 }
+// Group before filtering so a device keeps its identity when its siblings are hidden.
+internal fun resourceIdentities(resources: List<PerformanceResource>, mounts: Map<String, String>): Map<String, String> {
+    val groups = resources.groupBy {
+        it.kind to (it.name?.takeIf(String::isNotBlank) ?: it.id).foldSearchWidth().lowercase()
+    }
+    return buildMap {
+        for (group in groups.values) {
+            if (group.size < 2) continue
+            val paths = group.map { mounts[it.id] }
+            val usePaths = group.first().kind == PerformanceKind.Filesystem &&
+                paths.all { !it.isNullOrBlank() } && paths.distinct().size == group.size
+            for (resource in group) {
+                val hint = if (usePaths) mounts.getValue(resource.id) else resource.id
+                val title = resource.name?.takeIf(String::isNotBlank) ?: resource.id
+                if (hint != title) put(resource.key, hint)
+            }
+        }
+    }
+}
+
 internal fun monitorUsesTwoPanes(widthDp: Float, heightDp: Float, fontScale: Float): Boolean =
     widthDp >= maxOf(840f, 720f * fontScale) && heightDp >= 240f * fontScale
 internal data class TrendPoint(val timeMillis: Long, val value: Double?)
