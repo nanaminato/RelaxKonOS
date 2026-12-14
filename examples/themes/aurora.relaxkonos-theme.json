@@ -16,7 +16,11 @@
     "Success": "#15803D",
     "Warning": "#B45309",
     "Danger": "#BE123C",
-    "Info": "#2563EB"
+    "Info": "#2563EB",
+    "DesktopItemLabelForeground": "#FAFAFF",
+    "DesktopItemLabelShadow": "#CC090B20",
+    "DesktopIconHover": "#2ADDE1FF",
+    "DesktopIconSelected": "#5599A5FF"
   },
   "darkColors": {
     "AppBackground": "#171A29",
@@ -32,6 +36,10 @@
     "Success": "#86EFAC",
     "Warning": "#FCD34D",
     "Danger": "#FB7185",
-    "Info": "#93C5FD"
+    "Info": "#93C5FD",
+    "DesktopItemLabelForeground": "#F3F4FF",
+    "DesktopItemLabelShadow": "#D4090B20",
+    "DesktopIconHover": "#30DDE1FF",
+    "DesktopIconSelected": "#55A5B4FC"
   }
 }

@@ -572,24 +572,37 @@ internal static class NativeShellScaleChecks
                     var tile = scroller.GetVisualDescendants().OfType<Button>().First(b =>
                         b.Classes.Contains("launcher-app") || b.Classes.Contains("start-tile"));
                     CheckVisible(tile, scroller);
-                    void CheckLaunchpadContrast()
+                    void CheckLaunchpadContrast(AppearancePreferencesDto palette)
                     {
+                        var colors = ThemePaletteDefaults.Resolve(palette, theme == ThemeKind.Dark);
+                        Avalonia.Media.ISolidColorBrush ExpectBrush(object? brush, string token)
+                        {
+                            if (brush is not Avalonia.Media.ISolidColorBrush solid || solid.Opacity != 1 ||
+                                solid.Color != Avalonia.Media.Color.Parse(colors[token]))
+                                throw new InvalidOperationException($"{palette.PaletteId}: stale Launchpad {token} at {scale}%.");
+                            return solid;
+                        }
                         var backdrop = tile.GetVisualAncestors().OfType<Border>()
                             .First(border => border.IsVisualAncestorOf(search));
                         var caption = tile.GetVisualDescendants().OfType<TextBlock>().Single(text => text.Text == launcherName);
-                        if (caption.Foreground is not Avalonia.Media.ISolidColorBrush ink || ink.Color.A != 255 || ink.Opacity != 1)
-                            throw new InvalidOperationException("Launchpad captions must be opaque.");
-                        var background = Composite(backdrop.Background, Avalonia.Media.Colors.White);
-                        foreach (var key in new[] { "DesktopIconHoverBrush", "DesktopIconSelectedBrush", null })
+                        var ink = ExpectBrush(caption.Foreground, "DesktopItemLabelForeground");
+                        var scrim = ExpectBrush(backdrop.Background, "DesktopItemLabelShadow");
+                        if (ink.Color.A != 255) throw new InvalidOperationException("Launchpad captions must be opaque.");
+                        foreach (var wallpaper in new[] { Avalonia.Media.Colors.White, Avalonia.Media.Colors.Black })
                         {
-                            var surfaceColor = key == null ? background : Composite(tile.FindResource(key), background);
-                            var ratio = ApplicationReadinessShellChecks.Contrast(ink.Color, surfaceColor);
-                            if (ratio < 4.5)
-                                throw new InvalidOperationException($"Launchpad {key} contrast {ratio:F2}:1 at {scale}%.");
-                            if (scale == 100) Console.WriteLine($"PASS: Launchpad {key ?? "idle"} on white: {ratio:F2}:1.");
+                            var background = Composite(scrim, wallpaper);
+                            foreach (var token in new[] { "DesktopIconHover", "DesktopIconSelected", null })
+                            {
+                                var surfaceColor = token == null ? background :
+                                    Composite(ExpectBrush(tile.FindResource(token + "Brush"), token), background);
+                                var ratio = ApplicationReadinessShellChecks.Contrast(ink.Color, surfaceColor);
+                                if (ratio < 4.5)
+                                    throw new InvalidOperationException($"Launchpad {palette.PaletteId} {token} contrast {ratio:F2}:1 at {scale}%.");
+                                if (scale == 100) Console.WriteLine($"PASS: Launchpad {palette.PaletteId} {token ?? "idle"} on {wallpaper}: {ratio:F2}:1.");
+                            }
                         }
                     }
-                    if (shell is MacosLikeDesktopShell) CheckLaunchpadContrast();
+                    if (shell is MacosLikeDesktopShell) CheckLaunchpadContrast(AppearancePreferencesDto.Default);
                     if (!tile.Focus(NavigationMethod.Directional))
                         throw new InvalidOperationException("Cannot focus native launcher result.");
                     await Task.Delay(75);
@@ -626,7 +639,7 @@ internal static class NativeShellScaleChecks
                             appearance.Apply(theme, custom, SystemStyleIds.MacOsLike);
                             await Task.Delay(75);
                             host.UpdateLayout();
-                            CheckLaunchpadContrast();
+                            CheckLaunchpadContrast(custom);
                             ApplicationReadinessShellChecks.CheckPlaceholder(search, $"{name} {theme} {locale} {scale}%");
                             var colors = ThemePaletteDefaults.Resolve(custom, theme == ThemeKind.Dark);
                             if (!tile.IsFocused || search.Foreground is not Avalonia.Media.ISolidColorBrush foreground ||
@@ -637,7 +650,7 @@ internal static class NativeShellScaleChecks
                         }
                         appearance.Apply(theme, baseline, SystemStyleIds.MacOsLike);
                         host.UpdateLayout();
-                        CheckLaunchpadContrast();
+                        CheckLaunchpadContrast(baseline);
                         ApplicationReadinessShellChecks.CheckPlaceholder(search, $"Restored {theme} {locale} {scale}%");
                         if (!tile.IsFocused) throw new InvalidOperationException("Restoring the palette moved Launchpad focus.");
                     }

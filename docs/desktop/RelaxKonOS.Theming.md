@@ -193,6 +193,8 @@ Client/RelaxKonOS.Client/
 
 ### 5.2 用户自定义调色板
 
+[Aurora Indigo](../../examples/themes/aurora.relaxkonos-theme.json) 和 [Ember Terracotta](../../examples/themes/ember.relaxkonos-theme.json) 分别演示靛蓝与陶土色桌面。两套示例均为浅色和深色指定 `DesktopItemLabelForeground`、`DesktopItemLabelShadow`、`DesktopIconHover` 和 `DesktopIconSelected`。macOS 风格启动台用阴影色覆盖壁纸，悬停和按下时再叠加对应的状态色。设计配色时应检查叠加后的文字对比度。
+
 用户主题是**受限 JSON 数据**，绝不加载 AXAML。JSON 可以通过设置页面导入和导出；导入后被规范化并保存为当前 Workspace 的自定义调色板数据，因此不同设备可使用同一套颜色。原始导入文件不是运行时依赖，也不扫描任意目录。
 
 ```json
