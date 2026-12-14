@@ -58,6 +58,16 @@ public partial class ImageViewerView : UserControl
                 e.Handled = true;
                 return;
             }
+            if (!e.Handled && viewModel.HasImage && e.Modifiers == RemoteKeyModifiers.Control &&
+                e.Key.Value is "Home" or "End")
+            {
+                _finishPan?.Invoke(false);
+                ImageViewport.Offset = e.Key.Value == "Home" ? default : new Vector(
+                    Math.Max(0, ImageViewport.Extent.Width - ImageViewport.Viewport.Width),
+                    Math.Max(0, ImageViewport.Extent.Height - ImageViewport.Viewport.Height));
+                e.Handled = true;
+                return;
+            }
             if (!e.Handled && viewModel.HasImage && e.Modifiers is RemoteKeyModifiers.None or RemoteKeyModifiers.Shift)
             {
                 var offset = ImageViewport.Offset;

@@ -224,6 +224,12 @@ internal static class ImageViewerWorkspaceChecks
             KeyPress(officialWindow, Key.Home, KeyModifiers.Shift);
             Check(viewport.Offset == new Vector(0, 60) && model.ZoomPercent == 400,
                 "Shift+Home returns to the left edge without changing zoom.");
+            KeyPress(officialWindow, Key.End, KeyModifiers.Control);
+            Check(Math.Abs(viewport.Offset.X - right) < 1 &&
+                Math.Abs(viewport.Offset.Y + viewport.Viewport.Height - viewport.Extent.Height) < 1,
+                "Ctrl+End reaches the lower-right corner on both axes.");
+            KeyPress(officialWindow, Key.Home, KeyModifiers.Control);
+            Check(viewport.Offset == default && model.ZoomPercent == 400, "Ctrl+Home restores the origin at manual zoom.");
             viewport.Offset = new Vector(70, 60);
             host.UpdateLayout();
             Point CenterFraction()
@@ -469,6 +475,13 @@ internal static class ImageViewerWorkspaceChecks
                 && rotatedEnd.Y < left.Y && Math.Abs(left.X - rotatedEnd.X) < 1
                 && pilotViewport.Extent.Width < landscape.Width && pilotViewport.Extent.Height > landscape.Height,
                 "The Japanese pilot rotates left at manual zoom and exchanges the scroll axes.");
+            KeyPress(pilotWindow, Key.End, KeyModifiers.Control);
+            Check(pilotViewport.Offset.Y > 0 &&
+                Math.Abs(pilotViewport.Offset.Y + pilotViewport.Viewport.Height - pilotViewport.Extent.Height) < 1 &&
+                Math.Abs(pilotViewport.Offset.X - Math.Max(0, pilotViewport.Extent.Width - pilotViewport.Viewport.Width)) < 1,
+                "The rotated pilot uses the displayed axes for Ctrl+End.");
+            KeyPress(pilotWindow, Key.Home, KeyModifiers.Control);
+            Check(pilotViewport.Offset == default && pilotModel.ZoomPercent == 400, "Pilot corner navigation preserves zoom.");
             KeyPress(pilotWindow, Key.R, KeyModifiers.Control);
             Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
             Check(pilotModel.Rotation == 0 && pilotViewport.Extent == landscape, "Rotating back restores the pilot scroll extent.");
