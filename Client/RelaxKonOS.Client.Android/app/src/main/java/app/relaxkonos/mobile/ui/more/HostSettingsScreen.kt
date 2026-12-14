@@ -7,6 +7,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.error
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.KeyboardActions
@@ -472,19 +473,23 @@ private fun stateLabel(value:String) = when(value) { "prepared" -> R.string.host
 
 @Composable
 internal fun HostNameField(value: String, maximum: Int, enabled: Boolean, onChange: (String) -> Unit) {
-    val invalid = !HostSettingsRules.hostname(value, maximum)
+    val problem = when {
+        HostSettingsRules.hostname(value, maximum) -> null
+        value.isBlank() -> stringResource(R.string.host_settings_hostname_required)
+        value.length > maximum -> stringResource(R.string.host_settings_hostname_length, value.length, maximum)
+        value.startsWith('-') || value.endsWith('-') -> stringResource(R.string.host_settings_hostname_hyphen)
+        value.all { it in '0'..'9' } -> stringResource(R.string.host_settings_hostname_numeric)
+        else -> stringResource(R.string.host_settings_hostname_rule)
+    }
     OutlinedTextField(
         value = value,
         onValueChange = onChange,
         label = { Text(stringResource(R.string.host_settings_hostname)) },
         enabled = enabled,
         singleLine = true,
-        isError = invalid,
-        supportingText = if (!invalid) null else {{
-            Text(stringResource(if (value.length > maximum) R.string.host_settings_hostname_length
-                else R.string.host_settings_hostname_rule, maximum))
-        }},
-        modifier = Modifier.fillMaxWidth(),
+        isError = problem != null,
+        supportingText = { Text(problem ?: stringResource(R.string.host_settings_hostname_count, value.length, maximum)) },
+        modifier = Modifier.fillMaxWidth().semantics { if (problem != null) error(problem) },
     )
 }
 

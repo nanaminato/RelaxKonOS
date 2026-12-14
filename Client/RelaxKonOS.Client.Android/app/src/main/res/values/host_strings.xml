@@ -32,8 +32,12 @@
     <string name="host_settings_history">Change history</string>
     <string name="host_settings_host_restart">A separate host restart is required</string>
     <string name="host_settings_hostname">New host name</string>
-    <string name="host_settings_hostname_rule">Use 1–%1$d letters (A–Z, a–z), digits or internal hyphens. Include a non-digit.</string>
-    <string name="host_settings_hostname_length">Use at most %1$d characters.</string>
+    <string name="host_settings_hostname_required">Enter a host name.</string>
+    <string name="host_settings_hostname_rule">Use English letters, digits or hyphens.</string>
+    <string name="host_settings_hostname_hyphen">Remove the leading or trailing hyphen.</string>
+    <string name="host_settings_hostname_numeric">The name cannot contain only digits.</string>
+    <string name="host_settings_hostname_length">%1$d characters entered. Maximum length is %2$d.</string>
+    <string name="host_settings_hostname_count">%1$d / %2$d characters</string>
     <string name="host_settings_zone_pick_match">Select a time zone from the matches.</string>
     <string name="host_settings_identity">Host name</string>
     <string name="host_settings_immediate">Takes effect immediately</string>
