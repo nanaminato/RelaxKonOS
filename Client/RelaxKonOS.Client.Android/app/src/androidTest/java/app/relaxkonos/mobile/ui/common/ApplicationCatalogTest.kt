@@ -409,7 +409,11 @@ class ApplicationCatalogTest {
         last.performSemanticsAction(SemanticsActions.RequestFocus)
         last.performKeyInput { withKeyDown(Key.CtrlLeft) { pressKey(Key.F) } }
         val field = rule.onNode(hasSetTextAction())
+        field.assertIsFocused().assertIsDisplayed().performKeyInput { pressKey(Key.DirectionUp) }
+        last.assertIsFocused().assertIsDisplayed().performKeyInput { withKeyDown(Key.CtrlLeft) { pressKey(Key.F) } }
         field.assertIsFocused().assertIsDisplayed().performTextInput("missing")
+        field.performKeyInput { pressKey(Key.DirectionUp) }
+        field.assertIsFocused().assertIsDisplayed()
         field.performKeyInput { pressKey(Key.DirectionDown) }
         field.assertIsFocused().assertIsDisplayed().performImeAction()
         field.assertIsFocused().assertIsDisplayed()
@@ -478,6 +482,10 @@ class ApplicationCatalogTest {
             }
         }
         rule.runOnIdle { inputMode.requestInputMode(InputMode.Keyboard) }
+        val field = rule.onNode(hasSetTextAction())
+        field.performSemanticsAction(SemanticsActions.RequestFocus)
+        field.performKeyInput { pressKey(Key.DirectionUp) }
+        rule.onNodeWithText("Tool 25").assertIsFocused().assertIsDisplayed()
         val second = rule.onNodeWithText("Tool 2")
         second.performSemanticsAction(SemanticsActions.RequestFocus)
         second.assertIsFocused().performKeyInput { pressKey(Key.PageDown) }

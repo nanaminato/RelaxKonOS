@@ -122,14 +122,16 @@ internal fun ApplicationCatalog(applications: List<CatalogApplication>, modifier
         val scope = rememberCoroutineScope()
         val gridGap = with(LocalDensity.current) { Spacing.sm.roundToPx() }
         var fieldHeight by remember { mutableIntStateOf(0) }
-        fun focusResults(visiblePage: Boolean = false) {
+        fun focusResults(target: CatalogEntry = CatalogEntry.First) {
             keyboard?.hide()
             if (matches.isEmpty()) {
                 if (short) scope.launch { scroll.scrollTo(0) }
                 return
             }
-            results.request?.invoke(visiblePage && !short)
-            if (short) scope.launch { scroll.scrollTo(fieldHeight + gridGap) }
+            results.request?.invoke(target)
+            if (short) scope.launch {
+                scroll.scrollTo(if (target == CatalogEntry.Last) scroll.maxValue else fieldHeight + gridGap)
+            }
         }
         fun focusSearch() {
             field.requestFocus()
@@ -156,10 +158,16 @@ internal fun ApplicationCatalog(applications: List<CatalogApplication>, modifier
             OutlinedTextField(
                 value = input, onValueChange = { input = it },
                 modifier = Modifier.fillMaxWidth().onSizeChanged { fieldHeight = it.height }.focusRequester(field).onPreviewKeyEvent { event ->
-                    if (event.type != KeyEventType.KeyDown || event.key != Key.DirectionDown ||
+                    if (event.type != KeyEventType.KeyDown ||
                         event.isAltPressed || event.isMetaPressed || event.isCtrlPressed || event.isShiftPressed
                     ) return@onPreviewKeyEvent false
-                    focusResults(visiblePage = term.isEmpty() || input.selection.length != query.length)
+                    val target = when (event.key) {
+                        Key.DirectionUp -> CatalogEntry.Last
+                        Key.DirectionDown -> if (short || (term.isNotEmpty() && input.selection.length == query.length))
+                            CatalogEntry.First else CatalogEntry.Visible
+                        else -> return@onPreviewKeyEvent false
+                    }
+                    focusResults(target)
                     true
                 },
                 singleLine = true,
@@ -238,8 +246,10 @@ internal fun ApplicationCatalog(applications: List<CatalogApplication>, modifier
     }
 }
 
+internal enum class CatalogEntry { First, Visible, Last }
+
 internal class CatalogGridFocus {
-    var request: ((visiblePage: Boolean) -> Unit)? = null
+    var request: ((target: CatalogEntry) -> Unit)? = null
 }
 
 /** Readable icon grid shared by home and search; font scaling reduces the column count. */
@@ -274,9 +284,9 @@ internal fun ApplicationTiles(
         val gap = with(LocalDensity.current) { Spacing.md.roundToPx() }
         if (gridFocus != null && scroll != null) {
             DisposableEffect(gridFocus, scroll, heights, targets, gap) {
-                gridFocus.request = { visiblePage ->
+                gridFocus.request = { target ->
                     var row = 0
-                    if (visiblePage && scroll.value > 0) {
+                    if (target == CatalogEntry.Visible && scroll.value > 0) {
                         var top = -scroll.value
                         var largest = 0
                         for ((index, height) in heights.withIndex()) {
@@ -293,7 +303,8 @@ internal fun ApplicationTiles(
                             if (top >= scroll.viewportSize) break
                         }
                     }
-                    targets.getOrNull(row * columns)?.requestFocus()
+                    val index = if (target == CatalogEntry.Last) targets.lastIndex else row * columns
+                    targets.getOrNull(index)?.requestFocus()
                 }
                 onDispose { gridFocus.request = null }
             }
