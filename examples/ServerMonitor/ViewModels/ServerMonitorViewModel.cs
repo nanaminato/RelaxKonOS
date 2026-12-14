@@ -414,20 +414,22 @@ public sealed partial class ServerMonitorViewModel : ObservableObject
     {
         var unfiltered = _deviceTerms.Length == 0;
         var matches = 0;
-        (string Hint, bool Visible) Apply(ObservableCollection<MetricRow> rows, string empty)
+        (string Hint, bool Visible) Apply(ObservableCollection<MetricRow> rows, string group, string empty)
         {
             if (rows.Count == 0) return (_lastSample is null ? string.Empty : empty, unfiltered);
             var before = matches;
             foreach (var row in rows)
             {
-                row.Matches = unfiltered || _deviceTerms.All(term => row.Name.Contains(term, StringComparison.OrdinalIgnoreCase));
+                row.Matches = unfiltered || _deviceTerms.All(term =>
+                    group.Contains(term, StringComparison.OrdinalIgnoreCase) ||
+                    row.Name.Contains(term, StringComparison.OrdinalIgnoreCase));
                 if (row.Matches) matches++;
             }
             return matches > before ? (string.Empty, true) : (Labels.NoMatch, false);
         }
-        (DiskHint, ShowDisks) = Apply(Disks, Labels.NoDisks);
-        (NetworkHint, ShowNetworks) = Apply(Networks, Labels.NoNetworks);
-        (GpuHint, ShowGpus) = Apply(Gpus, Labels.NoGpu);
+        (DiskHint, ShowDisks) = Apply(Disks, Labels.Disks, Labels.NoDisks);
+        (NetworkHint, ShowNetworks) = Apply(Networks, Labels.Adapters, Labels.NoNetworks);
+        (GpuHint, ShowGpus) = Apply(Gpus, "GPU", Labels.NoGpu);
         NoDeviceMatch = _lastSample != null && !unfiltered && matches == 0;
         var total = Disks.Count + Networks.Count + Gpus.Count;
         var showCount = !unfiltered && matches > 0 && _lastSample != null;

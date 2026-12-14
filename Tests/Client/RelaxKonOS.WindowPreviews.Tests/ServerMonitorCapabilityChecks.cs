@@ -444,6 +444,22 @@ internal static class ServerMonitorCapabilityChecks
             Check(filter.IsFocused && filter.TranslatePoint(default, window) is { } filterPoint && filterPoint.Y >= 0 &&
                 filterPoint.Y + filter.Bounds.Height <= window.ClientSize.Height, "Ctrl+F reveals and focuses the local device filter.");
             var filterWidth = filter.Bounds.Width;
+            foreach (var language in new[] { "zh-CN", "ja-JP", "en-US" })
+            {
+                model.SelectLanguage(language);
+                filter.Text = model.Labels.Adapters + "　WORKSPACE";
+                Dispatcher.UIThread.RunJobs();
+                Check(model.Networks.Last().Matches && !model.Networks.First().Matches &&
+                    !model.ShowDisks && !model.ShowGpus && model.DeviceCount == "1 / 4",
+                    language + " combines an adapter heading and name on a single device.");
+                filter.Text = model.Labels.Disks;
+                Dispatcher.UIThread.RunJobs();
+                Check(model.ShowDisks && !model.ShowNetworks && !model.ShowGpus,
+                    language + " finds volumes by their visible group heading.");
+            }
+            filter.Text = "gpu";
+            Dispatcher.UIThread.RunJobs();
+            Check(model.ShowGpus && !model.ShowDisks && !model.ShowNetworks, "GPU group search ignores case.");
             filter.Text = "  WORKSPACE ";
             Dispatcher.UIThread.RunJobs();
             window.UpdateLayout();
