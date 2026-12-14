@@ -242,6 +242,43 @@ public sealed class FileBrowserPresentation
         }, RoutingStrategies.Tunnel);
     }
 
+    public T? CaptureViewportAnchor<T>() where T : class
+    {
+        if (!_host.IsEffectivelyVisible) return null;
+        Control list = _details.IsVisible ? _details : Items;
+        var horizontal = _mode == ExplorerViewMode.List;
+        var first = double.PositiveInfinity;
+        T? anchor = null;
+        foreach (var row in list.GetVisualDescendants().OfType<Control>())
+        {
+            if (row is not (DataGridRow or ListBoxItem) || !row.IsEffectivelyVisible ||
+                row.DataContext is not T entry || row.TranslatePoint(default, list) is not { } point) continue;
+            var position = horizontal ? point.X : point.Y;
+            if (position < 0 || position >= first || position >= (horizontal ? list.Bounds.Width : list.Bounds.Height)) continue;
+            first = position;
+            anchor = entry;
+        }
+        return anchor;
+    }
+
+    public void RevealViewportAnchor(object entry)
+    {
+        if (!_host.IsEffectivelyVisible || Items.Items.Count == 0 ||
+            Items.Items[^1] is not { } last || !Items.Items.Contains(entry)) return;
+        _host.UpdateLayout();
+        // Approach from the end so the saved row or column aligns with the leading edge.
+        if (_details.IsVisible)
+        {
+            _details.ScrollIntoView(last, null);
+            _details.ScrollIntoView(entry, null);
+        }
+        else
+        {
+            Items.ScrollIntoView(last);
+            Items.ScrollIntoView(entry);
+        }
+    }
+
     public void ClearSelection() => SetSelection([]);
 
     private void SetSelection(object[] desired)

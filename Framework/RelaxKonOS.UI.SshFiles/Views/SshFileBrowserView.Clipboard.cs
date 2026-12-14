@@ -76,6 +76,7 @@ internal partial class SshFileBrowserView
         {
             tab.Entries = tab.Entries.Where(entry => !moved.Contains(entry.Path)).ToArray();
             tab.Selection.RemoveWhere(entry => moved.Contains(entry.Path));
+            if (tab.ViewportAnchor is { } anchor && moved.Contains(anchor.Path)) tab.ViewportAnchor = null;
         }
         _entries = _entries.Where(entry => !moved.Contains(entry.Path)).ToArray();
         if (_viewReady) ApplyView();

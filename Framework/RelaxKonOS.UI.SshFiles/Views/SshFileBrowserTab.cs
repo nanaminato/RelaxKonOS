@@ -18,6 +18,7 @@ internal sealed partial class SshFileBrowserTab(ISystemLanguage language) : Obse
     public List<string> History { get; } = [];
     public int HistoryIndex { get; set; } = -1;
     public SshFileEntry[] Entries { get; set; } = [];
+    public SshFileEntry? ViewportAnchor { get; set; }
     public HashSet<SshFileEntry> Selection { get; } = [];
     public bool IsStale { get; set; }
     public string SearchText { get; set; } = string.Empty;

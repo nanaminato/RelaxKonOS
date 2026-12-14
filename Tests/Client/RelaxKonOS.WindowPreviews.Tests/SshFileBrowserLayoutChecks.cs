@@ -602,7 +602,7 @@ internal static class SshFileBrowserLayoutChecks
     {
         var session = DispatchProxy.Create<ISshFileSession, DeferredSession>();
         var stub = (DeferredSession)session;
-        stub.Read.SetResult(("/demo", Enumerable.Range(0, 3).Select(i =>
+        stub.Read.SetResult(("/demo", Enumerable.Range(0, 90).Select(i =>
             new SshDirectoryItem($"file{i}", $"/demo/file{i}", false, false, 10, DateTime.Now)).ToArray()));
         var view = CreateView(session);
         var host = new Window { Content = view, Width = 800, Height = 540 };
@@ -627,6 +627,29 @@ internal static class SshFileBrowserLayoutChecks
                 "SSH tabs at the same path shared a selection.");
             view.CloseTab(duplicate); Pump();
             Check(view.ActiveTab == originalTab && grid.SelectedItems.Count == 2, $"Closing an SSH tab lost the neighbor selection (tabs={view.Tabs.Count}, same={view.ActiveTab == originalTab}, selected={grid.SelectedItems.Count}).");
+            grid.SelectedItems.Clear();
+            var mode = view.FindControl<ComboBox>("ViewModeBox")!;
+            var icons = view.GetVisualDescendants().OfType<ListBox>().Single(list => ReferenceEquals(list.ItemsSource, grid.ItemsSource));
+            foreach (var index in new[] { 0, 1, 2, 3 })
+            {
+                mode.SelectedIndex = index; Pump(); host.UpdateLayout();
+                var target = fixture[65];
+                if (grid.IsVisible) grid.ScrollIntoView(target, null);
+                else icons.ScrollIntoView(target);
+                Pump(); host.UpdateLayout();
+                view.NewTab(); Pump();
+                var other = view.ActiveTab;
+                var anchor = originalTab.ViewportAnchor;
+                Check(anchor != null && Array.IndexOf(fixture, anchor) > 0, $"Missing SSH viewport anchor in mode {index}.");
+                if (grid.IsVisible) grid.ScrollIntoView(fixture[0], null);
+                else icons.ScrollIntoView(fixture[0]);
+                Pump(); host.UpdateLayout();
+                view.SwitchTab(originalTab); Pump(); host.UpdateLayout();
+                view.SwitchTab(other); Pump();
+                Check(ReferenceEquals(originalTab.ViewportAnchor, anchor) && grid.SelectedItems.Count == 0,
+                    $"SSH tab lost its position or selected a file in mode {index}.");
+                view.CloseTab(other); Pump();
+            }
         }
         finally { host.Close(); }
     }

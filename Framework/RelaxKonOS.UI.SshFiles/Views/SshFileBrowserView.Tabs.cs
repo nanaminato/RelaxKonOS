@@ -142,6 +142,8 @@ internal partial class SshFileBrowserView
         CaptureActiveTab();
         _activeTab.Selection.Clear();
         _activeTab.Selection.UnionWith(Selection());
+        _activeTab.ViewportAnchor = _activeTab.Selection.Count == 0
+            ? _presentation.CaptureViewportAnchor<SshFileEntry>() : null;
         _activeTab = tab;
         var hiddenChanged = _showHidden != tab.ShowHidden;
         _syncingTabs = true;
@@ -174,6 +176,11 @@ internal partial class SshFileBrowserView
                 if (EntriesGrid.IsVisible) EntriesGrid.ScrollIntoView(first, null);
                 else _presentation.Items.ScrollIntoView(first);
             }
+        }
+        else if (tab.ViewportAnchor is { } anchor)
+        {
+            _presentation.RevealViewportAnchor(anchor);
+            tab.ViewportAnchor = null;
         }
         StatusMessage = _showingCachedFiles ? StaleDirectoryMessage() : "";
         Dispatcher.UIThread.Post(ScrollActiveTabIntoView, DispatcherPriority.Background);
