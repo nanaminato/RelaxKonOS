@@ -580,11 +580,18 @@ try
             Press(Key.P, RawInputModifiers.Control);
             Expect("Playing", "Pause");
             Console.WriteLine("PASS replay focus and volume focus retention");
-            speeds.ShowAt(speedButton);
-            Dispatcher.UIThread.RunJobs();
-            var twice = speeds.Items.OfType<MenuItem>().Single(item => Equals(item.Header, "2×"));
+            if (!speedButton.Focus()) throw new Exception("Cannot focus the speed button.");
+            Press(Key.Enter);
             hostWindow.UpdateLayout();
-            if (!twice.Focus()) throw new Exception($"Speed menu focus failed: {speeds.IsOpen}, {twice.IsEffectivelyVisible}, {twice.Bounds}, {twice.IsAttachedToVisualTree()}.");
+            var currentRate = speeds.Items.OfType<MenuItem>().Single(item => item.IsChecked);
+            if (!speeds.IsOpen || !currentRate.IsFocused)
+                throw new Exception("Opening speed options did not focus the selected rate.");
+            Press(Key.Down);
+            Press(Key.Escape);
+            if (speeds.IsOpen || !speedButton.IsFocused || model.Speed != 1f)
+                throw new Exception("Cancelling speed selection changed the rate or lost focus.");
+            Press(Key.Enter);
+            Press(Key.End);
             Press(Key.Enter);
             Dispatcher.UIThread.RunJobs();
             if (speeds.IsOpen || !Equals(speedButton.Content, "2×") || !model.IsPlaying)

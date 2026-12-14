@@ -30,6 +30,15 @@ public partial class VideoPlayerView : UserControl
             if (DataContext is not VideoPlayerViewModel current) return;
             foreach (var item in rates.Items.OfType<MenuItem>()) item.IsChecked = Equals(item.Tag, current.Speed);
         };
+        rates.Opened += (_, _) =>
+        {
+            var selected = rates.Items.OfType<MenuItem>().FirstOrDefault(item => item.IsChecked);
+            if (selected is null) return;
+            Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+            {
+                if (rates.IsOpen) selected.Focus(NavigationMethod.Directional);
+            }, Avalonia.Threading.DispatcherPriority.Loaded);
+        };
         VideoPlayerViewModel? model = null;
         IPointer? scrubbing = null;
         void Finish(bool commit)

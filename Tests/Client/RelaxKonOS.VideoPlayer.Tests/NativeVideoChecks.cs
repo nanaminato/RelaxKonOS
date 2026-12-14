@@ -147,7 +147,23 @@ internal static class NativeVideoChecks
                 Console.WriteLine($"PASS red and green frames at {window.ClientSize}, surface {surface.Bounds.Size}");
             }
 
+            async Task CheckSpeedMenu()
+            {
+                var button = view.FindControl<Button>("PlaybackSpeed")!;
+                var menu = (MenuFlyout)button.Flyout!;
+                if (!button.Focus()) throw new Exception("Cannot focus speed control.");
+                menu.ShowAt(button);
+                await Task.Delay(200);
+                var selected = menu.Items.OfType<MenuItem>().Single(item => item.IsChecked);
+                if (!menu.IsOpen || !selected.IsFocused || selected.Bounds.Height <= 0 || !model.IsPlaying)
+                    throw new Exception($"Native speed menu focus failed at {window.ClientSize}.");
+                menu.Hide();
+                await Task.Delay(100);
+                Console.WriteLine($"PASS native speed menu selection at {window.ClientSize}, hosted={hosted}");
+            }
+
             await CheckFrames(800, 480);
+            if (hosted) await CheckSpeedMenu();
             if (hosted)
             {
                 if (media.Requests != 1) throw new Exception("Expected one lease after attachment");
@@ -225,6 +241,7 @@ internal static class NativeVideoChecks
                 return;
             }
             await CheckFrames(320, 240);
+            await CheckSpeedMenu();
             await CheckFrames(540, 240);
             var point = surface.PointToScreen(new Point(surface.Bounds.Width / 2, surface.Bounds.Height / 2));
             foreach (var minimize in new[] { false, true })
