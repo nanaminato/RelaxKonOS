@@ -987,9 +987,31 @@ internal static class SshFileBrowserLayoutChecks
             Pump();
             Check(closed.IsCompletedSuccessfully, "Escape closes the properties window.");
         }
+        var link = new SshFileEntry("shortcut", "/home/demo/shortcut", true, true, 0, DateTime.Now, labels);
+        foreach (var (target, kind) in new[] { (entries[0], "folder"), (entries[1], "file"), (link, "link") })
+        {
+            var single = new SshFileDeleteDialog([target], labels) { Width = 320, Height = 260 };
+            var cancelled = single.ShowDialog<bool>(host);
+            Capture(single, "delete-" + kind);
+            var warning = single.FindControl<TextBlock>("DeleteImpact")!.Text!;
+            Check(single.FindControl<TextBlock>("PromptText")!.Text == single.Labels.Get("ssh_files.delete_" + kind) &&
+                warning.Contains(single.Labels.Get("ssh_files.delete_irreversible")) &&
+                warning.Contains(single.Labels.Get("ssh_files.delete_contents")) == (kind == "folder") &&
+                warning.Contains(single.Labels.Get("ssh_files.delete_link_note")) == (kind == "link") &&
+                single.FindControl<SelectableTextBlock>("TargetPaths")!.Text == target.Path,
+                $"{language} {kind} deletion must explain only the applicable consequences.");
+            single.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
+            Pump();
+            Check(cancelled.IsCompletedSuccessfully && !cancelled.Result, "Escape must cancel single deletion.");
+        }
+        entries = [.. entries, link];
         var removal = new SshFileDeleteDialog(entries, labels) { Width = 320, Height = 260 };
         var result = removal.ShowDialog<bool>(host);
         Capture(removal, "delete");
+        var impact = removal.FindControl<TextBlock>("DeleteImpact")!.Text!;
+        Check(removal.FindControl<TextBlock>("PromptText")!.Text == string.Format(removal.Labels.Get("ssh_files.delete_selection"), 3) &&
+            new[] { "contents", "link_note", "partial" }.All(key => impact.Contains(removal.Labels.Get("ssh_files.delete_" + key))),
+            "Mixed deletion must explain folders, symbolic links and partial completion.");
         var cancel = removal.FindControl<Button>("CancelButton")!;
         Check(cancel.IsFocused && removal.FindControl<SelectableTextBlock>("TargetPaths")!.Text ==
             string.Join(Environment.NewLine, entries.Select(entry => entry.Path)),

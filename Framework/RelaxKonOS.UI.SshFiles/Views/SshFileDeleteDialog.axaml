@@ -8,6 +8,7 @@
         <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
             <StackPanel Margin="18,16" Spacing="12">
                 <TextBlock x:Name="PromptText" FontWeight="SemiBold" FontSize="15" TextWrapping="Wrap" />
+                <TextBlock x:Name="DeleteImpact" TextWrapping="Wrap" />
                 <Border Background="{DynamicResource SurfaceBrush}" CornerRadius="6" Padding="12">
                     <SelectableTextBlock x:Name="TargetPaths" TextWrapping="Wrap" />
                 </Border>
