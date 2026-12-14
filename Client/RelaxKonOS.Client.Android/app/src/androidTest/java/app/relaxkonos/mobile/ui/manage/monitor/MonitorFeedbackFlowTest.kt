@@ -36,6 +36,7 @@ import org.junit.Test
 class MonitorFeedbackFlowTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
     private val store = ViewModelStore()
+    private lateinit var inputMode: androidx.compose.ui.input.InputModeManager
     private lateinit var model: MonitorViewModel
     private lateinit var session: AuthSession
     private var failed = true
@@ -88,6 +89,7 @@ class MonitorFeedbackFlowTest {
         }
         restoration = androidx.compose.ui.test.junit4.StateRestorationTester(rule)
         restoration.setContent { MaterialTheme {
+            inputMode = androidx.compose.ui.platform.LocalInputModeManager.current
             val density = LocalDensity.current
             val layoutDensity = if (wide) Density(1f, 1f) else Density(density.density, 1.6f)
             CompositionLocalProvider(LocalDensity provides layoutDensity) {
@@ -412,6 +414,20 @@ class MonitorFeedbackFlowTest {
         rule.onNodeWithText(memory).assertIsDisplayed()
     }
 
+    @OptIn(ExperimentalTestApi::class)
+    @Test fun splitKeyboardKeepsFocusOnResourceList() {
+        failed = false
+        show(wide = true)
+        rule.waitUntil(5_000) { model.state.value.phase == PerformancePhase.Snapshot }
+        rule.runOnIdle { inputMode.requestInputMode(androidx.compose.ui.input.InputMode.Keyboard) }
+        val memory = rule.onNode(hasText(text(R.string.home_label_memory)) and hasClickAction())
+        memory.performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.RequestFocus)
+        memory.assertIsFocused().performKeyInput { pressKey(Key.Enter) }
+        rule.onAllNodesWithText(text(R.string.home_label_memory)).assertCountEquals(2)
+        memory.assertIsFocused().performKeyInput { pressKey(Key.DirectionUp) }
+        rule.onNode(hasText(text(R.string.home_label_cpu)) and hasClickAction()).assertIsFocused()
+    }
+
     @Test fun splitPaneSearchPreviewsMatchesAndRestoresExplicitSelection() {
         failed = false
         show(wide = true)
@@ -529,6 +545,28 @@ class MonitorFeedbackFlowTest {
         field.performKeyInput { pressKey(Key.Escape) }
         rule.onNodeWithText("Volume 16").assertIsDisplayed()
         field.assertDoesNotExist()
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test fun keyboardReturnsToFilteredResourceWithoutClosingSearch() {
+        failed = false
+        info = info.copy(filesystems = (1..8).map { FilesystemInfo("fs$it", "Volume $it", "/data/$it") })
+        show()
+        rule.waitUntil(5_000) { model.state.value.phase == PerformancePhase.Snapshot }
+        rule.runOnIdle { inputMode.requestInputMode(androidx.compose.ui.input.InputMode.Keyboard) }
+        rule.onNodeWithContentDescription(text(R.string.common_search)).performClick()
+        val field = rule.onNode(hasSetTextAction())
+        field.performTextInput("Volume")
+        val volume = rule.onNodeWithText("Volume 6")
+        rule.onNode(hasScrollAction() and hasScrollToIndexAction()).performScrollToNode(hasText("Volume 6"))
+        volume.performScrollTo().performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.RequestFocus)
+        volume.assertIsFocused().performKeyInput { pressKey(Key.Enter) }
+        rule.runOnIdle { assertEquals("fs6", model.selected?.id) }
+        field.assertDoesNotExist()
+        rule.onNodeWithContentDescription(text(R.string.common_back)).performKeyInput { pressKey(Key.Escape) }
+        field.assertTextContains("Volume").assertIsNotFocused()
+        volume.assertIsFocused()
+        rule.runOnIdle { assertEquals(null, model.selected) }
     }
 
     @Test fun returningFromDetailsKeepsTheScrolledResourceUntilLoginChanges() {

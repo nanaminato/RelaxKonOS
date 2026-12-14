@@ -17,21 +17,11 @@ import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Icon
-import androidx.compose.foundation.focusable
-import androidx.compose.ui.input.InputMode
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.isAltPressed
-import androidx.compose.ui.input.key.isCtrlPressed
-import androidx.compose.ui.input.key.isMetaPressed
-import androidx.compose.ui.input.key.isShiftPressed
-import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.input.key.type
-import androidx.compose.ui.platform.LocalInputModeManager
+import app.relaxkonos.mobile.ui.manage.TaskDetailFocus
+import app.relaxkonos.mobile.ui.manage.rememberTaskDetailFocus
+import app.relaxkonos.mobile.ui.manage.closeTaskDetailOnEscape
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
 import app.relaxkonos.mobile.ui.common.searchClearIcon
 import app.relaxkonos.mobile.ui.common.refreshShortcut
 import app.relaxkonos.mobile.ui.common.searchShortcuts
@@ -147,11 +137,9 @@ internal fun ProcessesContent(
     var twoPanes by remember { mutableStateOf(false) }
     val paged = viewModel.processPage > 1 || viewModel.hasNextPage
     val singleDetail = !twoPanes && viewModel.processSelected != null
-    val inputMode = LocalInputModeManager.current
-    var keyboardEntry by remember { mutableStateOf(false) }
-    var returnRow by remember { mutableStateOf<String?>(null) }
+    val navigation = rememberTaskDetailFocus(viewModel.processSessionId)
     fun closeDetails() {
-        returnRow = viewModel.processSelected?.takeIf { keyboardEntry && inputMode.inputMode == InputMode.Keyboard }?.rowKey()
+        navigation.close(viewModel.processSelected?.rowKey())
         viewModel.selectProcess(null)
     }
     BackHandler(enabled = active && singleDetail) { closeDetails() }
@@ -193,12 +181,7 @@ internal fun ProcessesContent(
     val canCloseSearch = canSearch && showSearch
     BackHandler(enabled = canCloseSearch) { closeSearch() }
     val shortcuts = if (active && singleDetail) {
-        Modifier.onPreviewKeyEvent { event ->
-            if (event.key != Key.Escape || event.type != KeyEventType.KeyDown || event.isCtrlPressed ||
-                event.isShiftPressed || event.isAltPressed || event.isMetaPressed) return@onPreviewKeyEvent false
-            if (event.nativeKeyEvent.repeatCount == 0) closeDetails()
-            true
-        }
+        Modifier.closeTaskDetailOnEscape(::closeDetails)
     } else if (canSearch) {
         Modifier.searchShortcuts(
             query = if (showSearch) searchText else "",
@@ -378,11 +361,7 @@ internal fun ProcessesContent(
                 SideEffect { twoPanes = split }
                 val selected = viewModel.processSelected
                 if (!split && selected != null) {
-                    val detailFocus = remember { FocusRequester() }
-                    LaunchedEffect(selected.rowKey(), active) {
-                        if (active && keyboardEntry && inputMode.inputMode == InputMode.Keyboard) detailFocus.requestFocus()
-                    }
-                    ProcessDetails(selected, viewModel, Modifier.fillMaxSize().focusRequester(detailFocus).focusable(), split = false)
+                    ProcessDetails(selected, viewModel, Modifier.fillMaxSize().then(navigation.detail(selected.rowKey(), active)), split = false)
                 } else {
                     Column(Modifier.fillMaxSize()) {
                         if (split) {
@@ -392,8 +371,7 @@ internal fun ProcessesContent(
                                 else Text(stringResource(R.string.manage_processes_select_details), modifier = Modifier.weight(1f))
                             }
                         } else ProcessList(viewModel, listState, Modifier.weight(1f).fillMaxWidth(),
-                            returnRow = returnRow, onRestored = { returnRow = null },
-                            onOpen = { keyboardEntry = it && inputMode.inputMode == InputMode.Keyboard })
+                            navigation = navigation)
                         if (paged) ProcessPager(viewModel, compactPager)
                     }
                 }
@@ -471,31 +449,24 @@ private fun RemoteProcess.rowKey() = "$pid:$startTime"
 
 @Composable
 private fun ProcessList(model: ManageViewModel, state: LazyListState, modifier: Modifier,
-    returnRow: String? = null, onRestored: () -> Unit = {}, onOpen: (Boolean) -> Unit = {}) {
+    navigation: TaskDetailFocus? = null) {
     // The outgoing list can still measure during a filter change. Keep its page intact.
     val page = model.processItems
     SectionGroup(modifier) {
         LazyColumn(state = state, verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
             items(page, key = { it.rowKey() }) { process ->
-                val rowModifier = if (returnRow == process.rowKey()) {
-                    val focus = remember { FocusRequester() }
-                    LaunchedEffect(focus) {
-                        focus.requestFocus()
-                        onRestored()
-                    }
-                    Modifier.focusRequester(focus)
-                } else Modifier
+                val rowModifier = navigation?.row(process.rowKey()) ?: Modifier
                 // Two lines per entry: the name, then the sampled facts. A third line costs ~20dp of
                 // list height for every visible process, and the owner is already in the details.
                 var focused by remember { mutableStateOf(false) }
-                ListRow(title = process.name, modifier = rowModifier.onFocusChanged { focused = it.isFocused },
+                ListRow(title = process.name, modifier = rowModifier,
                     supporting = listOfNotNull(
                         stringResource(R.string.manage_processes_pid, process.pid),
                         stringResource(R.string.manage_processes_cpu, process.cpuPercent),
                         formatSize(process.memoryBytes),
                     ).joinToString(" · "),
                     leading = { IconBadge(icon = DesktopIcons.processes) },
-                    onClick = { onOpen(focused); model.selectProcess(process) }, selected = model.processSelected?.let { it.pid == process.pid && it.startTime == process.startTime } == true)
+                    onClick = { navigation?.open(process.rowKey()); model.selectProcess(process) }, selected = model.processSelected?.let { it.pid == process.pid && it.startTime == process.startTime } == true)
             }
         }
     }

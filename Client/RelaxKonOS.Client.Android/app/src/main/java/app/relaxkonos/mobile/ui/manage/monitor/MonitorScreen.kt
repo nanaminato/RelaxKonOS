@@ -22,6 +22,9 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import app.relaxkonos.mobile.ui.manage.TaskDetailFocus
+import app.relaxkonos.mobile.ui.manage.rememberTaskDetailFocus
+import app.relaxkonos.mobile.ui.manage.closeTaskDetailOnEscape
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalFocusManager
@@ -102,6 +105,11 @@ internal fun MonitorContent(model: MonitorViewModel, onBack: (() -> Unit)?, modi
     }
     val keyboard = LocalSoftwareKeyboardController.current
     val focus = LocalFocusManager.current
+    val navigation = rememberTaskDetailFocus(model.sessionId)
+    fun closeDetails() {
+        navigation.close(current?.key)
+        model.select(null)
+    }
     val searchFocus = remember { FocusRequester() }
     val canSearch = !showSingleDetail && model.available && !state.accessDenied && resources.isNotEmpty()
     fun openSearch() {
@@ -118,7 +126,7 @@ internal fun MonitorContent(model: MonitorViewModel, onBack: (() -> Unit)?, modi
     }
     LaunchedEffect(searching) { if (searching && canSearch) searchFocus.requestFocus() }
     BackHandler(enabled = active && (showSingleDetail || searching)) {
-        if (showSingleDetail) model.select(null) else closeSearch()
+        if (showSingleDetail) closeDetails() else closeSearch()
     }
     val terms = remember(query.text) { searchTerms(query.text.foldSearchWidth()) }
     val mounts = remember(state.info) { state.info?.filesystems?.associate { it.id to it.mountPoint }.orEmpty() }
@@ -150,12 +158,13 @@ internal fun MonitorContent(model: MonitorViewModel, onBack: (() -> Unit)?, modi
         query = TextFieldValue()
         searchFocus.requestFocus()
     }
-    val shortcuts = if (canSearch) Modifier.searchShortcuts(query.text, ::openSearch, ::clearQuery,
+    val shortcuts = if (active && showSingleDetail) Modifier.closeTaskDetailOnEscape(::closeDetails)
+    else if (active && canSearch) Modifier.searchShortcuts(query.text, ::openSearch, ::clearQuery,
         if (searching) ::closeSearch else null) else Modifier
     val canRefresh = active && model.available && state.phase != PerformancePhase.Connecting
     Column(modifier.then(shortcuts).refreshShortcut(canRefresh, model::retry).fillMaxSize().padding(Spacing.lg), verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
         ScreenHeader(title = stringResource(R.string.manage_monitor_title),
-            onBack = if (showSingleDetail) ({ model.select(null) }) else if (searching) ::closeSearch else onBack)
+            onBack = if (showSingleDetail) ::closeDetails else if (searching) ::closeSearch else onBack)
         if (!model.available) { EmptyHint(stringResource(R.string.error_capability_missing)); return@Column }
         val sample = state.snapshot
         val healthIssue = when {
@@ -215,7 +224,7 @@ internal fun MonitorContent(model: MonitorViewModel, onBack: (() -> Unit)?, modi
             val selected = if (twoPanes) current?.takeIf { it in visible } ?: visible.firstOrNull() else singleDetail
             val detailState = key(model.sessionId, selected?.key) { rememberLazyListState() }
             val choose: (PerformanceResource) -> Unit = {
-                focus.clearFocus()
+                if (!navigation.open(it.key)) focus.clearFocus()
                 openedResult = searching && !twoPanes
                 model.select(it)
             }
@@ -233,10 +242,11 @@ internal fun MonitorContent(model: MonitorViewModel, onBack: (() -> Unit)?, modi
                             trailingIcon = searchClearIcon(query.text, onClear = ::clearQuery),
                         )
                         if (visible.isEmpty()) EmptyHint(stringResource(R.string.manage_search_empty))
-                        else ResourceList(visible, matchDetails, selected, state, choose, listState, Modifier.weight(1f).fillMaxWidth())
+                        else ResourceList(visible, matchDetails, selected, state, choose, listState, navigation, Modifier.weight(1f).fillMaxWidth())
                     }
                 }
-                selected?.let { PerformanceDetails(it, identities[it.key], state, detailState, Modifier.weight(1f)) }
+                selected?.let { PerformanceDetails(it, identities[it.key], state, detailState,
+                    Modifier.weight(1f).then(if (twoPanes) Modifier else navigation.detail(it.key, active))) }
             }
         }
     }
@@ -260,11 +270,11 @@ private fun resourceKindLabel(resource: PerformanceResource): String = stringRes
 @Composable
 private fun ResourceList(resources: List<PerformanceResource>, matchDetails: Map<String, List<String>>,
     selected: PerformanceResource?, state: PerformanceState,
-    select: (PerformanceResource) -> Unit, listState: LazyListState, modifier: Modifier) {
+    select: (PerformanceResource) -> Unit, listState: LazyListState, navigation: TaskDetailFocus, modifier: Modifier) {
     val reading = state.currentReading
     LazyColumn(modifier, state = listState, verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
         items(resources, key = { it.key }) { resource ->
-            Card(onClick = { select(resource) }, modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium,
+            Card(onClick = { select(resource) }, modifier = navigation.row(resource.key).fillMaxWidth(), shape = MaterialTheme.shapes.medium,
                 colors = CardDefaults.cardColors(containerColor = if (selected?.key == resource.key) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface)) {
                 Column(Modifier.fillMaxWidth().padding(Spacing.md), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
