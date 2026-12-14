@@ -34,7 +34,7 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
 
     protected Button ClockButton(DesktopShellViewModel vm, Control face)
     {
-        var time = new TextBlock { FontSize = 24, FontWeight = FontWeight.SemiBold };
+        var time = new TextBlock { FontSize = 24, FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap };
         var date = new TextBlock { MaxWidth = 232, TextWrapping = TextWrapping.Wrap };
         var zone = new TextBlock { MaxWidth = 232, TextWrapping = TextWrapping.Wrap, FontSize = 12 };
         zone.Bind(TextBlock.TextProperty, new Binding(nameof(vm.HostZoneText)) { Source = vm });
@@ -47,19 +47,30 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
         date.Bind(TextBlock.TextProperty, new Binding(nameof(vm.DateText)) { Source = vm });
         ThemeResources.Bind(time, TextBlock.ForegroundProperty, "TextPrimaryBrush");
         ThemeResources.Bind(date, TextBlock.ForegroundProperty, "TextPrimaryBrush");
-        var panel = new StackPanel { Spacing = 4, Children = { time, date, zone } };
+        var panel = new StackPanel { MinWidth = 204, MaxWidth = 232, Spacing = 4, Children = { time, date, zone } };
         var flyout = new Flyout { Content = panel };
         if (vm.IsWorkspaceDesktop)
         {
+            var label = new TextBlock { TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
+            label.Bind(TextBlock.TextProperty, LocExtension.CreateBinding("shell.clock.time_language"));
+            var arrow = ShellIconFactory.Line("M9,5 L16,12 L9,19", 16, "TextSecondaryBrush");
+            Grid.SetColumn(label, 1);
+            Grid.SetColumn(arrow, 2);
             var settings = new Button
             {
                 Name = "ClockTimeLanguage",
                 HorizontalAlignment = HorizontalAlignment.Stretch,
-                HorizontalContentAlignment = HorizontalAlignment.Left,
+                HorizontalContentAlignment = HorizontalAlignment.Stretch,
                 Margin = new Thickness(0, 8, 0, 0),
-                MinHeight = 36
+                Padding = new Thickness(8, 6),
+                MinHeight = 40,
+                Content = new Grid
+                {
+                    ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), ColumnSpacing = 8,
+                    Children = { ShellIconFactory.Line(ShellIconFactory.Settings, 20), label, arrow }
+                }
             };
-            settings.Bind(ContentControl.ContentProperty, LocExtension.CreateBinding("shell.clock.time_language"));
+            settings.Bind(AutomationProperties.NameProperty, label.GetObservable(TextBlock.TextProperty));
             settings.Click += (_, _) =>
             {
                 if (!flyout.IsOpen || !vm.IsWorkspaceDesktop) return;

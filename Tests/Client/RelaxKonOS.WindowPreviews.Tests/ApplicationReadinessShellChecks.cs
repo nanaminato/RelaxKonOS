@@ -497,8 +497,39 @@ internal static class ApplicationReadinessShellChecks
                     vm.DateText = savedDate;
                     var action = ((StackPanel)flyout.Content!).Children.OfType<Button>().Single();
                     var expectedLabel = language switch { "zh-CN" => "时间和语言", "ja-JP" => "時刻と言語", _ => "Time & language" };
-                    Check(Equals(action.Content, expectedLabel) && action.IsFocused,
+                    var actionLabel = action.GetVisualDescendants().OfType<TextBlock>().Single();
+                    Check(actionLabel.Text == expectedLabel && action.IsFocused &&
+                        Avalonia.Automation.AutomationProperties.GetName(action) == expectedLabel &&
+                        actionLabel.TextLayout.TextLines.All(line => !line.HasCollapsed),
                         $"{kind} focuses the localized time action in {language}.");
+                    var clockPanel = (StackPanel)flyout.Content!;
+                    var timeBefore = vm.Clock;
+                    var popupRoot = TopLevel.GetTopLevel(clockPanel)!;
+                    vm.Clock = "Wednesday 11:59:59 PM";
+                    popupRoot.UpdateLayout();
+                    Check(clockPanel.Bounds.Width <= 232 && fields[0].TextLayout.TextLines.Count > 1 &&
+                        fields[0].TextLayout.TextLines.All(line => !line.HasCollapsed),
+                        $"{kind} wraps long custom time formats without widening the panel.");
+                    // Do not dispatch the live clock timer between setting the sample and rendering it.
+                    vm.Clock = "11:59 PM";
+                    vm.DateText = "Wednesday, September 30, 2026";
+                    vm.HostZoneText = "UTC+05:45 · Asia/Kathmandu";
+                    popupRoot.UpdateLayout();
+                    var icons = action.GetVisualDescendants().OfType<Viewbox>().ToArray();
+                    Check(icons.Length == 2 && icons.Append<Control>(actionLabel).All(part =>
+                        part.TranslatePoint(default, action) is { } point &&
+                        new Rect(action.Bounds.Size).Contains(new Rect(point, part.Bounds.Size))),
+                        $"{kind} keeps the clock action label and icons inside the target.");
+                    var surface = clockPanel.GetVisualAncestors().OfType<Border>().First(border => border.Background != null);
+                    using (var clockImage = new RenderTargetBitmap(new PixelSize((int)Math.Ceiling(surface.Bounds.Width),
+                        (int)Math.Ceiling(surface.Bounds.Height))))
+                    {
+                        clockImage.Render(surface);
+                        clockImage.Save(Path.Combine(directory, $"{kind}-clock-{language}-{dark}.png"), new PngBitmapEncoderOptions());
+                    }
+                    vm.Clock = timeBefore;
+                    vm.DateText = savedDate;
+                    vm.HostZoneText = savedZone;
                     var beforeClock = clockRequests;
                     LauncherShortcut(Key.Escape, PhysicalKey.Escape, RawInputModifiers.None);
                     Check(!flyout.IsOpen && button.IsFocused && clockRequests == beforeClock,

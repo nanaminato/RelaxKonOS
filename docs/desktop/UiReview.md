@@ -564,7 +564,7 @@ Windows Release 无头测试 `--button-focus-only` 在 960 × 200 DIP、明暗�
 
 内置 Windows、macOS 和 Ubuntu 启动器支持键盘返回键、鼠标后退侧键和 Alt+左方向键。先清空搜索，再从固定应用返回完整列表，每次返回均聚焦搜索框。Windows Release 无头测试 `--readiness-only` 覆盖三种桌面样式，同时验证 Ctrl+返回键保留搜索结果焦点、鼠标前进键保留固定列表。尚未验证原生 macOS、Ubuntu 输入和实体鼠标侧键。
 
-内置 Windows、macOS 和 Ubuntu 的时钟面板可直达“时间和语言”。SSH 桌面仅显示时间、日期及可用的宿主时区。Windows Release 无头测试 `--readiness-only` 在 320 DIP 下验证三种布局、三语和深浅主题共 18 组键盘操作，确认面板关闭且每次仅发出一次设置请求，并检查三种 SSH 布局隐藏入口。`--desktop-shell-switch-only` 验证桌面切换。
+内置 Windows、macOS 和 Ubuntu 的时钟面板可直达“时间和语言”。面板内容宽度限制在 204 至 232 DIP，长时间格式换行。设置入口使用图标、可换行的本地化名称和进入箭头。测试检查图标与文字边界，截图保存到 `preview-qa/readiness/*-clock-*.png`。SSH 桌面仅显示时间、日期及可用的宿主时区。Windows Release 无头测试 `--readiness-only` 在 320 DIP 下验证三种布局、三语和深浅主题共 18 组键盘操作，确认面板关闭且每次仅发出一次设置请求，并检查三种 SSH 布局隐藏入口。`--desktop-shell-switch-only` 验证桌面切换。
 
 内置 Windows、macOS、Ubuntu 启动器的应用名最多显示两行，组件状态单独一行。网格布局预留 48 DIP 标题区，短窗口下优先缩小图标。Windows Release 无头测试 `--readiness-only` 覆盖三语、深浅主题、320 × 320 和 320 × 600 共 36 组，检查代理应用标题和状态的边界及状态变更后的行数，超长名称另测键盘提示。`--desktop-shell-switch-only` 验证三种桌面往返切换。
 
