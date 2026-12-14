@@ -4,8 +4,6 @@
     <string name="server_modules_search">搜索模块</string>
     <string name="server_modules_unknown">模块状态未知，请重试读取当前服务器。</string>
     <string name="server_modules_summary">%1$s · 有效启用 %2$d / %3$d · 已加载 %4$d</string>
-    <string name="server_modules_states">期望启用：%1$s · 当前生效：%2$s · 待重启：%3$s</string>
-    <string name="server_modules_dependencies">依赖：%1$s · 依赖方：%2$s</string>
     <string name="server_modules_review">预览模块计划</string>
     <string name="server_modules_confirm">确认此计划</string>
     <string name="server_modules_enable">预览启用</string>
@@ -27,4 +25,23 @@
     <string name="server_modules_no_matches">没有符合筛选条件的模块。</string>
     <string name="server_modules_selected">已选：%1$s</string>
     <string name="server_modules_empty">此服务器没有模块。</string>
+    <string name="server_modules_enabled">已启用</string>
+    <string name="server_modules_disabled">已禁用</string>
+    <string name="server_modules_target">设置为%1$s</string>
+    <string name="server_modules_restart_needed">需要重启</string>
+    <string name="server_modules_version">版本 %1$s</string>
+    <string name="server_modules_leases">活动租约：%1$d</string>
+    <string name="server_modules_state">运行状态：%1$s</string>
+    <string name="server_modules_active">使用中</string>
+    <string name="server_modules_resident">已驻留</string>
+    <string name="server_modules_current_policy">当前策略：%1$s</string>
+    <string name="server_modules_target_policy">设定策略：%1$s</string>
+    <string name="server_modules_delay">%1$s · 闲时宽限期 %2$d 秒</string>
+    <string name="server_modules_requires">依赖：%1$s</string>
+    <string name="server_modules_required_by">依赖方：%1$s</string>
+    <string name="server_modules_recovery">恢复状态：%1$s</string>
+    <string name="server_modules_observed">采集时间：%1$s</string>
+    <string name="server_modules_used">上次使用：%1$s</string>
+    <string name="server_modules_released">上次释放：%1$s</string>
+    <string name="server_modules_wake_time">上次唤醒耗时：%1$s 毫秒</string>
 </resources>

@@ -14,11 +14,32 @@ import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
 import app.relaxkonos.mobile.R
 import app.relaxkonos.mobile.core.net.ServerModuleFact
+import app.relaxkonos.mobile.core.net.ServerModuleResidencyPolicy
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 
 class ServerModuleBrowserTest {
+    @Test fun factsDistinguishPendingChangesAndMissingMeasurements() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val policy = ServerModuleResidencyPolicy("KeepLoaded", 45)
+        val fact = mutableStateOf(module("test", true).copy(desiredEnabled = false, desiredPolicy = policy))
+        rule.setContent { androidx.compose.foundation.layout.Column { ServerModuleFacts(fact.value, true) } }
+        val target = context.getString(R.string.server_modules_target, text(R.string.server_modules_disabled))
+        val delay = context.getString(R.string.server_modules_delay, text(R.string.server_modules_strategy_keep_loaded), 45)
+        val leases = context.getString(R.string.server_modules_leases, 0)
+        rule.onNodeWithText(target, substring = true).assertIsDisplayed()
+        rule.onNodeWithText(text(R.string.server_modules_restart_needed), substring = true).assertIsDisplayed()
+        rule.onNodeWithText(context.getString(R.string.server_modules_target_policy, delay)).assertIsDisplayed()
+        rule.onNodeWithText(leases).assertDoesNotExist()
+        rule.runOnIdle { fact.value = fact.value.copy(effectiveEnabled = false, restartRequired = false,
+            activeLeases = 0, effectivePolicy = policy) }
+        rule.onNodeWithText(text(R.string.server_modules_disabled)).assertIsDisplayed()
+        rule.onNodeWithText(leases).assertIsDisplayed()
+        rule.onNodeWithText(context.getString(R.string.server_modules_target_policy, delay)).assertDoesNotExist()
+        rule.onNodeWithText(context.getString(R.string.server_modules_current_policy, delay)).assertIsDisplayed()
+    }
+
     @get:Rule val rule = createComposeRule()
     private fun text(id: Int) = InstrumentationRegistry.getInstrumentation().targetContext.getString(id)
     private fun module(id: String, pending: Boolean) = ServerModuleFact(

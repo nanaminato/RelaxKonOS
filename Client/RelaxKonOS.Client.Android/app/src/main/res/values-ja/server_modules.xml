@@ -4,8 +4,6 @@
     <string name="server_modules_search">モジュールを検索</string>
     <string name="server_modules_unknown">状態を確認できません。再度読み込んでください。</string>
     <string name="server_modules_summary">%1$s · 有効 %2$d / %3$d · 読込済み %4$d</string>
-    <string name="server_modules_states">設定：%1$s · 有効：%2$s · 再起動：%3$s</string>
-    <string name="server_modules_dependencies">依存先：%1$s · 依存元：%2$s</string>
     <string name="server_modules_review">モジュール計画の確認</string>
     <string name="server_modules_confirm">この計画を確定</string>
     <string name="server_modules_enable">有効化をプレビュー</string>
@@ -27,4 +25,23 @@
     <string name="server_modules_no_matches">条件に一致するモジュールがありません。</string>
     <string name="server_modules_selected">選択中：%1$s</string>
     <string name="server_modules_empty">このサーバーにはモジュールがありません。</string>
+    <string name="server_modules_enabled">有効</string>
+    <string name="server_modules_disabled">無効</string>
+    <string name="server_modules_target">設定値：%1$s</string>
+    <string name="server_modules_restart_needed">再起動が必要</string>
+    <string name="server_modules_version">バージョン %1$s</string>
+    <string name="server_modules_leases">使用中のリース：%1$d</string>
+    <string name="server_modules_state">実行状態：%1$s</string>
+    <string name="server_modules_active">使用中</string>
+    <string name="server_modules_resident">常駐中</string>
+    <string name="server_modules_current_policy">現在のポリシー：%1$s</string>
+    <string name="server_modules_target_policy">設定したポリシー：%1$s</string>
+    <string name="server_modules_delay">%1$s・アイドル猶予時間 %2$d 秒</string>
+    <string name="server_modules_requires">依存先：%1$s</string>
+    <string name="server_modules_required_by">依存元：%1$s</string>
+    <string name="server_modules_recovery">復旧状態：%1$s</string>
+    <string name="server_modules_observed">観測日時：%1$s</string>
+    <string name="server_modules_used">最終使用：%1$s</string>
+    <string name="server_modules_released">最終解放：%1$s</string>
+    <string name="server_modules_wake_time">前回の起動時間：%1$s ミリ秒</string>
 </resources>

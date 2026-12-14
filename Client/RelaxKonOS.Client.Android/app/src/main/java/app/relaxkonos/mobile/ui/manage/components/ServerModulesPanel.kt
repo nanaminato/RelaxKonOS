@@ -141,7 +141,7 @@ internal fun ServerModulesPanel(owner: SessionState.Active, onBack: () -> Unit, 
                 Text(review.serviceId)
                 Text("${review.action}: ${review.moduleIds.joinToString()} · restart=${review.restartRequired}")
                 if (review.action == "Remove") Text(stringResource(R.string.module_packages_remove_note))
-                review.policy?.let { Text("${it.strategy} · ${it.idleGraceSeconds}s") }
+                review.policy?.let { Text(policyLabel(it)) }
                 Text("+ ${review.added.joinToString()}\n− ${review.removed.joinToString()}")
                 Text(stringResource(R.string.server_modules_restart_note))
                 Text(review.expiresAt)
@@ -314,16 +314,54 @@ internal fun ServerModuleBrowser(
 }
 
 @Composable
-private fun ServerModuleFacts(row: ServerModuleFact, detailed: Boolean) {
-    Text(stringResource(R.string.server_modules_states, row.desiredEnabled.toString(), row.effectiveEnabled.toString(), row.restartRequired.toString()))
-    Text("${row.installedVersion ?: "—"} · ${row.residencyState ?: "—"} · ${row.strategy ?: "—"} · ${row.activeLeases ?: 0}")
-    if (detailed) {
-        Text("${row.desiredPolicy?.strategy ?: "—"} / ${row.desiredPolicy?.idleGraceSeconds ?: "—"}s → ${row.effectivePolicy?.strategy ?: "—"} / ${row.effectivePolicy?.idleGraceSeconds ?: "—"}s")
-        Text(stringResource(R.string.server_modules_dependencies, row.requires.joinToString(), row.requiredBy.joinToString()))
-        row.blockedBy?.takeIf { it.isNotBlank() }?.let { Text(it) }
-        row.failure?.takeIf { it.isNotBlank() }?.let { Text(it) }
-        Text("${row.recoveryState} · ${row.observedAt ?: "—"}")
-        Text("${row.lastUsedAt ?: "—"} · ${row.lastReleasedAt ?: "—"} · ${row.lastWakeMilliseconds ?: "—"} ms")
-        row.deniedActions.forEach { Text(it) }
+private fun strategyLabel(strategy: String) = when (strategy) {
+    "KeepLoaded" -> stringResource(R.string.server_modules_strategy_keep_loaded)
+    "IdleDelayed" -> stringResource(R.string.server_modules_strategy_idle_delayed)
+    "ReleaseOnLogout" -> stringResource(R.string.server_modules_strategy_release_on_logout)
+    else -> strategy
+}
+
+@Composable
+private fun policyLabel(policy: ServerModuleResidencyPolicy): String {
+    val label = strategyLabel(policy.strategy)
+    return stringResource(R.string.server_modules_delay, label, policy.idleGraceSeconds)
+}
+
+@Composable
+internal fun ServerModuleFacts(row: ServerModuleFact, detailed: Boolean) {
+    val enabled = stringResource(R.string.server_modules_enabled)
+    val disabled = stringResource(R.string.server_modules_disabled)
+    val summary = mutableListOf(if (row.effectiveEnabled) enabled else disabled)
+    if (row.desiredEnabled != row.effectiveEnabled) {
+        summary += stringResource(R.string.server_modules_target, if (row.desiredEnabled) enabled else disabled)
     }
+    if (row.restartRequired) summary += stringResource(R.string.server_modules_restart_needed)
+    Text(summary.joinToString(" · "))
+    row.installedVersion?.let { Text(stringResource(R.string.server_modules_version, it)) }
+    row.residencyState?.let {
+        val state = when (it) {
+            "active" -> stringResource(R.string.server_modules_active)
+            "resident" -> stringResource(R.string.server_modules_resident)
+            else -> it
+        }
+        Text(stringResource(R.string.server_modules_state, state))
+    }
+    if (!detailed) return
+    row.activeLeases?.let { Text(stringResource(R.string.server_modules_leases, it)) }
+    val current = row.effectivePolicy?.let { policyLabel(it) } ?: row.strategy?.let { strategyLabel(it) }
+    current?.let { Text(stringResource(R.string.server_modules_current_policy, it)) }
+    row.desiredPolicy?.let {
+        val target = policyLabel(it)
+        if (target != current) Text(stringResource(R.string.server_modules_target_policy, target))
+    }
+    if (row.requires.isNotEmpty()) Text(stringResource(R.string.server_modules_requires, row.requires.joinToString()))
+    if (row.requiredBy.isNotEmpty()) Text(stringResource(R.string.server_modules_required_by, row.requiredBy.joinToString()))
+    row.blockedBy?.takeIf { it.isNotBlank() }?.let { Text(it) }
+    row.failure?.takeIf { it.isNotBlank() }?.let { Text(it) }
+    if (row.recoveryState != "none") Text(stringResource(R.string.server_modules_recovery, row.recoveryState))
+    row.observedAt?.let { Text(stringResource(R.string.server_modules_observed, it)) }
+    row.lastUsedAt?.let { Text(stringResource(R.string.server_modules_used, it)) }
+    row.lastReleasedAt?.let { Text(stringResource(R.string.server_modules_released, it)) }
+    row.lastWakeMilliseconds?.let { Text(stringResource(R.string.server_modules_wake_time, it.toString())) }
+    row.deniedActions.forEach { Text(it) }
 }

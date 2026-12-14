@@ -4,8 +4,6 @@
     <string name="server_modules_search">Search modules</string>
     <string name="server_modules_unknown">Module state is unknown. Retry to read the current server.</string>
     <string name="server_modules_summary">%1$s · enabled %2$d / %3$d · loaded %4$d</string>
-    <string name="server_modules_states">Desired: %1$s · effective: %2$s · restart: %3$s</string>
-    <string name="server_modules_dependencies">Requires: %1$s · required by: %2$s</string>
     <string name="server_modules_review">Review module plan</string>
     <string name="server_modules_confirm">Confirm this plan</string>
     <string name="server_modules_enable">Preview enable</string>
@@ -27,4 +25,23 @@
     <string name="server_modules_no_matches">No modules match these filters.</string>
     <string name="server_modules_selected">Selected: %1$s</string>
     <string name="server_modules_empty">No modules on this server.</string>
+    <string name="server_modules_enabled">Enabled</string>
+    <string name="server_modules_disabled">Disabled</string>
+    <string name="server_modules_target">Configured: %1$s</string>
+    <string name="server_modules_restart_needed">Restart required</string>
+    <string name="server_modules_version">Version %1$s</string>
+    <string name="server_modules_leases">Active leases: %1$d</string>
+    <string name="server_modules_state">Runtime state: %1$s</string>
+    <string name="server_modules_active">Active</string>
+    <string name="server_modules_resident">Resident</string>
+    <string name="server_modules_current_policy">Current policy: %1$s</string>
+    <string name="server_modules_target_policy">Configured policy: %1$s</string>
+    <string name="server_modules_delay">%1$s · Idle grace: %2$d s</string>
+    <string name="server_modules_requires">Requires: %1$s</string>
+    <string name="server_modules_required_by">Required by: %1$s</string>
+    <string name="server_modules_recovery">Recovery: %1$s</string>
+    <string name="server_modules_observed">Observed: %1$s</string>
+    <string name="server_modules_used">Last used: %1$s</string>
+    <string name="server_modules_released">Last released: %1$s</string>
+    <string name="server_modules_wake_time">Last wake duration: %1$s ms</string>
 </resources>
