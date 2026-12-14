@@ -89,6 +89,8 @@
     <string name="manage_select_domain">Select a section on the left.</string>
     <!-- Manage -->
     <string name="manage_title">Manage</string>
+    <string name="mobile_apps_search">Find a feature</string>
+    <string name="mobile_apps_no_matches">No matching features</string>
     <string name="mobile_apps_builtin">Built-in features</string>
     <string name="mobile_apps_builtin_note">Updated with the app. Availability depends on your server and permissions.</string>
     <string name="mobile_apps_os_note">Clearing storage removes saved connections and credentials from this device. Server data stays intact.</string>

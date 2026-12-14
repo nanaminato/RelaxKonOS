@@ -113,6 +113,27 @@ class MobileApplicationsTest {
         rule.runOnIdle { assertEquals(2, calls) }
     }
 
+    @Test fun searchReflectsCapabilitiesAndResetsWithSession() {
+        page()
+        val search = rule.onNode(hasSetTextAction())
+        val files = rule.onNodeWithText(label(R.string.nav_files))
+        search.performScrollTo().performTextInput(label(R.string.help_files))
+        files.performScrollTo().performClick()
+        rule.runOnIdle {
+            assertEquals(listOf(Routes.FILES), routes)
+            session.value = owner.copy(capabilities = setOf(ServerCapabilities.TERMINAL))
+        }
+        files.assertDoesNotExist()
+        rule.onNodeWithText(label(R.string.mobile_apps_no_matches)).performScrollTo().assertIsDisplayed()
+        rule.onNodeWithContentDescription(label(R.string.catalog_clear_search)).performScrollTo().performClick()
+        search.assertIsFocused().performTextInput("no-match-123456")
+        rule.onNodeWithText(label(R.string.nav_terminal)).assertDoesNotExist()
+        rule.runOnIdle { session.value = owner.copy(sessionInstanceId = "another-login") }
+        files.performScrollTo().assertIsDisplayed()
+        rule.onNodeWithContentDescription(label(R.string.catalog_clear_search)).assertDoesNotExist()
+        rule.runOnIdle { assertEquals(listOf(Routes.FILES), routes) }
+    }
+
     @Test fun availableRowsFollowLoginAndCapabilityChanges() {
         page()
         val files = rule.onNodeWithText(label(R.string.nav_files))

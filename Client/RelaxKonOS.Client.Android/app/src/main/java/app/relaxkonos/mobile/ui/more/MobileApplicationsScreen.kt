@@ -9,6 +9,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -60,8 +63,15 @@ internal fun MobileApplicationsContent(
 ) {
     var failed by remember { mutableStateOf(false) }
     val scroll = key(owner?.sessionInstanceId) { rememberScrollState() }
+    var query by key(owner?.sessionInstanceId) { rememberSaveable { mutableStateOf("") } }
+    val field = remember { FocusRequester() }
+    fun clearSearch() {
+        query = ""
+        field.requestFocus()
+    }
+    val navigation = if (owner == null) modifier else modifier.searchShortcuts(query, { field.requestFocus() }, ::clearSearch)
     Column(
-        modifier.fillMaxSize().verticalScroll(scroll).padding(Spacing.lg),
+        navigation.fillMaxSize().verticalScroll(scroll).padding(Spacing.lg),
         verticalArrangement = Arrangement.spacedBy(Spacing.md),
     ) {
         ScreenHeader(stringResource(R.string.mobile_apps_title), onBack = onBack)
@@ -88,7 +98,25 @@ internal fun MobileApplicationsContent(
             if (owner == null) {
                 EmptyHint(stringResource(R.string.server_information_unavailable))
             } else {
-                MobileFeatureCatalog.entries.filter { it.available(owner.capabilities) }.forEach { feature ->
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    modifier = Modifier.fillMaxWidth().focusRequester(field),
+                    singleLine = true,
+                    label = { Text(stringResource(R.string.mobile_apps_search)) },
+                    leadingIcon = { DesktopIcon(DesktopIcons.search, size = 20.dp) },
+                    trailingIcon = searchClearIcon(query, onClear = ::clearSearch),
+                )
+                val search = remember(query) { CatalogSearch(query) }
+                val matches = MobileFeatureCatalog.entries.filter { it.available(owner.capabilities) }.mapNotNull { feature ->
+                    search.rank(stringResource(feature.title), stringResource(feature.description))?.let { it to feature }
+                }.sortedBy { it.first }
+                if (matches.isEmpty()) {
+                    Text(stringResource(R.string.mobile_apps_no_matches),
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                        style = MaterialTheme.typography.bodyMedium)
+                }
+                matches.forEach { (_, feature) ->
                     key(owner.sessionInstanceId, feature.route) {
                         ListRow(
                             title = stringResource(feature.title),

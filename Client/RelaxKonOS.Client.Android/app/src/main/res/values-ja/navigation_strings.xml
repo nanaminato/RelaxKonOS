@@ -88,6 +88,8 @@
     <string name="manage_search_empty">検索条件に一致するアプリはありません。</string>
     <string name="manage_select_domain">左側から項目を選択してください。</string>
     <string name="manage_title">管理</string>
+    <string name="mobile_apps_search">機能を検索</string>
+    <string name="mobile_apps_no_matches">一致する機能はありません</string>
     <string name="mobile_apps_builtin">組み込み機能</string>
     <string name="mobile_apps_builtin_note">アプリと共に更新。利用範囲はサーバーと権限によって異なります。</string>
     <string name="mobile_apps_os_note">ストレージを消去すると端末に保存した接続と認証情報が削除されます。サーバーのデータは残ります。</string>

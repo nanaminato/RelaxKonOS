@@ -88,6 +88,8 @@
     <string name="manage_search_empty">没有匹配的应用。</string>
     <string name="manage_select_domain">请在左侧选择一个能力域。</string>
     <string name="manage_title">管理</string>
+    <string name="mobile_apps_search">搜索功能</string>
+    <string name="mobile_apps_no_matches">未找到匹配的功能</string>
     <string name="mobile_apps_builtin">内置功能</string>
     <string name="mobile_apps_builtin_note">随应用更新。可用功能取决于服务器和账户权限。</string>
     <string name="mobile_apps_os_note">清除存储会移除本机保存的连接和凭据，服务器数据不受影响。</string>

@@ -63,6 +63,26 @@ private fun String.matchesWordStart(term: String): Boolean {
     return index == 0
 }
 
+internal class CatalogSearch(query: String) {
+    private val terms = searchTerms(query.foldCatalogWidth())
+    val term = terms.joinToString(" ")
+
+    fun rank(name: String, details: String): Int? {
+        if (terms.isEmpty()) return 0
+        val title = name.foldCatalogWidth()
+        val description = details.foldCatalogWidth()
+        return when {
+            title.equals(term, ignoreCase = true) -> 0
+            title.startsWith(term, ignoreCase = true) -> 1
+            title.matchesWordStart(term) -> 2
+            title.contains(term, ignoreCase = true) -> 3
+            terms.all { title.contains(it, ignoreCase = true) } -> 4
+            terms.all { title.contains(it, ignoreCase = true) || description.contains(it, ignoreCase = true) } -> 5
+            else -> null
+        }
+    }
+}
+
 /** Search is local; capability-filtered applications are the only entries supplied by the caller. */
 @Composable
 internal fun ApplicationCatalog(applications: List<CatalogApplication>, modifier: Modifier = Modifier) {
@@ -71,21 +91,10 @@ internal fun ApplicationCatalog(applications: List<CatalogApplication>, modifier
     val keyboard = LocalSoftwareKeyboardController.current
     val field = remember { FocusRequester() }
     val results = remember { CatalogGridFocus() }
-    val terms = remember(query) { searchTerms(query.foldCatalogWidth()) }
-    val term = terms.joinToString(" ")
-    val matches = if (terms.isEmpty()) applications else applications.mapNotNull { app ->
-        val title = app.title.foldCatalogWidth()
-        val description = app.description.foldCatalogWidth()
-        val rank = when {
-            title.equals(term, ignoreCase = true) -> 0
-            title.startsWith(term, ignoreCase = true) -> 1
-            title.matchesWordStart(term) -> 2
-            title.contains(term, ignoreCase = true) -> 3
-            terms.all { title.contains(it, ignoreCase = true) } -> 4
-            terms.all { title.contains(it, ignoreCase = true) || description.contains(it, ignoreCase = true) } -> 5
-            else -> return@mapNotNull null
-        }
-        rank to app
+    val search = remember(query) { CatalogSearch(query) }
+    val term = search.term
+    val matches = if (term.isEmpty()) applications else applications.mapNotNull { app ->
+        search.rank(app.title, app.description)?.let { it to app }
     }.sortedBy { it.first }.map { it.second }
     val directory = rememberScrollState()
     val scroll = if (term.isEmpty()) directory else key(term) { rememberScrollState() }
