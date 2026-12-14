@@ -763,7 +763,7 @@ internal static class Windows11DesktopChecks
         Check(vm.SearchQuery.Length == 0 && vm.IsPinnedOpen, "closing Start resets its search.");
         var styleEntries = Enumerable.Range(1, 8).Select(i =>
             new ShellDesktopStyleEntry($"style-{i}", $"桌面 {i} · Long desktop style name for accessibility", "1.0")).ToArray();
-        var currentStyle = new ShellDesktopStyleEntry("com.example.windows11-desktop", "Windows 11", "1.7.1");
+        var currentStyle = new ShellDesktopStyleEntry("com.example.windows11-desktop", "Windows 11", "1.7.2");
         state.PublishDesktop(state.Desktop! with { DesktopStyles = [currentStyle] });
         Check(!vm.HasDesktopStyles && vm.DesktopStyleEntries.Count == 0, "The current shell alone needs no switcher.");
         host.Width = 320;
@@ -1038,6 +1038,12 @@ internal static class Windows11DesktopChecks
             host.MouseUp(point, MouseButton.Left, modifiers);
             Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
         }
+        ClickIcon(0, RawInputModifiers.None);
+        ClickIcon(0, RawInputModifiers.Control);
+        Check(openedDesktopIds.Count == 1, "A quick Ctrl-click on the same icon changes selection without opening it.");
+        ClickIcon(1, RawInputModifiers.Shift);
+        ClickIcon(1, RawInputModifiers.Shift);
+        Check(openedDesktopIds.Count == 1, "Repeated Shift-clicks do not open desktop entries.");
         ClickIcon(2, RawInputModifiers.None);
         ClickIcon(0, RawInputModifiers.Control);
         ClickIcon(2, RawInputModifiers.Control | RawInputModifiers.Shift);
@@ -1117,6 +1123,9 @@ internal static class Windows11DesktopChecks
         Move(Key.Enter, PhysicalKey.Enter, RawInputModifiers.Alt);
         Check(propertiesRequests.SequenceEqual(["app"]) && openedDesktopIds.Count == 1,
             "Alt+Enter requests application details without launching the application.");
+        ClickIcon(0, RawInputModifiers.None);
+        ClickIcon(0, RawInputModifiers.None);
+        Check(openedDesktopIds.SequenceEqual(["app", "app"]), "An unmodified double-click still opens the shortcut once.");
         propertiesRequests.Clear();
         actions.ClearDesktopSelection();
         var start = buttons[0].TranslatePoint(new Point(-5, -5), host)!.Value;

@@ -334,6 +334,12 @@ internal static class ApplicationReadinessShellChecks
                     host.MouseUp(point, MouseButton.Left, modifiers);
                     Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
                 }
+                ClickIcon(0, RawInputModifiers.None);
+                ClickIcon(0, RawInputModifiers.Control);
+                Check(windows.Windows.Count == 0, "A quick Ctrl-click on the same icon changes selection without opening it.");
+                ClickIcon(1, RawInputModifiers.Shift);
+                ClickIcon(1, RawInputModifiers.Shift);
+                Check(windows.Windows.Count == 0, "Repeated Shift-clicks do not open desktop entries.");
                 ClickIcon(2, RawInputModifiers.None);
                 ClickIcon(0, RawInputModifiers.Control);
                 ClickIcon(2, RawInputModifiers.Control | RawInputModifiers.Shift);

@@ -67,6 +67,7 @@ public partial class DesktopShortcutsView : UserControl
 
     private async void DesktopShortcut_OnDoubleTapped(object? sender, TappedEventArgs e)
     {
+        if ((e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta | KeyModifiers.Shift)) != 0) return;
         if (sender is not Control { DataContext: ShellDesktopEntry entry }
             || DataContext is not Windows11ShellViewModel viewModel) return;
         await viewModel.OpenDesktopEntryAsync(entry);

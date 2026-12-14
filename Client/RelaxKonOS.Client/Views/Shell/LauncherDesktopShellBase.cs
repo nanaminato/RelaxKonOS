@@ -1135,7 +1135,11 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
                 vm.SelectDesktopItemCommand.Execute(item);
             }
         }, RoutingStrategies.Bubble, handledEventsToo: true);
-        button.DoubleTapped += (_, _) => ActivateDesktopItem(vm, item);
+        button.DoubleTapped += (_, args) =>
+        {
+            if ((args.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta | KeyModifiers.Shift)) == 0)
+                ActivateDesktopItem(vm, item);
+        };
         button.AddHandler(InputElement.KeyDownEvent, (_, args) =>
         {
             if (button.FindAncestorOfType<DesktopIconPanel>() is not { } panel) return;
