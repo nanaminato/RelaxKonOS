@@ -77,6 +77,7 @@ public partial class LoginViewModel : ObservableObject
     private string _sshIdentifier = string.Empty;
     private bool _loadingSavedProfiles;
     private bool _loadingSavedSshHosts;
+    private bool _applyingSshHost;
 
     public LoginViewModel(IAuthSession session, LoginLocalizationService localization, ServerEndpointResolver endpointResolver,
         SshDesktopSession sshDesktop, IHostTargetStore sshTargets, ISshHostKeyTrustStore hostKeys,
@@ -100,7 +101,16 @@ public partial class LoginViewModel : ObservableObject
             }
         };
         SavedProfiles = new ObservableCollection<SavedLoginProfile>();
-        SavedProfiles.CollectionChanged += (_, _) => OnPropertyChanged(nameof(CanSearchSavedProfiles));
+        SavedProfiles.CollectionChanged += (_, _) =>
+        {
+            if (UseSshLogin) return;
+            OnPropertyChanged(nameof(ShowAddressPicker));
+            OnPropertyChanged(nameof(CanSearchSavedProfiles));
+        };
+        SavedSshHosts.CollectionChanged += (_, _) =>
+        {
+            if (UseSshLogin) OnPropertyChanged(nameof(CanSearchSavedProfiles));
+        };
 #if DEBUG
         // Development-only convenience for local integration testing. This is deliberately
         // compiled out of Release builds, and the value is only kept in the login view model.
@@ -120,6 +130,8 @@ public partial class LoginViewModel : ObservableObject
 
     partial void OnUseSshLoginChanged(bool value)
     {
+        OnPropertyChanged(nameof(ShowAddressPicker));
+        OnPropertyChanged(nameof(CanSearchSavedProfiles));
         IsPasswordVisible = false;
         OnPropertyChanged(nameof(TunnelOptionsVisible));
         OnPropertyChanged(nameof(OwnerDeviceAvailable));
@@ -243,7 +255,8 @@ public partial class LoginViewModel : ObservableObject
     public string DisplayLanguageText => T("login.display_language", "Display language:");
     public string PairedDeviceHint => T("login.owner_device.server_only", "For paired-device sign-in, only this Server address is required. Your private key identifies your account.");
     public string ComputerLabel => T("login.computer", "Computer:");
-    public bool CanSearchSavedProfiles => SavedProfiles.Count >= 5;
+    public bool ShowAddressPicker => UseSshLogin || SavedProfiles.Count > 0;
+    public bool CanSearchSavedProfiles => (UseSshLogin ? SavedSshHosts.Count : SavedProfiles.Count) >= 5;
     public string SearchProfilesText => T("login.search_profiles", "Search saved connections");
     public string NoProfilesFoundText => T("login.no_profiles_found", "No matching connections.");
     public string SavedConnectionsText => T("login.saved_connections", "Saved connections");
@@ -351,7 +364,7 @@ public partial class LoginViewModel : ObservableObject
     }
     partial void OnSelectedSshHostChanged(SavedSshLoginProfile? value)
     {
-        if (value is not null && !_loadingSavedSshHosts)
+        if (value is not null && UseSshLogin && !_loadingSavedSshHosts && !_applyingSshHost)
             _ = ApplySelectedSshHostAsync(value);
     }
 
@@ -648,8 +661,16 @@ public partial class LoginViewModel : ObservableObject
     {
         IsPasswordVisible = false;
         Password = string.Empty;
-        ServerUrl = profile.Address;
-        Identifier = profile.UserName;
+        // The editable picker matches text by address alone. Its synchronous selection
+        // callback must not replace an explicit user with the first user on that host.
+        _applyingSshHost = true;
+        try
+        {
+            ServerUrl = profile.Address;
+            SelectedSshHost = profile;
+            Identifier = profile.UserName;
+        }
+        finally { _applyingSshHost = false; }
         RememberServer = true;
         var credential = await _sshCredentials.FindAsync(
             ServerCenterSshEndpoint.Create(profile.Host, profile.Port, profile.UserName));
@@ -672,10 +693,16 @@ public partial class LoginViewModel : ObservableObject
     {
         if (!UseSshLogin) return;
         var address = ServerUrl.Trim();
-        var selected = SavedSshHosts.FirstOrDefault(profile => profile.MatchesAddress(address))
+        var selected = SavedSshHosts.FirstOrDefault(profile => profile.MatchesAddress(address)
+                && string.Equals(profile.UserName, Identifier.Trim(), StringComparison.Ordinal))
+            ?? SavedSshHosts.FirstOrDefault(profile => profile.MatchesAddress(address))
             // Nothing named in the field yet: the most recent record is the one-click default.
             ?? (string.IsNullOrWhiteSpace(Identifier) ? SavedSshHosts.FirstOrDefault() : null);
-        if (selected is null) return;
+        if (selected is not null) SelectSshHost(selected);
+    }
+
+    internal void SelectSshHost(SavedSshLoginProfile selected)
+    {
         if (ReferenceEquals(SelectedSshHost, selected))
             _ = ApplySelectedSshHostAsync(selected);
         else

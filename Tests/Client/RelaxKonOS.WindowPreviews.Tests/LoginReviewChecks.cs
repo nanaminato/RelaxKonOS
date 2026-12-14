@@ -393,6 +393,53 @@ internal static class LoginReviewChecks
             SearchKey(Key.Escape, PhysicalKey.Escape);
             Check(vm.ServerUrl == "draft.invalid:5000" && probe.Count == beforeSearch, "Esc kept the address draft.");
             picker.SelectedItem = second;
+            vm.UseSshLogin = true;
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+            Check(!find.IsEffectivelyVisible && !picker.IsEffectivelyVisible, "SSH excludes direct login history.");
+            foreach (var name in new[] { "alice", "bob", "charlie", "delta", "echo" })
+                vm.SavedSshHosts.Add(new SavedSshLoginProfile("team.invalid", 2222, name, DateTimeOffset.UtcNow));
+            vm.ServerUrl = "draft.invalid:22";
+            vm.Identifier = "draft";
+            vm.Password = "draft-only";
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+            var sshPicker = view.FindControl<ComboBox>("SshAddress")!;
+            Check(sshPicker.IsEffectivelyVisible && find.IsEffectivelyVisible && sshPicker.Bounds.Width >= 120,
+                "Compact SSH history leaves room to enter a host.");
+            find.Focus();
+            SearchKey(Key.F, PhysicalKey.F, RawInputModifiers.Control);
+            search.Text = "ＥＣＨＯ　team 2222";
+            Dispatcher.UIThread.RunJobs();
+            SearchKey(Key.Down, PhysicalKey.ArrowDown);
+            Check(results.Children.Count == 1 && results.Children[0].IsFocused &&
+                Equals(ToolTip.GetTip(results.Children[0]), "echo@team.invalid:2222") &&
+                vm.Identifier == "draft" && vm.ServerUrl == "draft.invalid:22" && vm.Password == "draft-only",
+                "Searching SSH hosts preserves the draft until explicit selection.");
+            SearchKey(Key.Enter, PhysicalKey.Enter);
+            Check(vm.ServerUrl == "team.invalid:2222" && vm.Identifier == "echo",
+                $"SSH result uses requested endpoint and user (address={vm.ServerUrl}, user={vm.Identifier}).");
+            Check(vm.SelectedSshHost == vm.SavedSshHosts.Last(), $"SSH selection follows the chosen user ({vm.SelectedSshHost?.UserName}).");
+            Check(vm.Password.Length == 0 && !vm.IsConnecting && !find.Flyout.IsOpen,
+                "SSH selection discards the draft password without connecting.");
+            vm.Identifier = "manual-user";
+            find.Focus();
+            SearchKey(Key.F, PhysicalKey.F, RawInputModifiers.Control);
+            search.Text = "echo";
+            Dispatcher.UIThread.RunJobs();
+            SearchKey(Key.Down, PhysicalKey.ArrowDown);
+            SearchKey(Key.Enter, PhysicalKey.Enter);
+            Check(vm.Identifier == "echo", "Reselecting a saved SSH user restores the edited account.");
+            find.Focus();
+            SearchKey(Key.F, PhysicalKey.F, RawInputModifiers.Control);
+            vm.UseSshLogin = false;
+            Dispatcher.UIThread.RunJobs();
+            Check(!find.Flyout.IsOpen && results.Children.Count == 0, "Changing login mode dismisses SSH search.");
+            vm.UseSshLogin = true;
+            Dispatcher.UIThread.RunJobs();
+            Check(vm.SelectedSshHost == vm.SavedSshHosts.Last() && vm.Identifier == "echo" &&
+                ReferenceEquals(sshPicker.SelectedItem, vm.SelectedSshHost), "Returning to SSH preserves the exact account on a shared host.");
+            vm.UseSshLogin = false;
             window.Height = 400;
             vm.ErrorMessage = new string('X', 800);
             vm.HasError = true;

@@ -89,28 +89,41 @@ public partial class LoginView : UserControl
             ProfileResults.Children.Clear();
             ProfileScroll.Offset = default;
             if (_viewModel is not { } model || !popup.IsOpen) return;
-            foreach (var profile in RelaxKonOS.Shell.LauncherInteraction.Search(model.SavedProfiles,
-                         ProfileSearch.Text ?? "", p => p.Identifier, p => p.DisplayText, _ => null))
-            {
-                var button = new Button
-                {
-                    HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch,
-                    HorizontalContentAlignment = Avalonia.Layout.HorizontalAlignment.Stretch,
-                    Content = new TextBlock { Text = profile.PickerLabel, TextTrimming = Avalonia.Media.TextTrimming.CharacterEllipsis }
-                };
-                Avalonia.Automation.AutomationProperties.SetName(button, profile.PickerLabel);
-                ToolTip.SetTip(button, profile.PickerLabel);
-                button.Click += (_, _) =>
-                {
-                    if (!popup.IsOpen || _viewModel != model || model.IsConnecting || model.UseSshLogin ||
-                        !model.SavedProfiles.Any(item => ReferenceEquals(item, profile))) return;
-                    popup.Hide();
-                    model.SelectedProfile = profile;
-                    SavedServerPicker.Focus();
-                };
-                ProfileResults.Children.Add(button);
-            }
+            var ssh = model.UseSshLogin;
+            var query = ProfileSearch.Text ?? "";
+            if (ssh)
+                AddRows(model.SavedSshHosts, p => p.UserName, p => p.Address, p => p.DisplayText,
+                    model.SelectSshHost, SshAddress);
+            else
+                AddRows(model.SavedProfiles, p => p.Identifier, p => p.DisplayText, p => p.PickerLabel,
+                    p => model.SelectedProfile = p, SavedServerPicker);
             ProfileSearchEmpty.IsVisible = ProfileResults.Children.Count == 0;
+
+            void AddRows<T>(IEnumerable<T> source, Func<T, string> user, Func<T, string> address,
+                Func<T, string> label, Action<T> select, ComboBox picker) where T : class
+            {
+                foreach (var profile in RelaxKonOS.Shell.LauncherInteraction.Search(source, query, user, address, _ => null))
+                {
+                    var text = label(profile);
+                    var button = new Button
+                    {
+                        HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch,
+                        HorizontalContentAlignment = Avalonia.Layout.HorizontalAlignment.Stretch,
+                        Content = new TextBlock { Text = text, TextTrimming = Avalonia.Media.TextTrimming.CharacterEllipsis }
+                    };
+                    Avalonia.Automation.AutomationProperties.SetName(button, text);
+                    ToolTip.SetTip(button, text);
+                    button.Click += (_, _) =>
+                    {
+                        if (!popup.IsOpen || _viewModel != model || model.IsConnecting || model.UseSshLogin != ssh ||
+                            !source.Any(item => ReferenceEquals(item, profile))) return;
+                        popup.Hide();
+                        select(profile);
+                        picker.Focus();
+                    };
+                    ProfileResults.Children.Add(button);
+                }
+            }
         }
         popup.Opened += (_, _) =>
         {
