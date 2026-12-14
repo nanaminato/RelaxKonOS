@@ -942,26 +942,40 @@ internal static class SshFileBrowserLayoutChecks
         var input = create.FindControl<TextBox>("NameEditor")!;
         var submit = create.FindControl<Button>("CreateButton")!;
         var error = create.FindControl<TextBlock>("ErrorText")!;
-        void Enter()
+        void Enter(KeyModifiers modifiers = KeyModifiers.None)
         {
-            input.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
+            input.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter, KeyModifiers = modifiers });
             Pump();
         }
         Check(input.IsFocused && !submit.IsEnabled, "A blank folder name is not submittable.");
-        input.Text = "../wrong";
-        Pump();
+        var directoryLabel = create.FindControl<TextBlock>("DirectoryText")!;
+        Check(directoryLabel.TextTrimming == Avalonia.Media.TextTrimming.LeadingCharacterEllipsis &&
+            Equals(ToolTip.GetTip(directoryLabel), path), "New folder shows the directory tail and retains the full path.");
+        foreach (var invalid in new[] { " ", ".", "..", "trailing ", "../wrong" })
+        {
+            input.Text = invalid;
+            Pump();
+            Check(input.IsFocused && input.Text == invalid && !submit.IsEnabled && error.IsVisible &&
+                error.Text == create.Labels.Get(invalid != invalid.Trim() ? "ssh_files.name_whitespace" : "explorer.status.file_name_invalid"),
+                "Invalid names are explained while typing without replacing the draft.");
+        }
         Enter();
         Check(calls == 0 && error.IsVisible && !created.IsCompleted, "A path cannot be submitted as a folder name.");
         input.Text = "documents";
         Pump();
+        foreach (var modifier in new[] { KeyModifiers.Control, KeyModifiers.Meta, KeyModifiers.Shift, KeyModifiers.Alt })
+            Enter(modifier);
+        Check(calls == 0 && !error.IsVisible && submit.IsEnabled, "Modified Enter must not create a directory.");
         Enter();
+        Check(Equals(submit.Content, create.Labels.Get("ssh_files.creating")), "Waiting for SFTP has visible feedback.");
+        Capture(create, "creating");
         Enter();
         create.Close();
         Pump();
         Check(calls == 1 && !input.IsEnabled && !submit.IsEnabled && !created.IsCompleted, "Pending creation blocks repeat submits and title-bar closure.");
         pending.SetResult(false);
         Pump();
-        Check(error.IsVisible && error.Text == create.Labels.Get("ssh_files.exists") && input.Text == "documents" && input.IsFocused,
+        Check(Equals(submit.Content, create.Labels.Get("ssh_files.create")) && error.IsVisible && error.Text == create.Labels.Get("ssh_files.exists") && input.Text == "documents" && input.IsFocused,
             "A duplicate folder retains the draft and restores focus.");
         Capture(create, "create");
         input.Text = "documents 2";

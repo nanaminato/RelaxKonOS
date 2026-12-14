@@ -18,12 +18,16 @@ internal partial class SshFileNameDialog : Window
         Labels = new SshLabels(language);
         InitializeComponent();
         Title = Labels.Get("ssh_files.new_folder");
+        CreateButton.Content = Labels.Get("ssh_files.create");
         DirectoryText.Text = directory;
         ToolTip.SetTip(DirectoryText, directory);
         NameEditor.TextChanged += (_, _) =>
         {
-            ErrorText.IsVisible = false;
-            CreateButton.IsEnabled = !_saving && !string.IsNullOrWhiteSpace(NameEditor.Text);
+            var name = NameEditor.Text;
+            var valid = SshFileBrowserView.ValidName(name);
+            ErrorText.IsVisible = !string.IsNullOrEmpty(name) && !valid;
+            if (ErrorText.IsVisible) ErrorText.Text = NameError(name!);
+            CreateButton.IsEnabled = !_saving && valid;
         };
         Opened += (_, _) => NameEditor.Focus();
         Closing += (_, e) =>
@@ -48,8 +52,11 @@ internal partial class SshFileNameDialog : Window
     {
         if (e.Key != Key.Enter) return;
         e.Handled = true;
-        await SaveAsync();
+        if (e.KeyModifiers == KeyModifiers.None) await SaveAsync();
     }
+
+    private string NameError(string name) => Labels.Get(name != name.Trim()
+        ? "ssh_files.name_whitespace" : "explorer.status.file_name_invalid");
 
     private async Task SaveAsync()
     {
@@ -57,11 +64,12 @@ internal partial class SshFileNameDialog : Window
         if (_saving || string.IsNullOrWhiteSpace(name)) return;
         if (!SshFileBrowserView.ValidName(name))
         {
-            ShowError(Labels.Get("explorer.status.file_name_invalid"));
+            ShowError(NameError(name));
             return;
         }
 
         _saving = true;
+        CreateButton.Content = Labels.Get("ssh_files.creating");
         ErrorText.IsVisible = false;
         CreateButton.IsEnabled = CancelButton.IsEnabled = NameEditor.IsEnabled = false;
         string? error = null;
@@ -77,6 +85,7 @@ internal partial class SshFileNameDialog : Window
             Close(name);
             return;
         }
+        CreateButton.Content = Labels.Get("ssh_files.create");
         CreateButton.IsEnabled = CancelButton.IsEnabled = NameEditor.IsEnabled = true;
         ShowError(error);
     }

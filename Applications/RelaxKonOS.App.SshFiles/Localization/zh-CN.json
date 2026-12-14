@@ -7,6 +7,8 @@
     "ssh_files.copy_path": "复制路径",
     "ssh_files.path": "路径",
     "ssh_files.target_changed": "连接或目录已更改，请重新打开目标目录。",
+    "ssh_files.name_whitespace": "请移除名称开头或结尾的空白。",
+    "ssh_files.creating": "正在创建…",
     "ssh_files.create": "创建",
     "application.relaxkonos.ssh-files.display_name": "SSH 文件浏览器",
     "common.back": "后退",

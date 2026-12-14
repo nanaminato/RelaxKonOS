@@ -7,6 +7,8 @@
     "ssh_files.copy_path": "パスをコピー",
     "ssh_files.path": "パス",
     "ssh_files.target_changed": "接続またはフォルダーが変更されました。対象フォルダーを開き直してください。",
+    "ssh_files.name_whitespace": "名前の先頭と末尾の空白を削除してください。",
+    "ssh_files.creating": "作成中…",
     "ssh_files.create": "作成",
     "application.relaxkonos.ssh-files.display_name": "SSH ファイル",
     "common.back": "戻る",

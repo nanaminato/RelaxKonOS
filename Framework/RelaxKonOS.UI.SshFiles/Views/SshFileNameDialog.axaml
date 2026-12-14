@@ -7,15 +7,15 @@
     <Grid RowDefinitions="*,Auto">
         <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
             <StackPanel Margin="16" Spacing="8">
-                <TextBlock x:Name="DirectoryText" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                <TextBlock x:Name="DirectoryText" TextTrimming="LeadingCharacterEllipsis" Foreground="{DynamicResource TextSecondaryBrush}"/>
                 <TextBlock Text="{views:Loc ssh_files.name}" FontWeight="SemiBold"/>
                 <TextBox x:Name="NameEditor" AutomationProperties.Name="{views:Loc ssh_files.name}" KeyDown="NameEditor_KeyDown"/>
-                <TextBlock x:Name="ErrorText" Foreground="{DynamicResource DangerBrush}" TextWrapping="Wrap" IsVisible="False"/>
+                <TextBlock x:Name="ErrorText" AutomationProperties.LiveSetting="Polite" Foreground="{DynamicResource DangerBrush}" TextWrapping="Wrap" IsVisible="False"/>
             </StackPanel>
         </ScrollViewer>
         <Border Grid.Row="1" Background="{DynamicResource SurfaceSunkenBrush}" Padding="16,12">
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
-                <Button x:Name="CreateButton" Classes="primary" Content="{views:Loc ssh_files.create}" Click="Save_Click" IsEnabled="False"/>
+                <Button x:Name="CreateButton" Classes="primary" AutomationProperties.LiveSetting="Polite" Click="Save_Click" IsEnabled="False"/>
                 <Button x:Name="CancelButton" Content="{views:Loc ssh_files.cancel}" Click="Cancel_Click"/>
             </StackPanel>
         </Border>
