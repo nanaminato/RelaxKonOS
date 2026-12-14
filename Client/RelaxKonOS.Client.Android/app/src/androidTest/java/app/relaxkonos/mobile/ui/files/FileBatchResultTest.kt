@@ -14,6 +14,7 @@ import app.relaxkonos.mobile.R
 import app.relaxkonos.mobile.core.net.ApiResult
 import app.relaxkonos.mobile.data.FileBatchFailure
 import app.relaxkonos.mobile.data.FileBatchReport
+import app.relaxkonos.mobile.data.FileBatchCompletion
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -26,7 +27,7 @@ class FileBatchResultTest {
         InstrumentationRegistry.getInstrumentation().targetContext.getString(id, count))
 
     @Test fun mixedReportPrioritizesUnknownAndKeepsFailureSeparateFromSkippedAndCompleted() {
-        val report = FileBatchReport(5, listOf("/done/a", "/done/b"), listOf(
+        val report = FileBatchReport(5, listOf(FileBatchCompletion("/src/a", "/done/a"), FileBatchCompletion("/src/b", "/done/b")), listOf(
             FileBatchFailure("/failed", ApiResult.Problem(409, "conflict", "private trace"), false),
             FileBatchFailure("/unknown", ApiResult.Transport("private details"), true),
         ), listOf("/skipped"))
@@ -42,10 +43,11 @@ class FileBatchResultTest {
     }
 
     @Test fun successfulReportOmitsWarningsAndEmptyGroups() {
-        val report = FileBatchReport(1, listOf("/complete"), emptyList(), emptyList())
+        val report = FileBatchReport(1, listOf(FileBatchCompletion("/old", "/complete")), emptyList(), emptyList())
         rule.setContent { MaterialTheme { FileBatchResultDialog(report, {}, {}) } }
         heading(R.string.files_batch_completed, 1).assertIsDisplayed()
         rule.onNodeWithText("/complete").assertIsDisplayed()
+        rule.onNodeWithText("/old").assertDoesNotExist()
         rule.onNodeWithText(text(R.string.files_mutation_unknown)).assertDoesNotExist()
         rule.onNodeWithText(text(R.string.files_batch_partial_hint)).assertDoesNotExist()
         heading(R.string.files_batch_failed, 0).assertDoesNotExist()
@@ -56,7 +58,7 @@ class FileBatchResultTest {
         val completed = (1..15).map { "/review/" + "long-directory/".repeat(12) + "completed-$it" }
         val failure = "/review/unknown"
         val skipped = "/review/skipped"
-        val report = FileBatchReport(17, completed,
+        val report = FileBatchReport(17, completed.map { FileBatchCompletion(it, it) },
             listOf(FileBatchFailure(failure, ApiResult.Transport("private transport details"), true)), listOf(skipped))
         val open = mutableStateOf(true)
         var refreshes = 0

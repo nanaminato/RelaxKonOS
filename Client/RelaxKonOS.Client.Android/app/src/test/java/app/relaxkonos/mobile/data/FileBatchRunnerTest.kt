@@ -24,12 +24,26 @@ class FileBatchRunnerTest {
         session.login(ServerConnectionIdentityRules.direct("https://example.test"), "alice", "pw".toCharArray()) {}
         return session.state.value as SessionState.Active
     }
+    @Test fun `move reports the exact dispatched name and keeps the original for clipboard cleanup`() = runTest {
+        val owner = signIn()
+        var resolutions = 0
+        gateway.onMove = { _, _, source, path ->
+            assertEquals("/src/a", source)
+            assertEquals("/archive/renamed 1.pdf", path)
+            ApiResult.Success(Unit)
+        }
+        val result = runner.run(owner, entries.take(1), FileBatchAction.Move,
+            { "/archive/renamed ${++resolutions}.pdf" }, noElevation, { false }) { _, _ -> }
+        assertEquals(1, resolutions)
+        assertEquals(listOf(FileBatchCompletion("/src/a", "/archive/renamed 1.pdf")), result.completed)
+    }
+
     @Test fun `partial rejection continues and only confirmed successes are completed`() = runTest {
         val owner = signIn(); val sends = mutableListOf<String>()
         gateway.onCopy = { _, _, path, dest -> sends += path; assertEquals("/dest/" + path.substringAfterLast('/'), dest)
             if (path.endsWith('b')) ApiResult.Problem(409, "already-exists", null) else ApiResult.Success(Unit) }
         val result = runner.run(owner, entries, FileBatchAction.Copy, { "/dest/${it.name}" }, noElevation, { false }) { _, _ -> }
-        assertEquals(3, sends.size); assertEquals(listOf("/src/a", "/src/c"), result.completed)
+        assertEquals(3, sends.size); assertEquals(listOf(FileBatchCompletion("/src/a", "/dest/a"), FileBatchCompletion("/src/c", "/dest/c")), result.completed)
         assertEquals("/src/b", result.failures.single().path); assertFalse(result.failures.single().unknown)
         assertTrue(result.skipped.isEmpty())
     }
@@ -43,7 +57,7 @@ class FileBatchRunnerTest {
         }
         val report = runner.run(owner, entries, FileBatchAction.Delete, { "" }, noElevation, { false }) { _, _ -> }
         assertEquals(2, sends)
-        assertEquals(listOf("/src/a"), report.completed)
+        assertEquals(listOf(FileBatchCompletion("/src/a", "/src/a")), report.completed)
         assertEquals("/src/b", report.failures.single().path)
         assertTrue(report.failures.single().unknown)
         assertEquals(ApiResult.Transport(null), report.failures.single().result)
@@ -77,7 +91,7 @@ class FileBatchRunnerTest {
         val owner = signIn(); var stopped = false; var sends = 0
         gateway.onDelete = { _, _, _ -> sends++; stopped = true; ApiResult.Success(Unit) }
         val result = runner.run(owner, entries, FileBatchAction.Delete, { "" }, noElevation, { stopped }) { _, _ -> }
-        assertEquals(1, sends); assertEquals(listOf("/src/a"), result.completed); assertEquals(2, result.skipped.size)
+        assertEquals(1, sends); assertEquals(listOf(FileBatchCompletion("/src/a", "/src/a")), result.completed); assertEquals(2, result.skipped.size)
     }
     @Test fun `changed owner cannot dispatch or publish old file results`() = runTest {
         val owner = signIn(); var sends = 0

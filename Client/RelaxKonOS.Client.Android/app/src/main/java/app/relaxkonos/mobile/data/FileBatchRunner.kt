@@ -8,7 +8,8 @@ import app.relaxkonos.mobile.core.net.RemoteEntry
 import kotlinx.coroutines.CancellationException
 
 data class FileBatchFailure(val path: String, val result: ApiResult<Nothing>, val unknown: Boolean)
-data class FileBatchReport(val total: Int, val completed: List<String>, val failures: List<FileBatchFailure>, val skipped: List<String>)
+data class FileBatchCompletion(val sourcePath: String, val resultPath: String)
+data class FileBatchReport(val total: Int, val completed: List<FileBatchCompletion>, val failures: List<FileBatchFailure>, val skipped: List<String>)
 
 /** Sequential, stop-between-items execution. A failed transport is never replayed or called a failure to apply. */
 class FileBatchRunner(private val files: FilesRepository, private val session: AuthSession) {
@@ -16,18 +17,22 @@ class FileBatchRunner(private val files: FilesRepository, private val session: A
         destination: (RemoteEntry) -> String, provider: ElevationAnswerProvider,
         stop: () -> Boolean, progress: (Int, RemoteEntry) -> Unit): FileBatchReport {
         val snapshot = FileBrowserPolicy.snapshot(entries)
-        val completed = mutableListOf<String>()
+        val completed = mutableListOf<FileBatchCompletion>()
         val failures = mutableListOf<FileBatchFailure>()
         var attempted = 0
         for (entry in snapshot) {
             if (session.state.value !== owner) throw CancellationException("File operation owner changed.")
             if (stop()) break
             progress(attempted, entry)
-            val result = try { when (action) {
-                FileBatchAction.Copy -> files.copy(entry.path, destination(entry), provider)
-                FileBatchAction.Move -> files.move(entry.path, destination(entry), provider)
-                FileBatchAction.Delete -> files.delete(entry.path, provider)
-            } } catch (cancelled: CancellationException) {
+            var resultPath = entry.path
+            val result = try {
+                if (action != FileBatchAction.Delete) resultPath = destination(entry)
+                when (action) {
+                    FileBatchAction.Copy -> files.copy(entry.path, resultPath, provider)
+                    FileBatchAction.Move -> files.move(entry.path, resultPath, provider)
+                    FileBatchAction.Delete -> files.delete(entry.path, provider)
+                }
+            } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
                 // Dispatch may already have changed the host; retain confirmed items and stop.
@@ -36,7 +41,7 @@ class FileBatchRunner(private val files: FilesRepository, private val session: A
             if (session.state.value !== owner) throw CancellationException("File operation owner changed.")
             attempted++
             when (result) {
-                is ApiResult.Success -> completed += entry.path
+                is ApiResult.Success -> completed += FileBatchCompletion(entry.path, resultPath)
                 is ApiResult.Transport -> { failures += FileBatchFailure(entry.path, result, true); break }
                 is ApiResult.Problem -> {
                     val unknown = result.status >= 500

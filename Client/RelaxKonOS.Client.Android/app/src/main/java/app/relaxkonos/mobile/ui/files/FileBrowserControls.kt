@@ -238,7 +238,7 @@ internal fun FileBatchResultDialog(report: app.relaxkonos.mobile.data.FileBatchR
                 }
                 if (report.completed.isNotEmpty()) {
                     ResultHeading(R.string.files_batch_completed, report.completed.size)
-                    report.completed.forEach { SelectionContainer { Text(it) } }
+                    report.completed.forEach { SelectionContainer { Text(it.resultPath) } }
                 }
             }
         },

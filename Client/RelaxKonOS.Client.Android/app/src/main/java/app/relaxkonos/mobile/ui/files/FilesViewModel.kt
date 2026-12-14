@@ -213,15 +213,17 @@ class FilesViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 if (container.activeSession !== owner) return@launch
                 batchReport = result
-                result.completed.forEach { entryPath -> container.recentOperations.record(owner.sessionInstanceId, when (target.action) {
+                val kind = when (target.action) {
                     FileBatchAction.Copy -> RecentOperationKind.Copy
                     FileBatchAction.Move -> RecentOperationKind.Move
                     FileBatchAction.Delete -> RecentOperationKind.Delete
-                }, entryPath) }
-                selection.paths = checkedPaths - result.completed.toSet()
-                if (target.action != FileBatchAction.Copy && selected?.path in result.completed) select(null)
+                }
+                result.completed.forEach { container.recentOperations.record(owner.sessionInstanceId, kind, it.resultPath) }
+                val completedSources = result.completed.mapTo(mutableSetOf()) { it.sourcePath }
+                selection.paths = checkedPaths - completedSources
+                if (target.action != FileBatchAction.Copy && selected?.path in completedSources) select(null)
                 if (target === clipboard && target.action == FileBatchAction.Move) {
-                    val remaining = target.entries.filterNot { it.path in result.completed }
+                    val remaining = target.entries.filterNot { it.path in completedSources }
                     clipboard = if (remaining.isEmpty()) null else target.copy(entries = remaining)
                 }
                 reload()
