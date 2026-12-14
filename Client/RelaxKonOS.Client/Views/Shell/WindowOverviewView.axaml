@@ -203,7 +203,7 @@
                                     Classes.minimized="{Binding Item.IsMinimized}">
                                 <Grid>
                                     <Button Classes="overview-card-open"
-                                            AutomationProperties.Name="{Binding Item.Title}" ToolTip.Tip="{Binding Item.Title}"
+                                            AutomationProperties.Name="{Binding AccessibleTitle}" ToolTip.Tip="{Binding AccessibleTitle}"
                                             Click="CardOpen_OnClick">
                                         <Grid RowDefinitions="*,Auto">
                                             <Image Classes="overview-thumbnail" Grid.Row="0" Margin="10,30,10,8" Stretch="Uniform"
@@ -211,8 +211,13 @@
                                                    IsVisible="{Binding Item.Thumbnail.HasImage}" />
                                             <shell:WindowPreviewIcon IsVisible="{Binding !Item.Thumbnail.HasImage}"
                                                                      IconImage="{Binding Item.IconImage}" IconGlyph="{Binding Item.IconGlyph}" />
-                                            <TextBlock Grid.Row="1" Classes="overview-card-title" Classes.filename="{Binding ShowFileName}"
-                                                       Text="{Binding DisplayTitle}" Margin="14,0,14,14" />
+                                            <Grid Grid.Row="1" ColumnDefinitions="*,Auto" Margin="14,0,14,14">
+                                                <TextBlock Classes="overview-card-title" Classes.filename="{Binding ShowFileName}"
+                                                           Text="{Binding DisplayTitle}" />
+                                                <TextBlock Grid.Column="1" Classes="overview-number" Text="{Binding DuplicateNumber}"
+                                                           FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center"
+                                                           Foreground="{DynamicResource TextPrimaryBrush}" />
+                                            </Grid>
                                         </Grid>
                                     </Button>
                                     <Border Classes="overview-match" IsVisible="{Binding IsTitleMatch}"
@@ -232,7 +237,7 @@
                                         <AutomationProperties.Name>
                                             <MultiBinding StringFormat="{}{0} {1}">
                                                 <Binding Path="$self.Tag" />
-                                                <Binding Path="Item.Title" />
+                                                <Binding Path="AccessibleTitle" />
                                             </MultiBinding>
                                         </AutomationProperties.Name>
                                         <Path Classes="caption-glyph" IsHitTestVisible="False"

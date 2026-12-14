@@ -31,6 +31,10 @@ public sealed partial class WindowOverviewCard : ObservableObject
     public bool CanCloseFromOverview => MatchesQuery != false;
     public bool ShowSelection => IsSelected && MatchesQuery != false;
 
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(AccessibleTitle))]
+    private string? _duplicateNumber;
+    public string AccessibleTitle => DuplicateNumber is null ? Item.Title : $"{Item.Title} {DuplicateNumber}";
+
     [ObservableProperty] private bool _showFileName;
     [ObservableProperty] private string? _matchedTitle;
     public string DisplayTitle => MatchedTitle ?? Item.Title;
@@ -38,6 +42,7 @@ public sealed partial class WindowOverviewCard : ObservableObject
     partial void OnItemChanged(WindowOverviewItem value)
     {
         MatchedTitle = null;
+        OnPropertyChanged(nameof(AccessibleTitle));
         OnPropertyChanged(nameof(DisplayTitle));
     }
     partial void OnIsSelectedChanged(bool value)
@@ -457,7 +462,20 @@ public sealed class SystemUiCoordinator : ObservableObject, IDisposable
         if (titlesChanged)
         {
             var tails = WindowTitleSearch.DistinctFileTitles(items.Select(item => item.Title));
-            foreach (var card in _cards) card.ShowFileName = tails.Contains(card.Item.Title);
+            // Creation order is independent of focus, so switching windows keeps their numbers.
+            var byId = _cards.ToDictionary(card => card.WindowId);
+            var ordered = _windows.Windows.Where(window => byId.ContainsKey(window.Info.Id))
+                .Select(window => byId[window.Info.Id]);
+            foreach (var group in ordered.GroupBy(card => card.Item.Title, StringComparer.OrdinalIgnoreCase))
+            {
+                var duplicate = group.Count() > 1;
+                var number = 0;
+                foreach (var card in group)
+                {
+                    card.ShowFileName = tails.Contains(card.Item.Title);
+                    card.DuplicateNumber = duplicate ? $"#{++number}" : null;
+                }
+            }
         }
 
         // The controller also hides itself when the last window closes; drop the stored focus so a

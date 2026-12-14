@@ -704,9 +704,22 @@ static void CheckOverviewKeyboard(string recipe, bool scaled = false)
         var sibling = windows.Windows.Single(item => item.Info.Id == systemUi.Cards[1].WindowId);
         var previousTitle = sibling.Title;
         var folderPath = "/" + new string('W', 100) + "/";
+        targetWindow.Title = sibling.Title = folderPath + "Report.txt";
+        Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+        var duplicateContainer = grid.ContainerFromIndex(systemUi.Cards.Count - 1)!;
+        var numberLabel = duplicateContainer.GetVisualDescendants().OfType<TextBlock>()
+            .Single(block => block.Classes.Contains("overview-number"));
+        Check(numberLabel.Text == "#1" && numberLabel.Bounds.Width > 0 &&
+            systemUi.Cards[1].DuplicateNumber == "#2", "Identical long titles retain visible creation-order numbers.");
+        foreach (var action in duplicateContainer.GetVisualDescendants().OfType<Button>()
+            .Where(button => button.Classes.Contains("overview-card-open") || button.Classes.Contains("overview-card-close")))
+            Check(Avalonia.Automation.AutomationProperties.GetName(action)?.EndsWith("Report.txt #1") == true,
+                "The accessible action identifies its numbered window.");
         targetWindow.Title = folderPath + "North.txt";
         sibling.Title = folderPath + "South.txt";
         Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+        Check(titleTarget.DuplicateNumber == null && systemUi.Cards[1].DuplicateNumber == null &&
+            titleTarget.AccessibleTitle == targetWindow.Title, "Renaming removes both redundant numbers.");
         var pathLabel = grid.ContainerFromIndex(systemUi.Cards.Count - 1)!.GetVisualDescendants().OfType<TextBlock>()
             .Single(block => block.Classes.Contains("overview-card-title"));
         Check(pathLabel.TextTrimming == Avalonia.Media.TextTrimming.LeadingCharacterEllipsis &&
