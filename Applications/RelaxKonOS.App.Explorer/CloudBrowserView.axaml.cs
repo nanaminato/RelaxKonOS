@@ -272,7 +272,7 @@ public partial class CloudBrowserView : UserControl, IExplorerCloudBrowser, IExp
     }
 
     private async Task LoadAsync(Guid id, IReadOnlyList<CloudEntryDto> folders, string? cursor, CancellationToken ct,
-        bool reload = false)
+        bool reload = false, Button? navigationButton = null)
     {
         var reference = folders.LastOrDefault()?.Reference;
         if (reload) _directoryCache.Remove(id, reference);
@@ -289,6 +289,8 @@ public partial class CloudBrowserView : UserControl, IExplorerCloudBrowser, IExp
                 else _directoryCache.Append(id, reference, cursor, page);
             }
         }
+        // Check after the read, before rebuilding the path removes its focused button.
+        var returnToTable = navigationButton?.IsFocused == true && folders.Count < _folders.Count;
         string? restore = null;
         if (cursor is null)
         {
@@ -310,6 +312,7 @@ public partial class CloudBrowserView : UserControl, IExplorerCloudBrowser, IExp
         _cursor = page.NextCursor;
         PresentPath();
         UpdateButtons();
+        if (returnToTable) CloudEntries.Focus(NavigationMethod.Directional);
     }
 
     /// <summary>States the account, the crumb stops and the loaded count in one pass.</summary>
@@ -604,15 +607,17 @@ public partial class CloudBrowserView : UserControl, IExplorerCloudBrowser, IExp
     private async void Up_Click(object? sender, RoutedEventArgs e)
     {
         if (CurrentConnection is { } source && _folders.Count > 0)
-            await RunAsync(ct => LoadAsync(source.Id, _folders.Take(_folders.Count - 1).ToArray(), null, ct), loading: true);
+            await RunAsync(ct => LoadAsync(source.Id, _folders.Take(_folders.Count - 1).ToArray(), null, ct,
+                navigationButton: sender as Button), loading: true);
     }
 
     private async void Breadcrumb_Click(object? sender, RoutedEventArgs e)
     {
-        if (sender is not Button { Tag: int depth } || CurrentConnection is not { } source) return;
+        if (sender is not Button { Tag: int depth } button || CurrentConnection is not { } source) return;
         // The first crumb is the connection root; deeper crumbs count folders below it.
         if (depth > _folders.Count) return;
-        await RunAsync(ct => LoadAsync(source.Id, _folders.Take(depth).ToArray(), null, ct), loading: true);
+        await RunAsync(ct => LoadAsync(source.Id, _folders.Take(depth).ToArray(), null, ct,
+            navigationButton: button), loading: true);
     }
 
     private async void More_Click(object? sender, RoutedEventArgs e)

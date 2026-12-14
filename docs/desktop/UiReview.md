@@ -512,6 +512,8 @@ DataGrid 行使用调色板提供的选中和悬停底色，隐藏 Fluent 模板
 
 Windows Release 无头测试 `--grid-palette-only` 在 360 × 232 DIP 宿主、100% 布局缩放下检查中英文混排的资源表，覆盖明暗主题和各自的高对比度模式。鼠标选中首行并悬停第二行，再用方向键移动选择并把焦点移出表格。截图输出到 `artifacts/modern-ui/grid-states/`。另回归 `--fused-apps-only`、`--certificates-only`、`--docker-inventory-only` 和任务管理器 1.0.3 本地测试源安装、采样失败与恢复、卸载。共享表格与文件管理器自定义单元格分别验收。
 
+文件管理器 1.0.9 的 Windows Release `--cloud-browser-only` 检查从路径按钮跨级返回、从上级按钮返回、用 Enter 重新打开已选目录，以及保留其他控件的焦点。测试用缓存中的第二页目录和同名条目验证按引用定位，未连接真实云端。另回归 `--explorer-cloud-only` 和 `--explorer-package-only`。
+
 文件管理器 1.0.8 将路径导航扩展到云存储。Windows Release 无头测试 `--cloud-browser-only` 使用模拟账号与缓存目录，验证 150 字符目录名、进入目录后显示路径末尾、滚轮与按键浏览、路径不变时保留焦点和滚动位置、Enter 打开指定上级。另运行 `--explorer-cloud-only` 验证导航栏入口。此项未连接真实云存储。
 
 文件管理器 1.0.7 在 Windows Release 无头测试 `--fused-apps-only` 中使用 640 DIP 窗口和含 120 字符目录名的路径，检查滚轮横移、Home、End、左右键、焦点可见范围和完整路径提示。移动焦点不读取目录，Enter 打开目标上级目录。另运行 `--explorer-package-only` 检查安装和目录路由。

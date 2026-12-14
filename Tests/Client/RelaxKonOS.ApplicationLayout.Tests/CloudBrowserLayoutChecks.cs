@@ -233,7 +233,7 @@ internal static class CloudBrowserLayoutChecks
         Seed("ref-photos", new([new("ref-child", "child.txt", false, 8, null)], null));
         var trail = view.FindControl<ScrollViewer>("CrumbScroll")!;
         var longFolder = new string('W', 150);
-        folders.Add(new("ref-long", longFolder, true, null, null));
+        folders.Add(new("ref-photos", longFolder, true, null, null));
         folders.Add(new("ref-nested", "Nested", true, null, null));
         Invoke(view, "PresentPath");
         Pump(host);
@@ -265,6 +265,22 @@ internal static class CloudBrowserLayoutChecks
             "Refreshing an unchanged cloud path keeps keyboard focus and position");
         TrailKey(Key.Enter, PhysicalKey.Enter);
         Check(folders.Count == 1 && folders[0].Reference == "ref-2026", "Enter opens the chosen cloud ancestor");
+        Check(grid.IsKeyboardFocusWithin && grid.SelectedItem is CloudEntryRow { Reference: "ref-photos" },
+            "Jumping across levels returns keyboard focus to the exact second-page folder despite its changed name");
+        TrailKey(Key.Enter, PhysicalKey.Enter);
+        Check(folders.Count == 2 && entries.Single().Reference == "ref-child",
+            "Enter immediately reopens the restored cloud folder");
+        var upButton = view.FindControl<Button>("UpButton")!;
+        upButton.Focus(NavigationMethod.Tab);
+        TrailKey(Key.Enter, PhysicalKey.Enter);
+        Check(grid.IsKeyboardFocusWithin && grid.SelectedItem is CloudEntryRow { Reference: "ref-photos" },
+            "The Up button returns focus to the restored cloud folder");
+        TrailKey(Key.Enter, PhysicalKey.Enter);
+        var refreshButton = view.FindControl<Button>("RefreshButton")!;
+        refreshButton.Focus(NavigationMethod.Tab);
+        upButton.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        Pump(host);
+        Check(folders.Count == 1 && refreshButton.IsFocused, "Parent navigation preserves focus outside its initiator");
         Fill();
         Pump(host);
         void Press(Key key, PhysicalKey physical, RawInputModifiers modifiers = RawInputModifiers.None)
