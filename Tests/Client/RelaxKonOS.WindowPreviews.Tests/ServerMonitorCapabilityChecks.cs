@@ -443,6 +443,7 @@ internal static class ServerMonitorCapabilityChecks
             window.UpdateLayout();
             Check(filter.IsFocused && filter.TranslatePoint(default, window) is { } filterPoint && filterPoint.Y >= 0 &&
                 filterPoint.Y + filter.Bounds.Height <= window.ClientSize.Height, "Ctrl+F reveals and focuses the local device filter.");
+            var filterWidth = filter.Bounds.Width;
             filter.Text = "  WORKSPACE ";
             Dispatcher.UIThread.RunJobs();
             window.UpdateLayout();
@@ -451,9 +452,30 @@ internal static class ServerMonitorCapabilityChecks
                 view.GetVisualDescendants().OfType<MetricRowPanel>().Count(row => row.IsEffectivelyVisible) == 1,
                 "Filtering ignores case and whitespace without discarding device readings.");
             var matchCount = view.FindControl<TextBlock>("DeviceMatchCount")!;
+            var clearDevices = view.FindControl<Button>("ClearDeviceFilter")!;
+            var glyph = view.FindControl<Avalonia.Controls.Shapes.Path>("DeviceSearchGlyph")!;
+            var textArea = filter.GetVisualDescendants().OfType<ScrollViewer>().First();
+            var textLeft = textArea.TranslatePoint(default, filter)!.Value.X;
+            var countLeft = matchCount.TranslatePoint(default, filter)!.Value.X;
+            var clearLeft = clearDevices.TranslatePoint(default, filter)!.Value.X;
+            Check(filter.Bounds.Width == filterWidth && textArea.Bounds.Width >= 80 &&
+                glyph.TranslatePoint(default, filter)!.Value.X + glyph.Bounds.Width <= textLeft &&
+                textLeft + textArea.Bounds.Width <= countLeft && countLeft + matchCount.Bounds.Width <= clearLeft &&
+                clearLeft + clearDevices.Bounds.Width <= filterWidth,
+                $"Device search controls fit without covering input: {filterWidth}, {textLeft}, {textArea.Bounds.Width}, {countLeft}, {clearLeft}.");
+            var searchBar = view.FindControl<Grid>("DeviceSearch")!;
+            var previewFolder = Path.Combine(System.AppContext.BaseDirectory, "preview-qa");
+            Directory.CreateDirectory(previewFolder);
+            using (var preview = new Avalonia.Media.Imaging.RenderTargetBitmap(
+                new Avalonia.PixelSize((int)searchBar.Bounds.Width, (int)searchBar.Bounds.Height)))
+            {
+                preview.Render(searchBar);
+                preview.Save(Path.Combine(previewFolder, "monitor-device-search.png"),
+                    new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
+            }
             Check(matchCount.IsEffectivelyVisible && matchCount.Text == "1 / 4" &&
                 Avalonia.Automation.AutomationProperties.GetName(matchCount) == string.Format(model.Labels.DeviceCount, 1, 4) &&
-                filter.Bounds.Right <= matchCount.Bounds.Left && !matchCount.TextLayout.TextLines.Any(line => line.HasCollapsed),
+                !matchCount.TextLayout.TextLines.Any(line => line.HasCollapsed),
                 "A compact filter reports the matching and total device rows without covering input.");
             var result = view.GetVisualDescendants().OfType<MetricRowPanel>().Single(row => row.IsEffectivelyVisible);
             Check(!model.ShowDisks && !model.ShowGpus && model.ShowNetworks &&
@@ -476,7 +498,7 @@ internal static class ServerMonitorCapabilityChecks
             Dispatcher.UIThread.RunJobs();
             Check(model.Disks.Single().Matches && !model.ShowNetworks && !model.ShowGpus,
                 "A multi-term search matches separate segments of the same mount path.");
-            var clearDevices = view.FindControl<Button>("ClearDeviceFilter")!;
+            Check(filter.Bounds.Width == filterWidth, "A long query keeps the device filter width stable.");
             Check(clearDevices.Focus(), "Keyboard focus reaches the clear filter button.");
             Inspect(Key.Escape, PhysicalKey.Escape);
             Check(filter.IsFocused && string.IsNullOrEmpty(filter.Text) && model.ShowNetworks && !clearDevices.IsVisible && !matchCount.IsVisible,
@@ -586,7 +608,11 @@ internal static class ServerMonitorCapabilityChecks
             Read(new(AppCapabilityResult.Succeeded, next with { Timestamp = next.Timestamp.AddSeconds(1) }));
             Check(model.Networks.Count(row => row.Matches) == 2 && model.GpuHint == model.Labels.NoGpu,
                 "Refresh filters both matching adapters and distinguishes missing GPU data.");
-            view.FindControl<Button>("ClearDeviceFilter")!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            Inspect(Key.F, PhysicalKey.F, RawInputModifiers.Control);
+            window.UpdateLayout();
+            var clearAt = clearDevices.TranslatePoint(new Point(16, 16), window)!.Value;
+            window.MouseDown(clearAt, MouseButton.Left);
+            window.MouseUp(clearAt, MouseButton.Left);
             Dispatcher.UIThread.RunJobs();
             Check(filter.IsFocused && model.Networks.All(row => row.Matches), "The clear button restores the device list.");
             Read(new(AppCapabilityResult.Unavailable, null));
