@@ -460,6 +460,17 @@ internal static class ApplicationReadinessShellChecks
                     var fields = ((StackPanel)flyout.Content!).Children.OfType<TextBlock>().ToArray();
                     Check(flyout.IsOpen && fields[0].Text == vm.Clock && fields[1].Text == vm.DateText,
                         kind + " opens the full date from the compact clock.");
+                    var savedZone = vm.HostZoneText;
+                    vm.HostZoneText = "UTC+05:45 · Asia/Kathmandu";
+                    Dispatcher.UIThread.RunJobs();
+                    Check(fields[2].IsVisible && fields[2].Text == vm.HostZoneText &&
+                        Avalonia.Automation.AutomationProperties.GetHelpText(button) == vm.HostZoneText,
+                        kind + " exposes the host time zone visually and to screen readers.");
+                    vm.HostZoneText = string.Empty;
+                    Dispatcher.UIThread.RunJobs();
+                    Check(!fields[2].IsVisible && string.IsNullOrEmpty(Avalonia.Automation.AutomationProperties.GetHelpText(button)),
+                        kind + " removes the previous time zone when host time is unavailable.");
+                    vm.HostZoneText = savedZone;
                     var savedDate = vm.DateText;
                     vm.DateText = "—";
                     Dispatcher.UIThread.RunJobs();

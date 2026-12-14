@@ -36,6 +36,13 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
     {
         var time = new TextBlock { FontSize = 24, FontWeight = FontWeight.SemiBold };
         var date = new TextBlock { MaxWidth = 232, TextWrapping = TextWrapping.Wrap };
+        var zone = new TextBlock { MaxWidth = 232, TextWrapping = TextWrapping.Wrap, FontSize = 12 };
+        zone.Bind(TextBlock.TextProperty, new Binding(nameof(vm.HostZoneText)) { Source = vm });
+        zone.Bind(Visual.IsVisibleProperty, new Binding(nameof(vm.HostZoneText))
+        {
+            Source = vm, Converter = Avalonia.Data.Converters.StringConverters.IsNotNullOrEmpty
+        });
+        ThemeResources.Bind(zone, TextBlock.ForegroundProperty, "TextSecondaryBrush");
         time.Bind(TextBlock.TextProperty, new Binding(nameof(vm.Clock)) { Source = vm });
         date.Bind(TextBlock.TextProperty, new Binding(nameof(vm.DateText)) { Source = vm });
         ThemeResources.Bind(time, TextBlock.ForegroundProperty, "TextPrimaryBrush");
@@ -50,8 +57,9 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
             BorderThickness = new Thickness(1),
             Background = Brushes.Transparent,
             VerticalAlignment = VerticalAlignment.Center,
-            Flyout = new Flyout { Content = new StackPanel { Spacing = 4, Children = { time, date } } }
+            Flyout = new Flyout { Content = new StackPanel { Spacing = 4, Children = { time, date, zone } } }
         };
+        button.Bind(AutomationProperties.HelpTextProperty, new Binding(nameof(vm.HostZoneText)) { Source = vm });
         button.Bind(AutomationProperties.NameProperty, new MultiBinding
         {
             StringFormat = "{0} · {1}",

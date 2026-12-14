@@ -158,7 +158,12 @@ if (args is ["--shell-package-startup", var startupPackage])
     ApplicationReadinessShellChecks.Run(settings, localization, services, startupPackage);
     return;
 }
-if (args.Contains("--readiness-only")) { ApplicationReadinessShellChecks.Run(settings, localization, services); return; }
+if (args.Contains("--readiness-only"))
+{
+    RemoteClockChecks.Run(settings, localization, services);
+    ApplicationReadinessShellChecks.Run(settings, localization, services);
+    return;
+}
 if (args.Contains("--websites-only"))
 {
     var previousLanguage = settings.Language;
