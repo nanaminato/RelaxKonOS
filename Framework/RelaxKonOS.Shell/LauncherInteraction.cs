@@ -402,6 +402,15 @@ public static class LauncherInteraction
         }, RoutingStrategies.Bubble);
         scope.AddHandler(InputElement.KeyDownEvent, (_, e) =>
         {
+            var paste = (e.Key == Key.V && e.KeyModifiers is KeyModifiers.Control or KeyModifiers.Meta)
+                || (e.Key == Key.Insert && e.KeyModifiers == KeyModifiers.Shift);
+            if (paste && ResumeSearch(e.Source))
+            {
+                e.Handled = true;
+                search.Paste();
+                return;
+            }
+
             var word = OperatingSystem.IsMacOS() ? KeyModifiers.Alt : KeyModifiers.Control;
             if (e.Key == Key.Back && e.KeyModifiers == word && !string.IsNullOrEmpty(search.Text) && ResumeSearch(e.Source))
             {

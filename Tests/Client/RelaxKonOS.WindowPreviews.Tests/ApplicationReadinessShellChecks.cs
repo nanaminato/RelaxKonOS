@@ -1182,6 +1182,21 @@ internal static class ApplicationReadinessShellChecks
                     kind + " Backspace edits a filtered query without opening settings.");
                 Move(Key.Down, PhysicalKey.ArrowDown);
                 Check(configure.IsFocused, kind + " keeps the filter action reachable for a partial match.");
+                void PasteSuffix(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+                {
+                    e.Handled = true;
+                    search.SelectedText = "r";
+                }
+                search.PastingFromClipboard += PasteSuffix;
+                host.KeyPress(Key.Insert, RawInputModifiers.Shift, PhysicalKey.Insert, null);
+                host.KeyRelease(Key.Insert, RawInputModifiers.Shift, PhysicalKey.Insert, null);
+                search.PastingFromClipboard -= PasteSuffix;
+                Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                Check(search.IsFocused && search.Text == "relaxkonos.proxy-server" && requests == 0,
+                    kind + " Shift+Insert on the filter action pastes into search.");
+                Move(Key.Down, PhysicalKey.ArrowDown);
+                Move(Key.Back, PhysicalKey.Backspace);
+                Move(Key.Down, PhysicalKey.ArrowDown);
                 host.KeyTextInput("r");
                 Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
                 Check(search.IsFocused && search.Text == "relaxkonos.proxy-server" && requests == 0,
