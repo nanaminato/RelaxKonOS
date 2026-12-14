@@ -1189,7 +1189,7 @@ internal static class SettingsInteractionChecks
             Dispatcher.UIThread.RunJobs();
             var picker = pickerView.FindControl<AutoCompleteBox>("ZonePicker")!;
             var matches = picker.ItemsSource!.Cast<string>().Where(label => picker.TextFilter!("new　 YORK", label)).ToArray();
-            Check(matches.Length == 1 && matches[0].Contains("America/New_York") &&
+            Check(matches.Length == 1 && matches[0].StartsWith("UTC-04:00") && matches[0].Contains("America/New_York") &&
                 picker.TextFilter!("America/New_York", matches[0]) && !picker.TextFilter!("Asia/Unknown", matches[0]),
                 "Time zone search must match spaced cities and exact server IDs.");
             picker.Focus();

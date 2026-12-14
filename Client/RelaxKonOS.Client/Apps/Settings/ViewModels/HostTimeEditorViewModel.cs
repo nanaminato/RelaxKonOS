@@ -87,19 +87,32 @@ public sealed partial class HostTimeEditorViewModel : ObservableObject, IDisposa
     public bool IsCompleted => !_submitted && !HasDraft && _plan is null && _completedOperation is not null;
     public bool HasProblem => !string.IsNullOrEmpty(ProblemCode);
 
-    private static string ZoneLabel(string id)
+    private string ZoneLabel(string id)
     {
+        if (_snapshot is null) return id;
         try
         {
             var zone = TimeZoneInfo.FindSystemTimeZoneById(id);
-            return zone.DisplayName.Contains(id, StringComparison.OrdinalIgnoreCase)
-                ? zone.DisplayName : $"{zone.DisplayName} · {id}";
+            // The system display name can contain the standard offset even during daylight saving.
+            var local = TimeZoneInfo.ConvertTime(_snapshot.Value.ObservedAt, zone);
+            var offset = FormattableString.Invariant($"UTC{local:zzz}");
+            var name = zone.DisplayName;
+            if ((name.StartsWith("(UTC", StringComparison.Ordinal) || name.StartsWith("(GMT", StringComparison.Ordinal))
+                && name.IndexOf(')') is var end && end >= 0)
+                name = name[(end + 1)..].TrimStart();
+            return string.IsNullOrEmpty(name) || name.Contains(id, StringComparison.OrdinalIgnoreCase)
+                ? $"{offset} · {id}" : $"{offset} · {name} · {id}";
         }
         catch (TimeZoneNotFoundException) { return id; }
         catch (InvalidTimeZoneException) { return id; }
     }
 
-    partial void OnAvailableZonesChanged(IReadOnlyList<string> value) => OnPropertyChanged(nameof(ZoneLabels));
+    private void RefreshZoneLabels()
+    {
+        OnPropertyChanged(nameof(ZoneLabels));
+        OnPropertyChanged(nameof(CurrentZoneLabel));
+        OnPropertyChanged(nameof(SelectedZoneLabel));
+    }
     partial void OnCurrentZoneChanged(string value) => OnPropertyChanged(nameof(CurrentZoneLabel));
     partial void OnProblemCodeChanged(string value) => OnPropertyChanged(nameof(HasProblem));
     public string StatusText => _localization.Get(_statusKey, _statusKey);
@@ -133,6 +146,7 @@ public sealed partial class HostTimeEditorViewModel : ObservableObject, IDisposa
         _submitted = false;
         CurrentZone = snapshot.Value.TimeZoneId;
         AvailableZones = snapshot.Value.AvailableTimeZoneIds;
+        RefreshZoneLabels();
         SelectedZone = CurrentZone;
 
         SetStatus("settings.host_time.loaded");
@@ -190,6 +204,7 @@ public sealed partial class HostTimeEditorViewModel : ObservableObject, IDisposa
                 _plan = null;
                 SelectedZone = CurrentZone;
                 _submitted = false;
+                RefreshZoneLabels();
             }
             SetStatus(operation.State == SettingsOperationState.Applied
                 ? "settings.host_time.applied" : "settings.host_time.restored");
@@ -247,6 +262,7 @@ public sealed partial class HostTimeEditorViewModel : ObservableObject, IDisposa
         _lifetime.Cancel(); _lifetime.Dispose(); _lifetime = new CancellationTokenSource();
         _connection = null; _snapshot = null; _plan = null; _completedOperation = null; _submitted = false;
         CurrentZone = ""; AvailableZones = Array.Empty<string>(); SelectedZone = null; TargetText = ""; ProblemCode = "";
+        RefreshZoneLabels();
         SetStatus("settings.host_time.load_prompt"); UpdateCommands();
     });
     public void Dispose()

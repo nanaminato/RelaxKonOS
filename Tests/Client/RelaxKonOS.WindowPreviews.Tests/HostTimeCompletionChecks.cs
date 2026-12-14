@@ -17,6 +17,12 @@ internal static class HostTimeCompletionChecks
             DispatchProxy.Create<IAuthSession, LanguageSessionStub>(), localization, clock);
         vm.RequestAuthorizationAsync = _ => Task.FromResult(true);
         vm.ReloadCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        Check(vm.ZoneLabels.Single(label => label.Contains("America/New_York")).StartsWith("UTC-04:00") &&
+            vm.CurrentZoneLabel.StartsWith("UTC+08:00"), "Zone labels use the host summer observation");
+        stub.ObservedAt = stub.ObservedAt.AddMonths(6);
+        vm.ReloadCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        Check(vm.ZoneLabels.Single(label => label.Contains("America/New_York")).StartsWith("UTC-05:00") &&
+            vm.SelectedZone == vm.CurrentZone && !vm.HasDraft, "Winter refresh changes offsets without creating a draft");
         vm.SelectedZone = "not-in-remote-catalog";
         Check(!vm.CanApply, "Only remote catalog values can be applied");
         vm.SelectedZone = "UTC";
@@ -82,6 +88,7 @@ public class TimeCompletionServiceStub : DispatchProxy
     private readonly SettingsTarget _target = new("test", SettingsScope.HostMachine);
     private SettingsPlan? _plan;
     public TaskCompletionSource<SettingsOperation> Pending = new();
+    public DateTimeOffset ObservedAt = new(2026, 7, 1, 12, 0, 0, TimeSpan.Zero);
     public TimeZonePreviewRequest? Request;
     public int ApplyCalls;
     public bool FailPreview;
@@ -98,7 +105,7 @@ public class TimeCompletionServiceStub : DispatchProxy
             case "CaptureConnection": return _connection;
             case "IsCurrent": return true;
             case "ReadAsync": return Task.FromResult(new HostTimeSnapshot(
-                new("Asia/Shanghai", ["Asia/Shanghai", "UTC", "America/New_York"], "r1", DateTimeOffset.UtcNow, "test"),
+                new("Asia/Shanghai", ["Asia/Shanghai", "UTC", "America/New_York"], "r1", ObservedAt, "test"),
                 _target, new(SettingsCapabilityState.Available)));
             case "PreviewAsync":
                 if (FailPreview) return Task.FromException<SettingsPlan>(new InvalidOperationException("host time preview failed"));
