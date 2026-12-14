@@ -313,6 +313,48 @@ class SshFilesControllerTest {
     }
     private fun nameAction(id: Int) = requireNotNull(rule.onAllNodesWithText(rule.activity.getString(id))
         .filter(hasClickAction()).onLast().fetchSemanticsNode().config[SemanticsActions.OnClick].action)
+    @Test fun createConflictFollowsTheEffectiveNameUntilCorrected() {
+        files["/taken"] = SshFileEntry("/taken", "taken", true, false)
+        model.resume("isolated-host"); dispatcher.drain(); model.beginCreateDirectory(); showNameEditor()
+        val field = rule.onNode(hasSetTextAction())
+        val conflict = rule.onNodeWithText(rule.activity.getString(R.string.ssh_files_destination_exists))
+        val create = rule.onNodeWithText(rule.activity.getString(R.string.common_create))
+        field.performTextInput("taken")
+        androidx.test.espresso.Espresso.closeSoftKeyboard()
+        create.performClick()
+        rule.runOnIdle { dispatcher.drain(); assertEquals(0, writes) }
+        conflict.assertIsDisplayed()
+        val attempts = connects
+        field.performTextReplacement(" taken　")
+        conflict.assertExists()
+        field.performTextReplacement("other")
+        conflict.assertDoesNotExist()
+        rule.runOnIdle { assertEquals(attempts, connects); assertEquals(0, writes) }
+        androidx.test.espresso.Espresso.closeSoftKeyboard()
+        create.performClick()
+        rule.runOnIdle { dispatcher.drain(); assertEquals(1, writes); assertTrue("/other" in files) }
+    }
+
+    @Test fun renameCorrectionClearsNameErrorsButKeepsSourceWarnings() {
+        val original = SshFileEntry("/first", "first", false, false, 1)
+        files[original.path] = original
+        files["/taken"] = original.copy(path = "/taken", name = "taken")
+        model.resume("isolated-host"); dispatcher.drain(); model.beginRename(original)
+        val intent = requireNotNull(model.state.value.nameIntent)
+        model.setRename("taken", intent); model.rename(intent); dispatcher.drain()
+        assertEquals("destination-exists", model.state.value.problem)
+        model.setRename(" taken ", intent)
+        assertEquals("destination-exists", model.state.value.problem)
+        model.setRename("other", intent)
+        assertNull(model.state.value.problem)
+        files.remove(original.path)
+        model.rename(intent); dispatcher.drain()
+        assertEquals("source-changed", model.state.value.problem)
+        model.setRename("different", intent)
+        assertEquals("source-changed", model.state.value.problem)
+        assertEquals(0, writes)
+    }
+
     @Test fun productionNameEditorShowsFailureWithDraftAndRetriesWithoutReopening() {
         model.resume("isolated-host"); dispatcher.drain(); model.beginCreateDirectory(); showNameEditor()
         rule.onNode(hasSetTextAction()).performTextInput("visible-draft")

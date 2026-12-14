@@ -228,8 +228,17 @@ class SshFilesController(
     fun cancelCreateDirectory(expected: SshNameIntent) {
         if (nameReady(expected)) mutable.update { it.copy(newDirectory = null, nameIntent = null, problem = null) }
     }
+    private fun nameProblemAfterEdit(problem: String?, previous: String, next: String): String? =
+        when (problem) {
+            "invalid-name", "destination-exists" -> problem.takeIf { previous.trim() == next.trim() }
+            else -> problem
+        }
+
     fun setNewDirectory(value: String, expected: SshNameIntent) {
-        if (nameReady(expected) && !state.value.unknown) mutable.update { it.copy(newDirectory = value) }
+        if (nameReady(expected) && !state.value.unknown) mutable.update {
+            val old = it.newDirectory ?: return@update it
+            it.copy(newDirectory = value, problem = nameProblemAfterEdit(it.problem, old, value))
+        }
     }
     fun createDirectory(expected: SshNameIntent) {
         if (!nameReady(expected, writing = true)) return
@@ -278,7 +287,10 @@ class SshFilesController(
         if (nameReady(expected)) mutable.update { it.copy(renameTarget = null, renameName = "", nameIntent = null, problem = null) }
     }
     fun setRename(value: String, expected: SshNameIntent) {
-        if (nameReady(expected) && !state.value.unknown) mutable.update { it.copy(renameName = value) }
+        if (nameReady(expected) && !state.value.unknown) mutable.update {
+            if (it.renameTarget == null) return@update it
+            it.copy(renameName = value, problem = nameProblemAfterEdit(it.problem, it.renameName, value))
+        }
     }
     fun rename(expected: SshNameIntent) {
         if (!nameReady(expected, writing = true)) return
