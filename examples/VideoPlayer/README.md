@@ -4,7 +4,7 @@ This is a Windows `win-x64` development package that uses `LibVLCSharp.Avalonia`
 
 Choose a speed beside the volume control during playback or while paused. The menu focuses the current speed. Use the arrow keys and Enter to choose another speed, or Escape to cancel. Select 1× to return to normal speed. Each window starts at 1×.
 
-If access is denied, open App permissions, grant server file access and choose Retry. Retry requests a fresh playback lease for the same file without reopening the picker. It is also available when the lease service is unavailable.
+If access is denied, open App permissions, grant server file access and choose **Retry** or press **F5**. Retry requests a fresh playback lease for the same file without reopening the picker. It is also available when the lease service is unavailable.
 
 Select the time to the right of the timeline to switch between total duration and remaining time. Remaining time accounts for playback speed and rounds up to the next second. Elapsed time, seeking and total duration use the original media timeline. Dragging previews the new time. Escape cancels the preview.
 
@@ -31,7 +31,7 @@ dotnet run --project Tools/RelaxKonOS.DevCli -- --profile default pack .\example
 
 While the player has focus, press **Ctrl+P** or the media play/pause key to pause or resume. The media stop key stops playback. Use **Ctrl+Left** or **Ctrl+Right** anywhere in the player to skip five seconds. The skip buttons and the arrow keys on the timeline use the same step. Use the volume slider or press **Ctrl+Up** or **Ctrl+Down** to change this window’s volume by five percentage points. Press **Ctrl+M** to mute and restore the last audible level. Each window keeps its volume, mute setting and time display when you open another file. New windows start with total duration.
 
-Launch Video Player and select **Open video** or press **Ctrl+O** (**⌘O** on macOS) to choose a server file. Cancel to stay on the start screen. A selection starts playback in the same window. The playback header and the same shortcut also let you choose another video. Cancelling keeps the current player and its position. Selecting another file releases the previous playback lease. RemoteExplorer also supports **Open with → Video Player**. If access is denied, choose **App permissions**, grant server file reading, then press **Open video** again. When launched from RemoteExplorer this retries the original file.
+Launch Video Player and select **Open video** or press **Ctrl+O** (**⌘O** on macOS) to choose a server file. Cancel to stay on the start screen. A selection starts playback in the same window. The playback header and the same shortcut also let you choose another video. Cancelling keeps the current player and its position. Selecting another file releases the previous playback lease. RemoteExplorer also supports **Open with → Video Player**. If access is denied, choose **App permissions** and grant server file reading. In the player, press **F5** to retry the current file. On the start screen, choose **Open video** to pick a file.
 
 The example plays the authorized server file through a host-renewed, single-file HTTP media lease. The URL supports HTTP Range requests for seeking and expires automatically when the player closes or the host stops renewing it.
 

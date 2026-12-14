@@ -157,6 +157,14 @@ try
         window.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, "");
         Dispatcher.UIThread.RunJobs();
         var attempt = model.RetryCommand.ExecutionTask ?? throw new Exception("Enter did not retry");
+        void RetryKey(RawInputModifiers modifiers = RawInputModifiers.None)
+        {
+            if (!open.Focus()) throw new Exception("Cannot focus the player header");
+            window.KeyPress(Key.F5, modifiers, PhysicalKey.F5, "");
+            window.KeyRelease(Key.F5, modifiers, PhysicalKey.F5, "");
+            Dispatcher.UIThread.RunJobs();
+        }
+        RetryKey();
         if (picker.NeedsPermission || model.CanRetry || model.RetryCommand.CanExecute(null) || denied.Requests != 2 ||
             denied.LastPath != "/videos/old.mp4" || selected != null) throw new Exception("Retry did not isolate the current file");
         pendingRetry.SetResult(new ExternalMediaLeaseResult(AppCapabilityResult.Unavailable, null, "private diagnostic"));
@@ -173,6 +181,16 @@ try
         window.UpdateLayout();
         CheckBounds(retry);
         if (permissions.IsEffectivelyVisible || timeline.IsEffectivelyVisible) throw new Exception("Unavailable video shows unrelated controls");
+        RetryKey(RawInputModifiers.Control);
+        if (denied.Requests != 2) throw new Exception("Modified F5 retried a video");
+        RetryKey();
+        if (denied.Requests != 3 || denied.LastPath != "/videos/old.mp4" || selected != null || playbackPicks != 2)
+            throw new Exception("F5 must retry the current file without reopening the picker");
+        if (name is not SelectableTextBlock title) throw new Exception("Video name cannot be selected");
+        title.SelectAll();
+        if (title.SelectedText != model.FileName) throw new Exception("Video title selection lost the file name");
+        title.ClearSelection();
+        Console.WriteLine("PASS F5 retries the active video once and preserves the file name");
         nextFile = new(AppCapabilityResult.Succeeded, "/videos/next.mp4");
         window.UpdateLayout();
         var point = open.TranslatePoint(new Point(open.Bounds.Width / 2, open.Bounds.Height / 2), window)!.Value;
@@ -182,7 +200,8 @@ try
         if (selected != nextFile.Path) throw new Exception("Open another video did not use the new path");
         playbackConnection.Expire();
         await model.RetryCommand.ExecuteAsync(null);
-        if (model.CanRetry || denied.Requests != 2) throw new Exception("Expired connection retried the original file");
+        RetryKey();
+        if (model.CanRetry || denied.Requests != 3) throw new Exception("Expired connection retried the original file");
         window.Close();
         Console.WriteLine("PASS narrow playback picker, permission recovery, Ctrl+O cancellation and replacement");
     }

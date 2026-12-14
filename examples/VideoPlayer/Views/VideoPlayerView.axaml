@@ -5,6 +5,7 @@
              x:Class="RelaxKonOS.Examples.VideoPlayer.Views.VideoPlayerView"
              Background="{DynamicResource SurfaceBrush}" Foreground="{DynamicResource TextPrimaryBrush}">
   <UserControl.KeyBindings>
+    <KeyBinding Gesture="F5" Command="{Binding RetryCommand}" />
     <KeyBinding Gesture="Ctrl+O" Command="{Binding Picker.OpenCommand}" />
     <KeyBinding Gesture="Meta+O" Command="{Binding Picker.OpenCommand}" />
     <KeyBinding Gesture="Ctrl+Left" Command="{Binding SkipBackwardCommand}" />
@@ -19,19 +20,20 @@
   <Grid RowDefinitions="Auto,*,Auto">
     <Border Background="{DynamicResource SurfaceBrush}" Padding="14,4">
       <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10" RowDefinitions="Auto,Auto" RowSpacing="4">
-        <TextBlock x:Name="VideoName" Text="{Binding FileName}" TextTrimming="CharacterEllipsis"
+        <SelectableTextBlock x:Name="VideoName" Text="{Binding FileName}" TextTrimming="LeadingCharacterEllipsis"
                    ToolTip.Tip="{Binding FileName}" VerticalAlignment="Center" FontWeight="SemiBold" />
         <Button Grid.Column="1" x:Name="OpenAnotherVideo" Content="{Binding Picker.OpenText}"
                 Command="{Binding Picker.OpenCommand}"
               ToolTip.Tip="{Binding Picker.OpenHint}" AutomationProperties.AcceleratorKey="{Binding Picker.OpenShortcut}" VerticalAlignment="Center" />
         <StackPanel Grid.Row="1" Grid.ColumnSpan="2" Spacing="6">
-          <TextBlock Text="{Binding StatusText}" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}"
+          <TextBlock AutomationProperties.LiveSetting="Polite" Text="{Binding StatusText}" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}"
                      IsVisible="{Binding StatusText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-          <TextBlock Text="{Binding Picker.HintText}" TextWrapping="Wrap" IsVisible="{Binding Picker.ShowPickerFeedback}" />
+          <TextBlock AutomationProperties.LiveSetting="Polite" Text="{Binding Picker.HintText}" TextWrapping="Wrap" IsVisible="{Binding Picker.ShowPickerFeedback}" />
           <WrapPanel ItemSpacing="8" LineSpacing="6">
             <Button x:Name="VideoPermissions" Content="{Binding Picker.SettingsText}" Command="{Binding Picker.SettingsCommand}"
                     IsVisible="{Binding Picker.NeedsPermission}" />
-            <Button x:Name="RetryVideo" Content="{Binding RetryText}" Command="{Binding RetryCommand}" IsVisible="{Binding CanRetry}" />
+            <Button x:Name="RetryVideo" AutomationProperties.AcceleratorKey="F5"
+                    ToolTip.Tip="{Binding RetryText, StringFormat='{}{0} (F5)'}" Content="{Binding RetryText}" Command="{Binding RetryCommand}" IsVisible="{Binding CanRetry}" />
           </WrapPanel>
         </StackPanel>
       </Grid>
