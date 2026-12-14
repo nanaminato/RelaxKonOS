@@ -1112,13 +1112,17 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
             var properties = args.GetCurrentPoint(button).Properties;
             if (properties.IsLeftButtonPressed)
             {
-                if ((args.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta)) != 0)
+                var additive = (args.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta)) != 0;
+                if (args.KeyModifiers.HasFlag(KeyModifiers.Shift) && range is not null)
+                {
+                    var span = range.ExtendTo(vm.DesktopItems, item, DesktopShellViewModel.IsDesktopItemSelected);
+                    vm.SetDesktopSelection(additive ? span.Union(vm.DesktopItems.Where(DesktopShellViewModel.IsDesktopItemSelected)) : span);
+                }
+                else if (additive)
                 {
                     vm.ToggleDesktopSelection(item);
                     range?.Reset(DesktopShellViewModel.IsDesktopItemSelected(item) ? item : null);
                 }
-                else if (args.KeyModifiers.HasFlag(KeyModifiers.Shift) && range is not null)
-                    vm.SetDesktopSelection(range.ExtendTo(vm.DesktopItems, item, DesktopShellViewModel.IsDesktopItemSelected));
                 else
                 {
                     range?.Reset(item);
@@ -1138,7 +1142,8 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
             if (DesktopIconMenu.TryOpen(args, panel, button,
                     candidate => candidate.DataContext is { } data && DesktopShellViewModel.IsDesktopItemSelected(data),
                     () => vm.SelectDesktopItemCommand.Execute(item))) return;
-            var extend = args.KeyModifiers == KeyModifiers.Shift;
+            var appendRange = args.KeyModifiers is (KeyModifiers.Control | KeyModifiers.Shift) or (KeyModifiers.Meta | KeyModifiers.Shift);
+            var extend = appendRange || args.KeyModifiers == KeyModifiers.Shift;
             var focusOnly = args.KeyModifiers is KeyModifiers.Control or KeyModifiers.Meta;
             if (!extend) panel.SelectionRange.Reset();
             if (args.Key == Key.Enter && args.KeyModifiers == KeyModifiers.Alt)
@@ -1167,8 +1172,11 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
             var index = panel.MoveFocus(vm.DesktopItems.IndexOf(item), args.Key);
             if (index < 0 || index >= vm.DesktopItems.Count) return;
             if (extend)
-                vm.SetDesktopSelection(panel.SelectionRange.Extend(vm.DesktopItems, item, vm.DesktopItems[index],
-                    DesktopShellViewModel.IsDesktopItemSelected));
+            {
+                var span = panel.SelectionRange.Extend(vm.DesktopItems, item, vm.DesktopItems[index],
+                    DesktopShellViewModel.IsDesktopItemSelected);
+                vm.SetDesktopSelection(appendRange ? span.Union(vm.DesktopItems.Where(DesktopShellViewModel.IsDesktopItemSelected)) : span);
+            }
             else if (!focusOnly) vm.SelectDesktopItemCommand.Execute(vm.DesktopItems[index]);
         }, RoutingStrategies.Tunnel);
         button.ContextMenu = new DesktopIconMenu(() =>

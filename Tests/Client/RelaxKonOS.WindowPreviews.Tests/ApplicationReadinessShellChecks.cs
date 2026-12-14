@@ -334,6 +334,18 @@ internal static class ApplicationReadinessShellChecks
                     host.MouseUp(point, MouseButton.Left, modifiers);
                     Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
                 }
+                ClickIcon(2, RawInputModifiers.None);
+                ClickIcon(0, RawInputModifiers.Control);
+                ClickIcon(2, RawInputModifiers.Control | RawInputModifiers.Shift);
+                Check(vm.DesktopItems.Count(DesktopShellViewModel.IsDesktopItemSelected) == 3, "Ctrl+Shift-click fills the range even when its endpoint is selected.");
+                ClickIcon(0, RawInputModifiers.None);
+                ClickIcon(2, RawInputModifiers.Control);
+                ClickIcon(1, RawInputModifiers.Control | RawInputModifiers.Shift);
+                Check(vm.DesktopItems.Count(DesktopShellViewModel.IsDesktopItemSelected) == 3, "Adding a range keeps selected icons outside it.");
+                ClickIcon(0, RawInputModifiers.None);
+                ClickIcon(2, RawInputModifiers.Control);
+                PressIconKey(Key.Home, PhysicalKey.Home, RawInputModifiers.Control | RawInputModifiers.Shift);
+                Check(vm.DesktopItems.Count(DesktopShellViewModel.IsDesktopItemSelected) == 3, "Ctrl+Shift+Home adds the range to the current selection.");
                 ClickIcon(1, RawInputModifiers.None);
                 var additiveStart = icons[0].TranslatePoint(new Point(40, -5), host)!.Value;
                 var additiveEnd = additiveStart + new Vector(20, 45);

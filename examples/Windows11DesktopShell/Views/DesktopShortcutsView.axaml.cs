@@ -31,11 +31,15 @@ public partial class DesktopShortcutsView : UserControl
             || sender is not Control { DataContext: ShellDesktopEntry entry }
             || DataContext is not Windows11ShellViewModel viewModel) return;
         if (properties.IsRightButtonPressed && entry.IsSelected) return;
-        if ((e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta)) != 0 && properties.IsLeftButtonPressed)
-            ToggleSelection(viewModel, entry);
-        else if (e.KeyModifiers.HasFlag(KeyModifiers.Shift) && properties.IsLeftButtonPressed)
-            viewModel.SetDesktopSelection(_selectionRange.ExtendTo(viewModel.DesktopEntries, entry, item => item.IsSelected)
+        var additive = (e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta)) != 0;
+        if (e.KeyModifiers.HasFlag(KeyModifiers.Shift) && properties.IsLeftButtonPressed)
+        {
+            var span = _selectionRange.ExtendTo(viewModel.DesktopEntries, entry, item => item.IsSelected);
+            viewModel.SetDesktopSelection((additive ? span.Union(viewModel.DesktopEntries.Where(item => item.IsSelected)) : span)
                 .Select(item => item.Id));
+        }
+        else if (additive && properties.IsLeftButtonPressed)
+            ToggleSelection(viewModel, entry);
         else
         {
             _selectionRange.Reset(entry);
@@ -82,7 +86,8 @@ public partial class DesktopShortcutsView : UserControl
         if (DesktopIconMenu.TryOpen(e, this, source,
                 candidate => candidate.DataContext is ShellDesktopEntry { IsSelected: true },
                 () => vm.SelectDesktopEntry(entry))) return;
-        var extend = e.KeyModifiers == KeyModifiers.Shift;
+        var appendRange = e.KeyModifiers is (KeyModifiers.Control | KeyModifiers.Shift) or (KeyModifiers.Meta | KeyModifiers.Shift);
+        var extend = appendRange || e.KeyModifiers == KeyModifiers.Shift;
         if (!extend) _selectionRange.Reset();
         var focusOnly = e.KeyModifiers is KeyModifiers.Control or KeyModifiers.Meta;
         if (e.Key == Key.Enter && e.KeyModifiers == KeyModifiers.Alt)
@@ -118,8 +123,11 @@ public partial class DesktopShortcutsView : UserControl
         {
             var next = vm.DesktopEntries[index];
             if (extend)
-                vm.SetDesktopSelection(_selectionRange.Extend(vm.DesktopEntries, entry, next, item => item.IsSelected)
+            {
+                var span = _selectionRange.Extend(vm.DesktopEntries, entry, next, item => item.IsSelected);
+                vm.SetDesktopSelection((appendRange ? span.Union(vm.DesktopEntries.Where(item => item.IsSelected)) : span)
                     .Select(item => item.Id));
+            }
             else if (!focusOnly) vm.SelectDesktopEntry(next);
         }
     }

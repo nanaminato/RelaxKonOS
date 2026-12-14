@@ -763,7 +763,7 @@ internal static class Windows11DesktopChecks
         Check(vm.SearchQuery.Length == 0 && vm.IsPinnedOpen, "closing Start resets its search.");
         var styleEntries = Enumerable.Range(1, 8).Select(i =>
             new ShellDesktopStyleEntry($"style-{i}", $"桌面 {i} · Long desktop style name for accessibility", "1.0")).ToArray();
-        var currentStyle = new ShellDesktopStyleEntry("com.example.windows11-desktop", "Windows 11", "1.7.0");
+        var currentStyle = new ShellDesktopStyleEntry("com.example.windows11-desktop", "Windows 11", "1.7.1");
         state.PublishDesktop(state.Desktop! with { DesktopStyles = [currentStyle] });
         Check(!vm.HasDesktopStyles && vm.DesktopStyleEntries.Count == 0, "The current shell alone needs no switcher.");
         host.Width = 320;
@@ -1038,6 +1038,18 @@ internal static class Windows11DesktopChecks
             host.MouseUp(point, MouseButton.Left, modifiers);
             Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
         }
+        ClickIcon(2, RawInputModifiers.None);
+        ClickIcon(0, RawInputModifiers.Control);
+        ClickIcon(2, RawInputModifiers.Control | RawInputModifiers.Shift);
+        Check(vm.DesktopEntries.Count(item => item.IsSelected) == 3, "Ctrl+Shift-click fills the range even when its endpoint is selected.");
+        ClickIcon(0, RawInputModifiers.None);
+        ClickIcon(2, RawInputModifiers.Control);
+        ClickIcon(1, RawInputModifiers.Control | RawInputModifiers.Shift);
+        Check(vm.DesktopEntries.Count(item => item.IsSelected) == 3, "Adding a range keeps selected icons outside it.");
+        ClickIcon(0, RawInputModifiers.None);
+        ClickIcon(2, RawInputModifiers.Control);
+        Move(Key.Home, PhysicalKey.Home, RawInputModifiers.Control | RawInputModifiers.Shift);
+        Check(vm.DesktopEntries.Count(item => item.IsSelected) == 3, "Ctrl+Shift+Home adds the range to the current selection.");
         ClickIcon(1, RawInputModifiers.None);
         var additiveStart = buttons[0].TranslatePoint(new Point(40, -5), host)!.Value;
         var additiveEnd = additiveStart + new Vector(20, 45);
