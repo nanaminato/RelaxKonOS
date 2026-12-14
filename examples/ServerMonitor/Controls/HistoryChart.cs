@@ -100,11 +100,14 @@ public sealed class HistoryChart : Control
         {
             if (e.KeyModifiers != KeyModifiers.None || Values?.Count() is not > 0) return;
             var last = Values.Count() - 1;
+            var page = Math.Max(1, (last + 9) / 10);
             var next = e.Key switch
             {
                 Key.Enter => LatestPeakIndex(Values),
                 Key.Home => 0,
                 Key.End => last,
+                Key.PageUp => SampleIndex < 0 ? last : Math.Max(0, SampleIndex - page),
+                Key.PageDown => SampleIndex < 0 ? 0 : Math.Min(last, SampleIndex + page),
                 Key.Left => SampleIndex < 0 ? last : Math.Max(0, SampleIndex - 1),
                 Key.Right => Math.Min(last, SampleIndex + 1),
                 Key.Escape when SampleIndex >= 0 => -1,

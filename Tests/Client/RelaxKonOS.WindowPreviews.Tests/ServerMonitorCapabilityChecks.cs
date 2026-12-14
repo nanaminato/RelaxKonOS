@@ -258,6 +258,22 @@ internal static class ServerMonitorCapabilityChecks
             Read(new(AppCapabilityResult.Succeeded, sample with { Timestamp = sample.Timestamp.AddSeconds(limit + 1) }));
             Check(model.SampleIndex == -1 && model.CpuChartText == model.CpuPeakText,
                 "An evicted selection returns to the current peak.");
+            Inspect(Key.PageUp, PhysicalKey.PageUp);
+            Check(model.SampleIndex == limit - 1, "Page Up starts at the newest sample.");
+            Inspect(Key.PageUp, PhysicalKey.PageUp);
+            Check(historyCharts.All(chart => chart.SampleIndex == limit - 1 - limit / 10),
+                "Page Up moves all charts back by one tenth of a full history.");
+            Inspect(Key.PageDown, PhysicalKey.PageDown);
+            Inspect(Key.PageDown, PhysicalKey.PageDown);
+            Check(model.SampleIndex == limit - 1, "Paging stops at the newest sample.");
+            Inspect(Key.Escape, PhysicalKey.Escape);
+            Inspect(Key.PageDown, PhysicalKey.PageDown);
+            Check(model.SampleIndex == 0, "Page Down starts at the oldest sample.");
+            Inspect(Key.PageDown, PhysicalKey.PageDown);
+            Check(historyCharts.All(chart => chart.SampleIndex == limit / 10), "Page Down advances all charts.");
+            Inspect(Key.PageUp, PhysicalKey.PageUp);
+            Inspect(Key.PageUp, PhysicalKey.PageUp);
+            Check(model.SampleIndex == 0, "Paging stops at the oldest sample.");
             Inspect(Key.Home, PhysicalKey.Home);
             Inspect(Key.Enter, PhysicalKey.Enter, RawInputModifiers.Control);
             Check(model.SampleIndex == 0, "Modified Enter leaves chart inspection unchanged.");
