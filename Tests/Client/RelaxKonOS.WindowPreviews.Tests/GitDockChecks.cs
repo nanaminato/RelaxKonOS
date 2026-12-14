@@ -73,6 +73,30 @@ internal static class GitDockChecks
             using var frame = host.CaptureRenderedFrame()!;
             var output = Directory.CreateDirectory(Path.Combine(System.AppContext.BaseDirectory, "preview-qa"));
             frame.Save(Path.Combine(output.FullName, "git-console.png"), PngBitmapEncoderOptions.Default);
+
+            var block = string.Join("\n", Enumerable.Range(0, 660).Select(i => $"record-{i:D3} " + new string('a', 400)));
+            console.Append([Entry(48) with { Output = block }]);
+            Pump();
+            var presenter = text.GetVisualDescendants().OfType<Avalonia.Controls.Presenters.TextPresenter>().Single();
+            int Marker() => console.Text.IndexOf("record-500", StringComparison.Ordinal);
+            double MarkerY() => presenter.TextLayout.HitTestTextPosition(Marker()).Y;
+            text.SelectionStart = Marker();
+            text.SelectionEnd = Marker() + 10;
+            scroll.Offset = new Vector(0, MarkerY() - 24);
+            Pump();
+            var before = MarkerY() - scroll.Offset.Y;
+            console.Append([Entry(49) with { Output = block[..4096] }]);
+            Pump();
+            Check(console.Text.Length == 256 * 1024 && text.SelectedText == "record-500" &&
+                  Math.Abs(MarkerY() - scroll.Offset.Y - before) <= 1,
+                "Trimming wrapped output preserves the visible record and selection.");
+            text.ClearSelection();
+            // Position the buffer boundary between the surrogate pair.
+            var trailer = $"\n[{LocalizedText.Get("git.dock.exit_code")}: 0]\n\n";
+            console.Append([Entry(50) with { Output = "😀" + block[..(256 * 1024 - trailer.Length - 1)] }]);
+            Pump();
+            Check(console.Text.Length == 256 * 1024 - 1 && console.Text.StartsWith("record-000") && scroll.Offset.Y == 0,
+                $"Discarding the entire reading position starts at the first intact character: {console.Text.Length}, {console.Text[..12]}, {scroll.Offset}, {trailer.Length}.");
         }
         finally { host.Close(); }
     }

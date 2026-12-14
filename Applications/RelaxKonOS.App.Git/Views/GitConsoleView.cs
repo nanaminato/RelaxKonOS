@@ -1,6 +1,9 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Controls.Presenters;
+using Avalonia.VisualTree;
+using System.Text;
 using Avalonia.Layout;
 using Avalonia.Threading;
 using Avalonia.Media;
@@ -81,18 +84,41 @@ public sealed class GitConsoleView : UserControl
     public void Append(IEnumerable<GitConsoleEntryDto> entries)
     {
         ShowUnavailable(false);
+        var caret = _output.CaretIndex;
         var start = _output.SelectionStart;
         var end = _output.SelectionEnd;
         var follow = start == end && _scroll.Offset.Y >= _scroll.Extent.Height - _scroll.Viewport.Height - 1;
-        var text = _output.Text ?? "";
+        var text = new StringBuilder(_output.Text);
         foreach (var entry in entries)
-            text += $"[{entry.Timestamp.ToLocalTime():HH:mm:ss}] {entry.Command}\n{entry.Output}{(entry.Output.EndsWith('\n') || entry.Output.Length == 0 ? "" : "\n")}{entry.Error}{(entry.Error.EndsWith('\n') || entry.Error.Length == 0 ? "" : "\n")}[{_localize("git.dock.exit_code")}: {entry.ExitCode}]\n\n";
+            text.Append($"[{entry.Timestamp.ToLocalTime():HH:mm:ss}] {entry.Command}\n{entry.Output}{(entry.Output.EndsWith('\n') || entry.Output.Length == 0 ? "" : "\n")}{entry.Error}{(entry.Error.EndsWith('\n') || entry.Error.Length == 0 ? "" : "\n")}[{_localize("git.dock.exit_code")}: {entry.ExitCode}]\n\n");
         var removed = Math.Max(0, text.Length - 256 * 1024);
-        _output.Text = text[removed..];
+        if (removed > 0 && char.IsLowSurrogate(text[removed]) && char.IsHighSurrogate(text[removed - 1]))
+            removed++;
+
+        // The same scroll offset refers to a different line after removing the prefix.
+        var presenter = removed > 0 && !follow && IsLoaded
+            ? _output.GetVisualDescendants().OfType<TextPresenter>().FirstOrDefault() : null;
+        var offset = _scroll.Offset;
+        var anchor = presenter?.TextLayout.HitTestPoint(new Point(0, Math.Max(0, offset.Y - _output.Padding.Top))).TextPosition ?? 0;
+        var delta = presenter is null ? 0 : offset.Y - presenter.TextLayout.HitTestTextPosition(anchor).Y;
+        _output.Text = text.ToString(removed, text.Length - removed);
+        if (removed > 0) _output.CaretIndex = Math.Max(0, caret - removed);
         if (start != end)
         {
             _output.SelectionStart = Math.Max(0, start - removed);
             _output.SelectionEnd = Math.Max(0, end - removed);
+        }
+        if (presenter is not null)
+        {
+            _scroll.UpdateLayout();
+            var y = anchor < removed ? 0 : presenter.TextLayout.HitTestTextPosition(anchor - removed).Y + delta;
+            // TextBox queues its own caret reveal after replacing the text.
+            var snapshot = _output.Text;
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (IsLoaded && ReferenceEquals(snapshot, _output.Text))
+                    _scroll.Offset = new Vector(offset.X, Math.Max(0, y));
+            }, DispatcherPriority.Background);
         }
         if (follow) FollowLatest();
     }
