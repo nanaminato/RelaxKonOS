@@ -3,7 +3,9 @@
 <resources>
     <string name="components_title">コンポーネント</string>
     <string name="components_subtitle">このサーバーが管理するホストソフトウェア</string>
-    <string name="components_note">インストール、更新、アンインストールはサーバー側で変更を凍結し、アプリ画面と同じインストール台帳で実行します。Mihomo と sing-box のバージョン操作は各ランタイムページで行います。</string>
+    <string name="components_note">Mihomo と sing-box のバージョンは各ランタイム画面で管理します。</string>
+    <string name="components_search">名前または ID で検索</string>
+    <string name="components_no_matches">一致するコンポーネントはありません</string>
 
     <string name="components_action_install">インストール</string>
     <string name="components_action_update">更新</string>

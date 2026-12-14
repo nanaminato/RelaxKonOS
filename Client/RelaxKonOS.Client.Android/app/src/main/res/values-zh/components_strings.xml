@@ -3,7 +3,9 @@
 <resources>
     <string name="components_title">组件中心</string>
     <string name="components_subtitle">这台服务器管理的宿主组件</string>
-    <string name="components_note">安装、更新和卸载会在服务器端冻结变更，并走与应用页相同的安装台账。Mihomo 与 sing-box 的版本操作仍在各自运行时页面完成。</string>
+    <string name="components_note">请在各自的运行时页面管理 Mihomo 和 sing-box 版本。</string>
+    <string name="components_search">搜索组件名称或 ID</string>
+    <string name="components_no_matches">没有匹配的组件</string>
 
     <string name="components_action_install">安装</string>
     <string name="components_action_update">更新</string>

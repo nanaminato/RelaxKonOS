@@ -3,7 +3,9 @@
 <resources>
     <string name="components_title">Components</string>
     <string name="components_subtitle">Host software this server manages</string>
-    <string name="components_note">Install, update and uninstall freeze the change on the server and run through the same installation ledger as the application screens. Mihomo and sing-box versions stay in their runtime pages.</string>
+    <string name="components_note">Manage Mihomo and sing-box versions in their runtime pages.</string>
+    <string name="components_search">Search by name or ID</string>
+    <string name="components_no_matches">No matching components</string>
 
     <string name="components_action_install">Install</string>
     <string name="components_action_update">Update</string>

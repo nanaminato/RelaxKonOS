@@ -24,6 +24,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -244,56 +245,58 @@ internal fun ComponentCenterContent(
 
     Column(modifier.fillMaxSize().padding(Spacing.lg), verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
         ScreenHeader(title = stringResource(R.string.components_title), onBack = onBack)
-        OutlinedButton(onClick = onModules) { Text(stringResource(R.string.server_modules_title)) }
-        Text(stringResource(R.string.components_note), style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
-        PageActionRow(
-            refresh = {
-                OutlinedButton(enabled = !state.loading, onClick = { model.refresh(owner) }) {
-                    ActionLabel(R.string.common_refresh)
-                }
-            },
-            actions = {
-                if (state.recoveryVisible) {
-                    TextButton(onClick = { onOpenRoute(Routes.MANAGE_OPERATIONS) }) {
-                        Text(stringResource(R.string.components_recovery_open))
-                    }
-                }
-            },
-        )
-        when {
-            !state.loaded || (state.loading && state.rows.isEmpty()) -> Box(Modifier.fillMaxWidth().padding(Spacing.xl), Alignment.Center) {
-                WaitingSpinner()
-            }
-            state.error -> EmptyState(
-                text = stringResource(R.string.components_error),
-                icon = DesktopIcons.applications,
-                action = { TextButton(onClick = { model.load(owner) }) { Text(stringResource(R.string.common_retry)) } },
-            )
-            state.rows.isEmpty() -> EmptyState(text = stringResource(R.string.components_empty), icon = DesktopIcons.applications)
-            else -> Column(Modifier.weight(1f).verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
-                state.rows.forEach { read ->
-                    ComponentCard(
-                        read = read,
-                        busy = state.busy,
-                        canManage = owner.controller && capabilityFor(read.componentId, owner.capabilities),
-                        nginxLoading = state.nginxLoading,
-                        onChange = { change, pin -> model.requestChange(owner, read.componentId, change, pin = pin) },
-                        onMaintenance = { action -> read.view?.state?.let { tailscaleMaintenance = Triple(action, it.revision, it.hostId) } },
-                        onInstallFromFile = { fileInstall = read.componentId },
-                        onFrpMaintenance = { kind ->
-                            when (kind) {
-                                InstallationKind.Upgrade -> model.openReleases(owner, read.componentId)
-                                else -> frpConfirm = read.componentId to kind
+        key(owner) {
+            ComponentBrowser(
+                rows = if (state.error || !state.loaded) emptyList() else state.rows,
+                modifier = Modifier.weight(1f),
+                controls = {
+                    PageActionRow(
+                        refresh = {
+                            OutlinedButton(enabled = !state.loading, onClick = { model.refresh(owner) }) {
+                                ActionLabel(R.string.common_refresh)
                             }
                         },
-                        onNginxUninstall = { nginxUninstall = true },
-                        onNginx = { model.openNginxSelection(owner) },
-                        onOpen = onOpenRoute,
-                        onDetails = { selected = read },
+                        actions = {
+                            OutlinedButton(onClick = onModules) { Text(stringResource(R.string.server_modules_title)) }
+                            if (state.recoveryVisible) {
+                                TextButton(onClick = { onOpenRoute(Routes.MANAGE_OPERATIONS) }) {
+                                    Text(stringResource(R.string.components_recovery_open))
+                                }
+                            }
+                        },
                     )
-                }
+                    when {
+                        !state.loaded || (state.loading && state.rows.isEmpty()) -> Box(Modifier.fillMaxWidth().padding(Spacing.xl), Alignment.Center) {
+                            WaitingSpinner()
+                        }
+                        state.error -> EmptyState(
+                            text = stringResource(R.string.components_error),
+                            icon = DesktopIcons.applications,
+                            action = { TextButton(onClick = { model.load(owner) }) { Text(stringResource(R.string.common_retry)) } },
+                        )
+                        state.rows.isEmpty() -> EmptyState(text = stringResource(R.string.components_empty), icon = DesktopIcons.applications)
+                    }
+                },
+            ) { read ->
+                ComponentCard(
+                    read = read,
+                    busy = state.busy,
+                    canManage = owner.controller && capabilityFor(read.componentId, owner.capabilities),
+                    nginxLoading = state.nginxLoading,
+                    onChange = { change, pin -> model.requestChange(owner, read.componentId, change, pin = pin) },
+                    onMaintenance = { action -> read.view?.state?.let { tailscaleMaintenance = Triple(action, it.revision, it.hostId) } },
+                    onInstallFromFile = { fileInstall = read.componentId },
+                    onFrpMaintenance = { kind ->
+                        when (kind) {
+                            InstallationKind.Upgrade -> model.openReleases(owner, read.componentId)
+                            else -> frpConfirm = read.componentId to kind
+                        }
+                    },
+                    onNginxUninstall = { nginxUninstall = true },
+                    onNginx = { model.openNginxSelection(owner) },
+                    onOpen = onOpenRoute,
+                    onDetails = { selected = read },
+                )
             }
         }
     }
