@@ -342,6 +342,57 @@ internal static class LoginReviewChecks
             }
             Check(vm.Password.Length == 0 && vm.ShowOptions, "Switching to an unsaved password clears the previous one.");
             window.CaptureRenderedFrame()?.Save(Path.Combine(directory, "saved-account-320.png"));
+            var find = view.FindControl<Button>("FindProfile")!;
+            Check(!find.IsEffectivelyVisible, "Short histories keep the direct picker.");
+            foreach (var name in new[] { "alpha", "beta", "gamma" })
+                vm.SavedProfiles.Add(second with { Identifier = name });
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+            void SearchKey(Key key, PhysicalKey code, RawInputModifiers modifiers = default)
+            {
+                window.KeyPress(key, modifiers, code, null);
+                window.KeyRelease(key, modifiers, code, null);
+                Dispatcher.UIThread.RunJobs();
+                window.UpdateLayout();
+            }
+            picker.Focus();
+            SearchKey(Key.F, PhysicalKey.F, RawInputModifiers.Control);
+            var search = view.FindControl<TextBox>("ProfileSearch")!;
+            var results = view.FindControl<StackPanel>("ProfileResults")!;
+            Check(search.IsFocused && results.Children.Count == 5 && search.PlaceholderText == vm.SearchProfilesText,
+                "Ctrl+F opens a localized saved connection search.");
+            search.Text = "test-only-value";
+            Dispatcher.UIThread.RunJobs();
+            Check(results.Children.Count == 0 && view.FindControl<TextBlock>("ProfileSearchEmpty")!.IsEffectivelyVisible,
+                "Passwords are excluded from saved connection search.");
+            search.Text = "ｐｒｅｖｉｅｗ　ＯＰＥＲ";
+            Dispatcher.UIThread.RunJobs();
+            SearchKey(Key.Down, PhysicalKey.ArrowDown);
+            Check(results.Children.Count == 1 && results.Children[0].IsFocused && vm.SelectedProfile == second && vm.Password == "",
+                "Browsing cross-field matches keeps the original login draft.");
+            SearchKey(Key.Escape, PhysicalKey.Escape);
+            Check(!find.Flyout!.IsOpen && vm.SelectedProfile == second && vm.Password == "" && find.IsFocused,
+                "Cancelling a search preserves the login and returns focus.");
+            SearchKey(Key.F, PhysicalKey.F, RawInputModifiers.Control);
+            search.Text = "operator";
+            Dispatcher.UIThread.RunJobs();
+            SearchKey(Key.Down, PhysicalKey.ArrowDown);
+            SearchKey(Key.Enter, PhysicalKey.Enter);
+            Check(!find.Flyout.IsOpen && vm.SelectedProfile == first && vm.Identifier == "operator" && !vm.IsConnecting,
+                "Selecting a result fills the login without connecting.");
+            picker.SelectedItem = second;
+            var addressDraft = view.FindControl<TextBox>("ServerAddressInput")!;
+            addressDraft.Focus();
+            addressDraft.Text = "draft.invalid:5000";
+            var beforeSearch = probe.Count;
+            SearchKey(Key.F, PhysicalKey.F, RawInputModifiers.Control);
+            Check(search.IsFocused && probe.Count == beforeSearch && vm.ServerUrl == "draft.invalid:5000",
+                "Opening profile search does not probe or replace a draft server.");
+            SearchKey(Key.Enter, PhysicalKey.Enter);
+            Check(results.Children[0].IsFocused && !vm.IsConnecting, "Enter in search moves to the first match without submitting.");
+            SearchKey(Key.Escape, PhysicalKey.Escape);
+            Check(vm.ServerUrl == "draft.invalid:5000" && probe.Count == beforeSearch, "Esc kept the address draft.");
+            picker.SelectedItem = second;
             window.Height = 400;
             vm.ErrorMessage = new string('X', 800);
             vm.HasError = true;

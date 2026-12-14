@@ -67,6 +67,8 @@
     "login.local_install_operation": "Operation ID",
     "login.local_install_open_failed": "Unable to open local installation. Check that this is the Windows desktop client.",
     "login.local_install_ready": "Connected to the local server. Sign in with your Windows account password (not a Hello PIN).",
+    "login.search_profiles": "Search saved connections",
+    "login.no_profiles_found": "No matching connections.",
     "login.saved_connections": "Saved connections",
     "login.tunnel.configure": "Configure SSH tunnel",
     "login.tunnel.not_saved": "Connected, but SSH credentials could not be saved securely.",

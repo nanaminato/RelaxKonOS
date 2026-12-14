@@ -81,7 +81,8 @@
                         <TextBox x:Name="ServerAddressInput" AutomationProperties.Name="{Binding ComputerLabel}" Classes="connection-input" Text="{Binding ServerUrl, Mode=TwoWay}"
                                  HorizontalAlignment="Stretch" MinWidth="0" HorizontalContentAlignment="Stretch"
                                  PlaceholderText="host:port" LostFocus="ServerAddress_LostFocus" />
-                        <ComboBox x:Name="SavedServerPicker" IsVisible="{Binding !!SavedProfiles.Count}" AutomationProperties.Name="{Binding SavedConnectionsText}" Classes="connection-input"
+                        <Grid ColumnDefinitions="*,Auto" IsVisible="{Binding !!SavedProfiles.Count}">
+                        <ComboBox x:Name="SavedServerPicker" AutomationProperties.Name="{Binding SavedConnectionsText}" Classes="connection-input"
                                   ItemsSource="{Binding SavedProfiles}"
                                   SelectedItem="{Binding SelectedProfile, Mode=TwoWay}"
                                   HorizontalAlignment="Stretch"
@@ -95,6 +96,25 @@
                                 </DataTemplate>
                             </ComboBox.ItemTemplate>
                         </ComboBox>
+                        <Button Grid.Column="1" x:Name="FindProfile" IsVisible="{Binding CanSearchSavedProfiles}"
+                                Margin="4,0,0,0" Width="36" Padding="0" HorizontalContentAlignment="Center"
+                                ToolTip.Tip="{Binding SearchProfilesText}" AutomationProperties.Name="{Binding SearchProfilesText}">
+                            <Path Data="M17,10 A7,7 0 1 1 3,10 A7,7 0 1 1 17,10 M15,15 L21,21"
+                                  Stroke="{Binding Foreground, ElementName=FindProfile}" StrokeThickness="1.6" />
+                            <Button.Flyout>
+                                <Flyout Placement="BottomEdgeAlignedRight">
+                                    <StackPanel x:Name="ProfileSearchPanel" Width="254" Spacing="6">
+                                        <TextBox x:Name="ProfileSearch" PlaceholderText="{Binding SearchProfilesText}"
+                                                 AutomationProperties.Name="{Binding SearchProfilesText}" />
+                                        <TextBlock x:Name="ProfileSearchEmpty" Text="{Binding NoProfilesFoundText}" TextWrapping="Wrap" />
+                                        <ScrollViewer x:Name="ProfileScroll" MaxHeight="220" HorizontalScrollBarVisibility="Disabled">
+                                            <StackPanel x:Name="ProfileResults" Spacing="2" />
+                                        </ScrollViewer>
+                                    </StackPanel>
+                                </Flyout>
+                            </Button.Flyout>
+                        </Button>
+                        </Grid>
                         </StackPanel>
                         <ComboBox x:Name="SshAddress" HorizontalAlignment="Stretch" AutomationProperties.Name="{Binding ComputerLabel}" Classes="connection-input" Grid.Column="1" IsVisible="{Binding UseSshLogin}"
                                   ItemsSource="{Binding SavedSshHosts}" SelectedItem="{Binding SelectedSshHost}"

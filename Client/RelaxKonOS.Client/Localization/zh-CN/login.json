@@ -67,6 +67,8 @@
     "login.local_install_operation": "操作编号",
     "login.local_install_open_failed": "无法打开本机安装，请确认正在使用 Windows 桌面客户端。",
     "login.local_install_ready": "已连接本机服务端。请使用 Windows 账号密码登录（不是 Hello PIN）。",
+    "login.search_profiles": "搜索已保存的连接",
+    "login.no_profiles_found": "没有匹配的连接。",
     "login.saved_connections": "已保存的连接",
     "login.tunnel.configure": "配置 SSH 隧道",
     "login.tunnel.not_saved": "已连接，但 SSH 凭据未能安全保存。",

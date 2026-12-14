@@ -19,6 +19,7 @@ public partial class LoginView : UserControl
     public LoginView()
     {
         InitializeComponent();
+        ConfigureProfileSearch();
         DataContextChanged += LoginView_DataContextChanged;
         SizeChanged += (_, args) => ArrangeForm(args.NewSize.Width < 540);
         void AdvanceFromAddress(object? sender, KeyEventArgs args)
@@ -80,6 +81,76 @@ public partial class LoginView : UserControl
         };
     }
 
+    private void ConfigureProfileSearch()
+    {
+        var popup = FindProfile.Flyout!;
+        void Refresh()
+        {
+            ProfileResults.Children.Clear();
+            ProfileScroll.Offset = default;
+            if (_viewModel is not { } model || !popup.IsOpen) return;
+            foreach (var profile in RelaxKonOS.Shell.LauncherInteraction.Search(model.SavedProfiles,
+                         ProfileSearch.Text ?? "", p => p.Identifier, p => p.DisplayText, _ => null))
+            {
+                var button = new Button
+                {
+                    HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch,
+                    HorizontalContentAlignment = Avalonia.Layout.HorizontalAlignment.Stretch,
+                    Content = new TextBlock { Text = profile.PickerLabel, TextTrimming = Avalonia.Media.TextTrimming.CharacterEllipsis }
+                };
+                Avalonia.Automation.AutomationProperties.SetName(button, profile.PickerLabel);
+                ToolTip.SetTip(button, profile.PickerLabel);
+                button.Click += (_, _) =>
+                {
+                    if (!popup.IsOpen || _viewModel != model || model.IsConnecting || model.UseSshLogin ||
+                        !model.SavedProfiles.Any(item => ReferenceEquals(item, profile))) return;
+                    popup.Hide();
+                    model.SelectedProfile = profile;
+                    SavedServerPicker.Focus();
+                };
+                ProfileResults.Children.Add(button);
+            }
+            ProfileSearchEmpty.IsVisible = ProfileResults.Children.Count == 0;
+        }
+        popup.Opened += (_, _) =>
+        {
+            Refresh();
+            ProfileSearch.Focus();
+        };
+        popup.Closed += (_, _) =>
+        {
+            ProfileSearch.Clear();
+            ProfileResults.Children.Clear();
+        };
+        ProfileSearch.TextChanged += (_, _) => Refresh();
+        AddHandler(KeyDownEvent, (_, e) =>
+        {
+            if (e.Key != Key.F || e.KeyModifiers is not (KeyModifiers.Control or KeyModifiers.Meta) ||
+                !FindProfile.IsEffectivelyVisible || !FindProfile.IsEffectivelyEnabled) return;
+            popup.ShowAt(FindProfile);
+            e.Handled = true;
+        }, RoutingStrategies.Tunnel);
+        ProfileSearchPanel.AddHandler(KeyDownEvent, (_, e) =>
+        {
+            if (e.KeyModifiers != KeyModifiers.None) return;
+            if (e.Key == Key.Escape)
+            {
+                popup.Hide();
+                FindProfile.Focus();
+            }
+            else if (e.Key is Key.Down or Key.Up || (e.Key == Key.Enter && ProfileSearch.IsFocused))
+            {
+                var rows = ProfileResults.Children;
+                var current = e.Source is Button button ? rows.IndexOf(button) : -1;
+                var index = current + (e.Key == Key.Up ? -1 : 1);
+                if (index < 0) ProfileSearch.Focus();
+                else if (index < rows.Count && rows[index].Focus(NavigationMethod.Directional)) rows[index].BringIntoView();
+            }
+            else return;
+            e.Handled = true;
+        }, RoutingStrategies.Tunnel);
+    }
+
     private bool? _compact;
 
     private void ArrangeForm(bool compact)
@@ -118,6 +189,7 @@ public partial class LoginView : UserControl
             _viewModel.ConfirmTunnelHostKeyAsync = null;
             _viewModel.ShowLocalInstallationAsync = null;
         }
+        FindProfile.Flyout?.Hide();
         _passwordCaret = null;
         _viewModel = DataContext as LoginViewModel;
         if (_viewModel is not null)
@@ -177,6 +249,8 @@ public partial class LoginView : UserControl
 
     private void LoginViewModel_PropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
+        if (e.PropertyName is nameof(LoginViewModel.CanSearchSavedProfiles) or nameof(LoginViewModel.IsConnecting)
+            or nameof(LoginViewModel.UseSshLogin)) FindProfile.Flyout?.Hide();
         if (e.PropertyName is nameof(LoginViewModel.ErrorMessage) or nameof(LoginViewModel.StatusMessage))
             Feedback.Offset = default;
         if (e.PropertyName == nameof(LoginViewModel.NeedsHostKeyConfirmation) &&
@@ -213,7 +287,11 @@ public partial class LoginView : UserControl
 
     private async void ServerAddress_LostFocus(object? sender, RoutedEventArgs e)
     {
-        if (DataContext is LoginViewModel viewModel && !viewModel.IsConnecting)
+        if (DataContext is not LoginViewModel viewModel || viewModel.IsConnecting) return;
+        // Let focus settle before probing a draft address the user is about to replace.
+        await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Input);
+        if (DataContext == viewModel && !FindProfile.IsFocused && FindProfile.Flyout?.IsOpen != true &&
+            !ServerAddressInput.IsFocused && !viewModel.IsConnecting)
             await viewModel.DiscoverServerEndpointAsync();
     }
 

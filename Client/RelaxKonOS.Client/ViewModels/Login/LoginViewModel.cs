@@ -100,6 +100,7 @@ public partial class LoginViewModel : ObservableObject
             }
         };
         SavedProfiles = new ObservableCollection<SavedLoginProfile>();
+        SavedProfiles.CollectionChanged += (_, _) => OnPropertyChanged(nameof(CanSearchSavedProfiles));
 #if DEBUG
         // Development-only convenience for local integration testing. This is deliberately
         // compiled out of Release builds, and the value is only kept in the login view model.
@@ -242,6 +243,9 @@ public partial class LoginViewModel : ObservableObject
     public string DisplayLanguageText => T("login.display_language", "Display language:");
     public string PairedDeviceHint => T("login.owner_device.server_only", "For paired-device sign-in, only this Server address is required. Your private key identifies your account.");
     public string ComputerLabel => T("login.computer", "Computer:");
+    public bool CanSearchSavedProfiles => SavedProfiles.Count >= 5;
+    public string SearchProfilesText => T("login.search_profiles", "Search saved connections");
+    public string NoProfilesFoundText => T("login.no_profiles_found", "No matching connections.");
     public string SavedConnectionsText => T("login.saved_connections", "Saved connections");
     public string IdentifierLabel => T("login.username", "Identifier:");
     public string PasswordLabel => T("login.password", "Password:");

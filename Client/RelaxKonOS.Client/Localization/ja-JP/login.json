@@ -70,6 +70,8 @@
     "login.owner_device.setup_heading": "この Windows コンピューターで初めて使用する",
     "login.owner_device.sign_in_heading": "このコンピューターで設定済み",
     "login.owner_device.pairing_heading": "別のパソコンのペアリングコードを貼り付け",
+    "login.search_profiles": "保存した接続を検索",
+    "login.no_profiles_found": "一致する接続はありません。",
     "login.saved_connections": "保存した接続",
     "login.tunnel.configure": "SSH トンネルを設定",
     "login.tunnel.not_saved": "接続しましたが、SSH 認証情報を安全に保存できませんでした。",
