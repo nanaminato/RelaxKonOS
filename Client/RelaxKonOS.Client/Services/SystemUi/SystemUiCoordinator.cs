@@ -291,9 +291,9 @@ public sealed class SystemUiCoordinator : ObservableObject, IDisposable
             {
                 _titleSearch.RemoveLastElement();
                 var match = SelectedMatch != null ? SelectedIndex : -1;
+                // Keep an explicit F3 selection, otherwise rank the shortened query just like new input.
                 if (match < 0 && IsSearching)
-                    for (var i = 0; i < Cards.Count; i++)
-                        if (_titleSearch.Matches(Cards[i].Item.Title)) { match = i; break; }
+                    match = _titleSearch.Find(string.Empty, Cards, static card => card.Item.Title);
                 ShowSearchResult(match);
                 return true;
             }

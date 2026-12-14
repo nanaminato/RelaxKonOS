@@ -658,6 +658,23 @@ static void CheckOverviewKeyboard(string recipe, bool scaled = false)
         Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
         Check(!systemUi.IsSearching && switcher.IsFocused && systemUi.IsOverviewVisible && windows.ActiveWindow == activeBeforeSearch,
             "Clear must leave the overview ready for another query.");
+        var candidates = systemUi.Cards.Where(card => card.WindowId != controller.SelectedWindowId).Take(2)
+            .Select(card => windows.Windows.Single(item => item.Info.Id == card.WindowId)).ToArray();
+        var savedTitles = candidates.Select(item => item.Title).ToArray();
+        candidates[0].Title = "Notes - Project42";
+        candidates[1].Title = "Project42 - Plan";
+        Dispatcher.UIThread.RunJobs();
+        window.KeyTextInput("Ｐroject42x");
+        Check(systemUi.HasNoMatches, "An unmatched draft starts outside both candidate windows.");
+        systemUi.HandleKey(Key.Back, KeyModifiers.None);
+        Check(controller.SelectedWindowId == candidates[1].Info.Id && systemUi.SearchText == "Ｐroject42",
+            "Correcting a typo prefers a title prefix over an earlier substring.");
+        systemUi.HandleKey(Key.F3, KeyModifiers.None);
+        systemUi.HandleKey(Key.Back, KeyModifiers.None);
+        Check(controller.SelectedWindowId == candidates[0].Info.Id && windows.ActiveWindow == activeBeforeSearch,
+            "Shortening a query keeps an explicit matching selection without activating it.");
+        systemUi.HandleKey(Key.Back, KeyModifiers.Control);
+        for (var i = 0; i < candidates.Length; i++) candidates[i].Title = savedTitles[i];
         var longQuery = new string('W', 70) + "月报";
         targetWindow.Title = longQuery + " A";
         otherWindow.Title = longQuery + " B";
