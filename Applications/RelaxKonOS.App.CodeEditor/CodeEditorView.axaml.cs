@@ -2,6 +2,8 @@ using Avalonia;
 using System.ComponentModel;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
+using Avalonia.Layout;
+using Avalonia.VisualTree;
 using Avalonia.Threading;
 using AvaloniaEdit.Search;
 using AvaloniaEdit.Editing;
@@ -33,6 +35,8 @@ public partial class CodeEditorView : UserControl
         // Keep the interactive overlay above all text-area layers, including the caret.
         // Otherwise those layers can intercept clicks on the search and replace controls.
         _searchPanel.ZIndex = int.MaxValue;
+        _searchPanel.TemplateApplied += (_, _) => ArrangeSearch();
+        Editor.SizeChanged += (_, _) => ArrangeSearch();
         SizeChanged += (_, e) =>
         {
             HeaderMenu.IsVisible = e.NewSize.Width >= 600;
@@ -131,6 +135,47 @@ public partial class CodeEditorView : UserControl
         }
     }
 
+    private void ArrangeSearch()
+    {
+        var border = _searchPanel.GetVisualDescendants().OfType<Border>().FirstOrDefault(b => b.Name == "PART_Border");
+        if (border?.Child is Grid fields)
+        {
+            border.Padding = new Thickness(4);
+            border.Child = null;
+            border.Child = new ScrollViewer
+            {
+                Content = fields,
+                AllowAutoHide = false,
+                HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
+                VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto,
+            };
+        }
+        if (border?.Child is ScrollViewer scroll)
+            scroll.MaxHeight = Math.Max(36, Editor.Bounds.Height - 20);
+
+        // AvaloniaEdit puts a fixed-width field and all its commands in one horizontal stack.
+        foreach (var field in _searchPanel.GetVisualDescendants().OfType<TextBox>()
+                     .Where(box => box.Name is "PART_searchTextBox" or "PART_replaceTextBox").ToArray())
+        {
+            if (field.GetVisualParent() is not StackPanel row) continue;
+            var buttons = row.Children.OfType<Button>().ToArray();
+            if (buttons.Length != 0)
+            {
+                var actions = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
+                foreach (var button in buttons)
+                {
+                    row.Children.Remove(button);
+                    actions.Children.Add(button);
+                }
+                row.Children.Add(actions);
+            }
+            // Leave room for the line-number gutter, expander, panel padding and vertical scrollbar.
+            var compact = Editor.Bounds.Width < 520;
+            row.Orientation = compact ? Orientation.Vertical : Orientation.Horizontal;
+            field.Width = compact ? Math.Clamp(Editor.Bounds.Width - 124, 144, 265) : 265;
+        }
+    }
+
     public void FocusFind() => OpenSearch(false);
 
     public void FocusReplace() => OpenSearch(true);
@@ -152,7 +197,10 @@ public partial class CodeEditorView : UserControl
         _searchPanel.IsReplaceMode = replace;
         Dispatcher.UIThread.Post(() =>
         {
-            if (_searchPanel.IsOpened) _searchPanel.Reactivate();
+            if (!_searchPanel.IsOpened) return;
+            _searchPanel.UpdateLayout();
+            ArrangeSearch();
+            _searchPanel.Reactivate();
         }, DispatcherPriority.Loaded);
     }
 

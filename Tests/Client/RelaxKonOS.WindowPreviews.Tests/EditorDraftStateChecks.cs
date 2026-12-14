@@ -464,6 +464,40 @@ internal static class EditorDraftStateChecks
                 search.GetVisualDescendants().OfType<TextBox>().Count(box => box.IsEffectivelyVisible) >= 2,
                 "Switching to Replace retains the query and exposes both fields without changing the draft.");
             search.ReplacePattern = "delta";
+            host.Width = 340;
+            host.Height = 320;
+            Dispatcher.UIThread.RunJobs();
+            host.UpdateLayout();
+            var output = Directory.CreateDirectory(Path.Combine(System.AppContext.BaseDirectory, "preview-qa", "code-editor"));
+            using (var frame = host.CaptureRenderedFrame())
+                frame?.Save(Path.Combine(output.FullName, "replace-compact.png"));
+            foreach (var action in search.GetVisualDescendants().OfType<Button>().Where(b => b.IsEffectivelyVisible && b.FindAncestorOfType<Avalonia.Controls.Primitives.ScrollBar>() is null))
+            {
+                var point = action.TranslatePoint(new Point(action.Bounds.Width / 2, action.Bounds.Height / 2), host)!.Value;
+                var hit = host.GetVisualAt(point);
+                Check(hit == action || hit?.GetVisualAncestors().Contains(action) == true,
+                    $"Compact search action is reachable at {point}.");
+            }
+            host.Width = 320;
+            host.Height = 240;
+            Dispatcher.UIThread.RunJobs();
+            host.UpdateLayout();
+            var replaceInput = search.GetVisualDescendants().OfType<TextBox>().Single(box => box.Name == "PART_replaceTextBox");
+            replaceInput.Focus(NavigationMethod.Tab);
+            Dispatcher.UIThread.RunJobs();
+            host.UpdateLayout();
+            using (var frame = host.CaptureRenderedFrame())
+                frame?.Save(Path.Combine(output.FullName, "replace-small.png"));
+            var smallViewport = replaceInput.FindAncestorOfType<ScrollViewer>()!;
+            Check(replaceInput.TranslatePoint(default, smallViewport) is { } left && left.X >= 0 &&
+                left.X + replaceInput.Bounds.Width <= smallViewport.Viewport.Width + 1,
+                "Short search keeps the entire input clear of the scrollbar.");
+            Check(replaceInput.TranslatePoint(default, smallViewport) is { } inputPoint && inputPoint.Y >= -1 &&
+                inputPoint.Y + replaceInput.Bounds.Height <= smallViewport.Viewport.Height + 1,
+                "The replacement field scrolls into view in a short editor.");
+            host.Width = 900;
+            host.Height = 600;
+            Dispatcher.UIThread.RunJobs();
             host.KeyPress(Key.H, RawInputModifiers.Control, PhysicalKey.H, null);
             host.KeyRelease(Key.H, RawInputModifiers.Control, PhysicalKey.H, null);
             Dispatcher.UIThread.RunJobs();
