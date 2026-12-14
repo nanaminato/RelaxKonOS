@@ -1453,6 +1453,8 @@ Windows 11 示例开始菜单在 Windows 上通过 Release `--windows11-only` �
 
 Windows 原生单屏验收使用 `dotnet run --project Tests/Client/RelaxKonOS.WindowPreviews.Tests -c Release -- --native-shell-scale`。在参数后指定 `zh-CN`、`en-US` 或 `ja-JP` 可同时设置宿主与示例包语言，追加 `--dark` 验证深色与减少动态效果。三语各运行浅色常规动效、深色减少动效两组，四套布局与五档缩放共 120 组均通过搜索提示语言、首项和键盘长标题提示检查。测试输出目录 `preview-qa/native-scale/<语言>/<主题>/` 保存 100% 和 200% 启动器、200% 任务栏和示例快捷设置截图。在 800×520 宿主窗口、系统渲染倍率 1 下，三种内置布局和 Windows 11 示例分别覆盖应用缩放 100%、125%、150%、175%、200%。检查搜索框边界、完整首项、示例末项滚动可达与退出全屏后的客户区尺寸。200% 下四套布局均使用 18 个模拟固定分组验证首尾按钮完整可见且启动器入口保留。Windows 11 示例另以 400 宽 headless 窗口验证滚轮往返与系统托盘边界。使用隔离偏好和测试目录数据，不覆盖跨显示器 DPI 切换或实际服务器登录。
 
+macOS 风格启动台背景调整后，在上述 Windows 单屏环境以中文重跑浅色与深色五档缩放，另通过 `--readiness-only` 和 `--desktop-shell-switch-only`。以当前默认画刷叠加纯白壁纸计算，标题在默认、悬停和按下状态下的对比度分别为 12.63∶1、7.00∶1 和 5.60∶1。此项数值未覆盖自定义调色板。
+
 桌面专项验证可通过 `RelaxKonOS.WindowPreviews.Tests` 的 `--windows11-only` 和 `--image-viewer-only` 入口复核。前者覆盖搜索结果、空结果、桌面选择、菜单与模态窗口，后者覆盖图像查看器工作区。
 
 | 编号 / 界面 | 结构证据 | 分别审查的重点 | 状态 |

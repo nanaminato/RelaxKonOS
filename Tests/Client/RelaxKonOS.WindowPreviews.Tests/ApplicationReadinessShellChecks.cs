@@ -1274,6 +1274,14 @@ internal static class ApplicationReadinessShellChecks
             field.Background is not Avalonia.Media.ISolidColorBrush background)
             throw new Exception($"{scenario}: cannot measure launcher placeholder contrast.");
 
+        var contrast = Contrast(foreground.Color, background.Color);
+        Check(hint.IsEffectivelyVisible && hint.Text == field.PlaceholderText && hint.Opacity == 1 &&
+            foreground.Opacity == 1 && foreground.Color.A == 255 && contrast >= 4.5,
+            $"{scenario} launcher placeholder uses opaque text with {contrast:F2}:1 contrast on the field surface.");
+    }
+
+    internal static double Contrast(Avalonia.Media.Color foreground, Avalonia.Media.Color background)
+    {
         static double Linear(byte component)
         {
             var value = component / 255d;
@@ -1282,12 +1290,9 @@ internal static class ApplicationReadinessShellChecks
         static double Luminance(Avalonia.Media.Color color) =>
             0.2126 * Linear(color.R) + 0.7152 * Linear(color.G) + 0.0722 * Linear(color.B);
 
-        var text = Luminance(foreground.Color);
-        var surface = Luminance(background.Color);
-        var contrast = (Math.Max(text, surface) + 0.05) / (Math.Min(text, surface) + 0.05);
-        Check(hint.IsEffectivelyVisible && hint.Text == field.PlaceholderText && hint.Opacity == 1 &&
-            foreground.Opacity == 1 && foreground.Color.A == 255 && contrast >= 4.5,
-            $"{scenario} launcher placeholder uses opaque text with {contrast:F2}:1 contrast on the field surface.");
+        var text = Luminance(foreground);
+        var surface = Luminance(background);
+        return (Math.Max(text, surface) + 0.05) / (Math.Min(text, surface) + 0.05);
     }
 
     private static void Check(bool condition, string message)

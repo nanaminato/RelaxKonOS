@@ -232,7 +232,8 @@ public sealed class MacosLikeDesktopShell() : LauncherDesktopShellBase(BuiltInSh
         {
             IsVisible = false,
         };
-        ThemeResources.Bind(overlay, Border.BackgroundProperty, "OverlayScrimBrush");
+        // The general overlay scrim leaves white wallpaper too bright for desktop labels.
+        ThemeResources.Bind(overlay, Border.BackgroundProperty, "DesktopItemLabelShadowBrush");
         overlay.Bind(Visual.IsVisibleProperty, new Binding(nameof(vm.IsStartOpen)));
         overlay.PointerPressed += (_, _) => vm.CloseStartCommand.Execute(null);
         var layout = new Grid { RowDefinitions = new RowDefinitions("Auto,*"), RowSpacing = 26, Margin = new Thickness(80, 58, 80, 78) };
