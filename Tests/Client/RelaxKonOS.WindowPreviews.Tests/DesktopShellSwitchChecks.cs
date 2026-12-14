@@ -986,11 +986,25 @@ internal static class DesktopShellSwitchChecks
                         ExpectPreview(first);
                         var pathPrefix = "/" + new string('W', 100) + "/";
                         var savedTitle = more[0].Title;
+                        more[0].Title = more[6].Title = pathPrefix + "Report.txt";
+                        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                        var duplicateNumber = next.View.GetVisualDescendants().OfType<TextBlock>()
+                            .Single(block => block.Name == "PreviewNumber" && block.Text == "#2");
+                        var numberedActions = next.View.GetVisualDescendants().OfType<Button>()
+                            .Where(button => Equals(button.CommandParameter, more[6]) &&
+                                Avalonia.Automation.AutomationProperties.GetName(button)?.EndsWith("Report.txt #2") == true &&
+                                Equals(ToolTip.GetTip(button), Avalonia.Automation.AutomationProperties.GetName(button))).ToArray();
+                        if (duplicateNumber.Bounds.Width <= 0 || numberedActions.Length != 2)
+                            throw new Exception("Long duplicate previews need visible numbers and matching open and close labels.");
                         more[0].Title = pathPrefix + "North.txt";
                         more[6].Title = pathPrefix + "South.txt";
                         Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
                         var pathLabel = next.View.GetVisualDescendants().OfType<TextBlock>()
                             .Single(block => block.Name == "PreviewTitle" && block.Text == more[6].Title);
+                        if (!string.IsNullOrEmpty(duplicateNumber.Text) || numberedActions.Any(button =>
+                            Avalonia.Automation.AutomationProperties.GetName(button)?.EndsWith("South.txt") != true))
+                            throw new Exception("Renaming must clear duplicate preview numbers and update both actions.");
+                        Console.WriteLine("PASS: Duplicate previews number both actions and clear on rename.");
                         if (pathLabel.TextTrimming != Avalonia.Media.TextTrimming.LeadingCharacterEllipsis)
                             throw new Exception("Shared preview paths hide their filename.");
                         var backupTitle = more[1].Title;

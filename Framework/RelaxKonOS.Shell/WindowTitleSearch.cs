@@ -11,6 +11,19 @@ namespace RelaxKonOS.Shell;
 /// <summary>Incremental title lookup for windows, desktop icons and taskbar buttons. Never activates a match.</summary>
 public sealed class WindowTitleSearch
 {
+    public static string?[] DuplicateNumbers(IReadOnlyList<string> titles)
+    {
+        var numbers = new string?[titles.Count];
+        foreach (var group in Enumerable.Range(0, titles.Count)
+            .GroupBy(index => titles[index], StringComparer.OrdinalIgnoreCase))
+        {
+            if (group.Count() < 2) continue;
+            var number = 0;
+            foreach (var index in group) numbers[index] = $"#{++number}";
+        }
+        return numbers;
+    }
+
     public static HashSet<string> DistinctFileTitles(IEnumerable<string> titles)
     {
         // Sibling files need their names. Duplicate names need the distinguishing part of the path.

@@ -123,14 +123,7 @@ public sealed class TaskbarWindowMenu : ContextMenu
     public static MenuItem[] CreateWindowItems(IReadOnlyList<ShellTaskbarWindow> windows, Action<WindowId> action, string minimizedLabel, string activeLabel, string? label = null)
     {
         var tails = WindowTitleSearch.DistinctFileTitles(windows.Select(window => window.Title));
-        var numbers = new string?[windows.Count];
-        foreach (var group in Enumerable.Range(0, windows.Count)
-            .GroupBy(index => windows[index].Title, StringComparer.OrdinalIgnoreCase))
-        {
-            if (group.Count() < 2) continue;
-            var number = 0;
-            foreach (var index in group) numbers[index] = $"#{++number}";
-        }
+        var numbers = WindowTitleSearch.DuplicateNumbers(windows.Select(window => window.Title).ToArray());
         var titles = new TextBlock[windows.Count];
         var rows = windows.Select((window, index) => WindowItem(window, action, minimizedLabel, activeLabel, label,
             tails.Contains(window.Title), numbers[index], out titles[index])).ToArray();

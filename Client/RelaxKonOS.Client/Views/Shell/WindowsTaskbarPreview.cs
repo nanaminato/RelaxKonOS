@@ -175,6 +175,23 @@ internal sealed class WindowsTaskbarPreview : IDisposable
         button.Click += (_, _) => Trace("icon.click", new { app = group.AppId.ToString(), button = Describe(button) });
     }
 
+    private sealed class PreviewCard(ManagedWindow window, TextBlock title, TextBlock number,
+        Button activate, Button close, string closeLabel) : Grid
+    {
+        public ManagedWindow Window => window;
+
+        public void UpdateTitle(string? suffix, bool showTail)
+        {
+            var name = suffix == null ? window.Title : $"{window.Title} {suffix}";
+            number.Text = suffix;
+            title.TextTrimming = showTail ? TextTrimming.LeadingCharacterEllipsis : TextTrimming.CharacterEllipsis;
+            ToolTip.SetTip(title, name);
+            AutomationProperties.SetName(activate, name);
+            ToolTip.SetTip(activate, name);
+            AutomationProperties.SetName(close, $"{closeLabel} {name}");
+        }
+    }
+
     private Control CreateCard(ManagedWindow window)
     {
         var image = new Image { Stretch = Stretch.Uniform, Margin = new Thickness(6) };
@@ -210,8 +227,6 @@ internal sealed class WindowsTaskbarPreview : IDisposable
             Command = _vm.ActivateTaskbarWindowCommand,
             CommandParameter = window,
         };
-        activate.Bind(AutomationProperties.NameProperty, new Binding(nameof(window.Title)) { Source = window });
-        activate.Bind(ToolTip.TipProperty, new Binding(nameof(window.Title)) { Source = window });
         activate.Bind(AutomationProperties.HelpTextProperty, new Binding(nameof(window.IsOnScreen))
         {
             Source = window,
@@ -226,9 +241,8 @@ internal sealed class WindowsTaskbarPreview : IDisposable
         };
         title.PropertyChanged += (_, e) =>
         {
-            if (e.Property == ToolTip.TipProperty) ScheduleTitleLayout();
+            if (e.Property == TextBlock.TextProperty) ScheduleTitleLayout();
         };
-        title.Bind(ToolTip.TipProperty, new Binding(nameof(window.Title)) { Source = window });
         title.Bind(TextBlock.TextProperty, new Binding(nameof(window.Title)) { Source = window });
         activate.LostFocus += (_, _) => title.SetCurrentValue(TextBlock.TextProperty, window.Title);
         activate.TextInput += (_, e) =>
@@ -254,21 +268,21 @@ internal sealed class WindowsTaskbarPreview : IDisposable
         };
         mark.Bind(ShapePath.StrokeProperty, close.GetObservable(Button.ForegroundProperty));
         var closeLabel = LocalizedText.Get("shell.overview.close", "Close window");
-        close.Bind(AutomationProperties.NameProperty, new Binding(nameof(window.Title))
-        {
-            Source = window, StringFormat = closeLabel + " {0}",
-        });
         close.Bind(ToolTip.TipProperty, close.GetObservable(AutomationProperties.NameProperty));
         ObserveCardButton(close, "close", window);
         close.Click += (_, _) =>
         {
             if (_keyboardMode && close.IsFocused) _pendingClose = window;
         };
-        var header = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
+        var header = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto") };
         header.Children.Add(title);
-        Grid.SetColumn(close, 1);
+        var number = new TextBlock { Name = "PreviewNumber", FontSize = 12, FontWeight = FontWeight.SemiBold,
+            VerticalAlignment = VerticalAlignment.Center };
+        Grid.SetColumn(number, 1);
+        header.Children.Add(number);
+        Grid.SetColumn(close, 2);
         header.Children.Add(close);
-        var card = new Grid { Width = CardWidth, Height = 166, RowDefinitions = new RowDefinitions("30,*") };
+        var card = new PreviewCard(window, title, number, activate, close, closeLabel) { Width = CardWidth, Height = 166, RowDefinitions = new RowDefinitions("30,*") };
         Grid.SetRow(activate, 1);
         card.Children.Add(activate);
         card.Children.Add(header);
@@ -380,10 +394,17 @@ internal sealed class WindowsTaskbarPreview : IDisposable
         {
             _titleLayoutPending = false;
             if (_vm.OpenTaskbarGroup is not { } group) return;
-            var tails = WindowTitleSearch.DistinctFileTitles(group.Windows.Select(window => window.Title));
-            foreach (var label in _cards.GetVisualDescendants().OfType<TextBlock>())
-                if (label.Name == "PreviewTitle" && ToolTip.GetTip(label) is string title)
-                    label.TextTrimming = tails.Contains(title) ? TextTrimming.LeadingCharacterEllipsis : TextTrimming.CharacterEllipsis;
+            var titles = group.Windows.Select(window => window.Title).ToArray();
+            var tails = WindowTitleSearch.DistinctFileTitles(titles);
+            var numbers = WindowTitleSearch.DuplicateNumbers(titles);
+            var index = 0;
+            foreach (var window in group.Windows)
+            {
+                if (_cards.ContainerFromIndex(index)?.GetVisualDescendants().OfType<PreviewCard>().FirstOrDefault() is { } card &&
+                    card.Window == window)
+                    card.UpdateTitle(numbers[index], tails.Contains(window.Title));
+                index++;
+            }
         }, DispatcherPriority.Loaded);
     }
 
