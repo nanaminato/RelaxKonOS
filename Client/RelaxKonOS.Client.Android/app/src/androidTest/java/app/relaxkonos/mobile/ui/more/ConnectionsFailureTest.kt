@@ -42,7 +42,9 @@ class ConnectionsFailureTest {
         } } }
         val action = if (deleting) R.string.common_delete else R.string.connections_forget_password
         val title = if (deleting) R.string.connections_delete_title else R.string.connections_forget_title
-        rule.onAllNodesWithText(text(action)).filter(hasClickAction()).onFirst().performScrollTo().performClick()
+        rule.onNodeWithContentDescription(text(R.string.connections_actions_title), substring = true)
+            .performScrollTo().performClick()
+        rule.onNodeWithText(text(action)).performClick()
         rule.onNodeWithText(text(title)).assertIsDisplayed()
         rule.onAllNodesWithText(text(action)).filter(hasClickAction()).onLast().performClick()
         rule.onNodeWithText(text(title)).assertIsDisplayed()

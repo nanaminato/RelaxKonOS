@@ -3,6 +3,14 @@ package app.relaxkonos.mobile.ui.more
 import app.relaxkonos.mobile.ui.common.ActionLabel
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.IconButton
+import androidx.compose.ui.Alignment
+import app.relaxkonos.mobile.ui.icons.DesktopIcon
+import app.relaxkonos.mobile.ui.icons.DesktopIcons
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -179,20 +187,12 @@ internal fun ConnectionsContent(controller: ConnectionsActions, session: Session
                             RecordActionRow(
                                 leading = { ServerPlatformBadge(login.serviceId) },
                                 actions = {
-                                    Column {
-                                        TextButton(onClick = { if (canMutate()) { dismissConfirmation(); onSwitchLogin(login) } }) {
-                                            Text(stringResource(R.string.more_switch_login))
-                                        }
-                                        TextButton(
-                                            enabled = status != CredentialStatus.None,
-                                            onClick = { openConfirmation { forgetTarget = login } },
-                                        ) {
-                                            Text(stringResource(R.string.connections_forget_password))
-                                        }
-                                        TextButton(onClick = { openConfirmation { deleteTarget = login } }) {
-                                            ActionLabel(R.string.common_delete)
-                                        }
-                                    }
+                                    LoginActions(
+                                        login, status, enabled = active && resumed,
+                                        onSwitch = { if (canMutate()) { dismissConfirmation(); onSwitchLogin(login) } },
+                                        onForget = { openConfirmation { forgetTarget = login } },
+                                        onDelete = { openConfirmation { deleteTarget = login } },
+                                    )
                                 },
                             ) {
                                 Text(login.displayName ?: login.serviceId, style = MaterialTheme.typography.bodyLarge)
@@ -250,5 +250,48 @@ internal fun ConnectionsContent(controller: ConnectionsActions, session: Session
             },
             onDismiss = ::dismissConfirmation,
         )
+    }
+}
+
+@Composable
+private fun LoginActions(
+    login: SavedLogin,
+    status: CredentialStatus,
+    enabled: Boolean,
+    onSwitch: () -> Unit,
+    onForget: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.xs, Alignment.End)) {
+        TextButton(enabled = enabled, onClick = onSwitch) {
+            Text(stringResource(R.string.more_switch_login))
+        }
+        Box {
+            var expanded by remember(login, enabled) { mutableStateOf(false) }
+            IconButton(enabled = enabled, onClick = { expanded = true }) {
+                DesktopIcon(
+                    DesktopIcons.overflow,
+                    contentDescription = listOf(stringResource(R.string.connections_actions_title),
+                        login.serviceId, login.identifier).joinToString(" · "),
+                )
+            }
+            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.connections_forget_password)) },
+                    enabled = status != CredentialStatus.None,
+                    onClick = {
+                        expanded = false
+                        onForget()
+                    },
+                )
+                DropdownMenuItem(
+                    text = { ActionLabel(R.string.common_delete) },
+                    onClick = {
+                        expanded = false
+                        onDelete()
+                    },
+                )
+            }
+        }
     }
 }

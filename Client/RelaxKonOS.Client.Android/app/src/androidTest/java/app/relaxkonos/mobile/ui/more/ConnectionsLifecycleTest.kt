@@ -59,19 +59,25 @@ class ConnectionsLifecycleTest {
     }
     @Test fun loginWithoutPasswordDisablesForgetAcrossVisibilityChanges() {
         show()
-        val forget = rule.onAllNodesWithText(text(R.string.connections_forget_password)).filter(hasClickAction()).onFirst()
-        forget.performScrollTo().assertIsNotEnabled()
+        val manage = rule.onNodeWithContentDescription("${text(R.string.connections_actions_title)} · $service · $account")
+        manage.performScrollTo().performClick()
+        val forget = rule.onNodeWithText(text(R.string.connections_forget_password))
+        forget.assertIsNotEnabled()
         rule.runOnIdle { active.value = false }
         rule.onNodeWithText("Other settings").assertIsDisplayed()
         rule.onNodeWithText(text(R.string.connections_forget_title)).assertDoesNotExist()
         rule.runOnIdle { active.value = true }
-        forget.performScrollTo().assertIsNotEnabled()
+        forget.assertDoesNotExist()
+        manage.performScrollTo().performClick()
+        forget.assertIsNotEnabled()
         rule.onNodeWithText(text(R.string.connections_forget_title)).assertDoesNotExist()
         rule.runOnIdle { assertFixtureRemains() }
     }
     @Test fun pausedConnectionsWithdrawsDeleteConfirmation() {
         show()
-        rule.onAllNodesWithText(text(R.string.common_delete)).filter(hasClickAction()).onFirst().performScrollTo().performClick()
+        rule.onNodeWithContentDescription("${text(R.string.connections_actions_title)} · $service · $account")
+            .performScrollTo().performClick()
+        rule.onNodeWithText(text(R.string.common_delete)).performClick()
         rule.onNodeWithText(rule.activity.getString(R.string.connections_delete_message, service, account)).assertIsDisplayed()
         rule.mainClock.autoAdvance = false
         try {

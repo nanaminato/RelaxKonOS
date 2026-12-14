@@ -49,7 +49,9 @@ class ConnectionsConfirmationTest {
     }
     private fun open(deleting: Boolean) {
         val label = if (deleting) R.string.common_delete else R.string.connections_forget_password
-        rule.onAllNodesWithText(text(label)).filter(hasClickAction()).onFirst().performScrollTo().performClick()
+        rule.onNodeWithContentDescription(text(R.string.connections_actions_title), substring = true)
+            .performScrollTo().performClick()
+        rule.onNodeWithText(text(label)).performClick()
         rule.onNode(isDialog()).assertExists()
     }
     private fun callback(deleting: Boolean): () -> Boolean {
@@ -114,6 +116,23 @@ class ConnectionsConfirmationTest {
         rule.runOnIdle { assertEquals(0, mutations) }
     }
 
+    @Test fun filteredMenuConfirmsOnlyTheMatchingAccount() {
+        records = (1..6).map { SavedLogin("https://office.invalid", "member$it", it.toLong(), "Office") }
+        show()
+        val target = records[4]
+        rule.onNode(hasSetTextAction()).performTextInput("member5")
+        rule.onNodeWithText(text(R.string.common_delete)).assertDoesNotExist()
+        val description = "${text(R.string.connections_actions_title)} · ${target.serviceId} · ${target.identifier}"
+        rule.onNodeWithContentDescription(description).performScrollTo().performClick()
+        rule.onNodeWithText(text(R.string.common_delete)).performClick()
+        rule.onNodeWithText(rule.activity.getString(R.string.connections_delete_message,
+            target.serviceId, target.identifier)).assertIsDisplayed()
+        rule.onNodeWithText(text(R.string.common_cancel)).performClick()
+        rule.onNodeWithContentDescription(description).assertExists()
+        rule.onNode(hasSetTextAction()).assertTextContains("member5")
+        rule.runOnIdle { assertEquals(0, mutations) }
+    }
+
     @Test fun changedRecordCannotBeDeletedByAnOldConfirmation() {
         show()
         open(true)
@@ -138,6 +157,8 @@ class ConnectionsConfirmationTest {
             assertEquals(0, mutations)
         }
         rule.onNode(isDialog()).assertDoesNotExist()
+        rule.onNodeWithContentDescription(text(R.string.connections_actions_title), substring = true)
+            .performScrollTo().performClick()
         rule.onNodeWithText(text(R.string.connections_forget_password)).assertIsNotEnabled()
     }
 
