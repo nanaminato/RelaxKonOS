@@ -43,6 +43,7 @@ internal static class Windows11DesktopChecks
         var folderPastes = new List<string>();
         ((DesktopClipboardProxy)(object)actions).Handler = (method, args) =>
         {
+            if (method.Name == nameof(IShellActions.GetTaskbarWindows)) return Array.Empty<ShellTaskbarWindow>();
             if (method.Name == nameof(IShellActions.ActivateDesktopStyleAsync)) activatedStyles.Add((string)args![0]!);
             if (method.Name == nameof(IShellActions.LaunchAsync)) launchedIds.Add(((RelaxKonOS.Core.Applications.AppId)args![0]!).Value);
             if (method.Name == nameof(IShellActions.OpenDesktopEntryAsync)) openedDesktopIds.Add((string)args![0]!);

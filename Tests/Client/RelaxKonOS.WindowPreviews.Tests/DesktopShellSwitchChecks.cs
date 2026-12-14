@@ -83,6 +83,28 @@ internal static class DesktopShellSwitchChecks
         }
         finally { task.Click -= Count; }
         Console.WriteLine("PASS: Hidden task revealed before activation.");
+        foreach (var (key, physical, mods) in new[]
+        {
+            (Key.F10, PhysicalKey.F10, RawInputModifiers.Shift),
+            (Key.Apps, PhysicalKey.ContextMenu, RawInputModifiers.None)
+        })
+        {
+            strip.Offset = default;
+            Settle();
+            if (!task.IsFocused || Visible()) throw new Exception("Expected a hidden keyboard menu anchor.");
+            host.KeyPress(key, mods, physical, null);
+            host.KeyRelease(key, mods, physical, null);
+            Settle();
+            if (!Visible() || task.ContextMenu is not { IsOpen: true } menu ||
+                !menu.Items.OfType<MenuItem>().Any(item => item.IsFocused))
+                throw new Exception($"{key} did not open commands on a visible task: visible={Visible()}, open={task.ContextMenu?.IsOpen}.");
+            host.KeyPress(Key.Escape, default, PhysicalKey.Escape, null);
+            host.KeyRelease(Key.Escape, default, PhysicalKey.Escape, null);
+            Settle();
+            if (menu.IsOpen || !task.IsFocused || !Visible())
+                throw new Exception("Closing task commands lost the visible keyboard anchor.");
+        }
+        Console.WriteLine("PASS: Hidden task revealed for keyboard menus.");
     }
 
     internal static void CheckTaskbarHits(Window host, ScrollViewer strip, bool vertical = false)

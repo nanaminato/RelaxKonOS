@@ -41,6 +41,13 @@ public sealed class TaskbarWindowMenu : ContextMenu
     {
         var current = _windows();
         if (groupsOnly && current.Count < 2) return false;
+        // Pointer paging can leave a focused button offscreen. Complete scrolling
+        // before the popup calculates its placement relative to the button.
+        if (button.IsFocused && button.FindAncestorOfType<ScrollViewer>() is { } strip)
+        {
+            button.BringIntoView();
+            strip.UpdateLayout();
+        }
         // ContextMenu.Open does not raise the context-request Opening event.
         Populate(current);
         Open(button);
