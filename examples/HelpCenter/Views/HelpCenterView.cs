@@ -250,7 +250,7 @@ public sealed class HelpCenterView : UserControl
         AddHandler(KeyDownEvent, (_, e) =>
         {
             if (languagePicker.IsDropDownOpen) return;
-            if (e.Key == Key.F && e.KeyModifiers == KeyModifiers.Control)
+            if (e.Key == Key.F && e.KeyModifiers is KeyModifiers.Control or KeyModifiers.Meta)
             {
                 ShowContents(true);
                 search.Focus();
@@ -313,15 +313,14 @@ public sealed class HelpCenterView : UserControl
                 _document.ClearMatch();
                 UpdateMatches();
             }
-            else if (e.Key == Key.Escape && (search.IsFocused || _tree.IsKeyboardFocusWithin)
-                     && !string.IsNullOrEmpty(search.Text))
+            else if (e.Key == Key.Escape && (searchRow.IsKeyboardFocusWithin || _tree.IsKeyboardFocusWithin))
             {
-                ClearSearch();
+                if (string.IsNullOrEmpty(search.Text)) FocusReader();
+                else ClearSearch();
             }
             else if (e.Key == Key.Escape && compact && browsing)
             {
-                ShowContents(false);
-                toggle.Focus();
+                FocusReader();
             }
             else if (_tree.IsKeyboardFocusWithin && e.Key == Key.Enter
                      && _tree.SelectedItem is HelpTreeNode { Document: { } selected })

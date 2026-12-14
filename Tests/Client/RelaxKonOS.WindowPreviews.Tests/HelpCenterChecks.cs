@@ -310,6 +310,14 @@ internal static class HelpCenterChecks
             host.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
             Dispatcher.UIThread.RunJobs();
             Check(search.IsFocused && string.IsNullOrEmpty(search.Text), "clearing results restores typing focus");
+            Press(Key.Escape, PhysicalKey.Escape);
+            Check(scroll.IsFocused && scroll.Offset == secondPosition && !tree.IsEffectivelyVisible,
+                "Escape resumes compact reading at the saved position.");
+            Press(Key.Home, PhysicalKey.Home);
+            Check(scroll.Offset.Y == 0, "Reading keys work immediately after leaving contents.");
+            scroll.Offset = secondPosition;
+            Press(Key.F, PhysicalKey.F, RawInputModifiers.Meta);
+            Check(search.IsFocused && tree.IsEffectivelyVisible, "Command+F opens compact contents.");
             search.Text = "missing";
             Dispatcher.UIThread.RunJobs();
             var clear = view.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "ClearGuideSearch");
@@ -341,6 +349,16 @@ internal static class HelpCenterChecks
             host.Width = 920;
             Dispatcher.UIThread.RunJobs();
             Check(tree.IsEffectivelyVisible && reader.IsEffectivelyVisible && string.IsNullOrEmpty(search.Text), "wide layout");
+            Press(Key.F, PhysicalKey.F, RawInputModifiers.Control);
+            search.Text = "Docker";
+            Dispatcher.UIThread.RunJobs();
+            Check(clear.Focus(), "Clear search accepts keyboard focus.");
+            Press(Key.Escape, PhysicalKey.Escape);
+            Check(search.IsFocused && string.IsNullOrEmpty(search.Text), "Escape on Clear keeps search active.");
+            Press(Key.Down, PhysicalKey.ArrowDown);
+            Check(tree.IsKeyboardFocusWithin, "The unfiltered tree accepts focus.");
+            Press(Key.Escape, PhysicalKey.Escape);
+            Check(scroll.IsFocused && tree.IsEffectivelyVisible, "Escape resumes reading with wide contents still visible.");
             var install = tree.GetVisualDescendants().OfType<TextBlock>().Single(b => b.Text == "安装 Docker");
             var point = install.TranslatePoint(new Point(4, 5), host)!.Value;
             host.MouseDown(point, MouseButton.Left);
