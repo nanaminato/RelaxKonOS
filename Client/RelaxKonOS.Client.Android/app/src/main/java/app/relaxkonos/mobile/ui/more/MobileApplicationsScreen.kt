@@ -24,6 +24,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -79,19 +80,41 @@ internal fun MobileApplicationsContent(
         rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue()) }
     }
     val query = input.text
+    var origin by rememberSaveable(owner?.sessionInstanceId) { mutableStateOf<Int?>(null) }
+    var focusedRoute by remember(owner?.sessionInstanceId) { mutableStateOf<String?>(null) }
+    var originRoute by remember(owner?.sessionInstanceId) { mutableStateOf<String?>(null) }
+    val originFocus = remember { FocusRequester() }
+    var restore by remember(owner?.sessionInstanceId) { mutableStateOf<Int?>(null) }
+    LaunchedEffect(restore, scroll) {
+        val position = restore ?: return@LaunchedEffect
+        scroll.scrollTo(position)
+        if (owner != null && MobileFeatureCatalog.entries.any { it.route == originRoute && it.available(owner.capabilities) }) {
+            originFocus.requestFocus()
+        }
+        originRoute = null
+        restore = null
+    }
     val keyboard = LocalSoftwareKeyboardController.current
     val focus = LocalFocusManager.current
     BackHandler(enabled = owner != null && query.isNotEmpty()) {
         keyboard?.hide()
         focus.clearFocus()
         input = TextFieldValue()
+        restore = origin
+        origin = null
     }
     val field = remember { FocusRequester() }
     fun clearSearch() {
+        originRoute = null
+        origin = null
         input = TextFieldValue()
         field.requestFocus()
     }
     fun focusSearch() {
+        if (query.isEmpty()) {
+            origin = scroll.value
+            originRoute = focusedRoute
+        }
         field.requestFocus()
         input = input.copy(selection = TextRange(0, query.length), composition = null)
     }
@@ -128,6 +151,12 @@ internal fun MobileApplicationsContent(
                 val matches = MobileFeatureCatalog.entries.filter { it.available(owner.capabilities) }.mapNotNull { feature ->
                     search.rank(stringResource(feature.title), stringResource(feature.description))?.let { it to feature }
                 }.sortedBy { it.first }
+                if (focusedRoute != null && matches.none { it.second.route == focusedRoute }) {
+                    SideEffect {
+                        focusedRoute = null
+                        focusSearch()
+                    }
+                }
                 val first = remember { FocusRequester() }
                 val result = remember { BringIntoViewRequester() }
                 val scope = rememberCoroutineScope()
@@ -138,7 +167,14 @@ internal fun MobileApplicationsContent(
                 }
                 OutlinedTextField(
                     value = input,
-                    onValueChange = { input = it },
+                    onValueChange = {
+                        if (it.text.isEmpty() && query.isNotEmpty()) {
+                            origin = null
+                            originRoute = null
+                        }
+                        else if (it.text.isNotEmpty() && origin == null) origin = scroll.value
+                        input = it
+                    },
                     modifier = Modifier.fillMaxWidth().focusRequester(field).onPreviewKeyEvent { event ->
                         if (event.type != KeyEventType.KeyDown || event.key != Key.DirectionDown ||
                             event.isAltPressed || event.isCtrlPressed || event.isMetaPressed || event.isShiftPressed
@@ -162,7 +198,11 @@ internal fun MobileApplicationsContent(
                     key(owner.sessionInstanceId, feature.route) {
                         ListRow(
                             title = stringResource(feature.title),
-                            modifier = if (index == 0) Modifier.focusRequester(first).bringIntoViewRequester(result) else Modifier,
+                            modifier = Modifier.onFocusChanged {
+                                if (it.isFocused) focusedRoute = feature.route
+                                else if (focusedRoute == feature.route) focusedRoute = null
+                            }.then(if (index == 0) Modifier.focusRequester(first).bringIntoViewRequester(result) else Modifier)
+                                .then(if (feature.route == originRoute) Modifier.focusRequester(originFocus) else Modifier),
                             leading = { IconBadge(icon = feature.icon) },
                             trailing = { DesktopIcon(DesktopIcons.disclosure, size = 20.dp) },
                             onClick = { onFeature(feature) },

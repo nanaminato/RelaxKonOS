@@ -135,6 +135,32 @@ class MobileApplicationsTest {
         rule.runOnIdle { assertEquals(emptyList<String>(), routes) }
     }
 
+    @OptIn(ExperimentalTestApi::class)
+    @Test fun backRestoresBrowsingPositionAndRemovedResultReturnsToSearch() {
+        page()
+        val field = rule.onNode(hasSetTextAction())
+        val list = rule.onNode(hasScrollAction() and hasAnyDescendant(hasText(label(R.string.mobile_apps_os_open))))
+        fun offset() = list.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].value()
+        val last = rule.onNodeWithText(label(R.string.more_diagnostics))
+        last.performScrollTo().requestFocus().assertIsDisplayed()
+        val before = offset()
+        check(before > 0)
+        last.performKeyInput { withKeyDown(Key.CtrlLeft) { pressKey(Key.F) } }
+        field.assertIsFocused().performTextInput(label(R.string.nav_files))
+        field.performKeyInput { pressKey(Key.DirectionDown) }
+        rule.onNode(hasText(label(R.string.nav_files)) and !hasSetTextAction()).assertIsFocused()
+        check(offset() < before)
+        rule.runOnIdle { rule.activity.onBackPressedDispatcher.onBackPressed() }
+        last.assertIsFocused().assertIsDisplayed()
+        assertEquals(before, offset(), 1f)
+        field.performScrollTo().performClick().performKeyInput { pressKey(Key.DirectionDown) }
+        rule.onNodeWithText(label(R.string.nav_files)).assertIsFocused()
+        rule.runOnIdle { session.value = owner.copy(capabilities = setOf(ServerCapabilities.TERMINAL)) }
+        field.assertIsFocused()
+        rule.onNodeWithText(label(R.string.nav_terminal)).assertIsNotFocused()
+        rule.runOnIdle { assertEquals(emptyList<String>(), routes) }
+    }
+
     @Test fun searchReflectsCapabilitiesAndResetsWithSession() {
         page()
         val search = rule.onNode(hasSetTextAction())
