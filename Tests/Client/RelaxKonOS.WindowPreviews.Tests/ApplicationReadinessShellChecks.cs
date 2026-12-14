@@ -790,6 +790,11 @@ internal static class ApplicationReadinessShellChecks
                     kind + " restores search focus when only the focused application is unpinned.");
                 settings.PinnedAppIds = savedPins;
                 Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                var wideId = new string(other.Id.Value.Select(c => c is >= '!' and <= '~' ? (char)(c + 0xFEE0) : c).ToArray());
+                search.Text = wideId;
+                Dispatcher.UIThread.RunJobs();
+                Check(vm.StartSearchResults.First().Id == other.Id && vm.StartSearchQuery == wideId,
+                    kind + " matches full-width IDs without rewriting the search field.");
                 search.Text = other.Id.Value;
                 Dispatcher.UIThread.RunJobs();
                 Check(vm.StartSearchResults.First().Id == other.Id, kind + " searches beyond pinned applications.");

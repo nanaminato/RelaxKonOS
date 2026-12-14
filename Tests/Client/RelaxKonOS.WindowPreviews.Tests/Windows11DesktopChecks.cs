@@ -282,6 +282,10 @@ internal static class Windows11DesktopChecks
         var heading = view.FindControl<TextBlock>("SectionHeading")!;
         Check(!heading.IsEffectivelyVisible, "Empty search shows only the recovery message.");
         Check(vm.IsSearchEmpty && catalogScroll.Offset.Y == 0, "A new search begins at the top.");
+        search.Text = "Ｔｏｏｌ";
+        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+        Check(heading.Text == "Results (26)" && vm.SearchQuery == "Ｔｏｏｌ",
+            "Full-width input finds the same tools without rewriting the query.");
         search.Text = "tool";
         Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
         Check(heading.IsEffectivelyVisible && heading.Text == "Results (26)", "Search reports the visible catalog count.");

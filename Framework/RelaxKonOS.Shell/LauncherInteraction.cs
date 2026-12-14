@@ -62,7 +62,18 @@ public static class LauncherInteraction
     public static IEnumerable<T> Search<T>(IEnumerable<T> apps, string text,
         Func<T, string> name, Func<T, string> id, Func<T, string?> description)
     {
-        var terms = text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        // Fold only full-width ASCII for matching. Keep the IME draft and displayed names intact.
+        static string FoldWidth(string value)
+        {
+            var start = value.AsSpan().IndexOfAnyInRange('！', '～');
+            if (start < 0) return value;
+            var chars = value.ToCharArray();
+            for (var i = start; i < chars.Length; i++)
+                if (chars[i] is >= '！' and <= '～') chars[i] = (char)(chars[i] - 0xFEE0);
+            return new string(chars);
+        }
+
+        var terms = FoldWidth(text).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
         if (terms.Length == 0) return apps;
         var query = string.Join(' ', terms);
         const StringComparison localized = StringComparison.CurrentCultureIgnoreCase;
@@ -70,8 +81,8 @@ public static class LauncherInteraction
 
         int Rank(T app)
         {
-            var title = name(app);
-            var key = id(app);
+            var title = FoldWidth(name(app));
+            var key = FoldWidth(id(app));
             if (title.Equals(query, localized) || key.Equals(query, identifier)) return 0;
             if (title.StartsWith(query, localized)) return 1;
             if (title.Contains(query, localized)) return 2;
@@ -79,7 +90,7 @@ public static class LauncherInteraction
 
             // Prefer matches in the visible title and ID over description-only hits.
             var rank = 4;
-            var details = description(app);
+            var details = description(app) is { } info ? FoldWidth(info) : null;
             foreach (var term in terms)
             {
                 if (title.Contains(term, localized)) continue;
