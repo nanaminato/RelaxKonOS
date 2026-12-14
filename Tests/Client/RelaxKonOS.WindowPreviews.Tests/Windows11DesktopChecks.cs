@@ -1980,6 +1980,20 @@ internal static class Windows11DesktopChecks
             "F3 reveals the next matching window and restores the previous full title.");
         Move(Key.F3, PhysicalKey.F3);
         Check(report.IsFocused, "F3 wraps to the first matching window.");
+        foreach (var modifier in new[] { RawInputModifiers.Control, RawInputModifiers.Meta })
+        {
+            Move(Key.G, PhysicalKey.G, modifier);
+            Check(otherReport.IsFocused && ((TextBlock)report.Header!).Text == documents[22].Title &&
+                otherReport.TranslatePoint(default, windowViewport) is { } nextPoint && nextPoint.Y >= -1 &&
+                nextPoint.Y + otherReport.Bounds.Height <= windowScroll.Viewport.Height + 1,
+                $"{modifier}+G reveals the next grouped window and restores the previous title.");
+            Move(Key.G, PhysicalKey.G, modifier | RawInputModifiers.Shift);
+            Check(report.IsFocused && groupMenu.IsOpen && activated == 20 && closedId == 10 &&
+                ((TextBlock)otherReport.Header!).Text == documents[42].Title &&
+                report.TranslatePoint(default, windowViewport) is { } previousMatchPoint && previousMatchPoint.Y >= -1 &&
+                previousMatchPoint.Y + report.Bounds.Height <= windowScroll.Viewport.Height + 1,
+                $"{modifier}+Shift+G scrolls back without activating or closing a window.");
+        }
         Move(Key.F3, PhysicalKey.F3, RawInputModifiers.Shift);
         Check(otherReport.IsFocused && activated == 20 && closedId == 10, "Shift+F3 wraps without activating or closing.");
         Move(Key.F3, PhysicalKey.F3);
@@ -2035,6 +2049,10 @@ internal static class Windows11DesktopChecks
         Move(Key.F3, PhysicalKey.F3, RawInputModifiers.Shift);
         Move(Key.Back, PhysicalKey.Backspace);
         Check(closeRows[0].IsFocused && closedId == 10, "Typing and F3 never retarget a close command.");
+        Move(Key.G, PhysicalKey.G, RawInputModifiers.Control);
+        Move(Key.G, PhysicalKey.G, RawInputModifiers.Meta | RawInputModifiers.Shift);
+        Check(closeRows[0].IsFocused && closeGroup.IsSubMenuOpen && closedId == 10,
+            "Find next and previous never retarget a close command.");
         CheckWindowKeys(closeRows[0]);
         Move(Key.End, PhysicalKey.End);
         Check(closeRows[^1].IsFocused && closeGroup.IsSubMenuOpen && closedId == 10,

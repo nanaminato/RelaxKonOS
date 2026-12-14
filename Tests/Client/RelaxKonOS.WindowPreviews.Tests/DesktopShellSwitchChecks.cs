@@ -820,6 +820,27 @@ internal static class DesktopShellSwitchChecks
                     if (!windowRows[^1].IsFocused) throw new Exception($"{next.Descriptor.Id}: End left the window list.");
                     Move(Key.Home, PhysicalKey.Home);
                     if (!windowRows[0].IsFocused) throw new Exception($"{next.Descriptor.Id}: Home missed the first window.");
+                    // Both Image application and Second document contain "e".
+                    host.KeyTextInput("e");
+                    Dispatcher.UIThread.RunJobs();
+                    var startMatch = windowRows.Single(row => row.IsFocused);
+                    var nextMatch = windowRows.Single(row => row != startMatch);
+                    var beforeSearch = windows.Windows.SingleOrDefault(window => window.IsActive);
+                    foreach (var modifier in new[] { RawInputModifiers.Control, RawInputModifiers.Meta })
+                    {
+                        Move(Key.G, PhysicalKey.G, modifier);
+                        if (!nextMatch.IsFocused || !menu.IsOpen || extra.IsOnScreen ||
+                            windows.Windows.SingleOrDefault(window => window.IsActive) != beforeSearch)
+                            throw new Exception($"{next.Descriptor.Id}: {modifier}+G must only move menu focus.");
+                        Move(Key.G, PhysicalKey.G, modifier | RawInputModifiers.Shift);
+                        if (!startMatch.IsFocused || !menu.IsOpen || extra.IsOnScreen ||
+                            windows.Windows.SingleOrDefault(window => window.IsActive) != beforeSearch)
+                            throw new Exception($"{next.Descriptor.Id}: {modifier}+Shift+G must return to the previous match.");
+                    }
+                    Move(Key.Back, PhysicalKey.Backspace);
+                    Move(Key.G, PhysicalKey.G, RawInputModifiers.Control);
+                    if (!startMatch.IsFocused) throw new Exception("An empty query cycled menu rows.");
+                    Console.WriteLine($"PASS: {next.Descriptor.Id} grouped window search preserves activation and minimization.");
                     host.KeyTextInput("SECOND");
                     Dispatcher.UIThread.RunJobs();
                     if (!choice.IsFocused || !menu.IsOpen || extra.IsActive)
@@ -872,6 +893,13 @@ internal static class DesktopShellSwitchChecks
                     returnMenu.Focus();
                     Move(Key.Right, PhysicalKey.ArrowRight);
                     if (!returnMenu.IsSubMenuOpen) throw new Exception("Right must enter the close submenu.");
+                    var closeTarget = returnMenu.Items.OfType<MenuItem>().First();
+                    closeTarget.Focus();
+                    host.KeyTextInput("e");
+                    Move(Key.G, PhysicalKey.G, RawInputModifiers.Control);
+                    if (!closeTarget.IsFocused || !returnMenu.IsSubMenuOpen || !extra.IsActive ||
+                        !windows.Windows.Contains(first) || !windows.Windows.Contains(extra))
+                        throw new Exception($"{next.Descriptor.Id}: title search reached a close action.");
                     Move(Key.Left, PhysicalKey.ArrowLeft);
                     if (!menu.IsOpen || returnMenu.IsSubMenuOpen || !extra.IsActive)
                         throw new Exception("Left should leave only the close submenu.");
