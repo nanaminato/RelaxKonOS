@@ -111,6 +111,12 @@
                                  PlaceholderText="{loc:Loc browser.address_placeholder}" AutomationProperties.Name="{loc:Loc browser.address_placeholder}"
                                  Background="Transparent" BorderThickness="0" MinWidth="0" MinHeight="0" Padding="4,7"
                                  KeyDown="AddressBox_KeyDown" />
+                        <Button x:Name="GoButton" Grid.Column="2" Classes="browser-action"
+                                IsVisible="{Binding HasAddressDraft}" Click="Go_Click"
+                                ToolTip.Tip="{loc:Loc browser.go}" AutomationProperties.Name="{loc:Loc browser.go}">
+                            <Path Width="16" Height="14" Stretch="Uniform" Stroke="{Binding $parent[Button].Foreground}"
+                                  StrokeThickness="1.5" Data="M1,8 H16 M9,1 L16,8 L9,15" />
+                        </Button>
                         <Button x:Name="BookmarkButton" Grid.Column="2" Classes="browser-action"
                                 Command="{Binding ToggleBookmarkCommand}" ToolTip.Tip="{loc:Loc browser.toggle_bookmark}" AutomationProperties.Name="{loc:Loc browser.toggle_bookmark}">
                             <Grid Width="18" Height="18">

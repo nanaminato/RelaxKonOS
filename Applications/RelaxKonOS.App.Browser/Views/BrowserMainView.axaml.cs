@@ -55,7 +55,8 @@ public partial class BrowserMainView : UserControl
     private void NavigationHeader_SizeChanged(object? sender, SizeChangedEventArgs e)
     {
         IsCompactNavigation = e.NewSize.Width < 520;
-        ForwardButton.IsVisible = HomeButton.IsVisible = BookmarkButton.IsVisible = SidebarButton.IsVisible = !IsCompactNavigation;
+        ForwardButton.IsVisible = HomeButton.IsVisible = SidebarButton.IsVisible = !IsCompactNavigation;
+        UpdateBookmarkVisibility();
     }
 
     private void TabPicker_SelectionChanged(object? sender, SelectionChangedEventArgs e) => TabPickerButton.Flyout?.Hide();
@@ -318,6 +319,7 @@ public partial class BrowserMainView : UserControl
             return;
 
         viewModel.PropertyChanged += ViewModel_PropertyChanged;
+        UpdateBookmarkVisibility();
         // Every tab that arrives or leaves re-divides the row, so the share is recomputed from the
         // tab count rather than from the strip's own size.
         viewModel.Tabs.CollectionChanged += TabsChanged;
@@ -331,10 +333,15 @@ public partial class BrowserMainView : UserControl
         Avalonia.Threading.Dispatcher.UIThread.Post(ScrollActiveTabIntoView, Avalonia.Threading.DispatcherPriority.Background);
     }
 
+    private void UpdateBookmarkVisibility() =>
+        BookmarkButton.IsVisible = !IsCompactNavigation && ViewModel?.HasAddressDraft != true;
+
     private void ViewModel_PropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName == nameof(BrowserViewModel.IsSidebarVisible) && sender is BrowserViewModel viewModel)
             UpdateSidebarLayout(viewModel.IsSidebarVisible);
+        else if (e.PropertyName == nameof(BrowserViewModel.HasAddressDraft))
+            UpdateBookmarkVisibility();
         else if (e.PropertyName == nameof(BrowserViewModel.SelectedTab))
             DismissCompactCollection();
     }
@@ -396,6 +403,18 @@ public partial class BrowserMainView : UserControl
 
     // ---- 地址栏 ----
 
+    private void Go_Click(object? sender, RoutedEventArgs e)
+    {
+        AddressBox.Focus();
+        SubmitAddress();
+    }
+
+    private void SubmitAddress()
+    {
+        DismissCompactCollection();
+        ViewModel?.NavigateCommand.Execute(AddressBox.Text);
+    }
+
     private void AddressBox_KeyDown(object? sender, KeyEventArgs e)
     {
         if (e.Key == Key.Escape && ViewModel?.RestoreAddress() == true)
@@ -403,10 +422,9 @@ public partial class BrowserMainView : UserControl
             AddressBox.SelectAll();
             e.Handled = true;
         }
-        else if (e.Key == Key.Enter && sender is TextBox tb)
+        else if (e.Key == Key.Enter)
         {
-            DismissCompactCollection();
-            ViewModel?.NavigateCommand.Execute(tb.Text);
+            SubmitAddress();
             e.Handled = true;
         }
     }

@@ -117,6 +117,7 @@ public sealed partial class BrowserViewModel : BrowserLocalizedObject
     private void NotifyPageState()
     {
         OnPropertyChanged(nameof(HasCurrentPage));
+        OnPropertyChanged(nameof(HasAddressDraft));
         OnPropertyChanged(nameof(ConnectionSymbol));
         OnPropertyChanged(nameof(ConnectionDescription));
     }
@@ -179,7 +180,9 @@ public sealed partial class BrowserViewModel : BrowserLocalizedObject
             HistoryRows[index].ShowDateHeading = index == 0 || HistoryRows[index].Date != HistoryRows[index - 1].Date;
     }
 
-    [ObservableProperty] private string _addressText = string.Empty;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(HasAddressDraft))]
+    private string _addressText = string.Empty;
+    public bool HasAddressDraft => !string.IsNullOrWhiteSpace(AddressText) && AddressText != (_currentUri?.ToString() ?? "");
     [ObservableProperty] private bool _isLoading;
     [ObservableProperty] private BrowserLabel _statusText;
     [ObservableProperty] private bool _canGoBack;
@@ -267,6 +270,7 @@ public sealed partial class BrowserViewModel : BrowserLocalizedObject
     {
         _currentUri = url;
         AddressText = url.IsAbsoluteUri ? url.ToString() : url.OriginalString;
+        NotifyPageState();
         _ = RefreshBookmarkStarAsync(url);
     }
 

@@ -16,6 +16,7 @@
         "browser.show_history": "履歴を表示",
         "browser.toggle_sidebar": "サイドバーを表示または非表示",
         "browser.security_indicator": "接続セキュリティ インジケーター",
+        "browser.go": "移動",
         "browser.address_placeholder": "Web アドレスを入力するか検索…",
         "browser.bookmarks_tab": "🔖 ブックマーク",
         "browser.history_tab": "🕘 履歴",

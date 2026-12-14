@@ -121,10 +121,19 @@ internal static class BrowserChecks
             browser.FocusAddressBox();
             Check(address.IsFocused, "Address shortcut focuses the omnibox");
             var currentAddress = model.AddressText;
+            var go = browser.FindControl<Button>("GoButton")!;
+            var bookmark = browser.FindControl<Button>("BookmarkButton")!;
             address.SetCurrentValue(TextBox.TextProperty, "unfinished query");
+            Dispatcher.UIThread.RunJobs();
+            host.UpdateLayout();
+            Check(go.IsEffectivelyVisible && go.Bounds.Width > 0 && !bookmark.IsEffectivelyVisible &&
+                address.Bounds.Width > 100 && toolbar.Bounds.Height <= 40, $"Go fits the address row at {width}.");
+            if (culture == "zh-CN" && width == 320)
+                Capture(browser, width, output, $"Browser-Draft-{theme}-{width}.png");
             host.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
             host.KeyRelease(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
             Dispatcher.UIThread.RunJobs();
+            Check(!go.IsVisible && bookmark.IsVisible == (width >= 520), "Escape restores the original toolbar actions.");
             Check(address.Text == currentAddress && address.IsFocused, "Escape restores the current address without navigation.");
             Check(!browser.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text?.Contains("[missing:") == true), "Browser labels resolve");
             model.SwitchToBookmarksCommand.Execute(null);
@@ -176,6 +185,15 @@ internal static class BrowserChecks
                 Dispatcher.UIThread.RunJobs();
                 Check(requested is not null && !model.IsSidebarVisible && browser.FindControl<Grid>("PageContent")!.IsVisible,
                     "Opening a compact collection entry returns to the page.");
+                var submissions = 0;
+                model.ViewNavigateRequested = uri => { requested = uri; submissions++; };
+                model.SwitchToBookmarksCommand.Execute(null);
+                address.SetCurrentValue(TextBox.TextProperty, "https://example.test/submit");
+                Dispatcher.UIThread.RunJobs();
+                go.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Dispatcher.UIThread.RunJobs();
+                Check(submissions == 1 && requested?.AbsolutePath == "/submit" && !go.IsVisible && !model.IsSidebarVisible,
+                    "Go submits the draft once and returns from compact collections to the page.");
                 model.AddTabCommand.Execute(null);
                 model.ViewNavigateRequested = null;
             }

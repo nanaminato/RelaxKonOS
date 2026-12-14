@@ -16,6 +16,7 @@
         "browser.show_history": "Show history",
         "browser.toggle_sidebar": "Show or hide sidebar",
         "browser.security_indicator": "Connection security indicator",
+        "browser.go": "Go",
         "browser.address_placeholder": "Enter a web address or search…",
         "browser.bookmarks_tab": "🔖 Bookmarks",
         "browser.history_tab": "🕘 History",
