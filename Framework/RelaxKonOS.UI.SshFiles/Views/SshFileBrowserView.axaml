@@ -332,18 +332,18 @@
                 </DataGrid.Columns>
                 <DataGrid.ContextMenu>
                     <ContextMenu Opening="FileMenu_Opening">
-                        <MenuItem x:Name="OpenMenuItem" Header="{views:Loc ssh_files.open}" Click="Open_Click" />
-                        <MenuItem x:Name="CopyMenuItem" Header="{views:Loc ssh_files.copy}" Click="Copy_Click" />
-                        <MenuItem x:Name="CutMenuItem" Header="{views:Loc ssh_files.cut}" Click="Cut_Click" />
-                        <MenuItem x:Name="PasteMenuItem" Header="{views:Loc ssh_files.paste}" Click="Paste_Click" />
-                        <MenuItem x:Name="RenameMenuItem" Header="{views:Loc ssh_files.rename}" Click="Rename_Click" />
-                        <MenuItem x:Name="DeleteMenuItem" Header="{views:Loc ssh_files.delete}" Click="Delete_Click" />
+                        <MenuItem x:Name="OpenMenuItem" InputGesture="Enter" Header="{views:Loc ssh_files.open}" Click="Open_Click" />
+                        <MenuItem x:Name="CopyMenuItem" InputGesture="Ctrl+C" Header="{views:Loc ssh_files.copy}" Click="Copy_Click" />
+                        <MenuItem x:Name="CutMenuItem" InputGesture="Ctrl+X" Header="{views:Loc ssh_files.cut}" Click="Cut_Click" />
+                        <MenuItem x:Name="PasteMenuItem" InputGesture="Ctrl+V" Header="{views:Loc ssh_files.paste}" Click="Paste_Click" />
+                        <MenuItem x:Name="RenameMenuItem" InputGesture="F2" Header="{views:Loc ssh_files.rename}" Click="Rename_Click" />
+                        <MenuItem x:Name="DeleteMenuItem" InputGesture="Delete" Header="{views:Loc ssh_files.delete}" Click="Delete_Click" />
                         <MenuItem x:Name="DownloadMenuItem" Header="{views:Loc ssh_files.download}" Click="Download_Click" />
-                        <MenuItem x:Name="PropertiesMenuItem" Header="{views:Loc ssh_files.properties}" Click="Properties_Click" />
-                        <Separator />
+                        <MenuItem x:Name="PropertiesMenuItem" InputGesture="Alt+Enter" Header="{views:Loc ssh_files.properties}" Click="Properties_Click" />
+                        <Separator x:Name="FolderCommandsSeparator" />
                         <MenuItem x:Name="NewFolderMenuItem" Header="{views:Loc ssh_files.new_folder}" Click="NewFolder_Click" />
                         <MenuItem x:Name="UploadMenuItem" Header="{views:Loc ssh_files.upload}" Click="Upload_Click" />
-                        <MenuItem x:Name="RefreshMenuItem" Header="{views:Loc ssh_files.refresh}" Click="Refresh_Click" />
+                        <MenuItem x:Name="RefreshMenuItem" InputGesture="F5" Header="{views:Loc ssh_files.refresh}" Click="Refresh_Click" />
                     </ContextMenu>
                 </DataGrid.ContextMenu>
             </DataGrid>

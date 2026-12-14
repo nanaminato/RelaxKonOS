@@ -256,13 +256,23 @@ internal partial class SshFileBrowserView : UserControl
     private void FileMenu_Opening(object? sender, System.ComponentModel.CancelEventArgs e)
     {
         var selected = Selection();
-        OpenMenuItem.IsEnabled = !_busy && selected.Length == 1
-            && (selected[0].IsDirectory || _canOpenFile(selected[0].Path));
-        CopyMenuItem.IsEnabled = CutMenuItem.IsEnabled = DeleteMenuItem.IsEnabled = !IsPackagePicker && !_busy && selected.Length > 0;
-        PasteMenuItem.IsEnabled = !IsPackagePicker && !_busy && Clipboard.Count > 0;
-        RenameMenuItem.IsEnabled = PropertiesMenuItem.IsEnabled = !IsPackagePicker && !_busy && selected.Length == 1;
-        DownloadMenuItem.IsEnabled = !IsPackagePicker && !_busy && selected.Length > 0;
-        NewFolderMenuItem.IsEnabled = UploadMenuItem.IsEnabled = !IsPackagePicker && !_busy;
+        var single = selected.Length == 1;
+        var manage = !IsPackagePicker;
+        var hasItems = manage && selected.Length > 0;
+        var canOpen = single && (selected[0].IsDirectory ||
+            (IsPackagePicker ? CanConfirmPackage() : _canOpenFile(selected[0].Path)));
+
+        OpenMenuItem.IsVisible = canOpen;
+        OpenMenuItem.IsEnabled = !_busy && canOpen;
+        CopyMenuItem.IsVisible = CutMenuItem.IsVisible = DeleteMenuItem.IsVisible = DownloadMenuItem.IsVisible = hasItems;
+        CopyMenuItem.IsEnabled = CutMenuItem.IsEnabled = DeleteMenuItem.IsEnabled = DownloadMenuItem.IsEnabled = !_busy && hasItems;
+        PasteMenuItem.IsVisible = manage;
+        PasteMenuItem.IsEnabled = manage && !_busy && Clipboard.Count > 0;
+        RenameMenuItem.IsVisible = PropertiesMenuItem.IsVisible = manage && single;
+        RenameMenuItem.IsEnabled = PropertiesMenuItem.IsEnabled = manage && !_busy && single;
+        FolderCommandsSeparator.IsVisible = manage;
+        NewFolderMenuItem.IsVisible = UploadMenuItem.IsVisible = manage;
+        NewFolderMenuItem.IsEnabled = UploadMenuItem.IsEnabled = manage && !_busy;
         RefreshMenuItem.IsEnabled = !_busy;
     }
 

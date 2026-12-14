@@ -198,7 +198,21 @@ internal static class SshFileBrowserLayoutChecks
             var pickedFixture = new SshFileEntry("release.zip", "/release.zip", false, false, 8, DateTime.Now, labels);
             typeof(SshFileBrowserView).GetField("_entries", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(picker, new[] { pickedFixture });
             typeof(SshFileBrowserView).GetMethod("ApplyView", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(picker, null);
-            picker.FindControl<DataGrid>("EntriesGrid")!.SelectedItem = pickedFixture;
+            var pickerGrid = picker.FindControl<DataGrid>("EntriesGrid")!;
+            pickerGrid.SelectedItem = pickedFixture;
+            Pump();
+            pickerGrid.Focus();
+            host.KeyPress(Key.Apps, RawInputModifiers.None, PhysicalKey.ContextMenu, null);
+            host.KeyRelease(Key.Apps, RawInputModifiers.None, PhysicalKey.ContextMenu, null);
+            Pump();
+            Check(pickerGrid.ContextMenu is { IsOpen: true } pickerMenu &&
+                pickerMenu.Items.OfType<Control>().Where(item => item.IsVisible).Select(item => item.Name)
+                    .SequenceEqual(["OpenMenuItem", "RefreshMenuItem"]) &&
+                picker.FindControl<MenuItem>("OpenMenuItem")!.IsFocused,
+                "The SSH package menu should offer only opening the selected bundle and refreshing.");
+            host.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+            host.KeyRelease(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+            Pump();
             picker.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.F2 });
             picker.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.X, KeyModifiers = KeyModifiers.Control });
             picker.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Delete }); Pump();
@@ -647,7 +661,9 @@ internal static class SshFileBrowserLayoutChecks
                 Pump();
                 Check(list.ContextMenu is { IsOpen: true } menu &&
                     menu.Items.OfType<MenuItem>().Any(item => item.IsFocused && item.IsEnabled) &&
-                    !view.FindControl<MenuItem>("RenameMenuItem")!.IsEnabled,
+                    view.FindControl<MenuItem>("RenameMenuItem") is { IsEnabled: false, IsVisible: false } &&
+                    !view.FindControl<MenuItem>("OpenMenuItem")!.IsVisible &&
+                    Equals(view.FindControl<MenuItem>("CopyMenuItem")!.InputGesture, KeyGesture.Parse("Ctrl+C")),
                     $"SSH multi-selection menu must focus an available command and disable rename in mode {index}.");
                 host.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
                 host.KeyRelease(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
@@ -655,6 +671,17 @@ internal static class SshFileBrowserLayoutChecks
                 Check(list.IsKeyboardFocusWithin && grid.SelectedItems.Count == 2 && !list.ContextMenu!.IsOpen,
                     $"SSH menu dismissal lost selection or focus in mode {index}.");
                 grid.SelectedItems.Clear();
+                Pump();
+                host.KeyPress(key, modifiers, physical, null);
+                host.KeyRelease(key, modifiers, physical, null);
+                Pump();
+                Check(list.ContextMenu is { IsOpen: true } emptyMenu &&
+                    emptyMenu.Items.OfType<MenuItem>().Where(item => item.IsVisible).Select(item => item.Name)
+                        .SequenceEqual(["PasteMenuItem", "NewFolderMenuItem", "UploadMenuItem", "RefreshMenuItem"]),
+                    $"SSH background menu retained file commands in mode {index}.");
+                host.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+                host.KeyRelease(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+                Pump();
                 var target = fixture.Single(entry => entry.Name == "file65");
                 if (grid.IsVisible) grid.ScrollIntoView(target, null);
                 else icons.ScrollIntoView(target);
