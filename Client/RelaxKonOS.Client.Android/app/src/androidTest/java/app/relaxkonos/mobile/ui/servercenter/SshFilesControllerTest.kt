@@ -801,6 +801,31 @@ class SshFilesControllerTest {
         rule.runOnIdle { assertEquals(2, connects); assertEquals(0, writes); assertCleared() }
     }
 
+    @Test fun refiningSearchKeepsOnlyVisibleChecksAndNeverRestoresExcludedPaths() {
+        val first = SshFileEntry("/data-a.csv", "data-a.csv", false, false, 1)
+        val second = SshFileEntry("/data-b.csv", "data-b.csv", false, false, 2)
+        val other = SshFileEntry("/other.csv", "other.csv", false, false, 3)
+        listOf(first, second, other).forEach { files[it.path] = it }
+        model.resume("isolated-host"); dispatcher.drain()
+        val before = connects to reads
+        model.selectMode()
+        model.toggle(first)
+        model.toggle(second)
+        model.search("data")
+        model.search(" .CSV　DATA ")
+        assertEquals(setOf(first.path, second.path), model.state.value.selectedPaths)
+        model.search("DATA b.")
+        assertEquals(setOf(second.path), model.state.value.selectedPaths)
+        model.search("")
+        model.search(null)
+        assertEquals(setOf(second.path), model.state.value.selectedPaths)
+        model.clipboard(cut = false)
+        assertEquals(listOf(second), model.state.value.clipboard?.entries)
+        dispatcher.drain()
+        assertEquals(before, connects to reads)
+        assertEquals(0, writes)
+    }
+
     @Test fun localSortKeepsDirectoriesFirstAndPreservesCheckedPaths() {
         val folder = SshFileEntry("/dir", "dir", true, false)
         val small = SshFileEntry("/a.zip", "a.zip", false, false, 1)

@@ -1,6 +1,7 @@
 package app.relaxkonos.mobile.ui.servercenter
 
 import app.relaxkonos.mobile.data.FileSort
+import app.relaxkonos.mobile.data.FileBrowserPolicy
 import app.relaxkonos.mobile.data.FileListSnapshots
 import android.graphics.BitmapFactory
 import android.net.Uri
@@ -152,7 +153,13 @@ class SshFilesController(
         if (!currentWorkspace() || state.value.busy) return
         val query = value?.take(256)
         mutable.update { old ->
-            old.copy(search = query, selectedPaths = if (old.search.orEmpty() == query.orEmpty()) old.selectedPaths else emptySet())
+            if (old.selectedPaths.isEmpty() || old.search.orEmpty() == query.orEmpty())
+                return@update old.copy(search = query)
+            val matches = FileBrowserPolicy.nameFilter(query.orEmpty())
+            val retained = old.entries.asSequence()
+                .filter { it.path in old.selectedPaths && matches(it.name) }
+                .mapTo(mutableSetOf()) { it.path }
+            old.copy(search = query, selectedPaths = retained)
         }
     }
     fun sort(value: FileSort, descending: Boolean) {
