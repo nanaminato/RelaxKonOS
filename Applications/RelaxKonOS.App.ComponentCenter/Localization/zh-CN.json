@@ -154,7 +154,7 @@
     "component_center.dependency.NoPermission": "无权限",
     "component_center.dependency.NotRequired": "当前平台不需要",
     "component_center.ready_only": "仅显示已就绪应用",
-    "component_center.ready_only_hint": "筛选桌面和应用列表；组件中心、设置和恢复入口始终保留。快捷方式仍会检查当前服务器依赖。",
+    "component_center.ready_only_hint": "同时筛选桌面和应用列表。组件中心、设置和恢复入口始终可用。",
     "component_center.page.All": "全部组件",
     "component_center.page.Installed": "已安装",
     "component_center.page.Updates": "可更新",

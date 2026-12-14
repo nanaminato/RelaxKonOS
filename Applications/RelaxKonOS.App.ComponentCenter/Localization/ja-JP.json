@@ -154,7 +154,7 @@
     "component_center.dependency.NoPermission": "権限なし",
     "component_center.dependency.NotRequired": "このプラットフォームでは不要",
     "component_center.ready_only": "準備済みのアプリのみ表示",
-    "component_center.ready_only_hint": "デスクトップとアプリ一覧を絞り込みます。コンポーネントセンター、設定、復旧は常に利用できます。ショートカットも現在のホストの依存状態を確認します。",
+    "component_center.ready_only_hint": "デスクトップとアプリ一覧に適用されます。コンポーネントセンター、設定、復旧は常に表示されます。",
     "component_center.page.All": "すべてのコンポーネント",
     "component_center.page.Installed": "インストール済み",
     "component_center.page.Updates": "更新可能",

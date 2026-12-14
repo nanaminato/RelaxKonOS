@@ -63,7 +63,7 @@
         "shell.desktop_display.welcome_title": "RelaxKonOS デスクトップへようこそ",
         "shell.desktop_display.configure_ellipsis": "デスクトップ表示を設定...",
         "shell.desktop_display.welcome_heading": "RelaxKonOS へようこそ！",
-        "shell.desktop_display.welcome_description": "デスクトップに表示する項目を選択してください。後でデスクトップのコンテキスト メニューまたは Ctrl+Shift+D から変更できます。",
+        "shell.desktop_display.welcome_description": "表示する項目を選びます。後でデスクトップの右クリックまたは Ctrl+Shift+D で変更できます。",
         "shell.desktop_display.target_changed": "デスクトップセッションが変わりました。表示設定を開き直してください。",
         "shell.desktop_display.built_in_apps": "アプリのショートカット",
         "shell.desktop_display.show_built_in_apps": "アプリのショートカットを表示",

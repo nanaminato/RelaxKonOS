@@ -154,7 +154,7 @@
     "component_center.dependency.NoPermission": "No permission",
     "component_center.dependency.NotRequired": "Not used on this platform",
     "component_center.ready_only": "Only show ready applications",
-    "component_center.ready_only_hint": "Filter desktop and application lists. Component Center, Settings and recovery remain available. Shortcuts still check dependencies on the current host.",
+    "component_center.ready_only_hint": "Filters the desktop and app list. Component Center, Settings and recovery stay available.",
     "component_center.page.All": "All components",
     "component_center.page.Installed": "Installed",
     "component_center.page.Updates": "Updates",

@@ -63,7 +63,7 @@
         "shell.desktop_display.welcome_title": "欢迎使用 RelaxKonOS 桌面",
         "shell.desktop_display.configure_ellipsis": "配置桌面显示项目...",
         "shell.desktop_display.welcome_heading": "欢迎使用 RelaxKonOS！",
-        "shell.desktop_display.welcome_description": "选择要在桌面上显示的内容。之后可随时通过桌面右键菜单或 Ctrl+Shift+D 重新配置。",
+        "shell.desktop_display.welcome_description": "选择桌面内容。以后可右键单击桌面或按 Ctrl+Shift+D 更改。",
         "shell.desktop_display.target_changed": "桌面会话已更改，请重新打开桌面显示设置。",
         "shell.desktop_display.built_in_apps": "应用快捷方式",
         "shell.desktop_display.show_built_in_apps": "显示应用快捷方式",

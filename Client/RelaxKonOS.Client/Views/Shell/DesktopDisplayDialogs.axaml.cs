@@ -64,10 +64,16 @@ public partial class DesktopDisplayDialogs : UserControl
             var appCheckBox = new CheckBox
             {
                 Tag = item,
-                Content = $"{item.IconGlyph}  {item.DisplayName}",
+                Content = new TextBlock
+                {
+                    Text = item.DisplayName,
+                    TextWrapping = Avalonia.Media.TextWrapping.Wrap
+                },
+                HorizontalContentAlignment = Avalonia.Layout.HorizontalAlignment.Stretch,
                 IsChecked = item.IsVisible,
-                Padding = new Avalonia.Thickness(4, 2),
+                Padding = new Avalonia.Thickness(8, 2),
             };
+            Avalonia.Automation.AutomationProperties.SetName(appCheckBox, item.DisplayName);
             appCheckBox.IsCheckedChanged += (_, _) =>
             {
                 item.IsVisible = appCheckBox.IsChecked == true;
@@ -244,7 +250,6 @@ internal sealed partial class AppVisibilityItem : ObservableObject
 {
     public ApplicationInfo App { get; }
     public string DisplayName => LocalizedText.Get($"application.{App.Id.Value}.display_name", App.DisplayName);
-    public string IconGlyph => string.IsNullOrWhiteSpace(App.IconGlyph) ? "📦" : App.IconGlyph;
 
     [ObservableProperty] private bool _isVisible;
 

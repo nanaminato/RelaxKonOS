@@ -133,6 +133,39 @@ internal static class DesktopActionsChecks
         foreach (var id in new[] { "first", "second", "third", "fourth", "fifth" })
             catalog.Register(new ActionApplication("actions." + id));
         VerifyDisplayDialog(catalog, Check);
+        var previewCatalog = new ApplicationManager(manager, services);
+        foreach (var name in new[] { "Remote desktop and application connection manager", "Calendar", "Files", "Photos", "Terminal" })
+            previewCatalog.Register(new ActionApplication("preview." + name.Split(' ')[0].ToLowerInvariant(), name));
+        var output = Directory.CreateDirectory(Path.Combine(System.AppContext.BaseDirectory, "preview-qa", "desktop-display"));
+        var originalLanguage = localization.CurrentLanguage;
+        var change = typeof(LocalizationService).GetMethod("SetLanguage", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        try
+        {
+            foreach (var language in new[] { "zh-CN", "en-US", "ja-JP" })
+            {
+                change.Invoke(localization, [language]);
+                var display = new DesktopDisplayDialogs(new ShellSettings(null!) { ShowBuiltInApps = true },
+                    previewCatalog, _ => Task.FromResult(true), _ => { }, false);
+                var preview = new Window { Width = 320, Height = 410, Content = display };
+                try
+                {
+                    preview.Show();
+                    display.FindControl<RadioButton>("CustomAppsRadio")!.IsChecked = true;
+                    Dispatcher.UIThread.RunJobs();
+                    var longRow = display.FindControl<StackPanel>("AppList")!.Children.Cast<CheckBox>()
+                        .Single(row => Avalonia.Automation.AutomationProperties.GetName(row)?.StartsWith("Remote desktop") == true);
+                    display.FindControl<TextBox>("AppSearch")!.Text = "Remote desktop";
+                    Dispatcher.UIThread.RunJobs();
+                    var label = (TextBlock)longRow.Content!;
+                    Check(label.Bounds.Height > 30 && label.Bounds.Width < 240 && display.FindControl<Button>("SaveButton")!.Bounds.Height > 0,
+                        language + " wraps long app names and keeps actions visible.");
+                    using var frame = preview.CaptureRenderedFrame() ?? throw new Exception("Missing desktop display preview.");
+                    frame.Save(Path.Combine(output.FullName, language + ".png"));
+                }
+                finally { preview.Close(); }
+            }
+        }
+        finally { change.Invoke(localization, [originalLanguage]); }
         var session = DispatchProxy.Create<IAuthSession, SettingsWindowSession>();
         var auth = (SettingsWindowSession)(object)session;
         auth.State = AuthSessionState.Authenticated;
@@ -321,10 +354,10 @@ internal static class DesktopActionsChecks
         public bool TryGet(string id, out RelaxKonOS.Shell.ShellDescriptor descriptor) { descriptor = null!; return false; }
     }
 
-    private sealed class ActionApplication(string id) : RemoteApplicationBase
+    private sealed class ActionApplication(string id, string? name = null) : RemoteApplicationBase
     {
         public int Activations { get; private set; }
-        public override ApplicationManifest Manifest { get; } = new(new AppId(id), id, IconGlyph: "A", IconPath: "avares://RelaxKonOS.Client/Assets/AppIcons/terminal.png");
+        public override ApplicationManifest Manifest { get; } = new(new AppId(id), name ?? id, IconGlyph: "A", IconPath: "avares://RelaxKonOS.Client/Assets/AppIcons/terminal.png");
         public override void Activate(RelaxKonOS.AppSDK.AppContext context) { Activations++; context.ShowWindow("Action application", new Border()); }
     }
 }
