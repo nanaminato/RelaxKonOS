@@ -4,6 +4,7 @@ import app.relaxkonos.mobile.ui.common.IconBadge
 import app.relaxkonos.mobile.ui.common.ListRow
 import app.relaxkonos.mobile.ui.common.WaitingBar
 import app.relaxkonos.mobile.ui.common.formatSize
+import app.relaxkonos.mobile.ui.icons.DesktopIcon
 import app.relaxkonos.mobile.ui.icons.DesktopIcons
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.semantics
@@ -134,6 +135,7 @@ private class CloudLocation(
     val cursor: String? = null,
     val previous: CloudLocation? = null,
 ) {
+    val pageNumber: Int = (previous?.pageNumber ?: 0) + 1
     var firstRow = 0
     var offset = 0
 }
@@ -209,18 +211,24 @@ internal fun CloudDirectoryDialog(
                             else if (request == null) download(entry)
                         }
                     }
-                    item {
-                        FlowRow {
-                            current.previous?.let { previous ->
-                                TextButton(enabled = !busy, onClick = { navigate(previous) }) {
-                                    Text(stringResource(R.string.cloud_previous_page))
-                                }
-                            }
-                            page?.nextCursor?.let { cursor ->
-                                TextButton(enabled = !busy, onClick = {
-                                    navigate(CloudLocation(current.name, current.reference, current.parent, cursor, current))
-                                }) { Text(stringResource(R.string.cloud_next_page)) }
-                            }
+                }
+                val next = page?.nextCursor
+                if (current.previous != null || next != null) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                    ) {
+                        IconButton(enabled = !busy && current.previous != null,
+                            onClick = { current.previous?.let(::navigate) }) {
+                            DesktopIcon(DesktopIcons.back, contentDescription = stringResource(R.string.cloud_previous_page))
+                        }
+                        Text(stringResource(R.string.cloud_page_number, current.pageNumber),
+                            style = MaterialTheme.typography.labelLarge)
+                        IconButton(enabled = !busy && next != null, onClick = {
+                            if (next != null) navigate(CloudLocation(current.name, current.reference, current.parent, next, current))
+                        }) {
+                            DesktopIcon(DesktopIcons.disclosure, contentDescription = stringResource(R.string.cloud_next_page))
                         }
                     }
                 }

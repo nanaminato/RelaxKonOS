@@ -91,15 +91,25 @@ class CloudBrowserDialogTest {
             }
         }
         rule.onNodeWithText(label(R.string.cloud_upload)).assertDoesNotExist()
-        click(label(R.string.cloud_next_page))
+        val previous = rule.onNodeWithContentDescription(label(R.string.cloud_previous_page))
+        val next = rule.onNodeWithContentDescription(label(R.string.cloud_next_page))
+        fun page(number: Int) = rule.onNodeWithText(InstrumentationRegistry.getInstrumentation().targetContext
+            .getString(R.string.cloud_page_number, number))
+        previous.assertIsNotEnabled()
+        next.assertIsDisplayed().performClick()
+        page(1).assertIsDisplayed()
         rule.onNodeWithText("one.txt").assertIsDisplayed()
         rule.onNodeWithText(label(R.string.cloud_read_retry)).performClick()
+        page(2).assertIsDisplayed()
+        next.assertIsNotEnabled()
         click("Reports")
+        previous.assertDoesNotExist()
         rule.onNodeWithText(label(R.string.cloud_empty)).assertIsDisplayed()
         Espresso.pressBack()
         rule.waitForIdle()
         rule.onNodeWithText("Reports").assertIsDisplayed()
-        click(label(R.string.cloud_previous_page))
+        page(2).assertIsDisplayed()
+        previous.assertIsDisplayed().performClick()
         rule.onNodeWithText("one.txt").assertIsDisplayed()
         rule.runOnIdle {
             assertEquals(listOf("" to null, "" to "x+y/=", "" to "x+y/=", "folder/opaque" to null,
@@ -107,6 +117,23 @@ class CloudBrowserDialogTest {
             assertEquals(0, exits)
             assertEquals(0, downloads)
         }
+    }
+
+    @Test fun pagingStaysVisibleWhenTheLastEntryIsOffscreen() {
+        rule.setContent {
+            RelaxKonOSTheme(ColorMode.Dark, false) {
+                CloudDirectoryDialog(CloudConnection("one", "Work", "s3", false), false, null, {},
+                    fetch = { _, cursor ->
+                        CloudDirectory(List(80) { CloudEntry("id$it", "${cursor ?: "first"}-$it.txt", false, 1) },
+                            if (cursor == null) "second" else null)
+                    }, upload = { error("Read-only") }, download = { error("Unexpected download") })
+            }
+        }
+        rule.onNodeWithText("first-79.txt").assertDoesNotExist()
+        rule.onNodeWithContentDescription(label(R.string.cloud_next_page)).assertIsDisplayed().performClick()
+        rule.onNodeWithText("second-0.txt").assertIsDisplayed()
+        rule.onNodeWithContentDescription(label(R.string.cloud_previous_page)).assertIsDisplayed().performClick()
+        rule.onNodeWithText("first-0.txt").assertIsDisplayed()
     }
 
     @Test fun returningToLongDirectoryRestoresScrollAndTransferTargets() {
