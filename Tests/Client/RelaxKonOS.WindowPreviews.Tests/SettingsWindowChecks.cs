@@ -1789,6 +1789,19 @@ internal static class SettingsWindowChecks
             Check(model.VisibleRoots.Single().VisibleChildren.Single().ComponentId == "sing-box",
                 "Installed component search matches the category and component on the same path.");
             model.Search = "";
+            var components = model.VisibleRoots.SelectMany(root => root.VisibleDescendantsAndSelf())
+                .Where(node => node.ComponentId != null).ToArray();
+            Check(components.Length > 1, "Installed catalog needs multiple distinct components.");
+            model.SelectedNode = components[^1];
+            model.Search = "missing-component";
+            Check(model.SelectedDefinition == null, "An empty installed catalog has no active component.");
+            model.Search = "";
+            Check(model.SelectedNode == components[^1], "Clearing installed search restores its last component.");
+            model.Search = "missing-component";
+            model.Navigate(ComponentCenterPage.Installed);
+            model.Navigate(ComponentCenterPage.All);
+            model.Search = "";
+            Check(model.SelectedNode == components[0], "Switching pages discards the previous search selection.");
             model.Navigate(ComponentCenterPage.Updates);
             foreach (var (property, viewName) in new[]
             {

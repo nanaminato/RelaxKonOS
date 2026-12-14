@@ -198,6 +198,7 @@ public partial class ComponentCenterViewModel : ObservableObject, IDisposable, I
     public ObservableCollection<ComponentTreeNode> VisibleRoots { get; } = [];
     [ObservableProperty] private ComponentCenterNavigationItem? _selectedNavigation;
     [ObservableProperty] private ComponentTreeNode? _selectedNode;
+    private string? _emptySearchSelectionId;
     internal IComponentCenterSearchState SearchState { get; }
     public string Search
     {
@@ -479,6 +480,7 @@ public partial class ComponentCenterViewModel : ObservableObject, IDisposable, I
         OnPropertyChanged(nameof(ShowCatalogSources));
         OnPropertyChanged(nameof(ShowComponentBrowser));
         if (ShowServerModules && ServerModules is { } modules) _ = modules.RefreshCommand.ExecuteAsync(null);
+        _emptySearchSelectionId = null;
         SelectedNode = null;
         RefreshTree();
     }
@@ -554,10 +556,8 @@ public partial class ComponentCenterViewModel : ObservableObject, IDisposable, I
     }
     private void CatalogChanged(object? sender, EventArgs args)
     {
-        var selected = SelectedDefinition?.ComponentId;
         _componentRoots.Clear(); _workloadRoots.Clear(); BuildTrees();
         TaskWorkload = _workloadRoots.FirstOrDefault(); RefreshTree();
-        if (selected is not null) SelectedNode = VisibleRoots.SelectMany(root => root.VisibleDescendantsAndSelf()).FirstOrDefault(node => node.ComponentId == selected);
     }
     private void BuildTrees()
     {
@@ -628,11 +628,17 @@ public partial class ComponentCenterViewModel : ObservableObject, IDisposable, I
             _ => true
         });
         var roots = SelectedPage == ComponentCenterPage.Workloads ? _workloadRoots : _componentRoots;
+        // Filtering can clear the bound tree selection while its collections are being rebuilt.
+        var preferredId = SelectedNode?.Id ?? _emptySearchSelectionId;
         var visible = roots.Where(root => root.Filter(SearchState, Eligible)).ToArray();
         if (!VisibleRoots.SequenceEqual(visible)) { VisibleRoots.Clear(); foreach (var root in visible) VisibleRoots.Add(root); }
-        if (SelectedNode is null || !visible.SelectMany(root => root.VisibleDescendantsAndSelf()).Contains(SelectedNode))
-            SelectedNode = SelectedPage == ComponentCenterPage.Workloads ? visible.FirstOrDefault()
-                : visible.SelectMany(root => root.VisibleDescendantsAndSelf()).FirstOrDefault(node => node.ComponentId is not null);
+        var matches = visible.SelectMany(root => root.VisibleDescendantsAndSelf());
+        SelectedNode = matches.FirstOrDefault(node => node.Id == preferredId)
+            ?? (SelectedPage == ComponentCenterPage.Workloads ? visible.FirstOrDefault()
+                : matches.FirstOrDefault(node => node.ComponentId is not null));
+        _emptySearchSelectionId = visible.Length == 0 && preferredId is not null && !string.IsNullOrWhiteSpace(Search)
+            && roots.SelectMany(root => root.DescendantsAndSelf()).Any(node => node.Id == preferredId && Eligible(node))
+            ? preferredId : null;
         NotifyContext();
     }
     private ProxyServerRuntimeViewModel? RuntimeFor(string componentId) => _runtimes.GetValueOrDefault(componentId);

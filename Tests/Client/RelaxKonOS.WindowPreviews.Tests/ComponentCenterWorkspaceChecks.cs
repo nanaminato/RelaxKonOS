@@ -144,6 +144,24 @@ internal static class ComponentCenterWorkspaceChecks
                     "Only the batch-integrated component may stage a draft from the tree");
                 model.SelectedNode = mihomoNode;
                 Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+                search.Focus();
+                search.Text = "missing-component";
+                Dispatcher.UIThread.RunJobs();
+                Check(!model.HasResults && model.SelectedNode == null && model.SelectedDefinition == null,
+                    "An empty search clears the component action target.");
+                search.Text = "still missing";
+                Dispatcher.UIThread.RunJobs();
+                search.Clear();
+                Dispatcher.UIThread.RunJobs();
+                Check(model.SelectedNode == mihomoNode && model.Drafts.Count == 1 && search.IsFocused,
+                    "Clearing repeated empty queries restores the previous component without changing the draft.");
+                search.Text = "sing-box";
+                Dispatcher.UIThread.RunJobs();
+                search.Clear();
+                Dispatcher.UIThread.RunJobs();
+                Check(model.SelectedNode == singBoxNode, "A newer matching result takes priority over the earlier component.");
+                model.SelectedNode = mihomoNode;
+                Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
                 Check(model.ShowNotIntegrated && !model.HasRuntimeDetails && !model.SelectedUsesBatch,
                     "A component without a host page in this build never shows a lifecycle action");
                 string? openedApplication = null;
