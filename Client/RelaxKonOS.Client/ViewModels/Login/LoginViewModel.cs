@@ -264,10 +264,9 @@ public partial class LoginViewModel : ObservableObject
     public string OwnerDeviceDescription => T("login.owner_device.description", "Set up this computer once, then sign in with its private key instead of a Server password.");
     public string OwnerDeviceSetupHeading => T("login.owner_device.setup_heading", "First use on this Windows computer");
     public string OwnerDeviceSignInHeading => T("login.owner_device.sign_in_heading", "Already set up on this computer");
-    public string OwnerDevicePairingHeading => T("login.owner_device.pairing_heading", "Pair a device from another computer");
+    public string OwnerDevicePairingHeading => T("login.owner_device.pairing_heading", "Paste the pairing code from the other computer");
     public string BootstrapWindowsOwnerDeviceText => T("login.owner_device.setup", "Set up this Windows device");
     public string ConnectOwnerDeviceText => T("login.owner_device.connect", "Sign in with device key");
-    public string OwnerDevicePairingDescription => T("login.owner_device.pairing_description", "New device? Scan a pairing QR code, then paste its code here.");
     public string OwnerDevicePairingCodeText => T("login.owner_device.pairing_code", "Pairing code");
     public string OwnerDeviceKeyPassphraseText => T("login.owner_device.passphrase", "Key-file passphrase");
     public string OwnerDeviceKeyPassphraseHint => T("login.owner_device.passphrase_hint", "Required only when Linux has no desktop keyring.");

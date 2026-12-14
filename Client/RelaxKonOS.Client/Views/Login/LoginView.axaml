@@ -206,25 +206,22 @@
                                     Command="{Binding ConnectOwnerDeviceCommand}" Grid.Column="1" VerticalAlignment="Center" />
                         </Grid>
                         <StackPanel IsVisible="{Binding OwnerDevicePassphraseInputVisible}" Spacing="4">
-                            <TextBox Classes="connection-input" Text="{Binding OwnerDeviceKeyPassphrase}" PasswordChar="•" MaxLength="256"
+                            <TextBox x:Name="DevicePassphrase" Classes="connection-input" AutomationProperties.Name="{Binding OwnerDeviceKeyPassphraseText}"
+                                     Text="{Binding OwnerDeviceKeyPassphrase}" PasswordChar="•" MaxLength="256"
                                      HorizontalAlignment="Stretch" MaxWidth="520"
                                      PlaceholderText="{Binding OwnerDeviceKeyPassphraseText}" />
                             <TextBlock Text="{Binding OwnerDeviceKeyPassphraseHint}" TextWrapping="Wrap" FontSize="12"
                                        Foreground="{DynamicResource TextPrimaryBrush}" Opacity="0.72" />
                         </StackPanel>
                         <Border Background="{DynamicResource BorderDefaultBrush}" Height="1" Margin="0,2" />
-                        <StackPanel Spacing="2">
-                            <TextBlock Text="{Binding OwnerDevicePairingHeading}" FontWeight="SemiBold"
-                                       Foreground="{DynamicResource TextPrimaryBrush}" />
-                            <TextBlock Text="{Binding OwnerDevicePairingDescription}" TextWrapping="Wrap" FontSize="12"
-                                       Foreground="{DynamicResource TextPrimaryBrush}" Opacity="0.72" />
-                        </StackPanel>
-                        <!-- Mirror the pairing-code presentation in Account Security: full-width,
-                             visually wrapped, and tall enough for the code to remain legible. -->
-                        <TextBox Text="{Binding OwnerDevicePairingCode, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                 HorizontalAlignment="Stretch" TextWrapping="Wrap" MinHeight="60"
+                        <TextBlock Text="{Binding OwnerDevicePairingHeading}" FontWeight="SemiBold"
+                                   TextWrapping="Wrap" Foreground="{DynamicResource TextPrimaryBrush}" />
+                        <TextBox x:Name="PairingCodeInput" AutomationProperties.Name="{Binding OwnerDevicePairingCodeText}"
+                                 Text="{Binding OwnerDevicePairingCode, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                 HorizontalAlignment="Stretch" TextWrapping="Wrap" MinHeight="60" MaxHeight="120"
+                                 ScrollViewer.VerticalScrollBarVisibility="Auto"
                                  PlaceholderText="{Binding OwnerDevicePairingCodeText}" />
-                        <Button Classes="connect-button" Content="{Binding AcceptOwnerDevicePairingText}"
+                        <Button x:Name="PairDevice" Classes="connect-button" Content="{Binding AcceptOwnerDevicePairingText}"
                                 Command="{Binding AcceptOwnerDevicePairingCommand}" HorizontalAlignment="Left" />
                     </StackPanel>
                 </Border>

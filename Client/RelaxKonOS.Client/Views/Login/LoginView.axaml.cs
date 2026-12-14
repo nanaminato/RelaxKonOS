@@ -113,6 +113,7 @@ public partial class LoginView : UserControl
         if (_viewModel is not null)
         {
             _viewModel.PropertyChanged -= LoginViewModel_PropertyChanged;
+            _viewModel.AcceptOwnerDevicePairingCommand.PropertyChanged -= PairingStateChanged;
             _viewModel.ConfirmServerCertificateAsync = null;
             _viewModel.ConfirmTunnelHostKeyAsync = null;
             _viewModel.ShowLocalInstallationAsync = null;
@@ -122,6 +123,7 @@ public partial class LoginView : UserControl
         if (_viewModel is not null)
         {
             _viewModel.PropertyChanged += LoginViewModel_PropertyChanged;
+            _viewModel.AcceptOwnerDevicePairingCommand.PropertyChanged += PairingStateChanged;
             var viewModel = _viewModel;
             viewModel.ShowLocalInstallationAsync = ShowLocalInstallationAsync;
             viewModel.ConfirmServerCertificateAsync = review => ShowCertificateDialogAsync(viewModel, review);
@@ -155,6 +157,22 @@ public partial class LoginView : UserControl
                 viewModel.CancelText).ShowDialog<bool>(owner);
         }
         finally { _certificateDialogOpen = false; }
+    }
+
+    private void PairingStateChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (_viewModel is not { } model || e.PropertyName != nameof(model.AcceptOwnerDevicePairingCommand.IsRunning)
+            || model.AcceptOwnerDevicePairingCommand.IsRunning || !model.HasError) return;
+
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (_viewModel != model || model.IsConnecting || !model.HasError ||
+                !PairingCodeInput.IsEffectivelyVisible || TopLevel.GetTopLevel(this) is not { } top) return;
+            if (top.FocusManager?.GetFocusedElement() is { } focused && focused != PairDevice) return;
+            var input = DevicePassphrase.IsEffectivelyVisible && string.IsNullOrEmpty(DevicePassphrase.Text)
+                ? DevicePassphrase : PairingCodeInput;
+            input.Focus(NavigationMethod.Directional);
+        }, DispatcherPriority.Input);
     }
 
     private void LoginViewModel_PropertyChanged(object? sender, PropertyChangedEventArgs e)

@@ -255,6 +255,42 @@ internal static class LoginReviewChecks
                             point.Y + device.Bounds.Height <= formScroll.Viewport.Height + 1,
                             "Restored device sign-in stays in view at 320 by 400.");
                     }
+                    var pairing = view.FindControl<TextBox>("PairingCodeInput")!;
+                    var accept = view.FindControl<Button>("PairDevice")!;
+                    var sample = string.Concat(Enumerable.Repeat("0123456789ABCDEF", 100));
+                    foreach (var language in new[] { "en-US", "zh-CN", "ja-JP" })
+                    {
+                        localization.SetLanguage(language);
+                        Dispatcher.UIThread.RunJobs();
+                        pairing.Focus(NavigationMethod.Tab);
+                        pairing.Text = sample;
+                        pairing.CaretIndex = sample.Length;
+                        Dispatcher.UIThread.RunJobs();
+                        window.UpdateLayout();
+                        var inner = pairing.GetVisualDescendants().OfType<ScrollViewer>().First();
+                        Check(pairing.Bounds.Height <= 120 && inner.Extent.Height > inner.Viewport.Height &&
+                            vm.OwnerDevicePairingCode == sample && accept.IsEffectivelyEnabled &&
+                            Avalonia.Automation.AutomationProperties.GetName(pairing) == vm.OwnerDevicePairingCodeText,
+                            language + " long pairing code scrolls inside a named field without truncation.");
+                        Press(Key.Tab, PhysicalKey.Tab);
+                        var viewport = accept.FindAncestorOfType<ScrollViewer>()!;
+                        Check(accept.IsFocused && accept.TranslatePoint(default, viewport) is { } pos &&
+                            pos.Y >= 0 && pos.Y + accept.Bounds.Height <= viewport.Viewport.Height + 1 && !vm.IsConnecting,
+                            "Tab reveals the pairing action without submitting.");
+                        window.CaptureRenderedFrame()?.Save(Path.Combine(directory, $"{language}-pairing-320.png"));
+                        if (language == "ja-JP")
+                        {
+                            Press(Key.Enter, PhysicalKey.Enter);
+                            Check(vm.HasError && vm.ErrorMessage == "Pairing rejected" && pairing.IsFocused &&
+                                pairing.Text == sample && accept.IsEffectivelyEnabled,
+                                "Rejected pairing retains the code and returns focus for correction.");
+                            vm.HasError = false;
+                            vm.ErrorMessage = "";
+                        }
+                        pairing.Text = "";
+                        Dispatcher.UIThread.RunJobs();
+                        Check(!accept.IsEffectivelyEnabled, "Clearing the code disables pairing.");
+                    }
                     vm.ToggleOwnerDeviceOptionsCommand.Execute(null);
                     probe.Hold = false;
                     window.Height = 740;
@@ -329,7 +365,10 @@ internal static class LoginReviewChecks
 public class LoginHistorySession : SettingsWindowSession
 {
     protected override object? Invoke(MethodInfo? method, object?[]? args) =>
-        method?.Name == nameof(IAuthSession.GetSavedProfilesAsync)
-            ? Task.FromResult<IReadOnlyList<SavedLoginProfile>>([])
-            : base.Invoke(method, args);
+        method?.Name switch
+        {
+            nameof(IAuthSession.GetSavedProfilesAsync) => Task.FromResult<IReadOnlyList<SavedLoginProfile>>([]),
+            nameof(IAuthSession.AcceptOwnerDevicePairingAsync) => throw new InvalidOperationException("Pairing rejected"),
+            _ => base.Invoke(method, args)
+        };
 }
