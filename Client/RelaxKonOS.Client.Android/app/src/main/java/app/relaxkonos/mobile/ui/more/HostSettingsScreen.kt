@@ -1,7 +1,12 @@
 package app.relaxkonos.mobile.ui.more
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.KeyboardActions
@@ -397,7 +402,30 @@ private fun effectLabel(value:String) = when(value) { "immediate" -> R.string.ho
 private fun stateLabel(value:String) = when(value) { "prepared" -> R.string.host_settings_prepared; "applying" -> R.string.host_settings_applying; "applied" -> R.string.host_settings_applied; "failed" -> R.string.host_settings_failed; "partiallyApplied" -> R.string.host_settings_partial; "unknown" -> R.string.host_settings_unknown; "awaitingConfirmation" -> R.string.host_settings_awaiting; "rolledBack" -> R.string.host_settings_rolled_back; "recoveryRequired" -> R.string.host_settings_recovery; else -> R.string.host_settings_unknown }
 
 @Composable
-private fun EnvironmentPathList(value: String, separator: String, enabled: Boolean, onValueChange: (String) -> Unit) {
+private fun EnvironmentChoice(
+    selected: Boolean,
+    enabled: Boolean,
+    onSelect: () -> Unit,
+    content: @Composable RowScope.() -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val foreground = if (selected) colors.onSecondaryContainer else colors.onSurface
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 48.dp)
+            .background(if (selected) colors.secondaryContainer else colors.surface)
+            .selectable(selected, enabled, Role.RadioButton, onClick = onSelect)
+            .padding(Spacing.sm),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+    ) {
+        RadioButton(selected, onClick = null, enabled = enabled,
+            colors = RadioButtonDefaults.colors(selectedColor = foreground))
+        CompositionLocalProvider(LocalContentColor provides foreground) { content() }
+    }
+}
+
+@Composable
+internal fun EnvironmentPathList(value: String, separator: String, enabled: Boolean, onValueChange: (String) -> Unit) {
     var selected by remember { mutableIntStateOf(-1) }
     val entryFocus = remember { FocusRequester() }
     val entries = value.split(separator)
@@ -409,7 +437,12 @@ private fun EnvironmentPathList(value: String, separator: String, enabled: Boole
             onValueChange(raw)
         }
     }
-    LaunchedEffect(selected, value) {
+    var focusNew by remember { mutableStateOf(false) }
+    LaunchedEffect(selected, entries.size) {
+        if (focusNew) {
+            focusNew = false
+            if (enabled && selected in entries.indices) entryFocus.requestFocus()
+        }
         if (selected in entries.indices) listState.animateScrollToItem(selected)
     }
     val hasSelection = selected in entries.indices
@@ -417,7 +450,12 @@ private fun EnvironmentPathList(value: String, separator: String, enabled: Boole
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val wide = maxWidth >= 600.dp
         val actions: @Composable () -> Unit = {
-            TextButton(onClick={ update(entries + "", entries.size) },enabled=enabled) { Text(stringResource(R.string.host_settings_path_new)) }
+            TextButton(onClick = {
+                focusNew = true
+                update(entries + "", entries.size)
+            }, enabled = enabled && value.length + separator.length <= 32767) {
+                Text(stringResource(R.string.host_settings_path_new))
+            }
             TextButton(onClick={entryFocus.requestFocus()},enabled=enabled && hasSelection) { Text(stringResource(R.string.common_edit)) }
             TextButton(onClick={ update(entries.filterIndexed { index, _ -> index != selected }, selected) },enabled=enabled && hasSelection) { ActionLabel(R.string.common_delete) }
             TextButton(onClick={
@@ -431,13 +469,11 @@ private fun EnvironmentPathList(value: String, separator: String, enabled: Boole
         }
         Column(verticalArrangement=Arrangement.spacedBy(Spacing.sm)) {
             Row(horizontalArrangement=Arrangement.spacedBy(Spacing.sm)) {
-                LazyColumn(Modifier.weight(1f).heightIn(max=320.dp),state=listState) {
+                LazyColumn(Modifier.weight(1f).heightIn(max=320.dp).selectableGroup(),state=listState) {
                     itemsIndexed(entries) { index, entry ->
-                        Surface(onClick={selected=index},enabled=enabled,
-                            color=if(selected==index) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface,
-                            modifier=Modifier.fillMaxWidth()) {
+                        EnvironmentChoice(selected == index, enabled, { selected = index }) {
                             Text(entry.ifEmpty { stringResource(R.string.host_settings_path_empty) },
-                                modifier=Modifier.padding(Spacing.md),style=MaterialTheme.typography.bodyMedium)
+                                style = MaterialTheme.typography.bodyMedium)
                         }
                     }
                 }
@@ -461,15 +497,12 @@ private fun WindowsEnvironmentGroup(editor: HostSettingsEditor, targetScope: Hos
     val enabled=!editor.busy && !editor.dirty && !editor.environmentEditing
     SectionCard(stringResource(if(targetScope==HostEnvironmentScope.HostUser) R.string.host_settings_user else R.string.host_settings_machine)) {
         if(facts!=null) {
-            LazyColumn(Modifier.fillMaxWidth().heightIn(max=280.dp)) {
+            LazyColumn(Modifier.fillMaxWidth().heightIn(max=280.dp).selectableGroup()) {
                 itemsIndexed(facts.variables,key={_,variable -> variable.name}) { _,variable ->
-                    Surface(onClick={selectedName=variable.name},enabled=enabled,
-                        color=if(selectedName==variable.name) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface,
-                        modifier=Modifier.fillMaxWidth()) {
-                        Row(Modifier.padding(Spacing.sm),horizontalArrangement=Arrangement.spacedBy(Spacing.sm)) {
-                            Text(variable.name,Modifier.weight(0.4f),maxLines=1,overflow=TextOverflow.Ellipsis)
-                            Text(variable.rawValue ?: stringResource(R.string.host_settings_masked),Modifier.weight(0.6f),maxLines=1,overflow=TextOverflow.Ellipsis)
-                        }
+                    EnvironmentChoice(selectedName == variable.name, enabled, { selectedName = variable.name }) {
+                        Text(variable.name, Modifier.weight(0.4f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(variable.rawValue ?: stringResource(R.string.host_settings_masked),
+                            Modifier.weight(0.6f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }
