@@ -38,7 +38,7 @@ Explorer 的「云存储」复用服务端 `cloud-storage` 的连接、文件和
 | `Newtonsoft.Json` | 13.0.3 | Jaya 配置模型序列化（保留 Jaya 原始依赖；线协议 DTO 仍用 System.Text.Json） |
 
 - 中心化包管理：版本声明在 [`Directory.Packages.props`](../../Directory.Packages.props)。
-- **DataGrid**：实际使用独立的 `Avalonia.Controls.DataGrid` 包；当前为可调整列宽的详细信息列表，并由 DataGrid 自身管理滚动。
+- **DataGrid**：实际使用独立的 `Avalonia.Controls.DataGrid` 包；详细信息视图按可见区域分配列宽。窗口缩放或垂直滚动条出现时，未手动调整的列按各自可压缩的空间等比例收缩，窗口加宽后恢复到默认宽度。手动设置的列宽保持不变。空间小于各列所需最小宽度时可横向滚动。
 - **不引入** Jaya 原依赖：`AvaloniaUIRibbon`（不兼容 12.1）、`RestSharp`（去 UpdateService）、`Avalonia.ReactiveUI`、`Avalonia.Xaml.Behaviors`（旧 0.10 线，已弃用）。
 
 ### 2.2 应用包与桌面宿主的分工

@@ -315,11 +315,22 @@ internal static class FusedApplicationChecks
                     {
                         var grid = explorerView.FindControl<DataGrid>("EntriesGrid")!;
                         var widths = grid.Columns.Select(column => column.Width).ToArray();
+                        var viewport = grid.GetVisualDescendants().OfType<Avalonia.Controls.Primitives.DataGridRowsPresenter>().Single();
+                        var horizontal = grid.GetVisualDescendants().OfType<Avalonia.Controls.Primitives.ScrollBar>()
+                            .Single(bar => bar.Name == "PART_HorizontalScrollbar");
+                        Check(!horizontal.IsEffectivelyVisible &&
+                            Math.Abs(explorerView.EntriesTableWidth - Math.Min(748, Math.Floor(viewport.Bounds.Width))) < 0.1 &&
+                            grid.Columns.All(column => column.ActualWidth >= column.MinWidth),
+                            $"Default columns must fit the viewport: {explorerView.EntriesTableWidth} in {viewport.Bounds}.");
                         var initial = grid.SelectedItem;
                         var originalContrast = appearance.HighContrast;
                         try
                         {
                             foreach (var column in grid.Columns) column.Width = new DataGridLength(column.MinWidth);
+                            Resize(explorerWindow, 1000); Pump(); host.UpdateLayout();
+                            Check(grid.Columns.All(column => column.Width.Value == column.MinWidth),
+                                "Resizing must preserve manually narrowed columns.");
+                            Resize(explorerWindow, 960); Pump(); host.UpdateLayout();
                             grid.SelectedItem = explorer.Entries.First();
                             Pump(); host.UpdateLayout();
                             foreach (var contrast in new[] { false, true })
@@ -481,6 +492,9 @@ internal static class FusedApplicationChecks
             Resize(explorerWindow, 960); Pump();
             var wideGrid = explorerView.FindControl<DataGrid>("EntriesGrid")!;
             explorer.OpenTabAsync("/long-picker").GetAwaiter().GetResult(); Pump();
+            Check(!wideGrid.GetVisualDescendants().OfType<Avalonia.Controls.Primitives.ScrollBar>()
+                .Any(bar => bar.Name == "PART_HorizontalScrollbar" && bar.IsEffectivelyVisible),
+                "A vertical scrollbar in a long directory must not force horizontal scrolling.");
             var historyTab = explorer.ActiveTab!;
             var bottomRows = explorer.Entries.TakeLast(2).ToArray();
             wideGrid.SelectedItem = bottomRows[0];

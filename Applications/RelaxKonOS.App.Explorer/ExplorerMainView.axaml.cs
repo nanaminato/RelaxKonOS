@@ -185,6 +185,17 @@ public partial class ExplorerMainView : UserControl, IExplorerBrowserView
         EntriesGrid.AddHandler(PointerPressedEvent, EntriesGrid_PointerPressed, RoutingStrategies.Tunnel);
         EntriesGrid.AddHandler(PointerPressedEvent, EntriesGrid_SortHeaderPointerPressed, RoutingStrategies.Tunnel);
         EntriesGrid.AddHandler(PointerReleasedEvent, EntriesGrid_SortHeaderPointerReleased, RoutingStrategies.Tunnel);
+        var preferred = EntriesGrid.Columns.Select(column => column.Width.Value).ToArray();
+        var automatic = preferred.ToArray();
+        EntriesGrid.TemplateApplied += (_, args) =>
+        {
+            if (args.NameScope.Find<Control>("PART_RowsPresenter") is not { } viewport) return;
+            viewport.SizeChanged += (_, change) =>
+            {
+                if (change.WidthChanged && change.NewSize.Width > 0)
+                    FitEntryColumns(Math.Floor(change.NewSize.Width), preferred, automatic);
+            };
+        };
         EntriesGrid.LayoutUpdated += EntriesGrid_LayoutUpdated;
         DataContextChanged += ExplorerMainView_DataContextChanged;
         SizeChanged += (_, e) =>
@@ -306,6 +317,39 @@ public partial class ExplorerMainView : UserControl, IExplorerBrowserView
         await vm.SelectTabAsync(tab);
         FolderTabs.SetCurrentValue(ListBox.SelectedItemProperty, vm.SelectedTab);
         Dispatcher.UIThread.Post(ScrollActiveTabIntoView, DispatcherPriority.Background);
+    }
+
+    private void FitEntryColumns(double available, double[] preferred, double[] automatic)
+    {
+        // Leave manually sized columns alone. The remaining columns share the space
+        // between their minimum and design widths, including when the scrollbar appears.
+        var columns = EntriesGrid.Columns;
+        bool CanFit(int i) => columns[i].Width.IsAbsolute &&
+            Math.Abs(columns[i].Width.Value - automatic[i]) < 0.01;
+        var flexible = 0d;
+        for (var i = 0; i < columns.Count; i++)
+        {
+            if (CanFit(i))
+            {
+                available -= columns[i].MinWidth;
+                flexible += preferred[i] - columns[i].MinWidth;
+            }
+            else available -= columns[i].ActualWidth;
+        }
+        var ratio = flexible > 0 ? Math.Clamp(available / flexible, 0, 1) : 0;
+        // Round column boundaries together so fractional shares leave no strip at the right.
+        var total = 0d;
+        for (var i = 0; i < columns.Count; i++)
+        {
+            if (!CanFit(i)) continue;
+            var minimum = columns[i].MinWidth;
+            var start = Math.Round(total);
+            total += (preferred[i] - minimum) * ratio;
+            var width = minimum + Math.Round(total) - start;
+            if (width == automatic[i]) continue;
+            automatic[i] = width;
+            columns[i].Width = new DataGridLength(width);
+        }
     }
 
     private void EntriesGrid_LayoutUpdated(object? sender, EventArgs e)
