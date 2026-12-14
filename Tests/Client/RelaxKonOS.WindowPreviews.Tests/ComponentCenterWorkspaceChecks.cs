@@ -375,6 +375,48 @@ internal static class ComponentCenterWorkspaceChecks
                 Check(details.IsVisible && !navigationPane.IsVisible && model.Drafts.Count == 1 && details.Bounds.Height >= 200
                     && navigationToggle.IsKeyboardFocusWithin,
                     "Narrow ordinary browsing retains body space without showing the saved task draft");
+                void SearchKey(Key key, PhysicalKey physical, RawInputModifiers modifiers = RawInputModifiers.None)
+                {
+                    window.KeyPress(key, modifiers, physical, null);
+                    window.KeyRelease(key, modifiers, physical, null);
+                    Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+                }
+                SearchKey(Key.F, PhysicalKey.F, RawInputModifiers.Control);
+                Check(search.IsFocused && navigationPane.IsVisible, "Find reopens compact component navigation.");
+                search.Text = "missing-component";
+                Dispatcher.UIThread.RunJobs();
+                Check(search.IsFocused && navigationPane.IsVisible && !model.HasResults, "Empty results keep search active.");
+                SearchKey(Key.Escape, PhysicalKey.Escape);
+                Check(search.IsFocused && string.IsNullOrEmpty(model.Search) && model.HasResults, "Escape clears the component filter.");
+                search.Text = "SING-BOX";
+                Dispatcher.UIThread.RunJobs();
+                Check(search.IsFocused && navigationPane.IsVisible && model.HasResults, "Filtering does not dismiss the component catalog.");
+                SearchKey(Key.Enter, PhysicalKey.Enter);
+                Check(details.IsVisible && navigationToggle.IsFocused && model.Drafts.Count == 1, "Enter reveals details without changing the draft.");
+                SearchKey(Key.F, PhysicalKey.F, RawInputModifiers.Meta);
+                Check(search.SelectedText == "SING-BOX", "Find selects the active filter.");
+                var navigationView = view.FindControl<ComponentCenterLayout>("WorkspaceLayout")!.FindControl<ComponentCenterNavigationView>("Navigation")!;
+                var result = navigationView.GetVisualDescendants().OfType<TreeViewItem>().Single(item => item.IsSelected);
+                result.BringIntoView();
+                Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+                using (var frame = window.CaptureRenderedFrame())
+                    frame?.Save(Path.Combine(output, language + (dark ? "-dark-" : "-light-") + "CatalogSearch.png"));
+                var center = result.TranslatePoint(new Point(result.Bounds.Width / 2, result.Bounds.Height / 2), window)!.Value;
+                window.MouseDown(center, MouseButton.Left);
+                window.MouseUp(center, MouseButton.Left);
+                Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+                Check(details.IsVisible && !navigationPane.IsVisible, "Tapping a preselected result opens component details.");
+                navigationToggle.Focus();
+                SearchKey(Key.F, PhysicalKey.F, RawInputModifiers.Control);
+                var clearSearch = navigationView.FindControl<Button>("ClearSearch")!;
+                Check(clearSearch.Focus(), "Clear search is keyboard accessible.");
+                SearchKey(Key.Space, PhysicalKey.Space);
+                Check(search.IsFocused && !clearSearch.IsVisible && navigationPane.IsVisible, "Clearing returns to search.");
+                search.Text = "SING-BOX";
+                Dispatcher.UIThread.RunJobs();
+                SearchKey(Key.Escape, PhysicalKey.Escape);
+                SearchKey(Key.Escape, PhysicalKey.Escape);
+                Check(details.IsVisible && navigationToggle.IsFocused, "Escape exits empty compact search.");
                 var popupView = ComponentTaskDialogLayout.Create(new ComponentTaskDialogPresentation(model, null));
                 var popupWindow = new Window { Width = 640, Height = 540, Content = popupView };
                 popupWindow.Show(); Dispatcher.UIThread.RunJobs(); popupWindow.UpdateLayout();

@@ -96,6 +96,7 @@
     "component_center.preview_title": "Preview component change",
     "component_center.preview": "Host: {0}\nComponent: {1}\nAction: {2}\nCurrent: {3} → Target: {4}\nPublisher source: {5}\nData handling: {6}\nAssociated services may be interrupted. Confirm to execute this frozen plan.",
     "component_center.search": "Search components",
+    "component_center.clear_search": "Clear search",
     "component_center.components": "All components",
     "component_center.application": "Associated application",
     "component_center.required_title": "Proxy Server requires sing-box",

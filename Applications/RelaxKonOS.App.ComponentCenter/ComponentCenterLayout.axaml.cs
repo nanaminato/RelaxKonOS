@@ -2,6 +2,8 @@ using System.ComponentModel;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
+using Avalonia.Input;
+using Avalonia.VisualTree;
 using RelaxKonOS.AppSDK;
 
 namespace RelaxKonOS.App.ComponentCenter;
@@ -19,7 +21,38 @@ public partial class ComponentCenterLayout : UserControl
 
     private bool _compact;
 
-    public ComponentCenterLayout() => InitializeComponent();
+    public ComponentCenterLayout()
+    {
+        InitializeComponent();
+        Navigation.ComponentTree.Tapped += (_, e) =>
+        {
+            // Filtering can preselect the only match, so tapping it does not raise a selection change.
+            if (_compact && e.Source is Control target &&
+                target.FindAncestorOfType<TreeViewItem>(includeSelf: true) is
+                    { IsSelected: true, DataContext: IComponentCenterTreeItem { ShowStatus: true } })
+                CloseCompactNavigation();
+        };
+        AddHandler(KeyDownEvent, (_, e) =>
+        {
+            if (e.Handled || DataContext is not IComponentCenterNavigation { ShowComponentBrowser: true } model) return;
+            if (e.Key == Key.F && e.KeyModifiers is KeyModifiers.Control or KeyModifiers.Meta)
+            {
+                if (_compact) NavigationToggle.IsChecked = true;
+                Navigation.FocusSearch();
+            }
+            else if (e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None && Navigation.EditingSearch)
+            {
+                if (!string.IsNullOrEmpty(model.Search)) Navigation.ClearQuery();
+                else if (_compact) CloseCompactNavigation();
+                else return;
+            }
+            else if (_compact && Navigation.EditingSearch && Navigation.Search.IsFocused &&
+                e.Key == Key.Enter && e.KeyModifiers == KeyModifiers.None && model.HasResults && model.SelectedNode != null)
+                CloseCompactNavigation();
+            else return;
+            e.Handled = true;
+        }, RoutingStrategies.Tunnel);
+    }
 
     public static ComponentCenterLayout Create(ComponentCenterPresentation presentation)
     {
@@ -39,7 +72,8 @@ public partial class ComponentCenterLayout : UserControl
 
         void SelectionChanged(object? sender, PropertyChangedEventArgs e)
         {
-            if (e.PropertyName is nameof(IComponentCenterNavigation.SelectedNavigation) or nameof(IComponentCenterNavigation.SelectedNode))
+            if (e.PropertyName == nameof(IComponentCenterNavigation.SelectedNavigation) ||
+                (e.PropertyName == nameof(IComponentCenterNavigation.SelectedNode) && !layout.Navigation.EditingSearch))
                 layout.CloseCompactNavigation();
         }
         return layout;

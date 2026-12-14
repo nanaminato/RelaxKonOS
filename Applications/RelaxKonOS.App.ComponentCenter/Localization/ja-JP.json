@@ -96,6 +96,7 @@
     "component_center.preview_title": "コンポーネント変更のプレビュー",
     "component_center.preview": "ホスト：{0}\nコンポーネント：{1}\n操作：{2}\n現在：{3} → 対象：{4}\n配布元：{5}\nデータ処理：{6}\n関連サービスが中断する場合があります。確認すると固定済みプランを実行します。",
     "component_center.search": "コンポーネントを検索",
+    "component_center.clear_search": "検索をクリア",
     "component_center.components": "すべてのコンポーネント",
     "component_center.application": "関連アプリ",
     "component_center.required_title": "プロキシサーバーには sing-box が必要です",
