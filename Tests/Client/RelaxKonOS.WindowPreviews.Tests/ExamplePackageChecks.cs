@@ -33,6 +33,22 @@ internal static class ExamplePackageChecks
         public Task OpenSettingsAsync(AppId id) { Opened = id; return Task.CompletedTask; }
     }
 
+    private sealed class SilentLease(string path) : IExternalMediaService, IExternalMediaLease
+    {
+        public Uri PlaybackUri { get; } = new(path);
+        public DateTimeOffset ExpiresAt => DateTimeOffset.MaxValue;
+        public int Requests { get; private set; }
+        public int Releases { get; private set; }
+        public Task<ExternalMediaLeaseResult> OpenPlaybackAsync(string file, CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (file != "/test/silent.mp4") throw new InvalidOperationException("Unexpected media path.");
+            Requests++;
+            return Task.FromResult(new ExternalMediaLeaseResult(AppCapabilityResult.Succeeded, this));
+        }
+        public ValueTask DisposeAsync() { Releases++; return ValueTask.CompletedTask; }
+    }
+
     private sealed class OfflineHandler : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token) =>
@@ -320,7 +336,7 @@ internal static class ExamplePackageChecks
                 if (!scroll.IsFocused) throw new InvalidOperationException("Installed Help Center did not resume reading.");
             }
             windows.Close(window);
-            if (expected == "EmptyHint")
+            (IExternalFileOpenApplication App, IExternalAppContext Context, ImageViewerPackageFixture Fixture) FileEntry()
             {
                 // Use the installed entry assembly with an isolated, in-memory SDK file service.
                 var manifest = System.Text.Json.Nodes.JsonNode.Parse(
@@ -333,6 +349,77 @@ internal static class ExamplePackageChecks
                 var fixture = (ImageViewerPackageFixture)(object)files;
                 fixture.Initialize(windows, language, new AppId(id));
                 fixture.Connection = new ExternalServerConnection(memory.Capture(auth));
+                return (pilot, files, fixture);
+            }
+
+            if (expected == "OpenVideo")
+            {
+                var (pilot, files, fixture) = FileEntry();
+                var sample = Path.Combine(root, "silent.wav");
+                SilentPlaybackSample.Write(sample);
+                var lease = new SilentLease(sample);
+                fixture.Media = lease;
+                await pilot.OpenFileAsync(files, "/test/silent.mp4");
+                await Dispatcher.UIThread.InvokeAsync(host.UpdateLayout, DispatcherPriority.Background);
+                var player = windows.Windows.Single();
+                var surface = ((Control)player.View.Content!).GetVisualDescendants().OfType<UserControl>()
+                    .Single(control => control.GetType().Name == "VideoPlayerView" && control.GetType().Assembly == assembly);
+                var timeline = surface.FindControl<Slider>("Timeline")!;
+                var pause = surface.FindControl<Button>("PlayPause")!;
+                var playing = surface.FindControl<PathIcon>("PauseIcon")!;
+                async Task Until(Func<bool> condition, string action)
+                {
+                    var elapsed = Stopwatch.StartNew();
+                    while (!condition())
+                    {
+                        if (elapsed.Elapsed > TimeSpan.FromSeconds(8))
+                            throw new TimeoutException($"Installed player: {action}, time={timeline.Value}/{timeline.Maximum}.");
+                        await Task.Delay(40);
+                    }
+                }
+                void Enter(Button button)
+                {
+                    if (!button.Focus()) throw new InvalidOperationException("Playback button cannot receive focus.");
+                    host.KeyPress(Key.Enter, default, PhysicalKey.Enter, null);
+                    host.KeyRelease(Key.Enter, default, PhysicalKey.Enter, null);
+                }
+                await Until(() => playing.IsVisible && timeline.Maximum == 12 && timeline.Value > 0, "start");
+                Enter(pause);
+                await Until(() => !playing.IsVisible, "pause");
+                var position = timeline.Value;
+                var speed = surface.FindControl<Button>("PlaybackSpeed")!;
+                Enter(speed);
+                await Dispatcher.UIThread.InvokeAsync(host.UpdateLayout, DispatcherPriority.Background);
+                host.KeyPress(Key.End, default, PhysicalKey.End, null);
+                host.KeyRelease(Key.End, default, PhysicalKey.End, null);
+                host.KeyPress(Key.Enter, default, PhysicalKey.Enter, null);
+                host.KeyRelease(Key.Enter, default, PhysicalKey.Enter, null);
+                await Task.Delay(400);
+                if (!Equals(speed.Content, "2×") || timeline.Value != position || playing.IsVisible)
+                    throw new InvalidOperationException("Installed speed selection disturbed pause.");
+                Enter(pause);
+                await Until(() => playing.IsVisible && timeline.Value > position + 0.25, "resume");
+                var start = timeline.Value;
+                var timer = Stopwatch.StartNew();
+                await Task.Delay(1500);
+                if (timeline.Value - start < timer.Elapsed.TotalSeconds * 1.35)
+                    throw new InvalidOperationException("Installed double speed did not advance.");
+                using var process = Process.GetCurrentProcess();
+                foreach (var name in new[] { "libvlc.dll", "libvlccore.dll" })
+                {
+                    var native = Path.Combine(Path.GetDirectoryName(assembly.Location)!, "libvlc", "win-x64", name);
+                    if (!process.Modules.Cast<ProcessModule>().Any(module =>
+                        string.Equals(LocalPath(module.FileName), LocalPath(native), StringComparison.OrdinalIgnoreCase)))
+                        throw new InvalidOperationException($"Installed player did not load its own {name}.");
+                }
+                windows.Close(player);
+                await Until(() => lease.Releases > 0, "release");
+                if (lease.Requests != 1 || lease.Releases != 1) throw new InvalidOperationException("Unexpected lease count.");
+                Console.WriteLine("PASS: Installed native player paused, resumed at 2x and released its lease once.");
+            }
+            if (expected == "EmptyHint")
+            {
+                var (pilot, files, fixture) = FileEntry();
                 await pilot.OpenFileAsync(files, "/test/pilot.svg");
                 await Dispatcher.UIThread.InvokeAsync(host.UpdateLayout, DispatcherPriority.Background);
                 var document = windows.Windows.Single();

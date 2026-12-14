@@ -725,6 +725,7 @@ public class ImageViewerPackageFixture : DispatchProxy, IServerFiles, IExternalA
     private ISystemLanguage _language = null!;
     private AppId _id;
     internal IExternalServerConnection? Connection { get; set; }
+    internal IExternalMediaService? Media { get; set; }
     internal TaskCompletionSource<ServerFileReadResult>? Pending { get; set; }
     public string? ReadPath { get; private set; }
     public AppPermissionStatus ReadPermission { get; set; } = AppPermissionStatus.Granted;
@@ -745,6 +746,7 @@ public class ImageViewerPackageFixture : DispatchProxy, IServerFiles, IExternalA
     {
         "get_ServerFiles" or "get_Windows" or "get_Permissions" => this,
         "get_ServerConnection" => Connection,
+        "get_Media" when Media is not null => Media,
         "get_SystemLanguage" => _language,
         "get_TextEditorPreferences" => null,
         "get_Activations" when Activations is not null => Activations,

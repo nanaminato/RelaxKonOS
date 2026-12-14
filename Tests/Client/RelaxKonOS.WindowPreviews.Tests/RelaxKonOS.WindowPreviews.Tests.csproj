@@ -8,6 +8,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../NativeWindowPixel.cs" />
+    <Compile Include="../SilentPlaybackSample.cs" />
     <ProjectReference Include="../../../Applications/RelaxKonOS.App.Settings/RelaxKonOS.App.Settings.csproj" />
     <ProjectReference Include="../../../Applications/RelaxKonOS.App.SshFiles/RelaxKonOS.App.SshFiles.csproj" />
     <ProjectReference Include="../../../Applications/RelaxKonOS.App.Terminal/RelaxKonOS.App.Terminal.csproj" />
