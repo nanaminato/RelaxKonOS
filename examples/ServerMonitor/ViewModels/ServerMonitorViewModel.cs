@@ -93,6 +93,8 @@ public sealed partial class ServerMonitorViewModel : ObservableObject
     [ObservableProperty] private bool _showNetworks = true;
     [ObservableProperty] private bool _showGpus = true;
     [ObservableProperty] private bool _noDeviceMatch;
+    [ObservableProperty] private string _deviceCount = string.Empty;
+    [ObservableProperty] private string _deviceCountDescription = string.Empty;
     [ObservableProperty] private string _diskHint = string.Empty;
     [ObservableProperty] private string _networkHint = string.Empty;
     [ObservableProperty] private string _gpuHint = string.Empty;
@@ -403,24 +405,26 @@ public sealed partial class ServerMonitorViewModel : ObservableObject
     private void FilterDevices()
     {
         var unfiltered = _deviceTerms.Length == 0;
-        string Apply(ObservableCollection<MetricRow> rows, string empty)
+        var matches = 0;
+        (string Hint, bool Visible) Apply(ObservableCollection<MetricRow> rows, string empty)
         {
-            if (rows.Count == 0) return _lastSample is null ? string.Empty : empty;
-            var found = false;
+            if (rows.Count == 0) return (_lastSample is null ? string.Empty : empty, unfiltered);
+            var before = matches;
             foreach (var row in rows)
             {
                 row.Matches = unfiltered || _deviceTerms.All(term => row.Name.Contains(term, StringComparison.OrdinalIgnoreCase));
-                found |= row.Matches;
+                if (row.Matches) matches++;
             }
-            return found ? string.Empty : Labels.NoMatch;
+            return matches > before ? (string.Empty, true) : (Labels.NoMatch, false);
         }
-        DiskHint = Apply(Disks, Labels.NoDisks);
-        NetworkHint = Apply(Networks, Labels.NoNetworks);
-        GpuHint = Apply(Gpus, Labels.NoGpu);
-        ShowDisks = unfiltered || Disks.Any(row => row.Matches);
-        ShowNetworks = unfiltered || Networks.Any(row => row.Matches);
-        ShowGpus = unfiltered || Gpus.Any(row => row.Matches);
-        NoDeviceMatch = _lastSample != null && !ShowDisks && !ShowNetworks && !ShowGpus;
+        (DiskHint, ShowDisks) = Apply(Disks, Labels.NoDisks);
+        (NetworkHint, ShowNetworks) = Apply(Networks, Labels.NoNetworks);
+        (GpuHint, ShowGpus) = Apply(Gpus, Labels.NoGpu);
+        NoDeviceMatch = _lastSample != null && !unfiltered && matches == 0;
+        var total = Disks.Count + Networks.Count + Gpus.Count;
+        var showCount = !unfiltered && matches > 0 && _lastSample != null;
+        DeviceCountDescription = showCount ? string.Format(Labels.DeviceCount, matches, total) : string.Empty;
+        DeviceCount = showCount ? $"{matches} / {total}" : string.Empty;
     }
 
     private void AppendHistory(ObservableCollection<double?> history, double? value)

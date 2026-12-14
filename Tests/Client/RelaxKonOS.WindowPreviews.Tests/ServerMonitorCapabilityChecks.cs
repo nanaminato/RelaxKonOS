@@ -431,6 +431,11 @@ internal static class ServerMonitorCapabilityChecks
                 model.DiskHint == model.Labels.NoMatch && model.GpuHint == model.Labels.NoMatch &&
                 view.GetVisualDescendants().OfType<MetricRowPanel>().Count(row => row.IsEffectivelyVisible) == 1,
                 "Filtering ignores case and whitespace without discarding device readings.");
+            var matchCount = view.FindControl<TextBlock>("DeviceMatchCount")!;
+            Check(matchCount.IsEffectivelyVisible && matchCount.Text == "1 / 4" &&
+                Avalonia.Automation.AutomationProperties.GetName(matchCount) == string.Format(model.Labels.DeviceCount, 1, 4) &&
+                filter.Bounds.Right <= matchCount.Bounds.Left && !matchCount.TextLayout.TextLines.Any(line => line.HasCollapsed),
+                "A compact filter reports the matching and total device rows without covering input.");
             var result = view.GetVisualDescendants().OfType<MetricRowPanel>().Single(row => row.IsEffectivelyVisible);
             Check(!model.ShowDisks && !model.ShowGpus && model.ShowNetworks &&
                 result.TranslatePoint(default, window) is { } rowPoint && rowPoint.Y >= 0 &&
@@ -440,9 +445,14 @@ internal static class ServerMonitorCapabilityChecks
             Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
             Check(model.Networks.Last().Matches && !model.Networks.First().Matches &&
                 !model.ShowDisks && !model.ShowGpus, "Device terms match one adapter in any order.");
+            filter.Text = "eth";
+            Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+            var matchedRows = view.GetVisualDescendants().OfType<MetricRowPanel>().Count(row => row.IsEffectivelyVisible);
+            Check(matchedRows >= 2 && matchCount.Text == $"{matchedRows} / 4",
+                "The count tracks individual matching rows, including several in one group.");
             filter.Text = "workspace eth0";
             Dispatcher.UIThread.RunJobs();
-            Check(model.NoDeviceMatch, "Terms cannot match across separate device rows.");
+            Check(model.NoDeviceMatch && !matchCount.IsVisible, "A failed search replaces the count with a single empty state.");
             filter.Text = "プロジェクト　远程存储";
             Dispatcher.UIThread.RunJobs();
             Check(model.Disks.Single().Matches && !model.ShowNetworks && !model.ShowGpus,
@@ -450,7 +460,7 @@ internal static class ServerMonitorCapabilityChecks
             var clearDevices = view.FindControl<Button>("ClearDeviceFilter")!;
             Check(clearDevices.Focus(), "Keyboard focus reaches the clear filter button.");
             Inspect(Key.Escape, PhysicalKey.Escape);
-            Check(filter.IsFocused && string.IsNullOrEmpty(filter.Text) && model.ShowNetworks && !clearDevices.IsVisible,
+            Check(filter.IsFocused && string.IsNullOrEmpty(filter.Text) && model.ShowNetworks && !clearDevices.IsVisible && !matchCount.IsVisible,
                 "Escape on the clear button restores devices and returns to the filter.");
             filter.Text = "missing-device";
             Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
@@ -553,7 +563,7 @@ internal static class ServerMonitorCapabilityChecks
             filter.Text = "eth0";
             Dispatcher.UIThread.RunJobs();
             Read(new(AppCapabilityResult.Unavailable, null));
-            Check(model.DeviceQuery == "eth0" && model.Networks.Count == 0 && !model.NoDeviceMatch, "A temporary interruption preserves the query alone.");
+            Check(model.DeviceQuery == "eth0" && model.Networks.Count == 0 && !model.NoDeviceMatch && !matchCount.IsVisible, "A temporary interruption preserves the query alone.");
             Read(new(AppCapabilityResult.Succeeded, next with { Timestamp = next.Timestamp.AddSeconds(1) }));
             Check(model.Networks.Count(row => row.Matches) == 2 && model.GpuHint == model.Labels.NoGpu,
                 "Refresh filters both matching adapters and distinguishes missing GPU data.");
