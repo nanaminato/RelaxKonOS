@@ -85,6 +85,7 @@ public sealed partial class ImageViewerViewModel : ObservableObject, IDisposable
 
     public string OpenText => Text("image_viewer.open");
     public string ImageFilterText => Text("image_viewer.image_filter");
+    public string ZoomLevelText => Text("image_viewer.zoom_level");
     public string ZoomInText => Text("image_viewer.zoom_in");
     public string ZoomOutText => Text("image_viewer.zoom_out");
     public string MoreText => Text("image_viewer.more");
@@ -124,6 +125,7 @@ public sealed partial class ImageViewerViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(HasImage));
         ZoomInCommand.NotifyCanExecuteChanged();
         ZoomOutCommand.NotifyCanExecuteChanged();
+        SelectZoomCommand.NotifyCanExecuteChanged();
         ResetZoomCommand.NotifyCanExecuteChanged();
         ToggleZoomCommand.NotifyCanExecuteChanged();
         FitToViewCommand.NotifyCanExecuteChanged();
@@ -142,6 +144,9 @@ public sealed partial class ImageViewerViewModel : ObservableObject, IDisposable
 
     [RelayCommand(CanExecute = nameof(HasImage))]
     private void ResetZoom() => SetManualZoom(100);
+
+    [RelayCommand(CanExecute = nameof(HasImage))]
+    private void SelectZoom(int percent) => SetManualZoom(percent);
 
     private int _rotation;
     public int Rotation
@@ -395,7 +400,7 @@ public sealed partial class ImageViewerViewModel : ObservableObject, IDisposable
     {
         if (_disposed) return;
         foreach (var property in new[] { nameof(ViewerTitle), nameof(DocumentName), nameof(DimensionsText), nameof(SessionText),
-                     nameof(RetryText), nameof(PermissionsText), nameof(OpenText), nameof(ImageFilterText), nameof(ZoomInText), nameof(ZoomOutText), nameof(MoreText), nameof(RotateRightText), nameof(RotateLeftText), nameof(FitText), nameof(ResetZoomText),
+                     nameof(RetryText), nameof(PermissionsText), nameof(OpenText), nameof(ImageFilterText), nameof(ZoomLevelText), nameof(ZoomInText), nameof(ZoomOutText), nameof(MoreText), nameof(RotateRightText), nameof(RotateLeftText), nameof(FitText), nameof(ResetZoomText),
                      nameof(ShortcutsText), nameof(ToggleZoomText), nameof(StatusText) })
             OnPropertyChanged(property);
     }

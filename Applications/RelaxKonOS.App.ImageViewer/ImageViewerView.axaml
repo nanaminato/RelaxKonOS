@@ -37,16 +37,43 @@
                         Content="{Binding ZoomText}" Command="{Binding ToggleZoomCommand}"
                         ToolTip.Tip="{Binding ToggleZoomText}" AutomationProperties.Name="{Binding ToggleZoomText}" />
                 <Button Classes="header-action" Content="+" Command="{Binding ZoomInCommand}" ToolTip.Tip="{Binding ZoomInText}" AutomationProperties.Name="{Binding ZoomInText}" />
-                <Button Classes="header-action" Content="⋯" ToolTip.Tip="{Binding MoreText}" AutomationProperties.Name="{Binding MoreText}">
+                <Button x:Name="ViewerMore" Classes="header-action" Content="⋯" ToolTip.Tip="{Binding MoreText}" AutomationProperties.Name="{Binding MoreText}">
                     <Button.Flyout><MenuFlyout>
-                        <MenuItem Header="{Binding OpenText}" Command="{Binding OpenImageCommand}" />
+                        <MenuItem Header="{Binding OpenText}" Command="{Binding OpenImageCommand}" InputGesture="Ctrl+O" />
                         <MenuItem Header="{Binding RetryText}" Command="{Binding RetryCommand}" IsVisible="{Binding CanRetry}" />
                         <MenuItem Header="{Binding PermissionsText}" Command="{Binding ShowPermissionsCommand}" IsVisible="{Binding NeedsPermission}" />
                         <Separator />
                         <MenuItem Header="{Binding RotateRightText}" Command="{Binding RotateRightCommand}" InputGesture="Ctrl+R" />
                         <MenuItem Header="{Binding RotateLeftText}" Command="{Binding RotateLeftCommand}" InputGesture="Ctrl+Shift+R" />
-                        <MenuItem Header="{Binding FitText}" Command="{Binding FitToViewCommand}" />
-                        <MenuItem Header="{Binding ResetZoomText}" Command="{Binding ResetZoomCommand}" />
+                        <Separator />
+                        <MenuItem Header="{Binding ZoomLevelText}" IsEnabled="{Binding HasImage}">
+                            <MenuItem Header="25%" Command="{Binding SelectZoomCommand}">
+                                <MenuItem.CommandParameter><x:Int32>25</x:Int32></MenuItem.CommandParameter>
+                            </MenuItem>
+                            <MenuItem Header="50%" Command="{Binding SelectZoomCommand}">
+                                <MenuItem.CommandParameter><x:Int32>50</x:Int32></MenuItem.CommandParameter>
+                            </MenuItem>
+                            <MenuItem Header="75%" Command="{Binding SelectZoomCommand}">
+                                <MenuItem.CommandParameter><x:Int32>75</x:Int32></MenuItem.CommandParameter>
+                            </MenuItem>
+                            <MenuItem Header="100%" Command="{Binding SelectZoomCommand}">
+                                <MenuItem.CommandParameter><x:Int32>100</x:Int32></MenuItem.CommandParameter>
+                            </MenuItem>
+                            <MenuItem Header="150%" Command="{Binding SelectZoomCommand}">
+                                <MenuItem.CommandParameter><x:Int32>150</x:Int32></MenuItem.CommandParameter>
+                            </MenuItem>
+                            <MenuItem Header="200%" Command="{Binding SelectZoomCommand}">
+                                <MenuItem.CommandParameter><x:Int32>200</x:Int32></MenuItem.CommandParameter>
+                            </MenuItem>
+                            <MenuItem Header="300%" Command="{Binding SelectZoomCommand}">
+                                <MenuItem.CommandParameter><x:Int32>300</x:Int32></MenuItem.CommandParameter>
+                            </MenuItem>
+                            <MenuItem Header="400%" Command="{Binding SelectZoomCommand}">
+                                <MenuItem.CommandParameter><x:Int32>400</x:Int32></MenuItem.CommandParameter>
+                            </MenuItem>
+                        </MenuItem>
+                        <MenuItem Header="{Binding FitText}" Command="{Binding FitToViewCommand}" InputGesture="F" />
+                        <MenuItem Header="{Binding ResetZoomText}" Command="{Binding ResetZoomCommand}" InputGesture="Ctrl+0" />
                     </MenuFlyout></Button.Flyout>
                 </Button>
             </StackPanel>

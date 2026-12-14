@@ -57,6 +57,24 @@ internal static class ImageViewerWorkspaceChecks
             Dispatcher.UIThread.RunJobs();
             KeyPress(officialWindow, Key.D0, KeyModifiers.Control);
             Check(model.ZoomPercent == 100, "Ctrl+0 did not reset to actual size.");
+            var more = ((StackPanel)officialWindow.View.HeaderTrailing!).GetVisualDescendants()
+                .OfType<Button>().Single(button => button.Name == "ViewerMore");
+            var flyout = (MenuFlyout)more.Flyout!;
+            flyout.ShowAt(more);
+            Dispatcher.UIThread.RunJobs();
+            var levels = flyout.Items.OfType<MenuItem>().Single(item => Equals(item.Header, model.ZoomLevelText));
+            var presets = levels.Items.OfType<MenuItem>().ToArray();
+            Check(levels.IsEnabled && presets.Select(item => item.CommandParameter).Cast<int>()
+                .SequenceEqual([25, 50, 75, 100, 150, 200, 300, 400]), "The viewer exposes eight fixed zoom levels.");
+            levels.Open();
+            Dispatcher.UIThread.RunJobs();
+            var preset = presets.Single(item => Equals(item.Header, "200%"));
+            Check(preset.Focus(), "Keyboard users can reach the 200% zoom command.");
+            host.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+            host.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+            Dispatcher.UIThread.RunJobs();
+            Check(model.ZoomPercent == 200 && !flyout.IsOpen, "Selecting a zoom preset updates the image and dismisses the menu.");
+            KeyPress(officialWindow, Key.D0, KeyModifiers.Control);
             KeyPress(officialWindow, Key.OemPlus, KeyModifiers.Control);
             Check(model.ZoomPercent == 125, "Ctrl++ did not zoom in.");
             KeyPress(officialWindow, Key.OemMinus, KeyModifiers.Control);
@@ -406,7 +424,13 @@ internal static class ImageViewerWorkspaceChecks
             Wheel(2);
             Check(pilotModel.ZoomPercent == 150, "The pilot handles both steps of a Ctrl+wheel gesture.");
             pilotView.Width = 270;
+            pilotModel.SelectZoomCommand.Execute(75);
             pilotView.Height = 320;
+            Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+            Check(pilotModel.ZoomLevelText == "ズーム倍率" && pilotModel.ZoomPercent == 75 &&
+                pilotView.FindControl<Button>("CompactZoomLabel")!.Content?.ToString() == "75%",
+                "The pilot retains its fixed zoom preset in the compact footer after resizing.");
+            pilotModel.SelectZoomCommand.Execute(150);
             for (var step = 0; step < 10; step++) KeyPress(pilotWindow, Key.Add, KeyModifiers.Control);
             Dispatcher.UIThread.RunJobs();
             host.UpdateLayout();
@@ -455,6 +479,7 @@ internal static class ImageViewerWorkspaceChecks
                 "The pilot pans back without changing zoom.");
             settings.Language = "zh-CN";
             Dispatcher.UIThread.RunJobs();
+            Check(pilotModel.ZoomLevelText == "缩放比例", "Zoom presets follow the pilot language.");
             Check(pilotWindow.Title == "pilot.svg · 图像查看器预览版", "Pilot title lost the file or language.");
             manager.Close(pilotWindow);
             using var failed = new ImageViewerViewModel(localization, (_, _) => throw new IOException("private path"));
@@ -470,6 +495,7 @@ internal static class ImageViewerWorkspaceChecks
             pilot.ActivateAsync(context).GetAwaiter().GetResult();
             var blank = manager.Windows.Single();
             var picker = (ImageViewerViewModel)((ImageViewerView)blank.View.Content!).DataContext!;
+            Check(!picker.SelectZoomCommand.CanExecute(100), "An empty viewer disables zoom presets.");
             Check(!picker.HasImage && picker.OpenImageCommand.CanExecute(null), "Empty viewer cannot open an image.");
             fixture.PickResult = new(AppCapabilityResult.Succeeded, "/test/chosen.svg");
             KeyPress(blank, Key.O, KeyModifiers.Control);

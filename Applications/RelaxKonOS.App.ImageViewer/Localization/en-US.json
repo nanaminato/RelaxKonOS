@@ -3,6 +3,7 @@
     "Strings":  {
                     "image_viewer.title":  "Image Viewer",
                     "image_viewer.dimensions":  "{0} × {1}px",
+                    "image_viewer.zoom_level": "Zoom level",
                     "image_viewer.zoom_in":  "Zoom in",
                     "image_viewer.zoom_out":  "Zoom out",
                     "image_viewer.more":  "More actions",

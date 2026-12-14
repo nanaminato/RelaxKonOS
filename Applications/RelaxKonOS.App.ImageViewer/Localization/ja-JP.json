@@ -3,6 +3,7 @@
     "Strings": {
         "image_viewer.title": "画像ビューアー",
         "image_viewer.dimensions": "{0} × {1}px",
+        "image_viewer.zoom_level": "ズーム倍率",
         "image_viewer.zoom_in": "拡大",
         "image_viewer.zoom_out": "縮小",
         "image_viewer.more": "その他の操作",
