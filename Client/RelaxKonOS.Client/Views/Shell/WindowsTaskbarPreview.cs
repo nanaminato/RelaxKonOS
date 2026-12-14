@@ -557,10 +557,11 @@ internal sealed class WindowsTaskbarPreview : IDisposable
             if (e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None) CancelPendingHover();
             return;
         }
-        if (e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None)
+        if (e.KeyModifiers == KeyModifiers.None &&
+            (e.Key == Key.Escape || (e.Key == Key.Down && _panel.IsKeyboardFocusWithin)))
         {
             var openerToRestore = _panel.IsKeyboardFocusWithin ? _anchor : null;
-            Dismiss("key.escape");
+            Dismiss(e.Key == Key.Down ? "key.down" : "key.escape");
             openerToRestore?.Focus(NavigationMethod.Tab);
             e.Handled = true;
             return;

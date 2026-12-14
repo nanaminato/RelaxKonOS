@@ -1038,7 +1038,13 @@ internal static class DesktopShellSwitchChecks
                         Move(Key.PageUp, PhysicalKey.PageUp);
                         if (!closeFocus.IsFocused || !more[^1].IsActive || windows.Windows.Count != 11)
                             throw new Exception("Paging previews changed the active window or closed a document.");
-                        Move(Key.Escape, PhysicalKey.Escape);
+                        Move(Key.Down, PhysicalKey.ArrowDown, RawInputModifiers.Control);
+                        if (!closeFocus.IsFocused || vm.OpenTaskbarGroup is null)
+                            throw new Exception("Modified Down dismissed the preview or moved away from Close.");
+                        Move(Key.Down, PhysicalKey.ArrowDown);
+                        if (!groupButton.IsFocused || vm.OpenTaskbarGroup != null ||
+                            !more[^1].IsActive || windows.Windows.Count != 11)
+                            throw new Exception("Down from Close must restore the opener without activating or closing a window.");
                         foreach (var document in more) windows.ForceClose(document);
                         windows.Minimize(first);
                         windows.Focus(second);
@@ -1048,7 +1054,10 @@ internal static class DesktopShellSwitchChecks
                         ExpectPreview(extra);
                         if (!second.IsActive || first.IsOnScreen)
                             throw new Exception("Opening a background preview must not restore or activate windows.");
-                        Move(Key.Escape, PhysicalKey.Escape);
+                        Move(Key.Down, PhysicalKey.ArrowDown);
+                        if (!groupButton.IsFocused || vm.OpenTaskbarGroup != null || !second.IsActive || first.IsOnScreen)
+                            throw new Exception("Down must leave the background group and its minimized windows unchanged.");
+                        Console.WriteLine("PASS Windows preview Down returns to its opener from both actions without switching windows.");
                         windows.Minimize(extra);
                         Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
                         groupButton.Focus();

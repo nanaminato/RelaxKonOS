@@ -421,8 +421,19 @@ static void CheckTaskbarFallback()
         var group = new TaskbarGroupViewModel(item.Info.OwnerAppId, "Native", [item]);
         previews.Register(anchor, group);
         Pump(50);
+        var input = new TextBox { Text = "draft" };
+        layout.Children.Insert(1, input);
+        Pump(50);
+        input.Focus();
         state.ShowTaskbarPreview(group);
         Pump(80);
+        var receivedDown = false;
+        input.AddHandler(InputElement.KeyDownEvent, (_, e) => receivedDown |= e.Key == Key.Down,
+            Avalonia.Interactivity.RoutingStrategies.Tunnel);
+        window.KeyPress(Key.Down, RawInputModifiers.None, PhysicalKey.ArrowDown, null);
+        window.KeyRelease(Key.Down, RawInputModifiers.None, PhysicalKey.ArrowDown, null);
+        Check(receivedDown && input.IsFocused && state.OpenTaskbarGroup == group,
+            "A pointer-only preview leaves Down with the focused application.");
         var icon = previews.Host.GetVisualDescendants().OfType<WindowPreviewIcon>().Single();
         var mark = icon.GetVisualDescendants().OfType<Grid>().Single(g => g.Classes.Contains("overview-window-icon"));
         Check(!item.Thumbnail.HasImage && mark.IsEffectivelyVisible && mark.Bounds.Height >= 32,
