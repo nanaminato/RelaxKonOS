@@ -264,7 +264,7 @@ public sealed class ProcessGuardianViews(Func<string, string> localize)
     public Control CreateEditor(ProcessGuardianViewModel vm, Action cancelEditor,
         Func<Task> selectExecutable, Func<Task> selectWorkingDirectory)
     {
-        var panel = new StackPanel { Spacing = 14, Margin = new Avalonia.Thickness(20), DataContext = vm };
+        var panel = new StackPanel { Spacing = 16, Margin = new Avalonia.Thickness(20, 16), DataContext = vm };
         panel.Bind(InputElement.IsEnabledProperty, new Avalonia.Data.Binding("!" + nameof(vm.IsLoading)));
         panel.Children.Add(new TextBlock { Text = localize("guardian.editor.intro"), TextWrapping = TextWrapping.Wrap, [!TextBlock.ForegroundProperty] = new DynamicResourceExtension("TextSecondaryBrush") });
         panel.Children.Add(EditorField("guardian.create.name", "guardian.create.name.help", "guardian.create.name.example", nameof(vm.DefinitionName)));
@@ -276,7 +276,7 @@ public sealed class ProcessGuardianViews(Func<string, string> localize)
         var enabledOnBoot = new CheckBox { Content = localize("guardian.create.enabled_on_boot") };
         enabledOnBoot.Bind(ToggleButton.IsCheckedProperty, new Avalonia.Data.Binding(nameof(vm.EnabledOnBoot)) { Mode = Avalonia.Data.BindingMode.TwoWay });
         startup.Children.Add(enabledOnBoot);
-        startup.Children.Add(EditorHelp("guardian.create.enabled_on_boot.help"));
+        AutomationProperties.SetHelpText(enabledOnBoot, localize("guardian.create.enabled_on_boot.help"));
         panel.Children.Add(startup);
 
         // Keep the editor actions outside the scrollable form.  This makes Cancel and
@@ -427,8 +427,8 @@ public sealed class ProcessGuardianViews(Func<string, string> localize)
     private Control EditorField(string labelKey, string helpKey, string exampleKey, string property, bool acceptsReturn = false, Func<Task>? browse = null)
     {
         var field = new StackPanel { Spacing = 4, HorizontalAlignment = HorizontalAlignment.Stretch };
-        field.Children.Add(new TextBlock { Text = localize(labelKey), FontWeight = FontWeight.SemiBold });
-        field.Children.Add(EditorHelp(helpKey));
+        field.Children.Add(new TextBlock { Text = localize(labelKey), FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap });
+        if (property != nameof(ProcessGuardianViewModel.DefinitionName)) field.Children.Add(EditorHelp(helpKey));
         var input = new TextBox
         {
             Name = property,
@@ -440,6 +440,12 @@ public sealed class ProcessGuardianViews(Func<string, string> localize)
             [!TextBox.TextProperty] = new Avalonia.Data.Binding(property) { Mode = Avalonia.Data.BindingMode.TwoWay }
         };
         AutomationProperties.SetName(input, localize(labelKey));
+        AutomationProperties.SetHelpText(input, localize(helpKey));
+        field.GotFocus += (_, _) =>
+        {
+            if (field.FindAncestorOfType<ScrollViewer>() is { } scroll && field.Bounds.Height <= scroll.Viewport.Height)
+                field.BringIntoView();
+        };
         if (browse is null)
         {
             field.Children.Add(input);

@@ -286,6 +286,10 @@ internal static class GuardianCapabilityChecks
                             top.Y + input.Bounds.Height > feedback.TranslatePoint(default, host)!.Value.Y + 1 ||
                             save.TranslatePoint(default, host)!.Value.Y + save.Bounds.Height > host.Height)
                             throw new InvalidOperationException($"Guardian editor {culture} did not reveal {name}, focus={input.IsFocused}.");
+                        var field = input.FindAncestorOfType<StackPanel>()!;
+                        if (string.IsNullOrWhiteSpace(Avalonia.Automation.AutomationProperties.GetHelpText(input)) ||
+                            field.TranslatePoint(default, host) is not { } label || label.Y < -0.5)
+                            throw new InvalidOperationException($"Guardian editor {culture} hid the label or help for {name}.");
                         input.Text = value;
                         Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
                         if (feedback.IsVisible) throw new InvalidOperationException("Corrected field retained an error.");
