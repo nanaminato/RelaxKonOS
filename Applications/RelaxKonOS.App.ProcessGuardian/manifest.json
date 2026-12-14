@@ -2,7 +2,7 @@
   "id": "relaxkonos.processguardian",
   "displayName": "Process Guardian",
   "description": "View and manage workloads supervised by the Guardian Agent",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "permissionModelVersion": 2,
   "entryAssembly": "lib/net10.0/RelaxKonOS.App.ProcessGuardian.dll",
   "entryType": "RelaxKonOS.App.ProcessGuardian.ProcessGuardianPackageApp",

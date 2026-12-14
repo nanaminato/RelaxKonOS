@@ -78,6 +78,8 @@
     "guardian.action.edit": "Edit",
     "guardian.logs.title": "Logs — {0}",
     "guardian.logs.connecting": "Connecting to live logs…",
+    "guardian.logs.empty": "Connected. Waiting for logs…",
+    "guardian.logs.paused": "Display paused. Still receiving logs.",
     "guardian.logs.live": "Live updates connected.",
     "guardian.logs.disconnected": "Live updates disconnected.",
     "guardian.logs.pause": "Pause updates",

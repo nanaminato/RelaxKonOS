@@ -16,6 +16,18 @@ namespace RelaxKonOS.App.ProcessGuardian;
 
 public sealed class ProcessGuardianViews(Func<string, string> localize)
 {
+    private static Button ClearFilterButton() => new()
+    {
+        Name = "ClearFilter", IsVisible = false, Classes = { "icon" },
+        VerticalAlignment = VerticalAlignment.Center,
+        Content = new Avalonia.Controls.Shapes.Path
+        {
+            Data = Geometry.Parse("M 1,1 L 11,11 M 11,1 L 1,11"),
+            Width = 12, Height = 12, StrokeThickness = 1.5,
+            [!Avalonia.Controls.Shapes.Shape.StrokeProperty] = new DynamicResourceExtension("TextPrimaryBrush")
+        }
+    };
+
     public Control CreateWorkspace(ProcessGuardianViewModel vm)
     {
         var root = new DockPanel { Classes = { "builtin-app" }, Margin = new Avalonia.Thickness(18), LastChildFill = true, DataContext = vm };
@@ -27,7 +39,7 @@ public sealed class ProcessGuardianViews(Func<string, string> localize)
         var rows = new DataGridCollectionView(vm.Workloads);
         var table = CreateWorkloadTable(vm, rows);
         var filter = new TextBox { Name = "WorkloadFilter", MinWidth = 0 };
-        var clear = new Button { Content = "×", Width = 34, Padding = default, IsVisible = false };
+        var clear = ClearFilterButton();
         var search = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 4 };
         Grid.SetColumn(clear, 1);
         search.Children.Add(filter);
@@ -82,7 +94,7 @@ public sealed class ProcessGuardianViews(Func<string, string> localize)
         clear.Click += (_, _) => Clear();
         root.AddHandler(InputElement.KeyDownEvent, (_, e) =>
         {
-            if (e.Key == Key.F && e.KeyModifiers == KeyModifiers.Control)
+            if (e.Key == Key.F && e.KeyModifiers is KeyModifiers.Control or KeyModifiers.Meta)
             {
                 filter.Focus(NavigationMethod.Directional);
                 filter.SelectAll();
@@ -114,6 +126,7 @@ public sealed class ProcessGuardianViews(Func<string, string> localize)
         vm.PropertyChanged += (_, e) => { if (string.IsNullOrEmpty(e.PropertyName)) Translate(); };
 
         var status = new TextBlock { Margin = new Avalonia.Thickness(0, 0, 0, 10), TextWrapping = TextWrapping.Wrap, [!TextBlock.ForegroundProperty] = new DynamicResourceExtension("TextSecondaryBrush") };
+        AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Polite);
         status.Bind(TextBlock.TextProperty, new Avalonia.Data.Binding(nameof(vm.StatusText)));
         DockPanel.SetDock(status, Dock.Top); root.Children.Add(status);
         var manage = new Button { Command = vm.ManageInstallationCommand, Margin = new Avalonia.Thickness(0, 0, 0, 10) };
@@ -342,6 +355,7 @@ public sealed class ProcessGuardianViews(Func<string, string> localize)
     {
         var root = new DockPanel { Classes = { "builtin-app" }, Margin = new Avalonia.Thickness(16), DataContext = vm };
         var status = new TextBlock { Margin = new Avalonia.Thickness(0, 0, 0, 8), [!TextBlock.ForegroundProperty] = new DynamicResourceExtension("TextSecondaryBrush") };
+        AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Polite);
         status.Bind(TextBlock.TextProperty, new Avalonia.Data.Binding(nameof(vm.StatusText)));
         DockPanel.SetDock(status, Dock.Top); root.Children.Add(status);
         status.TextWrapping = TextWrapping.Wrap;
@@ -360,7 +374,7 @@ public sealed class ProcessGuardianViews(Func<string, string> localize)
         root.Children.Add(toolbar);
 
         var filter = new TextBox { Name = "LogFilter", MinWidth = 0 };
-        var clear = new Button { Content = "×", IsVisible = false, Width = 36, Padding = default };
+        var clear = ClearFilterButton();
         var search = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 4, Margin = new Thickness(0, 0, 0, 8) };
         Grid.SetColumn(clear, 1);
         search.Children.Add(filter);
@@ -369,6 +383,7 @@ public sealed class ProcessGuardianViews(Func<string, string> localize)
         root.Children.Add(search);
 
         var empty = new TextBlock { Name = "NoLogMatches", TextWrapping = TextWrapping.Wrap };
+        AutomationProperties.SetLiveSetting(empty, AutomationLiveSetting.Polite);
         empty.Bind(Control.IsVisibleProperty, new Avalonia.Data.Binding(nameof(vm.NoMatches)));
         var logs = new ListBox
         {
@@ -383,6 +398,7 @@ public sealed class ProcessGuardianViews(Func<string, string> localize)
         void Translate()
         {
             pause.IsEnabled = vm.CanTogglePause || vm.CanReconnect;
+            pause.Classes.Set("primary", vm.CanReconnect && !vm.CanTogglePause);
             pause.Content = localize(vm.Paused ? "guardian.logs.resume" :
                 vm.CanReconnect ? "guardian.logs.reconnect" : "guardian.logs.pause");
             timeline.Content = localize("process_guardian.logs_timeline");
@@ -411,7 +427,7 @@ public sealed class ProcessGuardianViews(Func<string, string> localize)
         clear.Click += (_, _) => Clear();
         root.AddHandler(InputElement.KeyDownEvent, (_, e) =>
         {
-            if (e.Key == Key.F && e.KeyModifiers == KeyModifiers.Control)
+            if (e.Key == Key.F && e.KeyModifiers is KeyModifiers.Control or KeyModifiers.Meta)
             {
                 filter.Focus(NavigationMethod.Directional);
                 filter.SelectAll();

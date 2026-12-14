@@ -39,6 +39,7 @@ public sealed class GuardianLogWindowViewModel(
             UpdateLines();
         }
         OnPropertyChanged(nameof(Paused));
+        if (_statusKey == "guardian.logs.live") OnPropertyChanged(nameof(StatusText));
         OnPropertyChanged(nameof(CanTogglePause));
     }
 
@@ -57,7 +58,9 @@ public sealed class GuardianLogWindowViewModel(
     }
 
     public string Title => string.Format(CultureInfo.CurrentCulture, localize("guardian.logs.title"), workload.Name);
-    public string StatusText => localize(_statusKey);
+    public string StatusText => localize(_statusKey != "guardian.logs.live" ? _statusKey
+        : Paused ? "guardian.logs.paused"
+        : _displayed.Length == 0 ? "guardian.logs.empty" : "guardian.logs.live");
 
     public void OnLanguageChanged(object? sender, SystemLanguageChangedEventArgs args) =>
         OnPropertyChanged(string.Empty);
@@ -80,8 +83,11 @@ public sealed class GuardianLogWindowViewModel(
                 _latest = snapshot.Select(log => $"{log.Timestamp.LocalDateTime:G} [{log.Stream}] {log.Message}").ToArray();
                 if (!Paused)
                 {
+                    var wasEmpty = _displayed.Length == 0;
                     _displayed = _latest;
                     UpdateLines();
+                    if (_statusKey == "guardian.logs.live" && wasEmpty != (_displayed.Length == 0))
+                        OnPropertyChanged(nameof(StatusText));
                 }
                 SetStatus("guardian.logs.live");
             }

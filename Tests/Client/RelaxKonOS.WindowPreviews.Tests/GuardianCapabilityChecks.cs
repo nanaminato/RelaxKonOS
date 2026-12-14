@@ -174,8 +174,15 @@ internal static class GuardianCapabilityChecks
         {
             await Task.CompletedTask;
             var time = DateTimeOffset.UtcNow;
+            yield return [];
+            if (model.StatusText != Label("guardian.logs.empty") || model.NoMatches || !model.CanTogglePause)
+                throw new InvalidOperationException("Empty live logs need a waiting state.");
             yield return [new(time, "stdout", "first"), new(time, "stderr", "Error 1")];
+            if (model.StatusText != Label("guardian.logs.live"))
+                throw new InvalidOperationException("The first log must replace the waiting status.");
             ClickPause();
+            if (model.StatusText != Label("guardian.logs.paused"))
+                throw new InvalidOperationException("Paused logs must explain that updates continue.");
             yield return [new(time, "stderr", "Error 2")];
             yield return [new(time, "stderr", "Error 3 " + new string('x', 120)), new(time, "stdout", "last")];
         }
@@ -184,7 +191,7 @@ internal static class GuardianCapabilityChecks
             service.Snapshots = Snapshots();
             model.StartAsync().GetAwaiter().GetResult();
             Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
-            if (!model.Paused || !pause.IsEnabled || model.Lines.Count != 2 || !model.Lines[0].EndsWith("first"))
+            if (!model.Paused || !pause.IsEnabled || pause.Classes.Contains("primary") || model.Lines.Count != 2 || !model.Lines[0].EndsWith("first"))
                 throw new InvalidOperationException("Paused log display moved.");
             filter.Text = " ERROR ";
             Dispatcher.UIThread.RunJobs();
@@ -192,8 +199,14 @@ internal static class GuardianCapabilityChecks
             ClickPause();
             Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
             var line = view.GetVisualDescendants().OfType<SelectableTextBlock>().Single(t => t.Text == model.Lines.Single());
-            if (model.Paused || !pause.IsEnabled || !Equals(pause.Content, Label("guardian.logs.reconnect")) || !model.Lines.Single().Contains("Error 3") || line.TextLayout.TextLines.Count < 2 ||
+            if (model.Paused || !pause.IsEnabled || !pause.Classes.Contains("primary") || !Equals(pause.Content, Label("guardian.logs.reconnect")) || !model.Lines.Single().Contains("Error 3") || line.TextLayout.TextLines.Count < 2 ||
                 line.Bounds.Width > host.Width) throw new InvalidOperationException("Latest matching log did not wrap.");
+            var clear = view.GetLogicalDescendants().OfType<Button>().Single(b => b.Name == "ClearFilter");
+            var mark = (Control)clear.Content!;
+            if (!clear.IsEffectivelyVisible || clear.Bounds.Width < 28 || clear.Bounds.Height < 28 ||
+                mark.TranslatePoint(new Point(6, 6), clear) is not { } center ||
+                Math.Abs(center.X - clear.Bounds.Width / 2) > 1 || Math.Abs(center.Y - clear.Bounds.Height / 2) > 1)
+                throw new InvalidOperationException($"Misaligned clear icon: {mark.Bounds} in {clear.Bounds}.");
             using var preview = host.CaptureRenderedFrame() ?? throw new InvalidOperationException("Missing log preview.");
             preview.Save(Path.Combine(System.AppContext.BaseDirectory, "preview-qa", "guardian-logs.png"),
                 new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
@@ -201,6 +214,10 @@ internal static class GuardianCapabilityChecks
             host.KeyPress(Key.F, RawInputModifiers.Control, PhysicalKey.F, null);
             host.KeyRelease(Key.F, RawInputModifiers.Control, PhysicalKey.F, null);
             if (!filter.IsFocused || filter.SelectedText != " ERROR ") throw new InvalidOperationException("Cannot replace a log filter.");
+            pause.Focus();
+            host.KeyPress(Key.F, RawInputModifiers.Meta, PhysicalKey.F, null);
+            host.KeyRelease(Key.F, RawInputModifiers.Meta, PhysicalKey.F, null);
+            if (!filter.IsFocused || filter.SelectedText != " ERROR ") throw new InvalidOperationException("Command+F missed the log filter.");
             host.KeyTextInput("missing");
             Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
             if (!model.NoMatches || model.Lines.Count != 0) throw new InvalidOperationException("Missing log filter empty state.");

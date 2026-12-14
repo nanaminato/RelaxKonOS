@@ -78,6 +78,8 @@
     "guardian.action.edit": "編集",
     "guardian.logs.title": "ログ — {0}",
     "guardian.logs.connecting": "ライブ ログに接続しています…",
+    "guardian.logs.empty": "接続済み。ログを待っています…",
+    "guardian.logs.paused": "表示を一時停止中です。ログの受信は続いています。",
     "guardian.logs.live": "ライブ更新に接続しました。",
     "guardian.logs.disconnected": "ライブ更新は切断されました。",
     "guardian.logs.pause": "表示を一時停止",

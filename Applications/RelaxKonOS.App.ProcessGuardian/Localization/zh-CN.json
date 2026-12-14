@@ -78,6 +78,8 @@
     "guardian.action.edit": "编辑",
     "guardian.logs.title": "日志 — {0}",
     "guardian.logs.connecting": "正在连接实时日志…",
+    "guardian.logs.empty": "已连接，等待日志…",
+    "guardian.logs.paused": "已暂停显示，仍在接收日志。",
     "guardian.logs.live": "已连接实时日志更新。",
     "guardian.logs.disconnected": "实时日志连接已断开。",
     "guardian.logs.pause": "暂停显示",
