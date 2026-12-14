@@ -847,6 +847,29 @@ internal static class DesktopShellSwitchChecks
                             throw new Exception("Paging previews changed the active window or closed a document.");
                         Move(Key.Escape, PhysicalKey.Escape);
                         foreach (var document in more) windows.ForceClose(document);
+                        windows.Minimize(first);
+                        windows.Focus(second);
+                        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                        groupButton.Focus();
+                        Move(Key.Up, PhysicalKey.ArrowUp);
+                        ExpectPreview(extra);
+                        if (!second.IsActive || first.IsOnScreen)
+                            throw new Exception("Opening a background preview must not restore or activate windows.");
+                        Move(Key.Escape, PhysicalKey.Escape);
+                        windows.Minimize(extra);
+                        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                        groupButton.Focus();
+                        host.KeyPress(Key.Space, RawInputModifiers.None, PhysicalKey.Space, null);
+                        host.KeyPress(Key.Space, RawInputModifiers.None, PhysicalKey.Space, null);
+                        host.KeyRelease(Key.Space, RawInputModifiers.None, PhysicalKey.Space, null);
+                        Dispatcher.UIThread.RunJobs();
+                        ExpectPreview(first);
+                        if (!second.IsActive || first.IsOnScreen || extra.IsOnScreen)
+                            throw new Exception("An entirely minimized group must remain minimized during preview.");
+                        Move(Key.Space, PhysicalKey.Space);
+                        if (!first.IsActive || !first.IsOnScreen || extra.IsOnScreen || vm.OpenTaskbarGroup != null)
+                            throw new Exception("A fresh Space press must restore only the focused preview.");
+                        windows.Restore(extra);
                         windows.Focus(extra);
                         Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
                         groupButton.Focus();

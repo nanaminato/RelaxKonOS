@@ -56,6 +56,7 @@ internal sealed class WindowsTaskbarPreview : IDisposable
     private Point? _pointerPosition;
     private bool _pointerPositionKnown;
     private bool _keyboardMode;
+    private bool _openingWithSpace;
     private readonly WindowTitleSearch _titleSearch = new();
     private ManagedWindow? _pendingClose;
 
@@ -100,6 +101,7 @@ internal sealed class WindowsTaskbarPreview : IDisposable
         _vm.PropertyChanged += OnStateChanged;
         _root.AddHandler(InputElement.PointerPressedEvent, OnRootPressed, RoutingStrategies.Tunnel);
         _root.AddHandler(InputElement.KeyDownEvent, OnKeyDown, RoutingStrategies.Tunnel);
+        _root.AddHandler(InputElement.KeyUpEvent, OnKeyUp, RoutingStrategies.Tunnel);
         Host.SizeChanged += OnHostSizeChanged;
         Host.AttachedToVisualTree += OnAttached;
         Host.DetachedFromVisualTree += OnDetached;
@@ -317,6 +319,7 @@ internal sealed class WindowsTaskbarPreview : IDisposable
         {
             ResetTimers();
             _keyboardMode = false;
+            _openingWithSpace = false;
             _anchor = null;
             _panel.IsVisible = false;
             _hoverBridge.IsVisible = false;
@@ -458,8 +461,21 @@ internal sealed class WindowsTaskbarPreview : IDisposable
                 _titleSearch.RevealMatch(target.Title, group.Windows.Select(item => item.Title), label));
     }
 
+    private void OnKeyUp(object? sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Space || !_openingWithSpace) return;
+        _openingWithSpace = false;
+        // Focus moved during key-down. The new button must not click on the opener's release.
+        if (_panel.IsKeyboardFocusWithin) e.Handled = true;
+    }
+
     private void OnKeyDown(object? sender, KeyEventArgs e)
     {
+        if (e.Key == Key.Space && _openingWithSpace && _panel.IsKeyboardFocusWithin)
+        {
+            e.Handled = true;
+            return;
+        }
         if (e.KeyModifiers == KeyModifiers.None && e.Source is Button opener
             && _buttons.TryGetValue(opener, out var group) && group.WindowCount > 0
             && (e.Key == Key.Up || (group.HasMultipleWindows && e.Key is Key.Enter or Key.Space)))
@@ -467,7 +483,10 @@ internal sealed class WindowsTaskbarPreview : IDisposable
             _vm.ShowTaskbarPreview(group);
             if (!ReferenceEquals(_vm.OpenTaskbarGroup, group)) return;
             _panel.UpdateLayout();
-            var selected = group.Windows.FirstOrDefault(window => window.IsActive) ?? group.Windows[0];
+            var selected = group.Windows.FirstOrDefault(window => window.IsActive)
+                ?? group.Windows.FirstOrDefault(window => window.IsOnScreen)
+                ?? group.Windows[0];
+            _openingWithSpace = e.Key == Key.Space;
             FocusCard(selected, _vm.ActivateTaskbarWindowCommand);
             e.Handled = true;
             return;
@@ -695,6 +714,7 @@ internal sealed class WindowsTaskbarPreview : IDisposable
         _panel.PointerExited -= OnPanelExited;
         _root.RemoveHandler(InputElement.PointerPressedEvent, OnRootPressed);
         _root.RemoveHandler(InputElement.KeyDownEvent, OnKeyDown);
+        _root.RemoveHandler(InputElement.KeyUpEvent, OnKeyUp);
         Host.SizeChanged -= OnHostSizeChanged;
         _panel.SizeChanged -= OnHostSizeChanged;
         _previewScroll.ScrollChanged -= RevealFocusedPreview;
