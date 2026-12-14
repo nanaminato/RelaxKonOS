@@ -1344,7 +1344,7 @@ if (args.Contains("--ssh-files-only")) { SshFileBrowserLayoutChecks.Run(settings
 if (args.Contains("--fused-apps-only"))
 {
     FusedWindowHeaderChecks.Run(settings);
-    FusedApplicationChecks.Run(settings);
+    FusedApplicationChecks.Run(settings, appearance);
     FusedWorkspaceChecks.Run(settings, localization);
     SshFileBrowserLayoutChecks.Run(settings);
     EditorDraftStateChecks.Run();
@@ -1393,7 +1393,7 @@ if (args.Contains("--ui-review-only")) return;
 SettingsInteractionChecks.Run(settings, localization);
 SettingsWindowChecks.Run(settings, localization);
 FusedWindowHeaderChecks.Run(settings);
-FusedApplicationChecks.Run(settings);
+FusedApplicationChecks.Run(settings, appearance);
 FusedWorkspaceChecks.Run(settings, localization);
 SshFileBrowserLayoutChecks.Run(settings);
 HostTitleBarChecks.Run(settings, localization);

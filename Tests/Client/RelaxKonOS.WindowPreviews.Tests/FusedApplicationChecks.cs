@@ -172,7 +172,7 @@ internal static class FusedApplicationChecks
         finally { host.Close(); }
     }
 
-    public static void Run(ShellSettings settings)
+    public static void Run(ShellSettings settings, RelaxKonOS.Client.Services.Theming.AppearanceService appearance)
     {
         var original = settings.ToPreferences();
         var activationManager = new WindowManagerService();
@@ -309,6 +309,52 @@ internal static class FusedApplicationChecks
                                 $"{language}/{width}: command {action.Name} overflows the toolbar.");
                             Check(Math.Abs(position.Y - actions[0].TranslatePoint(default, commandBar)!.Value.Y) < 1,
                                 "The command toolbar wrapped onto another row.");
+                        }
+                    }
+                    if (name == "explorer" && width == 960 && language == "en-US")
+                    {
+                        var grid = explorerView.FindControl<DataGrid>("EntriesGrid")!;
+                        var widths = grid.Columns.Select(column => column.Width).ToArray();
+                        var initial = grid.SelectedItem;
+                        var originalContrast = appearance.HighContrast;
+                        try
+                        {
+                            foreach (var column in grid.Columns) column.Width = new DataGridLength(column.MinWidth);
+                            grid.SelectedItem = explorer.Entries.First();
+                            Pump(); host.UpdateLayout();
+                            foreach (var contrast in new[] { false, true })
+                            {
+                                appearance.SetAccessibility(appearance.ReducedMotion, contrast);
+                                Pump(); host.UpdateLayout();
+                                var rows = grid.GetVisualDescendants().OfType<DataGridRow>().OrderBy(row => row.Bounds.Y).ToArray();
+                                var selectedRow = rows.Single(row => ReferenceEquals(row.DataContext, grid.SelectedItem));
+                                var other = rows.First(row => row != selectedRow);
+                                host.MouseMove(other.TranslatePoint(new Point(40, 12), host)!.Value);
+                                Pump(); host.UpdateLayout();
+                                Border Frame(DataGridRow row) => row.GetVisualDescendants().OfType<Border>()
+                                    .Single(border => border.Name == "RowBorder");
+                                var frame = Frame(selectedRow);
+                                var outputDir = Path.GetFullPath("artifacts/modern-ui/explorer-grid");
+                                Directory.CreateDirectory(outputDir);
+                                using var shot = new RenderTargetBitmap(new PixelSize((int)grid.Bounds.Width, (int)grid.Bounds.Height));
+                                shot.Render(grid);
+                                shot.Save(Path.Combine(outputDir, $"{style}-{dark}-{contrast}.png"));
+                                Check(frame.BoxShadow.Count == 1 && Equals(frame.Background, grid.FindResource("SelectionBackgroundBrush")) &&
+                                    other.IsPointerOver && Equals(Frame(other).Background, grid.FindResource("SurfaceHoverBrush")),
+                                    $"Explorer selection and hover must remain distinct: {frame.Background}, {frame.BoxShadow}, {Frame(other).Background}.");
+                                var end = selectedRow.TranslatePoint(new Point(selectedRow.Bounds.Width, 12), grid)!.Value;
+                                Check(Math.Abs(end.X - explorerView.EntriesTableWidth) <= 1 && end.X + 24 < grid.Bounds.Width &&
+                                    grid.InputHitTest(new Point(end.X + 20, end.Y)) is Visual hit &&
+                                    hit.FindAncestorOfType<DataGridRow>(includeSelf: true) == null,
+                                    $"Explorer row must end at the last column: {end}, columns={explorerView.EntriesTableWidth}, grid={grid.Bounds}.");
+                            }
+                        }
+                        finally
+                        {
+                            appearance.SetAccessibility(appearance.ReducedMotion, originalContrast);
+                            for (var i = 0; i < widths.Length; i++) grid.Columns[i].Width = widths[i];
+                            grid.SelectedItem = initial;
+                            Pump(); host.UpdateLayout();
                         }
                     }
                     if (language == "en-US" && width != 640)

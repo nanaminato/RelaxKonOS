@@ -510,7 +510,9 @@ Windows 11 示例桌面同进程补验（2026-12-13）：`--native-video` 在 80
 
 DataGrid 行使用调色板提供的选中和悬停底色，隐藏 Fluent 模板的重复着色层。选中行在左侧绘制强调线，焦点移到表格外时保留。表头、当前单元格、网格线和校验颜色跟随调色板。
 
-Windows Release 无头测试 `--grid-palette-only` 在 360 × 232 DIP 宿主、100% 布局缩放下检查中英文混排的资源表，覆盖明暗主题和各自的高对比度模式。鼠标选中首行并悬停第二行，再用方向键移动选择并把焦点移出表格。截图输出到 `artifacts/modern-ui/grid-states/`。另回归 `--fused-apps-only`、`--certificates-only`、`--docker-inventory-only` 和任务管理器 1.0.3 本地测试源安装、采样失败与恢复、卸载。专项渲染图只覆盖共享表格，文件管理器自定义单元格没有单独截图。
+Windows Release 无头测试 `--grid-palette-only` 在 360 × 232 DIP 宿主、100% 布局缩放下检查中英文混排的资源表，覆盖明暗主题和各自的高对比度模式。鼠标选中首行并悬停第二行，再用方向键移动选择并把焦点移出表格。截图输出到 `artifacts/modern-ui/grid-states/`。另回归 `--fused-apps-only`、`--certificates-only`、`--docker-inventory-only` 和任务管理器 1.0.3 本地测试源安装、采样失败与恢复、卸载。共享表格与文件管理器自定义单元格分别验收。
+
+文件管理器 1.0.5 按实际列宽给整行着色，避免自定义单元格遮住左侧选中线。Windows Release `--fused-apps-only` 在 Windows 和 macOS 两种窗口风格、明暗主题和各自高对比度下，以英文、960 DIP 窗宽、100% 布局缩放将四列缩到最小宽度，验证选中与悬停同时显示，末列右侧空白不命中文件行。8 张渲染图输出到 `artifacts/modern-ui/explorer-grid/`。本地测试源 `--explorer-package-only` 验证安装、重命名草稿保护、键盘焦点与目录路由。
 
 ### 列表与标题栏标签的选择状态
 

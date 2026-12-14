@@ -480,21 +480,6 @@
                     <Style Selector="DataGridRow">
                         <Setter Property="Width" Value="{Binding #Root.EntriesTableWidth}" />
                         <Setter Property="HorizontalAlignment" Value="Left" />
-                        <Setter Property="Background" Value="Transparent" />
-                    </Style>
-                    <Style Selector="DataGridRow:pointerover">
-                        <Setter Property="Background" Value="Transparent" />
-                    </Style>
-                    <Style Selector="DataGridRow:selected">
-                        <Setter Property="Background" Value="Transparent" />
-                        <Setter Property="Foreground" Value="{DynamicResource SelectionForegroundBrush}" />
-                    </Style>
-                    <Style Selector="DataGridRow:pointerover DataGridCell">
-                        <Setter Property="Background" Value="{DynamicResource SurfaceHoverBrush}" />
-                    </Style>
-                    <Style Selector="DataGridRow:selected DataGridCell">
-                        <Setter Property="Background" Value="{DynamicResource SelectionBackgroundBrush}" />
-                        <Setter Property="Foreground" Value="{DynamicResource SelectionForegroundBrush}" />
                     </Style>
                 </DataGrid.Styles>
                 <DataGrid.Columns>
