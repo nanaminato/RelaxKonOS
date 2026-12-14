@@ -58,7 +58,11 @@ class HomeFeedbackFlowTest {
     }
     private var opened: String? = null
     private val navigator = MobileNavigator(Routes.HOME)
-    private fun show(fontScale: Float = 1.6f, heightDp: Int = 640) {
+    private fun show(
+        fontScale: Float = 1.6f,
+        heightDp: Int = 640,
+        restoration: androidx.compose.ui.test.junit4.StateRestorationTester? = null,
+    ) {
         val app = context.applicationContext as RelaxKonApplication
         val gateway = object : RelaxKonGateway by app.container.gateway {
             override suspend fun login(serverUrl: String, identifier: String, password: CharArray) = ApiResult.Success(
@@ -77,7 +81,7 @@ class HomeFeedbackFlowTest {
             model = HomeViewModel(session, SystemRepository(gateway, session), recent) { "review connection" }
             store.put("home", model)
         }
-        rule.setContent { RelaxKonOSTheme(ColorMode.Light, false) {
+        val content: @androidx.compose.runtime.Composable () -> Unit = { RelaxKonOSTheme(ColorMode.Light, false) {
             val owner by session.state.collectAsStateWithLifecycle()
             val density = LocalDensity.current
             CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale)) {
@@ -94,6 +98,7 @@ class HomeFeedbackFlowTest {
                 }
             }
         } }
+        if (restoration == null) rule.setContent(content) else restoration.setContent(content)
     }
     @After fun cleanup() { rule.runOnUiThread { store.clear() } }
     private fun refresh() = rule.onNodeWithContentDescription(text(R.string.common_refresh)).performScrollTo().performClick()
@@ -179,6 +184,30 @@ class HomeFeedbackFlowTest {
         record(path)
         expand.performScrollTo().assertIsDisplayed()
         collapse.assertDoesNotExist()
+    }
+
+    @Test fun expandedRecentTargetFollowsTheRecordAcrossInsertionAndRestoration() {
+        val restoration = androidx.compose.ui.test.junit4.StateRestorationTester(rule)
+        show(restoration = restoration)
+        rule.waitUntil(5_000) { model.snapshot != null && !model.loading }
+        val path = "/workspace/" + "archive/".repeat(14) + "invoice.pdf"
+        val owner = (session.state.value as SessionState.Active).sessionInstanceId
+        fun upload() = rule.runOnIdle { recent.record(owner, RecentOperationKind.Upload, path, 1700000000000L) }
+        upload()
+        val targets = rule.onAllNodesWithText(path)
+        val compact = targets[0].fetchSemanticsNode().size.height
+        rule.onNodeWithText(text(R.string.common_expand)).performScrollTo().performClick()
+        upload()
+        fun checkRows() {
+            targets.assertCountEquals(2)
+            assertEquals(compact, targets[0].fetchSemanticsNode().size.height)
+            assertTrue(targets[1].fetchSemanticsNode().size.height > compact)
+        }
+        checkRows()
+        restoration.emulateSavedInstanceStateRestore()
+        checkRows()
+        rule.onNodeWithText(text(R.string.common_collapse)).performScrollTo().performClick()
+        assertEquals(compact, targets[1].fetchSemanticsNode().size.height)
     }
 
     @Test fun sameAccountNewLoginHidesPreviousTargetsAndRejectsLateCompletion() {

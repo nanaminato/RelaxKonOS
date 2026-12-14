@@ -14,8 +14,8 @@ class RecentOperationJournalTest {
 
         assertEquals(
             listOf(
-                RecentOperation(RecentOperationKind.Delete, "third", 3),
-                RecentOperation(RecentOperationKind.Copy, "second", 2),
+                RecentOperation(RecentOperationKind.Delete, "third", 3, 3),
+                RecentOperation(RecentOperationKind.Copy, "second", 2, 2),
             ),
             journal.entriesFor("active").value,
         )

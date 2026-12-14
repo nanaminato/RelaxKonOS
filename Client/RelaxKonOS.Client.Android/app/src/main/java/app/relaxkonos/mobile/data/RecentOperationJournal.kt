@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.StateFlow
  */
 class RecentOperationJournal(private val capacity: Int = DEFAULT_CAPACITY, private val currentLogin: () -> String?) {
     private var owner: String? = null
+    private var nextId = 1L
     private var records = MutableStateFlow<List<RecentOperation>>(emptyList())
     private var published = records.asStateFlow()
     private val empty = MutableStateFlow<List<RecentOperation>>(emptyList()).asStateFlow()
@@ -39,7 +40,7 @@ class RecentOperationJournal(private val capacity: Int = DEFAULT_CAPACITY, priva
     fun record(loginId: String, kind: RecentOperationKind, target: String, atEpochMillis: Long = System.currentTimeMillis()) {
         sessionChanged()
         if (loginId != owner) return
-        val entry = RecentOperation(kind, target, atEpochMillis)
+        val entry = RecentOperation(kind, target, atEpochMillis, nextId++)
         records.value = (listOf(entry) + records.value).take(capacity)
     }
 
@@ -48,7 +49,7 @@ class RecentOperationJournal(private val capacity: Int = DEFAULT_CAPACITY, priva
     }
 }
 
-data class RecentOperation(val kind: RecentOperationKind, val target: String, val atEpochMillis: Long)
+data class RecentOperation(val kind: RecentOperationKind, val target: String, val atEpochMillis: Long, val id: Long)
 
 enum class RecentOperationKind {
     CreateDirectory,

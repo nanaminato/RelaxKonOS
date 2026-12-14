@@ -202,7 +202,9 @@ internal fun HomeContent(
         if (recentOperations.isNotEmpty()) {
             SectionCard(title = stringResource(R.string.home_recent_title), leading = DesktopIcons.history) {
                 androidx.compose.runtime.key(session.sessionInstanceId) {
-                    recentOperations.take(3).forEach { RecentOperationRow(it) }
+                    recentOperations.take(3).forEach { operation ->
+                        androidx.compose.runtime.key(operation.id) { RecentOperationRow(operation) }
+                    }
                 }
             }
         }
@@ -215,8 +217,8 @@ internal fun HomeContent(
 /** One recorded operation: what happened, where, and when. */
 @Composable
 private fun RecentOperationRow(operation: RecentOperation) {
-    val expanded = remember(operation) { mutableStateOf(false) }
-    val clipped = remember(operation) { mutableStateOf(false) }
+    val expanded = rememberSaveable { mutableStateOf(false) }
+    val clipped = remember { mutableStateOf(false) }
     ListRow(
         title = recentOperationLabel(operation),
         subtitle = operation.target,
