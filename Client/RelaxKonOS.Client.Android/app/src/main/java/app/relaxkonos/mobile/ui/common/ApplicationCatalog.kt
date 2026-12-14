@@ -143,6 +143,9 @@ internal fun ApplicationCatalog(applications: List<CatalogApplication>, modifier
             field.requestFocus()
             if (short) scope.launch { directory.scrollTo(0) }
         }
+        fun clearFromButton() {
+            if (inputMode.inputMode == InputMode.Keyboard) clearSearch() else exitSearch()
+        }
         var focusedId by remember { mutableStateOf<String?>(null) }
         if (focusedId != null && matches.none { it.id == focusedId }) {
             SideEffect {
@@ -175,7 +178,7 @@ internal fun ApplicationCatalog(applications: List<CatalogApplication>, modifier
                 keyboardActions = KeyboardActions(onSearch = { focusResults() }),
                 label = { Text(stringResource(R.string.manage_search_applications)) },
                 leadingIcon = { DesktopIcon(DesktopIcons.search, size = 20.dp) },
-                trailingIcon = searchClearIcon(query, onClear = ::clearSearch),
+                trailingIcon = searchClearIcon(query, onClear = ::clearFromButton),
                 shape = MaterialTheme.shapes.large,
             )
             val body = if (short) Modifier else Modifier.weight(1f).verticalScroll(scroll)
@@ -186,9 +189,7 @@ internal fun ApplicationCatalog(applications: List<CatalogApplication>, modifier
                 }
                 if (short) {
                     EmptyState(stringResource(R.string.manage_search_empty), body) {
-                        TextButton(onClick = {
-                            if (inputMode.inputMode == InputMode.Keyboard) clearSearch() else exitSearch()
-                        }) {
+                        TextButton(onClick = ::clearFromButton) {
                             Text(stringResource(R.string.catalog_clear_search))
                         }
                     }

@@ -735,6 +735,10 @@ class ApplicationCatalogTest {
         input.assertIsFocused().assertIsDisplayed().assertTextContains("")
         input.performTextInput("Fil")
         rule.onNodeWithText("Files").assertExists()
+        val icon = rule.onNodeWithContentDescription(context.getString(R.string.catalog_clear_search))
+        icon.performSemanticsAction(SemanticsActions.RequestFocus)
+        icon.assertIsFocused().performKeyInput { pressKey(Key.Enter) }
+        input.assertIsFocused().assertIsDisplayed().assertTextContains("")
     }
 
     @Test fun shortEmptySearchClearsWithoutReopeningInputOrLosingDirectoryPosition() {
@@ -751,6 +755,13 @@ class ApplicationCatalogTest {
         val last = rule.onNodeWithText("Tool 29")
         InstrumentationRegistry.getInstrumentation().setInTouchMode(true)
         input.performTouchInput { click() }
+        last.performScrollTo().assertIsDisplayed()
+        input.performTextInput("Tool 1")
+        rule.onNodeWithContentDescription(context.getString(R.string.catalog_clear_search))
+            .performScrollTo().assertIsDisplayed().performTouchInput { click() }
+        input.assertTextContains("").assertIsNotFocused()
+        last.assertIsDisplayed()
+        input.performScrollTo().performTouchInput { click() }
         last.performScrollTo().assertIsDisplayed()
         input.performTextInput("missing")
         rule.onNodeWithText(context.getString(R.string.catalog_clear_search))
@@ -810,9 +821,10 @@ class ApplicationCatalogTest {
         rule.onNode(hasSetTextAction()).performTextReplacement("no-match")
         rule.onNodeWithText("Files").assertDoesNotExist()
         val clearSearch = InstrumentationRegistry.getInstrumentation().targetContext.getString(R.string.catalog_clear_search)
-        rule.onNodeWithContentDescription(clearSearch).performClick()
+        InstrumentationRegistry.getInstrumentation().setInTouchMode(true)
+        rule.onNodeWithContentDescription(clearSearch).performTouchInput { click() }
         rule.onNodeWithContentDescription(clearSearch).assertDoesNotExist()
-        rule.onNode(hasSetTextAction()).assertIsFocused()
+        rule.onNode(hasSetTextAction()).assertIsNotFocused().assertTextContains("")
         rule.onNodeWithText("Docker").assertIsDisplayed()
     }
 }
