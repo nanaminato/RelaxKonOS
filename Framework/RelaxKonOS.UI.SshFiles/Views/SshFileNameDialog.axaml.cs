@@ -24,10 +24,10 @@ internal partial class SshFileNameDialog : Window
         NameEditor.TextChanged += (_, _) =>
         {
             var name = NameEditor.Text;
-            var valid = SshFileBrowserView.ValidName(name);
-            ErrorText.IsVisible = !string.IsNullOrEmpty(name) && !valid;
-            if (ErrorText.IsVisible) ErrorText.Text = NameError(name!);
-            CreateButton.IsEnabled = !_saving && valid;
+            var issue = SshFileBrowserView.NameIssue(name);
+            ErrorText.IsVisible = !string.IsNullOrEmpty(name) && issue != null;
+            if (issue != null) ErrorText.Text = Labels.Get(issue);
+            CreateButton.IsEnabled = !_saving && issue == null;
         };
         Opened += (_, _) => NameEditor.Focus();
         Closing += (_, e) =>
@@ -55,16 +55,13 @@ internal partial class SshFileNameDialog : Window
         if (e.KeyModifiers == KeyModifiers.None) await SaveAsync();
     }
 
-    private string NameError(string name) => Labels.Get(name != name.Trim()
-        ? "ssh_files.name_whitespace" : "explorer.status.file_name_invalid");
-
     private async Task SaveAsync()
     {
         var name = NameEditor.Text;
         if (_saving || string.IsNullOrWhiteSpace(name)) return;
-        if (!SshFileBrowserView.ValidName(name))
+        if (SshFileBrowserView.NameIssue(name) is { } issue)
         {
-            ShowError(NameError(name));
+            ShowError(Labels.Get(issue));
             return;
         }
 

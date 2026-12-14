@@ -67,6 +67,7 @@ internal partial class SshFileBrowserView
         _editingEntry = selected;
         _renameConnection = _session.Connection;
         selected.RenameDraft = selected.Name;
+        selected.PropertyChanged += RenameDraftChanged;
         selected.IsEditing = true;
         if (EntriesGrid.IsVisible) EntriesGrid.ScrollIntoView(selected, null);
         else _presentation.Items.ScrollIntoView(selected);
@@ -86,6 +87,13 @@ internal partial class SshFileBrowserView
         .OfType<TextBox>().FirstOrDefault(editor => editor.Classes.Contains("inline-rename")
             && ReferenceEquals(editor.DataContext, entry) && editor.IsEffectivelyVisible);
 
+    private void RenameDraftChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName != nameof(SshFileEntry.RenameDraft) || _renameCommitInProgress ||
+            sender is not SshFileEntry entry || !ReferenceEquals(entry, _editingEntry)) return;
+        StatusMessage = NameIssue(entry.RenameDraft) is { } issue ? SshStatus.Key(issue) : SshStatus.Literal("");
+    }
+
     private void CancelRename()
     {
         var entry = _editingEntry;
@@ -93,6 +101,7 @@ internal partial class SshFileBrowserView
         _renameConnection = null;
         if (entry is not null)
         {
+            entry.PropertyChanged -= RenameDraftChanged;
             entry.IsEditing = false;
             StatusMessage = "";
         }
@@ -151,14 +160,15 @@ internal partial class SshFileBrowserView
         if (_renameConnection is not { } endpoint) return;
         var name = entry.RenameDraft;
         if (name == entry.Name) { CancelRename(); _presentation.Focus(); return; }
-        if (!ValidName(name))
+        if (NameIssue(name) is { } issue)
         {
-            StatusMessage = SshStatus.Key("explorer.status.file_name_invalid", "Invalid file name");
+            StatusMessage = SshStatus.Key(issue);
             RestoreRenameFocus(entry);
             return;
         }
         editor.IsReadOnly = true;
         _renameCommitInProgress = true;
+        StatusMessage = SshStatus.Key("ssh_files.renaming");
         _busy = true; UpdateControls();
         var target = Child(ParentPath(entry.Path), name);
         var completed = false;
@@ -167,9 +177,12 @@ internal partial class SshFileBrowserView
             var renamed = await _session.RenamePathAsync(endpoint, entry.Path, target);
             if (!ReferenceEquals(_editingEntry, entry) || !ReferenceEquals(endpoint, _session.Connection)) return;
             if (!renamed)
-                throw new IOException(T("ssh_files.exists", "Destination already exists"));
-            CancelRename();
-            completed = true;
+                StatusMessage = SshStatus.Key("ssh_files.exists");
+            else
+            {
+                CancelRename();
+                completed = true;
+            }
         }
         catch (Exception ex)
         {
@@ -195,8 +208,12 @@ internal partial class SshFileBrowserView
         else RestoreRenameFocus(entry);
     }
 
-    internal static bool ValidName(string? name) => !string.IsNullOrWhiteSpace(name)
-        && name == name.Trim() && name is not ("." or "..") && !name.Contains('/') && !name.Contains('\\') && !name.Contains('\0');
+    internal static string? NameIssue(string? name)
+    {
+        if (!string.IsNullOrEmpty(name) && name != name.Trim()) return "ssh_files.name_whitespace";
+        return string.IsNullOrWhiteSpace(name) || name is "." or ".." || name.Contains('/') ||
+            name.Contains('\\') || name.Contains('\0') ? "explorer.status.file_name_invalid" : null;
+    }
 
     private async Task DeleteAsync()
     {

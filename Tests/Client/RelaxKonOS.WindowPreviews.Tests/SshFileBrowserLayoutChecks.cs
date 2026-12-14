@@ -482,7 +482,18 @@ internal static class SshFileBrowserLayoutChecks
             var editor = browser.GetVisualDescendants().OfType<TextBox>()
                 .Single(box => box.Classes.Contains("inline-rename") && box.IsEffectivelyVisible);
             Check(editor.IsFocused, "F2 focuses the SSH filename.");
+            var feedback = browser.FindControl<TextBlock>("StatusText")!;
+            editor.Text = "changed.txt ";
+            Pump();
+            Check(feedback.Text == browser.Labels.Get("ssh_files.name_whitespace") && editor.IsFocused &&
+                stub.RenameCalls == 0, $"View {mode} explains trailing spaces while typing.");
+            editor.Text = "bad/name";
+            Pump();
+            Check(feedback.Text == browser.Labels.Get("explorer.status.file_name_invalid") && stub.RenameCalls == 0,
+                $"View {mode} updates invalid path feedback before submission.");
             editor.Text = "changed.txt";
+            Pump();
+            Check(!feedback.IsVisible && editor.IsFocused, $"View {mode} removes the warning after correction.");
             Check(outside.Focus(), "The other window can take focus.");
             Pump();
             Check(stub.RenameCalls == 0 && outside.IsFocused && file.IsEditing && file.RenameDraft == "changed.txt",
@@ -490,10 +501,12 @@ internal static class SshFileBrowserLayoutChecks
             editor.Focus();
             editor.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
             Pump();
-            Check(stub.RenameCalls == 1 && file.IsEditing && editor.IsFocused, "A rejected rename retains the editor.");
+            Check(stub.RenameCalls == 1 && file.IsEditing && editor.IsFocused &&
+                feedback.Text == browser.Labels.Get("ssh_files.exists"), "A rejected rename retains the editor.");
             stub.RenameReply = new();
             editor.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
-            Check(editor.IsReadOnly, $"View {mode} must lock the submitted SSH name.");
+            Check(editor.IsReadOnly && feedback.Text == browser.Labels.Get("ssh_files.renaming"),
+                $"View {mode} must lock the submitted SSH name and report progress.");
             foreach (var (key, physical) in new[] { (Key.Escape, PhysicalKey.Escape), (Key.Enter, PhysicalKey.Enter) })
             {
                 host.KeyPress(key, RawInputModifiers.None, physical, null);

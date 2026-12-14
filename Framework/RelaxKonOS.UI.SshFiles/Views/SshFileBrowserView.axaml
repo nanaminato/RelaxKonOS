@@ -378,7 +378,7 @@
             <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto">
                 <TextBlock x:Name="SummaryText" FontSize="12" VerticalAlignment="Center"
                            TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding #SummaryText.Text}" />
-                <TextBlock x:Name="StatusText" Grid.Column="1" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}"
+                <TextBlock x:Name="StatusText" AutomationProperties.LiveSetting="Polite" Grid.Column="1" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}"
                            ToolTip.Tip="{Binding #StatusText.Text}" IsVisible="{Binding #StatusText.Text, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
                            TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
             </Grid>

@@ -8,6 +8,7 @@
     "ssh_files.path": "Path",
     "ssh_files.target_changed": "The connection or folder changed. Reopen the destination folder.",
     "ssh_files.name_whitespace": "Remove spaces at the start or end of the name.",
+    "ssh_files.renaming": "Renaming…",
     "ssh_files.creating": "Creating…",
     "ssh_files.create": "Create",
     "application.relaxkonos.ssh-files.display_name": "SSH files",

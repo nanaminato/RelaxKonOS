@@ -203,8 +203,6 @@ internal partial class SshFileBrowserView : UserControl
         BuildBreadcrumbs();
         StatusText.Text = StatusMessage.Resolve(_language);
         if (IsPackagePicker) PickerFilterText.Text = T("server_center.wizard.bundle_file_type", "RelaxKonOS release bundle") + " (*.zip)";
-        if (_editingEntry is { } editing && !ValidName(editing.RenameDraft))
-            StatusMessage = SshStatus.Key("explorer.status.file_name_invalid", "Invalid file name");
         UpdateControls();
     }
 

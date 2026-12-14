@@ -13,7 +13,7 @@ public sealed class SshFilesApp : IExternalRemoteApplication
     private const string TitleKey = "application.relaxkonos.ssh-files.display_name";
     public ApplicationManifest Manifest { get; } = new(
         Id: new AppId("relaxkonos.ssh-files"), DisplayName: "SSH files",
-        Version: "1.0.2", IconGlyph: "📁", Description: "Browse and transfer files over SFTP");
+        Version: "1.0.3", IconGlyph: "📁", Description: "Browse and transfer files over SFTP");
 
     public Task ActivateAsync(IExternalAppContext context, CancellationToken cancellationToken = default)
     {
