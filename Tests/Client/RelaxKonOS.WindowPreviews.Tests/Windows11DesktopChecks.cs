@@ -525,6 +525,16 @@ internal static class Windows11DesktopChecks
         Move(Key.Back, PhysicalKey.Backspace, RawInputModifiers.Control);
         Check(search.IsFocused && search.Text == "Tool " && search.CaretIndex == 5,
             "Ctrl+Backspace removes the last word from a result.");
+        Move(Key.Down, PhysicalKey.ArrowDown);
+        Check(catalogScroll.IsKeyboardFocusWithin, "Undo starts on a result.");
+        Move(Key.Z, PhysicalKey.Z, RawInputModifiers.Control);
+        Check(search.IsFocused && vm.SearchQuery == "Tool Kit" && vm.IsStartOpen,
+            "Undo from a result restores the full query without launching.");
+        Move(Key.Down, PhysicalKey.ArrowDown);
+        Check(catalogScroll.IsKeyboardFocusWithin, "Redo starts on a result.");
+        Move(Key.Y, PhysicalKey.Y, RawInputModifiers.Control);
+        Check(search.IsFocused && vm.SearchQuery == "Tool " && vm.IsStartOpen,
+            "Redo from a result restores the shortened query without launching.");
         foreach (var modifier in new[] { RawInputModifiers.Control, RawInputModifiers.Meta })
         {
             Move(Key.Down, PhysicalKey.ArrowDown);

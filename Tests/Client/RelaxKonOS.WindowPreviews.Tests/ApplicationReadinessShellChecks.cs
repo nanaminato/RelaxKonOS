@@ -848,8 +848,11 @@ internal static class ApplicationReadinessShellChecks
                 LauncherShortcut(Key.Back, PhysicalKey.Backspace, RawInputModifiers.Control);
                 Check(search.IsFocused && vm.StartSearchQuery.Length < other.Id.Value.Length - 1 && vm.IsStartOpen,
                     kind + " deletes a word from a focused result and resumes editing.");
+                LauncherShortcut(Key.Down, PhysicalKey.ArrowDown, RawInputModifiers.None);
+                Check(!search.IsFocused, kind + " starts undo on the matching application.");
                 LauncherShortcut(Key.Z, PhysicalKey.Z, RawInputModifiers.Control);
-                Check(search.Text == other.Id.Value, kind + " can undo word deletion in the launcher.");
+                Check(search.IsFocused && vm.IsStartOpen && search.Text == other.Id.Value,
+                    kind + " can undo word deletion from a launcher result.");
                 LauncherShortcut(Key.Down, PhysicalKey.ArrowDown, RawInputModifiers.None);
                 LauncherShortcut(Key.Back, PhysicalKey.Backspace, RawInputModifiers.None);
                 Check(search.IsFocused && vm.StartSearchQuery == other.Id.Value[..^1] && vm.IsStartOpen,

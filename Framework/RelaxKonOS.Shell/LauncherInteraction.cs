@@ -445,6 +445,20 @@ public static class LauncherInteraction
                 return;
             }
 
+            var shortcuts = Application.Current?.PlatformSettings?.HotkeyConfiguration;
+            if (shortcuts != null &&
+                ((search.CanUndo && shortcuts.Undo.Any(gesture => gesture.Matches(e))) ||
+                 (search.CanRedo && shortcuts.Redo.Any(gesture => gesture.Matches(e)))) &&
+                ResumeSearch(e.Source))
+            {
+                search.RaiseEvent(new KeyEventArgs
+                {
+                    RoutedEvent = InputElement.KeyDownEvent, Key = e.Key, KeyModifiers = e.KeyModifiers
+                });
+                e.Handled = true;
+                return;
+            }
+
             var paste = (e.Key == Key.V && e.KeyModifiers is KeyModifiers.Control or KeyModifiers.Meta)
                 || (e.Key == Key.Insert && e.KeyModifiers == KeyModifiers.Shift);
             if (paste && ResumeSearch(e.Source))
