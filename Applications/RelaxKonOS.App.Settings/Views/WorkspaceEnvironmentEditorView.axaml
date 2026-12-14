@@ -23,7 +23,7 @@
           <TextBlock Text="{vm:Loc settings.workspace_environment.append_path}" TextWrapping="Wrap" />
         </CheckBox>
         <TextBlock Text="{vm:Loc settings.workspace_environment.path_hint}" TextWrapping="Wrap" Opacity="0.7" />
-        <TextBlock IsVisible="{Binding HasDraft}" Text="{Binding DraftSummary}" TextWrapping="Wrap" />
+        <TextBlock x:Name="WorkspaceDraftSummary" AutomationProperties.LiveSetting="Polite" IsVisible="{Binding HasDraft}" Text="{Binding DraftSummary}" TextWrapping="Wrap" />
         <CheckBox IsVisible="{Binding NeedsHighImpactConfirmation}" IsChecked="{Binding ConfirmHighImpact, Mode=TwoWay}" IsEnabled="{Binding CanEdit}"><TextBlock Text="{vm:Loc settings.workspace_environment.high_impact}" TextWrapping="Wrap" /></CheckBox>
 
       </StackPanel>

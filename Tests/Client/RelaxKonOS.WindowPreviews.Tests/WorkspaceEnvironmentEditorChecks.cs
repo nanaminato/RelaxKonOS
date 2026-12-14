@@ -63,11 +63,19 @@ internal static class WorkspaceEnvironmentEditorChecks
         vm.ReloadCommand.ExecuteAsync(null).GetAwaiter().GetResult();
         Check(!vm.HasDraft && vm.CanEdit, "Explicit reload recovers the snapshot.");
         vm.AppendPath = false;
+        Check(vm.DraftSummary == localization.Get("settings.workspace_environment.summary_replace", "missing"),
+            "A PATH-only replacement must have an explicit summary.");
         vm.ApplyCommand.ExecuteAsync(null).GetAwaiter().GetResult();
         Check(stub.Update!.Change.Changes.Count == 0 && stub.Update.PathMode == EnvironmentPathMode.Replace, "Mode-only edit creates no artificial variable.");
         vm.VariableName = "EMPTY"; vm.StageDeleteCommand.Execute(null);
+        Check(vm.DraftSummary == string.Format(localization.Get("settings.workspace_environment.summary_remove", "missing"), "EMPTY"),
+            "A staged removal must identify the override.");
         vm.ApplyCommand.ExecuteAsync(null).GetAwaiter().GetResult();
         Check(stub.Update!.Change.Changes.Single().Operation == EnvironmentMutationKind.Delete, "Deletion is explicit.");
+        vm.AppendPath = true;
+        vm.VariableName = "DISPLAY_NAME";
+        vm.VariableValue = "hidden-from-summary";
+        vm.StageSetCommand.Execute(null);
         var language = settings.Language;
         var view = new WorkspaceEnvironmentEditorView { DataContext = vm };
         var window = new Window { Width = 360, Height = 480, Content = view };
@@ -75,6 +83,11 @@ internal static class WorkspaceEnvironmentEditorChecks
         foreach (var culture in new[] { "zh-CN", "en-US", "ja-JP" })
         {
             settings.Language = culture; Dispatcher.UIThread.RunJobs();
+            var summary = view.FindControl<TextBlock>("WorkspaceDraftSummary")!;
+            var expectedSet = string.Format(localization.Get("settings.workspace_environment.summary_set", "missing"), "DISPLAY_NAME");
+            Check(summary.IsEffectivelyVisible && expectedSet.Contains("DISPLAY_NAME") &&
+                summary.Text == expectedSet + Environment.NewLine + localization.Get("settings.workspace_environment.summary_append", "missing"),
+                $"The {culture} summary must show both changes and omit the value.");
             var scroll = view.GetVisualDescendants().OfType<ScrollViewer>().First();
             Check(scroll.Extent.Width <= scroll.Viewport.Width + 1, "Workspace editor does not require horizontal scrolling.");
             var apply = view.GetVisualDescendants().OfType<Button>().Single(button => button.Command == vm.ApplyCommand);

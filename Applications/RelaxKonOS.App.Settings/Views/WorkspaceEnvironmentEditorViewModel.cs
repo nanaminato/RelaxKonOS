@@ -63,13 +63,28 @@ public sealed partial class WorkspaceEnvironmentEditorViewModel : ObservableObje
     private void LanguageChanged(object? sender, SystemLanguageChangedEventArgs args)
     {
         OnPropertyChanged(nameof(Labels));
+        OnPropertyChanged(nameof(DraftSummary));
         OnPropertyChanged(nameof(Status));
     }
     public bool CanEdit => !_disposed && !IsBusy && !ConfirmDiscard && !_uncertain && _snapshot is not null;
     public bool HasDraft => _draft.Count > 0 || _snapshot is not null && PathMode != _snapshot.PathMode;
     public bool NeedsHighImpactConfirmation => _draft.Keys.Any(name => EnvironmentValidation.IsHighImpact(name, _windows))
         || _snapshot is not null && PathMode != _snapshot.PathMode && _snapshot.Variables.Any(value => value.Name.Equals("PATH", _windows ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal));
-    public string DraftSummary => string.Join(", ", _draft.Values.Select(value => (value.Operation == EnvironmentMutationKind.Delete ? "− " : "+ ") + value.Name));
+    public string DraftSummary
+    {
+        get
+        {
+            var changes = _draft.Values.Select(change => string.Format(_resolveLabel(
+                change.Operation == EnvironmentMutationKind.Delete
+                    ? "settings.workspace_environment.summary_remove"
+                    : "settings.workspace_environment.summary_set"), change.Name));
+            if (_snapshot is not null && PathMode != _snapshot.PathMode)
+                changes = changes.Append(_resolveLabel(AppendPath
+                    ? "settings.workspace_environment.summary_append"
+                    : "settings.workspace_environment.summary_replace"));
+            return string.Join(Environment.NewLine, changes);
+        }
+    }
     public EnvironmentPathMode PathMode => AppendPath ? EnvironmentPathMode.Append : EnvironmentPathMode.Replace;
     public bool HasInput => VariableName != (SelectedVariable?.Name ?? "") || VariableValue != (SelectedVariable?.RawValue ?? "");
     public bool CanSelect => CanEdit && !HasInput;
