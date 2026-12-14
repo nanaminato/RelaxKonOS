@@ -163,8 +163,25 @@ internal static class ExamplePackageChecks
                 host.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
                 if (requests.Opened != new AppId(id)) throw new InvalidOperationException("Image permissions targeted another app.");
             }
-            if (expected == "OpenPermissions" && view.FindControl<Button>(expected)?.IsEffectivelyEnabled != true)
-                throw new InvalidOperationException("Permission recovery is disabled.");
+            if (expected == "OpenPermissions")
+            {
+                var permissions = view.FindControl<Button>(expected)!;
+                if (!permissions.Focus() || requests.Opened == new AppId(id))
+                    throw new InvalidOperationException("Monitor permissions must wait for explicit activation.");
+                host.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+                host.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+                await Dispatcher.UIThread.InvokeAsync(host.UpdateLayout, DispatcherPriority.Background);
+                if (requests.Opened != new AppId(id))
+                    throw new InvalidOperationException("Monitor permission recovery targeted another app.");
+                host.KeyPress(Key.F, RawInputModifiers.Control, PhysicalKey.F, null);
+                host.KeyRelease(Key.F, RawInputModifiers.Control, PhysicalKey.F, null);
+                if (!view.FindControl<TextBox>("DeviceFilter")!.IsFocused)
+                    throw new InvalidOperationException("Installed monitor search did not receive focus.");
+                host.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+                host.KeyRelease(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+                if (!permissions.IsFocused)
+                    throw new InvalidOperationException("Installed monitor failed to restore focus after search.");
+            }
             if (expected == "OpenVideo")
             {
                 view.Width = 320;
@@ -247,6 +264,17 @@ internal static class ExamplePackageChecks
                 await Navigate("docker/install?lang=zh-CN", "安装 Docker");
                 if (Action("GuideForward").IsEffectivelyEnabled || Action("GuideBack").IsEffectivelyEnabled)
                     throw new InvalidOperationException("Changing language retained the previous guide history.");
+                var document = view.GetVisualDescendants().OfType<UserControl>()
+                    .Single(item => item.GetType().Name == "MarkdownDocumentView");
+                var scroll = document.FindAncestorOfType<ScrollViewer>()!;
+                scroll.Focus();
+                host.KeyPress(Key.F, RawInputModifiers.Control, PhysicalKey.F, null);
+                host.KeyRelease(Key.F, RawInputModifiers.Control, PhysicalKey.F, null);
+                if (!view.GetVisualDescendants().OfType<TextBox>().Any(box => box.IsFocused))
+                    throw new InvalidOperationException("Installed Help Center search did not receive focus.");
+                host.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+                host.KeyRelease(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+                if (!scroll.IsFocused) throw new InvalidOperationException("Installed Help Center did not resume reading.");
             }
             windows.Close(window);
             if (windows.Windows.Count != 0 || !await packages.UninstallAsync(id) || packages.FindInstalled(id) != null ||
