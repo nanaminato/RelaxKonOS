@@ -68,7 +68,11 @@ public partial class DesktopDisplayDialogs : UserControl
                 IsChecked = item.IsVisible,
                 Padding = new Avalonia.Thickness(4, 2),
             };
-            appCheckBox.IsCheckedChanged += (_, _) => item.IsVisible = appCheckBox.IsChecked == true;
+            appCheckBox.IsCheckedChanged += (_, _) =>
+            {
+                item.IsVisible = appCheckBox.IsChecked == true;
+                UpdateSelectionSummary();
+            };
             AppList.Children.Add(appCheckBox);
         }
 
@@ -104,10 +108,20 @@ public partial class DesktopDisplayDialogs : UserControl
         AllAppsRadio.IsEnabled = _buffer.ShowBuiltInApps;
         CustomAppsRadio.IsEnabled = _buffer.ShowBuiltInApps;
         var custom = _buffer.ShowBuiltInApps && !_buffer.ShowAllBuiltInApps;
+        SelectionSummary.IsVisible = custom;
+        if (custom) UpdateSelectionSummary();
         AppSearch.IsVisible = custom && AppList.Children.Count >= 5;
         if (!custom) AppSearch.Clear();
         AppListViewer.IsVisible = custom;
         EmptySearch.IsVisible = custom && !AppList.Children.Any(child => child.IsVisible);
+    }
+
+    private void UpdateSelectionSummary()
+    {
+        var count = _buffer.AppItems.Count(item => item.IsVisible);
+        SelectionSummary.Text = count == 0
+            ? T("shell.desktop_display.none_selected", "No apps selected. Saving will hide app shortcuts.")
+            : string.Format(T("shell.desktop_display.selected_count", "Total selected: {0}"), count);
     }
 
     private void AppSearch_OnTextChanged(object? sender, TextChangedEventArgs e)

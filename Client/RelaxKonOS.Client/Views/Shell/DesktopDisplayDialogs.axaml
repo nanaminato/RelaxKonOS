@@ -34,6 +34,8 @@
                                  GroupName="built-in-apps"
                                  Content="{loc:Loc shell.desktop_display.show_selected_apps}"
                                  IsCheckedChanged="CustomAppsRadio_OnIsCheckedChanged" />
+                    <TextBlock x:Name="SelectionSummary" IsVisible="False" TextWrapping="Wrap"
+                               AutomationProperties.LiveSetting="Polite" />
                     <TextBox x:Name="AppSearch" IsVisible="False"
                              Watermark="{loc:Loc shell.launcher.search_applications}"
                              AutomationProperties.Name="{loc:Loc shell.launcher.search_applications}"

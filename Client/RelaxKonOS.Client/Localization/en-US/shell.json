@@ -68,6 +68,8 @@
         "shell.desktop_display.built_in_apps": "Application shortcuts",
         "shell.desktop_display.show_built_in_apps": "Show app shortcuts",
         "shell.desktop_display.show_all_built_in_apps": "All apps",
+        "shell.desktop_display.selected_count": "Total selected: {0}",
+        "shell.desktop_display.none_selected": "No apps selected. Saving will hide app shortcuts.",
         "shell.desktop_display.show_selected_apps": "Selected apps",
         "shell.desktop_display.server_desktop_files": "Server desktop files",
         "shell.desktop_display.show_server_files": "Show files and folders",

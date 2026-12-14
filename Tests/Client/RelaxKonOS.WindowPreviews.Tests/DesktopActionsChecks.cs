@@ -61,6 +61,9 @@ internal static class DesktopActionsChecks
             Dispatcher.UIThread.RunJobs();
             check(search.IsEffectivelyVisible && rows.Count(row => row.IsVisible) == 2, "Search matches app IDs ignoring case and surrounding spaces.");
             foreach (var row in rows.Where(row => row.IsVisible)) row.IsChecked = false;
+            var summary = view.FindControl<TextBlock>("SelectionSummary")!;
+            check(summary.IsEffectivelyVisible && summary.Text!.Contains('3'),
+                "The selection count includes checked apps outside the search results.");
             search.Text = "missing";
             Dispatcher.UIThread.RunJobs();
             check(view.FindControl<TextBlock>("EmptySearch")!.IsEffectivelyVisible, "Empty searches explain the missing results.");
@@ -91,6 +94,25 @@ internal static class DesktopActionsChecks
                 "Only a successful retry applies the selected display settings.");
         }
         finally { window.Close(); }
+
+        var empty = new DesktopDisplayDialogs(settings, applications, draft =>
+        {
+            check(!draft.ShowBuiltInApps && draft.VisibleAppIds.Count == 0,
+                "Saving an empty custom selection hides app shortcuts.");
+            return Task.FromResult(true);
+        }, _ => { }, false);
+        var summaryText = empty.FindControl<TextBlock>("SelectionSummary")!;
+        foreach (var box in empty.FindControl<StackPanel>("AppList")!.Children.Cast<CheckBox>())
+            box.IsChecked = false;
+        check(summaryText.IsVisible && summaryText.Text == LocalizedText.Get("shell.desktop_display.none_selected",
+            "No apps selected. Saving will hide app shortcuts.") && settings.ShowBuiltInApps,
+            "Clearing the last app explains the effect before saving.");
+        var show = empty.FindControl<CheckBox>("ShowAppsToggle")!;
+        show.IsChecked = false;
+        check(!summaryText.IsVisible, "Disabled shortcuts hide the custom selection summary.");
+        show.IsChecked = true;
+        Click(empty.FindControl<Button>("SaveButton")!);
+        check(!settings.ShowBuiltInApps, "The saved desktop matches the empty selection hint.");
 
         var first = new DesktopDisplayDialogs(settings, applications, _ => throw new InvalidOperationException(), closed.Add, true);
         first.FindControl<CheckBox>("ShowFilesToggle")!.IsChecked = true;
