@@ -798,7 +798,7 @@ internal static class Windows11DesktopChecks
         Check(vm.SearchQuery.Length == 0 && vm.IsPinnedOpen, "closing Start resets its search.");
         var styleEntries = Enumerable.Range(1, 8).Select(i =>
             new ShellDesktopStyleEntry($"style-{i}", $"桌面 {i} · Long desktop style name for accessibility", "1.0")).ToArray();
-        var currentStyle = new ShellDesktopStyleEntry("com.example.windows11-desktop", "Windows 11", "1.7.3");
+        var currentStyle = new ShellDesktopStyleEntry("com.example.windows11-desktop", "Windows 11", "1.7.4");
         state.PublishDesktop(state.Desktop! with { DesktopStyles = [currentStyle] });
         Check(!vm.HasDesktopStyles && vm.DesktopStyleEntries.Count == 0, "The current shell alone needs no switcher.");
         host.Width = 320;
@@ -1792,8 +1792,13 @@ internal static class Windows11DesktopChecks
         var closeMinimized = closeMenu.Items.OfType<MenuItem>().Single(item => Equals(item.Tag, minimized.Tag));
         Check(new[] { minimized, closeMinimized }.All(row => row.Icon is TextBlock &&
             Avalonia.Automation.AutomationProperties.GetHelpText(row) == vm.MinimizedLabel &&
-            Equals(ToolTip.GetTip(row), $"First · {vm.MinimizedLabel}")) && currentDocument.Icon is null,
+            Equals(ToolTip.GetTip(row), $"First · {vm.MinimizedLabel}")),
             "Both window lists identify minimized documents without changing the active title.");
+        var closeCurrent = closeMenu.Items.OfType<MenuItem>().Single(item => Equals(item.Tag, currentDocument.Tag));
+        Check(new[] { currentDocument, closeCurrent }.All(row =>
+            row.Icon is Avalonia.Controls.Shapes.Ellipse && Avalonia.Automation.AutomationProperties.GetHelpText(row) == vm.ActiveWindowLabel &&
+            Equals(ToolTip.GetTip(row), $"Renamed · {vm.ActiveWindowLabel}")),
+            "Both window lists distinguish the active window from keyboard focus.");
         closeMinimized.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
         Check(closedId == 10 && !groupButton.ContextMenu.IsOpen && activated == 20,
             "Closing a background window dismisses the menu and targets only that window.");
@@ -1843,11 +1848,13 @@ internal static class Windows11DesktopChecks
             activePoint.Y + lastDocument.Bounds.Height <= windowScroll.Viewport.Height + 1,
             "The last active document is fully visible in a long window list.");
         Check(Avalonia.Automation.AutomationProperties.GetName(lastDocument) == documents[^1].Title &&
-            Equals(ToolTip.GetTip(lastDocument), documents[^1].Title),
+            Equals(ToolTip.GetTip(lastDocument), $"{documents[^1].Title} · {vm.ActiveWindowLabel}"),
             "Trimming keeps the full document title available to assistive technology and pointer users.");
         host.KeyTextInput("Ａrchｉve");
         Dispatcher.UIThread.RunJobs(); groupMenu.UpdateLayout();
         var archive = groupMenu.Items.OfType<MenuItem>().Single(item => item.IsFocused);
+        Check(!lastDocument.IsFocused && lastDocument.Icon is Avalonia.Controls.Shapes.Ellipse &&
+            archive.Icon is null, "Moving focus preserves the active document marker.");
         Check(archive.Header is TextBlock { Text: { } archiveText } && archiveText.Contains("Archive") &&
             archiveText.Contains("North👩‍💻") && Equals(ToolTip.GetTip(archive), documents[4].Title),
             "A shared long directory must leave the matching query and unique filename visible.");

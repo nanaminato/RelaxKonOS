@@ -1,3 +1,4 @@
+using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
@@ -17,12 +18,13 @@ public sealed class TaskbarWindowMenu : ContextMenu
     private readonly Action<WindowId> _close;
     private readonly Func<string> _closeLabel;
     private readonly Func<string> _minimizedLabel;
+    private readonly Func<string> _activeLabel;
     private readonly Func<MenuItem> _pin;
 
     protected override Type StyleKeyOverride => typeof(ContextMenu);
 
     public TaskbarWindowMenu(Func<IReadOnlyList<ShellTaskbarWindow>> windows,
-        Action<WindowId> activate, Action<WindowId> close, Func<string> closeLabel, Func<string> minimizedLabel, Func<MenuItem> pin)
+        Action<WindowId> activate, Action<WindowId> close, Func<string> closeLabel, Func<string> minimizedLabel, Func<string> activeLabel, Func<MenuItem> pin)
     {
         Placement = PlacementMode.Top;
         _windows = windows;
@@ -30,6 +32,7 @@ public sealed class TaskbarWindowMenu : ContextMenu
         _close = close;
         _closeLabel = closeLabel;
         _minimizedLabel = minimizedLabel;
+        _activeLabel = activeLabel;
         _pin = pin;
         Opening += (_, _) => Populate(_windows());
         ContextMenuKeyboard.HandleRelease(this);
@@ -75,7 +78,7 @@ public sealed class TaskbarWindowMenu : ContextMenu
         var items = new List<Control>();
         if (current.Count > 1)
         {
-            items.AddRange(CreateWindowItems(current, id => InvokeWindow(id, _activate), _minimizedLabel()));
+            items.AddRange(CreateWindowItems(current, id => InvokeWindow(id, _activate), _minimizedLabel(), _activeLabel()));
             items.Add(new Separator());
         }
         items.Add(_pin());
@@ -88,20 +91,20 @@ public sealed class TaskbarWindowMenu : ContextMenu
                 var target = current[0];
                 var name = $"{label} {target.Title}";
                 AutomationProperties.SetName(close, name);
-                DescribeWindow(close, target, name, _minimizedLabel());
+                DescribeWindow(close, target, name, _minimizedLabel(), _activeLabel());
                 close.Click += (_, _) => InvokeWindow(target.Id, _close);
             }
             else
-                close.ItemsSource = CreateWindowItems(current, id => InvokeWindow(id, _close), _minimizedLabel(), label);
+                close.ItemsSource = CreateWindowItems(current, id => InvokeWindow(id, _close), _minimizedLabel(), _activeLabel(), label);
             items.Add(close);
         }
         ItemsSource = items;
     }
 
     /// <summary>Build searchable rows for one menu opening. The caller revalidates the selected window ID.</summary>
-    public static MenuItem[] CreateWindowItems(IReadOnlyList<ShellTaskbarWindow> windows, Action<WindowId> action, string minimizedLabel, string? label = null)
+    public static MenuItem[] CreateWindowItems(IReadOnlyList<ShellTaskbarWindow> windows, Action<WindowId> action, string minimizedLabel, string activeLabel, string? label = null)
     {
-        var rows = windows.Select(window => WindowItem(window, action, minimizedLabel, label)).ToArray();
+        var rows = windows.Select(window => WindowItem(window, action, minimizedLabel, activeLabel, label)).ToArray();
         var search = new WindowTitleSearch();
         foreach (var row in rows)
         {
@@ -177,7 +180,7 @@ public sealed class TaskbarWindowMenu : ContextMenu
         }
     }
 
-    private static MenuItem WindowItem(ShellTaskbarWindow window, Action<WindowId> action, string minimizedLabel, string? actionLabel)
+    private static MenuItem WindowItem(ShellTaskbarWindow window, Action<WindowId> action, string minimizedLabel, string activeLabel, string? actionLabel)
     {
         var label = new TextBlock
         {
@@ -188,16 +191,23 @@ public sealed class TaskbarWindowMenu : ContextMenu
         AutomationProperties.SetName(item, actionLabel is null ? window.Title : $"{actionLabel} {window.Title}");
         if (window.IsMinimized)
             item.Icon = new TextBlock { Text = "−", FontSize = 16, IsHitTestVisible = false };
-        DescribeWindow(item, window, window.Title, minimizedLabel);
+        else if (window.IsActive)
+        {
+            var marker = new Avalonia.Controls.Shapes.Ellipse { Width = 8, Height = 8, IsHitTestVisible = false };
+            marker.Bind(Avalonia.Controls.Shapes.Shape.FillProperty, item.GetObservable(ForegroundProperty));
+            item.Icon = marker;
+        }
+        DescribeWindow(item, window, window.Title, minimizedLabel, activeLabel);
         item.LostFocus += (_, _) => label.Text = window.Title;
         item.Click += (_, _) => action(window.Id);
         return item;
     }
 
-    private static void DescribeWindow(MenuItem item, ShellTaskbarWindow window, string text, string minimizedLabel)
+    private static void DescribeWindow(MenuItem item, ShellTaskbarWindow window, string text, string minimizedLabel, string activeLabel)
     {
-        if (window.IsMinimized) AutomationProperties.SetHelpText(item, minimizedLabel);
-        ToolTip.SetTip(item, window.IsMinimized ? $"{text} · {minimizedLabel}" : text);
+        var state = window.IsMinimized ? minimizedLabel : window.IsActive ? activeLabel : null;
+        if (state != null) AutomationProperties.SetHelpText(item, state);
+        ToolTip.SetTip(item, state == null ? text : $"{text} · {state}");
     }
 
     private void InvokeWindow(WindowId id, Action<WindowId> action)

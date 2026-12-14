@@ -55,6 +55,7 @@
         "shell.overview.hint": "タイトル入力で検索 · 矢印で選択 · Enter で切り替え · Delete で閉じる · Esc で終了",
         "shell.overview.previous_match": "前の一致ウィンドウ",
         "shell.overview.next_match": "次の一致ウィンドウ",
+        "shell.overview.active": "アクティブなウィンドウ",
         "shell.overview.minimized": "最小化中",
         "shell.overview.close": "ウィンドウを閉じる",
         "shell.desktop_display.save_failed": "デスクトップ設定を保存できません。接続を確認して再試行してください。",

@@ -1,6 +1,7 @@
 {
   "culture": "zh-CN",
   "strings": {
+    "taskbar.active_window": "当前窗口",
     "taskbar.minimized": "已最小化",
     "taskbar.close": "关闭窗口",
     "taskbar.windows": "窗口数 {0}",

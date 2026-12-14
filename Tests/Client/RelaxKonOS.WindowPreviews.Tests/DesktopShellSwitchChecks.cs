@@ -845,6 +845,12 @@ internal static class DesktopShellSwitchChecks
                         throw new Exception("Reopening a group must focus the renamed active document.");
                     var closeMenu = menu.Items.OfType<MenuItem>().Single(item => item.Items.Count == 2);
                     var closeChoice = closeMenu.Items.OfType<MenuItem>().Single(item => Equals(item.Tag, extra.Info.Id));
+                    if (renamed.Icon is not Avalonia.Controls.Shapes.Ellipse { IsEffectivelyVisible: true, Fill: not null } dot ||
+                        dot.Bounds.Width <= 0 || closeChoice.Icon is not Avalonia.Controls.Shapes.Ellipse ||
+                        string.IsNullOrWhiteSpace(Avalonia.Automation.AutomationProperties.GetHelpText(renamed)) ||
+                        Avalonia.Automation.AutomationProperties.GetHelpText(renamed) != Avalonia.Automation.AutomationProperties.GetHelpText(closeChoice))
+                        throw new Exception("Active window indicator missing in the taskbar menu.");
+                    Console.WriteLine($"PASS: {next.Descriptor.Id} active window indicator and accessible status.");
                     var closeName = Avalonia.Automation.AutomationProperties.GetName(closeChoice);
                     if (closeName == extra.Title || closeName?.Contains(extra.Title) != true)
                         throw new Exception("The close submenu must announce the action and the current document title.");

@@ -55,6 +55,7 @@
         "shell.overview.hint": "输入标题定位 · 方向键选择 · Enter 切换 · Delete 关闭窗口 · Esc 退出",
         "shell.overview.previous_match": "上一匹配窗口",
         "shell.overview.next_match": "下一匹配窗口",
+        "shell.overview.active": "当前窗口",
         "shell.overview.minimized": "已最小化",
         "shell.overview.close": "关闭窗口",
         "shell.desktop_display.save_failed": "无法保存桌面设置。请检查连接后重试。",

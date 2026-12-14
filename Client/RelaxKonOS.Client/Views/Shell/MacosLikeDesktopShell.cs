@@ -422,7 +422,8 @@ public sealed class MacosLikeDesktopShell() : LauncherDesktopShellBase(BuiltInSh
                     if (target is null) return;
                     vm.CloseStartCommand.Execute(null);
                     vm.ActivateTaskbarWindowCommand.Execute(target);
-                }, LocalizedText.Get("shell.overview.minimized", "Minimized")));
+                }, LocalizedText.Get("shell.overview.minimized", "Minimized"),
+                    LocalizedText.Get("shell.overview.active", "Active window")));
             }
             menu.ItemsSource = items;
         }
