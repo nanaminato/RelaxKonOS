@@ -96,4 +96,7 @@
     <string name="host_settings_zone_region_pacific">太平洋</string>
     <string name="host_settings_zone_unsupported">ホストはこの ID に対応していません。プレビューできません。</string>
     <string name="host_settings_zones">対応するタイムゾーンは %1$d 件です。正確な ID を入力するか一覧から選択してください。</string>
+    <string name="host_settings_path_separator">「%1$s」を含めず、パスを 1 件だけ入力してください。</string>
+    <string name="host_settings_path_too_long">PATH の長さが上限を超えています。このパスを短くしてください。</string>
+    <string name="host_settings_path_revert">無効な入力を元に戻す</string>
 </resources>

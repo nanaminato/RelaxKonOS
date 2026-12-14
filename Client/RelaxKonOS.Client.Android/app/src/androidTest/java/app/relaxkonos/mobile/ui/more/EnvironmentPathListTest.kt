@@ -23,6 +23,26 @@ import org.junit.Test
 class EnvironmentPathListTest {
     @get:Rule val rule = createComposeRule()
 
+    @Test fun removingLastEntryLeavesAnEditableEmptyPath() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val value = mutableStateOf("sole")
+        val invalid = mutableStateOf<String?>(null)
+        rule.setContent {
+            RelaxKonOSTheme(ColorMode.Light, highContrast = false) {
+                EnvironmentPathList(value.value, ":", true, invalid) { value.value = it }
+            }
+        }
+        rule.onNodeWithText("sole").performClick()
+        val remove = rule.onNodeWithText(context.getString(R.string.common_delete))
+        remove.performClick()
+        rule.runOnIdle { assertEquals("", value.value) }
+        remove.assertIsNotEnabled()
+        rule.onNodeWithText(context.getString(R.string.host_settings_path_empty)).assertIsSelected()
+        rule.onNode(hasSetTextAction()).performTextReplacement("replacement")
+        rule.runOnIdle { assertEquals("replacement", value.value) }
+        remove.assertIsEnabled()
+    }
+
     @Test fun compactLinuxPath() = verify(320, ":")
     @Test fun wideWindowsPath() = verify(760, ";")
 
@@ -30,11 +50,12 @@ class EnvironmentPathListTest {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val initial = listOf("one", "", "one", "two").joinToString(separator)
         val value = mutableStateOf(initial)
+        val invalid = mutableStateOf<String?>(null)
         rule.setContent {
             CompositionLocalProvider(LocalDensity provides Density(1f, 1.3f)) {
                 RelaxKonOSTheme(ColorMode.Dark, highContrast = true) {
                     Column(Modifier.width(width.dp).verticalScroll(rememberScrollState())) {
-                        EnvironmentPathList(value.value, separator, true) { value.value = it }
+                        EnvironmentPathList(value.value, separator, true, invalid) { value.value = it }
                     }
                 }
             }
@@ -43,7 +64,20 @@ class EnvironmentPathListTest {
         rule.onNode(row).performScrollTo().performClick().assertIsSelected()
         rule.onNodeWithText(context.getString(R.string.host_settings_path_new)).performScrollTo().performClick()
         val field = rule.onNode(hasSetTextAction())
-        field.assertIsFocused().performTextReplacement("tools")
+        val pasted = "tools" + separator + "bin"
+        field.assertIsFocused().performTextReplacement(pasted)
+        field.assert(hasText(pasted))
+        rule.onNodeWithText(context.getString(R.string.host_settings_path_separator, separator)).assertExists()
+        rule.onNode(row).assertIsNotEnabled()
+        rule.runOnIdle { assertEquals(initial + separator, value.value); assertEquals(pasted, invalid.value) }
+        rule.onNodeWithText(context.getString(R.string.host_settings_path_revert)).performScrollTo().performClick()
+        field.assertIsFocused().assert(hasText(""))
+        rule.runOnIdle { assertEquals(null, invalid.value) }
+        field.performTextReplacement("x".repeat(32767 - initial.length))
+        rule.onNodeWithText(context.getString(R.string.host_settings_path_too_long)).assertExists()
+        rule.runOnIdle { assertEquals(initial + separator, value.value) }
+        field.performTextReplacement("tools")
+        rule.onNode(row).assertIsEnabled()
         rule.onNode(row).assertIsNotSelected()
         rule.runOnIdle { assertEquals(initial + separator + "tools", value.value) }
         rule.onNodeWithText(context.getString(R.string.host_settings_path_up)).performScrollTo().performClick()

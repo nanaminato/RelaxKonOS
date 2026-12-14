@@ -96,4 +96,7 @@
     <string name="host_settings_zone_region_pacific">Pacific</string>
     <string name="host_settings_zone_unsupported">The host does not list this ID. Preview stays disabled.</string>
     <string name="host_settings_zones">%1$d supported time zones; enter an exact ID or pick one from the list.</string>
+    <string name="host_settings_path_separator">Enter one path without “%1$s”.</string>
+    <string name="host_settings_path_too_long">Shorten this entry. PATH exceeds the length limit.</string>
+    <string name="host_settings_path_revert">Undo invalid input</string>
 </resources>

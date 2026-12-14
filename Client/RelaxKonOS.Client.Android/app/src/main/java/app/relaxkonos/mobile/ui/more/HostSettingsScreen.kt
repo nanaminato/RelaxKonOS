@@ -203,20 +203,21 @@ internal fun HostSettingsContent(editor: HostSettingsEditor, onBack: (() -> Unit
         }
     }
     if (editor.environmentEditing && editor.resumed && editor.plan == null) {
+        val invalidEntry = remember(editor.environmentScope, editor.name, editor.delete) { mutableStateOf<String?>(null) }
         SettingsReview(
             title=stringResource(if(editor.environmentScope == HostEnvironmentScope.HostUser) R.string.host_settings_user else R.string.host_settings_machine),
             confirm=stringResource(R.string.host_settings_preview), onDismiss={if(!editor.busy) editor.discard()},
-            onConfirm=editor::preview, confirmEnabled=editor.canPreview, dismissEnabled=!editor.busy
+            onConfirm=editor::preview, confirmEnabled=editor.canPreview && invalidEntry.value == null, dismissEnabled=!editor.busy
         ) {
             OutlinedTextField(editor.name,{if(it.length<=255) { editor.name=it }},
-                readOnly=editor.existingVariable,label={Text(stringResource(R.string.host_settings_variable))},
+                readOnly=editor.existingVariable || invalidEntry.value != null,label={Text(stringResource(R.string.host_settings_variable))},
                 singleLine=true,enabled=!editor.busy,modifier=Modifier.fillMaxWidth())
             if (editor.delete) {
                 Text(stringResource(R.string.host_settings_delete))
                 Text(editor.name)
             } else {
                 if(editor.name.equals("PATH",ignoreCase=editor.environment?.caseSensitiveNames == false)) {
-                    key(editor.name,editor.environmentScope) { EnvironmentPathList(editor.value,requireNotNull(editor.environment).pathSeparator,!editor.busy) { editor.value=it } }
+                    key(editor.name,editor.environmentScope) { EnvironmentPathList(editor.value, requireNotNull(editor.environment).pathSeparator, !editor.busy, invalidEntry) { editor.value=it } }
                 } else {
                     OutlinedTextField(editor.value,{if(it.length<=32767) editor.value=it},
                         label={Text(stringResource(R.string.host_settings_value))},enabled=!editor.busy,
@@ -227,7 +228,7 @@ internal fun HostSettingsContent(editor: HostSettingsEditor, onBack: (() -> Unit
                 Text(stringResource(R.string.host_settings_expand_hint),style=MaterialTheme.typography.bodySmall)
                 }
                 if(!owner.serverPlatform.equals("windows",true) && editor.existingVariable) {
-                    CheckboxOption(editor.delete, stringResource(R.string.host_settings_delete), !editor.busy) { editor.delete = it }
+                    CheckboxOption(editor.delete, stringResource(R.string.host_settings_delete), !editor.busy && invalidEntry.value == null) { editor.delete = it }
                 }
             }
             if(editor.delete && !owner.serverPlatform.equals("windows",true)) {
@@ -425,7 +426,15 @@ private fun EnvironmentChoice(
 }
 
 @Composable
-internal fun EnvironmentPathList(value: String, separator: String, enabled: Boolean, onValueChange: (String) -> Unit) {
+internal fun EnvironmentPathList(
+    value: String,
+    separator: String,
+    enabled: Boolean,
+    invalidEntry: MutableState<String?>,
+    onValueChange: (String) -> Unit,
+) {
+    val draft = invalidEntry.value
+    val canChangeList = enabled && draft == null
     var selected by remember { mutableIntStateOf(-1) }
     val entryFocus = remember { FocusRequester() }
     val entries = value.split(separator)
@@ -453,25 +462,31 @@ internal fun EnvironmentPathList(value: String, separator: String, enabled: Bool
             TextButton(onClick = {
                 focusNew = true
                 update(entries + "", entries.size)
-            }, enabled = enabled && value.length + separator.length <= 32767) {
+            }, enabled = canChangeList && value.length + separator.length <= 32767) {
                 Text(stringResource(R.string.host_settings_path_new))
             }
             TextButton(onClick={entryFocus.requestFocus()},enabled=enabled && hasSelection) { Text(stringResource(R.string.common_edit)) }
-            TextButton(onClick={ update(entries.filterIndexed { index, _ -> index != selected }, selected) },enabled=enabled && hasSelection) { ActionLabel(R.string.common_delete) }
+            TextButton(
+                onClick = {
+                    val next = entries.filterIndexed { index, _ -> index != selected }
+                    update(next.ifEmpty { listOf("") }, selected)
+                },
+                enabled = canChangeList && hasSelection && value.isNotEmpty(),
+            ) { ActionLabel(R.string.common_delete) }
             TextButton(onClick={
                 val next=entries.toMutableList(); val index=selected
                 java.util.Collections.swap(next,index,index-1); update(next,index-1)
-            },enabled=enabled && hasSelection && selected>0) { Text(stringResource(R.string.host_settings_path_up)) }
+            },enabled=canChangeList && hasSelection && selected>0) { Text(stringResource(R.string.host_settings_path_up)) }
             TextButton(onClick={
                 val next=entries.toMutableList(); val index=selected
                 java.util.Collections.swap(next,index,index+1); update(next,index+1)
-            },enabled=enabled && hasSelection && selected<entries.lastIndex) { Text(stringResource(R.string.host_settings_path_down)) }
+            },enabled=canChangeList && hasSelection && selected<entries.lastIndex) { Text(stringResource(R.string.host_settings_path_down)) }
         }
         Column(verticalArrangement=Arrangement.spacedBy(Spacing.sm)) {
             Row(horizontalArrangement=Arrangement.spacedBy(Spacing.sm)) {
                 LazyColumn(Modifier.weight(1f).heightIn(max=320.dp).selectableGroup(),state=listState) {
                     itemsIndexed(entries) { index, entry ->
-                        EnvironmentChoice(selected == index, enabled, { selected = index }) {
+                        EnvironmentChoice(selected == index, canChangeList, { selected = index }) {
                             Text(entry.ifEmpty { stringResource(R.string.host_settings_path_empty) },
                                 style = MaterialTheme.typography.bodyMedium)
                         }
@@ -480,11 +495,38 @@ internal fun EnvironmentPathList(value: String, separator: String, enabled: Bool
                 if(wide) Column(content={actions()})
             }
             if(!wide) FlowRow(horizontalArrangement=Arrangement.spacedBy(Spacing.sm),content={actions()})
-            OutlinedTextField(if(hasSelection) entries[selected] else "",{ text ->
-                if(!text.contains(separator) && hasSelection) {
-                    val next=entries.toMutableList(); next[selected]=text; update(next,selected)
-                }
-            },enabled=enabled && hasSelection,label={Text(stringResource(R.string.host_settings_value))},modifier=Modifier.fillMaxWidth().focusRequester(entryFocus))
+            val current = entries.getOrNull(selected).orEmpty()
+            val remaining = 32767 - (value.length - current.length)
+            OutlinedTextField(
+                value = draft ?: current,
+                onValueChange = { text ->
+                    if (hasSelection) {
+                        if (text.contains(separator) || text.length > remaining) {
+                            invalidEntry.value = text
+                        } else {
+                            invalidEntry.value = null
+                            val next = entries.toMutableList()
+                            next[selected] = text
+                            update(next, selected)
+                        }
+                    }
+                },
+                enabled = enabled && hasSelection,
+                label = { Text(stringResource(R.string.host_settings_value)) },
+                isError = draft != null,
+                maxLines = 5,
+                supportingText = if (draft == null) null else {{
+                    Text(if (draft.contains(separator)) stringResource(R.string.host_settings_path_separator, separator)
+                        else stringResource(R.string.host_settings_path_too_long))
+                }},
+                modifier = Modifier.fillMaxWidth().focusRequester(entryFocus),
+            )
+            if (draft != null) {
+                TextButton(enabled = enabled, onClick = {
+                    invalidEntry.value = null
+                    entryFocus.requestFocus()
+                }) { Text(stringResource(R.string.host_settings_path_revert)) }
+            }
         }
     }
 }
