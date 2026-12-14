@@ -191,6 +191,7 @@ if (args.Contains("--websites-only"))
 if (args.Contains("--settings-only"))
 {
     HostTimeCompletionChecks.Run(localization);
+    HostIdentityCompletionChecks.Run(localization);
     SettingsInteractionChecks.Run(settings, localization);
     return;
 }

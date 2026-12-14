@@ -104,10 +104,11 @@ public sealed partial class HostIdentityEditorViewModel : ObservableObject, IDis
         UpdateCommands();
     }
     /// <summary>Inline syntax hint; the Server re-validates and the Helper validates again.</summary>
-    public bool HasNameLengthHint => _snapshot is not null;
+    public bool HasNameLengthHint => _snapshot is not null && !HasNameProblem;
     public string NameLengthHint => string.Format(_localization.Get("settings.hostname.length_hint",
-        "{0} / {1} characters · limit reported by the remote host"), DraftName.Length, MaximumLength);
-    public string NameProblem => string.IsNullOrEmpty(DraftName) || _snapshot is null ? ""
+        "{0} / {1} characters"), DraftName.Length, MaximumLength);
+    public string NameProblem => _snapshot is null ? ""
+        : string.IsNullOrWhiteSpace(DraftName) ? _localization.Get("settings.hostname.required", "Enter a host name.")
         : DraftName.Length > MaximumLength
             ? string.Format(_localization.Get("settings.hostname.too_long",
                 "Host name is too long: {0} characters, maximum {1}."), DraftName.Length, MaximumLength)

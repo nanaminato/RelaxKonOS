@@ -1291,6 +1291,22 @@ internal static class SettingsInteractionChecks
                 screenshot.Render(scroll);
                 screenshot.Save(Path.Combine(output, "system-hostname-confirmed-1024x900.png"), PngBitmapEncoderOptions.Default);
             }
+            var field = page.FindControl<TextBox>("HostNameField")!;
+            var error = page.FindControl<TextBlock>("HostNameError")!;
+            var length = page.FindControl<TextBlock>("HostNameLength")!;
+            var draft = page.FindControl<TextBlock>("HostNameDraftHint")!;
+            foreach (var invalid in new[] { "", "host name", new string('x', stub.MaximumLength + 1) })
+            {
+                field.SetCurrentValue(TextBox.TextProperty, invalid);
+                Dispatcher.UIThread.RunJobs();
+                Check(error.IsEffectivelyVisible && !string.IsNullOrWhiteSpace(error.Text) &&
+                    !length.IsEffectivelyVisible && !draft.IsEffectivelyVisible && !hostIdentity.CanApply,
+                    "Invalid host names show one correction without competing length and draft hints.");
+            }
+            field.SetCurrentValue(TextBox.TextProperty, "corrected-host");
+            Dispatcher.UIThread.RunJobs();
+            Check(!error.IsEffectivelyVisible && length.IsEffectivelyVisible && draft.IsEffectivelyVisible && hostIdentity.CanApply,
+                "Correcting the host name restores the counter and unapplied draft notice.");
             window.Close();
         }
     }

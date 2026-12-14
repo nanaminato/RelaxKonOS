@@ -21,6 +21,13 @@ internal static class HostIdentityCompletionChecks
             vm.RequestAuthorizationAsync = _ => Task.FromResult(true);
             Check(!vm.CanEdit && !vm.ShowApplyAction && !vm.ShowQueryAction, "Unloaded state");
             vm.ReloadCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+            foreach (var empty in new[] { "", "   " })
+            {
+                vm.DraftName = empty;
+                Check(vm.HasNameProblem && !vm.HasNameLengthHint && !vm.CanApply &&
+                    vm.NameProblem == localization.Get("settings.hostname.required", "missing"),
+                    "Empty names need a localized correction instead of a length counter");
+            }
             vm.DraftName = "WIN-3QLG75ESVRUX";
             Check(stub.MaximumLength == 15 ? vm.HasNameProblem && !vm.CanApply
                 && vm.NameProblem.Contains("16") && vm.NameProblem.Contains("15")
