@@ -626,7 +626,10 @@ internal static class Windows11DesktopChecks
             state.PublishDesktop(state.Desktop! with { TaskbarEntries = [pin with { IsPinned = false }] });
             return Task.CompletedTask;
         };
-        Move(Key.F10, PhysicalKey.F10, RawInputModifiers.Shift);
+        Move(Key.Apps, PhysicalKey.ContextMenu);
+        Check(pinTile.ContextMenu is { IsOpen: true } keyboardMenu &&
+            keyboardMenu.Items.OfType<MenuItem>().Single().IsFocused,
+            "The menu key keeps the Start pin command focused after release.");
         Move(Key.Enter, PhysicalKey.Enter);
         Check(unpinCalls == 1 && vm.IsStartOpen && !pinTile.ContextMenu!.IsOpen,
             "Enter unpins once and closes only the pin menu.");

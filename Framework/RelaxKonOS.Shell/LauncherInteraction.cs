@@ -23,6 +23,7 @@ public static class LauncherInteraction
         public LauncherPinMenu(Func<MenuItem> action)
         {
             _action = action;
+            ContextMenuKeyboard.HandleRelease(this);
             Opening += (_, _) => Populate();
         }
 
@@ -499,7 +500,7 @@ public static class LauncherInteraction
 
         void NavigateTiles(object? sender, KeyEventArgs e)
         {
-            if (e.Key == Key.F10 && e.KeyModifiers == KeyModifiers.Shift &&
+            if (ContextMenuKeyboard.IsShortcut(e) &&
                 ResultButtons().FirstOrDefault(button => button.IsKeyboardFocusWithin) is
                     { ContextMenu: LauncherPinMenu menu } tile)
             {

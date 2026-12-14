@@ -17,11 +17,7 @@ public sealed class DesktopIconMenu : ContextMenu
     {
         _entries = entries;
         Opening += (_, _) => Populate();
-        // The menu already opened on key down. Do not let the matching release dismiss it.
-        AddHandler(KeyUpEvent, (_, e) =>
-        {
-            if (e.Key == Key.Apps && e.KeyModifiers == KeyModifiers.None) e.Handled = true;
-        }, RoutingStrategies.Tunnel);
+        ContextMenuKeyboard.HandleRelease(this);
     }
 
     private void Populate() => ItemsSource = _entries();
@@ -45,7 +41,7 @@ public sealed class DesktopIconMenu : ContextMenu
                 e.Handled = true;
                 showProperties();
             }
-            else if (IsMenuShortcut(e) &&
+            else if (ContextMenuKeyboard.IsShortcut(e) &&
                      icons.GetVisualDescendants().OfType<Button>().FirstOrDefault(selected) is { } target)
                 OpenMenu(e, target);
         }, RoutingStrategies.Tunnel);
@@ -54,7 +50,7 @@ public sealed class DesktopIconMenu : ContextMenu
     public static bool TryOpen(KeyEventArgs args, Control surface, Button focused,
         Func<Button, bool> isSelected, Action selectFocused)
     {
-        if (!IsMenuShortcut(args)) return false;
+        if (!ContextMenuKeyboard.IsShortcut(args)) return false;
 
         var target = isSelected(focused) ? focused :
             surface.GetVisualDescendants().OfType<Button>().FirstOrDefault(isSelected);
@@ -65,10 +61,6 @@ public sealed class DesktopIconMenu : ContextMenu
         }
         return OpenMenu(args, target);
     }
-
-    private static bool IsMenuShortcut(KeyEventArgs args) =>
-        (args.Key == Key.F10 && args.KeyModifiers == KeyModifiers.Shift) ||
-        (args.Key == Key.Apps && args.KeyModifiers == KeyModifiers.None);
 
     private static bool OpenMenu(KeyEventArgs args, Button target)
     {

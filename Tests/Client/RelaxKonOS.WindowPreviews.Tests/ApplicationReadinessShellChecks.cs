@@ -793,6 +793,14 @@ internal static class ApplicationReadinessShellChecks
                 LauncherShortcut(Key.Escape, PhysicalKey.Escape, RawInputModifiers.None);
                 Check(vm.IsStartOpen && originalPin is { IsFocused: true, ContextMenu.IsOpen: false },
                     kind + " Escape returns from the pin menu to the application.");
+                LauncherShortcut(Key.Apps, PhysicalKey.ContextMenu, RawInputModifiers.None);
+                Check(originalPin?.ContextMenu is { IsOpen: true } reopened &&
+                    reopened.Items.OfType<MenuItem>().Single() is { IsFocused: true } current &&
+                    Equals(current.CommandParameter, originalId) && Equals(current.Header, LocalizedText.Get("shell.taskbar.unpin")),
+                    kind + " The menu key focuses the current pin action after key release.");
+                LauncherShortcut(Key.Escape, PhysicalKey.Escape, RawInputModifiers.None);
+                Check(vm.IsStartOpen && originalPin is { IsFocused: true, ContextMenu.IsOpen: false },
+                    kind + " Dismissing the menu key popup restores the tile without closing the launcher.");
                 settings.PinnedAppIds = [other.Id.Value, originalId.Value];
                 Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
                 Check(vm.StartSearchResults.Count == 2 && originalPin is { IsFocused: true } &&
