@@ -21,7 +21,7 @@ public sealed partial class AppPermissionEditor : ObservableObject, ISettingsApp
         _language = language;
         Labels = labels;
         PermissionGroups = groups.Select(group => new AppPermissionCategoryViewModel(group.Name,
-            group.Permissions.Select(permission => new AppPermissionChoiceViewModel(permission, labels, () => SaveCommand.NotifyCanExecuteChanged())).ToArray())).ToArray();
+            group.Permissions.Select(permission => new AppPermissionChoiceViewModel(permission, labels, OnChoiceChanged)).ToArray())).ToArray();
         _complete = complete;
         _language.LanguageChanged += OnLanguageChanged;
     }
@@ -30,6 +30,32 @@ public sealed partial class AppPermissionEditor : ObservableObject, ISettingsApp
     public string AppName => _appName();
     public Func<string, string> Labels { get; }
     public IReadOnlyList<AppPermissionCategoryViewModel> PermissionGroups { get; }
+
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(HasQuery))]
+    private string _query = string.Empty;
+    public bool HasQuery => !string.IsNullOrEmpty(Query);
+    public bool CanSearch => PermissionGroups.Sum(group => group.Permissions.Count) > 1;
+    public bool ShowFilteredHelp => HasQuery && !NoMatches;
+    public bool NoMatches => HasQuery && !PermissionGroups.Any(group => group.HasMatches);
+    public bool HasHiddenChanges => PermissionGroups.SelectMany(group => group.Permissions)
+        .Any(permission => !permission.Matches && permission.IsChanged);
+
+    partial void OnQueryChanged(string value) => ApplyFilter();
+
+    private void ApplyFilter()
+    {
+        var query = Query?.Trim() ?? string.Empty;
+        foreach (var group in PermissionGroups) group.Filter(query);
+        OnPropertyChanged(nameof(NoMatches));
+        OnPropertyChanged(nameof(ShowFilteredHelp));
+        OnPropertyChanged(nameof(HasHiddenChanges));
+    }
+
+    private void OnChoiceChanged()
+    {
+        SaveCommand.NotifyCanExecuteChanged();
+        OnPropertyChanged(nameof(HasHiddenChanges));
+    }
 
     private bool CanSave() => !_disposed && PermissionGroups.SelectMany(group => group.Permissions).Any(item => item.IsChanged);
 
@@ -65,6 +91,7 @@ public sealed partial class AppPermissionEditor : ObservableObject, ISettingsApp
         OnPropertyChanged(nameof(Labels));
         foreach (var group in PermissionGroups)
             group.RefreshLocalizedText();
+        ApplyFilter();
     }
 }
 
@@ -81,6 +108,17 @@ public sealed partial class AppPermissionCategoryViewModel : ObservableObject
 
     [ObservableProperty] private string _name = string.Empty;
     public IReadOnlyList<AppPermissionChoiceViewModel> Permissions { get; }
+    public bool HasMatches => Permissions.Any(permission => permission.Matches);
+
+    internal void Filter(string query)
+    {
+        var categoryMatches = Name.Contains(query, StringComparison.CurrentCultureIgnoreCase);
+        foreach (var item in Permissions)
+            item.Matches = categoryMatches || item.PermissionId.Contains(query, StringComparison.OrdinalIgnoreCase)
+                || item.DisplayName.Contains(query, StringComparison.CurrentCultureIgnoreCase)
+                || item.Description.Contains(query, StringComparison.CurrentCultureIgnoreCase);
+        OnPropertyChanged(nameof(HasMatches));
+    }
 
     public void RefreshLocalizedText()
     {
@@ -112,6 +150,7 @@ public sealed partial class AppPermissionChoiceViewModel : ObservableObject
         RefreshLocalizedText();
     }
 
+    [ObservableProperty] private bool _matches = true;
     public string PermissionId { get; }
     public bool IsChanged => Status != _permission.Status;
     internal void SaveIfChanged()

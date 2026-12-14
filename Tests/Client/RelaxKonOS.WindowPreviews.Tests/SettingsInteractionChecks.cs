@@ -140,7 +140,7 @@ internal static class SettingsInteractionChecks
             key => localization.Get(key, key), [new SettingsPermissionGroup(() => "Files", [
                 new SettingsPermissionChoice("read", AppPermissionStatus.Denied, () => "Read selected files",
                     () => "Read documents in the selected workspace.", writes.Add),
-                new SettingsPermissionChoice("write", AppPermissionStatus.Undecided, () => "Save documents",
+                new SettingsPermissionChoice("workspace.write", AppPermissionStatus.Undecided, () => "Save documents",
                     () => "Write to the selected workspace.", writes.Add)])], results.Add);
         var view = new AppPermissionDialogView { DataContext = editor };
         var window = new Window { Content = view, Width = 320, Height = 360 };
@@ -151,6 +151,37 @@ internal static class SettingsInteractionChecks
             !editor.SaveCommand.CanExecute(null), "Denied and undecided permissions must display distinct choices.");
         choices[0].SelectedIndex = 1;
         Check(editor.SaveCommand.CanExecute(null) && writes.Count == 0, "Permission draft saved early.");
+        var search = view.FindControl<TextBox>("PermissionSearch")!;
+        var reveal = view.FindControl<Button>("ShowAllPermissions")!;
+        search.Focus();
+        search.Text = " WORKSPACE.WRITE "; Dispatcher.UIThread.RunJobs();
+        Check(!choices[0].IsEffectivelyVisible && choices[1].IsEffectivelyVisible && reveal.IsEffectivelyVisible &&
+            editor.SaveCommand.CanExecute(null) && writes.Count == 0, "Filtering lost or concealed a permission draft.");
+        var viewport = choices[1].GetVisualAncestors().OfType<Avalonia.Controls.Presenters.ScrollContentPresenter>().First();
+        var top = choices[1].TranslatePoint(default, viewport)!.Value.Y;
+        Check(top >= 0 && top + choices[1].Bounds.Height <= viewport.Bounds.Height + 1,
+            $"Filtered permission selector is clipped for {culture}: {top} + {choices[1].Bounds.Height} in {viewport.Bounds.Height}.");
+        using (var filtered = new RenderTargetBitmap(new PixelSize(320, 360)))
+        {
+            filtered.Render(window);
+            filtered.Save(Path.Combine(AppContext.BaseDirectory, "preview-qa", "settings", $"permission-filter-{culture}.png"), PngBitmapEncoderOptions.Default);
+        }
+        search.Text = "missing"; Dispatcher.UIThread.RunJobs();
+        Check(editor.NoMatches && reveal.IsEffectivelyVisible && !choices.Any(choice => choice.IsEffectivelyVisible),
+            "Empty permission results lost the hidden-change action.");
+        reveal.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent)); Dispatcher.UIThread.RunJobs();
+        Check(search.IsFocused && !editor.HasQuery && choices.All(choice => choice.IsEffectivelyVisible) &&
+            !reveal.IsEffectivelyVisible && choices[0].SelectedIndex == 1, "Showing all permissions lost the pending choice.");
+        search.Text = "selected workspace"; Dispatcher.UIThread.RunJobs();
+        Check(choices.All(choice => choice.IsEffectivelyVisible), "Permission descriptions are not searchable.");
+        search.Text = "save documents"; Dispatcher.UIThread.RunJobs();
+        Check(!choices[0].IsEffectivelyVisible && choices[1].IsEffectivelyVisible, "Permission name search failed.");
+        search.Text = "Files"; Dispatcher.UIThread.RunJobs();
+        Check(choices.All(choice => choice.IsEffectivelyVisible), "Category search must include every group member.");
+        search.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
+        Dispatcher.UIThread.RunJobs();
+        Check(!editor.HasQuery && search.IsFocused && writes.Count == 0 && results.Count == 0,
+            "Clearing the filter must not commit or cancel permission changes.");
         editor.PermissionGroups[0].RefreshLocalizedText();
         Dispatcher.UIThread.RunJobs();
         Check(choices[0].SelectedIndex == 1 && choices[1].SelectedIndex == 0, "Refreshing permission labels lost a draft.");
