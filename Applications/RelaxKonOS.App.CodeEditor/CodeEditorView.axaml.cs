@@ -154,7 +154,9 @@ public partial class CodeEditorView : UserControl
             scroll.MaxHeight = Math.Max(36, Editor.Bounds.Height - 20);
 
         // AvaloniaEdit puts a fixed-width field and all its commands in one horizontal stack.
-        foreach (var field in _searchPanel.GetVisualDescendants().OfType<TextBox>()
+        // On first open the new scroll presenter has not attached its content yet.
+        if (border?.Child is not ScrollViewer { Content: Grid content }) return;
+        foreach (var field in content.GetVisualDescendants().OfType<TextBox>()
                      .Where(box => box.Name is "PART_searchTextBox" or "PART_replaceTextBox").ToArray())
         {
             if (field.GetVisualParent() is not StackPanel row) continue;

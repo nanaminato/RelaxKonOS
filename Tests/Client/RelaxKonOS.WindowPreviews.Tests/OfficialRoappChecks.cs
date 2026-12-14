@@ -2,11 +2,13 @@ using RelaxKonOS.UI.SshFiles.Views;
 using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text.Json.Nodes;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.LogicalTree;
+using Avalonia.VisualTree;
 using Avalonia.Threading;
 using RelaxKonOS.WindowManager;
 using Microsoft.Extensions.DependencyInjection;
@@ -666,6 +668,60 @@ internal static class OfficialRoappChecks
                 databaseAuth.DatabaseAvailable = true;
             }
             compatibility.TaskManagerServerAvailable = true;
+            if (isCodeEditor && sftpPort is null)
+            {
+                var canvas = new Canvas();
+                windows.Attach(canvas);
+                var host = new Window { Width = 1100, Height = 800, Content = canvas };
+                try
+                {
+                    host.Show();
+                    windows.SetHostBounds(new RelaxKonOS.Core.Primitives.Rect(0, 0, 1100, 800));
+                    Check(await packages.LaunchAsync(applicationId), "Launch the installed Code Editor.");
+                    await Dispatcher.UIThread.InvokeAsync(host.UpdateLayout, DispatcherPriority.Background);
+                    var workspace = windows.Windows.Single();
+                    var view = (Control)workspace.View.Content!;
+                    var assembly = view.GetType().Assembly;
+                    Check(System.Runtime.Loader.AssemblyLoadContext.GetLoadContext(assembly)?.IsCollectible == true &&
+                        Path.GetRelativePath(first.InstallationPath, assembly.Location) ==
+                            Path.Combine("lib", "net10.0", "RelaxKonOS.App.CodeEditor.dll"),
+                        $"Expected installed Code Editor, got {view.GetType().FullName} from {assembly.Location}.");
+                    workspace.Info.Bounds = new RelaxKonOS.Core.Primitives.Rect(90, 80, 340, 400);
+                    workspace.View.Width = 340;
+                    workspace.View.Height = 400;
+                    host.UpdateLayout();
+                    var editor = view.FindControl<AvaloniaEdit.TextEditor>("Editor")!;
+                    editor.Text = "alpha beta beta";
+                    editor.Select(6, 4);
+                    editor.TextArea.Focus();
+                    host.KeyPress(Key.H, RawInputModifiers.Control, PhysicalKey.H, null);
+                    host.KeyRelease(Key.H, RawInputModifiers.Control, PhysicalKey.H, null);
+                    await Dispatcher.UIThread.InvokeAsync(host.UpdateLayout, DispatcherPriority.Background);
+                    var panel = view.GetVisualDescendants().OfType<AvaloniaEdit.Search.SearchPanel>().Single();
+                    Check(panel.IsReplaceMode && panel.SearchPattern == "beta", "Ctrl+H uses the active selection.");
+                    var field = panel.GetVisualDescendants().OfType<TextBox>().Single(box => box.Name == "PART_replaceTextBox");
+                    field.Text = "delta";
+                    await Dispatcher.UIThread.InvokeAsync(host.UpdateLayout, DispatcherPriority.Background);
+                    var replace = field.FindAncestorOfType<StackPanel>()!.GetVisualDescendants().OfType<Button>()
+                        .First(button => button.Command != null && button.IsEffectivelyVisible);
+                    var point = replace.TranslatePoint(new Avalonia.Point(replace.Bounds.Width / 2, replace.Bounds.Height / 2), host)!.Value;
+                    using var frame = host.CaptureRenderedFrame();
+                    Check(view.Bounds.Width <= 340 && view.Bounds.Height <= 400, "The installed editor must use compact bounds.");
+                    var hit = host.GetVisualAt(point);
+                    Check(replace.IsEffectivelyEnabled && panel.ReplacePattern == "delta", "The replacement action uses the entered text.");
+                    Check(hit == replace || hit?.GetVisualAncestors().Contains(replace) == true,
+                        "The compact replacement button must receive the pointer.");
+                    host.MouseMove(point);
+                    host.MouseDown(point, MouseButton.Left);
+                    host.MouseUp(point, MouseButton.Left);
+                    await Dispatcher.UIThread.InvokeAsync(host.UpdateLayout, DispatcherPriority.Background);
+                    Check(editor.Text is "alpha delta beta" or "alpha beta delta",
+                        $"Installed compact Replace must change one occurrence, got {editor.Text}.");
+                    windows.ForceClose(workspace);
+                    Console.WriteLine("PASS: installed Code Editor opens Ctrl+H and replaces one match by pointer at 340 × 400.");
+                }
+                finally { host.Close(); }
+            }
             if (isCodeEditor && sftpPort is not null)
             {
                 windows.Attach(new Canvas { Width = 1100, Height = 800 });
