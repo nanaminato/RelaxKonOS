@@ -950,8 +950,8 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
         Grid results, Control icon, double tileWidth, bool overWallpaper = false)
     {
         var captionWidth = tileWidth - 18;
-        // Reserve two lines for the name or component status even when the artwork shrinks.
-        var content = new Grid { RowDefinitions = new RowDefinitions("*,36"), MaxWidth = captionWidth };
+        // Align names across the row and let artwork shrink before the status crowds the title.
+        var content = new Grid { RowDefinitions = new RowDefinitions("*,48"), MaxWidth = captionWidth };
         content.Children.Add(new Viewbox
         {
             Child = icon,
@@ -1014,8 +1014,6 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
     protected static Control AppLabelWithAvailability(TextBlock name, AppEntryViewModel app, double width = double.PositiveInfinity)
     {
         if (!app.HasComponentDependency) return name;
-        if (double.IsFinite(width))
-            name.Bind(TextBlock.MaxLinesProperty, new Binding(nameof(app.LauncherNameLines)) { Source = app });
         var status = new TextBlock { FontSize = 10, MaxWidth = width,
             TextTrimming = TextTrimming.CharacterEllipsis, HorizontalAlignment = name.HorizontalAlignment };
         if (name.Classes.Contains("desktop-label"))

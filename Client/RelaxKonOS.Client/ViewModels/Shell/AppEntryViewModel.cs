@@ -49,7 +49,6 @@ public partial class AppEntryViewModel : ObservableObject, IDisposable
         : LocalizedStatus.Literal("");
     public string AvailabilityLabel => AvailabilityText.Resolve();
     public string AccessibleName => HasAvailabilityBadge ? $"{DisplayName} · {AvailabilityLabel}" : DisplayName;
-    public int LauncherNameLines => HasAvailabilityBadge ? 1 : 2;
 
     public void RefreshAvailability(ApplicationAvailability? availability)
     {
@@ -59,7 +58,6 @@ public partial class AppEntryViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(AvailabilityText)); OnPropertyChanged(nameof(AvailabilityState));
         OnPropertyChanged(nameof(AvailabilityLabel));
         OnPropertyChanged(nameof(AccessibleName));
-        OnPropertyChanged(nameof(LauncherNameLines));
     }
     [ObservableProperty] private bool _isDesktopSelected;
 

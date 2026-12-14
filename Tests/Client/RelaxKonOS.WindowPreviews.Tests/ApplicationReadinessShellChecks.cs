@@ -697,6 +697,16 @@ internal static class ApplicationReadinessShellChecks
                         Check(left.Y == right.Y && left.X >= 0 && right.X >= left.X + gridTiles[0].Bounds.Width &&
                             right.X + gridTiles[1].Bounds.Width <= viewport.Viewport.Width + 1 && search.Bounds.Width > 60,
                             $"{kind} fits two columns and search at 320 × {height}, viewport {viewport.Viewport}, positions {left}, {right}.");
+                    var proxyTile = gridTiles.Single(tile => tile.DataContext is AppEntryViewModel app &&
+                        app.Id.Value == "relaxkonos.proxy-server");
+                    var proxyEntry = (AppEntryViewModel)proxyTile.DataContext!;
+                    var labels = proxyTile.GetVisualDescendants().OfType<TextBlock>().ToArray();
+                    var titleLine = labels.Single(label => label.Text == proxyEntry.DisplayName);
+                    var statusLine = labels.Single(label => label.Text == proxyEntry.AvailabilityLabel);
+                    Check(titleLine.TextLayout.TextLines.All(line => !line.HasCollapsed) && statusLine.IsEffectivelyVisible &&
+                        titleLine.TranslatePoint(default, statusLine)!.Value.Y + titleLine.Bounds.Height <= 0 &&
+                        statusLine.TranslatePoint(default, proxyTile)!.Value.Y + statusLine.Bounds.Height <= proxyTile.Bounds.Height,
+                        $"{kind} keeps the complete proxy name above its status at 320 × {height} in {language}.");
                     if (kind is "macos" or "ubuntu")
                     {
                         var badges = gridTiles.Where(tile => tile.DataContext is AppEntryViewModel { HasAvailabilityBadge: true })
@@ -751,6 +761,10 @@ internal static class ApplicationReadinessShellChecks
                         search.Focus(NavigationMethod.Directional);
                         Dispatcher.UIThread.RunJobs();
                         Check(!ToolTip.GetIsOpen(clipped), $"{kind} returning to search dismisses the keyboard tip.");
+                        // The long-name fixture can be on the last row. Start the next layout at the top
+                        // so Down tests row geometry, not re-entry into a previously scrolled viewport.
+                        viewport.Offset = default;
+                        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
                     }
                 }
                 var savedPins = settings.PinnedAppIds;
@@ -1099,10 +1113,9 @@ internal static class ApplicationReadinessShellChecks
                         focusedResult.GetVisualDescendants().OfType<TextBlock>().Any(block =>
                             block.IsEffectivelyVisible && block.Text == proxy.AvailabilityText.Resolve()) == badge,
                         $"{kind} updates the focused result and its accessible label for {readiness}.");
-                    if (kind != "windows")
-                        Check(focusedResult.GetVisualDescendants().OfType<TextBlock>().Any(block =>
-                            block.Text == proxy.DisplayName && block.MaxLines == (badge ? 1 : 2)),
-                            $"{kind} reserves a line only while the status is visible for {readiness}.");
+                    Check(focusedResult.GetVisualDescendants().OfType<TextBlock>().Any(block =>
+                        block.Text == proxy.DisplayName && block.MaxLines == 2),
+                        $"{kind} preserves two title lines across status changes to {readiness}.");
                     var marker = desktopIcon.GetVisualDescendants().OfType<DesktopAvailabilityBadge>()
                         .SingleOrDefault(item => item.IsVisible);
                     Check(Equals(ToolTip.GetTip(desktopIcon), caption) &&
@@ -1459,7 +1472,9 @@ internal static class ApplicationReadinessShellChecks
     }
     private sealed class ReadinessApplication(string id) : IRemoteApplication
     {
-        public ApplicationManifest Manifest { get; } = new(new(id), id, IconGlyph: "A");
+        public ApplicationManifest Manifest { get; } = new(new(id),
+            id == "test.package-with-dependency" ? "test.package-with-dependency extended workspace diagnostics" : id,
+            IconGlyph: "A");
         public void Activate(RelaxKonOS.AppSDK.AppContext context) => context.ShowWindow(id, new Border());
     }
     private sealed class NoShellCatalog : IShellCatalog

@@ -141,8 +141,6 @@ public sealed class WindowsLikeDesktopShell() : LauncherDesktopShellBase(BuiltIn
             FontSize = 13,
         };
         ThemeResources.Bind(name, TextBlock.ForegroundProperty, "TextPrimaryBrush");
-        if (app.HasComponentDependency)
-            name.Bind(TextBlock.MaxLinesProperty, new Binding(nameof(app.LauncherNameLines)) { Source = app });
         var caption = AppLabelWithAvailability(name, app);
         Grid.SetColumn(caption, 1);
         row.Children.Add(caption);
