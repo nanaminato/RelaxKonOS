@@ -256,7 +256,7 @@ public partial class LoginViewModel : ObservableObject
     public string LoginModeLabel => T("login.mode", "Login method:");
     public string RelaxLoginText => T("login.mode.relaxkonos", "RelaxKonOS Server");
     public string SshLoginText => T("login.mode.ssh", "SSH");
-    public string DisplayLanguageText => T("login.display_language", "Display language:");
+    public string DisplayLanguageText => T("login.display_language", "Display language");
     public string PairedDeviceHint => T("login.owner_device.server_only", "For paired-device sign-in, only this Server address is required. Your private key identifies your account.");
     public string ComputerLabel => T("login.computer", "Computer:");
     public bool ShowAddressPicker => UseSshLogin || SavedProfiles.Count > 0;

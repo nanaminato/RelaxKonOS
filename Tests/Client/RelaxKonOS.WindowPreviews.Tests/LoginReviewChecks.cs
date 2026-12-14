@@ -131,6 +131,14 @@ internal static class LoginReviewChecks
                     vm.ServerUrl = ssh ? "demo.example:22" : "https://demo.example:5000";
                     Dispatcher.UIThread.RunJobs();
                     window.UpdateLayout();
+                    var languages = view.FindControl<ComboBox>("LanguagePicker")!;
+                    var title = view.FindControl<TextBlock>("BrandTitle")!;
+                    Check(languages.IsEffectivelyVisible && languages.IsEffectivelyEnabled &&
+                        languages.SelectedItem == vm.SelectedLanguage &&
+                        Avalonia.Automation.AutomationProperties.GetName(languages) == vm.DisplayLanguageText &&
+                        title.Bounds.Right <= languages.Bounds.Left && title.TextLayout.Width <= title.Bounds.Width + 1 &&
+                        languages.Bounds.Right <= view.FindControl<Grid>("Brand")!.Bounds.Width + 1,
+                        $"{language} {width} SSH={ssh} language selection fits beside the product title.");
                     var input = view.FindControl<TextBox>("AccountInput")!;
                     var target = ssh ? (Control)view.FindControl<ComboBox>("SshAddress")! : view.FindControl<TextBox>("ServerAddressInput")!;
                     Check(input.Bounds.Width >= 245 && target.Bounds.Width >= 245 && target.IsEffectivelyVisible,
@@ -139,6 +147,20 @@ internal static class LoginReviewChecks
                     frame?.Save(Path.Combine(directory, $"{language}-{width}-{ssh}.png"));
                 }
             }
+            var languagePicker = view.FindControl<ComboBox>("LanguagePicker")!;
+            vm.Password = "fixture-draft";
+            var draft = (vm.ServerUrl, vm.Identifier, vm.Password);
+            var languageBefore = localization.CurrentLanguage;
+            Check(languagePicker.Focus(), "Language selection is keyboard accessible.");
+            var firstLanguage = languagePicker.SelectedIndex == 0;
+            window.KeyPress(firstLanguage ? Key.Down : Key.Up, default,
+                firstLanguage ? PhysicalKey.ArrowDown : PhysicalKey.ArrowUp, null);
+            window.KeyRelease(firstLanguage ? Key.Down : Key.Up, default,
+                firstLanguage ? PhysicalKey.ArrowDown : PhysicalKey.ArrowUp, null);
+            Dispatcher.UIThread.RunJobs();
+            Check(localization.CurrentLanguage != languageBefore && draft == (vm.ServerUrl, vm.Identifier, vm.Password) &&
+                languagePicker.IsFocused && !vm.IsConnecting, "Keyboard language change preserves the SSH draft.");
+            localization.SetLanguage(languageBefore);
             foreach (var ssh in new[] { false, true })
             {
                 vm.UseSshLogin = ssh;
@@ -195,7 +217,7 @@ internal static class LoginReviewChecks
                     }
                     var cancel = view.FindControl<Button>("CancelConnection")!;
                     Press(Key.Enter, PhysicalKey.Enter);
-                    Check(vm.IsConnecting && cancel.IsFocused && !password.RevealPassword,
+                    Check(vm.IsConnecting && cancel.IsFocused && !password.RevealPassword && !languagePicker.IsEffectivelyEnabled,
                         "Submitting from the password focuses Cancel and masks the password.");
                     window.UpdateLayout();
                     var footer = view.FindControl<Border>("Footer")!;

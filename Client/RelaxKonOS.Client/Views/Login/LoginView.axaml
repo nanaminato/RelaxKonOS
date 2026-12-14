@@ -33,13 +33,19 @@
     </UserControl.Styles>
 
     <Grid RowDefinitions="Auto,*,Auto">
-        <Grid x:Name="Brand" Margin="28,22,28,16" ColumnDefinitions="56,*">
-            <Image Width="44" Height="40" VerticalAlignment="Center"
-                   Source="/Assets/RelaxKonOS-client-icon.png"
-                   Stretch="Uniform" />
-            <StackPanel Grid.Column="1" Spacing="3" VerticalAlignment="Center">
-                <TextBlock Text="RelaxKonOS" FontSize="24" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}" />
-            </StackPanel>
+        <Grid x:Name="Brand" Margin="28,22,28,16" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
+            <Image x:Name="BrandIcon" Width="44" Height="40" VerticalAlignment="Center"
+                   Source="/Assets/RelaxKonOS-client-icon.png" Stretch="Uniform" />
+            <TextBlock Grid.Column="1" x:Name="BrandTitle" Text="RelaxKonOS" FontSize="24" FontWeight="SemiBold"
+                       VerticalAlignment="Center" Foreground="{DynamicResource TextPrimaryBrush}" />
+            <ComboBox x:Name="LanguagePicker" Grid.Column="2" MinWidth="0" MaxWidth="132" VerticalAlignment="Center"
+                      AutomationProperties.Name="{Binding DisplayLanguageText}" ToolTip.Tip="{Binding DisplayLanguageText}"
+                      IsEnabled="{Binding !IsConnecting}" ItemsSource="{Binding Languages}"
+                      SelectedItem="{Binding SelectedLanguage, Mode=TwoWay}">
+                <ComboBox.ItemTemplate>
+                    <DataTemplate><TextBlock Text="{Binding DisplayName}" TextTrimming="CharacterEllipsis" /></DataTemplate>
+                </ComboBox.ItemTemplate>
+            </ComboBox>
         </Grid>
 
         <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
@@ -56,20 +62,6 @@
                     </WrapPanel>
                 </Grid>
                 <TextBlock Text="{Binding PairedDeviceHint}" IsVisible="{Binding ShowOwnerDeviceOptions}" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="13" Margin="0,3,0,12" />
-                <Grid x:Name="LanguageRow" Margin="0,0,0,10">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="Auto" SharedSizeGroup="Label" />
-                        <ColumnDefinition Width="*" />
-                    </Grid.ColumnDefinitions>
-                    <TextBlock Classes="login-label" Text="{Binding DisplayLanguageText}" />
-                    <ComboBox Grid.Column="1" HorizontalAlignment="Stretch" ItemsSource="{Binding Languages}" SelectedItem="{Binding SelectedLanguage, Mode=TwoWay}"
-                              MinWidth="0" HorizontalContentAlignment="Stretch">
-                        <ComboBox.ItemTemplate>
-                            <DataTemplate><TextBlock Text="{Binding DisplayName}" /></DataTemplate>
-                        </ComboBox.ItemTemplate>
-                    </ComboBox>
-                </Grid>
-
                 <StackPanel Spacing="12">
                     <Grid x:Name="AddressRow">
                         <Grid.ColumnDefinitions>

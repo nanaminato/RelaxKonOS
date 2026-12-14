@@ -111,7 +111,7 @@
     "login.mode": "登录方式：",
     "login.mode.relaxkonos": "RelaxKonOS Server",
     "login.mode.ssh": "SSH",
-    "login.display_language": "显示语言：",
+    "login.display_language": "显示语言",
     "login.ssh_password_required": "请输入 SSH 密码，或使用此主机已保存的密码。",
     "login.ssh_password_not_saved": "已连接，但无法安全保存 SSH 密码。",
     "login.ssh_host_key_title": "验证 SSH 主机密钥",

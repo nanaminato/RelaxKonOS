@@ -171,10 +171,13 @@ public partial class LoginView : UserControl
         if (_compact == compact) return;
         _compact = compact;
         Brand.Margin = compact ? new Thickness(16, 12, 16, 6) : new Thickness(28, 22, 28, 16);
+        BrandTitle.FontSize = compact ? 18 : 24;
+        BrandIcon.Width = compact ? 32 : 44;
+        BrandIcon.Height = compact ? 32 : 40;
         Form.Margin = compact ? new Thickness(16, 8, 16, 12) : new Thickness(28, 12, 28, 18);
         Footer.Padding = compact ? new Thickness(16, 10) : new Thickness(28, 14);
         Feedback.MaxHeight = compact ? 68 : 92;
-        foreach (var row in new[] { ModeRow, LanguageRow, AddressRow, AccountRow, PasswordRow, BootstrapRow, DeviceRow })
+        foreach (var row in new[] { ModeRow, AddressRow, AccountRow, PasswordRow, BootstrapRow, DeviceRow })
         {
             row.RowDefinitions = new RowDefinitions(compact ? "Auto,Auto" : "Auto");
             var label = row.Children[0];

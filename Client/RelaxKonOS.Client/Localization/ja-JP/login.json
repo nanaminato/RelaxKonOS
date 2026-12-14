@@ -124,7 +124,7 @@
     "login.ssh_pinned_fingerprint_confirmed_at": "確認日時 {0}",
     "login.ssh_host_key_save_failed": "SSH ホスト鍵を保存できません。",
     "login.ssh_failed": "SSH 接続に失敗しました。ホスト、ユーザー名、パスワードを確認してください。",
-    "login.display_language": "表示言語:",
+    "login.display_language": "表示言語",
     "login.computer": "コンピューター:",
     "login.username": "ユーザー名:",
     "login.password": "パスワード:",
