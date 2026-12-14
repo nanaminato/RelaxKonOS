@@ -17,11 +17,11 @@ public partial class SettingsWorkspaceView : UserControl
         SettingsSearchBar.BeforeFocusSearch = () => CloseNavigationDrawer(restoreFocus: false);
         // The window's title bar is not inside this view once it is fused, so the shortcut keys are
         // attached to both blocks instead of being handled by the content view alone.
-        SettingsHeader.KeyDown += OnTitleBarKeyDown;
+        SettingsHeader.KeyDown += OnNavigationKeyDown;
         PointerPressed += OnHistoryPointerPressed;
         SettingsHeader.PointerPressed += OnHistoryPointerPressed;
         SettingsSearchBar.PointerPressed += OnHistoryPointerPressed;
-        SettingsSearchBar.KeyDown += OnTitleBarKeyDown;
+        SettingsSearchBar.KeyDown += OnNavigationKeyDown;
         SettingsSearchBar.SearchBox.AddHandler(KeyDownEvent, (_, args) =>
         {
             if (args.KeyModifiers == KeyModifiers.None && args.Key is Key.Up or Key.Down or Key.Enter)
@@ -76,22 +76,7 @@ public partial class SettingsWorkspaceView : UserControl
             Grid.SetColumn(PinCurrentPageButton, narrow ? 0 : 1);
             PinCurrentPageButton.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Left;
         };
-        KeyDown += (_, args) =>
-        {
-            if (TryHistoryKey(args)) return;
-            switch (args.Key)
-            {
-                case Key.Escape when NavigationDrawer.IsVisible:
-                    CloseNavigationDrawer(); args.Handled = true;
-                    break;
-                case Key.F when args.KeyModifiers.HasFlag(KeyModifiers.Control):
-                    SettingsSearchBar.FocusSearch(); args.Handled = true;
-                    break;
-                case Key.Escape when DataContext is ISettingsNavigationPresentation { HasSearch: true } model:
-                    model.SearchQuery = ""; SettingsSearchBar.FocusSearch(); args.Handled = true;
-                    break;
-            }
-        };
+        KeyDown += OnNavigationKeyDown;
     }
 
     private bool TryHistoryKey(KeyEventArgs args)
@@ -128,16 +113,23 @@ public partial class SettingsWorkspaceView : UserControl
         return true;
     }
 
-    private void OnTitleBarKeyDown(object? sender, KeyEventArgs args)
+    private void OnNavigationKeyDown(object? sender, KeyEventArgs args)
     {
         if (TryHistoryKey(args)) return;
         switch (args.Key)
         {
-            case Key.F when args.KeyModifiers.HasFlag(KeyModifiers.Control):
+            case Key.Escape when args.KeyModifiers == KeyModifiers.None && NavigationDrawer.IsVisible:
+                CloseNavigationDrawer(); args.Handled = true;
+                break;
+            case Key.F when args.KeyModifiers is KeyModifiers.Control or KeyModifiers.Meta:
                 SettingsSearchBar.FocusSearch(); args.Handled = true;
                 break;
-            case Key.Escape when DataContext is ISettingsNavigationPresentation { HasSearch: true } model:
-                model.SearchQuery = ""; args.Handled = true;
+            case Key.Escape when args.KeyModifiers == KeyModifiers.None &&
+                DataContext is ISettingsNavigationPresentation { SearchQuery.Length: > 0 } model &&
+                (model.HasSearch || SettingsSearchBar.IsKeyboardFocusWithin):
+                model.SearchQuery = "";
+                SettingsSearchBar.FocusSearch();
+                args.Handled = true;
                 break;
         }
     }
@@ -187,7 +179,8 @@ public partial class SettingsWorkspaceView : UserControl
 
     private void OnDrawerKeyDown(object? sender, KeyEventArgs args)
     {
-        if (args.Key != Key.Enter || DrawerNavigationList.SelectedItem is not SettingsPageModel page) return;
+        if (args.Handled || args.Key != Key.Enter || args.KeyModifiers != KeyModifiers.None ||
+            DrawerNavigationList.SelectedItem is not SettingsPageModel page) return;
         NavigateTo(page.Route);
         args.Handled = true;
     }
@@ -201,7 +194,8 @@ public partial class SettingsWorkspaceView : UserControl
 
     private void OnSidebarKeyDown(object? sender, KeyEventArgs args)
     {
-        if (args.Key != Key.Enter || SidebarNavigationList.SelectedItem is not SettingsPageModel page) return;
+        if (args.Handled || args.Key != Key.Enter || args.KeyModifiers != KeyModifiers.None ||
+            SidebarNavigationList.SelectedItem is not SettingsPageModel page) return;
         ActivateCategory(page);
         args.Handled = true;
     }

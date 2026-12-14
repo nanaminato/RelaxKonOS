@@ -340,6 +340,9 @@ internal static class SettingsWindowChecks
             drawerList.SelectedItem = model.NavigationPages.First(page => page != model.SelectedCategory);
             Pump();
             Check(model.SelectedPage == beforeBrowse, "Browsing drawer categories navigated before activation.");
+            drawerList.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter,
+                KeyModifiers = KeyModifiers.Control }); Pump();
+            Check(drawer.IsVisible && model.SelectedPage == beforeBrowse, "Ctrl+Enter activated a drawer category.");
             window.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null); Pump();
             Check(!drawer.IsVisible && ReferenceEquals(window.FocusManager?.GetFocusedElement(), menu), "Escape did not close drawer and restore focus.");
             Click(window, menu);
@@ -444,6 +447,14 @@ internal static class SettingsWindowChecks
             view.SearchBar.FocusSearch(); Pump();
             window.KeyPress(Key.Down, RawInputModifiers.None, PhysicalKey.ArrowDown, null); Pump();
             Check(resultList.SelectedIndex == 0 && resultList.IsKeyboardFocusWithin, "Down did not enter search results.");
+            window.KeyPress(Key.Enter, RawInputModifiers.Control, PhysicalKey.Enter, null); Pump();
+            Check(model.SearchQuery == "region" && resultList.IsKeyboardFocusWithin, "Ctrl+Enter opened a search result.");
+            window.KeyPress(Key.F, RawInputModifiers.Control | RawInputModifiers.Shift, PhysicalKey.F, null); Pump();
+            Check(resultList.IsKeyboardFocusWithin, "Ctrl+Shift+F stole focus from the result.");
+            window.KeyPress(Key.F, RawInputModifiers.Meta, PhysicalKey.F, null); Pump();
+            Check(view.SearchBar.SearchBox.IsFocused && view.SearchBar.SearchBox.SelectedText == "region",
+                "Command+F did not select the current search.");
+            window.KeyPress(Key.Down, RawInputModifiers.None, PhysicalKey.ArrowDown, null); Pump();
             window.KeyPress(Key.Up, RawInputModifiers.None, PhysicalKey.ArrowUp, null); Pump();
             Check(view.SearchBar.SearchBox.IsFocused && model.SearchQuery == "region", "Up from the first row lost the search.");
             window.KeyPress(Key.Up, RawInputModifiers.None, PhysicalKey.ArrowUp, null); Pump();
@@ -622,6 +633,10 @@ internal static class SettingsWindowChecks
             Check(sidebarList.IsKeyboardFocusWithin, "Resizing left keyboard focus inside a hidden drawer.");
             var category = model.NavigationPages.Single(page => page.Route == "personalization");
             model.SearchQuery = "region"; Pump();
+            Check(sidebarList.SelectedItem != null && model.HasSearch, "The sidebar needs an active category during search.");
+            sidebarList.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter,
+                KeyModifiers = KeyModifiers.Shift }); Pump();
+            Check(model.HasSearch && model.SearchQuery == "region", "Shift+Enter left search through the sidebar.");
             sidebarList.ScrollIntoView(category); Pump();
             var categoryRow = sidebarList.GetVisualDescendants().OfType<ListBoxItem>().Single(row => row.DataContext == category);
             Click(window, categoryRow);
@@ -818,6 +833,14 @@ internal static class SettingsWindowChecks
                 Click(window, clearQuery);
                 Check(!model.HasSearch && !clearQuery.IsEffectivelyVisible && view.SearchBar.SearchBox.IsFocused,
                     $"{styleId}: clearing search lost focus or left results open.");
+                view.SearchBar.SearchBox.Text = " 　"; Pump();
+                window.KeyPress(Key.Escape, RawInputModifiers.Shift, PhysicalKey.Escape, null); Pump();
+                Check(!model.HasSearch && clearQuery.IsEffectivelyVisible && model.SearchQuery == " 　",
+                    $"{styleId}: modified Escape discarded the draft.");
+                clearQuery.Focus(); Pump();
+                window.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null); Pump();
+                Check(model.SearchQuery.Length == 0 && !clearQuery.IsEffectivelyVisible && view.SearchBar.SearchBox.IsFocused,
+                    $"{styleId}: Escape failed to clear whitespace and restore search focus.");
                 Capture(window, new PixelSize(1100, 800), Path.Combine(output, $"window-embedded-header-{recipe}.png"));
             }
             settings.SystemStyleId = SystemStyleIds.WindowsLike; Pump();

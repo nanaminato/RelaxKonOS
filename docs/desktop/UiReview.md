@@ -500,6 +500,8 @@ Windows 11 示例桌面同进程补验（2026-12-13）：`--native-video` 在 80
 
 ### 设置切换已安装的 Windows 11 示例桌面
 
+桌面设置 1.0.14 统一标题栏和页面的快捷键。Ctrl+F 或 Command+F 选中搜索词，Esc 优先关闭抽屉，再清除搜索。搜索栏有焦点时也可清除全角或半角空格。搜索结果、侧栏和抽屉仅用无修饰键的 Enter 激活选中项。Windows Release 无头测试 `--settings-window-only` 覆盖上述交互，Command 键通过模拟 Meta 输入验证。
+
 桌面设置 1.0.13 通过 `ISettingsNavigationState.Remember(SettingsNavigationLocation)` 保存历史位置。搜索位置的 `SettingId` 表示打开的结果，页面位置则表示要定位的设置。返回时按标识查找当前结果，滚动到对应行并恢复键盘焦点。若结果已消失则聚焦搜索框。Windows Release 无头测试 `--settings-window-only` 覆盖单击、回车、同页定位和跨页长列表连续前进与后退，`--settings-only` 覆盖三语、滚动与键盘焦点。
 
 内置 Windows、macOS 和 Ubuntu 启动器支持键盘返回键、鼠标后退侧键和 Alt+左方向键。先清空搜索，再从固定应用返回完整列表，每次返回均聚焦搜索框。Windows Release 无头测试 `--readiness-only` 覆盖三种桌面样式，同时验证 Ctrl+返回键保留搜索结果焦点、鼠标前进键保留固定列表。尚未验证原生 macOS、Ubuntu 输入和实体鼠标侧键。

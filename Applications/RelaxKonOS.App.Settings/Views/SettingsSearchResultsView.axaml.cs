@@ -70,7 +70,8 @@ public partial class SettingsSearchResultsView : UserControl
 
     private void OnKeyDown(object? sender, KeyEventArgs args)
     {
-        if (args.Key == Key.Enter) args.Handled = OpenSelectedResult();
+        if (!args.Handled && args.Key == Key.Enter && args.KeyModifiers == KeyModifiers.None)
+            args.Handled = OpenSelectedResult();
     }
 
     private bool OpenSelectedResult()
