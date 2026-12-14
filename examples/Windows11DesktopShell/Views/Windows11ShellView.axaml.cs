@@ -420,7 +420,11 @@ public partial class Windows11ShellView : UserControl
     {
         if (vm.HasSearchText) vm.SearchQuery = string.Empty;
         else if (vm.IsAllAppsOpen) vm.ToggleAllAppsCommand.Execute(null);
-        else return false;
+        else
+        {
+            DismissPanel(vm);
+            return true;
+        }
         LauncherSearch.Focus(NavigationMethod.Directional);
         return true;
     }

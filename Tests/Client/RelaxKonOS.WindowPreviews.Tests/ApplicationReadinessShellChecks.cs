@@ -1355,6 +1355,15 @@ internal static class ApplicationReadinessShellChecks
                 search.Text = "missing";
                 Move(Key.Escape, PhysicalKey.Escape);
                 Check(!vm.IsStartOpen && opener.IsFocused, kind + " Escape returns focus to the original launcher button.");
+                foreach (var mouseBack in new[] { false, true })
+                {
+                    opener.Command!.Execute(null);
+                    Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                    Check(vm.IsStartOpen && search.IsFocused, kind + " opens at the launcher root.");
+                    if (mouseBack) SideButton(MouseButton.XButton1);
+                    else LauncherShortcut(Key.Left, PhysicalKey.ArrowLeft, RawInputModifiers.Alt);
+                    Check(!vm.IsStartOpen && opener.IsFocused, kind + " Back at root returns to the opener.");
+                }
                 Console.WriteLine($"PASS: narrow launcher {kind} {language} dark={dark}");
                 Check(string.IsNullOrEmpty(vm.StartSearchQuery), kind + " clears the query on dismissal.");
                 if (kind == "windows")

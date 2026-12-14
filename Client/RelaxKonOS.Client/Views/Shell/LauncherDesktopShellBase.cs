@@ -401,11 +401,26 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
                 search.SelectAll();
             };
         }
+        void DismissLauncher()
+        {
+            var target = opener;
+            vm.CloseStartCommand.Execute(null);
+            bool Restore(Control? button) =>
+                button is { IsEffectivelyVisible: true, IsEffectivelyEnabled: true }
+                && TopLevel.GetTopLevel(button) is { } host && host == TopLevel.GetTopLevel(launcher)
+                && button.Focus(NavigationMethod.Tab);
+            if (!Restore(target)) Restore(alternateOpener);
+        }
+
         bool NavigateBack()
         {
             if (vm.StartSearchQuery.Length != 0) vm.StartSearchQuery = string.Empty;
             else if (vm.CanShowAllApps) vm.ShowLauncherPins(false);
-            else return false;
+            else
+            {
+                DismissLauncher();
+                return true;
+            }
             search.Focus(NavigationMethod.Directional);
             return true;
         }
@@ -433,13 +448,7 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
                 return;
             }
             if (e.Key != Key.Escape || e.KeyModifiers != KeyModifiers.None) return;
-            var target = opener;
-            vm.CloseStartCommand.Execute(null);
-            bool Restore(Control? button) =>
-                button is { IsEffectivelyVisible: true, IsEffectivelyEnabled: true }
-                && TopLevel.GetTopLevel(button) is { } host && host == TopLevel.GetTopLevel(launcher)
-                && button.Focus(NavigationMethod.Tab);
-            if (!Restore(target)) Restore(alternateOpener);
+            DismissLauncher();
             e.Handled = true;
         }, RoutingStrategies.Tunnel);
         launcher.PropertyChanged += (_, change) =>
