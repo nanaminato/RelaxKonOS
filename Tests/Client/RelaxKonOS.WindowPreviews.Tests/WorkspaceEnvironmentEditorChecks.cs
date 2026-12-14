@@ -1,6 +1,7 @@
 using System.Reflection;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using RelaxKonOS.Client.Services;
@@ -80,6 +81,30 @@ internal static class WorkspaceEnvironmentEditorChecks
         var view = new WorkspaceEnvironmentEditorView { DataContext = vm };
         var window = new Window { Width = 360, Height = 480, Content = view };
         window.Show();
+        Dispatcher.UIThread.RunJobs();
+        var search = view.FindControl<SettingsSearchBarView>("VariableFilter")!;
+        var list = view.FindControl<ListBox>("VariableList")!;
+        view.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.F, KeyModifiers = KeyModifiers.Control });
+        search.SearchBox.SetCurrentValue(TextBox.TextProperty, " display ");
+        Dispatcher.UIThread.RunJobs();
+        Check(search.SearchBox.IsFocused && vm.VisibleVariables.Single().Name == "DISPLAY_NAME", "Filter matches names only.");
+        list.SelectedIndex = 0;
+        Dispatcher.UIThread.RunJobs();
+        vm.VariableValue = "uncommitted";
+        Dispatcher.UIThread.RunJobs();
+        Check(!search.IsEffectivelyEnabled && !list.IsEffectivelyEnabled && !vm.ApplyCommand.CanExecute(null),
+            "Filtering must not replace unstaged input.");
+        vm.VariableValue = "hidden-from-summary";
+        Dispatcher.UIThread.RunJobs();
+        search.SearchBox.SetCurrentValue(TextBox.TextProperty, "hidden-from-summary");
+        Dispatcher.UIThread.RunJobs();
+        Check(vm.NoMatches && !list.IsVisible && vm.SelectedVariable == null && vm.VariableValue == "" &&
+            !vm.StageDeleteCommand.CanExecute(null), "Values must not match or leave a hidden target.");
+        search.FocusSearch();
+        search.SearchBox.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
+        Dispatcher.UIThread.RunJobs();
+        Check(vm.Filter == "" && list.IsVisible && vm.HasDraft && !vm.ConfirmDiscard && search.SearchBox.IsFocused,
+            "Escape clears only the filter and retains staged changes.");
         foreach (var culture in new[] { "zh-CN", "en-US", "ja-JP" })
         {
             settings.Language = culture; Dispatcher.UIThread.RunJobs();

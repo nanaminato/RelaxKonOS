@@ -2196,6 +2196,16 @@ internal static class SettingsWindowChecks
             var environmentView = (Control)environmentWindow.View.Content!;
             var nameBox = environmentView.FindControl<TextBox>("VariableNameBox")!;
             PumpUntil(() => nameBox.IsEffectivelyEnabled);
+            var environmentHost = (Window)TopLevel.GetTopLevel(environmentView)!;
+            var filterBox = environmentView.GetVisualDescendants().OfType<TextBox>().Single(box => box.Name == "HeaderSearchBox");
+            Check(filterBox.Focus(), "Installed environment search should take focus.");
+            filterBox.SetCurrentValue(TextBox.TextProperty, "NO_SUCH_VARIABLE");
+            Pump();
+            environmentHost.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+            environmentHost.KeyRelease(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+            Pump();
+            Check(!environment.IsCompleted && filterBox.IsFocused && string.IsNullOrEmpty(filterBox.Text),
+                "Escape in the installed environment editor must clear the filter before dismissing.");
             nameBox.Text = "UNSAVED";
             Pump();
             windows.Close(environmentWindow);

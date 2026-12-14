@@ -6,7 +6,11 @@
     <ScrollViewer HorizontalScrollBarVisibility="Disabled">
       <StackPanel Margin="20" Spacing="12">
         <TextBlock Text="{vm:Loc settings.workspace_environment.description}" TextWrapping="Wrap" />
-        <ListBox ItemsSource="{Binding Variables}" SelectedItem="{Binding SelectedVariable, Mode=TwoWay}" Height="160" IsEnabled="{Binding CanSelect}" AutomationProperties.Name="{vm:Loc settings.workspace_environment.title}">
+        <vm:SettingsSearchBarView x:Name="VariableFilter" Query="{Binding Filter, Mode=TwoWay}"
+            Prompt="{vm:Loc settings.environment.filter}" ClearLabel="{vm:Loc settings.apps.clear_filter}" IsEnabled="{Binding CanSelect}" />
+        <TextBlock IsVisible="{Binding NoMatches}" Text="{vm:Loc settings.environment.no_matches}"
+                   AutomationProperties.LiveSetting="Polite" TextWrapping="Wrap" />
+        <ListBox x:Name="VariableList" IsVisible="{Binding !NoMatches}" ItemsSource="{Binding VisibleVariables}" SelectedItem="{Binding SelectedVariable, Mode=TwoWay}" Height="160" IsEnabled="{Binding CanSelect}" AutomationProperties.Name="{vm:Loc settings.workspace_environment.title}">
           <ListBox.ItemTemplate><DataTemplate x:DataType="protocol:EnvironmentVariable"><Grid ColumnDefinitions="2*,5*" ColumnSpacing="12">
             <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" /><TextBlock Grid.Column="1" Text="{Binding RawValue}" TextTrimming="CharacterEllipsis" />
           </Grid></DataTemplate></ListBox.ItemTemplate>

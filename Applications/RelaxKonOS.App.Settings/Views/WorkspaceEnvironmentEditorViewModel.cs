@@ -36,6 +36,23 @@ public sealed partial class WorkspaceEnvironmentEditorViewModel : ObservableObje
     [ObservableProperty] private bool _isBusy;
     [ObservableProperty] private IReadOnlyList<EnvironmentVariable> _variables = [];
     [ObservableProperty] private EnvironmentVariable? _selectedVariable;
+    [ObservableProperty] private string _filter = "";
+    [ObservableProperty] private IReadOnlyList<EnvironmentVariable> _visibleVariables = [];
+    public bool NoMatches => !string.IsNullOrWhiteSpace(Filter) && VisibleVariables.Count == 0;
+
+    partial void OnFilterChanged(string value) => FilterVariables();
+    partial void OnVariablesChanged(IReadOnlyList<EnvironmentVariable> value) => FilterVariables();
+
+    private void FilterVariables()
+    {
+        var selection = SelectedVariable;
+        var term = Filter.Trim();
+        VisibleVariables = term.Length == 0 ? Variables
+            : Variables.Where(item => item.Name.Contains(term, StringComparison.OrdinalIgnoreCase)).ToArray();
+        SelectedVariable = selection != null && VisibleVariables.Contains(selection) ? selection : null;
+        OnPropertyChanged(nameof(NoMatches));
+    }
+
     [ObservableProperty] private string _variableName = "";
     [ObservableProperty] private string _variableValue = "";
     [ObservableProperty] private bool _appendPath = true;
@@ -272,7 +289,7 @@ public sealed partial class WorkspaceEnvironmentEditorViewModel : ObservableObje
         _disposed = true; _lifetime.Cancel(); _lifetime.Dispose();
         _session.ConnectionChanged -= SessionChanged;
         _language.LanguageChanged -= LanguageChanged;
-        _snapshot = null; _connection = null; _draft.Clear(); Variables = []; SelectedVariable = null;
+        _snapshot = null; _connection = null; _draft.Clear(); Filter = ""; Variables = []; SelectedVariable = null;
         VariableName = VariableValue = ""; Update();
     }
 }
