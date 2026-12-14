@@ -13,8 +13,13 @@
   <!-- Windows hosts deliberately use the familiar two-store environment editor. -->
   <Grid IsVisible="{Binding IsWindowsEnvironment}" Margin="12" RowDefinitions="Auto,*,*,Auto" RowSpacing="8">
     <StackPanel Spacing="4">
-      <TextBox x:Name="WindowsFilter" Text="{Binding Filter, Mode=TwoWay}" PlaceholderText="{loc:Loc settings.environment.filter}"
-             AutomationProperties.Name="{loc:Loc settings.environment.filter}" />
+      <Grid ColumnDefinitions="*,Auto">
+        <TextBox x:Name="WindowsFilter" Text="{Binding Filter, Mode=TwoWay}" PlaceholderText="{loc:Loc settings.environment.filter}"
+                 AutomationProperties.Name="{loc:Loc settings.environment.filter}" />
+        <Button x:Name="ClearWindowsFilter" Grid.Column="1" Margin="6,0,0,0" Content="{loc:Loc common.clear}"
+                AutomationProperties.Name="{loc:Loc settings.apps.clear_filter}" Click="ClearFilter_Click"
+                IsVisible="{Binding Filter, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}" />
+      </Grid>
       <TextBlock IsVisible="{Binding NoFilterMatches}" Text="{loc:Loc settings.environment.no_matches}" AutomationProperties.LiveSetting="Polite" TextWrapping="Wrap" />
     </StackPanel>
     <GroupBox Grid.Row="1" Header="{loc:Loc settings.environment.user_variables}" Padding="10">
@@ -40,7 +45,13 @@
         <Grid Grid.Row="1"><StackPanel Spacing="3"><TextBlock Text="{Binding ScopeHeading}" FontWeight="SemiBold" /><TextBlock Text="{Binding TargetText}" TextWrapping="Wrap" FontSize="12" Opacity="0.65" /></StackPanel></Grid>
         <Grid Grid.Row="2" RowDefinitions="Auto,*,Auto" RowSpacing="8">
           <StackPanel Spacing="4">
-            <TextBox x:Name="HostFilter" AutomationProperties.Name="{loc:Loc settings.environment.filter}" Text="{Binding Filter, Mode=TwoWay}" PlaceholderText="{loc:Loc settings.environment.filter}" />
+            <Grid ColumnDefinitions="*,Auto">
+              <TextBox x:Name="HostFilter" Text="{Binding Filter, Mode=TwoWay}" PlaceholderText="{loc:Loc settings.environment.filter}"
+                       AutomationProperties.Name="{loc:Loc settings.environment.filter}" />
+              <Button x:Name="ClearHostFilter" Grid.Column="1" Margin="6,0,0,0" Content="{loc:Loc common.clear}"
+                      AutomationProperties.Name="{loc:Loc settings.apps.clear_filter}" Click="ClearFilter_Click"
+                      IsVisible="{Binding Filter, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}" />
+            </Grid>
             <TextBlock IsVisible="{Binding NoFilterMatches}" Text="{loc:Loc settings.environment.no_matches}" AutomationProperties.LiveSetting="Polite" TextWrapping="Wrap" />
           </StackPanel>
           <Border Grid.Row="1" BorderBrush="{DynamicResource BorderDefaultBrush}" BorderThickness="1" MinHeight="120"><ListBox ItemsSource="{Binding Variables}" SelectedItem="{Binding SelectedVariable}" BorderThickness="0"><ListBox.ItemTemplate><DataTemplate x:DataType="protocol:EnvironmentVariable"><Grid ColumnDefinitions="2*,3*" Margin="4,2"><TextBlock ToolTip.Tip="{Binding Name}" Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" /><TextBlock Grid.Column="1" Text="{Binding RawValue}" TextTrimming="CharacterEllipsis" /></Grid></DataTemplate></ListBox.ItemTemplate></ListBox></Border><TextBlock Grid.Row="2" x:Name="SelectedDetailsPanel" IsVisible="{Binding SelectedDetails, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}" Text="{Binding SelectedDetails}" TextWrapping="Wrap" VerticalAlignment="Center" Opacity="0.7" /></Grid>

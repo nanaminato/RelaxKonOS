@@ -20,11 +20,23 @@ public partial class EnvironmentPageView : UserControl
                 input.SelectAll();
                 e.Handled = true;
             }
-            else if (e.Key == Key.Escape && input.IsFocused && !string.IsNullOrEmpty(model.Filter))
+            else if (e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None &&
+                     (input.IsFocused || ClearWindowsFilter.IsFocused || ClearHostFilter.IsFocused) && !string.IsNullOrEmpty(model.Filter))
             {
-                model.Filter = "";
+                ClearFilter(model);
                 e.Handled = true;
             }
         }, RoutingStrategies.Tunnel);
+    }
+
+    private void ClearFilter_Click(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is EnvironmentPageViewModel model) ClearFilter(model);
+    }
+
+    private void ClearFilter(EnvironmentPageViewModel model)
+    {
+        (model.IsWindowsEnvironment ? WindowsFilter : HostFilter).Focus();
+        model.Filter = "";
     }
 }

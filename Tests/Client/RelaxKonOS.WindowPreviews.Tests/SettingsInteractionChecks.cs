@@ -763,6 +763,18 @@ internal static class SettingsInteractionChecks
             filter.Text = "unmatched";
             Dispatcher.UIThread.RunJobs();
             Check(page.NoFilterMatches && !page.DeleteSystemVariableCommand.CanExecute(null), "Empty filter result retained a delete target.");
+            var clearFilter = view.FindControl<Button>(linux ? "ClearHostFilter" : "ClearWindowsFilter")!;
+            window.UpdateLayout();
+            Check(clearFilter.IsEffectivelyVisible && clearFilter.Bounds.Width >= 32 &&
+                clearFilter.TranslatePoint(default, window) is { } origin && origin.X + clearFilter.Bounds.Width <= window.Bounds.Width &&
+                clearFilter.Focus(), "Clear filter must remain reachable on a narrow host environment page.");
+            clearFilter.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            Dispatcher.UIThread.RunJobs();
+            Check(filter.IsFocused && !clearFilter.IsVisible && !page.NoFilterMatches && page.Filter.Length == 0 &&
+                !page.DeleteSystemVariableCommand.CanExecute(null) && !page.DeleteVariableCommand.CanExecute(null),
+                "Clearing the filter must not select a newly visible variable.");
+            filter.Text = "unmatched";
+            Dispatcher.UIThread.RunJobs();
             filter.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
             Dispatcher.UIThread.RunJobs();
             Check(page.Filter.Length == 0 && filter.IsFocused && (linux ? page.Variables.Count : page.UserVariables.Count) == 2,
