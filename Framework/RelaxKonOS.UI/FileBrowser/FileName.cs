@@ -1,3 +1,5 @@
+using RelaxKonOS.Core.Input;
+
 namespace RelaxKonOS.UI.FileBrowser;
 
 /// <summary>Sorting and extension lookup for remote file names, independent of the local operating system.</summary>
@@ -7,11 +9,12 @@ public static class FileName
     public static Func<string, bool> CreateFilter(string? query)
     {
         if (string.IsNullOrWhiteSpace(query)) return static _ => true;
-        var terms = query.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        var terms = SearchText.FoldWidth(query).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
         return name =>
         {
+            var searchable = SearchText.FoldWidth(name);
             foreach (var term in terms)
-                if (!name.Contains(term, StringComparison.OrdinalIgnoreCase)) return false;
+                if (!searchable.Contains(term, StringComparison.OrdinalIgnoreCase)) return false;
             return true;
         };
     }

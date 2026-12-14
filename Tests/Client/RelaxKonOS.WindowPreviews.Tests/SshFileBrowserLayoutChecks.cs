@@ -160,7 +160,7 @@ internal static class SshFileBrowserLayoutChecks
             ResizeSearch(320);
             Check(compact.IsFocused && compact.SelectedText == "png" && view.SearchText == "photo.png",
                 "Narrowing SSH search should reopen the filter with its selection intact.");
-            compact.SetCurrentValue(TextBox.TextProperty, "hidden .hid"); Pump();
+            compact.SetCurrentValue(TextBox.TextProperty, "hidden ．ｈｉｄ"); Pump();
             Check(!view.FindControl<DataGrid>("EntriesGrid")!.ItemsSource.Cast<SshFileEntry>().Any(),
                 "A multi-term match cannot expose a hidden SSH entry.");
             compact.SetCurrentValue(TextBox.TextProperty, "photo   .cs"); Pump();
@@ -175,7 +175,9 @@ internal static class SshFileBrowserLayoutChecks
                 "Clear must restore visible SSH entries without exposing hidden files.");
             Check(view.FindControl<DataGrid>("EntriesGrid")!.IsKeyboardFocusWithin, "Clear did not return focus to the file grid.");
             view.FocusSearchBox(); Pump();
-            compact.SetCurrentValue(TextBox.TextProperty, ".PNG  photo"); Pump();
+            compact.SetCurrentValue(TextBox.TextProperty, "．ＰＮＧ　photo"); Pump();
+            Check(view.SearchText == "．ＰＮＧ　photo" && RelaxKonOS.UI.FileBrowser.FileName.CreateFilter("photo .png")("ＰＨＯＴＯ．png"),
+                "Width matching works both ways without rewriting the SSH query.");
             Check(view.FindControl<DataGrid>("EntriesGrid")!.ItemsSource.Cast<SshFileEntry>().Single().Name == "photo.png",
                 "Compact SSH search matches reversed name and extension fragments.");
             compact.SetCurrentValue(TextBox.TextProperty, "photo"); Pump();

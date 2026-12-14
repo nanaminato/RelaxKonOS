@@ -1017,7 +1017,7 @@ internal static class FusedApplicationChecks
                 Pump();
                 filter.Focus();
                 var beforeFilter = pickerFiles.DirectoryReads;
-                filter.Text = " .TXT  report-7 ";
+                filter.Text = " ．ＴＸＴ　report－７ ";
                 Pump();
                 Check(picker.Entries.Count == 11 && picker.Entries.All(e => e.Name.StartsWith("report-7") && e.Name.EndsWith(".txt")),
                     $"{mode}: Only names matching both terms appear.");

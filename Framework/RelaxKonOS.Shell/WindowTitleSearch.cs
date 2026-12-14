@@ -1,4 +1,5 @@
 using System.Globalization;
+using static RelaxKonOS.Core.Input.SearchText;
 using static RelaxKonOS.Shell.LauncherInteraction;
 using Avalonia.Controls;
 using Avalonia.Media;
