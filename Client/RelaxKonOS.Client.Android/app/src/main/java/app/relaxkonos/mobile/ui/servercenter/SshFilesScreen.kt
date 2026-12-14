@@ -67,6 +67,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.clickable
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
 import androidx.compose.runtime.DisposableEffect
@@ -535,13 +536,20 @@ internal fun NameDialog(title: String, value: String, onValue: (String) -> Unit,
 internal fun SshFileActivity(state: SshFilesUiState, onCancel: () -> Unit) {
     if (!state.busy) return
     val transfer = state.transfer
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+    var expanded by remember(transfer?.fileName) { mutableStateOf(false) }
+    var clipped by remember(transfer?.fileName) { mutableStateOf(false) }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = if (expanded) Alignment.Top else Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
         if (transfer == null) {
             WaitingBar(Modifier.weight(1f))
         } else {
+            val toggle = if (expanded || clipped) Modifier.clickable(
+                onClickLabel = stringResource(if (expanded) R.string.common_collapse else R.string.common_expand),
+            ) { expanded = !expanded } else Modifier
             Text(transfer.fileName.ifBlank { stringResource(R.string.ssh_files_transfer_running) },
-                Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Modifier.weight(1f).then(toggle), maxLines = if (expanded) Int.MAX_VALUE else 2,
+                overflow = TextOverflow.Ellipsis,
+                onTextLayout = { if (!expanded) clipped = it.hasVisualOverflow })
         }
         TextButton(onClick = onCancel) { Text(stringResource(R.string.common_cancel)) }
     }

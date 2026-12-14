@@ -2,6 +2,7 @@ package app.relaxkonos.mobile.ui.common
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.LinearProgressIndicator
@@ -14,7 +15,10 @@ import app.relaxkonos.mobile.R
 import app.relaxkonos.mobile.ui.theme.Spacing
 
 data class TransferProgress(val fileName: String, val bytes: Long = 0, val total: Long? = null) {
-    val fraction: Float? get() = total?.takeIf { it > 0 }?.let { (bytes.toDouble() / it).coerceIn(0.0, 1.0).toFloat() }
+    val fraction: Float? get() = total?.takeIf { it > 0 }?.let {
+        // The last few bytes of a large transfer can round to 1f before they arrive.
+        if (bytes >= it) 1f else (bytes.toDouble() / it).toFloat().coerceIn(0f, Math.nextDown(1f))
+    }
 }
 
 @Composable
@@ -35,12 +39,18 @@ fun TransferProgressDialog(title: String, transfer: TransferProgress, onCancel: 
 @Composable
 fun TransferProgressContent(transfer: TransferProgress) {
     val fraction = transfer.fraction
-    if (fraction == null) WaitingBar(modifier = Modifier.fillMaxWidth())
-    else {
-        LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth())
-        Text("${(fraction * 100).toInt()}%")
+    if (fraction == null) {
+        WaitingBar(modifier = Modifier.fillMaxWidth())
+        Text(formatSize(transfer.bytes).orEmpty())
+        return
     }
-    Text(if (transfer.total != null) stringResource(R.string.files_upload_progress,
-        formatSize(transfer.bytes).orEmpty(), formatSize(transfer.total).orEmpty())
-    else formatSize(transfer.bytes).orEmpty())
+    LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth())
+    val total = requireNotNull(transfer.total)
+    val percent = if (transfer.bytes >= total) 100 else
+        (transfer.bytes.toDouble() * 100 / total).toInt().coerceIn(0, 99)
+    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+        Text("$percent%")
+        Text(stringResource(R.string.files_upload_progress,
+            formatSize(transfer.bytes).orEmpty(), formatSize(total).orEmpty()))
+    }
 }

@@ -754,6 +754,33 @@ class SshFilesControllerTest {
         rule.onNodeWithText(help).assertDoesNotExist()
         rule.onNodeWithText(file).assertIsDisplayed()
         rule.onNodeWithText("50%").assertIsDisplayed()
+        val name = rule.onNodeWithText(file)
+        val shortHeight = name.fetchSemanticsNode().boundsInRoot.height
+        val bytes = android.text.format.Formatter.formatFileSize(rule.activity, 5)
+        val total = android.text.format.Formatter.formatFileSize(rule.activity, 10)
+        val sizes = rule.onNodeWithText(rule.activity.getString(R.string.files_upload_progress, bytes, total))
+        assertEquals(sizes.fetchSemanticsNode().boundsInRoot.top,
+            rule.onNodeWithText("50%").fetchSemanticsNode().boundsInRoot.top)
+        name.assertHasClickAction().performClick()
+        rule.onNodeWithText(cancel).assertIsDisplayed()
+        check(name.fetchSemanticsNode().boundsInRoot.height > shortHeight)
+        name.performClick()
+        assertEquals(shortHeight, name.fetchSemanticsNode().boundsInRoot.height)
+        rule.runOnIdle {
+            state.value = state.value.copy(transfer = state.value.transfer!!.copy(bytes = 99999999, total = 100000000))
+        }
+        rule.onNodeWithText("99%").assertIsDisplayed()
+        rule.onNode(hasProgressBarRangeInfo(androidx.compose.ui.semantics.ProgressBarRangeInfo(
+            Math.nextDown(1f), 0f..1f))).assertIsDisplayed()
+        rule.runOnIdle { state.value = state.value.copy(transfer = state.value.transfer!!.copy(bytes = 100000000)) }
+        rule.onNodeWithText("100%").assertIsDisplayed()
+        name.performClick()
+        rule.runOnIdle {
+            state.value = state.value.copy(transfer = state.value.transfer!!.copy(fileName = "a.zip", bytes = 5, total = 0))
+        }
+        rule.onNodeWithText("a.zip").assertHasNoClickAction()
+        rule.onNodeWithText(bytes).assertIsDisplayed()
+        rule.onNodeWithText("100%").assertDoesNotExist()
         rule.onNodeWithText(cancel).assertIsDisplayed().performClick()
         rule.runOnIdle { assertEquals(1, cancelled); state.value = state.value.copy(busy = false) }
         rule.onNodeWithText(cancel).assertDoesNotExist()
