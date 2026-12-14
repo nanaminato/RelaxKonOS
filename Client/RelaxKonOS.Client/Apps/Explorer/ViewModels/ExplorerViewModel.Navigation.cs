@@ -247,10 +247,11 @@ public sealed partial class ExplorerViewModel
         if (IsPickerMode || IsShowingCachedFiles || _historyIndex < 0) return;
         var visit = _history[_historyIndex];
         if (!PathEquals(visit.Path, AddressbarPath)) return;
-        var anchor = HasSelection ? null : CaptureViewportAnchor?.Invoke();
+        var selected = GetSelectedEntries();
+        var anchor = selected.Count == 0 ? CaptureViewportAnchor?.Invoke() : null;
         _history[_historyIndex] = visit with
         {
-            Selection = GetSelectedEntries().Select(entry => (entry.Path, entry.Type)).ToArray(),
+            Selection = selected.Select(entry => (entry.Path, entry.Type)).ToArray(),
             ViewportAnchor = anchor is null ? null : (anchor.Path, anchor.Type)
         };
     }
@@ -290,7 +291,7 @@ public sealed partial class ExplorerViewModel
     }
 
     private async Task<bool> NavigateToAsyncCore(string? path, bool batchRefresh = false, bool tabSwitch = false, bool forceRefresh = false, bool interactive = false,
-        IReadOnlyList<DriveDto>? initialDrives = null, bool fromAddress = false)
+        IReadOnlyList<DriveDto>? initialDrives = null, bool fromAddress = false, bool preserveVisit = false)
     {
         // Keep the committed location and listing intact until the server accepts navigation.
         // Ignore overlapping navigation while a request (including tree synchronization) is active.
@@ -370,8 +371,11 @@ public sealed partial class ExplorerViewModel
             }
             if (_usageMemory is not null && !_usageMemory.IsCurrent) return false;
             _addressRead = null;
-            IsShowingCachedFiles = false;
             var locationChanged = !PathEquals(AddressbarPath, confirmedPath);
+            // Capture the latest selection and viewport only once the new listing is ready.
+            var restore = preserveVisit && !locationChanged && !IsShowingCachedFiles && !IsPickerMode;
+            if (restore) RememberVisit();
+            IsShowingCachedFiles = false;
             CancelRename();
             _directoryEntries.Clear();
             _directoryEntries.AddRange(loaded);
@@ -381,6 +385,7 @@ public sealed partial class ExplorerViewModel
             IsEditingAddress = false;
             if (locationChanged) SearchText = string.Empty;
             ApplyEntryFilter();
+            if (restore) RestoreVisit();
             UpdatePickerEntryName();
             UpdateBreadcrumbs();
             ShowListingStatus(status);
@@ -574,12 +579,13 @@ public sealed partial class ExplorerViewModel
     }
 
     [RelayCommand]
-    private Task RefreshAsync() => ReloadCurrentDirectoryAsync(interactive: true);
+    private Task RefreshAsync() => ReloadCurrentDirectoryAsync(manual: true);
 
-    private async Task ReloadCurrentDirectoryAsync(bool interactive = false)
+    private async Task ReloadCurrentDirectoryAsync(bool manual = false)
     {
         _listingCache.Clear();
-        await NavigateToAsyncCore(_history.Count > 0 ? _history[_historyIndex].Path : AddressbarPath, forceRefresh: true, interactive: interactive);
+        await NavigateToAsyncCore(_history.Count > 0 ? _history[_historyIndex].Path : AddressbarPath,
+            forceRefresh: true, interactive: manual, preserveVisit: manual);
     }
 
     /// <summary>地址栏回车跳转。</summary>

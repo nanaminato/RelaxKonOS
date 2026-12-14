@@ -72,6 +72,11 @@ public class WorkspaceHistoryChecks : DispatchProxy
                 && model.SelectedEntries.Single() == model.Entries.Last(), "Back selects the fresh row at the original path");
             Side(MouseButton.XButton2);
             check(model.SelectedEntries.SequenceEqual(model.Entries), "Forward restores this visit's multiple selection");
+            var beforeRefresh = model.SelectedEntries.ToArray();
+            model.RefreshCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+            check(model.SelectedEntries.Count == 2 && model.SelectedEntries.SequenceEqual(model.Entries) &&
+                model.SelectedEntries.Zip(beforeRefresh).All(pair => !ReferenceEquals(pair.First, pair.Second)),
+                "Manual refresh restores multiple selection using fresh entries");
             check(model.AddressbarPath == "/b", "Mouse Forward returns to the next folder");
             Press(Key.BrowserBack, PhysicalKey.BrowserBack);
             check(model.AddressbarPath == "/a", "Browser Back uses the same history");
@@ -90,6 +95,26 @@ public class WorkspaceHistoryChecks : DispatchProxy
             fake.Pending.SetResult(ExplorerFake.Directory("/slow"));
             Dispatcher.UIThread.RunJobs();
             check(loading.IsCompletedSuccessfully && model.AddressbarPath == "/slow", "Pending navigation commits once");
+            var listing = ExplorerFake.Directory("/slow");
+            model.UpdatePickerSelection([model.Entries.First()]);
+            fake.Pending = new TaskCompletionSource<DirectoryDto>();
+            var pendingRefresh = model.RefreshCommand.ExecuteAsync(null);
+            check(model.IsBusy && !pendingRefresh.IsCompleted, "Manual refresh waits for the remote directory");
+            model.UpdatePickerSelection([model.Entries.Last()]);
+            fake.Pending.SetResult(listing);
+            Dispatcher.UIThread.RunJobs();
+            check(pendingRefresh.IsCompletedSuccessfully && model.SelectedEntries.Single().Path == "/slow/note.txt" &&
+                ReferenceEquals(model.SelectedEntry, model.Entries.Last()), "Refresh respects selection changed during the read");
+            model.UpdatePickerSelection(model.Entries.ToArray());
+            fake.Pending = new TaskCompletionSource<DirectoryDto>();
+            var refresh = model.RefreshCommand.ExecuteAsync(null);
+            fake.Pending.SetResult(listing with { Files = [] });
+            Dispatcher.UIThread.RunJobs();
+            check(refresh.IsCompletedSuccessfully && model.SelectedEntries.Single().Path == "/slow/folder" &&
+                model.SelectedEntry == model.Entries.Single(), "Manual refresh drops removed selections");
+            fake.Pending = new TaskCompletionSource<DirectoryDto>();
+            fake.Pending.SetResult(listing);
+            model.RefreshCommand.ExecuteAsync(null).GetAwaiter().GetResult();
             model.UpdatePickerSelection(model.Entries.ToArray());
             model.NavigateToAsync("/b").GetAwaiter().GetResult();
             var original = ExplorerFake.Directory("/slow");

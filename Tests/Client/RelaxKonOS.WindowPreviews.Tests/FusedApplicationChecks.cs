@@ -408,6 +408,10 @@ internal static class FusedApplicationChecks
             Check(explorer.SelectedEntries.All(e => !e.Path.StartsWith("/long-picker/")), "Selection leaked across tabs.");
             explorer.SwitchTabAsync(historyTab).GetAwaiter().GetResult(); Pump();
             Check(wideGrid.SelectedItems.Count == 2 && explorer.CanGoForward, "Switching back lost selection or forward history.");
+            explorer.RefreshCommand.ExecuteAsync(null).GetAwaiter().GetResult(); Pump(); host.UpdateLayout();
+            Check(wideGrid.SelectedItems.Count == 2 && explorer.SelectedEntries.Count == 2 && explorer.CanGoForward &&
+                explorer.SelectedEntries.All(e => wideGrid.SelectedItems.Contains(e) && explorer.Entries.Any(item => ReferenceEquals(item, e))),
+                "Refreshing a long folder must preserve visible selection and forward history.");
             wideGrid.SelectedItems.Clear();
             foreach (var mode in Enum.GetValues<RelaxKonOS.UI.FileBrowser.ExplorerViewMode>())
             {
@@ -420,6 +424,9 @@ internal static class FusedApplicationChecks
                 else icons.ScrollIntoView(target);
                 Pump(); host.UpdateLayout();
                 var anchor = explorer.CaptureViewportAnchor!();
+                explorer.RefreshCommand.ExecuteAsync(null).GetAwaiter().GetResult(); Pump(); host.UpdateLayout();
+                Check(explorer.CaptureViewportAnchor!()?.Path == anchor?.Path && !explorer.HasSelection,
+                    $"Manual refresh lost the first visible entry in {mode}.");
                 Check(anchor != null && explorer.Entries.IndexOf(anchor) > 0 && !explorer.HasSelection,
                     $"Expected a scrolled folder without selection in {mode}.");
                 explorer.NavigateToAsync("/a").GetAwaiter().GetResult(); Pump(); host.UpdateLayout();
