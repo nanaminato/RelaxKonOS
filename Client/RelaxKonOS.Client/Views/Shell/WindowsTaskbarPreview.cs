@@ -112,6 +112,13 @@ internal sealed class WindowsTaskbarPreview : IDisposable
     public void Register(Button button, TaskbarGroupViewModel group)
     {
         _buttons[button] = group;
+        // Let the taskbar handle clipped buttons before activation reaches the group.
+        button.AddHandler(InputElement.KeyDownEvent, (_, e) =>
+        {
+            if (e.KeyModifiers == KeyModifiers.None && e.Key is Key.Enter or Key.Space &&
+                group.HasMultipleWindows && button.IsFocused)
+                OpenKeyboardPreview(group, e);
+        }, RoutingStrategies.Tunnel);
         Trace("icon.registered", new { app = group.AppId.ToString(), button = Describe(button) });
         button.AttachedToVisualTree += (_, _) =>
         {
@@ -472,6 +479,20 @@ internal sealed class WindowsTaskbarPreview : IDisposable
         if (_panel.IsKeyboardFocusWithin) e.Handled = true;
     }
 
+    private void OpenKeyboardPreview(TaskbarGroupViewModel group, KeyEventArgs e)
+    {
+        _vm.ShowTaskbarPreview(group);
+        if (!ReferenceEquals(_vm.OpenTaskbarGroup, group)) return;
+        _panel.UpdateLayout();
+        var selected = group.Windows.FirstOrDefault(window => window.IsActive)
+            ?? group.Windows.FirstOrDefault(window => window.IsOnScreen)
+            ?? group.Windows[0];
+        _openingWithSpace = e.Key == Key.Space;
+        _enterHeld = e.Key == Key.Enter;
+        FocusCard(selected, _vm.ActivateTaskbarWindowCommand);
+        e.Handled = true;
+    }
+
     private void OnKeyDown(object? sender, KeyEventArgs e)
     {
         // Repeated key-down events still belong to the opener or the previous card's close action.
@@ -480,20 +501,12 @@ internal sealed class WindowsTaskbarPreview : IDisposable
             e.Handled = true;
             return;
         }
-        if (e.KeyModifiers == KeyModifiers.None && e.Source is Button opener
-            && _buttons.TryGetValue(opener, out var group) && group.WindowCount > 0
-            && (e.Key == Key.Up || (group.HasMultipleWindows && e.Key is Key.Enter or Key.Space)))
+        if (e.KeyModifiers == KeyModifiers.None && e.Key == Key.Up && e.Source is Button opener &&
+            _buttons.TryGetValue(opener, out var group) && group.WindowCount > 0)
         {
-            _vm.ShowTaskbarPreview(group);
-            if (!ReferenceEquals(_vm.OpenTaskbarGroup, group)) return;
-            _panel.UpdateLayout();
-            var selected = group.Windows.FirstOrDefault(window => window.IsActive)
-                ?? group.Windows.FirstOrDefault(window => window.IsOnScreen)
-                ?? group.Windows[0];
-            _openingWithSpace = e.Key == Key.Space;
-            _enterHeld = e.Key == Key.Enter;
-            FocusCard(selected, _vm.ActivateTaskbarWindowCommand);
-            e.Handled = true;
+            opener.BringIntoView();
+            opener.FindAncestorOfType<ScrollViewer>()?.UpdateLayout();
+            OpenKeyboardPreview(group, e);
             return;
         }
 

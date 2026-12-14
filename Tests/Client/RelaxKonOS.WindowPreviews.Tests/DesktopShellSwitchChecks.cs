@@ -860,6 +860,42 @@ internal static class DesktopShellSwitchChecks
                     if (next is WindowsLikeDesktopShell)
                     {
                         settings.ShowTaskbarWindowPreviews = true;
+                        var previewOverflow = Enumerable.Range(0, 32)
+                            .Select(i => new TaskbarGroupViewModel(new AppId($"test.preview{i}"), $"Task {i}", [])).ToArray();
+                        foreach (var item in previewOverflow) vm.TaskbarGroups.Add(item);
+                        SettleTasks();
+                        var previewStrip = groupButton.FindAncestorOfType<ScrollViewer>()!;
+                        void HideGroup()
+                        {
+                            groupButton.Focus();
+                            SettleTasks();
+                            previewStrip.Offset = new Vector(previewStrip.Extent.Width, 0);
+                            SettleTasks();
+                            if (!groupButton.IsFocused || groupButton.TranslatePoint(default, previewStrip)!.Value.X >= 0)
+                                throw new Exception("Expected a focused hidden preview group.");
+                        }
+                        foreach (var (key, physical) in new[] { (Key.Enter, PhysicalKey.Enter), (Key.Space, PhysicalKey.Space) })
+                        {
+                            HideGroup();
+                            host.KeyPress(key, default, physical, null);
+                            SettleTasks();
+                            Move(key, physical);
+                            if (vm.IsTaskbarPreviewOpen || !groupButton.IsFocused ||
+                                groupButton.TranslatePoint(default, previewStrip)!.Value.X < -0.5)
+                                throw new Exception($"{key} bypassed hidden group reveal.");
+                            Move(key, physical);
+                            if (!vm.IsTaskbarPreviewOpen) throw new Exception($"{key} failed to open the revealed group.");
+                            Move(Key.Escape, PhysicalKey.Escape);
+                        }
+                        HideGroup();
+                        Move(Key.Up, PhysicalKey.ArrowUp);
+                        if (!vm.IsTaskbarPreviewOpen || groupButton.TranslatePoint(default, previewStrip)!.Value.X < -0.5)
+                            throw new Exception("Up opened a preview with no visible anchor.");
+                        Move(Key.Escape, PhysicalKey.Escape);
+                        if (!groupButton.IsFocused) throw new Exception("Esc lost the preview anchor.");
+                        foreach (var item in previewOverflow) vm.TaskbarGroups.Remove(item);
+                        SettleTasks();
+                        Console.WriteLine("PASS: Keyboard previews respect taskbar scrolling.");
                         var more = Enumerable.Range(1, 8).Select(i =>
                             windows.Create(new WindowCreateOptions(first.Info.OwnerAppId, $"Preview {i}", new Border()))).ToArray();
                         Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
