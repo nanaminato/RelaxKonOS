@@ -561,6 +561,26 @@ class ProcessFeedbackFlowTest {
         }
     }
 
+    @OptIn(ExperimentalTestApi::class)
+    @Test fun compactKeyboardEscapeReturnsToTheSameProcess() {
+        failFirstRead = false
+        listedProcesses = listOf(process, process.copy(pid = 43, name = "another-worker"))
+        show(compact = true)
+        rule.runOnIdle { model.startProcessObserving() }
+        rule.waitUntil(5_000) { model.processItems.size == 2 }
+        rule.runOnIdle { inputMode.requestInputMode(androidx.compose.ui.input.InputMode.Keyboard) }
+        val row = rule.onNodeWithText("another-worker")
+        row.performScrollTo().performSemanticsAction(SemanticsActions.RequestFocus)
+        row.assertIsFocused().performKeyInput { pressKey(Key.Enter) }
+        val details = rule.onNodeWithTag("process-details")
+        details.assertIsDisplayed().performKeyInput { withKeyDown(Key.ShiftLeft) { pressKey(Key.Escape) } }
+        details.assertIsDisplayed().performKeyInput { pressKey(Key.Escape) }
+        details.assertDoesNotExist()
+        row.assertIsFocused().performKeyInput { pressKey(Key.DirectionUp) }
+        rule.onNodeWithText(process.name).assertIsFocused()
+        rule.runOnIdle { assertNull(model.processSelected); assertEquals(1, reads); assertEquals(0, kills) }
+    }
+
     @Test fun returningFromProcessDetailsKeepsTheScrolledListPosition() {
         failFirstRead = false
         listedProcesses = (1..20).map { process.copy(pid = it, name = "worker-$it") }
