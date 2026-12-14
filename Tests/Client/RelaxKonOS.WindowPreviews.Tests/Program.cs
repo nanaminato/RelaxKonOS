@@ -905,10 +905,25 @@ static void CheckOverviewKeyboard(string recipe, bool scaled = false)
         Check(systemUi.HasMultipleMatches && nextMatch.IsEffectivelyVisible, "Long titles retain cycling actions.");
         window.KeyTextInput("X");
         CheckQueryTail(longQuery + "X");
+        var blockedClose = grid.ContainerFromIndex(systemUi.SelectedIndex)!.GetVisualDescendants()
+            .OfType<Button>().Single(b => b.Classes.Contains("overview-card-close"));
+        Check(!blockedClose.IsEffectivelyEnabled && systemUi.Cards.All(card => !card.CanCloseFromOverview),
+            "No matches disables every close action.");
+        var blockedPoint = blockedClose.TranslatePoint(new Point(blockedClose.Bounds.Width / 2, blockedClose.Bounds.Height / 2), window)!.Value;
+        var countBeforeClick = windows.Windows.Count;
+        window.MouseDown(blockedPoint, MouseButton.Left);
+        window.MouseUp(blockedPoint, MouseButton.Left);
+        Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+        Check(systemUi.HasNoMatches && systemUi.IsOverviewVisible && windows.Windows.Count == countBeforeClick &&
+            windows.ActiveWindow == activeBeforeSearch, $"Disabled close in {recipe} (scaled={scaled}) must not activate or dismiss: " +
+            $"visible={systemUi.IsOverviewVisible}, unmatched={systemUi.HasNoMatches}, count={windows.Windows.Count}, active={windows.ActiveWindow == activeBeforeSearch}.");
         using (var frame = window.CaptureRenderedFrame() ?? throw new Exception("Missing empty search frame."))
             frame.Save(Path.Combine(System.AppContext.BaseDirectory, "preview-qa", $"overview-empty-{recipe}-{scaled}.png"));
         systemUi.HandleKey(Key.Back, KeyModifiers.None);
         CheckQueryTail(longQuery);
+        Check(systemUi.Cards.Count(card => card.CanCloseFromOverview) == 2 &&
+            systemUi.Cards.All(card => card.CanCloseFromOverview == card.IsTitleMatch),
+            "Backspace restores only the two matching close actions.");
         systemUi.HandleKey(Key.Back, KeyModifiers.Control);
         targetWindow.Title = caption;
         otherWindow.Title = originalTitle;

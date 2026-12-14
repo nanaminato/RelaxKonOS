@@ -86,12 +86,15 @@
             <Setter Property="HorizontalContentAlignment" Value="Center" />
             <Setter Property="VerticalContentAlignment" Value="Center" />
         </Style>
-        <Style Selector="Button.overview-card-close:pointerover">
+        <Style Selector="Button.overview-card-close:disabled">
+            <Setter Property="Foreground" Value="{DynamicResource TextDisabledBrush}" />
+        </Style>
+        <Style Selector="Button.overview-card-close:not(:disabled):pointerover">
             <Setter Property="Background" Value="{DynamicResource DangerBrush}" />
             <Setter Property="Foreground" Value="{DynamicResource TextOnDangerBrush}" />
         </Style>
 
-        <Style Selector="Button.overview-card-close:pressed">
+        <Style Selector="Button.overview-card-close:not(:disabled):pressed">
             <Setter Property="Background" Value="{DynamicResource DangerPressedBrush}" />
             <Setter Property="Foreground" Value="{DynamicResource TextOnDangerBrush}" />
         </Style>
@@ -220,7 +223,11 @@
                                                Margin="12,7,44,0" VerticalAlignment="Top" FontSize="12"
                                                Foreground="{DynamicResource TextSecondaryBrush}" TextTrimming="CharacterEllipsis"
                                                IsHitTestVisible="False" IsVisible="{Binding Item.IsMinimized}" />
-                                    <Button Classes="overview-card-close" Tag="{loc:Loc shell.overview.close}"
+                                    <!-- Keep the disabled close target from passing clicks to the open button. -->
+                                    <Border HorizontalAlignment="Right" VerticalAlignment="Top" Background="Transparent"
+                                            Width="{DynamicResource MinimumHitTarget}" Height="{DynamicResource MinimumHitTarget}"
+                                            IsVisible="{Binding !CanCloseFromOverview}" />
+                                    <Button Classes="overview-card-close" IsEnabled="{Binding CanCloseFromOverview}" Tag="{loc:Loc shell.overview.close}"
                                             ToolTip.Tip="{Binding $self.(AutomationProperties.Name)}" Click="CardClose_OnClick">
                                         <AutomationProperties.Name>
                                             <MultiBinding StringFormat="{}{0} {1}">

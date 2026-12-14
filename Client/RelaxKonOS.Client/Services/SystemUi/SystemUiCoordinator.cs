@@ -25,9 +25,10 @@ public sealed partial class WindowOverviewCard : ObservableObject
     private bool _isSelected;
 
     // A missing query preserves the selection. An unmatched query preserves only its position.
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(ShowSelection)), NotifyPropertyChangedFor(nameof(IsTitleMatch))]
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(ShowSelection)), NotifyPropertyChangedFor(nameof(IsTitleMatch)), NotifyPropertyChangedFor(nameof(CanCloseFromOverview))]
     private bool? _matchesQuery;
     public bool IsTitleMatch => MatchesQuery == true;
+    public bool CanCloseFromOverview => MatchesQuery != false;
     public bool ShowSelection => IsSelected && MatchesQuery != false;
 
     [ObservableProperty] private bool _showFileName;

@@ -285,7 +285,7 @@ public partial class WindowOverviewView : UserControl
     private void CardClose_OnClick(object? sender, RoutedEventArgs e)
     {
         if (Coordinator is not { } coordinator) return;
-        if ((sender as Control)?.DataContext is not WindowOverviewCard card) return;
+        if ((sender as Control)?.DataContext is not WindowOverviewCard { CanCloseFromOverview: true } card) return;
         // Return typing focus before closing. A document's save prompt can then take focus.
         Focus();
         coordinator.CloseWindow(card.WindowId);
