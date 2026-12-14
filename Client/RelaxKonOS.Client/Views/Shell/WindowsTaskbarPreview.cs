@@ -57,6 +57,7 @@ internal sealed class WindowsTaskbarPreview : IDisposable
     private bool _pointerPositionKnown;
     private bool _keyboardMode;
     private bool _openingWithSpace;
+    private bool _enterHeld;
     private readonly WindowTitleSearch _titleSearch = new();
     private ManagedWindow? _pendingClose;
 
@@ -320,6 +321,7 @@ internal sealed class WindowsTaskbarPreview : IDisposable
             ResetTimers();
             _keyboardMode = false;
             _openingWithSpace = false;
+            _enterHeld = false;
             _anchor = null;
             _panel.IsVisible = false;
             _hoverBridge.IsVisible = false;
@@ -463,6 +465,7 @@ internal sealed class WindowsTaskbarPreview : IDisposable
 
     private void OnKeyUp(object? sender, KeyEventArgs e)
     {
+        if (e.Key == Key.Enter) _enterHeld = false;
         if (e.Key != Key.Space || !_openingWithSpace) return;
         _openingWithSpace = false;
         // Focus moved during key-down. The new button must not click on the opener's release.
@@ -471,7 +474,8 @@ internal sealed class WindowsTaskbarPreview : IDisposable
 
     private void OnKeyDown(object? sender, KeyEventArgs e)
     {
-        if (e.Key == Key.Space && _openingWithSpace && _panel.IsKeyboardFocusWithin)
+        // Repeated key-down events still belong to the opener or the previous card's close action.
+        if (_panel.IsKeyboardFocusWithin && (e.Key == Key.Space && _openingWithSpace || e.Key == Key.Enter && _enterHeld))
         {
             e.Handled = true;
             return;
@@ -487,6 +491,7 @@ internal sealed class WindowsTaskbarPreview : IDisposable
                 ?? group.Windows.FirstOrDefault(window => window.IsOnScreen)
                 ?? group.Windows[0];
             _openingWithSpace = e.Key == Key.Space;
+            _enterHeld = e.Key == Key.Enter;
             FocusCard(selected, _vm.ActivateTaskbarWindowCommand);
             e.Handled = true;
             return;
@@ -512,6 +517,8 @@ internal sealed class WindowsTaskbarPreview : IDisposable
             _titleSearch.Reset();
         _keyboardMode = true;
         if (e.Source is not Button { CommandParameter: ManagedWindow window } button) return;
+        if (e.Key == Key.Enter && ReferenceEquals(button.Command, _vm.CloseTaskbarWindowCommand))
+            _enterHeld = true;
         var index = current.Windows.IndexOf(window);
         if (index < 0) return;
         if (e.Key == Key.F3 && e.KeyModifiers is KeyModifiers.None or KeyModifiers.Shift &&

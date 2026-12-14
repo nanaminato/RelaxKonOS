@@ -874,6 +874,8 @@ internal static class DesktopShellSwitchChecks
                         Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
                         groupButton.Focus();
                         host.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+                        Dispatcher.UIThread.RunJobs();
+                        host.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
                         host.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
                         Dispatcher.UIThread.RunJobs();
                         if (menu.IsOpen || vm.OpenTaskbarGroup != groupButton.CommandParameter)
@@ -965,7 +967,8 @@ internal static class DesktopShellSwitchChecks
                         ResizePreview(1000);
                         var decision = new TaskCompletionSource<bool>();
                         if (round == 1) extra.CanCloseAsync = () => decision.Task;
-                        Move(Key.Enter, PhysicalKey.Enter);
+                        host.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+                        Dispatcher.UIThread.RunJobs();
                         if (round == 1)
                         {
                             if (!close.IsFocused || !windows.Windows.Contains(extra))
@@ -975,6 +978,12 @@ internal static class DesktopShellSwitchChecks
                         }
                         if (windows.Windows.Contains(extra) || !windows.Windows.Contains(first))
                             throw new Exception("Close must remove only the chosen preview.");
+                        ExpectPreview(first);
+                        host.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+                        host.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+                        Dispatcher.UIThread.RunJobs();
+                        if (vm.OpenTaskbarGroup is null)
+                            throw new Exception("Holding Enter to close a preview must not activate the surviving card.");
                         ExpectPreview(first);
                         Move(Key.Escape, PhysicalKey.Escape);
                         if (!groupButton.IsFocused) throw new Exception("Esc must restore the surviving group.");
