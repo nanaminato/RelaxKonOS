@@ -151,7 +151,13 @@ public static class LauncherInteraction
     {
         items.AddHandler(InputElement.KeyDownEvent, (_, e) =>
         {
-            if (e.KeyModifiers != KeyModifiers.None || e.Source is not Button current) return;
+            if (e.Handled || e.Source is not Button current) return;
+            if (!arrowsOnly && ContextMenuKeyboard.IsShortcut(e) && current.ContextMenu is TaskbarWindowMenu actions)
+            {
+                e.Handled = actions.OpenForButton(current);
+                return;
+            }
+            if (e.KeyModifiers != KeyModifiers.None) return;
             // A preview strip may already have handled this key earlier in the tunnel.
             if (!arrowsOnly && e.Key == (vertical ? Key.Right : Key.Up) && current.ContextMenu is TaskbarWindowMenu menu)
             {

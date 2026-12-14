@@ -277,6 +277,13 @@ internal static class DesktopShellSwitchChecks
                     SettleTasks();
                     if (terminal.IsEffectivelyVisible || !TaskButton(pin).IsFocused)
                         throw new Exception("Pinning Terminal should replace its shortcut and retain Dock focus.");
+                    Move(Key.Apps, PhysicalKey.ContextMenu);
+                    if (TaskButton(pin).ContextMenu is not { IsOpen: true } pinMenu ||
+                        !pinMenu.Items.OfType<MenuItem>().Single().IsFocused)
+                        throw new Exception("The menu key should focus Unpin for an idle Dock app.");
+                    Move(Key.Escape, PhysicalKey.Escape);
+                    if (pinMenu.IsOpen || !TaskButton(pin).IsFocused)
+                        throw new Exception("Escape should restore the idle Dock app.");
                     if (next is MacosLikeDesktopShell)
                     {
                         var remaining = new[] { "explorer", "taskmanager", "settings" }
@@ -353,6 +360,14 @@ internal static class DesktopShellSwitchChecks
                     !status.Contains(RelaxKonOS.Client.Localization.LocalizedText.Get("shell.taskbar.active")) ||
                     (next is not WindowsLikeDesktopShell && !Equals(ToolTip.GetTip(currentButton), currentTask.DisplayName + "\n" + status)))
                     throw new Exception($"Missing taskbar status in {next.Descriptor.Id}: {status}");
+                currentButton.Focus();
+                Move(Key.F10, PhysicalKey.F10, RawInputModifiers.Shift);
+                if (currentButton.ContextMenu is not { IsOpen: true } taskMenu ||
+                    !taskMenu.Items.OfType<MenuItem>().Any(item => item.IsFocused) || vm.IsTaskbarPreviewOpen)
+                    throw new Exception($"{next.Descriptor.Id}: Shift+F10 must focus a task command without opening previews.");
+                Move(Key.Escape, PhysicalKey.Escape);
+                if (taskMenu.IsOpen || !currentButton.IsFocused)
+                    throw new Exception($"{next.Descriptor.Id}: dismissing task actions must restore the button.");
                 var backdrop = registry.Surfaces!.InputBackdrop;
                 void Cycle(bool reverse = false)
                 {

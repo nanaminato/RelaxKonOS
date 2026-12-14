@@ -32,15 +32,24 @@ public sealed class TaskbarWindowMenu : ContextMenu
         _minimizedLabel = minimizedLabel;
         _pin = pin;
         Opening += (_, _) => Populate(_windows());
+        ContextMenuKeyboard.HandleRelease(this);
     }
 
-    public bool TryOpenGroup(Button button)
+    public bool TryOpenGroup(Button button) => OpenForButton(button, groupsOnly: true);
+
+    internal bool OpenForButton(Button button, bool groupsOnly = false)
     {
         var current = _windows();
-        if (current.Count < 2) return false;
+        if (groupsOnly && current.Count < 2) return false;
         // ContextMenu.Open does not raise the context-request Opening event.
         Populate(current);
         Open(button);
+        if (current.Count < 2)
+        {
+            Items.OfType<MenuItem>().FirstOrDefault(item => item.IsEffectivelyEnabled && item.IsVisible)
+                ?.Focus(NavigationMethod.Tab);
+            return true;
+        }
         var active = current.FirstOrDefault(window => window.IsActive)
             ?? current.FirstOrDefault(window => !window.IsMinimized)
             ?? current[0];

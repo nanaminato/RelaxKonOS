@@ -1721,6 +1721,13 @@ internal static class Windows11DesktopChecks
         groupButton.ContextMenu.Close();
         Dispatcher.UIThread.RunJobs();
         groupButton.Focus();
+        Move(Key.Apps, PhysicalKey.ContextMenu);
+        Check(groupButton.ContextMenu.IsOpen && forwarded == 1 && activated == 0 &&
+            groupButton.ContextMenu.Items.OfType<MenuItem>().Any(item => item.IsFocused &&
+                Equals(item.Tag, new RelaxKonOS.Core.Windows.WindowId(10))),
+            "The menu key focuses the active task without activating it.");
+        Move(Key.Escape, PhysicalKey.Escape);
+        Check(groupButton.IsFocused && !groupButton.ContextMenu.IsOpen, "Escape restores the taskbar group.");
         Move(Key.Up, PhysicalKey.ArrowUp);
         Check(groupButton.ContextMenu.IsOpen && forwarded == 1 && activated == 0 &&
             groupButton.ContextMenu.Items.OfType<MenuItem>().Any(item => item.IsFocused &&
