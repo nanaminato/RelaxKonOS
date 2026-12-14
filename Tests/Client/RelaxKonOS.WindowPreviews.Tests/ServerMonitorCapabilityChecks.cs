@@ -225,7 +225,7 @@ internal static class ServerMonitorCapabilityChecks
             point = cpuChart.TranslatePoint(new Point(cpuChart.Bounds.Width - 3, cpuChart.Bounds.Height / 2), window)!.Value;
             var beforeChart = cpuChart.TranslatePoint(new Point(-8, cpuChart.Bounds.Height / 2), window)!.Value;
             var gapIndex = model.CpuHistory.Count - 2;
-            var gapX = 1 + (cpuChart.Bounds.Width - 2) * gapIndex / (model.CpuHistory.Count - 1);
+            var gapX = 6 + (cpuChart.Bounds.Width - 12) * gapIndex / (model.CpuHistory.Count - 1);
             var gapPoint = cpuChart.TranslatePoint(new Point(gapX, cpuChart.Bounds.Height / 2), window)!.Value;
             window.MouseDown(point, MouseButton.Left);
             window.MouseMove(gapPoint, RawInputModifiers.LeftMouseButton);
@@ -248,6 +248,15 @@ internal static class ServerMonitorCapabilityChecks
             Inspect(Key.End, PhysicalKey.End);
             Inspect(Key.Left, PhysicalKey.ArrowLeft);
             Check(model.CpuChartText == model.Labels.MissingSample, "Left reaches a localized gap.");
+            Inspect(Key.Left, PhysicalKey.ArrowLeft, RawInputModifiers.Control);
+            Check(historyCharts.All(chart => chart.SampleIndex == gapIndex - 1), "Ctrl+Left locates the preceding reading.");
+            Inspect(Key.Right, PhysicalKey.ArrowRight, RawInputModifiers.Meta);
+            Check(historyCharts.All(chart => chart.SampleIndex == gapIndex + 1) && model.CpuChartText.Contains("45"),
+                "Command+Right skips the missing sample and synchronizes all charts.");
+            Inspect(Key.Right, PhysicalKey.ArrowRight, RawInputModifiers.Control);
+            Check(model.SampleIndex == gapIndex + 1, "Valid sample navigation stops at the newest reading.");
+            Inspect(Key.Left, PhysicalKey.ArrowLeft, RawInputModifiers.Meta);
+            Check(model.SampleIndex == gapIndex - 1, "Command+Left skips the same gap in reverse.");
             Inspect(Key.End, PhysicalKey.End);
             var inspected = model.CpuChartText;
             var limit = model.SelectedHistoryOption!.Samples;
@@ -366,8 +375,17 @@ internal static class ServerMonitorCapabilityChecks
             {
                 bitmap.CopyPixels(new Avalonia.PixelRect(bitmap.PixelSize), buffer.Address, buffer.RowBytes * buffer.Size.Height, buffer.RowBytes);
                 int Pixel(int x) => System.Runtime.InteropServices.Marshal.ReadInt32(buffer.Address, (34 + 51) * buffer.RowBytes + (12 + x) * 4);
-                Check(Pixel(51) == Pixel(151) && Pixel(51) != Pixel(101) && Pixel(101) == Pixel(81),
+                Check(Pixel(53) == Pixel(148) && Pixel(53) != Pixel(101) && Pixel(101) == Pixel(81),
                     "Isolated readings render as points without drawing through the missing sample.");
+            }
+            chart.SampleIndex = 1;
+            bitmap.Render(card);
+            using (var buffer = pixels.Lock())
+            {
+                bitmap.CopyPixels(new Avalonia.PixelRect(bitmap.PixelSize), buffer.Address, buffer.RowBytes * buffer.Size.Height, buffer.RowBytes);
+                int Pixel(int x, int y) => System.Runtime.InteropServices.Marshal.ReadInt32(buffer.Address, (34 + y) * buffer.RowBytes + (12 + x) * 4);
+                Check(Pixel(55, 49) != Pixel(150, 49) && Pixel(101, 51) == Pixel(81, 51),
+                    "The selected reading has a larger marker without bridging the gap.");
             }
             var tabs = view.FindControl<TabControl>("MonitorTabs")!;
             tabs.SelectedIndex = 1;

@@ -30,6 +30,9 @@ public sealed class HistoryChart : Control
 
     private INotifyCollectionChanged? _observableValues;
 
+    // Leave room for the selection marker at both endpoints and at zero or full scale.
+    private Rect PlotBounds => new Rect(Bounds.Size).Deflate(6);
+
     static HistoryChart()
     {
         AffectsRender<HistoryChart>(MaximumProperty, LineColorProperty, SampleIndexProperty, IsFocusedProperty);
@@ -69,7 +72,8 @@ public sealed class HistoryChart : Control
         {
             var count = Values?.Count() ?? 0;
             if (count == 0) return;
-            var fraction = Math.Clamp((e.GetPosition(this).X - 1) / Math.Max(1, Bounds.Width - 2), 0, 1);
+            var plot = PlotBounds;
+            var fraction = Math.Clamp((e.GetPosition(this).X - plot.Left) / Math.Max(1, plot.Width), 0, 1);
             SetCurrentValue(SampleIndexProperty, (int)Math.Round(fraction * (count - 1)));
             e.Handled = true;
         }
@@ -98,12 +102,29 @@ public sealed class HistoryChart : Control
         LostFocus += (_, _) => StopDrag();
         KeyDown += (_, e) =>
         {
-            if (e.KeyModifiers != KeyModifiers.None || Values?.Count() is not > 0) return;
-            var last = Values.Count() - 1;
+            if (Values is not { } history) return;
+            if (e.KeyModifiers is KeyModifiers.Control or KeyModifiers.Meta && e.Key is Key.Left or Key.Right)
+            {
+                var samples = history as IReadOnlyList<double?> ?? history.ToArray();
+                var step = e.Key == Key.Left ? -1 : 1;
+                var start = SampleIndex < 0 && step < 0 ? samples.Count : SampleIndex;
+                StopDrag();
+                for (var i = start + step; i >= 0 && i < samples.Count; i += step)
+                {
+                    if (samples[i] is not double value || !double.IsFinite(value)) continue;
+                    SetCurrentValue(SampleIndexProperty, i);
+                    break;
+                }
+                e.Handled = true;
+                return;
+            }
+            if (e.KeyModifiers != KeyModifiers.None) return;
+            var last = history.Count() - 1;
+            if (last < 0) return;
             var page = Math.Max(1, (last + 9) / 10);
             var next = e.Key switch
             {
-                Key.Enter => LatestPeakIndex(Values),
+                Key.Enter => LatestPeakIndex(history),
                 Key.Home => 0,
                 Key.End => last,
                 Key.PageUp => SampleIndex < 0 ? last : Math.Max(0, SampleIndex - page),
@@ -148,9 +169,9 @@ public sealed class HistoryChart : Control
     public override void Render(DrawingContext context)
     {
         base.Render(context);
-        var rect = new Rect(Bounds.Size).Deflate(1);
+        var rect = PlotBounds;
         var border = new Pen(ThemeResources.Brush(IsFocused ? "FocusRingBrush" : "BorderDefaultBrush"));
-        context.DrawRectangle(ThemeResources.Brush("SurfaceRaisedBrush"), border, rect);
+        context.DrawRectangle(ThemeResources.Brush("SurfaceRaisedBrush"), border, new Rect(Bounds.Size).Deflate(1));
         if (rect.Width <= 1 || rect.Height <= 1)
             return;
 
@@ -180,6 +201,11 @@ public sealed class HistoryChart : Control
                 context.DrawLine(line, ToPoint(index - 1, values, rect, maximum), point);
             else if (index + 1 == values.Length || values[index + 1] is null)
                 context.DrawEllipse(lineBrush, null, point, 2, 2);
+        }
+        if (SampleIndex >= 0 && SampleIndex < values.Length && values[SampleIndex] is double selected && double.IsFinite(selected))
+        {
+            var point = ToPoint(SampleIndex, values, rect, maximum);
+            context.DrawEllipse(lineBrush, new Pen(ThemeResources.Brush("SurfaceRaisedBrush"), 1.5), point, 3.5, 3.5);
         }
     }
 

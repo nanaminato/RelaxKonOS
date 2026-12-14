@@ -2,7 +2,7 @@
   "id": "com.relaxkonos.example.server-monitor",
   "permissionModelVersion": 2,
   "displayName": "Server Monitor",
-  "version": "0.2.2-dev",
+  "version": "0.2.3-dev",
   "entryAssembly": "lib/net10.0/RelaxKonOS.Example.ServerMonitor.dll",
   "entryType": "RelaxKonOS.Examples.ServerMonitor.ServerMonitorApp",
   "iconPath": "assets/icon.png",
