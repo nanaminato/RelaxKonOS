@@ -2137,12 +2137,52 @@ internal static class SettingsWindowChecks
             Check(installedWorkspace.SelectedPage?.Presentation is ISettingsAppPermissionEditor permissionEditor
                 && permissionEditor.GetType().Assembly == packageAssembly && permissionEditor.AppId == "relaxkonos.taskmanager",
                 "The installed Settings package did not supply the requested app's permission draft.");
+            var activeView = windows.Windows.Single().View;
+            Pump();
+            TextBox PackageField(string name) => activeView.GetVisualDescendants().OfType<TextBox>()
+                .Single(field => field.Name == name);
+            Check(!PackageField("PermissionSearch").IsEffectivelyVisible,
+                "A single permission should not need a search box.");
+            Check(applications.Activate(new AppActivationRequest(new Uri("relaxkonos://settings/apps/relaxkonos.settings/permissions"))).IsAccepted,
+                "Installed Settings did not accept its own permissions route.");
+            PumpUntil(() => installedWorkspace.SelectedPage?.Presentation is ISettingsAppPermissionEditor { AppId: id });
+            Pump();
+            var permissionQuery = PackageField("PermissionSearch");
+            Check(permissionQuery.IsEffectivelyVisible && !string.IsNullOrWhiteSpace(permissionQuery.PlaceholderText) &&
+                !permissionQuery.PlaceholderText.StartsWith("settings.", StringComparison.Ordinal),
+                "Installed Settings did not localize permission search.");
+            permissionQuery.Text = "desktop.wallpaper.write";
+            Pump();
+            var choice = activeView.GetVisualDescendants().OfType<ComboBox>().Single(box => box.IsEffectivelyVisible);
+            var original = choice.SelectedIndex;
+            choice.SelectedIndex = original == 2 ? 0 : 2;
+            permissionQuery.Text = "server.certificates.read";
+            Pump();
+            var showAll = activeView.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "ShowAllPermissions");
+            Check(showAll.IsEffectivelyVisible && !choice.IsEffectivelyVisible, "Installed filter concealed pending changes.");
+            showAll.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            Pump();
+            Check(permissionQuery.IsFocused && string.IsNullOrEmpty(permissionQuery.Text) && choice.IsEffectivelyVisible && choice.SelectedIndex != original,
+                "Showing the installed permission draft lost its value or search focus.");
+            choice.SelectedIndex = original;
+            Pump();
             Check(applications.Activate(new AppActivationRequest(new Uri("relaxkonos://settings/apps"))).IsAccepted,
                 "The installed Settings package did not accept the apps route.");
             Pump();
             Check(installedWorkspace.SelectedPage?.Presentation is ISettingsInstalledAppsEditor installedApps
                 && installedApps.GetType().Assembly == packageAssembly,
                 "The installed Settings package did not supply its application list and detail editor.");
+            var appQuery = PackageField("AppSearch");
+            appQuery.Text = "relaxkonos.taskmanager";
+            Pump();
+            var appList = (ISettingsInstalledAppsEditor)appQuery.DataContext!;
+            appQuery.Focus();
+            appQuery.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
+            Pump();
+            Check(installedWorkspace.SelectedPage?.Route == "apps/detail" &&
+                appList.SelectedApp?.Id.Value == "relaxkonos.taskmanager",
+                "Installed Settings did not open the unique application match.");
+            Console.WriteLine("PASS: installed Settings permission filters, draft visibility and unique app search.");
             Check(applications.Activate(new AppActivationRequest(new Uri("relaxkonos://settings/time-language"))).IsAccepted,
                 "The installed Settings package did not accept the time and language route.");
             Pump();

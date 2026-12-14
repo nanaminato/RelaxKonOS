@@ -498,7 +498,7 @@ Windows x64 Release 下使用 DevCli 生成 Windows 11 示例桌面包，WindowP
 
 ### 设置分发包个性化验收
 
-Windows x64 Release 下，用 DevCli 将设置应用打包为 `relaxkonos.settings.roapp`。WindowPreviews 的 `--settings-package-only <包目录>` 在独立测试盘安装本地包，检查工作区来自包的独立加载上下文，通过深链在同一窗口打开颜色、背景和布局页。
+Windows x64 Release 下，用 DevCli 将设置应用打包为 `relaxkonos.settings.roapp`。设置 1.0.3 按离线源规则生成同名 `.sha256`，以当前宿主运行安装测试。重新打开设置后检查单项权限隐藏搜索框、多项权限按 ID 筛选并显示隐藏的草稿，应用列表按回车打开唯一匹配的详情。测试只修改草稿并还原选择。WindowPreviews 的 `--settings-package-only <包目录>` 在独立测试盘安装本地包，检查工作区来自包的独立加载上下文，通过深链在同一窗口打开颜色、背景和布局页。
 
 - UI-112 核对宿主壁纸数量、当前选中项和黑曜石的本地化名称。
 - 颜色页输入无效色值后，点击撤销恢复原值。
