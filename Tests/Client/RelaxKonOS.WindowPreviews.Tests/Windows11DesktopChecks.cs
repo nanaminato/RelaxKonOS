@@ -853,12 +853,15 @@ internal static class Windows11DesktopChecks
             p.X >= 0 && p.X + buttons[index].Bounds.Width <= desktopScroll.Viewport.Width + 1;
         Check(InDesktop(0) && !InDesktop(1), "Desktop initially shows the first column.");
         var desktopPoint = buttons[0].TranslatePoint(new Point(45, 45), host)!.Value;
-        void WheelDesktop(int direction)
+        void WheelDesktop(double direction)
         {
             host.MouseWheel(desktopPoint, new Vector(0, direction), RawInputModifiers.None);
             Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
         }
-        WheelDesktop(-1);
+        var firstColumnOffset = desktopScroll.Offset.X;
+        WheelDesktop(-0.25);
+        Check(desktopScroll.Offset.X == firstColumnOffset && InDesktop(0), "Fine wheel input keeps the first column intact.");
+        WheelDesktop(-0.75);
         Check(InDesktop(1), "Wheel exposes the last desktop column.");
         var edge = buttons[1].TranslatePoint(new Point(-5, -5), host)!.Value;
         host.MouseDown(edge, MouseButton.Left); host.MouseMove(desktopPoint); host.MouseUp(desktopPoint, MouseButton.Left);

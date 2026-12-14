@@ -582,7 +582,7 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
             };
         }
         LauncherInteraction.KeepFocusVisible(icons, viewport);
-        LauncherInteraction.EnableHorizontalWheel(viewport, mirrored ? -DesktopIconPanel.CellWidth : DesktopIconPanel.CellWidth);
+        LauncherInteraction.EnableSteppedWheel(viewport, mirrored ? -DesktopIconPanel.CellWidth : DesktopIconPanel.CellWidth);
         workspace.Children.Add(viewport);
         if (this is MacosLikeDesktopShell) _windowHost.Margin = new Thickness(0, 0, 0, 88);
         InstallDesktopSelection(workspace, icons, viewport, vm);

@@ -213,7 +213,7 @@ public sealed class UbuntuLikeDesktopShell() : LauncherDesktopShellBase(BuiltInS
                 ? new RectangleGeometry(new Rect(0, start, shortcuts.Bounds.Width, end - start))
                 : null;
         };
-        LauncherInteraction.EnableTaskbarWheel(dockScroller, DockRowHeight, vertical: true);
+        LauncherInteraction.EnableSteppedWheel(dockScroller, DockRowHeight, vertical: true);
         LauncherInteraction.AttachTaskbarNavigation(running, dockScroller, vertical: true);
         // Keep complete rows at the ends of the strip. The launcher stays outside the scroll area.
         var viewport = new Grid { RowDefinitions = new RowDefinitions("Auto,*,Auto") };

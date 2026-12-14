@@ -213,13 +213,16 @@ internal static class ApplicationReadinessShellChecks
                     position.X >= 0 && position.X + icons[index].Bounds.Width <= viewport.Viewport.Width + 1;
                 Check(VisibleIcon(0) && !VisibleIcon(1), "Overflow starts on the first desktop column.");
                 var wheel = icons[0].TranslatePoint(new Point(30, 30), host)!.Value;
-                void ScrollIcons(int direction)
+                void ScrollIcons(double direction)
                 {
                     host.MouseWheel(wheel, new Vector(0, direction), RawInputModifiers.None);
                     Dispatcher.UIThread.RunJobs();
                     host.UpdateLayout();
                 }
-                ScrollIcons(-1);
+                var firstColumnOffset = viewport.Offset.X;
+                ScrollIcons(-0.25);
+                Check(viewport.Offset.X == firstColumnOffset && VisibleIcon(0), "Fine wheel input keeps the first column intact.");
+                ScrollIcons(-0.75);
                 Check(VisibleIcon(1), "The wheel exposes the last desktop column.");
                 var edge = icons[1].TranslatePoint(new Point(-5, -5), host)!.Value;
                 var center = icons[1].TranslatePoint(new Point(45, 45), host)!.Value;
