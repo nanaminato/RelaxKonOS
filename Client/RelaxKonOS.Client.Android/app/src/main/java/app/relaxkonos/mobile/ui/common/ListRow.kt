@@ -78,6 +78,7 @@ fun ListRow(
     selected: Boolean = false,
     titleMaxLines: Int = 2,
     subtitleMaxLines: Int = 2,
+    onSubtitleLayout: ((androidx.compose.ui.text.TextLayoutResult) -> Unit)? = null,
 ) {
     val shape = RoundedCornerShape(Radius.md)
     Row(
@@ -110,6 +111,7 @@ fun ListRow(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = subtitleMaxLines,
+                    onTextLayout = onSubtitleLayout,
                     overflow = TextOverflow.Ellipsis,
                 )
             }

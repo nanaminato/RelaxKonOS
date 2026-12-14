@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -200,7 +201,9 @@ internal fun HomeContent(
         ApplicationTiles(applications, scroll = scroll)
         if (recentOperations.isNotEmpty()) {
             SectionCard(title = stringResource(R.string.home_recent_title), leading = DesktopIcons.history) {
-                recentOperations.take(3).forEach { RecentOperationRow(it) }
+                androidx.compose.runtime.key(session.sessionInstanceId) {
+                    recentOperations.take(3).forEach { RecentOperationRow(it) }
+                }
             }
         }
         androidx.compose.material3.TextButton(onClick = onOpenHelp, modifier = Modifier.align(Alignment.End)) {
@@ -212,12 +215,23 @@ internal fun HomeContent(
 /** One recorded operation: what happened, where, and when. */
 @Composable
 private fun RecentOperationRow(operation: RecentOperation) {
+    val expanded = remember(operation) { mutableStateOf(false) }
+    val clipped = remember(operation) { mutableStateOf(false) }
     ListRow(
         title = recentOperationLabel(operation),
         subtitle = operation.target,
         supporting = formatTimestamp(operation.atEpochMillis),
         leading = { IconBadge(icon = recentOperationIcon(operation.kind)) },
+        subtitleMaxLines = if (expanded.value) Int.MAX_VALUE else 2,
+        onSubtitleLayout = { layout ->
+            clipped.value = layout.hasVisualOverflow || layout.lineCount > 2
+        },
     )
+    if (clipped.value) {
+        androidx.compose.material3.TextButton(onClick = { expanded.value = !expanded.value }) {
+            Text(stringResource(if (expanded.value) R.string.common_collapse else R.string.common_expand))
+        }
+    }
 }
 
 /**

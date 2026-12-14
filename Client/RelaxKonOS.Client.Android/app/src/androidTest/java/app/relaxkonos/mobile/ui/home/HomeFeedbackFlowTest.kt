@@ -151,6 +151,36 @@ class HomeFeedbackFlowTest {
         rule.onNodeWithText(text(R.string.common_retry)).assertDoesNotExist()
         assertSample(12.5); screenshot("home-retry-large-font.png")
     }
+    @Test fun longRecentTargetExpandsLocallyAndDoesNotCarryOverToAnotherLogin() {
+        show(fontScale = 1.8f)
+        rule.waitUntil(5_000) { model.snapshot != null && !model.loading }
+        val path = "/workspace/" + "archive/".repeat(18) + "invoice.pdf"
+        fun record(target: String) = rule.runOnIdle {
+            val owner = (session.state.value as SessionState.Active).sessionInstanceId
+            recent.record(owner, RecentOperationKind.Upload, target, 1700000000000L)
+        }
+        val expand = rule.onNodeWithText(text(R.string.common_expand))
+        val collapse = rule.onNodeWithText(text(R.string.common_collapse))
+        record("short.pdf")
+        rule.onNodeWithText("short.pdf").performScrollTo().assertIsDisplayed()
+        expand.assertDoesNotExist()
+        record(path)
+        val target = rule.onNodeWithText(path)
+        val compactHeight = target.fetchSemanticsNode().size.height
+        expand.performScrollTo().performClick()
+        collapse.performScrollTo().assertIsDisplayed()
+        assertTrue(target.fetchSemanticsNode().size.height > compactHeight)
+        collapse.performClick()
+        assertEquals(compactHeight, target.fetchSemanticsNode().size.height)
+        expand.performScrollTo().performClick()
+        rule.runOnIdle { assertEquals(1, reads); login() }
+        rule.waitUntil(5_000) { reads == 2 && !model.loading }
+        target.assertDoesNotExist()
+        record(path)
+        expand.performScrollTo().assertIsDisplayed()
+        collapse.assertDoesNotExist()
+    }
+
     @Test fun sameAccountNewLoginHidesPreviousTargetsAndRejectsLateCompletion() {
         show()
         rule.waitUntil(5_000) { model.snapshot != null && !model.loading }
