@@ -283,6 +283,8 @@ internal static class Windows11DesktopChecks
         var catalog = Enumerable.Range(0, 25).Select(index => new ShellApplicationEntry(
             new RelaxKonOS.Core.Applications.AppId("test.tool" + index),
             "Tool " + index + (index == 24 ? " " + new string('W', 64) : ""), "T", null)).ToArray();
+        catalog[0] = catalog[0] with { DisplayName = "Tool 0 Network Inspector" };
+        catalog[1] = catalog[1] with { DisplayName = "Tool 1 Network Inspector", Availability = new("Missing", "Needs components", false) };
         var exact = new ShellApplicationEntry(new RelaxKonOS.Core.Applications.AppId("test.exact"), "Tool", "T", null);
         state.PublishDesktop(state.Desktop! with { Applications = [.. catalog, exact] });
         host.UpdateLayout();
@@ -434,6 +436,19 @@ internal static class Windows11DesktopChecks
             Check(tiles[0].IsFocused && left.Y == right.Y && left.X + tiles[0].Bounds.Width <= right.X &&
                 right.X + tiles[1].Bounds.Width <= catalogScroll.Viewport.Width + 1,
                 $"Application results fit two columns at 320 × {height}.");
+            TextBlock AppName(int index) => tiles.Single(tile => Equals(tile.DataContext, catalog[index]))
+                .GetVisualDescendants().OfType<TextBlock>().Single(label => label.Classes.Contains("app-title"));
+            var wrapped = AppName(0);
+            var constrained = AppName(1);
+            var statusLabel = constrained.GetVisualParent()!.GetVisualDescendants().OfType<TextBlock>()
+                .Single(label => label.Text == "Needs components");
+            Check(wrapped.TextLayout.TextLines.Count == 2 && wrapped.TextLayout.TextLines.All(line => !line.HasCollapsed) &&
+                constrained.TextLayout.TextLines.Count == 2 && constrained.TextLayout.TextLines.All(line => !line.HasCollapsed) &&
+                statusLabel.IsEffectivelyVisible &&
+                constrained.TranslatePoint(default, statusLabel)!.Value.Y + constrained.Bounds.Height <= 0 &&
+                statusLabel.TranslatePoint(default, tiles[2])!.Value.Y + statusLabel.Bounds.Height <= tiles[2].Bounds.Height,
+                $"Long app names use a second line while availability stays separate at 320 × {height} " +
+                $"(lines {wrapped.TextLayout.TextLines.Count}/{constrained.TextLayout.TextLines.Count}, status {statusLabel.TranslatePoint(default, tiles[2])} height {statusLabel.Bounds.Height}).");
             Move(Key.Down, PhysicalKey.ArrowDown);
             Check(tiles[2].IsFocused, "Down follows the narrow two-column layout.");
             Move(Key.Home, PhysicalKey.Home);
@@ -854,7 +869,7 @@ internal static class Windows11DesktopChecks
         Check(vm.SearchQuery.Length == 0 && vm.IsPinnedOpen, "closing Start resets its search.");
         var styleEntries = Enumerable.Range(1, 8).Select(i =>
             new ShellDesktopStyleEntry($"style-{i}", $"桌面 {i} · Long desktop style name for accessibility", "1.0")).ToArray();
-        var currentStyle = new ShellDesktopStyleEntry("com.example.windows11-desktop", "Windows 11", "1.7.10");
+        var currentStyle = new ShellDesktopStyleEntry("com.example.windows11-desktop", "Windows 11", "1.7.11");
         state.PublishDesktop(state.Desktop! with { DesktopStyles = [currentStyle] });
         Check(!vm.HasDesktopStyles && vm.DesktopStyleEntries.Count == 0, "The current shell alone needs no switcher.");
         host.Width = 320;

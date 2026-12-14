@@ -512,6 +512,8 @@ Windows 11 示例桌面同进程补验（2026-12-13）：`--native-video` 在 80
 
 内置 Windows、macOS 和 Ubuntu 的时钟面板可直达“时间和语言”。SSH 桌面仅显示时间、日期及可用的宿主时区。Windows Release 无头测试 `--readiness-only` 在 320 DIP 下验证三种布局、三语和深浅主题共 18 组键盘操作，确认面板关闭且每次仅发出一次设置请求，并检查三种 SSH 布局隐藏入口。`--desktop-shell-switch-only` 验证桌面切换。
 
+Windows 11 示例包 1.7.11 的固定应用和全部应用共用两行标题。带可用性提示的磁贴缩小图标，状态单独显示在标题下方。Windows Release `--windows11-only` 在 320 × 360 和 320 × 700 下检查两列布局、标题换行和状态行边界，超长标题仍可通过键盘焦点查看。隔离安装启动和四种桌面切换通过。
+
 Windows 11 示例包 1.7.10 的工作区时钟面板增加“时间和语言”，通过 `SettingsRoute.TimeLanguage` 打开 `relaxkonos://settings/time-language`。SSH 桌面隐藏此项。Windows Release `--windows11-only` 验证短窗口键盘定位、单次转发和 SSH 可见性，`--shell-package-startup` 验证安装后渲染及与三种内置桌面切换，`--settings-package-only` 验证已安装设置包接收时间和语言地址并打开对应编辑器。
 
 Windows 11 示例包 1.7.9 的开始菜单支持键盘返回键和鼠标后退侧键，与 Alt+左方向键共用逐层返回逻辑。Windows Release 无头测试验证了从搜索结果退回全部应用、再退回固定应用并恢复搜索框焦点，以及 Ctrl+返回键保留结果焦点。未使用实体侧键验收。

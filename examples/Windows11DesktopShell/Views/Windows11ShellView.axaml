@@ -48,6 +48,26 @@
             <Setter Property="HorizontalContentAlignment" Value="Center" />
             <Setter Property="VerticalContentAlignment" Value="Center" />
         </Style>
+        <Style Selector="StackPanel.app-content">
+            <Setter Property="Spacing" Value="6" />
+        </Style>
+        <Style Selector="StackPanel.app-content.with-status">
+            <Setter Property="Spacing" Value="2" />
+        </Style>
+        <Style Selector="Grid.app-icon">
+            <Setter Property="Width" Value="38" />
+            <Setter Property="Height" Value="38" />
+        </Style>
+        <Style Selector="Grid.app-icon > TextBlock">
+            <Setter Property="FontSize" Value="32" />
+        </Style>
+        <Style Selector="StackPanel.app-content.with-status > Grid.app-icon">
+            <Setter Property="Width" Value="28" />
+            <Setter Property="Height" Value="28" />
+        </Style>
+        <Style Selector="StackPanel.app-content.with-status > Grid.app-icon > TextBlock">
+            <Setter Property="FontSize" Value="23" />
+        </Style>
         <Style Selector="TextBlock.primary">
             <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
         </Style>
@@ -299,13 +319,13 @@
                                     <Button Classes="start-tile" AutomationProperties.Name="{Binding AccessibleName}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Height="88" Padding="6,4" ToolTip.Tip="{Binding AccessibleName}" AttachedToVisualTree="AllApplication_OnAttachedToVisualTree"
                                         Command="{Binding $parent[UserControl].DataContext.OpenApplicationCommand}"
                                         CommandParameter="{Binding}">
-                                        <StackPanel Spacing="6">
-                                            <Grid Width="38" Height="38" HorizontalAlignment="Center">
+                                        <StackPanel Classes="app-content" Classes.with-status="{Binding HasAvailability}">
+                                            <Grid Classes="app-icon" HorizontalAlignment="Center">
                                                 <Image Source="{Binding IconImage}" IsVisible="{Binding HasIconImage}" Stretch="Uniform" />
-                                                <TextBlock Text="{Binding IconGlyph}" FontSize="32" TextAlignment="Center"
+                                                <TextBlock Text="{Binding IconGlyph}" TextAlignment="Center"
                                                            IsVisible="{Binding !HasIconImage}" />
                                             </Grid>
-                                            <TextBlock Classes="primary" Text="{Binding DisplayName}" FontSize="12" MaxLines="1"
+                                            <TextBlock Classes="primary app-title" MaxLines="2" Text="{Binding DisplayName}" FontSize="12"
                                                        TextAlignment="Center" TextTrimming="CharacterEllipsis" TextWrapping="Wrap" />
                                             <TextBlock Text="{Binding Availability.Label}" IsVisible="{Binding HasAvailability}" FontSize="10"
                                                        Foreground="{DynamicResource TextSecondaryBrush}" TextTrimming="CharacterEllipsis"
