@@ -2,7 +2,7 @@
   "id": "com.relaxkonos.example.help-center",
   "permissionModelVersion": 2,
   "displayName": "Help Center",
-  "version": "0.1.5-dev",
+  "version": "0.1.6-dev",
   "entryAssembly": "lib/net10.0/RelaxKonOS.Example.HelpCenter.dll",
   "entryType": "RelaxKonOS.Examples.HelpCenter.HelpCenterApp",
   "iconPath": "assets/icon.png",

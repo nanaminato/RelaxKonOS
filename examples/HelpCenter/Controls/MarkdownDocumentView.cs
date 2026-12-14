@@ -18,6 +18,8 @@ namespace RelaxKonOS.Examples.HelpCenter.Controls;
 /// </summary>
 public sealed class MarkdownDocumentView : UserControl
 {
+    private readonly List<TextBlock> _headings = [];
+    internal IReadOnlyList<TextBlock> Headings => _headings;
     private readonly StackPanel _content = new() { Spacing = 10 };
 
     private readonly List<(Control Block, TextBlock Text)> _matches = [];
@@ -113,6 +115,7 @@ public sealed class MarkdownDocumentView : UserControl
     public void SetDocument(HelpDocument? document, HelpLabels labels)
     {
         ClearMatch();
+        _headings.Clear();
         _content.Children.Clear();
         if (document is null)
         {
@@ -204,7 +207,9 @@ public sealed class MarkdownDocumentView : UserControl
                     break;
                 case GuideBlockKind.Heading:
                     var size = block.Level switch { 1 => 28, 2 => 22, _ => 18 };
-                    _content.Children.Add(CreateText(block.Text, size, FontWeight.SemiBold));
+                    var heading = CreateText(block.Text, size, FontWeight.SemiBold);
+                    _headings.Add(heading);
+                    _content.Children.Add(heading);
                     break;
                 case GuideBlockKind.Paragraph:
                     _content.Children.Add(CreateText(block.Text, 16));

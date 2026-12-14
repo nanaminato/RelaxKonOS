@@ -139,6 +139,8 @@ public sealed class HelpCenterView : UserControl
         var back = NavigationButton("GuideBack", "M 8,1 L 9,2 3.75,7.25 15,7.25 15,8.75 3.75,8.75 9,14 8,15 1,8 Z");
         var forward = NavigationButton("GuideForward", "M 8,1 L 7,2 12.25,7.25 1,7.25 1,8.75 12.25,8.75 7,14 8,15 15,8 Z");
         var toggle = new Button();
+        var sections = NavigationButton("GuideSections",
+            "M0 1 H3 V4 H0 Z M5 1 H16 V4 H5 Z M0 7 H3 V10 H0 Z M5 7 H16 V10 H5 Z M0 13 H3 V16 H0 Z M5 13 H16 V16 H5 Z");
         var previousMatch = NavigationButton("PreviousGuideMatch", "M1,10 L8,3 15,10 14,11 8,5 2,11 Z");
         var nextMatch = NavigationButton("NextGuideMatch", "M1,5 L8,12 15,5 14,4 8,10 2,4 Z");
         var progress = new TextBlock { Name = "GuideMatchPosition", VerticalAlignment = VerticalAlignment.Center };
@@ -160,7 +162,7 @@ public sealed class HelpCenterView : UserControl
         nextMatch.Click += (_, _) => MoveMatch(false);
         var navigation = new WrapPanel
         {
-            Margin = new Thickness(12, 8, 12, 0), ItemSpacing = 4, Children = { back, forward, toggle, matches }
+            Margin = new Thickness(12, 8, 12, 0), ItemSpacing = 4, Children = { back, forward, toggle, sections, matches }
         };
         DockPanel.SetDock(navigation, Dock.Top);
         Content = new DockPanel { Children = { navigation, grid } };
@@ -192,12 +194,36 @@ public sealed class HelpCenterView : UserControl
             toggle.Content = show ? viewModel.Labels.Read : viewModel.Labels.Contents;
             left.IsVisible = !compact || show;
             right.IsVisible = !compact || !show;
+            sections.IsVisible = right.IsVisible && _document.Headings.Count > 1;
             UpdateMatches();
         }
         void FocusReader()
         {
             ShowContents(false);
             reader.Focus(NavigationMethod.Directional);
+        }
+        void UpdateSections()
+        {
+            sections.Flyout?.Hide();
+            sections.IsVisible = right.IsVisible && _document.Headings.Count > 1;
+            var menu = new MenuFlyout();
+            foreach (var heading in _document.Headings)
+            {
+                var item = new MenuItem
+                {
+                    Header = new TextBlock { Text = heading.Text, MaxWidth = 230, TextWrapping = TextWrapping.Wrap }
+                };
+                AutomationProperties.SetName(item, heading.Text);
+                item.Click += (_, _) =>
+                {
+                    if (!ReferenceEquals(sections.Flyout, menu)) return;
+                    menu.Hide();
+                    FocusReader();
+                    reader.Offset = new Vector(0, heading.Bounds.Y);
+                };
+                menu.Items.Add(item);
+            }
+            sections.Flyout = menu;
         }
         void OpenResult(HelpDocument document, bool keyboard = true)
         {
@@ -220,6 +246,8 @@ public sealed class HelpCenterView : UserControl
         void Translate()
         {
             var labels = viewModel.Labels;
+            AutomationProperties.SetName(sections, labels.Sections);
+            ToolTip.SetTip(sections, labels.Sections);
             AutomationProperties.SetName(back, labels.Back);
             AutomationProperties.SetName(forward, labels.Forward);
             ToolTip.SetTip(back, $"{labels.Back} (Alt+←)");
@@ -424,6 +452,7 @@ public sealed class HelpCenterView : UserControl
                     {
                         displayed = viewModel.CurrentDocument;
                         _document.SetDocument(displayed, viewModel.Labels);
+                        UpdateSections();
                         UpdateMatches();
                         reader.UpdateLayout();
                         _document.Restore(reader, displayed is null ? default : readingPositions.GetValueOrDefault(displayed));
@@ -436,6 +465,7 @@ public sealed class HelpCenterView : UserControl
         };
         AutomationProperties.SetName(reader, viewModel.CurrentDocument?.Title ?? viewModel.Labels.Read);
         _document.SetDocument(viewModel.CurrentDocument, viewModel.Labels);
+        UpdateSections();
     }
 
     private static HelpTreeNode? FindDocument(IEnumerable<HelpTreeNode> nodes, HelpDocument? document)

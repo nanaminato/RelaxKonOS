@@ -6,7 +6,7 @@ Press Ctrl+F / ⌘F to search guides in the selected language. If no title match
 
 Use Back and Forward, Alt+Left and Alt+Right, mouse side buttons, or the browser navigation keys to revisit guides. Your search and reading position in each guide are preserved. Changing languages clears navigation history.
 
-Type or press Backspace in the results to edit the query. Use the clear button inside the search box to restore the contents. The window remembers a separate reading position for each guide in each language until you close it.
+Type or press Backspace in the results to edit the query. Choose “In this guide” to jump to a heading without adding a history entry. Use the clear button inside the search box to restore the contents. The window remembers a separate reading position for each guide in each language until you close it.
 
 Examples:
 

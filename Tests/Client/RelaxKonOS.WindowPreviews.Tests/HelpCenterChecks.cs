@@ -153,6 +153,23 @@ internal static class HelpCenterChecks
             var reader = view.GetVisualDescendants().OfType<MarkdownDocumentView>().Single();
             Check(reader.IsEffectivelyVisible && !tree.IsEffectivelyVisible, "compact reader");
             var scroll = reader.GetVisualAncestors().OfType<ScrollViewer>().First();
+            var sections = view.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "GuideSections");
+            var outline = (MenuFlyout)sections.Flyout!;
+            Check(sections.IsEffectivelyVisible && Equals(ToolTip.GetTip(sections), model.Labels.Sections),
+                "The reader exposes a localized guide outline.");
+            var sectionPoint = sections.TranslatePoint(new Point(15, 15), host)!.Value;
+            host.MouseDown(sectionPoint, MouseButton.Left);
+            host.MouseUp(sectionPoint, MouseButton.Left);
+            Dispatcher.UIThread.RunJobs();
+            var linux = outline.Items.OfType<MenuItem>().Single(item => ((TextBlock)item.Header!).Text == "Linux");
+            Check(outline.IsOpen && linux.Focus(), "The current guide exposes its Linux section.");
+            host.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+            host.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+            Dispatcher.UIThread.RunJobs();
+            var heading = reader.GetVisualDescendants().OfType<TextBlock>().First(block => block.Text == "Linux");
+            Check(!outline.IsOpen && scroll.IsFocused && !model.CanGoBack && scroll.Offset.Y > 0 &&
+                heading.TranslatePoint(default, scroll) is { Y: >= 0 and < 60 },
+                "Choosing a section focuses its reading position without adding a history entry.");
             scroll.Offset = new Vector(0, 140);
             Dispatcher.UIThread.RunJobs();
             var saved = scroll.Offset;
@@ -318,7 +335,8 @@ internal static class HelpCenterChecks
             Check(scroll.Offset.Y == 0, "Reading keys work immediately after leaving contents.");
             scroll.Offset = secondPosition;
             Press(Key.F, PhysicalKey.F, RawInputModifiers.Meta);
-            Check(search.IsFocused && tree.IsEffectivelyVisible, "Command+F opens compact contents.");
+            Check(search.IsFocused && tree.IsEffectivelyVisible && !sections.IsEffectivelyVisible,
+                "Command+F opens compact contents without the reader outline.");
             var emptySearchWidth = search.Bounds.Width;
             search.Text = "dock";
             Dispatcher.UIThread.RunJobs();
@@ -359,6 +377,9 @@ internal static class HelpCenterChecks
             model.SelectLanguage("zh-CN");
             Dispatcher.UIThread.RunJobs();
             Check(scroll.Offset.Y == 0, "a translation starts at its own reading position");
+            Check(!ReferenceEquals(outline, sections.Flyout) && Equals(ToolTip.GetTip(sections), "本文章节") &&
+                ((MenuFlyout)sections.Flyout!).Items.OfType<MenuItem>().Any(item => ((TextBlock)item.Header!).Text == "移除引擎"),
+                "Changing the guide and language replaces the section menu.");
             Check(model.CurrentDocument?.Title == "卸载 Docker" && model.Labels.Title == "帮助中心", "translated route");
             host.Width = 920;
             Dispatcher.UIThread.RunJobs();
