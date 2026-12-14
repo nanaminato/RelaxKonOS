@@ -30,9 +30,31 @@ public sealed class ArchiveBrowserView : UserControl, IExplorerArchiveView
     {
         ItemTemplate = new FuncDataTemplate<Row>((row, _) =>
         {
-            var label = new TextBlock { Text = row.ToString(), TextTrimming = TextTrimming.CharacterEllipsis };
-            ToolTip.SetTip(label, label.Text);
-            return label;
+            if (row is null) return null;
+            var line = new Grid { ColumnDefinitions = new ColumnDefinitions("20,*,Auto"), ColumnSpacing = 8 };
+            line.Children.Add(new ExplorerIcon
+            {
+                EntryType = row.Directory ? FileSystemEntryType.Directory : FileSystemEntryType.File,
+                FileName = row.Name, Width = 20, Height = 20
+            });
+            var name = new TextBlock
+            {
+                Text = row.Name, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center
+            };
+            Grid.SetColumn(name, 1);
+            line.Children.Add(name);
+            if (!row.Directory)
+            {
+                var size = new TextBlock
+                {
+                    Text = row.DisplaySize, FontSize = 12, VerticalAlignment = VerticalAlignment.Center
+                };
+                Grid.SetColumn(size, 2);
+                line.Children.Add(size);
+            }
+            ToolTip.SetTip(line, row.ToString());
+            AutomationProperties.SetName(line, row.ToString());
+            return line;
         })
     };
     private readonly TextBlock _address = new() { VerticalAlignment = VerticalAlignment.Center, MaxLines = 2, TextTrimming = TextTrimming.CharacterEllipsis, TextWrapping = TextWrapping.Wrap };
@@ -47,7 +69,17 @@ public sealed class ArchiveBrowserView : UserControl, IExplorerArchiveView
     private bool _disposed;
     Control IExplorerArchiveView.Content => this;
     private sealed record Row(string Path, string Name, bool Directory, long Size)
-    { public override string ToString() => Directory ? "📁 " + Name : Name + "  (" + Size.ToString("N0") + " B)"; }
+    {
+        public string DisplaySize => Size switch
+        {
+            >= 1L << 40 => $"{Size / (double)(1L << 40):0.#} TiB",
+            >= 1L << 30 => $"{Size / (double)(1L << 30):0.#} GiB",
+            >= 1L << 20 => $"{Size / (double)(1L << 20):0.#} MiB",
+            >= 1024 => $"{Size / 1024d:0.#} KiB",
+            _ => $"{Size} B"
+        };
+        public override string ToString() => Directory ? Name : $"{Name} ({Size:N0} B)";
+    }
 
     public ArchiveBrowserView(IExplorerArchiveSource source, string archivePath, Func<string, string> label)
     {
@@ -74,7 +106,11 @@ public sealed class ArchiveBrowserView : UserControl, IExplorerArchiveView
         };
         panes.Children.Add(_list); Grid.SetColumn(_content, 1); panes.Children.Add(_content);
         Grid.SetRow(panes, 1); root.Children.Add(panes); Content = root;
-        _list.DoubleTapped += (_, _) => { if (_list.SelectedItem is Row { Directory: true } row) Navigate(row.Path + "/"); };
+        _list.DoubleTapped += (_, e) =>
+        {
+            if (e.KeyModifiers == KeyModifiers.None && e.Source is Control { DataContext: Row { Directory: true } row })
+                Navigate(row.Path + "/");
+        };
         root.AddHandler(KeyDownEvent, (_, e) =>
         {
             if (e.Key == Key.Up && e.KeyModifiers == KeyModifiers.Alt && _up.IsEnabled)
@@ -83,7 +119,7 @@ public sealed class ArchiveBrowserView : UserControl, IExplorerArchiveView
                 e.Handled = true;
             }
         }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
-        _list.KeyDown += (_, e) =>
+        _list.AddHandler(KeyDownEvent, (_, e) =>
         {
             if (e.KeyModifiers != KeyModifiers.None) return;
             if (e.Key == Key.Back && _up.IsEnabled)
@@ -93,11 +129,11 @@ public sealed class ArchiveBrowserView : UserControl, IExplorerArchiveView
             }
             else if (e.Key == Key.Enter && _list.SelectedItem is Row { Directory: true } row)
             { Navigate(row.Path + "/"); e.Handled = true; }
-        };
+        }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
         _list.SelectionChanged += async (_, _) =>
         {
             if (_list.SelectedItem is Row { Directory: false } row) await PreviewAsync(row);
-            else { _preview?.Cancel(); ClearImage(); _content.Content = Message("explorer.archive.preview_hint"); }
+            else { _preview?.Cancel(); ClearImage(); ShowSelectionHint(); }
         };
     }
 
@@ -153,8 +189,12 @@ public sealed class ArchiveBrowserView : UserControl, IExplorerArchiveView
             rows[name] = new Row(_prefix + name, name, directory, directory ? 0 : entry.Size);
         }
         _list.ItemsSource = rows.Values.OrderByDescending(r => r.Directory).ThenBy(r => r.Name, StringComparer.CurrentCultureIgnoreCase).ToArray();
-        _content.Content = Message("explorer.archive.preview_hint");
+        ShowSelectionHint();
+        if (rows.Count == 0 && _up.IsEnabled) _up.Focus(NavigationMethod.Directional);
     }
+
+    private void ShowSelectionHint() =>
+        _content.Content = Message(_list.Items.Count == 0 ? "explorer.empty_view" : "explorer.archive.preview_hint");
 
     private async Task PreviewAsync(Row row)
     {

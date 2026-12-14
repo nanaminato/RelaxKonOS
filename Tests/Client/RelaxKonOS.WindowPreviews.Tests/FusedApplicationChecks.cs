@@ -32,7 +32,7 @@ internal static class FusedApplicationChecks
     {
         public int Reads { get; private set; }
         public Task<IReadOnlyList<ArchiveEntryDto>> ListAsync(CancellationToken cancellationToken) =>
-            Task.FromResult<IReadOnlyList<ArchiveEntryDto>>([new("Monthly report " + new string('a', 80) + ".txt", false, 12)]);
+            Task.FromResult<IReadOnlyList<ArchiveEntryDto>>([new("Empty/", true, 0), new("Monthly report " + new string('a', 80) + ".txt", false, 12)]);
         public Task<byte[]> ReadEntryAsync(string member, CancellationToken cancellationToken)
         {
             Reads++;
@@ -52,7 +52,7 @@ internal static class FusedApplicationChecks
         {
             Pump();
             var list = view.GetVisualDescendants().OfType<ListBox>().Single();
-            list.SelectedIndex = 0;
+            list.SelectedIndex = 1;
             Pump();
             var editor = view.GetVisualDescendants().OfType<TextBox>().Single();
             var address = view.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Text == "report.zip/");
@@ -67,12 +67,30 @@ internal static class FusedApplicationChecks
                     && list.Bounds.Width >= 270 && editor.Bounds.Width >= 270 && editor.Bounds.Height >= 120
                     && (width == 320 ? preview.Y >= files.Y + list.Bounds.Height : preview.X >= files.X + list.Bounds.Width),
                     $"Archive layout at {width}: address {address.Bounds}, files {list.Bounds}, preview {editor.Bounds}");
-                Check(list.SelectedIndex == 0 && source.Reads == 1 && editor.Text == "Preview text",
+                Check(list.SelectedIndex == 1 && source.Reads == 1 && editor.Text == "Preview text",
                     "Archive resize lost the selection or reloaded the preview.");
+                var size = list.GetVisualDescendants().OfType<TextBlock>().Single(block => block.Text == "12 B");
+                Check(list.GetVisualDescendants().OfType<RelaxKonOS.UI.Imaging.ExplorerIcon>().Count() == 2 &&
+                    size.TranslatePoint(default, list) is { } origin && origin.X + size.Bounds.Width <= list.Bounds.Width,
+                    $"Archive type icons and file size must remain visible at {width}.");
                 using var bitmap = new RenderTargetBitmap(new PixelSize(width, 420));
                 bitmap.Render(host);
                 bitmap.Save(Path.Combine(output, $"archive-{culture}-{dark}-{width}.png"), PngBitmapEncoderOptions.Default);
             }
+            list.SelectedIndex = 0;
+            Pump();
+            Check(list.ContainerFromIndex(0)?.Focus() == true, "The archive folder must take focus.");
+            host.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+            host.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+            Pump();
+            Check(list.Items.Count == 0 && source.Reads == 1 && view.GetVisualDescendants().OfType<TextBlock>()
+                .Any(block => block.Text == LocalizedText.Get("explorer.empty_view")),
+                $"Empty archive folder: items={list.Items.Count}, reads={source.Reads}, address={address.Text}.");
+            host.KeyPress(Key.Up, RawInputModifiers.Alt, PhysicalKey.ArrowUp, null);
+            host.KeyRelease(Key.Up, RawInputModifiers.Alt, PhysicalKey.ArrowUp, null);
+            Pump();
+            Check(list.Items.Count == 2 && list.SelectedIndex == 0 && source.Reads == 1,
+                "Alt+Up restores the empty folder selection without opening the neighboring file.");
         }
         finally { host.Close(); }
     }
