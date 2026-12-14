@@ -38,6 +38,7 @@ class ProcessFeedbackFlowTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
     private val store = ViewModelStore()
     private lateinit var model: ManageViewModel
+    private lateinit var inputMode: androidx.compose.ui.input.InputModeManager
     private lateinit var session: AuthSession
     private val recent = RecentOperationJournal { (session.state.value as? SessionState.Active)?.sessionInstanceId }
     private val currentOperations get() = recent.entriesFor((session.state.value as SessionState.Active).sessionInstanceId).value
@@ -79,6 +80,7 @@ class ProcessFeedbackFlowTest {
             store.put("manage", model)
         }
         rule.setContent { MaterialTheme {
+            inputMode = androidx.compose.ui.platform.LocalInputModeManager.current
             if (wide) {
                 CompositionLocalProvider(LocalDensity provides Density(1f, 1f)) {
                     Box(Modifier.requiredSize(960.dp, 640.dp)) { ProcessesContent(model, onBack) }
@@ -199,6 +201,7 @@ class ProcessFeedbackFlowTest {
         val refresh = rule.onNodeWithContentDescription(text(R.string.common_refresh))
         val field = rule.onNode(hasSetTextAction())
         fun find() {
+            rule.runOnIdle { inputMode.requestInputMode(androidx.compose.ui.input.InputMode.Keyboard) }
             refresh.performSemanticsAction(SemanticsActions.RequestFocus)
             refresh.assertIsFocused().performKeyInput { withKeyDown(Key.CtrlLeft) { pressKey(Key.F) } }
             field.assertIsFocused()
@@ -238,6 +241,7 @@ class ProcessFeedbackFlowTest {
         val field = rule.onNode(hasSetTextAction())
         val back = rule.onNodeWithContentDescription(text(R.string.common_back))
         toggle.performClick()
+        rule.runOnIdle { inputMode.requestInputMode(androidx.compose.ui.input.InputMode.Keyboard) }
         field.assertIsFocused().performKeyInput { pressKey(Key.Escape) }
         field.assertDoesNotExist()
         toggle.assertIsFocused().performClick()
@@ -495,20 +499,25 @@ class ProcessFeedbackFlowTest {
         rule.runOnIdle { model.startProcessObserving() }
         rule.waitUntil(5_000) { model.processItems.size == 20 }
         rule.onNodeWithContentDescription(text(R.string.manage_processes_filter)).performClick()
-        rule.onNode(hasSetTextAction()).assertIsDisplayed()
+        val draft = rule.onNode(hasSetTextAction())
+        draft.assertIsDisplayed().performTextInput("worker")
         rule.onNode(hasScrollAction() and hasScrollToIndexAction()).performScrollToNode(hasText("worker-17"))
         val row = rule.onNodeWithText("worker-17")
         row.performScrollTo().assertIsDisplayed()
         val before = row.fetchSemanticsNode().boundsInRoot.top
         row.performClick()
         rule.onNodeWithTag("process-details").assertIsDisplayed()
+        draft.assertDoesNotExist()
+        rule.onNodeWithContentDescription(text(R.string.taskmanager_close_filter)).assertDoesNotExist()
+        rule.onNodeWithContentDescription(text(R.string.common_refresh)).assertIsDisplayed()
         rule.runOnIdle { rule.activity.onBackPressedDispatcher.onBackPressed() }
+        draft.assertTextContains("worker").assertIsNotFocused()
         row.assertIsDisplayed()
         assertEquals(before, row.fetchSemanticsNode().boundsInRoot.top, 2f)
         rule.runOnIdle {
             assertNull(model.processSelected)
             assertEquals(0, kills)
-            model.updateProcessFilter("worker")
+            assertEquals(1, reads)
         }
         row.assertIsDisplayed()
         rule.runOnIdle { model.searchProcesses() }

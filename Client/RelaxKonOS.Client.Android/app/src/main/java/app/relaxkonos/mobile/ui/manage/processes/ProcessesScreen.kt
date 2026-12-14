@@ -164,8 +164,8 @@ internal fun ProcessesContent(
         showSearch = false
         resetSearch()
     }
-    val canSearch = active && viewModel.processesAvailable && !viewModel.processesLoading
-    val canCloseSearch = canSearch && showSearch && !singleDetail
+    val canSearch = active && !singleDetail && viewModel.processesAvailable && !viewModel.processesLoading
+    val canCloseSearch = canSearch && showSearch
     BackHandler(enabled = canCloseSearch) { closeSearch() }
     val shortcuts = if (canSearch) {
         Modifier.searchShortcuts(
@@ -206,8 +206,10 @@ internal fun ProcessesContent(
             return@Column
         }
 
-        if (showSearch) {
-            LaunchedEffect(Unit) { searchFocus.requestFocus() }
+        LaunchedEffect(showSearch) {
+            if (showSearch && !singleDetail) searchFocus.requestFocus()
+        }
+        if (showSearch && !singleDetail) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
@@ -251,7 +253,12 @@ internal fun ProcessesContent(
             }
         }
 
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+        val refresh: @Composable () -> Unit = {
+            FilledTonalIconButton(onClick = { viewModel.loadProcesses() }, enabled = !viewModel.processesLoading) {
+                DesktopIcon(DesktopIcons.refresh, size = 22.dp, contentDescription = stringResource(R.string.common_refresh))
+            }
+        }
+        if (!singleDetail) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
             androidx.compose.foundation.layout.Box {
                 TextButton(onClick = { sorting = true }, enabled = !viewModel.processesLoading) {
                     Text(stringResource(processSortLabel(viewModel.processSort)))
@@ -276,9 +283,7 @@ internal fun ProcessesContent(
                     DesktopIcon(DesktopIcons.search, size = 22.dp, contentDescription = stringResource(R.string.manage_processes_filter))
                 }
             }
-            FilledTonalIconButton(onClick = { viewModel.loadProcesses() }, enabled = !viewModel.processesLoading) {
-                DesktopIcon(DesktopIcons.refresh, size = 22.dp, contentDescription = stringResource(R.string.common_refresh))
-            }
+            refresh()
         }
 
         RefreshProgressIndicator(visible = viewModel.processesLoading)
@@ -295,7 +300,7 @@ internal fun ProcessesContent(
                     modifier = Modifier.weight(1f).padding(horizontal = Spacing.sm))
             } else if (sampledAt != null) {
                 Text(
-                    if (paged) stringResource(R.string.manage_processes_sampled_at,
+                    if (singleDetail || paged) stringResource(R.string.manage_processes_sampled_at,
                         formatTimestamp(IsoInstant.toEpochMillis(sampledAt)).orEmpty())
                     else stringResource(R.string.manage_processes_summary, viewModel.processTotalCount,
                         formatTimestamp(IsoInstant.toEpochMillis(sampledAt)).orEmpty()),
@@ -306,7 +311,7 @@ internal fun ProcessesContent(
                     modifier = Modifier.weight(1f).padding(horizontal = Spacing.sm),
                 )
             } else androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
-            TextButton(onClick = { viewModel.toggleProcessMode() }, enabled = !viewModel.processesLoading) {
+            if (singleDetail) refresh() else TextButton(onClick = { viewModel.toggleProcessMode() }, enabled = !viewModel.processesLoading) {
                 Text(stringResource(if (viewModel.processAdministratorMode) R.string.taskmanager_normal_mode else R.string.taskmanager_administrator_mode))
             }
         }
