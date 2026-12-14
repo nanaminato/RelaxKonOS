@@ -280,6 +280,7 @@ try
             var speeds = (MenuFlyout)speedButton.Flyout!;
             void SelectSpeed(float expected, float next)
             {
+                var before = player.Time;
                 speeds.ShowAt(speedButton);
                 Dispatcher.UIThread.RunJobs();
                 var options = speeds.Items.OfType<MenuItem>().ToArray();
@@ -288,7 +289,7 @@ try
                 options.Single(item => Equals(item.Header, $"{next:0.##}×")).RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
                 speeds.Hide();
                 Dispatcher.UIThread.RunJobs();
-                if (!Equals(speedButton.Content, $"{next:0.##}×") || model.IsPlaying || Math.Abs(player.Time - 1250) > 100)
+                if (!Equals(speedButton.Content, $"{next:0.##}×") || model.IsPlaying || Math.Abs(player.Time - before) > 100)
                     throw new Exception($"Speed change disturbed paused playback: {speedButton.Content}, {player.Time}.");
             }
             SelectSpeed(1f, 1.5f);
@@ -304,6 +305,13 @@ try
             if (!Equals(timeToggle.Content, "−0:11") || !Equals(ToolTip.GetTip(timeToggle), "Show total duration") ||
                 Math.Abs(player.Time - 1250) > 100 || model.IsPlaying)
                 throw new Exception($"Time display changed paused playback or showed {timeToggle.Content}");
+            SelectSpeed(1f, 2f);
+            if (!Equals(timeToggle.Content, "−0:06") || model.ElapsedText != "0:01" || model.DurationText != "0:12")
+                throw new Exception($"Unexpected time at double speed: {timeToggle.Content}");
+            SelectSpeed(2f, 0.5f);
+            if (!Equals(timeToggle.Content, "−0:22"))
+                throw new Exception($"Unexpected time at half speed: {timeToggle.Content}");
+            slider.Focus();
             slider.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Left });
             Dispatcher.UIThread.RunJobs();
             if (slider.Value != 0 || player.Time > 100)
@@ -326,18 +334,21 @@ try
                     throw new Exception($"Preview drifted or sought before release: {model.Position}, VLC {player.Time}");
             }
             DragTimeline();
-            if (!Equals(timeToggle.Content, $"−0:{12 - (int)model.Position:00}"))
+            if (!Equals(timeToggle.Content, $"−0:{Math.Ceiling((12 - model.Position) * 2):00}"))
                 throw new Exception($"Remaining time did not follow drag: {timeToggle.Content}");
             var soundSlider = view.FindControl<Slider>("VideoVolume")!;
             if (!soundSlider.Focus()) throw new Exception("Cannot move focus from the timeline.");
             hostWindow.MouseUp(middle, MouseButton.Left);
             hostWindow.UpdateLayout();
-            if (!Equals(timeToggle.Content, "−0:12")) throw new Exception("Cancelled preview left stale remaining time.");
+            if (!Equals(timeToggle.Content, "−0:24")) throw new Exception("Cancelled preview left stale remaining time.");
             model.ToggleTimeCommand.Execute(null);
             if (!Equals(timeToggle.Content, "0:12")) throw new Exception("Cannot restore duration display.");
             Console.WriteLine("PASS duration and remaining time follow preview and cancellation");
             if (!soundSlider.IsFocused || model.Position > 0.1 || player.Time > 100)
                 throw new Exception($"Focus change committed a preview: {model.Position}, VLC {player.Time}");
+            SelectSpeed(0.5f, 1f);
+            if (!Equals(timeToggle.Content, "0:12")) throw new Exception("Speed reset changed total duration.");
+            Console.WriteLine("PASS speed-adjusted remaining time and unscaled timeline");
             foreach (var modifier in new[] { RawInputModifiers.None, RawInputModifiers.Control })
             {
                 DragTimeline();

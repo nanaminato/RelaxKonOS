@@ -58,7 +58,7 @@ public sealed partial class VideoPlayerViewModel : ObservableObject, IDisposable
     [ObservableProperty] private bool _canSeek;
     [ObservableProperty] private double _duration;
     [ObservableProperty] private string _seekLabel = string.Empty;
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(TimelineEndText))]
+    [ObservableProperty]
     private string _elapsedText = "0:00";
     [ObservableProperty, NotifyPropertyChangedFor(nameof(TimelineEndText))]
     private string _durationText = "–:––";
@@ -117,6 +117,7 @@ public sealed partial class VideoPlayerViewModel : ObservableObject, IDisposable
             var target = Math.Clamp(value, 0, Duration);
             if (!SetProperty(ref _position, target)) return;
             ElapsedText = FormatTime(target);
+            if (ShowRemaining) OnPropertyChanged(nameof(TimelineEndText));
             if (!_previewing) _playback.Seek((long)(target * 1000));
         }
     }
@@ -162,7 +163,7 @@ public sealed partial class VideoPlayerViewModel : ObservableObject, IDisposable
     public bool ShowRemaining => Preferences.ShowRemaining;
 
     public string TimelineEndText => ShowRemaining && Duration > 0
-        ? "−" + FormatTime(Math.Max(0, Math.Floor(Duration) - Math.Floor(Position)))
+        ? "−" + FormatTime(Math.Ceiling(Math.Max(0, Duration - Position) / Speed))
         : DurationText;
 
     public string TimeToggleHint => ShowRemaining
@@ -206,7 +207,8 @@ public sealed partial class VideoPlayerViewModel : ObservableObject, IDisposable
         CanSeek = active && _playback.CanSeek;
         if (_previewing) return;
         var seconds = active ? _playback.Time / 1000d : 0;
-        SetProperty(ref _position, seconds, nameof(Position));
+        if (SetProperty(ref _position, seconds, nameof(Position)) && ShowRemaining)
+            OnPropertyChanged(nameof(TimelineEndText));
         ElapsedText = FormatTime(seconds);
     }
 
@@ -364,6 +366,7 @@ public sealed partial class VideoPlayerViewModel : ObservableObject, IDisposable
             return;
         }
         Speed = speed;
+        if (ShowRemaining) OnPropertyChanged(nameof(TimelineEndText));
         RefreshLocalizedText();
     }
 
