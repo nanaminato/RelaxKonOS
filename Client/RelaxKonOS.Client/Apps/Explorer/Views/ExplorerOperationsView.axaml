@@ -40,6 +40,14 @@
             <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
             <Setter Property="TextTrimming" Value="CharacterEllipsis" />
         </Style>
+        <Style Selector="SelectableTextBlock.route-path">
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+            <Setter Property="TextTrimming" Value="LeadingCharacterEllipsis" />
+        </Style>
+        <Style Selector="SelectableTextBlock.route-path.source-only">
+            <Setter Property="Grid.ColumnSpan" Value="3" />
+        </Style>
         <Style Selector="TextBlock.detail-label">
             <Setter Property="FontSize" Value="12" />
             <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
@@ -200,8 +208,16 @@
 
                                 <!-- A compact row states where the bytes are going instead of the
                                      three labelled rows the full card can afford. -->
-                                <TextBlock Text="{Binding CompactRoute}" Classes="operation-metric"
-                                           IsVisible="{Binding ShowCompactRoute}" ToolTip.Tip="{Binding CompactRoute}" />
+                                <Grid ColumnDefinitions="*,Auto,*" IsVisible="{Binding ShowCompactRoute}">
+                                    <SelectableTextBlock Classes="route-path" Classes.source-only="{Binding !HasDestination}"
+                                        Text="{Binding SourceLocation}" ToolTip.Tip="{Binding SourceLocation}"
+                                        AutomationProperties.Name="{loc:Loc explorer.operations.issue_source}" />
+                                    <TextBlock Grid.Column="1" Text="→" Margin="6,0" Classes="operation-metric"
+                                               IsVisible="{Binding HasDestination}" />
+                                    <SelectableTextBlock Grid.Column="2" Classes="route-path" IsVisible="{Binding HasDestination}"
+                                        Text="{Binding DestinationLocation}" ToolTip.Tip="{Binding DestinationLocation}"
+                                        AutomationProperties.Name="{loc:Loc explorer.operations.issue_destination}" />
+                                </Grid>
 
                                 <StackPanel IsVisible="{Binding ShowTransferDetails}" Spacing="8">
                                     <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8" RowDefinitions="Auto,Auto,Auto" RowSpacing="5">

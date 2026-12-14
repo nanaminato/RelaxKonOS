@@ -354,8 +354,7 @@ public sealed partial class ExplorerOperationCard(ExplorerOperationCenter center
     public string CompactProgress => HasMeasuredProgress && Snapshot.State == FileOperationState.Running
         ? LocalizedText.Format("explorer.operations.percent_short", (int)Math.Floor(Progress)) : ProgressText;
     /// <summary>A compact row states the route instead of three labelled detail rows.</summary>
-    public string CompactRoute => HasDestination ? $"{SourceLocation}  →  {DestinationLocation}" : SourceLocation;
-    public bool ShowCompactRoute => Compact && !HasIssue && !string.IsNullOrWhiteSpace(CompactRoute);
+    public bool ShowCompactRoute => Compact && !HasIssue && (HasDestination || !string.IsNullOrWhiteSpace(SourceLocation));
     public bool HasDestination => !string.IsNullOrWhiteSpace(DestinationLocation);
     /// <summary>A queued task has no current file yet; the name row simply is not there.</summary>
     public bool HasCurrentFile => !Missing && !string.IsNullOrWhiteSpace(Snapshot.CurrentPath);
@@ -486,7 +485,7 @@ public sealed partial class ExplorerOperationCard(ExplorerOperationCenter center
         foreach (var name in new[] { nameof(Title), nameof(StateText), nameof(Locations), nameof(Counts), nameof(Bytes),
             nameof(DetailsToggleLabel), nameof(ShowTransferDetails), nameof(ShowDetailsToggle), nameof(ShowMetrics), nameof(HasError), nameof(NeedsAttention), nameof(HasDestination), nameof(HasCurrentFile), nameof(HasMeasuredProgress), nameof(ProgressText), nameof(ProgressScope),
             nameof(Summary), nameof(CurrentFileName), nameof(SourceLocation), nameof(DestinationLocation), nameof(SpeedText),
-            nameof(CompactProgress), nameof(CompactRoute), nameof(ShowCompactRoute),
+            nameof(CompactProgress), nameof(ShowCompactRoute),
             nameof(TransferSize), nameof(RemainingTime), nameof(BytesPerSecond), nameof(QuickMetrics), nameof(ShowQuickMetrics), nameof(Progress), nameof(Indeterminate), nameof(CanCancel), nameof(HasIssue), nameof(CanSkip), nameof(CanReplace), nameof(CanKeepBoth), nameof(CanRetry), nameof(CanApplyToAll), nameof(IssueTitle), nameof(IssueSource), nameof(IssueDestination), nameof(IssueMessage), nameof(HasIssueSource), nameof(HasIssueDestination), nameof(HasIssueMessage), nameof(RetryLabel), nameof(Details) })
             OnPropertyChanged(name);
     }

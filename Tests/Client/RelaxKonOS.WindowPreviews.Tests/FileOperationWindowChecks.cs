@@ -38,6 +38,7 @@ internal static class FileOperationWindowChecks
             {
                 fixture.Render(Path.Combine(output, $"{(dark ? "dark" : "light")}-{language}.png"), 520, 400);
                 fixture.ShowMultiple();
+                fixture.CheckRoutes(Path.Combine(output, $"routes-{(dark ? "dark" : "light")}-{language}.png"));
                 fixture.ShowCompactConflict();
                 fixture.CheckNarrow(Path.Combine(output, $"narrow-{(dark ? "dark" : "light")}-{language}.png"));
             }
@@ -127,6 +128,47 @@ internal static class FileOperationWindowChecks
                 Issue = new(Guid.NewGuid(), "conflict", _second.Snapshot.CurrentPath!,
                     _second.Snapshot.Items[0].DestinationPath, "Destination already exists.", [FileOperationDecision.Replace, FileOperationDecision.Skip]),
             };
+        }
+
+        public void CheckRoutes(string path)
+        {
+            View.Width = 320;
+            View.Height = 240;
+            var original = _card.Snapshot;
+            var source = "/home/" + new string('a', 90) + "/Documents";
+            var target = "/mnt/" + new string('b', 90) + "/Archive";
+            SelectableTextBlock[] Labels()
+            {
+                Pump(); _host.UpdateLayout(); Pump();
+                return View.GetVisualDescendants().OfType<SelectableTextBlock>()
+                    .Where(text => text.IsEffectivelyVisible && text.Classes.Contains("route-path") &&
+                        ReferenceEquals(text.DataContext, _card)).ToArray();
+            }
+            _card.Snapshot = original with { Items = [new(source + "/notes.txt", target + "/notes.txt")] };
+            var labels = Labels();
+            Check(labels.Length == 2 && labels[0].Text == source && labels[1].Text == target &&
+                labels.All(label => label.Bounds.Width > 90 && Equals(ToolTip.GetTip(label), label.Text) &&
+                    label.TextLayout.TextLines.Single().HasCollapsed) &&
+                labels[0].Bounds.Right < labels[1].Bounds.Left,
+                "Long routes reserve separate, selectable source and destination labels.");
+            using var rendered = new RenderTargetBitmap(new PixelSize(320, 240));
+            rendered.Render(View);
+            rendered.Save(path, PngBitmapEncoderOptions.Default);
+            foreach (var label in labels)
+            {
+                label.SelectAll();
+                Check(label.SelectedText == label.Text, "A shortened route selects the complete folder path.");
+                label.ClearSelection();
+            }
+            var halfWidth = labels[0].Bounds.Width;
+            _card.Snapshot = original with { Items = [new(source + "/notes.txt")] };
+            var single = Labels().Single();
+            Check(single.Text == source && single.Bounds.Width >= halfWidth * 2,
+                "A source-only operation uses the whole route line.");
+            _card.Snapshot = original;
+            var restored = Labels();
+            Check(restored.Length == 2 && restored[0].Bounds.Right < restored[1].Bounds.Left &&
+                restored[1].Text == _card.DestinationLocation, "Restoring a destination splits the route again.");
         }
 
         public void CheckNarrow(string path)
