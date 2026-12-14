@@ -188,6 +188,17 @@ internal static class DesktopClipboardChecks
             Dispatcher.UIThread.RunJobs();
             Check(!keyboardMenu.IsOpen && buttons[0].IsFocused && second.IsDesktopSelected && !icon.IsDesktopSelected,
                 "Escape restores the original focus and keeps the selection.");
+            host.KeyPress(Key.Apps, RawInputModifiers.None, PhysicalKey.ContextMenu, null);
+            var openedOnPress = keyboardMenu.IsOpen;
+            host.KeyRelease(Key.Apps, RawInputModifiers.None, PhysicalKey.ContextMenu, null);
+            Dispatcher.UIThread.RunJobs();
+            Check(keyboardMenu.IsOpen && !buttons[0].ContextMenu!.IsOpen && second.IsDesktopSelected &&
+                keyboardMenu.Items.OfType<MenuItem>().First(item => item.IsEffectivelyEnabled && item.IsVisible).IsFocused,
+                $"The menu key targets the selection and focuses its first command. down={openedOnPress}, open={keyboardMenu.IsOpen}, other={buttons[0].ContextMenu!.IsOpen}, selected={second.IsDesktopSelected}, focus={host.FocusManager?.GetFocusedElement()}");
+            host.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+            host.KeyRelease(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+            Dispatcher.UIThread.RunJobs();
+            Check(buttons[0].IsFocused && !keyboardMenu.IsOpen, "Escape after the menu key restores independent focus.");
             var renameTargets = new List<FileSystemEntryDto>();
             var deletePrompts = 0;
             shell.RequestDesktopRenameAsync = file => { renameTargets.Add(file); return Task.FromResult<string?>(null); };
@@ -284,6 +295,12 @@ internal static class DesktopClipboardChecks
             host.KeyRelease(Key.F10, RawInputModifiers.Shift, PhysicalKey.F10, null);
             Dispatcher.UIThread.RunJobs();
             Check(buttons[0].ContextMenu!.IsOpen, "Shift+F10 targets the marquee selection from the wallpaper.");
+            buttons[0].ContextMenu!.Close();
+            Dispatcher.UIThread.RunJobs();
+            host.KeyPress(Key.Apps, RawInputModifiers.None, PhysicalKey.ContextMenu, null);
+            host.KeyRelease(Key.Apps, RawInputModifiers.None, PhysicalKey.ContextMenu, null);
+            Dispatcher.UIThread.RunJobs();
+            Check(buttons[0].ContextMenu!.IsOpen, "The menu key targets the marquee selection from the wallpaper.");
             buttons[0].ContextMenu!.Close();
             shell.SetDesktopSelection([folder]);
             shell.AreDesktopIconsVisible = false;

@@ -1103,6 +1103,11 @@ internal static class Windows11DesktopChecks
         Move(Key.Escape, PhysicalKey.Escape);
         Check(!selectedMenu.IsOpen && buttons[7].IsFocused && vm.DesktopEntries.Count(x => x.IsSelected) == 2,
             "Escape returns to the unselected focus icon without losing the selection.");
+        Move(Key.Apps, PhysicalKey.ContextMenu);
+        Check(selectedMenu.IsOpen && !buttons[7].ContextMenu!.IsOpen && vm.DesktopEntries.Count(x => x.IsSelected) == 2,
+            "The menu key opens the multiple selection menu without adding the focused icon.");
+        Move(Key.Escape, PhysicalKey.Escape);
+        Check(!selectedMenu.IsOpen && buttons[7].IsFocused, "The menu key preserves the original focus on dismissal.");
         actions.ClearDesktopSelection();
         buttons[7].Focus();
         Move(Key.F10, PhysicalKey.F10, RawInputModifiers.Shift);
