@@ -305,7 +305,8 @@ public sealed class SystemUiCoordinator : ObservableObject, IDisposable
                 return true;
             }
             // Keep the filter when closing a card. The adjacent card may not match it.
-            if (key == Key.Delete && modifiers != KeyModifiers.None) return true;
+            // Input method and system shortcuts must not accept a card or close it.
+            if (modifiers != KeyModifiers.None && key is Key.Delete or Key.Enter or Key.Space) return true;
             if (HasUnmatchedSelection && key is Key.Enter or Key.Space or Key.Delete)
                 return true;
             if (key is Key.Home or Key.End or Key.PageUp or Key.PageDown or Key.Left or Key.Right or Key.Up or Key.Down or Key.Tab)

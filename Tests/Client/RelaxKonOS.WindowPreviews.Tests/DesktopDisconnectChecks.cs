@@ -102,6 +102,20 @@ static class DesktopDisconnectChecks
                     "Session window", new TextBox()));
                 if (!coordinator.ShowOverview() || !coordinator.IsOverviewVisible)
                     throw new Exception("Expected an open overview before disconnect.");
+                Dispatcher.UIThread.RunJobs();
+                foreach (var (key, physical) in new[] { (Key.Space, PhysicalKey.Space), (Key.Enter, PhysicalKey.Enter) })
+                {
+                    window.KeyPress(key, RawInputModifiers.Control, physical, null);
+                    window.KeyPress(key, RawInputModifiers.None, physical, null);
+                    window.KeyRelease(key, RawInputModifiers.None, physical, null);
+                    if (!coordinator.IsOverviewVisible)
+                        throw new Exception($"Releasing Ctrl before {key} activated the highlighted window.");
+                    window.KeyPress(key, RawInputModifiers.None, physical, null);
+                    window.KeyRelease(key, RawInputModifiers.None, physical, null);
+                    if (coordinator.IsOverviewVisible || !coordinator.ShowOverview())
+                        throw new Exception($"A new {key} press did not activate the window after key release.");
+                    Dispatcher.UIThread.RunJobs();
+                }
             }
             var disconnect = (Task)typeof(MainWindow).GetMethod("DisconnectAsync",
                 BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(window, null)!;

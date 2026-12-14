@@ -821,6 +821,10 @@ static void CheckOverviewKeyboard(string recipe, bool scaled = false)
             "The unique title selects only the intended window before closing.");
         foreach (var modifier in new[] { KeyModifiers.Control, KeyModifiers.Shift, KeyModifiers.Alt, KeyModifiers.Meta })
         {
+            foreach (var action in new[] { Key.Enter, Key.Space })
+                Check(systemUi.HandleKey(action, modifier) && systemUi.IsOverviewVisible &&
+                    systemUi.SearchText == "Report-4382" && controller.SelectedWindowId == closeCandidate.WindowId,
+                    $"{modifier}+{action} must preserve the title query and highlighted window.");
             Check(systemUi.HandleKey(Key.Delete, modifier) && systemUi.Cards.Count == 5 &&
                 systemUi.SearchText == "Report-4382" && controller.SelectedWindowId == closeCandidate.WindowId,
                 $"{modifier}+Delete must not close a window or discard the title query.");

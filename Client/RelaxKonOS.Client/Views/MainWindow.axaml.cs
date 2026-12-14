@@ -558,8 +558,10 @@ public partial class MainWindow : Window
         var activating = e.Key is Key.Enter or Key.Space && _systemUi?.IsOverviewVisible == true;
         if (_systemUi?.HandleKey(e.Key, e.KeyModifiers) == true)
         {
-            // Only guard a focus transfer. Space can also extend a title search inside the overview.
-            if (activating && !_systemUi.IsOverviewVisible) _overviewActivationKey = e.Key;
+            // Releasing a modifier before the action key must not turn a repeat into activation.
+            // Plain Space may still repeat inside a title query.
+            if (activating && (e.KeyModifiers != KeyModifiers.None || !_systemUi.IsOverviewVisible))
+                _overviewActivationKey = e.Key;
             if (close) _closeKeyHeld = true;
             e.Handled = true;
         }
