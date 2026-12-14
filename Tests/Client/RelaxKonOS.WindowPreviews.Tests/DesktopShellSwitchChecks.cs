@@ -861,8 +861,22 @@ internal static class DesktopShellSwitchChecks
                     if (!menu.IsOpen || !menu.Items.OfType<MenuItem>().Any(item => item.IsFocused && Equals(item.Tag, extra.Info.Id))
                         || !extra.IsActive || vm.OpenTaskbarGroup is not null)
                         throw new Exception($"{next.Descriptor.Id}: inward arrow must reveal the active window without switching.");
-                    menu.Close();
-                    Dispatcher.UIThread.RunJobs();
+                    var returnMenu = menu.Items.OfType<MenuItem>().Single(item => item.Items.Count == 2);
+                    returnMenu.Focus();
+                    Move(Key.Right, PhysicalKey.ArrowRight);
+                    if (!returnMenu.IsSubMenuOpen) throw new Exception("Right must enter the close submenu.");
+                    Move(Key.Left, PhysicalKey.ArrowLeft);
+                    if (!menu.IsOpen || returnMenu.IsSubMenuOpen || !extra.IsActive)
+                        throw new Exception("Left should leave only the close submenu.");
+                    if (vertical)
+                    {
+                        Move(Key.Left, PhysicalKey.ArrowLeft, RawInputModifiers.Control);
+                        if (!menu.IsOpen) throw new Exception("Modified Left unexpectedly dismissed the dock menu.");
+                    }
+                    Move(vertical ? Key.Left : Key.Escape, vertical ? PhysicalKey.ArrowLeft : PhysicalKey.Escape);
+                    if (menu.IsOpen || !groupButton.IsFocused || !extra.IsActive || !windows.Windows.Contains(extra))
+                        throw new Exception($"{next.Descriptor.Id}: returning from a group changed the active document or lost the opener.");
+                    Console.WriteLine($"PASS {next.Descriptor.Id} dock menu returns one level at a time.");
                     if (next is WindowsLikeDesktopShell)
                     {
                         settings.ShowTaskbarWindowPreviews = true;

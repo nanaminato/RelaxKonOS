@@ -20,6 +20,7 @@ public sealed class TaskbarWindowMenu : ContextMenu
     private readonly Func<string> _minimizedLabel;
     private readonly Func<string> _activeLabel;
     private readonly Func<MenuItem> _pin;
+    private Button? _opener;
 
     protected override Type StyleKeyOverride => typeof(ContextMenu);
 
@@ -36,6 +37,21 @@ public sealed class TaskbarWindowMenu : ContextMenu
         _pin = pin;
         Opening += (_, _) => Populate(_windows());
         ContextMenuKeyboard.HandleRelease(this);
+        Closed += (_, _) => _opener = null;
+        AddHandler(KeyDownEvent, ReturnToOpener, RoutingStrategies.Tunnel);
+    }
+
+    private void ReturnToOpener(object? sender, KeyEventArgs e)
+    {
+        if (e.Handled || e.KeyModifiers != KeyModifiers.None || _opener is not { } opener ||
+            (e.Key != Key.Escape && !(Placement == PlacementMode.Right && e.Key == Key.Left)) ||
+            e.Source is not MenuItem { IsSubMenuOpen: false } row || !Items.Contains(row)) return;
+
+        // Submenus handle their own return key. Only the top level returns to the dock.
+        e.Handled = true;
+        Close();
+        if (opener.IsEffectivelyVisible && opener.IsEffectivelyEnabled)
+            opener.Focus(NavigationMethod.Tab);
     }
 
     public bool TryOpenGroup(Button button) => OpenForButton(button, groupsOnly: true);
@@ -54,6 +70,7 @@ public sealed class TaskbarWindowMenu : ContextMenu
         // ContextMenu.Open does not raise the context-request Opening event.
         Populate(current);
         Open(button);
+        if (IsOpen) _opener = button;
         if (current.Count < 2)
         {
             Items.OfType<MenuItem>().FirstOrDefault(item => item.IsEffectivelyEnabled && item.IsVisible)
