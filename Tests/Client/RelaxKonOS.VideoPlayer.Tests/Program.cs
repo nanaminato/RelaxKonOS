@@ -267,9 +267,19 @@ try
             if (source.Releases != 0 || !model.CanControlPlayback || model.StatusText != "Playing" || picker.ShowPickerFeedback)
                 throw new Exception("Cancelling selection interrupted playback");
             Console.WriteLine("PASS cancellation preserves the playing lease");
+            var notice = view.FindControl<TextBlock>("PlaybackNotice")!;
+            var inline = view.FindControl<TextBlock>("InlineState")!;
+            hostWindow.UpdateLayout();
+            var playingHeight = view.VideoSurface.Bounds.Height;
+            if (notice.IsEffectivelyVisible || inline.IsEffectivelyVisible || playingHeight <= 0)
+                throw new Exception("Playing should leave room for the video without a repeated status.");
             view.FindControl<Slider>("Timeline")!.Focus();
             Press(Key.P, RawInputModifiers.Control);
             Expect("Paused", "Play");
+            hostWindow.UpdateLayout();
+            if (!inline.IsEffectivelyVisible || inline.Text != "Paused" || notice.IsEffectivelyVisible ||
+                view.VideoSurface.Bounds.Height != playingHeight)
+                throw new Exception("Pausing must keep the picture height and show the state beside the title.");
             var slider = view.FindControl<Slider>("Timeline")!;
             if (!slider.IsEffectivelyVisible || !slider.IsEnabled || slider.Maximum != 12 || model.DurationText != "0:12")
                 throw new Exception($"Unexpected timeline: {slider.IsEnabled} {slider.Maximum} {model.DurationText}");
@@ -314,7 +324,7 @@ try
             model.UpdatePlaybackSpeed(2f, 1f);
             Dispatcher.UIThread.RunJobs();
             if (!Equals(speedButton.Content, "1×") || !Equals(timeToggle.Content, "−0:11") ||
-                model.StatusText != "Could not change playback speed.")
+                !notice.IsEffectivelyVisible || inline.IsEffectivelyVisible || model.StatusText != "Could not change playback speed.")
                 throw new Exception("Rejected speed left the controls or estimate out of sync.");
             SelectSpeed(1f, 0.5f);
             if (model.StatusText != "Paused") throw new Exception("Speed error survived a successful selection.");
@@ -620,6 +630,9 @@ try
             Dispatcher.UIThread.RunJobs();
             if (previewPosition < 7 || model.Position != previewPosition || player.Time >= 7000)
                 throw new Exception($"Playback overwrote the preview: {previewPosition} -> {model.Position}, VLC {player.Time}");
+            if (!model.IsPlaying || player.Time <= startTime || source.Releases != 0)
+                throw new Exception("The playback session ended before connection expiry.");
+            Console.WriteLine($"PASS {new Uri(uri).Scheme} preview still playing before connection expiry");
             Task.Run(connection.Expire).GetAwaiter().GetResult();
             Dispatcher.UIThread.RunJobs();
             hostWindow.MouseUp(previewPoint, MouseButton.Left);

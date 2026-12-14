@@ -373,6 +373,8 @@ public sealed partial class VideoPlayerViewModel : ObservableObject, IDisposable
     }
 
     public bool IsPlaying => _playbackStatus == PlaybackStatus.Playing;
+    public bool ShowInlineState => !_speedFailed && _playbackStatus is PlaybackStatus.Paused or PlaybackStatus.Stopped;
+    public bool ShowStatusMessage => !string.IsNullOrEmpty(StatusText) && !ShowInlineState && (!IsPlaying || _speedFailed);
 
     private void SetStatus(PlaybackStatus status)
     {
@@ -415,6 +417,8 @@ public sealed partial class VideoPlayerViewModel : ObservableObject, IDisposable
             PlaybackStatus.Failed => _localizer.Get("status.failed", "Unable to play this video."),
             _ => string.Empty,
         };
+        OnPropertyChanged(nameof(ShowInlineState));
+        OnPropertyChanged(nameof(ShowStatusMessage));
     }
 
     private enum PlaybackStatus

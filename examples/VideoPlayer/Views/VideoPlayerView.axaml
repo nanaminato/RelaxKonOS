@@ -20,14 +20,19 @@
   <Grid RowDefinitions="Auto,*,Auto">
     <Border Background="{DynamicResource SurfaceBrush}" Padding="14,4">
       <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10" RowDefinitions="Auto,Auto" RowSpacing="4">
-        <SelectableTextBlock x:Name="VideoName" Text="{Binding FileName}" TextTrimming="LeadingCharacterEllipsis"
-                   ToolTip.Tip="{Binding FileName}" VerticalAlignment="Center" FontWeight="SemiBold" />
+        <DockPanel>
+          <TextBlock x:Name="InlineState" DockPanel.Dock="Right" Margin="8,0,0,0" VerticalAlignment="Center"
+                     Text="{Binding StatusText}" IsVisible="{Binding ShowInlineState}"
+                     Foreground="{DynamicResource TextSecondaryBrush}" AutomationProperties.LiveSetting="Polite" />
+          <SelectableTextBlock x:Name="VideoName" Text="{Binding FileName}" TextTrimming="LeadingCharacterEllipsis"
+                               ToolTip.Tip="{Binding FileName}" VerticalAlignment="Center" FontWeight="SemiBold" />
+        </DockPanel>
         <Button Grid.Column="1" x:Name="OpenAnotherVideo" Content="{Binding Picker.OpenText}"
                 Command="{Binding Picker.OpenCommand}"
               ToolTip.Tip="{Binding Picker.OpenHint}" AutomationProperties.AcceleratorKey="{Binding Picker.OpenShortcut}" VerticalAlignment="Center" />
         <StackPanel Grid.Row="1" Grid.ColumnSpan="2" Spacing="6">
-          <TextBlock AutomationProperties.LiveSetting="Polite" Text="{Binding StatusText}" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}"
-                     IsVisible="{Binding StatusText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+          <TextBlock x:Name="PlaybackNotice" AutomationProperties.LiveSetting="Polite" Text="{Binding StatusText}" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}"
+                     IsVisible="{Binding ShowStatusMessage}" />
           <TextBlock AutomationProperties.LiveSetting="Polite" Text="{Binding Picker.HintText}" TextWrapping="Wrap" IsVisible="{Binding Picker.ShowPickerFeedback}" />
           <WrapPanel ItemSpacing="8" LineSpacing="6">
             <Button x:Name="VideoPermissions" Content="{Binding Picker.SettingsText}" Command="{Binding Picker.SettingsCommand}"
@@ -84,7 +89,7 @@
               </Grid>
             </Button>
             <Button x:Name="PlayPause" Classes="primary" Command="{Binding TogglePlayPauseCommand}"
-                    AutomationProperties.Name="{Binding PlayPauseText}" ToolTip.Tip="{Binding PlayPauseText, StringFormat='{}{0} (Ctrl+P)'}">
+                    AutomationProperties.Name="{Binding PlayPauseText}" AutomationProperties.HelpText="{Binding StatusText}" ToolTip.Tip="{Binding PlayPauseText, StringFormat='{}{0} (Ctrl+P)'}">
               <Grid>
                 <TextBlock Classes="caption" Text="{Binding PlayPauseText}" />
                 <Grid Classes="symbol">
