@@ -6,6 +6,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.ui.res.stringResource
 import app.relaxkonos.mobile.R
+import app.relaxkonos.mobile.core.foldSearchWidth
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -29,7 +30,16 @@ import androidx.compose.ui.text.input.ImeAction
 internal fun rememberFileListState(path: String, query: String, hostId: String? = null) =
     key(hostId, path) {
         val directory = rememberLazyListState()
-        if (query.isEmpty()) directory else key(query) { rememberLazyListState() }
+        // Name filters match every term, ignoring order, width and case. Preserve the
+        // viewport through equivalent edits without rewriting the user's search draft.
+        val terms = remember(query) {
+            searchTerms(query.foldSearchWidth()).mapTo(mutableSetOf()) { term ->
+                buildString(term.length) {
+                    term.forEach { append(it.uppercaseChar().lowercaseChar()) }
+                }
+            }
+        }
+        if (terms.isEmpty()) directory else key(terms) { rememberLazyListState() }
     }
 
 internal class FileSearchFocus {
