@@ -285,7 +285,8 @@ public sealed partial class ExplorerViewModel
     {
         if (_isSwitchingTabs) return;
         RememberVisit();
-        var navigated = await NavigateToAsyncCore(path, interactive: true, fromAddress: fromAddress);
+        var navigated = await NavigateToAsyncCore(path, interactive: true, fromAddress: fromAddress,
+            revealOrigin: !fromAddress && !IsPickerMode);
         if (!navigated) return;
         if (_historyIndex >= 0 && PathEquals(_history[_historyIndex].Path, AddressbarPath)) return;
         if (_historyIndex < _history.Count - 1)
@@ -296,7 +297,7 @@ public sealed partial class ExplorerViewModel
     }
 
     private async Task<bool> NavigateToAsyncCore(string? path, bool batchRefresh = false, bool tabSwitch = false, bool forceRefresh = false, bool interactive = false,
-        IReadOnlyList<DriveDto>? initialDrives = null, bool fromAddress = false, bool preserveVisit = false)
+        IReadOnlyList<DriveDto>? initialDrives = null, bool fromAddress = false, bool preserveVisit = false, bool revealOrigin = false)
     {
         // Keep the committed location and listing intact until the server accepts navigation.
         // Ignore overlapping navigation while a request (including tree synchronization) is active.
@@ -377,7 +378,8 @@ public sealed partial class ExplorerViewModel
             }
             if (_usageMemory is not null && !_usageMemory.IsCurrent) return false;
             _addressRead = null;
-            var locationChanged = !PathEquals(AddressbarPath, confirmedPath);
+            var origin = AddressbarPath;
+            var locationChanged = !PathEquals(origin, confirmedPath);
             // Capture the latest selection and viewport only once the new listing is ready.
             var restore = preserveVisit && !locationChanged && !IsShowingCachedFiles && !IsPickerMode;
             // Manual refresh preserves what the user is reading, even when the selection is offscreen.
@@ -394,6 +396,15 @@ public sealed partial class ExplorerViewModel
             IsEditingAddress = false;
             if (locationChanged) SearchText = string.Empty;
             ApplyEntryFilter();
+            // A breadcrumb may skip several levels. Match the actual child of the
+            // confirmed directory, never a similarly named file or a hidden row.
+            if (revealOrigin && locationChanged && origin is not null &&
+                ExplorerPath.IsAncestorOrEqual(confirmedPath, origin))
+            {
+                var child = Entries.FirstOrDefault(entry => entry.Type == FileSystemEntryType.Directory &&
+                    ExplorerPath.IsAncestorOrEqual(entry.Path, origin));
+                if (child is not null) RestoreSelection([(child.Path, child.Type)]);
+            }
             if (restore)
             {
                 if (selection is { Count: > 0 }) RestoreSelection(selection.Select(entry => (entry.Path, entry.Type)));

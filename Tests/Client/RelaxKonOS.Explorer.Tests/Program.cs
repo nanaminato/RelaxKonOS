@@ -128,6 +128,26 @@ Check(!UserExecutionProblemText.TryResolveKey("https://relaxkonos.app/problems/d
     && UserExecutionProblemText.ResolveKeyForReason(ServerExecutionEligibilityReasons.UnsupportedPlatform) is null,
     "An unknown cause keeps the server detail instead of a wrong explanation");
 
+using (var upward = new ExplorerViewModel(DispatchProxy.Create<IExplorerClient, ExplorerFake>()))
+{
+    await upward.NavigateToAsync("/a/folder");
+    await upward.GoUpCommand.ExecuteAsync(null);
+    Check(upward.SelectedEntry?.Path == "/a/folder" && upward.SelectedEntries.Single() == upward.SelectedEntry,
+        "Up selects the directory just left");
+    await upward.NavigateToAsync("/a/folder/child");
+    await upward.NavigateToAsync("/a");
+    Check(upward.SelectedEntry?.Path == "/a/folder", "An ancestor jump finds the direct child");
+    await upward.NavigateToAsync("/a/folder-old");
+    await upward.NavigateToAsync("/a");
+    Check(upward.SelectedEntry is null, "An absent child never selects a prefix match");
+    await upward.NavigateToAsync("/a/Folder");
+    await upward.NavigateToAsync("/a");
+    Check(upward.SelectedEntry is null, "POSIX ancestor selection respects case");
+    await upward.NavigateToAsync(@"C:\Data\FOLDER");
+    await upward.NavigateToAsync(@"C:\data");
+    Check(upward.SelectedEntry?.Name == "folder", "Windows ancestor selection ignores case and separator differences");
+}
+
 var client = DispatchProxy.Create<IExplorerClient, ExplorerFake>();
 var fake = (ExplorerFake)(object)client;
 var vm = new ExplorerViewModel(client);

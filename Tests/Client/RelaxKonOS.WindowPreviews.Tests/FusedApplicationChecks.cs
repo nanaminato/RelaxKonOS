@@ -491,7 +491,7 @@ internal static class FusedApplicationChecks
             Check(explorer.Tabs.Count == 1 && explorer.ActiveTab == second && explorer.AddressbarPath == "/b/child", "Closing active folder tab lost its neighbor.");
             Resize(explorerWindow, 640);
             var deepParent = "/project/" + new string('w', 120);
-            explorer.OpenTabAsync(deepParent + "/reports/2026").GetAwaiter().GetResult(); Pump();
+            explorer.OpenTabAsync(deepParent + "/folder/2026").GetAwaiter().GetResult(); Pump();
             var trail = explorerView.FindControl<ScrollViewer>("BreadcrumbScroll")!;
             var crumbs = trail.GetVisualDescendants().OfType<Button>().ToArray();
             var atEnd = trail.Offset.X;
@@ -517,6 +517,9 @@ internal static class FusedApplicationChecks
             host.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
             host.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null); Pump();
             Check(explorer.AddressbarPath == deepParent, "Enter must navigate to the focused ancestor.");
+            Check(explorerView.FindControl<DataGrid>("EntriesGrid")!.SelectedItem is FileSystemEntryDto returnedFolder &&
+                returnedFolder.Path == deepParent + "/folder" && explorer.SelectedEntries.Single() == returnedFolder,
+                "A breadcrumb jump highlights the child leading to the original location.");
             explorer.CloseTabCommand.ExecuteAsync(explorer.ActiveTab).GetAwaiter().GetResult(); Pump();
             var closeWindowCalls = 0;
             explorer.CloseAction = () => closeWindowCalls++;
