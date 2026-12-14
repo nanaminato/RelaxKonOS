@@ -205,10 +205,26 @@ internal static class ServerMonitorCapabilityChecks
             model.SelectLanguage("ja-JP");
             Check(model.StatusText == model.Labels.OlderSample && model.CpuHistory.Count == count,
                 "Changing language preserves the stale sample notice without adding a reading.");
+            var monitorTabs = view.FindControl<TabControl>("MonitorTabs")!;
+            monitorTabs.SelectedIndex = 1;
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+            var hint = view.FindControl<TextBlock>("ClockHint")!;
+            Check(hint.IsEffectivelyVisible && hint.Text == model.Labels.ClockHint,
+                "Settings explain the manual clock adjustment path in the current language.");
+            monitorTabs.SelectedIndex = 0;
+            Dispatcher.UIThread.RunJobs();
+            Read(new(AppCapabilityResult.Succeeded, sample));
+            Check(!model.HasOlderSample && model.StatusText.Length == 0 && model.CpuHistory.Count == count,
+                "Catching up clears the clock warning without duplicating the reading.");
             Read(new(AppCapabilityResult.Unavailable, null));
             Read(new(AppCapabilityResult.Succeeded, sample));
             Check(model.CpuHistory.Count == count + 1 && model.CpuHistory.Last() is null && model.CpuPercentText == "—"
                 && model.StatusText == model.Labels.Unavailable, "Replayed samples cannot revive unavailable readings.");
+            Read(new(AppCapabilityResult.Succeeded, sample with { Timestamp = sample.Timestamp.AddMinutes(-5) }));
+            Check(model.HasOlderSample && model.StatusText == model.Labels.OlderAfterGap &&
+                model.CpuPercentText == "—" && model.CpuHistory.Count == count + 1 && model.CpuHistory.Last() is null,
+                "An old successful poll after an outage explains the gap without reviving stale data.");
             Read(new(AppCapabilityResult.Succeeded, sample with { Timestamp = sample.Timestamp.AddSeconds(1), CpuPercent = 45 }));
             Check(model.CpuHistory.Last() == 45 && model.StatusText.Length == 0, "A new sample resumes after a gap.");
             var cpuChart = historyCharts[0];
@@ -288,7 +304,10 @@ internal static class ServerMonitorCapabilityChecks
             Check(model.SampleIndex == 0, "Modified Enter leaves chart inspection unchanged.");
             Inspect(Key.Enter, PhysicalKey.Enter);
             Check(model.SampleIndex == limit - 1, "Repeated peaks select the latest timestamp.");
+            Read(new(AppCapabilityResult.Succeeded, sample));
+            Check(model.HasOlderSample, "A clock adjustment is visible before manual reset.");
             model.ClearHistoryCommand.Execute(null);
+            Check(!model.HasOlderSample && model.StatusText.Length == 0, "Reset removes the previous clock warning.");
             Inspect(Key.Enter, PhysicalKey.Enter);
             Check(!cpuReading.IsEffectivelyEnabled, "Empty chart readings cannot invoke peak inspection.");
             Check(model.SampleIndex == -1 && model.CpuChartText == model.Labels.NoSamples, "Clear discards the inspected sample.");
@@ -570,6 +589,16 @@ internal static class ServerMonitorCapabilityChecks
             view.FindControl<Button>("ClearDeviceFilter")!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
             Dispatcher.UIThread.RunJobs();
             Check(filter.IsFocused && model.Networks.All(row => row.Matches), "The clear button restores the device list.");
+            Read(new(AppCapabilityResult.Unavailable, null));
+            Read(new(AppCapabilityResult.Succeeded, devices));
+            Check(model.HasOlderSample && model.Networks.Count == 0, "Earlier device readings stay hidden after an outage.");
+            model.ClearHistoryCommand.Execute(null);
+            Check(!model.HasOlderSample && model.StatusText == model.Labels.WaitingForSample && model.Networks.Count == 0,
+                "Reset after a gap waits for another reading.");
+            Read(new(AppCapabilityResult.Succeeded, devices));
+            Check(model.CpuHistory.Count == 1 && model.Networks.Count == 2 && model.StatusText.Length == 0,
+                "The first reading on the new timeline restores device values without a stale warning.");
+            Console.WriteLine("PASS: Server Monitor clock rollback, outage gaps and manual timeline reset.");
             Console.WriteLine("PASS: Server Monitor device filtering, refresh, permission loss and recovery.");
             var fixture = (MonitorSampleFixture)(object)monitor;
             var joined = new ServerMonitorViewModel(monitor, connection, new MonitorSettings(10000, 60),

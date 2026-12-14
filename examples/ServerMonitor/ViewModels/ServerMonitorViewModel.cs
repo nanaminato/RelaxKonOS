@@ -66,8 +66,9 @@ public sealed partial class ServerMonitorViewModel : ObservableObject
             option.Label = Labels.HistoryDuration(option.Samples, interval.Milliseconds / 1000);
     }
 
-    private void SetStatus(Func<MonitorText, string> status)
+    private void SetStatus(Func<MonitorText, string> status, bool olderSample = false)
     {
+        HasOlderSample = olderSample;
         _status = status;
         StatusText = status(Labels);
     }
@@ -82,6 +83,7 @@ public sealed partial class ServerMonitorViewModel : ObservableObject
     public ObservableCollection<MetricRow> Networks { get; } = [];
     public ObservableCollection<MetricRow> Gpus { get; } = [];
 
+    [ObservableProperty] private bool _hasOlderSample;
     [ObservableProperty] private string _statusText;
     [ObservableProperty] private string _lastUpdatedText = string.Empty;
     [ObservableProperty] private string _cpuPercentText = "—";
@@ -245,6 +247,7 @@ public sealed partial class ServerMonitorViewModel : ObservableObject
     private void ClearHistory()
     {
         _lastAcceptedTime = null;
+        if (HasOlderSample) ClearClockWarning();
         CpuHistory.Clear();
         MemoryHistory.Clear();
         NetworkHistory.Clear();
@@ -319,8 +322,10 @@ public sealed partial class ServerMonitorViewModel : ObservableObject
         var snapshot = result.Snapshot;
         if (_lastAcceptedTime is { } latest && snapshot.Timestamp <= latest)
         {
-            if (snapshot.Timestamp < latest && _lastSample is not null)
-                SetStatus(text => text.OlderSample);
+            if (snapshot.Timestamp < latest)
+                SetStatus(text => _lastSample is null ? text.OlderAfterGap : text.OlderSample, olderSample: true);
+            else if (HasOlderSample)
+                ClearClockWarning();
             return;
         }
         double? totalNetwork = snapshot.Networks.Count > 0 &&
@@ -338,6 +343,9 @@ public sealed partial class ServerMonitorViewModel : ObservableObject
         SetStatus(_ => string.Empty);
         Present(snapshot);
     }
+
+    private void ClearClockWarning() =>
+        SetStatus(_lastSample is null ? text => text.WaitingForSample : _ => string.Empty);
 
     private void ClearReadings(Func<MonitorText, string> status)
     {

@@ -127,6 +127,8 @@
             <TextBlock Text="{Binding Labels.Unsaved}" TextWrapping="Wrap" />
             <Button Content="{Binding Labels.RetrySave}" Command="{Binding PersistSettingsCommand}" HorizontalAlignment="Left" />
           </StackPanel>
+          <TextBlock x:Name="ClockHint" Text="{Binding Labels.ClockHint}" TextWrapping="Wrap"
+                     IsVisible="{Binding HasOlderSample}" Classes="muted" />
           <Button Content="{Binding Labels.Clear}" Command="{Binding ClearHistoryCommand}" HorizontalAlignment="Left" />
         </StackPanel></ScrollViewer>
       </TabItem>
