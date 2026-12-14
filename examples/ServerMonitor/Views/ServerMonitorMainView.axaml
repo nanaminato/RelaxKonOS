@@ -6,8 +6,12 @@
   <UserControl.Resources>
     <DataTemplate x:Key="MetricTemplate">
       <charts:MetricRowPanel IsVisible="{Binding Matches}" Margin="0,4">
-        <SelectableTextBlock Text="{Binding Name}" TextWrapping="Wrap" ToolTip.Tip="{Binding Name}"
-                             AutomationProperties.Name="{Binding Name}" AutomationProperties.HelpText="{Binding Value}" />
+        <Grid ColumnDefinitions="*,Auto">
+          <SelectableTextBlock Text="{Binding Name}" TextWrapping="Wrap" ToolTip.Tip="{Binding Name}"
+                               AutomationProperties.Name="{Binding AccessibleName}" AutomationProperties.HelpText="{Binding Value}" />
+          <TextBlock Grid.Column="1" Margin="8,0,0,0" Classes="muted" Text="{Binding Position}"
+                     IsVisible="{Binding Position, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+        </Grid>
         <TextBlock Text="{Binding Value}" Classes="muted" />
       </charts:MetricRowPanel>
     </DataTemplate>

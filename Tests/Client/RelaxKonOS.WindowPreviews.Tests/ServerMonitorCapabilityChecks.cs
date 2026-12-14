@@ -634,6 +634,36 @@ internal static class ServerMonitorCapabilityChecks
             Check(model.Networks.Count == 3 && ReferenceEquals(adapter, model.Networks[1]) &&
                 adapter.Value != model.Networks[2].Value && model.Gpus.Count == 0 && gpuHint.IsVisible,
                 "Reordering adapters, duplicate names and removed devices keep distinct current readings.");
+            window.Width = 340;
+            filter.Text = "ＥＴＨ０";
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+            Check(model.Networks.Count(row => row.Matches) == 2 && adapter.Position == "1 / 2" &&
+                model.Networks[2].Position == "2 / 2" && model.Networks[0].Position == null,
+                "Full-width input matches both original device names without renumbering the group.");
+            var adapterName = view.GetVisualDescendants().OfType<SelectableTextBlock>().Single(t => t.DataContext == adapter);
+            Check(adapterName.Text == "eth0" && Avalonia.Automation.AutomationProperties.GetName(adapterName) == "eth0 · 1 / 2",
+                "The name remains copyable without its accessible position.");
+            var devicesPanel = view.FindControl<Grid>("ResourcesGrid")!;
+            using (var frame = new Avalonia.Media.Imaging.RenderTargetBitmap(
+                new Avalonia.PixelSize((int)devicesPanel.Bounds.Width, (int)devicesPanel.Bounds.Height)))
+            {
+                frame.Render(devicesPanel);
+                frame.Save(Path.Combine(System.AppContext.BaseDirectory, "preview-qa", "monitor-duplicates.png"),
+                    new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
+            }
+            Read(new(AppCapabilityResult.Succeeded, next with
+            {
+                Timestamp = next.Timestamp.AddMilliseconds(500),
+                Networks = [next.Networks[1]]
+            }));
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+            var remainingName = view.GetVisualDescendants().OfType<SelectableTextBlock>().Single(t => t.DataContext == adapter);
+            Check(model.Networks.Single() == adapter && adapter.Position == null &&
+                Avalonia.Automation.AutomationProperties.GetName(remainingName) == "eth0",
+                "The surviving row loses its ordinal as soon as its name is unique.");
+            window.Width = 960;
 
             filter.Text = "eth0";
             Dispatcher.UIThread.RunJobs();

@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using RelaxKonOS.Core.Input;
 using RelaxKonOS.AppSDK;
 using RelaxKonOS.Examples.ServerMonitor.Services;
 
@@ -422,7 +423,7 @@ public sealed partial class ServerMonitorViewModel : ObservableObject
 
     partial void OnDeviceQueryChanged(string? value)
     {
-        _deviceTerms = value?.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries) ?? [];
+        _deviceTerms = SearchText.FoldWidth(value ?? "").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
         FilterDevices();
     }
 
@@ -434,11 +435,12 @@ public sealed partial class ServerMonitorViewModel : ObservableObject
         {
             if (rows.Count == 0) return (_lastSample is null ? string.Empty : empty, unfiltered);
             var before = matches;
+            group = SearchText.FoldWidth(group);
             foreach (var row in rows)
             {
                 row.Matches = unfiltered || _deviceTerms.All(term =>
                     group.Contains(term, StringComparison.OrdinalIgnoreCase) ||
-                    row.Name.Contains(term, StringComparison.OrdinalIgnoreCase));
+                    row.SearchName.Contains(term, StringComparison.OrdinalIgnoreCase));
                 if (row.Matches) matches++;
             }
             return matches > before ? (string.Empty, true) : (Labels.NoMatch, false);
@@ -473,7 +475,7 @@ public sealed partial class ServerMonitorViewModel : ObservableObject
             history.RemoveAt(0);
     }
 
-    private static void UpdateRows(ObservableCollection<MetricRow> rows, IEnumerable<(string Name, string Value)> readings)
+    private void UpdateRows(ObservableCollection<MetricRow> rows, IEnumerable<(string Name, string Value)> readings)
     {
         // Keep selection and focus on the existing device while its reading changes.
         // Match duplicate names in order without assuming a device name is unique.
@@ -491,6 +493,21 @@ public sealed partial class ServerMonitorViewModel : ObservableObject
             index++;
         }
         while (rows.Count > index) rows.RemoveAt(rows.Count - 1);
+        if (rows == CpuCores) return;
+
+        // The snapshot has no hardware IDs. Ordinals refer only to this sample.
+        var totals = rows.CountBy(row => row.Name, StringComparer.Ordinal).ToDictionary();
+        var seen = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (var row in rows)
+        {
+            var count = totals[row.Name];
+            if (count == 1) row.Position = null;
+            else
+            {
+                var position = seen[row.Name] = seen.GetValueOrDefault(row.Name) + 1;
+                row.Position = $"{position} / {count}";
+            }
+        }
     }
 
     private static string FormatBytes(double value)
@@ -523,6 +540,14 @@ public sealed partial class HistoryOption(int samples) : ObservableObject
 public sealed class MetricRow(string name, string value) : ObservableObject
 {
     public string Name { get; } = name;
+    internal string SearchName { get; } = SearchText.FoldWidth(name);
+    private string? _position;
+    public string? Position
+    {
+        get => _position;
+        internal set { if (SetProperty(ref _position, value)) OnPropertyChanged(nameof(AccessibleName)); }
+    }
+    public string AccessibleName => Position == null ? Name : $"{Name} · {Position}";
     private bool _matches = true;
     public bool Matches { get => _matches; internal set => SetProperty(ref _matches, value); }
     private string _value = value;
