@@ -90,7 +90,7 @@
                 <Border Grid.Column="1" Margin="0,12,12,12" HorizontalAlignment="Right" VerticalAlignment="Top" IsVisible="{Binding HasDesktopStyles}"
                         Background="{DynamicResource SurfaceRaisedBrush}" BorderBrush="{DynamicResource BorderDefaultBrush}"
                         BorderThickness="1" CornerRadius="{DynamicResource OverlayCornerRadius}" Padding="8">
-                    <Grid Width="124" RowDefinitions="Auto,*" RowSpacing="6">
+                    <Grid x:Name="StylePanel" Width="124" RowDefinitions="Auto,*" RowSpacing="6">
                         <Grid ColumnDefinitions="Auto,*" ColumnSpacing="6" Margin="4,2">
                             <Path Data="{StaticResource IconDisplay}" Stroke="{DynamicResource TextSecondaryBrush}"
                                   StrokeThickness="1.6" Fill="Transparent" Width="16" Height="16" Stretch="Uniform" />

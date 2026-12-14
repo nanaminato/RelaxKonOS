@@ -404,6 +404,10 @@ internal static class Windows11DesktopChecks
             host.Height = height;
             Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
             Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+            var startPanel = search.GetVisualAncestors().OfType<Border>().First(b => b.MaxWidth == 590);
+            var inset = search.TranslatePoint(default, startPanel)!.Value.X;
+            Check(Math.Abs(startPanel.Bounds.Width - search.Bounds.Width - 2 * inset) <= 1,
+                "Search reclaims the hidden switch button margin.");
             var left = tiles[0].TranslatePoint(default, catalogScroll)!.Value;
             var right = tiles[1].TranslatePoint(default, catalogScroll)!.Value;
             Check(tiles[0].IsFocused && left.Y == right.Y && left.X + tiles[0].Bounds.Width <= right.X &&
@@ -829,7 +833,7 @@ internal static class Windows11DesktopChecks
         Check(vm.SearchQuery.Length == 0 && vm.IsPinnedOpen, "closing Start resets its search.");
         var styleEntries = Enumerable.Range(1, 8).Select(i =>
             new ShellDesktopStyleEntry($"style-{i}", $"桌面 {i} · Long desktop style name for accessibility", "1.0")).ToArray();
-        var currentStyle = new ShellDesktopStyleEntry("com.example.windows11-desktop", "Windows 11", "1.7.7");
+        var currentStyle = new ShellDesktopStyleEntry("com.example.windows11-desktop", "Windows 11", "1.7.8");
         state.PublishDesktop(state.Desktop! with { DesktopStyles = [currentStyle] });
         Check(!vm.HasDesktopStyles && vm.DesktopStyleEntries.Count == 0, "The current shell alone needs no switcher.");
         host.Width = 320;
@@ -857,6 +861,15 @@ internal static class Windows11DesktopChecks
         Check(choices[0].IsFocused && VisibleChoice(choices[0]), "Home scrolls to the first style.");
         Move(Key.Down, PhysicalKey.ArrowDown);
         Check(choices[1].IsFocused && activatedStyles.Count == 0, "Moving focus does not switch desktop style.");
+        var compactWidth = styleScroll.Viewport.Width;
+        host.Width = 1100;
+        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+        Check(styleScroll.Viewport.Width >= compactWidth + 90 && VisibleChoice(choices[1]) && choices[1].IsFocused,
+            "Wide desktop styles gain label space without losing the focused choice.");
+        host.Width = 320;
+        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+        Check(styleScroll.Viewport.Width == compactWidth && choices[1].IsFocused && VisibleChoice(choices[1]),
+            "Shrinking the style picker preserves desktop space and focus.");
         state.PublishDesktop(state.Desktop! with { DesktopStyles = styleEntries[1..^1] });
         Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
         Check(choices[1].IsFocused, "Removing a different style preserves keyboard focus.");

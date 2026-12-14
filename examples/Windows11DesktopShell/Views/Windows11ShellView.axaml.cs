@@ -203,6 +203,7 @@ public partial class Windows11ShellView : UserControl
         SystemTray.SizeChanged += (_, _) => AlignTaskbar();
         SizeChanged += (_, e) =>
         {
+            StylePanel.Width = Math.Clamp(Math.Floor(e.NewSize.Width * 0.24), 124, 240);
             var narrowTray = e.NewSize.Width < 500;
             StartButton.Width = SearchButton.Width = TaskViewButton.Width =
                 TrayShowDesktop.Width = narrowTray ? 36 : 46;
@@ -228,7 +229,8 @@ public partial class Windows11ShellView : UserControl
             UpdateFooter();
             Grid.SetRow(SectionRow, compact ? 0 : 1);
             Grid.SetColumn(SectionRow, compact ? 1 : 0);
-            SectionRow.Margin = compact ? new Thickness(0, 8, 12, 8) :
+            SwitchLauncherList.Margin = compact ? new Thickness(0, 0, 12, 0) : default;
+            SectionRow.Margin = compact ? new Thickness(0, 8) :
                 narrow ? new Thickness(16, 0, 16, 8) : new Thickness(38, 0, 38, 12);
             QuickActionsScroll.Margin = AppResults.Margin = compact || narrow ? new Thickness(10, 0, 10, 6) : new Thickness(30, 0, 30, 26);
         };

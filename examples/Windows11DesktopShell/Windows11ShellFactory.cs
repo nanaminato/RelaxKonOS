@@ -7,7 +7,7 @@ public sealed class Windows11ShellFactory : IDesktopShellFactory
     internal const string ShellId = "com.example.windows11-desktop";
 
     public ShellDescriptor Descriptor { get; } = new(
-        ShellId, "Windows 11 Desktop (External)", "1.7.7",
+        ShellId, "Windows 11 Desktop (External)", "1.7.8",
         ShellSourceKind.ExternalPackage, ShellCapabilities.Desktop | ShellCapabilities.AppLauncher | ShellCapabilities.ShellOverlays,
         ShellId);
 
