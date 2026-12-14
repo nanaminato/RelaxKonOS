@@ -58,6 +58,8 @@ public sealed partial class ImageViewerViewModel : ObservableObject, IDisposable
         : Path.GetExtension(CurrentPath).TrimStart('.').ToUpperInvariant();
     public string SessionText => _isSshSession ? Text("image_viewer.session.ssh") : Text("image_viewer.session.server");
     private string? _retryPath;
+    public string? RetryPath => _retryPath;
+    public string? RetryFileName => Path.GetFileName(_retryPath);
     public string RetryText => Text("image_viewer.retry");
     public bool CanRetry => CanReadFiles && !IsLoading && _retryPath is not null;
 
@@ -241,6 +243,8 @@ public sealed partial class ImageViewerViewModel : ObservableObject, IDisposable
 
     private void NotifyRetry()
     {
+        OnPropertyChanged(nameof(RetryPath));
+        OnPropertyChanged(nameof(RetryFileName));
         OnPropertyChanged(nameof(CanRetry));
         RetryCommand.NotifyCanExecuteChanged();
     }

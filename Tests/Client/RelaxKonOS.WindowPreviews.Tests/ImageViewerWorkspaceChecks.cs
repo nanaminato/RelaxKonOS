@@ -567,7 +567,7 @@ internal static class ImageViewerWorkspaceChecks
             session.State = AuthSessionState.Unauthenticated;
             session.NotifyStateChanged();
             Dispatcher.UIThread.RunJobs();
-            Check(!picker.CanRetry && !picker.RetryCommand.CanExecute(null) && !picker.HasImage && !blank.Title.Contains("chosen.svg") && !picker.OpenImageCommand.CanExecute(null)
+            Check(!picker.CanRetry && picker.RetryPath is null && picker.RetryFileName is null && !picker.RetryCommand.CanExecute(null) && !picker.HasImage && !blank.Title.Contains("chosen.svg") && !picker.OpenImageCommand.CanExecute(null)
                 && picker.StatusText == "Connection changed. Reopen Image Viewer.", "Sign-out retained the pilot preview or title.");
             manager.Close(blank);
             fixture.IsSshSession = true;
@@ -584,6 +584,9 @@ internal static class ImageViewerWorkspaceChecks
             deniedView.Height = 320;
             var deniedViewport = deniedView.FindControl<ScrollViewer>("ImageViewport")!;
             var retry = deniedView.FindControl<Button>("RetryImage")!;
+            var retryFile = deniedView.FindControl<TextBlock>("RetryFile")!;
+            Check(retryFile.IsEffectivelyVisible && retryFile.Text == "denied.svg" &&
+                Equals(ToolTip.GetTip(retryFile), "/test/denied.svg"), "The retry target must identify the denied image.");
             foreach (var culture in new[] { "en-US", "ja-JP", "zh-CN" })
             {
                 settings.Language = culture;
@@ -651,6 +654,7 @@ internal static class ImageViewerWorkspaceChecks
             var access = deniedView.FindControl<Button>("ReplacementPermissions")!;
             var notice = deniedView.FindControl<TextBlock>("ReplacementNotice")!;
             var retryReplacement = deniedView.FindControl<Button>("RetryReplacement")!;
+            var replacementFile = deniedView.FindControl<TextBlock>("ReplacementFile")!;
             deniedView.Width = 320;
             deniedView.Height = 220;
             foreach (var culture in new[] { "en-US", "ja-JP", "zh-CN" })
@@ -659,6 +663,10 @@ internal static class ImageViewerWorkspaceChecks
                 Dispatcher.UIThread.RunJobs();
                 host.UpdateLayout();
                 var start = access.TranslatePoint(default, deniedView)!.Value;
+                Check(replacementFile.IsEffectivelyVisible && replacementFile.Text == "replacement.svg" &&
+                    Equals(ToolTip.GetTip(replacementFile), "/test/replacement.svg") &&
+                    Avalonia.Automation.AutomationProperties.GetHelpText(retryReplacement) == "/test/replacement.svg" &&
+                    denied.DocumentName != replacementFile.Text, "Retry must identify the replacement rather than the displayed image.");
                 var retryStart = retryReplacement.TranslatePoint(default, deniedView)!.Value;
                 Check(access.IsEffectivelyVisible && access.IsEffectivelyEnabled && notice.Text == denied.StatusText &&
                     start.X + access.Bounds.Width <= retryStart.X && retryStart.X + retryReplacement.Bounds.Width <= 320 &&
@@ -683,7 +691,8 @@ internal static class ImageViewerWorkspaceChecks
             fixture.ReadPermission = AppPermissionStatus.Granted;
             denied.OpenPathAsync("/test/replacement.svg").GetAwaiter().GetResult();
             Dispatcher.UIThread.RunJobs();
-            Check(!access.IsEffectivelyVisible && !notice.IsEffectivelyVisible && !retryReplacement.IsEffectivelyVisible,
+            Check(!access.IsEffectivelyVisible && !notice.IsEffectivelyVisible && !retryReplacement.IsEffectivelyVisible &&
+                !replacementFile.IsEffectivelyVisible && denied.RetryPath is null,
                 "Successful replacement must clear the permission notice and retry.");
             Check(denied.Rotation == 0 && denied.HasImage && !ReferenceEquals(original, denied.ImageSource),
                 "A successful replacement starts at the source orientation.");
