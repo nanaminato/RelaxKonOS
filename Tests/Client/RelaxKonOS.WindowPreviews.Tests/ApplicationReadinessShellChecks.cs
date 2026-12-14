@@ -838,6 +838,11 @@ internal static class ApplicationReadinessShellChecks
                     LauncherShortcut(Key.F, PhysicalKey.F, modifier);
                     Check(search.IsFocused && search.SelectedText == other.Id.Value,
                         kind + " returns to the existing query with " + modifier + "+F.");
+                    LauncherShortcut(Key.Down, PhysicalKey.ArrowDown, RawInputModifiers.None);
+                    Check(!search.IsFocused, kind + " focuses the result before selecting the query.");
+                    LauncherShortcut(Key.A, PhysicalKey.A, modifier);
+                    Check(search.IsFocused && search.SelectedText == other.Id.Value && vm.IsStartOpen,
+                        kind + " selects the entire launcher query with " + modifier + "+A.");
                 }
                 LauncherShortcut(Key.Down, PhysicalKey.ArrowDown, RawInputModifiers.None);
                 LauncherShortcut(Key.Back, PhysicalKey.Backspace, RawInputModifiers.Control);

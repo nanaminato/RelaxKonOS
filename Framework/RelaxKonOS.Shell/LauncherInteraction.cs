@@ -437,6 +437,14 @@ public static class LauncherInteraction
         }, RoutingStrategies.Bubble);
         scope.AddHandler(InputElement.KeyDownEvent, (_, e) =>
         {
+            if (e.Key == Key.A && e.KeyModifiers is KeyModifiers.Control or KeyModifiers.Meta &&
+                !string.IsNullOrEmpty(search.Text) && ResumeSearch(e.Source))
+            {
+                search.SelectAll();
+                e.Handled = true;
+                return;
+            }
+
             var paste = (e.Key == Key.V && e.KeyModifiers is KeyModifiers.Control or KeyModifiers.Meta)
                 || (e.Key == Key.Insert && e.KeyModifiers == KeyModifiers.Shift);
             if (paste && ResumeSearch(e.Source))

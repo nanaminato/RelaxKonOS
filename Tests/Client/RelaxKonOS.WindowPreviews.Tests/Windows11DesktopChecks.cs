@@ -525,6 +525,17 @@ internal static class Windows11DesktopChecks
         Move(Key.Back, PhysicalKey.Backspace, RawInputModifiers.Control);
         Check(search.IsFocused && search.Text == "Tool " && search.CaretIndex == 5,
             "Ctrl+Backspace removes the last word from a result.");
+        foreach (var modifier in new[] { RawInputModifiers.Control, RawInputModifiers.Meta })
+        {
+            Move(Key.Down, PhysicalKey.ArrowDown);
+            Check(catalogScroll.IsKeyboardFocusWithin, "Select all starts on the search result.");
+            var selectedIcons = state.Desktop!.DesktopEntries.Where(entry => entry.IsSelected).Select(entry => entry.Id).ToArray();
+            Move(Key.A, PhysicalKey.A, modifier);
+            Check(search.IsFocused && search.SelectedText == "Tool ",
+                modifier + "+A selects the launcher query including trailing spaces.");
+            Check(selectedIcons.SequenceEqual(state.Desktop!.DesktopEntries.Where(entry => entry.IsSelected).Select(entry => entry.Id)),
+                modifier + "+A in search results preserves the desktop selection.");
+        }
         var desktopPastes = pasteCalls;
         void PasteQuery(object? sender, RoutedEventArgs e)
         {
