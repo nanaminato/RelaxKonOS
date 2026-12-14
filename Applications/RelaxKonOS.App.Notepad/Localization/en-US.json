@@ -3,6 +3,7 @@
     "Strings": {
         "notepad.edit": "Edit",
         "notepad.find": "Find",
+        "notepad.match_case": "Match case",
         "notepad.replace": "Replace",
         "notepad.previous": "Previous match",
         "notepad.next": "Next match",

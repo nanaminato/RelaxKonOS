@@ -47,6 +47,7 @@ public partial class NotepadView : UserControl
     {
         var editingSearch = FindBar.IsKeyboardFocusWithin;
         FindBar.IsVisible = NoMatches.IsVisible = ReplaceRow.IsVisible = false;
+        MatchCase.IsChecked = false;
         Query.Text = Replacement.Text = string.Empty;
         foreach (var field in new[] { Document, Query, Replacement })
         {
@@ -63,6 +64,7 @@ public partial class NotepadView : UserControl
         HeaderIcon.Source = Icon.Value;
         AddHandler(KeyDownEvent, HandleSearchKeys, RoutingStrategies.Tunnel);
         Query.TextChanging += (_, _) => UpdateSearch();
+        MatchCase.IsCheckedChanged += (_, _) => ResetMatches();
         Document.TextChanging += (_, _) => ResetMatches();
         Document.PropertyChanged += (_, change) =>
         {
@@ -104,13 +106,16 @@ public partial class NotepadView : UserControl
         MatchPosition.IsVisible = NoMatches.IsVisible = false;
     }
 
-    private static List<int> FindMatches(string text, string term)
+    private StringComparison SearchComparison =>
+        MatchCase.IsChecked == true ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
+
+    private List<int> FindMatches(string text, string term)
     {
         var matches = new List<int>();
         var offset = 0;
         while (offset <= text.Length - term.Length)
         {
-            var at = text.IndexOf(term, offset, StringComparison.OrdinalIgnoreCase);
+            var at = text.IndexOf(term, offset, SearchComparison);
             if (at < 0) break;
             matches.Add(at);
             offset = at + term.Length;
@@ -180,7 +185,7 @@ public partial class NotepadView : UserControl
     private void ReplaceCurrent()
     {
         if (Document.IsReadOnly || Query.Text is not { Length: > 0 } term) return;
-        if (string.Equals(Document.SelectedText, term, StringComparison.OrdinalIgnoreCase))
+        if (string.Equals(Document.SelectedText, term, SearchComparison))
             Document.SelectedText = Replacement.Text ?? "";
         Find(false);
     }

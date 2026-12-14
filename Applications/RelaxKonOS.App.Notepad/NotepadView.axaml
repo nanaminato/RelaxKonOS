@@ -44,7 +44,7 @@
         </Grid>
 
         <StackPanel x:Name="FindBar" Grid.Row="1" IsVisible="False" Margin="8,6" Spacing="4">
-            <Grid ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="4">
+            <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto" ColumnSpacing="4">
                 <Grid ColumnDefinitions="*,Auto" ColumnSpacing="4">
                     <TextBox x:Name="Query" PlaceholderText="{ReflectionBinding Labels[notepad.find]}"
                              AutomationProperties.Name="{ReflectionBinding Labels[notepad.find]}" />
@@ -52,12 +52,25 @@
                                FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}"
                                AutomationProperties.LiveSetting="Polite" />
                 </Grid>
-                <Button x:Name="Previous" Grid.Column="1" Content="↑" Width="32" Padding="0"
-                        AutomationProperties.Name="{ReflectionBinding Labels[notepad.previous]}" ToolTip.Tip="{ReflectionBinding Labels[notepad.previous]}" />
-                <Button x:Name="NextMatch" Grid.Column="2" Content="↓" Width="32" Padding="0"
-                        AutomationProperties.Name="{ReflectionBinding Labels[notepad.next]}" ToolTip.Tip="{ReflectionBinding Labels[notepad.next]}" />
-                <Button x:Name="CloseSearch" Grid.Column="3" Content="×" Width="32" Padding="0"
-                        AutomationProperties.Name="{ReflectionBinding Labels[notepad.close_search]}" ToolTip.Tip="{ReflectionBinding Labels[notepad.close_search]}" />
+                <ToggleButton x:Name="MatchCase" MinHeight="32" Grid.Column="1" Content="Aa" Width="36" Padding="0"
+                              HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                              AutomationProperties.Name="{ReflectionBinding Labels[notepad.match_case]}"
+                              ToolTip.Tip="{ReflectionBinding Labels[notepad.match_case]}" />
+                <Button x:Name="Previous" MinHeight="32" Grid.Column="2" Width="32" Padding="0"
+                        AutomationProperties.Name="{ReflectionBinding Labels[notepad.previous]}" ToolTip.Tip="{ReflectionBinding Labels[notepad.previous]}">
+                    <Path Width="14" Height="14" Data="M7,0 L7,14 M0,7 L7,0 14,7" StrokeThickness="1.5"
+                          Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
+                </Button>
+                <Button x:Name="NextMatch" MinHeight="32" Grid.Column="3" Width="32" Padding="0"
+                        AutomationProperties.Name="{ReflectionBinding Labels[notepad.next]}" ToolTip.Tip="{ReflectionBinding Labels[notepad.next]}">
+                    <Path Width="14" Height="14" Data="M7,0 L7,14 M0,7 L7,14 14,7" StrokeThickness="1.5"
+                          Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
+                </Button>
+                <Button x:Name="CloseSearch" MinHeight="32" Grid.Column="4" Width="32" Padding="0"
+                        AutomationProperties.Name="{ReflectionBinding Labels[notepad.close_search]}" ToolTip.Tip="{ReflectionBinding Labels[notepad.close_search]}">
+                    <Path Width="14" Height="14" Data="M1,1 L13,13 M13,1 L1,13" StrokeThickness="1.5"
+                          Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
+                </Button>
             </Grid>
             <Grid x:Name="ReplaceRow" IsVisible="False" ColumnDefinitions="*,Auto" ColumnSpacing="4" IsEnabled="{Binding CanEditDocument}">
                 <TextBox x:Name="Replacement" PlaceholderText="{ReflectionBinding Labels[notepad.replace]}"

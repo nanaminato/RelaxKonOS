@@ -3,6 +3,7 @@
     "Strings": {
         "notepad.edit": "編集",
         "notepad.find": "検索",
+        "notepad.match_case": "大文字と小文字を区別",
         "notepad.replace": "置換",
         "notepad.previous": "前を検索",
         "notepad.next": "次を検索",

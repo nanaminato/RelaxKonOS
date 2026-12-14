@@ -3,6 +3,7 @@
     "Strings": {
         "notepad.edit": "编辑",
         "notepad.find": "查找",
+        "notepad.match_case": "区分大小写",
         "notepad.replace": "替换",
         "notepad.previous": "上一个匹配项",
         "notepad.next": "下一个匹配项",

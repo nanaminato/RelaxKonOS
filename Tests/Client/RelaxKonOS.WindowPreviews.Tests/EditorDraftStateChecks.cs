@@ -213,6 +213,25 @@ internal static class EditorDraftStateChecks
             Press(Key.Enter, PhysicalKey.Enter, RawInputModifiers.Shift);
             Check(editor.SelectedText == "SUN" && !model.IsDirty, "Reverse search wraps without changing the file.");
             Check(position.Text == "2 / 2", "Reverse search reports the last occurrence.");
+            var matchCase = view.FindControl<Avalonia.Controls.Primitives.ToggleButton>("MatchCase")!;
+            Check(matchCase.Bounds.Height >= 32 && !string.IsNullOrEmpty(Avalonia.Automation.AutomationProperties.GetName(matchCase)),
+                "The case toggle has a full-height target and accessible label.");
+            matchCase.Focus();
+            Press(Key.Space, PhysicalKey.Space);
+            Check(matchCase.IsChecked == true && !position.IsVisible, "Changing case mode invalidates the previous count.");
+            Press(Key.F3, PhysicalKey.F3);
+            Check(position.Text == "1 / 1" && editor.SelectedText == "Sun", "Case-sensitive search skips SUN.");
+            Press(Key.H, PhysicalKey.H, RawInputModifiers.Control);
+            query.Text = "SUN";
+            replacement.Text = "star";
+            replacement.Focus();
+            Press(Key.Enter, PhysicalKey.Enter);
+            Check(editor.SelectedText == "SUN" && !model.IsDirty, "Case-sensitive replacement protects a differently cased selection.");
+            var output = Directory.CreateDirectory(Path.Combine(System.AppContext.BaseDirectory, "preview-qa", "notepad"));
+            using (var frame = host.CaptureRenderedFrame())
+                frame?.Save(Path.Combine(output.FullName, "match-case.png"));
+            matchCase.IsChecked = false;
+            query.Focus();
             query.Text = "invalid";
             Check(!position.IsVisible, "Editing the query removes the previous count.");
             Press(Key.Enter, PhysicalKey.Enter);
