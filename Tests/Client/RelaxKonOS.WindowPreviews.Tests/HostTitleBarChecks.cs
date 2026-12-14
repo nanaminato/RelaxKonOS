@@ -410,12 +410,29 @@ internal static class HostTitleBarChecks
             window.WindowState = WindowState.Normal;
             window.Width = 800;
             Pump();
-            void SetBarOffset(double offset)
+            var handle = Control<Border>(window, "ConnectionDragHandle");
+            void MoveBar(Key key, PhysicalKey physical, RawInputModifiers modifiers = default)
             {
-                typeof(MainWindow).GetField("_connectionBarOffset", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(window, offset);
-                typeof(MainWindow).GetMethod("ApplyConnectionBarOffset", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(window, null);
+                Check(handle.Focus(NavigationMethod.Tab), "Connection bar position is keyboard accessible.");
+                window.KeyPress(key, modifiers, physical, null);
+                window.KeyRelease(key, modifiers, physical, null);
                 Pump();
             }
+            double BarX() => bar.TranslatePoint(default, window)!.Value.X;
+            MoveBar(Key.Home, PhysicalKey.Home);
+            var minimum = BarX();
+            MoveBar(Key.Right, PhysicalKey.ArrowRight);
+            Check(BarX() == minimum + 16 && handle.IsFocused && !string.IsNullOrWhiteSpace(AutomationProperties.GetName(handle)),
+                "Right moves the named handle one step while retaining focus.");
+            MoveBar(Key.Left, PhysicalKey.ArrowLeft, RawInputModifiers.Shift);
+            Check(BarX() == minimum + 16, "Modified keys do not reposition the bar.");
+            MoveBar(Key.Left, PhysicalKey.ArrowLeft);
+            Check(BarX() == minimum, "Left reverses one step.");
+            MoveBar(Key.End, PhysicalKey.End);
+            var maximum = BarX();
+            MoveBar(Key.Space, PhysicalKey.Space);
+            Check(BarX() == Math.Clamp((window.ClientSize.Width - bar.Bounds.Width) / 2, minimum, maximum),
+                "Space restores the closest permitted position to the centre.");
             void CheckPanelAnchor()
             {
                 Click(infoButton);
@@ -425,14 +442,14 @@ internal static class HostTitleBarChecks
                 Check(Math.Abs(panelStart - barStart) <= 1 && panelStart >= 0 &&
                     panelStart + info.Bounds.Width <= window.ClientSize.Width, "Details follow the connection bar within the window.");
             }
-            SetBarOffset(400);
+            MoveBar(Key.End, PhysicalKey.End);
             CheckPanelAnchor();
             Click(infoClose);
             Check(!info.IsVisible && infoButton.IsFocused, "The details close action returns to its opener.");
             var right = bar.TranslatePoint(new Point(bar.Bounds.Width, 0), window)!.Value.X;
             var captionLeft = minimize.TranslatePoint(default, window)!.Value.X;
             Check(right <= captionLeft, "The connection bar cannot cover the caption controls.");
-            SetBarOffset(-400);
+            MoveBar(Key.Home, PhysicalKey.Home);
             CheckPanelAnchor();
             window.KeyPress(Key.F4, RawInputModifiers.Alt, PhysicalKey.F4, null);
             window.KeyRelease(Key.F4, RawInputModifiers.Alt, PhysicalKey.F4, null);
@@ -443,7 +460,7 @@ internal static class HostTitleBarChecks
             Check(leftEdge >= titleStart, "The connection bar cannot cover the application icon.");
             window.WindowState = WindowState.FullScreen;
             Pump();
-            SetBarOffset(-400);
+            MoveBar(Key.Home, PhysicalKey.Home);
             Check(bar.TranslatePoint(default, window)!.Value.X == 8, "Full screen releases the icon reservation.");
             window.WindowState = WindowState.Normal;
             Pump();

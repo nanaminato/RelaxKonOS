@@ -619,6 +619,22 @@ public partial class MainWindow : Window
 
     private void ConnectionBar_OnPointerExited(object? sender, PointerEventArgs e) => ScheduleConnectionBarHide();
 
+    private void ConnectionDragHandle_OnKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (_isDraggingConnectionBar || e.KeyModifiers != KeyModifiers.None) return;
+        switch (e.Key)
+        {
+            case Key.Left: _connectionBarOffset -= 16; break;
+            case Key.Right: _connectionBarOffset += 16; break;
+            case Key.Home: _connectionBarOffset = -Bounds.Width; break;
+            case Key.End: _connectionBarOffset = Bounds.Width; break;
+            case Key.Space: _connectionBarOffset = 0; break;
+            default: return;
+        }
+        ApplyConnectionBarOffset();
+        e.Handled = true;
+    }
+
     private void ConnectionDragHandle_OnPointerPressed(object? sender, PointerPressedEventArgs e)
     {
         if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed || sender is not Control handle)
