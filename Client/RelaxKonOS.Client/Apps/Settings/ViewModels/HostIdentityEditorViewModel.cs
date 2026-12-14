@@ -107,13 +107,25 @@ public sealed partial class HostIdentityEditorViewModel : ObservableObject, IDis
     public bool HasNameLengthHint => _snapshot is not null && !HasNameProblem;
     public string NameLengthHint => string.Format(_localization.Get("settings.hostname.length_hint",
         "{0} / {1} characters"), DraftName.Length, MaximumLength);
-    public string NameProblem => _snapshot is null ? ""
-        : string.IsNullOrWhiteSpace(DraftName) ? _localization.Get("settings.hostname.required", "Enter a host name.")
-        : DraftName.Length > MaximumLength
-            ? string.Format(_localization.Get("settings.hostname.too_long",
-                "Host name is too long: {0} characters, maximum {1}."), DraftName.Length, MaximumLength)
-            : HostIdentityValidation.Validate(new HostnameChange(DraftName), MaximumLength) is null
-                ? "" : _localization.Get("settings.hostname.invalid_name", "settings.hostname.invalid_name");
+    public string NameProblem
+    {
+        get
+        {
+            if (_snapshot is null || HostIdentityValidation.Validate(new HostnameChange(DraftName), MaximumLength) is null)
+                return "";
+            if (string.IsNullOrWhiteSpace(DraftName))
+                return _localization.Get("settings.hostname.required", "Enter a host name.");
+            if (DraftName.Length > MaximumLength)
+                return string.Format(_localization.Get("settings.hostname.too_long",
+                    "{0} characters entered. Maximum length is {1}."), DraftName.Length, MaximumLength);
+            if (DraftName.StartsWith('-') || DraftName.EndsWith('-'))
+                return _localization.Get("settings.hostname.hyphen", "Remove the leading or trailing hyphen.");
+            if (DraftName.All(char.IsAsciiDigit))
+                return _localization.Get("settings.hostname.numeric", "The name cannot contain only digits.");
+            return _localization.Get("settings.hostname.invalid_name", "Use English letters, digits or hyphens.");
+        }
+    }
+
     partial void OnMaximumLengthChanged(int value)
     {
         OnPropertyChanged(nameof(NameProblem));

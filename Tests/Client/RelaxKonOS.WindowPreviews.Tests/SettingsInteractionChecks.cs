@@ -1295,6 +1295,25 @@ internal static class SettingsInteractionChecks
             var error = page.FindControl<TextBlock>("HostNameError")!;
             var length = page.FindControl<TextBlock>("HostNameLength")!;
             var draft = page.FindControl<TextBlock>("HostNameDraftHint")!;
+            var previousLanguage = settings.Language;
+            try
+            {
+                foreach (var language in new[] { "zh-CN", "en-US", "ja-JP" })
+                {
+                    settings.Language = language;
+                    foreach (var (name, reason) in new[] { ("-host", "hyphen"), ("host-", "hyphen"),
+                        ("123", "numeric"), ("host name", "invalid_name"), (" ", "required") })
+                    {
+                        field.SetCurrentValue(TextBox.TextProperty, name);
+                        Dispatcher.UIThread.RunJobs();
+                        var expected = localization.Get("settings.hostname." + reason, "missing");
+                        Check(expected != "missing" && error.IsEffectivelyVisible && error.Text == expected &&
+                            Avalonia.Automation.AutomationProperties.GetHelpText(field) == expected &&
+                            field.Text == name && !hostIdentity.CanApply, $"Host name feedback for {reason} in {language}.");
+                    }
+                }
+            }
+            finally { settings.Language = previousLanguage; }
             foreach (var invalid in new[] { "", "host name", new string('x', stub.MaximumLength + 1) })
             {
                 field.SetCurrentValue(TextBox.TextProperty, invalid);
@@ -1305,7 +1324,8 @@ internal static class SettingsInteractionChecks
             }
             field.SetCurrentValue(TextBox.TextProperty, "corrected-host");
             Dispatcher.UIThread.RunJobs();
-            Check(!error.IsEffectivelyVisible && length.IsEffectivelyVisible && draft.IsEffectivelyVisible && hostIdentity.CanApply,
+            Check(!error.IsEffectivelyVisible && length.IsEffectivelyVisible && draft.IsEffectivelyVisible && hostIdentity.CanApply &&
+                string.IsNullOrEmpty(Avalonia.Automation.AutomationProperties.GetHelpText(field)),
                 "Correcting the host name restores the counter and unapplied draft notice.");
             window.Close();
         }
