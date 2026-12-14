@@ -66,6 +66,37 @@ internal static class SettingsWindowChecks
         Check(mutation == new EnvironmentMutation("PATH", EnvironmentMutationKind.Set, pathValue, EnvironmentValueKind.ExpandString),
             "The PATH editor lost an empty segment or the existing value kind.");
 
+        var previousPathLanguage = settings.Language;
+        foreach (var language in new[] { "en-US", "zh-CN", "ja-JP" })
+        {
+            settings.Language = language;
+            Pump();
+            var responsiveEditor = EnvironmentVariableEditor.Create(pathVariable with { RawValue = "/bin:/bin:/tools" }, false,
+                key => localization.Get(key, key), () => Task.FromResult<string?>(null), () => { }, _ => { });
+            var dialog = new Window { Content = responsiveEditor, Width = 560, Height = 480 };
+            dialog.Show();
+            Pump();
+            var rows = responsiveEditor.GetVisualDescendants().OfType<ListBox>().Single();
+            rows.SelectedIndex = 1;
+            Pump();
+            var input = responsiveEditor.GetVisualDescendants().OfType<TextBox>().Single(box => !box.IsReadOnly);
+            var heading = localization.Get("settings.environment.path_entries", "missing") + "  2 / 3";
+            Check(!heading.StartsWith("missing") && Avalonia.Automation.AutomationProperties.GetName(input) == heading,
+                "A duplicate PATH row needs a distinct accessible position.");
+            foreach (var width in new[] { 320, 360, 560 })
+            {
+                dialog.Width = width;
+                Pump();
+                var actions = responsiveEditor.GetVisualDescendants().OfType<WrapPanel>().Single(panel => panel.Children.Count == 5);
+                Check(actions.Children.All(action => action.TranslatePoint(default, dialog) is { } point &&
+                    point.X >= 0 && point.X + action.Bounds.Width <= dialog.Bounds.Width + 1 &&
+                    point.Y + action.Bounds.Height <= input.TranslatePoint(default, dialog)!.Value.Y + 1) &&
+                    rows.Bounds.Height >= 80, $"PATH actions must fit above the entry field at {width} in {language}.");
+            }
+            dialog.Close();
+        }
+        settings.Language = previousPathLanguage;
+        Pump();
         foreach (var windowsPath in new[] { true, false })
         {
             EnvironmentMutation? savedPath = null;
@@ -118,6 +149,8 @@ internal static class SettingsWindowChecks
             Pump();
             Check(up.IsEnabled && !down.IsEnabled && list.SelectedIndex == 1 && submit.IsEnabled,
                 "Moving a corrected PATH entry keeps the selection and updates available actions.");
+            Check(Avalonia.Automation.AutomationProperties.GetName(pathInput)?.EndsWith("2 / 2") == true,
+                "Moving an entry must update the accessible position.");
             submit.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
             Check(savedPath?.Value == (windowsPath ? @"D:\tools;C:\bin" : "/tools:/bin"), "PATH order was not preserved.");
             pathWindow.Close();

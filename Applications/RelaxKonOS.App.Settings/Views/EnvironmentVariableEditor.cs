@@ -67,14 +67,13 @@ public static class EnvironmentVariableEditor
             new Binding("SelectedEntry.Value") { Source = pathEditor, Mode = BindingMode.TwoWay });
         pathEntry.Bind(Control.IsEnabledProperty,
             new Binding(nameof(EnvironmentPathEditor.HasSelection)) { Source = pathEditor });
-        var pathButtons = new StackPanel
+        var pathButtons = new WrapPanel
         {
-            Spacing = 7,
-            Margin = new Thickness(0, 0, 0, 16),
+            Width = 118, ItemSpacing = 4, LineSpacing = 4, Margin = new Thickness(0, 4, 0, 0),
         };
         Button AddPathButton(string key, Action action)
         {
-            var button = new Button { Content = labels(key), MinWidth = 82 };
+            var button = new Button { Content = labels(key), Width = 118 };
             button.Click += (_, _) => action();
             pathButtons.Children.Add(button);
             return button;
@@ -118,12 +117,17 @@ public static class EnvironmentVariableEditor
         Avalonia.Automation.AutomationProperties.SetLiveSetting(hint, Avalonia.Automation.AutomationLiveSetting.Polite);
         Avalonia.Automation.AutomationProperties.SetName(name, labels("settings.environment.name"));
         Avalonia.Automation.AutomationProperties.SetName(value, labels("settings.environment.value"));
-        Avalonia.Automation.AutomationProperties.SetName(pathEntry, labels("settings.environment.path_entry"));
+        var heading = new TextBlock { TextWrapping = Avalonia.Media.TextWrapping.Wrap };
+        var valueLabel = labels(isPath ? "settings.environment.path_entries" : "settings.environment.value");
+        heading.Text = valueLabel;
         void UpdateHint()
         {
             if (isPath)
             {
                 var index = pathEditor.SelectedEntry is { } selected ? pathEditor.Entries.IndexOf(selected) : -1;
+                heading.Text = index < 0 ? valueLabel : $"{valueLabel}  {index + 1} / {pathEditor.Entries.Count}";
+                Avalonia.Automation.AutomationProperties.SetName(pathEntry,
+                    index < 0 ? labels("settings.environment.path_entry") : heading.Text);
                 edit.IsEnabled = remove.IsEnabled = index >= 0;
                 up.IsEnabled = index > 0;
                 down.IsEnabled = index >= 0 && index < pathEditor.Entries.Count - 1;
@@ -172,7 +176,7 @@ public static class EnvironmentVariableEditor
             Margin = new Thickness(20, 0, 20, 12), RowSpacing = 10,
             RowDefinitions = new RowDefinitions("Auto,*,Auto,Auto"),
         };
-        content.Children.Add(new TextBlock { Text = labels(isPath ? "settings.environment.path_entries" : "settings.environment.value") });
+        content.Children.Add(heading);
         if (isPath)
         {
             var pathEditorLayout = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 10 };
@@ -186,10 +190,12 @@ public static class EnvironmentVariableEditor
                 pathEditorLayout.RowDefinitions = new RowDefinitions(narrow ? "*,Auto" : "*");
                 Grid.SetColumn(pathButtons, narrow ? 0 : 1);
                 Grid.SetRow(pathButtons, narrow ? 1 : 0);
-                pathButtons.Orientation = narrow ? Avalonia.Layout.Orientation.Horizontal : Avalonia.Layout.Orientation.Vertical;
-                pathButtons.Spacing = narrow ? 2 : 7;
+                pathButtons.Width = narrow ? double.NaN : 118;
                 foreach (var button in pathButtons.Children.OfType<Button>())
-                    button.MinWidth = narrow ? 0 : 82;
+                {
+                    button.Width = narrow ? double.NaN : 118;
+                    button.Padding = new Thickness(narrow ? 8 : 12, 5);
+                }
             };
             Grid.SetRow(pathEditorLayout, 1);
             content.Children.Add(pathEditorLayout);
