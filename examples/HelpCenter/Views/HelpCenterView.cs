@@ -395,7 +395,7 @@ public sealed class HelpCenterView : UserControl
                     try
                     {
                         displayed = viewModel.CurrentDocument;
-                        _document.SetDocument(displayed);
+                        _document.SetDocument(displayed, viewModel.Labels);
                         UpdateMatches();
                         reader.UpdateLayout();
                         _document.Restore(reader, displayed is null ? default : readingPositions.GetValueOrDefault(displayed));
@@ -407,7 +407,7 @@ public sealed class HelpCenterView : UserControl
                 UpdateStatus();
         };
         AutomationProperties.SetName(reader, viewModel.CurrentDocument?.Title ?? viewModel.Labels.Read);
-        _document.SetDocument(viewModel.CurrentDocument);
+        _document.SetDocument(viewModel.CurrentDocument, viewModel.Labels);
     }
 
     private static HelpTreeNode? FindDocument(IEnumerable<HelpTreeNode> nodes, HelpDocument? document)

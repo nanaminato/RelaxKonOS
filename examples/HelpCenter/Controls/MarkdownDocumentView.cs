@@ -1,5 +1,8 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Automation;
+using Avalonia.Input.Platform;
+using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Styling;
@@ -48,7 +51,7 @@ public sealed class MarkdownDocumentView : UserControl
             var text = block switch
             {
                 Grid row => row.Children.LastOrDefault() as TextBlock,
-                Border border => border.Child as TextBlock,
+                Border { Child: Grid code } => code.Children.OfType<SelectableTextBlock>().SingleOrDefault(),
                 _ => block as TextBlock
             };
             if (text?.Text is not { } value) continue;
@@ -107,13 +110,13 @@ public sealed class MarkdownDocumentView : UserControl
         reader.Offset = new Vector(0, Math.Clamp(y, 0, bottom));
     }
 
-    public void SetDocument(HelpDocument? document)
+    public void SetDocument(HelpDocument? document, HelpLabels labels)
     {
         ClearMatch();
         _content.Children.Clear();
         if (document is null)
         {
-            _content.Children.Add(new TextBlock { Text = "No guide is available.", FontSize = 18 });
+            _content.Children.Add(new TextBlock { Text = labels.Unavailable, FontSize = 18 });
             return;
         }
 
@@ -138,7 +141,48 @@ public sealed class MarkdownDocumentView : UserControl
                 TextWrapping = TextWrapping.Wrap,
             };
             ThemeResources.Bind(text, TextBlock.ForegroundProperty, "TextPrimaryBrush");
-            var block = new Border { CornerRadius = new CornerRadius(6), Padding = new Thickness(14), Child = text };
+            var copy = new Button
+            {
+                Name = "CopyGuideCode", Content = labels.CopyCode, MinHeight = 32,
+                IsEnabled = !string.IsNullOrWhiteSpace(code), Padding = new Thickness(10, 4)
+            };
+            var status = new TextBlock
+            {
+                VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap,
+                FontSize = 12, Margin = new Thickness(0, 0, 6, 0)
+            };
+            AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Polite);
+            ThemeResources.Bind(status, TextBlock.ForegroundProperty, "TextSecondaryBrush");
+            var writing = false;
+            copy.Click += async (_, _) =>
+            {
+                if (writing) return;
+                writing = true;
+                status.Text = string.Empty;
+                var copied = false;
+                try
+                {
+                    if (TopLevel.GetTopLevel(copy)?.Clipboard is { } clipboard)
+                    {
+                        await clipboard.SetTextAsync(code);
+                        copied = true;
+                    }
+                }
+                catch (Exception)
+                {
+                    // Clipboard ownership can change during the write. Keep the code available to retry.
+                }
+                finally { writing = false; }
+                status.Text = copied ? labels.Copied : labels.CopyFailed;
+            };
+            var layout = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto"), ColumnDefinitions = new ColumnDefinitions("*,Auto"), RowSpacing = 8 };
+            Grid.SetColumn(copy, 1);
+            Grid.SetRow(text, 1);
+            Grid.SetColumnSpan(text, 2);
+            layout.Children.Add(status);
+            layout.Children.Add(copy);
+            layout.Children.Add(text);
+            var block = new Border { CornerRadius = new CornerRadius(6), Padding = new Thickness(12), Child = layout };
             ThemeResources.Bind(block, Border.BackgroundProperty, "SurfaceSunkenBrush");
             _content.Children.Add(block);
         }

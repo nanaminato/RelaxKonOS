@@ -450,6 +450,19 @@ internal static class HelpCenterChecks
             Press(Key.Escape, PhysicalKey.Escape);
             Check(scroll.IsFocused && string.IsNullOrEmpty(command.SelectedText) && hit.Classes.Contains("searchMatch"),
                 "Escape leaves command selection without dismissing passage navigation.");
+            var codeLayout = (Grid)command.Parent!;
+            var copyCode = codeLayout.Children.OfType<Button>().Single();
+            var feedback = codeLayout.Children.OfType<TextBlock>().Single(item => item != command);
+            Resize(340);
+            var copyPoint = copyCode.TranslatePoint(new Point(copyCode.Bounds.Width / 2, copyCode.Bounds.Height / 2), host)!.Value;
+            host.MouseDown(copyPoint, MouseButton.Left);
+            host.MouseUp(copyPoint, MouseButton.Left);
+            Dispatcher.UIThread.RunJobs();
+            host.UpdateLayout();
+            Check(feedback.Text == model.Labels.Copied && host.Clipboard!.TryGetTextAsync().GetAwaiter().GetResult() == command.Text &&
+                feedback.Bounds.Right <= copyCode.Bounds.Left && copyCode.Bounds.Bottom <= command.Bounds.Top &&
+                hit.Classes.Contains("searchMatch"), "Copy code copies the whole block and preserves the compact passage highlight.");
+            scroll.Focus();
             var position = view.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Name == "GuideMatchPosition");
             var earlier = view.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "PreviousGuideMatch");
             var later = view.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "NextGuideMatch");
