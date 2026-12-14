@@ -19,10 +19,20 @@ public sealed class DirectoryListingCache<T>(Func<DateTimeOffset>? clock = null)
         }
         _entries.Remove(path); value = default!; return false;
     }
-    public void Put(string path, T value, int weight)
+    public void Put(string path, T value, int weight) => Store(path, value, weight, _clock());
+
+    /// <summary>Extend a live listing without renewing the first page's lifetime.</summary>
+    public void UpdateSnapshot(string path, T value, int weight)
+    {
+        if (_entries.TryGetValue(path, out var snapshot) && _clock() - snapshot.Written < Lifetime)
+            Store(path, value, weight, snapshot.Written);
+        else _entries.Remove(path);
+    }
+
+    private void Store(string path, T value, int weight, DateTimeOffset written)
     {
         if (weight > MaximumEntries) { _entries.Remove(path); return; }
-        _entries[path] = new Snapshot(value, weight, _clock(), ++_access);
+        _entries[path] = new Snapshot(value, weight, written, ++_access);
         while (_entries.Count > MaximumDirectories || _entries.Values.Sum(item => item.Weight) > MaximumEntries)
             _entries.Remove(_entries.MinBy(item => item.Value.Access).Key);
     }

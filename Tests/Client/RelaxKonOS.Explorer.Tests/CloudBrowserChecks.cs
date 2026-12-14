@@ -63,7 +63,15 @@ internal static class CloudBrowserChecks
         cache.Put(account.Id, null, page);
         cache.RetainConnections([account.Id]);
         check(!cache.TryGet(readonlyAccount.Id, null, out _), "Removed accounts leave no cached directory listings");
-        now += TimeSpan.FromMinutes(5);
+        now += TimeSpan.FromMinutes(4);
+        cache.Append(account.Id, null, "other", new([folder.Entry], null));
+        check(cache.TryGet(account.Id, null, out var unchanged) && unchanged == page,
+            "A mismatched cursor cannot append to a cached cloud listing");
+        cache.Append(account.Id, null, "next-page", new([folder.Entry], "third"));
+        check(cache.TryGet(account.Id, null, out var expanded) && expanded.NextCursor == "third" &&
+            expanded.Entries.SequenceEqual([file.Entry, folder.Entry]), "Returning to a cloud directory retains loaded pages in order");
+        now += TimeSpan.FromMinutes(1);
+        cache.Append(account.Id, null, "third", new([], null));
         check(!cache.TryGet(account.Id, null, out _), "Cloud listings expire after five minutes");
 
         var crumbs = new CloudBreadcrumb[]

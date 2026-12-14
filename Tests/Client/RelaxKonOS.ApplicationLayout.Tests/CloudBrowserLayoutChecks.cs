@@ -174,7 +174,9 @@ internal static class CloudBrowserLayoutChecks
         var parent = entries.Select(row => row.Entry).ToArray();
         parent[1] = parent[1] with { Name = parent[0].Name };
         (parent[0], parent[1]) = (parent[1], parent[0]);
-        Seed("ref-2026", new(parent, null));
+        Seed("ref-2026", new(parent[..1], "second"));
+        cache.GetType().GetMethod("Append")!.Invoke(cache,
+            [accounts[0].Id, "ref-2026", "second", new CloudDirectoryDto(parent[1..], "third")]);
         Seed("ref-photos", new([new("ref-child", "child.txt", false, 8, null)], null));
         void Press(Key key, PhysicalKey physical, RawInputModifiers modifiers = RawInputModifiers.None)
         {
@@ -197,6 +199,9 @@ internal static class CloudBrowserLayoutChecks
             Press(key, physical, modifiers);
             Check(folders.Count == 1 && grid.SelectedItem is CloudEntryRow { Reference: "ref-photos" },
                 "Cloud parent navigation restores the folder by reference");
+            Check(entries.Count == parent.Length && grid.SelectedIndex == 1 &&
+                view.FindControl<Button>("MoreButton") is { IsVisible: true, IsEnabled: true } &&
+                Equals(Get(view, "_cursor"), "third"), "A second-page folder retains its position and the next cloud cursor");
         }
         grid.SelectedItem = entries[2];
         Press(Key.F5, PhysicalKey.F5);

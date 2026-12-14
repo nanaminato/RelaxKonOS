@@ -3,7 +3,7 @@ using RelaxKonOS.Protocol.Files;
 
 namespace RelaxKonOS.App.Explorer;
 
-/// <summary>Caches first pages within the current Explorer session.</summary>
+/// <summary>Caches loaded pages within the current Explorer session.</summary>
 internal sealed class CloudDirectoryCache(Func<DateTimeOffset>? clock = null)
 {
     private readonly DirectoryListingCache<CloudDirectoryDto> _pages = new(clock);
@@ -13,6 +13,13 @@ internal sealed class CloudDirectoryCache(Func<DateTimeOffset>? clock = null)
 
     public void Put(Guid connection, string? folder, CloudDirectoryDto page) =>
         _pages.Put(Key(connection, folder), page, page.Entries.Count);
+
+    public void Append(Guid connection, string? folder, string cursor, CloudDirectoryDto page)
+    {
+        if (!TryGet(connection, folder, out var previous) || previous.NextCursor != cursor) return;
+        var combined = new CloudDirectoryDto([.. previous.Entries, .. page.Entries], page.NextCursor);
+        _pages.UpdateSnapshot(Key(connection, folder), combined, combined.Entries.Count);
+    }
 
     public void Remove(Guid connection, string? folder) => _pages.Remove(Key(connection, folder));
 

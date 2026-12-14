@@ -275,7 +275,13 @@ public partial class CloudBrowserView : UserControl, IExplorerCloudBrowser, IExp
             var revision = _cacheRevision;
             page = await _client!.CloudEntriesAsync(id, reference, cursor, ct);
             ct.ThrowIfCancellationRequested();
-            if (cursor is null && revision == _cacheRevision) _directoryCache.Put(id, reference, page);
+            // Keep the folder-first ordering within each page, including on a return visit.
+            page = page with { Entries = page.Entries.OrderByDescending(entry => entry.IsDirectory).ToArray() };
+            if (revision == _cacheRevision)
+            {
+                if (cursor is null) _directoryCache.Put(id, reference, page);
+                else _directoryCache.Append(id, reference, cursor, page);
+            }
         }
         string? restore = null;
         if (cursor is null)
@@ -292,9 +298,7 @@ public partial class CloudBrowserView : UserControl, IExplorerCloudBrowser, IExp
             _folders.AddRange(folders);
         }
         _hasDirectory = true;
-        // Folders lead, as they do in every file browser this page sits beside.
-        foreach (var item in page.Entries.Where(entry => entry.IsDirectory)) _entries.Add(EntryRow(item));
-        foreach (var item in page.Entries.Where(entry => !entry.IsDirectory)) _entries.Add(EntryRow(item));
+        foreach (var item in page.Entries) _entries.Add(EntryRow(item));
         RestoreEntry(restore);
         _navigation.Save(id, _folders);
         _cursor = page.NextCursor;
@@ -426,6 +430,7 @@ public partial class CloudBrowserView : UserControl, IExplorerCloudBrowser, IExp
         RevokeButton.IsEnabled = selected;
         UpButton.IsEnabled = !_busy && browsing && _folders.Count > 0;
         Breadcrumbs.IsEnabled = !_busy;
+        MoreButton.IsVisible = browsing && _cursor is not null;
         MoreButton.IsEnabled = selected && _cursor is not null;
         var writable = CurrentConnection?.CanWrite == true;
         var canMutate = writable;
