@@ -55,6 +55,7 @@
         "shell.overview.hint": "Type to find · Arrows to select · Enter to switch · Delete to close · Esc to exit",
         "shell.overview.previous_match": "Previous matching window",
         "shell.overview.next_match": "Next matching window",
+        "shell.overview.minimized": "Minimized",
         "shell.overview.close": "Close window",
         "shell.desktop_display.save_failed": "Could not save desktop settings. Check your connection and try again.",
         "shell.desktop_display.title": "Desktop display settings",

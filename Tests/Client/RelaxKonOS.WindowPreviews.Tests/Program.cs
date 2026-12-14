@@ -427,6 +427,22 @@ static void CheckOverviewKeyboard(string recipe, bool scaled = false)
         Check(Avalonia.Automation.AutomationProperties.GetName(close) == $"{close.Tag} {title.Text}" &&
             Equals(ToolTip.GetTip(close), Avalonia.Automation.AutomationProperties.GetName(close)),
             "Overview close identifies its window by title to both pointer and screen reader users.");
+        var openCard = card.GetVisualDescendants().OfType<Button>().Single(b => b.Classes.Contains("overview-card-open"));
+        var minimizedLabel = card.GetVisualDescendants().OfType<TextBlock>().Single(b => b.Classes.Contains("overview-minimized"));
+        var projection = systemUi.Cards[8];
+        var original = projection.Item;
+        projection.Item = original with { State = WindowState.Minimized };
+        Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+        Check(minimizedLabel.IsEffectivelyVisible && !string.IsNullOrWhiteSpace(minimizedLabel.Text) &&
+            !minimizedLabel.TextLayout.TextLines.Any(line => line.HasCollapsed) && !minimizedLabel.IsHitTestVisible &&
+            minimizedLabel.TranslatePoint(new Point(minimizedLabel.Bounds.Width, 0), close)!.Value.X <= 0 &&
+            minimizedLabel.TranslatePoint(new Point(0, minimizedLabel.Bounds.Height), title)!.Value.Y <= 0 &&
+            Avalonia.Automation.AutomationProperties.GetHelpText(openCard) == minimizedLabel.Text,
+            "Minimized status fits beside close and describes the window to assistive technology.");
+        projection.Item = original;
+        Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+        Check(!minimizedLabel.IsVisible && string.IsNullOrEmpty(Avalonia.Automation.AutomationProperties.GetHelpText(openCard)),
+            "Restoring a window clears both minimized indicators.");
         var left = card.TranslatePoint(default, scroll)!.Value.X;
         Check(left >= -1 && left + card.Bounds.Width <= scroll.Viewport.Width + 1, "Card fits horizontally.");
         var top = selected.TranslatePoint(default, scroll)!.Value.Y;

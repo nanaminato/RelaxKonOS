@@ -42,6 +42,9 @@
             <Setter Property="Opacity" Value="{DynamicResource WindowInactiveOpacity}" />
         </Style>
 
+        <Style Selector="Border.overview-card.minimized Button.overview-card-open">
+            <Setter Property="AutomationProperties.HelpText" Value="{loc:Loc shell.overview.minimized}" />
+        </Style>
         <Style Selector="Button.overview-card-open">
             <Setter Property="HorizontalAlignment" Value="Stretch" />
             <Setter Property="VerticalAlignment" Value="Stretch" />
@@ -210,10 +213,10 @@
                                                        Text="{Binding DisplayTitle}" Margin="14,0,14,14" />
                                         </Grid>
                                     </Button>
-                                    <Border Width="12" Height="2" CornerRadius="1" Margin="16,16,0,0"
-                                            HorizontalAlignment="Left" VerticalAlignment="Top"
-                                            Background="{DynamicResource TextSecondaryBrush}"
-                                            IsHitTestVisible="False" IsVisible="{Binding Item.IsMinimized}" />
+                                    <TextBlock Classes="overview-minimized" Text="{loc:Loc shell.overview.minimized}"
+                                               Margin="12,7,44,0" VerticalAlignment="Top" FontSize="12"
+                                               Foreground="{DynamicResource TextSecondaryBrush}" TextTrimming="CharacterEllipsis"
+                                               IsHitTestVisible="False" IsVisible="{Binding Item.IsMinimized}" />
                                     <Button Classes="overview-card-close" Tag="{loc:Loc shell.overview.close}"
                                             ToolTip.Tip="{Binding $self.(AutomationProperties.Name)}" Click="CardClose_OnClick">
                                         <AutomationProperties.Name>
