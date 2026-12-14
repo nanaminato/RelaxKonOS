@@ -2,7 +2,7 @@
   "id": "relaxkonos.welcome",
   "displayName": "Welcome",
   "description": "Get started with RelaxKonOS",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "permissionModelVersion": 2,
   "entryAssembly": "lib/net10.0/RelaxKonOS.App.Welcome.dll",
   "entryType": "RelaxKonOS.App.Welcome.WelcomeApp",

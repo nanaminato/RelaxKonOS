@@ -53,6 +53,9 @@ internal static class WelcomeWorkspaceChecks
                 Dispatcher.UIThread.RunJobs();
                 narrow.UpdateLayout();
                 var recovery = view.FindControl<Button>("RecoveryButton")!;
+                Check(recovery.Classes.Contains("primary") &&
+                    view.GetVisualDescendants().OfType<Button>().Count(b => b.Classes.Contains("primary")) == 1,
+                    culture + " only the recovery action has primary emphasis.");
                 Check(recovery.IsFocused, culture + " failed launch focuses recovery.");
                 foreach (var (name, kind) in new[] { ("OpenExplorerButton", "Folder"), ("OpenNotebookButton", "Edit"), ("OpenSettingsButton", "Settings") })
                 {
@@ -80,6 +83,10 @@ internal static class WelcomeWorkspaceChecks
                 narrow.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
                 narrow.KeyRelease(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
                 Check(button.IsFocused && !recovery.IsEffectivelyVisible, culture + " Escape returns to the original action.");
+                Dispatcher.UIThread.RunJobs();
+                narrow.UpdateLayout();
+                using var homeFrame = narrow.CaptureRenderedFrame() ?? throw new Exception("Missing Welcome home preview.");
+                homeFrame.Save(Path.Combine(output.FullName, $"welcome-home-{culture}{suffix}.png"), new PngBitmapEncoderOptions());
                 var files = view.FindControl<Button>("OpenExplorerButton")!;
                 files.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 recovery.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));

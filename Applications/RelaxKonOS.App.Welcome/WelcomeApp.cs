@@ -13,7 +13,7 @@ namespace RelaxKonOS.App.Welcome;
 public sealed class WelcomeApp : IExternalRemoteApplication
 {
     public ApplicationManifest Manifest { get; } = new(new AppId("relaxkonos.welcome"), "Welcome",
-        "1.0.0", "🏠", "Get started with RelaxKonOS");
+        "1.0.1", "🏠", "Get started with RelaxKonOS");
 
     public Task ActivateAsync(IExternalAppContext context, CancellationToken cancellationToken = default)
     {
