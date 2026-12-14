@@ -50,7 +50,7 @@ internal static class ApplicationReadinessShellChecks
                 settings.OnlyReadyApplications = false;
                 vm.PopulateDesktop();
                 Dispatcher.UIThread.RunJobs();
-                ShellPackageStartupChecks.Run(startupPackage, windows, applications, localization, vm);
+                ShellPackageStartupChecks.Run(startupPackage, windows, applications, localization, vm, settings);
                 return;
             }
             var originalTime = vm.Clock;

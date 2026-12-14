@@ -24,7 +24,7 @@ using RelaxKonOS.WindowManager;
 internal static class ShellPackageStartupChecks
 {
     public static void Run(string path, WindowManager windows, ApplicationManager applications,
-        LocalizationService localization, DesktopShellViewModel workspace)
+        LocalizationService localization, DesktopShellViewModel workspace, ShellSettings workspaceSettings)
     {
         var drive = new VirtualSystemDrive(Path.Combine(AppContext.BaseDirectory, "preview-qa", "startup", Guid.NewGuid().ToString("N")));
         var packages = new DeveloperPackageManager(applications, null!, windows,
@@ -186,10 +186,10 @@ internal static class ShellPackageStartupChecks
                 window.MouseUp(point, MouseButton.Left);
                 Pump();
             }
-            void Press(Key key, PhysicalKey physical)
+            void Press(Key key, PhysicalKey physical, RawInputModifiers modifiers = RawInputModifiers.None)
             {
-                window.KeyPress(key, RawInputModifiers.None, physical, null);
-                window.KeyRelease(key, RawInputModifiers.None, physical, null);
+                window.KeyPress(key, modifiers, physical, null);
+                window.KeyRelease(key, modifiers, physical, null);
                 Pump();
             }
 
@@ -205,6 +205,35 @@ internal static class ShellPackageStartupChecks
             Press(Key.Down, PhysicalKey.ArrowDown);
             if (!view.FindControl<ItemsControl>("AppTiles")!.IsKeyboardFocusWithin)
                 throw new InvalidOperationException("Installed Start did not reach the matching application.");
+            Press(Key.A, PhysicalKey.A, RawInputModifiers.Control);
+            if (!search.IsFocused || search.SelectedText != "proxy-server")
+                throw new InvalidOperationException("Installed Start did not select the query from a result.");
+            workspaceSettings.OnlyReadyApplications = true;
+            Pump();
+            var filter = view.FindControl<Button>("ConfigureLauncherFilter")!;
+            Press(Key.Up, PhysicalKey.ArrowUp);
+            var reason = Avalonia.Automation.AutomationProperties.GetHelpText(filter);
+            if (!filter.IsFocused || string.IsNullOrWhiteSpace(reason) ||
+                !view.GetVisualDescendants().OfType<TextBlock>().Any(t => t.IsEffectivelyVisible && t.Text == reason))
+                throw new InvalidOperationException("Installed filter action did not expose the visible reason.");
+            void CheckFilterAlignment()
+            {
+                var field = search.TranslatePoint(default, window)!.Value;
+                var action = filter.TranslatePoint(default, window)!.Value;
+                if (Math.Abs(field.X - action.X) > 1 || action.Y + filter.Bounds.Height > window.Bounds.Height)
+                    throw new InvalidOperationException($"Misaligned filter action at {action} under search at {field}.");
+            }
+            CheckFilterAlignment();
+            Capture("installed-filter");
+            Press(Key.Down, PhysicalKey.ArrowDown);
+            if (!search.IsFocused || search.Text != "proxy-server")
+                throw new InvalidOperationException("Installed filter navigation lost the query.");
+            workspaceSettings.OnlyReadyApplications = false;
+            Pump();
+            Press(Key.Down, PhysicalKey.ArrowDown);
+            if (!view.FindControl<ItemsControl>("AppTiles")!.IsKeyboardFocusWithin)
+                throw new InvalidOperationException("Installed results did not return after removing the filter.");
+            Console.WriteLine("PASS: installed launcher selects the query, explains hidden results and restores matches.");
             Press(Key.Escape, PhysicalKey.Escape);
             if (!view.FindControl<Button>("StartButton")!.IsFocused || view.FindControl<Grid>("StartLayer")!.IsVisible)
                 throw new InvalidOperationException("Installed Start did not restore its opener.");
@@ -248,6 +277,14 @@ internal static class ShellPackageStartupChecks
             if (origin.X < 0 || origin.Y < 0 || origin.X + focused.Bounds.Width > results.Viewport.Width + 1 ||
                 origin.Y + focused.Bounds.Height > results.Viewport.Height + 1)
                 throw new InvalidOperationException($"Compact Start clipped the selected application: {origin} {focused.Bounds.Size} in {results.Viewport}.");
+            workspaceSettings.OnlyReadyApplications = true;
+            Pump();
+            Press(Key.Down, PhysicalKey.ArrowDown);
+            if (!filter.IsFocused) throw new InvalidOperationException("Compact filter action is unreachable.");
+            CheckFilterAlignment();
+            Capture("installed-filter-compact");
+            workspaceSettings.OnlyReadyApplications = false;
+            Pump();
             Press(Key.Escape, PhysicalKey.Escape);
             if (!view.FindControl<Button>("SearchButton")!.IsFocused)
                 throw new InvalidOperationException("Compact Start failed to return focus to Search.");

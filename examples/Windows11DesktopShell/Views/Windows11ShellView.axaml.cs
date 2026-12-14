@@ -222,6 +222,8 @@ public partial class Windows11ShellView : UserControl
             var narrow = e.NewSize.Width < 400;
             SearchRow.Margin = compact ? new Thickness(12, 8) :
                 narrow ? new Thickness(14, 16, 14, 10) : new Thickness(32, 28, 32, 18);
+            NoMatchesNotice.Margin = FilterNotice.Margin = new Thickness(
+                SearchRow.Margin.Left, 0, SearchRow.Margin.Right, compact ? 8 : 16);
             SectionHeading.IsVisible = !compact;
             UpdateFooter();
             Grid.SetRow(SectionRow, compact ? 0 : 1);

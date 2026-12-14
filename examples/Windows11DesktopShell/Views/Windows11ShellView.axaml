@@ -316,10 +316,10 @@
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
                     </ScrollViewer>
-                    <TextBlock Grid.Row="2" Grid.ColumnSpan="2" Margin="38,12" TextWrapping="Wrap" IsVisible="{Binding IsSearchEmpty}"
+                    <TextBlock x:Name="NoMatchesNotice" Grid.Row="2" Grid.ColumnSpan="2" TextWrapping="Wrap" IsVisible="{Binding IsSearchEmpty}"
                                Text="{Binding NoMatchingApps}" Foreground="{DynamicResource TextSecondaryBrush}" />
                     <ScrollViewer Grid.Row="2" Grid.ColumnSpan="2" IsVisible="{Binding HasFilteredMatches}" HorizontalScrollBarVisibility="Disabled">
-                        <StackPanel Margin="24,8" Spacing="8">
+                        <StackPanel x:Name="FilterNotice" Spacing="8">
                             <TextBlock Text="{Binding FilteredApps}" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}" />
                             <Button x:Name="ConfigureLauncherFilter" Classes="primary" AutomationProperties.HelpText="{Binding FilteredApps}" Command="{Binding OpenDisplaySettingsCommand}" Content="{Binding DisplaySettings}" />
                         </StackPanel>
