@@ -318,6 +318,24 @@ public sealed class HelpCenterView : UserControl
                 if (!_document.MoveMatch(reader, e.KeyModifiers == KeyModifiers.Shift)) return;
                 FocusReader();
             }
+            else if (e.Key == Key.A && e.KeyModifiers is KeyModifiers.Control or KeyModifiers.Meta && ResumeQuery())
+            {
+                search.SelectAll();
+            }
+            else if (((e.Key == Key.V && e.KeyModifiers is KeyModifiers.Control or KeyModifiers.Meta) ||
+                      (e.Key == Key.Insert && e.KeyModifiers == KeyModifiers.Shift)) && ResumeQuery())
+            {
+                search.Paste();
+            }
+            else if (e.Key == Key.Back &&
+                     e.KeyModifiers == (OperatingSystem.IsMacOS() ? KeyModifiers.Alt : KeyModifiers.Control) &&
+                     ResumeQuery())
+            {
+                search.RaiseEvent(new KeyEventArgs
+                {
+                    RoutedEvent = KeyDownEvent, Key = e.Key, KeyModifiers = e.KeyModifiers
+                });
+            }
             else if (e.KeyModifiers != KeyModifiers.None) return;
             else if (e.Key is Key.BrowserBack or Key.BrowserForward)
             {

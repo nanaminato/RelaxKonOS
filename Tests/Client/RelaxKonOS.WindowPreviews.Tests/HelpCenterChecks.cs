@@ -348,6 +348,22 @@ internal static class HelpCenterChecks
             Press(Key.Down, PhysicalKey.ArrowDown);
             Press(Key.Back, PhysicalKey.Backspace);
             Check(search.IsFocused && search.Text == "docke", "Backspace in results edits the guide query.");
+            Press(Key.Down, PhysicalKey.ArrowDown);
+            Press(Key.A, PhysicalKey.A, RawInputModifiers.Control);
+            Check(search.IsFocused && search.SelectedText == "docke", "Select all targets the active query.");
+            void PasteSuffix(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+            {
+                e.Handled = true;
+                search.SelectedText = "r";
+            }
+            search.PastingFromClipboard += PasteSuffix;
+            Press(Key.Down, PhysicalKey.ArrowDown);
+            Press(Key.Insert, PhysicalKey.Insert, RawInputModifiers.Shift);
+            search.PastingFromClipboard -= PasteSuffix;
+            Check(search.IsFocused && search.Text == "docker", "Paste appends to the query from results.");
+            Press(Key.Down, PhysicalKey.ArrowDown);
+            Press(Key.Back, PhysicalKey.Backspace, OperatingSystem.IsMacOS() ? RawInputModifiers.Alt : RawInputModifiers.Control);
+            Check(search.IsFocused && string.IsNullOrEmpty(search.Text), "Word deletion uses the search editor.");
             search.Text = "missing";
             Dispatcher.UIThread.RunJobs();
             var clear = view.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "ClearGuideSearch");
