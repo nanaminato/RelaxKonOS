@@ -2,7 +2,7 @@
   "id": "relaxkonos.firewall",
   "displayName": "Firewall",
   "description": "Manage host firewall policies and rules",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "permissionModelVersion": 2,
   "entryAssembly": "lib/net10.0/RelaxKonOS.App.Firewall.dll",
   "entryType": "RelaxKonOS.App.Firewall.FirewallPackageApp",

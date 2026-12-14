@@ -14,7 +14,7 @@
     ],
     "developer": [
       { "appId": "relaxkonos.file-services", "minimumVersion": "1.0.0", "installPolicy": "interactive" },
-      { "appId": "relaxkonos.firewall", "minimumVersion": "1.0.0", "installPolicy": "interactive" },
+      { "appId": "relaxkonos.firewall", "minimumVersion": "1.0.1", "installPolicy": "interactive" },
       { "appId": "relaxkonos.application-deployments", "minimumVersion": "1.0.0", "installPolicy": "interactive" },
       { "appId": "relaxkonos.port-forwarding", "minimumVersion": "1.0.0", "installPolicy": "interactive" },
       { "appId": "relaxkonos.processguardian", "minimumVersion": "1.1.0", "installPolicy": "interactive" },

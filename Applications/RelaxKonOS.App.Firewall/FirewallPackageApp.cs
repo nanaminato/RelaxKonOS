@@ -19,7 +19,7 @@ public sealed class FirewallPackageApp : IExternalRemoteApplication
     private const string HelperUnavailableKey = "common.problem.privileged_helper_unavailable";
 
     public ApplicationManifest Manifest { get; } = new(
-        new AppId("relaxkonos.firewall"), "Firewall", "1.0.0", "🧱", "Manage host firewall policies and rules",
+        new AppId("relaxkonos.firewall"), "Firewall", "1.0.1", "🧱", "Manage host firewall policies and rules",
         [AppPermissions.ServerFirewallRead, AppPermissions.ServerFirewallManage],
         ServerRequirements: new ApplicationServerRequirements(
             Platforms: [ApplicationPlatformNames.Linux, ApplicationPlatformNames.Windows], Capabilities: [ServerCapabilities.Firewall]),

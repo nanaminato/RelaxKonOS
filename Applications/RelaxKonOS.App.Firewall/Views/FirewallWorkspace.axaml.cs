@@ -56,10 +56,20 @@ public partial class FirewallWorkspace : UserControl
             RuleFilterBox.SelectAll();
             e.Handled = true;
         }
-        else if (e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None && RuleFilterBox.IsFocused &&
+        else if (e.Key == Key.Down && e.KeyModifiers == KeyModifiers.None && RuleFilterBox.IsFocused &&
+                 DataContext is FirewallViewModel { Rules.Count: > 0 })
+        {
+            if (!RuleTable.Focus(NavigationMethod.Directional)) return;
+            if (RuleTable.SelectedIndex < 0) RuleTable.SelectedIndex = 0;
+            RuleTable.ScrollIntoView(RuleTable.SelectedItem, null);
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None &&
+                 (RuleFilterBox.IsFocused || ClearRuleFilter.IsFocused || RuleTable.IsKeyboardFocusWithin) &&
                  DataContext is FirewallViewModel { HasFilter: true } vm)
         {
             vm.ClearFilterCommand.Execute(null);
+            RuleFilterBox.Focus(NavigationMethod.Directional);
             e.Handled = true;
         }
     }

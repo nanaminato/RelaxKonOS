@@ -189,7 +189,19 @@ internal static class FirewallWorkspaceChecks
                 }
                 compact.FindControl<Button>("PageButton1")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 var rules = (FirewallViewModel)compact.DataContext!;
+                narrow.Width = 320;
+                Dispatcher.UIThread.RunJobs();
+                narrow.UpdateLayout();
+                var input = compact.FindControl<TextBox>("RuleFilterBox")!;
+                var originalWidth = input.Bounds.Width;
                 rules.RuleFilter = "1";
+                Dispatcher.UIThread.RunJobs();
+                narrow.UpdateLayout();
+                var clearButton = compact.FindControl<Button>("ClearRuleFilter")!;
+                Check(input.Bounds.Width == originalWidth && originalWidth >= 160 && clearButton.IsEffectivelyVisible &&
+                    clearButton.TranslatePoint(default, input)!.Value.X >= originalWidth - input.Padding.Right &&
+                    !string.IsNullOrEmpty(Avalonia.Automation.AutomationProperties.GetName(clearButton)),
+                    language + ": clearing fits inside the filter without shifting the toolbar.");
                 rules.SelectedRow = rules.Rules.First();
                 narrow.Width = 400;
                 narrow.Height = 320;
@@ -284,6 +296,16 @@ internal static class FirewallWorkspaceChecks
                 Press(Key.Escape, PhysicalKey.Escape);
                 Check(filter.IsFocused && !clear.IsVisible && editRule.IsEffectivelyVisible && filtered.Rules.Count > 0 && !filtered.ShowFilterEmpty,
                     "Escape restores the rule list and leaves focus in the filter.");
+                filter.Text = "1";
+                Dispatcher.UIThread.RunJobs();
+                filteredWindow.UpdateLayout();
+                Press(Key.Down, PhysicalKey.ArrowDown);
+                var table = filteredView.FindControl<DataGrid>("RuleTable")!;
+                Check(table.IsKeyboardFocusWithin && table.SelectedIndex >= 0, "Down enters the matching rules.");
+                var selected = filtered.SelectedRow;
+                Press(Key.Escape, PhysicalKey.Escape);
+                Check(filter.IsFocused && !filtered.HasFilter && selected != null && filtered.SelectedRow == selected,
+                    "Escape from the table clears the filter and keeps the selected rule.");
                 filter.Text = "   ";
                 Dispatcher.UIThread.RunJobs();
                 filteredWindow.UpdateLayout();
