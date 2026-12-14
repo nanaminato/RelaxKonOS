@@ -22,8 +22,10 @@
             <StackPanel Spacing="12">
                 <Grid x:Name="SearchRow" ColumnDefinitions="*,Auto" ColumnSpacing="4" IsVisible="False" IsEnabled="{Binding !IsBusy}">
                     <TextBox x:Name="HostSearch" PlaceholderText="{Binding SearchHostsLabel}" AutomationProperties.Name="{Binding SearchHostsLabel}" />
-                    <Button x:Name="ClearSearch" Grid.Column="1" Content="×" MinWidth="32" HorizontalContentAlignment="Center"
-                            AutomationProperties.Name="{Binding ClearHostSearchLabel}" ToolTip.Tip="{Binding ClearHostSearchLabel}" />
+                    <Button x:Name="ClearSearch" Grid.Column="1" Classes="icon"
+                            AutomationProperties.Name="{Binding ClearHostSearchLabel}" ToolTip.Tip="{Binding ClearHostSearchLabel}">
+                        <Path Classes="command-mark dismiss" />
+                    </Button>
                 </Grid>
                 <TextBlock x:Name="NoMatches" Text="{Binding NoMatchingHostsText}" TextWrapping="Wrap" IsVisible="False" />
                 <ScrollViewer x:Name="MatchScroll" MaxHeight="240" IsVisible="False" HorizontalScrollBarVisibility="Disabled" IsEnabled="{Binding !IsBusy}">

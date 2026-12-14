@@ -333,7 +333,11 @@ internal static class PortForwardSubmissionChecks
             Layout();
             if (!list.IsKeyboardFocusWithin || list.ItemCount != 1 || !ReferenceEquals(list.SelectedItem, first))
                 throw new Exception("Down failed to enter the path match.");
-            page.FindControl<Button>("ClearFilter")!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            var clearFilter = page.FindControl<Button>("ClearFilter")!;
+            if (clearFilter.Content is not Avalonia.Controls.Shapes.Path { Data: not null, Stroke: not null } ||
+                !clearFilter.Focus() || search.Bounds.Width < 100)
+                throw new Exception($"Forward filter action clipped: {search.Bounds}.");
+            clearFilter.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
             Layout();
             if (!search.IsFocused || list.ItemCount != 2) throw new Exception("Clear failed to restore the forward list.");
             Console.WriteLine($"PASS: {language.CurrentLanguage} forward search and hidden selection guards.");

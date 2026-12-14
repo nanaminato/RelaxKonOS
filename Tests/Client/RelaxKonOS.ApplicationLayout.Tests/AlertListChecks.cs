@@ -42,6 +42,14 @@ internal static class AlertListChecks
             view.Filter.Text = strings["alert.critical"];
             Pump();
             if (view.Rows.ItemCount != 1) throw new Exception("Localized severity filter failed.");
+            if (view.Clear.Content is not Avalonia.Controls.Shapes.Path { Data: not null, Stroke: not null } ||
+                view.Filter.Bounds.Width < 120 || !view.Clear.Focus())
+                throw new Exception($"Alert filter action clipped in {locale}.");
+            host.KeyPress(Key.F, RawInputModifiers.Meta, PhysicalKey.F, null);
+            host.KeyRelease(Key.F, RawInputModifiers.Meta, PhysicalKey.F, null);
+            Pump();
+            if (!view.Filter.IsFocused || view.Filter.SelectedText != strings["alert.critical"])
+                throw new Exception("Command+F must select the current alert filter.");
             host.KeyPress(Key.Down, RawInputModifiers.None, PhysicalKey.ArrowDown, null);
             host.KeyRelease(Key.Down, RawInputModifiers.None, PhysicalKey.ArrowDown, null);
             Pump();

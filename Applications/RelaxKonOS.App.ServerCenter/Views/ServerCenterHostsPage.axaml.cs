@@ -97,7 +97,7 @@ public partial class ServerCenterHostsPage : UserControl
         AddHandler(KeyDownEvent, (_, e) =>
         {
             if (!SearchRow.IsVisible || presentation.IsBusy) return;
-            if (e.KeyModifiers == KeyModifiers.Control && e.Key == Key.F)
+            if (e.Key == Key.F && e.KeyModifiers is KeyModifiers.Control or KeyModifiers.Meta)
             {
                 HostSearch.Focus();
                 HostSearch.SelectAll();

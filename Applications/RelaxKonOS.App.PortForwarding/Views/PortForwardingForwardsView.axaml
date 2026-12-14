@@ -20,8 +20,10 @@
             <Grid ColumnDefinitions="*,Auto" IsEnabled="{Binding !IsBusy}">
                 <TextBox x:Name="ForwardSearch" Classes="search-field" Text="{Binding Filter, Mode=TwoWay}"
                          PlaceholderText="{loc:Loc port_forwarding.search}" AutomationProperties.Name="{loc:Loc port_forwarding.search}" />
-                <Button Grid.Column="1" x:Name="ClearFilter" Content="×" IsVisible="{Binding HasFilter}" Padding="6,0"
-                        ToolTip.Tip="{loc:Loc port_forwarding.clear}" AutomationProperties.Name="{loc:Loc port_forwarding.clear}" />
+                <Button Grid.Column="1" x:Name="ClearFilter" Classes="icon" IsVisible="{Binding HasFilter}"
+                        ToolTip.Tip="{loc:Loc port_forwarding.clear}" AutomationProperties.Name="{loc:Loc port_forwarding.clear}">
+                    <Path Classes="command-mark dismiss" />
+                </Button>
             </Grid>
             <Button x:Name="NewButton" Grid.Column="1" Classes="primary" Content="{loc:Loc port_forwarding.new_forward}"
                     Command="{Binding OpenCreateForwardCommand}" IsEnabled="{Binding !IsBusy}" IsVisible="{Binding !AccessDenied}" />

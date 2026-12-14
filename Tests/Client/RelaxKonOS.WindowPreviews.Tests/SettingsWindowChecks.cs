@@ -1421,6 +1421,14 @@ internal static class SettingsWindowChecks
                     { RoutedEvent = InputElement.KeyDownEvent, Key = Key.F, KeyModifiers = KeyModifiers.Control });
                 Pump();
                 Check(search.IsFocused && search.SelectedText == "absent", "Ctrl+F resumes the existing search from the add form.");
+                var clearHost = hostsPage.FindControl<Button>("ClearSearch")!;
+                Check(clearHost.Content is Avalonia.Controls.Shapes.Path { Data: not null, Stroke: not null } && clearHost.Focus(),
+                    "The host search clear icon is visible and keyboard accessible.");
+                clearHost.RaiseEvent(new KeyEventArgs
+                    { RoutedEvent = InputElement.KeyDownEvent, Key = Key.F, KeyModifiers = KeyModifiers.Meta });
+                Pump();
+                Check(search.IsFocused && search.SelectedText == "absent" && model.Host == "draft.example",
+                    "Command+F resumes search without changing the address draft.");
                 SearchKey(Key.Escape);
                 Check(hostList.IsVisible && model.SelectedHost == original && search.IsFocused,
                     "Escape restores the host list without changing targets.");

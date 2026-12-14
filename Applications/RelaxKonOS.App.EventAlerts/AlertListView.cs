@@ -14,7 +14,11 @@ internal sealed class AlertListView : DockPanel
 {
     internal Button RefreshButton { get; } = new();
     internal TextBox Filter { get; } = new() { MinWidth = 0 };
-    internal Button Clear { get; } = new() { Content = "×", Width = 32, Padding = new Thickness(0) };
+    internal Button Clear { get; } = new()
+    {
+        Classes = { "icon" },
+        Content = new Avalonia.Controls.Shapes.Path { Classes = { "command-mark", "dismiss" } }
+    };
     internal ListBox Rows { get; } = new();
     private readonly TextBlock _summary = new() { TextWrapping = TextWrapping.Wrap, FontWeight = FontWeight.SemiBold };
     internal TextBlock Status { get; } = new() { TextWrapping = TextWrapping.Wrap };
@@ -46,7 +50,7 @@ internal sealed class AlertListView : DockPanel
         AddHandler(KeyDownEvent, (_, e) =>
         {
             if (!Filter.IsVisible) return;
-            if (e.Key == Key.F && e.KeyModifiers == KeyModifiers.Control)
+            if (e.Key == Key.F && e.KeyModifiers is KeyModifiers.Control or KeyModifiers.Meta)
             {
                 Filter.Focus();
                 Filter.SelectAll();
