@@ -180,6 +180,7 @@
                                     </Grid>
                                     <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4" VerticalAlignment="Top">
                                         <TextBlock Text="{Binding CompactProgress}" Classes="compact-progress"
+                                                   ToolTip.Tip="{Binding ProgressText}" AutomationProperties.Name="{Binding ProgressText}"
                                                    IsVisible="{Binding Compact}" VerticalAlignment="Center" Margin="0,1,2,0" />
                                         <Button Classes="operation-close" Command="{Binding CancelCommand}"
                                                 IsEnabled="{Binding !IsActing}" IsVisible="{Binding CanCancel}" ToolTip.Tip="{loc:Loc common.cancel}"

@@ -37,6 +37,7 @@ internal static class FileOperationWindowChecks
             using (var fixture = new Fixture(language))
             {
                 fixture.Render(Path.Combine(output, $"{(dark ? "dark" : "light")}-{language}.png"), 520, 400);
+                fixture.CheckProgress();
                 fixture.CheckSinglePaths();
                 fixture.ShowMultiple();
                 fixture.CheckRoutes(Path.Combine(output, $"routes-{(dark ? "dark" : "light")}-{language}.png"));
@@ -131,6 +132,28 @@ internal static class FileOperationWindowChecks
             };
         }
 
+        public void CheckProgress()
+        {
+            var original = _card.Snapshot;
+            _card.Snapshot = original with { CurrentTotalBytes = 0 };
+            SeedSpeed(_card);
+            Pump(); _host.UpdateLayout(); Pump();
+            var bar = View.GetVisualDescendants().OfType<ProgressBar>().Single(b => b.IsEffectivelyVisible);
+            Check(bar.IsIndeterminate && _card.TransferSize == "48 MB" && _card.ShowQuickMetrics &&
+                _card.QuickMetrics == _card.SpeedText && _card.ProgressText == _card.StateText &&
+                View.GetVisualDescendants().OfType<TextBlock>().Any(b => b.IsEffectivelyVisible && b.Text == "48 MB"),
+                "A running transfer without a total shows observed bytes and speed without an ETA or percent.");
+            _card.Snapshot = original with { CurrentBytes = long.MaxValue - 1, CurrentTotalBytes = long.MaxValue };
+            Check(_card.Progress < 100 && _card.CompactProgress.Contains("99"),
+                "The final outstanding byte cannot round to completion.");
+            _card.Snapshot = original with { CurrentTotalBytes = original.CurrentBytes };
+            SeedSpeed(_card);
+            Check(_card.Progress == 100 && _card.ShowQuickMetrics && _card.QuickMetrics == _card.SpeedText,
+                "A full counter does not show a zero-second estimate.");
+            _card.Snapshot = original;
+            SeedSpeed(_card);
+        }
+
         public void CheckSinglePaths()
         {
             var original = _card.Snapshot;
@@ -175,6 +198,11 @@ internal static class FileOperationWindowChecks
             }
             _card.Snapshot = original with { Items = [new(source + "/notes.txt", target + "/notes.txt")] };
             var labels = Labels();
+            var percent = View.GetVisualDescendants().OfType<TextBlock>().Single(label =>
+                label.Classes.Contains("compact-progress") && ReferenceEquals(label.DataContext, _second));
+            Check(Equals(ToolTip.GetTip(percent), _second.ProgressText) &&
+                Avalonia.Automation.AutomationProperties.GetName(percent) == _second.ProgressText &&
+                _second.ProgressText != _second.CompactProgress, "A server percentage identifies its current-file scope.");
             Check(labels.Length == 2 && labels[0].Text == source && labels[1].Text == target &&
                 labels.All(label => label.Bounds.Width > 90 && Equals(ToolTip.GetTip(label), label.Text) &&
                     label.TextLayout.TextLines.Single().HasCollapsed) &&

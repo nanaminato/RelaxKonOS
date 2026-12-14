@@ -363,7 +363,7 @@ public sealed partial class ExplorerOperationCard(ExplorerOperationCenter center
         ? LocalizedText.Get("explorer.operations.extracting") : HasMeasuredProgress && Snapshot.State == FileOperationState.Running
         ? LocalizedText.Format(Snapshot.Kind == FileOperationKind.Extract ? "explorer.operations.extracted_percent" : IsLocalTransfer ? "explorer.operations.percent_complete"
             : "explorer.operations.current_file_percent", (int)Math.Floor(Progress)) : StateText;
-    public string ProgressScope => !HasMeasuredProgress ? string.Empty : LocalizedText.Get(IsLocalTransfer || Snapshot.Kind == FileOperationKind.Extract
+    public string ProgressScope => !HasMeasuredProgress ? ProgressText : LocalizedText.Get(IsLocalTransfer || Snapshot.Kind == FileOperationKind.Extract
         ? "explorer.operations.entire_operation" : "explorer.operations.current_file_short");
     /// <summary>The card's title already names the operation; the subtitle counts what it covers.</summary>
     public string Summary => LocalizedText.Format("explorer.operations.items_selected", Snapshot.Items.Count);
@@ -381,15 +381,17 @@ public sealed partial class ExplorerOperationCard(ExplorerOperationCenter center
         : LocalizedText.Get("explorer.operations.calculating");
     /// <summary>Observed throughput for the card's own speed line.</summary>
     public double BytesPerSecond => CanShowSpeed ? _metrics.BytesPerSecond : 0;
-    private bool HasRemaining => IsLocalTransfer && CanShowSpeed && _metrics.BytesPerSecond > 0 && HasMeasuredProgress;
+    private bool HasRemaining => IsLocalTransfer && CanShowSpeed && _metrics.BytesPerSecond > 0 &&
+        HasMeasuredProgress && Snapshot.CurrentBytes < Snapshot.CurrentTotalBytes;
     /// <summary>Speed and remaining time on one line, so a collapsed card still reads as progress.</summary>
     public string QuickMetrics => !CanShowSpeed
         ? LocalizedText.Get("explorer.operations.calculating")
         : HasRemaining ? SpeedText + " · " + RemainingTime : SpeedText;
-    /// <summary>An unmeasured rate is already stated once by the size line; never repeat it here.</summary>
-    public bool ShowQuickMetrics => !NeedsAttention && HasMeasuredProgress && CanShowSpeed;
+    private bool HasByteCount => Snapshot.CurrentBytes > 0 && Snapshot.State == FileOperationState.Running && !Missing;
+    public bool ShowQuickMetrics => !NeedsAttention && (HasMeasuredProgress || HasByteCount) && CanShowSpeed;
     public string TransferSize => HasMeasuredProgress
         ? LocalizedText.Format("explorer.operations.transferred_size", FileTransferMetrics.FormatBytes(Snapshot.CurrentBytes), FileTransferMetrics.FormatBytes(Snapshot.CurrentTotalBytes))
+        : HasByteCount ? FileTransferMetrics.FormatBytes(Snapshot.CurrentBytes)
         : LocalizedText.Get("explorer.operations.calculating");
     public string RemainingTime
     {
@@ -446,9 +448,11 @@ public sealed partial class ExplorerOperationCard(ExplorerOperationCenter center
     public string StateText => Missing ? LocalizedText.Get("explorer.operations.missing") : LocalizedText.Get($"explorer.operations.state.{Snapshot.State}");
     public string Counts => LocalizedText.Format("explorer.operations.items_processed", Snapshot.ProcessedItems, Snapshot.SkippedItems);
     public string Bytes => Snapshot.CurrentTotalBytes > 0 ? $"{Snapshot.CurrentBytes:N0} / {Snapshot.CurrentTotalBytes:N0} B" : string.Empty;
-    public double Progress => Snapshot.CurrentTotalBytes > 0 ? Math.Clamp(Snapshot.CurrentBytes * 100d / Snapshot.CurrentTotalBytes, 0, 100) : 0;
+    public double Progress => Snapshot.CurrentTotalBytes <= 0 ? 0
+        : Snapshot.CurrentBytes >= Snapshot.CurrentTotalBytes ? 100
+        : Math.Clamp(Snapshot.CurrentBytes * 100d / Snapshot.CurrentTotalBytes, 0, Math.BitDecrement(100d));
     public bool Indeterminate => !Missing && (Snapshot.State is FileOperationState.Queued or FileOperationState.Running)
-        && Snapshot.CurrentTotalBytes == 0;
+        && Snapshot.CurrentTotalBytes <= 0;
     public bool CanCancel => !Missing && !Snapshot.IsTerminal && Snapshot.State != FileOperationState.Cancelling;
     public bool HasIssue => Snapshot.Issue is not null;
     internal bool Allows(FileOperationDecision? action) => action is null ? CanCancel :
