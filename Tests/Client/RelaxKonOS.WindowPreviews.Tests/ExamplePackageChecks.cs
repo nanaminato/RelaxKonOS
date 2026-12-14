@@ -56,7 +56,10 @@ internal static class ExamplePackageChecks
     }
 
     // Windows keeps loaded DLLs locked until the preview host exits.
-    public static void RunIsolated(params string[] archives)
+    public static void RunIsolated(params string[] archives) => LaunchWorker("--example-packages-worker", archives);
+    public static void RunNativeVideo(string archive) => LaunchWorker("--native-video-worker", [archive]);
+
+    private static void LaunchWorker(string worker, string[] archives)
     {
         var executable = Environment.ProcessPath ?? throw new InvalidOperationException("Missing test host.");
         var start = new ProcessStartInfo(executable) {
@@ -67,7 +70,7 @@ internal static class ExamplePackageChecks
         var root = Directory.CreateTempSubdirectory("RelaxKonOS-example-");
         try
         {
-            start.ArgumentList.Add("--example-packages-worker");
+            start.ArgumentList.Add(worker);
             start.ArgumentList.Add(root.FullName);
             foreach (var archive in archives) start.ArgumentList.Add(Path.GetFullPath(archive));
             using var process = Process.Start(start) ?? throw new InvalidOperationException("Cannot start the preview host.");
@@ -82,9 +85,9 @@ internal static class ExamplePackageChecks
         Console.WriteLine("PASS: removed the temporary package drive after host exit.");
     }
 
-    public static void Run(ShellSettings settings, ISystemLanguage language, string root, string[] archives)
+    public static void Run(ShellSettings settings, ISystemLanguage language, string root, string[] archives, bool nativeVideo = false)
     {
-        var task = CheckAsync(settings, language, root, archives);
+        var task = CheckAsync(settings, language, root, archives, nativeVideo);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         _ = task.ContinueWith(_ => timeout.Cancel(), CancellationToken.None,
             TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
@@ -93,7 +96,7 @@ internal static class ExamplePackageChecks
         task.GetAwaiter().GetResult();
     }
 
-    private static async Task CheckAsync(ShellSettings settings, ISystemLanguage language, string root, string[] archives)
+    private static async Task CheckAsync(ShellSettings settings, ISystemLanguage language, string root, string[] archives, bool nativeVideo)
     {
         using var services = new ServiceCollection().BuildServiceProvider();
         var windows = new WindowManager();
@@ -111,7 +114,7 @@ internal static class ExamplePackageChecks
         var packages = new DeveloperPackageManager(apps, context, windows, permissions,
             new RoappCatalogChecks.Diagnostics(), new VirtualSystemDrive(Path.Combine(root, "drive")), root);
         var canvas = new Canvas();
-        var host = new Window { Width = 1100, Height = 800, Content = canvas };
+        var host = new Window { Width = 1100, Height = 800, Content = canvas, Topmost = nativeVideo, WindowStartupLocation = WindowStartupLocation.CenterScreen };
         try
         {
             host.Show();
@@ -218,7 +221,7 @@ internal static class ExamplePackageChecks
                 if (!permissions.IsFocused)
                     throw new InvalidOperationException("Installed monitor failed to restore focus after search.");
             }
-            if (expected == "OpenVideo")
+            if (expected == "OpenVideo" && !nativeVideo)
             {
                 view.Width = 320;
                 view.Height = 180;
@@ -355,8 +358,9 @@ internal static class ExamplePackageChecks
             if (expected == "OpenVideo")
             {
                 var (pilot, files, fixture) = FileEntry();
-                var sample = Path.Combine(root, "silent.wav");
-                SilentPlaybackSample.Write(sample);
+                var sample = Path.Combine(root, nativeVideo ? "frames.y4m" : "silent.wav");
+                if (nativeVideo) SilentPlaybackSample.WriteFrames(sample);
+                else SilentPlaybackSample.Write(sample);
                 var lease = new SilentLease(sample);
                 fixture.Media = lease;
                 await pilot.OpenFileAsync(files, "/test/silent.mp4");
@@ -377,33 +381,54 @@ internal static class ExamplePackageChecks
                         await Task.Delay(40);
                     }
                 }
-                void Enter(Button button)
+                if (nativeVideo)
                 {
-                    if (!button.Focus()) throw new InvalidOperationException("Playback button cannot receive focus.");
+                    var video = surface.FindControl<Control>("PlayerSurface")!;
+                    var red = false;
+                    var green = false;
+                    await Until(() =>
+                    {
+                        if (!playing.IsVisible || !video.IsEffectivelyVisible || video.Bounds.Height < 48) return false;
+                        var center = video.PointToScreen(new Point(video.Bounds.Width / 2, video.Bounds.Height / 2));
+                        if (NativeWindowPixel.SampleWindow(host, center) is not { } pixel) return false;
+                        var r = pixel & 255;
+                        var g = (pixel >> 8) & 255;
+                        red |= r > 180 && g < 70;
+                        green |= g > 180 && r < 70;
+                        return red && green;
+                    }, "visible red and green frames");
+                    Console.WriteLine($"PASS: Installed player rendered alternating frames at {video.Bounds.Size}.");
+                }
+                else
+                {
+                    void Enter(Button button)
+                    {
+                        if (!button.Focus()) throw new InvalidOperationException("Playback button cannot receive focus.");
+                        host.KeyPress(Key.Enter, default, PhysicalKey.Enter, null);
+                        host.KeyRelease(Key.Enter, default, PhysicalKey.Enter, null);
+                    }
+                    await Until(() => playing.IsVisible && timeline.Maximum == 12 && timeline.Value > 0, "start");
+                    Enter(pause);
+                    await Until(() => !playing.IsVisible, "pause");
+                    var position = timeline.Value;
+                    var speed = surface.FindControl<Button>("PlaybackSpeed")!;
+                    Enter(speed);
+                    await Dispatcher.UIThread.InvokeAsync(host.UpdateLayout, DispatcherPriority.Background);
+                    host.KeyPress(Key.End, default, PhysicalKey.End, null);
+                    host.KeyRelease(Key.End, default, PhysicalKey.End, null);
                     host.KeyPress(Key.Enter, default, PhysicalKey.Enter, null);
                     host.KeyRelease(Key.Enter, default, PhysicalKey.Enter, null);
+                    await Task.Delay(400);
+                    if (!Equals(speed.Content, "2×") || timeline.Value != position || playing.IsVisible)
+                        throw new InvalidOperationException("Installed speed selection disturbed pause.");
+                    Enter(pause);
+                    await Until(() => playing.IsVisible && timeline.Value > position + 0.25, "resume");
+                    var start = timeline.Value;
+                    var timer = Stopwatch.StartNew();
+                    await Task.Delay(1500);
+                    if (timeline.Value - start < timer.Elapsed.TotalSeconds * 1.35)
+                        throw new InvalidOperationException("Installed double speed did not advance.");
                 }
-                await Until(() => playing.IsVisible && timeline.Maximum == 12 && timeline.Value > 0, "start");
-                Enter(pause);
-                await Until(() => !playing.IsVisible, "pause");
-                var position = timeline.Value;
-                var speed = surface.FindControl<Button>("PlaybackSpeed")!;
-                Enter(speed);
-                await Dispatcher.UIThread.InvokeAsync(host.UpdateLayout, DispatcherPriority.Background);
-                host.KeyPress(Key.End, default, PhysicalKey.End, null);
-                host.KeyRelease(Key.End, default, PhysicalKey.End, null);
-                host.KeyPress(Key.Enter, default, PhysicalKey.Enter, null);
-                host.KeyRelease(Key.Enter, default, PhysicalKey.Enter, null);
-                await Task.Delay(400);
-                if (!Equals(speed.Content, "2×") || timeline.Value != position || playing.IsVisible)
-                    throw new InvalidOperationException("Installed speed selection disturbed pause.");
-                Enter(pause);
-                await Until(() => playing.IsVisible && timeline.Value > position + 0.25, "resume");
-                var start = timeline.Value;
-                var timer = Stopwatch.StartNew();
-                await Task.Delay(1500);
-                if (timeline.Value - start < timer.Elapsed.TotalSeconds * 1.35)
-                    throw new InvalidOperationException("Installed double speed did not advance.");
                 using var process = Process.GetCurrentProcess();
                 foreach (var name in new[] { "libvlc.dll", "libvlccore.dll" })
                 {
@@ -415,7 +440,7 @@ internal static class ExamplePackageChecks
                 windows.Close(player);
                 await Until(() => lease.Releases > 0, "release");
                 if (lease.Requests != 1 || lease.Releases != 1) throw new InvalidOperationException("Unexpected lease count.");
-                Console.WriteLine("PASS: Installed native player paused, resumed at 2x and released its lease once.");
+                Console.WriteLine("PASS: Installed player loaded its native libraries and released its lease once.");
             }
             if (expected == "EmptyHint")
             {

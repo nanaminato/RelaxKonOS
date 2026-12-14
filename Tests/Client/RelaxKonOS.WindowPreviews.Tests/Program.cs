@@ -87,7 +87,12 @@ if (args is ["--native-shell-scale" or "--native-shell-close"] or ["--native-she
     NativeShellScaleChecks.Run(args[0] == "--native-shell-close", args.Length == 2);
     return;
 }
-if (args is ["--official-browser-native", _, _] or ["--notepad-focus-native"])
+if (args is ["--native-video-package", var videoPackage])
+{
+    ExamplePackageChecks.RunNativeVideo(videoPackage);
+    return;
+}
+if (args is ["--official-browser-native", _, _] or ["--notepad-focus-native"] or ["--native-video-worker", _, _])
 {
     if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("Native window acceptance requires Windows.");
     var osArchitecture = RuntimeInformation.OSArchitecture;
@@ -106,7 +111,9 @@ if (args is ["--official-browser-native", _, _] or ["--notepad-focus-native"])
             var nativeLanguage = new LocalizationService(nativeSettings, new SshDesktopSession(null!, nativeSettings));
             using var nativeServices = new ServiceCollection().AddSingleton(nativeLanguage).BuildServiceProvider();
             typeof(RelaxKonOS.Client.App).GetProperty(nameof(RelaxKonOS.Client.App.Services))!.SetValue(null, nativeServices);
-            if (args is ["--notepad-focus-native"])
+            if (args is ["--native-video-worker", var nativeRoot, var archive])
+                ExamplePackageChecks.Run(nativeSettings, nativeLanguage, nativeRoot, [archive], nativeVideo: true);
+            else if (args is ["--notepad-focus-native"])
                 NotepadWorkspaceChecks.Run(nativeSettings, nativeLanguage, nativeFocusOnly: true);
             else
                 OfficialRoappChecks.Run(args[1], nativeSettings, nativeLanguage, new Uri(args[2]));
