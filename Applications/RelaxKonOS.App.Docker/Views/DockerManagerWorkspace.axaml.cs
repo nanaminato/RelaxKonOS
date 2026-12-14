@@ -38,6 +38,24 @@ public partial class DockerManagerWorkspace : UserControl
         _showCreateNetwork = showCreateNetwork;
         _showCreateVolume = showCreateVolume;
         InitializeComponent();
+        WeakReference<Control>? previous = null;
+        AddHandler(GotFocusEvent, (_, e) =>
+        {
+            if (e.Source is Control control && WorkspaceBody.IsVisualAncestorOf(control))
+                previous = new(control);
+        }, RoutingStrategies.Bubble, handledEventsToo: true);
+        Activity.FindControl<Button>("Dismiss")!.Click += (_, _) =>
+        {
+            if (!Activity.IsKeyboardFocusWithin) return;
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (viewModel.HasOperationActivity || TopLevel.GetTopLevel(this) is not { } host ||
+                    host.FocusManager?.GetFocusedElement() is not null) return;
+                if (previous?.TryGetTarget(out var target) == true && WorkspaceBody.IsVisualAncestorOf(target) &&
+                    target.Focus(Avalonia.Input.NavigationMethod.Directional)) return;
+                _selectedButton?.Focus(Avalonia.Input.NavigationMethod.Directional);
+            }, DispatcherPriority.Input);
+        };
         SettingsButton.IsVisible = createSettingsPage is not null;
         CompactWorkspaceNavigation.Install(this, WorkspaceBody, (Binding)new LocExtension("common.view").ProvideValue(null!));
         SizeChanged += (_, e) =>

@@ -19,13 +19,15 @@
                                ToolTip.Tip="{Binding OperationTitle}" FontSize="12" />
                     <TextBlock x:Name="Outcome" Grid.Column="1" Text="{Binding OperationStatus}" MaxWidth="240"
                                Foreground="{DynamicResource TextSecondaryBrush}" TextTrimming="CharacterEllipsis"
-                               ToolTip.Tip="{Binding OperationStatus}" FontSize="12" />
+                               ToolTip.Tip="{Binding OperationStatus}" AutomationProperties.LiveSetting="Polite" FontSize="12" />
                 </Grid>
                 <ToggleButton Grid.Column="1" x:Name="OperationLogToggle" Content="{loc:Loc common.operation_log}"
-                              IsChecked="{Binding IsOperationLogExpanded, Mode=TwoWay}" Padding="8,2" Height="28" MinHeight="0" />
-                <Button x:Name="Dismiss" Grid.Column="2" Content="×" Command="{Binding CloseOperationActivityCommand}"
+                              IsChecked="{Binding IsOperationLogExpanded, Mode=TwoWay}" Padding="8,2" Height="32" MinHeight="0" />
+                <Button x:Name="Dismiss" Grid.Column="2" Classes="icon" Command="{Binding CloseOperationActivityCommand}"
                         AutomationProperties.Name="{loc:Loc common.close}" IsEnabled="{Binding !IsOperationRunning}"
-                        ToolTip.Tip="{loc:Loc common.close}" Padding="6,0" MinWidth="28" Height="28" MinHeight="0" />
+                        ToolTip.Tip="{loc:Loc common.close}" Width="32" MinWidth="0" Height="32" MinHeight="0">
+                    <Path Classes="command-mark dismiss" />
+                </Button>
             </Grid>
         </Grid>
     </Border>

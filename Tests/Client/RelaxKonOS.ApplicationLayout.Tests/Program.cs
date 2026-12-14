@@ -304,8 +304,29 @@ foreach (var culture in new[] { "en-US", "zh-CN", "ja-JP" })
     Check(activity.GetVisualDescendants().OfType<ProgressBar>().Single().IsVisible, "Running activity has a progress indicator.");
     var log = activity.GetVisualDescendants().OfType<TextBox>().Single();
     Check(log.Text == vm.OperationLog && log.Bounds.Height == 180 && log.IsEffectivelyVisible, "Logs remain readable in a bounded viewport.");
-    toggle.IsChecked = false;
+    var outputScroll = log.GetVisualDescendants().OfType<ScrollViewer>().Single();
+    bool AtLatest() => outputScroll.Offset.Y > 0 &&
+        outputScroll.Offset.Y >= outputScroll.Extent.Height - outputScroll.Viewport.Height - 1;
+    Check(AtLatest(), $"Opening the log shows the latest output in {culture}: {outputScroll.Offset} / {outputScroll.Extent}.");
+    vm.OperationLog += Environment.NewLine + "next line";
     Dispatcher.UIThread.RunJobs();
+    Check(AtLatest(), "Live output follows the last line.");
+    outputScroll.Offset = new Vector(0, 100);
+    Dispatcher.UIThread.RunJobs();
+    vm.OperationLog += Environment.NewLine + "another line";
+    Dispatcher.UIThread.RunJobs();
+    Check(Math.Abs(outputScroll.Offset.Y - 100) < 1, "New output must not pull the reader back to the end.");
+    Check(log.Focus(), "The running log accepts keyboard focus.");
+    void EscapeLog(Avalonia.Input.RawInputModifiers modifiers)
+    {
+        host.KeyPress(Avalonia.Input.Key.Escape, modifiers, Avalonia.Input.PhysicalKey.Escape, null);
+        host.KeyRelease(Avalonia.Input.Key.Escape, modifiers, Avalonia.Input.PhysicalKey.Escape, null);
+        Dispatcher.UIThread.RunJobs();
+    }
+    EscapeLog(Avalonia.Input.RawInputModifiers.Control);
+    Check(vm.IsOperationLogExpanded && log.IsFocused, "Modified Escape leaves the log alone.");
+    EscapeLog(Avalonia.Input.RawInputModifiers.None);
+    Check(toggle.IsFocused && !vm.IsOperationLogExpanded && vm.OperationLog.Length > 0, "Escape returns to the log toggle without clearing output.");
     Check(activity.Bounds.Height <= 40 && vm.IsOperationRunning, "Hiding output restores space without stopping the operation.");
     vm.CloseOperationActivityCommand.Execute(null);
     Check(vm.HasOperationActivity, "Running activity cannot be dismissed accidentally.");
@@ -362,7 +383,14 @@ foreach (var culture in new[] { "en-US", "zh-CN", "ja-JP" })
             bitmap.Save(Path.Combine(output, expanded ? "Activity-expanded.png" : "Activity-compact.png"), PngBitmapEncoderOptions.Default);
         }
         vm.IsOperationRunning = false;
-        vm.CloseOperationActivityCommand.Execute(null);
+        Dispatcher.UIThread.RunJobs();
+        var origin = workspace.FindControl<Button>("OverviewButton")!;
+        var closeActivity = workspace.FindControl<RelaxKonOS.App.Docker.Views.DockerOperationActivityView>("Activity")!.FindControl<Button>("Dismiss")!;
+        Check(origin.Focus() && closeActivity.Focus(), "Completed activity accepts keyboard dismissal.");
+        host.KeyPress(Avalonia.Input.Key.Enter, default, Avalonia.Input.PhysicalKey.Enter, null);
+        host.KeyRelease(Avalonia.Input.Key.Enter, default, Avalonia.Input.PhysicalKey.Enter, null);
+        Dispatcher.UIThread.RunJobs();
+        Check(origin.IsFocused && !vm.HasOperationActivity, "Closing activity restores workspace focus.");
     }
     cases++;
 }

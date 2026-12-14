@@ -2,7 +2,7 @@
   "id": "relaxkonos.docker",
   "displayName": "Docker Manager",
   "description": "Manage the local Docker Engine on the RelaxKonOS Server",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "permissionModelVersion": 2,
   "entryAssembly": "lib/net10.0/RelaxKonOS.App.Docker.dll",
   "entryType": "RelaxKonOS.App.Docker.DockerPackageApp",
