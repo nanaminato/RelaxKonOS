@@ -403,6 +403,18 @@ internal static class DesktopShellSwitchChecks
                     host.Height = 240;
                     SettleTasks();
                     var dockStrip = TaskButton(originalTasks[0]).FindAncestorOfType<ScrollViewer>()!;
+                    var pages = next.View.GetVisualDescendants().OfType<Button>()
+                        .Where(b => b.Name is "PreviousTaskbarPage" or "NextTaskbarPage").ToArray();
+                    if (pages.Length != 2 || pages.Any(b => !b.IsEffectivelyVisible || b.Focusable))
+                        throw new Exception("Ubuntu Dock needs two pointer actions in overflow.");
+                    host.Height = 160;
+                    SettleTasks();
+                    if (pages.Any(b => b.IsVisible) || dockStrip.Viewport.Height < 48 ||
+                        dockStrip.VerticalScrollBarVisibility != Avalonia.Controls.Primitives.ScrollBarVisibility.Auto)
+                        throw new Exception($"Short Ubuntu Dock lost its last usable row: {dockStrip.Viewport}.");
+                    host.Height = 240;
+                    SettleTasks();
+                    if (pages.Any(b => !b.IsVisible)) throw new Exception("Ubuntu Dock did not restore paging.");
                     dockStrip.Offset = new Vector(0, 17);
                     SettleTasks();
                     CheckTaskbarHits(host, dockStrip, vertical: true);

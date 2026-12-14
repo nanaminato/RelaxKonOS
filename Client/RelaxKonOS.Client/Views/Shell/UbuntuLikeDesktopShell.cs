@@ -225,12 +225,50 @@ public sealed class UbuntuLikeDesktopShell() : LauncherDesktopShellBase(BuiltInS
         }, RoutingStrategies.Tunnel);
         LauncherInteraction.AttachTaskbarNavigation(running, dockScroller, vertical: true);
         // Keep complete rows at the ends of the strip. The launcher stays outside the scroll area.
-        var viewport = new Border { Child = dockScroller };
-        viewport.SizeChanged += (_, e) =>
+        var viewport = new Grid { RowDefinitions = new RowDefinitions("Auto,*,Auto") };
+        Button PageButton(bool forward)
         {
-            var height = e.NewSize.Height;
-            dockScroller.Height = height < DockRowHeight ? height : Math.Floor(height / DockRowHeight) * DockRowHeight;
-        };
+            var button = new Button
+            {
+                Name = forward ? "NextTaskbarPage" : "PreviousTaskbarPage",
+                Content = ShellIconFactory.Line(forward ? "M5,9 L12,16 19,9" : "M5,15 L12,8 19,15", 16, "TaskbarForegroundBrush"),
+                Focusable = false, IsVisible = false, Padding = new Thickness(0),
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                HorizontalContentAlignment = HorizontalAlignment.Center,
+                VerticalContentAlignment = VerticalAlignment.Center,
+            };
+            BindActionLabel(button, forward ? "shell.launcher.next_apps" : "shell.launcher.previous_apps");
+            button.Click += (_, _) =>
+            {
+                var page = dockScroller.Viewport.Height;
+                var top = dockScroller.Offset.Y;
+                var row = forward ? Math.Floor((top + page + 0.5) / DockRowHeight)
+                                  : Math.Ceiling((top - page - 0.5) / DockRowHeight);
+                dockScroller.Offset = new Vector(0, row * DockRowHeight);
+            };
+            Grid.SetRow(button, forward ? 2 : 0);
+            viewport.Children.Add(button);
+            return button;
+        }
+        var previous = PageButton(false);
+        var next = PageButton(true);
+        Grid.SetRow(dockScroller, 1);
+        viewport.Children.Add(dockScroller);
+        void UpdatePages()
+        {
+            // Measure against the whole rail so the buttons never cause their own overflow.
+            var height = viewport.Bounds.Height;
+            var paging = height >= 2 * DockRowHeight && dockScroller.Extent.Height > height + 0.5;
+            previous.IsVisible = next.IsVisible = paging;
+            previous.IsEnabled = dockScroller.Offset.Y > 0.5;
+            next.IsEnabled = dockScroller.Offset.Y + dockScroller.Viewport.Height < dockScroller.Extent.Height - 0.5;
+            var rows = Math.Floor(height / DockRowHeight) - (paging ? 1 : 0);
+            dockScroller.Height = rows < 1 ? height : rows * DockRowHeight;
+            previous.Height = next.Height = paging ? Math.Min(36, (height - dockScroller.Height) / 2) : 0;
+            dockScroller.VerticalScrollBarVisibility = paging ? ScrollBarVisibility.Hidden : ScrollBarVisibility.Auto;
+        }
+        viewport.SizeChanged += (_, _) => UpdatePages();
+        dockScroller.ScrollChanged += (_, _) => UpdatePages();
         actions.Children.Add(viewport);
 
         var applications = UbuntuDockButton("launchpad", "shell.launcher.show_applications", vm.ToggleStartCommand);

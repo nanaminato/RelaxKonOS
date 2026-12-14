@@ -550,12 +550,18 @@ internal static class NativeShellScaleChecks
                             .First(b => b.CommandParameter is TaskbarGroupViewModel).FindAncestorOfType<ScrollViewer>()!;
                         var track = dock.GetVisualDescendants().OfType<Avalonia.Controls.Primitives.ScrollBar>()
                             .Single(b => b.Orientation == Avalonia.Layout.Orientation.Vertical);
-                        if (!track.IsEffectivelyVisible || track.Bounds.Width <= 0 ||
-                            Math.Abs(dock.Viewport.Height % 48) > 0.5)
-                            throw new InvalidOperationException($"Ubuntu Dock overflow at {scale}%: {dock.Viewport}, track {track.Bounds}.");
-                        var first = dock.GetVisualDescendants().OfType<Button>().First(b => b.IsEffectivelyVisible);
-                        if (first.TranslatePoint(default, dock)!.Value.X + first.Bounds.Width > track.TranslatePoint(default, dock)!.Value.X + 1)
-                            throw new InvalidOperationException("Ubuntu Dock scrollbar overlaps a shortcut.");
+                        if (track.IsEffectivelyVisible || Math.Abs(dock.Viewport.Height % 48) > 0.5)
+                            throw new InvalidOperationException($"Ubuntu Dock overflow at {scale}%: {dock.Viewport}.");
+                        var first = dock.GetVisualDescendants().OfType<Button>().First(b => b.IsEffectivelyVisible && b.Focusable);
+                        var center = first.TranslatePoint(new Point(first.Bounds.Width / 2, 0), dock)!.Value.X;
+                        if (Math.Abs(center - dock.Viewport.Width / 2) > 1)
+                            throw new InvalidOperationException($"Ubuntu Dock shortcut off center at {scale}%: {center}.");
+                        foreach (var arrow in shell.View.GetVisualDescendants().OfType<Button>()
+                                     .Where(b => b.Name is "PreviousTaskbarPage" or "NextTaskbarPage"))
+                        {
+                            if (!arrow.IsEffectivelyVisible || arrow.Bounds.Height < 24 || arrow.Focusable)
+                                throw new InvalidOperationException($"Ubuntu Dock paging unavailable at {scale}%.");
+                        }
                     }
                     if (scale is 100 or 200) CaptureScale($"launcher-{scale}");
                     search.Focus(NavigationMethod.Directional);
@@ -630,7 +636,25 @@ internal static class NativeShellScaleChecks
                 if (buttons.Length != groups.Length) throw new InvalidOperationException($"Found {buttons.Length} groups.");
                 var strip = buttons[0].FindAncestorOfType<ScrollViewer>()!;
                 Console.WriteLine($"Taskbar: {shell.Descriptor.Id} {strip.Bounds}, content {strip.Extent}");
-                if (shell is WindowsLikeDesktopShell or MacosLikeDesktopShell or Windows11Shell)
+                if (shell is UbuntuLikeDesktopShell)
+                {
+                    var arrows = shell.View.GetVisualDescendants().OfType<Button>();
+                    var previous = arrows.Single(b => b.Name == "PreviousTaskbarPage");
+                    var next = arrows.Single(b => b.Name == "NextTaskbarPage");
+                    if (!next.IsEffectivelyVisible || !next.IsEnabled || previous.IsEnabled || strip.Viewport.Height < 48)
+                        throw new InvalidOperationException($"Unexpected Dock controls at {strip.Bounds}.");
+                    var clipped = strip.GetVisualDescendants().OfType<Button>().First(b => b.Focusable &&
+                        b.TranslatePoint(default, strip)!.Value.Y + b.Bounds.Height > strip.Viewport.Height + 0.5);
+                    CaptureScale("taskbar-200");
+                    await ClickAsync(host, next);
+                    CheckVisible(clipped, strip);
+                    if (!previous.IsEnabled || next.IsFocused) throw new InvalidOperationException("Dock did not advance.");
+                    await ClickAsync(host, previous);
+                    if (strip.Offset.Y > 0.5 || previous.IsEnabled || previous.IsFocused)
+                        throw new InvalidOperationException("Dock did not return to the first row.");
+                    Console.WriteLine("PASS: Ubuntu Dock pages vertically by pointer at 200%.");
+                }
+                else if (shell is WindowsLikeDesktopShell or MacosLikeDesktopShell or Windows11Shell)
                 {
                     var arrows = shell.View.GetVisualDescendants().OfType<Button>();
                     var previous = arrows.Single(b => b.Name == "PreviousTaskbarPage");
