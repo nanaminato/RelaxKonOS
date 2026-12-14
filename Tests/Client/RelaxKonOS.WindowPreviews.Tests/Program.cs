@@ -51,6 +51,11 @@ if (args is ["--video-package-only", var videoArchive])
     ExamplePackageChecks.RunIsolated(videoArchive);
     return;
 }
+if (args is ["--task-manager-package-only", var taskArchive])
+{
+    ExamplePackageChecks.RunTaskManager(taskArchive);
+    return;
+}
 if (args is ["--example-packages-only", var imageArchive, var monitorArchive, var helpArchive])
 {
     ExamplePackageChecks.RunIsolated(imageArchive, monitorArchive, helpArchive);
@@ -864,6 +869,11 @@ if (args.Contains("--docker-inventory-only"))
         await DockerInventoryCapabilityChecks.RunAsync();
         DockerSubmissionChecks.Run(localization);
     }).GetAwaiter().GetResult();
+    return;
+}
+if (args is ["--task-manager-package-worker", var taskRoot, var taskPackage])
+{
+    ExamplePackageChecks.Run(settings, localization, taskRoot, [taskPackage], taskManager: true);
     return;
 }
 if (args is ["--example-packages-worker", var packageRoot, .. var archives] && archives.Length is 1 or 3)

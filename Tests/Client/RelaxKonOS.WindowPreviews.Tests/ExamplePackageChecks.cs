@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using RelaxKonOS.Protocol.SystemMonitor;
 using System.Reflection;
 using System.Runtime.Loader;
 using Avalonia;
@@ -57,6 +58,7 @@ internal static class ExamplePackageChecks
 
     // Windows keeps loaded DLLs locked until the preview host exits.
     public static void RunIsolated(params string[] archives) => LaunchWorker("--example-packages-worker", archives);
+    public static void RunTaskManager(string archive) => LaunchWorker("--task-manager-package-worker", [archive]);
     public static void RunNativeVideo(string archive) => LaunchWorker("--native-video-worker", [archive]);
 
     private static void LaunchWorker(string worker, string[] archives)
@@ -85,9 +87,9 @@ internal static class ExamplePackageChecks
         Console.WriteLine("PASS: removed the temporary package drive after host exit.");
     }
 
-    public static void Run(ShellSettings settings, ISystemLanguage language, string root, string[] archives, bool nativeVideo = false)
+    public static void Run(ShellSettings settings, ISystemLanguage language, string root, string[] archives, bool nativeVideo = false, bool taskManager = false)
     {
-        var task = CheckAsync(settings, language, root, archives, nativeVideo);
+        var task = CheckAsync(settings, language, root, archives, nativeVideo, taskManager);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         _ = task.ContinueWith(_ => timeout.Cancel(), CancellationToken.None,
             TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
@@ -96,7 +98,40 @@ internal static class ExamplePackageChecks
         task.GetAwaiter().GetResult();
     }
 
-    private static async Task CheckAsync(ShellSettings settings, ISystemLanguage language, string root, string[] archives, bool nativeVideo)
+    // Exercise the installed view without connecting to a server or granting process permissions.
+    private static async Task CheckTaskManagerSamples(Control view, Window host)
+    {
+        var model = view.DataContext ?? throw new InvalidOperationException("Missing installed Task Manager model.");
+        var type = model.GetType();
+        if (type.Assembly != view.GetType().Assembly)
+            throw new InvalidOperationException("Task Manager model did not come from the installed assembly.");
+        const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        type.GetProperty("Info")!.SetValue(model, new PerformanceInfoDto(new("CPU", 1, 1, null, null),
+            new(100, null), [], [], [], new(false, false, false, false, false, false, false, false)));
+        type.GetMethod("BuildPerformanceItems", flags)!.Invoke(model, null);
+        var apply = type.GetMethod("ApplySnapshot", flags)!;
+        var start = DateTimeOffset.UtcNow.AddMinutes(-5);
+        async Task Sample(long sequence, double cpu, string? error)
+        {
+            var sample = new PerformanceRealtimeSnapshotDto(sequence, start.AddSeconds(sequence),
+                new(cpu, null, null, null, null, [], null), new(100, 20, 80, null, null, null, null),
+                [], [], [], 10, new(false, start, error));
+            apply.Invoke(model, [sample, false]);
+            await Dispatcher.UIThread.InvokeAsync(host.UpdateLayout, DispatcherPriority.Background);
+        }
+        bool Displays(string text) => view.GetVisualDescendants().OfType<TextBlock>()
+            .Any(block => block.IsEffectivelyVisible && block.Bounds.Width > 0 && block.Text?.Contains(text) == true);
+        await Sample(1, 99, "private sampler detail");
+        if (!Displays("Sampler error") || !Displays(start.LocalDateTime.ToString("HH:mm:ss")) ||
+            Displays("private sampler detail") || Displays("99%"))
+            throw new InvalidOperationException("Installed sampler error did not replace live readings.");
+        await Sample(2, 40, null);
+        if (Displays("Sampler error") || !Displays("40%"))
+            throw new InvalidOperationException("Installed Task Manager did not recover its CPU reading.");
+        Console.WriteLine("PASS: installed Task Manager renders sample failure, last success and recovery.");
+    }
+
+    private static async Task CheckAsync(ShellSettings settings, ISystemLanguage language, string root, string[] archives, bool nativeVideo, bool taskManager)
     {
         using var services = new ServiceCollection().BuildServiceProvider();
         var windows = new WindowManager();
@@ -112,7 +147,7 @@ internal static class ExamplePackageChecks
             DispatchProxy.Create<ISettingsNavigation, UnusedPreviewServices>(), null!, null!, apps, memory,
             null!, null!, null!, null!);
         var packages = new DeveloperPackageManager(apps, context, windows, permissions,
-            new RoappCatalogChecks.Diagnostics(), new VirtualSystemDrive(Path.Combine(root, "drive")), root);
+            new RoappCatalogChecks.Diagnostics(), new VirtualSystemDrive(Path.Combine(root, "drive")), taskManager ? Path.GetDirectoryName(archives.Single())! : root);
         var canvas = new Canvas();
         var host = new Window { Width = 1100, Height = 800, Content = canvas, Topmost = nativeVideo, WindowStartupLocation = WindowStartupLocation.CenterScreen };
         try
@@ -120,6 +155,12 @@ internal static class ExamplePackageChecks
             host.Show();
             windows.Attach(canvas);
             windows.SetHostBounds(new RelaxKonOS.Core.Primitives.Rect(0, 0, 1100, 800));
+            if (taskManager)
+            {
+                settings.Language = "en-US";
+                await Verify(archives.Single(), "relaxkonos.taskmanager", "WorkspaceBody");
+                return;
+            }
             if (archives.Length == 1)
             {
                 settings.Language = "zh-CN";
@@ -145,7 +186,10 @@ internal static class ExamplePackageChecks
         async Task Verify(string path, string id, string expected)
         {
             await using var archive = File.OpenRead(path);
-            var installed = await packages.InstallAsync(archive, launch: false);
+            var installed = taskManager
+                ? await packages.InstallOfficialAsync(archive, path, id,
+                    (await packages.InspectAsync(path, CancellationToken.None)).Item2!, null, CancellationToken.None)
+                : await packages.InstallAsync(archive, launch: false);
             if (installed.Id != id || windows.Windows.Count != 0 || !await packages.LaunchAsync(id))
                 throw new InvalidOperationException($"Failed to install and start {id}.");
             await Dispatcher.UIThread.InvokeAsync(host.UpdateLayout, DispatcherPriority.Background);
@@ -160,6 +204,8 @@ internal static class ExamplePackageChecks
                 throw new InvalidOperationException($"Unexpected view for {id}: {assembly.Location} under {installed.InstallationPath}, collectible={AssemblyLoadContext.GetLoadContext(assembly)?.IsCollectible}");
             if (view.GetVisualDescendants().OfType<Control>().SingleOrDefault(item => item.Name == expected) is not { IsEffectivelyVisible: true, Bounds.Width: > 0, Bounds.Height: > 0 })
                 throw new InvalidOperationException($"Missing visible {expected} in {id}.");
+            if (taskManager)
+                await CheckTaskManagerSamples(view, host);
             if (expected == "EmptyHint" && (view.FindControl<TextBlock>(expected)?.Text is not { Length: > 0 } ||
                 view.FindControl<LayoutTransformControl>("OrientedImage") is null))
                 throw new InvalidOperationException("Expected the current image viewer with rotation and an empty-state message.");
