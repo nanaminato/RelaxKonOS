@@ -11,6 +11,8 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.InputMode
+import android.content.ClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -186,11 +188,24 @@ internal fun ApplicationCatalog(applications: List<CatalogApplication>, modifier
                     EmptyState(stringResource(R.string.manage_search_empty), body, icon = DesktopIcons.search)
                 }
             } else {
+                val context = LocalContext.current
                 val grid = body.onPreviewKeyEvent { event ->
                     if (event.type != KeyEventType.KeyDown || event.isAltPressed || event.isMetaPressed ||
-                        event.key == Key.Spacebar || (event.isCtrlPressed && event.key != Key.Backspace)
+                        event.key == Key.Spacebar
                     ) return@onPreviewKeyEvent false
-                    val next = if (event.key == Key.Backspace) {
+                    if (event.isCtrlPressed && !event.isShiftPressed && event.key == Key.A && query.isNotEmpty()) {
+                        focusSearch()
+                        return@onPreviewKeyEvent true
+                    }
+                    val paste = (event.isCtrlPressed && !event.isShiftPressed && event.key == Key.V) ||
+                        (!event.isCtrlPressed && event.isShiftPressed && event.key == Key.Insert)
+                    val next = if (paste) {
+                        val clip = context.getSystemService(ClipboardManager::class.java)?.primaryClip
+                        val text = clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text
+                            ?.toString()?.replace(Regex("[\r\n\t]+"), " ")
+                        if (text.isNullOrBlank()) return@onPreviewKeyEvent false
+                        query + text
+                    } else if (event.key == Key.Backspace) {
                         if (query.isEmpty() || event.isShiftPressed) return@onPreviewKeyEvent false
                         if (event.isCtrlPressed) {
                             // Match the original term so width folding never rewrites the remaining query.
@@ -200,6 +215,7 @@ internal fun ApplicationCatalog(applications: List<CatalogApplication>, modifier
                             query.take(boundary.preceding(query.length))
                         }
                     } else {
+                        if (event.isCtrlPressed) return@onPreviewKeyEvent false
                         val code = event.utf16CodePoint
                         if (!Character.isValidCodePoint(code) || Character.isISOControl(code) ||
                             Character.isWhitespace(code)

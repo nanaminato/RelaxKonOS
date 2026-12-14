@@ -601,6 +601,22 @@ class ApplicationCatalogTest {
         rule.runOnIdle { mode.requestInputMode(InputMode.Keyboard) }
         field.performKeyInput { pressKey(Key.DirectionDown) }
         val result = rule.onNodeWithText("Terminal")
+        result.assertIsFocused().performKeyInput { withKeyDown(Key.CtrlLeft) { pressKey(Key.A) } }
+        field.assertIsFocused().performTextInput("T")
+        field.assertTextContains("T")
+        val clipboard = InstrumentationRegistry.getInstrumentation().targetContext
+            .getSystemService(android.content.ClipboardManager::class.java)!!
+        rule.runOnIdle {
+            clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Catalog test", "e"))
+        }
+        for (shortcut in listOf(Key.CtrlLeft to Key.V, Key.ShiftLeft to Key.Insert)) {
+            field.performKeyInput { pressKey(Key.DirectionDown) }
+            result.assertIsFocused().performKeyInput { withKeyDown(shortcut.first) { pressKey(shortcut.second) } }
+            field.assertIsFocused().assertTextContains("Te")
+            field.performKeyInput { pressKey(Key.Backspace) }
+        }
+        field.performTextInput("e")
+        field.performKeyInput { pressKey(Key.DirectionDown) }
         result.assertIsFocused().performKeyInput { pressKey(Key.R) }
         field.assertIsFocused().assertTextContains("Ter")
         rule.onNodeWithText("Text editor").assertDoesNotExist()
