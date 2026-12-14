@@ -151,6 +151,7 @@ if (args is ["--catalog-live-desktop", var liveCatalogServer, var liveCatalogPac
     ApplicationCatalogLiveChecks.Run(liveCatalogServer, liveCatalogPackage, liveCatalogPhase);
     return;
 }
+if (args.Contains("--grid-palette-only")) { GridPaletteChecks.Run(appearance); return; }
 if (args.Contains("--list-palette-only")) { ListPaletteChecks.Run(appearance); return; }
 if (args.Contains("--choice-palette-only")) { ChoicePaletteChecks.Run(appearance); return; }
 if (args.Contains("--combo-palette-only")) { ComboBoxPaletteChecks.Run(appearance); return; }

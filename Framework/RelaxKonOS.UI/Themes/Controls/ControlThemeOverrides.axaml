@@ -95,6 +95,19 @@
        one key the theme reads gives both surfaces the palette's text-selection role, so a selection
        over syntax-highlighted code stays readable in every palette instead of hiding it. -->
   <SolidColorBrush x:Key="TextAreaSelectionBrush" Color="{DynamicResource TextSelectionColor}" />
+  <!-- Table headers, cell focus and validation share the workspace palette. -->
+  <SolidColorBrush x:Key="DataGridGridLinesBrush" Color="{DynamicResource BorderSubtleColor}" />
+  <SolidColorBrush x:Key="DataGridColumnHeaderBackgroundBrush" Color="{DynamicResource SurfaceSunkenColor}" />
+  <SolidColorBrush x:Key="DataGridColumnHeaderForegroundBrush" Color="{DynamicResource TextSecondaryColor}" />
+  <SolidColorBrush x:Key="DataGridColumnHeaderHoveredBackgroundBrush" Color="{DynamicResource SurfaceHoverColor}" />
+  <SolidColorBrush x:Key="DataGridColumnHeaderPressedBackgroundBrush" Color="{DynamicResource SurfacePressedColor}" />
+  <SolidColorBrush x:Key="DataGridCellFocusVisualPrimaryBrush" Color="{DynamicResource FocusRingColor}" />
+  <SolidColorBrush x:Key="DataGridCellFocusVisualSecondaryBrush" Color="{DynamicResource SurfaceColor}" />
+  <SolidColorBrush x:Key="DataGridCurrencyVisualPrimaryBrush" Color="{DynamicResource FocusRingColor}" />
+  <SolidColorBrush x:Key="DataGridCellInvalidBrush" Color="{DynamicResource DangerColor}" />
+  <SolidColorBrush x:Key="DataGridRowInvalidBrush" Color="{DynamicResource DangerColor}" />
+  <SolidColorBrush x:Key="DataGridDetailsPresenterBackgroundBrush" Color="{DynamicResource SurfaceRaisedColor}" />
+
   <!-- Choice marks must contrast with their own fill, independently of the label. -->
   <SolidColorBrush x:Key="CheckBoxForegroundChecked" Color="{DynamicResource TextPrimaryColor}" />
   <SolidColorBrush x:Key="CheckBoxForegroundCheckedPointerOver" Color="{DynamicResource TextPrimaryColor}" />
