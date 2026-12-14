@@ -157,7 +157,7 @@
         "settings.shell.activation_failed": "デスクトップ パッケージの起動に失敗しました: {0}",
         "settings.shell.invalid_id": "デスクトップ パッケージ ID が無効です。",
         "settings.shell.unsupported_schema": "このデスクトップ パッケージはサポートされていないマニフェスト スキーマを使用しています。",
-        "settings.shell.requires_newer_api": "このデスクトップ パッケージにはより新しい Shell API が必要です。",
+        "settings.shell.api_mismatch": "Shell API {0} 対応のデスクトップ パッケージをインストールしてください。",
         "settings.shell.no_capabilities": "このデスクトップ パッケージはランチャー機能を宣言していません。",
         "settings.shell.invalid_package": "このデスクトップ パッケージは無効です。",
         "settings.colors_and_mode": "色とモード",

@@ -33,6 +33,28 @@ internal static class ShellPackageStartupChecks
         var installed = Wait(packages.InstallAsync(stream, launch: false));
         var catalog = new ShellCatalog(packages, localization);
         const string requested = "com.example.windows11-desktop";
+        var manifestPath = Path.Combine(installed.InstallationPath, "manifest.json");
+        var original = File.ReadAllBytes(manifestPath);
+        try
+        {
+            var manifest = System.Text.Json.Nodes.JsonNode.Parse(original)!.AsObject();
+            foreach (var incompatible in new[] { "1.3", "99.0" })
+            {
+                manifest["shellApiVersion"] = incompatible;
+                File.WriteAllText(manifestPath, manifest.ToJsonString());
+                catalog.Discover();
+                if (!catalog.TryGet(requested, out var unavailable) || unavailable.IsAvailable ||
+                    catalog.TryCreate(requested, out _, out var error) || error != unavailable.UnavailableReason ||
+                    error?.Contains(ShellApi.Version, StringComparison.Ordinal) != true)
+                    throw new InvalidOperationException($"Incompatible Shell API {incompatible} must identify the required host API.");
+                Console.WriteLine($"PASS: Shell API {incompatible} rejected before activation with guidance for {ShellApi.Version}.");
+            }
+        }
+        finally
+        {
+            File.WriteAllBytes(manifestPath, original);
+            catalog.Discover();
+        }
         if (!catalog.TryGet(requested, out var descriptor) || !descriptor.IsAvailable)
             throw new InvalidOperationException("The installed Windows 11 package was not discovered.");
         var settings = new ShellSettings(null!);

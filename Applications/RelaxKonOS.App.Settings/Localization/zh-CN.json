@@ -157,7 +157,7 @@
         "settings.shell.activation_failed": "桌面包激活失败：{0}",
         "settings.shell.invalid_id": "桌面包 ID 无效。",
         "settings.shell.unsupported_schema": "该桌面包使用了不受支持的清单架构。",
-        "settings.shell.requires_newer_api": "该桌面包需要更新版本的 Shell API。",
+        "settings.shell.api_mismatch": "请安装适用于 Shell API {0} 的桌面包。",
         "settings.shell.no_capabilities": "该桌面包未声明启动器能力。",
         "settings.shell.invalid_package": "该桌面包无效。",
         "settings.colors_and_mode": "颜色与模式",

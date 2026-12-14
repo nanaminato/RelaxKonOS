@@ -157,7 +157,7 @@
         "settings.shell.activation_failed": "Desktop package activation failed: {0}",
         "settings.shell.invalid_id": "The desktop package ID is invalid.",
         "settings.shell.unsupported_schema": "This desktop package uses an unsupported manifest schema.",
-        "settings.shell.requires_newer_api": "This desktop package requires a newer Shell API.",
+        "settings.shell.api_mismatch": "Install a desktop package built for Shell API {0}.",
         "settings.shell.no_capabilities": "This desktop package declares no launcher capabilities.",
         "settings.shell.invalid_package": "The desktop package is invalid.",
         "settings.colors_and_mode": "Colors and mode",
