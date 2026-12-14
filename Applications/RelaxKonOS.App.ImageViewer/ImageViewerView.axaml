@@ -89,9 +89,12 @@
                                 <TextBlock Text="▧" FontSize="25" Foreground="{DynamicResource AccentBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
                             </Border>
                         </Grid>
-                        <TextBlock x:Name="RetryFile" Text="{Binding RetryFileName}" ToolTip.Tip="{Binding RetryPath}"
-                                   IsVisible="{Binding CanRetry}" TextAlignment="Center" TextTrimming="CharacterEllipsis"
-                                   MaxWidth="{Binding #EmptyHint.MaxWidth}" FontWeight="SemiBold" />
+                        <Button x:Name="RetryFileLink" IsVisible="{Binding CanRetry}" Padding="0" MinHeight="20"
+                                Background="Transparent" BorderThickness="0" HorizontalAlignment="Center" MaxWidth="{Binding #EmptyHint.MaxWidth}"
+                                AutomationProperties.Name="{Binding ShowPathText}" AutomationProperties.HelpText="{Binding RetryPath}">
+                            <TextBlock x:Name="RetryFile" Text="{Binding RetryFileName}" ToolTip.Tip="{Binding RetryPath}"
+                                       Foreground="{DynamicResource AccentBrush}" TextTrimming="CharacterEllipsis" TextDecorations="Underline" />
+                        </Button>
                         <TextBlock x:Name="EmptyHint" AutomationProperties.LiveSetting="Polite" Text="{Binding StatusText}" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" TextAlignment="Center" MaxWidth="340" />
                         <WrapPanel HorizontalAlignment="Center" ItemSpacing="8" LineSpacing="8" MaxWidth="{Binding #EmptyHint.MaxWidth}">
                             <Button x:Name="ImagePermissions" Classes="primary" Content="{Binding PermissionsText}"
@@ -117,8 +120,12 @@
         <Border Grid.Row="2" Classes="app-statusbar" IsVisible="{Binding HasImage}">
             <Grid RowDefinitions="Auto,Auto" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
                 <StackPanel Grid.ColumnSpan="3" Spacing="2">
-                    <TextBlock x:Name="ReplacementFile" Text="{Binding RetryFileName}" ToolTip.Tip="{Binding RetryPath}"
-                               IsVisible="{Binding CanRetry}" TextTrimming="CharacterEllipsis" FontWeight="SemiBold" />
+                    <Button x:Name="ReplacementFileLink" IsVisible="{Binding CanRetry}" Padding="0" MinHeight="20"
+                            Background="Transparent" BorderThickness="0" HorizontalAlignment="Left"
+                            AutomationProperties.Name="{Binding ShowPathText}" AutomationProperties.HelpText="{Binding RetryPath}">
+                        <TextBlock x:Name="ReplacementFile" Text="{Binding RetryFileName}" ToolTip.Tip="{Binding RetryPath}"
+                                   Foreground="{DynamicResource AccentBrush}" TextTrimming="CharacterEllipsis" TextDecorations="Underline" />
+                    </Button>
                     <TextBlock x:Name="ReplacementNotice" Text="{Binding StatusText}"
                            IsVisible="{Binding NeedsPermission}" TextWrapping="Wrap" Margin="0,0,0,8"
                            Foreground="{DynamicResource TextPrimaryBrush}" AutomationProperties.LiveSetting="Polite" />

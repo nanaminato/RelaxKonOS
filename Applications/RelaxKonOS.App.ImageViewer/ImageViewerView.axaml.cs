@@ -21,6 +21,19 @@ public partial class ImageViewerView : UserControl
         if (DataContext is not ImageViewerViewModel viewModel)
             throw new InvalidOperationException("The image viewer requires an ImageViewerViewModel.");
 
+        var pathText = new SelectableTextBlock { TextWrapping = Avalonia.Media.TextWrapping.Wrap };
+        var pathPopup = new Flyout
+        {
+            Content = new ScrollViewer
+            {
+                Content = pathText, MaxWidth = 280, MaxHeight = 140,
+                HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled
+            }
+        };
+        pathPopup.Opening += (_, _) => pathText.Text = viewModel.RetryPath;
+        pathPopup.Opened += (_, _) => pathText.Focus(NavigationMethod.Tab);
+        pathPopup.Closed += (_, _) => pathText.Text = null;
+        RetryFileLink.Flyout = ReplacementFileLink.Flyout = pathPopup;
         Header.DataContext = viewModel;
         Header.Attach(window, HeaderActions);
         window.Title = viewModel.ViewerTitle;
@@ -35,6 +48,12 @@ public partial class ImageViewerView : UserControl
         UpdateZoomChecks();
         viewModel.PropertyChanged += (_, e) =>
         {
+            if (e.PropertyName == nameof(ImageViewerViewModel.RetryPath) && pathPopup.IsOpen &&
+                pathText.Text != viewModel.RetryPath)
+            {
+                pathText.Text = null;
+                pathPopup.Hide();
+            }
             if (e.PropertyName == nameof(ImageViewerViewModel.ViewerTitle)) window.Title = viewModel.ViewerTitle;
             if (e.PropertyName is nameof(ImageViewerViewModel.ZoomPercent) or nameof(ImageViewerViewModel.FitToViewport)
                 or nameof(ImageViewerViewModel.HasImage)) UpdateZoomChecks();

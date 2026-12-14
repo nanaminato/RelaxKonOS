@@ -60,6 +60,7 @@ public sealed partial class ImageViewerViewModel : ObservableObject, IDisposable
     private string? _retryPath;
     public string? RetryPath => _retryPath;
     public string? RetryFileName => Path.GetFileName(_retryPath);
+    public string ShowPathText => Text("image_viewer.show_path");
     public string RetryText => Text("image_viewer.retry");
     public bool CanRetry => CanReadFiles && !IsLoading && _retryPath is not null;
 
@@ -409,7 +410,7 @@ public sealed partial class ImageViewerViewModel : ObservableObject, IDisposable
     {
         if (_disposed) return;
         foreach (var property in new[] { nameof(ViewerTitle), nameof(DocumentName), nameof(DimensionsText), nameof(SessionText),
-                     nameof(RetryText), nameof(PermissionsText), nameof(OpenText), nameof(ImageFilterText), nameof(ZoomLevelText), nameof(ZoomInText), nameof(ZoomOutText), nameof(MoreText), nameof(RotateRightText), nameof(RotateLeftText), nameof(FitText), nameof(ResetZoomText),
+                     nameof(ShowPathText), nameof(RetryText), nameof(PermissionsText), nameof(OpenText), nameof(ImageFilterText), nameof(ZoomLevelText), nameof(ZoomInText), nameof(ZoomOutText), nameof(MoreText), nameof(RotateRightText), nameof(RotateLeftText), nameof(FitText), nameof(ResetZoomText),
                      nameof(ShortcutsText), nameof(ToggleZoomText), nameof(StatusText) })
             OnPropertyChanged(property);
     }

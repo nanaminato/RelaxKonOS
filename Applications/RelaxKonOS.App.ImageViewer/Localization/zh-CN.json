@@ -17,6 +17,7 @@
         "image_viewer.shortcuts": "F 适应窗口 · Ctrl+0 原始大小 · Ctrl+± 缩放",
         "image_viewer.open": "打开图片",
         "image_viewer.retry": "重试",
+        "image_viewer.show_path": "查看完整路径",
         "image_viewer.permissions": "应用权限",
         "image_viewer.status.settings_failed": "无法打开权限设置。",
         "image_viewer.image_filter": "图片",

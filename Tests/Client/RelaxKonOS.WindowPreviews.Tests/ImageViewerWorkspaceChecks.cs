@@ -601,6 +601,26 @@ internal static class ImageViewerWorkspaceChecks
             }
             Check(retry.IsEffectivelyVisible && retry.IsEffectivelyEnabled && Equals(retry.Content, "重试"),
                 "A denied file needs a localized retry action.");
+            var longPath = "/test/" + new string('W', 180) + ".svg";
+            denied.OpenPathAsync(longPath).GetAwaiter().GetResult();
+            Dispatcher.UIThread.RunJobs();
+            host.UpdateLayout();
+            var emptyLink = deniedView.FindControl<Button>("RetryFileLink")!;
+            Check(emptyLink.Bounds.Width <= deniedViewport.Bounds.Width && retryFile.TextLayout.TextLines.Any(l => l.HasCollapsed),
+                "A long file name should be ellipsized within the empty view.");
+            var linkPoint = emptyLink.TranslatePoint(new Point(8, 8), host)!.Value;
+            host.MouseDown(linkPoint, MouseButton.Left);
+            host.MouseUp(linkPoint, MouseButton.Left);
+            Dispatcher.UIThread.RunJobs();
+            var emptyPopup = (Flyout)emptyLink.Flyout!;
+            var fullPath = (SelectableTextBlock)((ScrollViewer)emptyPopup.Content!).Content!;
+            host.KeyPress(Key.A, RawInputModifiers.Control, PhysicalKey.A, null);
+            host.KeyRelease(Key.A, RawInputModifiers.Control, PhysicalKey.A, null);
+            Dispatcher.UIThread.RunJobs();
+            Check(emptyPopup.IsOpen && fullPath.SelectedText == longPath, "Select all must include the complete server path.");
+            denied.OpenPathAsync("/test/denied.svg").GetAwaiter().GetResult();
+            Dispatcher.UIThread.RunJobs();
+            Check(!emptyPopup.IsOpen && string.IsNullOrEmpty(fullPath.Text), "A new request must remove the old path.");
             denied.RetryCommand.ExecuteAsync(null).GetAwaiter().GetResult();
             Check(!denied.HasImage && denied.CanRetry && denied.NeedsPermission, "Retry must recheck access.");
             Check(!denied.ZoomInCommand.CanExecute(null) && !denied.ZoomOutCommand.CanExecute(null)
@@ -677,6 +697,19 @@ internal static class ImageViewerWorkspaceChecks
                 preview.Save(Path.Combine(System.AppContext.BaseDirectory, "preview-qa", $"image-permission-{culture}.png"),
                     PngBitmapEncoderOptions.Default);
             }
+            var link = deniedView.FindControl<Button>("ReplacementFileLink")!;
+            Check(link.Focus(), "The replacement path must be keyboard accessible.");
+            host.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+            host.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+            Dispatcher.UIThread.RunJobs();
+            var popup = (Flyout)link.Flyout!;
+            var pathText = (SelectableTextBlock)((ScrollViewer)popup.Content!).Content!;
+            Check(popup.IsOpen && pathText.IsFocused && pathText.Text == "/test/replacement.svg" &&
+                ReferenceEquals(original, denied.ImageSource), "Enter must reveal a selectable path without opening the image.");
+            host.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+            host.KeyRelease(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+            Dispatcher.UIThread.RunJobs();
+            Check(!popup.IsOpen && link.IsFocused && string.IsNullOrEmpty(pathText.Text), "Escape must return to the file link.");
             var visits = fixture.SettingsVisits;
             fixture.SettingsResult = Task.CompletedTask;
             Check(access.Focus(), "Replacement permissions must be keyboard accessible.");
