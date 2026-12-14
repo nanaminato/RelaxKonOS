@@ -245,6 +245,9 @@ internal static class HelpCenterChecks
                 Dispatcher.UIThread.RunJobs();
             }
             Check(scroll.IsFocused, "opening a match focuses the guide");
+            var readingQuery = search.Text;
+            Press(Key.Z, PhysicalKey.Z, RawInputModifiers.Control);
+            Check(scroll.IsFocused && search.Text == readingQuery, "Undo while reading leaves the guide and query alone.");
             Press(Key.PageDown, PhysicalKey.PageDown);
             Check(scroll.Offset.Y > 0, "Page Down advances the guide");
             Press(Key.PageUp, PhysicalKey.PageUp);
@@ -345,6 +348,15 @@ internal static class HelpCenterChecks
             host.KeyTextInput("er");
             Dispatcher.UIThread.RunJobs();
             Check(search.IsFocused && search.Text == "docker", "Typing in results continues the guide search.");
+            Press(Key.Down, PhysicalKey.ArrowDown);
+            Press(Key.Z, PhysicalKey.Z, RawInputModifiers.Control);
+            Check(search.IsFocused && search.Text == "dock", "Undo from results restores the previous guide query.");
+            Press(Key.Down, PhysicalKey.ArrowDown);
+            Press(Key.Y, PhysicalKey.Y, RawInputModifiers.Control);
+            Check(search.IsFocused && search.Text == "docker", "Redo from results restores the edited guide query.");
+            Press(Key.Down, PhysicalKey.ArrowDown);
+            Press(Key.Y, PhysicalKey.Y, RawInputModifiers.Control);
+            Check(tree.IsKeyboardFocusWithin && search.Text == "docker", "Unavailable Redo keeps focus in results.");
             Press(Key.Down, PhysicalKey.ArrowDown);
             Press(Key.Back, PhysicalKey.Backspace);
             Check(search.IsFocused && search.Text == "docke", "Backspace in results edits the guide query.");

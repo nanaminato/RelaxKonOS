@@ -277,6 +277,18 @@ public sealed class HelpCenterView : UserControl
             empty.IsVisible = nodes.Count == 0;
         }
         search.TextChanged += (_, _) => Filter();
+        bool CanForwardQueryEdit(KeyEventArgs e)
+        {
+            if (!_tree.IsKeyboardFocusWithin) return false;
+            if (e.Key == Key.Back)
+                return e.KeyModifiers == (OperatingSystem.IsMacOS() ? KeyModifiers.Alt : KeyModifiers.Control);
+
+            var shortcuts = Application.Current?.PlatformSettings?.HotkeyConfiguration;
+            if (shortcuts is null) return false;
+            return (search.CanUndo && shortcuts.Undo.Any(gesture => gesture.Matches(e))) ||
+                   (search.CanRedo && shortcuts.Redo.Any(gesture => gesture.Matches(e)));
+        }
+
         bool ResumeQuery()
         {
             if (!_tree.IsKeyboardFocusWithin || string.IsNullOrWhiteSpace(search.Text) ||
@@ -327,9 +339,7 @@ public sealed class HelpCenterView : UserControl
             {
                 search.Paste();
             }
-            else if (e.Key == Key.Back &&
-                     e.KeyModifiers == (OperatingSystem.IsMacOS() ? KeyModifiers.Alt : KeyModifiers.Control) &&
-                     ResumeQuery())
+            else if (CanForwardQueryEdit(e) && ResumeQuery())
             {
                 search.RaiseEvent(new KeyEventArgs
                 {
