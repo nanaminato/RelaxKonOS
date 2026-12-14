@@ -19,7 +19,11 @@ public sealed partial class WindowOverviewCard : ObservableObject
 {
     public WindowOverviewCard(WindowOverviewItem item) => Item = item;
 
-    [ObservableProperty] private WindowOverviewItem _item;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(ShowIconGlyph)), NotifyPropertyChangedFor(nameof(UseWindowIcon))]
+    private WindowOverviewItem _item;
+
+    public bool ShowIconGlyph => !Item.HasIconImage && !string.IsNullOrWhiteSpace(Item.IconGlyph);
+    public bool UseWindowIcon => !Item.HasIconImage && !ShowIconGlyph;
 
     [ObservableProperty, NotifyPropertyChangedFor(nameof(ShowSelection))]
     private bool _isSelected;

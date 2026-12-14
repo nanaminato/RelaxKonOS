@@ -469,6 +469,27 @@ static void CheckOverviewKeyboard(string recipe, bool scaled = false)
         var minimizedLabel = card.GetVisualDescendants().OfType<TextBlock>().Single(b => b.Classes.Contains("overview-minimized"));
         var projection = systemUi.Cards[8];
         var original = projection.Item;
+        var fallback = card.GetVisualDescendants().OfType<Grid>().Single(g => g.Classes.Contains("overview-window-icon"));
+        using var preview = new WindowThumbnail(windows.Windows.Single(w => w.Info.Id == original.WindowId).View);
+        var noIcon = original with { IconGlyph = " ", IconImage = null, Thumbnail = preview };
+        projection.Item = noIcon;
+        Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+        using var iconFrame = window.CaptureRenderedFrame();
+        var iconPoint = fallback.TranslatePoint(new Point(24, 19), window)!.Value;
+        var iconHit = window.GetVisualAt(iconPoint);
+        Check(iconHit == openCard || iconHit?.GetVisualAncestors().Contains(openCard) == true,
+            $"Clicking the window icon reaches the open action at {iconPoint} (hit {iconHit}).");
+        Check(fallback.IsEffectivelyVisible && fallback.Bounds.Width >= 40 &&
+            fallback.Bounds.Height >= 32 && fallback.TranslatePoint(new Point(0, fallback.Bounds.Height), card)!.Value.Y
+                <= title.TranslatePoint(default, card)!.Value.Y, "An iconless window has a visible fallback above the title.");
+        projection.Item = noIcon with { IconGlyph = "A" };
+        Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+        Check(!fallback.IsEffectivelyVisible && card.GetVisualDescendants().OfType<TextBlock>()
+            .Any(label => label.IsEffectivelyVisible && label.Text == "A"), "A supplied glyph replaces the fallback.");
+        projection.Item = noIcon;
+        preview.Refresh(force: true);
+        Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+        Check(preview.HasImage && !fallback.IsEffectivelyVisible, "A newly captured thumbnail replaces the fallback.");
         projection.Item = original with { State = WindowState.Minimized };
         Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
         Check(minimizedLabel.IsEffectivelyVisible && !string.IsNullOrWhiteSpace(minimizedLabel.Text) &&
