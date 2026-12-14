@@ -357,6 +357,7 @@ public static class LauncherInteraction
     /// <summary>When filtering hides all matches, the settings action occupies the first result slot.</summary>
     public static void AttachFilterAction(TextBox search, Button action)
     {
+        AttachQueryEditing(search, action, button => ReferenceEquals(button, action));
         action.LostFocus += (_, _) =>
         {
             // The catalog may change while the filter action has keyboard focus.
@@ -376,6 +377,38 @@ public static class LauncherInteraction
         {
             if (e.Key == Key.Up && e.KeyModifiers == KeyModifiers.None)
                 e.Handled = search.Focus(NavigationMethod.Directional);
+        }, RoutingStrategies.Tunnel);
+    }
+
+    private static void AttachQueryEditing(TextBox search, Control scope, Func<Button, bool> accepts)
+    {
+        bool ResumeSearch(object? source)
+        {
+            if (source is not Button { IsFocused: true } tile || !accepts(tile) ||
+                search.IsReadOnly || !search.IsEffectivelyVisible || !search.IsEffectivelyEnabled ||
+                !search.Focus(NavigationMethod.Directional)) return false;
+
+            var end = search.Text?.Length ?? 0;
+            search.SelectionStart = search.SelectionEnd = search.CaretIndex = end;
+            return true;
+        }
+
+        // Forward committed text only. Space and Enter still activate the focused button.
+        scope.AddHandler(InputElement.TextInputEvent, (_, e) =>
+        {
+            if (string.IsNullOrWhiteSpace(e.Text) || e.Text.Any(char.IsControl) || !ResumeSearch(e.Source)) return;
+            search.RaiseEvent(new TextInputEventArgs { RoutedEvent = InputElement.TextInputEvent, Text = e.Text });
+            e.Handled = true;
+        }, RoutingStrategies.Bubble);
+        scope.AddHandler(InputElement.KeyDownEvent, (_, e) =>
+        {
+            if (e.Key == Key.Back && e.KeyModifiers == KeyModifiers.None &&
+                search.Text is { Length: > 0 } query && ResumeSearch(e.Source))
+            {
+                search.SelectionStart = StringInfo.ParseCombiningCharacters(query)[^1];
+                search.SelectedText = string.Empty;
+                e.Handled = true;
+            }
         }, RoutingStrategies.Tunnel);
     }
 
@@ -439,24 +472,8 @@ public static class LauncherInteraction
                 menu.RestoreSearchOnClose(search);
         }, RoutingStrategies.Bubble, handledEventsToo: true);
         items.AddHandler(InputElement.KeyDownEvent, NavigateTiles, RoutingStrategies.Tunnel);
-        bool ResumeSearch(object? source)
-        {
-            if (source is not Button { IsFocused: true } tile || !tile.Classes.Contains(tileClass) ||
-                search.IsReadOnly || !search.IsEffectivelyVisible || !search.IsEffectivelyEnabled ||
-                !search.Focus(NavigationMethod.Directional)) return false;
+        AttachQueryEditing(search, items, button => button.Classes.Contains(tileClass));
 
-            var end = search.Text?.Length ?? 0;
-            search.SelectionStart = search.SelectionEnd = search.CaretIndex = end;
-            return true;
-        }
-
-        // Forward committed text only. Space and Enter still activate the focused tile.
-        items.AddHandler(InputElement.TextInputEvent, (_, e) =>
-        {
-            if (string.IsNullOrWhiteSpace(e.Text) || e.Text.Any(char.IsControl) || !ResumeSearch(e.Source)) return;
-            search.RaiseEvent(new TextInputEventArgs { RoutedEvent = InputElement.TextInputEvent, Text = e.Text });
-            e.Handled = true;
-        }, RoutingStrategies.Bubble);
         // Handle vertical arrows before TextBox collapses a selected query.
         search.AddHandler(InputElement.KeyDownEvent, (_, e) =>
         {
@@ -512,14 +529,6 @@ public static class LauncherInteraction
             {
                 e.Handled = true;
                 menu.OpenFromKeyboard(tile, search);
-                return;
-            }
-            if (e.Key == Key.Back && e.KeyModifiers == KeyModifiers.None &&
-                search.Text is { Length: > 0 } query && ResumeSearch(e.Source))
-            {
-                search.SelectionStart = StringInfo.ParseCombiningCharacters(query)[^1];
-                search.SelectedText = string.Empty;
-                e.Handled = true;
                 return;
             }
             if (e.KeyModifiers != KeyModifiers.None || e.Key is not (Key.Left or Key.Right or Key.Up or Key.Down or Key.Home or Key.End or Key.PageUp or Key.PageDown))

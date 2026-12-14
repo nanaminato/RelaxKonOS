@@ -1237,6 +1237,13 @@ internal static class Windows11DesktopChecks
         search.SelectAll();
         Move(Key.Down, PhysicalKey.ArrowDown);
         Check(filterButton.IsFocused && overlayCalls == 2, "Down reaches filter settings without invoking them.");
+        host.KeyTextInput("界");
+        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+        Check(search.IsFocused && search.Text == "hidden界" && vm.IsSearchEmpty && overlayCalls == 2,
+            "Committed input from the filter action keeps the query even when the action disappears.");
+        Move(Key.Back, PhysicalKey.Backspace);
+        Check(search.Text == "hidden" && filterButton.IsEffectivelyVisible, "Correcting the query restores the filter action.");
+        Move(Key.Down, PhysicalKey.ArrowDown);
         Move(Key.Up, PhysicalKey.ArrowUp);
         Check(search.IsFocused && search.Text == "hidden" && overlayCalls == 2, "Up keeps the filtered query intact.");
         Move(Key.Down, PhysicalKey.ArrowDown);

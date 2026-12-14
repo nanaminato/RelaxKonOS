@@ -1171,6 +1171,16 @@ internal static class ApplicationReadinessShellChecks
                 vm.RequestOpenDesktopDisplaySettingsAsync = () => { requests++; return Task.CompletedTask; };
                 Move(Key.Down, PhysicalKey.ArrowDown);
                 Check(configure.IsFocused && requests == 0, kind + " Down reaches filter settings without opening them.");
+                Move(Key.Back, PhysicalKey.Backspace);
+                Check(search.IsFocused && search.Text == "relaxkonos.proxy-serve" && requests == 0,
+                    kind + " Backspace edits a filtered query without opening settings.");
+                Move(Key.Down, PhysicalKey.ArrowDown);
+                Check(configure.IsFocused, kind + " keeps the filter action reachable for a partial match.");
+                host.KeyTextInput("r");
+                Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                Check(search.IsFocused && search.Text == "relaxkonos.proxy-server" && requests == 0,
+                    kind + " typing on the filter action appends to the query.");
+                Move(Key.Down, PhysicalKey.ArrowDown);
                 Move(Key.Up, PhysicalKey.ArrowUp);
                 Check(search.IsFocused && search.Text == "relaxkonos.proxy-server" && requests == 0,
                     kind + " Up returns from filter settings with the query intact.");
