@@ -911,6 +911,28 @@ internal static class ApplicationReadinessShellChecks
                 LauncherShortcut(Key.Left, PhysicalKey.ArrowLeft, RawInputModifiers.Alt);
                 Check(vm.IsStartOpen && vm.CanShowPinnedApps && search.IsFocused,
                     kind + " returns from pins to the full launcher with Alt+Left.");
+                SwitchList("ShowLauncherPins");
+                search.Text = other.Id.Value;
+                Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                LauncherShortcut(Key.Down, PhysicalKey.ArrowDown, RawInputModifiers.None);
+                LauncherShortcut(Key.BrowserBack, PhysicalKey.BrowserBack, RawInputModifiers.Control);
+                Check(!search.IsFocused && vm.StartSearchQuery == other.Id.Value,
+                    kind + " leaves modified Back to the focused result.");
+                LauncherShortcut(Key.BrowserBack, PhysicalKey.BrowserBack, RawInputModifiers.None);
+                Check(vm.CanShowAllApps && vm.StartSearchQuery.Length == 0 && search.IsFocused,
+                    kind + " restores pins and search focus with Browser Back.");
+                void SideButton(MouseButton button)
+                {
+                    var point = search.TranslatePoint(new Point(12, 12), host)!.Value;
+                    host.MouseDown(point, button);
+                    host.MouseUp(point, button);
+                    Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                }
+                SideButton(MouseButton.XButton2);
+                Check(vm.CanShowAllApps, kind + " keeps pins on mouse Forward.");
+                SideButton(MouseButton.XButton1);
+                Check(vm.IsStartOpen && vm.CanShowPinnedApps && search.IsFocused,
+                    kind + " returns from pins to the full launcher with mouse Back.");
                 search.Text = " ";
                 Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
                 CheckSeparateActions("ShowLauncherPins");

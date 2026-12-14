@@ -354,6 +354,21 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
                 search.SelectAll();
             };
         }
+        bool NavigateBack()
+        {
+            if (vm.StartSearchQuery.Length != 0) vm.StartSearchQuery = string.Empty;
+            else if (vm.CanShowAllApps) vm.ShowLauncherPins(false);
+            else return false;
+            search.Focus(NavigationMethod.Directional);
+            return true;
+        }
+
+        launcher.AddHandler(InputElement.PointerPressedEvent, (_, e) =>
+        {
+            if (!e.Handled && vm.IsStartOpen && e.KeyModifiers == KeyModifiers.None &&
+                e.GetCurrentPoint(launcher).Properties.PointerUpdateKind == PointerUpdateKind.XButton1Pressed)
+                e.Handled = NavigateBack();
+        }, RoutingStrategies.Tunnel);
         launcher.AddHandler(InputElement.KeyDownEvent, (_, e) =>
         {
             if (e.Handled || !vm.IsStartOpen) return;
@@ -364,13 +379,10 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
                 e.Handled = true;
                 return;
             }
-            if (e.Key == Key.Left && e.KeyModifiers == KeyModifiers.Alt)
+            if ((e.Key == Key.Left && e.KeyModifiers == KeyModifiers.Alt) ||
+                (e.Key == Key.BrowserBack && e.KeyModifiers == KeyModifiers.None))
             {
-                if (vm.StartSearchQuery.Length != 0) vm.StartSearchQuery = string.Empty;
-                else if (vm.CanShowAllApps) vm.ShowLauncherPins(false);
-                else return;
-                search.Focus(NavigationMethod.Directional);
-                e.Handled = true;
+                e.Handled = NavigateBack();
                 return;
             }
             if (e.Key != Key.Escape || e.KeyModifiers != KeyModifiers.None) return;
