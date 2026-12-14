@@ -12,6 +12,18 @@ using RelaxKonOS.Client.Views.Login;
 
 internal static class LoginReviewChecks
 {
+    private sealed class AddressProbe : HttpMessageHandler
+    {
+        public int Count { get; private set; }
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Check(request.Method == HttpMethod.Options && request.RequestUri?.Host == "demo.example",
+                "Leaving the address only probes the preview endpoint.");
+            Count++;
+            return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.MethodNotAllowed));
+        }
+    }
+
     internal static void Run()
     {
         VerifyLayout();
@@ -65,7 +77,8 @@ internal static class LoginReviewChecks
         typeof(LocalLanguageStore).GetField("_path", BindingFlags.Instance | BindingFlags.NonPublic)!
             .SetValue(store, Path.Combine(directory, "language.json"));
         var localization = new LoginLocalizationService(store);
-        using var http = new HttpClient(new NoSettingsNetwork());
+        var probe = new AddressProbe();
+        using var http = new HttpClient(probe);
         var keys = new SshHostKeyTrustStore(directory);
         var targets = new HostTargetStore(directory);
         var vm = new LoginViewModel(DispatchProxy.Create<IAuthSession, LoginHistorySession>(), localization,
@@ -122,10 +135,33 @@ internal static class LoginReviewChecks
             {
                 vm.UseSshLogin = ssh;
                 vm.ShowOptions = true;
+                vm.ServerUrl = ssh ? "demo.example:22" : "https://demo.example:5000";
                 vm.Password = "example-value";
                 Dispatcher.UIThread.RunJobs();
                 var password = view.FindControl<TextBox>("PasswordInput")!;
-                view.FindControl<TextBox>("AccountInput")!.Focus();
+                var account = view.FindControl<TextBox>("AccountInput")!;
+                Control addressInput = ssh ? view.FindControl<ComboBox>("SshAddress")! : view.FindControl<TextBox>("ServerAddressInput")!;
+                window.UpdateLayout();
+                var editor = addressInput as TextBox ?? addressInput.GetVisualDescendants().OfType<TextBox>().First(box => box.IsEffectivelyVisible);
+                editor.Focus();
+                Check(editor.IsFocused, "Address accepts keyboard focus.");
+                if (addressInput is ComboBox hosts)
+                {
+                    hosts.IsDropDownOpen = true;
+                    Dispatcher.UIThread.RunJobs();
+                    Check(hosts.IsDropDownOpen, "SSH host chooser opened.");
+                    window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+                    window.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+                    Dispatcher.UIThread.RunJobs();
+                    Check(!account.IsFocused, "Enter in the open host chooser stays with the chooser.");
+                    hosts.IsDropDownOpen = false;
+                    editor.Focus();
+                }
+                window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+                window.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+                Dispatcher.UIThread.RunJobs();
+                Check(probe.Count == 1, "Only the direct address triggers endpoint discovery.");
+                Check(account.IsFocused && !vm.IsConnecting, $"Enter moves from address to account without submitting SSH={ssh}.");
                 window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
                 window.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
                 Dispatcher.UIThread.RunJobs();

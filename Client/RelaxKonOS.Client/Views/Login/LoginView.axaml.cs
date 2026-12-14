@@ -19,6 +19,15 @@ public partial class LoginView : UserControl
         InitializeComponent();
         DataContextChanged += LoginView_DataContextChanged;
         SizeChanged += (_, args) => ArrangeForm(args.NewSize.Width < 540);
+        void AdvanceFromAddress(object? sender, KeyEventArgs args)
+        {
+            if (args.Key != Key.Enter || args.KeyModifiers != KeyModifiers.None ||
+                sender is ComboBox { IsDropDownOpen: true } || AccountInput.IsReadOnly ||
+                !AccountInput.IsEffectivelyVisible || !AccountInput.IsEffectivelyEnabled) return;
+            args.Handled = AccountInput.Focus(NavigationMethod.Tab);
+        }
+        ServerAddressInput.KeyDown += AdvanceFromAddress;
+        SshAddress.AddHandler(KeyDownEvent, AdvanceFromAddress, RoutingStrategies.Tunnel);
         AccountInput.KeyDown += (_, args) =>
         {
             if (args.Key != Key.Enter || args.KeyModifiers != KeyModifiers.None ||
