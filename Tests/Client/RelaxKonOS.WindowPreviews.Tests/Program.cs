@@ -424,8 +424,9 @@ static void CheckOverviewKeyboard(string recipe, bool scaled = false)
         Check(close.Content is Avalonia.Controls.Shapes.Path { Data: not null, IsHitTestVisible: false } glyph
               && glyph.Bounds.Width > 0 && glyph.Bounds.Height > 0 && Equals(glyph.Stroke, close.Foreground),
             "Overview close uses a visible caption mark matching the button foreground.");
-        Check(Avalonia.Automation.AutomationProperties.GetName(close) == $"{ToolTip.GetTip(close)} {title.Text}",
-            "Overview close identifies its window by title.");
+        Check(Avalonia.Automation.AutomationProperties.GetName(close) == $"{close.Tag} {title.Text}" &&
+            Equals(ToolTip.GetTip(close), Avalonia.Automation.AutomationProperties.GetName(close)),
+            "Overview close identifies its window by title to both pointer and screen reader users.");
         var left = card.TranslatePoint(default, scroll)!.Value.X;
         Check(left >= -1 && left + card.Bounds.Width <= scroll.Viewport.Width + 1, "Card fits horizontally.");
         var top = selected.TranslatePoint(default, scroll)!.Value.Y;
@@ -550,6 +551,16 @@ static void CheckOverviewKeyboard(string recipe, bool scaled = false)
         Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
         var match = grid.ContainerFromIndex(systemUi.SelectedIndex)!;
         var matchedTitle = match.GetVisualDescendants().OfType<TextBlock>().Single(block => block.Classes.Contains("overview-card-title"));
+        var matchButtons = match.GetVisualDescendants().OfType<Button>().ToArray();
+        var matchedOpen = matchButtons.Single(b => b.Classes.Contains("overview-card-open"));
+        var matchedClose = matchButtons.Single(b => b.Classes.Contains("overview-card-close"));
+        void CheckFullTitleTips()
+        {
+            Check(Equals(ToolTip.GetTip(matchedOpen), targetWindow.Title) &&
+                Equals(ToolTip.GetTip(matchedClose), $"{matchedClose.Tag} {targetWindow.Title}"),
+                "A shortened search result exposes the full current title on both overview actions.");
+        }
+        CheckFullTitleTips();
         var matchTop = match.TranslatePoint(default, scroll)!.Value.Y;
         Check(controller.SelectedWindowId == titleTarget.WindowId && matchedTitle.Text == "…月报" &&
             matchTop >= -1 && matchTop + match.Bounds.Height <= scroll.Bounds.Height + 1 &&
@@ -627,6 +638,7 @@ static void CheckOverviewKeyboard(string recipe, bool scaled = false)
         targetWindow.Title = sharedPath + "南区 月报" + sharedPath;
         otherWindow.Title = sharedPath + "北区 月报" + sharedPath;
         Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+        CheckFullTitleTips();
         Check(titleTarget.DisplayTitle.Contains("南") && titleTarget.DisplayTitle.Contains("月报") &&
             !matchedTitle.TextLayout.TextLines.Any(line => line.HasCollapsed),
             "A long trailing path cannot hide the unique folder before the matching word.");

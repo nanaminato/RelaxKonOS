@@ -189,7 +189,7 @@
                                     Classes.minimized="{Binding Item.IsMinimized}">
                                 <Grid>
                                     <Button Classes="overview-card-open"
-                                            AutomationProperties.Name="{Binding Item.Title}"
+                                            AutomationProperties.Name="{Binding Item.Title}" ToolTip.Tip="{Binding Item.Title}"
                                             Click="CardOpen_OnClick">
                                         <Grid RowDefinitions="*,Auto">
                                             <Image Classes="overview-thumbnail" Grid.Row="0" Margin="10,30,10,8" Stretch="Uniform"
@@ -215,7 +215,7 @@
                                             Background="{DynamicResource TextSecondaryBrush}"
                                             IsHitTestVisible="False" IsVisible="{Binding Item.IsMinimized}" />
                                     <Button Classes="overview-card-close" Tag="{loc:Loc shell.overview.close}"
-                                            ToolTip.Tip="{Binding $self.Tag}" Click="CardClose_OnClick">
+                                            ToolTip.Tip="{Binding $self.(AutomationProperties.Name)}" Click="CardClose_OnClick">
                                         <AutomationProperties.Name>
                                             <MultiBinding StringFormat="{}{0} {1}">
                                                 <Binding Path="$self.Tag" />
