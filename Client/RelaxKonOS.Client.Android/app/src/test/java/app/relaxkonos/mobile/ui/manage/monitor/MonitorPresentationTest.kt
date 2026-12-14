@@ -33,6 +33,17 @@ class MonitorPresentationTest {
         assertFalse(monitorUsesTwoPanes(1500f, 300f, 1.5f))
         assertTrue(monitorUsesTwoPanes(1500f, 500f, 1.5f))
     }
+    @Test fun onlyHealthyCurrentReadingsCanPopulateMetrics() {
+        val source = PerformanceWire.snapshot(PerformanceWireTest.SNAPSHOT)
+        val healthy = source.copy(health = PerformanceHealth(false, null, null))
+        val state = PerformanceState(phase = PerformancePhase.Snapshot, snapshot = healthy)
+        assertSame(healthy, state.currentReading)
+        assertNull(state.copy(phase = PerformancePhase.Failed).currentReading)
+        assertNull(state.copy(accessDenied = true).currentReading)
+        assertNull(state.copy(snapshot = healthy.copy(health = PerformanceHealth(true, null, null))).currentReading)
+        assertNull(state.copy(snapshot = healthy.copy(health = PerformanceHealth(false, null, "failed"))).currentReading)
+    }
+
     @Test fun samplerErrorsBreakTheTrendAndCannotSetThePeak() {
         val source = PerformanceWire.snapshot(PerformanceWireTest.SNAPSHOT)
         val healthy = source.copy(health = source.health.copy(isStale = false, error = null))

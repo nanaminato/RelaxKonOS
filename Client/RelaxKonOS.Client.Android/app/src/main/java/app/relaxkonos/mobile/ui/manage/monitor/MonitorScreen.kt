@@ -70,10 +70,18 @@ fun MonitorScreen(onBack: (() -> Unit)?, modifier: Modifier = Modifier, active: 
 @Composable
 internal fun MonitorContent(model: MonitorViewModel, onBack: (() -> Unit)?, modifier: Modifier = Modifier, active: Boolean = true) {
     val state by model.state.collectAsStateWithLifecycle()
-    val resources = remember(state.info, state.snapshot) { performanceResources(state.info, state.snapshot) }
+    val reading = state.currentReading
+    // Missing devices in a failed sample do not confirm removal. Keep identity, never old values.
+    val inventory = reading ?: state.history.lastOrNull { it.healthy } ?: state.snapshot
+    val resources = remember(state.info, inventory, model.selected, reading == null) {
+        val entries = performanceResources(state.info, inventory)
+        val selected = model.selected
+        if (inventory != null && reading == null && selected != null && entries.none { it.key == selected.key })
+            entries + selected else entries
+    }
     val current = model.selected?.let { selection -> resources.firstOrNull { it.key == selection.key } }
-    LaunchedEffect(state.accessDenied, state.snapshot != null, model.selected?.key, current?.key) {
-        if (state.accessDenied || (state.snapshot != null && current == null && model.selected != null)) {
+    LaunchedEffect(state.accessDenied, reading != null, model.selected?.key, current?.key) {
+        if (state.accessDenied || (reading != null && current == null && model.selected != null)) {
             model.select(null)
         }
     }
@@ -136,7 +144,7 @@ internal fun MonitorContent(model: MonitorViewModel, onBack: (() -> Unit)?, modi
             sample?.isStale == true -> R.string.monitor_sample_stale
             else -> null
         }
-        val live = state.phase == PerformancePhase.Live && sample != null && healthIssue == null
+        val live = state.phase == PerformancePhase.Live && reading != null
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 StatusChip(stringResource(when (state.phase) {
@@ -228,6 +236,7 @@ private fun resourceKindLabel(resource: PerformanceResource): String = stringRes
 @Composable
 private fun ResourceList(resources: List<PerformanceResource>, selected: PerformanceResource?, state: PerformanceState,
     select: (PerformanceResource) -> Unit, listState: LazyListState, modifier: Modifier) {
+    val reading = state.currentReading
     LazyColumn(modifier, state = listState, verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
         items(resources, key = { it.key }) { resource ->
             Card(onClick = { select(resource) }, modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium,
@@ -249,26 +258,26 @@ private fun ResourceList(resources: List<PerformanceResource>, selected: Perform
                         DesktopIcon(DesktopIcons.disclosure, size = 18.dp)
                     }
                     val value = when (resource.kind) {
-                        PerformanceKind.Cpu -> percent(state.snapshot?.cpu?.totalPercent)
-                        PerformanceKind.Memory -> bytes(state.snapshot?.memory?.usedBytes)
-                        PerformanceKind.Filesystem -> percent(state.snapshot?.filesystems?.firstOrNull { it.id == resource.id }?.validUsage())
-                        PerformanceKind.Disk -> rate(state.snapshot?.disks?.firstOrNull { it.id == resource.id }?.takeIf { state.info?.capabilities?.diskIo != false }?.readBytesPerSecond)
-                        PerformanceKind.Network -> rate(state.snapshot?.networks?.firstOrNull { it.id == resource.id }?.receiveBytesPerSecond)
+                        PerformanceKind.Cpu -> percent(reading?.cpu?.totalPercent)
+                        PerformanceKind.Memory -> bytes(reading?.memory?.usedBytes)
+                        PerformanceKind.Filesystem -> percent(reading?.filesystems?.firstOrNull { it.id == resource.id }?.validUsage())
+                        PerformanceKind.Disk -> rate(reading?.disks?.firstOrNull { it.id == resource.id }?.takeIf { state.info?.capabilities?.diskIo != false }?.readBytesPerSecond)
+                        PerformanceKind.Network -> rate(reading?.networks?.firstOrNull { it.id == resource.id }?.receiveBytesPerSecond)
                     }
                     Text(value, style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.primary)
                     val utilization = when (resource.kind) {
-                        PerformanceKind.Cpu -> state.snapshot?.cpu?.totalPercent.validPercent()
-                        PerformanceKind.Memory -> state.snapshot?.memory?.let(::memoryPercent)
-                        PerformanceKind.Filesystem -> state.snapshot?.filesystems?.firstOrNull { it.id == resource.id }?.validUsage()
+                        PerformanceKind.Cpu -> reading?.cpu?.totalPercent.validPercent()
+                        PerformanceKind.Memory -> reading?.memory?.let(::memoryPercent)
+                        PerformanceKind.Filesystem -> reading?.filesystems?.firstOrNull { it.id == resource.id }?.validUsage()
                         else -> null
                     }
                     if (utilization != null) LinearProgressIndicator(progress = { (utilization / 100).toFloat().coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
                     val supporting = when (resource.kind) {
                         PerformanceKind.Cpu -> stringResource(R.string.monitor_utilization)
-                        PerformanceKind.Memory -> stringResource(R.string.monitor_total) + " " + bytes(state.snapshot?.memory?.totalBytes)
-                        PerformanceKind.Filesystem -> stringResource(R.string.monitor_available) + " " + bytes(state.snapshot?.filesystems?.firstOrNull { it.id == resource.id }?.availableBytes)
-                        PerformanceKind.Disk -> stringResource(R.string.monitor_read) + " · " + stringResource(R.string.monitor_write) + " " + rate(state.snapshot?.disks?.firstOrNull { it.id == resource.id }?.takeIf { state.info?.capabilities?.diskIo != false }?.writeBytesPerSecond)
-                        PerformanceKind.Network -> stringResource(R.string.monitor_receive) + " · " + stringResource(R.string.monitor_send) + " " + rate(state.snapshot?.networks?.firstOrNull { it.id == resource.id }?.sendBytesPerSecond)
+                        PerformanceKind.Memory -> stringResource(R.string.monitor_total) + " " + bytes(reading?.memory?.totalBytes)
+                        PerformanceKind.Filesystem -> stringResource(R.string.monitor_available) + " " + bytes(reading?.filesystems?.firstOrNull { it.id == resource.id }?.availableBytes)
+                        PerformanceKind.Disk -> stringResource(R.string.monitor_read) + " · " + stringResource(R.string.monitor_write) + " " + rate(reading?.disks?.firstOrNull { it.id == resource.id }?.takeIf { state.info?.capabilities?.diskIo != false }?.writeBytesPerSecond)
+                        PerformanceKind.Network -> stringResource(R.string.monitor_receive) + " · " + stringResource(R.string.monitor_send) + " " + rate(reading?.networks?.firstOrNull { it.id == resource.id }?.sendBytesPerSecond)
                     }
                     Text(supporting, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
@@ -279,7 +288,7 @@ private fun ResourceList(resources: List<PerformanceResource>, selected: Perform
 
 @Composable
 private fun PerformanceDetails(resource: PerformanceResource, state: PerformanceState, listState: LazyListState, modifier: Modifier) {
-    val info = state.info; val snapshot = state.snapshot
+    val info = state.info; val snapshot = state.currentReading
     val rows = metricRows(resource, state)
     val primary: (PerformanceSnapshot) -> Double? = when (resource.kind) {
         PerformanceKind.Cpu -> { sample -> sample.cpu.totalPercent.validPercent() }
@@ -329,7 +338,7 @@ private fun PerformanceDetails(resource: PerformanceResource, state: Performance
 
 @Composable
 private fun metricRows(resource: PerformanceResource, state: PerformanceState): List<Pair<Int, String>> {
-    val info = state.info; val snapshot = state.snapshot
+    val info = state.info; val snapshot = state.currentReading
     return when (resource.kind) {
         PerformanceKind.Cpu -> {
             val cpu = snapshot?.cpu; val hardware = info?.cpu; val capabilities = info?.capabilities

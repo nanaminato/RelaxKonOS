@@ -217,14 +217,20 @@ class MonitorFeedbackFlowTest {
         rule.onNodeWithText(text(R.string.monitor_live)).assertDoesNotExist()
         rule.onNodeWithText(text(R.string.monitor_connected)).assertIsDisplayed()
         rule.onNodeWithText(text(R.string.monitor_sampler_error)).assertIsDisplayed()
+        val cpuValue = rule.onNodeWithText(context.getString(R.string.home_value_percent, 25.0))
+        cpuValue.assertDoesNotExist()
+        rule.onAllNodes(SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsProperties.ProgressBarRangeInfo),
+            useUnmergedTree = true).assertCountEquals(0)
         rule.onNodeWithText("private sampler detail", substring = true).assertDoesNotExist()
         rule.onNodeWithText(timestamp(R.string.monitor_last_success, sample.timestamp)).assertIsDisplayed()
         send(3, PerformanceHealth(true, null, null))
         rule.onNodeWithText(text(R.string.monitor_live)).assertDoesNotExist()
         rule.onNodeWithText(text(R.string.monitor_sample_stale)).assertIsDisplayed()
+        cpuValue.assertDoesNotExist()
         rule.onNodeWithText(timestamp(R.string.monitor_last_report, "2026-10-01T00:03:00Z")).assertIsDisplayed()
         send(4, PerformanceHealth(false, null, null))
         rule.onNodeWithText(text(R.string.monitor_live)).assertIsDisplayed()
+        cpuValue.assertIsDisplayed()
         rule.onNodeWithText(text(R.string.monitor_sample_stale)).assertDoesNotExist()
         rule.onNodeWithText(timestamp(R.string.monitor_sample_time, "2026-10-01T00:04:00Z")).assertIsDisplayed()
     }
@@ -327,12 +333,19 @@ class MonitorFeedbackFlowTest {
         tile.performClick()
         rule.runOnIdle {
             assertEquals(device.id, model.selected?.id)
-            emitSample(sample.copy(sequence = 2, timestamp = "2026-10-01T00:00:02Z", filesystems = emptyList()))
+            emitSample(sample.copy(sequence = 2, timestamp = "2026-10-01T00:00:02Z", filesystems = emptyList(),
+                health = PerformanceHealth(false, sample.timestamp, "failed")))
         }
-        rule.waitUntil(5_000) { model.state.value.snapshot?.sequence == 2L && model.selected == null }
+        rule.waitUntil(5_000) { model.state.value.snapshot?.sequence == 2L }
+        tile.assertIsDisplayed()
+        rule.runOnIdle {
+            assertEquals(device.id, model.selected?.id)
+            emitSample(sample.copy(sequence = 3, timestamp = "2026-10-01T00:00:03Z", filesystems = emptyList()))
+        }
+        rule.waitUntil(5_000) { model.state.value.snapshot?.sequence == 3L && model.selected == null }
         rule.onNodeWithContentDescription(text(R.string.common_back)).assertDoesNotExist()
-        rule.runOnIdle { emitSample(sample.copy(sequence = 3, timestamp = "2026-10-01T00:00:03Z")) }
-        rule.waitUntil(5_000) { model.state.value.snapshot?.sequence == 3L }
+        rule.runOnIdle { emitSample(sample.copy(sequence = 4, timestamp = "2026-10-01T00:00:04Z")) }
+        rule.waitUntil(5_000) { model.state.value.snapshot?.sequence == 4L }
         rule.onNode(hasScrollAction()).performScrollToNode(hasText(device.id))
         tile.assertIsDisplayed()
         rule.runOnIdle { assertNull(model.selected) }
@@ -477,12 +490,16 @@ class MonitorFeedbackFlowTest {
         rule.onNodeWithText(text(R.string.home_label_cpu)).performClick()
         rule.runOnIdle { login() }
         rule.waitUntil(5_000) { model.selected == null && model.state.value.phase == PerformancePhase.Snapshot }
+        rule.onNodeWithText(text(R.string.home_label_cpu)).performClick()
         rule.runOnIdle {
+            assertEquals(PerformanceKind.Cpu, model.selected?.kind)
             model.stopObserving()
             val beforeReads = reads; val beforeConnections = connections
             model.retry()
             assertEquals(beforeReads, reads); assertEquals(beforeConnections, connections)
             assertEquals(PerformanceState(), model.state.value)
         }
+        rule.onNodeWithText(text(R.string.home_label_cpu)).assertDoesNotExist()
+        rule.onNodeWithText(text(R.string.monitor_details)).assertDoesNotExist()
     }
 }

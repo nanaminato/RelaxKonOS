@@ -2,6 +2,11 @@ package app.relaxkonos.mobile.ui.manage.monitor
 
 import app.relaxkonos.mobile.core.net.*
 
+internal val PerformanceSnapshot.healthy: Boolean get() = !isStale && health.error == null
+
+internal val PerformanceState.currentReading: PerformanceSnapshot?
+    get() = snapshot?.takeIf { !accessDenied && phase != PerformancePhase.Failed && it.healthy }
+
 internal enum class PerformanceKind { Cpu, Memory, Filesystem, Disk, Network }
 internal data class PerformanceResource(val kind: PerformanceKind, val id: String, val name: String?) {
     val key: String get() = "${kind.name}:$id"
@@ -20,7 +25,7 @@ internal fun monitorUsesTwoPanes(widthDp: Float, heightDp: Float, fontScale: Flo
     widthDp >= maxOf(840f, 720f * fontScale) && heightDp >= 240f * fontScale
 internal data class TrendPoint(val timeMillis: Long, val value: Double?)
 internal fun trendPoints(history: List<PerformanceSnapshot>, value: (PerformanceSnapshot) -> Double?): List<TrendPoint> = history.map {
-    TrendPoint(IsoInstant.requireEpochMillis(it.timestamp), if (it.isStale || it.health.error != null) null else value(it)?.takeIf { n -> n.isFinite() && n >= 0 })
+    TrendPoint(IsoInstant.requireEpochMillis(it.timestamp), if (!it.healthy) null else value(it)?.takeIf { n -> n.isFinite() && n >= 0 })
 }
 internal fun latestPeak(points: List<TrendPoint>): TrendPoint? =
     points.filter { it.value != null }.maxWithOrNull(compareBy<TrendPoint> { it.value }.thenBy { it.timeMillis })
