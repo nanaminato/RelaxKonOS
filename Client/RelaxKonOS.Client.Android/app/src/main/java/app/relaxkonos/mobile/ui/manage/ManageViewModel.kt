@@ -42,7 +42,8 @@ class ManageViewModel(private val session: AuthSession, private val system: Syst
         } finally { stopProcessObserving() }
     }
 
-    private var owner = session.state.value as? SessionState.Active
+    private var owner by mutableStateOf(session.state.value as? SessionState.Active, androidx.compose.runtime.referentialEqualityPolicy())
+    internal val processSessionId: String? get() = owner?.sessionInstanceId
     private var processJob: Job? = null
     private var killJob: Job? = null
     private var processGeneration = 0

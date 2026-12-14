@@ -172,6 +172,34 @@ class ProcessFeedbackFlowTest {
         rule.runOnIdle { assertEquals(1, kills); assertNotNull(model.killMessage); assertTrue(currentOperations.isEmpty()) }
         rule.onNodeWithText(text(R.string.manage_processes_kill_unknown)).assertIsDisplayed()
     }
+    @Test fun sameAccountReloginClosesSearchAndSortWithoutApplyingTheDraft() {
+        failFirstRead = false
+        show(wide = true)
+        rule.runOnIdle { model.startProcessObserving() }
+        rule.waitUntil(5_000) { model.processItems.isNotEmpty() }
+        rule.onNodeWithContentDescription(text(R.string.manage_processes_filter)).performClick()
+        val field = rule.onNode(hasSetTextAction())
+        field.performTextInput("old draft")
+        rule.onNodeWithText(text(R.string.manage_processes_sort_cpu)).performClick()
+        val sortOption = rule.onNodeWithText(text(R.string.manage_processes_sort_memory))
+        sortOption.assertIsDisplayed()
+        rule.runOnIdle {
+            runBlocking { session.login(ServerConnectionIdentityRules.direct("https://process-review.invalid"), "review", "test".toCharArray()) {} }
+        }
+        rule.waitUntil(5_000) { model.processItems.isEmpty() }
+        sortOption.assertDoesNotExist()
+        field.assertDoesNotExist()
+        rule.runOnIdle { model.startProcessObserving() }
+        rule.waitUntil(5_000) { model.processItems.isNotEmpty() }
+        rule.onNodeWithContentDescription(text(R.string.manage_processes_filter)).performClick()
+        field.assertTextContains("")
+        rule.runOnIdle {
+            assertEquals("", model.processFilter)
+            assertNull(model.appliedFilter)
+            assertEquals(listOf(null, null), queries)
+        }
+    }
+
     @Test fun sameAccountReloginClearsOldConfirmationAndFactsWithoutSending() {
         failFirstRead = false
         show()

@@ -127,7 +127,7 @@ internal fun ProcessesContent(
     onBack: (() -> Unit)?,
     modifier: Modifier = Modifier,
     active: Boolean = true,
-) {
+) = key(viewModel.processSessionId) {
     var twoPanes by remember { mutableStateOf(false) }
     val paged = viewModel.processPage > 1 || viewModel.hasNextPage
     val singleDetail = !twoPanes && viewModel.processSelected != null
