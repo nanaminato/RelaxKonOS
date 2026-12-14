@@ -195,20 +195,21 @@ class ApplicationCatalogTest {
             RelaxKonOSTheme(ColorMode.Light, false) {
                 ApplicationCatalog(listOf(
                     CatalogApplication("storage", "Storage", "Files remote", DesktopIcons.navFiles) { opened.add("storage") },
-                    CatalogApplication("files", "Remote Files", "服务器", DesktopIcons.navFiles) { opened.add("files") },
+                    CatalogApplication("files", "Remote Files", "服务器 Ｖ２．０", DesktopIcons.navFiles) { opened.add("files") },
                     CatalogApplication("local", "Local Files", "", DesktopIcons.navFiles) { error("Partial match") },
                 ))
             }
         }
         val field = rule.onNode(hasSetTextAction())
-        field.performTextInput("Files　 REMOTE")
+        field.performTextInput("Ｆｉｌｅｓ　 REMOTE")
+        field.assertTextContains("Ｆｉｌｅｓ　 REMOTE")
         rule.onNodeWithText("Local Files").assertDoesNotExist()
         rule.onNodeWithText("Storage").assertExists()
         rule.runOnIdle { inputMode.requestInputMode(InputMode.Keyboard) }
         field.performImeAction()
         val first = rule.onNodeWithText("Remote Files")
         first.assertIsFocused().performKeyInput { withKeyDown(Key.CtrlLeft) { pressKey(Key.F) } }
-        field.performTextReplacement("服务器   files")
+        field.performTextReplacement("服务器   files v2.0")
         rule.onNodeWithText("Storage").assertDoesNotExist()
         field.performImeAction()
         rule.runOnIdle { org.junit.Assert.assertTrue(opened.isEmpty()) }

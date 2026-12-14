@@ -51,6 +51,17 @@ internal data class CatalogApplication(
     @param:DrawableRes val icon: Int, val open: () -> Unit,
 )
 
+private fun String.foldCatalogWidth(): String {
+    if (none { it in '！'..'～' || it == '　' }) return this
+    return buildString(length) {
+        for (ch in this@foldCatalogWidth) append(when (ch) {
+            in '！'..'～' -> ch - 0xFEE0
+            '　' -> ' '
+            else -> ch
+        })
+    }
+}
+
 /** Search is local; capability-filtered applications are the only entries supplied by the caller. */
 @Composable
 internal fun ApplicationCatalog(applications: List<CatalogApplication>, modifier: Modifier = Modifier) {
@@ -59,15 +70,17 @@ internal fun ApplicationCatalog(applications: List<CatalogApplication>, modifier
     val keyboard = LocalSoftwareKeyboardController.current
     val field = remember { FocusRequester() }
     val results = remember { CatalogGridFocus() }
-    val terms = remember(query) { searchTerms(query) }
+    val terms = remember(query) { searchTerms(query.foldCatalogWidth()) }
     val term = terms.joinToString(" ")
     val matches = if (terms.isEmpty()) applications else applications.mapNotNull { app ->
+        val title = app.title.foldCatalogWidth()
+        val description = app.description.foldCatalogWidth()
         val rank = when {
-            app.title.equals(term, ignoreCase = true) -> 0
-            app.title.startsWith(term, ignoreCase = true) -> 1
-            app.title.contains(term, ignoreCase = true) -> 2
-            terms.all { app.title.contains(it, ignoreCase = true) } -> 3
-            terms.all { app.title.contains(it, ignoreCase = true) || app.description.contains(it, ignoreCase = true) } -> 4
+            title.equals(term, ignoreCase = true) -> 0
+            title.startsWith(term, ignoreCase = true) -> 1
+            title.contains(term, ignoreCase = true) -> 2
+            terms.all { title.contains(it, ignoreCase = true) } -> 3
+            terms.all { title.contains(it, ignoreCase = true) || description.contains(it, ignoreCase = true) } -> 4
             else -> return@mapNotNull null
         }
         rank to app
