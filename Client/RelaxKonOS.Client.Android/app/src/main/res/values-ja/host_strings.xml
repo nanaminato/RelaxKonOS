@@ -50,6 +50,9 @@
     <string name="host_settings_observed">ホストでの確認時刻</string>
     <string name="host_settings_partial">一部適用・元の操作を確認してください</string>
     <string name="host_settings_path_down">下へ</string>
+    <string name="host_settings_path_select">パス項目を選択</string>
+    <string name="host_settings_path_position">パス項目 %1$d / %2$d</string>
+    <string name="host_settings_path_empty_warning">空の項目があると、現在のディレクトリが検索される場合があります。</string>
     <string name="host_settings_path_empty">（空の項目）</string>
     <string name="host_settings_path_entries">PATH の項目</string>
     <string name="host_settings_path_new">新規</string>

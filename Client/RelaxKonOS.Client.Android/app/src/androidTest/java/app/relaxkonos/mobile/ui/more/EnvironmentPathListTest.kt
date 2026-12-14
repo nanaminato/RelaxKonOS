@@ -32,14 +32,20 @@ class EnvironmentPathListTest {
                 EnvironmentPathList(value.value, ":", true, invalid) { value.value = it }
             }
         }
+        val warning = rule.onNodeWithText(context.getString(R.string.host_settings_path_empty_warning))
+        warning.assertDoesNotExist()
+        rule.onNodeWithText(context.getString(R.string.host_settings_path_select)).assertExists()
         rule.onNodeWithText("sole").performClick()
         val remove = rule.onNodeWithText(context.getString(R.string.common_delete))
         remove.performClick()
         rule.runOnIdle { assertEquals("", value.value) }
         remove.assertIsNotEnabled()
+        warning.assertIsDisplayed()
+        rule.onNodeWithText(context.getString(R.string.host_settings_path_position, 1, 1)).assertExists()
         rule.onNodeWithText(context.getString(R.string.host_settings_path_empty)).assertIsSelected()
         rule.onNode(hasSetTextAction()).performTextReplacement("replacement")
         rule.runOnIdle { assertEquals("replacement", value.value) }
+        warning.assertDoesNotExist()
         remove.assertIsEnabled()
     }
 
@@ -64,14 +70,21 @@ class EnvironmentPathListTest {
         rule.onNode(row).performScrollTo().performClick().assertIsSelected()
         rule.onNodeWithText(context.getString(R.string.host_settings_path_new)).performScrollTo().performClick()
         val field = rule.onNode(hasSetTextAction())
+        val warning = rule.onNodeWithText(context.getString(R.string.host_settings_path_empty_warning))
+        warning.assertExists()
+        field.assert(hasText(context.getString(R.string.host_settings_path_position, 5, 5)))
         val pasted = "tools" + separator + "bin"
         field.assertIsFocused().performTextReplacement(pasted)
         field.assert(hasText(pasted))
+        warning.assertDoesNotExist()
+        field.assert(SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.Error,
+            context.getString(R.string.host_settings_path_separator, separator)))
         rule.onNodeWithText(context.getString(R.string.host_settings_path_separator, separator)).assertExists()
         rule.onNode(row).assertIsNotEnabled()
         rule.runOnIdle { assertEquals(initial + separator, value.value); assertEquals(pasted, invalid.value) }
         rule.onNodeWithText(context.getString(R.string.host_settings_path_revert)).performScrollTo().performClick()
         field.assertIsFocused().assert(hasText(""))
+        warning.assertExists()
         rule.runOnIdle { assertEquals(null, invalid.value) }
         field.performTextReplacement("x".repeat(32767 - initial.length))
         rule.onNodeWithText(context.getString(R.string.host_settings_path_too_long)).assertExists()
@@ -82,6 +95,7 @@ class EnvironmentPathListTest {
         rule.runOnIdle { assertEquals(initial + separator + "tools", value.value) }
         rule.onNodeWithText(context.getString(R.string.host_settings_path_up)).performScrollTo().performClick()
         rule.onNode(hasText("tools") and !hasSetTextAction()).assertIsSelected()
+        field.assert(hasText(context.getString(R.string.host_settings_path_position, 4, 5)))
         rule.runOnIdle {
             assertEquals(listOf("one", "", "one", "tools", "two").joinToString(separator), value.value)
         }

@@ -50,6 +50,9 @@
     <string name="host_settings_observed">服务器读取时间</string>
     <string name="host_settings_partial">部分应用；请核对原操作</string>
     <string name="host_settings_path_down">下移</string>
+    <string name="host_settings_path_select">选择路径项</string>
+    <string name="host_settings_path_position">路径项 %1$d / %2$d</string>
+    <string name="host_settings_path_empty_warning">空项可能使系统搜索当前目录。</string>
     <string name="host_settings_path_empty">（空项）</string>
     <string name="host_settings_path_entries">PATH 分项</string>
     <string name="host_settings_path_new">新建</string>

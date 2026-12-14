@@ -50,6 +50,9 @@
     <string name="host_settings_observed">Observed at (host)</string>
     <string name="host_settings_partial">Partially applied; inspect the original operation</string>
     <string name="host_settings_path_down">Move down</string>
+    <string name="host_settings_path_select">Select a PATH entry</string>
+    <string name="host_settings_path_position">PATH entry %1$d of %2$d</string>
+    <string name="host_settings_path_empty_warning">Empty entries may cause the current directory to be searched.</string>
     <string name="host_settings_path_empty">(empty)</string>
     <string name="host_settings_path_entries">PATH entries</string>
     <string name="host_settings_path_new">New</string>

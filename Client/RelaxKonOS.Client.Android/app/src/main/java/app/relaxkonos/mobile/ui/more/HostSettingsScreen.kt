@@ -597,10 +597,10 @@ internal fun EnvironmentPathList(
             onValueChange(raw)
         }
     }
-    var focusNew by remember { mutableStateOf(false) }
-    LaunchedEffect(selected, entries.size) {
-        if (focusNew) {
-            focusNew = false
+    var focusEntry by remember { mutableStateOf(false) }
+    LaunchedEffect(focusEntry, selected, entries.size) {
+        if (focusEntry) {
+            focusEntry = false
             if (enabled && selected in entries.indices) entryFocus.requestFocus()
         }
         if (selected in entries.indices) listState.animateScrollToItem(selected)
@@ -611,7 +611,7 @@ internal fun EnvironmentPathList(
         val wide = maxWidth >= 600.dp
         val actions: @Composable () -> Unit = {
             TextButton(onClick = {
-                focusNew = true
+                focusEntry = true
                 update(entries + "", entries.size)
             }, enabled = canChangeList && value.length + separator.length <= HostSettingsRules.ValueLimit) {
                 Text(stringResource(R.string.host_settings_path_new))
@@ -648,6 +648,13 @@ internal fun EnvironmentPathList(
             if(!wide) FlowRow(horizontalArrangement=Arrangement.spacedBy(Spacing.sm),content={actions()})
             val current = entries.getOrNull(selected).orEmpty()
             val remaining = HostSettingsRules.ValueLimit - (value.length - current.length)
+            val problem = when {
+                draft == null -> null
+                draft.contains(separator) -> stringResource(R.string.host_settings_path_separator, separator)
+                else -> stringResource(R.string.host_settings_path_too_long)
+            }
+            val hint = problem ?: if (entries.any { it.isEmpty() })
+                stringResource(R.string.host_settings_path_empty_warning) else null
             OutlinedTextField(
                 value = draft ?: current,
                 onValueChange = { text ->
@@ -663,19 +670,20 @@ internal fun EnvironmentPathList(
                     }
                 },
                 enabled = enabled && hasSelection,
-                label = { Text(stringResource(R.string.host_settings_value)) },
-                isError = draft != null,
+                label = {
+                    Text(if (hasSelection) stringResource(R.string.host_settings_path_position, selected + 1, entries.size)
+                        else stringResource(R.string.host_settings_path_select))
+                },
+                isError = problem != null,
                 maxLines = 5,
-                supportingText = if (draft == null) null else {{
-                    Text(if (draft.contains(separator)) stringResource(R.string.host_settings_path_separator, separator)
-                        else stringResource(R.string.host_settings_path_too_long))
-                }},
-                modifier = Modifier.fillMaxWidth().focusRequester(entryFocus),
+                supportingText = if (hint == null) null else {{ Text(hint) }},
+                modifier = Modifier.fillMaxWidth().focusRequester(entryFocus)
+                    .semantics { if (problem != null) error(problem) },
             )
             if (draft != null) {
                 TextButton(enabled = enabled, onClick = {
                     invalidEntry.value = null
-                    entryFocus.requestFocus()
+                    focusEntry = true
                 }) { Text(stringResource(R.string.host_settings_path_revert)) }
             }
         }
