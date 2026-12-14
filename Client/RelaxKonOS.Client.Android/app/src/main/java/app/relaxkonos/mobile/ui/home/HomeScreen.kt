@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.FilledTonalIconButton
@@ -170,12 +172,20 @@ internal fun HomeContent(
                                 }
                             }
                         }
-                        snapshot.filesystems.firstOrNull()?.let { disk ->
+                        val disks = snapshot.filesystems
+                        val expanded = rememberSaveable(session.sessionInstanceId) { mutableStateOf(false) }
+                        disks.take(if (expanded.value) disks.size else 1).forEachIndexed { index, disk ->
                             val usage = if (disk.totalBytes > 0 && disk.usedBytes in 0..disk.totalBytes)
                                 stringResource(R.string.home_value_used_of_total,
                                     formatSize(disk.usedBytes).orEmpty(), formatSize(disk.totalBytes).orEmpty())
                             else unavailable
                             Text(disk.id + " · " + usage, style = MaterialTheme.typography.bodySmall)
+                            if (index == 0 && disks.size > 1) {
+                                androidx.compose.material3.TextButton(onClick = { expanded.value = !expanded.value }) {
+                                    Text(if (expanded.value) stringResource(R.string.home_disks_first)
+                                        else stringResource(R.string.home_disks_all, disks.size))
+                                }
+                            }
                         }
                     }
                 }

@@ -36,4 +36,6 @@
     <string name="home_value_uptime_minutes_seconds">%1$d 分钟 %2$d 秒</string>
     <string name="home_value_uptime_seconds">%1$d 秒</string>
     <string name="home_value_used_of_total">%1$s / %2$s</string>
+    <string name="home_disks_all">显示全部磁盘（%1$d）</string>
+    <string name="home_disks_first">仅显示首个磁盘</string>
 </resources>

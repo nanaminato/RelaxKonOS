@@ -202,6 +202,31 @@ class HomeFeedbackFlowTest {
         rule.onNodeWithText(text(R.string.home_metrics_older)).assertDoesNotExist()
     }
 
+    @Test fun diskSummaryExpandsWithoutRefetchingAndTracksCurrentSample() {
+        val first = FilesystemUsage("/data", 1024, 512, 512, 50.0)
+        sample = sample.copy(filesystems = listOf(first, FilesystemUsage("/backup", 0, 0, 0, 0.0)))
+        show(2f, heightDp = 420)
+        rule.waitUntil(5_000) { model.snapshot != null && !model.loading }
+        val all = context.getString(R.string.home_disks_all, 2)
+        val backup = "/backup · " + text(R.string.home_metric_unavailable)
+        rule.onNodeWithText(backup).assertDoesNotExist()
+        rule.onNodeWithText(all).performScrollTo().performClick()
+        rule.onNodeWithText(backup).performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText(text(R.string.home_disks_first)).performScrollTo().performClick()
+        rule.onNodeWithText(backup).assertDoesNotExist()
+        rule.onNodeWithText(all).performScrollTo().performClick()
+        rule.runOnIdle {
+            check(reads == 1)
+            sample = sample.copy(sequence = 2, filesystems = listOf(first))
+        }
+        refresh()
+        rule.waitUntil(5_000) { reads == 2 && !model.loading }
+        rule.onNodeWithText(backup).assertDoesNotExist()
+        rule.onNodeWithText(text(R.string.home_disks_first)).assertDoesNotExist()
+        rule.onNodeWithText(all).assertDoesNotExist()
+        rule.onNodeWithText("/data · ", substring = true).performScrollTo().assertIsDisplayed()
+    }
+
     @Test fun missingCapacityAndStaleTimeAreNotPresentedAsZeroReadings() {
         sample = sample.copy(
             memory = sample.memory.copy(totalBytes = 0, usedBytes = 0),
