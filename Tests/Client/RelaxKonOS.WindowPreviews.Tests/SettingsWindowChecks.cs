@@ -61,10 +61,37 @@ internal static class SettingsWindowChecks
         var variableEditor = EnvironmentVariableEditor.Create(pathVariable, false, key => key,
             () => Task.FromResult<string?>(null), () => { }, value => mutation = value);
         var saveVariable = variableEditor.GetVisualDescendants().OfType<Button>()
-            .Single(button => Equals(button.Content, "common.save"));
+            .Single(button => Equals(button.Content, "settings.environment.set"));
         saveVariable.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
         Check(mutation == new EnvironmentMutation("PATH", EnvironmentMutationKind.Set, pathValue, EnvironmentValueKind.ExpandString),
             "The PATH editor lost an empty segment or the existing value kind.");
+
+        foreach (var isWindows in new[] { true, false })
+        {
+            EnvironmentMutation? result = null;
+            var edit = EnvironmentVariableEditor.Create(null, isWindows, key => key,
+                () => Task.FromResult<string?>(null), () => { }, change => result = change);
+            var dialog = new Window { Content = edit, Width = 360, Height = 330 };
+            dialog.Show();
+            Pump();
+            var fields = edit.GetVisualDescendants().OfType<TextBox>().ToArray();
+            var action = edit.GetVisualDescendants().OfType<Button>().Single(button =>
+                Equals(button.Content, isWindows ? "common.save" : "settings.environment.set"));
+            Check(!action.IsEnabled, "Empty variable names cannot be saved.");
+            fields[0].Text = isWindows ? "A=B" : "2APP";
+            Pump();
+            Check(!action.IsEnabled && edit.GetVisualDescendants().OfType<TextBlock>().Any(text =>
+                text.IsEffectivelyVisible && text.Text == (isWindows ? "settings.environment.windows_name" : "settings.environment.linux_name")),
+                "Invalid variable names must explain the host rule.");
+            fields[0].Text = "APP_NAME";
+            Pump();
+            Check(action.IsEnabled && fields[1].Bounds.Height >= 32 && edit.GetVisualDescendants().OfType<TextBlock>().Any(text =>
+                text.IsEffectivelyVisible && text.Text == "settings.environment.edit_hint"), "Empty values need an inline explanation.");
+            action.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            Check(result == new EnvironmentMutation("APP_NAME", EnvironmentMutationKind.Set, "", EnvironmentValueKind.String),
+                "Saving an empty value must never turn into a deletion.");
+            dialog.Close();
+        }
 
         var previousServices = RelaxKonOS.Client.App.Services;
         var original = settings.ToPreferences();

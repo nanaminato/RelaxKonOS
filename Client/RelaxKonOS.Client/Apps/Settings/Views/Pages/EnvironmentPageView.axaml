@@ -56,7 +56,6 @@
           </StackPanel>
           <Border Grid.Row="1" BorderBrush="{DynamicResource BorderDefaultBrush}" BorderThickness="1" MinHeight="120"><ListBox ItemsSource="{Binding Variables}" SelectedItem="{Binding SelectedVariable}" BorderThickness="0"><ListBox.ItemTemplate><DataTemplate x:DataType="protocol:EnvironmentVariable"><Grid ColumnDefinitions="2*,3*" Margin="4,2"><TextBlock ToolTip.Tip="{Binding Name}" Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" /><TextBlock Grid.Column="1" Text="{Binding RawValue}" TextTrimming="CharacterEllipsis" /></Grid></DataTemplate></ListBox.ItemTemplate></ListBox></Border><TextBlock Grid.Row="2" x:Name="SelectedDetailsPanel" IsVisible="{Binding SelectedDetails, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}" Text="{Binding SelectedDetails}" TextWrapping="Wrap" VerticalAlignment="Center" Opacity="0.7" /></Grid>
         <StackPanel Grid.Row="3" Spacing="8">
-          <TextBlock Text="{loc:Loc settings.environment.edit_hint}" TextWrapping="Wrap" FontSize="12" Opacity="0.72" />
           <StackPanel Orientation="Horizontal" Spacing="8">
             <Button Content="{loc:Loc common.new}" Command="{Binding NewVariableCommand}" />
             <Button Content="{loc:Loc settings.environment.edit}" Command="{Binding EditVariableCommand}" />

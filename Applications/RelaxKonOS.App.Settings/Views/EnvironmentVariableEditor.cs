@@ -22,15 +22,16 @@ public static class EnvironmentVariableEditor
             IsReadOnly = existing is not null,
         };
         var isPath = existing?.Name.Equals("PATH", StringComparison.OrdinalIgnoreCase) == true;
+        var initialValue = existing is { Masked: false } ? existing.RawValue ?? "" : "";
         var value = new TextBox
         {
-            Text = existing?.RawValue ?? "",
+            Text = initialValue,
             AcceptsReturn = false,
             TextWrapping = Avalonia.Media.TextWrapping.Wrap,
             MaxLength = EnvironmentValidation.MaximumValueLength,
             MinHeight = 32,
         };
-        var pathEditor = new EnvironmentPathEditor(existing?.RawValue ?? "", isPath, windows ? ";" : ":");
+        var pathEditor = new EnvironmentPathEditor(initialValue, isPath, windows ? ";" : ":");
         var pathEntry = new TextBox { MaxLength = EnvironmentValidation.MaximumValueLength };
         var pathList = new ListBox { ItemsSource = pathEditor.Entries, MinHeight = 80, SelectionMode = SelectionMode.Single };
         pathList.Classes.Add("windows-path-editor");
@@ -98,7 +99,27 @@ public static class EnvironmentVariableEditor
         };
         var cancel = new Button { Content = labels("common.cancel"), MinWidth = 88 };
         cancel.Click += (_, _) => cancelEdit();
-        var save = new Button { Content = labels("common.save"), MinWidth = 88 };
+        var save = new Button { Content = labels(windows ? "common.save" : "settings.environment.set"), MinWidth = 88 };
+        var hint = new TextBlock { TextWrapping = Avalonia.Media.TextWrapping.Wrap, FontSize = 12 };
+        Avalonia.Automation.AutomationProperties.SetLiveSetting(hint, Avalonia.Automation.AutomationLiveSetting.Polite);
+        Avalonia.Automation.AutomationProperties.SetName(name, labels("settings.environment.name"));
+        Avalonia.Automation.AutomationProperties.SetName(value, labels("settings.environment.value"));
+        void UpdateHint()
+        {
+            var valid = EnvironmentValidation.IsValidName(name.Text?.Trim(), windows);
+            save.IsEnabled = valid;
+            var problem = valid || string.IsNullOrEmpty(name.Text) ? ""
+                : string.IsNullOrWhiteSpace(name.Text) ? labels("settings.workspace_environment.invalid_name")
+                : labels(windows ? "settings.environment.windows_name" : "settings.environment.linux_name");
+            Avalonia.Automation.AutomationProperties.SetHelpText(name, problem);
+            hint.Text = problem.Length > 0 ? problem
+                : existing?.Masked == true ? labels("settings.environment.masked")
+                : valid && !isPath && string.IsNullOrEmpty(value.Text) ? labels("settings.environment.edit_hint") : "";
+            hint.IsVisible = hint.Text.Length > 0;
+        }
+        name.TextChanged += (_, _) => UpdateHint();
+        value.TextChanged += (_, _) => UpdateHint();
+        UpdateHint();
         save.Click += (_, _) =>
         {
             var variableName = name.Text?.Trim() ?? "";
@@ -153,7 +174,7 @@ public static class EnvironmentVariableEditor
             Children =
             {
                 new TextBlock { Text = labels("settings.environment.name") },
-                name,
+                name, hint,
             },
         };
         var editorLayout = new Grid { RowDefinitions = new RowDefinitions("Auto,*,Auto") };
