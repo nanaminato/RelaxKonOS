@@ -1,6 +1,16 @@
 package app.relaxkonos.mobile.ui.common
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.IconButton
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.ui.res.stringResource
+import app.relaxkonos.mobile.R
+import app.relaxkonos.mobile.ui.icons.DesktopIcon
+import app.relaxkonos.mobile.ui.icons.DesktopIcons
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -64,3 +74,44 @@ internal fun Modifier.dismissDirectoryOnEscape(dismiss: () -> Unit): Modifier =
             true
         } else false
     }
+
+/** Build targets from the open directory, never from a partially edited address. */
+@Composable
+internal fun directoryParents(path: String, enabled: Boolean, navigate: (String) -> Unit): (@Composable () -> Unit)? {
+    val parents = remember(path) {
+        val rootLength = when {
+            path.startsWith('/') -> 1
+            path.length >= 3 && path[1] == ':' && path[2] in "/\\" -> 3
+            else -> 0
+        }
+        val separator = if (rootLength == 3) path[2] else '/'
+        val current = path.trimEnd(separator)
+        if (rootLength == 0 || current.length <= rootLength) emptyList()
+        else buildList {
+            for (index in current.lastIndex downTo rootLength) {
+                if (path[index] == separator && path[index - 1] != separator) add(path.take(index))
+            }
+            add(path.take(rootLength))
+        }
+    }
+    if (parents.isEmpty()) return null
+    return {
+        val expanded = remember(path, enabled) { mutableStateOf(false) }
+        Box {
+            IconButton(enabled = enabled, onClick = { expanded.value = true }) {
+                DesktopIcon(DesktopIcons.parentDirectory, contentDescription = stringResource(R.string.files_parent_folders))
+            }
+            DropdownMenu(expanded = expanded.value, onDismissRequest = { expanded.value = false }) {
+                parents.forEach { target ->
+                    DropdownMenuItem(
+                        text = { Text(target, maxLines = 1, overflow = TextOverflow.StartEllipsis) },
+                        onClick = {
+                            expanded.value = false
+                            if (enabled) navigate(target)
+                        },
+                    )
+                }
+            }
+        }
+    }
+}

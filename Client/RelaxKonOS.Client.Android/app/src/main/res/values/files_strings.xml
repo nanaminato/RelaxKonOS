@@ -76,6 +76,7 @@
     <string name="files_downloading">Downloading</string>
     <string name="files_empty">This folder is empty.</string>
     <string name="files_forward">Forward</string>
+    <string name="files_parent_folders">Parent folders</string>
     <string name="files_go_directory">Go to directory</string>
     <string name="files_image_fit">Fit</string>
     <string name="files_image_next">Next</string>

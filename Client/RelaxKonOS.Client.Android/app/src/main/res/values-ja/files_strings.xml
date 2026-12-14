@@ -76,6 +76,7 @@
     <string name="files_downloading">ダウンロード中</string>
     <string name="files_empty">このフォルダーは空です。</string>
     <string name="files_forward">進む</string>
+    <string name="files_parent_folders">上位フォルダー一覧</string>
     <string name="files_go_directory">フォルダーへ移動</string>
     <string name="files_image_fit">全体表示</string>
     <string name="files_image_next">次へ</string>

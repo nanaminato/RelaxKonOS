@@ -1,6 +1,7 @@
 package app.relaxkonos.mobile.ui.servercenter
 
 import app.relaxkonos.mobile.ui.common.directoryShortcut
+import app.relaxkonos.mobile.ui.common.directoryParents
 import app.relaxkonos.mobile.ui.common.dismissDirectoryOnEscape
 import app.relaxkonos.mobile.ui.common.WaitingBar
 import app.relaxkonos.mobile.servercenter.SshFileTransferRules
@@ -690,6 +691,10 @@ internal fun SshDirectoryEditor(
     }
     BackHandler(onBack = onDismiss)
     OutlinedTextField(
+        trailingIcon = directoryParents(path, !busy) { parent ->
+            address = TextFieldValue(parent, TextRange(parent.length))
+            onNavigate(parent)
+        },
         value = address,
         onValueChange = { address = it },
         isError = target == null,

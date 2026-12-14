@@ -1,5 +1,6 @@
 package app.relaxkonos.mobile.ui.files
 
+import app.relaxkonos.mobile.ui.common.directoryParents
 import app.relaxkonos.mobile.ui.common.dismissDirectoryOnEscape
 import app.relaxkonos.mobile.ui.common.FileSearchFocus
 import app.relaxkonos.mobile.ui.common.FileSearchField
@@ -330,6 +331,10 @@ internal fun FileLocationDialog(
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                 OutlinedTextField(
+                    trailingIcon = directoryParents(initialPath, enabled && !busy && !browse) { parent ->
+                        path = TextFieldValue(parent, TextRange(parent.length))
+                        go()
+                    },
                     value = path,
                     onValueChange = { path = it; error = null },
                     readOnly = busy,

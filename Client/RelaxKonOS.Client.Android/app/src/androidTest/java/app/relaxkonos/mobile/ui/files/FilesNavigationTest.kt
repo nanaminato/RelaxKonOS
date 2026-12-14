@@ -128,6 +128,31 @@ class FilesNavigationTest {
         }
     }
 
+    @Test fun parentsUseTheOpenFolderAndPreserveDriveRoots() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val visits = mutableListOf<String>()
+        val ssh = mutableStateOf(false)
+        rule.setContent {
+            RelaxKonOSTheme(ColorMode.Light, false) {
+                if (ssh.value) {
+                    Column(Modifier.width(320.dp)) {
+                        SshDirectoryEditor("/home/demo/files", busy = false, canForward = false,
+                            onNavigate = { visits.add(it) }, onForward = {}, onDismiss = {})
+                    }
+                } else FileLocationDialog("C:\\work\\reports", true, { visits.add(it); null }, { ssh.value = true })
+            }
+        }
+        val parents = rule.onNodeWithContentDescription(context.getString(R.string.files_parent_folders))
+        rule.onNode(hasSetTextAction()).performTextInput("draft")
+        parents.performClick()
+        rule.onNodeWithText("C:\\work").assertIsDisplayed()
+        rule.onNodeWithText("C:\\").performClick()
+        rule.waitUntil(5_000) { ssh.value }
+        parents.performClick()
+        rule.onNodeWithText("/home").performClick()
+        rule.runOnIdle { assertEquals(listOf("C:\\", "/home"), visits) }
+    }
+
     @Test fun directoryDialogSelectsCurrentPathAndAcceptsWindowsAndRootNavigation() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val visits = mutableListOf<String>()
@@ -197,6 +222,7 @@ class FilesNavigationTest {
             }
         }
         val field = rule.onNode(hasSetTextAction())
+        rule.onNodeWithContentDescription(context.getString(R.string.files_parent_folders)).assertDoesNotExist()
         val error = rule.onNodeWithText(context.getString(R.string.ssh_files_invalid_path))
         field.performTextReplacement("archive")
         error.assertIsDisplayed()

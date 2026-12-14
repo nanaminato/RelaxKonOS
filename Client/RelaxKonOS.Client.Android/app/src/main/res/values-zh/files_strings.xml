@@ -76,6 +76,7 @@
     <string name="files_downloading">下载中</string>
     <string name="files_empty">该目录为空。</string>
     <string name="files_forward">前进</string>
+    <string name="files_parent_folders">上级目录列表</string>
     <string name="files_go_directory">转到目录</string>
     <string name="files_image_fit">适配</string>
     <string name="files_image_next">下一张</string>
