@@ -99,4 +99,9 @@
     <string name="host_settings_path_separator">每项只填一条路径，不能包含“%1$s”。</string>
     <string name="host_settings_path_too_long">PATH 总长度超出限制，请缩短当前路径。</string>
     <string name="host_settings_path_revert">撤销无效输入</string>
+    <string name="host_settings_name_length">变量名过长，请缩短至 255 个字符以内。</string>
+    <string name="host_settings_windows_name_rule">请使用有效文字，不能包含等号或控制字符。</string>
+    <string name="host_settings_linux_name_rule">只能使用英文字母、数字和下划线，不能以数字开头。</string>
+    <string name="host_settings_value_length">变量值过长，请缩短至 32767 个字符以内。</string>
+    <string name="host_settings_value_invalid">请移除变量值中的无效字符。</string>
 </resources>

@@ -99,4 +99,9 @@
     <string name="host_settings_path_separator">Enter one path without “%1$s”.</string>
     <string name="host_settings_path_too_long">Shorten this entry. PATH exceeds the length limit.</string>
     <string name="host_settings_path_revert">Undo invalid input</string>
+    <string name="host_settings_name_length">Shorten the variable name. The limit is 255 characters.</string>
+    <string name="host_settings_windows_name_rule">Use valid text without = or control characters.</string>
+    <string name="host_settings_linux_name_rule">Use A–Z, a–z, digits and underscores. Do not start with a digit.</string>
+    <string name="host_settings_value_length">Shorten the value. The limit is 32767 characters.</string>
+    <string name="host_settings_value_invalid">Remove invalid characters from the value.</string>
 </resources>

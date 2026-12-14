@@ -99,4 +99,9 @@
     <string name="host_settings_path_separator">「%1$s」を含めず、パスを 1 件だけ入力してください。</string>
     <string name="host_settings_path_too_long">PATH の長さが上限を超えています。このパスを短くしてください。</string>
     <string name="host_settings_path_revert">無効な入力を元に戻す</string>
+    <string name="host_settings_name_length">変数名を 255 文字以内にしてください。</string>
+    <string name="host_settings_windows_name_rule">有効な文字を使用し、等号や制御文字は除いてください。</string>
+    <string name="host_settings_linux_name_rule">半角英数字とアンダースコアを使用し、先頭に数字を付けないでください。</string>
+    <string name="host_settings_value_length">変数の値を 32767 文字以内にしてください。</string>
+    <string name="host_settings_value_invalid">値から無効な文字を削除してください。</string>
 </resources>

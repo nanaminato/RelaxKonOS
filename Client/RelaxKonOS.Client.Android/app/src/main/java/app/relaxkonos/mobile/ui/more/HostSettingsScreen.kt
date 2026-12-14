@@ -209,9 +209,9 @@ internal fun HostSettingsContent(editor: HostSettingsEditor, onBack: (() -> Unit
             confirm=stringResource(R.string.host_settings_preview), onDismiss={if(!editor.busy) editor.discard()},
             onConfirm=editor::preview, confirmEnabled=editor.canPreview && invalidEntry.value == null, dismissEnabled=!editor.busy
         ) {
-            OutlinedTextField(editor.name,{if(it.length<=255) { editor.name=it }},
-                readOnly=editor.existingVariable || invalidEntry.value != null,label={Text(stringResource(R.string.host_settings_variable))},
-                singleLine=true,enabled=!editor.busy,modifier=Modifier.fillMaxWidth())
+            val windows = owner.serverPlatform.equals("windows", true)
+            EnvironmentField(editor.name, isName = true, windows = windows, enabled = !editor.busy,
+                readOnly = editor.existingVariable || invalidEntry.value != null) { editor.name = it }
             if (editor.delete) {
                 Text(stringResource(R.string.host_settings_delete))
                 Text(editor.name)
@@ -219,9 +219,9 @@ internal fun HostSettingsContent(editor: HostSettingsEditor, onBack: (() -> Unit
                 if(editor.name.equals("PATH",ignoreCase=editor.environment?.caseSensitiveNames == false)) {
                     key(editor.name,editor.environmentScope) { EnvironmentPathList(editor.value, requireNotNull(editor.environment).pathSeparator, !editor.busy, invalidEntry) { editor.value=it } }
                 } else {
-                    OutlinedTextField(editor.value,{if(it.length<=32767) editor.value=it},
-                        label={Text(stringResource(R.string.host_settings_value))},enabled=!editor.busy,
-                        minLines=6,maxLines=12,modifier=Modifier.fillMaxWidth())
+                    EnvironmentField(editor.value, isName = false, windows = windows, enabled = !editor.busy) {
+                        editor.value = it
+                    }
                 }
                 if(owner.serverPlatform.equals("windows",true)) {
                 CheckboxOption(editor.expand, stringResource(R.string.host_settings_expand), !editor.busy) { editor.expand = it }
@@ -403,6 +403,38 @@ private fun effectLabel(value:String) = when(value) { "immediate" -> R.string.ho
 private fun stateLabel(value:String) = when(value) { "prepared" -> R.string.host_settings_prepared; "applying" -> R.string.host_settings_applying; "applied" -> R.string.host_settings_applied; "failed" -> R.string.host_settings_failed; "partiallyApplied" -> R.string.host_settings_partial; "unknown" -> R.string.host_settings_unknown; "awaitingConfirmation" -> R.string.host_settings_awaiting; "rolledBack" -> R.string.host_settings_rolled_back; "recoveryRequired" -> R.string.host_settings_recovery; else -> R.string.host_settings_unknown }
 
 @Composable
+internal fun EnvironmentField(
+    text: String,
+    isName: Boolean,
+    windows: Boolean,
+    enabled: Boolean,
+    readOnly: Boolean = false,
+    onChange: (String) -> Unit,
+) {
+    val problem = when {
+        isName && text.length > HostSettingsRules.NameLimit -> R.string.host_settings_name_length
+        isName && text.isNotEmpty() && !HostSettingsRules.environmentName(text, windows) ->
+            if (windows) R.string.host_settings_windows_name_rule else R.string.host_settings_linux_name_rule
+        !isName && text.length > HostSettingsRules.ValueLimit -> R.string.host_settings_value_length
+        !isName && !HostSettingsRules.environmentValue(text) -> R.string.host_settings_value_invalid
+        else -> null
+    }
+    OutlinedTextField(
+        value = text,
+        onValueChange = onChange,
+        readOnly = readOnly,
+        singleLine = isName,
+        enabled = enabled,
+        minLines = if (isName) 1 else 6,
+        maxLines = if (isName) 1 else 12,
+        label = { Text(stringResource(if (isName) R.string.host_settings_variable else R.string.host_settings_value)) },
+        isError = problem != null,
+        supportingText = if (problem == null) null else {{ Text(stringResource(problem)) }},
+        modifier = Modifier.fillMaxWidth(),
+    )
+}
+
+@Composable
 private fun EnvironmentChoice(
     selected: Boolean,
     enabled: Boolean,
@@ -441,7 +473,7 @@ internal fun EnvironmentPathList(
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     fun update(next: List<String>, index: Int) {
         val raw = next.joinToString(separator)
-        if (raw.length <= 32767) {
+        if (raw.length <= HostSettingsRules.ValueLimit) {
             selected = index.coerceAtMost(next.lastIndex)
             onValueChange(raw)
         }
@@ -462,7 +494,7 @@ internal fun EnvironmentPathList(
             TextButton(onClick = {
                 focusNew = true
                 update(entries + "", entries.size)
-            }, enabled = canChangeList && value.length + separator.length <= 32767) {
+            }, enabled = canChangeList && value.length + separator.length <= HostSettingsRules.ValueLimit) {
                 Text(stringResource(R.string.host_settings_path_new))
             }
             TextButton(onClick={entryFocus.requestFocus()},enabled=enabled && hasSelection) { Text(stringResource(R.string.common_edit)) }
@@ -496,7 +528,7 @@ internal fun EnvironmentPathList(
             }
             if(!wide) FlowRow(horizontalArrangement=Arrangement.spacedBy(Spacing.sm),content={actions()})
             val current = entries.getOrNull(selected).orEmpty()
-            val remaining = 32767 - (value.length - current.length)
+            val remaining = HostSettingsRules.ValueLimit - (value.length - current.length)
             OutlinedTextField(
                 value = draft ?: current,
                 onValueChange = { text ->

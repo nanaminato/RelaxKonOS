@@ -35,11 +35,22 @@ object HostSettingsRules {
     fun id(value: String): String = UUID.fromString(value).toString().also { require(it == value) }
     fun hostname(value: String, maximum: Int): Boolean = value.length in 1..maximum &&
         Regex("[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?").matches(value) && !value.all { it in '0'..'9' }
-    fun mutation(value: HostEnvironmentMutation, windows: Boolean): Boolean = value.name.length in 1..255 &&
-        validUnicode(value.name) && value.name.none { it == '=' || it.isISOControl() } &&
-        (windows || Regex("[A-Za-z_][A-Za-z0-9_]*").matches(value.name)) &&
-        if (value.delete) value.value == null && !value.expand else value.value != null && value.value.length <= 32767 &&
-            '\u0000' !in value.value && validUnicode(value.value) && (!value.expand || windows) && value.value.toByteArray(Charsets.UTF_8).size + value.name.toByteArray(Charsets.UTF_8).size <= 256 * 1024
+    internal const val NameLimit = 255
+    internal const val ValueLimit = 32767
+    private val linuxName = Regex("[A-Za-z_][A-Za-z0-9_]*")
+
+    internal fun environmentName(name: String, windows: Boolean) =
+        name.length in 1..NameLimit && validUnicode(name) && name.none { it == '=' || it.isISOControl() } &&
+            (windows || linuxName.matches(name))
+
+    internal fun environmentValue(text: String) =
+        text.length <= ValueLimit && '\u0000' !in text && validUnicode(text)
+
+    fun mutation(value: HostEnvironmentMutation, windows: Boolean): Boolean =
+        environmentName(value.name, windows) &&
+            if (value.delete) value.value == null && !value.expand
+            else value.value != null && environmentValue(value.value) && (!value.expand || windows) &&
+                value.value.toByteArray(Charsets.UTF_8).size + value.name.toByteArray(Charsets.UTF_8).size <= 256 * 1024
     private fun validUnicode(value: String): Boolean {
         var i = 0
         while (i < value.length) {
