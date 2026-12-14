@@ -448,7 +448,8 @@ internal static class RoappCatalogChecks
         public int Clears;
         public AppPermissionStatus GetUserDecision(AppId id, string permission) => AppPermissionStatus.Undecided;
         public AppPermissionStatus GetStatus(AppId id, string permission) => default;
-        public bool IsGranted(AppId id, string permission) => false;
+        public Func<AppId, string, bool>? Grant { get; init; }
+        public bool IsGranted(AppId id, string permission) => Grant?.Invoke(id, permission) == true;
         public void SetStatus(AppId id, string permission, AppPermissionStatus status) { }
         public void SetGranted(AppId id, string permission, bool granted) { }
         public void Clear(AppId id) => Clears++;

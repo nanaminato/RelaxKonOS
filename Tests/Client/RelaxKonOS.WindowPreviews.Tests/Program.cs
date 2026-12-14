@@ -51,6 +51,11 @@ if (args is ["--video-package-only", var videoArchive])
     ExamplePackageChecks.RunIsolated(videoArchive);
     return;
 }
+if (args is ["--certificates-package-only", var certificatesArchive])
+{
+    ExamplePackageChecks.RunCertificates(certificatesArchive);
+    return;
+}
 if (args is ["--task-manager-package-only", var taskArchive])
 {
     ExamplePackageChecks.RunTaskManager(taskArchive);
@@ -896,9 +901,14 @@ if (args.Contains("--docker-inventory-only"))
     }).GetAwaiter().GetResult();
     return;
 }
+if (args is ["--certificates-package-worker", var certRoot, var certPackage])
+{
+    ExamplePackageChecks.Run(settings, localization, certRoot, [certPackage], official: ExamplePackageChecks.Official.Certificates);
+    return;
+}
 if (args is ["--task-manager-package-worker", var taskRoot, var taskPackage])
 {
-    ExamplePackageChecks.Run(settings, localization, taskRoot, [taskPackage], taskManager: true);
+    ExamplePackageChecks.Run(settings, localization, taskRoot, [taskPackage], official: ExamplePackageChecks.Official.TaskManager);
     return;
 }
 if (args is ["--example-packages-worker", var packageRoot, .. var archives] && archives.Length is 1 or 3)

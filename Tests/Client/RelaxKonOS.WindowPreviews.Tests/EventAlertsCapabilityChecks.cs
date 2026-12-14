@@ -139,6 +139,7 @@ public class EventAlertsAuthFixture : NotepadAuthFixture
 {
     internal string ServiceId { get; set; } = "http://fixture.invalid";
     internal AuthSessionState State { get; set; } = AuthSessionState.Authenticated;
+    internal ServerDescriptorDto? Server { get; set; }
     internal DeviceDto? Device { get; set; }
     internal Guid? UserId { get; set; }
     private EventHandler<AuthSessionStateChangedEventArgs>? _changed;
@@ -154,6 +155,7 @@ public class EventAlertsAuthFixture : NotepadAuthFixture
             case "get_ServiceId" or "get_EffectiveBaseUrl": return ServiceId;
             case "get_State": return State;
             case "get_CurrentUser": return UserId is { } id ? User with { Id = id } : User;
+            case "get_CurrentServer": return Server;
             case "get_CurrentDevice": return Device;
             default: return base.Invoke(method, args);
         }

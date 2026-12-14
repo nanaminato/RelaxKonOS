@@ -1,5 +1,7 @@
 using System.Diagnostics;
 using RelaxKonOS.Protocol.SystemMonitor;
+using RelaxKonOS.Protocol.Certificates;
+using RelaxKonOS.Deployment;
 using System.Reflection;
 using System.Runtime.Loader;
 using Avalonia;
@@ -24,10 +26,13 @@ using WindowManager = RelaxKonOS.WindowManager.WindowManager;
 
 internal static class ExamplePackageChecks
 {
-    private sealed class DeniedPermissions : IAppPermissionRequestService
+    internal enum Official { None, TaskManager, Certificates }
+
+    private sealed class PreviewPermissions(IAppPermissionManager permissions) : IAppPermissionRequestService
     {
         public AppId? Opened { get; private set; }
-        public AppPermissionStatus GetStatus(AppId id, string permission) => AppPermissionStatus.Denied;
+        public AppPermissionStatus GetStatus(AppId id, string permission) =>
+            permissions.IsGranted(id, permission) ? AppPermissionStatus.Granted : AppPermissionStatus.Denied;
         public Task<AppPermissionStatus> RequestAsync(AppId id, string permission, CancellationToken token = default) =>
             Task.FromResult(AppPermissionStatus.Denied);
         public Task RequestUndecidedAsync(AppId id, CancellationToken token = default) => Task.CompletedTask;
@@ -58,6 +63,7 @@ internal static class ExamplePackageChecks
 
     // Windows keeps loaded DLLs locked until the preview host exits.
     public static void RunIsolated(params string[] archives) => LaunchWorker("--example-packages-worker", archives);
+    public static void RunCertificates(string archive) => LaunchWorker("--certificates-package-worker", [archive]);
     public static void RunTaskManager(string archive) => LaunchWorker("--task-manager-package-worker", [archive]);
     public static void RunNativeVideo(string archive) => LaunchWorker("--native-video-worker", [archive]);
 
@@ -87,15 +93,57 @@ internal static class ExamplePackageChecks
         Console.WriteLine("PASS: removed the temporary package drive after host exit.");
     }
 
-    public static void Run(ShellSettings settings, ISystemLanguage language, string root, string[] archives, bool nativeVideo = false, bool taskManager = false)
+    public static void Run(ShellSettings settings, ISystemLanguage language, string root, string[] archives, bool nativeVideo = false, Official official = Official.None)
     {
-        var task = CheckAsync(settings, language, root, archives, nativeVideo, taskManager);
+        var task = CheckAsync(settings, language, root, archives, nativeVideo, official);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         _ = task.ContinueWith(_ => timeout.Cancel(), CancellationToken.None,
             TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
         if (!task.IsCompleted) Dispatcher.UIThread.MainLoop(timeout.Token);
         if (!task.IsCompleted) throw new TimeoutException("Example package launch timed out.");
         task.GetAwaiter().GetResult();
+    }
+
+    private static async Task CheckCertificateList(Control view, Window host, CertificateEditorClient server)
+    {
+        T Find<T>(string name) where T : Control =>
+            view.GetVisualDescendants().OfType<T>().Single(control => control.Name == name);
+        async Task Click(string name)
+        {
+            var button = Find<Button>(name);
+            if (!button.IsEffectivelyVisible || !button.IsEffectivelyEnabled)
+                throw new InvalidOperationException($"Unavailable certificate action: {name}");
+            button.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            await Dispatcher.UIThread.InvokeAsync(host.UpdateLayout, DispatcherPriority.Background);
+        }
+        await Click("ShowListButton");
+        var search = Find<TextBox>("CertificateSearch");
+        var grid = Find<DataGrid>("CertificatesGrid");
+        search.Text = "second.example.test";
+        await Dispatcher.UIThread.InvokeAsync(host.UpdateLayout, DispatcherPriority.Background);
+        if (!grid.ItemsSource.Cast<CertificateDto>().SequenceEqual(server.Rows.Skip(1)))
+            throw new InvalidOperationException("Installed certificate search did not isolate the second row.");
+        await Click("OverviewButton");
+        await Click("ListButton");
+        if (search.Text != "second.example.test")
+            throw new InvalidOperationException("Sidebar navigation lost the installed certificate filter.");
+        search.Text = "absent.example.test";
+        await Dispatcher.UIThread.InvokeAsync(host.UpdateLayout, DispatcherPriority.Background);
+        if (grid.IsEffectivelyVisible) throw new InvalidOperationException("An empty filter left the table visible.");
+        await Click("OverviewButton");
+        var overview = Find<Button>("ShowListButton").GetVisualAncestors().OfType<UserControl>().First();
+        var refresh = overview.GetVisualDescendants().OfType<Button>().Single(button => button.Command != null);
+        server.Rows = [server.Rows[1]];
+        refresh.Command!.Execute(null);
+        await Dispatcher.UIThread.InvokeAsync(host.UpdateLayout, DispatcherPriority.Background);
+        var titles = overview.GetVisualDescendants().OfType<TextBlock>().Select(block => block.Text).ToArray();
+        if (titles.Contains("first.example.test") || !titles.Contains("second.example.test"))
+            throw new InvalidOperationException("Installed expiry overview retained a removed certificate.");
+        await Click("ShowListButton");
+        if (!string.IsNullOrEmpty(search.Text) || !grid.IsEffectivelyVisible ||
+            !grid.ItemsSource.Cast<CertificateDto>().SequenceEqual(server.Rows) || grid.SelectedItem != null || server.Calls != 0)
+            throw new InvalidOperationException("View all failed to restore the current read-only certificate list.");
+        Console.WriteLine("PASS: installed certificate filters, overview refresh and View all with read-only access.");
     }
 
     // Exercise the installed view without connecting to a server or granting process permissions.
@@ -131,23 +179,39 @@ internal static class ExamplePackageChecks
         Console.WriteLine("PASS: installed Task Manager renders sample failure, last success and recovery.");
     }
 
-    private static async Task CheckAsync(ShellSettings settings, ISystemLanguage language, string root, string[] archives, bool nativeVideo, bool taskManager)
+    private static async Task CheckAsync(ShellSettings settings, ISystemLanguage language, string root, string[] archives, bool nativeVideo, Official official)
     {
         using var services = new ServiceCollection().BuildServiceProvider();
         var windows = new WindowManager();
         var apps = new ApplicationManager(windows, services);
-        var permissions = new RoappCatalogChecks.Permissions();
+        var permissions = new RoappCatalogChecks.Permissions
+        {
+            Grant = (id, permission) => official == Official.Certificates && id.Value == "relaxkonos.certificates" &&
+                permission == RelaxKonOS.Core.Applications.AppPermissions.ServerCertificatesRead
+        };
         var auth = DispatchProxy.Create<IAuthSession, EventAlertsAuthFixture>();
+        IServerCertificates? certificates = null;
+        if (official == Official.Certificates)
+        {
+            ((EventAlertsAuthFixture)(object)auth).Server = new(RelaxKonOS.Protocol.Common.HostPlatformKind.Linux,
+                [RelaxKonOS.Protocol.Common.ServerCapabilities.Certificates]);
+            certificates = DispatchProxy.Create<IServerCertificates, CertificateEditorClient>();
+            var now = DateTimeOffset.UtcNow;
+            ((CertificateEditorClient)(object)certificates).Rows = new[] { "first.example.test", "second.example.test" }
+                .Select((domain, index) => new CertificateDto(Guid.NewGuid(), domain, [domain], null,
+                    null, null, now, now.AddDays(10 + index), CertificateStatus.Active, CertificateChallengeType.Dns01,
+                    CertificateKeyAlgorithm.EcdsaP256, null, null, null, null, now, now)).ToArray();
+        }
         var memory = new UsageMemoryStore(Path.Combine(root, "memory.json"));
         var ssh = new SshDesktopSession(null!, settings, root);
         using var http = new HttpClient(new OfflineHandler());
-        var requests = new DeniedPermissions();
+        var requests = new PreviewPermissions(permissions);
         var context = new ExternalAppContextFactory(permissions, requests, language, settings, null!, auth, null!,
             windows, new RelaxKonOS.Client.Apps.TaskManager.TaskManagerClient(http, auth), new ExplorerClient(http, auth, memory), ssh, new SshExplorerClient(ssh),
             DispatchProxy.Create<ISettingsNavigation, UnusedPreviewServices>(), null!, null!, apps, memory,
-            null!, null!, null!, null!);
+            null!, null!, null!, null!, certificates: certificates);
         var packages = new DeveloperPackageManager(apps, context, windows, permissions,
-            new RoappCatalogChecks.Diagnostics(), new VirtualSystemDrive(Path.Combine(root, "drive")), taskManager ? Path.GetDirectoryName(archives.Single())! : root);
+            new RoappCatalogChecks.Diagnostics(), new VirtualSystemDrive(Path.Combine(root, "drive")), official != Official.None ? Path.GetDirectoryName(archives.Single())! : root);
         var canvas = new Canvas();
         var host = new Window { Width = 1100, Height = 800, Content = canvas, Topmost = nativeVideo, WindowStartupLocation = WindowStartupLocation.CenterScreen };
         try
@@ -155,7 +219,12 @@ internal static class ExamplePackageChecks
             host.Show();
             windows.Attach(canvas);
             windows.SetHostBounds(new RelaxKonOS.Core.Primitives.Rect(0, 0, 1100, 800));
-            if (taskManager)
+            if (official == Official.Certificates)
+            {
+                await Verify(archives.Single(), "relaxkonos.certificates", "ShowListButton");
+                return;
+            }
+            if (official == Official.TaskManager)
             {
                 settings.Language = "en-US";
                 await Verify(archives.Single(), "relaxkonos.taskmanager", "WorkspaceBody");
@@ -186,9 +255,21 @@ internal static class ExamplePackageChecks
         async Task Verify(string path, string id, string expected)
         {
             await using var archive = File.OpenRead(path);
-            var installed = taskManager
+            var installed = official != Official.None
                 ? await packages.InstallOfficialAsync(archive, path, id,
-                    (await packages.InspectAsync(path, CancellationToken.None)).Item2!, null, CancellationToken.None)
+                    (await packages.InspectAsync(path, CancellationToken.None)).Item2!, null, CancellationToken.None,
+                    verifyDeployment: official == Official.Certificates ? (manifest, token) =>
+                    {
+                        token.ThrowIfCancellationRequested();
+                        var module = new DeploymentPackageKey(DeploymentPackageKind.ServerModule, id);
+                        var expectedModule = new DeploymentRequirement(module,
+                            Capability: RelaxKonOS.Protocol.Common.ServerCapabilities.Certificates);
+                        if (manifest.Dependencies?.Required is not [var required] || required != expectedModule ||
+                            auth.CurrentServer?.Capabilities.Contains(required.Capability!) != true)
+                            throw new InvalidOperationException("The offline certificate fixture cannot satisfy the package dependencies.");
+                        Console.WriteLine("Using a simulated certificate module deployment receipt for the isolated UI test.");
+                        return Task.FromResult(new AppDeploymentReceipt(Guid.NewGuid(), null));
+                    } : null)
                 : await packages.InstallAsync(archive, launch: false);
             if (installed.Id != id || windows.Windows.Count != 0 || !await packages.LaunchAsync(id))
                 throw new InvalidOperationException($"Failed to install and start {id}.");
@@ -204,7 +285,9 @@ internal static class ExamplePackageChecks
                 throw new InvalidOperationException($"Unexpected view for {id}: {assembly.Location} under {installed.InstallationPath}, collectible={AssemblyLoadContext.GetLoadContext(assembly)?.IsCollectible}");
             if (view.GetVisualDescendants().OfType<Control>().SingleOrDefault(item => item.Name == expected) is not { IsEffectivelyVisible: true, Bounds.Width: > 0, Bounds.Height: > 0 })
                 throw new InvalidOperationException($"Missing visible {expected} in {id}.");
-            if (taskManager)
+            if (official == Official.Certificates)
+                await CheckCertificateList(view, host, (CertificateEditorClient)(object)certificates!);
+            if (official == Official.TaskManager)
                 await CheckTaskManagerSamples(view, host);
             if (expected == "EmptyHint" && (view.FindControl<TextBlock>(expected)?.Text is not { Length: > 0 } ||
                 view.FindControl<LayoutTransformControl>("OrientedImage") is null))
