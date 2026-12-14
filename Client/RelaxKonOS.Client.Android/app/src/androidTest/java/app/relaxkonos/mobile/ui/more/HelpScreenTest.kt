@@ -54,6 +54,35 @@ class HelpScreenTest {
         rule.runOnIdle { assertEquals(listOf(Routes.MANAGE_DOCKER), opened) }
     }
 
+    @OptIn(ExperimentalTestApi::class)
+    @Test fun matchingFeaturePrecedesSetupGuideAndReturnsFocusWhenUnavailable() {
+        val capabilities = mutableStateOf<Set<String>?>(emptySet())
+        val opened = mutableListOf<String>()
+        rule.setContent {
+            MaterialTheme {
+                HelpContent(null, { error("Unexpected navigation") }, capabilities = capabilities.value) {
+                    opened.add(it.route)
+                }
+            }
+        }
+        val field = rule.onNode(hasSetTextAction())
+        val title = label(R.string.more_connections)
+        val guide = label(R.string.help_connect_title)
+        val prefix = title.take(2)
+        check(guide.contains(prefix, ignoreCase = true))
+        field.performTextInput(prefix)
+        val task = rule.onNode(hasText(title) and hasClickAction())
+        val article = rule.onNodeWithText(guide)
+        check(task.fetchSemanticsNode().positionInRoot.y < article.fetchSemanticsNode().positionInRoot.y)
+        field.performKeyInput { pressKey(Key.DirectionDown) }
+        task.assertIsFocused().assertIsDisplayed()
+        rule.runOnIdle { capabilities.value = null }
+        task.assertDoesNotExist()
+        field.assertIsFocused().assertTextContains(prefix)
+        article.assertIsDisplayed()
+        rule.runOnIdle { assertEquals(emptyList<String>(), opened) }
+    }
+
     @Test fun searchOnlyOffersAvailableFeaturesAndRequiresExplicitActivation() {
         val capabilities = mutableStateOf<Set<String>?>(null)
         val routes = mutableListOf<String>()

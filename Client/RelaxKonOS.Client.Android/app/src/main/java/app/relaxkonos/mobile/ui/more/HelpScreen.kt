@@ -17,6 +17,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInParent
 import kotlinx.coroutines.launch
@@ -84,9 +85,15 @@ internal fun HelpContent(
     val install = matches(R.string.help_install_title, R.string.help_install_body, R.string.help_packages_body)
     val recovery = matches(R.string.help_recovery_title, R.string.help_recovery_body)
     val guides = matches(R.string.help_guides_title, R.string.help_guides_body)
-    val features = if (capabilities == null) emptyList() else MobileFeatureCatalog.entries.filter {
-        it.available(capabilities) && matches(R.string.help_tasks_title, it.title, it.description)
-    }
+    val search = remember(query) { CatalogSearch(query) }
+    val ranked = if (capabilities == null) emptyList() else MobileFeatureCatalog.entries
+        .filter { it.available(capabilities) }
+        .mapNotNull { feature ->
+            val details = stringResource(feature.description) + " " + stringResource(R.string.help_tasks_title)
+            search.rank(stringResource(feature.title), details)?.let { it to feature }
+        }.sortedBy { it.first }
+    val features = ranked.map { it.second }
+    val preferTasks = term.isNotEmpty() && ranked.firstOrNull()?.first?.let { it <= 1 } == true
     val tasks = features.isNotEmpty() || (capabilities == null && matches(R.string.help_tasks_title, R.string.help_sign_in))
     val firstTask = remember { FocusRequester() }
     val noMatches = !connect && !install && !tasks && !recovery && !guides
@@ -108,11 +115,19 @@ internal fun HelpContent(
             input = TextFieldValue()
             refocusAfterClear = true
         }
-        val keys = Modifier.searchShortcuts(query, {
+        fun focusSearch() {
             field.requestFocus()
             if (short) scope.launch { scroll.scrollTo(fieldTop) }
             input = input.copy(selection = TextRange(0, query.length), composition = null)
-        }, ::clearSearch)
+        }
+        var focusedRoute by remember { mutableStateOf<String?>(null) }
+        if (focusedRoute != null && features.none { it.route == focusedRoute }) {
+            SideEffect {
+                focusedRoute = null
+                focusSearch()
+            }
+        }
+        val keys = Modifier.searchShortcuts(query, ::focusSearch, ::clearSearch)
         val page = if (short) keys.verticalScroll(scroll) else keys
         Column(page.fillMaxWidth().padding(horizontal = Spacing.lg), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
             ScreenHeader(stringResource(R.string.help_title), onBack = onBack, compact = short)
@@ -120,7 +135,7 @@ internal fun HelpContent(
                 input, { input = it }, Modifier.fillMaxWidth().focusRequester(field)
                     .onPlaced { fieldTop = it.positionInParent().y.toInt() }
                     .onPreviewKeyEvent { event ->
-                        if (term.isEmpty() || features.isEmpty() || connect || install ||
+                        if (term.isEmpty() || features.isEmpty() || (!preferTasks && (connect || install)) ||
                             event.type != KeyEventType.KeyDown || event.key != Key.DirectionDown ||
                             event.isCtrlPressed || event.isShiftPressed || event.isMetaPressed || event.isAltPressed
                         ) return@onPreviewKeyEvent false
@@ -150,14 +165,17 @@ internal fun HelpContent(
                         }
                     }
                 } else if (noMatches) EmptyHint(stringResource(R.string.help_no_match))
-                if (connect) SectionCard(stringResource(R.string.help_connect_title)) {
-                    Text(stringResource(R.string.help_connect_body))
-                    TextButton(onClick = onOpenServerCenter) { Text(stringResource(R.string.server_center_open)) }
+                val setupGuides = @Composable {
+                    if (connect) SectionCard(stringResource(R.string.help_connect_title)) {
+                        Text(stringResource(R.string.help_connect_body))
+                        TextButton(onClick = onOpenServerCenter) { Text(stringResource(R.string.server_center_open)) }
+                    }
+                    if (install) SectionCard(stringResource(R.string.help_install_title)) {
+                        Text(stringResource(R.string.help_install_body))
+                        Text(stringResource(R.string.help_packages_body))
+                    }
                 }
-                if (install) SectionCard(stringResource(R.string.help_install_title)) {
-                    Text(stringResource(R.string.help_install_body))
-                    Text(stringResource(R.string.help_packages_body))
-                }
+                if (!preferTasks) setupGuides()
                 if (tasks) SectionCard(stringResource(R.string.help_tasks_title), contentSpacing = Spacing.sm) {
                     if (capabilities == null) Text(stringResource(R.string.help_sign_in))
                     features.forEachIndexed { index, feature ->
@@ -165,6 +183,10 @@ internal fun HelpContent(
                             Column(
                                 Modifier.fillMaxWidth()
                                     .then(if (index == 0) Modifier.focusRequester(firstTask) else Modifier)
+                                    .onFocusChanged {
+                                        if (it.isFocused) focusedRoute = feature.route
+                                        else if (focusedRoute == feature.route) focusedRoute = null
+                                    }
                                     .clickable(role = Role.Button) { onFeature(feature) }
                                     .heightIn(min = 56.dp).padding(vertical = Spacing.sm),
                                 verticalArrangement = Arrangement.spacedBy(Spacing.xs),
@@ -182,6 +204,7 @@ internal fun HelpContent(
                         }
                     }
                 }
+                if (preferTasks) setupGuides()
                 if (recovery) SectionCard(stringResource(R.string.help_recovery_title)) {
                     Text(stringResource(R.string.help_recovery_body))
                 }
