@@ -267,6 +267,16 @@ internal static class ImageViewerWorkspaceChecks
             Wheel(1.5);
             Wheel(0.5);
             Check(model.ZoomPercent == 400, "Wheel zoom retains the fraction after a complete step.");
+            for (var tick = 0; tick < 9; tick++) Wheel(-0.1);
+            Check(model.ZoomPercent == 400, "Nine tenth-steps stay below a wheel notch.");
+            Wheel(-0.1);
+            Check(model.ZoomPercent == 375, "Ten fractional wheel events produce one zoom step.");
+            Wheel(0.5);
+            Thread.Sleep(1050);
+            Wheel(0.5);
+            Check(model.ZoomPercent == 375, "A pause separates two partial wheel gestures.");
+            Wheel(0.5);
+            Check(model.ZoomPercent == 400, "The new gesture can complete after a pause.");
             Wheel(-0.5);
             KeyPress(officialWindow, Key.R, KeyModifiers.Control);
             KeyPress(officialWindow, Key.R, KeyModifiers.Control | KeyModifiers.Shift);

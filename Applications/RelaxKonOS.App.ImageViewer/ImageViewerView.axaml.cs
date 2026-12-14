@@ -234,6 +234,7 @@ public partial class ImageViewerView : UserControl
     }
 
     private double _wheelRemainder;
+    private long _lastWheelTick;
     private bool _pointerZoom;
 
     private void ZoomAtPointer(object? sender, PointerWheelEventArgs e)
@@ -246,11 +247,15 @@ public partial class ImageViewerView : UserControl
         }
 
         e.Handled = true;
-        if (_wheelRemainder * e.Delta.Y < 0) _wheelRemainder = 0;
+        var now = Environment.TickCount64;
+        if (now - _lastWheelTick >= 1000 || _wheelRemainder * e.Delta.Y < 0) _wheelRemainder = 0;
+        _lastWheelTick = now;
         _wheelRemainder += e.Delta.Y;
-        if (Math.Abs(_wheelRemainder) < 1) return;
-        var steps = Math.Abs(Math.Truncate(_wheelRemainder));
-        _wheelRemainder %= 1;
+        // Repeated decimal deltas can fall just short of a whole notch in binary.
+        var magnitude = Math.Abs(_wheelRemainder);
+        var steps = Math.Floor(magnitude + 1e-9);
+        if (steps < 1) return;
+        _wheelRemainder = Math.CopySign(Math.Max(0, magnitude - steps), _wheelRemainder);
         var command = e.Delta.Y > 0 ? model.ZoomInCommand : model.ZoomOutCommand;
         if (!command.CanExecute(null)) return;
         var anchor = e.GetPosition(ImageViewport);
