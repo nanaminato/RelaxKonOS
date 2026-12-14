@@ -136,7 +136,7 @@ internal partial class SshFileBrowserView
             var entries = ToEntries(items);
             if (CacheListingsMenu.IsChecked == true) _listingCache.Put(absolute, CloneEntries(entries), entries.Length);
             _showingCachedFiles = false;
-            CommitListing(absolute, entries, addHistory);
+            CommitListing(absolute, entries, addHistory, preserveViewport: forceRefresh);
             InitializeNavigationTree();
             await SyncNavigationTreeAsync();
             if (!IsCurrent()) return false;
@@ -168,24 +168,33 @@ internal partial class SshFileBrowserView
         }
     }
 
-    private void CommitListing(string absolute, SshFileEntry[] entries, bool addHistory)
+    private void CommitListing(string absolute, SshFileEntry[] entries, bool addHistory, bool preserveViewport = false)
     {
         CancelRename();
-            if (_path != absolute) _presentation.ClearSelection();
-            _path = absolute;
-            _homePath ??= _path;
-            AddressBox.Text = _path;
-            BuildBreadcrumbs();
-            _entries = entries;
-            _activeTab.Path = _path;
-            if (addHistory && (_historyIndex < 0 || _history[_historyIndex] != _path))
-            {
-                _history.RemoveRange(_historyIndex + 1, _history.Count - _historyIndex - 1);
-                _history.Add(_path);
-                _historyIndex = _history.Count - 1;
-            }
-            ApplyView();
-        CaptureActiveTab(); UpdateControls();
+        var anchor = preserveViewport && _path == absolute
+            ? _presentation.CaptureViewportAnchor<SshFileEntry>() : null;
+        // At the beginning, show new leading entries instead of scrolling past them.
+        if (anchor is not null && ReferenceEquals(anchor, EntriesGrid.ItemsSource.Cast<SshFileEntry>().FirstOrDefault()))
+            anchor = null;
+        if (_path != absolute) _presentation.ClearSelection();
+        _path = absolute;
+        _homePath ??= _path;
+        AddressBox.Text = _path;
+        BuildBreadcrumbs();
+        _entries = entries;
+        _activeTab.Path = _path;
+        if (addHistory && (_historyIndex < 0 || _history[_historyIndex] != _path))
+        {
+            _history.RemoveRange(_historyIndex + 1, _history.Count - _historyIndex - 1);
+            _history.Add(_path);
+            _historyIndex = _history.Count - 1;
+        }
+        ApplyView();
+        if (anchor is not null && entries.FirstOrDefault(entry => entry.Path == anchor.Path &&
+            entry.IsDirectory == anchor.IsDirectory && entry.IsLink == anchor.IsLink) is { } current)
+            _presentation.RevealViewportAnchor(current);
+        CaptureActiveTab();
+        UpdateControls();
     }
 
     private SshFileEntry[] CloneEntries(IEnumerable<SshFileEntry> entries) => entries
@@ -204,7 +213,7 @@ internal partial class SshFileBrowserView
             if (generation != _listingGeneration || _busy || _editingEntry is not null || !ReferenceEquals(endpoint, _session.Connection) || CacheListingsMenu.IsChecked != true) return;
             var entries = ToEntries(items);
             _listingCache.Put(path, CloneEntries(entries), entries.Length);
-            _showingCachedFiles = false; CommitListing(path, entries, false); StatusMessage = "";
+            _showingCachedFiles = false; CommitListing(path, entries, false, preserveViewport: true); StatusMessage = "";
         }
         catch (Exception error)
         {

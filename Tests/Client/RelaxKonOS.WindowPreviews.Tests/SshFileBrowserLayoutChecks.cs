@@ -633,7 +633,8 @@ internal static class SshFileBrowserLayoutChecks
             foreach (var index in new[] { 0, 1, 2, 3 })
             {
                 mode.SelectedIndex = index; Pump(); host.UpdateLayout();
-                var target = fixture[65];
+                fixture = grid.ItemsSource.Cast<SshFileEntry>().ToArray();
+                var target = fixture.Single(entry => entry.Name == "file65");
                 if (grid.IsVisible) grid.ScrollIntoView(target, null);
                 else icons.ScrollIntoView(target);
                 Pump(); host.UpdateLayout();
@@ -649,6 +650,36 @@ internal static class SshFileBrowserLayoutChecks
                 Check(ReferenceEquals(originalTab.ViewportAnchor, anchor) && grid.SelectedItems.Count == 0,
                     $"SSH tab lost its position or selected a file in mode {index}.");
                 view.CloseTab(other); Pump();
+                var added = Enumerable.Range(0, 35).Select(i =>
+                    new SshDirectoryItem($"added{index}-{i}", $"/demo/added{index}-{i}", false, false, 1, DateTime.Now));
+                stub.Read = new();
+                var refreshed = added.Concat(fixture.Select(entry =>
+                    new SshDirectoryItem(entry.Name, entry.Path, entry.IsDirectory, entry.IsLink, 10, DateTime.Now))).ToArray();
+                stub.Read.SetResult(("/demo", refreshed));
+                view.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.F5 });
+                Pump(); host.UpdateLayout();
+                Control list = grid.IsVisible ? grid : icons;
+                Check(grid.ItemsSource.Cast<SshFileEntry>().Count() == fixture.Length + 35 &&
+                    grid.SelectedItems.Count == 0 && list.GetVisualDescendants().OfType<Control>().Any(row =>
+                        row is DataGridRow or ListBoxItem && row.DataContext is SshFileEntry fresh &&
+                        fresh.Path == anchor!.Path && !ReferenceEquals(fresh, anchor) &&
+                        row.TranslatePoint(default, list) is { } point && point.X >= 0 && point.X < list.Bounds.Width &&
+                        point.Y >= 0 && point.Y < list.Bounds.Height),
+                    $"SSH refresh lost the visible file after insertion in mode {index}.");
+                var first = grid.ItemsSource.Cast<SshFileEntry>().First();
+                if (grid.IsVisible) grid.ScrollIntoView(first, null);
+                else icons.ScrollIntoView(first);
+                Pump(); host.UpdateLayout();
+                var leading = new SshDirectoryItem($"first{4 - index}", $"/demo/first{4 - index}", true, false, 0, DateTime.Now);
+                stub.Read = new();
+                stub.Read.SetResult(("/demo", [leading, .. refreshed]));
+                view.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.F5 });
+                Pump(); host.UpdateLayout();
+                Check(list.GetVisualDescendants().OfType<Control>().Any(row =>
+                    row is DataGridRow or ListBoxItem && row.DataContext is SshFileEntry fresh &&
+                    fresh.Path == leading.Path && row.TranslatePoint(default, list) is { } start &&
+                    start.X >= 0 && start.X < list.Bounds.Width && start.Y >= 0 && start.Y < list.Bounds.Height),
+                    $"SSH refresh at the top hid a new leading folder in mode {index}.");
             }
         }
         finally { host.Close(); }
