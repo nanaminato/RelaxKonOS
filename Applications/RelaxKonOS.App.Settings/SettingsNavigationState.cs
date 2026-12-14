@@ -5,12 +5,38 @@ namespace RelaxKonOS.App.Settings;
 public sealed class SettingsNavigationState : ISettingsNavigationState
 {
     private readonly Stack<SettingsNavigationLocation> _history = new();
+    private readonly Stack<SettingsNavigationLocation> _forward = new();
     private SettingsSearchEntry[] _entries = [];
 
     public bool CanGoBack => _history.Count > 0;
-    public void Remember(string route, string searchQuery) => _history.Push(new(route, searchQuery));
-    public SettingsNavigationLocation Back() => _history.Pop();
-    public void ClearHistory() => _history.Clear();
+    public bool CanGoForward => _forward.Count > 0;
+
+    public void Remember(string route, string searchQuery)
+    {
+        _history.Push(new(route, searchQuery));
+        _forward.Clear();
+    }
+
+    public SettingsNavigationLocation Back(SettingsNavigationLocation current)
+    {
+        var target = _history.Pop();
+        _forward.Push(current);
+        return target;
+    }
+
+    public SettingsNavigationLocation Forward(SettingsNavigationLocation current)
+    {
+        var target = _forward.Pop();
+        _history.Push(current);
+        return target;
+    }
+
+    public void ClearHistory()
+    {
+        _history.Clear();
+        _forward.Clear();
+    }
+
     public void ReplaceSearchEntries(IEnumerable<SettingsSearchEntry> entries) => _entries = entries.ToArray();
 
     public IReadOnlyList<SettingsSearchEntry> Search(string query)

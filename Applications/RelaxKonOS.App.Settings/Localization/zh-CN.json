@@ -491,6 +491,7 @@
         "settings.effective.servicerestart": "生效方式：服务重启。",
         "settings.effective.hostrestart": "生效方式：需要重启远程主机。",
         "settings.readback_mismatch": "远程读回结果与预期不一致，请查询操作记录。",
+        "settings.navigation.forward": "前进",
         "settings.navigation.back": "返回",
         "settings.search.placeholder": "查找设置 (Ctrl+F)",
         "settings.search.category": "分类",

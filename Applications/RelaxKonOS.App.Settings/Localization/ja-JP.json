@@ -491,6 +491,7 @@
         "settings.effective.servicerestart": "反映: サービス再起動後。",
         "settings.effective.hostrestart": "反映: リモートホストの再起動が必要です。",
         "settings.readback_mismatch": "リモートの読み戻し結果が要求と一致しません。操作記録を照会してください。",
+        "settings.navigation.forward": "進む",
         "settings.navigation.back": "戻る",
         "settings.search.placeholder": "設定を検索 (Ctrl+F)",
         "settings.search.category": "カテゴリ",

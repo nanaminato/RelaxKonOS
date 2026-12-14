@@ -7,7 +7,9 @@ public interface ISettingsNavigationState
 {
     bool CanGoBack { get; }
     void Remember(string route, string searchQuery);
-    SettingsNavigationLocation Back();
+    bool CanGoForward { get; }
+    SettingsNavigationLocation Back(SettingsNavigationLocation current);
+    SettingsNavigationLocation Forward(SettingsNavigationLocation current);
     void ClearHistory();
     void ReplaceSearchEntries(IEnumerable<SettingsSearchEntry> entries);
     IReadOnlyList<SettingsSearchEntry> Search(string query);

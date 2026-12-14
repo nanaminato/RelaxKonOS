@@ -491,6 +491,7 @@
         "settings.effective.servicerestart": "Effective: after a service restart.",
         "settings.effective.hostrestart": "Effective: requires a remote host restart.",
         "settings.readback_mismatch": "The remote readback does not match the requested state; query the operation record.",
+        "settings.navigation.forward": "Forward",
         "settings.navigation.back": "Back",
         "settings.search.placeholder": "Find a setting (Ctrl+F)",
         "settings.search.category": "Category",

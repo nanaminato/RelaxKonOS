@@ -17,9 +17,10 @@ public sealed partial class SettingsViewModel
     private IReadOnlyList<SettingDescriptor> _remoteDescriptors = Array.Empty<SettingDescriptor>();
     private CancellationTokenSource _catalogLifetime = new();
     private readonly ISettingsNavigationState _navigation;
-    private bool _goingBack;
+    private bool _restoringNavigation;
     public Func<string, string> Labels => key => _navigationLocalization.Get(key, key);
     ICommand ISettingsWorkspace.BackCommand => BackCommand;
+    ICommand ISettingsWorkspace.ForwardCommand => ForwardCommand;
     ICommand ISettingsWorkspace.OpenPageCommand => OpenPageCommand;
     ICommand ISettingsWorkspace.OpenSearchResultCommand => OpenSearchResultCommand;
     ICommand ISettingsWorkspace.RetryDeviceSaveCommand => RetryDeviceSaveCommand;
@@ -33,7 +34,7 @@ public sealed partial class SettingsViewModel
         set => SelectedCategory = value as SettingsPageViewModel;
     }
 
-    internal bool IsRestoringNavigation => _goingBack;
+    internal bool IsRestoringNavigation => _restoringNavigation;
     bool ISettingsNavigationPresentation.IsRestoringNavigation => IsRestoringNavigation;
     private bool _navigationDisposed;
 
@@ -81,7 +82,7 @@ public sealed partial class SettingsViewModel
 
     partial void OnSelectedPageChanging(SettingsPageViewModel? value)
     {
-        if (!_goingBack && SelectedPage is { } current && current != value) _navigation.Remember(CurrentNavigationRoute, SearchQuery);
+        if (!_restoringNavigation && SelectedPage is { } current && current != value) _navigation.Remember(CurrentNavigationRoute, SearchQuery);
     }
     partial void OnSelectedPageChanged(SettingsPageViewModel? value)
     {
@@ -101,7 +102,7 @@ public sealed partial class SettingsViewModel
         OnPropertyChanged(nameof(HasParentPage));
         OnPropertyChanged(nameof(HasGrandparentPage));
         OnPropertyChanged(nameof(GrandparentTitle));
-        BackCommand.NotifyCanExecuteChanged();
+        NotifyHistoryCommands();
     }
     partial void OnSearchQueryChanged(string value)
     {
@@ -111,26 +112,40 @@ public sealed partial class SettingsViewModel
 
     private bool CanGoBack() => _navigation.CanGoBack;
     [RelayCommand(CanExecute = nameof(CanGoBack))]
-    private void Back()
+    private void Back() => MoveInHistory(false);
+
+    private bool CanGoForward() => _navigation.CanGoForward;
+    [RelayCommand(CanExecute = nameof(CanGoForward))]
+    private void Forward() => MoveInHistory(true);
+
+    private void NotifyHistoryCommands()
     {
-        _goingBack = true;
+        BackCommand.NotifyCanExecuteChanged();
+        ForwardCommand.NotifyCanExecuteChanged();
+    }
+
+    private void MoveInHistory(bool forward)
+    {
+        if (_restoringNavigation || !(forward ? CanGoForward() : CanGoBack())) return;
+        var current = new SettingsNavigationLocation(CurrentNavigationRoute, SearchQuery);
+        _restoringNavigation = true;
         try
         {
-            var location = _navigation.Back();
+            var location = forward ? _navigation.Forward(current) : _navigation.Back(current);
             SelectPage(location.Route);
             SearchQuery = location.SearchQuery;
             SearchLocationStatus = "";
         }
-        finally { _goingBack = false; BackCommand.NotifyCanExecuteChanged(); }
+        finally { _restoringNavigation = false; NotifyHistoryCommands(); }
     }
     [RelayCommand]
     private void OpenSearchResult(SettingsSearchEntry entry)
     {
         if (!Pages.Any(page => page.Route == entry.Route)) return;
         if (SelectedPage is not null) _navigation.Remember(CurrentNavigationRoute, SearchQuery);
-        _goingBack = true;
+        _restoringNavigation = true;
         try { SelectPage(entry.Route); SearchQuery = ""; }
-        finally { _goingBack = false; BackCommand.NotifyCanExecuteChanged(); }
+        finally { _restoringNavigation = false; NotifyHistoryCommands(); }
         SearchResultOpened?.Invoke(entry);
     }
 
@@ -238,7 +253,7 @@ public sealed partial class SettingsViewModel
     {
         if (_navigationDisposed) return;
         _catalogLifetime.Cancel(); _catalogLifetime.Dispose(); _catalogLifetime = new CancellationTokenSource();
-        _navigation.ClearHistory(); BackCommand.NotifyCanExecuteChanged();
+        _navigation.ClearHistory(); NotifyHistoryCommands();
         SearchLocationStatus = "";
         NavigationContextReset?.Invoke();
         _remoteDescriptors = Array.Empty<SettingDescriptor>(); CatalogProblem = "";

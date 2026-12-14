@@ -17,6 +17,9 @@ public partial class SettingsWorkspaceView : UserControl
         // The window's title bar is not inside this view once it is fused, so the shortcut keys are
         // attached to both blocks instead of being handled by the content view alone.
         SettingsHeader.KeyDown += OnTitleBarKeyDown;
+        PointerPressed += OnHistoryPointerPressed;
+        SettingsHeader.PointerPressed += OnHistoryPointerPressed;
+        SettingsSearchBar.PointerPressed += OnHistoryPointerPressed;
         SettingsSearchBar.KeyDown += OnTitleBarKeyDown;
         SettingsSearchBar.SearchBox.AddHandler(KeyDownEvent, (_, args) =>
         {
@@ -69,6 +72,7 @@ public partial class SettingsWorkspaceView : UserControl
         };
         KeyDown += (_, args) =>
         {
+            if (TryHistoryKey(args)) return;
             switch (args.Key)
             {
                 case Key.Escape when NavigationDrawer.IsVisible:
@@ -84,9 +88,43 @@ public partial class SettingsWorkspaceView : UserControl
         };
     }
 
+    private bool TryHistoryKey(KeyEventArgs args)
+    {
+        if (args.Handled) return true;
+        var forward = (args.Key, args.KeyModifiers) switch
+        {
+            (Key.BrowserBack, KeyModifiers.None) or (Key.Left, KeyModifiers.Alt) => false,
+            (Key.BrowserForward, KeyModifiers.None) or (Key.Right, KeyModifiers.Alt) => true,
+            _ => (bool?)null,
+        };
+        return forward.HasValue && (args.Handled = MoveInHistory(forward.Value));
+    }
+
+    private void OnHistoryPointerPressed(object? sender, PointerPressedEventArgs args)
+    {
+        if (args.Handled || args.KeyModifiers != KeyModifiers.None) return;
+        var kind = args.GetCurrentPoint(null).Properties.PointerUpdateKind;
+        if (kind is PointerUpdateKind.XButton1Pressed or PointerUpdateKind.XButton2Pressed)
+            args.Handled = MoveInHistory(kind == PointerUpdateKind.XButton2Pressed);
+    }
+
+    private bool MoveInHistory(bool forward)
+    {
+        if (DataContext is not ISettingsWorkspace model) return false;
+        if (NavigationDrawer.IsVisible)
+        {
+            if (!forward) CloseNavigationDrawer();
+            return true;
+        }
+        var command = forward ? model.ForwardCommand : model.BackCommand;
+        if (!command.CanExecute(null)) return false;
+        command.Execute(null);
+        return true;
+    }
+
     private void OnTitleBarKeyDown(object? sender, KeyEventArgs args)
     {
-        if (args.Handled) return;
+        if (TryHistoryKey(args)) return;
         switch (args.Key)
         {
             case Key.F when args.KeyModifiers.HasFlag(KeyModifiers.Control):

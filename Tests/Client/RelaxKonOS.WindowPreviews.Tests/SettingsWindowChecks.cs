@@ -236,6 +236,39 @@ internal static class SettingsWindowChecks
             settings.Language = "zh-CN"; Pump();
             model.BackCommand.Execute(null); Pump();
             Check(Math.Abs(scroll.Offset.Y - rememberedOffset) < 1, "Returning to a page lost its scroll offset.");
+            var historyForward = view.Header.FindControl<Button>("HeaderForwardButton")!;
+            Check(historyForward.IsEffectivelyEnabled, "Returning to a page did not enable Forward.");
+            Click(window, menu);
+            window.KeyPress(Key.BrowserBack, RawInputModifiers.None, PhysicalKey.BrowserBack, null);
+            window.KeyRelease(Key.BrowserBack, RawInputModifiers.None, PhysicalKey.BrowserBack, null);
+            Pump();
+            Check(!drawer.IsVisible && model.SelectedPage?.Route == "time-language" && historyForward.IsEffectivelyEnabled,
+                "Back from the navigation drawer must close it without moving in history.");
+            Click(window, historyForward); Pump();
+            Check(model.SelectedPage?.Route == "about" && !historyForward.IsEffectivelyEnabled,
+                "Forward did not reopen the last page or stop at the end.");
+            void HistoryButton(MouseButton button)
+            {
+                var point = scroll.TranslatePoint(new Point(18, 18), window)!.Value;
+                window.MouseDown(point, button);
+                window.MouseUp(point, button);
+                Pump();
+            }
+            HistoryButton(MouseButton.XButton1);
+            Check(model.SelectedPage?.Route == "time-language" && Math.Abs(scroll.Offset.Y - rememberedOffset) < 1,
+                "Mouse Back lost the Settings route or reading position.");
+            HistoryButton(MouseButton.XButton2);
+            Check(model.SelectedPage?.Route == "about", "Mouse Forward lost the last Settings page.");
+            view.Header.BackButton.Focus();
+            window.KeyPress(Key.Left, RawInputModifiers.Alt, PhysicalKey.ArrowLeft, null);
+            window.KeyRelease(Key.Left, RawInputModifiers.Alt, PhysicalKey.ArrowLeft, null);
+            Pump();
+            Check(model.SelectedPage?.Route == "time-language", "Alt+Left did not go back from the title bar.");
+            window.KeyPress(Key.Right, RawInputModifiers.Alt, PhysicalKey.ArrowRight, null);
+            window.KeyRelease(Key.Right, RawInputModifiers.Alt, PhysicalKey.ArrowRight, null);
+            Pump();
+            Check(model.SelectedPage?.Route == "about", "Alt+Right did not reopen the next page.");
+            model.BackCommand.Execute(null); Pump();
             model.SearchQuery = "region"; Pump();
             var region = model.SearchResults.Single(entry => entry.SettingId == "workspace.region");
             var ranking = new RelaxKonOS.App.Settings.SettingsNavigationState();
@@ -257,6 +290,12 @@ internal static class SettingsWindowChecks
                 "Enter did not reveal the setting matched across category and ID.");
             model.BackCommand.Execute(null); Pump();
             Check(model.SearchQuery == targetQuery, "Back lost the original multi-term query.");
+            window.KeyPress(Key.BrowserForward, RawInputModifiers.None, PhysicalKey.BrowserForward, null);
+            window.KeyRelease(Key.BrowserForward, RawInputModifiers.None, PhysicalKey.BrowserForward, null);
+            Pump();
+            Check(!model.HasSearch && !model.ForwardCommand.CanExecute(null), "Forward from a search failed.");
+            model.BackCommand.Execute(null); Pump();
+            Check(model.SearchQuery == targetQuery, "Repeated navigation lost the original search query.");
             model.SearchQuery = "region"; Pump();
             var searchResults = view.GetVisualDescendants().OfType<SettingsSearchResultsView>().Single();
             var resultList = searchResults.GetVisualDescendants().OfType<ListBox>().Single();
@@ -333,7 +372,7 @@ internal static class SettingsWindowChecks
             Check(editor.Source is null && !model.HasOtherSaveFeedback && !model.CanOpenSaveSource,
                 "An unlabelled edit inherited a stale Settings page source.");
             auth.Logout(); Pump();
-            Check(editor.Source is null && editor.State == PreferencesSaveState.Idle && !model.BackCommand.CanExecute(null),
+            Check(editor.Source is null && editor.State == PreferencesSaveState.Idle && !model.BackCommand.CanExecute(null) && !model.ForwardCommand.CanExecute(null),
                 "Logout retained source feedback or old navigation history.");
 
             var output = Path.Combine(AppContext.BaseDirectory, "preview-qa", "settings");

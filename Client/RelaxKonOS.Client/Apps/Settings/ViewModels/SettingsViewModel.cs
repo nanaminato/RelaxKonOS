@@ -156,9 +156,9 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable, I
         if (sender is IAppsPage { SelectedApp: null } && SelectedPage?.Route is "apps/detail" or "apps/permissions")
         {
             Pages.OfType<ApplicationPermissionsPageViewModel>().Single().ClearEditor();
-            var previous = _goingBack;
-            _goingBack = true;
-            try { SelectPage("apps"); } finally { _goingBack = previous; }
+            var previous = _restoringNavigation;
+            _restoringNavigation = true;
+            try { SelectPage("apps"); } finally { _restoringNavigation = previous; }
             return;
         }
         OnPropertyChanged(nameof(ParentTitle));
@@ -198,12 +198,12 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable, I
             var samePage = SelectedPage?.Route == "network/adapter";
             if (samePage && adapter != editor.SelectedAdapter)
             {
-                if (!_goingBack) _navigation.Remember(CurrentNavigationRoute, SearchQuery);
+                if (!_restoringNavigation) _navigation.Remember(CurrentNavigationRoute, SearchQuery);
                 OnPropertyChanging(nameof(SelectedPage));
             }
             if (!editor.SelectAdapterForNavigation(adapter)) return;
             route = "network/adapter";
-            if (samePage) { OnPropertyChanged(nameof(SelectedPage)); BackCommand.NotifyCanExecuteChanged(); }
+            if (samePage) { OnPropertyChanged(nameof(SelectedPage)); NotifyHistoryCommands(); }
         }
         if (route.StartsWith("apps/detail/", StringComparison.OrdinalIgnoreCase) || route.StartsWith("apps/permissions/", StringComparison.OrdinalIgnoreCase))
         {
@@ -214,13 +214,13 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable, I
             if (!apps.RegisteredApps.Any(entry => entry.App.Id.Value.Equals(id, StringComparison.OrdinalIgnoreCase))) return;
             if (SelectedPage?.Route == pageRoute && apps.SelectedApp?.Id.Value != id)
             {
-                if (!_goingBack) _navigation.Remember(CurrentNavigationRoute, SearchQuery);
+                if (!_restoringNavigation) _navigation.Remember(CurrentNavigationRoute, SearchQuery);
                 OnPropertyChanging(nameof(SelectedPage));
             }
             if (!apps.SelectApplication(id)) return;
             if (permissionsPage) Pages.OfType<ApplicationPermissionsPageViewModel>().Single().Open();
             route = pageRoute;
-            if (SelectedPage?.Route == pageRoute) { OnPropertyChanged(nameof(SelectedPage)); BackCommand.NotifyCanExecuteChanged(); }
+            if (SelectedPage?.Route == pageRoute) { OnPropertyChanged(nameof(SelectedPage)); NotifyHistoryCommands(); }
         }
         if (route == "apps") Pages.OfType<AppsPageViewModel>().Single().Editor.SelectList();
         var page = Pages.FirstOrDefault(page => string.Equals(page.Route, route, StringComparison.OrdinalIgnoreCase));

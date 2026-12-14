@@ -1,5 +1,8 @@
 <UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:settingsApp="clr-namespace:RelaxKonOS.App.Settings.Views"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:contracts="clr-namespace:RelaxKonOS.Settings.Contracts;assembly=RelaxKonOS.Settings.Contracts"
+             x:DataType="contracts:ISettingsWorkspace"
              x:Class="RelaxKonOS.App.Settings.Views.SettingsHeaderView"
              x:Name="Header">
     <!-- The leading block of the window's fused title bar: the back action and the window's own
@@ -10,6 +13,12 @@
         <Button x:Name="HeaderBackButton" Command="{Binding #Header.BackCommand}" Background="Transparent" BorderThickness="0"
                 Padding="10" AutomationProperties.Name="{Binding #Header.BackLabel}" ToolTip.Tip="{Binding #Header.BackLabel}">
             <Path Data="M15,3 L6,12 L15,21 M6,12 L24,12" Stroke="{DynamicResource TextPrimaryBrush}"
+                  StrokeThickness="1.5" Width="18" Height="18" Stretch="Uniform" />
+        </Button>
+        <Button x:Name="HeaderForwardButton" Command="{Binding ForwardCommand}" Background="Transparent" BorderThickness="0"
+                Padding="10" AutomationProperties.Name="{settingsApp:Loc settings.navigation.forward}"
+                ToolTip.Tip="{settingsApp:Loc settings.navigation.forward}">
+            <Path Data="M15,3 L24,12 L15,21 M24,12 L6,12" Stroke="{DynamicResource TextPrimaryBrush}"
                   StrokeThickness="1.5" Width="18" Height="18" Stretch="Uniform" />
         </Button>
         <TextBlock x:Name="HeaderTitle" Text="{Binding #Header.Title}" VerticalAlignment="Center" />

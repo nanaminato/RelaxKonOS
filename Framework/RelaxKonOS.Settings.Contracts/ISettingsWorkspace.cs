@@ -28,6 +28,7 @@ public interface ISettingsWorkspace : ISettingsNavigationPresentation
     bool CanRetry { get; }
     bool CanDiscard { get; }
     ICommand BackCommand { get; }
+    ICommand ForwardCommand { get; }
     ICommand OpenPageCommand { get; }
     ICommand OpenSearchResultCommand { get; }
     ICommand RetryDeviceSaveCommand { get; }
