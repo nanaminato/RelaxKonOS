@@ -44,7 +44,7 @@ class HostSettingFieldsTest {
             RelaxKonOSTheme(ColorMode.Light, false) {
                 val value = query.value
                 HostZoneField(value, value in zones,
-                    HostTimeZoneChoices.suggestions(zones, value, "UTC", "UTC").isNotEmpty(), true) { query.value = it }
+                    HostTimeZoneChoices.suggestions(0L, zones, value, "UTC", "UTC").isNotEmpty(), true) { query.value = it }
             }
         }
         field.assert(!error).performTextReplacement("New York")

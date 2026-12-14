@@ -67,7 +67,7 @@ internal object HostTimeZoneChoices {
      * Only IDs the host listed are ever returned: previewing anything else is refused by the server,
      * so offering it would be a dead end.
      */
-    fun suggestions(zones: List<String>, query: String, hostZone: String, deviceZone: String): List<String> {
+    fun suggestions(atEpochMillis: Long?, zones: List<String>, query: String, hostZone: String, deviceZone: String): List<String> {
         val needle = query.trim()
         if (needle.isEmpty()) {
             return (listOf(hostZone, deviceZone) + universal)
@@ -75,7 +75,7 @@ internal object HostTimeZoneChoices {
                 .distinct()
                 .take(limit)
         }
-        return matches(zones, needle).take(limit)
+        return matches(atEpochMillis, zones, needle).take(limit)
     }
 
     /**
@@ -85,10 +85,10 @@ internal object HostTimeZoneChoices {
      * instead of the twelve the inline list can fit; the ranking is the same, which is why it lives
      * here rather than being written twice.
      */
-    fun matches(zones: List<String>, query: String): List<String> {
+    fun matches(atEpochMillis: Long?, zones: List<String>, query: String): List<String> {
         val needle = query.trim()
         if (needle.isEmpty()) return emptyList()
-        val search = ZoneSearch(needle)
+        val search = ZoneSearch(needle, atEpochMillis)
         return zones.mapNotNull { zone -> search.rank(zone)?.let { it to zone } }
             .sortedWith(compareBy<Pair<Int, String>> { it.first }.thenBy(String.CASE_INSENSITIVE_ORDER) { it.second })
             .map { it.second }
@@ -96,20 +96,34 @@ internal object HostTimeZoneChoices {
 
     private fun areaOf(zone: String) = zone.substringBefore('/', "").takeIf { it in areas } ?: otherArea
 
-    fun matchCount(zones: List<String>, query: String): Int {
+    fun matchCount(atEpochMillis: Long?, zones: List<String>, query: String): Int {
         if (query.isBlank()) return 0
-        val search = ZoneSearch(query.trim())
+        val search = ZoneSearch(query.trim(), atEpochMillis)
         return zones.count { search.rank(it) != null }
     }
 
     private val spaces = Regex("""[\s\p{Z}]+""")
 
     // Normalize only for matching. The selected value must be the server's original ID.
-    private class ZoneSearch(private val raw: String) {
-        private val needle = raw.replace(spaces, "_")
+    private val offsetToken = Regex("""(?:UTC)?[+-][0-9]{1,2}(?::[0-9]{0,2})?""", RegexOption.IGNORE_CASE)
+
+    private class ZoneSearch(private val raw: String, private val atEpochMillis: Long?) {
+        private val terms = raw.split(spaces)
+        private val offset = terms.firstOrNull(offsetToken::matches)
+        private val needle = terms.filterNot { it == offset }.joinToString("_")
+        private val prefix = offset?.let {
+            val signed = it.uppercase(Locale.ROOT).removePrefix("UTC")
+            val hour = signed.substring(1).substringBefore(':')
+            "UTC" + signed.first() + hour.padStart(2, '0') + signed.drop(1 + hour.length)
+        }
 
         fun rank(zone: String): Int? {
             if (zone.equals(raw, ignoreCase = true)) return 0
+            if (prefix != null) {
+                val label = offsetLabel(zone, atEpochMillis) ?: return null
+                if (!label.startsWith(prefix)) return null
+                if (needle.isEmpty()) return 1
+            }
             val id = zone.replace(spaces, "_")
             return when {
                 id.equals(needle, ignoreCase = true) -> 1

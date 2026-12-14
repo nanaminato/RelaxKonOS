@@ -87,7 +87,7 @@
     <string name="host_settings_zone_no_match">没有匹配的时区</string>
     <string name="host_settings_zone_offset">UTC 偏移</string>
     <string name="host_settings_zone_picker_all">共 %1$d 个时区</string>
-    <string name="host_settings_zone_picker_search">搜索城市或时区 ID</string>
+    <string name="host_settings_zone_picker_search">城市、时区 ID 或 UTC 偏移</string>
     <string name="host_settings_zone_picker_title">选择时区</string>
     <string name="host_settings_zone_region_africa">非洲</string>
     <string name="host_settings_zone_region_america">美洲</string>

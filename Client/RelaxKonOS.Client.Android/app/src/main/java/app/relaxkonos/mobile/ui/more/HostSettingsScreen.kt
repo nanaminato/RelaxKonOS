@@ -117,8 +117,8 @@ internal fun HostSettingsContent(editor: HostSettingsEditor, onBack: (() -> Unit
                 }
                 SectionCard(stringResource(R.string.host_settings_zone), subtitle=stringResource(R.string.host_settings_zones,facts.zones.size)) {
                     var browsing by remember { mutableStateOf(false) }
-                    val choices = remember(facts.zones, facts.zoneId, deviceZone, editor.value) {
-                        HostTimeZoneChoices.suggestions(facts.zones, editor.value, facts.zoneId, deviceZone)
+                    val choices = remember(facts.zones, facts.zoneId, deviceZone, editor.value, offsetAt) {
+                        HostTimeZoneChoices.suggestions(offsetAt, facts.zones, editor.value, facts.zoneId, deviceZone)
                     }
                     HostZoneField(editor.value, editor.value in facts.zones, choices.isNotEmpty(), !editor.busy) {
                         editor.value = it
@@ -129,7 +129,9 @@ internal fun HostSettingsContent(editor: HostSettingsEditor, onBack: (() -> Unit
                     // A bounded list rather than one row per match: the host ships hundreds of IDs, and
                     // laying the first twelve of them out inline pushed the plan actions off the page.
                     val featured = editor.value.isBlank()
-                    val matches = HostTimeZoneChoices.matchCount(facts.zones,editor.value)
+                    val matches = remember(facts.zones, editor.value, offsetAt) {
+                        HostTimeZoneChoices.matchCount(offsetAt, facts.zones, editor.value)
+                    }
                     if (choices.isNotEmpty()) {
                         Text(stringResource(if(featured) R.string.host_settings_zone_featured else R.string.host_settings_zone_matches,matches),style=MaterialTheme.typography.titleSmall)
                         LazyColumn(Modifier.fillMaxWidth().heightIn(max=264.dp)) {
@@ -399,7 +401,7 @@ internal fun HostTimeZonePicker(zones: List<String>, hostZone: String, deviceZon
                     val showDirectory = query.isBlank()
                     val listState = if (showDirectory) directory else key(query) { rememberLazyListState() }
                     val regions = remember(zones) { HostTimeZoneChoices.regions(zones) }
-                    val matches = remember(zones, query) { HostTimeZoneChoices.matches(zones, query) }
+                    val matches = remember(zones, query, offsetAt) { HostTimeZoneChoices.matches(offsetAt, zones, query) }
                     if (showDirectory && !compact) {
                         Text(stringResource(R.string.host_settings_zone_picker_all, zones.size), style = MaterialTheme.typography.bodySmall)
                     }

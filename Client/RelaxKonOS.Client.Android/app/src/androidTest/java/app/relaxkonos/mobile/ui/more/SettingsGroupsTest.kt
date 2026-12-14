@@ -105,7 +105,9 @@ class SettingsGroupsTest {
             }
         }
         val search = rule.onNode(hasSetTextAction())
-        search.performTextInput("new　 York")
+        search.performTextInput("new　 York UTC-04:00")
+        rule.onNodeWithText(id).assertDoesNotExist()
+        search.performTextReplacement("new　 York UTC-05:00")
         search.performImeAction()
         rule.runOnIdle { assertEquals(null, selected) }
         rule.onNodeWithText(id).assertIsDisplayed().performClick()
