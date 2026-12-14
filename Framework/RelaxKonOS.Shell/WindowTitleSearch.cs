@@ -13,17 +13,40 @@ public sealed class WindowTitleSearch
 {
     public static HashSet<string> DistinctFileTitles(IEnumerable<string> titles)
     {
-        // Keep the filename visible for siblings, but retain directory context for duplicate names.
+        // Sibling files need their names. Duplicate names need the distinguishing part of the path.
         var paths = titles.Select(title =>
         {
             var split = Math.Max(title.LastIndexOf('/'), title.LastIndexOf('\\')) + 1;
             return (Title: title, Directory: title[..split], Name: title[split..]);
         }).ToArray();
         var directories = paths.CountBy(path => path.Directory, StringComparer.Ordinal).ToDictionary();
-        var names = paths.CountBy(path => path.Name, StringComparer.OrdinalIgnoreCase).ToDictionary(StringComparer.OrdinalIgnoreCase);
-        return paths.Where(path => path.Directory.Length > 0 && path.Name.Length > 0 &&
-                directories[path.Directory] > 1 && names[path.Name] == 1)
-            .Select(path => path.Title).ToHashSet(StringComparer.Ordinal);
+        var tails = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var group in paths.GroupBy(path => path.Name, StringComparer.OrdinalIgnoreCase))
+        {
+            var first = group.First();
+            if (first.Directory.Length == 0 || first.Name.Length == 0) continue;
+            if (group.Count() == 1)
+            {
+                if (directories[first.Directory] > 1) tails.Add(first.Title);
+                continue;
+            }
+
+            // A long shared root can hide the only difference between North/report and
+            // South/report. Keep the beginning when drives or early directories differ.
+            var prefix = first.Title.Length;
+            var suffix = first.Title.Length;
+            foreach (var path in group.Skip(1))
+            {
+                prefix = first.Title.AsSpan(0, prefix).CommonPrefixLength(path.Title);
+                suffix = Math.Min(suffix, path.Title.Length);
+                var shared = 0;
+                while (shared < suffix && first.Title[^(shared + 1)] == path.Title[^(shared + 1)]) shared++;
+                suffix = shared;
+            }
+            if (prefix > Math.Max(suffix, first.Name.Length))
+                foreach (var path in group) tails.Add(path.Title);
+        }
+        return tails;
     }
 
     private string _query = string.Empty;

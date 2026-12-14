@@ -689,6 +689,12 @@ static void CheckOverviewKeyboard(string recipe, bool scaled = false)
             .Single(block => block.Classes.Contains("overview-card-title"));
         Check(pathLabel.TextTrimming == Avalonia.Media.TextTrimming.LeadingCharacterEllipsis &&
             pathLabel.TextLayout.TextLines.Any(line => line.HasCollapsed), "Shared paths expose the filename in task view.");
+        targetWindow.Title = folderPath + "North/report.txt";
+        sibling.Title = folderPath + "South/report.txt";
+        Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+        Check(pathLabel.TextTrimming == Avalonia.Media.TextTrimming.LeadingCharacterEllipsis &&
+            pathLabel.Text == targetWindow.Title && systemUi.Cards.Count(card => card.ShowFileName) == 2,
+            "Identical filenames under a long common root retain their distinguishing folders.");
         sibling.Title = previousTitle;
         Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
         Check(pathLabel.TextTrimming == Avalonia.Media.TextTrimming.CharacterEllipsis,

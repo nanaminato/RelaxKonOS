@@ -2008,6 +2008,8 @@ internal static class Windows11DesktopChecks
         documents[12] = documents[12] with { Title = sharedWindowsDirectory + @"\draft.txt" };
         documents[13] = documents[13] with { Title = sharedWindowsDirectory + @"\notes.txt" };
         documents[14] = documents[14] with { Title = @"D:\Backup\Draft.txt" };
+        documents[15] = documents[15] with { Title = sharedWindowsDirectory + @"\North\report.txt" };
+        documents[16] = documents[16] with { Title = sharedWindowsDirectory + @"\South\report.txt" };
         groupButton.Focus();
         Move(Key.Up, PhysicalKey.ArrowUp);
         var groupMenu = groupButton.ContextMenu;
@@ -2117,7 +2119,7 @@ internal static class Windows11DesktopChecks
         Check(((TextBlock)closeRows[12].Header!).TextTrimming == Avalonia.Media.TextTrimming.CharacterEllipsis &&
             ((TextBlock)closeRows[14].Header!).TextTrimming == Avalonia.Media.TextTrimming.CharacterEllipsis,
             "Repeated filenames keep the drive and directory visible in the close menu.");
-        foreach (var i in new[] { 4, 8, 13 })
+        foreach (var i in new[] { 4, 8, 13, 15, 16 })
         {
             var pathLabel = (TextBlock)closeRows[i].Header!;
             Check(pathLabel.TextTrimming == Avalonia.Media.TextTrimming.LeadingCharacterEllipsis &&
