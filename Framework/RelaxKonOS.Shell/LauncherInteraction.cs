@@ -86,17 +86,25 @@ public static class LauncherInteraction
             var key = FoldWidth(id(app));
             if (title.Equals(query, localized) || key.Equals(query, identifier)) return 0;
             if (title.StartsWith(query, localized)) return 1;
-            if (title.Contains(query, localized)) return 2;
-            if (key.Contains(query, identifier)) return 3;
+            // Enter launches the first hit. Prefer a word start even when an earlier
+            // occurrence in the same title is embedded in another word.
+            var match = title.IndexOf(query, localized);
+            if (match >= 0)
+            {
+                for (; match > 0 && match < title.Length; match = title.IndexOf(query, match + 1, localized))
+                    if (char.IsWhiteSpace(title[match - 1]) || char.IsPunctuation(title[match - 1])) return 2;
+                return 3;
+            }
+            if (key.Contains(query, identifier)) return 4;
 
             // Prefer matches in the visible title and ID over description-only hits.
-            var rank = 4;
+            var rank = 5;
             var details = description(app) is { } info ? FoldWidth(info) : null;
             foreach (var term in terms)
             {
                 if (title.Contains(term, localized)) continue;
-                if (key.Contains(term, identifier)) rank = Math.Max(rank, 5);
-                else if (details?.Contains(term, localized) == true) rank = 6;
+                if (key.Contains(term, identifier)) rank = Math.Max(rank, 6);
+                else if (details?.Contains(term, localized) == true) rank = 7;
                 else return -1;
             }
             return rank;

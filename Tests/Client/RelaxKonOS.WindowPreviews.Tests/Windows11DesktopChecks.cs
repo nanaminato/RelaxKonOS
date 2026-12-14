@@ -258,6 +258,16 @@ internal static class Windows11DesktopChecks
         search.Text = "console  REMOTE";
         Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
         Check(vm.FilteredApplications.SequenceEqual([remote, fallback]), "Reordered title terms outrank a description match.");
+        var embedded = fallback with { DisplayName = "Intermediate" };
+        var word = remote with { DisplayName = "Remote Terminal" };
+        var suffix = remote with { Id = new("test.suffix"), DisplayName = "Intermediate-Terminal" };
+        var prefix = remote with { Id = new("test.prefix"), DisplayName = "Terminal Tools" };
+        state.PublishDesktop(state.Desktop! with { Applications = [embedded, word, suffix, prefix] });
+        search.Text = "Ｔｅｒｍ";
+        Check(vm.FilteredApplications.SequenceEqual([prefix, word, suffix, embedded]),
+            "Title prefixes precede word starts, including later hyphenated matches, then embedded text.");
+        state.PublishDesktop(state.Desktop! with { Applications = [embedded, word, suffix] });
+        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
         Move(Key.Enter, PhysicalKey.Enter);
         Check(launchedIds.SequenceEqual(["test.terminal"]) && !vm.IsStartOpen, "Enter launches only the first ranked match.");
         vm.ToggleStartCommand.Execute(null);
