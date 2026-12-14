@@ -22,14 +22,21 @@ internal static class RemoteClockChecks
         var session = DispatchProxy.Create<IAuthSession, RemoteClockProxy>();
         ((RemoteClockProxy)session).Handler = (method, _) => method.Name == "get_State"
             ? (authenticated ? AuthSessionState.Authenticated : AuthSessionState.Unauthenticated) : null;
+        TaskCompletionSource<HostTimeSnapshot>? pending = null;
+        CancellationToken activeToken = default;
+        Task<HostTimeSnapshot> Read(CancellationToken token)
+        {
+            activeToken = token;
+            return pending?.Task ?? (failed ? Task.FromException<HostTimeSnapshot>(new HttpRequestException("offline"))
+                : Task.FromResult(new HostTimeSnapshot(new("Pacific/Kiritimati", [], "test", observed, "test"),
+                    new("host/time", SettingsScope.HostMachine), new(SettingsCapabilityState.Available))));
+        }
         var time = DispatchProxy.Create<IHostTimeService, RemoteClockProxy>();
-        ((RemoteClockProxy)time).Handler = (method, _) => method.Name switch
+        ((RemoteClockProxy)time).Handler = (method, args) => method.Name switch
         {
             "CaptureConnection" => connection,
             "IsCurrent" => authenticated,
-            "ReadAsync" => failed ? Task.FromException<HostTimeSnapshot>(new HttpRequestException("offline"))
-                : Task.FromResult(new HostTimeSnapshot(new("Pacific/Kiritimati", [], "test", observed, "test"),
-                    new("host/time", SettingsScope.HostMachine), new(SettingsCapabilityState.Available))),
+            "ReadAsync" => Read((CancellationToken)args![1]!),
             _ => throw new InvalidOperationException(method.Name)
         };
         DesktopShellViewModel Create()
@@ -49,6 +56,27 @@ internal static class RemoteClockChecks
             throw new InvalidOperationException("Clock details must show the full server date.");
         if (vm.HostZoneText != "UTC+14:00 · Pacific/Kiritimati")
             throw new InvalidOperationException("Clock details must use the host offset and zone.");
+        foreach (var reject in new[] { false, true })
+        {
+            var old = pending = new();
+            vm.ResetHostClock();
+            var token = activeToken;
+            if (vm is not { Clock: "—:—", DateText: "—", FullDateText: "—", HostZoneText: "" })
+                throw new InvalidOperationException("Changing servers must immediately clear all clock fields.");
+            pending = null;
+            observed = observed.AddDays(1);
+            vm.ResetHostClock();
+            if (!token.IsCancellationRequested || vm.FullDateText != expected.AddDays(1).ToString("D", culture))
+                throw new InvalidOperationException("New clock synchronization waited for the old request.");
+            if (reject) old.SetException(new HttpRequestException("late failure"));
+            else old.SetResult(new(new("UTC", [], "old", observed.AddDays(-1), "old"),
+                new("host/time", SettingsScope.HostMachine), new(SettingsCapabilityState.Available)));
+            Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            if (vm.FullDateText != expected.AddDays(1).ToString("D", culture) || vm.HostZoneText != "UTC+14:00 · Pacific/Kiritimati")
+                throw new InvalidOperationException("A late clock result changed the current host.");
+            expected = expected.AddDays(1);
+        }
+        Console.WriteLine("PASS: Clock replacement cancels pending reads and ignores late success and failure.");
         failed = true;
         if (Create() is not { Clock: "—:—", HostZoneText: "", FullDateText: "—" }) throw new InvalidOperationException("Failed synchronization must not show local time.");
         authenticated = false;

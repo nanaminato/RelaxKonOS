@@ -127,8 +127,7 @@ public partial class DesktopShellViewModel : ObservableObject, ITaskbarPreviewCo
         {
             if (state.State != AuthSessionState.Authenticated)
                 _fileClipboard.Clear();
-            _clockConnection = null;
-            _lastClockAttempt = -60000;
+            ResetHostClock();
             OnPropertyChanged(nameof(IsServerConnected));
             NotifyConnectionDetails();
             PopulateDesktop();
