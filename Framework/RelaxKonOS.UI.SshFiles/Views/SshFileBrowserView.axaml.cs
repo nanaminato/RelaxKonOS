@@ -130,6 +130,8 @@ internal partial class SshFileBrowserView : UserControl
             : string.Empty;
         EntriesGrid.SelectionMode = IsPackagePicker ? DataGridSelectionMode.Single : DataGridSelectionMode.Extended;
         _presentation = new FileBrowserPresentation(EntriesHost, EntriesGrid, () => !_busy);
+        _presentation.AttachSelectionMenu(EntriesGrid.ContextMenu, EntriesGrid.ContextMenu,
+            () => FileMenu_Opening(EntriesGrid.ContextMenu, new System.ComponentModel.CancelEventArgs()));
         _presentation.AttachFilterNavigation(SearchBox);
         _presentation.AttachFilterNavigation(CompactSearchBox, _searchFlyout.Hide);
         _presentation.Items.AddHandler(PointerPressedEvent, EntriesGrid_PointerPressed, RoutingStrategies.Tunnel);
@@ -229,6 +231,7 @@ internal partial class SshFileBrowserView : UserControl
 
     private async void EntriesGrid_DoubleTapped(object? sender, TappedEventArgs e)
     {
+        if ((e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta | KeyModifiers.Shift)) != 0) return;
         // Activate the row under the pointer rather than the previous selection.
         var entry = FindDataContext<SshFileEntry>(e.Source);
         if (FindVisualAncestor<TextBox>(e.Source) is null && entry is not null) await OpenEntryAsync(entry);

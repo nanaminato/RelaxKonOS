@@ -212,6 +212,46 @@ public sealed class FileBrowserPresentation
 
     public void Focus() { if (_details.IsVisible) _details.Focus(); else Items.Focus(); }
 
+    public void AttachSelectionMenu(ContextMenu? entries, ContextMenu? background, Action prepareEntries)
+    {
+        foreach (var menu in new[] { entries, background }.Distinct())
+            menu?.AddHandler(InputElement.KeyUpEvent, (_, e) =>
+            {
+                if (e.Key == Key.Apps && e.KeyModifiers == KeyModifiers.None) e.Handled = true;
+            }, RoutingStrategies.Tunnel);
+
+        _host.AddHandler(InputElement.KeyDownEvent, (_, e) =>
+        {
+            if (e.Handled || !(e.Key == Key.Apps && e.KeyModifiers == KeyModifiers.None ||
+                e.Key == Key.F10 && e.KeyModifiers == KeyModifiers.Shift)) return;
+            if (e.Source is TextBox || e.Source is Visual source && source.FindAncestorOfType<TextBox>() != null) return;
+            Control list = _details.IsEffectivelyVisible ? _details : Items;
+            if (!list.IsKeyboardFocusWithin || !_enabled()) return;
+            var selected = _details.SelectedItems;
+            var menu = selected.Count == 0 ? background : entries;
+            if (menu is null) return;
+            e.Handled = true;
+            if (menu.IsOpen) return;
+            list.ContextMenu = menu;
+            // Open(control) skips the pointer menu's Opening callback.
+            if (menu == entries) prepareEntries();
+            var anchor = list.GetVisualDescendants().OfType<Control>().FirstOrDefault(row =>
+                row is DataGridRow or ListBoxItem && row.IsEffectivelyVisible && selected.Contains(row.DataContext)) ?? list;
+            var placement = menu.Placement;
+            var previousTarget = menu.PlacementTarget;
+            menu.Placement = anchor == list ? PlacementMode.Center : PlacementMode.Bottom;
+            menu.PlacementTarget = anchor;
+            try { menu.Open(list); }
+            finally
+            {
+                menu.PlacementTarget = previousTarget;
+                menu.Placement = placement;
+            }
+            menu.Items.OfType<MenuItem>().FirstOrDefault(item => item.IsVisible && item.IsEffectivelyEnabled)
+                ?.Focus(NavigationMethod.Tab);
+        }, RoutingStrategies.Tunnel);
+    }
+
     public void AttachFilterNavigation(TextBox filter, Action? dismiss = null)
     {
         filter.AddHandler(InputElement.KeyDownEvent, (_, e) =>

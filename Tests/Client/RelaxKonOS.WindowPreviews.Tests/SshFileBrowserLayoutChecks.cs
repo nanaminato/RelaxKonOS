@@ -634,6 +634,27 @@ internal static class SshFileBrowserLayoutChecks
             {
                 mode.SelectedIndex = index; Pump(); host.UpdateLayout();
                 fixture = grid.ItemsSource.Cast<SshFileEntry>().ToArray();
+                Control list = grid.IsVisible ? grid : icons;
+                list.Focus();
+                grid.SelectedItem = fixture[0];
+                grid.SelectedItems.Add(fixture[1]);
+                Pump();
+                var key = index % 2 == 0 ? Key.Apps : Key.F10;
+                var physical = key == Key.Apps ? PhysicalKey.ContextMenu : PhysicalKey.F10;
+                var modifiers = key == Key.Apps ? RawInputModifiers.None : RawInputModifiers.Shift;
+                host.KeyPress(key, modifiers, physical, null);
+                host.KeyRelease(key, modifiers, physical, null);
+                Pump();
+                Check(list.ContextMenu is { IsOpen: true } menu &&
+                    menu.Items.OfType<MenuItem>().Any(item => item.IsFocused && item.IsEnabled) &&
+                    !view.FindControl<MenuItem>("RenameMenuItem")!.IsEnabled,
+                    $"SSH multi-selection menu must focus an available command and disable rename in mode {index}.");
+                host.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+                host.KeyRelease(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+                Pump();
+                Check(list.IsKeyboardFocusWithin && grid.SelectedItems.Count == 2 && !list.ContextMenu!.IsOpen,
+                    $"SSH menu dismissal lost selection or focus in mode {index}.");
+                grid.SelectedItems.Clear();
                 var target = fixture.Single(entry => entry.Name == "file65");
                 if (grid.IsVisible) grid.ScrollIntoView(target, null);
                 else icons.ScrollIntoView(target);
@@ -658,7 +679,6 @@ internal static class SshFileBrowserLayoutChecks
                 stub.Read.SetResult(("/demo", refreshed));
                 view.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.F5 });
                 Pump(); host.UpdateLayout();
-                Control list = grid.IsVisible ? grid : icons;
                 Check(grid.ItemsSource.Cast<SshFileEntry>().Count() == fixture.Length + 35 &&
                     grid.SelectedItems.Count == 0 && list.GetVisualDescendants().OfType<Control>().Any(row =>
                         row is DataGridRow or ListBoxItem && row.DataContext is SshFileEntry fresh &&
