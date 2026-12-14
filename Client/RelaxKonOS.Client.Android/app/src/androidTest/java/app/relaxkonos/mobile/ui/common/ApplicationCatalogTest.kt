@@ -209,7 +209,12 @@ class ApplicationCatalogTest {
         field.performImeAction()
         val first = rule.onNodeWithText("Remote Files")
         first.assertIsFocused().performKeyInput { withKeyDown(Key.CtrlLeft) { pressKey(Key.F) } }
-        field.performTextReplacement("服务器   files v2.0")
+        field.performTextReplacement("服务器   Ｆｉｌｅｓ　ｖ２．０  ")
+        field.performKeyInput { pressKey(Key.DirectionDown) }
+        first.assertIsFocused().performKeyInput { withKeyDown(Key.CtrlLeft) { pressKey(Key.Backspace) } }
+        field.assertIsFocused().assertTextContains("服务器   Ｆｉｌｅｓ　")
+        field.performTextInput("v2.0")
+        field.assertTextContains("服务器   Ｆｉｌｅｓ　v2.0")
         rule.onNodeWithText("Storage").assertDoesNotExist()
         field.performImeAction()
         rule.runOnIdle { org.junit.Assert.assertTrue(opened.isEmpty()) }
@@ -383,6 +388,12 @@ class ApplicationCatalogTest {
         field.assertIsFocused().assertIsDisplayed().performImeAction()
         field.assertIsFocused().assertIsDisplayed()
         field.performKeyInput { withKeyDown(Key.CtrlLeft) { pressKey(Key.F) } }
+        field.performTextInput("18")
+        field.performImeAction()
+        last.assertIsFocused().assertIsDisplayed().performKeyInput {
+            withKeyDown(Key.CtrlLeft) { pressKey(Key.Backspace) }
+        }
+        field.assertIsFocused().assertIsDisplayed().assertTextContains("")
         field.performTextInput("18")
         field.performImeAction()
         last.assertIsFocused().assertIsDisplayed().performKeyInput { pressKey(Key.Escape) }

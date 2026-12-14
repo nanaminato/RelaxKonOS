@@ -176,13 +176,18 @@ internal fun ApplicationCatalog(applications: List<CatalogApplication>, modifier
                 }
             } else {
                 val grid = body.onPreviewKeyEvent { event ->
-                    if (event.type != KeyEventType.KeyDown || event.isCtrlPressed || event.isAltPressed ||
-                        event.isMetaPressed || event.key == Key.Spacebar
+                    if (event.type != KeyEventType.KeyDown || event.isAltPressed || event.isMetaPressed ||
+                        event.key == Key.Spacebar || (event.isCtrlPressed && event.key != Key.Backspace)
                     ) return@onPreviewKeyEvent false
                     val next = if (event.key == Key.Backspace) {
                         if (query.isEmpty() || event.isShiftPressed) return@onPreviewKeyEvent false
-                        val boundary = BreakIterator.getCharacterInstance().apply { setText(query) }
-                        query.take(boundary.preceding(query.length))
+                        if (event.isCtrlPressed) {
+                            // Match the original term so width folding never rewrites the remaining query.
+                            searchTerms(query).lastOrNull()?.let { query.substringBeforeLast(it) }.orEmpty()
+                        } else {
+                            val boundary = BreakIterator.getCharacterInstance().apply { setText(query) }
+                            query.take(boundary.preceding(query.length))
+                        }
                     } else {
                         val code = event.utf16CodePoint
                         if (!Character.isValidCodePoint(code) || Character.isISOControl(code) ||
@@ -192,7 +197,7 @@ internal fun ApplicationCatalog(applications: List<CatalogApplication>, modifier
                     }
                     if (!field.requestFocus()) return@onPreviewKeyEvent false
                     input = TextFieldValue(next, TextRange(next.length))
-                    if (short) scope.launch { scroll.scrollTo(0) }
+                    if (short) scope.launch { (if (next.isBlank()) directory else scroll).scrollTo(0) }
                     true
                 }
                 ApplicationTiles(
