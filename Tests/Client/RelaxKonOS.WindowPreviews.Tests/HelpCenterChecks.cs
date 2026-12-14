@@ -7,6 +7,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
+using Avalonia.Input.Platform;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using RelaxKonOS.Examples.HelpCenter.Controls;
@@ -436,6 +437,19 @@ internal static class HelpCenterChecks
             var hit = reader.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Classes.Contains("searchMatch"));
             Check(hit.Text!.Contains("systemctl enable") && scroll.Offset.Y > 0 && scroll.IsFocused,
                 "Opening a body result reveals the code block in the current guide.");
+            var command = (SelectableTextBlock)hit;
+            Check(command.Focus() && command.Background != null, "Search highlights the selectable command.");
+            Press(Key.A, PhysicalKey.A, RawInputModifiers.Control);
+            Check(command.SelectedText == "sudo systemctl enable --now docker",
+                "Select all is scoped to the command without Markdown fences.");
+            command.SelectionStart = 5;
+            command.SelectionEnd = 14;
+            Press(Key.C, PhysicalKey.C, RawInputModifiers.Control);
+            Check(host.Clipboard!.TryGetTextAsync().GetAwaiter().GetResult() == "systemctl",
+                "Copy sends only the selected command fragment to the headless clipboard.");
+            Press(Key.Escape, PhysicalKey.Escape);
+            Check(scroll.IsFocused && string.IsNullOrEmpty(command.SelectedText) && hit.Classes.Contains("searchMatch"),
+                "Escape leaves command selection without dismissing passage navigation.");
             var position = view.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Name == "GuideMatchPosition");
             var earlier = view.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "PreviousGuideMatch");
             var later = view.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "NextGuideMatch");

@@ -25,7 +25,7 @@ public sealed class MarkdownDocumentView : UserControl
     public MarkdownDocumentView()
     {
         Content = _content;
-        Styles.Add(new Style(x => x.OfType<TextBlock>().Class("searchMatch"))
+        Styles.Add(new Style(x => x.Is<TextBlock>().Class("searchMatch"))
         {
             Setters = { new Setter(TextBlock.BackgroundProperty, new DynamicResourceExtension("TextSelectionBrush")) }
         });
@@ -131,7 +131,7 @@ public sealed class MarkdownDocumentView : UserControl
 
         void AddCode(string code)
         {
-            var text = new TextBlock
+            var text = new SelectableTextBlock
             {
                 Text = code,
                 FontFamily = FontFamily.Default,

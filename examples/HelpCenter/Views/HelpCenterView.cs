@@ -280,7 +280,7 @@ public sealed class HelpCenterView : UserControl
                 }
                 else FocusReader();
             }
-            else if ((reader.IsFocused || matches.IsKeyboardFocusWithin || (toggle.IsFocused && !browsing))
+            else if ((reader.IsKeyboardFocusWithin || matches.IsKeyboardFocusWithin || (toggle.IsFocused && !browsing))
                      && e.Key is Key.PageUp or Key.PageDown or Key.Home or Key.End)
             {
                 var page = Math.Max(1, reader.Viewport.Height - 24);
@@ -306,8 +306,13 @@ public sealed class HelpCenterView : UserControl
                 search.Focus(NavigationMethod.Directional);
                 search.SelectAll();
             }
+            else if (e.Key == Key.Escape && e.Source is SelectableTextBlock code && reader.IsKeyboardFocusWithin)
+            {
+                code.ClearSelection();
+                FocusReader();
+            }
             else if (e.Key == Key.Escape && _document.MatchCount > 0 &&
-                     (reader.IsFocused || matches.IsKeyboardFocusWithin))
+                     (reader.IsKeyboardFocusWithin || matches.IsKeyboardFocusWithin))
             {
                 reader.Focus(NavigationMethod.Directional);
                 _document.ClearMatch();
