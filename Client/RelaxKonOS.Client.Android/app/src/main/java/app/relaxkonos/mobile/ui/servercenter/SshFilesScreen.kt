@@ -153,7 +153,7 @@ data class SshFilesUiState(
 ) {
     val visibleEntries: List<SshFileEntry> get() {
         val comparator: Comparator<SshFileEntry> = when (sort) {
-            FileSort.Name -> compareBy<SshFileEntry> { it.name.lowercase(java.util.Locale.ROOT) }
+            FileSort.Name -> Comparator { a, b -> FileBrowserPolicy.compareNames(a.name, b.name) }
             FileSort.Modified -> compareBy { it.modifiedAtEpochMillis ?: Long.MIN_VALUE }
             FileSort.Type -> compareBy { if (it.isSymbolicLink) "link" else it.name.substringAfterLast('.', "").lowercase(java.util.Locale.ROOT) }
             FileSort.Size -> compareBy { it.size ?: -1 }

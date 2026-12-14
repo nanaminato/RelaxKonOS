@@ -26,6 +26,9 @@ import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import app.relaxkonos.mobile.core.net.RemoteEntry
+import app.relaxkonos.mobile.data.FileBrowserPolicy
+import app.relaxkonos.mobile.servercenter.SshFileEntry
+import app.relaxkonos.mobile.ui.servercenter.SshFilesUiState
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.performTouchInput
@@ -491,6 +494,20 @@ class FilesNavigationTest {
         rule.onNodeWithText(label).performClick()
         rule.onNode(hasText(label) and hasAnyAncestor(isDialog())).performClick()
         rule.runOnIdle { assertEquals(entry, discarded) }
+    }
+
+    @Test fun directoryAndSshSearchUseTheSameNaturalNameOrder() {
+        val names = listOf("part10.txt", "part3.txt", "part2.txt", "other.txt", "part01.txt")
+        val files = names.map { RemoteEntry("/$it", it, it == "part3.txt", null, null, null) }
+        val ssh = SshFilesUiState(search = "PART .txt", entries = files.map {
+            SshFileEntry(it.path, it.name, it.isDirectory, false)
+        })
+        for (descending in listOf(false, true)) {
+            val sorted = listOf("part01.txt", "part2.txt", "part10.txt")
+            val expected = listOf("part3.txt") + if (descending) sorted.reversed() else sorted
+            assertEquals(expected, FileBrowserPolicy.visible(files, "PART .txt", false, FileSort.Name, descending).map { it.name })
+            assertEquals(expected, ssh.copy(descending = descending).visibleEntries.map { it.name })
+        }
     }
 
     @Test fun sortMenuAnnouncesCurrentOrderAndKeepsFieldAndDirectionIndependent() {

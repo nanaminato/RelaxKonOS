@@ -11,6 +11,35 @@ object FileBrowserPolicy {
     const val MAX_BATCH = 500
     private val spaces = Regex("""[\s\p{Z}]+""")
 
+    // Match the desktop browser without parsing digit runs into fixed-width integers.
+    internal fun compareNames(left: String, right: String): Int {
+        var i = 0
+        var j = 0
+        while (i < left.length && j < right.length) {
+            if (left[i] in '0'..'9' && right[j] in '0'..'9') {
+                while (i < left.length && left[i] == '0') i++
+                while (j < right.length && right[j] == '0') j++
+                val a = i
+                val b = j
+                while (i < left.length && left[i] in '0'..'9') i++
+                while (j < right.length && right[j] in '0'..'9') j++
+                val length = (i - a).compareTo(j - b)
+                if (length != 0) return length
+                for (offset in 0 until (i - a)) {
+                    val digit = left[a + offset].compareTo(right[b + offset])
+                    if (digit != 0) return digit
+                }
+            } else {
+                val order = left[i].uppercaseChar().compareTo(right[j].uppercaseChar())
+                if (order != 0) return order
+                i++
+                j++
+            }
+        }
+        val remaining = (left.length - i).compareTo(right.length - j)
+        return if (remaining != 0) remaining else left.compareTo(right)
+    }
+
     internal fun nameFilter(query: String): (String) -> Boolean {
         if (query.isBlank()) return { true }
         val terms = query.split(spaces).filter(String::isNotEmpty)
@@ -28,7 +57,7 @@ object FileBrowserPolicy {
                 a.isDirectory != b.isDirectory -> if (a.isDirectory) -1 else 1
                 else -> {
                     val primary = when (sort) {
-                        FileSort.Name -> a.name.lowercase(Locale.ROOT).compareTo(b.name.lowercase(Locale.ROOT))
+                        FileSort.Name -> compareNames(a.name, b.name)
                         FileSort.Modified -> compareValues(a.modifiedAtMillis, b.modifiedAtMillis)
                         FileSort.Size -> compareValues(a.sizeBytes, b.sizeBytes)
                         FileSort.Type -> a.name.substringAfterLast('.', "").lowercase(Locale.ROOT)

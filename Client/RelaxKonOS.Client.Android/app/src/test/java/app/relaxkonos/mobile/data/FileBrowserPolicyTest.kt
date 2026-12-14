@@ -15,6 +15,15 @@ class FileBrowserPolicyTest {
         assertEquals(listOf("a.txt"), FileBrowserPolicy.visible(entries, "A.T", true, FileSort.Name, false).map { it.name })
         assertEquals(listOf("a.txt", "b.png"), FileBrowserPolicy.visible(entries.filterNot { it.isDirectory || it.name.startsWith('.') || it.isHidden }, "", true, FileSort.Size, true).map { it.name })
     }
+    @Test fun naturalNamesCompareAllNumberGroupsBeforeBreakingTiesBySpelling() {
+        val expected = listOf("项0", "项00", "项02a2", "项2A2", "项02a10", "项10", "项" + "9".repeat(80), "项1" + "0".repeat(80))
+        val rows = expected.reversed().map { entry(it) }
+        for (descending in listOf(false, true)) {
+            val ordered = FileBrowserPolicy.visible(rows, "", false, FileSort.Name, descending)
+            assertEquals(if (descending) expected.reversed() else expected, ordered.map { it.name })
+        }
+    }
+
     @Test fun nameFragmentsMatchOneVisibleEntryWithoutUsingParentNames() {
         val entries = listOf(entry("report.csv"), entry("report 2.txt"), entry("report 1.txt", hidden = true),
             entry("other.txt", path = "/report/other.txt"))
