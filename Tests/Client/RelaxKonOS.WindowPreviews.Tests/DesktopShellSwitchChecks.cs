@@ -172,12 +172,13 @@ internal static class DesktopShellSwitchChecks
 
     internal static void CheckBarFocus(Button button)
     {
-        var presenter = button.GetVisualDescendants().OfType<Avalonia.Controls.Presenters.ContentPresenter>()
-            .First(part => part.TemplatedParent == button);
+        var outline = button.GetVisualDescendants().OfType<Border>()
+            .Single(part => part.TemplatedParent == button && part.Name == "PART_ActionFocus");
         var ring = button.FindResource("FocusRingBrush");
-        if (!button.IsFocused || ring is null || !ReferenceEquals(presenter.BorderBrush, ring) ||
-            presenter.BorderThickness == default)
-            throw new Exception($"Missing taskbar focus ring on {button.Name ?? button.CommandParameter?.GetType().Name}: {presenter.BorderBrush}.");
+        if (!button.IsFocused || ring is null || !ReferenceEquals(outline.BorderBrush, ring) ||
+            outline.BorderThickness == default || !outline.IsEffectivelyVisible || outline.IsHitTestVisible ||
+            outline.Bounds.Size != button.Bounds.Size)
+            throw new Exception($"Missing taskbar focus ring on {button.Name}: {outline.BorderBrush}, {outline.Bounds} vs {button.Bounds}.");
     }
 
     private sealed class LayoutProbe : IWindowLayoutStore

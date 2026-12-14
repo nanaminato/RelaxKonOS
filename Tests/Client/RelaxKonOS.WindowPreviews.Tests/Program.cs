@@ -151,6 +151,49 @@ if (args is ["--catalog-live-desktop", var liveCatalogServer, var liveCatalogPac
     ApplicationCatalogLiveChecks.Run(liveCatalogServer, liveCatalogPackage, liveCatalogPhase);
     return;
 }
+if (args.Contains("--button-focus-only")) { CheckActionFocus(appearance); return; }
+static void CheckActionFocus(AppearanceService appearance)
+{
+    foreach (var mode in new[] { RelaxKonOS.Protocol.Desktop.ThemeKind.Light, RelaxKonOS.Protocol.Desktop.ThemeKind.Dark })
+    foreach (var scale in new[] { 1d, 2d })
+    {
+        appearance.Apply(mode, null, "relaxkonos.windows-like");
+        var panel = new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal };
+        var host = new Window { Width = 960, Height = 200,
+            Content = new LayoutTransformControl { Child = panel, LayoutTransform = new Avalonia.Media.ScaleTransform(scale, scale) } };
+        var start = new Button { Content = "…" };
+        panel.Children.Add(start);
+        var buttons = new[] { new Button { Content = "取消" }, new Button { Content = "Save changes", Classes = { "primary" } },
+            new Button { Content = "删除", Classes = { "danger" } },
+            new Button { Content = "Settings", Classes = { "workspace-nav", "nav-selected" } } };
+        foreach (var button in buttons) panel.Children.Add(button);
+        host.Show();
+        try
+        {
+            start.Focus(NavigationMethod.Tab);
+            host.UpdateLayout();
+            var bounds = buttons.Select(button => button.Bounds).ToArray();
+            foreach (var button in buttons)
+            {
+                var ring = button.GetVisualDescendants().OfType<Border>().Single(b => b.Name == "PART_ActionFocus");
+                var stroke = button.BorderBrush;
+                var thickness = button.BorderThickness;
+                Check(button.Focus(NavigationMethod.Tab), "Keyboard focus reaches the action.");
+                host.UpdateLayout();
+                var brush = button.Classes.Contains("primary") ? "TextOnAccentBrush" :
+                    button.Classes.Contains("danger") ? "TextOnDangerBrush" : "FocusRingBrush";
+                Check(!ring.IsHitTestVisible && ring.BorderThickness == (Thickness)button.FindResource("FocusRingThickness")! &&
+                    Equals(ring.BorderBrush, button.FindResource(brush)), $"Focus ring on {button.Content} uses {brush}.");
+                Check(bounds.SequenceEqual(buttons.Select(b => b.Bounds)) && Equals(button.BorderBrush, stroke) &&
+                    button.BorderThickness == thickness, $"{mode} {scale}x focus preserves button geometry and selection.");
+                start.Focus(NavigationMethod.Tab);
+                host.UpdateLayout();
+                Check(ring.BorderThickness == default, "Focus leaves no stale outline.");
+            }
+        }
+        finally { host.Close(); }
+    }
+}
 if (args.Contains("--windows11-only")) { Windows11DesktopChecks.RunAsync().GetAwaiter().GetResult(); return; }
 if (args.Contains("--memory-lifecycle-only")) { MemoryLifecycleChecks.Run(settings, localization, services); return; }
 if (args is ["--shell-package-startup", var startupPackage])

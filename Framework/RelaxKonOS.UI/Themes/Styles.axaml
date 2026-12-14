@@ -12,11 +12,33 @@
       <DropShadowEffect Color="{DynamicResource DesktopItemLabelShadowColor}" BlurRadius="3" OffsetX="0" OffsetY="1" Opacity="1" />
     </Setter>
   </Style>
-  <Style Selector="Button"><Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" /><Setter Property="Background" Value="Transparent" /><Setter Property="BorderThickness" Value="0" /><Setter Property="Padding" Value="{DynamicResource ControlPadding}" /><Setter Property="CornerRadius" Value="{DynamicResource ControlCornerRadius}" /><Setter Property="MinHeight" Value="{DynamicResource ControlHeight}" /><Setter Property="FontFamily" Value="{DynamicResource ContentFont}" /><Setter Property="Template"><ControlTemplate><ContentPresenter Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="{TemplateBinding CornerRadius}" Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}" Padding="{TemplateBinding Padding}" HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}" /></ControlTemplate></Setter></Style>
+  <Style Selector="Button"><Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" /><Setter Property="Background" Value="Transparent" /><Setter Property="BorderThickness" Value="0" /><Setter Property="Padding" Value="{DynamicResource ControlPadding}" /><Setter Property="CornerRadius" Value="{DynamicResource ControlCornerRadius}" /><Setter Property="MinHeight" Value="{DynamicResource ControlHeight}" /><Setter Property="FontFamily" Value="{DynamicResource ContentFont}" />
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Grid>
+          <ContentPresenter Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="{TemplateBinding CornerRadius}" Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}" Padding="{TemplateBinding Padding}" HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}" />
+          <!-- Keyboard focus must not resize the content or replace the navigation rail. -->
+          <Border Name="PART_ActionFocus" IsHitTestVisible="False" CornerRadius="{TemplateBinding CornerRadius}" />
+        </Grid>
+      </ControlTemplate>
+    </Setter>
+  </Style>
   <Style Selector="Button:pointerover"><Setter Property="Background" Value="{DynamicResource SurfaceHoverBrush}" /></Style>
   <Style Selector="Button:pressed"><Setter Property="Background" Value="{DynamicResource SurfacePressedBrush}" /></Style>
   <Style Selector="Button:disabled"><Setter Property="Foreground" Value="{DynamicResource TextDisabledBrush}" /><Setter Property="Opacity" Value="0.65" /></Style>
-  <Style Selector="Button:focus-visible"><Setter Property="BorderBrush" Value="{DynamicResource FocusRingBrush}" /><Setter Property="BorderThickness" Value="{DynamicResource FocusRingThickness}" /></Style>
+  <Style Selector="Button:focus-visible:not(.launcher-app):not(.desktop-shortcut) /template/ Border#PART_ActionFocus">
+    <Setter Property="BorderBrush" Value="{DynamicResource FocusRingBrush}" />
+    <Setter Property="BorderThickness" Value="{DynamicResource FocusRingThickness}" />
+  </Style>
+  <Style Selector="Button.primary:focus-visible /template/ Border#PART_ActionFocus">
+    <Setter Property="BorderBrush" Value="{DynamicResource TextOnAccentBrush}" />
+  </Style>
+  <Style Selector="Button.danger:focus-visible /template/ Border#PART_ActionFocus">
+    <Setter Property="BorderBrush" Value="{DynamicResource TextOnDangerBrush}" />
+  </Style>
+  <Style Selector="Button.workspace-nav:focus-visible /template/ Border#PART_ActionFocus">
+    <Setter Property="Margin" Value="3,0,0,0" />
+  </Style>
   <Style Selector="Button.launcher-app">
     <Setter Property="BorderThickness" Value="1" />
     <Setter Property="BorderBrush" Value="Transparent" />
