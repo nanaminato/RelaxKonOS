@@ -315,6 +315,9 @@ fun ConnectionListScreen(
 internal fun ConnectionDirectory(
     logins: List<SavedLogin>,
     ownerDeviceServiceIds: List<String>,
+    active: Boolean = true,
+    header: (@Composable () -> Unit)? = null,
+    footer: (@Composable () -> Unit)? = null,
     content: @Composable (List<String>, List<SavedLogin>) -> Unit,
 ) {
     var query by remember { mutableStateOf(TextFieldValue()) }
@@ -326,12 +329,12 @@ internal fun ConnectionDirectory(
     val devices = ownerDeviceServiceIds.filter { matches(it) }
     val accounts = logins.filter { matches(it.displayName, it.serviceId, it.identifier) }
     val searchable = logins.size + ownerDeviceServiceIds.size >= 5 || query.text.isNotEmpty()
-    if (logins.isEmpty() && ownerDeviceServiceIds.isEmpty()) {
+    if (footer == null && logins.isEmpty() && ownerDeviceServiceIds.isEmpty()) {
         EmptyState(text = stringResource(R.string.connections_empty))
     } else {
         val keyboard = LocalSoftwareKeyboardController.current
         val focus = LocalFocusManager.current
-        BackHandler(enabled = query.text.isNotEmpty()) {
+        BackHandler(enabled = active && query.text.isNotEmpty()) {
             keyboard?.hide()
             focus.clearFocus()
             query = TextFieldValue()
@@ -356,6 +359,7 @@ internal fun ConnectionDirectory(
                 modifier = if (short) shortcuts.verticalScroll(scroll) else shortcuts,
                 verticalArrangement = Arrangement.spacedBy(Spacing.sm),
             ) {
+                header?.invoke()
                 if (searchable) OutlinedTextField(
                     value = query, onValueChange = { query = it }, singleLine = true,
                     modifier = Modifier.fillMaxWidth().focusRequester(field),
@@ -372,7 +376,7 @@ internal fun ConnectionDirectory(
                         else Modifier.weight(1f, fill = false).verticalScroll(scroll),
                     verticalArrangement = Arrangement.spacedBy(Spacing.sm),
                 ) {
-                    if (devices.isEmpty() && accounts.isEmpty()) {
+                    if (terms.isNotEmpty() && devices.isEmpty() && accounts.isEmpty()) {
                         EmptyState(text = stringResource(R.string.connections_no_matches), action = if (short) {
                             { ClearSearchButton { refocus ->
                                 if (refocus) clearQuery() else query = TextFieldValue()
@@ -380,7 +384,8 @@ internal fun ConnectionDirectory(
                         } else null)
                     } else {
                         content(devices, accounts)
-                        PlatformTrademarkLegend()
+                        if (footer == null) PlatformTrademarkLegend()
+                        if (terms.isEmpty()) footer?.invoke()
                     }
                 }
             }

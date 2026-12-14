@@ -6,8 +6,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.key
+import app.relaxkonos.mobile.ui.connect.ConnectionDirectory
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -129,81 +129,84 @@ internal fun ConnectionsContent(controller: ConnectionsActions, session: Session
     LaunchedEffect(controller, active, resumed) { if (active && resumed) controller.resolvePlatforms() }
 
     Column(
-        modifier = modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Spacing.lg),
+        modifier = modifier.fillMaxSize().padding(Spacing.lg),
         verticalArrangement = Arrangement.spacedBy(Spacing.lg),
     ) {
-        ScreenHeader(
-            title = stringResource(R.string.connections_title),
-            onBack = onBack,
-        )
+        key(session?.sessionInstanceId) {
+            ConnectionDirectory(
+                logins, emptyList(), active = active,
+                header = { ScreenHeader(title = stringResource(R.string.connections_title), onBack = onBack) },
+                footer = {
+                    // Host lifecycle is intentionally adjacent to saved logins, but remains a separate record
+                    // type: removing a login above never removes this device's SSH host information.
+                    SectionLabel(stringResource(R.string.server_center_title))
+                    SectionGroup {
+                        Text(
+                            stringResource(R.string.server_center_connections_hint),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                        OutlinedButton(onClick = { if (canMutate()) { dismissConfirmation(); onOpenServerCenter() } }, modifier = Modifier.fillMaxWidth()) {
+                            Text(stringResource(R.string.server_center_open))
+                        }
+                    }
 
-        // The page header already names this list, so the group carries no title of its own.
-        SectionGroup {
-            if (logins.isEmpty()) {
-                EmptyHint(stringResource(R.string.connections_empty))
-            } else {
-                logins.forEach { login ->
-                    RecordActionRow(
-                        leading = { ServerPlatformBadge(login.serviceId) },
-                        actions = {
-                            Column {
-                                TextButton(onClick = { if (canMutate()) { dismissConfirmation(); onSwitchLogin(login) } }) {
-                                    Text(stringResource(R.string.more_switch_login))
+                    Text(
+                        stringResource(R.string.connections_sign_out_note),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                },
+            ) { _, accounts ->
+                // The page header already names this list, so the group carries no title of its own.
+                SectionGroup {
+                    if (accounts.isEmpty()) {
+                        EmptyHint(stringResource(R.string.connections_empty))
+                    } else {
+                        accounts.forEach { login ->
+                            RecordActionRow(
+                                leading = { ServerPlatformBadge(login.serviceId) },
+                                actions = {
+                                    Column {
+                                        TextButton(onClick = { if (canMutate()) { dismissConfirmation(); onSwitchLogin(login) } }) {
+                                            Text(stringResource(R.string.more_switch_login))
+                                        }
+                                        TextButton(onClick = { openConfirmation { forgetTarget = login } }) {
+                                            Text(stringResource(R.string.connections_forget_password))
+                                        }
+                                        TextButton(onClick = { openConfirmation { deleteTarget = login } }) {
+                                            ActionLabel(R.string.common_delete)
+                                        }
+                                    }
+                                },
+                            ) {
+                                Text(login.displayName ?: login.serviceId, style = MaterialTheme.typography.bodyLarge)
+                                if (login.displayName != null) {
+                                    Text(login.serviceId, style = MaterialTheme.typography.bodySmall)
                                 }
-                                TextButton(onClick = { openConfirmation { forgetTarget = login } }) {
-                                    Text(stringResource(R.string.connections_forget_password))
-                                }
-                                TextButton(onClick = { openConfirmation { deleteTarget = login } }) {
-                                    ActionLabel(R.string.common_delete)
+                                Text(
+                                    listOfNotNull(login.identifier, formatTimestamp(login.lastUsedEpochMillis)).joinToString(" · "),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Text(
+                                    credentialStatusLabel(controller.status(login)),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                if (login.serviceId == session?.serviceId && login.identifier == session.userName) {
+                                    Text(
+                                        stringResource(R.string.connections_active),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.primary,
+                                    )
                                 }
                             }
-                        },
-                    ) {
-                        Text(login.displayName ?: login.serviceId, style = MaterialTheme.typography.bodyLarge)
-                        if (login.displayName != null) {
-                            Text(login.serviceId, style = MaterialTheme.typography.bodySmall)
-                        }
-                        Text(
-                            listOfNotNull(login.identifier, formatTimestamp(login.lastUsedEpochMillis)).joinToString(" · "),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Text(
-                            credentialStatusLabel(controller.status(login)),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        if (login.serviceId == session?.serviceId && login.identifier == session.userName) {
-                            Text(
-                                stringResource(R.string.connections_active),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.primary,
-                            )
                         }
                     }
                 }
             }
         }
-
-        // Host lifecycle is intentionally adjacent to saved logins, but remains a separate record
-        // type: removing a login above never removes this device's SSH host information.
-        SectionLabel(stringResource(R.string.server_center_title))
-        SectionGroup {
-            Text(
-                stringResource(R.string.server_center_connections_hint),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.bodyMedium,
-            )
-            OutlinedButton(onClick = { if (canMutate()) { dismissConfirmation(); onOpenServerCenter() } }, modifier = Modifier.fillMaxWidth()) {
-                Text(stringResource(R.string.server_center_open))
-            }
-        }
-
-        Text(
-            stringResource(R.string.connections_sign_out_note),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
     }
 
     forgetTarget?.let { login ->

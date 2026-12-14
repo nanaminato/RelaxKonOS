@@ -27,8 +27,9 @@ class ConnectionsConfirmationTest {
     private var mutations = 0
     private var sessionMatches = true
     private val login = SavedLogin("https://confirmation.invalid", "review", 1, "Review")
+    private var records = listOf(login)
     private val actions = object : ConnectionsActions {
-        override val logins get() = listOf(login)
+        override val logins get() = records
         override fun isCurrentSession(expected: SessionState.Active?) = sessionMatches && expected == null
         override suspend fun resolvePlatforms() = 0
         override fun status(login: SavedLogin) = CredentialStatus.None
@@ -87,6 +88,31 @@ class ConnectionsConfirmationTest {
         rule.runOnIdle { fresh(); fresh(); assertEquals(1, mutations) }
         rule.onNode(isDialog()).assertDoesNotExist()
     }
+    @Test fun filterKeepsTheOriginalLoginTargetAndLeavesHostManagementSeparate() {
+        records = (1..6).map { SavedLogin("https://team.invalid", "user$it", it.toLong(), "Office $it") }
+        val container = (rule.activity.application as RelaxKonApplication).container
+        val selected = mutableListOf<SavedLogin>()
+        rule.setContent { CompositionLocalProvider(LocalAppContainer provides container) { MaterialTheme {
+            ConnectionsContent(actions, null, null, { selected.add(it) }, { error("Unexpected host navigation") }, true)
+        } } }
+        val search = rule.onNode(hasSetTextAction())
+        search.performTextInput("Ｏｆｆｉｃｅ　team user6")
+        search.performImeAction()
+        rule.onNodeWithText("Office 1").assertDoesNotExist()
+        rule.onNodeWithText("Office 6").assertIsDisplayed()
+        rule.onNodeWithText(text(R.string.server_center_open)).assertDoesNotExist()
+        rule.runOnIdle { assertTrue(selected.isEmpty()); assertEquals(0, mutations) }
+        rule.onNodeWithText(text(R.string.more_switch_login)).performScrollTo().performClick()
+        rule.runOnIdle { assertEquals(listOf(records.last()), selected) }
+        search.performTextReplacement("not-found")
+        rule.onNodeWithText(text(R.string.connections_no_matches)).assertExists()
+        rule.onNodeWithText(text(R.string.common_delete)).assertDoesNotExist()
+        rule.onNodeWithContentDescription(text(R.string.catalog_clear_search)).performClick()
+        rule.onNodeWithText("Office 1").assertExists()
+        rule.onNodeWithText(text(R.string.server_center_open)).performScrollTo().assertIsDisplayed()
+        rule.runOnIdle { assertEquals(0, mutations) }
+    }
+
     @Test fun hiddenDeleteRejectsStaleConfirmation() = verify(true, "hidden")
     @Test fun hiddenForgetRejectsStaleConfirmation() = verify(false, "hidden")
     @Test fun pausedDeleteRejectsStaleConfirmation() = verify(true, "paused")
