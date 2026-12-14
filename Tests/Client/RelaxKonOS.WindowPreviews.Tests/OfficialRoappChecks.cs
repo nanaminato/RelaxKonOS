@@ -1278,7 +1278,61 @@ internal static class OfficialRoappChecks
             ManagedWindow? guarded = null;
             if (isNotepad)
             {
-                windows.Attach(new Canvas { Width = 1000, Height = 700 });
+                var canvas = new Canvas { Width = 1000, Height = 700 };
+                windows.Attach(canvas);
+                var host = new Window { Width = 1000, Height = 700, Content = canvas };
+                var originalLanguage = settings.Language;
+                try
+                {
+                    host.Show();
+                    void Press(Key key, PhysicalKey physical, RawInputModifiers modifiers = RawInputModifiers.None)
+                    {
+                        host.KeyPress(key, modifiers, physical, null);
+                        host.KeyRelease(key, modifiers, physical, null);
+                        host.UpdateLayout();
+                    }
+                    foreach (var (culture, label) in new[] { ("en-US", "Match case"), ("zh-CN", "区分大小写"), ("ja-JP", "大文字と小文字を区別") })
+                    {
+                        settings.Language = culture;
+                        Check(await packages.LaunchAsync(applicationId), "Launch the installed Notepad package.");
+                        await Dispatcher.UIThread.InvokeAsync(host.UpdateLayout, DispatcherPriority.Background);
+                        var editorWindow = windows.Windows.Single();
+                        var view = (Control)editorWindow.View.Content!;
+                        var assembly = view.GetType().Assembly;
+                        var expectedPath = Path.Combine(first.InstallationPath, "lib", "net10.0", "RelaxKonOS.App.Notepad.dll");
+                        Check(System.Runtime.Loader.AssemblyLoadContext.GetLoadContext(assembly)?.IsCollectible == true &&
+                            Path.GetRelativePath(first.InstallationPath, assembly.Location) ==
+                                Path.GetRelativePath(first.InstallationPath, expectedPath),
+                            $"Expected installed Notepad, got {view.GetType().FullName} from {assembly.Location}.");
+                        var document = view.FindControl<TextBox>("Document")!;
+                        document.Text = "SUN Sun";
+                        document.SelectionStart = 0;
+                        document.SelectionEnd = 3;
+                        document.Focus();
+                        Press(Key.H, PhysicalKey.H, RawInputModifiers.Control);
+                        var toggle = view.FindControl<Avalonia.Controls.Primitives.ToggleButton>("MatchCase")!;
+                        Check(toggle.Focus() && Avalonia.Automation.AutomationProperties.GetName(toggle) == label,
+                            culture + " installed case control is localized and accessible.");
+                        Press(Key.Space, PhysicalKey.Space);
+                        view.FindControl<TextBox>("Query")!.Text = "Sun";
+                        var replacement = view.FindControl<TextBox>("Replacement")!;
+                        replacement.Text = "Moon";
+                        replacement.Focus();
+                        Press(Key.Enter, PhysicalKey.Enter);
+                        Check(document.SelectedText == "Sun" && document.Text == "SUN Sun",
+                            "Case-sensitive search preserves the differently cased selection.");
+                        Press(Key.Enter, PhysicalKey.Enter);
+                        Press(Key.Escape, PhysicalKey.Escape);
+                        Check(document.Text == "SUN Moon" && document.IsFocused, "Installed replacement returns to the document.");
+                        windows.ForceClose(editorWindow);
+                        Console.WriteLine($"PASS: {culture} installed Notepad search, case-sensitive replacement and focus return.");
+                    }
+                }
+                finally
+                {
+                    settings.Language = originalLanguage;
+                    host.Close();
+                }
                 guarded = windows.Create(new WindowCreateOptions(id, "Dirty draft", new TextBlock()));
                 guarded.CanCloseAsync = () => Task.FromResult(false);
                 await RejectAsync(async () => await installer.InstallAsync(await installer.InspectLocalAsync(path)), "Update with an undiscarded draft");
@@ -1525,7 +1579,7 @@ internal static class OfficialRoappChecks
                         .SetValue(ssh, Environment.GetEnvironmentVariable("RK_TEST_SFTP_FINGERPRINT"));
                 }
             }
-            var encoding = isCodeEditor ? new TextEditorEncodingSettings(settings, null!, auth, new DefaultAppRegistry()) : null;
+            var encoding = isCodeEditor || isNotepad ? new TextEditorEncodingSettings(settings, null!, auth, new DefaultAppRegistry()) : null;
             var context = new ExternalAppContextFactory(scopedPermissions ? appPermissions : permissions,
                 scopedPermissions ? appPermissions : null!, language, settings, null!, auth, null!,
                 windows, performanceEndpoint is null ? null! : new RelaxKonOS.Client.Apps.TaskManager.TaskManagerClient(http, auth),
