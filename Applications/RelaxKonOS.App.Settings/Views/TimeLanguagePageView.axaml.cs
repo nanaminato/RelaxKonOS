@@ -19,7 +19,7 @@ public partial class TimeLanguagePageView : UserControl
         if (string.IsNullOrEmpty(label)) return false;
         var text = query.Trim();
         if (label.Contains(text, StringComparison.OrdinalIgnoreCase)) return true;
-        var words = WordBreak.Replace(text, " ");
-        return words != " " && WordBreak.Replace(label, " ").Contains(words, StringComparison.OrdinalIgnoreCase);
+        var words = WordBreak.Split(text).Where(word => word.Length > 0).ToArray();
+        return words.Length > 0 && words.All(word => label.Contains(word, StringComparison.OrdinalIgnoreCase));
     }
 }

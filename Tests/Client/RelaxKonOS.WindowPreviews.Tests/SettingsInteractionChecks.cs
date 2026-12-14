@@ -1188,12 +1188,16 @@ internal static class SettingsInteractionChecks
         {
             Dispatcher.UIThread.RunJobs();
             var picker = pickerView.FindControl<AutoCompleteBox>("ZonePicker")!;
+            var selectionHint = pickerView.FindControl<TextBlock>("ZoneSelectionHint")!;
+            Check(!selectionHint.IsEffectivelyVisible, "A loaded zone needs no selection instructions.");
             var matches = picker.ItemsSource!.Cast<string>().Where(label => picker.TextFilter!("new　 YORK", label)).ToArray();
             Check(matches.Length == 1 && matches[0].StartsWith("UTC-04:00") && matches[0].Contains("America/New_York") &&
                 picker.TextFilter!("America/New_York", matches[0]) && !picker.TextFilter!("Asia/Unknown", matches[0]),
                 "Time zone search must match spaced cities and exact server IDs.");
             picker.Focus();
-            picker.Text = "new　 YORK";
+            Check(picker.TextFilter!("York UTC-04:00", matches[0]) && !picker.TextFilter!("York UTC-05:00", matches[0]),
+                "City and offset fragments must match the same time zone.");
+            picker.Text = "York UTC-04:00";
             picker.IsDropDownOpen = true;
             Dispatcher.UIThread.RunJobs();
             pickerWindow.KeyPress(Key.Down, RawInputModifiers.None, PhysicalKey.ArrowDown, null);
@@ -1205,7 +1209,7 @@ internal static class SettingsInteractionChecks
                 "Selecting a city must preserve the original host ID.");
             picker.SelectedItem = null;
             Dispatcher.UIThread.RunJobs();
-            Check(!hostTime.CanApply, "An unselected time zone must not be submitted.");
+            Check(!hostTime.CanApply && selectionHint.IsEffectivelyVisible, "An unselected time zone needs a hint and cannot be submitted.");
             hostTime.ResetDraftCommand.Execute(null);
         }
         finally { pickerWindow.Close(); }

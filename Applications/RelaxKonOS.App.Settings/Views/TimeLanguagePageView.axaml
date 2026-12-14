@@ -66,9 +66,12 @@
                                  PlaceholderText="{loc:Loc settings.host_time.search}"
                                  IsEnabled="{Binding HostTime.CanEdit}" HorizontalAlignment="Stretch"
                                  AutomationProperties.Name="{loc:Loc settings.time_zone}" />
-                <TextBlock IsVisible="{Binding HostTime.CanEdit}" Text="{loc:Loc settings.host_time.search_hint}" Opacity="0.65" FontSize="12" TextWrapping="Wrap" />
-                <TextBlock IsVisible="{Binding HostTime.HasDraft}" Text="{loc:Loc settings.host.draft_hint}"
-                           Opacity="0.7" TextWrapping="Wrap" />
+                <StackPanel IsVisible="{Binding HostTime.HasDraft}">
+                    <TextBlock x:Name="ZoneSelectionHint" IsVisible="{Binding HostTime.SelectedZoneLabel, Converter={x:Static StringConverters.IsNullOrEmpty}}"
+                               Text="{loc:Loc settings.host_time.search_hint}" TextWrapping="Wrap" />
+                    <TextBlock IsVisible="{Binding HostTime.SelectedZoneLabel, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                               Text="{loc:Loc settings.host.draft_hint}" Opacity="0.7" TextWrapping="Wrap" />
+                </StackPanel>
                 <WrapPanel Orientation="Horizontal">
                     <Button Content="{loc:Loc settings.host_time.reload}" Command="{Binding HostTime.ReloadCommand}" Margin="0,0,8,8" />
                     <Button IsVisible="{Binding HostTime.ShowApplyAction}" Content="{loc:Loc settings.host_time.apply}" Command="{Binding HostTime.ApplyCommand}" Margin="0,0,8,8" />
