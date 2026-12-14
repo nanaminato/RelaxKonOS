@@ -33,6 +33,11 @@ import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.withKeyDown
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.InputModeManager
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.unit.Density
@@ -63,10 +68,18 @@ class TerminalKeyboardLayoutTest {
     private fun secondSessionLabel() = InstrumentationRegistry.getInstrumentation().targetContext
         .getString(R.string.terminal_session_name, 2)
 
+    // Modifier.size is constrained by the activity. Fit the tablet fixture into phone pixels
+    // without changing the density of the real IME test or an already-wide emulator.
+    @androidx.compose.runtime.Composable
+    private fun layoutDensity(width: Dp, scale: Float): Density {
+        val pixels = androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.width
+        val density = LocalDensity.current.density
+        return Density(if (width >= 840.dp && pixels > 0) minOf(density, pixels / width.value) else density, scale)
+    }
+
     private fun show(width: Dp, height: Dp, keyboard: Dp, consumedBottom: Dp = 0.dp, scale: Float = 1f) {
         rule.setContent {
-            val density = LocalDensity.current
-            CompositionLocalProvider(LocalDensity provides Density(density.density, scale)) {
+            CompositionLocalProvider(LocalDensity provides layoutDensity(width, scale)) {
                 MaterialTheme {
                     Box(Modifier.size(width, height).testTag("window")) {
                         val shellPadding = PaddingValues(bottom = consumedBottom)
@@ -193,8 +206,7 @@ class TerminalKeyboardLayoutTest {
         val scale = mutableStateOf(1f)
         val keyboard = mutableStateOf(0.dp)
         rule.setContent {
-            val density = LocalDensity.current
-            CompositionLocalProvider(LocalDensity provides Density(density.density, scale.value)) {
+            CompositionLocalProvider(LocalDensity provides layoutDensity(960.dp, scale.value)) {
                 MaterialTheme {
                     Box(Modifier.size(960.dp, 600.dp)) {
                         ServerTerminalContent(owner, state, {}, {}, { true }, { _, _ -> }, {}, {}, imeInsets = WindowInsets(bottom = keyboard.value))
@@ -263,6 +275,37 @@ class TerminalKeyboardLayoutTest {
         search.performKeyInput { pressKey(Key.Escape) }
         rule.onNodeWithText("unsent").assertIsDisplayed()
         rule.runOnIdle { assertEquals("", p.search); assertEquals(0, writes.get()) }
+    }
+
+    @OptIn(androidx.compose.ui.test.ExperimentalTestApi::class)
+    @Test fun findKeysWorkAcrossTheToolbarWithoutWritingToTheTerminal() {
+        val transcript = TerminalTranscript()
+        val plain = transcript.append("item one item two item three".toByteArray())
+        val p = TerminalPresentation().apply { bindOwner(owner) }
+        val writes = AtomicInteger()
+        lateinit var mode: InputModeManager
+        rule.setContent {
+            mode = LocalInputModeManager.current
+            MaterialTheme {
+                ServerTerminalContent(owner, state.copy(output = plain, frame = transcript.frame), {}, {},
+                    { writes.incrementAndGet(); true }, { _, _ -> }, {}, {},
+                    imeInsets = WindowInsets(0), presentation = p)
+            }
+        }
+        val editor = rule.onNode(hasSetTextAction())
+        editor.performClick().performTextInput("draft")
+        rule.runOnIdle { mode.requestInputMode(InputMode.Keyboard) }
+        editor.performKeyInput { withKeyDown(Key.CtrlLeft) { withKeyDown(Key.ShiftLeft) { pressKey(Key.F) } } }
+        editor.assertIsFocused().performTextInput("item")
+        editor.performKeyInput { withKeyDown(Key.ShiftLeft) { pressKey(Key.F3) } }
+        rule.runOnIdle { assertEquals(2, p.searchIndex) }
+        val next = rule.onNodeWithContentDescription(rule.activity.getString(R.string.terminal_next_match))
+        next.performSemanticsAction(SemanticsActions.RequestFocus)
+        next.assertIsFocused().performKeyInput { pressKey(Key.F3) }
+        rule.runOnIdle { assertEquals(0, p.searchIndex) }
+        next.assertIsFocused().performKeyInput { pressKey(Key.Escape) }
+        rule.onNodeWithText("draft").assertIsFocused()
+        rule.runOnIdle { assertEquals(0, writes.get()) }
     }
 
     @OptIn(androidx.compose.ui.test.ExperimentalTestApi::class)

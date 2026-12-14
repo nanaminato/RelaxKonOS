@@ -98,14 +98,26 @@ internal fun TerminalSearch(p: TerminalPresentation, matchCount: Int?) {
     }
     BackHandler { p.closeSearch() }
     LaunchedEffect(focus) { focus.requestFocus() }
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().onPreviewKeyEvent { event ->
+        if (event.type != KeyEventType.KeyDown || event.isAltPressed || event.isMetaPressed) false
+        else when {
+            event.key == Key.F3 && !event.isCtrlPressed -> {
+                move(if (event.isShiftPressed) -1 else 1)
+                true
+            }
+            event.key == Key.Escape && !event.isCtrlPressed && !event.isShiftPressed ||
+                event.key == Key.F && event.isCtrlPressed && event.isShiftPressed -> {
+                p.closeSearch()
+                true
+            }
+            else -> false
+        }
+    }, verticalAlignment = Alignment.CenterVertically) {
         OutlinedTextField(p.search, { p.search = TerminalInputPolicy.boundedText(it, 256); p.searchIndex = 0 },
             singleLine = true, modifier = Modifier.weight(1f).focusRequester(focus).onPreviewKeyEvent { event ->
                 if (event.type != KeyEventType.KeyDown) false
                 else when (event.key) {
-                    Key.Escape -> { p.closeSearch(); true }
                     Key.Enter, Key.NumPadEnter -> { move(if (event.isShiftPressed) -1 else 1); true }
-                    Key.F -> if (event.isCtrlPressed && event.isShiftPressed) { p.closeSearch(); true } else false
                     else -> false
                 }
             },

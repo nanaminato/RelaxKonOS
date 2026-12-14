@@ -115,7 +115,7 @@ SSH 会话列表、选中状态、草稿、命令和输出只保留在进程内�
 
 输出工具支持本地字面查找（忽略大小写、最多 5,000 个匹配）、前后跳转和高亮，跳转同步横纵滚动；查找历史会暂停自动跟随，不发送 shell 命令。系统选区支持复制；“复制输出”复制当前保留纯文本；“清除本地显示”清除本机屏幕与滚动历史，保留协议光标，不发送 `clear` 或重连。
 
-Ctrl+Shift+F/C/V 分别打开查找、复制输出、打开粘贴确认；输入框为空时物理键盘发送 VT 扩展键，草稿存在时保留 Android 编辑行为。方向/Home/End 和 F1–F12 采用当前应用方向键模式与 xterm Shift/Alt/Ctrl 参数；软扩展键的 Ctrl/Alt 为一次性修饰，已接受的发送后复位。
+Ctrl+Shift+F/C/V 分别打开查找、复制输出、打开粘贴确认。服务器终端查找栏内按 F3 或 Shift+F3 循环定位下一项或上一项，按 Esc 或 Ctrl+Shift+F 退出。输入框为空时物理键盘发送 VT 扩展键，草稿存在时保留 Android 编辑行为。方向/Home/End 和 F1–F12 采用当前应用方向键模式与 xterm Shift/Alt/Ctrl 参数；软扩展键的 Ctrl/Alt 为一次性修饰，已接受的发送后复位。
 
 外观设置直接使用当前 `/api/v1.0/workspaces/{id}/terminal-settings` GET/PUT，登录 `workspace.id` 是必需的当前字段。六个字段为 fontFamily、fontSize（有限 8–40，保留小数）、colorScheme、backgroundColor、foregroundColor、cursorColor；四个预设与桌面一致，三个 RGB 颜色可分别编辑。
 
