@@ -120,6 +120,8 @@
     <string name="certificates_retry_confirm">读取服务器事实后，使用原请求键重试原动作。证书不存在不代表原任务成功。</string>
     <string name="certificates_revoke">撤销</string>
     <string name="certificates_revoke_confirm">向签发方撤销此证书？服务器 Kestrel 选择将被移除，既有站点与客户端可能失去可信 TLS 访问。</string>
+    <string name="certificates_search">搜索域名</string>
+    <string name="certificates_no_matches">没有匹配的证书</string>
     <string name="certificates_select">选择证书查看详情。</string>
     <string name="certificates_self_signed">创建自签名证书</string>
     <string name="certificates_self_signed_note">自签名证书需要客户端另行信任，创建不等于已启用 HTTPS 或已获公信。</string>

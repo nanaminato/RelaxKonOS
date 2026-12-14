@@ -120,6 +120,8 @@
     <string name="certificates_retry_confirm">Read host facts, then retry the original action with its original request key. A missing certificate does not prove the original task succeeded.</string>
     <string name="certificates_revoke">Revoke</string>
     <string name="certificates_revoke_confirm">Revoke this certificate at its issuer? Host Kestrel selection is removed. Existing sites and clients may lose trusted TLS access.</string>
+    <string name="certificates_search">Search domains</string>
+    <string name="certificates_no_matches">No matching certificates</string>
     <string name="certificates_select">Select a certificate to inspect.</string>
     <string name="certificates_self_signed">Create self-signed certificate</string>
     <string name="certificates_self_signed_note">Self-signed certificates require separate client trust. Creating one does not enable HTTPS or make it publicly trusted.</string>

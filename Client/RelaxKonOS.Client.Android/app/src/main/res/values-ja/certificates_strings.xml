@@ -120,6 +120,8 @@
     <string name="certificates_retry_confirm">ホストの状態を読み取り、元の要求キーで元の操作を再試行します。証明書がないことは元の操作の成功を証明しません。</string>
     <string name="certificates_revoke">失効</string>
     <string name="certificates_revoke_confirm">発行元でこの証明書を失効させますか？ホストの Kestrel 選択は解除され、既存サイトやクライアントの TLS 接続に影響する場合があります。</string>
+    <string name="certificates_search">ドメインを検索</string>
+    <string name="certificates_no_matches">一致する証明書はありません</string>
     <string name="certificates_select">証明書を選択して詳細を確認してください。</string>
     <string name="certificates_self_signed">自己署名証明書を作成</string>
     <string name="certificates_self_signed_note">自己署名証明書はクライアント側で別途信頼する必要があります。作成だけで HTTPS や公開信頼は有効になりません。</string>

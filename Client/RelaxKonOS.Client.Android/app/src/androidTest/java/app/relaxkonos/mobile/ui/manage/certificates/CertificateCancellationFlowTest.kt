@@ -112,6 +112,26 @@ class CertificateCancellationFlowTest {
         }
         rule.waitUntil(5_000) { model.state.list is ApiResult.Success && !model.state.busy }
     }
+    @Test fun searchShowsMatchingAliasAndKeepsQueryAfterDetail() {
+        val certificate = ManagedCertificate(requireNotNull(receipt.certificateId), "host.example.test", listOf("alias.example.test"),
+            CertificateStatus.Issued, CertificateChallenge.DirectHttp01, 4102444800000L, null, null, null, 0,
+            CertificateKey.EcdsaP256, null, null, null, null, 0, 0, CertificateKind.SelfSigned, "review-fingerprint")
+        show(certificate = certificate)
+        rule.onAllNodesWithText(text(R.string.workspace_certificates)).filter(hasClickAction()).onFirst().performClick()
+        val field = rule.onNode(hasSetTextAction() and hasText(text(R.string.certificates_search)))
+        field.performScrollTo().performTextReplacement(" ALIAS ")
+        rule.onNodeWithText("alias.example.test").performScrollTo().performClick()
+        rule.waitUntil(5_000) { !model.state.busy && model.state.detail is ApiResult.Success }
+        rule.runOnIdle { model.select(null) }
+        field.assertTextContains(" ALIAS ").performTextReplacement("missing")
+        rule.onNodeWithText(text(R.string.certificates_no_matches)).assertExists()
+        rule.onNodeWithText(certificate.primaryDomain).assertDoesNotExist()
+        rule.onNodeWithContentDescription(text(R.string.catalog_clear_search)).performScrollTo().performClick()
+        rule.onNodeWithText(certificate.primaryDomain).assertExists()
+        rule.onNodeWithText("alias.example.test").assertDoesNotExist()
+        rule.runOnIdle { assertEquals(0, writes) }
+    }
+
     @Test fun issueFormShowsOnlyRelevantRequirementsAndResetsReachability() {
         show()
         fun label(id: Int) = rule.onNodeWithText(text(id))

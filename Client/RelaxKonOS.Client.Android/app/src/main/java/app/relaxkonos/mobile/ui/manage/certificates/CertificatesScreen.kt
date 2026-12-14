@@ -51,6 +51,7 @@ internal fun CertificatesContent(model: CertificatesViewModel, owner: SessionSta
     val epoch = model.sessionEpoch
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val lifecycleState by lifecycle.currentStateAsState()
+    var domainQuery by remember(owner, epoch) { mutableStateOf("") }
     var section by rememberSaveable(owner, epoch) { mutableStateOf(if (initialOperationId != null) "operations" else if (serverHttpsOnly) "certificates" else "overview") }
     if (active && state.draft == null) CertificateFeedback(state)
     LaunchedEffect(initialOperationId) { if (initialOperationId != null) section = "operations" }
@@ -99,14 +100,17 @@ internal fun CertificatesContent(model: CertificatesViewModel, owner: SessionSta
             }
         }
         WorkspaceSection(section == "certificates") {
+        val list: @Composable () -> Unit = {
+            CertificateList(state, model, domainQuery) { domainQuery = it }
+        }
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val hasChoices = (state.list as? ApiResult.Success)?.value?.isNotEmpty() == true
-            if (state.selectedId == null && !hasChoices) CertificateList(state, model)
+            if (state.selectedId == null && !hasChoices) list()
             else if (maxWidth >= 600.dp) Row(horizontalArrangement = Arrangement.spacedBy(Spacing.md)) {
-                Column(Modifier.weight(1f)) { CertificateList(state, model) }
+                Column(Modifier.weight(1f)) { list() }
                 Column(Modifier.weight(2f)) { CertificateDetail(state, model, owner, canManage, serverHttpsOnly) { message, action -> confirm = message to action } }
             } else Column {
-                if (state.selectedId == null) CertificateList(state, model) else {
+                if (state.selectedId == null) list() else {
                     TextButton(onClick = { model.select(null) }, enabled = !state.busy) { Text(stringResource(R.string.common_back)) }
                     CertificateDetail(state, model, owner, canManage, serverHttpsOnly) { message, action -> confirm = message to action }
                 }
@@ -205,14 +209,33 @@ internal fun CertificatesContent(model: CertificatesViewModel, owner: SessionSta
         }) { Text(stringResource(R.string.certificates_recover)) } }, dismissButton = { TextButton(onClick = { recovery = false }) { Text(stringResource(R.string.common_close)) } })
 }
 
+private fun ManagedCertificate.matchingDomain(term: String): String? =
+    primaryDomain.takeIf { it.contains(term, ignoreCase = true) }
+        ?: subjectAlternativeNames.firstOrNull { it.contains(term, ignoreCase = true) }
+
 @Composable
-private fun CertificateList(state: CertificatesState, model: CertificatesViewModel) {
+private fun CertificateList(state: CertificatesState, model: CertificatesViewModel, query: String, onQuery: (String) -> Unit) {
     when (val result = state.list) {
         is ApiResult.Success -> {
-            if (result.value.isEmpty()) Text(stringResource(R.string.certificates_empty))
-            result.value.forEach { certificate ->
+            if (result.value.isEmpty()) {
+                Text(stringResource(R.string.certificates_empty))
+                return
+            }
+            val term = query.trim()
+            val matches = result.value.mapNotNull { certificate ->
+                certificate.matchingDomain(term)?.let { certificate to it }
+            }
+            FileSearchField(query, { next ->
+                val selected = result.value.firstOrNull { it.id == state.selectedId }
+                if (selected != null && selected.matchingDomain(next.trim()) == null) model.select(null)
+                onQuery(next)
+            }, stringResource(R.string.certificates_search),
+                Modifier.fillMaxWidth().pickerResults(matches.isNotEmpty()), enabled = !state.busy)
+            if (matches.isEmpty()) Text(stringResource(R.string.certificates_no_matches))
+            matches.forEach { (certificate, domain) ->
                 OutlinedCard(enabled = !state.busy, onClick = { model.select(certificate.id) }, modifier = Modifier.fillMaxWidth()) { Column(Modifier.padding(Spacing.md), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                     Text(certificate.primaryDomain, style = MaterialTheme.typography.titleSmall)
+                    if (domain != certificate.primaryDomain) Text(domain, style = MaterialTheme.typography.bodySmall)
                     Text(certificateStatusLabel(certificate.status))
                     certificate.notAfterMillis?.let { Text(stringResource(R.string.certificates_expires, date(it)), style = MaterialTheme.typography.bodySmall) }
                 } }
