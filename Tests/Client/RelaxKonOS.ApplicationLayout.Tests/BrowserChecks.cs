@@ -38,6 +38,25 @@ internal static class BrowserChecks
             timer.Stop();
             Check(capacityModel.Bookmarks.Count == 100 && capacityModel.History.Count == 100, "Large catalogs keep first-screen UI collections bounded");
             Console.WriteLine($"Browser UI fixture {count} rows: first-page load/layout {timer.Elapsed.TotalMilliseconds:F2} ms (in-memory transport)");
+            foreach (var history in new[] { false, true })
+            {
+                if (history) capacityModel.SwitchToHistoryCommand.Execute(null);
+                capacityModel.CollectionFilter = history ? "Visit" : "Example";
+                Dispatcher.UIThread.RunJobs();
+                var list = capacityView.FindControl<ListBox>(history ? "HistoryList" : "BookmarksList")!;
+                list.ScrollIntoView(85);
+                Dispatcher.UIThread.RunJobs();
+                host.UpdateLayout();
+                var scroll = list.GetVisualDescendants().OfType<ScrollViewer>().First();
+                var before = scroll.Offset.Y;
+                Check(before > 0 && list.ItemCount == 100, "Filtered results are scrolled before paging.");
+                var more = history ? capacityModel.LoadMoreHistoryCommand : capacityModel.LoadMoreBookmarksCommand;
+                more.ExecuteAsync(null).GetAwaiter().GetResult();
+                Dispatcher.UIThread.RunJobs();
+                host.UpdateLayout();
+                Check(list.ItemCount == 200 && Math.Abs(scroll.Offset.Y - before) < 1,
+                    $"Paging filtered {list.Name} should retain {before}, got {scroll.Offset.Y} with {list.ItemCount} items.");
+            }
             capacityView.ClosePlatformBrowser();
         }
         var client = new BrowserFixtureClient();
@@ -168,6 +187,30 @@ internal static class BrowserChecks
             Dispatcher.UIThread.RunJobs();
             Check(model.IsSidebarVisible && filter.IsFocused && model.CollectionFilter == "", "Escape clears before closing.");
             Check(Math.Abs(originalOffset - collectionScroll.Offset.Y) < 1, "Clearing a filter restores the previous bookmark position.");
+            filter.SetCurrentValue(TextBox.TextProperty, "missing-entry");
+            Dispatcher.UIThread.RunJobs();
+            model.SwitchToHistoryCommand.Execute(null);
+            Dispatcher.UIThread.RunJobs();
+            var historyList = browser.FindControl<ListBox>("HistoryList")!;
+            var historyScroll = historyList.GetVisualDescendants().OfType<ScrollViewer>().First();
+            historyList.ScrollIntoView(45);
+            Dispatcher.UIThread.RunJobs();
+            host.UpdateLayout();
+            var historyOffset = historyScroll.Offset.Y;
+            Check(historyOffset > 0 && model.CollectionFilter == "", "History opens unfiltered.");
+            filter.SetCurrentValue(TextBox.TextProperty, "missing-visit");
+            Dispatcher.UIThread.RunJobs();
+            model.SwitchToBookmarksCommand.Execute(null);
+            Dispatcher.UIThread.RunJobs();
+            Check(Math.Abs(originalOffset - collectionScroll.Offset.Y) < 1,
+                $"Returning from filtered history restores bookmarks at {originalOffset}, got {collectionScroll.Offset.Y}.");
+            model.SwitchToHistoryCommand.Execute(null);
+            Dispatcher.UIThread.RunJobs();
+            Check(Math.Abs(historyOffset - historyScroll.Offset.Y) < 1,
+                "Returning to history restores its own unfiltered position.");
+            historyScroll.Offset = default;
+            model.SwitchToBookmarksCommand.Execute(null);
+            Dispatcher.UIThread.RunJobs();
             collectionScroll.Offset = default;
             browser.FindControl<Button>("SidebarSelector")!.Focus();
             host.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);

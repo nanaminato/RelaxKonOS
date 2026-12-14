@@ -321,7 +321,7 @@ public partial class BrowserMainView : UserControl
             _observedViewModel.Tabs.CollectionChanged -= TabsChanged;
         }
 
-        _unfilteredPosition = null;
+        _unfilteredPositions.Clear();
         _observedViewModel = viewModel;
         if (viewModel is null)
             return;
@@ -344,30 +344,37 @@ public partial class BrowserMainView : UserControl
     private void UpdateBookmarkVisibility() =>
         BookmarkButton.IsVisible = !IsCompactNavigation && ViewModel?.HasAddressDraft != true;
 
-    private Vector? _unfilteredPosition;
+    private readonly Dictionary<ListBox, Vector> _unfilteredPositions = new();
 
     private void TrackCollectionPosition(BrowserViewModel model)
     {
         var list = model.IsHistorySidebar ? HistoryList : BookmarksList;
         if (list.GetVisualDescendants().OfType<ScrollViewer>().FirstOrDefault() is not { } scroll) return;
-        if (model.HasCollectionFilter) _unfilteredPosition ??= scroll.Offset;
-        var target = model.HasCollectionFilter ? default : _unfilteredPosition ?? default;
-        if (!model.HasCollectionFilter) _unfilteredPosition = null;
+        // A tab switch clears the old filter before its list can lay out again.
+        // Keep the original offset until that particular list is visible.
+        if (model.HasCollectionFilter) _unfilteredPositions.TryAdd(list, scroll.Offset);
+        if (!_unfilteredPositions.TryGetValue(list, out var previous)) return;
+        var target = model.HasCollectionFilter ? default : previous;
         var query = model.CollectionFilter;
         Avalonia.Threading.Dispatcher.UIThread.Post(() =>
         {
             if (ViewModel != model || model.CollectionFilter != query || !list.IsEffectivelyVisible) return;
             list.UpdateLayout();
             scroll.Offset = target;
+            if (!model.HasCollectionFilter) _unfilteredPositions.Remove(list);
         }, Avalonia.Threading.DispatcherPriority.Loaded);
     }
 
     private void ViewModel_PropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName == nameof(BrowserViewModel.IsSidebarVisible) && sender is BrowserViewModel viewModel)
+        if (sender is not BrowserViewModel viewModel) return;
+        if (e.PropertyName == nameof(BrowserViewModel.IsSidebarVisible))
+        {
             UpdateSidebarLayout(viewModel.IsSidebarVisible);
-        else if (e.PropertyName == nameof(BrowserViewModel.HasCollectionFilter) && sender is BrowserViewModel collection)
-            TrackCollectionPosition(collection);
+            if (viewModel.IsSidebarVisible && !viewModel.HasCollectionFilter) TrackCollectionPosition(viewModel);
+        }
+        else if (e.PropertyName is nameof(BrowserViewModel.HasCollectionFilter) or nameof(BrowserViewModel.ActiveSidebarTab))
+            TrackCollectionPosition(viewModel);
         else if (e.PropertyName == nameof(BrowserViewModel.HasAddressDraft))
             UpdateBookmarkVisibility();
         else if (e.PropertyName == nameof(BrowserViewModel.SelectedTab))
