@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Animation;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Threading;
@@ -98,6 +99,7 @@ public partial class WindowOverviewView : UserControl
         base.OnPropertyChanged(change);
         if (change.Property != IsVisibleProperty) return;
 
+        _pasteVersion++;
         if (IsVisible)
         {
             PlayEnterTransition();
@@ -163,6 +165,28 @@ public partial class WindowOverviewView : UserControl
             if (IsEffectivelyVisible && _observed is { IsOverviewVisible: true, SelectedIndex: >= 0 } current)
                 PART_Cards.ContainerFromIndex(current.SelectedIndex)?.BringIntoView();
         }, DispatcherPriority.Loaded);
+    }
+
+    private int _pasteVersion;
+
+    protected override async void OnKeyDown(KeyEventArgs e)
+    {
+        base.OnKeyDown(e);
+        if (e.Handled || !IsFocused || Coordinator is not { IsOverviewVisible: true } coordinator ||
+            TopLevel.GetTopLevel(this) is not { Clipboard: { } clipboard } ||
+            Application.Current?.PlatformSettings?.HotkeyConfiguration.Paste.Any(gesture => gesture.Matches(e)) != true) return;
+
+        e.Handled = true;
+        var version = ++_pasteVersion;
+        var query = coordinator.SearchText;
+        string? text;
+        try { text = await clipboard.TryGetTextAsync(); }
+        catch (Exception) { return; }
+
+        // Clipboard access can finish after a new overview session or another edit.
+        if (version != _pasteVersion || !IsFocused || Coordinator != coordinator ||
+            coordinator.SearchText != query || string.IsNullOrWhiteSpace(text)) return;
+        coordinator.FindWindow(text.Trim());
     }
 
     protected override void OnTextInput(TextInputEventArgs e)

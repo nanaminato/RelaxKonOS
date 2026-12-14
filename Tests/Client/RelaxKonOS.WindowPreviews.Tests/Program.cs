@@ -7,6 +7,7 @@ using Avalonia.Media.Imaging;
 using Avalonia.Themes.Fluent;
 using Avalonia.Threading;
 using Avalonia.Input;
+using Avalonia.Input.Platform;
 using Avalonia.VisualTree;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -705,6 +706,20 @@ static void CheckOverviewKeyboard(string recipe, bool scaled = false)
         candidates[0].Title = "Notes - Project42";
         candidates[1].Title = "Project42 - Plan";
         Dispatcher.UIThread.RunJobs();
+        void PasteTitle(string text)
+        {
+            window.Clipboard!.SetTextAsync(text).GetAwaiter().GetResult();
+            window.KeyPress(Key.V, RawInputModifiers.Control, PhysicalKey.V, null);
+            window.KeyRelease(Key.V, RawInputModifiers.Control, PhysicalKey.V, null);
+            Dispatcher.UIThread.RunJobs();
+        }
+        PasteTitle(" Project42\r\n");
+        Check(systemUi.SearchText == "Project42" && controller.SelectedWindowId == candidates[1].Info.Id &&
+            systemUi.IsOverviewVisible && windows.ActiveWindow == activeBeforeSearch,
+            "Pasting a copied title selects its prefix match without activating it.");
+        PasteTitle("line one\nline two");
+        Check(systemUi.SearchText == "Project42", "Multiline clipboard data leaves window search unchanged.");
+        systemUi.HandleKey(Key.Back, KeyModifiers.Control);
         window.KeyTextInput("Ｐroject42x");
         Check(systemUi.HasNoMatches, "An unmatched draft starts outside both candidate windows.");
         systemUi.HandleKey(Key.Back, KeyModifiers.None);
