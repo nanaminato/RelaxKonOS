@@ -1895,6 +1895,10 @@ internal static class Windows11DesktopChecks
         var sharedTail = "Archive/" + new string('W', 100);
         documents[4] = documents[4] with { Title = sharedTail + "/North👩‍💻" };
         documents[8] = documents[8] with { Title = sharedTail + "/South" };
+        var sharedWindowsDirectory = @"C:\Design\" + new string('W', 100);
+        documents[12] = documents[12] with { Title = sharedWindowsDirectory + @"\draft.txt" };
+        documents[13] = documents[13] with { Title = sharedWindowsDirectory + @"\notes.txt" };
+        documents[14] = documents[14] with { Title = @"D:\Backup\Draft.txt" };
         groupButton.Focus();
         Move(Key.Up, PhysicalKey.ArrowUp);
         var groupMenu = groupButton.ContextMenu;
@@ -1987,6 +1991,18 @@ internal static class Windows11DesktopChecks
         closeGroup.IsSubMenuOpen = true;
         Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
         var closeRows = closeGroup.Items.OfType<MenuItem>().ToArray();
+        Check(((TextBlock)closeRows[12].Header!).TextTrimming == Avalonia.Media.TextTrimming.CharacterEllipsis &&
+            ((TextBlock)closeRows[14].Header!).TextTrimming == Avalonia.Media.TextTrimming.CharacterEllipsis,
+            "Repeated filenames keep the drive and directory visible in the close menu.");
+        foreach (var i in new[] { 4, 8, 13 })
+        {
+            var pathLabel = (TextBlock)closeRows[i].Header!;
+            Check(pathLabel.TextTrimming == Avalonia.Media.TextTrimming.LeadingCharacterEllipsis &&
+                pathLabel.TextLayout.TextLines.Any(line => line.HasCollapsed) &&
+                Equals(ToolTip.GetTip(closeRows[i]), documents[i].Title) &&
+                Avalonia.Automation.AutomationProperties.GetName(closeRows[i])?.EndsWith(documents[i].Title) == true,
+                "Close menu keeps the filename end of a shared long path and exposes the full title.");
+        }
         closeRows[0].Focus();
         host.KeyTextInput("报告");
         Move(Key.F3, PhysicalKey.F3);
