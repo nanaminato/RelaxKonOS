@@ -512,6 +512,8 @@ DataGrid 行使用调色板提供的选中和悬停底色，隐藏 Fluent 模板
 
 Windows Release 无头测试 `--grid-palette-only` 在 360 × 232 DIP 宿主、100% 布局缩放下检查中英文混排的资源表，覆盖明暗主题和各自的高对比度模式。鼠标选中首行并悬停第二行，再用方向键移动选择并把焦点移出表格。截图输出到 `artifacts/modern-ui/grid-states/`。另回归 `--fused-apps-only`、`--certificates-only`、`--docker-inventory-only` 和任务管理器 1.0.3 本地测试源安装、采样失败与恢复、卸载。共享表格与文件管理器自定义单元格分别验收。
 
+文件管理器 1.0.7 在 Windows Release 无头测试 `--fused-apps-only` 中使用 640 DIP 窗口和含 120 字符目录名的路径，检查滚轮横移、Home、End、左右键、焦点可见范围和完整路径提示。移动焦点不读取目录，Enter 打开目标上级目录。另运行 `--explorer-package-only` 检查安装和目录路由。
+
 文件管理器 1.0.6 的 Windows Release `--fused-apps-only` 在 960 DIP 窗口检查默认列总宽精确适配视口、长目录出现垂直滚动条时不额外横向滚动、用户缩窄列后把窗口扩到 1000 DIP 不重置列宽。另通过本地测试源 `--explorer-package-only` 检查安装与重命名。宿主切换语言时原位更新“此电脑”面包屑和目录树系统标签。三语回归检查原按钮仍在视觉树内，路径、服务器提供的快捷入口名称和多选不变，不额外读取目录。文件管理器独立回归通过 562 项。
 
 文件管理器 1.0.5 按实际列宽给整行着色，避免自定义单元格遮住左侧选中线。Windows Release `--fused-apps-only` 在 Windows 和 macOS 两种窗口风格、明暗主题和各自高对比度下，以英文、960 DIP 窗宽、100% 布局缩放将四列缩到最小宽度，验证选中与悬停同时显示，末列右侧空白不命中文件行。8 张渲染图输出到 `artifacts/modern-ui/explorer-grid/`。本地测试源 `--explorer-package-only` 验证安装、重命名草稿保护、键盘焦点与目录路由。

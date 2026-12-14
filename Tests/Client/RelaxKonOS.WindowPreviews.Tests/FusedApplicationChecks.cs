@@ -489,6 +489,35 @@ internal static class FusedApplicationChecks
             explorer.OpenFolderInTabCommand.ExecuteAsync(null).GetAwaiter().GetResult();
             explorer.CloseTabCommand.ExecuteAsync(explorer.ActiveTab).GetAwaiter().GetResult(); Pump();
             Check(explorer.Tabs.Count == 1 && explorer.ActiveTab == second && explorer.AddressbarPath == "/b/child", "Closing active folder tab lost its neighbor.");
+            Resize(explorerWindow, 640);
+            var deepParent = "/project/" + new string('w', 120);
+            explorer.OpenTabAsync(deepParent + "/reports/2026").GetAwaiter().GetResult(); Pump();
+            var trail = explorerView.FindControl<ScrollViewer>("BreadcrumbScroll")!;
+            var crumbs = trail.GetVisualDescendants().OfType<Button>().ToArray();
+            var atEnd = trail.Offset.X;
+            var trailPoint = trail.TranslatePoint(new Point(20, 12), host)!.Value;
+            host.MouseWheel(trailPoint, new Vector(0, 1), RawInputModifiers.None); Pump();
+            Check(atEnd > 0 && trail.Offset.X < atEnd, $"Wheel should reveal ancestors: {atEnd} to {trail.Offset.X}.");
+            var readsBeforeCrumbs = fake.DirectoryReads;
+            void MoveCrumb(Key key, PhysicalKey physical, Button expected)
+            {
+                host.KeyPress(key, RawInputModifiers.None, physical, null);
+                host.KeyRelease(key, RawInputModifiers.None, physical, null); Pump();
+                var x = expected.TranslatePoint(default, trail)!.Value.X;
+                Check(expected.IsFocused && x >= -1 && x + expected.Bounds.Width <= trail.Viewport.Width + 1 &&
+                    fake.DirectoryReads == readsBeforeCrumbs, $"{key} should reveal a breadcrumb without navigation: {x}, {expected.Bounds}, {trail.Viewport}.");
+            }
+            crumbs[^1].Focus(NavigationMethod.Tab);
+            MoveCrumb(Key.Home, PhysicalKey.Home, crumbs[0]);
+            MoveCrumb(Key.Right, PhysicalKey.ArrowRight, crumbs[1]);
+            MoveCrumb(Key.End, PhysicalKey.End, crumbs[^1]);
+            MoveCrumb(Key.Left, PhysicalKey.ArrowLeft, crumbs[^2]);
+            MoveCrumb(Key.Left, PhysicalKey.ArrowLeft, crumbs[^3]);
+            Check(Equals(ToolTip.GetTip(crumbs[^3]), deepParent), "The long breadcrumb retains its full path.");
+            host.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+            host.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null); Pump();
+            Check(explorer.AddressbarPath == deepParent, "Enter must navigate to the focused ancestor.");
+            explorer.CloseTabCommand.ExecuteAsync(explorer.ActiveTab).GetAwaiter().GetResult(); Pump();
             var closeWindowCalls = 0;
             explorer.CloseAction = () => closeWindowCalls++;
             explorer.CloseTabCommand.ExecuteAsync(null).GetAwaiter().GetResult();

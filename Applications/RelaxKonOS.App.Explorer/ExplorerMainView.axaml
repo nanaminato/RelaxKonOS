@@ -153,7 +153,13 @@
                                         <DataTemplate>
                                             <StackPanel Orientation="Horizontal">
                                                 <Button Content="{Binding Label}" Tag="{Binding Path}" Click="Breadcrumb_Click" Padding="7,0" Height="26" MinHeight="0"
-                                                        Background="Transparent" BorderThickness="0" CornerRadius="{DynamicResource ControlCornerRadius}" />
+                                                        MaxWidth="{Binding $parent[ScrollViewer].Viewport.Width}" ToolTip.Tip="{Binding Path}"
+                                                        AutomationProperties.Name="{Binding Label}"
+                                                        Background="Transparent" BorderThickness="0" CornerRadius="{DynamicResource ControlCornerRadius}">
+                                                    <Button.ContentTemplate>
+                                                        <DataTemplate><TextBlock Text="{Binding}" TextTrimming="CharacterEllipsis" /></DataTemplate>
+                                                    </Button.ContentTemplate>
+                                                </Button>
                                                 <PathIcon Width="10" Height="10" VerticalAlignment="Center" Data="{StaticResource ChromeChevronRightIcon}"
                                                           Foreground="{DynamicResource TextTertiaryBrush}" />
                                             </StackPanel>

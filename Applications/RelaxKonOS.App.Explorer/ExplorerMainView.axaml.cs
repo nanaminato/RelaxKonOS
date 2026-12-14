@@ -161,6 +161,8 @@ public partial class ExplorerMainView : UserControl, IExplorerBrowserView
         FileContentGrid.SizeChanged += (_, _) => UpdateCloudStorageEntry();
         TabScroller.ScrollChanged += (_, _) => UpdateTabScrollMarks();
         BreadcrumbScroll.SizeChanged += (_, _) => ScrollBreadcrumbsToLocation();
+        BreadcrumbScroll.AddHandler(KeyDownEvent, BreadcrumbKeyDown, RoutingStrategies.Tunnel);
+        BreadcrumbScroll.AddHandler(PointerWheelChangedEvent, BreadcrumbWheel, RoutingStrategies.Tunnel);
         // The strip is exactly as wide as its tabs now, so the width the tabs divide between them
         // is the scroller's — and that is also what decides whether the row has filled up.
         TabScroller.SizeChanged += (_, e) => UpdateTabLayout(e.NewSize.Width);
@@ -396,9 +398,40 @@ public partial class ExplorerMainView : UserControl, IExplorerBrowserView
         Dispatcher.UIThread.Post(ScrollActiveTabIntoView, DispatcherPriority.Background);
     }
 
+    private void BreadcrumbWheel(object? sender, PointerWheelEventArgs e)
+    {
+        if (e.KeyModifiers != KeyModifiers.None || e.Delta.X != 0 || e.Delta.Y == 0) return;
+        var range = BreadcrumbScroll.Extent.Width - BreadcrumbScroll.Viewport.Width;
+        if (range <= 0) return;
+        BreadcrumbScroll.Offset = new Vector(Math.Clamp(BreadcrumbScroll.Offset.X - e.Delta.Y * 60, 0, range), 0);
+        e.Handled = true;
+    }
+
+    private void BreadcrumbKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.KeyModifiers != KeyModifiers.None || e.Key is not (Key.Home or Key.End or Key.Left or Key.Right)) return;
+        var buttons = BreadcrumbScroll.GetVisualDescendants().OfType<Button>().ToArray();
+        var current = Array.FindIndex(buttons, button => button.IsFocused);
+        if (current < 0) return;
+        var next = e.Key switch
+        {
+            Key.Home => 0,
+            Key.End => buttons.Length - 1,
+            Key.Left => Math.Max(0, current - 1),
+            _ => Math.Min(buttons.Length - 1, current + 1),
+        };
+        buttons[next].Focus(NavigationMethod.Directional);
+        buttons[next].BringIntoView();
+        e.Handled = true;
+    }
+
     private void ScrollBreadcrumbsToLocation() => Dispatcher.UIThread.Post(() =>
-        BreadcrumbScroll.Offset = new Vector(Math.Max(0, BreadcrumbScroll.Extent.Width - BreadcrumbScroll.Viewport.Width), 0),
-        DispatcherPriority.Loaded);
+    {
+        if (BreadcrumbScroll.GetVisualDescendants().OfType<Button>().FirstOrDefault(button => button.IsFocused) is { } focused)
+            focused.BringIntoView();
+        else
+            BreadcrumbScroll.Offset = new Vector(Math.Max(0, BreadcrumbScroll.Extent.Width - BreadcrumbScroll.Viewport.Width), 0);
+    }, DispatcherPriority.Loaded);
 
     private void ViewModel_PropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
