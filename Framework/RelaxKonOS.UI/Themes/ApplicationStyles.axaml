@@ -177,8 +177,12 @@
     <Setter Property="Background" Value="{DynamicResource SurfaceHoverBrush}" />
   </Style>
   <Style Selector="ListBox.title-tabs ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="BoxShadow" Value="{DynamicResource TabSelectionLine}" />
     <Setter Property="Background" Value="{DynamicResource SelectionBackgroundBrush}" />
     <Setter Property="TextElement.Foreground" Value="{DynamicResource SelectionForegroundBrush}" />
+  </Style>
+  <Style Selector="ListBox.title-tabs ListBoxItem:selected:focus /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="BoxShadow" Value="{DynamicResource TabSelectionFocus}" />
   </Style>
   <!-- The close mark on a tab is an 18px target inside a 28px strip, so it may not inherit the
        control's own padding or hit-target floor. -->

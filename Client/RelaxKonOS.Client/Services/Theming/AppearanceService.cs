@@ -118,6 +118,16 @@ public sealed class AppearanceService : IDisposable
         // accent, which sits as an opaque saturated block behind dark text; the palette's own
         // text-selection role keeps the highlight readable under every accent and palette.
         palette["TextControlSelectionHighlightColor"] = Color.Parse(colors["TextSelection"]);
+        // Inset marks leave dense rows and fused title tabs at their measured size.
+        var rail = new BoxShadow { IsInset = true, OffsetX = 3, Color = Color.Parse(colors["Accent"]) };
+        var underline = new BoxShadow { IsInset = true, OffsetY = -3, Color = rail.Color };
+        var focus = new BoxShadow { IsInset = true, Spread = 1, Color = Color.Parse(colors["FocusRing"]) };
+        palette["ListSelectionRail"] = new BoxShadows(rail);
+        palette["TabSelectionLine"] = new BoxShadows(underline);
+        palette["ListKeyboardFocus"] = new BoxShadows(focus);
+        palette["ListSelectionFocus"] = new BoxShadows(focus, [rail]);
+        palette["TabSelectionFocus"] = new BoxShadows(focus, [underline]);
+
         // Draw inside the field so keyboard focus never changes its content area.
         palette["TextFieldFocusLine"] = new BoxShadows(new BoxShadow
         {

@@ -139,7 +139,33 @@
   </Style>
   <Style Selector="TabItem"><Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" /></Style><Style Selector="TabItem:selected"><Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" /></Style><Style Selector="ProgressBar"><Setter Property="Foreground" Value="{DynamicResource AccentBrush}" /><Setter Property="Background" Value="{DynamicResource SurfaceSunkenBrush}" /></Style>
   <Style Selector="DataGrid"><Setter Property="Background" Value="{DynamicResource SurfaceBrush}" /><Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" /><Setter Property="BorderBrush" Value="{DynamicResource BorderDefaultBrush}" /></Style><Style Selector="DataGridRow:pointerover"><Setter Property="Background" Value="{DynamicResource SurfaceHoverBrush}" /></Style><Style Selector="DataGridRow:selected"><Setter Property="Background" Value="{DynamicResource SelectionBackgroundBrush}" /><Setter Property="Foreground" Value="{DynamicResource SelectionForegroundBrush}" /></Style>
-  <Style Selector="ListBoxItem"><Setter Property="Padding" Value="{DynamicResource ControlPadding}" /><Setter Property="CornerRadius" Value="{DynamicResource ControlCornerRadius}" /><Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" /></Style><Style Selector="ListBoxItem:pointerover /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="{DynamicResource SurfaceHoverBrush}" /></Style><Style Selector="ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="{DynamicResource SelectionBackgroundBrush}" /><Setter Property="TextElement.Foreground" Value="{DynamicResource SelectionForegroundBrush}" /></Style>
+  <Style Selector="ListBox">
+    <Setter Property="Background" Value="{DynamicResource SurfaceRaisedBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource BorderSubtleBrush}" />
+  </Style>
+  <Style Selector="ListBoxItem">
+    <Setter Property="Padding" Value="{DynamicResource ControlPadding}" />
+    <Setter Property="CornerRadius" Value="{DynamicResource ControlCornerRadius}" />
+    <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+  </Style>
+  <Style Selector="ListBoxItem:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource SurfaceHoverBrush}" />
+    <Setter Property="TextElement.Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+  </Style>
+  <Style Selector="ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource SelectionBackgroundBrush}" />
+    <Setter Property="TextElement.Foreground" Value="{DynamicResource SelectionForegroundBrush}" />
+    <Setter Property="BoxShadow" Value="{DynamicResource ListSelectionRail}" />
+  </Style>
+  <Style Selector="ListBoxItem:focus /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="BoxShadow" Value="{DynamicResource ListKeyboardFocus}" />
+  </Style>
+  <Style Selector="ListBoxItem:selected:focus /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="BoxShadow" Value="{DynamicResource ListSelectionFocus}" />
+  </Style>
+  <Style Selector="ListBoxItem:disabled /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="TextElement.Foreground" Value="{DynamicResource TextDisabledBrush}" />
+  </Style>
   <!-- Trees take their row colours from the Fluent key bridge in Controls/ControlThemeOverrides.axaml:
        an application style cannot outrank the template's own selected-state setters, so the shared
        selection vocabulary is installed where the template actually reads it. Only the corner shape
