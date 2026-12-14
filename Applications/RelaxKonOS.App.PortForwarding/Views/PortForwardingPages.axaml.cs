@@ -21,6 +21,32 @@ public partial class PortForwardingForwardsView : UserControl
             }
             else NewButton.Focus();
         };
+        void ClearSearch()
+        {
+            ForwardSearch.Clear();
+            ForwardSearch.Focus();
+        }
+        ClearFilter.Click += (_, _) => ClearSearch();
+        AddHandler(KeyDownEvent, (_, e) =>
+        {
+            if (!ForwardSearch.IsEffectivelyEnabled) return;
+            if (e.Key == Key.F && e.KeyModifiers is KeyModifiers.Control or KeyModifiers.Meta)
+            {
+                ForwardSearch.Focus();
+                ForwardSearch.SelectAll();
+            }
+            else if (e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None && !string.IsNullOrEmpty(ForwardSearch.Text))
+                ClearSearch();
+            else if (ForwardSearch.IsFocused && e.Key == Key.Down && e.KeyModifiers == KeyModifiers.None && ForwardList.ItemCount > 0)
+            {
+                if (ForwardList.SelectedIndex < 0) ForwardList.SelectedIndex = 0;
+                ForwardList.ScrollIntoView(ForwardList.SelectedIndex);
+                ForwardList.UpdateLayout();
+                ForwardList.ContainerFromIndex(ForwardList.SelectedIndex)?.Focus();
+            }
+            else return;
+            e.Handled = true;
+        }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
         CopyAddress.Click += async (_, _) => await CopyAddressAsync();
         ForwardList.SelectionChanged += (_, _) => CopyFeedback.IsVisible = false;
         ForwardList.AddHandler(KeyDownEvent, (_, e) =>

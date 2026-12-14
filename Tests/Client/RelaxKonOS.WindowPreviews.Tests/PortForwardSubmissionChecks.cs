@@ -306,6 +306,37 @@ internal static class PortForwardSubmissionChecks
             using var bitmap = new RenderTargetBitmap(new PixelSize(320, 460));
             bitmap.Render(window);
             bitmap.Save(Path.Combine(output, $"list-{language.CurrentLanguage}.png"), PngBitmapEncoderOptions.Default);
+            var search = page.FindControl<TextBox>("ForwardSearch")!;
+            window.KeyPress(Key.F, RawInputModifiers.Control, PhysicalKey.F, null);
+            window.KeyRelease(Key.F, RawInputModifiers.Control, PhysicalKey.F, null);
+            Layout();
+            if (!search.IsFocused) throw new Exception("Ctrl+F did not focus forward search.");
+            search.Text = "LOCALHOST　7301";
+            Layout();
+            if (list.ItemCount != 1 || !ReferenceEquals(list.Items[0], other) || actions.IsVisible || model.SelectedForward != null)
+                throw new Exception("Filter retained actions for a hidden forward.");
+            search.Text = "missing";
+            Layout();
+            if (!model.NoMatches || model.ShowEmptyList || model.RemoveSelectedCommand.CanExecute(null))
+                throw new Exception("No match must be distinct from an empty service.");
+            model.RefreshCommand.Execute(null);
+            Layout();
+            window.KeyPress(Key.Escape, default, PhysicalKey.Escape, null);
+            window.KeyRelease(Key.Escape, default, PhysicalKey.Escape, null);
+            Layout();
+            if (model.HasFilter || !search.IsFocused || !ReferenceEquals(list.SelectedItem, first) || !actions.IsVisible)
+                throw new Exception("Escape lost the original selection after refresh.");
+            search.Text = "page=2";
+            Layout();
+            window.KeyPress(Key.Down, default, PhysicalKey.ArrowDown, null);
+            window.KeyRelease(Key.Down, default, PhysicalKey.ArrowDown, null);
+            Layout();
+            if (!list.IsKeyboardFocusWithin || list.ItemCount != 1 || !ReferenceEquals(list.SelectedItem, first))
+                throw new Exception("Down failed to enter the path match.");
+            page.FindControl<Button>("ClearFilter")!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            Layout();
+            if (!search.IsFocused || list.ItemCount != 2) throw new Exception("Clear failed to restore the forward list.");
+            Console.WriteLine($"PASS: {language.CurrentLanguage} forward search and hidden selection guards.");
             var copy = page.FindControl<Button>("CopyAddress")!;
             var feedback = page.FindControl<TextBlock>("CopyFeedback")!;
             var copyPoint = copy.TranslatePoint(new Point(copy.Bounds.Width / 2, copy.Bounds.Height / 2), window)!.Value;
@@ -322,7 +353,7 @@ internal static class PortForwardSubmissionChecks
             window.KeyPress(Key.C, RawInputModifiers.Control, PhysicalKey.C, null);
             window.KeyRelease(Key.C, RawInputModifiers.Control, PhysicalKey.C, null);
             Layout();
-            if (window.Clipboard.TryGetTextAsync().GetAwaiter().GetResult() != other.LocalUri.AbsoluteUri)
+            if (window.Clipboard!.TryGetTextAsync().GetAwaiter().GetResult() != other.LocalUri.AbsoluteUri)
                 throw new Exception("Ctrl+C did not copy the newly selected address.");
             list.SelectedIndex = 0;
             Layout();
@@ -330,7 +361,7 @@ internal static class PortForwardSubmissionChecks
             fake.Items = [other, replacement];
             model.RefreshCommand.Execute(null);
             Layout();
-            if (list.SelectedItem != replacement || model.SelectedForward != replacement)
+            if (!ReferenceEquals(list.SelectedItem, replacement) || model.SelectedForward != replacement)
                 throw new Exception("A refreshed forward should follow its ID, not its position.");
             PortForwardInfo? edited = null;
             model.ShowForwardEditorAsync = row => { edited = row; return Task.CompletedTask; };
@@ -343,7 +374,7 @@ internal static class PortForwardSubmissionChecks
             Layout();
             Click("ConnectionButton");
             Click("ForwardsButton");
-            if (list.SelectedItem != replacement || !list.IsKeyboardFocusWithin)
+            if (!ReferenceEquals(list.SelectedItem, replacement) || !list.IsKeyboardFocusWithin)
                 throw new Exception("Returning from SSH settings lost the selected forward or keyboard focus.");
             fake.Items = [other];
             model.RefreshCommand.Execute(null);
@@ -354,10 +385,11 @@ internal static class PortForwardSubmissionChecks
             model.SshHost = "test";
             model.SaveConnectionSettingsCommand.Execute(null);
             model.SshPassword = "temporary";
+            model.Filter = "7301";
             fake.Denied = true;
             model.RefreshCommand.Execute(null);
             Layout();
-            if (model.ShowEmptyList || !model.AccessDenied || model.Forwards.Count != 0 || model.SshPassword.Length != 0 ||
+            if (model.HasFilter || model.VisibleForwards.Count != 0 || model.ShowEmptyList || !model.AccessDenied || model.Forwards.Count != 0 || model.SshPassword.Length != 0 ||
                 model.HasStatus || !view.FindControl<TextBlock>("PermissionNotice")!.IsVisible ||
                 view.FindControl<ContentControl>("ContentHost")!.IsVisible)
                 throw new Exception("A refused refresh must clear confidential data and distinguish permission loss from an empty list.");

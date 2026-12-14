@@ -1132,7 +1132,7 @@ Windows Release 无头 `--notepad-only` 验证替换后 Ctrl+Z 清除未保存�
 |---|---|---|---|
 | UI-071 [PortForwardingConnectionView](../../Applications/RelaxKonOS.App.PortForwarding/Views/PortForwardingConnectionView.axaml) | TextBox；入口：SaveConnectionSettingsCommand | 主要任务与状态；窄窗口/长文本；键盘/无障碍；刷新与身份切换 | 已验证中英日 280/720 DIP、端口错误聚焦、回车保存、撤销至上次保存及连接信息变化后清除临时密码。真实 SSH 待验收 |
 | UI-072 [PortForwardingEditorDialogView](../../Applications/RelaxKonOS.App.PortForwarding/Views/PortForwardingEditorDialogView.axaml) | ScrollViewer；TextBox；入口：Cancel_Click | 已接入草稿关闭、忙碌锁定与弹窗内反馈；继续目标、命令及密码生命周期 | 已验中英日 320×260、回车校验、拒绝保留、目标替换锁定、取消新建保留选择、关闭清除临时密码。真实 SSH 待验收 |
-| UI-073 [PortForwardingForwardsView](../../Applications/RelaxKonOS.App.PortForwarding/Views/PortForwardingForwardsView.axaml) | 入口：OpenCreateForwardCommand、TestSelectedCommand、OpenEditForwardCommand | 主要任务与状态；窄窗口/长文本；键盘/无障碍；刷新与身份切换 | 已验证中英日 320 DIP、长地址省略、空列表、回车编辑、刷新重排与目标移除。真实 SSH 待验收 |
+| UI-073 [PortForwardingForwardsView](../../Applications/RelaxKonOS.App.PortForwarding/Views/PortForwardingForwardsView.axaml) | 入口：OpenCreateForwardCommand、TestSelectedCommand、OpenEditForwardCommand | 主要任务与状态；窄窗口/长文本；键盘/无障碍；刷新与身份切换 | Windows Release 无头测试 `--forward-submission-only` 验证中英日 320×460 默认主题与缩放、长地址省略、空列表、回车编辑、刷新重排与目标移除。Ctrl+F 搜索本地地址、远端主机、端口与路径，支持多词。筛掉选中项时隐藏行操作，Esc 清空后按 ID 恢复，↓ 进入结果。权限撤销清空搜索与结果。已检查三语列表截图，真实 SSH 待验收 |
 | UI-074 [PortForwardingMainView](../../Applications/RelaxKonOS.App.PortForwarding/Views/PortForwardingMainView.axaml) | ScrollViewer；ContentControl；入口：RefreshCommand、NavigationButton_Click | 主要任务与状态；窄窗口/长文本；键盘/无障碍；刷新与身份切换 | 已验证 320/820 DIP 切换、返回选中行、权限撤销后隐藏内容并清空密码和旧状态、恢复后刷新原页。真实主机待验收 |
 
 ### Proxy

@@ -65,6 +65,30 @@ public sealed partial class PortForwardingViewModel : ObservableObject, IDisposa
     private bool _accessDenied;
     public bool ShowEmptyList => !AccessDenied && Forwards.Count == 0;
     public bool HasSelectedForward => SelectedForward is not null;
+    [ObservableProperty] private string? _filter;
+    [ObservableProperty] private IReadOnlyList<PortForwardInfo> _visibleForwards = [];
+    private Guid? _filteredSelection;
+    public bool NoMatches => !AccessDenied && Forwards.Count > 0 && VisibleForwards.Count == 0;
+    public bool HasFilter => !string.IsNullOrEmpty(Filter);
+
+    partial void OnFilterChanged(string? value)
+    {
+        OnPropertyChanged(nameof(HasFilter));
+        FilterRows();
+    }
+
+    private void FilterRows()
+    {
+        var id = SelectedForward?.Id ?? _filteredSelection;
+        var terms = (Filter ?? "").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        VisibleForwards = Forwards.Where(row => terms.All(term =>
+            row.Target.Contains(term, StringComparison.OrdinalIgnoreCase) ||
+            row.LocalUri.AbsoluteUri.Contains(term, StringComparison.OrdinalIgnoreCase) ||
+            row.PathAndQuery.Contains(term, StringComparison.OrdinalIgnoreCase))).ToArray();
+        SelectedForward = VisibleForwards.FirstOrDefault(row => row.Id == id);
+        _filteredSelection = SelectedForward is null && Forwards.Any(row => row.Id == id) ? id : null;
+        OnPropertyChanged(nameof(NoMatches));
+    }
     public Func<PortForwardInfo?, Task>? ShowForwardEditorAsync { get; set; }
     public Func<Task>? CloseForwardEditorAsync { get; set; }
 
@@ -217,6 +241,7 @@ public sealed partial class PortForwardingViewModel : ObservableObject, IDisposa
         {
             var forward = await _service.StartAsync(request, SshPassword);
             if (_disposed) return;
+            Filter = null;
             SelectedForward = forward;
             SetStatus(Message("port_forwarding.status.started", forward.LocalUri));
         });
@@ -249,6 +274,7 @@ public sealed partial class PortForwardingViewModel : ObservableObject, IDisposa
             var forward = await _service.UpdateAsync(selectedId.Value, request, SshPassword);
             if (_disposed) return;
             if (_editorOpen) _editorForwardBaseline = forward;
+            Filter = null;
             SelectedForward = forward;
             SetStatus(Message("port_forwarding.status.updated", forward.LocalUri));
         });
@@ -381,6 +407,8 @@ public sealed partial class PortForwardingViewModel : ObservableObject, IDisposa
             SshPassword = string.Empty;
             SelectedForward = null;
             Forwards.Clear();
+            if (Filter is null) FilterRows();
+            else Filter = null;
             OnPropertyChanged(nameof(ShowEmptyList));
             return false;
         }
@@ -394,11 +422,9 @@ public sealed partial class PortForwardingViewModel : ObservableObject, IDisposa
             EditorTargetChanged = true;
             SetStatus(Message("port_forwarding.error.target_changed"));
         }
-        // Clearing ItemsSource may synchronously clear the two-way ListBox selection.
-        var selectedId = SelectedForward?.Id;
         Forwards.Clear();
         foreach (var forward in current) Forwards.Add(forward);
-        SelectedForward = current.FirstOrDefault(forward => forward.Id == selectedId);
+        FilterRows();
         OnPropertyChanged(nameof(ShowEmptyList));
     }
 

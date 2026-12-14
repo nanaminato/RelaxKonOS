@@ -7,12 +7,16 @@
              x:DataType="vm:PortForwardingViewModel" Classes="builtin-app">
     <Grid RowDefinitions="Auto,*,Auto" RowSpacing="12">
         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-            <TextBlock Text="{loc:Loc port_forwarding.forwards_page}" FontSize="20" FontWeight="SemiBold"
-                       VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+            <Grid ColumnDefinitions="*,Auto" IsEnabled="{Binding !IsBusy}">
+                <TextBox x:Name="ForwardSearch" Classes="search-field" Text="{Binding Filter, Mode=TwoWay}"
+                         PlaceholderText="{loc:Loc port_forwarding.search}" AutomationProperties.Name="{loc:Loc port_forwarding.search}" />
+                <Button Grid.Column="1" x:Name="ClearFilter" Content="×" IsVisible="{Binding HasFilter}" Padding="6,0"
+                        ToolTip.Tip="{loc:Loc port_forwarding.clear}" AutomationProperties.Name="{loc:Loc port_forwarding.clear}" />
+            </Grid>
             <Button x:Name="NewButton" Grid.Column="1" Classes="primary" Content="{loc:Loc port_forwarding.new_forward}"
                     Command="{Binding OpenCreateForwardCommand}" IsEnabled="{Binding !IsBusy}" IsVisible="{Binding !AccessDenied}" />
         </Grid>
-        <ListBox x:Name="ForwardList" Grid.Row="1" ItemsSource="{Binding Forwards}"
+        <ListBox x:Name="ForwardList" Grid.Row="1" ItemsSource="{Binding VisibleForwards}"
                  SelectedItem="{Binding SelectedForward, Mode=TwoWay}" IsEnabled="{Binding !IsBusy}"
                  AutomationProperties.Name="{loc:Loc port_forwarding.running}"
                  ScrollViewer.HorizontalScrollBarVisibility="Disabled"
@@ -37,6 +41,8 @@
             </ListBox.ItemTemplate>
         </ListBox>
         <TextBlock Grid.Row="1" x:Name="EmptyState" IsVisible="{Binding ShowEmptyList}" Text="{loc:Loc port_forwarding.empty}"
+                   TextWrapping="Wrap" VerticalAlignment="Center" HorizontalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}" />
+        <TextBlock Grid.Row="1" IsVisible="{Binding NoMatches}" Text="{loc:Loc port_forwarding.no_matches}"
                    TextWrapping="Wrap" VerticalAlignment="Center" HorizontalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}" />
         <StackPanel Grid.Row="2" Spacing="6">
             <TextBlock x:Name="CopyFeedback" IsVisible="False" TextWrapping="Wrap"
