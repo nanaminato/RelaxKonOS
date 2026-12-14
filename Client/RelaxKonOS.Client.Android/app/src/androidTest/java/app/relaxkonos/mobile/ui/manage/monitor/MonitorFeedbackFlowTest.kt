@@ -56,6 +56,7 @@ class MonitorFeedbackFlowTest {
     }
     private lateinit var emitSample: (PerformanceSnapshot) -> Unit
     private val compact = androidx.compose.runtime.mutableStateOf(false)
+    private lateinit var restoration: androidx.compose.ui.test.junit4.StateRestorationTester
     private fun show(live: Boolean = false, wide: Boolean = false, onBack: (() -> Unit)? = null) {
         val app = context.applicationContext as RelaxKonApplication
         val gateway = object : RelaxKonGateway by app.container.gateway {
@@ -85,7 +86,8 @@ class MonitorFeedbackFlowTest {
             })
             store.put("monitor", model)
         }
-        rule.setContent { MaterialTheme {
+        restoration = androidx.compose.ui.test.junit4.StateRestorationTester(rule)
+        restoration.setContent { MaterialTheme {
             val density = LocalDensity.current
             val layoutDensity = if (wide) Density(1f, 1f) else Density(density.density, 1.6f)
             CompositionLocalProvider(LocalDensity provides layoutDensity) {
@@ -349,8 +351,13 @@ class MonitorFeedbackFlowTest {
         rule.onNodeWithContentDescription(text(R.string.common_search)).performClick()
         val field = rule.onNode(hasSetTextAction())
         field.performTextInput("volume  /DATA")
+        restoration.emulateSavedInstanceStateRestore()
+        field.assertTextContains("volume  /DATA")
         rule.onNodeWithText("Volume 16").performScrollTo().performClick()
         rule.runOnIdle { assertEquals("fs16", model.selected?.id) }
+        restoration.emulateSavedInstanceStateRestore()
+        field.assertDoesNotExist()
+        rule.onNodeWithText("Volume 16").assertExists()
         rule.onNodeWithContentDescription(text(R.string.common_back)).performClick()
         field.assertTextContains("volume  /DATA")
         field.performTextReplacement("missing")

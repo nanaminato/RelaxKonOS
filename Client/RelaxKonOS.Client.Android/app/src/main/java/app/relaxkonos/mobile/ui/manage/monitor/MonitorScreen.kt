@@ -1,5 +1,6 @@
 package app.relaxkonos.mobile.ui.manage.monitor
 
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.activity.compose.BackHandler
@@ -77,12 +78,18 @@ internal fun MonitorContent(model: MonitorViewModel, onBack: (() -> Unit)?, modi
         }
     }
     var split by remember { mutableStateOf(false) }
-    var searching by remember(model.sessionId, state.accessDenied) { mutableStateOf(false) }
+    var searching by key(model.sessionId, state.accessDenied) {
+        rememberSaveable { mutableStateOf(false) }
+    }
     // A retained split-pane selection is not a request to leave the filtered list.
-    var openedResult by remember(model.sessionId, searching) { mutableStateOf(false) }
+    var openedResult by key(model.sessionId, state.accessDenied, searching) {
+        rememberSaveable { mutableStateOf(false) }
+    }
     val singleDetail = current.takeIf { !searching || openedResult }
     val showSingleDetail = !split && singleDetail != null
-    var query by remember(model.sessionId, state.accessDenied) { mutableStateOf(TextFieldValue()) }
+    var query by key(model.sessionId, state.accessDenied) {
+        rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue()) }
+    }
     val keyboard = LocalSoftwareKeyboardController.current
     val focus = LocalFocusManager.current
     val searchFocus = remember { FocusRequester() }
