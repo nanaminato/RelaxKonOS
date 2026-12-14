@@ -223,10 +223,25 @@ public sealed partial class ExplorerViewModel : ObservableObject, IDisposable
     public bool IsEmpty => !IsBusy && Entries.Count == 0;
     public string SelectionSummary => LocalizedText.Format("explorer.status.selection", Entries.Count, SelectedEntries.Count);
 
-    partial void OnSearchTextChanged(string value)
+    private readonly Dictionary<object, (string? Directory, string Path, FileSystemEntryType Type)> _filterOrigins =
+        new(ReferenceEqualityComparer.Instance);
+
+    partial void OnSearchTextChanged(string? oldValue, string newValue)
     {
+        // A tab switch also assigns SearchText while the previous listing is being replaced.
+        var key = (object?)ActiveTab ?? this;
+        var filtering = !string.IsNullOrWhiteSpace(newValue);
+        if (!_isSwitchingTabs && filtering && string.IsNullOrWhiteSpace(oldValue) && !IsShowingCachedFiles &&
+            CaptureViewportAnchor?.Invoke() is { } start && !ReferenceEquals(start, Entries.FirstOrDefault()))
+            _filterOrigins[key] = (AddressbarPath, start.Path, start.Type);
+
         OnPropertyChanged(nameof(HasEntryFilter));
         ApplyEntryFilter();
+
+        if (!_isSwitchingTabs && !filtering && _filterOrigins.Remove(key, out var origin) &&
+            PathEquals(origin.Directory, AddressbarPath) && !IsShowingCachedFiles &&
+            Entries.FirstOrDefault(row => row.Path == origin.Path && row.Type == origin.Type) is { } restored)
+            RevealViewportAnchor?.Invoke(restored);
     }
     partial void OnShowHiddenFilesChanged(bool value) => ApplyEntryFilter();
     partial void OnIsCompactViewChanged(bool value) => OnPropertyChanged(nameof(EntryRowHeight));

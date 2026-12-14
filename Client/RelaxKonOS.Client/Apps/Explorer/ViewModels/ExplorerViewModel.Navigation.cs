@@ -305,6 +305,7 @@ public sealed partial class ExplorerViewModel
         if (scope != _listingScope)
         {
             _listingScope = scope;
+            _filterOrigins.Clear();
             // A path can identify unrelated files in a different session or workspace.
             for (var i = 0; i < _history.Count; i++) _history[i] = _history[i] with { Selection = [], ViewportAnchor = null };
             foreach (var tab in Tabs)

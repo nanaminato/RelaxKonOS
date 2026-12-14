@@ -98,6 +98,7 @@ public sealed partial class ExplorerViewModel
             var index = Tabs.IndexOf(tab);
             if (!await SwitchTabAsync(Tabs[index == Tabs.Count - 1 ? index - 1 : index + 1])) return;
         }
+        _filterOrigins.Remove(tab);
         Tabs.Remove(tab);
     }
 

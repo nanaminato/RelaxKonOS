@@ -492,6 +492,18 @@ internal static class FusedApplicationChecks
                     $"Manual refresh lost the first visible entry in {mode}.");
                 Check(anchor != null && explorer.Entries.IndexOf(anchor) > 0 && !explorer.HasSelection,
                     $"Expected a scrolled folder without selection in {mode}.");
+                explorer.SearchText = "report-1";
+                Pump(); host.UpdateLayout();
+                explorer.SwitchTabAsync(second).GetAwaiter().GetResult(); Pump();
+                explorer.SwitchTabAsync(historyTab).GetAwaiter().GetResult(); Pump();
+                Check(explorer.SearchText == "report-1", $"Switching tabs lost the filter in {mode}.");
+                explorer.SearchText = "no-such-report";
+                Pump(); host.UpdateLayout();
+                Check(explorer.Entries.Count == 0, "Expected an empty search.");
+                explorer.SearchText = string.Empty;
+                Pump(); host.UpdateLayout();
+                Check(explorer.CaptureViewportAnchor!()?.Path == anchor!.Path && !explorer.HasSelection,
+                    $"Clearing the search lost the original reading position in {mode}.");
                 explorer.NavigateToAsync("/a").GetAwaiter().GetResult(); Pump(); host.UpdateLayout();
                 explorer.GoBackCommand.ExecuteAsync(null).GetAwaiter().GetResult(); Pump(); host.UpdateLayout();
                 var restored = explorer.CaptureViewportAnchor!();
@@ -501,6 +513,21 @@ internal static class FusedApplicationChecks
                 explorer.SwitchTabAsync(historyTab).GetAwaiter().GetResult(); Pump(); host.UpdateLayout();
                 Check(explorer.CaptureViewportAnchor!()?.Path == anchor.Path && !explorer.HasSelection,
                     $"Switching tabs lost the first visible entry in {mode}.");
+                explorer.SearchText = "note";
+                Pump(); host.UpdateLayout();
+                fake.Pending = new();
+                fake.Pending.SetResult(originalListing with
+                {
+                    Files = originalListing.Files.Where(file => file.Path != anchor.Path).ToArray()
+                });
+                explorer.RefreshCommand.ExecuteAsync(null).GetAwaiter().GetResult(); Pump();
+                fake.Pending = null;
+                explorer.SearchText = "";
+                Pump(); host.UpdateLayout();
+                Check(explorer.Entries.All(row => row.Path != anchor.Path) && !explorer.HasSelection &&
+                    explorer.CaptureViewportAnchor!() == explorer.Entries[0],
+                    $"A deleted search origin should leave {mode} at the start without selecting a replacement.");
+                explorer.RefreshCommand.ExecuteAsync(null).GetAwaiter().GetResult(); Pump(); host.UpdateLayout();
             }
             explorer.CloseTabCommand.ExecuteAsync(historyTab).GetAwaiter().GetResult(); Pump();
             wideGrid.SelectedItems.Clear();
