@@ -38,7 +38,21 @@ internal static class ShellPackageStartupChecks
         try
         {
             var manifest = System.Text.Json.Nodes.JsonNode.Parse(original)!.AsObject();
-            foreach (var incompatible in new[] { "1.3", "99.0" })
+            var assembly = Path.Combine(installed.InstallationPath, manifest["entryAssembly"]!.GetValue<string>());
+            foreach (var culture in new[] { "en-US", "zh-CN", "ja-JP" })
+            {
+                var resource = Path.Combine(Path.GetDirectoryName(assembly)!, "Localization", culture + ".json");
+                var bundle = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllBytes(resource))!.AsObject();
+                if (bundle["culture"]?.GetValue<string>() != culture)
+                    throw new InvalidOperationException($"Wrong installed language bundle for {culture}.");
+                var labels = bundle["strings"]!.AsObject();
+                var active = labels["taskbar.active_window"]?.GetValue<string>();
+                var minimized = labels["taskbar.minimized"]?.GetValue<string>();
+                if (string.IsNullOrWhiteSpace(active) || string.IsNullOrWhiteSpace(minimized) || active == minimized)
+                    throw new InvalidOperationException($"Missing or ambiguous taskbar window states for {culture}.");
+                Console.WriteLine($"PASS: Installed {culture} taskbar states: {active}, {minimized}.");
+            }
+            foreach (var incompatible in new[] { "1.3", "1.5", "99.0" })
             {
                 manifest["shellApiVersion"] = incompatible;
                 File.WriteAllText(manifestPath, manifest.ToJsonString());

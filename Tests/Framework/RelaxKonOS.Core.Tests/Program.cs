@@ -93,7 +93,7 @@ static void VerifyAutomationValidation()
 
 static void VerifyShellIdResolution()
 {
-    Assert(ShellApi.Version == "1.5", "Shell API exposes the current pre-release contract.");
+    Assert(ShellApi.Version == "1.6", "Shell API exposes the current pre-release contract.");
     Assert(ShellApi.ResolveId("com.example.neon") == "com.example.neon", "Explicit external Shell id was unexpectedly changed.");
     Assert(ShellApi.ResolveId(null) == ShellApi.DefaultShellId, "Missing Shell id did not use the safe default.");
 }
