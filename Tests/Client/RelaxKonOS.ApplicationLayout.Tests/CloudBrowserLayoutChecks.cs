@@ -209,6 +209,33 @@ internal static class CloudBrowserLayoutChecks
         }
         grid.SelectedItem = entries[0];
         grid.Focus();
+        foreach (var (shortcut, code, mods) in new[]
+        {
+            (Key.Apps, PhysicalKey.ContextMenu, RawInputModifiers.None),
+            (Key.F10, PhysicalKey.F10, RawInputModifiers.Shift)
+        })
+        {
+            Press(shortcut, code, mods);
+            Check(grid.ContextMenu is { IsOpen: true, PlacementTarget: DataGridRow anchor } popup &&
+                ReferenceEquals(anchor.DataContext, entries[0]) &&
+                popup.Items.OfType<MenuItem>().First() is { IsFocused: true, InputGesture.Key: Key.Enter } &&
+                popup.Items.OfType<MenuItem>().Any(item => Equals(item.InputGesture, KeyGesture.Parse("Ctrl+X"))),
+                "Keyboard cloud actions should open beside the selected folder and focus Open");
+            host.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+            host.KeyRelease(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+            Pump(host);
+            Check(grid.ContextMenu == null && grid.IsKeyboardFocusWithin && grid.SelectedIndex == 0,
+                "Escape should return to the selected cloud folder");
+        }
+        Press(Key.X, PhysicalKey.X, RawInputModifiers.Control);
+        Check(view.FindControl<Button>("PasteButton")!.IsEnabled, "Ctrl+X enables cloud paste for the same writable account");
+        Press(Key.Delete, PhysicalKey.Delete, RawInputModifiers.Shift);
+        Check(prompts.Count == 2, "Modified Delete cannot submit a cloud action");
+        approval = new TaskCompletionSource<bool>();
+        Press(Key.Delete, PhysicalKey.Delete);
+        Check(prompts.Count == 3 && !delete.IsEnabled, "Delete opens the same cloud confirmation as the toolbar");
+        approval.SetResult(false);
+        Pump(host);
         foreach (var (key, physical, modifiers) in new[]
         {
             (Key.Up, PhysicalKey.ArrowUp, RawInputModifiers.Alt),
@@ -230,6 +257,15 @@ internal static class CloudBrowserLayoutChecks
         Check(grid.SelectedItem is CloudEntryRow { Reference: "ref-report" } && entries.Count == 4 &&
             !string.IsNullOrWhiteSpace(view.FindControl<TextBlock>("Status")!.Text),
             "A cancelled refresh shows feedback without discarding the current listing or selection");
+        view.FindControl<TextBlock>("Status")!.Text = "";
+        Press(Key.V, PhysicalKey.V, RawInputModifiers.Control | RawInputModifiers.Shift);
+        Check(string.IsNullOrEmpty(view.FindControl<TextBlock>("Status")!.Text),
+            "Ctrl+Shift+V does not start a cloud move");
+        Press(Key.V, PhysicalKey.V, RawInputModifiers.Control);
+        Check(!string.IsNullOrWhiteSpace(view.FindControl<TextBlock>("Status")!.Text) &&
+            view.FindControl<Button>("PasteButton")!.IsEnabled && entries.Count == 4 &&
+            grid.SelectedItem is CloudEntryRow { Reference: "ref-report" },
+            "A rejected cloud paste retains the cut item and current selection");
         Set(view, "_client", null);
         view.FindControl<TextBlock>("Status")!.Text = "";
         Fill();

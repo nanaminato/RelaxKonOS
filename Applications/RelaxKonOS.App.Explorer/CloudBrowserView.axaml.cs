@@ -474,11 +474,16 @@ public partial class CloudBrowserView : UserControl, IExplorerCloudBrowser, IExp
         if (entry is null || !_entries.Contains(entry)) return;
 
         CloudEntries.SelectedItem = entry;
-        var menu = new ContextMenu { Placement = PlacementMode.Pointer };
-        void Add(Button command, Action<object?, RoutedEventArgs> invoke)
+        e.Handled = OpenEntryMenu(entry, keyboard: false);
+    }
+
+    private bool OpenEntryMenu(CloudEntryRow entry, bool keyboard)
+    {
+        var menu = new ContextMenu { Placement = keyboard ? PlacementMode.Bottom : PlacementMode.Pointer };
+        void Add(Button command, Action<object?, RoutedEventArgs> invoke, KeyGesture? shortcut = null)
         {
             if (!command.IsEnabled || !command.IsVisible) return;
-            var action = new MenuItem { Header = command.Content };
+            var action = new MenuItem { Header = command.Content, InputGesture = shortcut };
             action.Click += (sender, args) =>
             {
                 if (command.IsEnabled && command.IsVisible && _entries.Contains(entry) &&
@@ -486,18 +491,30 @@ public partial class CloudBrowserView : UserControl, IExplorerCloudBrowser, IExp
             };
             menu.Items.Add(action);
         }
-        Add(OpenButton, Open_Click);
+        Add(OpenButton, Open_Click, new KeyGesture(Key.Enter));
         Add(DownloadButton, Download_Click);
-        Add(CutButton, Cut_Click);
-        Add(DeleteButton, Delete_Click);
-        if (menu.Items.Count == 0) return;
+        Add(CutButton, Cut_Click, new KeyGesture(Key.X, KeyModifiers.Control));
+        Add(DeleteButton, Delete_Click, new KeyGesture(Key.Delete));
+        if (menu.Items.Count == 0) return false;
+        if (keyboard)
+        {
+            CloudEntries.ScrollIntoView(entry, null);
+            CloudEntries.UpdateLayout();
+            menu.PlacementTarget = CloudEntries.GetVisualDescendants().OfType<DataGridRow>()
+                .FirstOrDefault(row => ReferenceEquals(row.DataContext, entry));
+            menu.AddHandler(KeyUpEvent, (_, args) =>
+            {
+                if (args.Key == Key.Apps && args.KeyModifiers == KeyModifiers.None) args.Handled = true;
+            }, RoutingStrategies.Tunnel);
+        }
         CloudEntries.ContextMenu = menu;
         menu.Closed += (_, _) =>
         {
             if (ReferenceEquals(CloudEntries.ContextMenu, menu)) CloudEntries.ContextMenu = null;
         };
         menu.Open(CloudEntries);
-        e.Handled = true;
+        if (keyboard) menu.Items.OfType<MenuItem>().First().Focus(NavigationMethod.Tab);
+        return true;
     }
 
     private async void Accounts_SelectionChanged(object? sender, SelectionChangedEventArgs e)
@@ -532,6 +549,22 @@ public partial class CloudBrowserView : UserControl, IExplorerCloudBrowser, IExp
         if (e.Handled || _busy || _loading is not null || CloudEntries.ContextMenu?.IsOpen == true) return;
         switch (e.KeyModifiers, e.Key)
         {
+            case (KeyModifiers.None, Key.Apps) or (KeyModifiers.Shift, Key.F10):
+                if (CloudEntries.SelectedItem is CloudEntryRow entry && _entries.Contains(entry))
+                    e.Handled = OpenEntryMenu(entry, keyboard: true);
+                break;
+            case (KeyModifiers.Control, Key.X) when CutButton.IsEnabled:
+                e.Handled = true;
+                Cut_Click(sender, e);
+                break;
+            case (KeyModifiers.Control, Key.V) when PasteButton.IsVisible && PasteButton.IsEnabled:
+                e.Handled = true;
+                Paste_Click(sender, e);
+                break;
+            case (KeyModifiers.None, Key.Delete) when DeleteButton.IsEnabled:
+                e.Handled = true;
+                Delete_Click(sender, e);
+                break;
             case (KeyModifiers.None, Key.Enter) when OpenButton.IsEnabled:
                 e.Handled = true;
                 Open_Click(sender, e);
