@@ -11,8 +11,10 @@
             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
                 <TextBox x:Name="AppSearch" Text="{Binding AppFilter, Mode=TwoWay}" PlaceholderText="{loc:Loc settings.apps.find}"
                          AutomationProperties.Name="{loc:Loc settings.apps.find}" />
-                <Button Grid.Column="1" IsVisible="{Binding HasFilter}" Click="ClearFilter" Content="×"
-                        AutomationProperties.Name="{loc:Loc settings.apps.clear_filter}" ToolTip.Tip="{loc:Loc settings.apps.clear_filter}" />
+                <Button Grid.Column="1" IsVisible="{Binding HasFilter}" Click="ClearFilter" Classes="icon"
+                        AutomationProperties.Name="{loc:Loc settings.apps.clear_filter}" ToolTip.Tip="{loc:Loc settings.apps.clear_filter}">
+                    <Path Classes="command-mark dismiss" />
+                </Button>
             </Grid>
             <TextBlock IsVisible="{Binding !HasVisibleApps}" Text="{loc:Loc settings.apps.no_matches}" TextWrapping="Wrap"
                        AutomationProperties.LiveSetting="Polite" />

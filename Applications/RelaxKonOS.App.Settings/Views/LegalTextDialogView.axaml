@@ -7,12 +7,18 @@
         <TextBlock Text="{Binding Title}" FontSize="18" FontWeight="SemiBold" TextWrapping="Wrap" />
         <Grid Grid.Row="1" ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="4">
             <TextBox x:Name="Query" PlaceholderText="{vm:Loc settings.legal.find}" AutomationProperties.Name="{vm:Loc settings.legal.find}" />
-            <Button x:Name="ClearQuery" Grid.Column="1" Content="×" Width="32" Padding="0" HorizontalContentAlignment="Center" VerticalContentAlignment="Center" Click="ClearQuery_Click"
-                    IsVisible="False" AutomationProperties.Name="{vm:Loc settings.legal.clear}" ToolTip.Tip="{vm:Loc settings.legal.clear}" />
-            <Button x:Name="Previous" Grid.Column="2" Content="↑" IsEnabled="False" Click="Previous_Click"
-                    AutomationProperties.Name="{vm:Loc settings.legal.previous}" ToolTip.Tip="{vm:Loc settings.legal.previous}" />
-            <Button x:Name="Next" Grid.Column="3" Content="↓" IsEnabled="False" Click="Next_Click"
-                    AutomationProperties.Name="{vm:Loc settings.legal.next}" ToolTip.Tip="{vm:Loc settings.legal.next}" />
+            <Button x:Name="ClearQuery" Grid.Column="1" Classes="icon" Click="ClearQuery_Click"
+                    IsVisible="False" AutomationProperties.Name="{vm:Loc settings.legal.clear}" ToolTip.Tip="{vm:Loc settings.legal.clear}">
+                <Path Classes="command-mark dismiss" />
+            </Button>
+            <Button x:Name="Previous" Grid.Column="2" Classes="icon" IsEnabled="False" Click="Previous_Click"
+                    AutomationProperties.Name="{vm:Loc settings.legal.previous}" ToolTip.Tip="{vm:Loc settings.legal.previous}">
+                <Path Classes="command-mark previous-match" />
+            </Button>
+            <Button x:Name="Next" Grid.Column="3" Classes="icon" IsEnabled="False" Click="Next_Click"
+                    AutomationProperties.Name="{vm:Loc settings.legal.next}" ToolTip.Tip="{vm:Loc settings.legal.next}">
+                <Path Classes="command-mark next-match" />
+            </Button>
         </Grid>
         <TextBox x:Name="Document" Grid.Row="2" Text="{Binding Text, Mode=OneWay}" AutomationProperties.Name="{Binding Title}" IsInactiveSelectionHighlightEnabled="True" IsReadOnly="True" AcceptsReturn="True"
                  TextWrapping="Wrap" VerticalContentAlignment="Top"

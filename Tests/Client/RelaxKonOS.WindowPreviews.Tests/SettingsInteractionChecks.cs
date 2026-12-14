@@ -291,6 +291,15 @@ internal static class SettingsInteractionChecks
         query.Text = "license";
         Dispatcher.UIThread.RunJobs();
         var clear = view.FindControl<Button>("ClearQuery")!;
+        foreach (var action in new[] { clear, view.FindControl<Button>("Previous")!, view.FindControl<Button>("Next")! })
+        {
+            var mark = (Avalonia.Controls.Shapes.Path)action.Content!;
+            Check(mark.Data != null && mark.Stroke != null && mark.Bounds.Width == 16 &&
+                mark.TranslatePoint(new Point(8, 8), action) is { } center &&
+                Math.Abs(center.X - action.Bounds.Width / 2) <= 1 && Math.Abs(center.Y - action.Bounds.Height / 2) <= 1 &&
+                !string.IsNullOrWhiteSpace(Avalonia.Automation.AutomationProperties.GetName(action)),
+                $"Missing, unnamed or off-center legal search icon: {action.Name}.");
+        }
         Check(reading > 0 && clear.IsEffectivelyVisible && query.Bounds.Width >= 120 && scroll.Offset.Y < reading,
             "Legal search must reveal its first match and keep clear accessible.");
         clear.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));

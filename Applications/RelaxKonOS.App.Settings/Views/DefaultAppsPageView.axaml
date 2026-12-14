@@ -42,8 +42,10 @@
                                 </StackPanel>
                             </Button>
                             <Button Grid.Column="1" Command="{Binding DataContext.RemoveCommand, ElementName=Root}"
-                                    CommandParameter="{Binding Mapping}" Content="×" VerticalAlignment="Center"
-                                    AutomationProperties.Name="{loc:Loc settings.remove_mapping}" ToolTip.Tip="{loc:Loc settings.remove_mapping}" />
+                                    CommandParameter="{Binding Mapping}" Classes="icon" VerticalAlignment="Center"
+                                    AutomationProperties.Name="{loc:Loc settings.remove_mapping}" ToolTip.Tip="{loc:Loc settings.remove_mapping}">
+                                <Path Classes="command-mark dismiss" />
+                            </Button>
                         </Grid>
                     </Border>
                 </DataTemplate>

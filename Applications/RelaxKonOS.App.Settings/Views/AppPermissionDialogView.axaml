@@ -13,8 +13,10 @@
                 <TextBox x:Name="PermissionSearch" Text="{Binding Query, Mode=TwoWay}"
                          PlaceholderText="{loc:Loc settings.permission_dialog.search}"
                          AutomationProperties.Name="{loc:Loc settings.permission_dialog.search}" />
-                <Button Grid.Column="1" IsVisible="{Binding HasQuery}" Content="×" Click="ClearSearch"
-                        ToolTip.Tip="{loc:Loc settings.apps.clear_filter}" AutomationProperties.Name="{loc:Loc settings.apps.clear_filter}" />
+                <Button Grid.Column="1" IsVisible="{Binding HasQuery}" Classes="icon" Click="ClearSearch"
+                        ToolTip.Tip="{loc:Loc settings.apps.clear_filter}" AutomationProperties.Name="{loc:Loc settings.apps.clear_filter}">
+                    <Path Classes="command-mark dismiss" />
+                </Button>
             </Grid>
             <Button x:Name="ShowAllPermissions" IsVisible="{Binding HasHiddenChanges}" Click="ClearSearch" HorizontalAlignment="Stretch">
                 <TextBlock Text="{loc:Loc settings.permission_dialog.hidden_changes}" TextWrapping="Wrap"
