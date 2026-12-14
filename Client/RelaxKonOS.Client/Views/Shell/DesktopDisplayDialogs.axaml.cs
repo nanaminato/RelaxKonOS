@@ -1,4 +1,5 @@
 using Avalonia.Controls;
+using Avalonia.Input;
 using RelaxKonOS.Protocol.Desktop;
 using Avalonia.Interactivity;
 using RelaxKonOS.Client.Localization;
@@ -23,6 +24,7 @@ public partial class DesktopDisplayDialogs : UserControl
     public DesktopDisplayDialogs()
     {
         InitializeComponent();
+        AddHandler(KeyDownEvent, HandleSearchKey, RoutingStrategies.Tunnel);
     }
 
     /// <summary>创建桌面显示配置对话框。</summary>
@@ -116,7 +118,7 @@ public partial class DesktopDisplayDialogs : UserControl
         var custom = _buffer.ShowBuiltInApps && !_buffer.ShowAllBuiltInApps;
         SelectionSummary.IsVisible = custom;
         if (custom) UpdateSelectionSummary();
-        AppSearch.IsVisible = custom && AppList.Children.Count >= 5;
+        SearchBar.IsVisible = custom && AppList.Children.Count >= 5;
         if (!custom) AppSearch.Clear();
         AppListViewer.IsVisible = custom;
         EmptySearch.IsVisible = custom && !AppList.Children.Any(child => child.IsVisible);
@@ -130,8 +132,40 @@ public partial class DesktopDisplayDialogs : UserControl
             : string.Format(T("shell.desktop_display.selected_count", "Total selected: {0}"), count);
     }
 
+    private void ClearAppSearch_OnClick(object? sender, RoutedEventArgs e) => ClearFilter();
+
+    private void ClearFilter()
+    {
+        AppSearch.Clear();
+        AppSearch.Focus();
+    }
+
+    private void HandleSearchKey(object? sender, KeyEventArgs e)
+    {
+        if (IsSaving || !SearchBar.IsEffectivelyVisible) return;
+        if (e.Key == Key.F && e.KeyModifiers is KeyModifiers.Control or KeyModifiers.Meta)
+        {
+            AppSearch.Focus();
+            AppSearch.SelectAll();
+        }
+        else if (e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None &&
+                 (SearchBar.IsKeyboardFocusWithin || AppList.IsKeyboardFocusWithin) &&
+                 !string.IsNullOrEmpty(AppSearch.Text))
+        {
+            ClearFilter();
+        }
+        else if (e.Key == Key.Down && e.KeyModifiers == KeyModifiers.None && AppSearch.IsFocused &&
+                 AppList.Children.FirstOrDefault(row => row.IsVisible) is CheckBox first)
+        {
+            first.Focus(NavigationMethod.Directional);
+        }
+        else return;
+        e.Handled = true;
+    }
+
     private void AppSearch_OnTextChanged(object? sender, TextChangedEventArgs e)
     {
+        ClearAppSearch.IsVisible = !string.IsNullOrEmpty(AppSearch.Text);
         var query = AppSearch.Text?.Trim() ?? "";
         foreach (var child in AppList.Children)
         {

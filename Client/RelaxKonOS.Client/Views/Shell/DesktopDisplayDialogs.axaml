@@ -36,10 +36,20 @@
                                  IsCheckedChanged="CustomAppsRadio_OnIsCheckedChanged" />
                     <TextBlock x:Name="SelectionSummary" IsVisible="False" TextWrapping="Wrap"
                                AutomationProperties.LiveSetting="Polite" />
-                    <TextBox x:Name="AppSearch" IsVisible="False"
-                             Watermark="{loc:Loc shell.launcher.search_applications}"
-                             AutomationProperties.Name="{loc:Loc shell.launcher.search_applications}"
-                             TextChanged="AppSearch_OnTextChanged" />
+                    <Grid x:Name="SearchBar" IsVisible="False">
+                        <TextBox x:Name="AppSearch" Padding="10,6,36,6"
+                                 PlaceholderText="{loc:Loc shell.launcher.search_applications}"
+                                 AutomationProperties.Name="{loc:Loc shell.launcher.search_applications}"
+                                 TextChanged="AppSearch_OnTextChanged" />
+                        <Button x:Name="ClearAppSearch" IsVisible="False" HorizontalAlignment="Right"
+                                Width="32" Height="32" Padding="0" Background="Transparent"
+                                Click="ClearAppSearch_OnClick"
+                                AutomationProperties.Name="{loc:Loc shell.launcher.clear_search}"
+                                ToolTip.Tip="{loc:Loc shell.launcher.clear_search}">
+                            <Path Width="10" Height="10" Stretch="Uniform" StrokeThickness="1.5"
+                                  Stroke="{DynamicResource TextPrimaryBrush}" Data="{DynamicResource WindowCaptionCloseGlyph}" />
+                        </Button>
+                    </Grid>
                     <TextBlock x:Name="EmptySearch" IsVisible="False" TextWrapping="Wrap"
                                AutomationProperties.LiveSetting="Polite" Text="{loc:Loc shell.launcher.no_matching_apps}" />
                     <ScrollViewer x:Name="AppListViewer"

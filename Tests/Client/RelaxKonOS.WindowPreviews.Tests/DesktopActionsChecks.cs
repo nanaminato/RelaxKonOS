@@ -67,8 +67,26 @@ internal static class DesktopActionsChecks
             search.Text = "missing";
             Dispatcher.UIThread.RunJobs();
             check(view.FindControl<TextBlock>("EmptySearch")!.IsEffectivelyVisible, "Empty searches explain the missing results.");
-            search.Clear();
+            var clear = view.FindControl<Button>("ClearAppSearch")!;
+            check(clear.IsEffectivelyVisible, "Empty results keep a clear action.");
+            Click(clear);
             Dispatcher.UIThread.RunJobs();
+            check(search.IsFocused && !clear.IsVisible, "Clearing returns focus to search.");
+            search.Text = " ACTIONS.FI ";
+            Dispatcher.UIThread.RunJobs();
+            files.Focus();
+            void Press(Key key, PhysicalKey physical, RawInputModifiers mods = RawInputModifiers.None)
+            {
+                window.KeyPress(key, mods, physical, null);
+                window.KeyRelease(key, mods, physical, null);
+                Dispatcher.UIThread.RunJobs();
+            }
+            Press(Key.F, PhysicalKey.F, RawInputModifiers.Control);
+            check(search.IsFocused && search.SelectedText == search.Text, "Find selects the current filter.");
+            Press(Key.Down, PhysicalKey.ArrowDown);
+            check(rows.First(row => row.IsVisible).IsFocused, "Down focuses the first match.");
+            Press(Key.Escape, PhysicalKey.Escape);
+            check(search.IsFocused && !clear.IsVisible && closed.Count == 0, "Escape clears before closing.");
             check(rows.All(row => row.IsVisible) && rows.Count(row => row.IsChecked == true) == 3, "Clearing search retains selections.");
             search.Text = "second";
             Dispatcher.UIThread.RunJobs();
