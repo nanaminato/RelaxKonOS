@@ -42,6 +42,49 @@ internal static class DesktopShellSwitchChecks
         host.UpdateLayout();
     }
 
+    internal static void CheckHiddenTask(Window host, Button task, ScrollViewer strip, bool vertical = false)
+    {
+        void Settle()
+        {
+            Dispatcher.UIThread.RunJobs();
+            host.UpdateLayout();
+        }
+        bool Visible()
+        {
+            var point = task.TranslatePoint(default, strip)!.Value;
+            return vertical ? point.Y >= -0.5 && point.Y + task.Bounds.Height <= strip.Viewport.Height + 0.5
+                : point.X >= -0.5 && point.X + task.Bounds.Width <= strip.Viewport.Width + 0.5;
+        }
+        var clicks = 0;
+        void Count(object? sender, Avalonia.Interactivity.RoutedEventArgs e) { clicks++; e.Handled = true; }
+        task.Click += Count;
+        try
+        {
+            foreach (var (key, physical) in new[] { (Key.Enter, PhysicalKey.Enter), (Key.Space, PhysicalKey.Space) })
+            {
+                task.Focus();
+                Settle();
+                strip.Offset = default;
+                Settle();
+                if (!task.IsFocused || Visible()) throw new Exception("Expected a focused offscreen task.");
+                host.KeyPress(key, default, physical, null);
+                Settle();
+                host.KeyPress(key, default, physical, null);
+                host.KeyRelease(key, default, physical, null);
+                Settle();
+                if (!Visible() || clicks != 0 || !task.IsFocused)
+                    throw new Exception($"{key} must reveal the task before activation: visible={Visible()}, clicks={clicks}.");
+                host.KeyPress(key, default, physical, null);
+                host.KeyRelease(key, default, physical, null);
+                Settle();
+                if (clicks != 1) throw new Exception($"{key} did not activate the revealed task.");
+                clicks = 0;
+            }
+        }
+        finally { task.Click -= Count; }
+        Console.WriteLine("PASS: Hidden task revealed before activation.");
+    }
+
     internal static void CheckTaskbarHits(Window host, ScrollViewer strip, bool vertical = false)
     {
         // Hit testing reads the last rendered scene, not just the updated layout.
@@ -452,6 +495,10 @@ internal static class DesktopShellSwitchChecks
                     if (pages.Any(b => b.IsVisible) || dockStrip.Viewport.Height < 48 ||
                         dockStrip.VerticalScrollBarVisibility != Avalonia.Controls.Primitives.ScrollBarVisibility.Auto)
                         throw new Exception($"Short Ubuntu Dock lost its last usable row: {dockStrip.Viewport}.");
+                    CheckHiddenTask(host, TaskButton(originalTasks[^1]), dockStrip, vertical: true);
+                    launcher.Focus();
+                    dockStrip.Offset = default;
+                    SettleTasks();
                     CheckFineWheel(host, dockStrip, 48, vertical: true);
                     host.Height = 240;
                     SettleTasks();
@@ -481,6 +528,11 @@ internal static class DesktopShellSwitchChecks
                     var moreTasks = Enumerable.Range(0, 18)
                         .Select(i => new TaskbarGroupViewModel(new AppId($"test.pages{i}"), $"Task {i}", [])).ToArray();
                     foreach (var task in moreTasks) vm.TaskbarGroups.Add(task);
+                    SettleTasks();
+                    var crowded = TaskButton(moreTasks[^1]).FindAncestorOfType<ScrollViewer>()!;
+                    CheckHiddenTask(host, TaskButton(moreTasks[^1]), crowded);
+                    launcher.Focus();
+                    crowded.Offset = default;
                     SettleTasks();
                     CheckFineWheel(host, TaskButton(moreTasks[^1]).FindAncestorOfType<ScrollViewer>()!,
                         next is WindowsLikeDesktopShell ? 40 : 50);

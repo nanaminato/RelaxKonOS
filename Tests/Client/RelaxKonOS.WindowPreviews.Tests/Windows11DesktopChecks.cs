@@ -1495,6 +1495,8 @@ internal static class Windows11DesktopChecks
         tasks[0].Focus();
         Move(Key.PageDown, PhysicalKey.PageDown);
         Check(tasks[1].IsFocused, "A two-button taskbar advances one application per page.");
+        DesktopShellSwitchChecks.CheckHiddenTask(host, tasks[^1], strip);
+        tasks[1].Focus();
         Move(Key.PageUp, PhysicalKey.PageUp);
         host.Width = 900;
         Dispatcher.UIThread.RunJobs(); host.UpdateLayout();

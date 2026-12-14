@@ -113,6 +113,33 @@ public static class LauncherInteraction
         new WindowTitleSearch().AttachButtonSearch(items, () => NavigableButtons(items),
             b => AutomationProperties.GetName(b) ?? string.Empty);
         AttachButtonNavigation(items, vertical);
+        // Pointer paging can move a keyboard-focused task completely out of sight.
+        Key? revealing = null;
+        items.AddHandler(InputElement.LostFocusEvent, (_, _) => revealing = null, RoutingStrategies.Tunnel);
+        items.AddHandler(InputElement.KeyUpEvent, (_, e) =>
+        {
+            if (e.Key != revealing) return;
+            revealing = null;
+            e.Handled = true;
+        }, RoutingStrategies.Tunnel);
+        items.AddHandler(InputElement.KeyDownEvent, (_, e) =>
+        {
+            if (e.KeyModifiers != KeyModifiers.None || e.Key is not (Key.Enter or Key.Space) ||
+                e.Source is not Button { IsFocused: true } button) return;
+            if (revealing == e.Key)
+            {
+                e.Handled = true;
+                return;
+            }
+            if (button.TranslatePoint(default, scroller) is not { } origin) return;
+            var start = vertical ? origin.Y : origin.X;
+            var size = vertical ? button.Bounds.Height : button.Bounds.Width;
+            var span = vertical ? scroller.Viewport.Height : scroller.Viewport.Width;
+            if (size > span + 0.5 || (start >= -0.5 && start + size <= span + 0.5)) return;
+            revealing = e.Key;
+            e.Handled = true;
+            button.BringIntoView();
+        }, RoutingStrategies.Tunnel);
         items.AddHandler(InputElement.KeyDownEvent, (_, e) =>
         {
             if (e.KeyModifiers != KeyModifiers.None || e.Key is not (Key.PageUp or Key.PageDown) ||
