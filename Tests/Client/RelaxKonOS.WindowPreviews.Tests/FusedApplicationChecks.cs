@@ -1203,6 +1203,28 @@ internal static class FusedApplicationChecks
             }
             Check(layouts.SequenceEqual(new[] { (false, true), (true, false) }),
                 "The entry menu hides irrelevant items before popup layout on the first and subsequent right-clicks.");
+            void Press(Key key, PhysicalKey physical, RawInputModifiers modifiers = RawInputModifiers.None)
+            {
+                host.KeyPress(key, modifiers, physical, null);
+                host.KeyRelease(key, modifiers, physical, null);
+                Pump();
+            }
+            var background = view.FindControl<Grid>("EntriesScrollViewer")!.ContextMenu!;
+            grid.Focus();
+            grid.SelectedItems.Clear();
+            Pump();
+            Press(Key.F10, PhysicalKey.F10, RawInputModifiers.Shift);
+            Check(background.IsOpen && !menu.IsOpen, "An empty selection opens folder commands after a file menu.");
+            Press(Key.Escape, PhysicalKey.Escape);
+            grid.SelectedItem = directory.DataContext;
+            Pump();
+            Press(Key.Apps, PhysicalKey.ContextMenu);
+            Check(menu.IsOpen && !background.IsOpen && terminal.IsVisible && !openWith.IsVisible &&
+                menu.Items.OfType<MenuItem>().Any(item => item.IsFocused),
+                "The menu key resolves the selected directory after a background menu and focuses a command.");
+            Press(Key.Escape, PhysicalKey.Escape);
+            Check(!menu.IsOpen && grid.IsKeyboardFocusWithin && grid.SelectedItem == directory.DataContext,
+                "Escape restores the list without losing the directory selection.");
         }
         finally { menu.Opening -= OnOpening; }
     }

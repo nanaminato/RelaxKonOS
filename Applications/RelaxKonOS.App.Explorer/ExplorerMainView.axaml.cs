@@ -170,6 +170,12 @@ public partial class ExplorerMainView : UserControl, IExplorerBrowserView
         _searchFlyout = (Flyout)CompactSearchButton.Flyout!;
         _searchFlyout.Opened += (_, _) => { CompactSearchBox.Focus(); CompactSearchBox.SelectAll(); };
         _entryContextMenu = EntriesGrid.ContextMenu;
+        foreach (var menu in new[] { _entryContextMenu, EntriesScrollViewer.ContextMenu })
+            menu?.AddHandler(KeyUpEvent, (_, e) =>
+            {
+                if (e.Key == Key.Apps && e.KeyModifiers == KeyModifiers.None) e.Handled = true;
+            }, RoutingStrategies.Tunnel);
+        EntriesScrollViewer.AddHandler(KeyDownEvent, OpenSelectionMenu, RoutingStrategies.Tunnel);
         _presentation = new FileBrowserPresentation(EntriesScrollViewer, EntriesGrid, () => ViewModel is { IsBusy: false },
             entry => entry is FileSystemEntryDto { Type: FileSystemEntryType.Drive } drive
                 ? ViewModel?.FormatDriveCapacity(drive) : null);
@@ -464,6 +470,40 @@ public partial class ExplorerMainView : UserControl, IExplorerBrowserView
         _searchFlyout.Hide();
         _presentation.Focus();
         e.Handled = true;
+    }
+
+    private void OpenSelectionMenu(object? sender, KeyEventArgs e)
+    {
+        if (e.Handled || IsWithinTextBox(e.Source) || ViewModel is not { IsBusy: false } vm ||
+            !(e.Key == Key.Apps && e.KeyModifiers == KeyModifiers.None ||
+              e.Key == Key.F10 && e.KeyModifiers == KeyModifiers.Shift)) return;
+
+        Control list = EntriesGrid.IsEffectivelyVisible ? EntriesGrid : _presentation.Items;
+        if (!list.IsKeyboardFocusWithin) return;
+        var selected = vm.SelectedEntries;
+        var menu = selected.Count == 0 ? EntriesScrollViewer.ContextMenu : _entryContextMenu;
+        if (menu is null) return;
+        e.Handled = true;
+        if (menu.IsOpen) return;
+        list.ContextMenu = menu;
+        // Opening programmatically skips the pointer menu's Opening callback.
+        if (menu == _entryContextMenu) EntryContextMenu_Opening(menu, new CancelEventArgs());
+        var anchor = list.GetVisualDescendants().OfType<Control>().FirstOrDefault(row =>
+            row is DataGridRow or ListBoxItem && row.DataContext is FileSystemEntryDto entry &&
+            selected.Contains(entry) && row.IsEffectivelyVisible) ?? list;
+        var placement = menu.Placement;
+        menu.Placement = anchor == list ? PlacementMode.Center
+            : PlacementMode.Bottom;
+        var previousTarget = menu.PlacementTarget;
+        menu.PlacementTarget = anchor;
+        try { menu.Open(list); }
+        finally
+        {
+            menu.PlacementTarget = previousTarget;
+            menu.Placement = placement;
+        }
+        menu.Items.OfType<MenuItem>().FirstOrDefault(item => item.IsVisible && item.IsEffectivelyEnabled)
+            ?.Focus(NavigationMethod.Tab);
     }
 
     private void EntriesGrid_KeyDown(object? sender, KeyEventArgs e)
