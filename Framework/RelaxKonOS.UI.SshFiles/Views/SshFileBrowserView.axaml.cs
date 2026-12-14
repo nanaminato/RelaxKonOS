@@ -290,13 +290,13 @@ internal partial class SshFileBrowserView : UserControl
 
     private async void View_KeyDown(object? sender, KeyEventArgs e)
     {
-        if (!e.Handled && !IsPackagePicker && e.KeyModifiers.HasFlag(KeyModifiers.Control))
+        if (!e.Handled && !IsPackagePicker && e.KeyModifiers is KeyModifiers.Control or (KeyModifiers.Control | KeyModifiers.Shift))
         {
             switch (e.Key)
             {
-                case Key.T:
+                case Key.T when e.KeyModifiers == KeyModifiers.Control:
                     e.Handled = true; NewTab(); return;
-                case Key.W:
+                case Key.W when e.KeyModifiers == KeyModifiers.Control:
                     e.Handled = true; CloseTab(_activeTab); return;
                 case Key.Tab:
                 {
@@ -325,40 +325,44 @@ internal partial class SshFileBrowserView : UserControl
             case Key.Back when e.KeyModifiers == KeyModifiers.None:
                 e.Handled = true; await BackAsync();
                 break;
-            case Key.F5:
+            case Key.F5 when e.KeyModifiers == KeyModifiers.None:
                 e.Handled = true; await RefreshAsync();
                 break;
-            case Key.F2:
+            case Key.F2 when e.KeyModifiers == KeyModifiers.None:
                 e.Handled = true; await RenameAsync();
                 break;
-            case Key.Delete:
+            case Key.Delete when e.KeyModifiers == KeyModifiers.None:
                 e.Handled = true; await DeleteAsync();
                 break;
-            case Key.Up when e.KeyModifiers.HasFlag(KeyModifiers.Alt):
+            case Key.Up when e.KeyModifiers == KeyModifiers.Alt:
                 e.Handled = true; await NavigateAsync(ParentPath(_path));
                 break;
-            case Key.Left when e.KeyModifiers.HasFlag(KeyModifiers.Alt):
+            case Key.Left when e.KeyModifiers == KeyModifiers.Alt:
                 e.Handled = true; await BackAsync();
                 break;
-            case Key.Right when e.KeyModifiers.HasFlag(KeyModifiers.Alt):
+            case Key.Right when e.KeyModifiers == KeyModifiers.Alt:
                 e.Handled = true; await ForwardAsync();
                 break;
-            default:
-            {
-                if (e.KeyModifiers.HasFlag(KeyModifiers.Control) && e.Key == Key.C) { e.Handled = true; CopySelection(false); }
-                else if (e.KeyModifiers.HasFlag(KeyModifiers.Control) && e.Key == Key.X) { e.Handled = true; CopySelection(true); }
-                else if (e.KeyModifiers.HasFlag(KeyModifiers.Control) && e.Key == Key.V) { e.Handled = true; await PasteAsync(); }
-                else if (e.KeyModifiers.HasFlag(KeyModifiers.Control) && e.Key == Key.A)
-                {
-                    e.Handled = true;
-                    if (!IsPackagePicker) EntriesGrid.SelectAll();
-                }
-                else if (e.KeyModifiers.HasFlag(KeyModifiers.Control) && e.Key == Key.F) { e.Handled = true; FocusSearchBox(); }
-                else if (e.KeyModifiers.HasFlag(KeyModifiers.Control) && e.Key == Key.L) { e.Handled = true; SetAddressEditing(true); }
-                else if (e.Key == Key.Escape) { e.Handled = true; _presentation.ClearSelection(); }
-
+            case Key.C when e.KeyModifiers == KeyModifiers.Control:
+            case Key.X when e.KeyModifiers == KeyModifiers.Control:
+                e.Handled = true; CopySelection(e.Key == Key.X);
                 break;
-            }
+            case Key.V when e.KeyModifiers == KeyModifiers.Control:
+                e.Handled = true; await PasteAsync();
+                break;
+            case Key.A when e.KeyModifiers == KeyModifiers.Control:
+                e.Handled = true;
+                if (!IsPackagePicker) EntriesGrid.SelectAll();
+                break;
+            case Key.F when e.KeyModifiers == KeyModifiers.Control:
+                e.Handled = true; FocusSearchBox();
+                break;
+            case Key.L when e.KeyModifiers == KeyModifiers.Control:
+                e.Handled = true; SetAddressEditing(true);
+                break;
+            case Key.Escape when e.KeyModifiers == KeyModifiers.None:
+                e.Handled = true; _presentation.ClearSelection();
+                break;
         }
     }
 

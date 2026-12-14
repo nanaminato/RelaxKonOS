@@ -301,6 +301,14 @@ internal static class SshFileBrowserLayoutChecks
                 "SSH transfer between windows of the same session was rejected.");
             view.FindControl<Button>("CopyButton")!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent)); Pump();
             Check(fixture[2].CutOpacity == 1, "Copy did not remove SSH cut dimming.");
+            foreach (var key in new[] { Key.X, Key.F2, Key.Escape, Key.Delete })
+            {
+                var chord = new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = key,
+                    KeyModifiers = KeyModifiers.Control | KeyModifiers.Shift };
+                view.RaiseEvent(chord); Pump();
+                Check(!chord.Handled && !fixture[2].IsEditing && fixture[2].CutOpacity == 1 && grid.SelectedItems.Contains(fixture[2]),
+                    $"Ctrl+Shift+{key} must not invoke an SSH file operation or clear selection.");
+            }
             foreach (var index in new[] { 0, 1, 2, 3 })
             {
                 mode.SelectedIndex = index; Pump();
@@ -383,6 +391,17 @@ internal static class SshFileBrowserLayoutChecks
             Check(view.Tabs.Count == 2, "Ctrl+T did not create an SSH tab.");
             view.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Tab, KeyModifiers = KeyModifiers.Control });
             Check(ReferenceEquals(view.ActiveTab, first), "Ctrl+Tab did not cycle SSH tabs.");
+            const KeyModifiers reverse = KeyModifiers.Control | KeyModifiers.Shift;
+            foreach (var key in new[] { Key.W, Key.T })
+            {
+                view.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = key, KeyModifiers = reverse });
+                Check(view.Tabs.Count == 2 && ReferenceEquals(view.ActiveTab, first), $"Ctrl+Shift+{key} changed SSH tabs.");
+            }
+            view.NewTab();
+            view.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Tab, KeyModifiers = reverse });
+            Check(ReferenceEquals(view.ActiveTab, view.Tabs[1]), "Ctrl+Shift+Tab should select the previous SSH tab.");
+            view.CloseTab(view.Tabs[2]);
+            view.SwitchTab(first);
             view.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.W, KeyModifiers = KeyModifiers.Control });
             Check(view.Tabs.Count == 1 && !ReferenceEquals(view.ActiveTab, first), "Ctrl+W did not close the active SSH tab.");
             // Keep two distinct locations in the layout screenshots.
