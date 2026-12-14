@@ -2,6 +2,8 @@ package app.relaxkonos.mobile.ui.manage.components
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -16,6 +18,11 @@ import androidx.lifecycle.repeatOnLifecycle
 import app.relaxkonos.mobile.R
 import app.relaxkonos.mobile.core.auth.SessionState
 import app.relaxkonos.mobile.core.net.*
+import app.relaxkonos.mobile.ui.common.ClearSearchButton
+import app.relaxkonos.mobile.ui.common.FileSearchField
+import app.relaxkonos.mobile.ui.common.FileSearchFocus
+import app.relaxkonos.mobile.ui.common.PageActionRow
+import app.relaxkonos.mobile.ui.common.searchTerms
 import app.relaxkonos.mobile.ui.common.ScreenHeader
 import app.relaxkonos.mobile.ui.common.SectionCard
 import app.relaxkonos.mobile.ui.common.appContainer
@@ -40,8 +47,6 @@ internal fun ServerModulesPanel(owner: SessionState.Active, onBack: () -> Unit, 
     var status by remember(owner) { mutableStateOf("") }
     var operations by remember(owner) { mutableStateOf("") }
     var revision by remember(owner) { mutableIntStateOf(0) }
-    var search by remember(owner) { mutableStateOf("") }
-    var onlyPending by remember(owner) { mutableStateOf(false) }
     var policyEditing by remember(owner) { mutableStateOf(false) }
     var policyStrategy by remember(owner) { mutableStateOf("IdleDelayed") }
     var policyGrace by remember(owner) { mutableStateOf("300") }
@@ -76,6 +81,7 @@ internal fun ServerModulesPanel(owner: SessionState.Active, onBack: () -> Unit, 
                         when (val result = container.serverModules.read(owner)) {
                             is ApiResult.Success -> {
                                 facts = result.value
+                                selected = selected.intersect(result.value.map { it.id }.toSet())
                                 val recovered = container.serverModules.recover(owner, result.value)
                                 if (recovered.isNotEmpty()) operations = recovered.joinToString("\n") { original ->
                                     original.operation?.let { operation ->
@@ -160,69 +166,148 @@ internal fun ServerModulesPanel(owner: SessionState.Active, onBack: () -> Unit, 
     }
     Column(modifier.fillMaxSize().padding(Spacing.lg), verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
         ScreenHeader(stringResource(R.string.server_modules_title), onBack = { if (detail != null) detail = null else onBack() })
-        Text(stringResource(R.string.server_modules_restart_note))
-        if (owner.controller) OutlinedButton(enabled = !busy, onClick = { packages = true }) { Text(stringResource(R.string.module_packages_title)) }
-        OutlinedButton(enabled = !busy, onClick = { plan = null; revision++ }) { Text(stringResource(R.string.common_refresh)) }
-        if (status.isNotEmpty()) { Text(stringResource(if (status == "module-not-found") R.string.server_modules_not_found else R.string.server_modules_unknown)); Text(status) }
-        if (operations.isNotEmpty()) Text(operations, Modifier.heightIn(max = 120.dp).verticalScroll(rememberScrollState()))
-        facts?.let { rows ->
-            if (rows.any { it.recoveryState == "host-recovery" }) {
-                Text(stringResource(R.string.server_modules_recovery_mode))
-                Button(enabled = !busy && rows.all { "Enable" in it.allowedActions }, onClick = {
-                    preview("Enable", targetIds = rows.map { it.id }.toSet())
-                }) { Text(stringResource(R.string.server_modules_restore_all)) }
-            }
-            Text(stringResource(R.string.server_modules_summary, rows.first().serviceId,
-                rows.count { it.effectiveEnabled }, rows.size, rows.count { it.residencyState in setOf("active", "resident") }))
-            OutlinedTextField(value = search, onValueChange = { search = it }, label = { Text(stringResource(R.string.server_modules_search)) })
-            Row { Switch(checked = onlyPending, onCheckedChange = { onlyPending = it }); Text(stringResource(R.string.server_modules_pending)) }
-            BoxWithConstraints(Modifier.weight(1f)) {
-                val filtered = rows.filter { it.id.contains(search, ignoreCase = true) && (!onlyPending || it.restartRequired) }
-                if (maxWidth >= 720.dp) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(Spacing.md)) {
-                        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                            filtered.forEach { row ->
+        key(owner) {
+            ServerModuleBrowser(
+                rows = facts, busy = busy, selected = selected, detail = detail,
+                onDetail = {
+                    detail = it
+                    if (status == "module-not-found") status = ""
+                },
+                onSelection = { selected = it; plan = null },
+                modifier = Modifier.weight(1f),
+                controls = {
+                    PageActionRow(
+                        refresh = {
+                            OutlinedButton(enabled = !busy, onClick = { plan = null; revision++ }) {
+                                Text(stringResource(R.string.common_refresh))
+                            }
+                        },
+                        actions = {
+                            if (owner.controller) OutlinedButton(enabled = !busy, onClick = { packages = true }) {
+                                Text(stringResource(R.string.module_packages_title))
+                            }
+                        },
+                    )
+                    if (status.isNotEmpty()) { Text(stringResource(if (status == "module-not-found") R.string.server_modules_not_found else R.string.server_modules_unknown)); Text(status) }
+                    if (operations.isNotEmpty()) Text(operations, Modifier.heightIn(max = 120.dp).verticalScroll(rememberScrollState()))
+                    facts?.takeIf { it.isNotEmpty() }?.let { rows ->
+                        if (rows.any { it.recoveryState == "host-recovery" }) {
+                            Text(stringResource(R.string.server_modules_recovery_mode))
+                            Button(enabled = !busy && rows.all { "Enable" in it.allowedActions }, onClick = {
+                                preview("Enable", targetIds = rows.map { it.id }.toSet())
+                            }) { Text(stringResource(R.string.server_modules_restore_all)) }
+                        }
+                        Text(stringResource(R.string.server_modules_summary, rows.first().serviceId,
+                            rows.count { it.effectiveEnabled }, rows.size, rows.count { it.residencyState in setOf("active", "resident") }))
+                    }
+                },
+                actions = { targets ->
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                        OutlinedButton(enabled = !busy && targets.all { "Enable" in it.allowedActions } && targets.any { !it.desiredEnabled }, onClick = { preview("Enable") }) { Text(stringResource(R.string.server_modules_enable)) }
+                        OutlinedButton(enabled = !busy && targets.all { "Disable" in it.allowedActions } && targets.any { it.desiredEnabled }, onClick = { preview("Disable") }) { Text(stringResource(R.string.server_modules_disable)) }
+                        listOf("Stop" to R.string.module_packages_stop, "Restart" to R.string.module_packages_restart, "Remove" to R.string.module_packages_remove).forEach { (action, label) ->
+                            OutlinedButton(enabled = !busy && targets.all { action in it.allowedActions }, onClick = { preview(action) }) { Text(stringResource(label)) }
+                        }
+                        OutlinedButton(enabled = !busy && targets.all { "Wake" in it.allowedActions }, onClick = { preview("Wake") }) { Text(stringResource(R.string.server_modules_wake)) }
+                        OutlinedButton(enabled = !busy && targets.all { "TrySleep" in it.allowedActions }, onClick = { preview("TrySleep") }) { Text(stringResource(R.string.server_modules_sleep)) }
+                        OutlinedButton(enabled = !busy && targets.all { "SetResidencyPolicy" in it.allowedActions }, onClick = {
+                            targets.first().desiredPolicy?.let { policyStrategy = it.strategy; policyGrace = it.idleGraceSeconds.toString() }
+                            policyEditing = true
+                        }) { Text(stringResource(R.string.server_modules_policy)) }
+                    }
+                },
+            )
+        }
+    }
+}
+
+@Composable
+internal fun ServerModuleBrowser(
+    rows: List<ServerModuleFact>?,
+    busy: Boolean,
+    selected: Set<String>,
+    detail: String?,
+    onDetail: (String?) -> Unit,
+    onSelection: (Set<String>) -> Unit,
+    modifier: Modifier = Modifier,
+    controls: @Composable () -> Unit,
+    actions: @Composable (List<ServerModuleFact>) -> Unit,
+) {
+    var query by remember { mutableStateOf("") }
+    var pending by remember { mutableStateOf(false) }
+    val search = remember { FileSearchFocus() }
+    val terms = remember(query) { searchTerms(query) }
+    val matches = rows.orEmpty().filter { row ->
+        (!pending || row.restartRequired) && terms.all { row.id.contains(it, ignoreCase = true) }
+    }
+    fun filter(value: String) {
+        query = value
+        onDetail(null)
+    }
+    val currentDetail = detail?.takeIf { id -> matches.any { it.id == id } }
+    val catalog = rememberScrollState()
+    val filtered = pending || terms.isNotEmpty()
+    val results = if (filtered) key(query, pending) { rememberScrollState() } else catalog
+    val keys = if (rows.isNullOrEmpty()) modifier else search.shortcuts(modifier, query, ::filter)
+    Column(keys.imePadding(), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+        if (!rows.isNullOrEmpty()) {
+            FileSearchField(query, ::filter, stringResource(R.string.server_modules_search),
+                Modifier.fillMaxWidth(), search = search)
+        }
+        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+            val wide = maxWidth >= 720.dp
+            val scroll = if (!wide && currentDetail != null) key(currentDetail) { rememberScrollState() } else results
+            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.md)) {
+                Column(Modifier.weight(1f).verticalScroll(scroll), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) catalog@{
+                    controls()
+                    if (rows == null) return@catalog
+                    if (rows.isEmpty()) {
+                        Text(stringResource(R.string.server_modules_empty))
+                        return@catalog
+                    }
+                    Row(Modifier.fillMaxWidth().toggleable(pending, role = Role.Switch) {
+                        pending = it
+                        onDetail(null)
+                    }, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                        Switch(checked = pending, onCheckedChange = null)
+                        Text(stringResource(R.string.server_modules_pending), Modifier.padding(start = Spacing.sm))
+                    }
+                    val targets = rows.filter { it.id in selected }
+                    if (targets.isNotEmpty()) {
+                        Text(stringResource(R.string.server_modules_selected, targets.joinToString { it.id }),
+                            style = MaterialTheme.typography.titleSmall)
+                        Text(stringResource(R.string.server_modules_restart_note), style = MaterialTheme.typography.bodySmall)
+                        if (targets.size == selected.size) actions(targets)
+                    }
+                    if (matches.isEmpty()) {
+                        Text(stringResource(R.string.server_modules_no_matches))
+                        ClearSearchButton { refocus ->
+                            pending = false
+                            search.clear(refocus, ::filter)
+                        }
+                    }
+                    for (row in matches) {
+                        if (!wide && currentDetail != null && row.id != currentDetail) continue
+                        key(row.id) {
+                            SectionCard(title = row.id) {
                                 Row {
-                                    Checkbox(checked = row.id in selected, enabled = !busy && row.allowedActions.isNotEmpty(), onCheckedChange = {
-                                        selected = if (it) selected + row.id else selected - row.id; plan = null
-                                    })
-                                    TextButton(onClick = { detail = row.id }) { Text(row.id) }
+                                    Checkbox(checked = row.id in selected, enabled = !busy && row.allowedActions.isNotEmpty(),
+                                        onCheckedChange = { onSelection(if (it) selected + row.id else selected - row.id) })
+                                    TextButton(onClick = { onDetail(row.id) }) { Text(stringResource(R.string.server_modules_details)) }
                                 }
-                            }
-                        }
-                        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                            (filtered.firstOrNull { it.id == detail } ?: filtered.firstOrNull())?.let { row ->
-                                SectionCard(title = row.id) { ServerModuleFacts(row, true) }
+                                if (!wide) ServerModuleFacts(row, currentDetail != null)
                             }
                         }
                     }
-                } else Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
-                filtered.filter { detail == null || it.id == detail }.forEach { row ->
-                    SectionCard(title = row.id) {
-                        Row {
-                            Checkbox(checked = row.id in selected, enabled = !busy && row.allowedActions.isNotEmpty(), onCheckedChange = {
-                                selected = if (it) selected + row.id else selected - row.id; plan = null
-                            })
-                            TextButton(onClick = { detail = row.id }) { Text(stringResource(R.string.server_modules_details)) }
+                }
+                if (wide) {
+                    val current = if (detail == null) matches.firstOrNull() else matches.firstOrNull { it.id == detail }
+                    if (current != null) key(current.id) {
+                        Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+                            SectionCard(title = current.id) { ServerModuleFacts(current, true) }
                         }
-                        ServerModuleFacts(row, detail != null)
                     }
                 }
-            }
-            }
-            val targets = rows.filter { it.id in selected }
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                OutlinedButton(enabled = !busy && targets.isNotEmpty() && targets.all { "Enable" in it.allowedActions } && targets.any { !it.desiredEnabled }, onClick = { preview("Enable") }) { Text(stringResource(R.string.server_modules_enable)) }
-                OutlinedButton(enabled = !busy && targets.isNotEmpty() && targets.all { "Disable" in it.allowedActions } && targets.any { it.desiredEnabled }, onClick = { preview("Disable") }) { Text(stringResource(R.string.server_modules_disable)) }
-                listOf("Stop" to R.string.module_packages_stop, "Restart" to R.string.module_packages_restart, "Remove" to R.string.module_packages_remove).forEach { (action, label) ->
-                    OutlinedButton(enabled = !busy && targets.isNotEmpty() && targets.all { action in it.allowedActions }, onClick = { preview(action) }) { Text(stringResource(label)) }
-                }
-                OutlinedButton(enabled = !busy && targets.isNotEmpty() && targets.all { "Wake" in it.allowedActions }, onClick = { preview("Wake") }) { Text(stringResource(R.string.server_modules_wake)) }
-                OutlinedButton(enabled = !busy && targets.isNotEmpty() && targets.all { "TrySleep" in it.allowedActions }, onClick = { preview("TrySleep") }) { Text(stringResource(R.string.server_modules_sleep)) }
-                OutlinedButton(enabled = !busy && targets.isNotEmpty() && targets.all { "SetResidencyPolicy" in it.allowedActions }, onClick = {
-                    targets.first().desiredPolicy?.let { policyStrategy = it.strategy; policyGrace = it.idleGraceSeconds.toString() }
-                    policyEditing = true
-                }) { Text(stringResource(R.string.server_modules_policy)) }
             }
         }
     }

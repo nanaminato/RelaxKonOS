@@ -24,4 +24,7 @@
     <string name="server_modules_not_found">このモジュールはサーバーの一覧にありません。</string>
     <string name="server_modules_recovery_mode">サーバーは復旧モードで、業務モジュールは停止中です。全組み込みモジュールの復旧をプレビューし、適用後は復旧モードを終了して通常起動してください。</string>
     <string name="server_modules_restore_all">全モジュールの復旧をプレビュー</string>
+    <string name="server_modules_no_matches">条件に一致するモジュールがありません。</string>
+    <string name="server_modules_selected">選択中：%1$s</string>
+    <string name="server_modules_empty">このサーバーにはモジュールがありません。</string>
 </resources>

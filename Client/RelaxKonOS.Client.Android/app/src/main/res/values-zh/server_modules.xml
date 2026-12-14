@@ -24,4 +24,7 @@
     <string name="server_modules_not_found">服务器目录中没有此模块。</string>
     <string name="server_modules_recovery_mode">服务器处于恢复模式，业务模块未运行。可预览恢复完整内置集合；提交后需退出恢复模式并正常重启。</string>
     <string name="server_modules_restore_all">预览恢复全部模块</string>
+    <string name="server_modules_no_matches">没有符合筛选条件的模块。</string>
+    <string name="server_modules_selected">已选：%1$s</string>
+    <string name="server_modules_empty">此服务器没有模块。</string>
 </resources>

@@ -24,4 +24,7 @@
     <string name="server_modules_not_found">The server directory does not contain this module.</string>
     <string name="server_modules_recovery_mode">The server is in recovery mode. Business modules are stopped. Preview restoring the complete bundled set, then leave recovery mode and restart normally.</string>
     <string name="server_modules_restore_all">Preview restoring all modules</string>
+    <string name="server_modules_no_matches">No modules match these filters.</string>
+    <string name="server_modules_selected">Selected: %1$s</string>
+    <string name="server_modules_empty">No modules on this server.</string>
 </resources>
