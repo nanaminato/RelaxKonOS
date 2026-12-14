@@ -38,13 +38,17 @@ public sealed partial class AppInstallerViewModel
     partial void OnOfficialAppsChanged(IReadOnlyList<OfficialAppListing> value) => FilterOfficial();
     partial void OnOfficialSearchChanged(string? value) => FilterOfficial();
 
+    private string? _officialSelectionBeforeEmpty;
+
     private void FilterOfficial()
     {
-        var id = SelectedOfficialApp?.Id;
+        var id = SelectedOfficialApp?.Id ?? _officialSelectionBeforeEmpty;
         var terms = SearchTerms(OfficialSearch);
         VisibleOfficialApps = terms.Length == 0 ? OfficialApps
             : OfficialApps.Where(row => MatchesApp(row.Id, row.DisplayName, terms)).ToArray();
         SelectedOfficialApp = VisibleOfficialApps.FirstOrDefault(row => row.Id == id) ?? VisibleOfficialApps.FirstOrDefault();
+        _officialSelectionBeforeEmpty = VisibleOfficialApps.Count == 0 && id != null && OfficialApps.Any(row => row.Id == id)
+            ? id : null;
     }
 
     private static string[] SearchTerms(string? query) =>

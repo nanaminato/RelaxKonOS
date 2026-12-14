@@ -104,6 +104,8 @@ internal static class InstallerIconChecks
                     clear.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
                     Layout();
                     Check(search.IsFocused && !clear.IsVisible && list.ItemCount == 2, "Clear restores typing and the full catalog.");
+                    Check(vm.SelectedOfficialApp == second && list.SelectedItem == second,
+                        "Clearing an empty result restores the last visible application.");
                     void Press(Key key, PhysicalKey physical, RawInputModifiers modifiers = RawInputModifiers.None)
                     {
                         host.KeyPress(key, modifiers, physical, null);
@@ -150,7 +152,18 @@ internal static class InstallerIconChecks
                     vm.OfflineSearch = "missing";
                     Check(vm.NoOfflineMatches && vm.SelectedOfflineApp == null && !vm.ReviewOfflineCommand.CanExecute(null),
                         "Offline review cannot use a filtered-out item.");
+                    vm.OfflineSearch = "studio";
+                    vm.OfflineSearch = "missing";
+                    vm.OfflineSearch = "still missing";
                     vm.OfflineSearch = "";
+                    Check(vm.SelectedOfflineApp == vm.OfflineApps[1] && vm.SelectedOfficialApp == refreshed,
+                        "Offline selection survives repeated empty results independently.");
+                    vm.OfflineSearch = "missing";
+                    var originalCatalog = vm.OfflineApps;
+                    vm.OfflineApps = [originalCatalog[0]];
+                    vm.OfflineApps = originalCatalog;
+                    vm.OfflineSearch = "";
+                    Check(vm.SelectedOfflineApp == originalCatalog[0], "Removed entries cannot reclaim an old selection.");
                     vm.OfficialSearch = "studio";
                     vm.Status = "previous";
                     vm.RequestServerPackagesAsync = () => Task.FromResult<IReadOnlyList<string>>([]);

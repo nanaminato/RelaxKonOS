@@ -27,13 +27,17 @@ public sealed partial class AppInstallerViewModel
     partial void OnOfflineAppsChanged(IReadOnlyList<OfflineAppListing> value) => FilterOffline();
     partial void OnOfflineSearchChanged(string? value) => FilterOffline();
 
+    private string? _offlineSelectionBeforeEmpty;
+
     private void FilterOffline()
     {
-        var id = SelectedOfflineApp?.Id;
+        var id = SelectedOfflineApp?.Id ?? _offlineSelectionBeforeEmpty;
         var terms = SearchTerms(OfflineSearch);
         VisibleOfflineApps = terms.Length == 0 ? OfflineApps
             : OfflineApps.Where(row => MatchesApp(row.Id, row.DisplayName, terms)).ToArray();
         SelectedOfflineApp = VisibleOfflineApps.FirstOrDefault(row => row.Id == id) ?? VisibleOfflineApps.FirstOrDefault();
+        _offlineSelectionBeforeEmpty = VisibleOfflineApps.Count == 0 && id != null && OfflineApps.Any(row => row.Id == id)
+            ? id : null;
     }
 
     private bool CanChooseOffline() => AllowPackageSelection && !HasPackage && !IsBusy && !_disposed;
@@ -50,7 +54,11 @@ public sealed partial class AppInstallerViewModel
         {
             if (await RequestOfflineBundleAsync() is not { } path) return;
             var catalog = await _installer.BrowseOfflineAsync(path, _storeLifetime.Token);
-            if (_offlineCatalog?.Path != catalog.Path) OfflineSearch = null;
+            if (_offlineCatalog?.Path != catalog.Path)
+            {
+                _offlineSelectionBeforeEmpty = null;
+                OfflineSearch = null;
+            }
             _offlineCatalog = catalog;
             Status = default;
             RefreshOfflineRows();
