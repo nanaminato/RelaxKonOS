@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import app.relaxkonos.mobile.core.net.RemoteEntry
 import androidx.compose.ui.test.assertIsFocused
@@ -553,6 +554,35 @@ class FilesNavigationTest {
         }
     }
 
+    @Test fun filteredSelectionReportsUnseenFilesAndProtectsEmptyResults() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val first = RemoteEntry("/first", "first", false, null, null, null)
+        val second = first.copy(path = "/second", name = "second")
+        val selection = FileSelection().apply { toggle(); check(first); check(second) }
+        val visible = mutableStateOf(listOf(first))
+        rule.setContent {
+            RelaxKonOSTheme(ColorMode.Light, false) {
+                androidx.compose.foundation.layout.Column {
+                    FileSelectionActions(selection.paths, visible.value, true, false,
+                        { selection.selectVisible(visible.value) }, selection::toggle, {}, {})
+                }
+            }
+        }
+        val restrict = rule.onNodeWithText(context.getString(R.string.files_select_only_visible))
+        rule.onNodeWithText(context.getString(R.string.files_selection_filtered, 2, 1)).assertIsDisplayed()
+        rule.runOnIdle { visible.value = emptyList() }
+        rule.onNodeWithText(context.getString(R.string.files_selection_filtered, 2, 2)).assertIsDisplayed()
+        restrict.assertIsNotEnabled()
+        rule.runOnIdle {
+            assertEquals(setOf(first.path, second.path), selection.paths)
+            visible.value = listOf(second)
+        }
+        restrict.performClick()
+        rule.runOnIdle { assertEquals(setOf(second.path), selection.paths) }
+        restrict.assertDoesNotExist()
+        rule.onNodeWithText(context.getString(R.string.files_select_visible)).assertIsEnabled()
+    }
+
     @Test fun narrowSelectionAndClipboardExposeActionsWithoutHorizontalScrolling() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val count = mutableStateOf(0)
@@ -564,7 +594,7 @@ class FilesNavigationTest {
                 CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1.8f)) {
                     FileBrowserLayout("/", browsing = true, modifier = Modifier.requiredSize(280.dp, 360.dp),
                         controls = {
-                            FileSelectionActions(count.value, true, false, { count.value = 1 }, { count.value = 0 },
+                            FileSelectionActions(if (count.value == 0) emptySet() else setOf(file.path), listOf(file), true, false, { count.value = 1 }, { count.value = 0 },
                                 { move -> action.value = if (move) FileBatchAction.Move else FileBatchAction.Copy },
                                 { calls.add("delete") })
                             FileClipboardActions(FileBatchTarget(listOf(file), action.value), true, true,

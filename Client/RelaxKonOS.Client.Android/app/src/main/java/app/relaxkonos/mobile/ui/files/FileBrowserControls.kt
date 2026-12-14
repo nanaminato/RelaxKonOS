@@ -8,6 +8,9 @@ import app.relaxkonos.mobile.ui.common.ActionLabel
 import app.relaxkonos.mobile.ui.common.CheckboxOption
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import app.relaxkonos.mobile.core.net.RemoteEntry
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -44,6 +47,7 @@ import app.relaxkonos.mobile.ui.theme.Spacing
 internal fun FileBrowserControls(
     vm: FilesViewModel,
     search: FileSearchFocus,
+    visible: List<RemoteEntry>,
     onCloudAuthorization: () -> Unit,
     onUpload: () -> Unit,
     uploadRunning: Boolean,
@@ -87,7 +91,7 @@ internal fun FileBrowserControls(
         }
     }
     if (vm.selectionMode) {
-        FileSelectionActions(vm.checkedPaths.size, vm.canMutate, vm.batchRunning,
+        FileSelectionActions(vm.checkedPaths, visible, vm.canMutate, vm.batchRunning,
             vm::selectVisible, vm::toggleSelection, vm::copySelection, vm::requestBatchDelete)
     }
     vm.clipboard?.let { clipboard ->
@@ -98,12 +102,18 @@ internal fun FileBrowserControls(
 
 @Composable
 internal fun FileSelectionActions(
-    count: Int, canMutate: Boolean, running: Boolean,
+    checked: Set<String>, visible: List<RemoteEntry>, canMutate: Boolean, running: Boolean,
     onSelectVisible: () -> Unit, onExit: () -> Unit, onCopy: (Boolean) -> Unit, onDelete: () -> Unit,
 ) {
-    Text(stringResource(R.string.files_selection_count, count, FileBrowserPolicy.MAX_BATCH))
+    val count = checked.size
+    val outside = if (count == 0) 0 else count - visible.count { it.path in checked }
+    val summary = if (outside > 0) stringResource(R.string.files_selection_filtered, count, outside)
+        else stringResource(R.string.files_selection_count, count, FileBrowserPolicy.MAX_BATCH)
+    Text(summary, Modifier.semantics { liveRegion = LiveRegionMode.Polite })
     FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-        TextButton(onClick = onSelectVisible, enabled = !running) { Text(stringResource(R.string.files_select_visible)) }
+        TextButton(onClick = onSelectVisible, enabled = !running && visible.any(FileBrowserPolicy::mutable)) {
+            Text(stringResource(if (outside > 0) R.string.files_select_only_visible else R.string.files_select_visible))
+        }
         TextButton(onClick = onExit, enabled = !running) { Text(stringResource(R.string.common_cancel)) }
         if (count > 0) {
             TextButton(onClick = { onCopy(false) }, enabled = canMutate) { Text(stringResource(R.string.files_action_copy)) }

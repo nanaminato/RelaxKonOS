@@ -212,7 +212,7 @@ fun FilesScreen(
             }
         }
 
-        FileBrowserControls(viewModel, search, onCloudAuthorization = { cloudOpen = true },
+        FileBrowserControls(viewModel, search, visible, onCloudAuthorization = { cloudOpen = true },
             onUpload = { pickUpload.launch(arrayOf("*/*")) }, uploadRunning = uploadRunning)
 
         // Above the list, not below it: an unfinished upload is a thing the user came here to act on,

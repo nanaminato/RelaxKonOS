@@ -188,4 +188,6 @@
     <string name="remote_path_select_directory">このフォルダーを使用</string>
     <string name="editor_match_count">一致数：%1$d</string>
     <string name="editor_no_matches">一致するテキストはありません</string>
+    <string name="files_selection_filtered">%1$d 件選択（うち %2$d 件は非表示）</string>
+    <string name="files_select_only_visible">表示中の項目のみ選択</string>
 </resources>
