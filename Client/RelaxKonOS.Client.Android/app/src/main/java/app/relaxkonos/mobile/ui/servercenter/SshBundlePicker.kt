@@ -121,6 +121,7 @@ internal fun SshBundlePickerContent(
             !it.isSymbolicLink && (it.isDirectory || it.name.endsWith(".zip", ignoreCase = true))
         }
         val entries = candidates.filter { matches(it.name) }
+            .sortedWith(FileBrowserPolicy.pickerOrder({ it.isDirectory }, { it.name }))
         val listState = rememberFileListState(state.path, term)
         val canGoUp = state.path != "/" && !state.busy
         fun up() {

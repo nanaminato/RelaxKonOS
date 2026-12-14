@@ -82,6 +82,24 @@ class SshBundlePickerTest {
         rule.runOnIdle { assertEquals(bundle, selected); assertFalse(closed) }
     }
 
+    @Test fun filteredBundlesFollowNaturalOrderBelowFoldersAndSelectTheirOriginalPath() {
+        val entries = listOf("part10.zip", "part2.zip", "part20").map {
+            SshFileEntry("/$it", it, it == "part20", false)
+        }
+        var selected: String? = null
+        rule.setContent {
+            MaterialTheme {
+                SshBundlePickerContent(SshFilesUiState(connected = true, entries = entries), {},
+                    onUp = {}, onRetry = {}, onOpen = { selected = it.path })
+            }
+        }
+        rule.onNode(hasSetTextAction()).performTextReplacement("PART")
+        fun top(name: String) = rule.onNodeWithText(name).fetchSemanticsNode().boundsInRoot.top
+        assertTrue(top("part20") < top("part2.zip") && top("part2.zip") < top("part10.zip"))
+        rule.onNodeWithText("part2.zip").performClick()
+        rule.runOnIdle { assertEquals("/part2.zip", selected) }
+    }
+
     @OptIn(ExperimentalTestApi::class)
     @Test fun searchingBundlesResetsOnNavigationAndBackReturnsToParent() {
         InstrumentationRegistry.getInstrumentation().setInTouchMode(true)

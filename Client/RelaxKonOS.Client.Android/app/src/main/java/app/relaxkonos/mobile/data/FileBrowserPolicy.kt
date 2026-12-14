@@ -40,6 +40,9 @@ object FileBrowserPolicy {
         return if (remaining != 0) remaining else left.compareTo(right)
     }
 
+    internal fun <T> pickerOrder(directory: (T) -> Boolean, name: (T) -> String): Comparator<T> =
+        compareByDescending(directory).thenComparator { a, b -> compareNames(name(a), name(b)) }
+
     internal fun nameFilter(query: String): (String) -> Boolean {
         if (query.isBlank()) return { true }
         val terms = query.split(spaces).filter(String::isNotEmpty)

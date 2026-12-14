@@ -24,7 +24,6 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import app.relaxkonos.mobile.core.net.DirectoryListing
-import app.relaxkonos.mobile.core.net.RemoteEntry
 import androidx.compose.ui.platform.LocalDensity
 import app.relaxkonos.mobile.data.ElevationAnswerProvider
 import app.relaxkonos.mobile.R
@@ -233,7 +232,8 @@ internal fun ColumnScope.RemotePathResults(
     val candidates = listing?.entries.orEmpty().filter {
         it.isDirectory || (kind == RemotePathKind.File && fileFilter(it.name))
     }
-    val entries = candidates.filter { matches(it.name) }.sortedWith(compareByDescending<RemoteEntry> { it.isDirectory }.thenBy(String.CASE_INSENSITIVE_ORDER) { it.name })
+    val entries = candidates.filter { matches(it.name) }
+        .sortedWith(FileBrowserPolicy.pickerOrder({ it.isDirectory }, { it.name }))
     FileSearchField(query, { query = it }, stringResource(R.string.common_search),
         shortcuts.fillMaxWidth().pickerResults(error == null && entries.isNotEmpty()), search = search)
     RefreshProgressIndicator(visible = listing == null && error == null)

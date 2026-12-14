@@ -50,6 +50,25 @@ class RemotePathResultsTest {
         }
     }
 
+    @Test fun filteredFilesFollowNaturalOrderBelowFoldersAndSelectTheirOriginalPath() {
+        val listing = DirectoryListing("/home", "/home", listOf("part10.png", "part2.png", "part20").map {
+            RemoteEntry("/home/$it", it, it == "part20", null, null, null)
+        })
+        rule.setContent {
+            RelaxKonOSTheme(ColorMode.Light, false) {
+                Column(Modifier.fillMaxSize()) {
+                    RemotePathResults("/home", listing, null, RemotePathKind.File, { it.endsWith(".png") },
+                        R.string.remote_path_empty, {}, { selected = it }, {})
+                }
+            }
+        }
+        rule.onNode(hasSetTextAction()).performTextReplacement("PART")
+        fun top(name: String) = rule.onNodeWithText(name).fetchSemanticsNode().boundsInRoot.top
+        check(top("part20") < top("part2.png") && top("part2.png") < top("part10.png"))
+        rule.onNodeWithText("part2.png").performClick()
+        rule.runOnIdle { assertEquals("/home/part2.png", selected) }
+    }
+
     @Test fun failedDirectoryKeepsRetryVisibleAndOnlyFreshListingCanBeConfirmed() {
         val listing = mutableStateOf<DirectoryListing?>(DirectoryListing("/old", "old", emptyList()))
         val failure = mutableStateOf<UiMessage?>(UiMessage(R.string.files_path_missing))
