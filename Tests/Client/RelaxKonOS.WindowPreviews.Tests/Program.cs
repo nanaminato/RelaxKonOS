@@ -401,6 +401,57 @@ static void CheckWindowStackFallback()
     finally { host.Close(); }
 }
 
+static void CheckTaskbarFallback()
+{
+    var desktop = new Canvas();
+    var anchor = new Button { Width = 44, Height = 44, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Bottom };
+    var layout = new Grid { Children = { desktop, anchor } };
+    var window = new Window { Width = 640, Height = 400, Content = layout };
+    window.Show();
+    try
+    {
+        var windows = new WindowManagerService();
+        windows.Attach(desktop);
+        windows.SetHostBounds(new WindowRect(0, 0, 640, 400));
+        var item = windows.Create(new WindowCreateOptions(new AppId("preview.tests"), "Native content",
+            new NativeControlHost(), new WindowRect(0, 0, 320, 220)));
+        var state = new PreviewContext(windows);
+        using var previews = new WindowsTaskbarPreview(layout, state);
+        layout.Children.Add(previews.Host);
+        var group = new TaskbarGroupViewModel(item.Info.OwnerAppId, "Native", [item]);
+        previews.Register(anchor, group);
+        Pump(50);
+        state.ShowTaskbarPreview(group);
+        Pump(80);
+        var icon = previews.Host.GetVisualDescendants().OfType<WindowPreviewIcon>().Single();
+        var mark = icon.GetVisualDescendants().OfType<Grid>().Single(g => g.Classes.Contains("overview-window-icon"));
+        Check(!item.Thumbnail.HasImage && mark.IsEffectivelyVisible && mark.Bounds.Height >= 32,
+            "A native taskbar preview without artwork shows the window icon.");
+        item.IconGlyph = "N";
+        Pump(50);
+        Check(!mark.IsEffectivelyVisible && icon.GetVisualDescendants().OfType<TextBlock>()
+            .Any(label => label.IsEffectivelyVisible && label.Text == "N"), "Taskbar preview follows glyph updates.");
+        using var artwork = new RenderTargetBitmap(new PixelSize(96, 96));
+        item.IconImage = artwork;
+        Pump(50);
+        var picture = icon.GetVisualDescendants().OfType<Image>().Single();
+        Check(picture.IsEffectivelyVisible && picture.Bounds.Height is > 0 and <= 40 &&
+            picture.Bounds.Width == picture.Bounds.Height && !mark.IsEffectivelyVisible &&
+            !icon.GetVisualDescendants().OfType<TextBlock>().Any(label => label.IsEffectivelyVisible),
+            "Taskbar artwork fits its slot and takes precedence over the glyph.");
+        item.IconImage = null;
+        item.IconGlyph = null;
+        item.View.Content = new Border { Background = Brushes.Crimson };
+        Pump(50);
+        item.Thumbnail.Refresh(force: true);
+        Pump(50);
+        Check(item.Thumbnail.HasImage && !icon.IsEffectivelyVisible, "Captured taskbar content replaces the fallback.");
+        previews.Dismiss();
+        windows.Close(item);
+    }
+    finally { window.Close(); }
+}
+
 static void CheckOverviewKeyboard(string recipe, bool scaled = false)
 {
     var surface = new Canvas();
@@ -935,6 +986,7 @@ static void CheckOverviewKeyboard(string recipe, bool scaled = false)
 if (args.Contains("--overview-keyboard-only"))
 {
     CheckWindowStackFallback();
+    CheckTaskbarFallback();
     foreach (var recipe in new[] { TaskSwitcherRecipes.WindowsGrid, TaskSwitcherRecipes.MacOsStrip, TaskSwitcherRecipes.GnomeOverview })
     {
         CheckOverviewKeyboard(recipe);
@@ -1150,6 +1202,7 @@ WorkspaceEnvironmentEditorChecks.Run(settings, localization);
 if (args.Contains("--settings-interaction-only")) return;
 DesktopDisconnectChecks.Run(settings);
 CheckWindowStackFallback();
+CheckTaskbarFallback();
 foreach (var recipe in new[] { TaskSwitcherRecipes.WindowsGrid, TaskSwitcherRecipes.MacOsStrip, TaskSwitcherRecipes.GnomeOverview })
     CheckOverviewKeyboard(recipe);
 
