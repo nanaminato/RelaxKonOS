@@ -379,7 +379,7 @@ public partial class Windows11ShellView : UserControl
     private void NavigateStart(object? sender, KeyEventArgs e)
     {
         if (e.Handled || DataContext is not Windows11ShellViewModel { IsStartOpen: true } vm) return;
-        if (e.Key == Key.F && e.KeyModifiers == KeyModifiers.Control)
+        if (e.Key == Key.F && e.KeyModifiers is KeyModifiers.Control or KeyModifiers.Meta)
         {
             if (!LauncherSearch.Focus(NavigationMethod.Directional)) return;
             LauncherSearch.SelectAll();

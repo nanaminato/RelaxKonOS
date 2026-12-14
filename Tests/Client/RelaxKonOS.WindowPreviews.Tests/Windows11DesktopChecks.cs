@@ -336,12 +336,22 @@ internal static class Windows11DesktopChecks
         Check(catalogScroll.GetVisualDescendants().OfType<Button>().Any(button =>
                 button.IsFocused && Equals(button.DataContext, exact)),
             "Down returns to the exact match even after scrolling and selecting the entire Start query.");
+        StartShortcut(Key.F, PhysicalKey.F, RawInputModifiers.Meta);
+        Check(search.IsFocused && search.SelectedText == "tool", "Command+F selects the existing Start query from results.");
+        Move(Key.Down, PhysicalKey.ArrowDown);
         StartShortcut(Key.Left, PhysicalKey.ArrowLeft, RawInputModifiers.Alt);
         Check(vm.IsAllAppsOpen && !vm.IsSearching && search.IsFocused && catalogScroll.Offset.Y == 0,
             "Alt+Left clears the query and returns to All apps.");
+        var emptyWidth = search.Bounds.Width;
         search.Text = "   ";
         Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
         var clearDraft = view.FindControl<Button>("ClearLauncherSearch")!;
+        var glyph = view.FindControl<Avalonia.Controls.Shapes.Path>("SearchGlyph")!;
+        Check(search.Bounds.Width == emptyWidth && !glyph.IsHitTestVisible &&
+            glyph.TranslatePoint(default, search)!.Value.X + glyph.Bounds.Width <= search.Padding.Left &&
+            clearDraft.TranslatePoint(default, search)!.Value.X >= emptyWidth - search.Padding.Right &&
+            clearDraft.TranslatePoint(default, search)!.Value.X + clearDraft.Bounds.Width <= emptyWidth,
+            "The search field keeps its width and reserves separate space for the glyph, input and clear button.");
         Check(clearDraft.IsEffectivelyVisible && !vm.IsSearching && vm.IsAllAppsOpen,
             "Whitespace can be cleared without entering search results.");
         StartShortcut(Key.Left, PhysicalKey.ArrowLeft, RawInputModifiers.Alt);
@@ -766,7 +776,7 @@ internal static class Windows11DesktopChecks
         Check(vm.SearchQuery.Length == 0 && vm.IsPinnedOpen, "closing Start resets its search.");
         var styleEntries = Enumerable.Range(1, 8).Select(i =>
             new ShellDesktopStyleEntry($"style-{i}", $"桌面 {i} · Long desktop style name for accessibility", "1.0")).ToArray();
-        var currentStyle = new ShellDesktopStyleEntry("com.example.windows11-desktop", "Windows 11", "1.7.2");
+        var currentStyle = new ShellDesktopStyleEntry("com.example.windows11-desktop", "Windows 11", "1.7.3");
         state.PublishDesktop(state.Desktop! with { DesktopStyles = [currentStyle] });
         Check(!vm.HasDesktopStyles && vm.DesktopStyleEntries.Count == 0, "The current shell alone needs no switcher.");
         host.Width = 320;

@@ -241,10 +241,16 @@
                     VerticalAlignment="Bottom" Background="{DynamicResource StartMenuBackgroundBrush}" BorderBrush="{DynamicResource BorderStrongBrush}"
                     BorderThickness="1" CornerRadius="{DynamicResource OverlayCornerRadius}" BoxShadow="{DynamicResource ElevationShadow}">
                 <Grid RowDefinitions="Auto,Auto,*,Auto" ColumnDefinitions="*,Auto">
-                    <Grid x:Name="SearchRow" Margin="32,28,32,18" ColumnDefinitions="*,Auto" ColumnSpacing="6">
+                    <Grid x:Name="SearchRow" Margin="32,28,32,18">
                         <TextBox x:Name="LauncherSearch" Text="{Binding SearchQuery, Mode=TwoWay}" PlaceholderText="{Binding SearchPlaceholder}"
-                                 AutomationProperties.Name="{Binding SearchPlaceholder}" Height="38" CornerRadius="{DynamicResource ControlCornerRadius}" />
-                        <Button Grid.Column="1" x:Name="ClearLauncherSearch" Width="38" Height="38" Padding="0" HorizontalContentAlignment="Center"
+                                 AutomationProperties.Name="{Binding SearchPlaceholder}" Height="38" Padding="36,0,38,0"
+                                 VerticalContentAlignment="Center" CornerRadius="{DynamicResource ControlCornerRadius}" />
+                        <Path x:Name="SearchGlyph" Data="{StaticResource IconSearch}" Stroke="{DynamicResource TextSecondaryBrush}"
+                              StrokeThickness="1.6" Fill="Transparent" Width="16" Height="16" Stretch="Uniform"
+                              HorizontalAlignment="Left" VerticalAlignment="Center" Margin="11,0,0,0" IsHitTestVisible="False" />
+                        <Button x:Name="ClearLauncherSearch" Width="32" Height="32" Margin="0,0,3,0" Padding="0"
+                                HorizontalAlignment="Right" VerticalAlignment="Center" HorizontalContentAlignment="Center"
+                                VerticalContentAlignment="Center" Background="Transparent" BorderThickness="0"
                                 IsVisible="{Binding HasSearchText}" ToolTip.Tip="{Binding ClearSearch}" AutomationProperties.Name="{Binding ClearSearch}">
                             <Path Data="M2 2 L14 14 M2 14 L14 2" Stroke="{DynamicResource TextPrimaryBrush}" StrokeThickness="1.5" Width="14" Height="14" Stretch="Uniform" />
                         </Button>
