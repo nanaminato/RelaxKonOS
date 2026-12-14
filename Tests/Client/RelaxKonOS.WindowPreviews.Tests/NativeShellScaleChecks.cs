@@ -105,6 +105,65 @@ internal static class NativeShellScaleChecks
         await check("regular size restored", false);
     }
 
+    private static void CheckBarNavigation(Window host, DesktopShellViewModel vm, SettingsWindowSession session)
+    {
+        var bar = host.FindControl<Border>("ConnectionBar")!;
+        var handle = host.FindControl<Border>("ConnectionDragHandle")!;
+        var caption = host.FindControl<StackPanel>("CaptionActions")!;
+        var user = host.FindControl<StackPanel>("ConnectionUserLabel")!;
+        bar.DataContext = null;
+        session.User = null;
+        bar.DataContext = vm;
+        host.UpdateLayout();
+        if (user.IsVisible) throw new InvalidOperationException("Missing user left a dangling account marker.");
+        bar.DataContext = null;
+        session.User = new(Guid.NewGuid(), "workspace-operator", RelaxKonOS.Protocol.Common.HostPlatformKind.Linux,
+            "fixture", DateTimeOffset.UtcNow, null);
+        bar.DataContext = vm;
+        host.UpdateLayout();
+        if (!user.IsEffectivelyVisible) throw new InvalidOperationException("Connection user was not restored.");
+        foreach (var name in new[] { "PinButton", "FullScreenButton", "DisconnectButton" })
+        {
+            var button = host.FindControl<Button>(name)!;
+            var glyph = (Control)button.Content!;
+            var center = glyph.TranslatePoint(new Point(glyph.Bounds.Width / 2, glyph.Bounds.Height / 2), button)!.Value;
+            if (button.Bounds.Width < 40 || Math.Abs(center.X - button.Bounds.Width / 2) > 1 ||
+                Math.Abs(center.Y - button.Bounds.Height / 2) > 1)
+                throw new InvalidOperationException($"{name} glyph at {center} in {button.Bounds.Size}.");
+        }
+        var icon = host.FindControl<Control>("HostIcon")!;
+        var hwnd = host.TryGetPlatformHandle()!.Handle;
+        void Press(uint key, int scan)
+        {
+            var flags = (scan << 16) | 1;
+            SendMessageW(hwnd, 0x100, key, flags);
+            SendMessageW(hwnd, 0x101, key, flags | unchecked((int)0xc0000000));
+            host.UpdateLayout();
+        }
+        double Left() => bar.TranslatePoint(default, host)!.Value.X;
+        if (!host.FindControl<Button>("PinButton")!.Focus(Avalonia.Input.NavigationMethod.Tab))
+            throw new InvalidOperationException("Cannot focus connection bar pin.");
+        Press(0x09, 0x0f); // Tab
+        if (!handle.IsFocused || handle.BorderBrush == null)
+            throw new InvalidOperationException("Tab did not reveal the connection bar handle focus outline.");
+        Press(0x24, 0x147); // Home
+        var left = Left();
+        if (left < icon.TranslatePoint(new Point(icon.Bounds.Width, 0), host)!.Value.X)
+            throw new InvalidOperationException("Connection bar overlaps the host icon.");
+        Press(0x27, 0x14d); // Right
+        if (Left() <= left) throw new InvalidOperationException("Right did not move the connection bar.");
+        Press(0x25, 0x14b); // Left
+        if (Math.Abs(Left() - left) > 0.5) throw new InvalidOperationException("Left did not reverse Right.");
+        Press(0x23, 0x14f); // End
+        var right = Left();
+        if (right <= left || bar.TranslatePoint(new Point(bar.Bounds.Width, 0), host)!.Value.X >
+            caption.TranslatePoint(default, host)!.Value.X + 0.5)
+            throw new InvalidOperationException("Connection bar overlaps the window actions.");
+        Press(0x20, 0x39); // Space
+        if (!handle.IsFocused || Math.Abs(Left() - Math.Clamp((host.ClientSize.Width - bar.Bounds.Width) / 2, left, right)) > 1)
+            throw new InvalidOperationException("Connection bar did not reset with focus intact.");
+    }
+
     internal static async Task CheckConnectionPanelAsync(Window host, PixelPoint probe, Func<string, bool, Task> check)
     {
         var opener = host.FindControl<Button>("InfoButton")!;
@@ -433,8 +492,9 @@ internal static class NativeShellScaleChecks
             .AddSingleton<DesktopNotificationService>().AddSingleton(coordinator).BuildServiceProvider();
         typeof(RelaxKonOS.Client.App).GetProperty("Services")!.SetValue(null, services);
         var apps = new ApplicationManager(windows, services);
+        var previewSession = DispatchProxy.Create<IAuthSession, SettingsWindowSession>();
         var vm = new DesktopShellViewModel(windows, apps, settings,
-            language, DispatchProxy.Create<IAuthSession, UnusedPreviewServices>(), ssh, () => { },
+            language, previewSession, ssh, () => { },
             null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null);
         var launcherName = locale switch
         {
@@ -540,6 +600,15 @@ internal static class NativeShellScaleChecks
                     windows.Detach();
                     surface.Content = null;
                     continue;
+                }
+                foreach (var scale in DesktopDevicePreferences.ScaleChoices)
+                {
+                    preferences.Update(p => p with { InterfaceScale = scale, ReducedMotion = theme == ThemeKind.Dark });
+                    await Task.Delay(120);
+                    host.UpdateLayout();
+                    CheckBarNavigation(host, vm, (SettingsWindowSession)(object)previewSession);
+                    if (scale is 100 or 200) CaptureScale($"connection-focus-{scale}");
+                    Console.WriteLine($"PASS: {shell.Descriptor.Id} connection bar keyboard focus and bounds at {scale}%.");
                 }
                 if (shell.View.DataContext is Windows11ShellViewModel external)
                 {
