@@ -221,7 +221,9 @@ public partial class Windows11ShellView : UserControl
             AlignTaskbar();
             QuickPanel.HorizontalAlignment = e.NewSize.Width < 364
                 ? Avalonia.Layout.HorizontalAlignment.Stretch : Avalonia.Layout.HorizontalAlignment.Right;
-            QuickPanel.Width = Math.Min(340, Math.Max(0, e.NewSize.Width - 24));
+            var wideTray = e.NewSize.Width >= 480 && e.NewSize.Height < 360;
+            QuickCommands.Columns = wideTray ? 2 : 1;
+            QuickPanel.Width = Math.Min(wideTray ? 500 : 340, Math.Max(0, e.NewSize.Width - 24));
             var shortPanel = e.NewSize.Height < 300;
             QuickTitle.IsVisible = !shortPanel;
             Grid.SetRow(QuickDate, shortPanel ? 0 : 1);
@@ -433,8 +435,10 @@ public partial class Windows11ShellView : UserControl
 
     private void NavigateQuickSettings(object? sender, KeyEventArgs e)
     {
-        if (e.KeyModifiers != KeyModifiers.None || e.Key is not (Key.Up or Key.Down or Key.Home or Key.End or Key.PageUp or Key.PageDown)) return;
-        var actions = new[] { QuickDisplaySettings, QuickPersonalization, QuickTimeLanguage, QuickOpenSettings }
+        var columns = QuickCommands.Columns;
+        if (e.KeyModifiers != KeyModifiers.None || e.Key is not (Key.Up or Key.Down or Key.Home or Key.End or Key.PageUp or Key.PageDown)
+            && !(columns == 2 && e.Key is Key.Left or Key.Right)) return;
+        var actions = QuickCommands.Children.OfType<Button>()
             .Where(button => button.IsEffectivelyVisible && button.IsEffectivelyEnabled).ToArray();
         if (actions.Length == 0) return;
         var current = Array.FindIndex(actions, button => button.IsKeyboardFocusWithin);
@@ -442,8 +446,11 @@ public partial class Windows11ShellView : UserControl
         {
             Key.Home or Key.PageUp => 0,
             Key.End or Key.PageDown => actions.Length - 1,
-            Key.Up => Math.Max(0, current - 1),
-            _ => Math.Min(actions.Length - 1, current + 1)
+            _ when current < 0 => 0,
+            Key.Left => current % columns == 0 ? current : current - 1,
+            Key.Right => current % columns == columns - 1 ? current : Math.Min(actions.Length - 1, current + 1),
+            Key.Up => current < columns ? current : current - columns,
+            _ => current + columns < actions.Length ? current + columns : current
         };
         if (!actions[index].IsFocused && !actions[index].Focus(NavigationMethod.Directional)) return;
         e.Handled = true;

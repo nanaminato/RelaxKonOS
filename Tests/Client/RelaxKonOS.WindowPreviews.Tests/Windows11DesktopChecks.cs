@@ -930,7 +930,7 @@ internal static class Windows11DesktopChecks
         Check(vm.SearchQuery.Length == 0 && vm.IsPinnedOpen, "closing Start resets its search.");
         var styleEntries = Enumerable.Range(1, 8).Select(i =>
             new ShellDesktopStyleEntry($"style-{i}", $"桌面 {i} · Long desktop style name for accessibility", "1.0")).ToArray();
-        var currentStyle = new ShellDesktopStyleEntry("com.example.windows11-desktop", "Windows 11", "1.7.14");
+        var currentStyle = new ShellDesktopStyleEntry("com.example.windows11-desktop", "Windows 11", "1.7.15");
         state.PublishDesktop(state.Desktop! with { DesktopStyles = [currentStyle] });
         Check(!vm.HasDesktopStyles && vm.DesktopStyleEntries.Count == 0, "The current shell alone needs no switcher.");
         host.Width = 320;
@@ -1600,6 +1600,28 @@ internal static class Windows11DesktopChecks
             compactFrame.Render(host);
             compactFrame.Save(Path.Combine(previewDirectory, "windows11-quick-short.png"), new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
         }
+        host.Width = 640;
+        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+        Move(Key.Home, PhysicalKey.Home);
+        var displayAction = view.FindControl<Button>("QuickDisplaySettings")!;
+        Check(displayAction.IsFocused && quickScroll.Extent.Height <= quickScroll.Viewport.Height + 1 &&
+            personalization.TranslatePoint(default, quickScroll)!.Value.X > displayAction.TranslatePoint(default, quickScroll)!.Value.X &&
+            timeLanguage.TranslatePoint(default, quickScroll)!.Value.Y > displayAction.TranslatePoint(default, quickScroll)!.Value.Y,
+            "A wide short desktop exposes the four quick actions without scrolling.");
+        Move(Key.Right, PhysicalKey.ArrowRight);
+        Check(personalization.IsFocused, "Right moves across the first quick row.");
+        Move(Key.Down, PhysicalKey.ArrowDown);
+        Check(openSettings.IsFocused, "Down preserves the quick action column.");
+        Move(Key.Left, PhysicalKey.ArrowLeft);
+        Check(timeLanguage.IsFocused, "Left moves across the second quick row.");
+        Move(Key.Up, PhysicalKey.ArrowUp);
+        Check(displayAction.IsFocused && vm.IsQuickSettingsOpen, "Up returns to display without invoking a command.");
+        using (var wideFrame = new Avalonia.Media.Imaging.RenderTargetBitmap(new PixelSize(640, 240)))
+        {
+            wideFrame.Render(host);
+            wideFrame.Save(Path.Combine(previewDirectory, "windows11-quick-wide.png"), new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
+        }
+        host.Width = 400;
         host.Height = tallHeight;
         Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
         Check(titleInQuickSettings.IsEffectivelyVisible && Grid.GetRow(quickDate) == 1 &&

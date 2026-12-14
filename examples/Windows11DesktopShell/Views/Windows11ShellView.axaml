@@ -368,7 +368,7 @@
         <Grid IsVisible="{Binding IsQuickSettingsOpen}">
             <Button x:Name="CloseQuickSettingsButton" AutomationProperties.Name="{Binding CloseQuickSettings}" Focusable="False"
                     HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Click="DismissPanel_OnClick" Background="Transparent" BorderBrush="Transparent" />
-            <Border x:Name="QuickPanel" MaxWidth="340" Margin="12,8,12,10" Padding="16"
+            <Border x:Name="QuickPanel" Margin="12,8,12,10" Padding="16"
                     KeyboardNavigation.TabNavigation="Cycle" VerticalAlignment="Bottom"
                     Background="{DynamicResource StartMenuBackgroundBrush}" BorderBrush="{DynamicResource BorderStrongBrush}"
                     BorderThickness="1" CornerRadius="{DynamicResource OverlayCornerRadius}" BoxShadow="{DynamicResource ElevationShadow}">
@@ -385,39 +385,41 @@
                         </Grid>
                         <TextBlock x:Name="QuickHostZone" Text="{Binding HostZoneText}" IsVisible="{Binding HasHostZone}"
                                    Foreground="{DynamicResource TextSecondaryBrush}" FontSize="12" Margin="4,0,4,6" TextWrapping="Wrap" />
-                        <Button x:Name="QuickDisplaySettings" Classes="quick-action" AutomationProperties.Name="{Binding DisplaySettings}"
-                                IsVisible="{Binding IsWorkspaceDesktop}" Command="{Binding OpenDisplaySettingsCommand}">
-                            <Grid ColumnDefinitions="20,*" ColumnSpacing="12">
-                                <Path Data="{StaticResource IconDisplay}" Width="18" Height="18" Stretch="Uniform"
-                                      Stroke="{DynamicResource TextPrimaryBrush}" StrokeThickness="1.6" VerticalAlignment="Center" />
-                                <TextBlock Grid.Column="1" Text="{Binding DisplaySettings}" TextWrapping="Wrap" VerticalAlignment="Center" />
-                            </Grid>
-                        </Button>
-                        <Button x:Name="QuickPersonalization" Classes="quick-action" AutomationProperties.Name="{Binding Personalization}"
-                                Command="{Binding OpenPersonalizationCommand}">
-                            <Grid ColumnDefinitions="20,*" ColumnSpacing="12">
-                                <Path Data="{StaticResource IconSun}" Width="18" Height="18" Stretch="Uniform"
-                                      Stroke="{DynamicResource TextPrimaryBrush}" StrokeThickness="1.6" VerticalAlignment="Center" />
-                                <TextBlock Grid.Column="1" Text="{Binding Personalization}" TextWrapping="Wrap" VerticalAlignment="Center" />
-                            </Grid>
-                        </Button>
-                        <Button x:Name="QuickTimeLanguage" Classes="quick-action" AutomationProperties.Name="{Binding TimeLanguage}"
-                                IsVisible="{Binding IsWorkspaceDesktop}" Command="{Binding OpenTimeLanguageCommand}">
-                            <Grid ColumnDefinitions="20,*" ColumnSpacing="12">
-                                <Path Data="M10,1 A9,9 0 1 1 10,19 A9,9 0 1 1 10,1 M10,4 L10,10 L14,12"
-                                      Stroke="{DynamicResource TextPrimaryBrush}" StrokeThickness="1.5"
-                                      Width="18" Height="18" Stretch="Uniform" VerticalAlignment="Center" />
-                                <TextBlock Grid.Column="1" Text="{Binding TimeLanguage}" TextWrapping="Wrap" VerticalAlignment="Center" />
-                            </Grid>
-                        </Button>
-                        <Button x:Name="QuickOpenSettings" Classes="quick-action" AutomationProperties.Name="{Binding OpenSettings}"
-                                Command="{Binding OpenSettingsCommand}">
-                            <Grid ColumnDefinitions="20,*" ColumnSpacing="12">
-                                <Path Data="{StaticResource IconSettings}" Width="18" Height="18" Stretch="Uniform"
-                                      Fill="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center" />
-                                <TextBlock Grid.Column="1" Text="{Binding OpenSettings}" TextWrapping="Wrap" VerticalAlignment="Center" />
-                            </Grid>
-                        </Button>
+                        <UniformGrid x:Name="QuickCommands" Columns="1" RowSpacing="4" ColumnSpacing="8">
+                            <Button x:Name="QuickDisplaySettings" Classes="quick-action" AutomationProperties.Name="{Binding DisplaySettings}"
+                                    IsVisible="{Binding IsWorkspaceDesktop}" Command="{Binding OpenDisplaySettingsCommand}">
+                                <Grid ColumnDefinitions="20,*" ColumnSpacing="12">
+                                    <Path Data="{StaticResource IconDisplay}" Width="18" Height="18" Stretch="Uniform"
+                                          Stroke="{DynamicResource TextPrimaryBrush}" StrokeThickness="1.6" VerticalAlignment="Center" />
+                                    <TextBlock Grid.Column="1" Text="{Binding DisplaySettings}" TextWrapping="Wrap" VerticalAlignment="Center" />
+                                </Grid>
+                            </Button>
+                            <Button x:Name="QuickPersonalization" Classes="quick-action" AutomationProperties.Name="{Binding Personalization}"
+                                    Command="{Binding OpenPersonalizationCommand}">
+                                <Grid ColumnDefinitions="20,*" ColumnSpacing="12">
+                                    <Path Data="{StaticResource IconSun}" Width="18" Height="18" Stretch="Uniform"
+                                          Stroke="{DynamicResource TextPrimaryBrush}" StrokeThickness="1.6" VerticalAlignment="Center" />
+                                    <TextBlock Grid.Column="1" Text="{Binding Personalization}" TextWrapping="Wrap" VerticalAlignment="Center" />
+                                </Grid>
+                            </Button>
+                            <Button x:Name="QuickTimeLanguage" Classes="quick-action" AutomationProperties.Name="{Binding TimeLanguage}"
+                                    IsVisible="{Binding IsWorkspaceDesktop}" Command="{Binding OpenTimeLanguageCommand}">
+                                <Grid ColumnDefinitions="20,*" ColumnSpacing="12">
+                                    <Path Data="M10,1 A9,9 0 1 1 10,19 A9,9 0 1 1 10,1 M10,4 L10,10 L14,12"
+                                          Stroke="{DynamicResource TextPrimaryBrush}" StrokeThickness="1.5"
+                                          Width="18" Height="18" Stretch="Uniform" VerticalAlignment="Center" />
+                                    <TextBlock Grid.Column="1" Text="{Binding TimeLanguage}" TextWrapping="Wrap" VerticalAlignment="Center" />
+                                </Grid>
+                            </Button>
+                            <Button x:Name="QuickOpenSettings" Classes="quick-action" AutomationProperties.Name="{Binding OpenSettings}"
+                                    Command="{Binding OpenSettingsCommand}">
+                                <Grid ColumnDefinitions="20,*" ColumnSpacing="12">
+                                    <Path Data="{StaticResource IconSettings}" Width="18" Height="18" Stretch="Uniform"
+                                          Fill="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center" />
+                                    <TextBlock Grid.Column="1" Text="{Binding OpenSettings}" TextWrapping="Wrap" VerticalAlignment="Center" />
+                                </Grid>
+                            </Button>
+                        </UniformGrid>
                     </StackPanel>
                 </ScrollViewer>
             </Border>
