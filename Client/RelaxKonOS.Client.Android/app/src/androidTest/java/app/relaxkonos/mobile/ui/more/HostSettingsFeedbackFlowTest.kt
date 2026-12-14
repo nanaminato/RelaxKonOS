@@ -55,7 +55,7 @@ class HostSettingsFeedbackFlowTest {
     private val categories = SettingsNavigationGuard()
     private var outerBacks = 0
     private val navigator = MobileNavigator(Routes.MORE).apply { openSettings(Routes.MORE_HOST_SETTINGS) }
-    private fun show(pane: Boolean = false, shellWidth: Int? = null) {
+    private fun show(pane: Boolean = false, shellWidth: Int? = null, pendingIdentity: Boolean = false) {
         val app = context.applicationContext as RelaxKonApplication
         val gateway = object : RelaxKonGateway by app.container.gateway {
             override suspend fun login(serverUrl: String, identifier: String, password: CharArray) = ApiResult.Success(
@@ -88,6 +88,8 @@ class HostSettingsFeedbackFlowTest {
             override fun read() = bytes
             override fun write(bytes: ByteArray) { this.bytes = bytes.copyOf() }
         })
+        if (pendingIdentity) journal.record(owner, HostSettingKind.Identity,
+            plan.copy(target = target.copy(resourceId = "host/identity")))
         val repository = HostSettingsRepository(gateway, session,
             ElevationRepository(gateway, session, app.container.vault, UsageMemoryStore(InMemoryUsageMemoryStorage())), journal)
         rule.runOnUiThread {
@@ -283,6 +285,13 @@ class HostSettingsFeedbackFlowTest {
         rule.waitUntil(5_000) { editor.time != null && !editor.busy }
         rule.runOnIdle { assertEquals(0, writes) }
     }
+    @Test fun unresolvedIdentityCanBeCheckedFromTimeSettings() {
+        show(pendingIdentity = true)
+        rule.onNodeWithText("host/identity").performScrollTo().assertIsDisplayed()
+        button(R.string.host_settings_query).performScrollTo().assertIsEnabled()
+        button(R.string.host_settings_rollback).assertDoesNotExist()
+    }
+
     @Test fun cancelledApplyProvidesOriginalQueryAndDoesNotResubmit() {
         show()
         rule.onNode(hasSetTextAction()).performScrollTo().performTextReplacement("Asia/Tokyo")
@@ -298,5 +307,9 @@ class HostSettingsFeedbackFlowTest {
         button(R.string.host_settings_query).performScrollTo().performClick()
         rule.waitUntil(5_000) { queries == 1 && !editor.busy }
         rule.runOnIdle { assertEquals(1, writes); assertFalse(editor.references.single().unresolved) }
+        rule.onNodeWithText(text(R.string.host_settings_updated)).performScrollTo().assertIsDisplayed()
+        button(R.string.host_settings_rollback).performScrollTo().performClick()
+        rule.onNodeWithText(text(R.string.host_settings_rollback_note)).performScrollTo().assertIsDisplayed()
+        rule.runOnIdle { assertEquals(1, writes) }
     }
 }

@@ -96,7 +96,10 @@ internal fun HostSettingsContent(editor: HostSettingsEditor, onBack: (() -> Unit
         }
         OperationMessageDialog(editor.error?.takeUnless { editor.busy }?.let { stringResource(it) },
             eventKey = editor.feedbackVersion)
-        if (editor.references.any { it.unresolved }) Text(stringResource(R.string.host_settings_pending),color=MaterialTheme.colorScheme.error)
+        editor.references.filter { it.unresolved }.forEach { ref ->
+            Text(stringResource(R.string.host_settings_pending), color = MaterialTheme.colorScheme.error)
+            HostOperationCard(editor, ref)
+        }
         RefreshProgressIndicator(visible = editor.busy)
         when(editor.kind) {
             HostSettingKind.Time -> editor.time?.let { facts ->
@@ -182,20 +185,9 @@ internal fun HostSettingsContent(editor: HostSettingsEditor, onBack: (() -> Unit
             if (editor.kind != HostSettingKind.Environment)
                 Button(onClick={editor.preview()},enabled=editor.canPreview) { Text(stringResource(R.string.host_settings_preview)) }
         })
-        val visibleReferences = editor.references.filter { it.kind == editor.kind }.take(20)
-        if (visibleReferences.isNotEmpty()) Text(stringResource(R.string.host_settings_history),style=MaterialTheme.typography.titleMedium)
-        visibleReferences.forEach { ref ->
-            SectionCard(stringResource(ref.kind.label())) {
-                Text(ref.id,style=MaterialTheme.typography.bodySmall)
-                Text(ref.target.resourceId,style=MaterialTheme.typography.bodySmall)
-                val op = editor.operations[ref.id]
-                op?.let { Text(stringResource(stateLabel(it.state))); Text(stringResource(R.string.host_settings_effect,stringResource(effectLabel(it.effectiveState)))) }
-                FlowRow(horizontalArrangement=Arrangement.spacedBy(Spacing.sm)) {
-                    TextButton(onClick={editor.query(ref)},enabled=!editor.busy) { Text(stringResource(R.string.host_settings_query)) }
-                    if(op?.state=="applied"&&op.observedRevision!=null) TextButton(onClick={editor.reviewRollback(ref)},enabled=!editor.busy&&owner.privilegedOperations&&editor.references.none { it.unresolved }) { Text(stringResource(R.string.host_settings_rollback)) }
-                }
-            }
-        }
+        val history = editor.references.filter { !it.unresolved && it.kind == editor.kind }.take(20)
+        if (history.isNotEmpty()) Text(stringResource(R.string.host_settings_history), style = MaterialTheme.typography.titleMedium)
+        history.forEach { HostOperationCard(editor, it) }
     }
     if (editor.environmentEditing && editor.resumed && editor.plan == null) {
         val invalidEntry = remember(editor.environmentScope, editor.name, editor.delete) { mutableStateOf<String?>(null) }
@@ -236,10 +228,44 @@ internal fun HostSettingsContent(editor: HostSettingsEditor, onBack: (() -> Unit
         HostPlanReview(plan, editor.kind, editor.busy, editor::dismissPlan, editor::apply)
     }
     editor.rollbackReview?.let { review -> SettingsReview(stringResource(R.string.host_settings_rollback),stringResource(R.string.host_settings_rollback),editor::dismissRollback,editor::rollback) {
-        Text(review.first.id); Text(review.first.target.resourceId); Text(stringResource(R.string.host_settings_rollback_note))
+        Text(stringResource(review.first.kind.label()), style = MaterialTheme.typography.titleMedium)
+        HostOperationDetails(review.first, review.second)
+        Text(stringResource(R.string.host_settings_rollback_note))
     } }
     if(editor.leaveReview) SettingsReview(stringResource(R.string.host_settings_discard),stringResource(R.string.host_settings_discard),editor::dismissLeave,editor::confirmLeave) { Text(stringResource(R.string.host_settings_leave)) }
 }
+@Composable
+private fun HostOperationCard(editor: HostSettingsEditor, ref: HostSettingsReference) {
+    val op = editor.operations[ref.id]
+    SectionCard(stringResource(ref.kind.label())) {
+        HostOperationDetails(ref, op)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+            TextButton(onClick = { editor.query(ref) }, enabled = !editor.busy) {
+                Text(stringResource(R.string.host_settings_query))
+            }
+            if (!ref.unresolved && op?.state == "applied" && op.observedRevision != null) {
+                TextButton(
+                    onClick = { editor.reviewRollback(ref) },
+                    enabled = !editor.busy && editor.owner.privilegedOperations && editor.references.none { it.unresolved },
+                ) { Text(stringResource(R.string.host_settings_rollback)) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HostOperationDetails(ref: HostSettingsReference, op: HostSettingsOperation?) {
+    if (op != null && !(ref.unresolved && op.terminal)) {
+        Text(stringResource(stateLabel(op.state)), style = MaterialTheme.typography.titleSmall)
+        formatTimestamp(IsoInstant.toEpochMillis(op.updatedAt))?.let {
+            KeyValueRow(stringResource(R.string.host_settings_updated), it)
+        }
+        KeyValueRow(stringResource(R.string.host_settings_effect_label), stringResource(effectLabel(op.effectiveState)))
+    }
+    KeyValueRow(stringResource(R.string.host_settings_target), ref.target.resourceId)
+    KeyValueRow(stringResource(R.string.host_settings_operation_id), ref.id)
+}
+
 @Composable
 internal fun HostPlanReview(
     plan: HostSettingsPlan,
