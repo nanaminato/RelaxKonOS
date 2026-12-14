@@ -641,6 +641,30 @@ internal static class ServerMonitorCapabilityChecks
             Check(model.CpuHistory.Count == 1 && model.Networks.Count == 2 && model.StatusText.Length == 0,
                 "The first reading on the new timeline restores device values without a stale warning.");
             Console.WriteLine("PASS: Server Monitor clock rollback, outage gaps and manual timeline reset.");
+            model.AutoRefresh = false;
+            var quick = devices with { Timestamp = devices.Timestamp.AddMilliseconds(100) };
+            Read(new(AppCapabilityResult.Succeeded, quick));
+            Check(model.CpuHistory.Count == 2, "A quick manual reading does not add a pause gap.");
+            model.SampleIndex = 0;
+            var selectedReading = model.CpuChartText;
+            var late = devices with { Timestamp = quick.Timestamp.AddMinutes(1) };
+            Read(new(AppCapabilityResult.Succeeded, late));
+            Check(model.CpuHistory.Count == 4 && model.CpuHistory[2] == null && model.MemoryHistory[2] == null &&
+                model.NetworkHistory[2] == null && model.SampleIndex == 0 && model.CpuChartText == selectedReading,
+                "A long pause separates manual readings on all charts without moving the inspected sample.");
+            model.AutoRefresh = true;
+            Read(new(AppCapabilityResult.Succeeded, late));
+            Check(model.CpuHistory.Count == 4, "A replay on resume cannot consume the pause or duplicate history.");
+            Read(new(AppCapabilityResult.Succeeded, late with { Timestamp = late.Timestamp.AddMinutes(1) }));
+            Check(model.CpuHistory.Count == 6 && model.CpuHistory[4] == null && model.CpuHistory[5] == devices.CpuPercent,
+                "The first fresh reading after resuming starts a new segment.");
+            model.AutoRefresh = false;
+            Read(new(AppCapabilityResult.Unavailable, null));
+            model.AutoRefresh = true;
+            Read(new(AppCapabilityResult.Succeeded, late with { Timestamp = late.Timestamp.AddMinutes(2) }));
+            Check(model.CpuHistory.Count == 8 && model.CpuHistory[6] == null && model.CpuHistory[7].HasValue,
+                "An outage already separates readings across a pause.");
+            Console.WriteLine("PASS: Server Monitor pause gaps, replay and manual samples.");
             Console.WriteLine("PASS: Server Monitor device filtering, refresh, permission loss and recovery.");
             var fixture = (MonitorSampleFixture)(object)monitor;
             var joined = new ServerMonitorViewModel(monitor, connection, new MonitorSettings(10000, 60),

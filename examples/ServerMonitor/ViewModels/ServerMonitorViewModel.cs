@@ -109,7 +109,12 @@ public sealed partial class ServerMonitorViewModel : ObservableObject
     public bool CanSchedule => CanRefresh();
 
     // Wake the loop on either transition. An in-flight read may also belong to F5.
-    partial void OnAutoRefreshChanged(bool value) => _refreshDelay?.Cancel();
+    private TimeSpan? _pausedInterval;
+    partial void OnAutoRefreshChanged(bool value)
+    {
+        if (!value) _pausedInterval ??= TimeSpan.FromMilliseconds(_settings.RefreshIntervalMilliseconds);
+        _refreshDelay?.Cancel();
+    }
 
     public async Task StartAsync(CancellationToken closed)
     {
@@ -338,6 +343,11 @@ public sealed partial class ServerMonitorViewModel : ObservableObject
             snapshot.Networks.All(n => n.SendRateBytesPerSecond >= 0 && n.ReceiveRateBytesPerSecond >= 0)
             ? snapshot.Networks.Sum(n => (double)n.SendRateBytesPerSecond + n.ReceiveRateBytesPerSecond) : null;
         NetworkRateText = totalNetwork is { } rate ? FormatRate(rate) : "—";
+        // Only an accepted timestamp can end a pause. Keep a single break regardless of its duration.
+        if (_pausedInterval is { } interval && _sampleTimes.LastOrDefault() is { } previous &&
+            snapshot.Timestamp - previous >= interval * 2)
+            AppendGap();
+        _pausedInterval = AutoRefresh ? null : TimeSpan.FromMilliseconds(_settings.RefreshIntervalMilliseconds);
         _sampleTimes.Add(snapshot.Timestamp);
         AppendHistory(CpuHistory, ValidPercent(snapshot.CpuPercent));
         AppendHistory(MemoryHistory, MemoryPercent(snapshot));
@@ -366,10 +376,7 @@ public sealed partial class ServerMonitorViewModel : ObservableObject
         FilterDevices();
         if (HasHistory())
         {
-            _sampleTimes.Add(null);
-            AppendHistory(CpuHistory, null);
-            AppendHistory(MemoryHistory, null);
-            AppendHistory(NetworkHistory, null);
+            AppendGap();
             UpdateChartState();
         }
         SetStatus(status);
@@ -441,6 +448,14 @@ public sealed partial class ServerMonitorViewModel : ObservableObject
         var showCount = !unfiltered && matches > 0 && _lastSample != null;
         DeviceCountDescription = showCount ? string.Format(Labels.DeviceCount, matches, total) : string.Empty;
         DeviceCount = showCount ? $"{matches} / {total}" : string.Empty;
+    }
+
+    private void AppendGap()
+    {
+        _sampleTimes.Add(null);
+        AppendHistory(CpuHistory, null);
+        AppendHistory(MemoryHistory, null);
+        AppendHistory(NetworkHistory, null);
     }
 
     private void AppendHistory(ObservableCollection<double?> history, double? value)

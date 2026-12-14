@@ -389,6 +389,8 @@ Windows Release 无头测试 `--image-viewer-only` 验证图片双击在适应�
 
 ### 图片查看器、服务器监控与帮助中心示例包安装
 
+2026-12-14 服务器监控 0.2.9-dev 通过 Windows Release 无头测试 `--server-monitor-only --measure-intervals` 和 `--example-packages-only`。模拟时间戳验证暂停期间的手动采样、恢复后的重复读数与断线重叠。相隔至少两个采样周期时，CPU、内存与网络同步留出一个空位，保持所选读数。空位不按暂停时长缩放。
+
 2026-12-14 服务器监控 0.2.8-dev 在 Windows Release 无头环境通过 `--server-monitor-only --measure-intervals` 和 `--example-packages-only`。使用模拟数据源和实际计时器验证四档间隔、暂停后改间隔不触发读取、手动单次刷新、恢复时立即采样和连接失效时禁用开关。隔离安装后用空格键关闭自动刷新。未连接生产服务器。
 
 2026-12-14 Windows Release 无头环境通过 `--help-center-only` 和 `--example-packages-only`。帮助中心 0.1.7-dev 验证日文标题和全角英文混合搜索、全角命令参数、正文定位及复制原文。与图片查看器试点 0.1.6-dev、服务器监控 0.2.7-dev 一起隔离安装，中文搜索“Ｄｏｃｋｅｒ　卸载”仅显示一项并保留原输入。三包均已从测试盘卸载。
