@@ -106,8 +106,18 @@
     <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
     <Setter Property="Opacity" Value="1" />
   </Style>
-  <Style Selector="TextBox:not(:focus) /template/ Border#PART_BorderElement"><Setter Property="BorderBrush" Value="{DynamicResource TextTertiaryBrush}" /><Setter Property="BorderThickness" Value="1" /></Style>
-  <Style Selector="TextBox:focus /template/ Border#PART_BorderElement"><Setter Property="BorderBrush" Value="{DynamicResource FocusBorderBrush}" /><Setter Property="BorderThickness" Value="{DynamicResource FocusRingThickness}" /></Style>
+  <Style Selector="TextBox /template/ Border#PART_BorderElement">
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="BorderBrush" Value="{DynamicResource TextTertiaryBrush}" />
+  </Style>
+  <Style Selector="TextBox:focus /template/ Border#PART_BorderElement">
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="BorderBrush" Value="{DynamicResource FocusBorderBrush}" />
+    <Setter Property="BoxShadow" Value="{DynamicResource TextFieldFocusLine}" />
+  </Style>
+  <Style Selector="TextBox:error /template/ Border#PART_BorderElement">
+    <Setter Property="BorderBrush" Value="{DynamicResource DangerBrush}" />
+  </Style>
   <!-- Selected text is painted behind the glyphs, not inverted with them, so it takes the palette's
        own text-selection role. Left to Fluent the highlight is the raw accent, which reads as a
        highlighter smear across a field or a diff instead of a selection. -->

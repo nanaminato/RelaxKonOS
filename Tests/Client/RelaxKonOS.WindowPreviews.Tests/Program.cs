@@ -151,6 +151,72 @@ if (args is ["--catalog-live-desktop", var liveCatalogServer, var liveCatalogPac
     ApplicationCatalogLiveChecks.Run(liveCatalogServer, liveCatalogPackage, liveCatalogPhase);
     return;
 }
+if (args.Contains("--field-focus-only")) { CheckFieldFocus(appearance); return; }
+static void CheckFieldFocus(AppearanceService appearance)
+{
+    var output = Path.GetFullPath("artifacts/modern-ui/fields");
+    Directory.CreateDirectory(output);
+    foreach (var mode in new[] { RelaxKonOS.Protocol.Desktop.ThemeKind.Light, RelaxKonOS.Protocol.Desktop.ThemeKind.Dark })
+    foreach (var contrast in new[] { false, true })
+    foreach (var scale in new[] { 1d, 2d })
+    {
+        appearance.SetAccessibility(true, contrast);
+        appearance.Apply(mode, null, "relaxkonos.windows-like");
+        var first = new TextBox { Text = "服务器名称 · Workspace" };
+        var second = new TextBox { Text = "files.example.net" };
+        var stack = new StackPanel { Margin = new Thickness(12), Spacing = 12, Children = { first, second } };
+        var surface = new Border { Child = stack };
+        var host = new Window { Width = 360 * scale, Height = 144 * scale,
+            Content = new LayoutTransformControl { Child = surface, LayoutTransform = new ScaleTransform(scale, scale) } };
+        host.Show();
+        try
+        {
+            surface.Background = (IBrush)first.FindResource("SurfaceBrush")!;
+            second.Focus(NavigationMethod.Tab);
+            host.UpdateLayout();
+            var outline = first.GetVisualDescendants().OfType<Border>().Single(b => b.Name == "PART_BorderElement");
+            var text = first.GetVisualDescendants().OfType<Avalonia.Controls.Presenters.TextPresenter>().Single();
+            var origin = text.TranslatePoint(default, host);
+            var bounds = (first.Bounds, second.Bounds, text.Bounds);
+            Check(first.Focus(NavigationMethod.Tab), "Focus enters the editor.");
+            host.UpdateLayout();
+            Check(bounds == (first.Bounds, second.Bounds, text.Bounds) && origin == text.TranslatePoint(default, host),
+                "Text and adjacent fields stay in place.");
+            Check(outline.BorderThickness == new Thickness(1) && outline.BoxShadow.Count == 1 &&
+                outline.BoxShadow[0].IsInset && outline.BoxShadow[0].Color == ((ISolidColorBrush)first.FindResource("FocusBorderBrush")!).Color,
+                "The field draws its current palette focus line inside the outline.");
+            var foreground = ((ISolidColorBrush)first.FindResource("TextPrimaryBrush")!).Color;
+            var background = ((ISolidColorBrush)first.FindResource("SurfaceRaisedBrush")!).Color;
+            void CheckColors(string state)
+            {
+                Check(((ISolidColorBrush)text.Foreground!).Color == foreground &&
+                    ((ISolidColorBrush)outline.Background!).Color == background,
+                    $"{state} field uses the active palette.");
+            }
+            CheckColors("Focused");
+            first.SetValue(DataValidationErrors.ErrorsProperty, new object[] { "Invalid name" });
+            host.UpdateLayout();
+            var name = $"{mode}-{contrast}-{scale}";
+            using var image = new RenderTargetBitmap(new PixelSize((int)host.Width, (int)host.Height));
+            image.Render((Control)host.Content!);
+            image.Save(Path.Combine(output, name + ".png"));
+            CheckColors("Invalid");
+            Check(Equals(outline.BorderBrush, first.FindResource("DangerBrush")) && outline.BoxShadow.Count == 1,
+                $"Invalid field retains focus and error cues ({name}, {outline.BorderBrush}).");
+            second.Focus(NavigationMethod.Tab);
+            host.UpdateLayout();
+            Check(outline.BoxShadow.Count == 0 && Equals(outline.BorderBrush, first.FindResource("DangerBrush")),
+                "Leaving the field removes only the focus indicator.");
+            first.ClearValue(DataValidationErrors.ErrorsProperty);
+            host.MouseMove(first.TranslatePoint(new Point(20, 12), host)!.Value);
+            host.UpdateLayout();
+            Check(first.IsPointerOver && !first.IsFocused && !Equals(outline.BorderBrush, first.FindResource("DangerBrush")),
+                "Hover keeps keyboard focus on the next field and clears the resolved error.");
+            CheckColors("Hovered");
+        }
+        finally { host.Close(); }
+    }
+}
 if (args.Contains("--button-focus-only")) { CheckActionFocus(appearance); return; }
 static void CheckActionFocus(AppearanceService appearance)
 {

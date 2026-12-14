@@ -95,4 +95,10 @@
        one key the theme reads gives both surfaces the palette's text-selection role, so a selection
        over syntax-highlighted code stays readable in every palette instead of hiding it. -->
   <SolidColorBrush x:Key="TextAreaSelectionBrush" Color="{DynamicResource TextSelectionColor}" />
+  <!-- Fluent replaces the field brushes on focus and hover, including in high contrast. -->
+  <SolidColorBrush x:Key="TextControlBackgroundFocused" Color="{DynamicResource SurfaceRaisedColor}" />
+  <SolidColorBrush x:Key="TextControlBackgroundPointerOver" Color="{DynamicResource SurfaceRaisedColor}" />
+  <SolidColorBrush x:Key="TextControlForegroundFocused" Color="{DynamicResource TextPrimaryColor}" />
+  <SolidColorBrush x:Key="TextControlForegroundPointerOver" Color="{DynamicResource TextPrimaryColor}" />
+  <SolidColorBrush x:Key="SystemControlErrorTextForegroundBrush" Color="{DynamicResource DangerColor}" />
 </ResourceDictionary>

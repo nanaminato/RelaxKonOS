@@ -118,6 +118,11 @@ public sealed class AppearanceService : IDisposable
         // accent, which sits as an opaque saturated block behind dark text; the palette's own
         // text-selection role keeps the highlight readable under every accent and palette.
         palette["TextControlSelectionHighlightColor"] = Color.Parse(colors["TextSelection"]);
+        // Draw inside the field so keyboard focus never changes its content area.
+        palette["TextFieldFocusLine"] = new BoxShadows(new BoxShadow
+        {
+            IsInset = true, OffsetY = -2, Color = Color.Parse(colors["FocusBorder"]),
+        });
 
         // An unavailable style renders the complete shipped default profile. Keep the requested
         // id and the actually-rendering id distinct so callers never report an unavailable style
