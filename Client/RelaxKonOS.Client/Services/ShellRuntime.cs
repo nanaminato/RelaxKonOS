@@ -363,7 +363,7 @@ internal sealed class DesktopShellActions(ShellStateStore state, IWindowManager 
     public bool HasReadinessFilteredMatches(string query) => Vm.HasReadinessFilteredMatches(query);
     public IReadOnlyList<ShellTaskbarWindow> GetTaskbarWindows(AppId appId) =>
         windows.Windows.Where(w => !w.IsModalDialog && w.Info.OwnerAppId == appId)
-            .Select(w => new ShellTaskbarWindow(w.Info.Id, w.Title, w.IsActive)).ToArray();
+            .Select(w => new ShellTaskbarWindow(w.Info.Id, w.Title, w.IsActive, !w.IsOnScreen)).ToArray();
 
     public void ToggleWindowGroup(AppId appId) { var group = Vm.TaskbarGroups.FirstOrDefault(x => x.AppId == appId); if (group is not null) Vm.ToggleTaskbarGroupCommand.Execute(group); }
     public Task SetTaskbarPinnedAsync(AppId appId, bool pinned, CancellationToken cancellationToken = default)

@@ -1333,7 +1333,7 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
         }
 
         var menu = new TaskbarWindowMenu(
-            () => group.Windows.Select(w => new ShellTaskbarWindow(w.Info.Id, w.Title, w.IsActive)).ToArray(),
+            () => group.Windows.Select(w => new ShellTaskbarWindow(w.Info.Id, w.Title, w.IsActive, !w.IsOnScreen)).ToArray(),
             id =>
             {
                 if (group.Windows.FirstOrDefault(w => w.Info.Id == id) is { } window)
@@ -1345,6 +1345,7 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
                     vm.CloseTaskbarWindowCommand.Execute(window);
             },
             () => LocalizedText.Get("shell.overview.close", "Close window"),
+            () => LocalizedText.Get("shell.overview.minimized", "Minimized"),
             () => new MenuItem
             {
                 Header = LocalizedText.Get(group.IsPinned ? "shell.taskbar.unpin" : "shell.taskbar.pin"),

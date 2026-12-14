@@ -45,11 +45,13 @@
 
 外壳布局和应用窗口系统风格可以独立设置；切换外壳不修改用户壁纸、应用窗口配色或远端文件。macOS Dock 预留是固定工作区取舍，本次不实现自动隐藏。
 
-## Shell API 1.4
+## Shell API 1.5
+
+`ShellTaskbarWindow.IsMinimized` 由宿主投影，窗口列表和关闭子菜单按此字段显示状态。标题保持原文，定位和关闭继续使用窗口 ID。
 
 桌面图标区、任务栏与 Dock 共用 `LauncherInteraction.EnableSteppedWheel`，替换原有的横向滚轮和任务栏滚轮方法。旧包引用的入口已移除，必须用当前 SDK 重新编译。宿主依据清单中的 `shellApiVersion` 检查包是否可用。
 
-`IShellActions.SetDesktopSelection(IReadOnlyList<string>)` 以条目 ID 一次提交完整选择，替换单条选择 API。宿主忽略失效 ID，清空数组表示取消全部选择。不保留旧方法或兼容解析；示例 manifest 同步为 1.4，需要重建外置包。
+`IShellActions.SetDesktopSelection(IReadOnlyList<string>)` 以条目 ID 一次提交完整选择，替换单条选择 API。宿主忽略失效 ID，清空数组表示取消全部选择。不保留旧方法或兼容解析；示例 manifest 同步为 1.5，需要重建外置包。
 
 `ShellDesktopEntry.IsShortcut` 区分角标语义。Windows 11 示例为自身显示集合复制条目，在仅选择变化时更新可观察的 `IsSelected`，避免重建图标和打断双击、焦点及上下文菜单。
 
@@ -84,7 +86,7 @@ dotnet build examples/Windows11DesktopShell -p:UsedAvaloniaProducts=
 
 安装预览读取经过清单校验的 `iconPath` 对应 ZIP 条目，最多读取 2 MiB，按 72 像素宽解码。图片不可用时显示清单字形；未声明字形时显示通用包图标。远端包完成本地暂存后使用同一流程；切换包、跳过或关闭预览时释放图片。
 
-Windows 11 示例包和工厂版本同步为 1.6.0。`--desktop-clipboard-only` 同时覆盖真实开始菜单按钮点击、命令调用前关闭状态、普通／系统模态输入和安装预览图片与回退。`--windows11-only` 覆盖窗口内右键不外溢到桌面菜单、窗口边界截断未处理上下文请求，以及壁纸右键仍正常打开菜单；`--desktop-shell-switch-only` 对三个内置外壳各两轮断言同一条归属（壁纸答、应用窗口不答），因为内置外壳的桌面菜单本来就挂在 `WindowHost` 的兄弟节点 `_backdrop` 上。真实服务复查可设置 `RK_REVIEW_EXTERNAL_PACKAGE` 为待测 `.roapp` 路径后运行 `--desktop-live-review`，它检查安装图标、安装测试包、暂时切换外壳，并确认显示设置的复选框命中及取消后遮罩移除。
+Windows 11 示例包和工厂版本同步为 1.7.0。`--desktop-clipboard-only` 同时覆盖真实开始菜单按钮点击、命令调用前关闭状态、普通／系统模态输入和安装预览图片与回退。`--windows11-only` 覆盖窗口内右键不外溢到桌面菜单、窗口边界截断未处理上下文请求，以及壁纸右键仍正常打开菜单；`--desktop-shell-switch-only` 对三个内置外壳各两轮断言同一条归属（壁纸答、应用窗口不答），因为内置外壳的桌面菜单本来就挂在 `WindowHost` 的兄弟节点 `_backdrop` 上。真实服务复查可设置 `RK_REVIEW_EXTERNAL_PACKAGE` 为待测 `.roapp` 路径后运行 `--desktop-live-review`，它检查安装图标、安装测试包、暂时切换外壳，并确认显示设置的复选框命中及取消后遮罩移除。
 
 ### 选择布局、快捷方式删除与任务栏固定
 

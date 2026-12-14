@@ -713,6 +713,10 @@ internal static class DesktopShellSwitchChecks
                     if (!menu.IsOpen || vm.OpenTaskbarGroup is not null)
                         throw new Exception($"{next.Descriptor.Id}: grouped click did not open the window list.");
                     var choice = menu.Items.OfType<MenuItem>().Single(item => Equals(item.Tag, extra.Info.Id));
+                    host.UpdateLayout();
+                    if (choice.Icon is not TextBlock { IsEffectivelyVisible: true } indicator || indicator.Bounds.Width <= 0 ||
+                        string.IsNullOrWhiteSpace(Avalonia.Automation.AutomationProperties.GetHelpText(choice)))
+                        throw new Exception($"{next.Descriptor.Id}: minimized window must show and announce its status.");
                     if (Avalonia.Automation.AutomationProperties.GetName(choice) != extra.Title)
                         throw new Exception("The window menu must announce the current title.");
                     var windowRows = menu.Items.OfType<MenuItem>().Where(item => item.Tag is RelaxKonOS.Core.Windows.WindowId).ToArray();

@@ -409,7 +409,7 @@ public sealed class MacosLikeDesktopShell() : LauncherDesktopShellBase(BuiltInSh
         {
             var items = new List<Control> { overviewItem, fullScreenItem };
             var windows = vm.TaskbarGroups.SelectMany(group => group.Windows)
-                .Select(window => new ShellTaskbarWindow(window.Info.Id, window.Title, window.IsActive)).ToArray();
+                .Select(window => new ShellTaskbarWindow(window.Info.Id, window.Title, window.IsActive, !window.IsOnScreen)).ToArray();
             if (windows.Length > 0)
             {
                 items.Add(new Separator());
@@ -421,7 +421,7 @@ public sealed class MacosLikeDesktopShell() : LauncherDesktopShellBase(BuiltInSh
                     if (target is null) return;
                     vm.CloseStartCommand.Execute(null);
                     vm.ActivateTaskbarWindowCommand.Execute(target);
-                }));
+                }, LocalizedText.Get("shell.overview.minimized", "Minimized")));
             }
             menu.ItemsSource = items;
         }

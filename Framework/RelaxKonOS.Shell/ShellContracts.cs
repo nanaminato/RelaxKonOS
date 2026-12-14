@@ -9,7 +9,7 @@ namespace RelaxKonOS.Shell;
 /// <summary>Versioned, deliberately small contract shared by the client and desktop-shell packages.</summary>
 public static class ShellApi
 {
-    public const string Version = "1.4";
+    public const string Version = "1.5";
     public const string DefaultShellId = "relaxkonos.windows-like";
 
     /// <summary>Returns an explicit shell identifier, using the current built-in default only when no selection exists.</summary>
@@ -113,7 +113,7 @@ public sealed record ShellDesktopState(
     string Clock = "—:—",
     string DateText = "—");
 
-public sealed record ShellTaskbarWindow(WindowId Id, string Title, bool IsActive);
+public sealed record ShellTaskbarWindow(WindowId Id, string Title, bool IsActive, bool IsMinimized);
 
 public sealed record ShellTaskbarEntry(AppId Id, string DisplayName, string? IconGlyph, IImage? IconImage, bool IsPinned, int WindowCount, bool IsActive, bool NeedsAttention)
 {

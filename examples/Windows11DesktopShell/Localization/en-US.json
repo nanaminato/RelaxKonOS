@@ -1,6 +1,7 @@
 {
   "culture": "en-US",
   "strings": {
+    "taskbar.minimized": "Minimized",
     "taskbar.close": "Close window",
     "taskbar.windows": "Windows: {0}",
     "taskbar.active": "Active",

@@ -763,7 +763,7 @@ internal static class Windows11DesktopChecks
         Check(vm.SearchQuery.Length == 0 && vm.IsPinnedOpen, "closing Start resets its search.");
         var styleEntries = Enumerable.Range(1, 8).Select(i =>
             new ShellDesktopStyleEntry($"style-{i}", $"桌面 {i} · Long desktop style name for accessibility", "1.0")).ToArray();
-        var currentStyle = new ShellDesktopStyleEntry("com.example.windows11-desktop", "Windows 11", "1.6.0");
+        var currentStyle = new ShellDesktopStyleEntry("com.example.windows11-desktop", "Windows 11", "1.7.0");
         state.PublishDesktop(state.Desktop! with { DesktopStyles = [currentStyle] });
         Check(!vm.HasDesktopStyles && vm.DesktopStyleEntries.Count == 0, "The current shell alone needs no switcher.");
         host.Width = 320;
@@ -1644,7 +1644,7 @@ internal static class Windows11DesktopChecks
         Check(taskbarButton.IsEffectivelyVisible, "a pinned closed application is rendered in the taskbar.");
         var forwarded = 0;
         var activated = 0;
-        var documents = new ShellTaskbarWindow[] { new(new(10), "First", true), new(new(20), "Second", false) };
+        var documents = new ShellTaskbarWindow[] { new(new(10), "First", true, false), new(new(20), "Second", false, false) };
         var closedId = 0;
         var beforeTaskbarHandler = ((DesktopClipboardProxy)(object)actions).Handler;
         ((DesktopClipboardProxy)(object)actions).Handler = (method, values) =>
@@ -1702,7 +1702,7 @@ internal static class Windows11DesktopChecks
         secondWindow.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
         Check(!groupButton.ContextMenu.IsOpen, "the list closes before returning focus to the window.");
         Check(activated == 20, "window selection activates the requested host window.");
-        documents = [new(new(10), "First", false), new(new(20), "Renamed", true)];
+        documents = [new(new(10), "First", false, true), new(new(20), "Renamed", true, false)];
         host.MouseDown(groupPoint, MouseButton.Left); host.MouseUp(groupPoint, MouseButton.Left);
         Dispatcher.UIThread.RunJobs();
         var currentDocument = groupButton.ContextMenu.Items.OfType<MenuItem>().Single(item =>
@@ -1710,8 +1710,14 @@ internal static class Windows11DesktopChecks
         Check(currentDocument.IsFocused && Avalonia.Automation.AutomationProperties.GetName(currentDocument) == "Renamed",
             "Reopening the list highlights the renamed current window.");
         var closeMenu = groupButton.ContextMenu.Items.OfType<MenuItem>().Single(item => item.Items.Count == 2);
-        closeMenu.Items.OfType<MenuItem>().Single(item => Equals(item.Tag, new RelaxKonOS.Core.Windows.WindowId(10)))
-            .RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        var minimized = groupButton.ContextMenu.Items.OfType<MenuItem>().Single(item =>
+            Equals(item.Tag, new RelaxKonOS.Core.Windows.WindowId(10)));
+        var closeMinimized = closeMenu.Items.OfType<MenuItem>().Single(item => Equals(item.Tag, minimized.Tag));
+        Check(new[] { minimized, closeMinimized }.All(row => row.Icon is TextBlock &&
+            Avalonia.Automation.AutomationProperties.GetHelpText(row) == vm.MinimizedLabel &&
+            Equals(ToolTip.GetTip(row), $"First · {vm.MinimizedLabel}")) && currentDocument.Icon is null,
+            "Both window lists identify minimized documents without changing the active title.");
+        closeMinimized.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
         Check(closedId == 10 && !groupButton.ContextMenu.IsOpen && activated == 20,
             "Closing a background window dismisses the menu and targets only that window.");
         host.MouseDown(groupPoint, MouseButton.Left); host.MouseUp(groupPoint, MouseButton.Left);
@@ -1723,7 +1729,7 @@ internal static class Windows11DesktopChecks
         Check(!groupButton.ContextMenu.IsOpen && activated == 20,
             "A stale menu item cannot activate a window removed while the list was open.");
         documents = Enumerable.Range(1, 48).Select(index => new ShellTaskbarWindow(
-            new(index), $"Document {index} " + new string('W', 100) + (index is 23 or 43 ? "报告" : ""), index == 48)).ToArray();
+            new(index), $"Document {index} " + new string('W', 100) + (index is 23 or 43 ? "报告" : ""), index == 48, false)).ToArray();
         var sharedTail = "Archive/" + new string('W', 100);
         documents[4] = documents[4] with { Title = sharedTail + "/North👩‍💻" };
         documents[8] = documents[8] with { Title = sharedTail + "/South" };

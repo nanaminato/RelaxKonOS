@@ -88,6 +88,7 @@ public sealed class Windows11ShellViewModel : ObservableObject, IDisposable
     public ObservableCollection<ShellTaskbarEntry> TaskbarEntries { get; } = new();
     public IReadOnlyList<ShellTaskbarWindow> GetWindows(ShellTaskbarEntry entry) =>
         _context.Actions.GetTaskbarWindows(entry.Id);
+    public string MinimizedLabel => T("taskbar.minimized", "Minimized");
     public string CloseWindowLabel => T("taskbar.close", "Close window");
     public void CloseWindow(RelaxKonOS.Core.Windows.WindowId id) => _context.Actions.CloseWindow(id);
     public void ActivateWindow(RelaxKonOS.Core.Windows.WindowId id) => _context.Actions.ActivateWindow(id);

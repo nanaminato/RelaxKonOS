@@ -16,18 +16,20 @@ public sealed class TaskbarWindowMenu : ContextMenu
     private readonly Action<WindowId> _activate;
     private readonly Action<WindowId> _close;
     private readonly Func<string> _closeLabel;
+    private readonly Func<string> _minimizedLabel;
     private readonly Func<MenuItem> _pin;
 
     protected override Type StyleKeyOverride => typeof(ContextMenu);
 
     public TaskbarWindowMenu(Func<IReadOnlyList<ShellTaskbarWindow>> windows,
-        Action<WindowId> activate, Action<WindowId> close, Func<string> closeLabel, Func<MenuItem> pin)
+        Action<WindowId> activate, Action<WindowId> close, Func<string> closeLabel, Func<string> minimizedLabel, Func<MenuItem> pin)
     {
         Placement = PlacementMode.Top;
         _windows = windows;
         _activate = activate;
         _close = close;
         _closeLabel = closeLabel;
+        _minimizedLabel = minimizedLabel;
         _pin = pin;
         Opening += (_, _) => Populate(_windows());
     }
@@ -55,7 +57,7 @@ public sealed class TaskbarWindowMenu : ContextMenu
         var items = new List<Control>();
         if (current.Count > 1)
         {
-            items.AddRange(CreateWindowItems(current, id => InvokeWindow(id, _activate)));
+            items.AddRange(CreateWindowItems(current, id => InvokeWindow(id, _activate), _minimizedLabel()));
             items.Add(new Separator());
         }
         items.Add(_pin());
@@ -70,16 +72,16 @@ public sealed class TaskbarWindowMenu : ContextMenu
                 close.Click += (_, _) => InvokeWindow(id, _close);
             }
             else
-                close.ItemsSource = CreateWindowItems(current, id => InvokeWindow(id, _close), label);
+                close.ItemsSource = CreateWindowItems(current, id => InvokeWindow(id, _close), _minimizedLabel(), label);
             items.Add(close);
         }
         ItemsSource = items;
     }
 
     /// <summary>Build searchable rows for one menu opening. The caller revalidates the selected window ID.</summary>
-    public static MenuItem[] CreateWindowItems(IReadOnlyList<ShellTaskbarWindow> windows, Action<WindowId> action, string? label = null)
+    public static MenuItem[] CreateWindowItems(IReadOnlyList<ShellTaskbarWindow> windows, Action<WindowId> action, string minimizedLabel, string? label = null)
     {
-        var rows = windows.Select(window => WindowItem(window, action, label)).ToArray();
+        var rows = windows.Select(window => WindowItem(window, action, minimizedLabel, label)).ToArray();
         var search = new WindowTitleSearch();
         foreach (var row in rows)
         {
@@ -155,7 +157,7 @@ public sealed class TaskbarWindowMenu : ContextMenu
         }
     }
 
-    private static MenuItem WindowItem(ShellTaskbarWindow window, Action<WindowId> action, string? actionLabel = null)
+    private static MenuItem WindowItem(ShellTaskbarWindow window, Action<WindowId> action, string minimizedLabel, string? actionLabel)
     {
         var label = new TextBlock
         {
@@ -164,7 +166,12 @@ public sealed class TaskbarWindowMenu : ContextMenu
         };
         var item = new MenuItem { Header = label, Tag = window.Id };
         AutomationProperties.SetName(item, actionLabel is null ? window.Title : $"{actionLabel} {window.Title}");
-        ToolTip.SetTip(item, window.Title);
+        if (window.IsMinimized)
+        {
+            item.Icon = new TextBlock { Text = "−", FontSize = 16, IsHitTestVisible = false };
+            AutomationProperties.SetHelpText(item, minimizedLabel);
+        }
+        ToolTip.SetTip(item, window.IsMinimized ? $"{window.Title} · {minimizedLabel}" : window.Title);
         item.LostFocus += (_, _) => label.Text = window.Title;
         item.Click += (_, _) => action(window.Id);
         return item;

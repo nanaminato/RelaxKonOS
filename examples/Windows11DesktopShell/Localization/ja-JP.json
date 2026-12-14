@@ -1,6 +1,7 @@
 {
   "culture": "ja-JP",
   "strings": {
+    "taskbar.minimized": "最小化中",
     "taskbar.close": "ウィンドウを閉じる",
     "taskbar.windows": "ウィンドウ数 {0}",
     "taskbar.active": "アクティブ",
