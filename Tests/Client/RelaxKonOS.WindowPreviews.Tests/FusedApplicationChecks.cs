@@ -198,7 +198,7 @@ internal static class FusedApplicationChecks
             codeView.AttachWindowHeader(codeWindow);
             var explorerWindow = manager.Create(new WindowCreateOptions(new AppId("test.explorer"), "Explorer", explorerView, new CoreRect(10, 10, 960, 640)));
             explorerView.AttachWindowHeader(explorerWindow);
-            CheckExplorerMenu(host, explorerView);
+            CheckExplorerMenu(host, explorerView, explorer);
             var output = Path.Combine(AppContext.BaseDirectory, "preview-qa", "fused-apps");
             Directory.CreateDirectory(output);
             foreach (var style in new[] { SystemStyleIds.WindowsLike, SystemStyleIds.MacOsLike })
@@ -1157,11 +1157,29 @@ internal static class FusedApplicationChecks
         finally { host.Close(); settings.Apply(original); Pump(); }
     }
 
-    private static void CheckExplorerMenu(Window host, ExplorerMainView view)
+    private static void CheckExplorerMenu(Window host, ExplorerMainView view, ExplorerViewModel explorer)
     {
         Pump();
         host.UpdateLayout();
         var grid = view.FindControl<DataGrid>("EntriesGrid")!;
+        var directory = grid.GetVisualDescendants().OfType<DataGridRow>()
+            .Single(row => row.DataContext is FileSystemEntryDto { Type: FileSystemEntryType.Directory });
+        var folderPoint = directory.TranslatePoint(new Point(24, directory.Bounds.Height / 2), host)!.Value;
+        var originalPath = explorer.AddressbarPath;
+        var doubleTaps = 0;
+        void CountTaps(object? sender, TappedEventArgs args) => doubleTaps++;
+        grid.DoubleTapped += CountTaps;
+        try
+        {
+            host.MouseDown(folderPoint, MouseButton.Left);
+            host.MouseUp(folderPoint, MouseButton.Left);
+            host.MouseDown(folderPoint, MouseButton.Left, RawInputModifiers.Control);
+            host.MouseUp(folderPoint, MouseButton.Left, RawInputModifiers.Control);
+            Pump();
+            Check(doubleTaps == 1 && explorer.AddressbarPath == originalPath && !explorer.IsBusy,
+                $"Ctrl-clicking a folder again adjusts selection without navigation (taps={doubleTaps}, path={explorer.AddressbarPath}).");
+        }
+        finally { grid.DoubleTapped -= CountTaps; }
         var menu = grid.ContextMenu!;
         var openWith = menu.Items.OfType<MenuItem>().Single(item => item.Name == "EntryOpenWithItem");
         var terminal = menu.Items.OfType<MenuItem>().Single(item => item.Name == "EntryOpenTerminalItem");

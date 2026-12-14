@@ -513,9 +513,10 @@ public partial class ExplorerMainView : UserControl, IExplorerBrowserView
     }
 
     /// <summary>Double-click only activates the row under the pointer.</summary>
-    private void EntriesGrid_DoubleTapped(object? sender, RoutedEventArgs e)
+    private void EntriesGrid_DoubleTapped(object? sender, TappedEventArgs e)
     {
-        if (IsWithinTextBox(e.Source)) return;
+        if (IsWithinTextBox(e.Source) ||
+            (e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta | KeyModifiers.Shift)) != 0) return;
         if (FindDataContext<FileSystemEntryDto>(e.Source) is { } entry && ViewModel is { IsBusy: false } vm)
             _ = vm.InvokeEntryAsync(entry);
     }
