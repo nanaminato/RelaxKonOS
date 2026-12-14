@@ -155,6 +155,7 @@ internal partial class SshFileBrowserView : UserControl
         // The details grid consumes a few keys itself (F2 starts an edit, Ctrl+C copies cell text).
         // Registering with handledEventsToo keeps the browser shortcuts — F5, F2, Delete,
         // Alt+arrows, Ctrl+C/X/V/A/F and Escape — working while the list has focus.
+        AddHandler(PointerPressedEvent, HistoryPointerPressed, RoutingStrategies.Tunnel);
         AddHandler(KeyDownEvent, View_KeyDown, RoutingStrategies.Bubble, handledEventsToo: true);
         UpdateSortGlyphs();
         AttachedToVisualTree += (_, _) =>
@@ -262,6 +263,18 @@ internal partial class SshFileBrowserView : UserControl
         RefreshMenuItem.IsEnabled = !_busy;
     }
 
+    private bool CanBrowseHistory => !_busy && _editingEntry is null && !AddressBox.IsVisible &&
+        TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() is not TextBox;
+
+    private async void HistoryPointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (e.KeyModifiers != KeyModifiers.None) return;
+        var kind = e.GetCurrentPoint(this).Properties.PointerUpdateKind;
+        if (kind is not (PointerUpdateKind.XButton1Pressed or PointerUpdateKind.XButton2Pressed) || !CanBrowseHistory) return;
+        e.Handled = true;
+        await (kind == PointerUpdateKind.XButton1Pressed ? BackAsync() : ForwardAsync());
+    }
+
     private async void View_KeyDown(object? sender, KeyEventArgs e)
     {
         if (!e.Handled && !IsPackagePicker && e.KeyModifiers.HasFlag(KeyModifiers.Control))
@@ -291,6 +304,10 @@ internal partial class SshFileBrowserView : UserControl
                 break;
             case Key.Enter when e.KeyModifiers == KeyModifiers.Alt:
                 e.Handled = true; await ShowPropertiesAsync();
+                break;
+            case Key.BrowserBack or Key.BrowserForward when !e.Handled && e.KeyModifiers == KeyModifiers.None && CanBrowseHistory:
+                e.Handled = true;
+                await (e.Key == Key.BrowserBack ? BackAsync() : ForwardAsync());
                 break;
             case Key.Back when e.KeyModifiers == KeyModifiers.None:
                 e.Handled = true; await BackAsync();

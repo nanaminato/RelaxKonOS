@@ -553,6 +553,46 @@ internal static class SshFileBrowserLayoutChecks
             KeyPress(browser, Key.Right, KeyModifiers.Alt);
             Check(tab.Path == "/next" && tab.HistoryIndex == 1 && back.IsEnabled && !forward.IsEnabled,
                 "SSH forward did not restore the next folder.");
+            void SideButton(MouseButton button)
+            {
+                var point = new Point(host.Bounds.Width / 2, host.Bounds.Height / 2);
+                host.MouseDown(point, button);
+                host.MouseUp(point, button);
+                Pump();
+            }
+            var reads = stub.DirectoryReads;
+            KeyPress(browser, Key.L, KeyModifiers.Control);
+            address.Text = "/draft";
+            SideButton(MouseButton.XButton1);
+            KeyPress(address, Key.BrowserBack);
+            Check(stub.DirectoryReads == reads && address.Text == "/draft" && address.IsFocused,
+                "SSH history input must leave an address draft untouched.");
+            KeyPress(address, Key.Escape);
+            back.Focus();
+            SideButton(MouseButton.XButton2);
+            Check(stub.DirectoryReads == reads, "SSH forward at the end must not read the directory.");
+            stub.Read = new();
+            SideButton(MouseButton.XButton1);
+            SideButton(MouseButton.XButton1);
+            KeyPress(browser, Key.BrowserBack);
+            Check(stub.DirectoryReads == reads + 1 && tab.Path == "/next",
+                "SSH history input started overlapping reads or moved before a reply.");
+            stub.Read.SetResult(("/resolved", []));
+            Pump();
+            Check(tab.Path == "/resolved" && tab.HistoryIndex == 0, "Mouse Back did not commit the prior SSH directory.");
+            stub.Read = new();
+            stub.Read.SetResult(("/next", []));
+            SideButton(MouseButton.XButton2);
+            Check(tab.Path == "/next" && tab.HistoryIndex == 1, "Mouse Forward did not restore the SSH directory.");
+            stub.Read = new();
+            stub.Read.SetResult(("/resolved", []));
+            KeyPress(browser, Key.BrowserBack);
+            Check(tab.Path == "/resolved", "Browser Back skipped the SSH history.");
+            stub.Read = new();
+            stub.Read.SetResult(("/next", []));
+            KeyPress(browser, Key.BrowserForward);
+            Check(tab.Path == "/next" && tab.History.Count == 2 && stub.DirectoryReads == reads + 4,
+                "Browser Forward must use the existing SSH history without appending visits.");
         }
         finally { host.Close(); }
     }
