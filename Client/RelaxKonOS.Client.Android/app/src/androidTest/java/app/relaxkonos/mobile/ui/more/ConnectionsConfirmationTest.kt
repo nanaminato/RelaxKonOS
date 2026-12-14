@@ -28,11 +28,12 @@ class ConnectionsConfirmationTest {
     private var sessionMatches = true
     private val login = SavedLogin("https://confirmation.invalid", "review", 1, "Review")
     private var records = listOf(login)
+    private var status = CredentialStatus.SavedByScreenLock
     private val actions = object : ConnectionsActions {
         override val logins get() = records
         override fun isCurrentSession(expected: SessionState.Active?) = sessionMatches && expected == null
         override suspend fun resolvePlatforms() = 0
-        override fun status(login: SavedLogin) = CredentialStatus.None
+        override fun status(login: SavedLogin) = status
         override fun forgetPassword(login: SavedLogin) { mutations++ }
         override fun delete(login: SavedLogin) { mutations++ }
     }
@@ -111,6 +112,33 @@ class ConnectionsConfirmationTest {
         rule.onNodeWithText("Office 1").assertExists()
         rule.onNodeWithText(text(R.string.server_center_open)).performScrollTo().assertIsDisplayed()
         rule.runOnIdle { assertEquals(0, mutations) }
+    }
+
+    @Test fun changedRecordCannotBeDeletedByAnOldConfirmation() {
+        show()
+        open(true)
+        val old = callback(true)
+        rule.runOnIdle {
+            records = listOf(login.copy(displayName = "Replacement", lastUsedEpochMillis = 2))
+            old()
+            assertEquals(0, mutations)
+        }
+        rule.onNode(isDialog()).assertDoesNotExist()
+        rule.onNodeWithText("Replacement").assertExists()
+    }
+
+    @Test fun invalidatedCredentialCanBeForgottenButAnAbsentOneCannot() {
+        status = CredentialStatus.Invalidated
+        show()
+        open(false)
+        val old = callback(false)
+        rule.runOnIdle {
+            status = CredentialStatus.None
+            old()
+            assertEquals(0, mutations)
+        }
+        rule.onNode(isDialog()).assertDoesNotExist()
+        rule.onNodeWithText(text(R.string.connections_forget_password)).assertIsNotEnabled()
     }
 
     @Test fun hiddenDeleteRejectsStaleConfirmation() = verify(true, "hidden")

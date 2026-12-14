@@ -57,14 +57,15 @@ class ConnectionsLifecycleTest {
         assertTrue(container!!.profiles.all().any { it.serviceId == service && it.identifier == account })
         assertEquals(0, switches)
     }
-    @Test fun hiddenConnectionsWithdrawsForgetConfirmation() {
+    @Test fun loginWithoutPasswordDisablesForgetAcrossVisibilityChanges() {
         show()
-        rule.onAllNodesWithText(text(R.string.connections_forget_password)).filter(hasClickAction()).onFirst().performScrollTo().performClick()
-        rule.onNodeWithText(rule.activity.getString(R.string.connections_forget_message, service, account)).assertIsDisplayed()
+        val forget = rule.onAllNodesWithText(text(R.string.connections_forget_password)).filter(hasClickAction()).onFirst()
+        forget.performScrollTo().assertIsNotEnabled()
         rule.runOnIdle { active.value = false }
         rule.onNodeWithText("Other settings").assertIsDisplayed()
         rule.onNodeWithText(text(R.string.connections_forget_title)).assertDoesNotExist()
         rule.runOnIdle { active.value = true }
+        forget.performScrollTo().assertIsNotEnabled()
         rule.onNodeWithText(text(R.string.connections_forget_title)).assertDoesNotExist()
         rule.runOnIdle { assertFixtureRemains() }
     }

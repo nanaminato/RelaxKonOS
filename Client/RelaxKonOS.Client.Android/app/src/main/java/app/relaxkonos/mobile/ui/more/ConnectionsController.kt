@@ -29,7 +29,10 @@ internal class ConnectionsController(private val container: AppContainer) : Conn
 
     override fun status(login: SavedLogin) = container.unlockMode(VaultKind.Connection).let { mode ->
         val record = container.vault.record(VaultKind.Connection, login.serviceId, login.identifier)
-        credentialStatus(credentialState(record, mode), mode)
+        val status = credentialStatus(credentialState(record, mode), mode)
+        // A debug credential may still need removal even when sign-in fallback is unavailable.
+        if (status == CredentialStatus.None && container.hasDebugCredential(login.serviceId, login.identifier))
+            CredentialStatus.SavedInDebugBuild else status
     }
 
     override fun forgetPassword(login: SavedLogin) {

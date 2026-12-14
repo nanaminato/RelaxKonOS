@@ -27,7 +27,7 @@ class ConnectionsFailureTest {
             override fun isCurrentSession(expected: app.relaxkonos.mobile.core.auth.SessionState.Active?) = expected == null
             override val logins get() = records.toList()
             override suspend fun resolvePlatforms() = 0
-            override fun status(login: SavedLogin) = CredentialStatus.None
+            override fun status(login: SavedLogin) = CredentialStatus.SavedByScreenLock
             private fun mutate(target: SavedLogin) {
                 targets += target
                 if (targets.size == 1) throw IllegalStateException("private storage diagnostic")

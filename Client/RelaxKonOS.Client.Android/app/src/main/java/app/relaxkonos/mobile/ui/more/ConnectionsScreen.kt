@@ -27,6 +27,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
 import app.relaxkonos.mobile.core.auth.SessionState
+import app.relaxkonos.mobile.core.auth.CredentialStatus
 import kotlinx.coroutines.CancellationException
 import app.relaxkonos.mobile.R
 import app.relaxkonos.mobile.security.model.SavedLogin
@@ -110,18 +111,28 @@ internal fun ConnectionsContent(controller: ConnectionsActions, session: Session
         confirmationToken = Any()
         open()
     }
-    fun mutate(action: () -> Unit, completed: () -> Unit) {
+    fun mutate(action: () -> Unit) {
         mutationFailed = false
-        try { action(); completed() }
+        try { action() }
         catch (cancelled: CancellationException) { throw cancelled }
         catch (_: Exception) { mutationFailed = true; revision++ }
     }
 
-    fun confirm(token: Any?, action: () -> Unit, completed: () -> Unit) {
+    fun confirm(token: Any?, login: SavedLogin, action: () -> Unit, completed: () -> Unit) {
         if (token == null || confirmationToken !== token) return
         if (!canMutate()) { confirmationToken = null; return }
         confirmationToken = null
-        mutate(action, completed)
+        mutate {
+            // The saved list can change while the dialog is open, before recomposition.
+            if (login !in controller.logins ||
+                (forgetTarget != null && controller.status(login) == CredentialStatus.None)) {
+                dismissConfirmation()
+                revision++
+            } else {
+                action()
+                completed()
+            }
+        }
         if (forgetTarget != null || deleteTarget != null) confirmationToken = Any()
     }
 
@@ -164,6 +175,7 @@ internal fun ConnectionsContent(controller: ConnectionsActions, session: Session
                         EmptyHint(stringResource(R.string.connections_empty))
                     } else {
                         accounts.forEach { login ->
+                            val status = controller.status(login)
                             RecordActionRow(
                                 leading = { ServerPlatformBadge(login.serviceId) },
                                 actions = {
@@ -171,7 +183,10 @@ internal fun ConnectionsContent(controller: ConnectionsActions, session: Session
                                         TextButton(onClick = { if (canMutate()) { dismissConfirmation(); onSwitchLogin(login) } }) {
                                             Text(stringResource(R.string.more_switch_login))
                                         }
-                                        TextButton(onClick = { openConfirmation { forgetTarget = login } }) {
+                                        TextButton(
+                                            enabled = status != CredentialStatus.None,
+                                            onClick = { openConfirmation { forgetTarget = login } },
+                                        ) {
                                             Text(stringResource(R.string.connections_forget_password))
                                         }
                                         TextButton(onClick = { openConfirmation { deleteTarget = login } }) {
@@ -190,7 +205,7 @@ internal fun ConnectionsContent(controller: ConnectionsActions, session: Session
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                                 Text(
-                                    credentialStatusLabel(controller.status(login)),
+                                    credentialStatusLabel(status),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -217,7 +232,7 @@ internal fun ConnectionsContent(controller: ConnectionsActions, session: Session
             confirmLabel = stringResource(R.string.connections_forget_password),
             extraContent = { if (mutationFailed) Text(stringResource(R.string.connections_mutation_failed), color = MaterialTheme.colorScheme.error) },
             onConfirm = {
-                confirm(token, { controller.forgetPassword(login) }) { forgetTarget = null; revision++ }
+                confirm(token, login, { controller.forgetPassword(login) }) { forgetTarget = null; revision++ }
             },
             onDismiss = ::dismissConfirmation,
         )
@@ -231,7 +246,7 @@ internal fun ConnectionsContent(controller: ConnectionsActions, session: Session
             confirmLabel = stringResource(R.string.common_delete),
             extraContent = { if (mutationFailed) Text(stringResource(R.string.connections_mutation_failed), color = MaterialTheme.colorScheme.error) },
             onConfirm = {
-                confirm(token, { controller.delete(login) }) { deleteTarget = null; revision++ }
+                confirm(token, login, { controller.delete(login) }) { deleteTarget = null; revision++ }
             },
             onDismiss = ::dismissConfirmation,
         )
