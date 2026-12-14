@@ -149,6 +149,17 @@ internal static class ExamplePackageChecks
                 view.Width = 320;
                 view.Height = 220;
                 host.UpdateLayout();
+                var more = view.FindControl<Button>("ViewerMore")!;
+                var flyout = (MenuFlyout)more.Flyout!;
+                flyout.ShowAt(more);
+                await Dispatcher.UIThread.InvokeAsync(host.UpdateLayout, DispatcherPriority.Background);
+                var zoom = view.FindControl<MenuItem>("ZoomLevels")!;
+                var levels = zoom.Items.OfType<MenuItem>().ToArray();
+                if (!flyout.IsOpen || zoom.IsEffectivelyEnabled || levels.Any(item => item.IsChecked || item.ToggleType != MenuItemToggleType.Radio) ||
+                    !levels.Select(item => item.Header?.ToString()).SequenceEqual(new[] { "25%", "50%", "75%", "100%", "150%", "200%", "300%", "400%" }))
+                    throw new InvalidOperationException("Installed image viewer must disable all zoom presets until an image opens.");
+                flyout.Hide();
+                Console.WriteLine("PASS: Installed image viewer exposes eight inactive zoom presets before opening.");
                 var open = view.FindControl<Button>("OpenImage")!;
                 var access = view.FindControl<Button>("ImagePermissions")!;
                 if (!open.Focus() || access.IsEffectivelyVisible || !open.Classes.Contains("primary"))
@@ -175,8 +186,17 @@ internal static class ExamplePackageChecks
                     throw new InvalidOperationException("Monitor permission recovery targeted another app.");
                 host.KeyPress(Key.F, RawInputModifiers.Control, PhysicalKey.F, null);
                 host.KeyRelease(Key.F, RawInputModifiers.Control, PhysicalKey.F, null);
-                if (!view.FindControl<TextBox>("DeviceFilter")!.IsFocused)
-                    throw new InvalidOperationException("Installed monitor search did not receive focus.");
+                var filter = view.FindControl<TextBox>("DeviceFilter")!;
+                if (!filter.IsFocused) throw new InvalidOperationException("Installed monitor search did not receive focus.");
+                host.KeyTextInput("disk 1");
+                await Dispatcher.UIThread.InvokeAsync(host.UpdateLayout, DispatcherPriority.Background);
+                var clear = view.FindControl<Button>("ClearDeviceFilter")!;
+                if (!clear.IsEffectivelyVisible || filter.Text != "disk 1")
+                    throw new InvalidOperationException("Installed monitor did not expose its inline clear command.");
+                host.KeyPress(Key.Escape, default, PhysicalKey.Escape, null);
+                host.KeyRelease(Key.Escape, default, PhysicalKey.Escape, null);
+                if (!filter.IsFocused || !string.IsNullOrEmpty(filter.Text))
+                    throw new InvalidOperationException("First Escape must clear the filter before leaving search.");
                 host.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
                 host.KeyRelease(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
                 if (!permissions.IsFocused)
@@ -187,6 +207,22 @@ internal static class ExamplePackageChecks
                 view.Width = 320;
                 view.Height = 180;
                 host.UpdateLayout();
+                var packageDir = Path.GetDirectoryName(assembly.Location)!;
+                foreach (var culture in new[] { "zh-CN", "en-US", "ja-JP" })
+                {
+                    var resourcePath = Path.Combine(packageDir, "Localization", culture + ".json");
+                    var labels = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllBytes(resourcePath))!["strings"]!;
+                    foreach (var key in new[] { "command.speed", "status.speed_failed", "command.show_remaining" })
+                        if (string.IsNullOrWhiteSpace(labels[key]?.GetValue<string>()))
+                            throw new InvalidOperationException($"Missing {culture} playback label {key}.");
+                }
+                var playback = (Control)Activator.CreateInstance(assembly.GetType(
+                    "RelaxKonOS.Examples.VideoPlayer.Views.VideoPlayerView", throwOnError: true)!)!;
+                var speed = playback.FindControl<Button>("PlaybackSpeed")!;
+                if (speed.Flyout is not MenuFlyout menu || !menu.Items.OfType<MenuItem>().Select(item => item.Tag)
+                    .SequenceEqual(new object[] { 0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f }))
+                    throw new InvalidOperationException("Installed video package has incomplete speed options.");
+                Console.WriteLine("PASS: Installed playback view exposes seven rates and three language bundles.");
                 var open = view.FindControl<Button>("OpenVideo")!;
                 if (!Equals(open.Content, "打开视频") || !open.Classes.Contains("primary") || !open.Focus())
                     throw new InvalidOperationException($"Installed player cannot open a video: {open.Content}, enabled={open.IsEffectivelyEnabled}.");
@@ -270,8 +306,15 @@ internal static class ExamplePackageChecks
                 scroll.Focus();
                 host.KeyPress(Key.F, RawInputModifiers.Control, PhysicalKey.F, null);
                 host.KeyRelease(Key.F, RawInputModifiers.Control, PhysicalKey.F, null);
-                if (!view.GetVisualDescendants().OfType<TextBox>().Any(box => box.IsFocused))
-                    throw new InvalidOperationException("Installed Help Center search did not receive focus.");
+                var search = view.GetVisualDescendants().OfType<TextBox>().Single(box => box.IsFocused);
+                host.KeyTextInput("Docker");
+                await Dispatcher.UIThread.InvokeAsync(host.UpdateLayout, DispatcherPriority.Background);
+                if (!Action("ClearGuideSearch").IsEffectivelyVisible || search.Text != "Docker")
+                    throw new InvalidOperationException("Installed Help Center search did not show its clear action.");
+                host.KeyPress(Key.Escape, default, PhysicalKey.Escape, null);
+                host.KeyRelease(Key.Escape, default, PhysicalKey.Escape, null);
+                if (!search.IsFocused || !string.IsNullOrEmpty(search.Text))
+                    throw new InvalidOperationException("Clearing guide search must preserve input focus.");
                 host.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
                 host.KeyRelease(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
                 if (!scroll.IsFocused) throw new InvalidOperationException("Installed Help Center did not resume reading.");
