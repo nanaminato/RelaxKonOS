@@ -90,6 +90,8 @@ internal static class SettingsWindowChecks
             Check(submit.IsEnabled && pathControl.GetVisualDescendants().OfType<TextBlock>().Any(block =>
                 block.IsEffectivelyVisible && block.Text == "settings.environment.path_current_directory"),
                 "Empty PATH entries remain valid with a current-directory warning.");
+            Check(list.GetVisualDescendants().OfType<TextBlock>().Any(block => block.Text == "settings.environment.path_empty") &&
+                pathInput.Text == "", "The empty row label must never become part of the edited value.");
             pathInput.SetCurrentValue(TextBox.TextProperty, new string('x', EnvironmentValidation.MaximumValueLength));
             Pump();
             Check(!submit.IsEnabled && pathControl.GetVisualDescendants().OfType<TextBlock>().Any(block =>
@@ -101,6 +103,15 @@ internal static class SettingsWindowChecks
             Check(savedPath == null && !submit.IsEnabled && pathInput.Text == originalPath &&
                 pathControl.GetVisualDescendants().OfType<TextBlock>().Any(block => block.IsEffectivelyVisible &&
                     block.Text == "settings.environment.path_separator"), "A pasted separator must not split a PATH item.");
+            list.SelectedIndex = 1;
+            Pump();
+            var locate = Command("settings.environment.path_find_invalid");
+            Check(locate.IsEffectivelyVisible && !submit.IsEnabled && locate.Focus(),
+                "The invalid PATH entry must remain reachable after selecting another row.");
+            locate.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            Pump();
+            Check(!locate.IsVisible && list.SelectedIndex == 0 && pathInput.IsFocused && pathInput.SelectedText == originalPath,
+                "Finding a PATH error must return to the offending value without changing it.");
             pathInput.SetCurrentValue(TextBox.TextProperty, windowsPath ? @"C:\bin" : "/bin");
             Pump();
             down.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));

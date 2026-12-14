@@ -546,6 +546,8 @@
         "settings.environment.path_up": "Move up",
         "settings.environment.path_down": "Move down",
         "settings.environment.path_length": "The combined PATH is too long. Shorten one or more entries.",
+        "settings.environment.path_empty": "(Empty entry)",
+        "settings.environment.path_find_invalid": "Find invalid entry",
         "settings.environment.path_separator": "An entry cannot contain the remote PATH separator.",
         "settings.environment.path_current_directory": "Empty PATH entries may enable current-directory search.",
         "settings.environment.path_duplicates": "PATH contains duplicate entries; they have been preserved.",

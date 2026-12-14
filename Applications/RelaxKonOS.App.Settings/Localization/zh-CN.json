@@ -546,6 +546,8 @@
         "settings.environment.path_up": "上移",
         "settings.environment.path_down": "下移",
         "settings.environment.path_length": "PATH 总长度超出限制，请缩短路径。",
+        "settings.environment.path_empty": "（空项）",
+        "settings.environment.path_find_invalid": "定位错误项",
         "settings.environment.path_separator": "单个路径项不能包含远程 PATH 分隔符。",
         "settings.environment.path_current_directory": "PATH 空项可能启用当前目录搜索。",
         "settings.environment.path_duplicates": "PATH 有重复项，已保留。",

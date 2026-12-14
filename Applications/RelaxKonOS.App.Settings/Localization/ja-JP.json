@@ -546,6 +546,8 @@
         "settings.environment.path_up": "上へ",
         "settings.environment.path_down": "下へ",
         "settings.environment.path_length": "PATH 全体が長すぎます。項目を短くしてください。",
+        "settings.environment.path_empty": "（空の項目）",
+        "settings.environment.path_find_invalid": "エラー項目を表示",
         "settings.environment.path_separator": "項目にリモート PATH 区切り文字は使用できません。",
         "settings.environment.path_current_directory": "空の PATH 項目は現在のディレクトリを検索する場合があります。",
         "settings.environment.path_duplicates": "PATH の重複項目はそのまま保持されています。",

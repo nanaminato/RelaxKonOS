@@ -45,7 +45,12 @@ public static class EnvironmentVariableEditor
         pathList.ItemTemplate = new FuncDataTemplate<EnvironmentPathEntry>((_, _) =>
         {
             var text = new TextBlock { Margin = new Thickness(8, 4), TextTrimming = Avalonia.Media.TextTrimming.CharacterEllipsis };
-            text.Bind(TextBlock.TextProperty, new Binding(nameof(EnvironmentPathEntry.Value)));
+            text.Bind(TextBlock.TextProperty, new Binding(nameof(EnvironmentPathEntry.Value))
+            {
+                Converter = new Avalonia.Data.Converters.FuncValueConverter<string, string>(item =>
+                    string.IsNullOrEmpty(item) ? labels("settings.environment.path_empty") : item)
+            });
+            text.Bind(ToolTip.TipProperty, new Binding(nameof(TextBlock.Text)) { Source = text });
             return text;
         });
         // This dialog is hosted in its own window, so its selected state needs a local style.
@@ -98,6 +103,14 @@ public static class EnvironmentVariableEditor
             if (isPath && pathEditor.SelectedEntry is { } entry) entry.Value = selected;
             else value.Text = selected;
         };
+        var locate = new Button { Content = labels("settings.environment.path_find_invalid"), IsVisible = false };
+        locate.Click += (_, _) =>
+        {
+            if (pathEditor.InvalidEntry is not { } invalid) return;
+            pathEditor.SelectedEntry = invalid;
+            pathEntry.Focus();
+            pathEntry.SelectAll();
+        };
         var cancel = new Button { Content = labels("common.cancel"), MinWidth = 88 };
         cancel.Click += (_, _) => cancelEdit();
         var save = new Button { Content = labels(windows ? "common.save" : "settings.environment.set"), MinWidth = 88 };
@@ -115,6 +128,7 @@ public static class EnvironmentVariableEditor
                 up.IsEnabled = index > 0;
                 down.IsEnabled = index >= 0 && index < pathEditor.Entries.Count - 1;
                 var error = pathEditor.ErrorKey;
+                locate.IsVisible = pathEditor.InvalidEntry is { } invalid && invalid != pathEditor.SelectedEntry;
                 save.IsEnabled = error == null;
                 var message = error ?? (existing?.Masked == true ? "settings.environment.masked"
                     : pathEditor.Entries.Count == 0 || pathEditor.Entries.Any(entry => entry.Value.Length == 0)
@@ -183,8 +197,9 @@ public static class EnvironmentVariableEditor
             content.Children.Add(pathEntry);
         }
         else { Grid.SetRow(value, 1); content.Children.Add(value); }
-        Grid.SetRow(browse, 3);
-        content.Children.Add(browse);
+        var tools = new WrapPanel { Children = { browse, locate } };
+        Grid.SetRow(tools, 3);
+        content.Children.Add(tools);
         var footer = new StackPanel
         {
             Orientation = Avalonia.Layout.Orientation.Horizontal,
@@ -221,7 +236,8 @@ internal sealed partial class EnvironmentPathEditor : ObservableObject
     public string JoinedValue => string.Join(_separator, Entries.Select(entry => entry.Value));
     private readonly string _separator;
     public event Action? Changed;
-    public string? ErrorKey => Entries.Any(entry => entry.Value.Contains(_separator, StringComparison.Ordinal))
+    public EnvironmentPathEntry? InvalidEntry => Entries.FirstOrDefault(entry => entry.Value.Contains(_separator, StringComparison.Ordinal));
+    public string? ErrorKey => InvalidEntry != null
         ? "settings.environment.path_separator"
         : Entries.Sum(entry => (long)entry.Value.Length) + Entries.Count - 1 > EnvironmentValidation.MaximumValueLength
             ? "settings.environment.path_length" : null;
