@@ -32,6 +32,7 @@ import androidx.compose.ui.res.stringResource
 import app.relaxkonos.mobile.R
 import app.relaxkonos.mobile.data.DestinationProblem
 import app.relaxkonos.mobile.data.FileBatchAction
+import app.relaxkonos.mobile.data.FileBatchFailure
 import app.relaxkonos.mobile.data.FileBrowserPolicy
 import app.relaxkonos.mobile.ui.common.FileSortButton
 import app.relaxkonos.mobile.ui.common.FileMenuToggle
@@ -215,14 +216,14 @@ internal fun FileBatchResultDialog(report: app.relaxkonos.mobile.data.FileBatchR
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                 if (unknown.isNotEmpty()) {
                     ResultHeading(R.string.files_batch_unknown, unknown.size, error = true)
-                    unknown.forEach { SelectionContainer { Text(it.path) } }
+                    unknown.forEach { FailurePaths(it) }
                     Text(stringResource(R.string.files_mutation_unknown), style = MaterialTheme.typography.bodySmall)
                 }
                 if (failed.isNotEmpty()) {
                     ResultHeading(R.string.files_batch_failed, failed.size, error = true)
                     failed.forEach { failure ->
                         Column {
-                            SelectionContainer { Text(failure.path) }
+                            FailurePaths(failure)
                             failure.result.failureMessage()?.let {
                                 Text(it.text(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                             }
@@ -245,6 +246,19 @@ internal fun FileBatchResultDialog(report: app.relaxkonos.mobile.data.FileBatchR
         confirmButton = { TextButton(onClick = onClose) { Text(stringResource(R.string.common_close)) } },
         dismissButton = { TextButton(onClick = onRefresh) { ActionLabel(R.string.common_refresh) } },
     )
+}
+
+@Composable
+private fun FailurePaths(failure: FileBatchFailure) {
+    val destination = failure.destinationPath
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+        if (destination != null) Text(stringResource(R.string.files_source_path), style = MaterialTheme.typography.labelMedium)
+        SelectionContainer { Text(failure.path) }
+        if (destination != null) {
+            Text(stringResource(R.string.files_destination_path), style = MaterialTheme.typography.labelMedium)
+            SelectionContainer { Text(destination) }
+        }
+    }
 }
 
 @Composable

@@ -64,6 +64,7 @@
     <string name="files_delete_message">%1$s を削除しますか？元に戻せません。</string>
     <string name="files_delete_title">削除</string>
     <string name="files_destination_directory">保存先フォルダー</string>
+    <string name="files_source_path">元のパス</string>
     <string name="files_destination_path">保存先パス</string>
     <string name="files_detail_none">ファイルまたはフォルダーを選択するとプロパティを表示します。</string>
     <string name="files_detail_title">プロパティ</string>

@@ -7,7 +7,7 @@ import app.relaxkonos.mobile.core.net.ProblemCodes
 import app.relaxkonos.mobile.core.net.RemoteEntry
 import kotlinx.coroutines.CancellationException
 
-data class FileBatchFailure(val path: String, val result: ApiResult<Nothing>, val unknown: Boolean)
+data class FileBatchFailure(val path: String, val destinationPath: String?, val result: ApiResult<Nothing>, val unknown: Boolean)
 data class FileBatchCompletion(val sourcePath: String, val resultPath: String)
 data class FileBatchReport(val total: Int, val completed: List<FileBatchCompletion>, val failures: List<FileBatchFailure>, val skipped: List<String>)
 
@@ -24,12 +24,11 @@ class FileBatchRunner(private val files: FilesRepository, private val session: A
             if (session.state.value !== owner) throw CancellationException("File operation owner changed.")
             if (stop()) break
             progress(attempted, entry)
-            var resultPath = entry.path
+            var destinationPath: String? = null
             val result = try {
-                if (action != FileBatchAction.Delete) resultPath = destination(entry)
                 when (action) {
-                    FileBatchAction.Copy -> files.copy(entry.path, resultPath, provider)
-                    FileBatchAction.Move -> files.move(entry.path, resultPath, provider)
+                    FileBatchAction.Copy -> files.copy(entry.path, destination(entry).also { destinationPath = it }, provider)
+                    FileBatchAction.Move -> files.move(entry.path, destination(entry).also { destinationPath = it }, provider)
                     FileBatchAction.Delete -> files.delete(entry.path, provider)
                 }
             } catch (cancelled: CancellationException) {
@@ -41,11 +40,11 @@ class FileBatchRunner(private val files: FilesRepository, private val session: A
             if (session.state.value !== owner) throw CancellationException("File operation owner changed.")
             attempted++
             when (result) {
-                is ApiResult.Success -> completed += FileBatchCompletion(entry.path, resultPath)
-                is ApiResult.Transport -> { failures += FileBatchFailure(entry.path, result, true); break }
+                is ApiResult.Success -> completed += FileBatchCompletion(entry.path, destinationPath ?: entry.path)
+                is ApiResult.Transport -> { failures += FileBatchFailure(entry.path, destinationPath, result, true); break }
                 is ApiResult.Problem -> {
                     val unknown = result.status >= 500
-                    failures += FileBatchFailure(entry.path, result, unknown)
+                    failures += FileBatchFailure(entry.path, destinationPath, result, unknown)
                     // Do not keep prompting once an authorization was declined, or queue new work on an unknown result.
                     if (unknown || result.code == ProblemCodes.ELEVATION_REQUIRED || result.status in setOf(401, 403)) break
                 }

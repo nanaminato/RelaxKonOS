@@ -28,12 +28,14 @@ class FileBatchResultTest {
 
     @Test fun mixedReportPrioritizesUnknownAndKeepsFailureSeparateFromSkippedAndCompleted() {
         val report = FileBatchReport(5, listOf(FileBatchCompletion("/src/a", "/done/a"), FileBatchCompletion("/src/b", "/done/b")), listOf(
-            FileBatchFailure("/failed", ApiResult.Problem(409, "conflict", "private trace"), false),
-            FileBatchFailure("/unknown", ApiResult.Transport("private details"), true),
+            FileBatchFailure("/failed", "/dest/conflict", ApiResult.Problem(409, "conflict", "private trace"), false),
+            FileBatchFailure("/unknown", "/dest/custom.pdf", ApiResult.Transport("private details"), true),
         ), listOf("/skipped"))
         rule.setContent { MaterialTheme { FileBatchResultDialog(report, {}, {}) } }
         fun top(path: String) = rule.onNodeWithText(path).fetchSemanticsNode().positionInRoot.y
-        org.junit.Assert.assertTrue(top("/unknown") < top("/failed") && top("/failed") < top("/skipped") &&
+        org.junit.Assert.assertTrue(top("/unknown") < top("/dest/custom.pdf") &&
+            top("/dest/custom.pdf") < top("/failed") && top("/failed") < top("/dest/conflict") &&
+            top("/dest/conflict") < top("/skipped") &&
             top("/skipped") < top("/done/a") && top("/done/a") < top("/done/b"))
         heading(R.string.files_batch_unknown, 1).assertIsDisplayed()
         heading(R.string.files_batch_failed, 1).assertExists()
@@ -59,7 +61,7 @@ class FileBatchResultTest {
         val failure = "/review/unknown"
         val skipped = "/review/skipped"
         val report = FileBatchReport(17, completed.map { FileBatchCompletion(it, it) },
-            listOf(FileBatchFailure(failure, ApiResult.Transport("private transport details"), true)), listOf(skipped))
+            listOf(FileBatchFailure(failure, null, ApiResult.Transport("private transport details"), true)), listOf(skipped))
         val open = mutableStateOf(true)
         var refreshes = 0
         var closes = 0
@@ -73,6 +75,7 @@ class FileBatchResultTest {
         rule.onNodeWithText(text(R.string.files_batch_result)).assertIsDisplayed()
         rule.onNodeWithText("private transport details", substring = true).assertDoesNotExist()
         rule.onNodeWithText(failure).assertIsDisplayed()
+        rule.onNodeWithText(text(R.string.files_destination_path)).assertDoesNotExist()
         rule.onNodeWithText(completed.last()).performScrollTo().assertIsDisplayed()
         rule.onNodeWithText(skipped, substring = true).performScrollTo().assertIsDisplayed()
         rule.onNodeWithText(text(R.string.files_mutation_unknown)).performScrollTo().assertIsDisplayed()

@@ -64,6 +64,7 @@
     <string name="files_delete_message">确定删除 %1$s？此操作无法撤销。</string>
     <string name="files_delete_title">删除</string>
     <string name="files_destination_directory">目标目录</string>
+    <string name="files_source_path">源路径</string>
     <string name="files_destination_path">目标路径</string>
     <string name="files_detail_none">选择一个文件或目录以查看属性。</string>
     <string name="files_detail_title">属性</string>

@@ -44,6 +44,7 @@ class FileBatchRunnerTest {
             if (path.endsWith('b')) ApiResult.Problem(409, "already-exists", null) else ApiResult.Success(Unit) }
         val result = runner.run(owner, entries, FileBatchAction.Copy, { "/dest/${it.name}" }, noElevation, { false }) { _, _ -> }
         assertEquals(3, sends.size); assertEquals(listOf(FileBatchCompletion("/src/a", "/dest/a"), FileBatchCompletion("/src/c", "/dest/c")), result.completed)
+        assertEquals("/dest/b", result.failures.single().destinationPath)
         assertEquals("/src/b", result.failures.single().path); assertFalse(result.failures.single().unknown)
         assertTrue(result.skipped.isEmpty())
     }
@@ -59,6 +60,7 @@ class FileBatchRunnerTest {
         assertEquals(2, sends)
         assertEquals(listOf(FileBatchCompletion("/src/a", "/src/a")), report.completed)
         assertEquals("/src/b", report.failures.single().path)
+        assertEquals(null, report.failures.single().destinationPath)
         assertTrue(report.failures.single().unknown)
         assertEquals(ApiResult.Transport(null), report.failures.single().result)
         assertEquals(listOf("/src/c"), report.skipped)
@@ -76,6 +78,7 @@ class FileBatchRunnerTest {
         val owner = signIn(); var sends = 0
         gateway.onMove = { _, _, _, _ -> sends++; ApiResult.Transport("timeout") }
         val result = runner.run(owner, entries, FileBatchAction.Move, { "/dest/${it.name}" }, noElevation, { false }) { _, _ -> }
+        assertEquals("/dest/a", result.failures.single().destinationPath)
         assertEquals(1, sends); assertTrue(result.failures.single().unknown); assertEquals(listOf("/src/b", "/src/c"), result.skipped)
     }
     @Test fun `server failure is unknown and declined elevation stops after one prompt`() = runTest {
