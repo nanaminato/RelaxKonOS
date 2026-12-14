@@ -840,6 +840,12 @@ internal static class ApplicationReadinessShellChecks
                         kind + " returns to the existing query with " + modifier + "+F.");
                 }
                 LauncherShortcut(Key.Down, PhysicalKey.ArrowDown, RawInputModifiers.None);
+                LauncherShortcut(Key.Back, PhysicalKey.Backspace, RawInputModifiers.Control);
+                Check(search.IsFocused && vm.StartSearchQuery.Length < other.Id.Value.Length - 1 && vm.IsStartOpen,
+                    kind + " deletes a word from a focused result and resumes editing.");
+                LauncherShortcut(Key.Z, PhysicalKey.Z, RawInputModifiers.Control);
+                Check(search.Text == other.Id.Value, kind + " can undo word deletion in the launcher.");
+                LauncherShortcut(Key.Down, PhysicalKey.ArrowDown, RawInputModifiers.None);
                 LauncherShortcut(Key.Back, PhysicalKey.Backspace, RawInputModifiers.None);
                 Check(search.IsFocused && vm.StartSearchQuery == other.Id.Value[..^1] && vm.IsStartOpen,
                     kind + " edits the query from a result without activating it.");

@@ -402,6 +402,17 @@ public static class LauncherInteraction
         }, RoutingStrategies.Bubble);
         scope.AddHandler(InputElement.KeyDownEvent, (_, e) =>
         {
+            var word = OperatingSystem.IsMacOS() ? KeyModifiers.Alt : KeyModifiers.Control;
+            if (e.Key == Key.Back && e.KeyModifiers == word && !string.IsNullOrEmpty(search.Text) && ResumeSearch(e.Source))
+            {
+                // Let the text editor handle word boundaries, selection and undo.
+                search.RaiseEvent(new KeyEventArgs
+                {
+                    RoutedEvent = InputElement.KeyDownEvent, Key = e.Key, KeyModifiers = word
+                });
+                e.Handled = true;
+                return;
+            }
             if (e.Key == Key.Back && e.KeyModifiers == KeyModifiers.None &&
                 search.Text is { Length: > 0 } query && ResumeSearch(e.Source))
             {

@@ -506,6 +506,14 @@ internal static class Windows11DesktopChecks
         Move(Key.Back, PhysicalKey.Backspace);
         Check(search.IsFocused && vm.SearchQuery == "Tool" && search.CaretIndex == 4,
             "Backspace returns to search and removes a whole grapheme.");
+        state.PublishDesktop(state.Desktop! with { Applications = [exact with { DisplayName = "Tool Kit" }] });
+        search.Text = "Tool Kit";
+        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+        Move(Key.Down, PhysicalKey.ArrowDown);
+        Check(catalogScroll.IsKeyboardFocusWithin, "A multi-word query reaches its result.");
+        Move(Key.Back, PhysicalKey.Backspace, RawInputModifiers.Control);
+        Check(search.IsFocused && search.Text == "Tool " && search.CaretIndex == 5,
+            "Ctrl+Backspace removes the last word from a result.");
         state.PublishDesktop(state.Desktop! with { Applications = [terminal, new ShellApplicationEntry(new RelaxKonOS.Core.Applications.AppId("test.editor"), "Editor", "E", null)] });
         search.Text = "终端";
         Check(vm.SearchQuery == "终端" && vm.IsApplicationListOpen && !vm.IsPinnedOpen && vm.FilteredApplications.SequenceEqual(new[] { terminal }), "typing in Start searches localized application names.");
