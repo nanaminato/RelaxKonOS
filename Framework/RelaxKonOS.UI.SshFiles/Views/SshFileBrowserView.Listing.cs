@@ -67,6 +67,11 @@ internal partial class SshFileBrowserView
             return;
         }
         if (e.Key != Key.Escape) return;
+        if (e.KeyModifiers != KeyModifiers.None)
+        {
+            e.Handled = true;
+            return;
+        }
         ClearFilter_Click(sender, e);
     }
 

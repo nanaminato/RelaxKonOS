@@ -452,6 +452,11 @@ public partial class ExplorerMainView : UserControl, IExplorerBrowserView
     private void SearchBox_KeyDown(object? sender, KeyEventArgs e)
     {
         if (e.Key != Key.Escape) return;
+        if (e.KeyModifiers != KeyModifiers.None)
+        {
+            e.Handled = true;
+            return;
+        }
         ClearFilter_Click(sender, e);
     }
 
@@ -492,6 +497,11 @@ public partial class ExplorerMainView : UserControl, IExplorerBrowserView
     /// <summary>地址栏回车跳转。</summary>
     private async void AddressBox_KeyDown(object? sender, KeyEventArgs e)
     {
+        if (e.KeyModifiers != KeyModifiers.None)
+        {
+            if (e.Key is Key.Escape or Key.Enter) e.Handled = true;
+            return;
+        }
         switch (e.Key)
         {
             case Key.Escape:

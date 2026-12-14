@@ -564,6 +564,8 @@ internal static class SshFileBrowserLayoutChecks
             KeyPress(search, Key.F, KeyModifiers.Control);
             Check(search.IsFocused && search.SelectedText == "draft" && browser.SearchText == "draft",
                 "Repeated Ctrl+F selects the current SSH filter without clearing it.");
+            KeyPress(search, Key.Escape, KeyModifiers.Shift);
+            Check(search.IsFocused && browser.SearchText == "draft", "Shift+Escape preserves the SSH filter.");
             KeyPress(search, Key.Escape);
             KeyPress(browser, Key.L, KeyModifiers.Control);
             address.Text = "/typo";
@@ -572,6 +574,10 @@ internal static class SshFileBrowserLayoutChecks
             KeyPress(address, Key.L, KeyModifiers.Control);
             Check(address.IsFocused && address.SelectedText == "/typo" && stub.DirectoryReads == readsBeforeReselect && tab.Path == "/demo",
                 "Repeated Ctrl+L selects the SSH path draft without replacing it or navigating.");
+            KeyPress(address, Key.Enter, KeyModifiers.Control);
+            KeyPress(address, Key.Escape, KeyModifiers.Shift);
+            Check(address.IsFocused && address.Text == "/typo" && stub.DirectoryReads == readsBeforeReselect,
+                "Modified Enter and Escape leave the SSH address untouched.");
             stub.Read = new();
             KeyPress(address, Key.Enter);
             Check(address.IsReadOnly && !back.IsEnabled, "SSH address must wait for the pending read.");

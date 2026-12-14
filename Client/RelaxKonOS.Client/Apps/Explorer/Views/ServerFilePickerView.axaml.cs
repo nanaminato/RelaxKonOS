@@ -99,8 +99,9 @@ public sealed partial class ServerFilePickerView : UserControl
 
     private void PickerKeyDown(object? sender, KeyEventArgs e)
     {
-        if (e.Key == Key.Enter && e.KeyModifiers != KeyModifiers.None &&
-            (PickerName.IsFocused || PickerAddress.IsFocused || FileList.IsKeyboardFocusWithin))
+        if (e.KeyModifiers != KeyModifiers.None &&
+            ((e.Key == Key.Enter && (PickerName.IsFocused || PickerAddress.IsFocused || FileList.IsKeyboardFocusWithin)) ||
+             (e.Key == Key.Escape && (PickerAddress.IsFocused || PickerFilter.IsFocused))))
         {
             e.Handled = true;
             return;
@@ -192,7 +193,7 @@ public sealed partial class ServerFilePickerView : UserControl
             if (model.IsBusy) return;
             await NavigateAddressAsync(model);
         }
-        else if (e.Key == Key.Escape)
+        else if (e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None)
         {
             model.CancelAddressEdit();
             e.Handled = true;

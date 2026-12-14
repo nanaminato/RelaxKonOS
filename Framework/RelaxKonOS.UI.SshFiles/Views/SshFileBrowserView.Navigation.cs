@@ -27,6 +27,11 @@ internal partial class SshFileBrowserView
 
     private async void AddressBox_KeyDown(object? sender, KeyEventArgs e)
     {
+        if (e.KeyModifiers != KeyModifiers.None)
+        {
+            if (e.Key is Key.Escape or Key.Enter) e.Handled = true;
+            return;
+        }
         if (e.Key == Key.Escape)
         {
             e.Handled = true;

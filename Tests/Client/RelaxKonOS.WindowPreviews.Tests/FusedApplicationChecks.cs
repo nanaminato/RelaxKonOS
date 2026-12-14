@@ -613,6 +613,15 @@ internal static class FusedApplicationChecks
             Check(explorer.IsEditingAddress && ReferenceEquals(host.FocusManager?.GetFocusedElement(), address),
                 "Clicking an active window's address input focused the frame and cancelled editing.");
             var committed = explorer.AddressbarPath;
+            address.Text = "/draft-folder";
+            var beforeDraft = fake.DirectoryReads;
+            host.KeyPress(Key.Enter, RawInputModifiers.Control, PhysicalKey.Enter, null);
+            host.KeyRelease(Key.Enter, RawInputModifiers.Control, PhysicalKey.Enter, null);
+            host.KeyPress(Key.Escape, RawInputModifiers.Shift, PhysicalKey.Escape, null);
+            host.KeyRelease(Key.Escape, RawInputModifiers.Shift, PhysicalKey.Escape, null);
+            Pump();
+            Check(address.IsFocused && address.Text == "/draft-folder" && explorer.AddressbarPath == committed &&
+                fake.DirectoryReads == beforeDraft, "Modified Enter and Escape must preserve the Explorer address draft.");
             void FailAddress(TextBox input, string? correction = null)
             {
                 input.Text = "/missing-folder";
@@ -922,8 +931,9 @@ internal static class FusedApplicationChecks
                 "Correcting the selected address should navigate without accepting the picker.");
             pickerAddress.Text = pickerPath;
             PickerKey(Key.Enter, PhysicalKey.Enter, RawInputModifiers.Control);
+            PickerKey(Key.Escape, PhysicalKey.Escape, RawInputModifiers.Shift);
             Check(picker.AddressbarPath == "/corrected" && pickerAddress.Text == pickerPath && !pickerResult.IsCompleted,
-                "Ctrl+Enter must leave the pending picker address intact.");
+                "Ctrl+Enter and Shift+Escape must leave the pending picker address intact.");
             PickerKey(Key.Enter, PhysicalKey.Enter, RawInputModifiers.None);
             PickerKey(Key.F, PhysicalKey.F);
             Check(filter.IsFocused && !clear.IsVisible, "Ctrl+F enters an empty picker filter.");
