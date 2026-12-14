@@ -159,7 +159,7 @@
     "api.auth.owner_device_windows_session_account_required": "Use the same Windows account that started this local Server.",
     "api.auth.owner_device_bootstrap_complete": "A paired owner device is already configured for this account. Sign in with its device key or pair another device.",
     "login.status.connecting": "Connecting...",
-    "login.status.discovering_server": "Checking secure and standard server endpoints...",
+    "login.status.discovering_server": "Checking HTTPS and HTTP…",
     "login.status.server_found": "Server found. Using {0}.",
     "login.status.opening_desktop": "Connected. Opening desktop...",
     "login.error.invalid_server": "The server address is invalid. Enter a host name or a complete HTTP(S) address, for example: host:port.",

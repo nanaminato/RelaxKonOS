@@ -159,7 +159,7 @@
     "api.auth.owner_device_windows_session_account_required": "请使用启动此本地 Server 的同一 Windows 账户。",
     "api.auth.owner_device_bootstrap_complete": "此账户已设置已配对所有者设备。请使用设备密钥登录，或配对另一台设备。",
     "login.status.connecting": "正在连接...",
-    "login.status.discovering_server": "正在检查服务器的 HTTPS 和 HTTP 连接地址...",
+    "login.status.discovering_server": "正在检查 HTTPS 和 HTTP 连接…",
     "login.status.server_found": "已找到服务器。正在使用 {0}。",
     "login.status.opening_desktop": "已连接。正在打开桌面...",
     "login.error.invalid_server": "服务器地址无效。请输入主机名或完整 HTTP(S) 地址，例如：host:port。",

@@ -159,7 +159,7 @@
     "api.auth.owner_device_windows_session_account_required": "このローカル Server を起動した Windows アカウントを使用してください。",
     "api.auth.owner_device_bootstrap_complete": "このアカウントにはすでにペアリング済み所有者デバイスがあります。デバイスキーでサインインするか、別のデバイスをペアリングしてください。",
     "login.status.connecting": "接続しています...",
-    "login.status.discovering_server": "HTTPS と HTTP のサーバー エンドポイントを確認しています...",
+    "login.status.discovering_server": "HTTPS と HTTP を確認中…",
     "login.status.server_found": "サーバーが見つかりました。{0} を使用します。",
     "login.status.opening_desktop": "接続しました。デスクトップを開いています...",
     "login.error.invalid_server": "サーバー アドレスが無効です。ホスト名または完全な HTTP(S) アドレスを入力してください。例: host:port。",

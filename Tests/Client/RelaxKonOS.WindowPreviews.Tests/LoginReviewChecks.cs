@@ -180,6 +180,11 @@ internal static class LoginReviewChecks
                     "Revealing the password preserves the editing position.");
                 if (!ssh)
                 {
+                    window.Width = 320;
+                    window.Height = 400;
+                    localization.SetLanguage("en-US");
+                    Dispatcher.UIThread.RunJobs();
+                    window.UpdateLayout();
                     probe.Hold = true;
                     void Press(Key key, PhysicalKey physical)
                     {
@@ -191,6 +196,12 @@ internal static class LoginReviewChecks
                     Press(Key.Enter, PhysicalKey.Enter);
                     Check(vm.IsConnecting && cancel.IsFocused && !password.RevealPassword,
                         "Submitting from the password focuses Cancel and masks the password.");
+                    window.UpdateLayout();
+                    var footer = view.FindControl<Border>("Footer")!;
+                    Check(footer.GetVisualDescendants().OfType<Button>().Where(button => button.IsEffectivelyVisible)
+                        .SequenceEqual(new[] { cancel }), "Only Cancel occupies the action row during connection.");
+                    Check(footer.Bounds.Height <= 100 && cancel.Bounds.Height >= 32,
+                        "Compact connection feedback leaves space for the form.");
                     Press(Key.Escape, PhysicalKey.Escape);
                     void WaitForCompletion()
                     {
@@ -207,14 +218,24 @@ internal static class LoginReviewChecks
                         password.CaretIndex == 3 && !password.RevealPassword && vm.Password == "example-value",
                         "Escape during endpoint discovery restores masked password editing without an error.");
                     var connect = view.FindControl<Button>("ConnectButton")!;
-                    connect.Focus();
-                    Press(Key.Enter, PhysicalKey.Enter);
-                    Check(cancel.IsFocused && vm.IsConnecting, "Button submission focuses Cancel.");
-                    Press(Key.Space, PhysicalKey.Space);
-                    WaitForCompletion();
+                    foreach (var language in new[] { "en-US", "zh-CN", "ja-JP" })
+                    {
+                        localization.SetLanguage(language);
+                        Dispatcher.UIThread.RunJobs();
+                        connect.Focus();
+                        Press(Key.Enter, PhysicalKey.Enter);
+                        window.UpdateLayout();
+                        Check(cancel.IsFocused && vm.IsConnecting && footer.Bounds.Height <= 100,
+                            language + " compact connection keeps Cancel focused and in view.");
+                        window.CaptureRenderedFrame()?.Save(Path.Combine(directory, $"{language}-connecting-320.png"));
+                        Press(Key.Space, PhysicalKey.Space);
+                        WaitForCompletion();
+                        Check(!vm.IsConnecting && !vm.HasError && connect.IsFocused,
+                            "Activating Cancel restores the Connect button.");
+                    }
                     probe.Hold = false;
-                    Check(!vm.IsConnecting && !vm.HasError && connect.IsFocused,
-                        "Activating Cancel restores the Connect button.");
+                    window.Height = 740;
+                    Dispatcher.UIThread.RunJobs();
                 }
                 vm.ShowOptions = false;
                 vm.ShowOptions = true;
@@ -267,6 +288,7 @@ internal static class LoginReviewChecks
             vm.HasError = true;
             Dispatcher.UIThread.RunJobs();
             window.UpdateLayout();
+            window.CaptureRenderedFrame()?.Save(Path.Combine(directory, "error-320.png"));
             var feedback = view.FindControl<ScrollViewer>("Feedback")!;
             Check(feedback.Extent.Height > feedback.Viewport.Height && view.FindControl<Button>("ConnectButton")!.Bounds.Height >= 32,
                 "Long login errors scroll without displacing the connect action.");

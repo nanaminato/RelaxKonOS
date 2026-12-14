@@ -892,7 +892,7 @@ public partial class LoginViewModel : ObservableObject
         var enteredValue = ServerUrl;
         _certificateTrustError = null;
         IsDiscoveringServer = true;
-        StatusMessage = T("login.status.discovering_server", "Checking secure and standard server endpoints...");
+        StatusMessage = T("login.status.discovering_server", "Checking HTTPS and HTTP…");
         ClearError();
         try
         {
