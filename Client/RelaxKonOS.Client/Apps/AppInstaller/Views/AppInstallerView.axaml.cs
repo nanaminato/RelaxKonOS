@@ -51,6 +51,7 @@ public partial class AppInstallerView : UserControl
             {
                 if (!box.Focus(NavigationMethod.Directional)) return;
                 box.SelectAll();
+                box.BringIntoView();
                 e.Handled = true;
             }
             else if (e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None &&
@@ -59,7 +60,7 @@ public partial class AppInstallerView : UserControl
                 Clear();
                 e.Handled = true;
             }
-            else if (e.Key == Key.Down && e.KeyModifiers == KeyModifiers.None && box.IsFocused &&
+            else if (e.Key is Key.Down or Key.Enter && e.KeyModifiers == KeyModifiers.None && box.IsFocused &&
                      list.IsEffectivelyVisible && list.SelectedIndex >= 0)
             {
                 list.ScrollIntoView(list.SelectedIndex);

@@ -89,6 +89,37 @@ internal static class InstallerIconChecks
                     var search = view.FindControl<TextBox>("OfficialSearch")!;
                     var list = view.FindControl<ListBox>("OfficialList")!;
                     search.Focus();
+                    vm.OfficialApps = [first, .. Enumerable.Range(1, 35).Select(index => Row($"test.item{index}", $"Application {index}")), second];
+                    Layout();
+                    search.Text = "studio";
+                    Layout();
+                    search.Text = "studio unknown";
+                    Layout();
+                    search.Clear();
+                    Layout();
+                    var restored = list.ContainerFromIndex(list.ItemCount - 1);
+                    Check(search.IsFocused && list.SelectedItem == second && restored != null &&
+                        restored.TranslatePoint(default, list) is { } top && top.Y >= -1 &&
+                        top.Y + restored.Bounds.Height <= list.Bounds.Height + 1,
+                        $"After clearing an empty search the selected row is in view. Index={list.SelectedIndex}, bounds={restored?.Bounds}.");
+                    host.Height = 240;
+                    Layout();
+                    body.Offset = new Vector(0, body.Extent.Height);
+                    Layout();
+                    Check(search.TranslatePoint(default, body)!.Value.Y < 0, "Manual scroll moves the focused search off screen.");
+                    Press(Key.F, PhysicalKey.F, RawInputModifiers.Control);
+                    Check(search.IsFocused && search.TranslatePoint(default, body) is { } searchTop &&
+                        searchTop.Y >= -1 && searchTop.Y + search.Bounds.Height <= body.Viewport.Height + 1,
+                        "Find reveals a focused search after manual scrolling.");
+                    Press(Key.Enter, PhysicalKey.Enter);
+                    Check(list.IsKeyboardFocusWithin && list.SelectedItem == second && !vm.IsBusy && !vm.HasPackage &&
+                        restored!.TranslatePoint(default, body) is { } selectedTop && selectedTop.Y >= -1 &&
+                        selectedTop.Y + restored.Bounds.Height <= body.Viewport.Height + 1,
+                        "Enter reveals the selected application without opening a package.");
+                    Press(Key.F, PhysicalKey.F, RawInputModifiers.Meta);
+                    host.Height = 460;
+                    vm.OfficialApps = [first, second];
+                    Layout();
                     search.Text = "  STUDIO ";
                     Layout();
                     Check(vm.SelectedOfficialApp == second && list.SelectedItem == second && list.ItemCount == 1,

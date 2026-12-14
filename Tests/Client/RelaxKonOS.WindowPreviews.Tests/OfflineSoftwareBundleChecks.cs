@@ -4,6 +4,8 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Input;
 using Avalonia.Threading;
 using Microsoft.Extensions.DependencyInjection;
 using RelaxKonOS.Client.Apps.AppInstaller.ViewModels;
@@ -91,6 +93,13 @@ internal static class OfflineSoftwareBundleChecks
             Dispatcher.UIThread.RunJobs();
             Check(model.SelectedOfflineApp?.Id == AppId && model.ReviewOfflineCommand.CanExecute(null),
                 "Filtering the actual offline catalog by application ID selects the release.");
+            Check(search.Focus(), "Offline search accepts keyboard focus.");
+            window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+            window.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+            Dispatcher.UIThread.RunJobs();
+            Check(view.FindControl<ListBox>("OfflineList")!.IsKeyboardFocusWithin && !model.HasPackage &&
+                !model.IsBusy && packages.FindInstalled(AppId) is null,
+                "Enter moves to the offline result without opening review or installing.");
             await model.ReviewOfflineCommand.ExecuteAsync(null);
             Check(model.CurrentPackage is { IsOfflineBundle: true } && packages.FindInstalled(AppId) is null,
                 "Staging must wait for the normal install confirmation.");
