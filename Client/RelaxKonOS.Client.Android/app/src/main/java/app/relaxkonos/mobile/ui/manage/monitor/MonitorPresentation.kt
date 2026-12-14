@@ -2,8 +2,6 @@ package app.relaxkonos.mobile.ui.manage.monitor
 
 import app.relaxkonos.mobile.core.net.*
 
-internal val PerformanceSnapshot.healthy: Boolean get() = !isStale && health.error == null
-
 internal val PerformanceState.currentReading: PerformanceSnapshot?
     get() = snapshot?.takeIf { !accessDenied && phase != PerformancePhase.Failed && it.healthy }
 

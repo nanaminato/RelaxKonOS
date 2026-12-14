@@ -140,23 +140,26 @@ internal fun HomeContent(
                                 style = MaterialTheme.typography.bodySmall,
                             )
                         }
-                        if (viewModel.receivedOlderSample && !snapshot.isStale) {
+                        if (viewModel.receivedOlderSample && snapshot.healthy) {
                             Text(
                                 stringResource(R.string.home_metrics_older),
                                 modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                                 style = MaterialTheme.typography.bodySmall,
                             )
-                        } else if (snapshot.isStale) {
-                            val time = formatTimestamp(snapshot.lastSampleMillis)
+                        } else if (!snapshot.healthy) {
                             Text(
-                                if (time == null) stringResource(R.string.home_metrics_stale_without_time)
-                                else stringResource(R.string.home_metrics_stale, time),
+                                stringResource(if (snapshot.health.error != null) R.string.monitor_sampler_error else R.string.monitor_sample_stale),
+                                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                                color = MaterialTheme.colorScheme.error,
                                 style = MaterialTheme.typography.bodySmall,
                             )
+                            formatTimestamp(snapshot.lastSampleMillis)?.let { time ->
+                                Text(stringResource(R.string.monitor_last_success, time), style = MaterialTheme.typography.bodySmall)
+                            }
                         }
                         val unavailable = stringResource(R.string.home_metric_unavailable)
-                        val cpu = snapshot.cpuPercent.validPercent()
-                        val memory = capacityPercent(snapshot.memoryUsedBytes, snapshot.memoryTotalBytes)
+                        val cpu = if (snapshot.healthy) snapshot.cpuPercent.validPercent() else null
+                        val memory = if (snapshot.healthy) capacityPercent(snapshot.memoryUsedBytes, snapshot.memoryTotalBytes) else null
                         BoxWithConstraints(Modifier.fillMaxWidth()) {
                             val cpuLabel = stringResource(R.string.home_label_cpu)
                             val memoryLabel = stringResource(R.string.home_label_memory)
@@ -175,7 +178,7 @@ internal fun HomeContent(
                         val disks = snapshot.filesystems
                         val expanded = rememberSaveable(session.sessionInstanceId) { mutableStateOf(false) }
                         disks.take(if (expanded.value) disks.size else 1).forEachIndexed { index, disk ->
-                            val usage = if (disk.totalBytes > 0 && disk.usedBytes in 0..disk.totalBytes)
+                            val usage = if (snapshot.healthy && disk.totalBytes > 0 && disk.usedBytes in 0..disk.totalBytes)
                                 stringResource(R.string.home_value_used_of_total,
                                     formatSize(disk.usedBytes).orEmpty(), formatSize(disk.totalBytes).orEmpty())
                             else unavailable

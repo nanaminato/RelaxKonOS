@@ -135,6 +135,7 @@ data class PerformanceSnapshot(
     val memoryUsedBytes: Long get() = memory.usedBytes
     val memoryTotalBytes: Long get() = memory.totalBytes
     val isStale: Boolean get() = health.isStale
+    val healthy: Boolean get() = !isStale && health.error == null
     val lastSampleMillis: Long? get() = health.lastSuccessfulSampleAt?.let(IsoInstant::toEpochMillis)
 }
 

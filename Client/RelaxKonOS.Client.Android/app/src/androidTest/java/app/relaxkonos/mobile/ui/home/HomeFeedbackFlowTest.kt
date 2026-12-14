@@ -237,19 +237,49 @@ class HomeFeedbackFlowTest {
         rule.waitUntil(5_000) { model.snapshot != null && !model.loading }
         assertMetricLayout(stacked = true)
         val unavailable = text(R.string.home_metric_unavailable)
-        rule.onNodeWithText(text(R.string.home_metrics_stale_without_time)).performScrollTo().assertIsDisplayed()
-        assertSample(12.5)
-        rule.onNodeWithText(unavailable).performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText(text(R.string.monitor_sample_stale)).performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText(percent(12.5)).assertDoesNotExist()
+        rule.onAllNodesWithText(unavailable).assertCountEquals(2)
         rule.onNodeWithText("/data · $unavailable").performScrollTo().assertIsDisplayed()
         rule.onNodeWithText(percent(0.0)).assertDoesNotExist()
         rule.runOnIdle {
-            sample = sample.copy(sequence = 2, memory = sample.memory.copy(totalBytes = 1024),
+            sample = sample.copy(sequence = 2,
                 health = PerformanceHealth(false, null, null))
         }
         refresh()
         rule.waitUntil(5_000) { reads == 2 && !model.loading }
+        assertSample(12.5)
+        rule.onNodeWithText(unavailable).performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("/data · $unavailable").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText(percent(0.0)).assertDoesNotExist()
+        rule.runOnIdle { sample = sample.copy(sequence = 3, memory = sample.memory.copy(totalBytes = 1024)) }
+        refresh()
+        rule.waitUntil(5_000) { reads == 3 && !model.loading }
         assertSample(0.0)
-        rule.onNodeWithText(text(R.string.home_metrics_stale_without_time)).assertDoesNotExist()
+        rule.onNodeWithText(text(R.string.monitor_sample_stale)).assertDoesNotExist()
+    }
+
+    @Test fun samplerFailureHidesAllDynamicValuesUntilHealthyAtTheSameTimestamp() {
+        val healthy = sample.copy(filesystems = listOf(FilesystemUsage("/data", 1024, 512, 512, 50.0)))
+        sample = healthy.copy(health = PerformanceHealth(false, "2026-09-30T23:59:00Z", "private sampler detail"))
+        show()
+        rule.waitUntil(5_000) { model.snapshot != null && !model.loading }
+        rule.onNodeWithText(text(R.string.monitor_sampler_error)).performScrollTo().assertIsDisplayed()
+        val last = java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT)
+            .format(java.util.Date(requireNotNull(sample.lastSampleMillis)))
+        rule.onNodeWithText(context.getString(R.string.monitor_last_success, last)).performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("private sampler detail", substring = true).assertDoesNotExist()
+        rule.onNodeWithText(percent(12.5)).assertDoesNotExist()
+        rule.onNodeWithText(percent(25.0)).assertDoesNotExist()
+        val disk = rule.onNodeWithText("/data · " + text(R.string.home_metric_unavailable))
+        disk.performScrollTo().assertIsDisplayed()
+        rule.runOnIdle { sample = healthy }
+        refresh()
+        rule.waitUntil(5_000) { reads == 2 && !model.loading }
+        rule.onNodeWithText(text(R.string.monitor_sampler_error)).assertDoesNotExist()
+        disk.assertDoesNotExist()
+        assertSample(12.5)
+        assertSample(25.0)
     }
 
     @Test fun returningToHomeRestoresPositionAndRefreshesOnlyForCurrentLogin() {
