@@ -195,27 +195,32 @@ public sealed class WindowTitleSearch
         return FindMatch(windows, title);
     }
 
+    // Rank and reveal the same occurrence, even when the directory also contains the query.
+    private static (int Rank, int Start) MatchTitle(string title, string query)
+    {
+        const StringComparison comparison = StringComparison.CurrentCultureIgnoreCase;
+        var value = FoldWidth(title);
+        if (value.Equals(query, comparison)) return (0, 0);
+        var first = value.IndexOf(query, comparison);
+        if (first < 0) return (int.MaxValue, -1);
+        var split = Math.Max(value.LastIndexOf('/'), value.LastIndexOf('\\')) + 1;
+        var name = value.AsSpan(split);
+        if (name.Equals(query.AsSpan(), comparison)) return (1, split);
+        if (first == 0) return (2, 0);
+        if (name.StartsWith(query.AsSpan(), comparison)) return (3, split);
+        var word = FindWordStart(value, query, first);
+        return word >= 0 ? (4, word) : (5, first);
+    }
+
     private int FindMatch<T>(IReadOnlyList<T> windows, Func<T, string> title)
     {
         var query = FoldWidth(_query);
-        const StringComparison comparison = StringComparison.CurrentCultureIgnoreCase;
         var best = -1;
         var bestRank = int.MaxValue;
         for (var index = 0; index < windows.Count; index++)
         {
-            var value = FoldWidth(title(windows[index]));
-            if (value.Equals(query, comparison)) return index;
-            var match = value.IndexOf(query, comparison);
-            if (match < 0) continue;
-
-            // A full filename beats a backup with the same prefix. Do not reorder
-            // the windows themselves: F3 still steps through them in display order.
-            var split = Math.Max(value.LastIndexOf('/'), value.LastIndexOf('\\')) + 1;
-            var name = value.AsSpan(split);
-            var rank = name.Equals(query.AsSpan(), comparison) ? 1 :
-                match == 0 ? 2 :
-                name.StartsWith(query.AsSpan(), comparison) ? 3 :
-                AtWordStart(value, query, match) ? 4 : 5;
+            var (rank, _) = MatchTitle(title(windows[index]), query);
+            if (rank == 0) return index;
             if (rank >= bestRank) continue;
             bestRank = rank;
             best = index;
@@ -248,7 +253,7 @@ public sealed class WindowTitleSearch
         if (_query.Length == 0) return title;
         // Width folding preserves UTF-16 offsets for slicing the original title.
         var query = FoldWidth(_query);
-        var matchStart = FoldWidth(title).IndexOf(query, StringComparison.CurrentCultureIgnoreCase);
+        var matchStart = MatchTitle(title, query).Start;
         if (matchStart < 0) return title;
 
         var face = new Typeface(label.FontFamily, label.FontStyle, label.FontWeight, label.FontStretch);
@@ -267,7 +272,7 @@ public sealed class WindowTitleSearch
         foreach (var other in titles)
         {
             if (other == title) continue;
-            var otherStart = FoldWidth(other).IndexOf(query, StringComparison.CurrentCultureIgnoreCase);
+            var otherStart = MatchTitle(other, query).Start;
             if (otherStart < 0) continue;
             var shared = title.AsSpan(matchStart).CommonPrefixLength(other.AsSpan(otherStart));
             if (shared == title.Length - matchStart && shared == other.Length - otherStart)

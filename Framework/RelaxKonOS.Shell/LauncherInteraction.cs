@@ -61,12 +61,12 @@ public static class LauncherInteraction
     }
 
     // Search every occurrence: an embedded hit can precede a later word start.
-    internal static bool AtWordStart(string title, string term, int match)
+    internal static int FindWordStart(string title, string term, int match)
     {
         for (; match >= 0 && match < title.Length; match = title.IndexOf(term, match + 1, StringComparison.CurrentCultureIgnoreCase))
             if (match == 0 || char.IsWhiteSpace(title[match - 1]) || char.IsPunctuation(title[match - 1]))
-                return true;
-        return false;
+                return match;
+        return -1;
     }
 
     /// <summary>Preserves catalog order within each match group and for empty queries.</summary>
@@ -86,7 +86,7 @@ public static class LauncherInteraction
             if (title.Equals(query, localized) || key.Equals(query, identifier)) return 0;
             if (title.StartsWith(query, localized)) return 1;
             var match = title.IndexOf(query, localized);
-            if (match >= 0 && AtWordStart(title, query, match)) return 2;
+            if (FindWordStart(title, query, match) >= 0) return 2;
             if (match >= 0 && terms.Length == 1) return 4;
             if (match < 0 && key.Contains(query, identifier)) return 5;
 
@@ -99,7 +99,7 @@ public static class LauncherInteraction
                 var index = title.IndexOf(term, localized);
                 if (index >= 0)
                 {
-                    if (rank == 3 && !AtWordStart(title, term, index)) rank = match >= 0 ? 4 : 6;
+                    if (rank == 3 && FindWordStart(title, term, index) < 0) rank = match >= 0 ? 4 : 6;
                     continue;
                 }
                 if (key.Contains(term, identifier)) rank = Math.Max(rank, 7);

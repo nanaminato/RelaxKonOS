@@ -950,7 +950,7 @@ Windows 11 示例的开始菜单和快捷设置为焦点边框预留 1 DIP。Win
 
 ### 窗口层次与焦点恢复
 
-Windows Release 无头测试 `--overview-keyboard-only` 在三种任务视图布局的 100% 和 200% 布局缩放下验证完整标题、文件名、前缀和词首优先级。覆盖全角输入、Windows 与 POSIX 路径、备份文件、连字符和 F3 继续查找。另回归 `--windows11-only` 和 `--desktop-shell-switch-only`。
+Windows Release 无头测试 `--overview-keyboard-only` 在三种任务视图布局的 100% 和 200% 布局缩放下验证完整标题、文件名、前缀和词首优先级。覆盖全角输入、Windows 与 POSIX 路径、备份文件、连字符和 F3 继续查找。另用同名上级目录和超长路径验证卡片显示末尾的原始文件名，F3 切换时显示备份扩展名。另回归 `--windows11-only` 和 `--desktop-shell-switch-only`。
 
 所有窗口都最小化时，Alt+Tab 恢复最近使用的窗口，Alt+Shift+Tab 恢复最久未使用的窗口。只有一个窗口时，快捷切换可恢复它，已激活时不重复聚焦。共享窗口管理器的单窗口与三窗口场景由 `--overview-keyboard-only` 覆盖。
 

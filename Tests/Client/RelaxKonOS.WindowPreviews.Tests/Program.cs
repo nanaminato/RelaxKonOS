@@ -1044,6 +1044,20 @@ static void CheckOverviewKeyboard(string recipe, bool scaled = false)
         CheckTitlePriority(@"C:\work\report.txt", "report.txt", "report.txt");
         CheckTitlePriority("/work/oldreport.txt", "/work/report.txt.bak", "report");
         CheckTitlePriority("Intermediate", "Intermediate-Terminal", "term");
+        candidates[0].Title = "/report.txt/" + sharedPath + "/report.txt.bak";
+        candidates[1].Title = @"C:\report.txt\" + sharedPath + @"\Report.txt";
+        Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+        window.KeyTextInput("ｒeport.txt");
+        Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+        Check(controller.SelectedWindowId == candidates[1].Info.Id &&
+            systemUi.Cards[systemUi.SelectedIndex].DisplayTitle == "…Report.txt",
+            "The excerpt shows the matching filename instead of its identically named ancestor.");
+        systemUi.HandleKey(Key.F3, KeyModifiers.None);
+        Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+        Check(controller.SelectedWindowId == candidates[0].Info.Id &&
+            systemUi.Cards[systemUi.SelectedIndex].DisplayTitle == "…report.txt.bak",
+            "F3 reveals the backup extension even when its parent matches the query.");
+        systemUi.HandleKey(Key.Back, KeyModifiers.Control);
         candidates[0].Title = "Notes - Project42";
         candidates[1].Title = "Project42 - Plan";
         Dispatcher.UIThread.RunJobs();
