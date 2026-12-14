@@ -63,11 +63,15 @@ internal fun Modifier.searchShortcuts(
             return@onPreviewKeyEvent false
         when {
             event.isCtrlPressed && event.key == Key.F -> {
-                focus()
+                if (event.nativeKeyEvent.repeatCount == 0) focus()
                 true
             }
             !event.isCtrlPressed && event.key == Key.Escape -> {
-                if (query.isNotEmpty()) clear() else (onEmptyEscape ?: return@onPreviewKeyEvent false)()
+                if (query.isEmpty() && onEmptyEscape == null) return@onPreviewKeyEvent false
+                // Holding Escape must not clear the query and then dismiss the field.
+                if (event.nativeKeyEvent.repeatCount == 0) {
+                    if (query.isNotEmpty()) clear() else onEmptyEscape?.invoke()
+                }
                 true
             }
             else -> false

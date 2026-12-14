@@ -199,7 +199,7 @@ internal fun Modifier.sshFileSearchShortcuts(
             !event.isCtrlPressed && !event.isMetaPressed && !event.isAltPressed && !event.isShiftPressed &&
             (state.selecting || query == "")
         ) {
-            model.backFromFiles()
+            if (event.nativeKeyEvent.repeatCount == 0) model.backFromFiles()
             true
         } else false
     }

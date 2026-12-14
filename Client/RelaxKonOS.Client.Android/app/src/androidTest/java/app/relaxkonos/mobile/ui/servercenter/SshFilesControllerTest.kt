@@ -1000,9 +1000,14 @@ class SshFilesControllerTest {
         field.performSemanticsAction(SemanticsActions.RequestFocus)
         field.performKeyInput { pressKey(Key.Escape) }
         rule.runOnIdle { assertFalse(model.state.value.selecting); assertEquals("new", model.state.value.search) }
-        field.performKeyInput { pressKey(Key.Escape) }
+        field.performKeyInput { keyDown(Key.Escape) }
         field.assertIsFocused()
         rule.runOnIdle { assertEquals("", model.state.value.search) }
+        field.performKeyInput {
+            advanceEventTime(800)
+            keyUp(Key.Escape)
+        }
+        field.assertIsFocused()
         field.performKeyInput { pressKey(Key.Escape) }
         field.assertDoesNotExist()
         rule.runOnIdle {

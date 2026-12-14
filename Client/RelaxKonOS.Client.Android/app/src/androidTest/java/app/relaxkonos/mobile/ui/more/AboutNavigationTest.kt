@@ -64,8 +64,13 @@ class AboutNavigationTest {
         field.assertIsFocused().performKeyInput { withKeyDown(Key.CtrlLeft) { pressKey(Key.F) } }
         field.performTextInput("aaubry")
         rule.onNodeWithText("YamlDotNet").assertIsDisplayed()
-        field.performKeyInput { pressKey(Key.Escape) }
+        field.performKeyInput { keyDown(Key.Escape) }
         field.assertIsFocused().assertTextContains("")
+        field.performKeyInput {
+            advanceEventTime(800)
+            keyUp(Key.Escape)
+        }
+        field.assertIsFocused()
         field.performKeyInput { pressKey(Key.Escape) }
         field.assertDoesNotExist()
         opener.assertIsFocused().performKeyInput { withKeyDown(Key.CtrlLeft) { pressKey(Key.F) } }
