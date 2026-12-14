@@ -212,6 +212,21 @@ internal static class Windows11DesktopChecks
         Check(openSettings.IsFocused && openSettings.TranslatePoint(default, quickScroll) is { } quickPagePoint &&
             quickPagePoint.Y >= 0 && quickPagePoint.Y + openSettings.Bounds.Height <= quickScroll.Viewport.Height + 1,
             "PageDown reveals the focused action again after manual scrolling.");
+        foreach (var (activationKey, physicalKey) in new[] { (Key.Enter, PhysicalKey.Enter), (Key.Space, PhysicalKey.Space) })
+        {
+            quickScroll.Offset = default;
+            Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+            Check(openSettings.IsFocused && openSettings.TranslatePoint(default, quickScroll) is { } hiddenAction &&
+                hiddenAction.Y + openSettings.Bounds.Height > quickScroll.Viewport.Height + 1,
+                "Manual scrolling hides the focused settings action.");
+            host.KeyPress(activationKey, default, physicalKey, null);
+            Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+            Move(activationKey, physicalKey);
+            Check(vm.IsQuickSettingsOpen && openSettings.IsFocused &&
+                openSettings.TranslatePoint(default, quickScroll) is { } revealedAction &&
+                revealedAction.Y >= -1 && revealedAction.Y + openSettings.Bounds.Height <= quickScroll.Viewport.Height + 1,
+                $"Holding {activationKey} reveals the hidden settings action without invoking it.");
+        }
         Move(Key.PageUp, PhysicalKey.PageUp);
         Check(view.FindControl<Button>("QuickDisplaySettings")!.IsFocused && quickScroll.Offset.Y == 0,
             "PageUp restores the first quick action and heading.");

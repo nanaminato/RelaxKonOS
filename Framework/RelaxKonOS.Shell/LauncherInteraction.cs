@@ -104,7 +104,7 @@ public static class LauncherInteraction
             .OrderBy(item => item.Rank).Select(item => item.App);
     }
 
-    private static void RevealBeforeActivation(Control items, ScrollViewer scroller, bool vertical, string? tileClass = null)
+    private static void RevealBeforeActivation(Control items, ScrollViewer scroller)
     {
         // Pointer paging can move a keyboard-focused button completely out of sight.
         Key? revealing = null;
@@ -118,18 +118,18 @@ public static class LauncherInteraction
         items.AddHandler(InputElement.KeyDownEvent, (_, e) =>
         {
             if (e.KeyModifiers != KeyModifiers.None || e.Key is not (Key.Enter or Key.Space) ||
-                e.Source is not Button { IsFocused: true } button ||
-                (tileClass != null && !button.Classes.Contains(tileClass))) return;
+                e.Source is not Button { IsFocused: true } button) return;
             if (revealing == e.Key)
             {
                 e.Handled = true;
                 return;
             }
             if (button.TranslatePoint(default, scroller) is not { } origin) return;
-            var start = vertical ? origin.Y : origin.X;
-            var size = vertical ? button.Bounds.Height : button.Bounds.Width;
-            var span = vertical ? scroller.Viewport.Height : scroller.Viewport.Width;
-            if (size > span + 0.5 || (start >= -0.5 && start + size <= span + 0.5)) return;
+            static bool NeedsScroll(double start, double size, double span, double extent) =>
+                extent > span + 0.5 && size <= span + 0.5 && (start < -0.5 || start + size > span + 0.5);
+
+            if (!NeedsScroll(origin.Y, button.Bounds.Height, scroller.Viewport.Height, scroller.Extent.Height) &&
+                !NeedsScroll(origin.X, button.Bounds.Width, scroller.Viewport.Width, scroller.Extent.Width)) return;
             revealing = e.Key;
             e.Handled = true;
             button.BringIntoView();
@@ -143,7 +143,6 @@ public static class LauncherInteraction
         new WindowTitleSearch().AttachButtonSearch(items, () => NavigableButtons(items),
             b => AutomationProperties.GetName(b) ?? string.Empty);
         AttachButtonNavigation(items, vertical);
-        RevealBeforeActivation(items, scroller, vertical);
         items.AddHandler(InputElement.KeyDownEvent, (_, e) =>
         {
             if (e.KeyModifiers != KeyModifiers.None || e.Key is not (Key.PageUp or Key.PageDown) ||
@@ -213,9 +212,10 @@ public static class LauncherInteraction
         }, RoutingStrategies.Tunnel);
     }
 
-    /// <summary>Keep a focused button in view when its scrollable layout changes.</summary>
+    /// <summary>Reveal focused buttons after layout changes and before keyboard activation.</summary>
     public static void KeepFocusVisible(Control items, ScrollViewer scroller)
     {
+        RevealBeforeActivation(items, scroller);
         scroller.ScrollChanged += (_, args) =>
         {
             // Leave deliberate wheel and touch scrolling alone.
@@ -489,7 +489,6 @@ public static class LauncherInteraction
     public static void Attach(TextBox search, Control items, ScrollViewer scroller, string tileClass)
     {
         KeepFocusVisible(items, scroller);
-        RevealBeforeActivation(items, scroller, vertical: true, tileClass);
         // Pointer users already have hover tips. Anchor keyboard tips to the focused
         // tile, even when the pointer is parked on another monitor.
         Button? keyboardTarget = null;
