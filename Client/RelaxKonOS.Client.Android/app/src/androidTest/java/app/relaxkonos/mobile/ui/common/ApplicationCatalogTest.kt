@@ -223,6 +223,36 @@ class ApplicationCatalogTest {
     }
 
     @OptIn(ExperimentalTestApi::class)
+    @Test fun multipleWordPrefixesBeatAnEmbeddedPhraseInBothOrders() {
+        lateinit var inputMode: InputModeManager
+        val opened = mutableListOf<String>()
+        val target = "Network Administration"
+        val later = "Internet－Network Admin"
+        rule.setContent {
+            inputMode = LocalInputModeManager.current
+            RelaxKonOSTheme(ColorMode.Light, false) {
+                ApplicationCatalog(listOf("Internet Administrator", target, later).map { title ->
+                    CatalogApplication(title, title, "", DesktopIcons.navFiles) { opened.add(title) }
+                })
+            }
+        }
+        val field = rule.onNode(hasSetTextAction())
+        rule.runOnIdle { inputMode.requestInputMode(InputMode.Keyboard) }
+        for (query in listOf("ＡＤＭ　net", "net adm")) {
+            field.performTextReplacement(query)
+            field.assertTextContains(query).performImeAction()
+            rule.onNodeWithText(target).assertIsFocused()
+            val next = rule.onNodeWithText(later).fetchSemanticsNode().boundsInRoot
+            val last = rule.onNodeWithText("Internet Administrator").fetchSemanticsNode().boundsInRoot
+            org.junit.Assert.assertTrue(next.top < last.top || (next.top == last.top && next.left < last.left))
+            rule.runOnIdle { assertEquals(emptyList<String>(), opened) }
+            if (query == "net adm") rule.onNodeWithText(target).performKeyInput { pressKey(Key.Enter) }
+            else rule.onNodeWithText(target).performKeyInput { withKeyDown(Key.CtrlLeft) { pressKey(Key.F) } }
+        }
+        rule.runOnIdle { assertEquals(listOf(target), opened) }
+    }
+
+    @OptIn(ExperimentalTestApi::class)
     @Test fun wordStartsRankBeforeEmbeddedMatchesWithoutLaunching() {
         lateinit var inputMode: InputModeManager
         val opened = mutableListOf<String>()

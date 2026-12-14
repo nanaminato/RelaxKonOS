@@ -73,15 +73,17 @@ internal class CatalogSearch(query: String) {
     fun rank(name: String, details: String): Int? {
         if (terms.isEmpty()) return 0
         val title = name.foldSearchWidth()
-        val description = details.foldSearchWidth()
         return when {
             title.equals(term, ignoreCase = true) -> 0
             title.startsWith(term, ignoreCase = true) -> 1
             title.matchesWordStart(term) -> 2
-            title.contains(term, ignoreCase = true) -> 3
-            terms.all { title.contains(it, ignoreCase = true) } -> 4
-            terms.all { title.contains(it, ignoreCase = true) || description.contains(it, ignoreCase = true) } -> 5
-            else -> null
+            terms.size > 1 && terms.all { title.matchesWordStart(it) } -> 3
+            title.contains(term, ignoreCase = true) -> 4
+            terms.all { title.contains(it, ignoreCase = true) } -> 5
+            else -> {
+                val description = details.foldSearchWidth()
+                if (terms.all { title.contains(it, ignoreCase = true) || description.contains(it, ignoreCase = true) }) 6 else null
+            }
         }
     }
 }
