@@ -42,17 +42,20 @@
               Margin="4,2" ColumnSpacing="2" KeyboardNavigation.TabNavigation="Cycle">
             <TextBox x:Name="FindBox" MinWidth="0" MaxLength="256" PlaceholderText="{Binding FindLabel}"
                      AutomationProperties.Name="{Binding FindLabel}" />
-            <TextBlock Grid.Column="1" x:Name="FindCount" VerticalAlignment="Center" MaxWidth="88"
+            <TextBlock Grid.Column="1" x:Name="FindCount" Margin="6,0" VerticalAlignment="Center" MaxWidth="88"
                        TextTrimming="CharacterEllipsis" AutomationProperties.LiveSetting="Polite" />
             <Button Grid.Column="2" x:Name="PreviousMatch" Width="32" Height="32" Padding="0"
+                    HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
                     AutomationProperties.Name="{Binding PreviousLabel}" ToolTip.Tip="{Binding PreviousLabel}">
                 <Path Stroke="{DynamicResource TextPrimaryBrush}" StrokeThickness="1.5" Data="M0,6 L6,0 L12,6" />
             </Button>
             <Button Grid.Column="3" x:Name="NextMatch" Width="32" Height="32" Padding="0"
+                    HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
                     AutomationProperties.Name="{Binding NextLabel}" ToolTip.Tip="{Binding NextLabel}">
                 <Path Stroke="{DynamicResource TextPrimaryBrush}" StrokeThickness="1.5" Data="M0,0 L6,6 L12,0" />
             </Button>
             <Button Grid.Column="4" x:Name="CloseFind" Width="32" Height="32" Padding="0"
+                    HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
                     AutomationProperties.Name="{Binding CloseFindLabel}" ToolTip.Tip="{Binding CloseFindLabel}">
                 <Path Stroke="{DynamicResource TextPrimaryBrush}" StrokeThickness="1.5" Data="M0,0 L10,10 M0,10 L10,0" />
             </Button>

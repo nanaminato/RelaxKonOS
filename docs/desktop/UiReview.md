@@ -915,7 +915,7 @@ Windows Release 无头 `--ssh-files-only` 以离线长目录验证四种视图�
 
 ### 桌面终端输出查找
 
-Windows Release 无头 `--terminal-tabs-only` 验证 320 DIP 查找框、按钮焦点、无结果提示和 Esc 返回。托管与原生 VT 引擎使用模拟传输输出两行匹配文本，验证快捷键打开、计数、前后定位和关闭。两种引擎均未写入 PTY 或重启连接，未连接真实服务器。
+Windows Release 无头 `--terminal-tabs-only` 验证 320 DIP 查找框、按钮焦点、无结果提示和 Esc 返回。托管与原生 VT 引擎使用模拟传输输出两行匹配文本，验证快捷键打开、计数、前后定位和关闭。两种引擎均未写入 PTY 或重启连接，未连接真实服务器。另用 `--official-roapp-only` 隔离安装 1.1.0，使用已安装程序集创建查找界面并接入托管引擎与模拟传输。窗口从 640×320 缩至 320×320，验证匹配计数、按钮居中和焦点。查看 `installed-terminal-find.png` 和 `installed-terminal-previous.png`，确认新输出及挂接前输出的高亮。安装、更新、失败保留、重启和卸载回归通过。
 
 ### 2026-10-11：终端标签栏的 + 落位与溢出浏览
 

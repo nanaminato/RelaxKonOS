@@ -356,7 +356,14 @@ internal static class TerminalWorkspaceChecks
         }
     }
 
-    private static void CheckRenderingPreferences(RoyalTerminal.Terminal.VtProcessorPreference preference)
+    internal static void CheckInstalledSearch(Assembly installed, ISystemLanguage language)
+    {
+        Check(installed != typeof(TerminalView).Assembly, "The installed terminal was replaced by the test project reference.");
+        CheckRenderingPreferences(RoyalTerminal.Terminal.VtProcessorPreference.Managed, installed, language);
+    }
+
+    private static void CheckRenderingPreferences(RoyalTerminal.Terminal.VtProcessorPreference preference,
+        Assembly? installed = null, ISystemLanguage? language = null)
     {
         var transport = new PresentationTransport { StartGate = new(TaskCreationOptions.RunContinuationsAsynchronously) };
         using var surface = new BuiltInTerminalSurface(new PresentationFactory(transport), new SshDesktopCredentialProvider(new RelaxKonOS.Client.Services.ServerCenter.SshDesktopSession(null!, new RelaxKonOS.Client.Services.ShellSettings(null!))), new RoyalTerminal.Terminal.Transport.Ssh.KnownHostsSshHostKeyValidator(), preference);
@@ -409,19 +416,33 @@ internal static class TerminalWorkspaceChecks
         Check(transport.InputBytes == 0 && transport.Starts == 1, "Searching wrote to or restarted the PTY.");
         window.Content = null;
         var probe = new SessionProbe(surface);
-        var viewer = new TerminalView { DataContext = new TerminalViewModel(null, probe) };
+        Control viewer;
+        if (installed is null) viewer = new TerminalView { DataContext = new TerminalViewModel(null, probe) };
+        else
+        {
+            viewer = (Control)Activator.CreateInstance(installed.GetType(typeof(TerminalView).FullName!, true)!)!;
+            viewer.DataContext = Activator.CreateInstance(installed.GetType(typeof(TerminalViewModel).FullName!, true)!,
+                language, probe, null, null, false, null, null);
+        }
         window.Content = viewer;
         Dispatcher.UIThread.RunJobs();
         probe.Active.Start.SetResult();
         Dispatcher.UIThread.RunJobs();
         surface.Focus();
+        if (installed != null)
+        {
+            // Exercise output received after the packaged viewer has attached and measured its surface.
+            window.UpdateLayout();
+            transport.Emit("\r\nfirst result\r\nsecond result\r\n");
+            for (var i = 0; i < 25; i++) { Dispatcher.UIThread.RunJobs(); Thread.Sleep(5); }
+        }
         var findKeys = RawInputModifiers.Control | RawInputModifiers.Shift;
         window.KeyPress(Key.F, findKeys, PhysicalKey.F, null);
         window.KeyRelease(Key.F, findKeys, PhysicalKey.F, null);
         Dispatcher.UIThread.RunJobs();
         var field = viewer.FindControl<TextBox>("FindBox")!;
         Check(field.IsFocused, "The live terminal did not yield focus to search.");
-        window.KeyTextInput("item");
+        window.KeyTextInput(installed == null ? "item" : "result");
         var count = viewer.FindControl<TextBlock>("FindCount")!;
         until = DateTime.UtcNow.AddSeconds(3);
         while (count.Text != "1 / 2" && DateTime.UtcNow < until) { Dispatcher.UIThread.RunJobs(); Thread.Sleep(5); }
@@ -429,6 +450,30 @@ internal static class TerminalWorkspaceChecks
         window.KeyPress(Key.F3, default, PhysicalKey.F3, null);
         window.KeyRelease(Key.F3, default, PhysicalKey.F3, null);
         Check(count.Text == "2 / 2", "F3 did not advance the actual terminal match.");
+        if (installed != null)
+        {
+            window.Width = 320;
+            for (var i = 0; i < 40; i++) { Dispatcher.UIThread.RunJobs(); window.UpdateLayout(); Thread.Sleep(5); }
+            Check(count.Text == "2 / 2", $"Resize lost the active match: {count.Text}.");
+            foreach (var name in new[] { "PreviousMatch", "NextMatch", "CloseFind" })
+            {
+                var button = viewer.FindControl<Button>(name)!;
+                var glyph = (Control)button.Content!;
+                var point = glyph.TranslatePoint(new Point(glyph.Bounds.Width / 2, glyph.Bounds.Height / 2), button)!.Value;
+                Check(Math.Abs(point.X - 16) < 2 && Math.Abs(point.Y - 16) < 2, $"{name} glyph at {point}.");
+            }
+            Check(field.IsFocused && field.Bounds.Width > 60 && count.IsEffectivelyVisible,
+                "Installed terminal lost the search field while resizing.");
+            using var frame = window.CaptureRenderedFrame() ?? throw new InvalidOperationException("No installed terminal preview.");
+            var output = Path.Combine(System.AppContext.BaseDirectory, "preview-qa");
+            frame.Save(Path.Combine(output, "installed-terminal-find.png"), Avalonia.Media.Imaging.PngBitmapEncoderOptions.Default);
+            field.Text = "item";
+            for (var i = 0; i < 50; i++) { Dispatcher.UIThread.RunJobs(); Thread.Sleep(5); }
+            Check(count.Text == "1 / 2" && surface.Control.SearchNeedle == "item",
+                "Search lost output written before the installed view took ownership.");
+            using var previous = window.CaptureRenderedFrame() ?? throw new InvalidOperationException("No previous output preview.");
+            previous.Save(Path.Combine(output, "installed-terminal-previous.png"), Avalonia.Media.Imaging.PngBitmapEncoderOptions.Default);
+        }
         window.KeyPress(Key.Escape, default, PhysicalKey.Escape, null);
         window.KeyRelease(Key.Escape, default, PhysicalKey.Escape, null);
         Dispatcher.UIThread.RunJobs();

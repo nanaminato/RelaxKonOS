@@ -1131,6 +1131,10 @@ internal static class OfficialRoappChecks
                 windows.Close(workspace);
                 if (isTerminal)
                 {
+                    var installed = workspace.View.Content!.GetType().Assembly;
+                    Check(System.Runtime.Loader.AssemblyLoadContext.GetLoadContext(installed)?.IsCollectible == true,
+                        "Terminal must load from the installed package.");
+                    TerminalWorkspaceChecks.CheckInstalledSearch(installed, language);
                     Check(applications.OpenTerminal("/workspace"), "The installed Terminal handles directory activation.");
                     var terminal = windows.Windows.Single();
                     Check(terminal.Info.OwnerAppId == id && terminal.View.Content?.GetType().FullName == workspaceType,
