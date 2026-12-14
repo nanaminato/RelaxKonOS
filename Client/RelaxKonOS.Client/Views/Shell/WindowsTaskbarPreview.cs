@@ -574,6 +574,16 @@ internal sealed class WindowsTaskbarPreview : IDisposable
             _enterHeld = true;
         var index = current.Windows.IndexOf(window);
         if (index < 0) return;
+        if (e.Key == Key.Back && e.KeyModifiers == KeyModifiers.None &&
+            ReferenceEquals(button.Command, _vm.ActivateTaskbarWindowCommand) &&
+            _titleSearch.TryCorrect(current.Windows, static item => item.Title, index, out var corrected))
+        {
+            e.Handled = true;
+            if (corrected >= 0) FocusMatch(current, corrected);
+            else _cards.ContainerFromItem(window)?.GetVisualDescendants().OfType<TextBlock>()
+                .FirstOrDefault(block => block.Name == "PreviewTitle")?.SetCurrentValue(TextBlock.TextProperty, window.Title);
+            return;
+        }
         if (e.Key == Key.F3 && e.KeyModifiers is KeyModifiers.None or KeyModifiers.Shift &&
             ReferenceEquals(button.Command, _vm.ActivateTaskbarWindowCommand))
         {

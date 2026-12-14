@@ -146,6 +146,16 @@ public sealed class TaskbarWindowMenu : ContextMenu
 
         void Navigate(object? sender, KeyEventArgs e)
         {
+            if (label is null && e.Key == Key.Back && e.KeyModifiers == KeyModifiers.None &&
+                sender is MenuItem { IsFocused: true } row)
+            {
+                var rowIndex = Array.IndexOf(rows, row);
+                if (!search.TryCorrect(windows, static window => window.Title, rowIndex, out var corrected)) return;
+                e.Handled = true;
+                if (corrected >= 0) FocusMatch(corrected);
+                else if (row.Header is TextBlock title) title.Text = windows[rowIndex].Title;
+                return;
+            }
             if (label is null && e.Key == Key.F3 && e.KeyModifiers is KeyModifiers.None or KeyModifiers.Shift &&
                 sender is MenuItem { IsFocused: true } focused)
             {

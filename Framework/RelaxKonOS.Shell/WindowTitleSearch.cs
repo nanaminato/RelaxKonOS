@@ -27,6 +27,20 @@ public sealed class WindowTitleSearch
         _lastInput = Environment.TickCount64;
     }
 
+    public bool TryCorrect<T>(IReadOnlyList<T> windows, Func<T, string> title, int current, out int match)
+    {
+        match = -1;
+        if ((uint)current >= (uint)windows.Count || Environment.TickCount64 - _lastInput > InputTimeoutMs ||
+            (_query.Length == 0 && _missedQuery.Length == 0)) return false;
+        if (_missedQuery.Length != 0) _query = _missedQuery;
+        _missedQuery = string.Empty;
+        RemoveLastElement();
+        // Keep the current match when shortening a name, even after cycling with F3.
+        if (_query.Length > 0)
+            match = Matches(title(windows[current])) ? current : FindMatch(windows, title);
+        return true;
+    }
+
     private bool _movingToMatch;
 
     internal void AttachButtonSearch(Control items, Func<Button[]> candidates, Func<Button, string> title,
@@ -73,25 +87,16 @@ public sealed class WindowTitleSearch
         {
             var correcting = e.Key == Key.Back && e.KeyModifiers == KeyModifiers.None;
             if (e.Source is not Button { IsFocused: true } current) return;
-            if (correcting)
-            {
-                if (Environment.TickCount64 - _lastInput > InputTimeoutMs ||
-                    (_query.Length == 0 && _missedQuery.Length == 0)) return;
-            }
-            else if (e.Key != Key.F3 || e.KeyModifiers is not (KeyModifiers.None or KeyModifiers.Shift) ||
-                     _query.Length == 0) return;
+            if (!correcting && (e.Key != Key.F3 || e.KeyModifiers is not (KeyModifiers.None or KeyModifiers.Shift) ||
+                     _query.Length == 0)) return;
             var buttons = candidates();
             var index = Array.IndexOf(buttons, current);
             if (index < 0) return;
             if (correcting)
             {
-                if (_missedQuery.Length != 0) _query = _missedQuery;
-                _missedQuery = string.Empty;
-                RemoveLastElement();
+                if (!TryCorrect(buttons, title, index, out var match)) return;
                 e.Handled = true;
-                // Keep the current match when shortening a name, even after cycling with F3.
-                if (_query.Length > 0 && !Matches(title(current)))
-                    Reveal(buttons, FindMatch(buttons, title), e);
+                if (match >= 0 && match != index) Reveal(buttons, match, e);
                 return;
             }
             var next = FindNext(buttons, title, index, e.KeyModifiers == KeyModifiers.Shift);

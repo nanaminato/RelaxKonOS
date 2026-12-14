@@ -989,6 +989,11 @@ internal static class DesktopShellSwitchChecks
                         if (matchTitle.Text?.Contains("北区") != true || otherLabel.Text != more[0].Title ||
                             !more[^1].IsActive || windows.Windows.Count != 11)
                             throw new Exception("Cycling title matches changed windows or left a stale title.");
+                        host.KeyTextInput("错");
+                        Move(Key.Back, PhysicalKey.Backspace);
+                        ExpectPreview(more[6]);
+                        if (matchTitle.Text?.EndsWith("…报告") != true)
+                            throw new Exception("Correcting the preview query did not restore the matching title.");
                         host.KeyTextInput("missing");
                         if (matchTitle.Text != more[6].Title) throw new Exception("Unmatched text retained the previous excerpt.");
                         Move(Key.Home, PhysicalKey.Home);

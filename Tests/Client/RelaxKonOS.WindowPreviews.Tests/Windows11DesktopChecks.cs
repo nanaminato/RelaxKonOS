@@ -1919,6 +1919,10 @@ internal static class Windows11DesktopChecks
         Check(report.Header is TextBlock { Text: { } reportText } && reportText.StartsWith("Document 23") && reportText.EndsWith("…报告") &&
             Avalonia.Automation.AutomationProperties.GetName(report) == documents[22].Title,
             "The focused match exposes its truncated suffix without replacing the accessible title.");
+        host.KeyTextInput("👩‍💻");
+        Move(Key.Back, PhysicalKey.Backspace);
+        Check(report.IsFocused && ((TextBlock)report.Header!).Text!.EndsWith("…报告") &&
+            activated == 20 && closedId == 10, "Backspace corrects a whole grapheme and restores the matching menu excerpt.");
         var otherReport = groupMenu.Items.OfType<MenuItem>().Single(item => Equals(item.Tag, documents[42].Id));
         Move(Key.F3, PhysicalKey.F3);
         Check(otherReport.IsFocused && otherReport.Header is TextBlock { Text: { } otherText } &&
@@ -1970,6 +1974,7 @@ internal static class Windows11DesktopChecks
         host.KeyTextInput("报告");
         Move(Key.F3, PhysicalKey.F3);
         Move(Key.F3, PhysicalKey.F3, RawInputModifiers.Shift);
+        Move(Key.Back, PhysicalKey.Backspace);
         Check(closeRows[0].IsFocused && closedId == 10, "Typing and F3 never retarget a close command.");
         Move(Key.End, PhysicalKey.End);
         Check(closeRows[^1].IsFocused && closeGroup.IsSubMenuOpen && closedId == 10,
