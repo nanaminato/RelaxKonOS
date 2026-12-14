@@ -506,6 +506,12 @@ Windows 11 示例桌面同进程补验（2026-12-13）：`--native-video` 在 80
 
 ## 实施与验证记录
 
+### 浏览器导航栏
+
+浏览器 1.0.5 将刷新和停止合并为一个固定按钮。加载状态同步切换命令、图形、工具提示与读屏名称。后退、前进和主页也使用矢量图标。
+
+Release `--browser-only` 在中英日、浅深色、320/480/640/1100 DIP 共 24 组布局验证切换时焦点和地址栏尺寸稳定。`--browser-capability-only` 和 `--official-roapp-only` 通过。Windows 运行 `Tests/Client/verify-browser-native.py`，本地安装包通过 WebView2 跳转与标签切换。核对测试目录和应用构建 DLL 的 SHA-256 一致后，用 `--shells light` 和 `--shells dark` 通过四套 Shell 的原生窗口遮挡、概览和全屏恢复测试。未在 macOS、Ubuntu 主机实测。
+
 ### 服务器中心、端口转发和事件告警筛选栏
 
 服务器中心 1.0.1、端口转发 1.0.4 和事件告警 1.0.1 复用共享清除图标。服务器中心和告警列表新增 ⌘F，与 Ctrl+F 一样聚焦并选中已有查询。

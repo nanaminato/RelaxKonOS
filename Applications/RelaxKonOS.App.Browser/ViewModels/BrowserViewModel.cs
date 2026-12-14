@@ -231,7 +231,11 @@ public sealed partial class BrowserViewModel : BrowserLocalizedObject
     [ObservableProperty, NotifyPropertyChangedFor(nameof(HasAddressDraft))]
     private string _addressText = string.Empty;
     public bool HasAddressDraft => !string.IsNullOrWhiteSpace(AddressText) && AddressText != (_currentUri?.ToString() ?? "");
-    [ObservableProperty] private bool _isLoading;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(PageActionCommand), nameof(PageActionLabel))]
+    private bool _isLoading;
+    public ICommand PageActionCommand => IsLoading ? StopCommand : RefreshCommand;
+    public string PageActionLabel => Text.Get(IsLoading ? "common.stop" : "common.refresh");
     [ObservableProperty] private BrowserLabel _statusText;
     [ObservableProperty] private bool _canGoBack;
     [ObservableProperty] private bool _canGoForward;

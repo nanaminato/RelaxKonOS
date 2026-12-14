@@ -100,11 +100,23 @@
             <Border.Styles><StyleInclude Source="avares://RelaxKonOS.App.Browser/Views/BrowserChromeStyles.axaml" /></Border.Styles>
             <Grid x:Name="NavigationToolbar" ColumnDefinitions="Auto,*,Auto">
                 <StackPanel Orientation="Horizontal" Spacing="2" Margin="0,0,6,0">
-                    <Button Classes="browser-action" Content="←" Command="{Binding GoBackCommand}" ToolTip.Tip="{loc:Loc common.back}" AutomationProperties.Name="{loc:Loc common.back}" />
-                    <Button x:Name="ForwardButton" Classes="browser-action" Content="→" Command="{Binding GoForwardCommand}" ToolTip.Tip="{loc:Loc common.forward}" AutomationProperties.Name="{loc:Loc common.forward}" />
-                    <Button Classes="browser-action" Content="⟳" Command="{Binding RefreshCommand}" ToolTip.Tip="{loc:Loc common.refresh}" AutomationProperties.Name="{loc:Loc common.refresh}" IsVisible="{Binding !IsLoading}" />
-                    <Button Classes="browser-action" Content="×" Command="{Binding StopCommand}" ToolTip.Tip="{loc:Loc common.stop}" AutomationProperties.Name="{loc:Loc common.stop}" IsVisible="{Binding IsLoading}" />
-                    <Button x:Name="HomeButton" Classes="browser-action" Content="⌂" Command="{Binding GoHomeCommand}" ToolTip.Tip="{loc:Loc common.home}" AutomationProperties.Name="{loc:Loc common.home}" />
+                    <Button Classes="browser-action" Command="{Binding GoBackCommand}" ToolTip.Tip="{loc:Loc common.back}" AutomationProperties.Name="{loc:Loc common.back}">
+                        <Path Classes="command-mark" Data="M 14,8 H 2 M 8,2 L 2,8 8,14" />
+                    </Button>
+                    <Button x:Name="ForwardButton" Classes="browser-action" Command="{Binding GoForwardCommand}" ToolTip.Tip="{loc:Loc common.forward}" AutomationProperties.Name="{loc:Loc common.forward}">
+                        <Path Classes="command-mark" Data="M 2,8 H 14 M 8,2 L 14,8 8,14" />
+                    </Button>
+                    <Button x:Name="PageAction" Classes="browser-action" Command="{Binding PageActionCommand}"
+                            ToolTip.Tip="{Binding PageActionLabel}" AutomationProperties.Name="{Binding PageActionLabel}">
+                        <Grid Width="16" Height="16">
+                            <Path Classes="command-mark" IsVisible="{Binding !IsLoading}"
+                                  Data="M 14,7 A 6,6 0 1 0 13,11 M 14,2 V 7 H 9" />
+                            <Path Classes="command-mark dismiss" IsVisible="{Binding IsLoading}" />
+                        </Grid>
+                    </Button>
+                    <Button x:Name="HomeButton" Classes="browser-action" Command="{Binding GoHomeCommand}" ToolTip.Tip="{loc:Loc common.home}" AutomationProperties.Name="{loc:Loc common.home}">
+                        <Path Classes="command-mark" Data="M 1,7 L 8,1 15,7 M 3,6 V 14 H 6 V 9 H 10 V 14 H 13 V 6" />
+                    </Button>
                 </StackPanel>
                 <Border x:Name="AddressBar" Grid.Column="1" Background="{DynamicResource SurfaceSunkenBrush}" BorderThickness="1" BorderBrush="Transparent" CornerRadius="{DynamicResource ControlCornerRadius}" Padding="4,0" Height="36">
                     <Grid ColumnDefinitions="Auto,*,Auto">

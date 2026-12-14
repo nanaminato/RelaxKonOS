@@ -124,6 +124,22 @@ internal static class BrowserChecks
             var point = menu.TranslatePoint(default, browser)!.Value;
             Check(point.X + menu.Bounds.Width <= browser.Bounds.Width + 1, "Menu fits the viewport");
             Check(toolbar.Bounds.Height <= 40, "Navigation uses a single compact row");
+            var action = browser.FindControl<Button>("PageAction")!;
+            Check(action.Focus(NavigationMethod.Tab), "Refresh is keyboard accessible");
+            var addressBounds = address.Bounds;
+            foreach (var loading in new[] { true, false })
+            {
+                model.IsLoading = loading;
+                Dispatcher.UIThread.RunJobs();
+                host.UpdateLayout();
+                var mark = action.GetVisualDescendants().OfType<Avalonia.Controls.Shapes.Path>().Single(p => p.IsEffectivelyVisible);
+                Check(mark.Data != null && mark.Stroke != null && action.IsFocused && address.Bounds == addressBounds &&
+                    ReferenceEquals(action.Command, loading ? model.StopCommand : model.RefreshCommand) &&
+                    Equals(ToolTip.GetTip(action), model.PageActionLabel) &&
+                    Avalonia.Automation.AutomationProperties.GetName(action) == model.PageActionLabel &&
+                    !model.PageActionLabel.StartsWith("common."),
+                    $"Refresh/stop keeps focus, command, label and address layout at {width} ({culture}, {theme})");
+            }
             foreach (var button in browser.GetVisualDescendants().OfType<Button>().Where(b => b.Classes.Contains("browser-action")))
                 Check(button.HorizontalContentAlignment == Avalonia.Layout.HorizontalAlignment.Center
                     && button.VerticalContentAlignment == Avalonia.Layout.VerticalAlignment.Center, "All browser action icons are centered");
