@@ -110,17 +110,20 @@ internal static class ImageViewerWorkspaceChecks
             host.UpdateLayout(); Dispatcher.UIThread.RunJobs();
             Check(officialWindow.View.IsFocused, "Reflow does not steal unrelated focus.");
             var fitted = model.ZoomPercent;
-            void DoubleClickImage()
+            void DoubleClickImage(bool cancel = false)
             {
                 var point = viewport.TranslatePoint(center, host)!.Value;
                 for (var click = 0; click < 2; click++)
                 {
                     host.MouseDown(point, MouseButton.Left);
+                    if (cancel && click == 1) KeyPress(officialWindow, Key.Escape, KeyModifiers.None);
                     host.MouseMove(point + new Vector(1, 1));
                     host.MouseUp(point + new Vector(1, 1), MouseButton.Left);
                 }
                 Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
             }
+            DoubleClickImage(cancel: true);
+            Check(model.ZoomPercent == fitted, "Escape during the second press suppresses double-click zoom.");
             DoubleClickImage();
             Check(model.ZoomPercent == 100, "Double-click switches a fitted image to actual size.");
             DoubleClickImage();
@@ -328,6 +331,24 @@ internal static class ImageViewerWorkspaceChecks
             host.MouseDown(cursor, MouseButton.Left);
             host.MouseMove(cursor + new Vector(10, 10));
             Check(viewport.Offset == new Vector(60, 50), "Dragging resumes after cancellation.");
+            KeyPress(officialWindow, Key.Home, KeyModifiers.None);
+            host.UpdateLayout();
+            var afterHome = viewport.Offset;
+            host.MouseMove(cursor + new Vector(20, 5));
+            KeyPress(officialWindow, Key.Escape, KeyModifiers.None);
+            host.MouseUp(cursor, MouseButton.Left);
+            Check(afterHome.Y == 0 && viewport.Offset == afterHome,
+                "Keyboard panning ends pointer capture without restoring the previous drag origin.");
+            viewport.Offset = new Vector(70, 60);
+            host.UpdateLayout();
+            host.MouseDown(cursor, MouseButton.Left);
+            KeyPress(officialWindow, Key.Escape, KeyModifiers.None);
+            host.MouseMove(cursor + new Vector(12, 10));
+            host.MouseUp(cursor + new Vector(12, 10), MouseButton.Left);
+            Check(viewport.Offset == new Vector(70, 60) && model.ZoomPercent == 400,
+                "Escape cancels a pending pointer gesture before the first movement.");
+            host.MouseDown(cursor, MouseButton.Left);
+            host.MouseMove(cursor + new Vector(10, 10));
             KeyPress(officialWindow, Key.Subtract, KeyModifiers.Control);
             Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
             var afterZoom = viewport.Offset;
