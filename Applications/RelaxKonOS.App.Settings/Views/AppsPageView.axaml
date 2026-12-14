@@ -17,7 +17,7 @@
             <TextBlock IsVisible="{Binding !HasVisibleApps}" Text="{loc:Loc settings.apps.no_matches}" TextWrapping="Wrap"
                        AutomationProperties.LiveSetting="Polite" />
             <Border loc:SettingsSearchTarget.Id="client.apps" Classes="card" IsVisible="{Binding HasVisibleApps}">
-                <ItemsControl ItemsSource="{Binding VisibleApps}">
+                <ItemsControl x:Name="AppResults" ItemsSource="{Binding VisibleApps}">
                     <ItemsControl.Styles>
                         <!-- Item presenters otherwise size to the button's content instead of the list width. -->
                         <Style Selector="ContentPresenter">

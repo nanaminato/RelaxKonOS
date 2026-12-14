@@ -734,16 +734,36 @@ internal static class SettingsWindowChecks
             model.OpenPageCommand.Execute("apps"); Pump();
             var searchApps = view.GetVisualDescendants().OfType<AppsPageView>().Single().FindControl<TextBox>("AppSearch")!;
             searchApps.Focus();
+            void AppKey(Key key, PhysicalKey physical)
+            {
+                window.KeyPress(key, RawInputModifiers.None, physical, null);
+                window.KeyRelease(key, RawInputModifiers.None, physical, null);
+                Pump();
+            }
             searchApps.Text = "missing-application-query"; Pump();
+            AppKey(Key.Enter, PhysicalKey.Enter);
+            Check(searchApps.IsFocused && appsEditor.IsInstalledApps, "An unmatched query opened app details.");
             Check(!appsEditor.HasVisibleApps && appsEditor.RegisteredApps.Count >= 2, "Filtering modified the registered app list.");
             searchApps.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape }); Pump();
             Check(searchApps.IsFocused && !appsEditor.HasFilter && appsEditor.HasVisibleApps, "Escape lost application search focus.");
+            searchApps.Text = "relaxkonos."; Pump();
+            AppKey(Key.Enter, PhysicalKey.Enter);
+            bool FocusedRow(int index) => window.FocusManager?.GetFocusedElement() is Button row &&
+                ReferenceEquals(row.CommandParameter, appsEditor.VisibleApps[index].App);
+            Check(appsEditor.IsInstalledApps && FocusedRow(0), "Ambiguous search should focus the first match.");
+            AppKey(Key.Down, PhysicalKey.ArrowDown);
+            Check(FocusedRow(1), "Down did not reach the second match.");
+            AppKey(Key.Up, PhysicalKey.ArrowUp);
+            AppKey(Key.Up, PhysicalKey.ArrowUp);
+            Check(searchApps.IsFocused, "Up from the first application did not return to search.");
+            AppKey(Key.Up, PhysicalKey.ArrowUp);
+            Check(FocusedRow(appsEditor.VisibleApps.Count - 1), "Up did not reach the last matching application.");
+            AppKey(Key.Escape, PhysicalKey.Escape);
+            Check(searchApps.IsFocused && !appsEditor.HasFilter, "Escape from an application failed to clear search.");
             searchApps.Text = " TASKMANAGER "; Pump();
             Check(appsEditor.VisibleApps.Count == 1 && appsEditor.VisibleApps[0].App.Id == firstApp.Id,
                 "Application ID search did not find the requested app.");
-            var appButton = view.GetVisualDescendants().OfType<Button>()
-                .Single(button => ReferenceEquals(button.CommandParameter, firstApp));
-            Click(window, appButton); Pump();
+            AppKey(Key.Enter, PhysicalKey.Enter);
             Check(model.SelectedPage?.Route == "apps/detail" && model.ParentRoute == "apps"
                 && model.SelectedCategory?.Route == "apps", "Application information is not a nested apps route.");
             Check(view.FindControl<TextBlock>("PageHeading")!.Text == appsEditor.SelectedApp!.DisplayName, "Application breadcrumb lost its name.");
@@ -772,8 +792,13 @@ internal static class SettingsWindowChecks
                 "Returning from app details lost the filter.");
             appsEditor.AppFilter = secondApp.DisplayName; Pump();
             Check(appsEditor.VisibleApps.Any(item => item.App.Id == secondApp.Id), "Localized name search omitted a matching app.");
+            var appButton = view.GetVisualDescendants().OfType<Button>()
+                .Single(button => button.CommandParameter is RelaxKonOS.Core.Applications.ApplicationInfo app && app.Id == secondApp.Id);
+            appButton.BringIntoView(); Pump();
+            Click(window, appButton);
+            Check(model.SelectedPage?.Route == "apps/detail" && appsEditor.SelectedApp?.Id == secondApp.Id,
+                "Clicking the localized match did not open the second application.");
             appsEditor.AppFilter = ""; Pump();
-            appsEditor.ShowAppDetailsCommand.Execute(secondApp); Pump();
             model.BackCommand.Execute(null); Pump(); model.BackCommand.Execute(null); Pump();
             Check(model.SelectedPage?.Route == "apps/detail" && appsEditor.SelectedApp?.Id == firstApp.Id, "Back history restored a different application.");
             settings.Appearance = settings.Appearance with { Mode = RelaxKonOS.Protocol.Desktop.ThemeKind.Light };
