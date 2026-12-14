@@ -185,7 +185,13 @@ internal fun Modifier.sshFileSearchShortcuts(
 ): Modifier {
     if (!state.connected || state.busy || state.detailEntry != null || editingAddress) return this
     val query = state.search
-    val keys = directoryShortcut(true, openAddress).onPreviewKeyEvent { event ->
+    val keys = directoryShortcut(
+        enabled = true,
+        up = if (state.path != "/") model::up else null,
+        back = if (state.historyIndex > 0) model::backDirectory else null,
+        forward = if (state.historyIndex < state.history.lastIndex) model::forwardDirectory else null,
+        open = openAddress,
+    ).onPreviewKeyEvent { event ->
         if (event.type == KeyEventType.KeyDown && event.key == Key.Escape &&
             !event.isCtrlPressed && !event.isMetaPressed && !event.isAltPressed && !event.isShiftPressed &&
             (state.selecting || query == "")

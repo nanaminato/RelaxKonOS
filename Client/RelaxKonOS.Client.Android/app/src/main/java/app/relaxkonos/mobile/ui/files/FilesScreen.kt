@@ -180,7 +180,9 @@ fun FilesScreen(
     val search = remember(viewModel) { FileSearchFocus() }
     FileBrowserLayout(viewModel.path, browsing = true,
         modifier = search.shortcuts(modifier, viewModel.query) { viewModel.query = it }
-            .directoryShortcut(canNavigate && !locationOpen) { locationOpen = true },
+            .directoryShortcut(canNavigate && !locationOpen, up = if (viewModel.canGoUp) viewModel::goUp else null) {
+                locationOpen = true
+            },
         controls = {
         ScreenHeader(title = stringResource(R.string.nav_files))
 

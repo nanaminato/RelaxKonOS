@@ -30,16 +30,29 @@ internal fun DirectoryButton(path: String, enabled: Boolean, modifier: Modifier 
     }
 }
 
-internal fun Modifier.directoryShortcut(enabled: Boolean, open: () -> Unit): Modifier =
+internal fun Modifier.directoryShortcut(
+    enabled: Boolean,
+    up: (() -> Unit)?,
+    back: (() -> Unit)? = null,
+    forward: (() -> Unit)? = null,
+    open: () -> Unit,
+): Modifier =
     if (!enabled) this else onPreviewKeyEvent { event ->
         if (event.type != KeyEventType.KeyDown || event.isShiftPressed || event.isMetaPressed)
             return@onPreviewKeyEvent false
-        if ((event.key == Key.L && event.isCtrlPressed && !event.isAltPressed) ||
-            (event.key == Key.D && event.isAltPressed && !event.isCtrlPressed)
-        ) {
-            open()
-            true
-        } else false
+        val action = when {
+            event.isCtrlPressed && !event.isAltPressed && event.key == Key.L -> open
+            event.isAltPressed && !event.isCtrlPressed -> when (event.key) {
+                Key.D -> open
+                Key.DirectionUp -> up
+                Key.DirectionLeft -> back
+                Key.DirectionRight -> forward
+                else -> null
+            }
+            else -> null
+        } ?: return@onPreviewKeyEvent false
+        action()
+        true
     }
 
 internal fun Modifier.dismissDirectoryOnEscape(dismiss: () -> Unit): Modifier =

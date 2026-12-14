@@ -95,13 +95,14 @@ class FilesNavigationTest {
 
     @OptIn(ExperimentalTestApi::class)
     @Test fun addressShortcutsRespectBusyStateAndEscapeReturnsToTheFileRow() {
+        var ups = 0
         val enabled = mutableStateOf(false)
         val open = mutableStateOf(false)
         lateinit var mode: InputModeManager
         rule.setContent {
             mode = LocalInputModeManager.current
             RelaxKonOSTheme(ColorMode.Light, false) {
-                Column(Modifier.directoryShortcut(enabled.value) { open.value = true }) {
+                Column(Modifier.directoryShortcut(enabled.value, up = { ups++ }) { open.value = true }) {
                     Text("file.txt", Modifier.clickable { error("File opened") })
                 }
                 if (open.value) FileLocationDialog("/home", true, { error("Unexpected navigation") }, { open.value = false })
@@ -113,7 +114,11 @@ class FilesNavigationTest {
         val field = rule.onNode(hasSetTextAction())
         row.performKeyInput { withKeyDown(Key.CtrlLeft) { pressKey(Key.L) } }
         field.assertDoesNotExist()
-        rule.runOnIdle { enabled.value = true }
+        row.performKeyInput { withKeyDown(Key.AltLeft) { pressKey(Key.DirectionUp) } }
+        rule.runOnIdle { assertEquals(0, ups); enabled.value = true }
+        row.performSemanticsAction(SemanticsActions.RequestFocus)
+        row.performKeyInput { withKeyDown(Key.AltLeft) { pressKey(Key.DirectionUp) } }
+        rule.runOnIdle { assertEquals(1, ups) }
         for ((modifier, key) in listOf(Key.CtrlLeft to Key.L, Key.AltLeft to Key.D)) {
             row.assertIsFocused().performKeyInput { withKeyDown(modifier) { pressKey(key) } }
             field.assertIsFocused().performTextInput("/draft")

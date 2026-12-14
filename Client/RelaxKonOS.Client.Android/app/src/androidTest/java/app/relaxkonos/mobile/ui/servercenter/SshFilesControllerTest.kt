@@ -831,6 +831,34 @@ class SshFilesControllerTest {
     }
 
     @OptIn(ExperimentalTestApi::class)
+    @Test fun directoryKeysFollowSshHistoryAndIgnoreAddressEditing() {
+        model.resume("isolated-host"); dispatcher.drain()
+        model.navigate("/first"); dispatcher.drain()
+        val editing = mutableStateOf(true)
+        lateinit var mode: InputModeManager
+        rule.setContent {
+            mode = LocalInputModeManager.current
+            val state by model.state.collectAsState()
+            val search = androidx.compose.runtime.remember { FileSearchFocus() }
+            Column(Modifier.sshFileSearchShortcuts(state, editing.value, search, model) { error("Address opened") }) {
+                androidx.compose.material3.Button(onClick = { error("Unexpected activation") }) { Text("Folder") }
+            }
+        }
+        rule.runOnIdle { mode.requestInputMode(InputMode.Keyboard) }
+        fun navigate(key: Key, expected: String) {
+            val row = rule.onNodeWithText("Folder")
+            row.performSemanticsAction(SemanticsActions.RequestFocus)
+            row.performKeyInput { withKeyDown(Key.AltLeft) { pressKey(key) } }
+            rule.runOnIdle { dispatcher.drain(); assertEquals(expected, model.state.value.path) }
+        }
+        navigate(Key.DirectionUp, "/first")
+        rule.runOnIdle { editing.value = false }
+        navigate(Key.DirectionUp, "/")
+        navigate(Key.DirectionLeft, "/first")
+        navigate(Key.DirectionRight, "/")
+    }
+
+    @OptIn(ExperimentalTestApi::class)
     @Test fun keyboardSearchRespectsAddressAndSelectionBeforeClearingAndClosing() {
         model.resume("isolated-host"); dispatcher.drain()
         model.navigate("/first"); dispatcher.drain()
