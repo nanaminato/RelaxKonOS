@@ -46,34 +46,34 @@
                         <MenuItem Header="{Binding RotateRightText}" Command="{Binding RotateRightCommand}" InputGesture="Ctrl+R" />
                         <MenuItem Header="{Binding RotateLeftText}" Command="{Binding RotateLeftCommand}" InputGesture="Ctrl+Shift+R" />
                         <Separator />
-                        <MenuItem Header="{Binding ZoomLevelText}" IsEnabled="{Binding HasImage}">
-                            <MenuItem Header="25%" Command="{Binding SelectZoomCommand}">
+                        <MenuItem x:Name="ZoomLevels" Header="{Binding ZoomLevelText}" IsEnabled="{Binding HasImage}">
+                            <MenuItem Header="25%" ToggleType="Radio" Command="{Binding SelectZoomCommand}">
                                 <MenuItem.CommandParameter><x:Int32>25</x:Int32></MenuItem.CommandParameter>
                             </MenuItem>
-                            <MenuItem Header="50%" Command="{Binding SelectZoomCommand}">
+                            <MenuItem Header="50%" ToggleType="Radio" Command="{Binding SelectZoomCommand}">
                                 <MenuItem.CommandParameter><x:Int32>50</x:Int32></MenuItem.CommandParameter>
                             </MenuItem>
-                            <MenuItem Header="75%" Command="{Binding SelectZoomCommand}">
+                            <MenuItem Header="75%" ToggleType="Radio" Command="{Binding SelectZoomCommand}">
                                 <MenuItem.CommandParameter><x:Int32>75</x:Int32></MenuItem.CommandParameter>
                             </MenuItem>
-                            <MenuItem Header="100%" Command="{Binding SelectZoomCommand}">
+                            <MenuItem Header="100%" ToggleType="Radio" Command="{Binding SelectZoomCommand}">
                                 <MenuItem.CommandParameter><x:Int32>100</x:Int32></MenuItem.CommandParameter>
                             </MenuItem>
-                            <MenuItem Header="150%" Command="{Binding SelectZoomCommand}">
+                            <MenuItem Header="150%" ToggleType="Radio" Command="{Binding SelectZoomCommand}">
                                 <MenuItem.CommandParameter><x:Int32>150</x:Int32></MenuItem.CommandParameter>
                             </MenuItem>
-                            <MenuItem Header="200%" Command="{Binding SelectZoomCommand}">
+                            <MenuItem Header="200%" ToggleType="Radio" Command="{Binding SelectZoomCommand}">
                                 <MenuItem.CommandParameter><x:Int32>200</x:Int32></MenuItem.CommandParameter>
                             </MenuItem>
-                            <MenuItem Header="300%" Command="{Binding SelectZoomCommand}">
+                            <MenuItem Header="300%" ToggleType="Radio" Command="{Binding SelectZoomCommand}">
                                 <MenuItem.CommandParameter><x:Int32>300</x:Int32></MenuItem.CommandParameter>
                             </MenuItem>
-                            <MenuItem Header="400%" Command="{Binding SelectZoomCommand}">
+                            <MenuItem Header="400%" ToggleType="Radio" Command="{Binding SelectZoomCommand}">
                                 <MenuItem.CommandParameter><x:Int32>400</x:Int32></MenuItem.CommandParameter>
                             </MenuItem>
                         </MenuItem>
-                        <MenuItem Header="{Binding FitText}" Command="{Binding FitToViewCommand}" InputGesture="F" />
-                        <MenuItem Header="{Binding ResetZoomText}" Command="{Binding ResetZoomCommand}" InputGesture="Ctrl+0" />
+                        <MenuItem x:Name="FitAction" ToggleType="Radio" Header="{Binding FitText}" Command="{Binding FitToViewCommand}" InputGesture="F" />
+                        <MenuItem x:Name="ResetZoomAction" ToggleType="Radio" Header="{Binding ResetZoomText}" Command="{Binding ResetZoomCommand}" InputGesture="Ctrl+0" />
                     </MenuFlyout></Button.Flyout>
                 </Button>
             </StackPanel>

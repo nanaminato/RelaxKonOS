@@ -66,6 +66,16 @@ internal static class ImageViewerWorkspaceChecks
             var presets = levels.Items.OfType<MenuItem>().ToArray();
             Check(levels.IsEnabled && presets.Select(item => item.CommandParameter).Cast<int>()
                 .SequenceEqual([25, 50, 75, 100, 150, 200, 300, 400]), "The viewer exposes eight fixed zoom levels.");
+            var fitAction = flyout.Items.OfType<MenuItem>().Single(item => item.Name == "FitAction");
+            var resetAction = flyout.Items.OfType<MenuItem>().Single(item => item.Name == "ResetZoomAction");
+            void CheckZoomSelection(bool fitting, int? presetValue)
+            {
+                var selected = presets.Where(item => item.IsChecked).Select(item => (int)item.CommandParameter!).ToArray();
+                Check(fitAction.IsChecked == fitting && resetAction.IsChecked == (presetValue == 100) &&
+                    selected.SequenceEqual(presetValue.HasValue ? [presetValue.Value] : Array.Empty<int>()),
+                    $"Zoom menu must distinguish fit={fitting}, preset={presetValue} at {model.ZoomText}.");
+            }
+            CheckZoomSelection(false, 100);
             levels.Open();
             Dispatcher.UIThread.RunJobs();
             var preset = presets.Single(item => Equals(item.Header, "200%"));
@@ -74,9 +84,18 @@ internal static class ImageViewerWorkspaceChecks
             host.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
             Dispatcher.UIThread.RunJobs();
             Check(model.ZoomPercent == 200 && !flyout.IsOpen, "Selecting a zoom preset updates the image and dismisses the menu.");
+            CheckZoomSelection(false, 200);
+            flyout.ShowAt(more);
+            Dispatcher.UIThread.RunJobs();
+            levels.Open();
+            Dispatcher.UIThread.RunJobs();
+            CheckZoomSelection(false, 200);
+            flyout.Hide();
+            Dispatcher.UIThread.RunJobs();
             KeyPress(officialWindow, Key.D0, KeyModifiers.Control);
             KeyPress(officialWindow, Key.OemPlus, KeyModifiers.Control);
             Check(model.ZoomPercent == 125, "Ctrl++ did not zoom in.");
+            CheckZoomSelection(false, null);
             KeyPress(officialWindow, Key.OemMinus, KeyModifiers.Control);
             Check(model.ZoomPercent == 100, "Ctrl+- did not zoom out.");
             KeyPress(officialWindow, Key.F, KeyModifiers.None);
@@ -150,13 +169,16 @@ internal static class ImageViewerWorkspaceChecks
             Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
             Check(model.ZoomPercent == 100 && model.ToggleZoomText.Contains(model.ResetZoomText),
                 "Exact fit must still offer a fixed actual size.");
+            CheckZoomSelection(true, null);
             DoubleClickImage();
             model.SetViewportSize(312, 192);
             Check(model.ZoomPercent == 100 && model.ToggleZoomText.Contains(model.FitText),
                 "Double-click locks actual size even at an exact fit.");
+            CheckZoomSelection(false, 100);
             ClickZoom(compact);
             Check(model.ZoomPercent == 200 && model.ToggleZoomText.Contains(model.ResetZoomText),
                 "The compact percentage resumes automatic fit.");
+            CheckZoomSelection(true, null);
             officialView.Height = 215;
             host.UpdateLayout();
             KeyPress(officialWindow, Key.D0, KeyModifiers.Control);
@@ -425,6 +447,8 @@ internal static class ImageViewerWorkspaceChecks
             Check(pilotModel.ZoomPercent == 150, "The pilot handles both steps of a Ctrl+wheel gesture.");
             pilotView.Width = 270;
             pilotModel.SelectZoomCommand.Execute(75);
+            Check(pilotView.FindControl<MenuItem>("ZoomLevels")!.Items.OfType<MenuItem>().Single(item => item.IsChecked)
+                .CommandParameter is 75, "The pilot marks the active preset independently of the official window.");
             pilotView.Height = 320;
             Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
             Check(pilotModel.ZoomLevelText == "ズーム倍率" && pilotModel.ZoomPercent == 75 &&
@@ -496,6 +520,11 @@ internal static class ImageViewerWorkspaceChecks
             var blank = manager.Windows.Single();
             var picker = (ImageViewerViewModel)((ImageViewerView)blank.View.Content!).DataContext!;
             Check(!picker.SelectZoomCommand.CanExecute(100), "An empty viewer disables zoom presets.");
+            var blankView = (ImageViewerView)blank.View.Content!;
+            Check(!blankView.FindControl<MenuItem>("FitAction")!.IsChecked &&
+                !blankView.FindControl<MenuItem>("ResetZoomAction")!.IsChecked &&
+                blankView.FindControl<MenuItem>("ZoomLevels")!.Items.OfType<MenuItem>().All(item => !item.IsChecked),
+                "An empty viewer does not report a selected zoom mode.");
             Check(!picker.HasImage && picker.OpenImageCommand.CanExecute(null), "Empty viewer cannot open an image.");
             fixture.PickResult = new(AppCapabilityResult.Succeeded, "/test/chosen.svg");
             KeyPress(blank, Key.O, KeyModifiers.Control);

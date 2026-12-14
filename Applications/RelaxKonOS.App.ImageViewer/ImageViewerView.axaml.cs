@@ -24,9 +24,20 @@ public partial class ImageViewerView : UserControl
         Header.DataContext = viewModel;
         Header.Attach(window, HeaderActions);
         window.Title = viewModel.ViewerTitle;
+        void UpdateZoomChecks()
+        {
+            var manual = viewModel.HasImage && !viewModel.FitToViewport;
+            FitAction.IsChecked = viewModel.HasImage && viewModel.FitToViewport;
+            ResetZoomAction.IsChecked = manual && viewModel.ZoomPercent == 100;
+            foreach (var item in ZoomLevels.Items.OfType<MenuItem>())
+                item.IsChecked = manual && item.CommandParameter is int percent && viewModel.ZoomPercent == percent;
+        }
+        UpdateZoomChecks();
         viewModel.PropertyChanged += (_, e) =>
         {
             if (e.PropertyName == nameof(ImageViewerViewModel.ViewerTitle)) window.Title = viewModel.ViewerTitle;
+            if (e.PropertyName is nameof(ImageViewerViewModel.ZoomPercent) or nameof(ImageViewerViewModel.FitToViewport)
+                or nameof(ImageViewerViewModel.HasImage)) UpdateZoomChecks();
             if (e.PropertyName is nameof(ImageViewerViewModel.ZoomPercent) or nameof(ImageViewerViewModel.Rotation))
             {
                 _finishPan?.Invoke(false);

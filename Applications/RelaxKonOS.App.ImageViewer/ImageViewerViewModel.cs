@@ -23,6 +23,11 @@ public sealed partial class ImageViewerViewModel : ObservableObject, IDisposable
     private bool _expired;
     private IDisposable? _connectionObservation;
     private bool _fitToViewport;
+    internal bool FitToViewport
+    {
+        get => _fitToViewport;
+        private set => SetProperty(ref _fitToViewport, value);
+    }
     private double _viewportWidth;
     private double _viewportHeight;
 
@@ -182,7 +187,7 @@ public sealed partial class ImageViewerViewModel : ObservableObject, IDisposable
 
     private void SetManualZoom(double percent)
     {
-        _fitToViewport = false;
+        FitToViewport = false;
         var next = Math.Clamp(percent, Math.Min(1, ZoomPercent), 400);
         if (next == ZoomPercent)
         {
@@ -197,7 +202,7 @@ public sealed partial class ImageViewerViewModel : ObservableObject, IDisposable
     private void FitToView()
     {
         var wasActualSize = IsActualSize;
-        _fitToViewport = true;
+        FitToViewport = true;
         if (wasActualSize) OnPropertyChanged(nameof(ToggleZoomText));
         if (PixelWidth <= 0 || PixelHeight <= 0 || _viewportWidth <= 0 || _viewportHeight <= 0) return;
 
