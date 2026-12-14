@@ -110,7 +110,7 @@
               </Grid>
             </Button>
           </StackPanel>
-          <Grid x:Name="SoundControls" Grid.Row="1" ColumnDefinitions="40,*,60" ColumnSpacing="6" Width="228">
+          <Grid x:Name="SoundControls" Grid.Row="1" ColumnDefinitions="40,*,42,56" ColumnSpacing="6" Width="228">
             <Button x:Name="MuteVideo" Command="{Binding ToggleMuteCommand}" AutomationProperties.Name="{Binding MuteText}"
                     Padding="0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
                     ToolTip.Tip="{Binding MuteText, StringFormat='{}{0} (Ctrl+M)'}">
@@ -127,6 +127,10 @@
                     AutomationProperties.Name="{Binding VolumeLabel}"
                     ToolTip.Tip="{Binding VolumeLabel, StringFormat='{}{0} (Ctrl+↑ / Ctrl+↓)'}" />
             <TextBlock Grid.Column="2" TextAlignment="Right" Text="{Binding Volume, StringFormat='{}{0}%'}" VerticalAlignment="Center" />
+            <Button x:Name="PlaybackSpeed" Grid.Column="3" HorizontalAlignment="Stretch" Padding="2,0"
+                    MinHeight="32" HorizontalContentAlignment="Center" Content="{Binding SpeedText}"
+                    IsEnabled="{Binding CanChangeSpeed}" ToolTip.Tip="{Binding SpeedHint}"
+                    AutomationProperties.Name="{Binding SpeedHint}" />
           </Grid>
         </Grid>
       </Grid>

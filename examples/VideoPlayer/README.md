@@ -2,6 +2,8 @@
 
 This is a Windows `win-x64` development package that uses `LibVLCSharp.Avalonia` 3.10.1 and the official `VideoLAN.LibVLC.Windows` 3.0.24 runtime. The native runtime makes the resulting `.roapp` large (roughly 100 MB), but allows broad codec support without requiring VLC to be installed separately.
 
+Choose a speed beside the volume control during playback or while paused. Select 1× to return to normal speed. Each window starts at 1×.
+
 If access is denied, open App permissions, grant server file access and choose Retry. Retry requests a fresh playback lease for the same file without reopening the picker. It is also available when the lease service is unavailable.
 
 Select the time to the right of the timeline to switch between total duration and remaining time. Dragging previews the new time. Escape cancels the preview.

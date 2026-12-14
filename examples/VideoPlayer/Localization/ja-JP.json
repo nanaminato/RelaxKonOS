@@ -2,6 +2,8 @@
   "culture": "ja-JP",
   "strings": {
     "app.name": "ビデオ プレーヤー",
+    "command.speed": "再生速度",
+    "status.speed_failed": "再生速度を変更できませんでした。",
     "command.volume": "音量",
     "command.mute": "ミュート",
     "command.unmute": "ミュート解除",

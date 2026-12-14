@@ -309,7 +309,11 @@ public sealed partial class VideoPlayerViewModel : ObservableObject, IDisposable
         else _clock.Stop();
         ReadTimeline(null, EventArgs.Empty);
         CanControlPlayback = _playbackStatus != PlaybackStatus.Failed;
-        if (IsPlaying) _playback.Volume = Volume;
+        if (IsPlaying)
+        {
+            _playback.Volume = Volume;
+            if (Speed != 1f) ChangeSpeed(Speed);
+        }
         StopCommand.NotifyCanExecuteChanged();
     }
 
@@ -345,12 +349,31 @@ public sealed partial class VideoPlayerViewModel : ObservableObject, IDisposable
         RetryCommand.NotifyCanExecuteChanged();
     }
 
+    internal static readonly float[] Speeds = [0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f];
+    internal float Speed { get; private set; } = 1f;
+    public bool CanChangeSpeed => !_disposed && _playbackStatus is PlaybackStatus.Playing or PlaybackStatus.Paused;
+    public string SpeedText => $"{Speed:0.##}×";
+    public string SpeedHint => $"{_localizer.Get("command.speed", "Playback speed")} · {SpeedText}";
+
+    internal void ChangeSpeed(float speed)
+    {
+        if (!CanChangeSpeed || !Speeds.Contains(speed)) return;
+        if (!_playback.TrySetSpeed(speed))
+        {
+            StatusText = _localizer.Get("status.speed_failed", "Could not change playback speed.");
+            return;
+        }
+        Speed = speed;
+        RefreshLocalizedText();
+    }
+
     public bool IsPlaying => _playbackStatus == PlaybackStatus.Playing;
 
     private void SetStatus(PlaybackStatus status)
     {
         _playbackStatus = status;
         OnPropertyChanged(nameof(IsPlaying));
+        OnPropertyChanged(nameof(CanChangeSpeed));
         NotifyRetry();
         RefreshLocalizedText();
     }
@@ -358,6 +381,8 @@ public sealed partial class VideoPlayerViewModel : ObservableObject, IDisposable
     private void RefreshLocalizedText()
     {
         OnPropertyChanged(nameof(RetryText));
+        OnPropertyChanged(nameof(SpeedText));
+        OnPropertyChanged(nameof(SpeedHint));
         OnPropertyChanged(nameof(VolumeLabel));
         OnPropertyChanged(nameof(TimeToggleHint));
         OnPropertyChanged(nameof(MuteText));

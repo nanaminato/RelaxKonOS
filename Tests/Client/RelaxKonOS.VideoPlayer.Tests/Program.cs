@@ -276,6 +276,24 @@ try
             if (model.ElapsedText != "0:01" || Math.Abs(player.Time - 1250) > 100)
                 throw new Exception($"Seek failed: {model.ElapsedText}, VLC {player.Time}");
             Console.WriteLine("PASS paused seek");
+            var speedButton = view.FindControl<Button>("PlaybackSpeed")!;
+            var speeds = (MenuFlyout)speedButton.Flyout!;
+            void SelectSpeed(float expected, float next)
+            {
+                speeds.ShowAt(speedButton);
+                Dispatcher.UIThread.RunJobs();
+                var options = speeds.Items.OfType<MenuItem>().ToArray();
+                if (options.Length != 7 || !Equals(options.Single(item => item.IsChecked).Header, $"{expected:0.##}×"))
+                    throw new Exception("The speed menu lost the active rate.");
+                options.Single(item => Equals(item.Header, $"{next:0.##}×")).RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
+                speeds.Hide();
+                Dispatcher.UIThread.RunJobs();
+                if (!Equals(speedButton.Content, $"{next:0.##}×") || model.IsPlaying || Math.Abs(player.Time - 1250) > 100)
+                    throw new Exception($"Speed change disturbed paused playback: {speedButton.Content}, {player.Time}.");
+            }
+            SelectSpeed(1f, 1.5f);
+            SelectSpeed(1.5f, 1f);
+            Console.WriteLine("PASS paused speed selection and reset");
             var timeToggle = view.FindControl<Button>("ToggleTime")!;
             if (!Equals(timeToggle.Content, "0:12") || !Equals(ToolTip.GetTip(timeToggle), "Show remaining time"))
                 throw new Exception("Timeline must initially offer remaining time");
@@ -366,6 +384,10 @@ try
                     throw new Exception($"Time toggle overlaps or constrains the slider at {width}: {slider.Bounds}, {timeToggle.Bounds}, {endPoint}, {hostWindow.ClientSize}.");
                 var sound = view.FindControl<Slider>("VideoVolume")!;
                 var origin = sound.TranslatePoint(default, hostWindow)!.Value;
+                var speedEdge = speedButton.TranslatePoint(new Point(speedButton.Bounds.Width, 0), hostWindow)!.Value;
+                if (speedButton.Bounds.Width < 48 || speedEdge.X > hostWindow.ClientSize.Width ||
+                    origin.X + sound.Bounds.Width > speedEdge.X - speedButton.Bounds.Width)
+                    throw new Exception($"Speed action clipped at {width}.");
                 if (sound.Bounds.Width < 48 || origin.Y + sound.Bounds.Height > hostWindow.ClientSize.Height)
                     throw new Exception($"Volume layout {sound.Bounds} in {width}");
                 var picture = view.VideoSurface.FindAncestorOfType<Border>()!;
@@ -539,6 +561,26 @@ try
             Press(Key.P, RawInputModifiers.Control);
             Expect("Playing", "Pause");
             Console.WriteLine("PASS replay focus and volume focus retention");
+            speeds.ShowAt(speedButton);
+            Dispatcher.UIThread.RunJobs();
+            var twice = speeds.Items.OfType<MenuItem>().Single(item => Equals(item.Header, "2×"));
+            hostWindow.UpdateLayout();
+            if (!twice.Focus()) throw new Exception($"Speed menu focus failed: {speeds.IsOpen}, {twice.IsEffectivelyVisible}, {twice.Bounds}, {twice.IsAttachedToVisualTree()}.");
+            Press(Key.Enter);
+            Dispatcher.UIThread.RunJobs();
+            if (speeds.IsOpen || !Equals(speedButton.Content, "2×") || !model.IsPlaying)
+                throw new Exception("Speed selection did not preserve playback.");
+            var startTime = player.Time;
+            var elapsed = System.Diagnostics.Stopwatch.StartNew();
+            while (elapsed.ElapsedMilliseconds < 1400)
+            {
+                Dispatcher.UIThread.RunJobs();
+                Thread.Sleep(20);
+            }
+            var advanced = player.Time - startTime;
+            if (advanced < elapsed.ElapsedMilliseconds * 1.35)
+                throw new Exception($"2× playback advanced only {advanced} ms in {elapsed.ElapsedMilliseconds} ms.");
+            Console.WriteLine($"PASS 2× playback advanced {advanced} ms in {elapsed.ElapsedMilliseconds} ms");
 
             hostWindow.UpdateLayout();
             var playingThumb = thumb.TranslatePoint(new Point(thumb.Bounds.Width / 2, thumb.Bounds.Height / 2), hostWindow)!.Value;
@@ -553,6 +595,7 @@ try
             Task.Run(connection.Expire).GetAwaiter().GetResult();
             Dispatcher.UIThread.RunJobs();
             hostWindow.MouseUp(previewPoint, MouseButton.Left);
+            if (speedButton.IsEnabled) throw new Exception("Expired playback still allows rate changes.");
             if (model.Position != 0) throw new Exception("Expired preview was committed on release.");
             Console.WriteLine("PASS playing preview survives clock refresh and expires with its connection");
             player.SetSurfaceVisible(true);

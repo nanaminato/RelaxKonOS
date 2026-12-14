@@ -2,6 +2,8 @@
   "culture": "zh-CN",
   "strings": {
     "app.name": "视频播放器",
+    "command.speed": "播放速度",
+    "status.speed_failed": "无法切换播放速度。",
     "command.volume": "音量",
     "command.mute": "静音",
     "command.unmute": "取消静音",

@@ -11,6 +11,25 @@ public partial class VideoPlayerView : UserControl
     public VideoPlayerView()
     {
         InitializeComponent();
+        var rates = new MenuFlyout();
+        PlaybackSpeed.Flyout = rates;
+        foreach (var speed in VideoPlayerViewModel.Speeds)
+        {
+            var option = new MenuItem
+            {
+                Header = $"{speed:0.##}×", ToggleType = MenuItemToggleType.Radio, Tag = speed
+            };
+            option.Click += (_, _) =>
+            {
+                if (DataContext is VideoPlayerViewModel current) current.ChangeSpeed(speed);
+            };
+            rates.Items.Add(option);
+        }
+        rates.Opening += (_, _) =>
+        {
+            if (DataContext is not VideoPlayerViewModel current) return;
+            foreach (var item in rates.Items.OfType<MenuItem>()) item.IsChecked = Equals(item.Tag, current.Speed);
+        };
         VideoPlayerViewModel? model = null;
         IPointer? scrubbing = null;
         void Finish(bool commit)

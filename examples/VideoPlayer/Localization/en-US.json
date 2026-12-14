@@ -2,6 +2,8 @@
   "culture": "en-US",
   "strings": {
     "app.name": "Video Player",
+    "command.speed": "Playback speed",
+    "status.speed_failed": "Could not change playback speed.",
     "command.volume": "Volume",
     "command.mute": "Mute",
     "command.unmute": "Unmute",
