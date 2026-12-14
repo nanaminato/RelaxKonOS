@@ -97,6 +97,8 @@
     <string name="files_label_created">作成日時</string>
     <string name="files_label_kind">種類</string>
     <string name="files_label_modified">更新日時</string>
+    <string name="files_creating">作成中…</string>
+    <string name="files_renaming">名前を変更中…</string>
     <string name="files_invalid_name">空白だけの名前、.、.. は使用できません。/ と \\ は使用できません。</string>
     <string name="files_label_name">名前</string>
     <string name="files_label_path">パス</string>

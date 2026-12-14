@@ -6,6 +6,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import app.relaxkonos.mobile.R
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -14,6 +17,16 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
+
+@Composable
+internal fun FileNameActionLabel(busy: Boolean, @androidx.annotation.StringRes renameLabel: Int?) {
+    val label = when {
+        !busy -> renameLabel ?: R.string.common_create
+        renameLabel == null -> R.string.files_creating
+        else -> R.string.files_renaming
+    }
+    Text(stringResource(label), Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+}
 
 /** The caller owns the draft. Selection and IME composition belong to this editor instance. */
 @Composable

@@ -97,6 +97,8 @@
     <string name="files_label_created">创建时间</string>
     <string name="files_label_kind">类型</string>
     <string name="files_label_modified">修改时间</string>
+    <string name="files_creating">正在创建…</string>
+    <string name="files_renaming">正在重命名…</string>
     <string name="files_invalid_name">名称不能全为空格，不能包含 / 或 \\，也不能是 . 或 ..。</string>
     <string name="files_label_name">名称</string>
     <string name="files_label_path">路径</string>

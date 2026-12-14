@@ -61,6 +61,22 @@ class SshFileNameDialogTest {
         rule.runOnIdle { assertEquals(1, submissions) }
     }
 
+    @Test fun pausedEditorDoesNotAnnounceARenameInProgress() {
+        val entry = SshFileEntry("/original.txt", "original.txt", false, false)
+        val active = mutableStateOf(false)
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        rule.setContent { MaterialTheme {
+            NameDialog("Name", "edited.txt", {}, { fail() }, { fail() }, true, false, null, entry,
+                active = active.value)
+        } }
+        val progress = rule.onNodeWithText(context.getString(R.string.files_renaming))
+        progress.assertDoesNotExist()
+        rule.onNodeWithText(context.getString(R.string.ssh_files_rename)).assertIsNotEnabled()
+        rule.onNodeWithText(context.getString(R.string.common_cancel)).assertIsNotEnabled()
+        rule.runOnIdle { active.value = true }
+        progress.assertIsDisplayed().assertIsNotEnabled()
+    }
+
     @Test fun restoredDraftPlacesCursorAfterTheEditedName() {
         val entry = SshFileEntry("/original.txt", "original.txt", false, false)
         val value = mutableStateOf("edited")
@@ -82,10 +98,12 @@ class SshFileNameDialogTest {
             NameDialog("Review name", value.value, { value.value = it }, { submitted++ }, { closed++ }, busy.value, unknown.value, null)
         } }
         val save = rule.onNodeWithText(context.getString(R.string.common_create))
-        save.assertIsNotEnabled()
+        val progress = rule.onNodeWithText(context.getString(R.string.files_creating))
+        progress.assertIsDisplayed().assertIsNotEnabled()
         rule.onNodeWithText(context.getString(R.string.common_cancel)).assertIsNotEnabled()
         Espresso.pressBackUnconditionally()
         rule.runOnIdle { assertEquals(0, closed); busy.value = false; unknown.value = true }
+        progress.assertDoesNotExist()
         save.assertIsNotEnabled()
         rule.onNodeWithText("review").assertExists().assertIsNotEnabled()
         rule.onNodeWithText(context.getString(R.string.common_cancel)).assertIsEnabled()

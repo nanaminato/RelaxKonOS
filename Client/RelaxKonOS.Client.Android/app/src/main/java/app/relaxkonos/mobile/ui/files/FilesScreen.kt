@@ -51,6 +51,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.runtime.Composable
+import app.relaxkonos.mobile.ui.common.FileNameActionLabel
 import app.relaxkonos.mobile.ui.common.FileNameField
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
@@ -891,7 +892,7 @@ private fun FileNameDialog(path: String, entry: RemoteEntry?, canConfirm: Boolea
         },
         confirmButton = {
             Button(onClick = ::submit, enabled = enabled) {
-                Text(stringResource(if (entry == null) R.string.common_create else R.string.files_action_rename))
+                FileNameActionLabel(busy, entry?.let { R.string.files_action_rename })
             }
         },
         dismissButton = { TextButton(onClick = onDismiss, enabled = !busy) { Text(stringResource(R.string.common_cancel)) } },

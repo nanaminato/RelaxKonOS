@@ -181,10 +181,12 @@ class FileMutationDialogTest {
         Espresso.closeSoftKeyboard()
         rule.runOnIdle { busy.value = true }
         field.assertIsNotEnabled()
-        confirm.assertIsNotEnabled()
+        val progress = rule.onNodeWithText(text(if (rename) R.string.files_renaming else R.string.files_creating))
+        progress.assertIsDisplayed().assertIsNotEnabled()
         rule.onNodeWithText(text(R.string.common_cancel)).assertIsNotEnabled()
         Espresso.pressBack()
         rule.runOnIdle { assertFalse(closed); assertNull(submitted); busy.value = false; error.value = UiMessage(R.string.error_generic) }
+        progress.assertDoesNotExist()
         rule.onNodeWithText("review name").assertExists()
         rule.onNodeWithText(text(R.string.error_generic)).assertIsDisplayed()
         field.performTextReplacement("corrected name")
