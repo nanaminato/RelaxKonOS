@@ -25,8 +25,14 @@
     <string name="ssh_files_counts">Shown: %1$d / %2$d · Selected: %3$d</string>
     <string name="ssh_files_cut">Cut</string>
     <string name="ssh_files_delete">Delete</string>
-    <string name="ssh_files_delete_many_note">Delete %1$d selected items and their contents? The batch may stop after partial completion.</string>
-    <string name="ssh_files_delete_note">Delete %1$s and all of its contents? This cannot be undone.</string>
+    <string name="ssh_files_delete_file">Delete file?</string>
+    <string name="ssh_files_delete_folder">Delete folder?</string>
+    <string name="ssh_files_delete_link">Delete symbolic link?</string>
+    <string name="ssh_files_delete_selection">Delete %1$d items?</string>
+    <string name="ssh_files_delete_contents">Folder contents will also be deleted.</string>
+    <string name="ssh_files_delete_link_note">Removing a link does not delete its target.</string>
+    <string name="ssh_files_delete_many_note">Deletion may stop partway through. Deleted items cannot be restored.</string>
+    <string name="ssh_files_delete_note">This cannot be undone.</string>
     <string name="ssh_files_destination_exists">The destination already exists. Choose another name or location.</string>
     <string name="ssh_files_discard">Discard draft</string>
     <string name="ssh_files_discard_note">Discard this draft and return to the file list?</string>

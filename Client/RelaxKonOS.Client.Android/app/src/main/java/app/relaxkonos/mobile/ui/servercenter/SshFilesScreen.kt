@@ -619,13 +619,24 @@ internal fun SshFileDeleteConfirmation(entries: List<SshFileEntry>, busy: Boolea
     onDelete: (List<SshFileEntry>) -> Unit, onDismiss: (List<SshFileEntry>) -> Unit) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     key(SshDeleteConfirmationIdentity(entries)) {
-    ConfirmDangerousDialog(stringResource(R.string.ssh_files_delete),
-        if (entries.size == 1) stringResource(R.string.ssh_files_delete_note, entries.single().name)
-        else stringResource(R.string.ssh_files_delete_many_note, entries.size),
-        stringResource(R.string.ssh_files_delete),
-        { if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) onDelete(entries) },
-        { if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) onDismiss(entries) }, busy,
-        extraContent = { entries.forEach { Text(it.path) } })
+        val single = entries.singleOrNull()
+        val title = when {
+            single == null -> stringResource(R.string.ssh_files_delete_selection, entries.size)
+            single.isSymbolicLink -> stringResource(R.string.ssh_files_delete_link)
+            single.isDirectory -> stringResource(R.string.ssh_files_delete_folder)
+            else -> stringResource(R.string.ssh_files_delete_file)
+        }
+        val message = buildList {
+            if (entries.any { it.isDirectory && !it.isSymbolicLink }) add(stringResource(R.string.ssh_files_delete_contents))
+            if (entries.any { it.isSymbolicLink }) add(stringResource(R.string.ssh_files_delete_link_note))
+            add(stringResource(if (single == null) R.string.ssh_files_delete_many_note else R.string.ssh_files_delete_note))
+        }.joinToString(" ")
+        ConfirmDangerousDialog(
+            title, message, stringResource(R.string.ssh_files_delete),
+            { if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) onDelete(entries) },
+            { if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) onDismiss(entries) }, busy,
+            extraContent = { entries.forEach { Text(it.path) } },
+        )
     }
 }
 

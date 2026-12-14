@@ -27,11 +27,34 @@ class SshFileDeleteConfirmationTest {
         show(); val old = callback()
         val second = listOf(SshFileEntry("/second", "second", false, false, 1))
         rule.runOnIdle { pending.value = second }
-        rule.onNodeWithText(rule.activity.getString(R.string.ssh_files_delete_note, "second")).assertIsDisplayed()
+        rule.onNodeWithText("/second").assertIsDisplayed()
+        rule.onNodeWithText(rule.activity.getString(R.string.ssh_files_delete_file)).assertIsDisplayed()
+        rule.onNodeWithText(rule.activity.getString(R.string.ssh_files_delete_note)).assertIsDisplayed()
         rule.runOnIdle { old(); assertSame(first, sent.single()) }
         val fresh = callback()
         rule.runOnIdle { fresh(); assertSame(second, sent.last()) }
     }
+    @Test fun deleteScopeDistinguishesFoldersFromLinksAndMixedSelections() {
+        val folder = SshFileEntry("/docs", "docs", true, false)
+        val link = SshFileEntry("/shortcut", "shortcut", true, true)
+        fun note(id: Int) = rule.onNodeWithText(rule.activity.getString(id), substring = true)
+        pending.value = listOf(link)
+        show()
+        note(R.string.ssh_files_delete_link).assertIsDisplayed()
+        note(R.string.ssh_files_delete_link_note).assertIsDisplayed()
+        note(R.string.ssh_files_delete_contents).assertDoesNotExist()
+        rule.runOnIdle { pending.value = listOf(folder) }
+        note(R.string.ssh_files_delete_folder).assertIsDisplayed()
+        note(R.string.ssh_files_delete_contents).assertIsDisplayed()
+        note(R.string.ssh_files_delete_link_note).assertDoesNotExist()
+        rule.runOnIdle { pending.value = listOf(folder, link) }
+        rule.onNodeWithText(rule.activity.getString(R.string.ssh_files_delete_selection, 2)).assertIsDisplayed()
+        note(R.string.ssh_files_delete_many_note).assertExists()
+        note(R.string.ssh_files_delete_contents).assertExists()
+        note(R.string.ssh_files_delete_link_note).assertExists()
+        rule.runOnIdle { assertTrue(sent.isEmpty()) }
+    }
+
     @Test fun pausedConfirmationCannotDispatchDeleteBeforeComposeUpdates() {
         show(); val old = callback()
         rule.mainClock.autoAdvance = false

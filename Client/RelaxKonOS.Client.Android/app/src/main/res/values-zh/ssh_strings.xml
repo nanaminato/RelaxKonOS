@@ -25,8 +25,14 @@
     <string name="ssh_files_counts">显示：%1$d / %2$d · 已选：%3$d</string>
     <string name="ssh_files_cut">剪切</string>
     <string name="ssh_files_delete">删除</string>
-    <string name="ssh_files_delete_many_note">删除所选的 %1$d 项及其内容？批次可能在部分完成后停止。</string>
-    <string name="ssh_files_delete_note">要删除 %1$s 及其中全部内容吗？此操作无法撤销。</string>
+    <string name="ssh_files_delete_file">删除文件？</string>
+    <string name="ssh_files_delete_folder">删除文件夹？</string>
+    <string name="ssh_files_delete_link">删除符号链接？</string>
+    <string name="ssh_files_delete_selection">删除 %1$d 项？</string>
+    <string name="ssh_files_delete_contents">文件夹中的内容也会被删除。</string>
+    <string name="ssh_files_delete_link_note">删除链接不会删除它指向的目标。</string>
+    <string name="ssh_files_delete_many_note">删除可能中途停止，已删除的项目无法恢复。</string>
+    <string name="ssh_files_delete_note">此操作无法撤销。</string>
     <string name="ssh_files_destination_exists">目标已存在，请选择其他名称或位置。</string>
     <string name="ssh_files_discard">放弃草稿</string>
     <string name="ssh_files_discard_note">放弃该草稿并返回文件列表？</string>
