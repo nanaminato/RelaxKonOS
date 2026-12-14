@@ -444,8 +444,11 @@ static void CheckOverviewKeyboard(string recipe, bool scaled = false)
             "Overview labels remain readable over desktop content.");
         Check(scroll.Extent.Height > scroll.Viewport.Height, "Test requires overflowing cards.");
         for (var i = systemUi.SelectedIndex; i > 0; i--) systemUi.HandleKey(Key.Left, KeyModifiers.None);
+        var previousCards = systemUi.Cards.ToArray();
         systemUi.HandleKey(Key.Tab, KeyModifiers.Shift);
         Dispatcher.UIThread.RunJobs();
+        Check(previousCards.SequenceEqual(systemUi.Cards) && systemUi.Cards.Count(item => item.IsSelected) == 1,
+            "Moving the highlight reuses every overview card with a single selection.");
         Check(systemUi.SelectedIndex == 8 && scroll.Offset.Y > 0, "Shift+Tab reveals the last card.");
         var selected = switcher.FindControl<ItemsControl>("PART_Cards")!.ContainerFromIndex(8)!;
         var card = selected.GetVisualDescendants().OfType<Border>().Single(b => b.Classes.Contains("overview-card"));

@@ -72,30 +72,25 @@ public sealed class SystemUiCoordinator : ObservableObject, IDisposable
     public string SearchText => _titleSearch.Query;
     public bool IsSearching => IsOverviewVisible && SearchText.Length != 0;
     public bool HasUnmatchedSelection => IsSearching && SelectedMatch is null;
-    public bool HasNoMatches => HasUnmatchedSelection && !Cards.Any(card => _titleSearch.Matches(card.Item.Title));
+    private int _matchCount;
+    private int _matchPosition;
+    public bool HasNoMatches => IsSearching && _matchCount == 0;
     public bool CanCycleMatches => HasUnmatchedSelection ? !HasNoMatches : HasMultipleMatches;
     public bool ShowDefaultHint => !HasUnmatchedSelection && !HasMultipleMatches;
-    public string MatchPosition
-    {
-        get
-        {
-            if (!IsSearching) return "";
-            var count = 0;
-            var position = 0;
-            for (var i = 0; i < Cards.Count; i++)
-            {
-                if (!_titleSearch.Matches(Cards[i].Item.Title)) continue;
-                count++;
-                if (i == SelectedIndex) position = count;
-            }
-            return $"{position} / {count}";
-        }
-    }
+    public string MatchPosition => IsSearching ? $"{_matchPosition} / {_matchCount}" : "";
 
     private void NotifySearch()
     {
-        foreach (var card in Cards)
-            card.MatchesQuery = IsSearching ? _titleSearch.Matches(card.Item.Title) : null;
+        var searching = IsSearching;
+        _matchCount = _matchPosition = 0;
+        for (var i = 0; i < Cards.Count; i++)
+        {
+            var card = Cards[i];
+            card.MatchesQuery = searching ? _titleSearch.Matches(card.Item.Title) : null;
+            if (!card.IsTitleMatch) continue;
+            _matchCount++;
+            if (i == SelectedIndex) _matchPosition = _matchCount;
+        }
         OnPropertyChanged(nameof(SearchText));
         OnPropertyChanged(nameof(IsSearching));
         OnPropertyChanged(nameof(MatchPosition));
@@ -107,8 +102,7 @@ public sealed class SystemUiCoordinator : ObservableObject, IDisposable
     }
 
     internal event Action<WindowOverviewCard>? TitleMatched;
-    public bool HasMultipleMatches => IsOverviewVisible &&
-        Cards.Where(card => _titleSearch.Matches(card.Item.Title)).Skip(1).Any();
+    public bool HasMultipleMatches => IsSearching && _matchCount > 1;
 
     internal void ResetSearch()
     {
@@ -420,14 +414,26 @@ public sealed class SystemUiCoordinator : ObservableObject, IDisposable
         if (_shortRow is { } saved && (!IsOverviewVisible || items.Count == 0 || items.Count != _cards.Count ||
             SelectedIndex != items.Count - 1 || items[^1].WindowId != saved.LastWindow))
             _shortRow = null;
-        var existing = _cards.ToDictionary(card => card.WindowId);
-        var tails = WindowTitleSearch.DistinctFileTitles(items.Select(item => item.Title));
+        // Selection and thumbnail changes normally leave both order and titles intact.
+        Dictionary<WindowId, WindowOverviewCard>? existing = null;
+        var titlesChanged = _cards.Count != items.Count;
 
         for (var i = 0; i < items.Count; i++)
         {
             var item = items[i];
             var isSelected = i == _overview.SelectedIndex;
 
+            if (i < _cards.Count && _cards[i].WindowId == item.WindowId)
+            {
+                var same = _cards[i];
+                titlesChanged |= same.Item.Title != item.Title;
+                same.Item = item;
+                same.IsSelected = isSelected;
+                continue;
+            }
+
+            titlesChanged = true;
+            existing ??= _cards.ToDictionary(card => card.WindowId);
             if (existing.TryGetValue(item.WindowId, out var card))
             {
                 card.Item = item;
@@ -440,12 +446,16 @@ public sealed class SystemUiCoordinator : ObservableObject, IDisposable
             else
             {
                 card = new WindowOverviewCard(item) { IsSelected = isSelected };
-                _cards.Insert(Math.Min(i, _cards.Count), card);
+                _cards.Insert(i, card);
             }
-            card.ShowFileName = tails.Contains(item.Title);
         }
 
         while (_cards.Count > items.Count) _cards.RemoveAt(_cards.Count - 1);
+        if (titlesChanged)
+        {
+            var tails = WindowTitleSearch.DistinctFileTitles(items.Select(item => item.Title));
+            foreach (var card in _cards) card.ShowFileName = tails.Contains(card.Item.Title);
+        }
 
         // The controller also hides itself when the last window closes; drop the stored focus so a
         // later, unrelated hide cannot resurrect a window that no longer exists.
