@@ -40,16 +40,23 @@ public sealed partial class VideoPlayerHomeViewModel : ObservableObject, IDispos
         : _failure == Failure.Video ? _localizer.Get("home.failed", "Could not open the video. Try again.")
         : NeedsPermission ? _localizer.Get("home.denied", "Allow access to server files.")
         : string.Empty;
-    [ObservableProperty] private bool _needsPermission;
+    [ObservableProperty, NotifyCanExecuteChangedFor(nameof(SettingsCommand))]
+    private bool _needsPermission;
+    [ObservableProperty, NotifyCanExecuteChangedFor(nameof(OpenCommand), nameof(SettingsCommand))]
+    private bool _isBusy;
+    private bool CanOpen => Available && !IsBusy;
+    private bool CanOpenSettings => CanOpen && NeedsPermission;
     private bool Available => !_disposed && _connection.IsCurrent;
 
-    [RelayCommand(CanExecute = nameof(Available))]
+    [RelayCommand(CanExecute = nameof(CanOpen))]
     private async Task OpenAsync()
     {
-        if (!Available) return;
+        if (!CanOpen) return;
         try
         {
-            var result = await _pick();
+            var picking = _pick();
+            IsBusy = !picking.IsCompleted;
+            var result = await picking;
             if (!Available) return;
             if (result.Status == AppCapabilityResult.Succeeded && string.IsNullOrWhiteSpace(result.Path)) return;
             NeedsPermission = result.Status == AppCapabilityResult.PermissionDenied;
@@ -64,6 +71,7 @@ public sealed partial class VideoPlayerHomeViewModel : ObservableObject, IDispos
             NeedsPermission = false;
             _failure = Failure.Video;
         }
+        finally { IsBusy = false; }
         if (!_disposed) RefreshFeedback();
     }
 
@@ -88,13 +96,15 @@ public sealed partial class VideoPlayerHomeViewModel : ObservableObject, IDispos
         RefreshFeedback();
     }
 
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(CanOpenSettings))]
     private async Task SettingsAsync()
     {
-        if (!Available || !NeedsPermission) return;
+        if (!CanOpenSettings) return;
         try
         {
-            await _settings();
+            var opening = _settings();
+            IsBusy = !opening.IsCompleted;
+            await opening;
             if (!Available || !NeedsPermission) return;
             _failure = Failure.None;
         }
@@ -104,6 +114,7 @@ public sealed partial class VideoPlayerHomeViewModel : ObservableObject, IDispos
             if (!Available || !NeedsPermission) return;
             _failure = Failure.Settings;
         }
+        finally { IsBusy = false; }
         RefreshFeedback();
     }
 
@@ -119,6 +130,8 @@ public sealed partial class VideoPlayerHomeViewModel : ObservableObject, IDispos
     public void Dispose()
     {
         _disposed = true;
+        OpenCommand.NotifyCanExecuteChanged();
+        SettingsCommand.NotifyCanExecuteChanged();
         _observation.Dispose();
         _localizer.LanguageChanged -= OnLanguageChanged;
     }

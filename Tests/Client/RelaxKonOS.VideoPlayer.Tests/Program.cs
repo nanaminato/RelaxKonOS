@@ -30,12 +30,14 @@ try
     using var localizer = new VideoPlayerLocalizer(language);
     var homeConnection = new PlaybackConnection();
     var picks = 0;
+    TaskCompletionSource<ServerFilePickResult>? pendingOpen = null;
+    TaskCompletionSource<bool>? pendingPermissions = null;
     var settings = 0;
     string? selected = null;
     var result = new ServerFilePickResult(AppCapabilityResult.Succeeded);
     using (var home = new VideoPlayerHomeViewModel(localizer, homeConnection,
-        () => { picks++; return Task.FromResult(result); },
-        () => { if (++settings == 1) throw new InvalidOperationException(); return Task.CompletedTask; }, file => selected = file))
+        () => { picks++; return pendingOpen?.Task ?? Task.FromResult(result); },
+        () => { if (++settings == 1) throw new InvalidOperationException(); return pendingPermissions?.Task ?? Task.CompletedTask; }, file => selected = file))
     {
         var homeView = new VideoPlayerHomeView { DataContext = home };
         var host = new Window { Content = homeView, Width = 320, Height = 240 };
@@ -70,9 +72,34 @@ try
         await home.SettingsCommand.ExecuteAsync(null);
         if (home.HintText != "请允许读取服务器文件。") throw new Exception("Settings retry kept the old error");
         Console.WriteLine("PASS permission settings failure and retry");
+        var permissions = homeView.FindControl<Button>("OpenPermissions")!;
+        pendingPermissions = new();
+        var openingSettings = home.SettingsCommand.ExecuteAsync(null);
+        host.KeyPress(Key.O, RawInputModifiers.Control, PhysicalKey.O, "o");
+        host.KeyRelease(Key.O, RawInputModifiers.Control, PhysicalKey.O, "o");
+        Dispatcher.UIThread.RunJobs();
+        if (picks != 3 || button.IsEffectivelyEnabled || permissions.IsEffectivelyEnabled)
+            throw new Exception("Picker shortcut available during permission request");
+        pendingPermissions.SetCanceled();
+        Dispatcher.UIThread.RunJobs();
+        await openingSettings;
+        if (!button.IsEffectivelyEnabled || !permissions.IsEffectivelyEnabled)
+            throw new Exception("Canceled permission request left actions disabled");
+        pendingOpen = new();
+        var openingFile = home.OpenCommand.ExecuteAsync(null);
+        await home.SettingsCommand.ExecuteAsync(null);
+        if (settings != 3 || permissions.IsEffectivelyEnabled)
+            throw new Exception("Permission settings opened over the picker");
+        pendingOpen.SetResult(new(AppCapabilityResult.Succeeded));
+        Dispatcher.UIThread.RunJobs();
+        await openingFile;
+        pendingOpen = null;
+        if (!button.IsEffectivelyEnabled || !permissions.IsEffectivelyEnabled || !home.NeedsPermission)
+            throw new Exception("Picker cancellation lost permission recovery");
+        Console.WriteLine("PASS mutually exclusive picker and permissions with cancellation");
         result = new(AppCapabilityResult.Unavailable);
         await home.OpenCommand.ExecuteAsync(null);
-        if (settings != 2 || home.NeedsPermission || !home.HintText.Contains("重试")) throw new Exception("Picker failure did not offer retry");
+        if (settings != 3 || home.NeedsPermission || !home.HintText.Contains("重试")) throw new Exception("Picker failure did not offer retry");
         result = new(AppCapabilityResult.Succeeded, "/media/sample.mp4");
         await home.OpenCommand.ExecuteAsync(null);
         if (selected != result.Path || home.HintText.Length != 0) throw new Exception("Picked file did not reach playback");
