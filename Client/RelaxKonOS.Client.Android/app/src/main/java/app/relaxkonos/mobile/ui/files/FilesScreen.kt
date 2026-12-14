@@ -1,5 +1,6 @@
 package app.relaxkonos.mobile.ui.files
 
+import app.relaxkonos.mobile.data.bytePercent
 import app.relaxkonos.mobile.ui.common.directoryShortcut
 import androidx.compose.runtime.key
 import androidx.compose.runtime.setValue
@@ -371,6 +372,8 @@ fun FileTransferCard(viewModel: FilesViewModel, modifier: Modifier = Modifier) {
         ),
         detail = transfer.label,
         progress = transfer.progress,
+        footnote = if (transfer.totalBytes != null || transfer.transferredBytes > 0)
+            transferSummary(transfer.transferredBytes, transfer.totalBytes) else null,
         collapsed = transfer.collapsed,
         onCollapsedChange = { viewModel.setTransferCollapsed(it) },
         onCancel = viewModel::cancelActiveTransfer,
@@ -463,16 +466,19 @@ internal fun FileUploadProgress(
             state.failure == UploadFailure.Network && entry == null -> stringResource(R.string.files_upload_interrupted)
             stopped -> stringResource(uploadFailureText(state.failure!!))
             state.resynchronising -> stringResource(R.string.files_upload_reconciling)
-            state.stage == UploadStage.Uploading && state.totalBytes != null -> stringResource(
-                R.string.files_upload_progress,
-                formatSize(state.displayedBytes) ?: "",
-                formatSize(state.totalBytes) ?: "",
-            ) + (state.progress?.let { " · ${(it * 100).toInt()}%" } ?: "")
-            state.stage == UploadStage.Uploading -> formatSize(state.displayedBytes)
+            state.stage == UploadStage.Uploading -> transferSummary(state.displayedBytes, state.totalBytes)
             else -> null
         },
         actions = actions,
     )
+}
+
+@Composable
+private fun transferSummary(bytes: Long, total: Long?): String {
+    val size = formatSize(bytes).orEmpty()
+    if (total == null || total <= 0) return size
+    return stringResource(R.string.files_upload_progress, size, formatSize(total).orEmpty()) +
+        " · ${bytePercent(bytes, total)}%"
 }
 
 /**

@@ -48,6 +48,8 @@ class ImagePreviewRecoveryTest {
         }
         rule.onNodeWithContentDescription("first.png").assertIsDisplayed().assertHasNoClickAction()
         rule.onNode(hasProgressBarRangeInfo(ProgressBarRangeInfo(.25f, 0f..1f))).assertIsDisplayed()
+        rule.runOnIdle { transfer = ImagePreview.Downloading(99_999_999, 100_000_000, bitmap) }
+        rule.onNode(hasProgressBarRangeInfo(ProgressBarRangeInfo(Math.nextDown(1f), 0f..1f))).assertIsDisplayed()
         rule.runOnIdle {
             name = "second.png"
             transfer = ImagePreview.Downloading(0, 200)

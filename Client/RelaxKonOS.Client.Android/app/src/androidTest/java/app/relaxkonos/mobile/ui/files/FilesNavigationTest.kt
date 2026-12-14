@@ -788,7 +788,11 @@ class FilesNavigationTest {
             FileUploadProgress("login", transfer.value, emptyList(), false, {}, {}, {}, {}, {})
         }
         rule.onNodeWithText("25%", substring = true).assertIsDisplayed()
-        rule.runOnIdle { transfer.value = transfer.value.copy(resynchronising = true) }
+        rule.runOnIdle { transfer.value = transfer.value.copy(confirmedBytes = 99_999_999, totalBytes = 100_000_000) }
+        rule.onNodeWithText("99%", substring = true).assertIsDisplayed()
+        rule.runOnIdle { transfer.value = transfer.value.copy(confirmedBytes = 25, totalBytes = 0) }
+        rule.onNodeWithText("%", substring = true).assertDoesNotExist()
+        rule.runOnIdle { transfer.value = transfer.value.copy(totalBytes = 100, resynchronising = true) }
         rule.onNodeWithText("%", substring = true).assertDoesNotExist()
         rule.runOnIdle { transfer.value = transfer.value.copy(resynchronising = false, totalBytes = null) }
         rule.onNodeWithText(android.text.format.Formatter.formatFileSize(InstrumentationRegistry.getInstrumentation().targetContext, 25L)).assertIsDisplayed()

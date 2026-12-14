@@ -1,5 +1,6 @@
 package app.relaxkonos.mobile.ui.files
 
+import app.relaxkonos.mobile.data.byteFraction
 import app.relaxkonos.mobile.ui.common.WaitingBar
 import app.relaxkonos.mobile.ui.common.ActionLabel
 import app.relaxkonos.mobile.ui.common.ActivityIndicator
@@ -227,10 +228,10 @@ private fun RecoveryAction(preview: ImagePreview.Unavailable, onReload: (Boolean
  */
 @Composable
 private fun DownloadProgressBar(preview: ImagePreview.Downloading, modifier: Modifier = Modifier) {
-    val total = preview.totalBytes
-    if (total != null && total > 0) {
+    val fraction = byteFraction(preview.receivedBytes, preview.totalBytes)
+    if (fraction != null) {
         LinearProgressIndicator(
-            progress = { (preview.receivedBytes.toFloat() / total).coerceIn(0f, 1f) },
+            progress = { fraction },
             modifier = modifier.fillMaxWidth(),
         )
     } else {

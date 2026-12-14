@@ -8,6 +8,16 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class FileTransferCoordinatorTest {
+    @Test fun `large byte totals stay incomplete until the last byte`() {
+        val partial = Transfer("file", TransferKind.Download, 99_999_999, 100_000_000)
+        assertTrue(partial.progress!! < 1f)
+        assertEquals(99, bytePercent(partial.transferredBytes, partial.totalBytes!!))
+        assertEquals(1f, partial.copy(transferredBytes = 100_000_000).progress)
+        assertEquals(100, bytePercent(100_000_000, 100_000_000))
+        assertNull(partial.copy(totalBytes = 0).progress)
+        assertNull(partial.copy(totalBytes = null).progress)
+    }
+
     @Test fun `session change during keeper startup prevents dispatch`() = runTest {
         var owner: Any? = Any()
         var dispatched = false

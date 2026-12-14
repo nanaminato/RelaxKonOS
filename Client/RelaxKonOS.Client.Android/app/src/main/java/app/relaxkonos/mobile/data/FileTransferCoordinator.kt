@@ -5,6 +5,16 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 
+// Large byte counts may round to 1f before the last byte arrives.
+internal fun byteFraction(bytes: Long, total: Long?): Float? = total?.takeIf { it > 0 }?.let {
+    if (bytes >= it) 1f else (bytes.toDouble() / it).toFloat().coerceIn(0f, Math.nextDown(1f))
+}
+
+internal fun bytePercent(bytes: Long, total: Long): Int {
+    require(total > 0)
+    return if (bytes >= total) 100 else (bytes.toDouble() * 100 / total).toInt().coerceIn(0, 99)
+}
+
 data class Transfer(
     val label: String,
     val kind: TransferKind,
@@ -12,7 +22,7 @@ data class Transfer(
     val totalBytes: Long? = null,
     val collapsed: Boolean = false,
 ) {
-    val progress: Float? get() = totalBytes?.takeIf { it > 0 }?.let { (transferredBytes.toDouble() / it).coerceIn(0.0, 1.0).toFloat() }
+    val progress: Float? get() = byteFraction(transferredBytes, totalBytes)
 }
 
 enum class TransferKind { Download, Upload, Move, Copy }

@@ -133,8 +133,8 @@ data class UploadState(
         get() = totalBytes?.let { minOf(confirmedBytes + inFlightBytes, it) } ?: (confirmedBytes + inFlightBytes)
 
     val progress: Float?
-        get() = totalBytes?.takeIf { stage == UploadStage.Uploading && !resynchronising && it > 0L }
-            ?.let { (displayedBytes.toFloat() / it).coerceIn(0f, 1f) }
+        get() = if (stage == UploadStage.Uploading && !resynchronising && failure == null)
+            byteFraction(displayedBytes, totalBytes) else null
 
     /** True while the coordinator is still working on this transfer. */
     val isRunning: Boolean get() = failure == null && stage != UploadStage.Finished
