@@ -166,7 +166,26 @@ internal static class SettingsInteractionChecks
             filtered.Render(window);
             filtered.Save(Path.Combine(AppContext.BaseDirectory, "preview-qa", "settings", $"permission-filter-{culture}.png"), PngBitmapEncoderOptions.Default);
         }
+        void PermissionKey(Key key, PhysicalKey physical)
+        {
+            window.KeyPress(key, RawInputModifiers.None, physical, null);
+            window.KeyRelease(key, RawInputModifiers.None, physical, null);
+            Dispatcher.UIThread.RunJobs();
+        }
+        PermissionKey(Key.Enter, PhysicalKey.Enter);
+        Check(choices[1].IsFocused && !choices[1].IsDropDownOpen && choices[1].SelectedIndex == 0,
+            "Enter must reach the visible permission without changing or opening it.");
+        choices[1].IsDropDownOpen = true;
+        Dispatcher.UIThread.RunJobs();
+        PermissionKey(Key.Escape, PhysicalKey.Escape);
+        Check(!choices[1].IsDropDownOpen && choices[1].IsFocused && editor.HasQuery,
+            "Escape must close the open choice before leaving the row.");
+        PermissionKey(Key.Escape, PhysicalKey.Escape);
+        Check(search.IsFocused && search.SelectedText == " WORKSPACE.WRITE " && choices[1].SelectedIndex == 0,
+            "Escape must return to the intact query.");
         search.Text = "missing"; Dispatcher.UIThread.RunJobs();
+        PermissionKey(Key.Enter, PhysicalKey.Enter);
+        Check(search.IsFocused && results.Count == 0 && writes.Count == 0, "Empty search triggered an action.");
         Check(editor.NoMatches && reveal.IsEffectivelyVisible && !choices.Any(choice => choice.IsEffectivelyVisible),
             "Empty permission results lost the hidden-change action.");
         reveal.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent)); Dispatcher.UIThread.RunJobs();
@@ -178,6 +197,12 @@ internal static class SettingsInteractionChecks
         Check(!choices[0].IsEffectivelyVisible && choices[1].IsEffectivelyVisible, "Permission name search failed.");
         search.Text = "Files"; Dispatcher.UIThread.RunJobs();
         Check(choices.All(choice => choice.IsEffectivelyVisible), "Category search must include every group member.");
+        PermissionKey(Key.Up, PhysicalKey.ArrowUp);
+        Check(choices[1].IsFocused, "Up should reach the last matching permission.");
+        PermissionKey(Key.Escape, PhysicalKey.Escape);
+        PermissionKey(Key.Down, PhysicalKey.ArrowDown);
+        Check(choices[0].IsFocused && choices[0].SelectedIndex == 1, "Down should reach the first draft unchanged.");
+        PermissionKey(Key.Escape, PhysicalKey.Escape);
         search.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
         Dispatcher.UIThread.RunJobs();
         Check(!editor.HasQuery && search.IsFocused && writes.Count == 0 && results.Count == 0,
