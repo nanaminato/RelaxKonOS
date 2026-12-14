@@ -492,6 +492,35 @@ internal static class ImageViewerWorkspaceChecks
                 pilotViewport.Extent.Height > pilotViewport.Viewport.Height &&
                 Math.Abs(pilotImage.Bounds.Height - (pilotViewport.Viewport.Width - 72)) <= 2,
                 $"Width fit should leave only vertical scrolling: {pilotViewport.Bounds} {pilotViewport.Extent} {pilotViewport.Viewport} {pilotImage.Bounds}.");
+            double ReadingPosition() => pilotViewport.TranslatePoint(
+                new Point(pilotViewport.Viewport.Width / 2, pilotViewport.Viewport.Height / 2),
+                pilotImage)!.Value.X / pilotImage.Bounds.Width;
+            void ResizePilot(double width, double height)
+            {
+                pilotView.Width = width;
+                pilotView.Height = height;
+                Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+            }
+
+            pilotViewport.Offset = new Vector(0, 60);
+            Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+            var readingPosition = ReadingPosition();
+            var originalHeight = pilotViewport.Extent.Height;
+            ResizePilot(302, 320);
+            Check(pilotViewport.Extent.Height > originalHeight && widthAction.IsChecked &&
+                Math.Abs(ReadingPosition() - readingPosition) < 0.01,
+                $"Resizing a rotated image should keep the same detail centered: {readingPosition} -> {ReadingPosition()}.");
+            KeyPress(pilotWindow, Key.End, KeyModifiers.Control);
+            Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+            ResizePilot(270, 290);
+            Check(Math.Abs(pilotViewport.Offset.Y + pilotViewport.Viewport.Height - pilotViewport.Extent.Height) < 1,
+                "The bottom of a width-fitted image stays visible on resize.");
+            KeyPress(pilotWindow, Key.Home, KeyModifiers.Control);
+            Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+            ResizePilot(302, 320);
+            Check(pilotViewport.Offset.Y == 0, "Width fit keeps the top edge visible on resize.");
+            ResizePilot(270, 320);
             pilotModel.SelectZoomCommand.Execute(400);
             Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
             Check(!widthAction.IsChecked, "A preset leaves fit-width mode.");

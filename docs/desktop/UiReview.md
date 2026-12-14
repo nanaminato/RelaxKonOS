@@ -373,6 +373,8 @@ Windows 原生窗口补验（2026-12-13）：Release `--native-help-center` 使�
 
 ### 图片查看器与试点包
 
+按宽度阅读长图时，缩放窗口应保持当前内容居中，位于首尾时贴边。专项测试使用旋转后的试点包图片，比对调整窗口前后的中心坐标并检查首尾位置。
+
 正式包 1.0.9 和试点包 0.1.10-dev 支持 W 适应宽度。Windows Release `--image-viewer-only` 验证 270 DIP 日文试点窗口中竖图仅需纵向滚动，以及旋转、调整宽度和退出到手动倍率。`--example-packages-only` 验证试点包安装后打开 SVG，旋转并依次按 W、F 切换模式。两个包内的查看器程序集与 Release 构建一致。
 
 2026-12-14 Windows Release 无头测试 `--image-viewer-only` 使用模拟 SVG 验证中键平移。按住中键时单击左键可继续拖动，Esc 回到起点，连续中键点击不会切换缩放。试点视图验证松开后停止移动。已核对 ImageViewer.roapp 与 ImageViewerPilot.roapp 的完整性、入口和共享程序集。未使用物理鼠标验收。

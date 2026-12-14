@@ -195,11 +195,31 @@ public partial class ImageViewerView : UserControl
             if (e.ExtentDelta == default && e.ViewportDelta == default) return;
             Stop();
             PreviewImage.Cursor = CanPan() ? move : null;
+            var offset = ImageViewport.Offset;
+            var previousOffset = offset - e.OffsetDelta;
+            if (DataContext is ImageViewerViewModel { Mode: ImageViewerViewModel.ZoomMode.Width })
+            {
+                var height = ImageViewport.Viewport.Height;
+                var extent = ImageViewport.Extent.Height;
+                var oldHeight = height - e.ViewportDelta.Y;
+                var oldExtent = extent - e.ExtentDelta.Y;
+                if (extent <= height || oldExtent <= oldHeight) return;
+
+                // Keep either edge pinned, or anchor the visible center within the scaled image.
+                var padding = ImageViewport.Padding;
+                var inset = padding.Top + padding.Bottom;
+                if (oldExtent <= inset) return;
+                var fraction = (previousOffset.Y + oldHeight / 2 - padding.Top) / (oldExtent - inset);
+                var y = previousOffset.Y <= 0.5 ? 0 :
+                    oldExtent - oldHeight - previousOffset.Y <= 1 ? extent - height :
+                    padding.Top + fraction * (extent - inset) - height / 2;
+                ImageViewport.Offset = new Vector(0, Math.Clamp(y, 0, extent - height));
+                return;
+            }
+
             // Resizing an already enlarged image should not pan away from the detail in view.
             // Zoom changes the extent and has its own pointer/keyboard anchor.
             if (e.ViewportDelta == default || !CanPan()) return;
-            var offset = ImageViewport.Offset;
-            var previousOffset = offset - e.OffsetDelta;
             // A centered, non-scrolling axis follows the viewport extent independently.
             ImageViewport.Offset = new Vector(
                 e.ExtentDelta.X == 0 && e.ViewportDelta.X != 0 ? previousOffset.X - e.ViewportDelta.X / 2 : offset.X,

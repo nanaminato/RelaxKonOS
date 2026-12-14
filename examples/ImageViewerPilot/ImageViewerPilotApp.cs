@@ -14,7 +14,7 @@ public sealed class ImageViewerPilotApp : ImageViewerApp
         {
             Id = new AppId("com.relaxkonos.example.image-viewer"),
             DisplayName = "Image Viewer Pilot",
-            Version = "0.1.10-dev",
+            Version = "0.1.11-dev",
             LocalizedMetadata = new Dictionary<string, ApplicationLocalizedMetadata>(StringComparer.OrdinalIgnoreCase)
             {
                 ["en-US"] = new("Image Viewer Pilot", "Preview images from the file manager."),
