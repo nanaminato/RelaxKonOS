@@ -83,7 +83,36 @@ internal static class SmbNativeSamples
         TestAssert.Assert(Read("bad").Gaps.Contains("unreadable") && Read("limit").Gaps.Contains("limit") &&
             Read("special").Gaps.IsSupersetOf(["duplicate", "special_source", "nonstatic_include"]),
             "Malformed, excessive or indirect sources claimed complete static coverage.");
+        var fields = new SambaFields(graph);
+        var inherited = fields.Get("external", SambaField.ReadOnly);
+        TestAssert.Assert(inherited.Local.Count == 0 && inherited.Global.Single().Expansion == 0 &&
+            inherited.ConfiguredFlag == true && fields.UniqueProperty("External", SambaField.ReadOnly) == null &&
+            fields.Get("External", SambaField.Guest).ConfiguredFlag == false &&
+            fields.Get("External", SambaField.ValidUsers).Resolved?.Line.Value == "reader writer" &&
+            fields.Get("External", SambaField.ReadList).Resolved?.Line.Value == "reader" &&
+            fields.Get("External", SambaField.WriteList).Resolved?.Line.Value == "writer" &&
+            fields.Get("Sibling", SambaField.WriteList).Resolved == null &&
+            fields.UniqueProperty("External", SambaField.Comment) == comment &&
+            fields.UniqueProperty("External", SambaField.Path) == null, "Inherited or restricted fields became editable.");
+        files["aliases"] = Encoding.UTF8.GetBytes("[global]\nread only = yes\n[A]\nWritable = YES\npublic = 0\n" +
+            "[B]\nwriteable = no\nread only = yes\n[C]\nread only = unknown\n[Hidden$]\ncomment = hidden\n");
+        var aliases = new SambaFields(Read("aliases"));
+        TestAssert.Assert(aliases.Get("A", SambaField.ReadOnly).ConfiguredFlag == false &&
+            aliases.Get("A", SambaField.Guest).ConfiguredFlag == false &&
+            aliases.UniqueProperty("A", SambaField.ReadOnly)?.Line.Key == "Writable" &&
+            aliases.Get("B", SambaField.ReadOnly).Local.Count == 2 &&
+            aliases.Get("B", SambaField.ReadOnly).ConfiguredFlag == null &&
+            aliases.UniqueProperty("B", SambaField.ReadOnly) == null &&
+            aliases.UniqueProperty("C", SambaField.ReadOnly) == null &&
+            aliases.UniqueProperty("Hidden$", SambaField.Comment) == null &&
+            new SambaFields(Read("ambiguous.conf")).UniqueProperty("External", SambaField.Comment) == null,
+            "Inverse aliases, ambiguous values or hidden sections misclassified.");
+        files["attrs"] = "comment = shared\n"u8.ToArray();
+        TestAssert.Assert(new SambaFields(Read("repeat")).UniqueProperty("a", SambaField.Comment) == null,
+            "Editing a reused include would change multiple shares.");
         source.Stable = false;
+        TestAssert.Assert(new SambaFields(Read("smb.conf")).UniqueProperty("External", SambaField.Comment) == null,
+            "Changing inputs left a property editable.");
         TestAssert.Assert(Read("smb.conf").Gaps.Contains("changed"), "Source changed during read.");
         Console.WriteLine("PASS Samba source expansion, byte spans, limits and incomplete coverage.");
     }

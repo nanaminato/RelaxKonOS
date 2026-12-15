@@ -1,5 +1,9 @@
 # 内置应用无状态化实施记录
 
+## P2-03a · Samba 字段来源与局部编辑定位
+
+Windows AMD64 Debug，Server.Tests 构建及 --smb-samples-only、--file-services-only、--managed-component-cleanup-only 通过。按展开顺序分列共享显式值和全局值，保留用户与读写列表来源，识别反向别名。继承、重复、来源变化或重复引用的字段不提供独立编辑位置。该判断仅用于静态配置，不证明账号有效访问权或授予写权限。
+
 ## P2-03a · Samba 静态来源图
 
 Windows AMD64 Debug，Server.Tests 构建和 --smb-samples-only、--file-services-only、--managed-component-cleanup-only 通过。内存授权样本验证 UTF-8 字节范围、BOM、混合换行、续行、重复键、重复引用上下文、不可达专属文件、动态来源、循环、缺失、超限、读取中变化。仅解析静态来源，不能证明服务生效或共享完整覆盖。真实服务入口、逐跳文件身份与路径授权待接入。
