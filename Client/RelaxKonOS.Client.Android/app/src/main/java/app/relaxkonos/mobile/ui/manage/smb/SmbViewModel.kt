@@ -109,7 +109,18 @@ internal class SmbViewModel(private val session: AuthSession, private val smb: S
         return (result as? ApiResult.Success)?.value?.takeIf { current() && it.patch == patch }
     }
 
-    fun submitPatch(version: Long, owner: SessionState.Active, facts: SmbFacts, review: SmbPatchReview,
+    suspend fun previewPermissions(owner: SessionState.Active, facts: SmbFacts, intent: SmbPermissionIntent): SmbPermissionReview? {
+        val version = interactionVersion
+        val request = generation
+        fun current() = interactionActive && interactionVersion == version && request == generation &&
+            state.owner === owner && state.facts === facts && !state.busy && state.pending.isEmpty() &&
+            facts.canEditPermissions(intent.target)
+        if (!current()) return null
+        val result = smb.previewPermissions(owner, facts, intent)
+        return (result as? ApiResult.Success)?.value?.takeIf { current() && it.intent == intent }
+    }
+
+    fun submitPatch(version: Long, owner: SessionState.Active, facts: SmbFacts, review: SmbReviewedChange,
         selected: () -> Boolean) {
         fun current() = interactionActive && version == interactionVersion && state.owner === owner &&
             session.state.value === owner && state.facts === facts && state.pending.isEmpty() &&
@@ -119,6 +130,9 @@ internal class SmbViewModel(private val session: AuthSession, private val smb: S
         work {
             state = state.copy(patchReceipt = null)
             val result = smb.applyPatch(owner, facts, review, elevationAnswers, ::current)
+            verify(owner)
+            if (review is SmbPermissionReview && (result is ApiResult.Success || smb.pending(owner).isNotEmpty()))
+                state = state.copy(saved = state.saved + 1)
             finishPatch(owner, result)
         }
     }

@@ -21,6 +21,8 @@ interface RelaxKonHostGateway {
     suspend fun smbStatus(serverUrl: String, accessToken: String): ApiResult<SmbStatus>
     suspend fun smbCapabilities(serverUrl: String, accessToken: String): ApiResult<SmbCapabilities>
     suspend fun smbShares(serverUrl: String, accessToken: String): ApiResult<SmbShareObservation>
+    suspend fun smbPreviewPermissions(serverUrl: String, accessToken: String, intent: SmbPermissionIntent): ApiResult<SmbPermissionReview>
+    suspend fun smbApplyPermissions(serverUrl: String, accessToken: String, operationId: String, review: SmbPermissionReview): ApiResult<SmbPatchReceipt>
     suspend fun smbPreviewPatch(serverUrl: String, accessToken: String, patch: SmbPatch): ApiResult<SmbPatchReview>
     suspend fun smbApplyPatch(serverUrl: String, accessToken: String, operationId: String, review: SmbPatchReview): ApiResult<SmbPatchReceipt>
     suspend fun smbPatchOperation(serverUrl: String, accessToken: String, operationId: String): ApiResult<SmbPatchReceipt>
@@ -90,6 +92,14 @@ internal object RelaxKonHostApi : RelaxKonHostGateway {
     override suspend fun smbStatus(serverUrl: String, accessToken: String): ApiResult<SmbStatus> = webPublishingRead(serverUrl, accessToken, SmbRoutes.ROOT + "/status", SmbWire::status)
     override suspend fun smbCapabilities(serverUrl: String, accessToken: String): ApiResult<SmbCapabilities> = webPublishingRead(serverUrl, accessToken, SmbRoutes.ROOT + "/capabilities", SmbWire::capabilities)
     override suspend fun smbShares(serverUrl: String, accessToken: String): ApiResult<SmbShareObservation> = webPublishingRead(serverUrl, accessToken, SmbRoutes.ROOT + "/shares", SmbWire::shares)
+    override suspend fun smbPreviewPermissions(serverUrl: String, accessToken: String, intent: SmbPermissionIntent): ApiResult<SmbPermissionReview> =
+        webPublishingCall("POST", serverUrl, SmbRoutes.permissions(intent.target.shareRef) + "/preview", accessToken, intent.body()) {
+            SmbPermissionReview.read(it, intent)
+        }
+    override suspend fun smbApplyPermissions(serverUrl: String, accessToken: String, operationId: String, review: SmbPermissionReview): ApiResult<SmbPatchReceipt> =
+        webPublishingCall("POST", serverUrl, SmbRoutes.permissions(review.target.shareRef) + "/apply", accessToken, review.body(operationId)) {
+            SmbPatchWire.receipt(it, operationId)
+        }
     override suspend fun smbPreviewPatch(serverUrl: String, accessToken: String, patch: SmbPatch): ApiResult<SmbPatchReview> =
         webPublishingCall("POST", serverUrl, SmbRoutes.ROOT + "/shares/preview", accessToken, patch.body()) { SmbPatchWire.review(it, patch) }
     override suspend fun smbApplyPatch(serverUrl: String, accessToken: String, operationId: String, review: SmbPatchReview): ApiResult<SmbPatchReceipt> =

@@ -74,6 +74,8 @@ class SmbCancellationFlowTest {
                 if (notInstalled) facts.status.copy(state = SmbRuntimeState.NotInstalled, serviceActive = false, port445Listening = false) else facts.status)
             override suspend fun smbConnection(serverUrl: String, accessToken: String) = ApiResult.Success(facts.connection)
             override suspend fun smbShares(serverUrl: String, accessToken: String): ApiResult<SmbShareObservation> = ApiResult.Success(SmbShareObservation("complete", currentShares))
+            override suspend fun smbPreviewPermissions(serverUrl: String, accessToken: String, intent: SmbPermissionIntent): ApiResult<SmbPermissionReview> = ApiResult.Transport(null)
+            override suspend fun smbApplyPermissions(serverUrl: String, accessToken: String, operationId: String, review: SmbPermissionReview): ApiResult<SmbPatchReceipt> = ApiResult.Transport(null)
             override suspend fun smbPreviewPatch(serverUrl: String, accessToken: String, patch: SmbPatch): ApiResult<SmbPatchReview> = ApiResult.Transport(null)
             override suspend fun smbApplyPatch(serverUrl: String, accessToken: String, operationId: String, review: SmbPatchReview): ApiResult<SmbPatchReceipt> = ApiResult.Transport(null)
             override suspend fun smbPatchOperation(serverUrl: String, accessToken: String, operationId: String): ApiResult<SmbPatchReceipt> = ApiResult.Transport(null)

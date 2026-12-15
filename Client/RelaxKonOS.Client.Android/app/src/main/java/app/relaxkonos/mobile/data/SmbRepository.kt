@@ -41,11 +41,19 @@ class SmbRepository(private val gateway: RelaxKonGateway, private val session: A
         return call(owner) { url, token -> gateway.smbPreviewPatch(url, token, patch) }
     }
 
-    suspend fun applyPatch(owner: SessionState.Active, snapshot: SmbFacts, review: SmbPatchReview,
+    suspend fun previewPermissions(owner: SessionState.Active, snapshot: SmbFacts,
+        intent: SmbPermissionIntent): ApiResult<SmbPermissionReview> {
+        verify(owner)
+        require(owner.privilegedOperations && snapshot.canEditPermissions(intent.target))
+        return call(owner) { url, token -> gateway.smbPreviewPermissions(url, token, intent) }
+    }
+
+    suspend fun applyPatch(owner: SessionState.Active, snapshot: SmbFacts, review: SmbReviewedChange,
         provider: ElevationAnswerProvider, stillConfirmed: () -> Boolean): ApiResult<SmbPatchReceipt> = mutations.withLock {
         verify(owner)
         require(owner.privilegedOperations && snapshot.completeShares && !snapshot.usersUnavailable &&
-            snapshot.shares?.singleOrNull { it.shareRef == review.patch.target.shareRef } == review.patch.target &&
+            snapshot.shares?.singleOrNull { it.shareRef == review.target.shareRef } == review.target &&
+            (review !is SmbPermissionReview || snapshot.canEditPermissions(review.target)) &&
             journal.pending(owner).isEmpty())
         val stale = ApiResult.Problem(409, "file-services.smb.facts_changed", null)
         if (!stillConfirmed() || !review.applicable()) return@withLock stale
@@ -57,7 +65,10 @@ class SmbRepository(private val gateway: RelaxKonGateway, private val session: A
         }
         verify(owner)
         if (!stillConfirmed() || !review.applicable()) return@withLock stale
-        val current = previewPatch(owner, snapshot, review.patch)
+        val current = when (review) {
+            is SmbPatchReview -> previewPatch(owner, snapshot, review.patch)
+            is SmbPermissionReview -> previewPermissions(owner, snapshot, review.intent)
+        }
         if (current !is ApiResult.Success) return@withLock failure(current)
         if (current.value != review) return@withLock stale
         var sent: PendingSmbMutation? = null
@@ -66,10 +77,16 @@ class SmbRepository(private val gateway: RelaxKonGateway, private val session: A
             // Token refresh must never repeat an ambiguous write.
             if (sent != null) return@call ApiResult.Transport(null)
             if (!stillConfirmed() || !review.applicable()) return@call stale
-            val marker = journal.begin(owner, SmbChange(if (review.patch.target.managed)
-                SmbChangeKind.PatchOwnedShare else SmbChangeKind.PatchShare))
+            val marker = journal.begin(owner, SmbChange(when {
+                review is SmbPermissionReview -> SmbChangeKind.Permissions
+                review.target.managed -> SmbChangeKind.PatchOwnedShare
+                else -> SmbChangeKind.PatchShare
+            }))
             sent = marker
-            gateway.smbApplyPatch(url, token, marker.markerId, review)
+            when (review) {
+                is SmbPatchReview -> gateway.smbApplyPatch(url, token, marker.markerId, review)
+                is SmbPermissionReview -> gateway.smbApplyPermissions(url, token, marker.markerId, review)
+            }
         }
         val marker = sent ?: return@withLock result
         if (result is ApiResult.Problem && (result.status in setOf(404, 409, 428) ||
@@ -90,7 +107,7 @@ class SmbRepository(private val gateway: RelaxKonGateway, private val session: A
         if (result is ApiResult.Success) {
             if (result.value.id != marker.markerId) return ApiResult.Transport(null)
             if (result.value.committed == true && result.value.resolved &&
-                (marker.kind == SmbChangeKind.PatchOwnedShare) != (result.value.ledger == "recorded"))
+                (marker.kind != SmbChangeKind.PatchShare) != (result.value.ledger == "recorded"))
                 return ApiResult.Transport(null)
             if (result.value.resolved) journal.complete(marker)
         }
@@ -146,32 +163,20 @@ class SmbRepository(private val gateway: RelaxKonGateway, private val session: A
         }
     }
     private fun SmbFacts.canConfirm(kind: SmbChangeKind) = !usersUnavailable && when (kind) {
-        SmbChangeKind.PatchShare, SmbChangeKind.PatchOwnedShare -> false
-        SmbChangeKind.CreateShare, SmbChangeKind.UpdateShare -> completeShares
+        SmbChangeKind.Permissions, SmbChangeKind.PatchShare, SmbChangeKind.PatchOwnedShare -> false
+        SmbChangeKind.CreateShare -> completeShares
         else -> true
     }
 
     private fun validate(facts: SmbFacts, change: SmbChange, password: CharArray?) {
         require(!facts.usersUnavailable)
         when (change.kind) {
-            SmbChangeKind.PatchShare, SmbChangeKind.PatchOwnedShare -> error("Use the reviewed patch workflow")
+            SmbChangeKind.Permissions, SmbChangeKind.PatchShare, SmbChangeKind.PatchOwnedShare -> error("Use the reviewed patch workflow")
             SmbChangeKind.Start -> require(facts.capabilities.serviceControlSupported && facts.status.state == SmbRuntimeState.Stopped)
             SmbChangeKind.Stop, SmbChangeKind.Restart -> require(facts.capabilities.serviceControlSupported && facts.status.state == SmbRuntimeState.Running)
-            SmbChangeKind.CreateShare, SmbChangeKind.UpdateShare -> {
+            SmbChangeKind.CreateShare -> {
                 require(facts.capabilities.nativeSharesSupported && facts.completeShares && facts.shares != null)
-                require(when (change.kind) {
-                    SmbChangeKind.CreateShare -> facts.capabilities.shareCreationSupported
-                    SmbChangeKind.UpdateShare -> facts.capabilities.sharePermissionChangeSupported
-                    else -> false
-                })
-                if (change.kind != SmbChangeKind.CreateShare) {
-                    val target = facts.shares.single { it.id == change.target }
-                    require(target.managed && !target.drifted)
-                    require(target.canEdit)
-                    if (facts.capabilities.windowsShareSecuritySupported)
-                        require(change.share?.name == target.name && change.share.path == target.path &&
-                            change.share.description.orEmpty() == target.description.orEmpty())
-                }
+                require(facts.capabilities.shareCreationSupported && change.target == null)
                 require(SmbValidation.share(requireNotNull(change.share), facts.capabilities.windowsShareSecuritySupported))
             }
             SmbChangeKind.EnableUser, SmbChangeKind.DisableUser, SmbChangeKind.Password -> {

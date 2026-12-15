@@ -152,6 +152,12 @@ class FakeGateway : RelaxKonGateway {
     var onPreviewPatch: ((SmbPatch) -> ApiResult<SmbPatchReview>)? = null
     var onApplyPatch: ((String, SmbPatchReview) -> ApiResult<SmbPatchReceipt>)? = null
     var onPatchOperation: ((String) -> ApiResult<SmbPatchReceipt>)? = null
+    var onPreviewPermissions: ((SmbPermissionIntent) -> ApiResult<SmbPermissionReview>)? = null
+    var onApplyPermissions: ((String, SmbPermissionReview) -> ApiResult<SmbPatchReceipt>)? = null
+    override suspend fun smbPreviewPermissions(serverUrl: String, accessToken: String, intent: SmbPermissionIntent): ApiResult<SmbPermissionReview> =
+        onPreviewPermissions?.invoke(intent) ?: error("Unexpected permission review")
+    override suspend fun smbApplyPermissions(serverUrl: String, accessToken: String, operationId: String, review: SmbPermissionReview): ApiResult<SmbPatchReceipt> =
+        onApplyPermissions?.invoke(operationId, review) ?: error("Unexpected permission write")
     override suspend fun smbPreviewPatch(serverUrl: String, accessToken: String, patch: SmbPatch): ApiResult<SmbPatchReview> =
         onPreviewPatch?.invoke(patch) ?: error("Unexpected SMB patch call")
     override suspend fun smbApplyPatch(serverUrl: String, accessToken: String, operationId: String, review: SmbPatchReview): ApiResult<SmbPatchReceipt> =

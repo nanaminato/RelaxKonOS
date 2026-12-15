@@ -131,6 +131,7 @@
     <string name="smb_patch_access">访问权限可能变化。</string>
     <string name="smb_patch_reload">需要重新加载服务</string>
     <string name="smb_patch_blocked">无法提交，请核对当前证据。</string>
+    <string name="smb_permission_delta_invalid">请修改有效且不重复的 SID 或其权限，并保留至少一项授权。</string>
     <string name="smb_patch_failed">预览失败，请刷新并核对共享。</string>
     <string name="smb_patch_pending">结果未确认，请查询原操作，勿重复提交。</string>
     <string name="smb_patch_native">原生变更已提交，核验或记录尚未完成。</string>

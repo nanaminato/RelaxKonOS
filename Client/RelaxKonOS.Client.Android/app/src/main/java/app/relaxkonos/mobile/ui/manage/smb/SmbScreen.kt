@@ -246,9 +246,19 @@ WorkspaceSection(section == "overview") {
                         if (editing != null || chosen != null) Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                             if (editing != null) {
                                 val currentEditor = { currentInteraction() && leave == null && model.changeReview == null && draftEditor === editor && draft != null }
-                                SmbShareEditor(editing, facts, canManageShares && (if (editing.id == null) facts.capabilities.shareCreationSupported else facts.capabilities.sharePermissionChangeSupported && chosen?.canEdit == true && chosen.id == editing.id), { if (currentEditor() && !model.state.busy) draft = it }, {
-                                    if (currentEditor() && draft === editing) model.requestChange(interactionVersion, requireNotNull(owner), facts, SmbChange(if (editing.id == null) SmbChangeKind.CreateShare else SmbChangeKind.UpdateShare, editing.id, editing.request()))
+                                val editable = canManageShares && (if (editing.id == null) facts.capabilities.shareCreationSupported
+                                    else draftFacts === facts && chosen != null && chosen.id == editing.id && facts.canEditPermissions(chosen))
+                                SmbShareEditor(editing, facts, editable, { if (currentEditor() && !model.state.busy) draft = it }, {
+                                    if (editing.id == null && currentEditor() && draft === editing)
+                                        model.requestChange(interactionVersion, requireNotNull(owner), facts,
+                                            SmbChange(SmbChangeKind.CreateShare, share = editing.request()))
                                 }, { if (currentEditor()) navigate { draft = null } }, interactionVersion to editor)
+                                if (editing.id != null && chosen != null && draftFacts === facts && chosen.id == editing.id &&
+                                    facts.canEditPermissions(chosen)) key(editor, interactionVersion) {
+                                    PermissionReviewPanel(model, requireNotNull(owner), facts, chosen, editing, editable) {
+                                        currentEditor() && draft === editing && selected == chosen.id && model.state.facts === facts
+                                    }
+                                }
                             }
                             else if (chosen != null) SmbPanel {
                                 Text(chosen.name, style = MaterialTheme.typography.titleMedium); SelectionContainer { Text(chosen.path) }; chosen.description?.let { Text(it) }
@@ -276,7 +286,7 @@ WorkspaceSection(section == "overview") {
                                 if (chosen.permissionsReadable) chosen.permissions.forEach { Text(it.principal + " · " + smbAccessLabel(it.access)) }
                                 Text(smbOriginLabel(chosen), style = MaterialTheme.typography.bodySmall)
                                 FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                                    Button(enabled = canManageShares && facts.capabilities.sharePermissionChangeSupported && chosen.canEdit, onClick = {
+                                    Button(enabled = canManageShares && facts.canEditPermissions(chosen), onClick = {
                                         if (currentInteraction() && !model.state.busy && draft == null && model.state.facts == facts) {
                                             draftEditor = Any(); draftFacts = facts; draft = SmbDraft.from(chosen, facts.capabilities.windowsShareSecuritySupported)
                                         }

@@ -54,8 +54,8 @@ data class SmbShareRequest(val name: String, val path: String, val description: 
     }.bool("readOnly", readOnly).bool("enabled", enabled).bool("guestAllowed", guestAllowed)
         .raw("permissions", JSONArray(permissions.map { JSONObject().put("principal", it.principal).put("access", it.access.wire) }).toString())
 }
-enum class SmbChangeKind { Start, Stop, Restart, CreateShare, UpdateShare, EnableUser, DisableUser, Password, PatchShare, PatchOwnedShare;
-    val isPatch get() = this == PatchShare || this == PatchOwnedShare
+enum class SmbChangeKind { Start, Stop, Restart, CreateShare, Permissions, EnableUser, DisableUser, Password, PatchShare, PatchOwnedShare;
+    val isPatch get() = this == Permissions || this == PatchShare || this == PatchOwnedShare
 }
 data class SmbChange(val kind: SmbChangeKind, val target: String? = null, val share: SmbShareRequest? = null)
 object SmbRoutes {
@@ -72,13 +72,13 @@ object SmbRoutes {
     fun user(username: String) = "$ROOT/users/${segment(username)}"
     fun route(change: SmbChange) = when (change.kind) {
         SmbChangeKind.Start -> "$ROOT/start"; SmbChangeKind.Stop -> "$ROOT/stop"; SmbChangeKind.Restart -> "$ROOT/restart"
-        SmbChangeKind.CreateShare -> "$ROOT/shares"; SmbChangeKind.UpdateShare -> share(requireNotNull(change.target))
+        SmbChangeKind.CreateShare -> "$ROOT/shares"
         SmbChangeKind.EnableUser -> user(requireNotNull(change.target)) + "/enable"
         SmbChangeKind.DisableUser -> user(requireNotNull(change.target)) + "/disable"
         SmbChangeKind.Password -> user(requireNotNull(change.target)) + "/password"
-        SmbChangeKind.PatchShare, SmbChangeKind.PatchOwnedShare -> error("A reviewed patch requires an operation ID")
+        SmbChangeKind.Permissions, SmbChangeKind.PatchShare, SmbChangeKind.PatchOwnedShare -> error("A reviewed patch requires an operation ID")
     }
-    fun method(kind: SmbChangeKind) = when (kind) { SmbChangeKind.UpdateShare, SmbChangeKind.Password -> "PUT"; else -> "POST" }
+    fun method(kind: SmbChangeKind) = when (kind) { SmbChangeKind.Password -> "PUT"; else -> "POST" }
 }
 internal object SmbWire {
     fun status(payload: String): SmbStatus = JSONObject(payload).let {

@@ -131,6 +131,7 @@
     <string name="smb_patch_access">Access may change.</string>
     <string name="smb_patch_reload">Service reload required</string>
     <string name="smb_patch_blocked">Submission unavailable. Review the current evidence.</string>
+    <string name="smb_permission_delta_invalid">Change a unique SID or its access level. Keep at least one valid grant.</string>
     <string name="smb_patch_failed">Preview failed. Refresh and check the share.</string>
     <string name="smb_patch_pending">Result unconfirmed. Check the original operation. Do not resubmit.</string>
     <string name="smb_patch_native">Native change committed. Verification or recording incomplete.</string>
