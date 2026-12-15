@@ -1,5 +1,9 @@
 # 内置应用无状态化实施记录
 
+## P3-01 · 评审部署与回执查询边界
+
+Server.Tests --observations-only 通过。回环 HTTP 使用临时 SQLite、模拟授权与模拟 Engine，核对跨角色拒绝、错误提权目标、缺文件授权、同编号意图冲突、独立读回和过期后查询。相同意图重复提交只派发一次。WindowPreviews.Tests --docker-inventory-only 通过，SDK 验证撤销文件权限后仍可按编号查询，拒收其他编号回执。尚未接入正式路由、桌面部署确认、真实提权及 Engine 执行。
+
 ## P3-01 · 桌面 Compose 选源与影响评审
 
 [桌面试点](../../Applications/RelaxKonOS.App.Docker/DockerNativeInventoryViewModel.Review.cs) 仅在两份清单完整、归属不冲突且有项目修订时开放选源。支持服务器目录、按行排序的 Compose 文件和环境文件、配置档。拒绝将变量赋值当作文件名。选源后以引用请求评审，按服务展示新增、可能替换、保留孤立成员、端口及卷计数。编辑、切项目、退役窗口和到期使旧评审失效。同项目冲突保留草稿，不自动重试。不提供部署按钮。

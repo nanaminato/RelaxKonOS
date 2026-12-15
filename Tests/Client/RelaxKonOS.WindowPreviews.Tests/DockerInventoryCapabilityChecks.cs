@@ -77,9 +77,17 @@ internal static class DockerInventoryCapabilityChecks
         var preview = await capability.ReviewComposeSourceAsync(review);
         Check(preview.ReviewId == "review" && preview.SourceRevision == selected.SourceRevision,
             "Compose preview lost the selected source.");
+        var apply = new ApplyReviewedCompose(Guid.NewGuid(), new(target, selected.SourceRef, preview.ReviewId!));
+        var receipt = await capability.ApplyReviewedComposeAsync(apply);
+        grants.Files = false;
+        await RejectAsync<UnauthorizedAccessException>(() => capability.ApplyReviewedComposeAsync(apply));
+        Check((await capability.GetReviewedComposeOperationAsync(apply.OperationId)).OperationId == receipt.OperationId,
+            "Receipt recovery required a file grant.");
+        await RejectAsync<System.Text.Json.JsonException>(() => capability.GetReviewedComposeOperationAsync(Guid.NewGuid()));
+        grants.Files = true;
         transport.BeforeResponse = () => grants.FilesRevision++;
         await RejectAsync<UnauthorizedAccessException>(() => capability.ReviewComposeSourceAsync(review));
-        Check(transport.Requests == 10, "A changed permission revision was retried.");
+        Check(transport.Requests == 13, "A changed permission revision was retried.");
         transport.BeforeResponse = () => session.ServiceId = "https://replacement.invalid";
         await RejectAsync<InvalidOperationException>(() => capability.ObserveInventoryAsync());
         await RejectAsync<InvalidOperationException>(() => capability.GetStatusAsync());
@@ -87,11 +95,11 @@ internal static class DockerInventoryCapabilityChecks
             "fixture-container", "stop", new(Confirmed: true)));
         await RejectAsync<InvalidOperationException>(() => mirrors.SelectAsync(null));
         await mirrorModel.SelectCommand.ExecuteAsync(mirrorModel.Mirrors.Single(item => item.IsDefault));
-        Check(transport.Requests == 11 && customMirror.IsSelected && !mirrorModel.IsLoading
+        Check(transport.Requests == 14 && customMirror.IsSelected && !mirrorModel.IsLoading
             && mirrorModel.StatusText.StartsWith("docker.mirrors.select_failed", StringComparison.Ordinal),
             "A stale mirror workspace contacted the replacement server or lost its observed selection.");
         await proxyModel.LoadAsync();
-        Check(transport.Requests == 11 && proxyModel.HasProblem && !proxyModel.HasDesktopProxy
+        Check(transport.Requests == 14 && proxyModel.HasProblem && !proxyModel.HasDesktopProxy
             && proxyModel.DesktopProxyHttp.Length == 0, "A stale proxy workspace retained data or contacted the replacement server.");
         Console.WriteLine("Docker inventory SDK permission checks and connection binding passed.");
     }
@@ -110,6 +118,7 @@ internal static class DockerInventoryCapabilityChecks
 
     private sealed class StatusTransport : HttpMessageHandler
     {
+        private ComposeReceipt? _receipt;
         private readonly Guid _mirrorId = Guid.NewGuid();
         public int Requests { get; private set; }
         public Action? BeforeResponse { get; set; }
@@ -121,6 +130,15 @@ internal static class DockerInventoryCapabilityChecks
                 "The Docker capability did not use the captured authenticated connection.");
             Requests++;
             BeforeResponse?.Invoke();
+            if (request.Method == HttpMethod.Post && request.RequestUri!.AbsolutePath == DockerApiRoutes.ComposeApply)
+            {
+                var apply = await request.Content!.ReadFromJsonAsync<ApplyReviewedCompose>(RelaxKonOsJsonOptions.Default, cancellationToken);
+                Check(apply?.Intent is { SourceRef: "opaque", ReviewId: "review" } && _receipt == null, "Unexpected deploy.");
+                _receipt = new(apply!.OperationId, ComposePhase.Unconfirmed, DateTimeOffset.UtcNow);
+                return new(HttpStatusCode.OK) { Content = JsonContent.Create(_receipt, options: RelaxKonOsJsonOptions.Default) };
+            }
+            if (request.Method == HttpMethod.Get && request.RequestUri!.AbsolutePath.Contains("/compose/operations/"))
+                return new(HttpStatusCode.OK) { Content = JsonContent.Create(_receipt, options: RelaxKonOsJsonOptions.Default) };
             if (request.Method == HttpMethod.Post && request.RequestUri!.AbsolutePath == DockerApiRoutes.ComposeSource)
             {
                 var choice = await request.Content!.ReadFromJsonAsync<SelectComposeSource>(RelaxKonOsJsonOptions.Default, cancellationToken);

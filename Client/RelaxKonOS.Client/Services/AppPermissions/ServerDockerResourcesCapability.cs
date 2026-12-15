@@ -14,14 +14,22 @@ internal sealed class ServerDockerResourcesCapability(AppId appId, IAppPermissio
     : IServerDockerResources, IServerDockerImageMirrors
 {
     public Task<ComposeSourceReference> SelectComposeSourceAsync(SelectComposeSource request, CancellationToken cancellationToken) =>
-        WithSourceAccessAsync(() => client.SelectComposeSourceAsync(request, cancellationToken), cancellationToken);
+        WithComposeAccessAsync(() => client.SelectComposeSourceAsync(request, cancellationToken), cancellationToken);
 
     public Task<ComposePreview> ReviewComposeSourceAsync(ReviewComposeSource request, CancellationToken cancellationToken) =>
-        WithSourceAccessAsync(() => client.ReviewComposeSourceAsync(request, cancellationToken), cancellationToken);
+        WithComposeAccessAsync(() => client.ReviewComposeSourceAsync(request, cancellationToken), cancellationToken);
 
-    private async Task<T> WithSourceAccessAsync<T>(Func<Task<T>> action, CancellationToken ct)
+    public Task<ComposeReceipt> ApplyReviewedComposeAsync(ApplyReviewedCompose request, CancellationToken cancellationToken) =>
+        WithComposeAccessAsync(() => client.ApplyReviewedComposeAsync(request, cancellationToken), cancellationToken);
+
+    public Task<ComposeReceipt> GetReviewedComposeOperationAsync(Guid operationId, CancellationToken cancellationToken) =>
+        WithComposeAccessAsync(() => client.GetReviewedComposeOperationAsync(operationId, cancellationToken), cancellationToken, false);
+
+    private async Task<T> WithComposeAccessAsync<T>(Func<Task<T>> action, CancellationToken ct, bool files = true)
     {
-        string[] required = [CoreAppPermissions.ServerDockerRead, CoreAppPermissions.ServerDockerManage, CoreAppPermissions.ServerFilesRead];
+        string[] required = files
+            ? [CoreAppPermissions.ServerDockerRead, CoreAppPermissions.ServerDockerManage, CoreAppPermissions.ServerFilesRead]
+            : [CoreAppPermissions.ServerDockerRead, CoreAppPermissions.ServerDockerManage];
         ct.ThrowIfCancellationRequested();
         var revisions = required.Select(permission => permissions.GetRevision(appId, permission)).ToArray();
         foreach (var permission in required) EnsureAccess(permission);

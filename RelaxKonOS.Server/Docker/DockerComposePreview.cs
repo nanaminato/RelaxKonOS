@@ -14,7 +14,6 @@ internal interface IComposePreviewRenderer
 }
 
 internal sealed record ComposeRenderResult(string Version, ReadOnlyMemory<byte> Json, bool HasWarnings);
-internal sealed record ComposeDeployIntent(ComposeSourceTarget Target, string SourceRef, string ReviewId);
 
 // Never serialize this server-side candidate. Only the pinned bytes may be passed to the execution boundary.
 internal sealed class VerifiedComposeCandidate(string project, ComposeSourceSnapshot source,

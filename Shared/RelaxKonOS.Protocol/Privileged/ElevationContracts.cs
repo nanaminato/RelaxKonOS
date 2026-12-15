@@ -47,6 +47,7 @@ public enum HostElevationCapability
     ProcessManage,
     RegistryManage,
     ServerRuntimeConfigure,
+    DockerComposeDeploy,
 }
 
 /// <summary>Verifies a non-file capability/resource. Server sessionValid policy can remember successful

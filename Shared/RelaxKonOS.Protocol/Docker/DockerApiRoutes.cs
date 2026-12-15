@@ -6,6 +6,8 @@ namespace RelaxKonOS.Protocol.Docker;
 public static class DockerApiRoutes
 {
     private const string V1 = RelaxKonOsEndpoints.ApiVersionPrefix;
+    public const string ComposeApply = $"/{V1}/docker/compose/apply";
+    public const string ComposeOperation = $"/{V1}/docker/compose/operations/{{operationId:guid}}";
     public const string ComposeSource = $"/{V1}/docker/compose/source";
     public const string ComposeReview = $"/{V1}/docker/compose/review";
     public const string Inventory = $"/{V1}/docker/inventory";

@@ -10,6 +10,8 @@ public interface IServerDockerResources
     Task<DockerEngineControlResult> ApplyEngineActionAsync(DockerEngineAction action, bool confirmed,
         CancellationToken cancellationToken = default);
     Task<ComposeSourceReference> SelectComposeSourceAsync(SelectComposeSource request, CancellationToken cancellationToken = default);
+    Task<ComposeReceipt> ApplyReviewedComposeAsync(ApplyReviewedCompose request, CancellationToken cancellationToken = default);
+    Task<ComposeReceipt> GetReviewedComposeOperationAsync(Guid operationId, CancellationToken cancellationToken = default);
     Task<ComposePreview> ReviewComposeSourceAsync(ReviewComposeSource request, CancellationToken cancellationToken = default);
     Task<DockerInventorySnapshot> ObserveInventoryAsync(CancellationToken cancellationToken = default);
     Task<DockerStatusDto> GetStatusAsync(CancellationToken cancellationToken = default);

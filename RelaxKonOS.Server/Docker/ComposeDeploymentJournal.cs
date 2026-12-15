@@ -8,9 +8,7 @@ using RelaxKonOS.Server.Storage;
 
 namespace RelaxKonOS.Server.Docker;
 
-internal enum ComposePhase { Prepared, Dispatching, Unconfirmed, Verified, NotDispatched, CompletionRecorded }
 internal sealed record ComposeTransition(ComposePhase Phase, DateTimeOffset At);
-internal sealed record ComposeReceipt(Guid OperationId, ComposePhase Phase, DateTimeOffset UpdatedAt);
 internal sealed record ComposeEntry(Guid Id, Guid HostRun, string Owner, string Engine, string Request, string Project,
     string Fingerprint, ComposeServiceImpact[] Impacts, ComposeTransition[] History, ComposeCompletion? Completion)
 {

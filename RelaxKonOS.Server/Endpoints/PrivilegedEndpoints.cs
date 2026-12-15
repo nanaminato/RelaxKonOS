@@ -27,6 +27,9 @@ public static class PrivilegedEndpoints
                 return Problem(400, "elevation-target-invalid", "The target resource is not valid.");
             switch (request.Capability)
             {
+                case HostElevationCapability.DockerComposeDeploy when
+                    !RelaxKonOS.Protocol.Docker.ApplyReviewedCompose.ValidElevationTarget(request.Target):
+                    return Problem(400, "elevation-target-invalid", "Compose authorization requires an operation and review target.");
                 case HostElevationCapability.ProcessManage when request.Target != "host/processes":
                     return Problem(400, "elevation-target-invalid", "Process-management authorization must target host/processes.");
                 case HostElevationCapability.RegistryManage when request.Target != "registry/users"

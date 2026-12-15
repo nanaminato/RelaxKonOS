@@ -1,3 +1,5 @@
+using RelaxKonOS.Protocol.Docker;
+
 namespace RelaxKonOS.Server.Docker;
 
 // Dispatch and independent readback are separate boundaries. No path for deletion, pruning or retry.

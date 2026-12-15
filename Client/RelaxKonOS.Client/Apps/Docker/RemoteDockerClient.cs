@@ -15,6 +15,21 @@ public sealed class RemoteDockerClient(HttpClient http, IAuthSession session) : 
     public Task<ComposeSourceReference> SelectComposeSourceAsync(SelectComposeSource request, CancellationToken cancellationToken = default) =>
         SendAsync<ComposeSourceReference>(HttpMethod.Post, DockerApiRoutes.ComposeSource, request, cancellationToken);
 
+    public Task<ComposeReceipt> ApplyReviewedComposeAsync(ApplyReviewedCompose request, CancellationToken cancellationToken = default) =>
+        ReceiptAsync(request.OperationId, request, cancellationToken);
+
+    public Task<ComposeReceipt> GetReviewedComposeOperationAsync(Guid operationId, CancellationToken cancellationToken = default) =>
+        ReceiptAsync(operationId, null, cancellationToken);
+
+    private async Task<ComposeReceipt> ReceiptAsync(Guid id, ApplyReviewedCompose? request, CancellationToken ct)
+    {
+        if (id == Guid.Empty) throw new ArgumentException("Missing operation id.", nameof(id));
+        var receipt = request == null
+            ? await SendAsync<ComposeReceipt>(DockerApiRoutes.ComposeOperation.Replace("{operationId:guid}", id.ToString("D")), ct)
+            : await SendAsync<ComposeReceipt>(HttpMethod.Post, DockerApiRoutes.ComposeApply, request, ct);
+        return receipt.OperationId == id ? receipt : throw new JsonException("Unexpected Compose operation.");
+    }
+
     public Task<ComposePreview> ReviewComposeSourceAsync(ReviewComposeSource request, CancellationToken cancellationToken = default) =>
         SendAsync<ComposePreview>(HttpMethod.Post, DockerApiRoutes.ComposeReview, request, cancellationToken);
 
