@@ -36,7 +36,7 @@ internal static class DockerObservationChecks
         var volume = new EngineFact(Volume, "data", "", "", "local", "local", "2025-01-01T00:00:00Z");
         var stopped = new EngineFact(Container, "api", new string('b', 64), "exited",
             Mounts: [new("bind", "/private-token", "/app", false), new("volume", "data", "/data", true)],
-            Compose: new("team", "/private-root", "/private-files", "api"), ImageId: image);
+            Ports: [], Compose: new("team", "/private-root", "/private-files", "api"), ImageId: image);
         reader.Rows = [stopped, volume, new(Image, "repo:tag", image, ""), new(Network, "internal", new string('c', 64), "")];
         var full = await Read();
         var wire = JsonSerializer.Serialize(full);

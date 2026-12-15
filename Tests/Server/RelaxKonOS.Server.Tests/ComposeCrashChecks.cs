@@ -142,10 +142,12 @@ internal static class ComposeCrashChecks
             await Barrier("applied");
         }
 
-        public Task<bool> VerifyAsync(DockerReadGrant grant, ComposeEntry expected, CancellationToken ct)
+        internal readonly ComposeReadbackFixture Inventory = new();
+        public IDockerInventoryReader OpenInventory(DockerReadGrant grant) => Inventory;
+        public Task<ComposeCompletion?> ReadCompletionAsync(DockerReadGrant grant, ComposeEntry expected, CancellationToken ct)
         {
             Reads++;
-            return Task.FromResult(File.Exists(Witness) && File.ReadAllLines(Witness).SequenceEqual([expected.Id.ToString("N")]));
+            return Task.FromResult(File.Exists(Witness) && File.ReadAllLines(Witness).SequenceEqual([expected.Id.ToString("N")]) ? Inventory.Complete(grant, expected) : null);
         }
     }
 }

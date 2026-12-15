@@ -4,7 +4,8 @@ namespace RelaxKonOS.Server.Docker;
 internal interface IReviewedComposeHost
 {
     Task DispatchAsync(DockerReadGrant grant, Guid operation, VerifiedComposeCandidate candidate, CancellationToken ct);
-    Task<bool> VerifyAsync(DockerReadGrant grant, ComposeEntry expected, CancellationToken ct);
+    Task<ComposeCompletion?> ReadCompletionAsync(DockerReadGrant grant, ComposeEntry expected, CancellationToken ct);
+    IDockerInventoryReader OpenInventory(DockerReadGrant grant);
 }
 
 internal sealed class ReviewedComposeDeployment(ComposeDeploymentJournal journal, DockerComposeSources sources,
@@ -59,7 +60,7 @@ internal sealed class ReviewedComposeDeployment(ComposeDeploymentJournal journal
         {
             using var budget = new CancellationTokenSource(TimeSpan.FromMinutes(5));
             await host.DispatchAsync(grant, id, current, budget.Token);
-            if (await host.VerifyAsync(grant, entry, budget.Token)) phase = ComposePhase.Verified;
+            if (await ComposeReadback.VerifyAsync(host, grant, entry, budget.Token)) phase = ComposePhase.Verified;
         }
         catch (Exception ex) when (ex is IOException or DockerReadException or TimeoutException or
             OperationCanceledException or UnauthorizedAccessException)
@@ -139,7 +140,7 @@ internal sealed class ReviewedComposeDeployment(ComposeDeploymentJournal journal
         if (entry == null || !entry.Pending) return entry?.Receipt;
         if (entry.Phase == ComposePhase.Prepared)
             return (await journal.AdvanceAsync(entry, ComposePhase.NotDispatched, ct)).Receipt;
-        var verified = await host.VerifyAsync(grant, entry, ct);
+        var verified = await ComposeReadback.VerifyAsync(host, grant, entry, ct);
         await AuthorizeAsync(grant, ct);
         var phase = verified ? ComposePhase.Verified : ComposePhase.Unconfirmed;
         return phase == entry.Phase ? entry.Receipt : (await journal.AdvanceAsync(entry, phase, ct)).Receipt;

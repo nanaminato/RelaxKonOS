@@ -1,5 +1,11 @@
 # 内置应用无状态化实施记录
 
+## P3-01 · 操作完成凭据与容器独立回读
+
+[回读判定](../../RelaxKonOS.Server/Docker/ComposeReadback.cs) 不再接受单个成功布尔值。核对执行端提供的操作号、Engine、评审指纹及成员证明，再独立读取容器，验证完整 ID、镜像、状态、Compose 来源线索、卷挂载和端口映射。端口协议、目标、地址与发布端口进入观察修订。缺失凭据或不匹配时不得记为成功。
+
+Windows Debug 的 --docker-reviewed-recovery-only、--docker-process-recovery-only、--docker-observation-only、--docker-resources-only、--docker-compose-code-only、--observations-only、--host-storage-only、--docker-isolated-render-only 通过。十组模拟漂移均保持未确认。真实执行端签发与持久化完成凭据仍待实现，当前仅支持核验单副本期望，未验证真实网络连通性或卷内容。
+
 ## P3-01 · 部署跨进程中断演练
 
 [原生部署协调器](../../RelaxKonOS.Server/Docker/ReviewedComposeDeployment.cs) 在预留前按操作号取得跨进程互斥锁，持有至终态或待核对状态写入。其他进程只能查询正在派发的操作。恢复取得锁后重新读取持久化状态。首次尝试按命名对象存在性判断，在预留后退出测试中未能恢复，改用互斥锁所有权及遗弃检测。

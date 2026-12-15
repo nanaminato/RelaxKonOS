@@ -63,6 +63,14 @@ internal static class ReviewedComposeDeploymentChecks
             allowed = true;
             TestAssert.Assert(await fresh.ReconcileAsync(grant, id, default) == lost, "Unknown readback promoted to success");
             host.Verified = true;
+            foreach (var drift in new[] { "operation", "fingerprint", "engine", "replacement", "image", "mount",
+                "port", "stopped", "missing", "extra" })
+            {
+                host.Inventory.Drift = drift;
+                TestAssert.Assert(await fresh.ReconcileAsync(grant, id, default) == lost && host.Writes == 1,
+                    "Unproven readback accepted: " + drift);
+            }
+            host.Inventory.Drift = "";
             var verified = await fresh.ReconcileAsync(grant, id, default);
             TestAssert.Assert(verified?.Phase == ComposePhase.Verified &&
                 await Open().ApplyAsync(grant, id, intent, default) == verified && host.Writes == 1,
@@ -107,10 +115,12 @@ internal static class ReviewedComposeDeploymentChecks
             await Release.Task.WaitAsync(ct);
             throw new IOException("Lost receipt");
         }
-        public Task<bool> VerifyAsync(DockerReadGrant grant, ComposeEntry expected, CancellationToken ct)
+        internal readonly ComposeReadbackFixture Inventory = new();
+        public IDockerInventoryReader OpenInventory(DockerReadGrant grant) => Inventory;
+        public Task<ComposeCompletion?> ReadCompletionAsync(DockerReadGrant grant, ComposeEntry expected, CancellationToken ct)
         {
             Reads++;
-            return Task.FromResult(Verified);
+            return Task.FromResult(Verified ? Inventory.Complete(grant, expected) : null);
         }
     }
 }

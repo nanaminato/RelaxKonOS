@@ -8,11 +8,12 @@ namespace RelaxKonOS.Server.Docker;
 // A grant is issued after host, subject and Engine authorization. Never take it from a request body.
 internal sealed record DockerReadGrant(ObservationScope Scope, Guid Generation, string Endpoint, string EngineId);
 internal enum EngineResourceKind { Container, Image, Network, Volume }
+internal sealed record EnginePort(string Protocol, int Target, string Address, int? Published);
 internal sealed record EngineMount(string Type, string Source, string Destination, bool Writable);
 internal sealed record ComposeHint(string Project, string WorkingDirectory, string OrderedFiles, string Service);
 internal sealed record EngineFact(EngineResourceKind Kind, string Name, string Id, string State,
     string Driver = "", string Scope = "", string Created = "", IReadOnlyList<EngineMount>? Mounts = null,
-    ComposeHint? Compose = null, string ImageId = "");
+    ComposeHint? Compose = null, string ImageId = "", IReadOnlyList<EnginePort>? Ports = null);
 internal sealed record DockerResourceItem(EngineResourceKind Kind, string Name, string State,
     IReadOnlyList<string> VolumeConsumers, bool HasComposeHint);
 
@@ -96,7 +97,7 @@ internal sealed partial class DockerEngineObservation(IDockerInventoryReader rea
                 ? consumers[fact.Name].Distinct().Order(StringComparer.Ordinal).ToArray() : [];
             var mounts = fact.Mounts?.OrderBy(m => m.Destination, StringComparer.Ordinal).ToArray();
             var revision = Digest(key, fact.Name, fact.State, fact.Driver, fact.Scope, fact.Created,
-                mounts, fact.Compose, fact.ImageId, usedBy, summary.Outcome);
+                mounts, OrderedPorts(fact), fact.Compose, fact.ImageId, usedBy, summary.Outcome);
             var reason = usedBy.Length > 0 ? "volume_in_use" :
                 summary.Outcome != ObservationOutcome.Complete ? "inventory_incomplete" : "ownership_unverified";
             result.Add(new("docker.engine", key, "native", revision,
@@ -126,10 +127,16 @@ internal sealed partial class DockerEngineObservation(IDockerInventoryReader rea
     private static bool ImageId(string id) => id is { Length: 71 } && id.StartsWith("sha256:", StringComparison.Ordinal) && FullId(id[7..]);
     private static bool FullId(string id) => id is { Length: 64 } && id.All(char.IsAsciiHexDigitLower);
 
-    private static bool Valid(EngineFact row) => !string.IsNullOrWhiteSpace(row.Name) && row.Kind switch
+    internal static EnginePort[]? OrderedPorts(EngineFact row) => row.Ports?
+        .OrderBy(p => p.Protocol, StringComparer.Ordinal).ThenBy(p => p.Target)
+        .ThenBy(p => p.Address, StringComparer.Ordinal).ThenBy(p => p.Published).ToArray();
+
+    internal static bool Valid(EngineFact row) => !string.IsNullOrWhiteSpace(row.Name) && row.Kind switch
     {
         EngineResourceKind.Container => FullId(row.Id) && ImageId(row.ImageId)
             && !string.IsNullOrWhiteSpace(row.State) && row.Mounts != null &&
+            row.Ports != null && row.Ports.All(p => p.Protocol is "tcp" or "udp" or "sctp" &&
+                p.Target is > 0 and <= 65535 && (p.Published == null || p.Published is > 0 and <= 65535)) &&
             row.Mounts.All(m => m.Type is "volume" or "bind" or "tmpfs" &&
                 (m.Type == "tmpfs" || !string.IsNullOrWhiteSpace(m.Source)) && !string.IsNullOrWhiteSpace(m.Destination)) &&
             row.Mounts.DistinctBy(m => m.Destination).Count() == row.Mounts.Count,

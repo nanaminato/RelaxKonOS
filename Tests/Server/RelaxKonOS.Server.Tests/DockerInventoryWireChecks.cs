@@ -30,6 +30,7 @@ internal static class DockerInventoryWireChecks
         {
             Id = new string('a', 64), Names = new[] { "/web", "/other/link" }, State = "exited", ImageID = image[7..],
             Command = "secret-command",
+            Ports = new[] { new { Type = "tcp", PrivatePort = 80, PublicPort = 8080, IP = "127.0.0.1" } },
             Labels = new Dictionary<string, string>
             {
                 ["com.docker.compose.project"] = "team", ["com.docker.compose.service"] = "web",

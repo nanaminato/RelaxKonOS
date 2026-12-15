@@ -154,10 +154,23 @@ internal sealed class LocalDockerInventoryReader : IDockerInventoryReader, IDisp
                 _ => throw Invalid()
             }, Text(m, "Destination"), rw.GetBoolean());
         }).ToArray();
+        var ports = Array(Field(row, "Ports")).Select(port =>
+        {
+            var target = Field(port, "PrivatePort");
+            if (target.ValueKind != JsonValueKind.Number || !target.TryGetInt32(out var number)) throw Invalid();
+            int? published = null;
+            if (port.TryGetProperty("PublicPort", out var value))
+            {
+                if (value.ValueKind != JsonValueKind.Number || !value.TryGetInt32(out var host)) throw Invalid();
+                published = host;
+            }
+            return new EnginePort(Text(port, "Type"), number,
+                port.TryGetProperty("IP", out var address) ? Value(address) : "", published);
+        }).ToArray();
         var image = Text(row, "ImageID");
         if (image.Length == 64 && image.All(char.IsAsciiHexDigitLower)) image = "sha256:" + image;
         return new(EngineResourceKind.Container, names[0], Text(row, "Id"), Text(row, "State"),
-            Mounts: mounts, ImageId: image,
+            Mounts: mounts, ImageId: image, Ports: ports,
             Compose: hint is { Project: "", WorkingDirectory: "", OrderedFiles: "", Service: "" } ? null : hint);
     }
 
