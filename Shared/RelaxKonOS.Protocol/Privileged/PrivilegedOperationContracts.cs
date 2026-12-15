@@ -365,6 +365,7 @@ public sealed record SmbWindowsRemarkQuery(string Name, string ExpectedRevision,
 }
 
 public sealed record SmbWindowsRemarkEvidence(string ExpectedAfterRevision, string Proof);
+public sealed record SmbLinuxWriteReceipt([property: JsonRequired] Guid OperationId, [property: JsonRequired] bool ConfigurationOnly);
 public sealed record SmbWindowsWriteReceipt([property: JsonRequired] Guid OperationId, [property: JsonRequired] string Fingerprint);
 public sealed record SmbWindowsInventory([property: JsonRequired] bool Complete,
     [property: JsonRequired] IReadOnlyList<SmbWindowsItem> Items);

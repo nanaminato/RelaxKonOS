@@ -10,6 +10,21 @@ internal static class SmbReadChecks
         using var document = JsonDocument.Parse(json);
         TestAssert.Assert(document.RootElement.GetProperty("protocol").GetString() == "smb" && document.RootElement.GetProperty("state").GetString() == "running",
             "SMB REST enums must follow the current shared camelCase serialization options.");
+        var unit = new SambaServiceEntry("/etc/samba/smb.conf", 42, "instance", "smbd");
+        var calls = new List<string>();
+        Task<bool> Step(string name, bool result = true) { calls.Add(name); return Task.FromResult(result); }
+        var stopped = await SambaMainConfiguration.VerifyAsync(unit with { Pid = 0 }, () => Step("current"),
+            () => Step("reload"), () => Step("health"));
+        TestAssert.Assert(stopped == SambaMainConfiguration.Publication.ConfigurationOnly && calls.SequenceEqual(["current"]),
+            "Stopped Samba attempted a service action or claimed live verification.");
+        calls.Clear();
+        var running = await SambaMainConfiguration.VerifyAsync(unit, () => Step("current"), () => Step("reload"), () => Step("health"));
+        TestAssert.Assert(running == SambaMainConfiguration.Publication.Reloaded &&
+            calls.SequenceEqual(["current", "reload", "health", "current"]), "Reload skipped evidence or health checks.");
+        calls.Clear();
+        TestAssert.Assert(await SambaMainConfiguration.VerifyAsync(unit, () => Step("changed", false), () => Step("reload"),
+            () => Step("health")) == SambaMainConfiguration.Publication.Changed && calls.SequenceEqual(["changed"]),
+            "A replacement service was reloaded.");
         var transport = new Transport();
         var linux = new LinuxSambaPlatformAdapter(new PrivilegedSmbOperations(transport));
         var windows = new WindowsSmbPlatformAdapter(new PrivilegedSmbOperations(transport));
@@ -72,12 +87,19 @@ internal static class SmbReadChecks
 
         Respond(first, other);
         var id = Guid.NewGuid();
+        transport.WriteReceipt = new(id, true);
         var result = await provider.DeleteShareAsync(first.Id, id, default);
         var sent = transport.Requests.Last();
         var wire = JsonSerializer.Serialize(sent);
-        TestAssert.Assert(result.Succeeded && sent.Operation == PrivilegedOperationKind.SmbChangeLinuxShare
+        TestAssert.Assert(result.Succeeded && result.ConfigurationOnly && sent.Operation == PrivilegedOperationKind.SmbChangeLinuxShare
             && sent.OperationId == id && sent.SmbLinuxChange is { Kind: SmbLinuxChangeKind.Delete, Id: "one", Replacement: null }
             && !wire.Contains("Unrelated") && !wire.Contains("/srv/"), "A single delete carries no unrelated share content.");
+        transport.WriteReceipt = new(Guid.NewGuid(), false);
+        TestAssert.Assert(!(await provider.DeleteShareAsync(first.Id, id, default)).Succeeded,
+            "Mismatched Linux write receipt was accepted.");
+        transport.WriteReceipt = null;
+        TestAssert.Assert(!(await provider.DeleteShareAsync(first.Id, id, default)).Succeeded,
+            "A missing Linux write receipt was accepted.");
         var baseline = SambaShareConfiguration.Serialize([SmbLinuxShareChange.ToRequest(first), SmbLinuxShareChange.ToRequest(other)]);
         var change = JsonSerializer.Deserialize<PrivilegedOperationRequest>(wire)!.SmbLinuxChange!;
         string Apply(string text, SmbLinuxShareChange request) =>
@@ -118,8 +140,15 @@ internal static class SmbReadChecks
     private sealed class Transport : IPrivilegedOperationTransport
     {
         internal PrivilegedOperationResult Result = new(false, ProblemCode: PrivilegedProblemCode.HelperUnavailable);
+        internal SmbLinuxWriteReceipt? WriteReceipt;
         internal List<PrivilegedOperationRequest> Requests = [];
         public Task<PrivilegedOperationResult> ExecuteAsync(PrivilegedOperationRequest request, CancellationToken cancellationToken = default)
-        { Requests.Add(request); return Task.FromResult(Result); }
+        {
+            Requests.Add(request);
+            if (request.Operation == PrivilegedOperationKind.SmbChangeLinuxShare)
+                return Task.FromResult(new PrivilegedOperationResult(true, OutputBase64: WriteReceipt == null ? null :
+                    Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(WriteReceipt))));
+            return Task.FromResult(Result);
+        }
     }
 }

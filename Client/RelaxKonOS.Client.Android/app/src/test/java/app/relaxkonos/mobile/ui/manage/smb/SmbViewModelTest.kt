@@ -300,7 +300,7 @@ class SmbViewModelTest {
         assertTrue(model.state.pending.isEmpty()); assertEquals(1, reads)
         assertEquals(0, sends); assertFalse(model.state.busy)
     }
-    private val receipt = SmbReceipt("11111111-1111-1111-1111-111111111111", true, null)
+    private val receipt = SmbReceipt("11111111-1111-1111-1111-111111111111", true, null, false)
     private fun submitStop() {
         model.requestChange(model.interactionVersion, requireNotNull(model.state.owner), facts, SmbChange(SmbChangeKind.Stop))
         model.change(requireNotNull(model.changeReview))

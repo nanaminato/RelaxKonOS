@@ -535,7 +535,9 @@ public sealed partial class FileServicesViewModel(IServerFileServices client, IA
                 Status = result.Succeeded ? Ref("success_refresh_failed") : FailedRefresh(result.ProblemCode);
                 return result.Succeeded;
             }
-            Status = result.Succeeded ? Message("file_services.status.operation_completed", "SMB operation completed.") : result.ProblemCode is { } code ? Problem(code) : Ref("operation_failed");
+            Status = result.Succeeded
+                ? result.ConfigurationOnly ? Ref("patch_configuration") : Message("file_services.status.operation_completed", "SMB operation completed.")
+                : result.ProblemCode is { } code ? Problem(code) : Ref("operation_failed");
             return result.Succeeded;
         }
         catch (HttpRequestException ex) when (ex.StatusCode is not null && ex.Message.StartsWith("file-services.", StringComparison.Ordinal))

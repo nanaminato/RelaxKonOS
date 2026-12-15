@@ -27,7 +27,7 @@ data class SmbPermissionDetails(val shareRef: String, val outcome: String, val s
     val permissionRevision: String?)
 data class SmbUser(val username: String, val enabled: Boolean, val eligible: Boolean)
 data class SmbConnection(val host: String, val port: Int, val windowsUncPrefix: String, val smbUriPrefix: String)
-data class SmbReceipt(val operationId: String, val succeeded: Boolean, val problemCode: String?)
+data class SmbReceipt(val operationId: String, val succeeded: Boolean, val problemCode: String?, val configurationOnly: Boolean)
 data class SmbFacts(val capabilities: SmbCapabilities, val status: SmbStatus, val shares: List<SmbShare>?, val users: List<SmbUser>?, val connection: SmbConnection,
     val shareOutcome: String? = null) {
     val completeShares get() = shareOutcome == "complete" && shares != null
@@ -193,7 +193,8 @@ internal object SmbWire {
         SmbConnection(it.getString("host"), it.getInt("port").also { port -> require(port in 1..65535) }, it.getString("windowsUncPrefix"), it.getString("smbUriPrefix"))
     }
     fun receipt(payload: String): SmbReceipt = JSONObject(payload).let {
-        SmbReceipt(InstallationRoutes.canonicalId(it.getString("operationId")), it.getBoolean("succeeded"), nullable(it, "problemCode"))
+        SmbReceipt(InstallationRoutes.canonicalId(it.getString("operationId")), it.get("succeeded") as Boolean, nullable(it, "problemCode"),
+            it.get("configurationOnly") as Boolean).also { result -> require(!result.configurationOnly || result.succeeded) }
     }
     private fun <T> array(payload: String, parse: (JSONObject) -> T): List<T> = JSONArray(payload).let { array ->
         require(array.length() <= 10_000); (0 until array.length()).map { parse(array.getJSONObject(it)) }

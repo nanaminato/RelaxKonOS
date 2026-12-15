@@ -112,6 +112,8 @@ internal fun SmbContent(model: SmbViewModel, owner: SessionState.Active?, onBack
         RefreshProgressIndicator(visible = visible && state.busy)
         OperationMessageDialog(state.problem?.takeIf { visible && !state.busy }?.let { smbProblem(it) },
             eventKey = owner to state.feedbackVersion)
+        if (visible && section != "records" && state.receipt?.configurationOnly == true)
+            Text(stringResource(R.string.smb_patch_config))
         if (visible && section != "records" && (state.pending.isNotEmpty() || state.pendingInstallation || state.installation != null && !state.installationVerified)) {
             TextButton(onClick = { navigate { draft = null; section = "records" } }) { Text(stringResource(R.string.smb_records_attention)) }
         }
@@ -200,7 +202,8 @@ WorkspaceSection(section == "overview") {
         } }
         state.receipt?.let { receipt -> SmbPanel {
             Text(stringResource(R.string.smb_receipt_id, receipt.operationId), style = MaterialTheme.typography.titleSmall)
-            SmbStatusBadge(installationStateLabel(if (receipt.succeeded) InstallationState.Succeeded else InstallationState.Failed), receipt.succeeded)
+            if (receipt.configurationOnly) Text(stringResource(R.string.smb_patch_config))
+            else SmbStatusBadge(installationStateLabel(if (receipt.succeeded) InstallationState.Succeeded else InstallationState.Failed), receipt.succeeded)
             receipt.problemCode?.let { Text(smbProblem(it), color = MaterialTheme.colorScheme.error) }
             Text(stringResource(R.string.smb_receipt_note), style = MaterialTheme.typography.bodySmall)
         } }

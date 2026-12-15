@@ -1,5 +1,9 @@
 # 内置应用无状态化实施记录
 
+## P2-03b · Samba 停服时仅验证磁盘配置
+
+Helper 与 HTTP 同步回执明确区分 configurationOnly。Windows AMD64 Debug 服务端四组与桌面两组专项通过。注入调用验证运行态重载和前后复核、停止态不调用重载与健康检查、服务身份改变禁止重载。缺失或错号回执不报告成功。未执行 Linux 真机服务启停。
+
 ## P2-03b · Samba 专属变更绑定实际服务入口
 
 Helper 对已有入口及专属候选分别建图。Windows AMD64 Debug 四组服务端专项通过，覆盖入口不匹配、重复段、额外 include、copy、伪造暂存路径及注释中的同名路径保持不变。运行态路径已接入服务身份复核，真实 Linux testparm 和重载待验。

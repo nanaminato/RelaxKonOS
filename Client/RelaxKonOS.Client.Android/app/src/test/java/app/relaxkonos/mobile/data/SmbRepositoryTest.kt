@@ -26,7 +26,7 @@ class SmbRepositoryTest {
         SmbStatus(SmbRuntimeState.Running, "4.20", true, true, null),
         listOf(SmbShare("opaque", "share", "/srv/data", null, false, true, false, emptyList(), true, false)),
         listOf(SmbUser("alice", true, true)), SmbConnection("host", 445, "prefix", "smb://host/"), "complete")
-    private val receipt = SmbReceipt("11111111-1111-1111-1111-111111111111", true, null)
+    private val receipt = SmbReceipt("11111111-1111-1111-1111-111111111111", true, null, false)
     private val change = SmbChange(SmbChangeKind.Password, "alice")
     private suspend fun signIn(manage: Boolean = true, account: String = "alice"): SessionState.Active {
         gateway.onLogin = { _, _, _ -> ApiResult.Success(loginSession().let { it.copy(userName = account,

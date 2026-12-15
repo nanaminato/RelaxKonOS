@@ -65,7 +65,7 @@ class SmbHttpTest {
         server.createContext("/") { exchange ->
             requests += listOf(exchange.requestMethod, exchange.requestURI.toString(), exchange.requestBody.readBytes().decodeToString(),
                 exchange.requestHeaders.getFirst("Authorization"), exchange.requestHeaders.getFirst("Idempotency-Key").orEmpty())
-            val bytes = """{"operationId":"11111111-1111-1111-1111-111111111111","succeeded":true,"problemCode":null}""".toByteArray()
+            val bytes = """{"operationId":"11111111-1111-1111-1111-111111111111","succeeded":true,"problemCode":null,"configurationOnly":false}""".toByteArray()
             exchange.sendResponseHeaders(200, bytes.size.toLong()); exchange.responseBody.use { it.write(bytes) }; exchange.close()
         }
         server.start()

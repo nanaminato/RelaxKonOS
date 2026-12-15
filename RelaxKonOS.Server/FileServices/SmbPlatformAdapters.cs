@@ -90,7 +90,16 @@ public sealed class LinuxSambaPlatformAdapter(IPrivilegedSmbOperations helper) :
             replacement == null ? null : SmbLinuxShareChange.ToRequest(replacement));
         if (!change.IsValid()) return new(operationId, false, FileServiceProblemCodes.ConfigurationInvalid);
         ct.ThrowIfCancellationRequested();
-        return Result(operationId, await helper.ChangeLinuxShareAsync(change, operationId, ct));
+        var result = await helper.ChangeLinuxShareAsync(change, operationId, ct);
+        if (!result.Success) return Result(operationId, result);
+        try
+        {
+            var receipt = Decode<SmbLinuxWriteReceipt>(result);
+            if (receipt != null && receipt.OperationId == operationId && operationId != Guid.Empty)
+                return new(operationId, true, ConfigurationOnly: receipt.ConfigurationOnly);
+        }
+        catch (FormatException) { }
+        return new(operationId, false, FileServiceProblemCodes.ReconciliationRequired);
     }
     public async Task<FileServiceOperationResultDto> SetUserAsync(string username, bool enabled, string? password, Guid id, CancellationToken ct) => CredentialResult(id, password is null
         ? await helper.SetUserEnabledAsync(username, enabled, id, ct) : await helper.SetUserPasswordAsync(username, password, id, ct));

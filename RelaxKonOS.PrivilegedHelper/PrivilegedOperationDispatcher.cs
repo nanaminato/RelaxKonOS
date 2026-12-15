@@ -429,7 +429,7 @@ public static partial class PrivilegedOperationExecutor
                 PrivilegedOperationKind.SmbObserveLinuxShares => SmbOutput(await RelaxKonOS.Server.FileServices.SambaNativeObservation.ReadAsync(CancellationToken.None)),
                 PrivilegedOperationKind.SmbReadManagedConfiguration => await ReadSmbManagedConfigurationAsync(),
                 PrivilegedOperationKind.SmbReadUsers => await ReadSambaUsersAsync(),
-                PrivilegedOperationKind.SmbChangeLinuxShare => await ChangeLinuxShareAsync(request.SmbLinuxChange),
+                PrivilegedOperationKind.SmbChangeLinuxShare => await ChangeLinuxShareAsync(request),
                 PrivilegedOperationKind.SmbSetUserEnabled => await SetSambaUserEnabledAsync(request.SmbUsername, request.SmbUserEnabled),
                 PrivilegedOperationKind.SmbSetUserPassword => await SetSambaUserPasswordAsync(request.SmbUsername, request.SmbPassword),
                 PrivilegedOperationKind.AuthenticateSystemUser => LinuxPamAuthentication.Execute(request),

@@ -41,7 +41,7 @@ class SmbCancellationFlowTest {
     private var delayUsers = false
     private var pendingUsers: kotlin.coroutines.Continuation<ApiResult<List<SmbUser>>>? = null
     private var currentShares = emptyList<SmbShare>()
-    private val receipt = SmbReceipt("33333333-3333-3333-3333-333333333333", true, null)
+    private val receipt = SmbReceipt("33333333-3333-3333-3333-333333333333", true, null, false)
     private val task = InstallationOperation("11111111-1111-1111-1111-111111111111", InstallationService.Smb,
         InstallationKind.Install, InstallationState.Running, InstallationStage.Installing, null, null, 1, 1, null, true)
     private val tasks = mutableMapOf(task.operationId to task)

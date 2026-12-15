@@ -1113,17 +1113,21 @@ namespace RelaxKonOS.PrivilegedHelper
                 ["--suppress-prompt", path], TimeSpan.FromSeconds(30), "Samba candidate validation failed")).Success) &&
             entry == await ReadSambaEntryAsync();
 
-        static async Task<PrivilegedOperationResult> ChangeLinuxShareAsync(SmbLinuxShareChange? change)
+        static async Task<PrivilegedOperationResult> ChangeLinuxShareAsync(PrivilegedOperationRequest request)
         {
             if (!OperatingSystem.IsLinux() || !IsSupportedDebianFamily() || !File.Exists("/usr/bin/testparm") || !File.Exists("/usr/bin/systemctl"))
                 return Fail(64, PrivilegedProblemCode.UnsupportedOperation, "Samba configuration is unavailable");
-            if (change == null || !change.IsValid()) return Fail(64, PrivilegedProblemCode.InvalidRequest, "invalid Samba share request");
+            if (request.OperationId is not { } operation || operation == Guid.Empty ||
+                request.SmbLinuxChange is not { } change || !change.IsValid() ||
+                request != new PrivilegedOperationRequest(request.Operation, OperationId: operation, SmbLinuxChange: change,
+                    Version: request.Version, Correlation: request.Correlation))
+                return Fail(64, PrivilegedProblemCode.InvalidRequest, "invalid Samba share request");
             await SambaManagedFile.Gate.WaitAsync();
             try
             {
                 var entry = await ReadSambaEntryAsync();
-                if (entry.Configuration != SmbMainConfiguration || entry.Pid == 0)
-                    return Fail(64, PrivilegedProblemCode.Conflict, "Samba service entry is not active");
+                if (entry.Configuration != SmbMainConfiguration)
+                    return Fail(64, PrivilegedProblemCode.Conflict, "Samba service entry differs");
                 var main = await SambaManagedFile.ReadAsync(SmbMainConfiguration);
                 var original = await SambaManagedFile.ReadAsync(SmbManagedConfiguration);
                 SambaMainConfiguration.Inspect(entry, main.Bytes, original.Bytes);
@@ -1131,13 +1135,12 @@ namespace RelaxKonOS.PrivilegedHelper
                 var written = await original.ReplaceAsync(main, candidate, path => ValidateSambaCandidateAsync(entry, main, candidate, path));
                 var tested = await RunFixedCommandAsync("/usr/bin/testparm", ["--suppress-prompt", SmbMainConfiguration], TimeSpan.FromSeconds(30), "Samba configuration validation failed");
                 if (!tested.Success) return await RestoreSmbConfigurationAsync(entry, main, original, written, "Samba configuration validation failed");
-                if (entry != await ReadSambaEntryAsync() || !await main.MatchesAsync() || !await written.MatchesAsync())
-                    return Fail(64, PrivilegedProblemCode.Conflict, "Samba configuration changed before reload");
-                var reload = await ApplySmbServiceActionAsync(SmbServiceAction.Reload);
-                if (!reload.Success || !await IsSmbHealthyAsync()) return await RestoreSmbConfigurationAsync(entry, main, original, written, "Samba reload or health check failed");
-                if (entry != await ReadSambaEntryAsync() || !await main.MatchesAsync() || !await written.MatchesAsync())
-                    return Fail(64, PrivilegedProblemCode.Conflict, "Samba configuration changed during reload");
-                return new PrivilegedOperationResult(true);
+                var verified = await VerifySambaPublicationAsync(entry, main, written);
+                if (verified == SambaMainConfiguration.Publication.Changed)
+                    return Fail(64, PrivilegedProblemCode.Conflict, "Samba configuration changed during publication");
+                if (verified == SambaMainConfiguration.Publication.Failed)
+                    return await RestoreSmbConfigurationAsync(entry, main, original, written, "Samba reload or health check failed");
+                return SmbOutput(new SmbLinuxWriteReceipt(operation, verified == SambaMainConfiguration.Publication.ConfigurationOnly));
             }
             catch (Exception error) when (error is InvalidDataException or IOException or UnauthorizedAccessException)
             {
@@ -1179,6 +1182,12 @@ namespace RelaxKonOS.PrivilegedHelper
         }
 
         [System.Runtime.Versioning.SupportedOSPlatform("linux")]
+        static Task<SambaMainConfiguration.Publication> VerifySambaPublicationAsync(SambaServiceEntry entry,
+            SambaManagedFile main, SambaManagedFile written) => SambaMainConfiguration.VerifyAsync(entry,
+                async () => entry == await ReadSambaEntryAsync() && await main.MatchesAsync() && await written.MatchesAsync(),
+                async () => (await ApplySmbServiceActionAsync(SmbServiceAction.Reload)).Success, IsSmbHealthyAsync);
+
+        [System.Runtime.Versioning.SupportedOSPlatform("linux")]
         static async Task<PrivilegedOperationResult> RestoreSmbConfigurationAsync(SambaServiceEntry entry, SambaManagedFile main, SambaManagedFile original, SambaManagedFile written, string reason)
         {
             try
@@ -1187,11 +1196,11 @@ namespace RelaxKonOS.PrivilegedHelper
                 if (!await main.MatchesAsync() || !await restored.MatchesAsync())
                     return Fail(1, PrivilegedProblemCode.Conflict, "Samba configuration changed during recovery");
                 var tested = await RunFixedCommandAsync("/usr/bin/testparm", ["--suppress-prompt", SmbMainConfiguration], TimeSpan.FromSeconds(30), "Samba rollback validation failed");
-                if (!tested.Success || entry != await ReadSambaEntryAsync() || !await main.MatchesAsync() || !await restored.MatchesAsync())
-                    return Fail(1, PrivilegedProblemCode.Conflict, "Samba entry changed before recovery reload");
-                var reload = await ApplySmbServiceActionAsync(SmbServiceAction.Reload);
-                return reload.Success && await IsSmbHealthyAsync() && entry == await ReadSambaEntryAsync() &&
-                    await main.MatchesAsync() && await restored.MatchesAsync() ? Fail(1, PrivilegedProblemCode.Conflict, reason) : Fail(1, PrivilegedProblemCode.InternalError, "Samba rollback failed");
+                if (!tested.Success) return Fail(1, PrivilegedProblemCode.InternalError, "Samba rollback validation failed");
+                var verified = await VerifySambaPublicationAsync(entry, main, restored);
+                return verified is SambaMainConfiguration.Publication.Reloaded or SambaMainConfiguration.Publication.ConfigurationOnly
+                    ? Fail(1, PrivilegedProblemCode.Conflict, reason)
+                    : Fail(1, PrivilegedProblemCode.InternalError, "Samba rollback failed");
             }
             catch { return Fail(1, PrivilegedProblemCode.InternalError, "Samba rollback failed"); }
         }

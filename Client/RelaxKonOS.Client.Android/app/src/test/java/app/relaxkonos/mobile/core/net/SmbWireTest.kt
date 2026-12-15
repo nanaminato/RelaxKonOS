@@ -5,6 +5,12 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class SmbWireTest {
+    @Test fun `synchronous SMB receipts explicitly distinguish disk only changes`() {
+        val payload = """{"operationId":"11111111-1111-1111-1111-111111111111","succeeded":true,"problemCode":null,"configurationOnly":true}"""
+        assertTrue(SmbWire.receipt(payload).configurationOnly)
+        assertTrue(runCatching { SmbWire.receipt(payload.replace("configurationOnly", "missing")) }.isFailure)
+        assertTrue(runCatching { SmbWire.receipt(payload.replaceFirst("true", "false")) }.isFailure)
+    }
     private fun observation(value: String, summary: String = "complete") =
         """{"summary":{"outcome":"$summary","observedAtUtc":"2026-12-16T00:00:00Z","sources":[{"sourceId":"windows.netshare","status":"succeeded","issues":[]}]},"items":[$value]}"""
     private fun row(value: String) =

@@ -76,6 +76,17 @@ internal static class SambaMainConfiguration
         public bool Unchanged(SambaInput file, CancellationToken ct) => true;
     }
 
+    internal enum Publication { Changed, Failed, ConfigurationOnly, Reloaded }
+
+    internal static async Task<Publication> VerifyAsync(SambaServiceEntry entry, Func<Task<bool>> current,
+        Func<Task<bool>> reload, Func<Task<bool>> healthy)
+    {
+        if (!await current()) return Publication.Changed;
+        if (entry.Pid == 0) return Publication.ConfigurationOnly;
+        if (!await reload() || !await healthy()) return Publication.Failed;
+        return await current() ? Publication.Reloaded : Publication.Changed;
+    }
+
     private static bool IsSectionHeader(string line)
     {
         var trimmed = line.Trim();

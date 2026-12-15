@@ -62,7 +62,8 @@ public sealed record SetSambaPasswordRequest([property: JsonPropertyName("passwo
 public sealed record FileServiceOperationResultDto(
     [property: JsonPropertyName("operationId")] Guid OperationId,
     [property: JsonPropertyName("succeeded")] bool Succeeded,
-    [property: JsonPropertyName("problemCode")] string? ProblemCode = null);
+    [property: JsonPropertyName("problemCode")] string? ProblemCode = null,
+    [property: JsonRequired, JsonPropertyName("configurationOnly"), JsonIgnore(Condition = JsonIgnoreCondition.Never)] bool ConfigurationOnly = false);
 
 public sealed record FileServiceConnectionInfoDto(
     [property: JsonPropertyName("host")] string Host,
