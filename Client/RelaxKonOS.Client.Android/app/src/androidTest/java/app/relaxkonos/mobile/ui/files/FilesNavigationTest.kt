@@ -410,7 +410,7 @@ class FilesNavigationTest {
                         } else {
                             FileEntryRow(
                                 RemoteEntry("/$name", name, false, null, null, null), selecting.value, checked.value,
-                                showingDetails = true, batchRunning = false, mutationBusy = false,
+                                limitReached = false, showingDetails = true, batchRunning = false, mutationBusy = false,
                                 onOpen = toggle, onDetails = { error("Unexpected navigation") },
                             ) { Text("menu") }
                         }
@@ -459,7 +459,7 @@ class FilesNavigationTest {
                     ) {}
                 } else {
                     FileEntryRow(RemoteEntry("/item", "item", false, null, null, null),
-                        true, checked.value, false, busy.value, false, toggle, { error("Unexpected details") }) {}
+                        true, checked.value, false, false, busy.value, false, toggle, { error("Unexpected details") }) {}
                 }
             }
         }
@@ -491,7 +491,7 @@ class FilesNavigationTest {
         rule.setContent {
             RelaxKonOSTheme(ColorMode.Light, false) {
                 FileEntryRow(
-                    entry.value, selection.value, checked.value, showingDetails = true,
+                    entry.value, selection.value, checked.value, limitReached = false, showingDetails = true,
                     batchRunning = running.value, mutationBusy = false,
                     onOpen = { checked.value = !checked.value }, onDetails = { visits++ },
                 ) { Text("menu") }
@@ -862,6 +862,38 @@ class FilesNavigationTest {
             assertEquals(emptySet<String>(), selection.paths)
             assertEquals(null, selection.capture(listOf(file), move))
         }
+    }
+
+    @Test fun fullSelectionAllowsSwappingFilesAndCountsHiddenChecks() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val limit = FileBrowserPolicy.MAX_BATCH
+        val entries = (1..limit + 1).map { RemoteEntry("/$it", "file-$it", false, null, null, null) }
+        val visible = listOf(entries.first(), entries.last())
+        val selection = FileSelection().apply { toggle(); selectVisible(entries) }
+        rule.setContent {
+            RelaxKonOSTheme(ColorMode.Light, false) {
+                androidx.compose.foundation.layout.Column {
+                    FileSelectionActions(selection.paths, visible, true, false,
+                        { selection.selectVisible(visible) }, selection::clearChecks, selection::toggle, {}, {})
+                    visible.forEach { entry ->
+                        FileEntryRow(entry, true, entry.path in selection.paths, selection.paths.size >= limit,
+                            false, false, false, { selection.check(entry) }, { error("Unexpected details") }) {}
+                    }
+                }
+            }
+        }
+        val summary = context.getString(R.string.files_selection_filtered, limit, limit - 1)
+        val warning = rule.onNodeWithText(context.getString(R.string.files_selection_limit, summary))
+        val first = rule.onNodeWithText(entries.first().name)
+        val last = rule.onNodeWithText(entries.last().name)
+        warning.assertIsDisplayed()
+        last.assertIsOff().assertIsNotEnabled().assertHasNoClickAction()
+        first.assertIsOn().assertIsEnabled().performClick()
+        warning.assertDoesNotExist()
+        last.assertIsEnabled().performClick().assertIsOn()
+        first.assertIsOff().assertIsNotEnabled()
+        warning.assertIsDisplayed()
+        rule.runOnIdle { assertEquals(entries.drop(1).map { it.path }.toSet(), selection.paths) }
     }
 
     @Test fun filteredSelectionReportsUnseenFilesAndProtectsEmptyResults() {

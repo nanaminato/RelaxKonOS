@@ -267,6 +267,7 @@ fun FilesScreen(
                         entry = entry,
                         selectionMode = viewModel.selectionMode,
                         checked = entry.path in viewModel.checkedPaths,
+                        limitReached = viewModel.checkedPaths.size >= FileBrowserPolicy.MAX_BATCH,
                         showingDetails = entry.path == viewModel.selected?.path,
                         batchRunning = viewModel.batchRunning,
                         mutationBusy = viewModel.mutationBusy,
@@ -594,6 +595,7 @@ internal fun FileEntryRow(
     entry: RemoteEntry,
     selectionMode: Boolean,
     checked: Boolean,
+    limitReached: Boolean,
     showingDetails: Boolean,
     batchRunning: Boolean,
     mutationBusy: Boolean,
@@ -602,7 +604,7 @@ internal fun FileEntryRow(
     menu: @Composable () -> Unit,
 ) {
     val mutable = FileBrowserPolicy.mutable(entry)
-    val selectable = mutable && !batchRunning
+    val selectable = mutable && !batchRunning && (checked || !limitReached)
     val selected = if (selectionMode) checked else showingDetails
     ListRow(
         title = entry.name,

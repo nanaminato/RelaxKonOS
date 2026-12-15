@@ -115,7 +115,9 @@ internal fun FileSelectionActions(
     val outside = if (count == 0) 0 else count - visible.count { it.path in checked }
     val summary = if (outside > 0) stringResource(R.string.files_selection_filtered, count, outside)
         else stringResource(R.string.files_selection_count, count, FileBrowserPolicy.MAX_BATCH)
-    Text(summary, Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+    val selectionStatus = if (count >= FileBrowserPolicy.MAX_BATCH)
+        stringResource(R.string.files_selection_limit, summary) else summary
+    Text(selectionStatus, Modifier.semantics { liveRegion = LiveRegionMode.Polite })
     FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
         val eligible = visible.asSequence().filter(FileBrowserPolicy::mutable).take(FileBrowserPolicy.MAX_BATCH + 1).toList()
         val limited = eligible.size > FileBrowserPolicy.MAX_BATCH
