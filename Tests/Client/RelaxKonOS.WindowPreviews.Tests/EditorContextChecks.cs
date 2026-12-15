@@ -88,7 +88,19 @@ internal static class EditorContextChecks
         Check(vm.RelativeWorkspacePath(draft.Path!) == "renamed/new.cs" && vm.RelativeWorkspacePath("/work-other/a") == "/work-other/a",
             "Relative paths respect workspace boundaries.");
         var renamed = root.Children.Single(n => n.Name == "renamed");
-        vm.RequestDeleteEntryAsync = _ => Task.FromResult(true);
+        (string Path, bool Directory)? target = null;
+        vm.RequestDeleteEntryAsync = (path, directory) =>
+        {
+            target = (path, directory);
+            return Task.FromResult(false);
+        };
+        await vm.PerformTreeActionAsync(root.Children.Single(n => n.Name == "app.cs"), EditorTreeAction.Delete);
+        Check(target == ("/work/app.cs", false) && store.Files.ContainsKey("/work/app.cs"),
+            "Canceling the file prompt preserves the named file.");
+        await vm.PerformTreeActionAsync(renamed, EditorTreeAction.Delete);
+        Check(target == ("/work/renamed", true) && store.Files.ContainsKey(draft.Path!),
+            "Canceling the directory prompt preserves its contents.");
+        vm.RequestDeleteEntryAsync = (_, _) => Task.FromResult(true);
         vm.RequestCloseDocumentAsync = _ => Task.FromResult(false);
         await vm.PerformTreeActionAsync(renamed, EditorTreeAction.Delete);
         Check(store.Files.ContainsKey(draft.Path!) && vm.OpenDocuments.Contains(draft), "Canceling the draft prompt prevents folder deletion.");

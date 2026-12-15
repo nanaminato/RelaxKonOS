@@ -139,10 +139,12 @@ public sealed class CodeEditorPackageApp : IExternalRemoteApplication, IExternal
         model.RequestFolderAsync = () => PickAsync(new ServerFilePickerOptions(Label("code_editor.open_remote_folder"), ServerFilePickerMode.SelectFolder));
         model.RequestSavePathAsync = name => PickAsync(new ServerFilePickerOptions(Label("code_editor.save_remote_file"),
             ServerFilePickerMode.SaveFile, [SourceFilter()], name));
-        model.RequestDeleteEntryAsync = file => owner.ConfirmAsync(Label("code_editor.context.delete"),
-            Format("code_editor.context.delete_confirm", file), Label("code_editor.context.delete"));
+        model.RequestDeleteEntryAsync = (path, directory) => owner.ConfirmAsync(
+            Label(directory ? "code_editor.context.delete_folder" : "code_editor.context.delete_file"),
+            directory ? Format("code_editor.context.delete_contents", path) : path,
+            Label("code_editor.context.delete_action"));
         model.RequestDiscardChangesAsync = document => owner.ConfirmAsync(Label("code_editor.close_dirty_title"),
-            Format("code_editor.close_dirty_message", document.DisplayName), Label("code_editor.discard_changes"));
+            document.Path ?? document.DisplayName, Label("code_editor.discard_changes"));
         model.RequestSettingsAsync = async () =>
         {
             try

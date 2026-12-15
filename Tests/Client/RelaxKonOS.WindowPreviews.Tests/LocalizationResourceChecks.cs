@@ -113,7 +113,10 @@ internal static class LocalizationResourceChecks
                     .Concat(["common.cancel", "common.operation_log", "application.relaxkonos.tunnels.display_name"]))
                     if (TunnelsLocalization.Resolve(localization, key, key) != tables[culture][key])
                         throw new Exception("Incorrect tunnel translation " + culture + ": " + key);
-                _ = LocalizedText.Format("code_editor.context.delete_confirm", "/work/example");
+                if (!LocalizedText.Format("code_editor.context.delete_contents", "/work/example").Contains("/work/example") ||
+                    LocalizedText.Get("code_editor.context.delete_file") == LocalizedText.Get("code_editor.context.delete_folder") ||
+                    LocalizedText.Get("code_editor.context.delete_action").Contains('…'))
+                    throw new Exception("Invalid editor deletion prompt " + culture);
                 _ = LocalizedText.Format("code_editor.context.operation_failed", "failure");
             }
         }

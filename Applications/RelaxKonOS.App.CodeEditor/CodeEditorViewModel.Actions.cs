@@ -18,7 +18,7 @@ public sealed partial class CodeEditorViewModel
     private readonly bool _allowExclusiveCreation;
     public bool CanCreateWorkspaceFile => _allowExclusiveCreation && (_conditionalWriter is not null || _files is IEditorFileWriter);
     public Func<string, string, Task<string?>>? RequestEntryNameAsync { get; set; }
-    public Func<string, Task<bool>>? RequestDeleteEntryAsync { get; set; }
+    public Func<string, bool, Task<bool>>? RequestDeleteEntryAsync { get; set; }
     public Func<string, Task>? ShowTreeOperationErrorAsync { get; set; }
 
     public static bool IsValidEntryName(string? name) => !string.IsNullOrWhiteSpace(name)
@@ -89,7 +89,7 @@ public sealed partial class CodeEditorViewModel
             string? name = null;
             if (action == EditorTreeAction.Delete)
             {
-                if (!await (RequestDeleteEntryAsync?.Invoke(node.Path) ?? Task.FromResult(false))) return;
+                if (!await (RequestDeleteEntryAsync?.Invoke(node.Path, node.IsDirectory) ?? Task.FromResult(false))) return;
                 foreach (var document in OpenDocuments.Where(doc => doc.Path is not null && AtOrBelow(doc.Path, node.Path) && doc.IsDirty).ToArray())
                 {
                     if (!await ((RequestCloseDocumentAsync ?? RequestDiscardChangesAsync)?.Invoke(document) ?? Task.FromResult(false))) return;
