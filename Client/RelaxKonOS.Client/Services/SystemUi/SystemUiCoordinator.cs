@@ -126,7 +126,7 @@ public sealed class SystemUiCoordinator : ObservableObject, IDisposable
 
     // Only explicit number queries should include the visual duplicate badge.
     private string SearchTitle(WindowOverviewCard card) =>
-        SearchText.Contains('#') || SearchText.Contains('＃') ? card.AccessibleTitle : card.Item.Title;
+        _titleSearch.IncludesWindowNumber ? card.AccessibleTitle : card.Item.Title;
 
     internal void FindWindow(string text)
     {

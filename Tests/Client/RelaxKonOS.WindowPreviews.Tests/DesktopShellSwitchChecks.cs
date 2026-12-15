@@ -1025,6 +1025,15 @@ internal static class DesktopShellSwitchChecks
                                 Equals(ToolTip.GetTip(button), Avalonia.Automation.AutomationProperties.GetName(button))).ToArray();
                         if (duplicateNumber.Bounds.Width <= 0 || numberedActions.Length != 2)
                             throw new Exception("Long duplicate previews need visible numbers and matching open and close labels.");
+                        host.KeyTextInput("Report.txt #2");
+                        SettleTasks();
+                        ExpectPreview(more[6]);
+                        Move(Key.Back, PhysicalKey.Backspace);
+                        Move(Key.F3, PhysicalKey.F3);
+                        ExpectPreview(more[0]);
+                        Move(Key.Home, PhysicalKey.Home);
+                        ExpectPreview(first);
+                        Console.WriteLine("PASS: Preview search follows the visible duplicate number and cycles after Backspace.");
                         more[0].Title = pathPrefix + "North.txt";
                         more[6].Title = pathPrefix + "South.txt";
                         Dispatcher.UIThread.RunJobs(); host.UpdateLayout();

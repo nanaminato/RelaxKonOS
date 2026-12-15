@@ -129,6 +129,11 @@ public sealed class TaskbarWindowMenu : ContextMenu
             tails.Contains(window.Title), numbers[index], out titles[index])).ToArray();
         GuardWindowKeys(rows);
         var search = new WindowTitleSearch();
+        var numbered = windows.Select((window, index) => (window, number: numbers[index]))
+            .Where(pair => pair.number != null)
+            .ToDictionary(pair => pair.window.Id, pair => $"{pair.window.Title} {pair.number}");
+        string SearchTitle(ShellTaskbarWindow window) =>
+            search.IncludesWindowNumber && numbered.TryGetValue(window.Id, out var title) ? title : window.Title;
         foreach (var row in rows)
         {
             row.AddHandler(KeyDownEvent, Navigate, RoutingStrategies.Tunnel);
@@ -142,7 +147,7 @@ public sealed class TaskbarWindowMenu : ContextMenu
             if (sender is not MenuItem { IsFocused: true } || string.IsNullOrWhiteSpace(e.Text) ||
                 e.Text.Any(char.IsControl)) return;
             e.Handled = true;
-            var index = search.Find(e.Text, windows, static window => window.Title);
+            var index = search.Find(e.Text, windows, SearchTitle);
             if (index < 0)
             {
                 var current = Array.IndexOf(rows, (MenuItem)sender);
@@ -174,7 +179,7 @@ public sealed class TaskbarWindowMenu : ContextMenu
                 sender is MenuItem { IsFocused: true } row)
             {
                 var rowIndex = Array.IndexOf(rows, row);
-                if (!search.TryCorrect(windows, static window => window.Title, rowIndex, out var corrected)) return;
+                if (!search.TryCorrect(windows, SearchTitle, rowIndex, out var corrected)) return;
                 e.Handled = true;
                 if (corrected >= 0) FocusMatch(corrected);
                 else titles[rowIndex].Text = windows[rowIndex].Title;
@@ -183,7 +188,7 @@ public sealed class TaskbarWindowMenu : ContextMenu
             if (label is null && search.IsCycleShortcut(e.Key, e.KeyModifiers) &&
                 sender is MenuItem { IsFocused: true } focused)
             {
-                var match = search.FindNext(windows, static window => window.Title,
+                var match = search.FindNext(windows, SearchTitle,
                     Array.IndexOf(rows, focused), e.KeyModifiers.HasFlag(KeyModifiers.Shift));
                 if (match >= 0) FocusMatch(match);
                 e.Handled = true;

@@ -2160,6 +2160,8 @@ internal static class Windows11DesktopChecks
         documents[15] = documents[15] with { Title = sharedWindowsDirectory + @"\North\report.txt" };
         documents[16] = documents[16] with { Title = sharedWindowsDirectory + @"\South\report.txt" };
         documents[17] = documents[17] with { Title = @"D:\Backup\REPORT.txt" };
+        documents[18] = documents[18] with { Title = "Invoice" };
+        documents[38] = documents[38] with { Title = "Invoice" };
         groupButton.Focus();
         Move(Key.Up, PhysicalKey.ArrowUp);
         var groupMenu = groupButton.ContextMenu;
@@ -2176,6 +2178,15 @@ internal static class Windows11DesktopChecks
         Check(Avalonia.Automation.AutomationProperties.GetName(lastDocument) == documents[^1].Title &&
             Equals(ToolTip.GetTip(lastDocument), $"{documents[^1].Title} · {vm.ActiveWindowLabel}"),
             "Trimming keeps the full document title available to assistive technology and pointer users.");
+        host.KeyTextInput("Invoice ＃２");
+        Dispatcher.UIThread.RunJobs(); groupMenu.UpdateLayout();
+        Check(groupMenu.Items.OfType<MenuItem>().Any(row => row.IsFocused && Equals(row.Tag, documents[38].Id))
+            && activated == 20 && closedId == 10, "The numbered menu query focuses the second duplicate without activating it.");
+        Move(Key.Back, PhysicalKey.Backspace);
+        Move(Key.F3, PhysicalKey.F3);
+        Check(groupMenu.Items.OfType<MenuItem>().Any(row => row.IsFocused && Equals(row.Tag, documents[18].Id)),
+            "Removing the number allows F3 to cycle between duplicate menu rows.");
+        Move(Key.End, PhysicalKey.End);
         host.KeyTextInput("Ａrchｉve");
         Dispatcher.UIThread.RunJobs(); groupMenu.UpdateLayout();
         var archive = groupMenu.Items.OfType<MenuItem>().Single(item => item.IsFocused);
