@@ -332,8 +332,8 @@ Compose 编排的**每个变更都是持久操作，不是同步结果**（`stac
 | POST           | `/api/v1.0/git/worktrees/{worktreeRef}/commit` | expected, message, paths, amend | GitOperationResult，缺前提 428，非法 400，变化 409 | JWT |
 | POST           | `/api/v1.0/git/worktrees/{worktreeRef}/fetch`                      | body: remote?                                        | 抓取结果                      | JWT |
 | POST           | `/api/v1.0/git/worktrees/{worktreeRef}/pull`                       | body: remote + branch + rebase?                      | 合并/变基结果 DTO               | JWT |
-| POST           | `/api/v1.0/git/worktrees/{worktreeRef}/push`                       | body: remote + branch + force? + setUpstream?        | 推送结果（含凭据请求 401）           | JWT |
-| GET            | `/api/v1.0/git/worktrees/{worktreeRef}/push/preview`               | query: localBranch/remote/remoteBranch/limit         | 待推送提交 DTO（目标分支不存在也可算）      | JWT |
+| POST           | `/api/v1.0/git/worktrees/{worktreeRef}/push`                       | GitPushRequest，含 expectedRevision | 缺版本 428，非法 400，预览变化 409           | JWT |
+| GET            | `/api/v1.0/git/worktrees/{worktreeRef}/push/preview`               | query: localBranch/remote/remoteBranch/limit         | GitPushPreviewDto（含 revision，未出生分支为空）      | JWT |
 | GET            | `/api/v1.0/git/worktrees/{worktreeRef}/log`                        | query: limit/skip/branch/author                      | 提交摘要 DTO\[]（分页）           | JWT |
 | GET            | `/api/v1.0/git/worktrees/{worktreeRef}/commits/{sha}`              | —                                                    | 完整提交 DTO（含父提交、作者、消息、变更统计） | JWT |
 | GET            | `/api/v1.0/git/worktrees/{worktreeRef}/diff`                       | query: from/to/path/cached?                          | 统一差异 DTO\[]               | JWT |

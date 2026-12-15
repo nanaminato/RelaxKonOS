@@ -235,7 +235,7 @@ internal static class GitDockChecks
                 Check(!submit.IsEnabled && cancel.IsEnabled && vm.PushIsLoading, "Preview waits without blocking cancellation.");
                 var target = "feature/" + new string('x', 90);
                 vm.PushSelectedBranch = target;
-                var preview = new GitPushPreviewDto("main", "origin", target, true, 122, [DockGitClient.Commits[0]]);
+                var preview = new GitPushPreviewDto(new string('a', 64), "main", "origin", target, true, 122, [DockGitClient.Commits[0]]);
                 fake.Preview = () => Task.FromResult(preview);
                 await vm.LoadPushPreviewAsync();
                 late.SetException(new IOException("old"));
@@ -1357,7 +1357,7 @@ public class DockGitClient : DispatchProxy
             case nameof(IServerGit.PushAsync):
                 Pushes.Add((GitPushRequest)args![1]!);
                 return PendingPush!.Task;
-            case nameof(IServerGit.GetPushPreviewAsync): return Preview?.Invoke() ?? Task.FromResult(new GitPushPreviewDto("main", "origin", "main", true, 1, [Commits[0]]));
+            case nameof(IServerGit.GetPushPreviewAsync): return Preview?.Invoke() ?? Task.FromResult(new GitPushPreviewDto(new string('a', 64), "main", "origin", "main", true, 1, [Commits[0]]));
             case nameof(IServerGit.DeleteBranchAsync):
             case nameof(IServerGit.CreateBranchAsync):
             case nameof(IServerGit.CheckoutAsync):

@@ -42,7 +42,7 @@ public interface IServerGit
     Task<GitOperationResult> MergeBranchAsync(string id, GitMergeRequest request, CancellationToken cancellationToken = default);
     Task<GitOperationResult> FetchAsync(string id, GitFetchRequest request, CancellationToken cancellationToken = default);
     Task<GitOperationResult> PullAsync(string id, GitPullRequest request, CancellationToken cancellationToken = default);
-    Task<GitOperationResult> PushAsync(string id, GitPushRequest? request = null, CancellationToken cancellationToken = default);
+    Task<GitOperationResult> PushAsync(string id, GitPushRequest request, CancellationToken cancellationToken = default);
     /// <summary>Commits the push to <paramref name="remote"/>/<paramref name="remoteBranch"/> would upload,
     /// including when that remote branch does not exist yet (it is then created by the push).</summary>
     Task<GitPushPreviewDto> GetPushPreviewAsync(string id, string? localBranch = null, string? remote = null,

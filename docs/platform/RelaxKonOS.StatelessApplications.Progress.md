@@ -1,5 +1,9 @@
 # 内置应用无状态化实施记录
 
+## P2-01 · 推送预览与确认绑定
+
+Windows AMD64 Debug。Server.Tests --git-conflicts-only 中 15 项推送预览检查通过，隔离本地裸仓库覆盖配置变化、分支新提交、无上游分支和非当前分支。GitWorkspace.Tests 158 项及模拟 Helper 凭据检查、WindowPreviews 三组检查和 ServerModules --module-residency-checks 均通过。预览只读本地跟踪引用，不保证远端实时状态。未向真实项目推送，未验证远端回执丢失和实机凭据。
+
 ## P2-01 · 远端配置条件修改
 
 Windows AMD64 Debug。GitWorkspace.Tests 158 项通过。回环 HTTP 验证空列表也需要配置版本，拒绝缺失或非法版本，模拟另一窗口更新 URL 后拒绝旧编辑和删除，使用新版本删除成功。仅使用合成仓库与 .invalid 地址，无网络操作。WindowPreviews 三组 Git 及项目编辑器测试、ServerModules --module-residency-checks 通过。配置复核在共同仓库锁内完成，仍需实机验证系统身份和外部 Git 并发。

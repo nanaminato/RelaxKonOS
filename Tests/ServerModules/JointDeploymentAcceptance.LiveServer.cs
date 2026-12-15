@@ -242,7 +242,8 @@ internal static partial class JointDeploymentAcceptance
                 && status.Staged.Select(item => item.Path).SequenceEqual(["staged.txt"])
                 && status.Untracked.All(item => item.Path != "draft.txt"),
                 "the commit advances HEAD and leaves unrelated staged work intact");
-            var push = await git.PushAsync(tree.WorktreeRef, new(SaveCredentials: false, LocalBranch: "main",
+            var pushPreview = await git.GetPushPreviewAsync(tree.WorktreeRef, "main", remoteName, "fixture-verified");
+            var push = await git.PushAsync(tree.WorktreeRef, new(pushPreview.Revision, SaveCredentials: false, LocalBranch: "main",
                 Remote: remoteName, RemoteBranch: "fixture-verified"));
             Require(push is { Success: true, Operation: "push", RequiresCredentials: false },
                 "the desktop Git client pushes the selected branch to the isolated bare repository");

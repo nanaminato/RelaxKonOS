@@ -73,41 +73,46 @@ public sealed partial class LocalGitRepositoryService
         });
     }
 
-    public async Task<GitOperationResult> PushAsync(GitWorktreeTarget target, Guid userId, GitPushRequest? request = null, CancellationToken cancellationToken = default)
+    public async Task<GitOperationResult> PushAsync(GitWorktreeTarget target, Guid userId, GitPushRequest request, CancellationToken cancellationToken = default)
     {
         var repo = RequireTarget(target, userId, cancellationToken);
         var gitPath = ResolveGitPathOrThrow();
         return await WithWriteLockAsync(repo, userId, cancellationToken, async () =>
         {
-            var localBranch = request?.LocalBranch;
+            var localBranch = request.LocalBranch;
             if (string.IsNullOrWhiteSpace(localBranch))
                 localBranch = await GetCurrentBranchAsync(gitPath, repo.Root, cancellationToken);
             if (string.IsNullOrWhiteSpace(localBranch) || !IsSafeRefComponent(localBranch))
                 return new GitOperationResult(false, "push", Message: "A valid local branch is required.");
 
             var localRef = await RunGitAsync(gitPath, repo.Root,
-                ["show-ref", "--verify", "--quiet", $"refs/heads/{localBranch}"], cancellationToken);
+                ["rev-parse", "--verify", "--quiet", $"refs/heads/{localBranch}^{{commit}}"], cancellationToken);
             if (!localRef.Success)
                 return new GitOperationResult(false, "push", Message: $"Local branch '{localBranch}' does not exist.");
 
-            var configuredRemote = await GetBranchConfigAsync(gitPath, repo.Root, localBranch, "remote", cancellationToken);
-            var remote = string.IsNullOrWhiteSpace(request?.Remote) ? configuredRemote : request!.Remote!.Trim();
-            if (string.IsNullOrWhiteSpace(remote)) remote = "origin";
+            var remote = string.IsNullOrWhiteSpace(request.Remote)
+                ? await ResolveDefaultPushRemoteAsync(gitPath, repo.Root, localBranch, cancellationToken)
+                : request.Remote.Trim();
             if (!IsSafeRefComponent(remote))
                 return new GitOperationResult(false, "push", Message: "A valid remote name is required.");
 
             var configuredMerge = await GetBranchConfigAsync(gitPath, repo.Root, localBranch, "merge", cancellationToken);
-            var remoteBranch = string.IsNullOrWhiteSpace(request?.RemoteBranch)
+            var remoteBranch = string.IsNullOrWhiteSpace(request.RemoteBranch)
                 ? StripHeadsPrefix(configuredMerge) ?? localBranch
-                : request!.RemoteBranch!.Trim();
+                : request.RemoteBranch.Trim();
             if (!IsSafeRefComponent(remoteBranch))
                 return new GitOperationResult(false, "push", Message: "A valid remote branch is required.");
+
+            var oid = localRef.Output.Trim();
+            if (oid.Length is not (40 or 64) || !oid.All(Uri.IsHexDigit)
+                || request.ExpectedRevision != await PushRevisionAsync(gitPath, repo, localBranch, remote, remoteBranch, oid, cancellationToken))
+                return new(false, "push_changed");
 
             var target = await GetPushCredentialTargetAsync(gitPath, repo.Root, remote, cancellationToken);
             if (target.IsAmbiguous)
                 return new GitOperationResult(false, "push", Message: "Push URLs use different credential identities. Configure a separate remote for each host or account.");
             var remoteUri = target.Uri;
-            var suppliedCredentials = request?.Credentials;
+            var suppliedCredentials = request.Credentials;
             if (!ValidCredentials(suppliedCredentials))
             {
                 return new GitOperationResult(false, "push", Message: "Username and access token are required.", RequiresCredentials: true);
@@ -120,8 +125,8 @@ public sealed partial class LocalGitRepositoryService
             // Use an explicit refspec so a selected local branch can be pushed while another
             // branch remains checked out. This is equivalent to IDEA's Push on a non-HEAD branch.
             var result = await RunGitAsync(gitPath, repo.Root,
-                ["push", remote, $"refs/heads/{localBranch}:refs/heads/{remoteBranch}"], cancellationToken, credentials);
-            if (result.Success && suppliedCredentials is not null && request?.SaveCredentials != false && suppliedCredentials.SaveCredentials && remoteUri is not null)
+                ["push", remote, $"{oid}:refs/heads/{remoteBranch}"], cancellationToken, credentials);
+            if (result.Success && suppliedCredentials is not null && request.SaveCredentials && suppliedCredentials.SaveCredentials && remoteUri is not null)
                 await SaveCredentialsAsync(userId, remoteUri, suppliedCredentials, cancellationToken);
 
             return new GitOperationResult(result.Success, "push",

@@ -79,17 +79,19 @@ public static class GitRegistrationChecks
             "An entity replacement during lock acquisition prevents the Git mutation");
         transport.ReplaceDirectory = null;
         transport.PushUrls["origin"] = "https://github.com/owner/repo.git";
-        var credentialed = await service.PushAsync(repoId, user, new(LocalBranch: "main", Remote: "origin", RemoteBranch: "main",
+        async Task<string?> PushRevision(string remote) =>
+            (await service.GetPushPreviewAsync(repoId, user, "main", remote, "main")).Revision;
+        var credentialed = await service.PushAsync(repoId, user, new(await PushRevision("origin"), LocalBranch: "main", Remote: "origin", RemoteBranch: "main",
             Credentials: new("octocat", "token-value", false), SaveCredentials: false));
         Assert(credentialed.Success, "A credentialed push is accepted instead of being refused in system mode");
         Assert(transport.Requests.Last().GitCredentials is { Username: "octocat", Password: "token-value" },
             "Explicit credentials travel with the Git request that needs them");
         Assert(transport.Requests.Last().Operation == UserExecutionOperationKind.GitExecute
-            && transport.Requests.Last().GitArguments!.SequenceEqual(["push", "origin", "refs/heads/main:refs/heads/main"]),
+            && transport.Requests.Last().GitArguments!.SequenceEqual(["push", "origin", new string('a', 40) + ":refs/heads/main"]),
             "A credentialed push still runs the closed push refspec");
         Assert(transport.Requests.Last().GitCredentials!.Password == "token-value",
             "The contract carries the secret itself rather than a path to it");
-        await service.PushAsync(repoId, user, new(LocalBranch: "main", Remote: "origin", RemoteBranch: "main"));
+        await service.PushAsync(repoId, user, new(await PushRevision("origin"), LocalBranch: "main", Remote: "origin", RemoteBranch: "main"));
         Assert(transport.Requests.Last().GitCredentials is null,
             "A push that supplies no credential carries no credential field");
         Assert(!UserExecutionRequestPolicy.IsValid(new UserExecutionRequest(identity, UserExecutionOperationKind.FileRead,
@@ -106,9 +108,9 @@ public static class GitRegistrationChecks
         transport.FetchUrls["origin"] = "https://read.example.invalid/project";
         transport.PushUrls["origin"] = "https://write.example.invalid/project";
         transport.PushUrls["seed"] = transport.FetchUrls["origin"];
-        await service.PushAsync(repoId, user, new(LocalBranch: "main", Remote: "seed", RemoteBranch: "main",
+        await service.PushAsync(repoId, user, new(await PushRevision("seed"), LocalBranch: "main", Remote: "seed", RemoteBranch: "main",
             Credentials: new("read-user", "read-token")));
-        await service.PushAsync(repoId, user, new(LocalBranch: "main", Remote: "origin", RemoteBranch: "main",
+        await service.PushAsync(repoId, user, new(await PushRevision("origin"), LocalBranch: "main", Remote: "origin", RemoteBranch: "main",
             Credentials: new("write-user", "write-token")));
         await service.FetchAsync(repoId, user, new());
         Assert(transport.Requests.Last(request => request.GitArguments![0] == "fetch").GitCredentials is { Password: "read-token" },
@@ -212,18 +214,18 @@ public static class GitRegistrationChecks
         }
         var noSaveUrl = "https://temporary.example.invalid/repo";
         transport.PushUrls["no-save"] = noSaveUrl;
-        await service.PushAsync(repoId, user, new(Remote: "no-save", LocalBranch: "main", Credentials: new("once", "push-once", false)));
+        await service.PushAsync(repoId, user, new(await PushRevision("no-save"), Remote: "no-save", LocalBranch: "main", Credentials: new("once", "push-once", false)));
         Assert(!(await service.ListCredentialAccountsAsync(user)).Any(x => x.Host == "temporary.example.invalid"), "Push respects the nested credential save opt-out");
         transport.PushUrls["unknown"] = "";
-        await service.PushAsync(repoId, user, new(Remote: "unknown", LocalBranch: "main"));
+        await service.PushAsync(repoId, user, new(await PushRevision("unknown"), Remote: "unknown", LocalBranch: "main"));
         Assert(transport.Requests.Last().GitCredentials is null, "An unresolved push remote cannot borrow another remote's token");
         transport.PushUrls["multi-push"] = "https://read.example.invalid/one\nhttps://write.example.invalid/two";
         var priorPushes = transport.Requests.Count(x => x.GitArguments![0] == "push");
-        var refusedPush = await service.PushAsync(repoId, user, new(Remote: "multi-push", LocalBranch: "main", Credentials: new("explicit", "never-send", false)));
+        var refusedPush = await service.PushAsync(repoId, user, new(await PushRevision("multi-push"), Remote: "multi-push", LocalBranch: "main", Credentials: new("explicit", "never-send", false)));
         Assert(!refusedPush.Success && transport.Requests.Count(x => x.GitArguments![0] == "push") == priorPushes,
             "A multi-push remote cannot send one token to different authorities");
         transport.PushUrls["multi-push"] = "https://read.example.invalid/one\nhttps://read.example.invalid/two";
-        await service.PushAsync(repoId, user, new(Remote: "multi-push", LocalBranch: "main"));
+        await service.PushAsync(repoId, user, new(await PushRevision("multi-push"), Remote: "multi-push", LocalBranch: "main"));
         Assert(transport.Requests.Last().GitCredentials is { Password: "topic-secret" }, "Same-identity push URLs can reuse their host credential");
         transport.NetworkAuthenticationFails = true;
         var failedFetch = await service.FetchAsync(repoId, user, new("multi", new("failed-user", "failed-secret")));
@@ -341,6 +343,7 @@ public static class GitRegistrationChecks
             else if (arguments is ["remote"]) configured = string.Join('\n', FetchUrls.Keys);
             else if (arguments is ["ls-remote", "--get-url", var fetchRemote])
                 configured = FetchUrls.TryGetValue(fetchRemote, out var fetchUrl) ? fetchUrl : fetchRemote;
+            else if (arguments[0] == "rev-list") configured = "0";
             else if (arguments[0] == "rev-parse" && !isWorktree) configured = new string('a', 40);
             var result = new { Success = true, ExitCode = 0, Output = request.GitArguments!.SequenceEqual(["--version"])
                 ? "git version test-helper\n" : isWorktree && Failure == null ? "true\n" : configured ?? "", Error = "" };

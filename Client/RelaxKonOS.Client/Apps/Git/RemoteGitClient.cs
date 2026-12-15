@@ -124,8 +124,8 @@ public sealed class RemoteGitClient(HttpClient http, IAuthSession session) : ISe
     public Task<GitOperationResult> PullAsync(string id, GitPullRequest request, CancellationToken cancellationToken = default)
         => SendAsync<GitOperationResult>(HttpMethod.Post, GitApiRoutes.Pull.Replace("{id}", Uri.EscapeDataString(id)), request, cancellationToken);
 
-    public Task<GitOperationResult> PushAsync(string id, GitPushRequest? request = null, CancellationToken cancellationToken = default)
-        => SendAsync<GitOperationResult>(HttpMethod.Post, GitApiRoutes.Push.Replace("{id}", Uri.EscapeDataString(id)), request, cancellationToken);
+    public Task<GitOperationResult> PushAsync(string id, GitPushRequest request, CancellationToken cancellationToken = default)
+        => SendReviewedAsync(GitApiRoutes.Push, id, request, cancellationToken);
 
     public Task<GitPushPreviewDto> GetPushPreviewAsync(string id, string? localBranch = null, string? remote = null,
         string? remoteBranch = null, CancellationToken cancellationToken = default)

@@ -202,6 +202,7 @@ public sealed record GitCredentialRequest(
 /// </para>
 /// </remarks>
 public sealed record GitPushRequest(
+    [property: JsonPropertyName("expectedRevision")] string? ExpectedRevision,
     [property: JsonPropertyName("credentials")] GitCredentialRequest? Credentials = null,
     [property: JsonPropertyName("saveCredentials")] bool SaveCredentials = true,
     [property: JsonPropertyName("localBranch")] string? LocalBranch = null,
@@ -217,6 +218,7 @@ public sealed record GitPushRequest(
 /// merely because <c>refs/remotes/&lt;remote&gt;/&lt;branch&gt;</c> is missing.</para>
 /// <para><c>AheadCount</c> is the total; <c>Commits</c> is capped for display.</para></summary>
 public sealed record GitPushPreviewDto(
+    [property: JsonPropertyName("revision"), JsonRequired] string? Revision,
     [property: JsonPropertyName("localBranch")] string LocalBranch,
     [property: JsonPropertyName("remote")] string Remote,
     [property: JsonPropertyName("remoteBranch")] string RemoteBranch,

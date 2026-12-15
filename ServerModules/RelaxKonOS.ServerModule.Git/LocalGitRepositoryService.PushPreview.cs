@@ -17,6 +17,18 @@ public sealed partial class LocalGitRepositoryService
     /// destination branch that does not exist yet yields no tracking ref at all. The push itself
     /// works in both cases (the explicit refspec creates the remote branch), so the preview resolves
     /// the destination first and then diffs against what that remote is known to contain.</para></summary>
+    private async Task<string> PushRevisionAsync(string git, GitWorktreeTarget repo, string branch,
+        string remote, string destination, string oid, CancellationToken ct)
+    {
+        var config = await ReadConfigVersionAsync(git, repo.Root, ct);
+        var refs = await RunGitAsync(git, repo.Root, ["for-each-ref", "--format=%(refname) %(objectname)",
+            remote == "." ? "refs/heads/" : $"refs/remotes/{remote}/"], ct);
+        if (!refs.Success || refs.Output.Length > 4 * 1024 * 1024)
+            throw new InvalidOperationException("Cannot verify push references.");
+        var input = new[] { repo.RootId, repo.AdminId, repo.CommonId, config, branch, remote, destination, oid, refs.Output };
+        return Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(input)));
+    }
+
     public async Task<GitPushPreviewDto> GetPushPreviewAsync(GitWorktreeTarget target, Guid userId, string? localBranch = null,
         string? remote = null, string? remoteBranch = null, int limit = 200, CancellationToken cancellationToken = default)
     {
@@ -49,9 +61,14 @@ public sealed partial class LocalGitRepositoryService
             // An unborn branch is a legitimate empty preview; a name that does not resolve at all is not.
             var symbolic = await RunGitAsync(gitPath, repo.Root, ["symbolic-ref", "--quiet", "--short", "HEAD"], cancellationToken);
             if (symbolic.Success && string.Equals(symbolic.Output.Trim(), branch, StringComparison.Ordinal))
-                return new GitPushPreviewDto(branch, resolvedRemote, resolvedRemoteBranch, false, 0, []);
+                return new GitPushPreviewDto(null, branch, resolvedRemote, resolvedRemoteBranch, false, 0, []);
             throw new ArgumentException($"Local branch '{branch}' does not exist.", nameof(localBranch));
         }
+
+        var localRef = localCommit.Output.Trim();
+        if (localRef.Length is not (40 or 64) || !localRef.All(Uri.IsHexDigit))
+            throw new InvalidOperationException("Invalid push object.");
+        var revision = await PushRevisionAsync(gitPath, repo, branch, resolvedRemote, resolvedRemoteBranch, localRef, cancellationToken);
 
         // "." is Git's own spelling for the local repository, so its destination ref is a local branch.
         var isLocalRemote = string.Equals(resolvedRemote, ".", StringComparison.Ordinal);
@@ -67,7 +84,6 @@ public sealed partial class LocalGitRepositoryService
             ? ["--not", targetRef]
             : isLocalRemote ? ["--not", "--remotes"] : ["--not", $"--remotes={resolvedRemote}"];
 
-        var localRef = $"refs/heads/{branch}";
         var countResult = await RunGitAsync(gitPath, repo.Root, ["rev-list", "--count", localRef, .. exclusion], cancellationToken);
         if (!countResult.Success || !int.TryParse(countResult.Output.Trim(), out var ahead))
             throw new InvalidOperationException($"The commits to push could not be read: {countResult.Error.Trim()}");
@@ -83,7 +99,9 @@ public sealed partial class LocalGitRepositoryService
             if (logResult.Success) commits = ParseCommitRecords(logResult.Output);
         }
 
-        return new GitPushPreviewDto(branch, resolvedRemote, resolvedRemoteBranch, targetExists, ahead, commits);
+        if (revision != await PushRevisionAsync(gitPath, repo, branch, resolvedRemote, resolvedRemoteBranch, localRef, cancellationToken))
+            throw new InvalidOperationException("Push references changed during preview.");
+        return new GitPushPreviewDto(revision, branch, resolvedRemote, resolvedRemoteBranch, targetExists, ahead, commits);
     }
 
     /// <summary>Mirrors the destination choice <see cref="PushAsync"/> makes: the branch's push remote,

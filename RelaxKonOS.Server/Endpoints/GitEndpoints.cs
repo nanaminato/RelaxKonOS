@@ -149,7 +149,10 @@ public static class GitEndpoints
             var resolved = await resolver.ResolveForOperationAsync(principal, id, ct);
             if (resolved is null) return Results.NotFound();
             var repoId = resolved.Target;
-            return Results.Ok(await service.PushAsync(repoId, GetUserId(principal), request, ct));
+            if (request?.ExpectedRevision == null) return Results.StatusCode(428);
+            if (!GitOperationPreconditions.IsRevision(request.ExpectedRevision)) return Results.BadRequest();
+            var result = await service.PushAsync(repoId, GetUserId(principal), request, ct);
+            return result.Operation == "push_changed" ? Results.Conflict() : Results.Ok(result);
         });
 
         // Preview answers "what would this push upload" for the destination the user selected,

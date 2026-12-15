@@ -46,7 +46,7 @@ public interface IGitRepositoryService
     Task<GitOperationResult> MergeBranchAsync(GitWorktreeTarget target, Guid userId, GitMergeRequest request, CancellationToken cancellationToken = default);
     Task<GitOperationResult> FetchAsync(GitWorktreeTarget target, Guid userId, GitFetchRequest request, CancellationToken cancellationToken = default);
     Task<GitOperationResult> PullAsync(GitWorktreeTarget target, Guid userId, GitPullRequest request, CancellationToken cancellationToken = default);
-    Task<GitOperationResult> PushAsync(GitWorktreeTarget target, Guid userId, GitPushRequest? request = null, CancellationToken cancellationToken = default);
+    Task<GitOperationResult> PushAsync(GitWorktreeTarget target, Guid userId, GitPushRequest request, CancellationToken cancellationToken = default);
     /// <summary>Commits a push to the given destination would actually upload. Works for a destination
     /// ref that does not exist yet, so "the remote has never seen this branch" is previewable and pushable.</summary>
     Task<GitPushPreviewDto> GetPushPreviewAsync(GitWorktreeTarget target, Guid userId, string? localBranch = null,

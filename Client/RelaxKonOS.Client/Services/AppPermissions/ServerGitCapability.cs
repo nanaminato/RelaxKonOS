@@ -109,7 +109,7 @@ internal sealed class ServerGitCapability(AppId appId, IAppPermissionManager per
     public Task<GitOperationResult> PullAsync(string id, GitPullRequest request, CancellationToken cancellationToken) =>
         ManageAsync(token => Client.PullAsync(id, request, token), cancellationToken);
 
-    public Task<GitOperationResult> PushAsync(string id, GitPushRequest? request, CancellationToken cancellationToken) =>
+    public Task<GitOperationResult> PushAsync(string id, GitPushRequest request, CancellationToken cancellationToken) =>
         ManageAsync(token => Client.PushAsync(id, request, token), cancellationToken);
 
     public Task<GitPushPreviewDto> GetPushPreviewAsync(string id, string? localBranch, string? remote, string? remoteBranch, CancellationToken cancellationToken) =>

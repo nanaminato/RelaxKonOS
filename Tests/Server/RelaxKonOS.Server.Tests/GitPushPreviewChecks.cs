@@ -82,7 +82,11 @@ public static class GitPushPreviewChecks
         Check((await service.GetPushPreviewAsync(repoId, user, "aaa")).AheadCount == 1,
             "Preview falls back to the repository's remote and the local branch name");
 
-        var pushed = await service.PushAsync(repoId, user, new(LocalBranch: "aaa", Remote: "origin", RemoteBranch: "aaa"));
+        await Run(dir, "config", "branch.aaa.pushRemote", "origin");
+        Check((await service.PushAsync(repoId, user, new(preview.Revision, LocalBranch: "aaa", Remote: "origin", RemoteBranch: "aaa")))
+            .Operation == "push_changed", "Changing effective configuration invalidates push confirmation");
+        preview = await service.GetPushPreviewAsync(repoId, user, "aaa", "origin", "aaa");
+        var pushed = await service.PushAsync(repoId, user, new(preview.Revision, LocalBranch: "aaa", Remote: "origin", RemoteBranch: "aaa"));
         Check(pushed.Success, $"Push creates the missing remote branch ({pushed.Message})");
         Check((await Run(bare, "rev-parse", "--verify", "aaa")).Trim().Length is 40 or 64,
             "The remote branch exists after the push that had nothing to build on");
@@ -93,6 +97,10 @@ public static class GitPushPreviewChecks
 
         await File.WriteAllTextAsync(Path.Combine(dir, "Program.cs.txt"), "changed again\n");
         await Run(dir, "commit", "-am", "second");
+        var previousTip = (await Run(bare, "rev-parse", "aaa")).Trim();
+        Check((await service.PushAsync(repoId, user, new(synced.Revision, LocalBranch: "aaa", Remote: "origin", RemoteBranch: "aaa")))
+            .Operation == "push_changed" && (await Run(bare, "rev-parse", "aaa")).Trim() == previousTip,
+            "A newer local commit cannot be pushed through an old preview");
         var ahead = await service.GetPushPreviewAsync(repoId, user, "aaa", "origin", "aaa");
         Check(ahead.RemoteBranchExists && ahead.AheadCount == 1 && ahead.Commits.Single().Subject == "second",
             "A tracked destination previews only the commit it lacks");

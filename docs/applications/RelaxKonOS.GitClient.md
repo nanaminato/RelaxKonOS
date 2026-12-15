@@ -150,7 +150,7 @@ Fetch              = /api/v1.0/git/worktrees/{worktreeRef}/fetch             (PO
 | `GitCommitRequest` | Expected / Message / Paths (要暂存的文件) / Amend (bool) | 提交请求 |
 | `GitBranchCreateRequest` | Name / StartPoint? / Track (bool) | 新建分支 |
 | `GitPullRequest` | Strategy (Merge/Rebase) / Remote? / Refspec? / Branch? / Credentials? | 拉取策略；`Branch` 指定未检出的本地分支时，服务端 fetch 后仅允许快进该 ref |
-| `GitPushRequest` | Credentials? / LocalBranch? / Remote? / RemoteBranch? | 推送选项；显式 refspec 支持在 HEAD 位于 a 时推送 b |
+| `GitPushRequest` | ExpectedRevision / Credentials? / LocalBranch? / Remote? / RemoteBranch? | 推送选项；显式 refspec 支持在 HEAD 位于 a 时推送 b |
 | `GitCheckoutRequest` | Branch / CreateIfMissing (bool) | 切换请求 |
 | `GitRevertRequest` | Sha / NoCommit (bool) | 反向提交请求 |
 | `GitResolveRequest` | Paths / ContinueMerge (bool) | 标记冲突已解决 |
@@ -198,6 +198,8 @@ IGitRepositoryService (接口)
 | 推送预览 | `git rev-list --count <local> --not <目标引用>`；目标引用不存在时 `<local> --not --remotes=<remote>` | 目标 ref 缺失 ≠ 没有待推送提交；推送用显式 refspec，会创建该分支 |
 
 **写操作**（commit/checkout/pull/push/revert/merge）：捕获 exit code + stderr + 是否进入冲突状态（`git status --porcelain=v2` 含 `u` 行 = 冲突）。
+
+推送确认必须带预览的 revision，字段名 expectedRevision。摘要绑定工作树身份、本地提交、分支、目标远端、目标分支、有效配置与本机的远端跟踪引用。未出生分支的 revision 为空，不允许确认。提交前在锁内复核，配置或引用改变返回 409，需重新预览。凭据确认沿用同一版本。推送用已核验对象 ID 作为 refspec 的源，不使用强制推送。预览不会联系远端，无法证明服务器端实际分支未变化。网络回执丢失时应先重新核验远端。
 
 **推送预览的基线**（`GET .../push/preview` → `GitPushPreviewDto`）：先按 `branch.<name>.pushRemote`/`.remote`/唯一 remote/`origin` 解析目标 remote，再按 `branch.<name>.merge` 或本地分支名解析目标分支。目标 `refs/remotes/<remote>/<branch>` 存在 → 只算它缺少的提交；不存在 → 算该 remote 尚不包含的提交（`--not --remotes=<remote>`），因为推送会新建该分支。**不要用 `GitBranchDto.ahead` / `GitStatusDto.ahead` 判断"是否可推送"**：它们来自 `%(upstream:track)`，本地分支没有 upstream（从未推送过）时恒为 `ahead 0`，这正是"推送对话框显示 0 个提交"的成因。
 

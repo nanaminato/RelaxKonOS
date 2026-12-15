@@ -26,7 +26,7 @@ public sealed partial class GitClientViewModel
     private bool _pushInProgress;
     [ObservableProperty, NotifyPropertyChangedFor(nameof(CanConfirmPush))] private bool _pushPreviewFailed;
 
-    public bool CanConfirmPush => !PushInProgress && !PushPreviewFailed && !PushIsLoading && _preview is { } preview &&
+    public bool CanConfirmPush => !PushInProgress && !PushPreviewFailed && !PushIsLoading && _preview is { Revision: not null } preview &&
         (preview.AheadCount > 0 || !preview.RemoteBranchExists) && MatchesTarget(preview);
 
     private bool MatchesTarget(GitPushPreviewDto preview) => preview.LocalBranch == PushLocalBranchName &&
@@ -312,6 +312,7 @@ public sealed partial class GitClientViewModel
         try
         {
             var pushRequest = new GitPushRequest(
+                _preview!.Revision,
                 SaveCredentials: false,
                 LocalBranch: PushLocalBranchName,
                 Remote: PushSelectedRemote,
@@ -340,6 +341,13 @@ public sealed partial class GitClientViewModel
             }
 
             if (version != _pushPreviewVersion) return false;
+            if (result.Operation == "status_changed")
+            {
+                _preview = null;
+                PushPreviewFailed = true;
+                PushStatusMessage = localize("git.dialog.push.target_changed");
+                return false;
+            }
             if (result.Success)
             {
                 _preview = null;
