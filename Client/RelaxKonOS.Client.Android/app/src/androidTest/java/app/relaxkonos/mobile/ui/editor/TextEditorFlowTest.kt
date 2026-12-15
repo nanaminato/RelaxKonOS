@@ -173,6 +173,28 @@ class TextEditorFlowTest {
         rule.runOnIdle { assertEquals(0, writes); assertEquals(0, savedCallbacks); assertEquals("", editor.value.text) }
     }
 
+    @OptIn(ExperimentalTestApi::class)
+    @Test fun keyboardSaveRespectsCleanDocumentAndSaveAsRequiresConfirmation() {
+        showEditor()
+        val body = rule.onNode(hasSetTextAction() and hasText("original"))
+        body.performClick().performKeyInput { withKeyDown(Key.CtrlLeft) { pressKey(Key.S) } }
+        rule.runOnIdle { assertFalse(editor.busy); assertEquals(0, writes) }
+        body.performKeyInput { withKeyDown(Key.CtrlLeft) { withKeyDown(Key.ShiftLeft) { pressKey(Key.S) } } }
+        rule.onNodeWithText(text(R.string.editor_destination)).assertIsFocused().performTextInput("   ")
+        rule.onNode(hasClickAction() and hasText(text(R.string.editor_save_as)) and
+            hasAnyAncestor(isDialog() and hasAnyDescendant(hasText(text(R.string.common_cancel)))))
+            .assertIsNotEnabled()
+        Espresso.closeSoftKeyboard()
+        rule.onNodeWithText(text(R.string.common_cancel)).performClick()
+        rule.runOnIdle { assertEquals(0, writes) }
+        body.performTextReplacement("saved draft")
+        rule.onNodeWithText("saved draft").performKeyInput { withKeyDown(Key.CtrlLeft) { pressKey(Key.S) } }
+        rule.waitUntil(5_000) { writes == 1 }
+        receipt.complete(ApiResult.Success(file.copy(content = "saved draft", version = "b".repeat(64))))
+        rule.waitUntil(5_000) { savedCallbacks == 1 }
+        rule.runOnIdle { assertFalse(editor.dirty); assertEquals(1, writes) }
+    }
+
     @Test fun busySaveBlocksBackAndUnknownReceiptKeepsDraftUntilReadback() {
         showEditor()
         rule.onNode(hasSetTextAction() and hasText("original")).performTextReplacement("unconfirmed draft")
@@ -226,6 +248,15 @@ class TextEditorFlowTest {
 
     @Test fun saveAsCancelRemainsAboveActualKeyboardAndReceivesSystemTouch() =
         keyboardActionContract(R.string.editor_save_as, R.string.editor_destination, R.string.common_cancel)
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test fun newDraftSaveShortcutFocusesMissingDestination() {
+        showEditor(existingFile = false)
+        rule.onAllNodes(hasSetTextAction()).onFirst().performTextInput("new draft")
+        rule.onNodeWithText("new draft").performKeyInput { withKeyDown(Key.CtrlLeft) { pressKey(Key.S) } }
+        rule.onNodeWithText(text(R.string.editor_destination)).assertIsFocused()
+        rule.runOnIdle { assertFalse(editor.busy); assertEquals("new draft", editor.value.text) }
+    }
 
     @Test fun newDestinationKeepsHeaderFieldAndSaveVisibleWithActualKeyboard() {
         showEditor(existingFile = false)

@@ -68,6 +68,10 @@ internal fun TextEditorContent(editor: TextEditorViewModel, path: String?,
         searchDialog = true
     }
     var saveAsDialog by remember { mutableStateOf(false) }
+    val destinationFocus = remember { FocusRequester() }
+    val canWrite = !editor.busy && editor.valid && !editor.unknown && editor.latest == null
+    val canSave = canWrite && if (editor.baseline != null) editor.dirty
+        else path == null && editor.destination.isNotBlank()
     LaunchedEffect(editor.saved, editor.baseline) { if (editor.saved) editor.baseline?.let(onSaved) }
     fun close() { if (editor.dirty || editor.unknown) confirmClose = true else { editor.clear(); onClose() } }
     Dialog(onDismissRequest = { if (!editor.busy) close() }, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
@@ -109,6 +113,16 @@ internal fun TextEditorContent(editor: TextEditorViewModel, path: String?,
                             if (event.type != KeyEventType.KeyDown || editor.busy || event.isAltPressed) return@onPreviewKeyEvent false
                             val shortcut = event.isCtrlPressed || event.isMetaPressed
                             when {
+                                shortcut && event.key == Key.S -> {
+                                    if (event.nativeKeyEvent.repeatCount == 0 && canWrite) {
+                                        when {
+                                            editor.baseline == null && path == null &&
+                                                (event.isShiftPressed || editor.destination.isBlank()) -> destinationFocus.requestFocus()
+                                            event.isShiftPressed && editor.baseline != null -> saveAsDialog = true
+                                            canSave -> editor.save()
+                                        }
+                                    }
+                                }
                                 shortcut && !event.isShiftPressed && (event.key == Key.F || event.key == Key.H) -> openSearch()
                                 !shortcut && event.key == Key.F3 -> if (query.isEmpty()) openSearch() else editor.find(query, event.isShiftPressed)
                                 else -> return@onPreviewKeyEvent false
@@ -116,13 +130,12 @@ internal fun TextEditorContent(editor: TextEditorViewModel, path: String?,
                             true
                         })
                     if (editor.baseline == null) OutlinedTextField(editor.destination, { editor.destination = it },
-                        label = { Text(stringResource(R.string.editor_destination)) }, singleLine = true, modifier = Modifier.fillMaxWidth(), enabled = !editor.busy)
+                        label = { Text(stringResource(R.string.editor_destination)) }, singleLine = true, modifier = Modifier.fillMaxWidth().focusRequester(destinationFocus), enabled = !editor.busy)
                 }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                    Button(onClick = { editor.save() }, enabled = !editor.busy && editor.valid && !editor.unknown && editor.latest == null &&
-                        (editor.baseline != null && editor.dirty || path == null && editor.destination.isNotBlank())) { Text(stringResource(R.string.editor_save)) }
+                    Button(onClick = { editor.save() }, enabled = canSave) { Text(stringResource(R.string.editor_save)) }
                     if (editor.baseline != null) OutlinedButton(onClick = { saveAsDialog = true },
-                        enabled = !editor.busy && editor.valid && !editor.unknown && editor.latest == null) { Text(stringResource(R.string.editor_save_as)) }
+                        enabled = canWrite) { Text(stringResource(R.string.editor_save_as)) }
                     OutlinedButton(onClick = editor::reload, enabled = !editor.busy && (path != null || editor.baseline != null || editor.destination.isNotBlank())) { ActionLabel(R.string.common_refresh) }
                 }
             }
@@ -186,9 +199,14 @@ internal fun TextEditorContent(editor: TextEditorViewModel, path: String?,
         }
         if (saveAsDialog) AlertDialog(onDismissRequest = { if (!editor.busy) saveAsDialog = false }, modifier = Modifier.imePadding(),
             title = { Text(stringResource(R.string.editor_save_as)) },
-            text = { OutlinedTextField(editor.destination, { editor.destination = it }, label = { Text(stringResource(R.string.editor_destination)) }, singleLine = true, enabled = !editor.busy) },
+            text = {
+                LaunchedEffect(Unit) { destinationFocus.requestFocus() }
+                OutlinedTextField(editor.destination, { editor.destination = it },
+                    label = { Text(stringResource(R.string.editor_destination)) },
+                    modifier = Modifier.focusRequester(destinationFocus), singleLine = true, enabled = !editor.busy)
+            },
             confirmButton = { TextButton(onClick = { editor.save(true); saveAsDialog = false },
-                enabled = !editor.busy && editor.valid && !editor.unknown && editor.latest == null && editor.destination.isNotBlank()) { Text(stringResource(R.string.editor_save_as)) } },
+                enabled = canWrite && editor.destination.isNotBlank()) { Text(stringResource(R.string.editor_save_as)) } },
             dismissButton = { TextButton(onClick = { saveAsDialog = false }, enabled = !editor.busy) { Text(stringResource(R.string.common_cancel)) } })
         if (confirmClose) AlertDialog(onDismissRequest = { confirmClose = false }, title = { Text(stringResource(R.string.editor_unsaved)) },
             text = { Text(stringResource(R.string.editor_unsaved_note)) },

@@ -14,6 +14,10 @@
 
 真实宿主副作用与设备矩阵按照 [验证要求](Verification.md) 执行。Git 不属于 Android 支持范围，其余功能边界见 [移动端功能精简](../design/MobileSimplification.md)。
 
+## 文本编辑器保存快捷键
+
+emulator-5580 上 TextEditorFlowTest 共 12 项通过。新增用例验证未修改时 Ctrl+S 不写入，Ctrl+Shift+S 聚焦另存为路径，空白路径不可确认，取消不写入，修改后 Ctrl+S 写入一次并收到成功回执。新草稿缺少路径时检查焦点和正文。按键由 Compose 注入，回执由测试服务提供，未使用真机或真实服务器。
+
 ## 文本编辑器查找导航
 
 emulator-5580 上 TextEditorFlowTest 共 10 项通过。新增用例从 Ctrl+F 进入，核对预填选区、焦点、无匹配时继续编辑、输入法搜索动作与 Enter 前进、Shift+Enter 后退，并验证正文未变化且没有写入。使用 Compose 注入按键与输入法动作，文件服务使用测试实现。未使用实体设备。
