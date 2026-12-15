@@ -518,6 +518,20 @@ internal static class SmbNativeSamples
             "Only representable permissions can be offered for editing.");
         var canonical = Rows(0)[1];
         CheckPermissionTransaction(canonical);
+        var creation = new SmbManagedShareRequest("New", "New", canonical.Path!, "example", true, true, false,
+            [new("S-1-5-32-544", "Read")]);
+        var policy = new string('A', 64);
+        var candidate = WindowsShareCreationPlan.Prepare(creation, policy, _ => true)!;
+        var changedPolicy = WindowsShareCreationPlan.Prepare(creation, new string('B', 64), _ => true)!;
+        TestAssert.Assert(candidate.Evidence.IsValid() && candidate.Evidence.Fingerprint ==
+            WindowsSmbInventory.Describe(new("New", canonical.Path, 0, "example", candidate.Descriptor)).Fingerprint() &&
+            candidate.Evidence.Proof != changedPolicy.Evidence.Proof &&
+            candidate.Evidence.Fingerprint == changedPolicy.Evidence.Fingerprint &&
+            WindowsShareCreationPlan.Prepare(creation, policy, _ => false) == null &&
+            WindowsShareCreationPlan.Prepare(creation with { Permissions = [] }, policy, _ => true) == null &&
+            WindowsShareCreationPlan.Prepare(creation with { Enabled = false }, policy, _ => true) == null &&
+            WindowsShareCreationPlan.Prepare(creation with { Permissions = [creation.Permissions[0], creation.Permissions[0]] },
+                policy, _ => true) == null, "Exclusive creation failed to bind the ACL, policy or resolved principals.");
         var initialPermissions = WindowsSmbInventory.Describe(canonical);
         var revision = initialPermissions.Fingerprint()!;
         var reader = initialPermissions.Share.Permissions.Single().Principal;

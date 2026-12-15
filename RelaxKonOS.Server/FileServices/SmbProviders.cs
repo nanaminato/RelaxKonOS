@@ -142,17 +142,17 @@ public sealed class WindowsSmbFileServiceProvider(IWindowsSmbPlatformAdapter pla
         record.PathHash == WindowsSmbOwnershipLedger.PathHash(item.Share.Path) &&
         item.Fingerprint() is { } digest && record.SnapshotHash == digest;
 
-    private async Task<FileServiceOperationResultDto> WriteAsync(FileShareDto target,
+    private async Task<FileServiceOperationResultDto> WriteAsync(FileShareDto target, SmbWindowsCreationEvidence evidence,
         Guid operationId)
     {
         // The reservation survives client cancellation and every ambiguous native outcome.
         try
         {
-            var result = await platform.CreateShareAsync(target, operationId, CancellationToken.None);
+            var result = await platform.CreateShareAsync(target, evidence, operationId, CancellationToken.None);
             if (result.Operation.Succeeded && result.Operation.OperationId == operationId)
             {
                 var readback = (await ReadCompleteSharesAsync(CancellationToken.None)).SingleOrDefault(x => x.Share.Id == target.Id);
-                if (readback?.Fingerprint() is { } digest && digest == result.Fingerprint &&
+                if (readback?.Fingerprint() is { } digest && digest == result.Fingerprint && digest == evidence.Fingerprint &&
                     readback.Share.Path == target.Path && readback.Share.Name == target.Name &&
                     await ledger.TryCompleteAsync(target.Name, operationId, digest, CancellationToken.None))
                     return result.Operation;
@@ -176,9 +176,11 @@ public sealed class WindowsSmbFileServiceProvider(IWindowsSmbPlatformAdapter pla
         var share = ToDto(request.Name, request);
         if ((await ledger.ListAsync(ct)).Values.Any(x => string.Equals(x.Name, share.Name, StringComparison.OrdinalIgnoreCase)))
             return new(id, false, FileServiceProblemCodes.ReconciliationRequired);
+        var evidence = await platform.PreviewCreationAsync(share, ct);
+        if (evidence == null) return new(id, false, FileServiceProblemCodes.ConfigurationInvalid);
         if (!await ledger.TryReserveCreationAsync(share.Name, WindowsSmbOwnershipLedger.PathHash(share.Path), id, ct))
             return new(id, false, FileServiceProblemCodes.ReconciliationRequired);
-        return await WriteAsync(share, id);
+        return await WriteAsync(share, evidence, id);
     }
     public Task<IReadOnlyList<FileServiceUserDto>> ListUsersAsync(CancellationToken ct) => Task.FromResult<IReadOnlyList<FileServiceUserDto>>([]);
     public Task<FileServiceOperationResultDto> SetUserEnabledAsync(string username, bool enabled, Guid id, CancellationToken ct) => Task.FromResult(new FileServiceOperationResultDto(id, false, FileServiceProblemCodes.WindowsApiUnavailable));

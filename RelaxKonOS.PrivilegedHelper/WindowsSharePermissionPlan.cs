@@ -43,7 +43,7 @@ internal sealed record WindowsSharePermissionPlan(byte[] Descriptor, string Expe
             ? new(bytes, revision, result) : null;
     }
 
-    private static bool CanonicalSid(string sid)
+    internal static bool CanonicalSid(string sid)
     {
         if (sid is not { Length: > 0 and <= 256 } || !sid.StartsWith("S-1-", StringComparison.Ordinal)) return false;
         try

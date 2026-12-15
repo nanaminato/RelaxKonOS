@@ -251,6 +251,7 @@ public enum PrivilegedOperationKind
     SmbPreviewWindowsPermissions,
     SmbApplyWindowsPermissions,
     SmbCreateWindowsShare,
+    SmbPreviewWindowsCreation,
 }
 
 /// <summary>
@@ -368,7 +369,15 @@ public sealed record SmbWindowsRemarkQuery(string Name, string ExpectedRevision,
 
 public sealed record SmbWindowsRemarkEvidence(string ExpectedAfterRevision, string Proof);
 public sealed record SmbLinuxWriteReceipt([property: JsonRequired] Guid OperationId, [property: JsonRequired] bool ConfigurationOnly);
-public sealed record SmbWindowsWriteReceipt([property: JsonRequired] Guid OperationId, [property: JsonRequired] string Fingerprint);
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record SmbWindowsCreationEvidence([property: JsonRequired] string Fingerprint, [property: JsonRequired] string Proof)
+{
+    public bool IsValid() => Fingerprint is { Length: 64 } && Fingerprint.All(Uri.IsHexDigit)
+        && Proof is { Length: 64 } && Proof.All(Uri.IsHexDigit);
+}
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record SmbWindowsWriteReceipt([property: JsonRequired] Guid OperationId,
+    [property: JsonRequired] SmbWindowsCreationEvidence Evidence);
 public sealed record SmbWindowsInventory([property: JsonRequired] bool Complete,
     [property: JsonRequired] IReadOnlyList<SmbWindowsItem> Items);
 
@@ -529,6 +538,7 @@ public sealed record PrivilegedOperationRequest(
     [property: JsonPropertyName("smbWindowsRemark")] SmbWindowsRemarkQuery? SmbWindowsRemark = null,
     [property: JsonPropertyName("smbLinuxPatch")] SmbLinuxPatchQuery? SmbLinuxPatch = null,
     [property: JsonPropertyName("smbLinuxChange")] SmbLinuxShareChange? SmbLinuxChange = null,
+    [property: JsonPropertyName("smbCreationEvidence")] SmbWindowsCreationEvidence? SmbCreationEvidence = null,
     [property: JsonPropertyName("smbShare")] SmbManagedShareRequest? SmbShare = null,
     [property: JsonPropertyName("systemAuthenticationUsername")] string? SystemAuthenticationUsername = null,
     [property: JsonPropertyName("systemAuthenticationPassword")] string? SystemAuthenticationPassword = null,

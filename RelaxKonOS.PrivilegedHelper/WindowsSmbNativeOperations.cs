@@ -27,7 +27,7 @@ internal static class WindowsSmbNativeOperations
         PrivilegedOperationKind.SmbPreviewWindowsPermissions => Task.FromResult(PreviewPermissions(request)),
         PrivilegedOperationKind.SmbPreviewWindowsRemark => Task.FromResult(PreviewRemark(request)),
         PrivilegedOperationKind.SmbObserveWindowsShares => Task.FromResult(Output(WindowsSmbInventory.Read(ReadPage))),
-        PrivilegedOperationKind.SmbCreateWindowsShare => Task.FromResult(CreateShare(request)),
+        PrivilegedOperationKind.SmbPreviewWindowsCreation or PrivilegedOperationKind.SmbCreateWindowsShare => Task.FromResult(CreateShare(request)),
         _ => Task.FromResult(Fail(PrivilegedProblemCode.UnsupportedOperation, "SMB operation is unavailable on Windows")),
     };
     private static PrivilegedOperationResult PreviewPermissions(PrivilegedOperationRequest request)
@@ -221,8 +221,11 @@ internal static class WindowsSmbNativeOperations
     }
     private static PrivilegedOperationResult CreateShare(PrivilegedOperationRequest envelope)
     {
+        var preview = envelope.Operation == PrivilegedOperationKind.SmbPreviewWindowsCreation;
         if (envelope.OperationId is not { } id || id == Guid.Empty || envelope.SmbShare is not { } request ||
+            (preview ? envelope.SmbCreationEvidence != null : envelope.SmbCreationEvidence?.IsValid() != true) ||
             envelope != new PrivilegedOperationRequest(envelope.Operation, OperationId: id, SmbShare: request,
+                SmbCreationEvidence: envelope.SmbCreationEvidence,
                 Version: envelope.Version, Correlation: envelope.Correlation) ||
             request.Id != request.Name || !IsValid(request) || IsDefaultShare(request.Name))
             return Fail(PrivilegedProblemCode.InvalidRequest, "Invalid Windows SMB creation.");
@@ -230,7 +233,15 @@ internal static class WindowsSmbNativeOperations
         {
             if (GetShare(request.Name) != null)
                 return Fail(PrivilegedProblemCode.Conflict, "Windows SMB share already exists.");
-            var descriptor = WindowsSmbShareSecurity.CreateDescriptor(request.Permissions, request.ReadOnly, request.GuestAllowed);
+            var security = WindowsSmbServerSecurity.Read();
+            if (!security.Success || DecodeSecuritySnapshot(security) is not { } policy ||
+                !IsLanmanServerRunning() || !IsTcpPortListening())
+                return Fail(PrivilegedProblemCode.Conflict, "Windows SMB service evidence unavailable.");
+            var plan = WindowsShareCreationPlan.Prepare(request, policy.SnapshotHash, ResolvesSid);
+            if (plan == null || !preview && plan.Evidence != envelope.SmbCreationEvidence)
+                return Fail(PrivilegedProblemCode.Conflict, "Windows SMB creation evidence changed.");
+            if (preview) return Output(plan.Evidence);
+            var descriptor = plan.Descriptor;
             var descriptorMemory = Marshal.AllocHGlobal(descriptor.Length);
             try
             {
@@ -255,7 +266,11 @@ internal static class WindowsSmbNativeOperations
             {
                 return Fail(PrivilegedProblemCode.Conflict, "Windows SMB creation requires reconciliation");
             }
-            return Output(new SmbWindowsWriteReceipt(id, digest));
+            var after = WindowsSmbServerSecurity.Read();
+            if (digest != plan.Evidence.Fingerprint || !after.Success ||
+                DecodeSecuritySnapshot(after)?.SnapshotHash != policy.SnapshotHash)
+                return Fail(PrivilegedProblemCode.Conflict, "Windows SMB creation requires reconciliation");
+            return Output(new SmbWindowsWriteReceipt(id, plan.Evidence));
         }
         catch (Exception exception) when (exception is ArgumentException or UnauthorizedAccessException) { return Fail(PrivilegedProblemCode.InvalidRequest, "invalid Windows SMB share request"); }
     }
@@ -293,9 +308,9 @@ internal static class WindowsSmbNativeOperations
 
     private static bool IsValid(SmbManagedShareRequest share)
     {
-        if (share.Id != share.Name || share.Name.Length is < 1 or > 80 || share.Name.Any(c => char.IsControl(c) || c is '\\' or '/' or '[' or ']' or '=')) return false;
+        if (share.Permissions is not { Count: <= 128 } || share.Id != share.Name || share.Name is not { Length: > 0 and <= 80 } || share.Name.Any(c => char.IsControl(c) || c is '\\' or '/' or '[' or ']' or '=')) return false;
         if (!Path.IsPathFullyQualified(share.Path) || !Directory.Exists(share.Path) || HasReparsePoint(share.Path) || share.Description?.Any(char.IsControl) == true) return false;
-        try { return share.Permissions.All(p => p.Access is "Read" or "ReadWrite" && new SecurityIdentifier(p.Principal).Value == p.Principal); }
+        try { return share.Permissions.All(p => p is { Access: "Read" or "ReadWrite", Principal.Length: > 0 and <= 256 } && new SecurityIdentifier(p.Principal).Value == p.Principal); }
         catch (ArgumentException) { return false; }
     }
     private static bool IsDefaultShare(string? name) => string.IsNullOrWhiteSpace(name) || name.Equals("IPC$", StringComparison.OrdinalIgnoreCase) || name.EndsWith('$');

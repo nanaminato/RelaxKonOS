@@ -14,12 +14,13 @@ public static partial class FileServiceChecks
         var replayTransport = new ReplayCheckingSmbTransport();
         var wireAdapter = new WindowsSmbPlatformAdapter(new PrivilegedSmbOperations(replayTransport));
         var publicOperation = Guid.NewGuid();
-        var shareStep = await wireAdapter.CreateShareAsync(new("共享", "共享", @"E:\Test", null, false, true, true, [], true), publicOperation, CancellationToken.None);
+        var expectedCreation = new SmbWindowsCreationEvidence(new string('A', 64), new string('B', 64));
+        var shareStep = await wireAdapter.CreateShareAsync(new("共享", "共享", @"E:\Test", null, false, true, true, [], true), expectedCreation, publicOperation, CancellationToken.None);
         Check(shareStep.Operation.Succeeded && replayTransport.RequestIds.SetEquals([publicOperation]),
             "Share creation sends a single Helper operation");
         replayTransport.WrongOperation = true;
         Check(!(await wireAdapter.CreateShareAsync(new("team", "team", @"E:\Test", null, false, true, false, [], true),
-            Guid.NewGuid(), default)).Operation.Succeeded, "A receipt from another operation authorized ownership");
+            expectedCreation, Guid.NewGuid(), default)).Operation.Succeeded, "A receipt from another operation authorized ownership");
         var directory = Directory.CreateTempSubdirectory("smb-validation-");
         try
         {
@@ -356,7 +357,8 @@ public static partial class FileServiceChecks
         public Task<RelaxKonOS.Protocol.Privileged.PrivilegedOperationResult> ObserveLinuxSharesAsync(Guid operationId, CancellationToken ct) => TimedOut();
         public Task<RelaxKonOS.Protocol.Privileged.PrivilegedOperationResult> ReadUsersAsync(Guid operationId, CancellationToken ct) => TimedOut();
         public Task<RelaxKonOS.Protocol.Privileged.PrivilegedOperationResult> ChangeLinuxShareAsync(RelaxKonOS.Protocol.Privileged.SmbLinuxShareChange change, Guid operationId, CancellationToken ct) => TimedOut();
-        public Task<RelaxKonOS.Protocol.Privileged.PrivilegedOperationResult> CreateWindowsShareAsync(RelaxKonOS.Protocol.Privileged.SmbManagedShareRequest share, Guid operationId, CancellationToken ct) => TimedOut();
+        public Task<RelaxKonOS.Protocol.Privileged.PrivilegedOperationResult> PreviewWindowsCreationAsync(SmbManagedShareRequest share, Guid operationId, CancellationToken ct) => TimedOut();
+        public Task<PrivilegedOperationResult> CreateWindowsShareAsync(SmbManagedShareRequest share, SmbWindowsCreationEvidence evidence, Guid operationId, CancellationToken ct) => TimedOut();
         public Task<RelaxKonOS.Protocol.Privileged.PrivilegedOperationResult> SetUserEnabledAsync(string username, bool enabled, Guid operationId, CancellationToken ct) => TimedOut();
         public Task<RelaxKonOS.Protocol.Privileged.PrivilegedOperationResult> SetUserPasswordAsync(string username, string password, Guid operationId, CancellationToken ct) => TimedOut();
     }
@@ -409,7 +411,9 @@ public static partial class FileServiceChecks
             DescriptorHash, false, false, uint.MaxValue, 0, DescriptorHash != null && Lossless);
         public Task<SmbWindowsInventory> ObserveSharesAsync(CancellationToken ct) =>
             Task.FromResult(new SmbWindowsInventory(Complete, Shares.Select(Describe).ToArray()));
-        public Task<WindowsShareWrite> CreateShareAsync(FileShareDto share, Guid id, CancellationToken ct)
+        public Task<SmbWindowsCreationEvidence?> PreviewCreationAsync(FileShareDto share, CancellationToken ct) =>
+            Task.FromResult<SmbWindowsCreationEvidence?>(new(Describe(share).Fingerprint()!, new string('B', 64)));
+        public Task<WindowsShareWrite> CreateShareAsync(FileShareDto share, SmbWindowsCreationEvidence evidence, Guid id, CancellationToken ct)
         {
             var digest = Describe(share).Fingerprint();
             if (Shares.Any(item => item.Id == share.Id)) throw new Exception("Duplicate share reached creation");
@@ -451,7 +455,7 @@ public static partial class FileServiceChecks
             }
             return Task.FromResult(new RelaxKonOS.Protocol.Privileged.PrivilegedOperationResult(
                 request.Operation == RelaxKonOS.Protocol.Privileged.PrivilegedOperationKind.SmbCreateWindowsShare,
-                OutputBase64: Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(new SmbWindowsWriteReceipt(WrongOperation ? Guid.NewGuid() : request.OperationId.Value, new string('A', 64))))));
+                OutputBase64: Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(new SmbWindowsWriteReceipt(WrongOperation ? Guid.NewGuid() : request.OperationId.Value, request.SmbCreationEvidence!)))));
         }
     }
     private sealed class FakeWindowsLedger : IWindowsSmbOwnershipLedger

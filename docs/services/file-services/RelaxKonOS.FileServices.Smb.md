@@ -205,7 +205,8 @@ SmbPreviewWindowsRemark(name, expectedRevision, description) # Windows only, rea
 SmbPreviewWindowsPermissions(name, expectedRevision, changes) # Windows only, before/after fingerprints and policy proof
 SmbApplyWindowsPermissions(query, evidence, operationId) # Windows only, operation- and proof-bound receipt
 SmbChangeLinuxShare(kind, id, expectedRevision, replacement, operationId) # Linux only, create only, replacement required
-SmbCreateWindowsShare(managedShare, operationId) # Windows only, exclusive NetShareAdd
+SmbPreviewWindowsCreation(managedShare, operationId) # Windows only, candidate fingerprint and policy proof
+SmbCreateWindowsShare(managedShare, evidence, operationId) # Windows only, exclusive NetShareAdd
 # Windows removal is unavailable without proof of creation continuity.
 
 SmbSetUserEnabled(username, enabled)        # Linux Samba only
@@ -307,7 +308,7 @@ Windows 创建在 SMB 互斥区内核对原生清单和归属，独占保留名�
 
 公共 `POST /shares/preview` 接受 `kind=create`、`parentRef`、`expectedRevision` 和 `creation`。创建对象要求 directoryRef、name、description、readOnly、enabled、guestAllowed、permissions。初始授权采用 principal 和 access（read 或 readWrite），不能用重复 SID、隐式访客 SID 或空策略代替。名称须与签发时一致。禁止传入 path 或 shareRef。缺少父修订返回 428，过期或不匹配的引用返回 404，清单、名称或目录变化返回 409。预览确认目录、初始属性和每个主体的访问级别。当前返回 creation_publication_unverified，未授权条件写入。
 
-HostGlobal v25 为 Windows 所有权表增加创建操作号、首次回读摘要、待核对操作号和规范共享名。旧记录不补造凭据。专用创建前先独占保留名称与操作号，冲突时不调用 Helper。该条记录在完成前不能证明归属。Helper 的 SmbWindowsWriteReceipt 返回操作号和原生指纹。Server 比较操作号、路径、名称及独立回读指纹后，才允许以原操作号条件完成登记。后续更新不覆盖创建摘要。派发后发生断连仍继续核对，回读失败或完成登记失败保留待核对状态。Server、Helper 和 HostGlobal 迁移须同步部署。
+HostGlobal v25 为 Windows 所有权表增加创建操作号、首次回读摘要、待核对操作号和规范共享名。旧记录不补造凭据。Helper 只读准备候选，核对 SID 和服务状态并绑定初始授权、原生候选指纹及全局策略。写入前独占保留名称与操作号，冲突时不调用新增接口。该条记录在完成前不能证明归属。Helper 的 SmbWindowsWriteReceipt 返回操作号、原生指纹和策略证据。Server 比较操作号、路径、名称及独立回读指纹后，才允许以原操作号条件完成登记。后续更新不覆盖创建摘要。派发后发生断连仍继续核对，回读失败或完成登记失败保留待核对状态。Server、Helper 和 HostGlobal 迁移须同步部署。
 
 已有记录的更新在调用 Helper 前按原指纹条件标记待核对。更新与新建核对 Helper 返回的写后指纹与 Server 独立回读。回读不符不能刷新台账。更新健康检查失败仅在现场匹配本次写后指纹时尝试恢复原始描述符和共享属性。Windows 目前无法证明共享身份连续性。移除预览明确返回 creation_continuity_unverified，移除动作不可用，直接删除请求也不会触达 Helper。新建后健康检查失败时保留现场，不按名称自动删除。新建未取得可靠回执时不得确认归属，不释放原保留记录。
 

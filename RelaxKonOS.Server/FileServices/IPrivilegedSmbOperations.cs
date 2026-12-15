@@ -16,7 +16,8 @@ public interface IPrivilegedSmbOperations
     Task<PrivilegedOperationResult> ObserveLinuxSharesAsync(Guid operationId, CancellationToken ct);
     Task<PrivilegedOperationResult> ReadUsersAsync(Guid operationId, CancellationToken ct);
     Task<PrivilegedOperationResult> ChangeLinuxShareAsync(SmbLinuxShareChange change, Guid operationId, CancellationToken ct);
-    Task<PrivilegedOperationResult> CreateWindowsShareAsync(SmbManagedShareRequest share, Guid operationId, CancellationToken ct);
+    Task<PrivilegedOperationResult> PreviewWindowsCreationAsync(SmbManagedShareRequest share, Guid operationId, CancellationToken ct);
+    Task<PrivilegedOperationResult> CreateWindowsShareAsync(SmbManagedShareRequest share, SmbWindowsCreationEvidence evidence, Guid operationId, CancellationToken ct);
     Task<PrivilegedOperationResult> SetUserEnabledAsync(string username, bool enabled, Guid operationId, CancellationToken ct);
     Task<PrivilegedOperationResult> SetUserPasswordAsync(string username, string password, Guid operationId, CancellationToken ct);
 }
@@ -40,7 +41,9 @@ public sealed class PrivilegedSmbOperations(RelaxKonOS.Server.Privileged.IPrivil
     public Task<PrivilegedOperationResult> ObserveLinuxSharesAsync(Guid id, CancellationToken ct) => Run(new PrivilegedOperationRequest(PrivilegedOperationKind.SmbObserveLinuxShares, OperationId: id), ct);
     public Task<PrivilegedOperationResult> ReadUsersAsync(Guid id, CancellationToken ct) => Run(new PrivilegedOperationRequest(PrivilegedOperationKind.SmbReadUsers, OperationId: id), ct);
     public Task<PrivilegedOperationResult> ChangeLinuxShareAsync(SmbLinuxShareChange change, Guid id, CancellationToken ct) => Run(new PrivilegedOperationRequest(PrivilegedOperationKind.SmbChangeLinuxShare, SmbLinuxChange: change, OperationId: id), ct);
-    public Task<PrivilegedOperationResult> CreateWindowsShareAsync(SmbManagedShareRequest share, Guid id, CancellationToken ct) => Run(new PrivilegedOperationRequest(PrivilegedOperationKind.SmbCreateWindowsShare, SmbShare: share, OperationId: id), ct);
+    public Task<PrivilegedOperationResult> PreviewWindowsCreationAsync(SmbManagedShareRequest share, Guid id, CancellationToken ct) =>
+        Run(new PrivilegedOperationRequest(PrivilegedOperationKind.SmbPreviewWindowsCreation, SmbShare: share, OperationId: id), ct);
+    public Task<PrivilegedOperationResult> CreateWindowsShareAsync(SmbManagedShareRequest share, SmbWindowsCreationEvidence evidence, Guid id, CancellationToken ct) => Run(new PrivilegedOperationRequest(PrivilegedOperationKind.SmbCreateWindowsShare, SmbShare: share, SmbCreationEvidence: evidence, OperationId: id), ct);
     public Task<PrivilegedOperationResult> SetUserEnabledAsync(string username, bool enabled, Guid id, CancellationToken ct) => Run(new PrivilegedOperationRequest(PrivilegedOperationKind.SmbSetUserEnabled, SmbUsername: username, SmbUserEnabled: enabled, OperationId: id), ct);
     public Task<PrivilegedOperationResult> SetUserPasswordAsync(string username, string password, Guid id, CancellationToken ct) => Run(new PrivilegedOperationRequest(PrivilegedOperationKind.SmbSetUserPassword, SmbUsername: username, SmbPassword: password, OperationId: id), ct);
 }
