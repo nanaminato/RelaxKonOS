@@ -1,5 +1,9 @@
 # 内置应用无状态化实施记录
 
+## P3-02 · 隔离规则查询 HTTP 和桌面 SDK
+
+Server.Tests --observations-only 通过。回环宿主经驻留协调器加载 Linux 执行模块，模拟 Helper 输出。未登录、无角色、无连接、传入序号均未加载执行程序集。核对双栈规则、注释脱敏、部分覆盖、连接变化 403 和数字删除路径 404。WindowPreviews.Tests --firewall-only 通过，模拟 HTTP 核对读权限、严格对象格式、权限修订变化、跨连接及取消，无重试。尚未对正式服务器和应用包切换。
+
 ## P3-02 · 公共规则观察、范围绑定与修订
 
 Windows Debug，--observations-only 验证文件令牌和无角色拒绝、读取期间撤权、规则插入及重排、双栈和重复项、同名不同 ID、策略接管、隐藏程序变化、会话范围隔离和协议拒绝伪造动作。--windows-firewall-only 将本机读取的一份快照作为两轮输入，412 条均可见，部分覆盖且无修订。--firewall-read-only、--firewall-boundary-only 通过，32 项边界检查覆盖原生读取任务和共享 DTO 被保留时的执行程序集回收。未切换正式 API，未执行系统防火墙写入。

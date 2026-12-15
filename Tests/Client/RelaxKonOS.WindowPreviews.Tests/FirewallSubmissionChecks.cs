@@ -19,6 +19,7 @@ internal static class FirewallSubmissionChecks
         DefaultPolicies();
         DraftValidation();
         CapabilityGrantsAsync().GetAwaiter().GetResult();
+        FirewallObservationCapabilityChecks.RunAsync().GetAwaiter().GetResult();
         Console.WriteLine("Firewall submission checks passed.");
     }
 

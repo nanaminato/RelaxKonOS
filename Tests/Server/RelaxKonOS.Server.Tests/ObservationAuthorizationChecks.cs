@@ -84,6 +84,7 @@ internal static class ObservationAuthorizationChecks
         var firewallScope = await factory.CreateAsync(principal, ObservationPolicy.Firewall, default)
             ?? throw new Exception("Firewall observer denied");
         await FirewallRuleObservationChecks.RunAsync(firewallScope);
+        await FirewallObservationHttpChecks.RunAsync(factory, principal);
         await DockerInventoryHttpChecks.RunAsync(factory, principal);
         await ComposeUserSourceChecks.RunAsync(factory, principal);
         if (await Read(ObservationPolicy.Docker) is not Ok<int> || reads != 2)

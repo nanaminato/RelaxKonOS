@@ -2,7 +2,7 @@ using RelaxKonOS.Protocol.Common;
 
 namespace RelaxKonOS.Protocol.Firewall;
 
-/// <summary>Routes for the Linux host firewall facade.</summary>
+/// <summary>Routes for the host firewall facade.</summary>
 public static class FirewallApiRoutes
 {
     private const string V1 = RelaxKonOsEndpoints.ApiVersionPrefix;

@@ -2,6 +2,12 @@ using RelaxKonOS.Protocol.Firewall;
 
 namespace RelaxKonOS.AppSDK;
 
+/// <summary>Scoped physical rules for the observation host. No numbered mutation interface.</summary>
+public interface IServerFirewallObservation
+{
+    Task<FirewallRuleSet> ObserveRulesAsync(CancellationToken cancellationToken = default);
+}
+
 public interface IServerFirewall
 {
     Task<FirewallStatusDto> GetStatusAsync(CancellationToken cancellationToken = default);
