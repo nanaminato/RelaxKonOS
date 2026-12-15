@@ -14,6 +14,8 @@
 
 抓取时锁内重查配置摘要，拉取时锁内重查完整工作区摘要。workspaceRevision 包含 statusRevision、有效配置版本、引用名称与对象及符号目标、变更文件路径与内容修订。引用输出大于 4 MiB 或无法核验任一变更文件时，完整工作区修订不可用。缺失修订 428，格式错误 400，已变化 409。提供凭据后仅对同一项目和同一版本重试，切换项目后丢弃。拉取前本机无法预知远端将返回的新提交，原生 Git 负责同步和冲突检测。
 
+分支创建、删除、改名、跟踪设置、检出、合并、还原提交、重置、创建标签、变基、拣选、暂存栈操作和应用补丁统一要求查询参数 expectedRevision。其值取自确认前的 GitStatusDto.workspaceRevision。SDK 在取消令牌前传入该版本。服务端取得共同仓库与工作树锁后重新读取状态，缺版本返回 428，格式错误返回 400，版本变化返回 409 并要求重新评审。补丁文件位于工作树外时，其内容不在该摘要内。
+
 > server.git 2.0。POST /git/worktrees/resolve 在正文中传入绝对路径。GET /git/worktrees/{worktreeRef} 和对应子路由按当前会话重新核验工作树。工作树引用仅供当前登录使用，不写入最近项目或收藏。Server、Git 模块、Helper、SDK 和应用包必须配套更新。
 
 > 2026-12-15 · P2-01 执行环境。仓库服务直接执行和 Windows、Linux Helper 启动 Git 前清除继承的 GIT_* 变量，随后按策略配置进程和本次凭据。status、rev-parse 等检查关闭可选锁、按需拉取、文件监视器与凭据助手。显式写操作仍使用 Git 必需的锁。部署此变化需同步更新执行模块、共享协议程序集和 Helper。该策略不能单独保证任意仓库配置下零写入或零联网，工作树身份、授权与登记解耦仍在实施。
@@ -437,7 +439,7 @@ GitOperationResult
 ```text
 用户在分支页选中分支 → 点「切换」
     ↓
-POST /api/v1.0/git/worktrees/{worktreeRef}/checkout (JWT, branch)
+POST /api/v1.0/git/worktrees/{worktreeRef}/checkout?expectedRevision={workspaceRevision} (JWT, branch)
     ↓
 GitOperationResult
     ├── Success=true            → StatusText="已切换到 {branch}"；RefreshAllAsync
@@ -451,7 +453,7 @@ GitOperationResult
     ↓
 ShowConfirmAsync("将创建反向提交，撤销 {shortSha} 的变更？")
     ↓
-POST /api/v1.0/git/worktrees/{worktreeRef}/revert (JWT, sha)
+POST /api/v1.0/git/worktrees/{worktreeRef}/revert?expectedRevision={workspaceRevision} (JWT, sha)
     ↓
 GitOperationResult
     ├── Success=true                → StatusText="已 Revert"；RefreshAllAsync

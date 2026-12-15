@@ -104,6 +104,17 @@ public sealed partial class LocalGitRepositoryService
         }
     }
 
+    private Task<GitOperationResult> WithWorkspaceRevisionAsync(GitWorktreeTarget expected, string revision,
+        Guid user, CancellationToken ct, Func<Task<GitOperationResult>> operation) =>
+        WithWriteLockAsync(expected, user, ct, async () =>
+        {
+            if (!GitOperationPreconditions.IsRevision(revision)
+                || (await GetStatusAsync(expected, user, ct)).WorkspaceRevision != revision)
+                return new GitOperationResult(false, "status_changed");
+            ct.ThrowIfCancellationRequested();
+            return await operation();
+        });
+
     private async Task<GitOperationResult> WithWriteLockAsync(GitWorktreeTarget expected, Guid user, CancellationToken ct,
         Func<Task<GitOperationResult>> operation)
     {

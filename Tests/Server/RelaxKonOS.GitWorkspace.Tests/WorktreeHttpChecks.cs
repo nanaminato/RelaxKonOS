@@ -277,6 +277,20 @@ internal static class WorktreeHttpChecks
             new GitFetchRequest(new string('a', 64), "."), json);
         check(stalePull.StatusCode == HttpStatusCode.Conflict && staleFetch.StatusCode == HttpStatusCode.Conflict
             && !File.Exists(Path.Combine(root, ".git", "FETCH_HEAD")), "HTTP stale pull and fetch stop before touching FETCH_HEAD");
+        var tags = Route(GitApiRoutes.CreateTag);
+        using var tagMissing = await client.PostAsJsonAsync(tags, new GitTagCreateRequest("test-review"), json);
+        using var tagObsolete = await client.PostAsJsonAsync(tags + "?expectedRevision=" + pullReview.WorkspaceRevision,
+            new GitTagCreateRequest("test-review"), json);
+        check((int)tagMissing.StatusCode == 428 && tagObsolete.StatusCode == HttpStatusCode.Conflict,
+            "HTTP tag creation rejects missing and stale workspace revisions");
+        var tagReview = (await client.GetFromJsonAsync<GitStatusDto>(Route(GitApiRoutes.Status), json))!;
+        using var tagCreated = await client.PostAsJsonAsync(tags + "?expectedRevision=" + tagReview.WorkspaceRevision,
+            new GitTagCreateRequest("test-review"), json);
+        using var outdatedBranch = await client.PostAsJsonAsync(Route(GitApiRoutes.Branches) + "?expectedRevision=" + tagReview.WorkspaceRevision,
+            new GitBranchCreateRequest("outdated"), json);
+        check(tagCreated.IsSuccessStatusCode && (await tagCreated.Content.ReadFromJsonAsync<GitOperationResult>(json))!.Success
+            && outdatedBranch.StatusCode == HttpStatusCode.Conflict && !File.Exists(Path.Combine(root, ".git", "refs", "heads", "outdated")),
+            "HTTP changed refs invalidate old branch creation even with unchanged HEAD and files");
         var remotes = Route(GitApiRoutes.Remotes);
         var byName = Route(GitApiRoutes.RemoteByName).Replace("{name}", "review");
         var initial = (await client.GetFromJsonAsync<GitRemoteSnapshot>(remotes, json))!;

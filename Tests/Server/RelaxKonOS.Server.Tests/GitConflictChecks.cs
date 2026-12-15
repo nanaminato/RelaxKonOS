@@ -73,7 +73,7 @@ public static class GitConflictChecks
         }
         const string path = "a space 文件.txt";
         var (dir, id) = await Setup("merge");
-        var merge = await service.MergeBranchAsync(id, user, new("topic"));
+        var merge = await service.MergeBranchAsync(id, (await service.GetStatusAsync(id, user)).WorkspaceRevision!, user, new("topic"));
         Check(!merge.Success && merge.Conflicts?.Single() == path, "Merge failure returns exact Unicode/space conflict path");
         var state = await service.GetConflictStateAsync(id, user);
         Check(state.Operation == "merge" && state.Paths.Single() == path, "Merge state detected");
@@ -110,21 +110,21 @@ public static class GitConflictChecks
         var worktree = Path.Combine(root, "linked");
         await Run(dir, "worktree", "add", "-b", "linked", worktree, "main");
         id = await GitRegistrationChecks.BindAsync(service, worktree, user);
-        await service.MergeBranchAsync(id, user, new("topic"));
+        await service.MergeBranchAsync(id, (await service.GetStatusAsync(id, user)).WorkspaceRevision!, user, new("topic"));
         Check((await service.GetConflictStateAsync(id, user)).Operation == "merge", "Worktree .git file supported");
         Check(!(await service.ConflictOperationAsync(id, user, new("rebase", "abort"))).Success, "Stale operation type rejected");
         Check((await service.ConflictOperationAsync(id, user, new("merge", "abort"))).Success, "Worktree merge abort works");
         Check(await File.ReadAllTextAsync(Path.Combine(worktree, path)) == "ours\n", "Abort restores original contents");
 
         (dir, id) = await Setup("binary", binary: true);
-        await service.MergeBranchAsync(id, user, new("topic"));
+        await service.MergeBranchAsync(id, (await service.GetStatusAsync(id, user)).WorkspaceRevision!, user, new("topic"));
         file = await service.GetConflictAsync(id, user, path);
         Check(!file.CanEdit, "Binary text editing disabled");
         Check((await service.ResolveConflictsAsync(id, user, new(path, file.Revision, "theirs"))).Success, "Binary side can be accepted");
         Check((await File.ReadAllBytesAsync(Path.Combine(dir, path))).SequenceEqual(System.Text.Encoding.UTF8.GetBytes("theirs\0data")), "Binary selection preserves bytes");
 
         (dir, id) = await Setup("delete", delete: true);
-        await service.MergeBranchAsync(id, user, new("topic"));
+        await service.MergeBranchAsync(id, (await service.GetStatusAsync(id, user)).WorkspaceRevision!, user, new("topic"));
         file = await service.GetConflictAsync(id, user, path);
         Check(file.OursVersion is null && file.TheirsVersion is not null, "Missing side is distinct from empty content");
         Check(!(await service.ResolveConflictsAsync(id, user, new(path, file.Revision, "ours"))).Success, "Missing side requires explicit delete");
@@ -142,7 +142,7 @@ public static class GitConflictChecks
             Check((await service.ConflictOperationAsync(id, user, new(strategy, "abort"))).Success, $"Pull {strategy} aborts");
         }
         (dir, id) = await Setup("squash");
-        await service.MergeBranchAsync(id, user, new("topic", "squash"));
+        await service.MergeBranchAsync(id, (await service.GetStatusAsync(id, user)).WorkspaceRevision!, user, new("topic", "squash"));
         state = await service.GetConflictStateAsync(id, user);
         Check(state.Operation is null && state.Paths.Count == 1, "Squash conflicts do not invent a continue operation");
         file = await service.GetConflictAsync(id, user, path);
@@ -154,7 +154,7 @@ public static class GitConflictChecks
         Check((await service.ConflictOperationAsync(id, user, new("cherry-pick", "abort"))).Success, "Cherry-pick abort supported");
 
         (dir, id) = await Setup("revert");
-        await service.RevertAsync(id, user, new("topic"));
+        await service.RevertAsync(id, (await service.GetStatusAsync(id, user)).WorkspaceRevision!, user, new("topic"));
         Check((await service.GetConflictStateAsync(id, user)).Operation == "revert", "Revert state detected");
         Check((await service.ConflictOperationAsync(id, user, new("revert", "abort"))).Success, "Revert abort supported");
 

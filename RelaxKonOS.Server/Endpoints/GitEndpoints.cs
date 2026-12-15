@@ -69,44 +69,44 @@ public static class GitEndpoints
             catch (InvalidOperationException ex) { return Results.Problem(detail: ex.Message, statusCode: 500, title: "Git error", type: ProblemBase + "branch-comparison-failed"); }
         });
 
-        group.MapPost("/worktrees/{id}/branches", async (string id, [FromServices] GitWorktreeResolver resolver, GitBranchCreateRequest request, ClaimsPrincipal principal, IGitRepositoryService service, CancellationToken ct) =>
+        group.MapPost("/worktrees/{id}/branches", async (string id, [FromServices] GitWorktreeResolver resolver, GitBranchCreateRequest request, string? expectedRevision, ClaimsPrincipal principal, IGitRepositoryService service, CancellationToken ct) =>
         {
             var resolved = await resolver.ResolveForOperationAsync(principal, id, ct);
             if (resolved is null) return Results.NotFound();
             var repoId = resolved.Target;
-            return Results.Ok(await service.CreateBranchAsync(repoId, GetUserId(principal), request, ct));
+            return await GitWorkspaceEndpoints.ReviewedAsync(expectedRevision, revision => service.CreateBranchAsync(repoId, revision, GetUserId(principal), request, ct));
         });
 
-        group.MapDelete("/worktrees/{id}/branches/{name}", async (string id, [FromServices] GitWorktreeResolver resolver, string name, ClaimsPrincipal principal, IGitRepositoryService service, CancellationToken ct) =>
+        group.MapDelete("/worktrees/{id}/branches/{name}", async (string id, [FromServices] GitWorktreeResolver resolver, string name, string? expectedRevision, ClaimsPrincipal principal, IGitRepositoryService service, CancellationToken ct) =>
         {
             var resolved = await resolver.ResolveForOperationAsync(principal, id, ct);
             if (resolved is null) return Results.NotFound();
             var repoId = resolved.Target;
-            return Results.Ok(await service.DeleteBranchAsync(repoId, GetUserId(principal), name, ct));
+            return await GitWorkspaceEndpoints.ReviewedAsync(expectedRevision, revision => service.DeleteBranchAsync(repoId, revision, GetUserId(principal), name, ct));
         });
 
-        group.MapPost("/worktrees/{id}/branches/{name}/rename", async (string id, [FromServices] GitWorktreeResolver resolver, string name, GitBranchRenameRequest request, ClaimsPrincipal principal, IGitRepositoryService service, CancellationToken ct) =>
+        group.MapPost("/worktrees/{id}/branches/{name}/rename", async (string id, [FromServices] GitWorktreeResolver resolver, string name, GitBranchRenameRequest request, string? expectedRevision, ClaimsPrincipal principal, IGitRepositoryService service, CancellationToken ct) =>
         {
             var resolved = await resolver.ResolveForOperationAsync(principal, id, ct);
             if (resolved is null) return Results.NotFound();
             var repoId = resolved.Target;
-            return Results.Ok(await service.RenameBranchAsync(repoId, GetUserId(principal), name, request, ct));
+            return await GitWorkspaceEndpoints.ReviewedAsync(expectedRevision, revision => service.RenameBranchAsync(repoId, revision, GetUserId(principal), name, request, ct));
         });
 
-        group.MapPut("/worktrees/{id}/branches/{name}/tracking", async (string id, [FromServices] GitWorktreeResolver resolver, string name, GitBranchTrackingRequest request, ClaimsPrincipal principal, IGitRepositoryService service, CancellationToken ct) =>
+        group.MapPut("/worktrees/{id}/branches/{name}/tracking", async (string id, [FromServices] GitWorktreeResolver resolver, string name, GitBranchTrackingRequest request, string? expectedRevision, ClaimsPrincipal principal, IGitRepositoryService service, CancellationToken ct) =>
         {
             var resolved = await resolver.ResolveForOperationAsync(principal, id, ct);
             if (resolved is null) return Results.NotFound();
             var repoId = resolved.Target;
-            return Results.Ok(await service.SetBranchTrackingAsync(repoId, GetUserId(principal), name, request, ct));
+            return await GitWorkspaceEndpoints.ReviewedAsync(expectedRevision, revision => service.SetBranchTrackingAsync(repoId, revision, GetUserId(principal), name, request, ct));
         });
 
-        group.MapPost("/worktrees/{id}/checkout", async (string id, [FromServices] GitWorktreeResolver resolver, GitCheckoutRequest request, ClaimsPrincipal principal, IGitRepositoryService service, CancellationToken ct) =>
+        group.MapPost("/worktrees/{id}/checkout", async (string id, [FromServices] GitWorktreeResolver resolver, GitCheckoutRequest request, string? expectedRevision, ClaimsPrincipal principal, IGitRepositoryService service, CancellationToken ct) =>
         {
             var resolved = await resolver.ResolveForOperationAsync(principal, id, ct);
             if (resolved is null) return Results.NotFound();
             var repoId = resolved.Target;
-            return Results.Ok(await service.CheckoutAsync(repoId, GetUserId(principal), request, ct));
+            return await GitWorkspaceEndpoints.ReviewedAsync(expectedRevision, revision => service.CheckoutAsync(repoId, revision, GetUserId(principal), request, ct));
         });
 
         group.MapPost("/worktrees/{id}/commit", async (string id, [FromServices] GitWorktreeResolver resolver, GitCommitRequest request, ClaimsPrincipal principal, IGitRepositoryService service, CancellationToken ct) =>
@@ -120,12 +120,12 @@ public static class GitEndpoints
             return result.Operation == "status_changed" ? Results.Conflict() : Results.Ok(result);
         });
 
-        group.MapPost("/worktrees/{id}/merge", async (string id, [FromServices] GitWorktreeResolver resolver, GitMergeRequest request, ClaimsPrincipal principal, IGitRepositoryService service, CancellationToken ct) =>
+        group.MapPost("/worktrees/{id}/merge", async (string id, [FromServices] GitWorktreeResolver resolver, GitMergeRequest request, string? expectedRevision, ClaimsPrincipal principal, IGitRepositoryService service, CancellationToken ct) =>
         {
             var resolved = await resolver.ResolveForOperationAsync(principal, id, ct);
             if (resolved is null) return Results.NotFound();
             var repoId = resolved.Target;
-            return Results.Ok(await service.MergeBranchAsync(repoId, GetUserId(principal), request, ct));
+            return await GitWorkspaceEndpoints.ReviewedAsync(expectedRevision, revision => service.MergeBranchAsync(repoId, revision, GetUserId(principal), request, ct));
         });
 
         group.MapPost("/worktrees/{id}/fetch", async (string id, [FromServices] GitWorktreeResolver resolver, GitFetchRequest request, ClaimsPrincipal principal, IGitRepositoryService service, CancellationToken ct) =>
@@ -261,12 +261,12 @@ public static class GitEndpoints
             catch (IOException) { return Results.Problem(statusCode: 409, type: ProblemBase + "text-busy"); }
         }).RequireAuthorization(RelaxKonOS.Server.Files.FileAuthorizationPolicies.Write);
 
-        group.MapPost("/worktrees/{id}/revert", async (string id, [FromServices] GitWorktreeResolver resolver, GitRevertRequest request, ClaimsPrincipal principal, IGitRepositoryService service, CancellationToken ct) =>
+        group.MapPost("/worktrees/{id}/revert", async (string id, [FromServices] GitWorktreeResolver resolver, GitRevertRequest request, string? expectedRevision, ClaimsPrincipal principal, IGitRepositoryService service, CancellationToken ct) =>
         {
             var resolved = await resolver.ResolveForOperationAsync(principal, id, ct);
             if (resolved is null) return Results.NotFound();
             var repoId = resolved.Target;
-            return Results.Ok(await service.RevertAsync(repoId, GetUserId(principal), request, ct));
+            return await GitWorkspaceEndpoints.ReviewedAsync(expectedRevision, revision => service.RevertAsync(repoId, revision, GetUserId(principal), request, ct));
         });
 
         group.MapGet("/worktrees/{id}/conflicts", async (string id, [FromServices] GitWorktreeResolver resolver, ClaimsPrincipal principal, IGitRepositoryService service, CancellationToken ct) =>
@@ -301,12 +301,12 @@ public static class GitEndpoints
             return Results.Ok(await service.ResolveConflictsAsync(repoId, GetUserId(principal), request, ct));
         });
 
-        group.MapPost("/worktrees/{id}/reset", async (string id, [FromServices] GitWorktreeResolver resolver, GitResetRequest request, ClaimsPrincipal principal, IGitRepositoryService service, CancellationToken ct) =>
+        group.MapPost("/worktrees/{id}/reset", async (string id, [FromServices] GitWorktreeResolver resolver, GitResetRequest request, string? expectedRevision, ClaimsPrincipal principal, IGitRepositoryService service, CancellationToken ct) =>
         {
             var resolved = await resolver.ResolveForOperationAsync(principal, id, ct);
             if (resolved is null) return Results.NotFound();
             var repoId = resolved.Target;
-            return Results.Ok(await service.ResetAsync(repoId, GetUserId(principal), request, ct));
+            return await GitWorkspaceEndpoints.ReviewedAsync(expectedRevision, revision => service.ResetAsync(repoId, revision, GetUserId(principal), request, ct));
         });
 
         group.MapPost("/worktrees/{id}/restore", async (string id, [FromServices] GitWorktreeResolver resolver, GitRestoreRequest request, ClaimsPrincipal principal, IGitRepositoryService service, CancellationToken ct) =>

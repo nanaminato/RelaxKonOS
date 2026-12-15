@@ -16,13 +16,14 @@ public sealed partial class GitClientViewModel
     [RelayCommand(CanExecute = nameof(CanCheckout))]
     private async Task CheckoutAsync(GitBranchDto branch)
     {
+        if (await CaptureWorkspaceReviewAsync() is not { } review) return;
         if (SelectedRepository is not { } repository || !CanCheckout(branch)) return;
         if (!await PrepareEditorAsync() || !ReferenceEquals(repository, SelectedRepository) || !CanCheckout(branch)) return;
         IsBusy = true;
         SetStatus("git.vm.checkout_progress_format", branch.Name);
         try
         {
-            var result = await client.CheckoutAsync(repository.Id, new GitCheckoutRequest(branch.Name));
+            var result = await RunReviewedAsync(review, revision => client.CheckoutAsync(repository.Id, new GitCheckoutRequest(branch.Name), revision));
             if (!ReferenceEquals(repository, SelectedRepository)) return;
             if (result.Success)
             {
@@ -49,13 +50,14 @@ public sealed partial class GitClientViewModel
     [RelayCommand(CanExecute = nameof(CanDeleteBranch))]
     private async Task DeleteBranchAsync(GitBranchDto branch)
     {
+        if (await CaptureWorkspaceReviewAsync() is not { } review) return;
         if (SelectedRepository is not { } repository || !CanDeleteBranch(branch) || ShowConfirmAsync is null) return;
         if (!await ShowConfirmAsync(FormatLabel("git.vm.delete_confirm_format", branch.Name)) ||
             !ReferenceEquals(repository, SelectedRepository) || !CanDeleteBranch(branch)) return;
         IsBusy = true;
         try
         {
-            var result = await client.DeleteBranchAsync(repository.Id, branch.Name);
+            var result = await RunReviewedAsync(review, revision => client.DeleteBranchAsync(repository.Id, branch.Name, revision));
             if (!ReferenceEquals(repository, SelectedRepository)) return;
             if (result.Success)
                 SetStatus("git.vm.branch_deleted_format", branch.Name);
@@ -264,6 +266,7 @@ public sealed partial class GitClientViewModel
     [RelayCommand(CanExecute = nameof(CanManage))]
     private async Task RevertAsync(GitCommitDto commit)
     {
+        if (await CaptureWorkspaceReviewAsync() is not { } review) return;
         if (SelectedRepository is not { } repo || commit is null || ShowConfirmAsync is null) return;
         bool Current() => ReferenceEquals(SelectedRepository, repo) && Commits.Any(item => item.Sha == commit.Sha);
         if (!Current() || IsBusy || !await ShowConfirmAsync(FormatLabel("git.vm.revert_confirm_format", commit.ShortSha, commit.Subject))) return;
@@ -271,7 +274,7 @@ public sealed partial class GitClientViewModel
         IsBusy = true;
         try
         {
-            var result = await client.RevertAsync(repo.Id, new GitRevertRequest(commit.Sha));
+            var result = await RunReviewedAsync(review, revision => client.RevertAsync(repo.Id, new GitRevertRequest(commit.Sha), revision));
             if (!ReferenceEquals(SelectedRepository, repo)) return;
             await RefreshAllAsync();
             if (!ReferenceEquals(SelectedRepository, repo)) return;

@@ -28,20 +28,20 @@ internal sealed class ServerGitCapability(AppId appId, IAppPermissionManager per
     public Task<IReadOnlyList<GitTagDto>> ListTagsAsync(string id, CancellationToken cancellationToken) =>
         ReadAsync(token => Client.ListTagsAsync(id, token), cancellationToken);
 
-    public Task<GitOperationResult> CreateTagAsync(string id, GitTagCreateRequest request, CancellationToken cancellationToken) =>
-        ManageAsync(token => Client.CreateTagAsync(id, request, token), cancellationToken);
+    public Task<GitOperationResult> CreateTagAsync(string id, GitTagCreateRequest request, string expectedRevision, CancellationToken cancellationToken) =>
+        ManageAsync(token => Client.CreateTagAsync(id, request, expectedRevision, token), cancellationToken);
 
-    public Task<GitOperationResult> RebaseAsync(string id, GitReferenceRequest request, CancellationToken cancellationToken) =>
-        ManageAsync(token => Client.RebaseAsync(id, request, token), cancellationToken);
+    public Task<GitOperationResult> RebaseAsync(string id, GitReferenceRequest request, string expectedRevision, CancellationToken cancellationToken) =>
+        ManageAsync(token => Client.RebaseAsync(id, request, expectedRevision, token), cancellationToken);
 
-    public Task<GitOperationResult> CherryPickAsync(string id, GitReferenceRequest request, CancellationToken cancellationToken) =>
-        ManageAsync(token => Client.CherryPickAsync(id, request, token), cancellationToken);
+    public Task<GitOperationResult> CherryPickAsync(string id, GitReferenceRequest request, string expectedRevision, CancellationToken cancellationToken) =>
+        ManageAsync(token => Client.CherryPickAsync(id, request, expectedRevision, token), cancellationToken);
 
     public Task<IReadOnlyList<GitStashDto>> ListStashesAsync(string id, CancellationToken cancellationToken) =>
         ReadAsync(token => Client.ListStashesAsync(id, token), cancellationToken);
 
-    public Task<GitOperationResult> StashAsync(string id, GitStashRequest request, CancellationToken cancellationToken) =>
-        ManageAsync(token => Client.StashAsync(id, request, token), cancellationToken);
+    public Task<GitOperationResult> StashAsync(string id, GitStashRequest request, string expectedRevision, CancellationToken cancellationToken) =>
+        ManageAsync(token => Client.StashAsync(id, request, expectedRevision, token), cancellationToken);
 
     public Task<IReadOnlyList<GitWorktreeDto>> ListWorktreesAsync(string id, CancellationToken cancellationToken) =>
         ReadAsync(token => Client.ListWorktreesAsync(id, token), cancellationToken);
@@ -55,8 +55,8 @@ internal sealed class ServerGitCapability(AppId appId, IAppPermissionManager per
     public Task<GitPatchDto> ExportPatchAsync(string id, GitPatchRequest request, CancellationToken cancellationToken) =>
         ReadAsync(token => Client.ExportPatchAsync(id, request, token), cancellationToken);
 
-    public Task<GitOperationResult> ApplyPatchAsync(string id, GitPatchApplyRequest request, CancellationToken cancellationToken) =>
-        ManageAsync(token => Client.ApplyPatchAsync(id, request, token), cancellationToken);
+    public Task<GitOperationResult> ApplyPatchAsync(string id, GitPatchApplyRequest request, string expectedRevision, CancellationToken cancellationToken) =>
+        ManageAsync(token => Client.ApplyPatchAsync(id, request, expectedRevision, token), cancellationToken);
 
     public Task<GitCloneResult> CloneAsync(GitCloneRequest request, CancellationToken cancellationToken) =>
         ManageAsync(token => Client.CloneAsync(request, token), cancellationToken);
@@ -82,26 +82,26 @@ internal sealed class ServerGitCapability(AppId appId, IAppPermissionManager per
     public Task<GitBranchComparisonDto> CompareBranchAsync(string id, string name, CancellationToken cancellationToken) =>
         ReadAsync(token => Client.CompareBranchAsync(id, name, token), cancellationToken);
 
-    public Task<GitOperationResult> CreateBranchAsync(string id, GitBranchCreateRequest request, CancellationToken cancellationToken) =>
-        ManageAsync(token => Client.CreateBranchAsync(id, request, token), cancellationToken);
+    public Task<GitOperationResult> CreateBranchAsync(string id, GitBranchCreateRequest request, string expectedRevision, CancellationToken cancellationToken) =>
+        ManageAsync(token => Client.CreateBranchAsync(id, request, expectedRevision, token), cancellationToken);
 
-    public Task<GitOperationResult> DeleteBranchAsync(string id, string name, CancellationToken cancellationToken) =>
-        ManageAsync(token => Client.DeleteBranchAsync(id, name, token), cancellationToken);
+    public Task<GitOperationResult> DeleteBranchAsync(string id, string name, string expectedRevision, CancellationToken cancellationToken) =>
+        ManageAsync(token => Client.DeleteBranchAsync(id, name, expectedRevision, token), cancellationToken);
 
-    public Task<GitOperationResult> RenameBranchAsync(string id, string name, GitBranchRenameRequest request, CancellationToken cancellationToken) =>
-        ManageAsync(token => Client.RenameBranchAsync(id, name, request, token), cancellationToken);
+    public Task<GitOperationResult> RenameBranchAsync(string id, string name, GitBranchRenameRequest request, string expectedRevision, CancellationToken cancellationToken) =>
+        ManageAsync(token => Client.RenameBranchAsync(id, name, request, expectedRevision, token), cancellationToken);
 
-    public Task<GitOperationResult> SetBranchTrackingAsync(string id, string name, GitBranchTrackingRequest request, CancellationToken cancellationToken) =>
-        ManageAsync(token => Client.SetBranchTrackingAsync(id, name, request, token), cancellationToken);
+    public Task<GitOperationResult> SetBranchTrackingAsync(string id, string name, GitBranchTrackingRequest request, string expectedRevision, CancellationToken cancellationToken) =>
+        ManageAsync(token => Client.SetBranchTrackingAsync(id, name, request, expectedRevision, token), cancellationToken);
 
-    public Task<GitOperationResult> CheckoutAsync(string id, GitCheckoutRequest request, CancellationToken cancellationToken) =>
-        ManageAsync(token => Client.CheckoutAsync(id, request, token), cancellationToken);
+    public Task<GitOperationResult> CheckoutAsync(string id, GitCheckoutRequest request, string expectedRevision, CancellationToken cancellationToken) =>
+        ManageAsync(token => Client.CheckoutAsync(id, request, expectedRevision, token), cancellationToken);
 
     public Task<GitOperationResult> CommitAsync(string id, GitCommitRequest request, CancellationToken cancellationToken) =>
         ManageAsync(token => Client.CommitAsync(id, request, token), cancellationToken);
 
-    public Task<GitOperationResult> MergeBranchAsync(string id, GitMergeRequest request, CancellationToken cancellationToken) =>
-        ManageAsync(token => Client.MergeBranchAsync(id, request, token), cancellationToken);
+    public Task<GitOperationResult> MergeBranchAsync(string id, GitMergeRequest request, string expectedRevision, CancellationToken cancellationToken) =>
+        ManageAsync(token => Client.MergeBranchAsync(id, request, expectedRevision, token), cancellationToken);
 
     public Task<GitOperationResult> FetchAsync(string id, GitFetchRequest request, CancellationToken cancellationToken) =>
         ManageAsync(token => Client.FetchAsync(id, request, token), cancellationToken);
@@ -124,8 +124,8 @@ internal sealed class ServerGitCapability(AppId appId, IAppPermissionManager per
     public Task<GitDiffDto> GetDiffAsync(string id, string path, bool staged, string? @ref, CancellationToken cancellationToken) =>
         ReadAsync(token => Client.GetDiffAsync(id, path, staged, @ref, token), cancellationToken);
 
-    public Task<GitOperationResult> RevertAsync(string id, GitRevertRequest request, CancellationToken cancellationToken) =>
-        ManageAsync(token => Client.RevertAsync(id, request, token), cancellationToken);
+    public Task<GitOperationResult> RevertAsync(string id, GitRevertRequest request, string expectedRevision, CancellationToken cancellationToken) =>
+        ManageAsync(token => Client.RevertAsync(id, request, expectedRevision, token), cancellationToken);
 
     public Task<GitConflictStateDto> GetConflictStateAsync(string id, CancellationToken cancellationToken) =>
         ReadAsync(token => Client.GetConflictStateAsync(id, token), cancellationToken);
@@ -139,8 +139,8 @@ internal sealed class ServerGitCapability(AppId appId, IAppPermissionManager per
     public Task<GitOperationResult> ResolveConflictsAsync(string id, GitResolveRequest request, CancellationToken cancellationToken) =>
         ManageAsync(token => Client.ResolveConflictsAsync(id, request, token), cancellationToken);
 
-    public Task<GitOperationResult> ResetAsync(string id, GitResetRequest request, CancellationToken cancellationToken) =>
-        ManageAsync(token => Client.ResetAsync(id, request, token), cancellationToken);
+    public Task<GitOperationResult> ResetAsync(string id, GitResetRequest request, string expectedRevision, CancellationToken cancellationToken) =>
+        ManageAsync(token => Client.ResetAsync(id, request, expectedRevision, token), cancellationToken);
 
     public Task<GitOperationResult> RestoreAsync(string id, GitRestoreRequest request, CancellationToken cancellationToken) =>
         ManageAsync(token => Client.RestoreAsync(id, request, token), cancellationToken);

@@ -11,11 +11,11 @@ namespace RelaxKonOS.ServerModule.Git;
 
 public sealed partial class LocalGitRepositoryService
 {
-    public async Task<GitOperationResult> RevertAsync(GitWorktreeTarget target, Guid userId, GitRevertRequest request, CancellationToken cancellationToken = default)
+    public async Task<GitOperationResult> RevertAsync(GitWorktreeTarget target, string expectedRevision, Guid userId, GitRevertRequest request, CancellationToken cancellationToken = default)
     {
         var repo = RequireTarget(target, userId, cancellationToken);
         var gitPath = ResolveGitPathOrThrow();
-        return await WithWriteLockAsync(repo, userId, cancellationToken, async () =>
+        return await WithWorkspaceRevisionAsync(repo, expectedRevision, userId, cancellationToken, async () =>
         {
             var args = new List<string> { "revert" };
             if (request.NoCommit) args.Add("--no-commit");
@@ -27,7 +27,7 @@ public sealed partial class LocalGitRepositoryService
         });
     }
 
-    public async Task<GitOperationResult> ResetAsync(GitWorktreeTarget target, Guid userId, GitResetRequest request, CancellationToken cancellationToken = default)
+    public async Task<GitOperationResult> ResetAsync(GitWorktreeTarget target, string expectedRevision, Guid userId, GitResetRequest request, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(request.Sha) || request.Sha.StartsWith("-", StringComparison.Ordinal))
             return new GitOperationResult(false, "reset", Message: "A commit SHA is required.");
@@ -38,7 +38,7 @@ public sealed partial class LocalGitRepositoryService
 
         var repo = RequireTarget(target, userId, cancellationToken);
         var gitPath = ResolveGitPathOrThrow();
-        return await WithWriteLockAsync(repo, userId, cancellationToken, async () =>
+        return await WithWorkspaceRevisionAsync(repo, expectedRevision, userId, cancellationToken, async () =>
         {
             string sha;
             try { sha = await CommitShaAsync(gitPath, repo.Root, request.Sha, cancellationToken); }

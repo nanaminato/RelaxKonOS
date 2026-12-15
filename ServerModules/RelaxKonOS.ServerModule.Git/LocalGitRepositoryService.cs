@@ -153,13 +153,13 @@ public sealed partial class LocalGitRepositoryService(
         });
     }
 
-    public async Task<GitOperationResult> MergeBranchAsync(GitWorktreeTarget target, Guid userId, GitMergeRequest request, CancellationToken cancellationToken = default)
+    public async Task<GitOperationResult> MergeBranchAsync(GitWorktreeTarget target, string expectedRevision, Guid userId, GitMergeRequest request, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(request.Source))
             return new GitOperationResult(false, "merge", Message: "Source branch is required.");
         var repo = RequireTarget(target, userId, cancellationToken);
         var gitPath = ResolveGitPathOrThrow();
-        return await WithWriteLockAsync(repo, userId, cancellationToken, async () =>
+        return await WithWorkspaceRevisionAsync(repo, expectedRevision, userId, cancellationToken, async () =>
         {
             var args = new List<string> { "merge" };
             switch ((request.Strategy ?? "merge").Trim().ToLowerInvariant())

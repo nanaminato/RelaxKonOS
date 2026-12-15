@@ -304,7 +304,9 @@ Compose 编排的**每个变更都是持久操作，不是同步结果**（`stac
 
 ### Git（Git 客户端）
 
-路由常量见 `GitApiRoutes`。服务端调用宿主 `git` CLI（`IHostGitCli`），仓库元数据持久化到 SQLite（按 Workspace 隔离）。详见 [`RelaxKonOS.GitClient.md`](../applications/RelaxKonOS.GitClient.md)。
+路由常量见 `GitApiRoutes`。服务端调用宿主 `git` CLI（`IHostGitCli`），工作树直接读取原生 Git，工作树引用绑定当前登录，收藏单独存储。详见 [`RelaxKonOS.GitClient.md`](../applications/RelaxKonOS.GitClient.md)。
+
+分支创建、删除、改名、跟踪设置、检出、合并、还原提交、重置、创建标签、变基、拣选、暂存栈操作和应用补丁统一要求查询参数 expectedRevision。其值取自确认前的 GitStatusDto.workspaceRevision。SDK 在取消令牌前传入该版本。服务端取得共同仓库与工作树锁后重新读取状态，缺版本返回 428，格式错误返回 400，版本变化返回 409 并要求重新评审。补丁文件位于工作树外时，其内容不在该摘要内。
 
 `GitWorkspaceContracts.cs` 增加轻量标签、提交引用操作、stash SHA、工作树、文本补丁及克隆的显式 DTO；路由包括 tags、rebase/cherry-pick、stashes、linked-worktrees、patch/patch/apply 和 clone。克隆返回 `GitCloneResult`（操作结果及成功后的目标路径，另行解析工作树），不返回失败时的伪仓库；HTTPS 凭据使用现有 askpass 边界。完整请求语义、上限与验证范围由 [GitClient 当前实现](../applications/RelaxKonOS.GitClient.md#标题栏菜单与工作区扩展2026-10-24) 维护。
 
@@ -339,7 +341,7 @@ Compose 编排的**每个变更都是持久操作，不是同步结果**（`stac
 | GET            | `/api/v1.0/git/worktrees/{worktreeRef}/diff`                       | query: from/to/path/cached?                          | 统一差异 DTO\[]               | JWT |
 | POST           | `/api/v1.0/git/worktrees/{worktreeRef}/merge`                      | body: source（分支/提交）+ noCommit? + strategy?           | 合并结果 DTO（可能返回冲突列表）        | JWT |
 | POST           | `/api/v1.0/git/worktrees/{worktreeRef}/revert`                     | body: sha                                            | 还原结果 DTO                  | JWT |
-| POST           | `/api/v1.0/git/worktrees/{worktreeRef}/reset`                      | body: mode（soft/mixed/hard）+ target（commit/branch）   | 重置结果                      | JWT |
+| POST           | `/api/v1.0/git/worktrees/{worktreeRef}/reset`                      | body: mode（soft/mixed）+ target（commit/branch）   | 重置结果                      | JWT |
 | POST           | `/api/v1.0/git/worktrees/{worktreeRef}/restore` | expected, paths, source? | GitOperationResult，缺前提 428，非法 400，变化 409 | JWT |
 | POST           | `/api/v1.0/git/worktrees/{worktreeRef}/resolve`                    | body: ResolveRequest（冲突路径 + 策略 theirs/ours/内容）       | 冲突解决结果                    | JWT |
 | GET | `/api/v1.0/git/worktrees/{worktreeRef}/remotes` | — | GitRemoteSnapshot(configVersion, items) | JWT |

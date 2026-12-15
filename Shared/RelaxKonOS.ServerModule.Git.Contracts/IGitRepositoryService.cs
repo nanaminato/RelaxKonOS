@@ -14,16 +14,16 @@ public interface IGitRepositoryService
     Task<IReadOnlyList<GitGraphCommitDto>> GetGraphAsync(GitWorktreeTarget target, Guid userId, string? reference = null, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<GitConsoleEntryDto>> GetConsoleAsync(GitWorktreeTarget target, Guid userId, long after = 0, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<GitTagDto>> ListTagsAsync(GitWorktreeTarget target, Guid userId, CancellationToken cancellationToken = default);
-    Task<GitOperationResult> CreateTagAsync(GitWorktreeTarget target, Guid userId, GitTagCreateRequest request, CancellationToken cancellationToken = default);
-    Task<GitOperationResult> RebaseAsync(GitWorktreeTarget target, Guid userId, GitReferenceRequest request, CancellationToken cancellationToken = default);
-    Task<GitOperationResult> CherryPickAsync(GitWorktreeTarget target, Guid userId, GitReferenceRequest request, CancellationToken cancellationToken = default);
+    Task<GitOperationResult> CreateTagAsync(GitWorktreeTarget target, string expectedRevision, Guid userId, GitTagCreateRequest request, CancellationToken cancellationToken = default);
+    Task<GitOperationResult> RebaseAsync(GitWorktreeTarget target, string expectedRevision, Guid userId, GitReferenceRequest request, CancellationToken cancellationToken = default);
+    Task<GitOperationResult> CherryPickAsync(GitWorktreeTarget target, string expectedRevision, Guid userId, GitReferenceRequest request, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<GitStashDto>> ListStashesAsync(GitWorktreeTarget target, Guid userId, CancellationToken cancellationToken = default);
-    Task<GitOperationResult> StashAsync(GitWorktreeTarget target, Guid userId, GitStashRequest request, CancellationToken cancellationToken = default);
+    Task<GitOperationResult> StashAsync(GitWorktreeTarget target, string expectedRevision, Guid userId, GitStashRequest request, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<GitWorktreeDto>> ListWorktreesAsync(GitWorktreeTarget target, Guid userId, CancellationToken cancellationToken = default);
     Task<GitOperationResult> CreateWorktreeAsync(GitWorktreeTarget target, Guid userId, GitWorktreeCreateRequest request, CancellationToken cancellationToken = default);
     Task<GitOperationResult> RemoveWorktreeAsync(GitWorktreeTarget target, Guid userId, GitWorktreeRemoveRequest request, CancellationToken cancellationToken = default);
     Task<GitPatchDto> ExportPatchAsync(GitWorktreeTarget target, Guid userId, GitPatchRequest request, CancellationToken cancellationToken = default);
-    Task<GitOperationResult> ApplyPatchAsync(GitWorktreeTarget target, Guid userId, GitPatchApplyRequest request, CancellationToken cancellationToken = default);
+    Task<GitOperationResult> ApplyPatchAsync(GitWorktreeTarget target, string expectedRevision, Guid userId, GitPatchApplyRequest request, CancellationToken cancellationToken = default);
     Task<GitCloneResult> CloneAsync(GitCloneRequest request, Guid userId, CancellationToken cancellationToken = default);
 
     // ── Host Git engine probe & install ──
@@ -37,13 +37,13 @@ public interface IGitRepositoryService
     Task<GitStatusDto> GetStatusAsync(GitWorktreeTarget target, Guid userId, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<GitBranchDto>> ListBranchesAsync(GitWorktreeTarget target, Guid userId, CancellationToken cancellationToken = default);
     Task<GitBranchComparisonDto> CompareBranchAsync(GitWorktreeTarget target, Guid userId, string name, CancellationToken cancellationToken = default);
-    Task<GitOperationResult> CreateBranchAsync(GitWorktreeTarget target, Guid userId, GitBranchCreateRequest request, CancellationToken cancellationToken = default);
-    Task<GitOperationResult> DeleteBranchAsync(GitWorktreeTarget target, Guid userId, string name, CancellationToken cancellationToken = default);
-    Task<GitOperationResult> RenameBranchAsync(GitWorktreeTarget target, Guid userId, string name, GitBranchRenameRequest request, CancellationToken cancellationToken = default);
-    Task<GitOperationResult> SetBranchTrackingAsync(GitWorktreeTarget target, Guid userId, string name, GitBranchTrackingRequest request, CancellationToken cancellationToken = default);
-    Task<GitOperationResult> CheckoutAsync(GitWorktreeTarget target, Guid userId, GitCheckoutRequest request, CancellationToken cancellationToken = default);
+    Task<GitOperationResult> CreateBranchAsync(GitWorktreeTarget target, string expectedRevision, Guid userId, GitBranchCreateRequest request, CancellationToken cancellationToken = default);
+    Task<GitOperationResult> DeleteBranchAsync(GitWorktreeTarget target, string expectedRevision, Guid userId, string name, CancellationToken cancellationToken = default);
+    Task<GitOperationResult> RenameBranchAsync(GitWorktreeTarget target, string expectedRevision, Guid userId, string name, GitBranchRenameRequest request, CancellationToken cancellationToken = default);
+    Task<GitOperationResult> SetBranchTrackingAsync(GitWorktreeTarget target, string expectedRevision, Guid userId, string name, GitBranchTrackingRequest request, CancellationToken cancellationToken = default);
+    Task<GitOperationResult> CheckoutAsync(GitWorktreeTarget target, string expectedRevision, Guid userId, GitCheckoutRequest request, CancellationToken cancellationToken = default);
     Task<GitOperationResult> CommitAsync(GitWorktreeTarget target, Guid userId, GitCommitRequest request, CancellationToken cancellationToken = default);
-    Task<GitOperationResult> MergeBranchAsync(GitWorktreeTarget target, Guid userId, GitMergeRequest request, CancellationToken cancellationToken = default);
+    Task<GitOperationResult> MergeBranchAsync(GitWorktreeTarget target, string expectedRevision, Guid userId, GitMergeRequest request, CancellationToken cancellationToken = default);
     Task<GitOperationResult> FetchAsync(GitWorktreeTarget target, Guid userId, GitFetchRequest request, CancellationToken cancellationToken = default);
     Task<GitOperationResult> PullAsync(GitWorktreeTarget target, Guid userId, GitPullRequest request, CancellationToken cancellationToken = default);
     Task<GitOperationResult> PushAsync(GitWorktreeTarget target, Guid userId, GitPushRequest request, CancellationToken cancellationToken = default);
@@ -55,12 +55,12 @@ public interface IGitRepositoryService
         GitLogQuery? query = null, CancellationToken cancellationToken = default);
     Task<GitCommitDetailDto> GetCommitDetailAsync(GitWorktreeTarget target, Guid userId, string sha, CancellationToken cancellationToken = default);
     Task<GitDiffDto> GetDiffAsync(GitWorktreeTarget target, Guid userId, string path, bool staged = false, string? @ref = null, CancellationToken cancellationToken = default);
-    Task<GitOperationResult> RevertAsync(GitWorktreeTarget target, Guid userId, GitRevertRequest request, CancellationToken cancellationToken = default);
+    Task<GitOperationResult> RevertAsync(GitWorktreeTarget target, string expectedRevision, Guid userId, GitRevertRequest request, CancellationToken cancellationToken = default);
     Task<GitConflictStateDto> GetConflictStateAsync(GitWorktreeTarget target, Guid userId, CancellationToken cancellationToken = default);
     Task<GitConflictFileDto> GetConflictAsync(GitWorktreeTarget target, Guid userId, string path, CancellationToken cancellationToken = default);
     Task<GitOperationResult> ConflictOperationAsync(GitWorktreeTarget target, Guid userId, GitConflictOperationRequest request, CancellationToken cancellationToken = default);
     Task<GitOperationResult> ResolveConflictsAsync(GitWorktreeTarget target, Guid userId, GitResolveRequest request, CancellationToken cancellationToken = default);
-    Task<GitOperationResult> ResetAsync(GitWorktreeTarget target, Guid userId, GitResetRequest request, CancellationToken cancellationToken = default);
+    Task<GitOperationResult> ResetAsync(GitWorktreeTarget target, string expectedRevision, Guid userId, GitResetRequest request, CancellationToken cancellationToken = default);
     Task<GitOperationResult> RestoreAsync(GitWorktreeTarget target, Guid userId, GitRestoreRequest request, CancellationToken cancellationToken = default);
     Task<GitOperationResult> StageAsync(GitWorktreeTarget target, Guid userId, GitStageRequest request, CancellationToken cancellationToken = default);
     Task<GitOperationResult> UnstageAsync(GitWorktreeTarget target, Guid userId, GitUnstageRequest request, CancellationToken cancellationToken = default);

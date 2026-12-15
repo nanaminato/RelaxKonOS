@@ -54,6 +54,7 @@ public sealed partial class GitClientViewModel
 
     private async Task CreateBranchCoreAsync(GitBranchDto? baseBranch, GitCommitDto? commit)
     {
+        if (await CaptureWorkspaceReviewAsync() is not { } review) return;
         if (ShowCreateBranchDialogAsync is null || SelectedRepository is not { } repository) return;
         bool Current() => CanManage && ReferenceEquals(SelectedRepository, repository) &&
             (baseBranch is null || Branches.Contains(baseBranch));
@@ -69,8 +70,8 @@ public sealed partial class GitClientViewModel
         IsBusy = true;
         try
         {
-            var result = await client.CreateBranchAsync(repository.Id,
-                request with { StartPoint = startPoint });
+            var result = await RunReviewedAsync(review, revision => client.CreateBranchAsync(repository.Id,
+                request with { StartPoint = startPoint }, revision));
             if (!ReferenceEquals(repository, SelectedRepository)) return;
             if (result.Success && commit is not null)
                 SetStatus("git.vm.branch_created_at_format", request.Name, commit.ShortSha);
@@ -95,6 +96,7 @@ public sealed partial class GitClientViewModel
     [RelayCommand(CanExecute = nameof(CanManage))]
     private async Task RenameBranchAsync(GitBranchDto? branch)
     {
+        if (await CaptureWorkspaceReviewAsync() is not { } review) return;
         branch ??= SelectedBranch;
         if (branch is null || SelectedRepository is null) return;
         if (branch.IsRemote) { await NotifyAsync(localize("git.vm.rename_remote_branch")); return; }
@@ -115,8 +117,8 @@ public sealed partial class GitClientViewModel
         IsBusy = true;
         try
         {
-            var result = await client.RenameBranchAsync(SelectedRepository.Id, branch.Name,
-                new GitBranchRenameRequest(newName));
+            var result = await RunReviewedAsync(review, revision => client.RenameBranchAsync(SelectedRepository.Id, branch.Name,
+                new GitBranchRenameRequest(newName), revision));
             if (result.Success)
             {
                 SetStatus("git.vm.renamed_format", branch.Name, newName);
@@ -134,6 +136,7 @@ public sealed partial class GitClientViewModel
     [RelayCommand(CanExecute = nameof(CanManage))]
     private async Task MergeBranchAsync(GitBranchDto? branch)
     {
+        if (await CaptureWorkspaceReviewAsync() is not { } review) return;
         branch ??= SelectedBranch;
         if (branch is null || SelectedRepository is null) return;
 
@@ -157,7 +160,7 @@ public sealed partial class GitClientViewModel
         IsBusy = true;
         try
         {
-            var result = await client.MergeBranchAsync(SelectedRepository.Id, request);
+            var result = await RunReviewedAsync(review, revision => client.MergeBranchAsync(SelectedRepository.Id, request, revision));
             if (result.Conflicts is not null && result.Conflicts.Count > 0)
             {
                 SetStatus("git.vm.merge_conflicts_format", result.Conflicts.Count);
@@ -319,6 +322,7 @@ public sealed partial class GitClientViewModel
     [RelayCommand(CanExecute = nameof(CanManage))]
     private async Task SetUpstreamBranchAsync(GitBranchDto? branch)
     {
+        if (await CaptureWorkspaceReviewAsync() is not { } review) return;
         branch ??= SelectedBranch;
         if (branch is null || SelectedRepository is null) return;
         if (branch.IsRemote) { await NotifyAsync(localize("git.vm.cannot_set_tracking_remote")); return; }
@@ -340,7 +344,7 @@ public sealed partial class GitClientViewModel
         IsBusy = true;
         try
         {
-            var result = await client.SetBranchTrackingAsync(SelectedRepository.Id, branch.Name, request);
+            var result = await RunReviewedAsync(review, revision => client.SetBranchTrackingAsync(SelectedRepository.Id, branch.Name, request, revision));
             if (result.Success)
             {
                 var unset = string.IsNullOrWhiteSpace(request.Upstream)

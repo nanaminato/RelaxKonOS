@@ -104,7 +104,7 @@ var mainId = GitDirectoryIdentity.Read(mainTree.Root);
 var linkedId = await GitRegistrationChecks.BindAsync(service, nativeLinked, user);
 using (var lease = await siblingHost.AcquireWriteAsync(commonId, mainId, commonId, default))
 {
-    Check(lease != null && (await service.CreateTagAsync(linkedId, user, new("blocked"))).Operation == "busy",
+    Check(lease != null && (await service.CreateTagAsync(linkedId, (await service.GetStatusAsync(linkedId, user)).WorkspaceRevision!, user, new("blocked"))).Operation == "busy",
         "An independent host instance blocks tag creation in a linked worktree sharing common refs");
     using var cancel = new CancellationTokenSource();
     var waiting = siblingHost.AcquireWriteAsync("different-common", mainId, commonId, cancel.Token);
@@ -114,7 +114,7 @@ using (var lease = await siblingHost.AcquireWriteAsync(commonId, mainId, commonI
     using var released = await siblingHost.AcquireWriteAsync("different-common", "other-root", "other-admin", default);
     Check(released != null, "Cancelled waiter releases its already acquired common lock");
 }
-Check((await service.CreateTagAsync(linkedId, user, new("blocked"))).Success,
+Check((await service.CreateTagAsync(linkedId, (await service.GetStatusAsync(linkedId, user)).WorkspaceRevision!, user, new("blocked"))).Success,
     "Blocked tag was never created and retry succeeds after disposal");
 
 File.WriteAllText(Path.Combine(native, ".git", "refs", "heads", "new-branch"), new string('a', 40) + "\n");
@@ -136,21 +136,21 @@ UserExecutionGitPolicy.ApplySafeEnvironment(inspectStart, ["rev-parse", "--show-
 Check(!inspectStart.Environment.ContainsKey("GIT_DIR") && !inspectStart.Environment.ContainsKey("GIT_INDEX_FILE")
     && !inspectStart.Environment.ContainsKey("GIT_CONFIG_PARAMETERS") && inspectStart.Environment["GIT_NO_LAZY_FETCH"] == "1"
     && inspectStart.Environment["GIT_OPTIONAL_LOCKS"] == "0", "Discovery ignores inherited repository and index overrides");
-Check((await service.CreateTagAsync(id, user, new("release/测试", "HEAD"))).Success, "Creates Unicode slash-separated tag at verified commit");
+Check((await service.CreateTagAsync(id, (await service.GetStatusAsync(id, user)).WorkspaceRevision!, user, new("release/测试", "HEAD"))).Success, "Creates Unicode slash-separated tag at verified commit");
 Check((await service.ListTagsAsync(id, user)).Single().Name == "release/测试", "Lists exact tag names");
-Check(!(await service.CreateTagAsync(id, user, new("release/测试"))).Success, "Duplicate tag cannot overwrite existing tag");
-await Reject(async () => { await service.CreateTagAsync(id, user, new("--force")); }, "Rejects tag option injection");
-Check(!(await service.CreateTagAsync(id, user, new("bad..tag"))).Success, "Rejects invalid ref syntax");
+Check(!(await service.CreateTagAsync(id, (await service.GetStatusAsync(id, user)).WorkspaceRevision!, user, new("release/测试"))).Success, "Duplicate tag cannot overwrite existing tag");
+await Reject(async () => { await service.CreateTagAsync(id, (await service.GetStatusAsync(id, user)).WorkspaceRevision!, user, new("--force")); }, "Rejects tag option injection");
+Check(!(await service.CreateTagAsync(id, (await service.GetStatusAsync(id, user)).WorkspaceRevision!, user, new("bad..tag"))).Success, "Rejects invalid ref syntax");
 await Reject(async () => { await service.ListTagsAsync(id, Guid.NewGuid()); }, "Tag listing enforces repository owner");
 await File.WriteAllTextAsync(Path.Combine(path, "file.txt"), "changed\n");
 await File.WriteAllTextAsync(Path.Combine(path, "new 文件.txt"), "untracked\n");
-Check(!(await service.CheckoutAsync(id, user, new("file.txt"))).Success && await File.ReadAllTextAsync(Path.Combine(path, "file.txt")) == "changed\n", "Revision checkout rejects a file path instead of discarding its changes");
+Check(!(await service.CheckoutAsync(id, (await service.GetStatusAsync(id, user)).WorkspaceRevision!, user, new("file.txt"))).Success && await File.ReadAllTextAsync(Path.Combine(path, "file.txt")) == "changed\n", "Revision checkout rejects a file path instead of discarding its changes");
 var patch = await service.ExportPatchAsync(id, user, new());
 Check(patch.Patch.Contains("+changed") && patch.Patch.Contains("-base"), "Exports complete unstaged unified patch");
 var patchPath = Path.Combine(root, "changes.patch"); await File.WriteAllTextAsync(patchPath, patch.Patch);
 await Run(path, "checkout", "--", "file.txt");
-Check((await service.ApplyPatchAsync(id, user, new(patchPath))).Success && await File.ReadAllTextAsync(Path.Combine(path, "file.txt")) == "changed\n", "Applies exported patch to the worktree");
-Check(!(await service.ApplyPatchAsync(id, user, new(patchPath))).Success && await File.ReadAllTextAsync(Path.Combine(path, "file.txt")) == "changed\n", "A rejected patch preserves existing working files");
+Check((await service.ApplyPatchAsync(id, (await service.GetStatusAsync(id, user)).WorkspaceRevision!, user, new(patchPath))).Success && await File.ReadAllTextAsync(Path.Combine(path, "file.txt")) == "changed\n", "Applies exported patch to the worktree");
+Check(!(await service.ApplyPatchAsync(id, (await service.GetStatusAsync(id, user)).WorkspaceRevision!, user, new(patchPath))).Success && await File.ReadAllTextAsync(Path.Combine(path, "file.txt")) == "changed\n", "A rejected patch preserves existing working files");
 
 await File.WriteAllBytesAsync(Path.Combine(path, "file.txt"), [0, 1, 0]);
 await Reject(async () => { await service.ExportPatchAsync(id, user, new()); }, "Binary patches cannot be exported as incomplete text");
@@ -158,23 +158,23 @@ await File.WriteAllTextAsync(Path.Combine(path, "file.txt"), new string('字', 1
 await Reject(async () => { await service.ExportPatchAsync(id, user, new()); }, "Patch size limit counts UTF-8 bytes rather than characters");
 await File.WriteAllTextAsync(Path.Combine(path, "file.txt"), "changed\n");
 await Run(path, "add", "file.txt");
-Check(!(await service.ResetAsync(id, user, new("file.txt"))).Success && (await service.ExportPatchAsync(id, user, new(Staged: true))).Patch.Contains("+changed"), "HEAD reset rejects file names instead of silently unstaging them");
+Check(!(await service.ResetAsync(id, (await service.GetStatusAsync(id, user)).WorkspaceRevision!, user, new("file.txt"))).Success && (await service.ExportPatchAsync(id, user, new(Staged: true))).Patch.Contains("+changed"), "HEAD reset rejects file names instead of silently unstaging them");
 Check((await service.ExportPatchAsync(id, user, new(Staged: true))).Patch.Contains("+changed"), "Exports index independently from worktree");
-Check((await service.StashAsync(id, user, new("save", Message: "Unicode 测试"))).Success, "Stash saves tracked and untracked files");
+Check((await service.StashAsync(id, (await service.GetStatusAsync(id, user)).WorkspaceRevision!, user, new("save", Message: "Unicode 测试"))).Success, "Stash saves tracked and untracked files");
 var stash = (await service.ListStashesAsync(id, user)).Single();
 Check(!File.Exists(Path.Combine(path, "new 文件.txt")) && await File.ReadAllTextAsync(Path.Combine(path, "file.txt")) == "base\n", "Stash cleans worktree without losing saved content");
-Check(!(await service.StashAsync(id, user, new("drop", new string('0', 40)))).Success, "Stale stash selection cannot drop another entry");
-Check((await service.StashAsync(id, user, new("apply", stash.Sha))).Success && (await service.ListStashesAsync(id, user)).Count == 1, "Apply restores content and keeps stash");
+Check(!(await service.StashAsync(id, (await service.GetStatusAsync(id, user)).WorkspaceRevision!, user, new("drop", new string('0', 40)))).Success, "Stale stash selection cannot drop another entry");
+Check((await service.StashAsync(id, (await service.GetStatusAsync(id, user)).WorkspaceRevision!, user, new("apply", stash.Sha))).Success && (await service.ListStashesAsync(id, user)).Count == 1, "Apply restores content and keeps stash");
 await Run(path, "reset", "--hard", "HEAD"); File.Delete(Path.Combine(path, "new 文件.txt"));
-Check((await service.StashAsync(id, user, new("pop", stash.Sha))).Success && (await service.ListStashesAsync(id, user)).Count == 0, "Pop removes stash only after successful apply");
+Check((await service.StashAsync(id, (await service.GetStatusAsync(id, user)).WorkspaceRevision!, user, new("pop", stash.Sha))).Success && (await service.ListStashesAsync(id, user)).Count == 0, "Pop removes stash only after successful apply");
 await Run(path, "reset", "--hard", "HEAD"); File.Delete(Path.Combine(path, "new 文件.txt"));
 await File.WriteAllTextAsync(Path.Combine(path, "file.txt"), "stashed\n");
-await service.StashAsync(id, user, new("save")); stash = (await service.ListStashesAsync(id, user)).Single();
+await service.StashAsync(id, (await service.GetStatusAsync(id, user)).WorkspaceRevision!, user, new("save")); stash = (await service.ListStashesAsync(id, user)).Single();
 await File.WriteAllTextAsync(Path.Combine(path, "file.txt"), "committed\n"); await Run(path, "commit", "-am", "advance");
-var pop = await service.StashAsync(id, user, new("pop", stash.Sha));
+var pop = await service.StashAsync(id, (await service.GetStatusAsync(id, user)).WorkspaceRevision!, user, new("pop", stash.Sha));
 Check(!pop.Success && pop.Conflicts?.Contains("file.txt") == true && (await service.ListStashesAsync(id, user)).Count == 1, "Conflicted pop retains stash and reports exact conflict");
 await Run(path, "reset", "--hard", "HEAD");
-Check((await service.StashAsync(id, user, new("drop", stash.Sha))).Success, "Explicit stash drop removes selected SHA");
+Check((await service.StashAsync(id, (await service.GetStatusAsync(id, user)).WorkspaceRevision!, user, new("drop", stash.Sha))).Success, "Explicit stash drop removes selected SHA");
 var linked = Path.Combine(root, "linked 文件");
 Check((await service.CreateWorktreeAsync(id, user, new(linked, "HEAD", "feature/linked"))).Success, "Creates linked worktree with a new branch");
 Check((await service.ListWorktreesAsync(id, user)).Any(tree => tree.Path.Replace('\\', '/') == linked.Replace('\\', '/') && tree.Branch == "feature/linked"), "Lists linked path and branch with spaces and Unicode");
@@ -201,22 +201,22 @@ var (integrate, integrateId) = await Setup("integrate");
 await Run(integrate, "checkout", "-b", "topic"); await File.WriteAllTextAsync(Path.Combine(integrate, "topic.txt"), "topic\n"); await Run(integrate, "add", "."); await Run(integrate, "commit", "-m", "topic");
 var topic = await Run(integrate, "rev-parse", "HEAD");
 await Run(integrate, "checkout", "main"); await File.WriteAllTextAsync(Path.Combine(integrate, "main.txt"), "main\n"); await Run(integrate, "add", "."); await Run(integrate, "commit", "-m", "main");
-Check((await service.RebaseAsync(integrateId, user, new("topic"))).Success && File.Exists(Path.Combine(integrate, "topic.txt")), "Rebase actually reapplies current commits onto selected branch");
+Check((await service.RebaseAsync(integrateId, (await service.GetStatusAsync(integrateId, user)).WorkspaceRevision!, user, new("topic"))).Success && File.Exists(Path.Combine(integrate, "topic.txt")), "Rebase actually reapplies current commits onto selected branch");
 await Run(integrate, "checkout", "-b", "pick", "main~1");
 await File.WriteAllTextAsync(Path.Combine(integrate, "pick.txt"), "picked\n"); await Run(integrate, "add", "."); await Run(integrate, "commit", "-m", "pick");
 var pick = await Run(integrate, "rev-parse", "HEAD"); await Run(integrate, "checkout", "main");
-Check((await service.CherryPickAsync(integrateId, user, new(pick))).Success && File.Exists(Path.Combine(integrate, "pick.txt")), "Cherry-pick creates a real commit and worktree change");
+Check((await service.CherryPickAsync(integrateId, (await service.GetStatusAsync(integrateId, user)).WorkspaceRevision!, user, new(pick))).Success && File.Exists(Path.Combine(integrate, "pick.txt")), "Cherry-pick creates a real commit and worktree change");
 Check((await service.ExportPatchAsync(integrateId, user, new(pick))).Patch.Contains("+picked"), "Exports selected commit patch");
-await Reject(async () => { await service.RebaseAsync(integrateId, user, new("--exec=bad")); }, "Rejects rebase option injection");
-await Reject(async () => { await service.RebaseAsync(integrateId, Guid.NewGuid(), new("main")); }, "Rebase enforces repository owner");
+await Reject(async () => { await service.RebaseAsync(integrateId, (await service.GetStatusAsync(integrateId, user)).WorkspaceRevision!, user, new("--exec=bad")); }, "Rejects rebase option injection");
+await Reject(async () => { await service.RebaseAsync(integrateId, (await service.GetStatusAsync(integrateId, user)).WorkspaceRevision!, Guid.NewGuid(), new("main")); }, "Rebase enforces repository owner");
 var (conflictPath, conflictId) = await Setup("rebase-conflict");
 await Run(conflictPath, "checkout", "-b", "topic"); await File.WriteAllTextAsync(Path.Combine(conflictPath, "file.txt"), "theirs\n"); await Run(conflictPath, "commit", "-am", "theirs");
 await Run(conflictPath, "checkout", "main"); await File.WriteAllTextAsync(Path.Combine(conflictPath, "file.txt"), "ours\n"); await Run(conflictPath, "commit", "-am", "ours");
-var rebased = await service.RebaseAsync(conflictId, user, new("topic"));
+var rebased = await service.RebaseAsync(conflictId, (await service.GetStatusAsync(conflictId, user)).WorkspaceRevision!, user, new("topic"));
 Check(!rebased.Success && rebased.Conflicts?.Single() == "file.txt" && (await service.GetConflictStateAsync(conflictId, user)).Operation == "rebase", "Rebase conflict feeds the existing resolver lifecycle");
-Check(!(await service.CherryPickAsync(conflictId, user, new("topic"))).Success, "New integration cannot overwrite an in-progress operation");
+Check(!(await service.CherryPickAsync(conflictId, (await service.GetStatusAsync(conflictId, user)).WorkspaceRevision!, user, new("topic"))).Success, "New integration cannot overwrite an in-progress operation");
 Check((await service.ConflictOperationAsync(conflictId, user, new("rebase", "abort"))).Success && await File.ReadAllTextAsync(Path.Combine(conflictPath, "file.txt")) == "ours\n", "Abort restores pre-rebase worktree");
-Check(!(await service.ResetAsync(id, user, new("HEAD", "hard"))).Success, "UI reset contract never permits hard reset");
+Check(!(await service.ResetAsync(id, (await service.GetStatusAsync(id, user)).WorkspaceRevision!, user, new("HEAD", "hard"))).Success, "UI reset contract never permits hard reset");
 foreach (var command in new[] { "stash", "tag", "worktree", "apply", "check-ref-format" }) Check(UserExecutionGitPolicy.IsAllowed([command, "--help"]), "Shared Helper allowlist supports " + command);
 Check(UserExecutionGitPolicy.IsAllowed(["clone", "--", "https://example.invalid/repo", "/tmp/repo"]) && !UserExecutionGitPolicy.IsAllowed(["clone", "-u", "evil", "url", "path"]) && !UserExecutionGitPolicy.IsAllowed(["apply", "--unsafe-paths"]) && !UserExecutionGitPolicy.IsAllowed(["clone", "--upload-pack=evil", "url", "path"]) && !UserExecutionGitPolicy.IsAllowed(["clone", "ext::evil", "path"]), "Shared execution policy rejects arbitrary transport commands");
 // One askpass implementation now serves both the Server's in-process runner and the privileged
@@ -283,13 +283,13 @@ var independentSha = await Run(graphPath, "rev-parse", "HEAD"); await Run(graphP
 Check((await service.GetLogAsync(graphId, user)).Any(item => item.Sha == independentSha) && (await service.GetLogAsync(graphId, user, query: new(Reference: "main"))).All(item => item.Sha != independentSha), "All-branch log includes an unmerged root while a branch-filtered log excludes it");
 await Reject(async () => { await service.GetGraphAsync(graphId, Guid.NewGuid()); }, "Graph data enforces repository ownership");
 await Reject(async () => { await service.GetGraphAsync(graphId, user, "--all"); }, "Graph reference cannot inject command options");
-await service.CreateTagAsync(graphId, user, new("console-trace"));
-await service.CreateTagAsync(graphId, user, new("console-trace"));
+await service.CreateTagAsync(graphId, (await service.GetStatusAsync(graphId, user)).WorkspaceRevision!, user, new("console-trace"));
+await service.CreateTagAsync(graphId, (await service.GetStatusAsync(graphId, user)).WorkspaceRevision!, user, new("console-trace"));
 var transcript = await service.GetConsoleAsync(graphId, user);
 Check(transcript.Any(item => item.Command.Contains("tag -- console-trace") && item.ExitCode == 0) && transcript.Any(item => item.ExitCode != 0 && item.Error.Length > 0), "Console contains actual successful and failed Git commands, exit codes and stderr");
 Check(transcript.All(item => !item.Command.Contains("stash")) && (await service.GetConsoleAsync(graphId, user, transcript.Max(item => item.Sequence))).Count == 0, "Console is repository-scoped and supports an incremental cursor");
 await Reject(async () => { await service.GetConsoleAsync(graphId, Guid.NewGuid()); }, "Console data cannot cross user boundaries");
-await service.StashAsync(id, user, new("save", Message: "https://name:trace-secret@example.invalid/repo?token=private-token"));
+await service.StashAsync(id, (await service.GetStatusAsync(id, user)).WorkspaceRevision!, user, new("save", Message: "https://name:trace-secret@example.invalid/repo?token=private-token"));
 var safe = await service.GetConsoleAsync(id, user);
 Check(safe.Any(item => item.Command.Contains("https://example.invalid/repo")) && safe.All(item => !(item.Command + item.Output + item.Error).Contains("trace-secret") && !(item.Command + item.Output + item.Error).Contains("private-token")), "Console removes URL passwords and query tokens from real command records");
 Check((await service.GetConsoleAsync(await GitRegistrationChecks.BindAsync(service, clonePath, user), user)).Any(item => item.Command.StartsWith("git clone --")), "Successful clone transcript follows the native destination");

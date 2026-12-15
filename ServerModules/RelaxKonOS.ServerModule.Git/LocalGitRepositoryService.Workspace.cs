@@ -30,11 +30,11 @@ public sealed partial class LocalGitRepositoryService
             .Where(parts => parts.Length == 3).Select(parts => new GitTagDto(parts[0], string.IsNullOrEmpty(parts[2]) ? parts[1] : parts[2])).ToArray();
     }
 
-    public async Task<GitOperationResult> CreateTagAsync(GitWorktreeTarget target, Guid userId, GitTagCreateRequest request, CancellationToken cancellationToken = default)
+    public async Task<GitOperationResult> CreateTagAsync(GitWorktreeTarget target, string expectedRevision, Guid userId, GitTagCreateRequest request, CancellationToken cancellationToken = default)
     {
         var repo = RequireTarget(target, userId, cancellationToken);
         var git = ResolveGitPathOrThrow();
-        return await WithWriteLockAsync(repo, userId, cancellationToken, async () =>
+        return await WithWorkspaceRevisionAsync(repo, expectedRevision, userId, cancellationToken, async () =>
         {
             var name = CheckedReference(request.Name);
             var valid = await RunGitAsync(git, repo.Root, ["check-ref-format", "refs/tags/" + name], cancellationToken);
@@ -45,16 +45,16 @@ public sealed partial class LocalGitRepositoryService
         });
     }
 
-    public Task<GitOperationResult> RebaseAsync(GitWorktreeTarget target, Guid userId, GitReferenceRequest request, CancellationToken cancellationToken = default)
-        => IntegrateReferenceAsync(target, userId, request, "rebase", cancellationToken);
-    public Task<GitOperationResult> CherryPickAsync(GitWorktreeTarget target, Guid userId, GitReferenceRequest request, CancellationToken cancellationToken = default)
-        => IntegrateReferenceAsync(target, userId, request, "cherry-pick", cancellationToken);
+    public Task<GitOperationResult> RebaseAsync(GitWorktreeTarget target, string expectedRevision, Guid userId, GitReferenceRequest request, CancellationToken cancellationToken = default)
+        => IntegrateReferenceAsync(target, expectedRevision, userId, request, "rebase", cancellationToken);
+    public Task<GitOperationResult> CherryPickAsync(GitWorktreeTarget target, string expectedRevision, Guid userId, GitReferenceRequest request, CancellationToken cancellationToken = default)
+        => IntegrateReferenceAsync(target, expectedRevision, userId, request, "cherry-pick", cancellationToken);
 
-    private async Task<GitOperationResult> IntegrateReferenceAsync(GitWorktreeTarget target, Guid userId, GitReferenceRequest request, string operation, CancellationToken ct)
+    private async Task<GitOperationResult> IntegrateReferenceAsync(GitWorktreeTarget target, string expectedRevision, Guid userId, GitReferenceRequest request, string operation, CancellationToken ct)
     {
         var repo = RequireTarget(target, userId, ct);
         var git = ResolveGitPathOrThrow();
-        return await WithWriteLockAsync(repo, userId, ct, async () =>
+        return await WithWorkspaceRevisionAsync(repo, expectedRevision, userId, ct, async () =>
         {
             if (await ConflictOperationNameAsync(git, repo.Root, ct) is not null)
                 return new GitOperationResult(false, operation, Message: "Finish or abort the operation already in progress first.");
@@ -76,13 +76,13 @@ public sealed partial class LocalGitRepositoryService
         return result.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(line => line.TrimEnd('\r').Split('\t', 3))
             .Where(parts => parts.Length == 3).Select(parts => new GitStashDto(parts[0], parts[1], parts[2])).ToArray();
     }
-    public async Task<GitOperationResult> StashAsync(GitWorktreeTarget target, Guid userId, GitStashRequest request, CancellationToken cancellationToken = default)
+    public async Task<GitOperationResult> StashAsync(GitWorktreeTarget target, string expectedRevision, Guid userId, GitStashRequest request, CancellationToken cancellationToken = default)
     {
         if (request.Action is not ("save" or "apply" or "pop" or "drop")) throw new ArgumentException("Invalid stash action.");
         if (request.Message is { Length: > 1024 } || request.Message?.Any(char.IsControl) == true) throw new ArgumentException("Invalid stash message.");
         var repo = RequireTarget(target, userId, cancellationToken);
         var git = ResolveGitPathOrThrow();
-        return await WithWriteLockAsync(repo, userId, cancellationToken, async () =>
+        return await WithWorkspaceRevisionAsync(repo, expectedRevision, userId, cancellationToken, async () =>
         {
             if (await ConflictOperationNameAsync(git, repo.Root, cancellationToken) is not null
                 || await TryGetConflictPathsAsync(git, repo.Root, cancellationToken) is { Count: > 0 })
@@ -179,12 +179,12 @@ public sealed partial class LocalGitRepositoryService
             throw new InvalidOperationException("This patch is too large or contains binary/non-UTF-8 content. Export it using a local Git tool.");
         return new GitPatchDto(result.Output);
     }
-    public async Task<GitOperationResult> ApplyPatchAsync(GitWorktreeTarget target, Guid userId, GitPatchApplyRequest request, CancellationToken cancellationToken = default)
+    public async Task<GitOperationResult> ApplyPatchAsync(GitWorktreeTarget target, string expectedRevision, Guid userId, GitPatchApplyRequest request, CancellationToken cancellationToken = default)
     {
         var path = CheckedAbsolutePath(request.Path);
         var repo = RequireTarget(target, userId, cancellationToken);
         var git = ResolveGitPathOrThrow();
-        return await WithWriteLockAsync(repo, userId, cancellationToken, async () =>
+        return await WithWorkspaceRevisionAsync(repo, expectedRevision, userId, cancellationToken, async () =>
         {
             if (await ConflictOperationNameAsync(git, repo.Root, cancellationToken) is not null
                 || await TryGetConflictPathsAsync(git, repo.Root, cancellationToken) is { Count: > 0 })

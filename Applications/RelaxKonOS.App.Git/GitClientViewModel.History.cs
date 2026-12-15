@@ -66,6 +66,7 @@ public sealed partial class GitClientViewModel
     [RelayCommand(CanExecute = nameof(CanManage))]
     private async Task CheckoutCommitAsync(GitCommitDto? commit)
     {
+        if (await CaptureWorkspaceReviewAsync() is not { } review) return;
         commit ??= SelectedCommit;
         if (commit is null || SelectedRepository is null) return;
         if (ShowConfirmAsync is not null && !await ShowConfirmAsync(FormatLabel("git.vm.checkout_commit_confirm_format", commit.ShortSha)))
@@ -74,7 +75,7 @@ public sealed partial class GitClientViewModel
         IsBusy = true;
         try
         {
-            var result = await client.CheckoutAsync(SelectedRepository.Id, new GitCheckoutRequest(commit.Sha));
+            var result = await RunReviewedAsync(review, revision => client.CheckoutAsync(SelectedRepository.Id, new GitCheckoutRequest(commit.Sha), revision));
             if (result.Success)
                 SetStatus("git.vm.checked_out_format", commit.ShortSha);
             else
@@ -88,6 +89,7 @@ public sealed partial class GitClientViewModel
     [RelayCommand(CanExecute = nameof(CanManage))]
     private async Task ResetToCommitAsync(GitCommitDto? commit)
     {
+        if (await CaptureWorkspaceReviewAsync() is not { } review) return;
         commit ??= SelectedCommit;
         if (commit is null || SelectedRepository is null) return;
         if (ShowConfirmAsync is not null && !await ShowConfirmAsync(FormatLabel("git.vm.reset_confirm_format", commit.ShortSha)))
@@ -97,7 +99,7 @@ public sealed partial class GitClientViewModel
         try
         {
             // Mixed reset retains working-tree content and is the safest useful reset mode for this UI.
-            var result = await client.ResetAsync(SelectedRepository.Id, new GitResetRequest(commit.Sha, "mixed"));
+            var result = await RunReviewedAsync(review, revision => client.ResetAsync(SelectedRepository.Id, new GitResetRequest(commit.Sha, "mixed"), revision));
             if (result.Success)
                 SetStatus("git.vm.reset_success_format", commit.ShortSha);
             else
@@ -111,6 +113,7 @@ public sealed partial class GitClientViewModel
     [RelayCommand(CanExecute = nameof(CanManage))]
     private async Task UndoCommitAsync(GitCommitDto? commit)
     {
+        if (await CaptureWorkspaceReviewAsync() is not { } review) return;
         commit ??= SelectedCommit;
         if (commit is null || SelectedRepository is null) return;
         var head = Commits.FirstOrDefault();
@@ -126,7 +129,7 @@ public sealed partial class GitClientViewModel
         try
         {
             // Soft reset removes only HEAD while preserving every file and its staged state.
-            var result = await client.ResetAsync(SelectedRepository.Id, new GitResetRequest("HEAD^", "soft"));
+            var result = await RunReviewedAsync(review, revision => client.ResetAsync(SelectedRepository.Id, new GitResetRequest("HEAD^", "soft"), revision));
             if (result.Success)
                 SetStatus("git.vm.undo_success_format", commit.ShortSha);
             else
@@ -148,10 +151,11 @@ public sealed partial class GitClientViewModel
     [RelayCommand(CanExecute = nameof(CanManage))]
     private async Task CherryPickCommitAsync(GitCommitDto? commit)
     {
+        if (await CaptureWorkspaceReviewAsync() is not { } review) return;
         commit ??= SelectedCommit;
         if (commit is null) return;
         if (ShowConfirmAsync is null || !await ShowConfirmAsync(FormatLabel("git.workspace.cherry_pick_confirm", commit.ShortSha))) return;
-        await ExecuteWorkspaceOperationAsync(SelectedRepository, id => client.CherryPickAsync(id, new GitReferenceRequest(commit.Sha)));
+        await ExecuteWorkspaceOperationAsync(SelectedRepository, id => RunReviewedAsync(review, revision => client.CherryPickAsync(id, new GitReferenceRequest(commit.Sha), revision)));
     }
 
     [RelayCommand]
@@ -189,11 +193,12 @@ public sealed partial class GitClientViewModel
     [RelayCommand]
     private async Task CreateTagFromCommitAsync(GitCommitDto? commit)
     {
+        if (await CaptureWorkspaceReviewAsync() is not { } review) return;
         commit ??= SelectedCommit;
         if (commit is null) return;
         var repo = SelectedRepository;
         var values = await InputAsync("git.workspace.new_tag", new GitInputField("git.workspace.name"), new GitInputField("git.workspace.reference", commit.Sha));
-        if (values is not null) await ExecuteWorkspaceOperationAsync(repo, id => client.CreateTagAsync(id, new GitTagCreateRequest(values[0], values[1])), false);
+        if (values is not null) await ExecuteWorkspaceOperationAsync(repo, id => RunReviewedAsync(review, revision => client.CreateTagAsync(id, new GitTagCreateRequest(values[0], values[1]), revision)), false);
     }
 
     [RelayCommand]

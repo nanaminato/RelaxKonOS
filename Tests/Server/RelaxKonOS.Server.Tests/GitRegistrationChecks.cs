@@ -73,7 +73,7 @@ public static class GitRegistrationChecks
         var admin = "fixture:" + Path.Combine(path, ".git");
         var repoId = new GitWorktreeTarget(user, path, "fixture:" + path, admin, admin);
         transport.ReplaceDirectory = path;
-        var drifted = await service.CreateTagAsync(repoId, user, new("must-not-write"));
+        var drifted = await service.CreateTagAsync(repoId, new string('a', 64), user, new("must-not-write"));
         Assert(!drifted.Success && drifted.Operation == "worktree_changed"
             && !transport.Requests.Any(r => r.GitArguments?[0] == "tag"),
             "An entity replacement during lock acquisition prevents the Git mutation");

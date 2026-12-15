@@ -77,6 +77,27 @@ public sealed partial class GitClientViewModel
         }
     }
 
+    private sealed record WorkspaceReview(int Project, string Revision);
+
+    private async Task<WorkspaceReview?> CaptureWorkspaceReviewAsync()
+    {
+        if (SelectedRepository != null && Status?.WorkspaceRevision is { } revision)
+            return new(_remoteProjectVersion, revision);
+        await NotifyAsync(localize("git.vm.no_revision"));
+        return null;
+    }
+
+    private async Task<GitOperationResult> RunReviewedAsync(WorkspaceReview review,
+        Func<string, Task<GitOperationResult>> action)
+    {
+        if (review.Project != _remoteProjectVersion)
+            return new(false, "project_changed", Message: localize("git.vm.status_changed"));
+        var result = await action(review.Revision);
+        if (result.Operation != "status_changed") return result;
+        if (review.Project == _remoteProjectVersion) await RefreshAllAsync();
+        return result with { Message = localize("git.vm.status_changed") };
+    }
+
     private async Task ExecuteWorkspaceOperationAsync(GitProjectItem? repo, Func<string, Task<GitOperationResult>> action, bool prepare = true)
     {
         if (repo is null || SelectedRepository?.Id != repo.Id || !CanManage) return;
@@ -99,9 +120,10 @@ public sealed partial class GitClientViewModel
     [RelayCommand(CanExecute = nameof(CanManage))]
     private async Task CheckoutReferenceAsync()
     {
+        if (await CaptureWorkspaceReviewAsync() is not { } review) return;
         var repo = SelectedRepository;
         var values = await InputAsync("git.workspace.checkout_revision", new GitInputField("git.workspace.reference", "HEAD"));
-        if (values is not null) await ExecuteWorkspaceOperationAsync(repo, id => client.CheckoutAsync(id, new GitCheckoutRequest(values[0])));
+        if (values is not null) await ExecuteWorkspaceOperationAsync(repo, id => RunReviewedAsync(review, revision => client.CheckoutAsync(id, new GitCheckoutRequest(values[0]), revision)));
     }
     [RelayCommand(CanExecute = nameof(CanOpenProject))]
     private async Task OpenWorktreeAsync(GitWorktreeDto? tree)
@@ -111,9 +133,10 @@ public sealed partial class GitClientViewModel
     [RelayCommand(CanExecute = nameof(CanManage))]
     private async Task NewTagAsync()
     {
+        if (await CaptureWorkspaceReviewAsync() is not { } review) return;
         var repo = SelectedRepository;
         var values = await InputAsync("git.workspace.new_tag", new GitInputField("git.workspace.name"), new GitInputField("git.workspace.reference", "HEAD"));
-        if (values is not null) await ExecuteWorkspaceOperationAsync(repo, id => client.CreateTagAsync(id, new GitTagCreateRequest(values[0], values[1])), false);
+        if (values is not null) await ExecuteWorkspaceOperationAsync(repo, id => RunReviewedAsync(review, revision => client.CreateTagAsync(id, new GitTagCreateRequest(values[0], values[1]), revision)), false);
     }
     [RelayCommand(CanExecute = nameof(CanManage))]
     private async Task RebaseOntoAsync()
@@ -124,8 +147,9 @@ public sealed partial class GitClientViewModel
     }
     private async Task RebaseReferenceAsync(GitProjectItem? repo, string reference)
     {
+        if (await CaptureWorkspaceReviewAsync() is not { } review) return;
         if (ShowConfirmAsync is null || !await ShowConfirmAsync(FormatLabel("git.workspace.rebase_confirm", reference))) return;
-        await ExecuteWorkspaceOperationAsync(repo, id => client.RebaseAsync(id, new GitReferenceRequest(reference)));
+        await ExecuteWorkspaceOperationAsync(repo, id => RunReviewedAsync(review, revision => client.RebaseAsync(id, new GitReferenceRequest(reference), revision)));
     }
     [RelayCommand(CanExecute = nameof(CanManage))]
     private async Task MergeIntoHeadAsync()
@@ -138,11 +162,12 @@ public sealed partial class GitClientViewModel
     [RelayCommand(CanExecute = nameof(CanManage))]
     private async Task ResetHeadAsync()
     {
+        if (await CaptureWorkspaceReviewAsync() is not { } review) return;
         var repo = SelectedRepository;
         var values = await InputAsync("git.workspace.reset", new GitInputField("git.workspace.reference", "HEAD"), new GitInputField("git.workspace.reset_mode", "mixed"));
         if (values is null || values[1] is not ("soft" or "mixed")) return;
         if (ShowConfirmAsync is null || !await ShowConfirmAsync(FormatLabel("git.vm.reset_confirm_format", values[0]))) return;
-        await ExecuteWorkspaceOperationAsync(repo, id => client.ResetAsync(id, new GitResetRequest(values[0], values[1])));
+        await ExecuteWorkspaceOperationAsync(repo, id => RunReviewedAsync(review, revision => client.ResetAsync(id, new GitResetRequest(values[0], values[1]), revision)));
     }
     [RelayCommand(CanExecute = nameof(CanManage))]
     private async Task NewWorktreeAsync()
@@ -161,9 +186,10 @@ public sealed partial class GitClientViewModel
     [RelayCommand(CanExecute = nameof(CanManage))]
     private async Task SaveStashAsync()
     {
+        if (await CaptureWorkspaceReviewAsync() is not { } review) return;
         var repo = SelectedRepository;
         var values = await InputAsync("git.workspace.stash_save", new GitInputField("git.workspace.message", "", false));
-        if (values is not null) await ExecuteWorkspaceOperationAsync(repo, id => client.StashAsync(id, new GitStashRequest("save", Message: values[0])));
+        if (values is not null) await ExecuteWorkspaceOperationAsync(repo, id => RunReviewedAsync(review, revision => client.StashAsync(id, new GitStashRequest("save", Message: values[0]), revision)));
     }
     [RelayCommand(CanExecute = nameof(CanManage))]
     private Task ApplyStashAsync(GitStashDto? stash) => ChangeStashAsync(stash, "apply");
@@ -173,17 +199,19 @@ public sealed partial class GitClientViewModel
     private Task DropStashAsync(GitStashDto? stash) => ChangeStashAsync(stash, "drop");
     private async Task ChangeStashAsync(GitStashDto? stash, string action)
     {
+        if (await CaptureWorkspaceReviewAsync() is not { } review) return;
         var repo = SelectedRepository;
         if (stash is null) return;
         if (action == "drop" && (ShowConfirmAsync is null || !await ShowConfirmAsync(FormatLabel("git.workspace.stash_drop_confirm", stash.Message)))) return;
-        await ExecuteWorkspaceOperationAsync(repo, id => client.StashAsync(id, new GitStashRequest(action, stash.Sha)), action != "drop");
+        await ExecuteWorkspaceOperationAsync(repo, id => RunReviewedAsync(review, revision => client.StashAsync(id, new GitStashRequest(action, stash.Sha), revision)), action != "drop");
     }
     [RelayCommand(CanExecute = nameof(CanManage))]
     private async Task ApplyPatchFileAsync()
     {
+        if (await CaptureWorkspaceReviewAsync() is not { } review) return;
         var repo = SelectedRepository;
         var values = await InputAsync("git.workspace.patch_apply", new GitInputField("git.workspace.patch_server_path"));
-        if (values is not null) await ExecuteWorkspaceOperationAsync(repo, id => client.ApplyPatchAsync(id, new GitPatchApplyRequest(values[0])));
+        if (values is not null) await ExecuteWorkspaceOperationAsync(repo, id => RunReviewedAsync(review, revision => client.ApplyPatchAsync(id, new GitPatchApplyRequest(values[0]), revision)));
     }
     [RelayCommand(CanExecute = nameof(CanManage))]
     private async Task ExportWorkingPatchAsync(bool staged)

@@ -1,5 +1,9 @@
 # 内置应用无状态化实施记录
 
+## P2-01 · 分支、历史和工作区操作的修订检查
+
+Windows AMD64 Debug。13 个写入口接入 expectedRevision，写锁内对比 workspaceRevision。GitWorkspace.Tests 161 项通过，含标签变化使分支请求失效，随后把 409 改为专用问题类型。WindowPreviews 首轮历史测试缺少切换项目后的状态，补齐模拟状态后 --git-capability-only、--project-editor-only、--git-dock-only 全部通过。Server.Tests --git-conflicts-only、ServerModules --module-residency-checks 通过。工作树外补丁内容、原生操作中间状态、外部进程竞态仍需补验。
+
 ## P2-01 · 抓取与拉取前提
 
 Windows AMD64 Debug。GitWorkspace.Tests 159 项和模拟 Helper 检查通过，含过期抓取与拉取在创建 FETCH_HEAD 前返回 409。Server.Tests --git-conflicts-only 及 WindowPreviews 三组测试通过，凭据重试保留原操作版本。状态增加 workspaceRevision，引用输出超过 4 MiB 或存在未核验变更文件时不可用。仅在本地与仿真凭据上验证，未连接外部远端。

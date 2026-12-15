@@ -69,11 +69,11 @@ public sealed partial class LocalGitRepositoryService
         return new GitBranchComparisonDto(name, ParseChangedFiles(result.Output));
     }
 
-    public async Task<GitOperationResult> CreateBranchAsync(GitWorktreeTarget target, Guid userId, GitBranchCreateRequest request, CancellationToken cancellationToken = default)
+    public async Task<GitOperationResult> CreateBranchAsync(GitWorktreeTarget target, string expectedRevision, Guid userId, GitBranchCreateRequest request, CancellationToken cancellationToken = default)
     {
         var repo = RequireTarget(target, userId, cancellationToken);
         var gitPath = ResolveGitPathOrThrow();
-        return await WithWriteLockAsync(repo, userId, cancellationToken, async () =>
+        return await WithWorkspaceRevisionAsync(repo, expectedRevision, userId, cancellationToken, async () =>
         {
             if (string.IsNullOrWhiteSpace(request.Name) || request.Name.StartsWith("-", StringComparison.Ordinal))
                 return new GitOperationResult(false, "create-branch", Message: "A valid branch name is required.");
@@ -97,11 +97,11 @@ public sealed partial class LocalGitRepositoryService
         });
     }
 
-    public async Task<GitOperationResult> DeleteBranchAsync(GitWorktreeTarget target, Guid userId, string name, CancellationToken cancellationToken = default)
+    public async Task<GitOperationResult> DeleteBranchAsync(GitWorktreeTarget target, string expectedRevision, Guid userId, string name, CancellationToken cancellationToken = default)
     {
         var repo = RequireTarget(target, userId, cancellationToken);
         var gitPath = ResolveGitPathOrThrow();
-        return await WithWriteLockAsync(repo, userId, cancellationToken, async () =>
+        return await WithWorkspaceRevisionAsync(repo, expectedRevision, userId, cancellationToken, async () =>
         {
             var branchResult = await RunGitAsync(gitPath, repo.Root, ["rev-parse", "--abbrev-ref", "HEAD"], cancellationToken);
             if (branchResult.Success && branchResult.Output.Trim() == name)
@@ -111,7 +111,7 @@ public sealed partial class LocalGitRepositoryService
         });
     }
 
-    public async Task<GitOperationResult> RenameBranchAsync(GitWorktreeTarget target, Guid userId, string name, GitBranchRenameRequest request, CancellationToken cancellationToken = default)
+    public async Task<GitOperationResult> RenameBranchAsync(GitWorktreeTarget target, string expectedRevision, Guid userId, string name, GitBranchRenameRequest request, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(name))
             return new GitOperationResult(false, "rename-branch", Message: "Source branch name is required.");
@@ -119,20 +119,20 @@ public sealed partial class LocalGitRepositoryService
             return new GitOperationResult(false, "rename-branch", Message: "New branch name is required.");
         var repo = RequireTarget(target, userId, cancellationToken);
         var gitPath = ResolveGitPathOrThrow();
-        return await WithWriteLockAsync(repo, userId, cancellationToken, async () =>
+        return await WithWorkspaceRevisionAsync(repo, expectedRevision, userId, cancellationToken, async () =>
         {
             var result = await RunGitAsync(gitPath, repo.Root, ["branch", "-m", name, request.NewName], cancellationToken);
             return new GitOperationResult(result.Success, "rename-branch", Message: result.Success ? null : result.Error);
         });
     }
 
-    public async Task<GitOperationResult> SetBranchTrackingAsync(GitWorktreeTarget target, Guid userId, string name, GitBranchTrackingRequest request, CancellationToken cancellationToken = default)
+    public async Task<GitOperationResult> SetBranchTrackingAsync(GitWorktreeTarget target, string expectedRevision, Guid userId, string name, GitBranchTrackingRequest request, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(name))
             return new GitOperationResult(false, "set-upstream", Message: "Branch name is required.");
         var repo = RequireTarget(target, userId, cancellationToken);
         var gitPath = ResolveGitPathOrThrow();
-        return await WithWriteLockAsync(repo, userId, cancellationToken, async () =>
+        return await WithWorkspaceRevisionAsync(repo, expectedRevision, userId, cancellationToken, async () =>
         {
             // 解绑：upstream = null 或 空字符串
             if (string.IsNullOrWhiteSpace(request.Upstream) && string.IsNullOrWhiteSpace(request.Remote) && string.IsNullOrWhiteSpace(request.Branch))
@@ -155,11 +155,11 @@ public sealed partial class LocalGitRepositoryService
         });
     }
 
-    public async Task<GitOperationResult> CheckoutAsync(GitWorktreeTarget target, Guid userId, GitCheckoutRequest request, CancellationToken cancellationToken = default)
+    public async Task<GitOperationResult> CheckoutAsync(GitWorktreeTarget target, string expectedRevision, Guid userId, GitCheckoutRequest request, CancellationToken cancellationToken = default)
     {
         var repo = RequireTarget(target, userId, cancellationToken);
         var gitPath = ResolveGitPathOrThrow();
-        return await WithWriteLockAsync(repo, userId, cancellationToken, async () =>
+        return await WithWorkspaceRevisionAsync(repo, expectedRevision, userId, cancellationToken, async () =>
         {
             if (string.IsNullOrWhiteSpace(request.Branch) || request.Branch.StartsWith("-", StringComparison.Ordinal))
                 return new GitOperationResult(false, "checkout", Message: "A valid branch name is required.");
