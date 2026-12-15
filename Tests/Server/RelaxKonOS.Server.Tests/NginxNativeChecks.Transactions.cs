@@ -8,6 +8,12 @@ using static RelaxKonOS.Server.WebServer.NativeSiteStage;
 
 internal static partial class NginxNativeChecks
 {
+    private sealed class Recovery(SiteRecoveryEvidence evidence) : INativeSiteRecovery
+    {
+        public Task<SiteRecoveryEvidence?> InspectAsync(Guid operationId, CancellationToken ct) =>
+            Task.FromResult<SiteRecoveryEvidence?>(evidence);
+    }
+
     private sealed class Execution(string fault, Action<string> checkpoint) : INativeSiteExecution
     {
         public readonly List<string> Calls = [];
@@ -45,11 +51,11 @@ internal static partial class NginxNativeChecks
     {
         var config = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?> { ["Storage:Provider"] = "memory" }).Build();
-        WebServerOperationStore Open(string directory)
+        WebServerOperationStore Open(string directory, INativeSiteRecovery? recovery = null)
         {
             var host = new TestHostEnvironment(directory);
             return new(host, new HostOperationJournal(host, config),
-                NullLogger<WebServerOperationStore>.Instance, new TestResidentBackgroundLeases());
+                NullLogger<WebServerOperationStore>.Instance, new TestResidentBackgroundLeases(), siteRecovery: recovery);
         }
 
         var root = Directory.CreateTempSubdirectory("site-ledger-");
@@ -68,7 +74,7 @@ internal static partial class NginxNativeChecks
                 var execution = new Execution(fault, step =>
                 {
                     if (fault == "audit" && step == "probe") Directory.CreateDirectory(ledger + ".tmp");
-                    if (fault != "ok") return;
+                    if (fault is not ("ok" or "stopped" or "probe")) return;
                     var copy = folder.CreateSubdirectory(step).CreateSubdirectory("data");
                     File.Copy(ledger, Path.Combine(copy.FullName, file));
                 });
@@ -122,7 +128,7 @@ internal static partial class NginxNativeChecks
                     && await reopened.HasPendingConfigurationBarrierAsync("other-ref", default) == (expected == RecoveryRequired),
                     "Restart must retain the exact operation outcome and barrier.");
                 await reopened.StopAsync(default);
-                if (fault != "ok") return;
+                if (fault is not ("ok" or "stopped" or "probe")) return;
                 foreach (var step in execution.Calls)
                 {
                     using var interrupted = Open(Path.Combine(folder.FullName, step));
@@ -134,6 +140,48 @@ internal static partial class NginxNativeChecks
                         && await interrupted.HasPendingConfigurationBarrierAsync("unrelated", default) == pending,
                         $"Startup classified interrupted {step} incorrectly.");
                     await interrupted.StopAsync(default);
+                    if (!pending) continue;
+                    var proof = recovered!.Proof!;
+                    var original = new SiteDiskEvidence(proof.FileHash, proof.OriginalHash, proof.GraphHash);
+                    var applied = new SiteDiskEvidence(new string('a', 64), proof.CandidateHash, new string('b', 64));
+                    var restored = new SiteDiskEvidence(new string('c', 64), proof.OriginalHash, new string('d', 64));
+                    var evidence = new SiteRecoveryEvidence(id, proof, applied, applied, null, true, proof.Running,
+                        true, true, SiteReload.Confirmed, applied.GraphHash, true);
+                    async Task Check(SiteRecoveryEvidence observed, NativeSiteStage outcome)
+                    {
+                        using var next = Open(Path.Combine(folder.FullName, step), new Recovery(observed));
+                        await next.StartAsync(default);
+                        var actual = await next.ReadSiteChangeAsync(id, actor, default);
+                        TestAssert.Assert(actual?.Stage == outcome
+                            && await next.HasPendingConfigurationBarrierAsync("unrelated", default) == (outcome == RecoveryRequired),
+                            $"Unexpected recovery outcome {actual?.Stage} for {fault}/{step}, expected {outcome}.");
+                        await next.StopAsync(default);
+                    }
+                    if (step == "swap")
+                    {
+                        await Check(evidence with { Current = original, Exchange = null, Quiescent = false }, RecoveryRequired);
+                        await Check(evidence with { Current = original, Exchange = null }, Rejected);
+                    }
+                    else if (step == "test")
+                    {
+                        await Check(evidence with { SecurityVerified = false }, RecoveryRequired);
+                        await Check(evidence, proof.Running ? RecoveryRequired : DiskVerified);
+                    }
+                    else if (step == "reload")
+                    {
+                        await Check(evidence with { OperationId = Guid.NewGuid() }, RecoveryRequired);
+                        await Check(evidence with { Reload = SiteReload.Unknown }, RecoveryRequired);
+                        await Check(evidence with { RoutesVerified = false }, RecoveryRequired);
+                        await Check(evidence with { Current = applied with { GraphHash = new string('f', 64) } }, RecoveryRequired);
+                        await Check(evidence, Verified);
+                    }
+                    else if (step == "old-reload")
+                    {
+                        await Check(evidence, RecoveryRequired);
+                        var compensation = evidence with { Current = restored, Compensation = restored };
+                        await Check(compensation, RecoveryRequired);
+                        await Check(compensation with { ReloadGraphHash = restored.GraphHash }, Restored);
+                    }
                 }
             }
 

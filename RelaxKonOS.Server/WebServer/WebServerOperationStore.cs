@@ -47,13 +47,15 @@ internal sealed partial class WebServerOperationStore : IHostedService, IDisposa
     private readonly ResidentBackgroundWorkOwner _workOwner;
     private readonly IPrivilegedNginxOperations? _nativeOperations;
     private readonly WebServerMetadataRepository? _metadata;
+    private readonly INativeSiteRecovery? _siteRecovery;
     private bool _ready;
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) } };
 
     private readonly ILogger<WebServerOperationStore> _logger;
 
     public WebServerOperationStore(IHostEnvironment environment, HostOperationJournal journal, ILogger<WebServerOperationStore> logger, IResidentModuleWorkLeaseSource leases,
-        IPrivilegedNginxOperations? nativeOperations = null, WebServerMetadataRepository? metadata = null)
+        IPrivilegedNginxOperations? nativeOperations = null, WebServerMetadataRepository? metadata = null,
+        INativeSiteRecovery? siteRecovery = null)
     {
         _path = LedgerPath(environment);
         _journal = journal;
@@ -61,6 +63,7 @@ internal sealed partial class WebServerOperationStore : IHostedService, IDisposa
         _workOwner = new ResidentBackgroundWorkOwner(leases, RelaxKonOS.Server.Startup.ServerModules.WebServerId);
         _nativeOperations = nativeOperations;
         _metadata = metadata;
+        _siteRecovery = siteRecovery;
     }
 
     public async Task StartAsync(CancellationToken cancellationToken)
@@ -493,7 +496,7 @@ internal sealed partial class WebServerOperationStore : IHostedService, IDisposa
         {
             var recovered = item switch
             {
-                { State: WebServerOperationState.Running, SiteChange: not null } => RecoverSiteChange(item),
+                { State: WebServerOperationState.Running, SiteChange: not null } => await InspectSiteRecoveryAsync(item, ct),
                 { State: WebServerOperationState.Running, WebRoot: not null } => MarkNativeUnconfirmed(item),
                 { State: WebServerOperationState.Running, Stage: NativeReloadDispatchStage or NativeReloadConfirmedStage } => MarkNativeUnconfirmed(item),
                 { State: WebServerOperationState.Running, Stage: NativeLifecycleDispatchStage or NativeLifecycleConfirmedStage } => MarkNativeUnconfirmed(item),
