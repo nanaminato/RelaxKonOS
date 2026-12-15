@@ -37,6 +37,25 @@ class SmbRepositoryTest {
         gateway.onSmbConnection = { ApiResult.Success(facts.connection) }
         return session.state.value as SessionState.Active
     }
+    @Test fun `account outage preserves shares but cannot confirm pending mutation or authorize changes`() = runTest {
+        val owner = signIn()
+        gateway.onSmbUsers = { ApiResult.Transport(null) }
+        val partial = (repository.facts(owner) as ApiResult.Success).value
+        assertEquals(facts.shares, partial.shares)
+        assertTrue(partial.usersUnavailable)
+        assertTrue(runCatching {
+            repository.change(owner, partial, SmbChange(SmbChangeKind.Restart), null, ElevationAnswerProvider.Declines)
+        }.isFailure)
+        val pending = journal.begin(owner, change)
+        gateway.onSmbUsers = { ApiResult.Problem(503, "unavailable", null) }
+        repository.acceptFacts(owner, pending)
+        assertEquals(pending, journal.pending(owner).single())
+        gateway.onSmbUsers = { ApiResult.Problem(403, "denied", null) }
+        assertTrue(repository.facts(owner) is ApiResult.Problem)
+        gateway.onSmbUsers = { ApiResult.Success(facts.users!!) }
+        repository.acceptFacts(owner, pending)
+        assertTrue(journal.pending(owner).isEmpty())
+    }
     @Test fun `lost write persists no body or secret and requires explicit adoption without replay`() = runTest {
         val owner = signIn(); var calls = 0; val secret = "private-secret".toCharArray()
         gateway.onSmbChange = { _, password -> calls++; assertEquals("private-secret", String(password!!)); ApiResult.Transport(null) }

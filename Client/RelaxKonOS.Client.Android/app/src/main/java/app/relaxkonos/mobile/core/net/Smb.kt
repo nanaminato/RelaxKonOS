@@ -26,6 +26,7 @@ data class SmbReceipt(val operationId: String, val succeeded: Boolean, val probl
 data class SmbFacts(val capabilities: SmbCapabilities, val status: SmbStatus, val shares: List<SmbShare>?, val users: List<SmbUser>?, val connection: SmbConnection,
     val shareOutcome: String? = null) {
     val completeShares get() = shareOutcome == "complete" && shares != null
+    val usersUnavailable get() = capabilities.sambaCredentialsSupported && status.state.manageable && users == null
     // A new list issues fresh scoped references even when the observed facts are unchanged.
     fun sameEvidence(other: SmbFacts) = copy(shares = shares?.map { it.copy(shareRef = "") }) ==
         other.copy(shares = other.shares?.map { it.copy(shareRef = "") })

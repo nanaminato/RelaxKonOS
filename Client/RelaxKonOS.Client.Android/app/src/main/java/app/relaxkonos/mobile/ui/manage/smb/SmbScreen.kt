@@ -54,7 +54,7 @@ internal fun SmbContent(model: SmbViewModel, owner: SessionState.Active?, onBack
     val visible = state.owner === owner; val facts = state.facts.takeIf { visible }
     val canManage = visible && owner?.privilegedOperations == true
     val ready = canManage && !state.busy && state.pending.isEmpty() && !state.pendingInstallation && state.installation?.state?.active != true &&
-        (state.installation == null || state.installationVerified) && facts?.capabilities?.supported == true && facts.status.state.manageable
+        (state.installation == null || state.installationVerified) && facts?.capabilities?.supported == true && facts.status.state.manageable && !facts.usersUnavailable
     var section by rememberSaveable(owner) { mutableStateOf("overview") }
     var diagnostics by rememberSaveable(owner) { mutableStateOf(false) }
     var selected by remember(owner) { mutableStateOf<String?>(null) }
@@ -261,6 +261,7 @@ WorkspaceSection(section == "overview") {
                 }
             } else if (section == "users" && facts.capabilities.sambaCredentialsSupported) {
                 Text(stringResource(R.string.smb_users_note))
+                if (facts.usersUnavailable) Text(stringResource(R.string.smb_not_observed))
                 if (facts.users?.isEmpty() == true) SmbPanel { Text(stringResource(R.string.smb_no_users)) }
                 facts.users.orEmpty().forEach { user ->
                     SmbPanel {

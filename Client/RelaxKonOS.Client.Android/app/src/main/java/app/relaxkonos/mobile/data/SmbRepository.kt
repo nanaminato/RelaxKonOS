@@ -23,9 +23,9 @@ class SmbRepository(private val gateway: RelaxKonGateway, private val session: A
         val shares = if (manageable && caps.value.managedSharesSupported) call(owner, gateway::smbShares) else null
         if (shares != null && shares !is ApiResult.Success) return failure(shares)
         val users = if (manageable && caps.value.sambaCredentialsSupported) call(owner, gateway::smbUsers) else null
-        if (users != null && users !is ApiResult.Success) return failure(users)
+        if (users is ApiResult.Problem && users.status < 500) return failure(users)
         verify(owner)
-        return ApiResult.Success(SmbFacts(caps.value, status.value, shares?.value?.items, users?.value, connection.value, shares?.value?.outcome))
+        return ApiResult.Success(SmbFacts(caps.value, status.value, shares?.value?.items, (users as? ApiResult.Success)?.value, connection.value, shares?.value?.outcome))
     }
     suspend fun change(owner: SessionState.Active, expected: SmbFacts, change: SmbChange, password: CharArray?, provider: ElevationAnswerProvider): SmbChangeOutcome = try {
         mutations.withLock {
@@ -74,12 +74,13 @@ class SmbRepository(private val gateway: RelaxKonGateway, private val session: A
             if (it is ApiResult.Success && it.value.capabilities.supported && it.value.status.state.manageable && it.value.canConfirm(pending.kind)) journal.complete(pending)
         }
     }
-    private fun SmbFacts.canConfirm(kind: SmbChangeKind) = when (kind) {
+    private fun SmbFacts.canConfirm(kind: SmbChangeKind) = !usersUnavailable && when (kind) {
         SmbChangeKind.CreateShare, SmbChangeKind.UpdateShare, SmbChangeKind.DeleteShare -> completeShares
         else -> true
     }
 
     private fun validate(facts: SmbFacts, change: SmbChange, password: CharArray?) {
+        require(!facts.usersUnavailable)
         when (change.kind) {
             SmbChangeKind.Start -> require(facts.status.state == SmbRuntimeState.Stopped)
             SmbChangeKind.Stop, SmbChangeKind.Restart -> require(facts.status.state == SmbRuntimeState.Running)
