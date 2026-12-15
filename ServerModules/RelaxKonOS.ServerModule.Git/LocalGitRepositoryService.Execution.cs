@@ -121,7 +121,7 @@ public sealed partial class LocalGitRepositoryService
             // A remote server has no interactive terminal to hand over to the desktop client.
             // Fail promptly when no saved/supplied credential exists; when one is available,
             // Git obtains it from the temporary askpass process below.
-            UserExecutionGitPolicy.ApplySafeEnvironment(process.StartInfo);
+            UserExecutionGitPolicy.ApplySafeEnvironment(process.StartInfo, arguments);
             askPass?.ApplyTo(process.StartInfo);
             foreach (var arg in arguments) process.StartInfo.ArgumentList.Add(arg);
             if (!process.Start())

@@ -223,7 +223,7 @@ public static class UserExecutionExecutor
         // account, by root, or by another local account.
         using var askPass = GitAskPassScope.Create(credentials?.Username, credentials?.Password);
         using var process = new Process { StartInfo = new ProcessStartInfo(git) { WorkingDirectory = workingDirectory, UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true } };
-        UserExecutionGitPolicy.ApplySafeEnvironment(process.StartInfo);
+        UserExecutionGitPolicy.ApplySafeEnvironment(process.StartInfo, arguments!);
         askPass?.ApplyTo(process.StartInfo);
         foreach (var argument in arguments!) process.StartInfo.ArgumentList.Add(argument);
         process.Start();

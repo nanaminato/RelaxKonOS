@@ -56,7 +56,7 @@ internal static class WindowsUserGit
             var startInfo = new ProcessStartInfo(setup.git);
             startInfo.Environment.Clear();
             foreach (var pair in environment) startInfo.Environment[pair.Key] = pair.Value;
-            UserExecutionGitPolicy.ApplySafeEnvironment(startInfo);
+            UserExecutionGitPolicy.ApplySafeEnvironment(startInfo, request.GitArguments!);
             askPass?.ApplyTo(startInfo);
             return Run(primary, setup.git, request.GitArguments!, setup.workingDirectory,
                 startInfo.Environment.ToDictionary(pair => pair.Key, pair => pair.Value!), cancellationToken);

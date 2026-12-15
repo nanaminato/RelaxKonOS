@@ -29,7 +29,7 @@ void Check(bool result, string message) { if (!result) throw new Exception(messa
 async Task<string> Run(string dir, params string[] args)
 {
     using var process = new Process { StartInfo = new(git) { WorkingDirectory = dir, UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true } };
-    UserExecutionGitPolicy.ApplySafeEnvironment(process.StartInfo);
+    UserExecutionGitPolicy.ApplySafeEnvironment(process.StartInfo, args);
     foreach (var arg in args) process.StartInfo.ArgumentList.Add(arg);
     process.Start(); var output = process.StandardOutput.ReadToEndAsync(); var error = process.StandardError.ReadToEndAsync();
     await process.WaitForExitAsync();
@@ -54,6 +54,21 @@ async Task<(string Path, Guid Id)> Setup(string name)
     return (path, Guid.Parse((await service.RegisterRepositoryAsync(new(name, path), user)).Id));
 }
 var (path, id) = await Setup("workspace");
+var indexPath = Path.Combine(path, ".git", "index");
+var indexBytes = File.ReadAllBytes(indexPath);
+var indexTime = File.GetLastWriteTimeUtc(indexPath);
+File.SetLastWriteTimeUtc(Path.Combine(path, "file.txt"), indexTime.AddMinutes(-5));
+Check(string.IsNullOrEmpty(await Run(path, "status", "--porcelain=v2", "-uall"))
+    && indexBytes.SequenceEqual(File.ReadAllBytes(indexPath)) && indexTime == File.GetLastWriteTimeUtc(indexPath),
+    "Clean status does not refresh stale index timestamps");
+var inspectStart = new ProcessStartInfo(git);
+inspectStart.Environment["GIT_DIR"] = root;
+inspectStart.Environment["GIT_INDEX_FILE"] = indexPath;
+inspectStart.Environment["GIT_CONFIG_PARAMETERS"] = "inherited";
+UserExecutionGitPolicy.ApplySafeEnvironment(inspectStart, ["rev-parse", "--show-toplevel"]);
+Check(!inspectStart.Environment.ContainsKey("GIT_DIR") && !inspectStart.Environment.ContainsKey("GIT_INDEX_FILE")
+    && !inspectStart.Environment.ContainsKey("GIT_CONFIG_PARAMETERS") && inspectStart.Environment["GIT_NO_LAZY_FETCH"] == "1"
+    && inspectStart.Environment["GIT_OPTIONAL_LOCKS"] == "0", "Discovery ignores inherited repository and index overrides");
 Check((await service.CreateTagAsync(id, user, new("release/测试", "HEAD"))).Success, "Creates Unicode slash-separated tag at verified commit");
 Check((await service.ListTagsAsync(id, user)).Single().Name == "release/测试", "Lists exact tag names");
 Check(!(await service.CreateTagAsync(id, user, new("release/测试"))).Success, "Duplicate tag cannot overwrite existing tag");
@@ -158,11 +173,12 @@ foreach (var (username, password) in new[] { ("octocat", "token-value"), ("测�
     using var credential = new Process { StartInfo = new(git) { WorkingDirectory = root, UseShellExecute = false, CreateNoWindow = true,
         RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
         StandardInputEncoding = new System.Text.UTF8Encoding(false), StandardOutputEncoding = System.Text.Encoding.UTF8 } };
-    UserExecutionGitPolicy.ApplySafeEnvironment(credential.StartInfo);
+    string[] credentialArgs = ["-c", "credential.helper=", "credential", "fill"];
+    UserExecutionGitPolicy.ApplySafeEnvironment(credential.StartInfo, credentialArgs);
     scope.ApplyTo(credential.StartInfo);
     credential.StartInfo.Environment["GIT_CONFIG_NOSYSTEM"] = "1";
     credential.StartInfo.Environment["GIT_CONFIG_GLOBAL"] = OperatingSystem.IsWindows() ? "NUL" : "/dev/null";
-    foreach (var argument in new[] { "-c", "credential.helper=", "credential", "fill" }) credential.StartInfo.ArgumentList.Add(argument);
+    foreach (var argument in credentialArgs) credential.StartInfo.ArgumentList.Add(argument);
     credential.Start();
     var outputTask = credential.StandardOutput.ReadToEndAsync();
     var errorTask = credential.StandardError.ReadToEndAsync();
