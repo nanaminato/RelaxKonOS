@@ -4,6 +4,12 @@
 
 Firewall 已接入官方模块 `relaxkonos.firewall`，默认启用。受控 Server 配置设置 `Modules:Firewall:Enabled=false` 并重启后，`IHostFirewallService`、`/api/v1.0/firewall/*` 路由与 `server.firewall` 能力一并消失，桌面端因此在这台 Server 上阻止打开该应用。该开关不移除发布包中的代码，也不会卸载、停用或回滚宿主防火墙的现有规则与策略；需要修改宿主防火墙时必须使用应用内的显式操作与提权流程。详见[模块设计实施记录](../architecture/RelaxKonOS.ModulesAndExtensions.Design.md#firewall-与-system-performance-迁移2026-10-28)。
 
+## P3-02 隔离观察
+
+Linux 执行模块的 [IUfwObservation](../../Shared/RelaxKonOS.ServerModule.Firewall.Contracts/IUfwObservation.cs) 仅供隔离验证。通过原有 UfwStatus 端口，依次读取 verbose、numbered、numbered、verbose，比较两次策略和两次有序清单。停用返回 Inactive，读失败返回 Unavailable，两轮不同返回 Changed，缺默认策略、未识别行或编号不连续返回 Partial。仅完整观察携带内部摘要。摘要覆盖注释与顺序，应用不接收原始输出和注释。
+
+每条物理规则单独保留显示编号、方向、动作、地址族、接口、源目标、端口与协议。等价地址归一后标记语义重复项。IPv4 与 IPv6 不因相邻而合并。两轮相同不能排除中途变化后恢复，显示编号、重复标记及内部摘要均不授予写权限。正式 API 仍使用下述现有路径。公共观察投影、权限复核、Windows 原生身份、评审与条件写入待完成。
+
 ## 定位与范围
 
 Firewall 是 RelaxKonOS 的内置宿主防火墙编辑器。它读取并修改宿主防火墙的启用状态、默认入/出站策略和编号规则；Linux 使用 UFW，Windows 使用 Windows Defender Firewall。操作只接受结构化字段；Linux 不导入 iptables/nftables 配置，Windows 只编辑本应用管理的规则。

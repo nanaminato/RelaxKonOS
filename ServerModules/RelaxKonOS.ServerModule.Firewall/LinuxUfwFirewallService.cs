@@ -7,7 +7,7 @@ using RelaxKonOS.ServerModule.Firewall.Contracts;
 namespace RelaxKonOS.ServerModule.Firewall;
 
 /// <summary>Linux-only, injection-safe facade over the root-owned UFW helper.</summary>
-internal sealed class LinuxUfwFirewallService : IHostFirewallService
+internal sealed partial class LinuxUfwFirewallService : IHostFirewallService, IUfwObservation
 {
     private static readonly Regex NumberedRule = new(
         @"^\[\s*(?<number>\d+)\]\s+(?<target>.+?)\s+(?<action>ALLOW|DENY|REJECT|LIMIT)\s+(?<direction>IN|OUT)\s+(?<source>.+?)(?:\s+#.*)?$",
