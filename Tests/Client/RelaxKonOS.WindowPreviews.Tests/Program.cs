@@ -676,7 +676,14 @@ static void CheckTaskbarFallback()
         var activate = status.GetVisualAncestors().OfType<Button>().First();
         var close = previews.Host.GetVisualDescendants().OfType<Button>()
             .Single(b => ReferenceEquals(b.Command, state.CloseTaskbarWindowCommand));
-        Check(status.IsEffectivelyVisible && status.Child is TextBlock text &&
+        Check(item.HasActiveDialog && !item.IsActive && status.IsEffectivelyVisible &&
+            status.Child is TextBlock currentLabel &&
+            currentLabel.Text == RelaxKonOS.Client.Localization.LocalizedText.Get("shell.overview.active") &&
+            Avalonia.Automation.AutomationProperties.GetHelpText(activate) == currentLabel.Text && !close.IsEnabled,
+            "The current dialog marks its document active without giving it input focus.");
+        var other = windows.Create(new WindowCreateOptions(item.Info.OwnerAppId, "Other document", new Border()));
+        Pump(30);
+        Check(!item.HasActiveDialog && status.IsEffectivelyVisible && status.Child is TextBlock text &&
             text.Text == RelaxKonOS.Client.Localization.LocalizedText.Get("shell.taskbar.attention") &&
             Avalonia.Automation.AutomationProperties.GetHelpText(activate) == text.Text &&
             !close.IsEnabled && activate.IsEnabled, "The taskbar preview identifies a dialog owner and protects its close button.");
@@ -686,6 +693,7 @@ static void CheckTaskbarFallback()
         Pump(30);
         Check(!status.IsVisible && close.IsEnabled, "Resolving a dialog updates the existing preview and re-enables close.");
         previews.Dismiss();
+        windows.Close(other);
         windows.Close(item);
     }
     finally { window.Close(); }
@@ -744,6 +752,13 @@ static void CheckOverviewDialogOwner()
         Check(coordinator.ActivateSelection() && windows.ActiveWindow == prompt!.Window && !result.IsCompleted,
             "Activating the marked owner returns to the original dialog.");
         Check(coordinator.ShowOverview(), "Task view reopens with the dialog active.");
+        Pump(80); host.UpdateLayout();
+        var current = OwnerCard();
+        var currentLabel = overview.GetVisualDescendants().OfType<TextBlock>().Single(label =>
+            label.Classes.Contains("overview-status") && ReferenceEquals(label.DataContext, current));
+        Check(current.Item.IsCurrentTask && !current.Item.IsWaiting && !current.CanCloseFromOverview &&
+            currentLabel.Text == RelaxKonOS.Client.Localization.LocalizedText.Get("shell.overview.active") &&
+            windows.ActiveWindow == prompt!.Window, "Task view distinguishes a current dialog from a waiting one.");
         prompt!.Close(true);
         var deadline = DateTime.UtcNow.AddSeconds(3);
         while (windows.Windows.Contains(prompt.Window!) && DateTime.UtcNow < deadline) Pump(10);

@@ -227,8 +227,8 @@
                         <DataTemplate x:DataType="su:WindowOverviewCard">
                             <Border Classes="overview-card"
                                     Classes.selected="{Binding ShowSelection}"
-                                    Classes.active="{Binding Item.IsActive}"
-                                    Classes.waiting="{Binding Item.HasOpenDialog}"
+                                    Classes.active="{Binding Item.IsCurrentTask}"
+                                    Classes.waiting="{Binding Item.IsWaiting}"
                                     Classes.minimized="{Binding Item.IsMinimized}">
                                 <Grid>
                                     <Button Classes="overview-card-open"

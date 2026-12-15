@@ -25,9 +25,13 @@ public sealed record WindowOverviewItem(
     IImage? IconImage,
     bool IsActive,
     bool HasOpenDialog,
+    bool HasActiveDialog,
     WindowState State,
     WindowThumbnail Thumbnail)
 {
+    public bool IsCurrentTask => IsActive || HasActiveDialog;
+    public bool IsWaiting => HasOpenDialog && !HasActiveDialog;
+
     public bool HasIconImage => IconImage is not null;
 
     public bool HasIconGlyph => !string.IsNullOrEmpty(IconGlyph);
@@ -285,6 +289,7 @@ public sealed class WindowOverviewController : IWindowOverviewController, IDispo
             window.IconImage,
             info.IsFocused,
             window.HasOpenDialog,
+            window.HasActiveDialog,
             info.State,
             window.Thumbnail);
     }
@@ -311,7 +316,8 @@ public sealed class WindowOverviewController : IWindowOverviewController, IDispo
     {
         if (sender is not ManagedWindow window) return;
         // State and title are what the overview renders; icon changes arrive with the same sync.
-        if (e.PropertyName is not (nameof(ManagedWindow.State) or nameof(ManagedWindow.Title) or nameof(ManagedWindow.IsActive) or nameof(ManagedWindow.HasOpenDialog)))
+        if (e.PropertyName is not (nameof(ManagedWindow.State) or nameof(ManagedWindow.Title) or nameof(ManagedWindow.IsActive) or
+            nameof(ManagedWindow.HasOpenDialog) or nameof(ManagedWindow.HasActiveDialog)))
             return;
 
         var index = IndexOfWindow(window.Info.Id);

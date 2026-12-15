@@ -277,7 +277,7 @@ public sealed class TaskbarWindowMenu : ContextMenu
             name = $"{name} {number}";
         }
         AutomationProperties.SetName(item, actionLabel is null ? name : $"{actionLabel} {name}");
-        if (window.HasOpenDialog)
+        if (window.HasOpenDialog && !window.IsActive)
             item.Icon = new TextBlock { Text = "!", FontWeight = FontWeight.Bold, IsHitTestVisible = false };
         else if (window.IsMinimized)
             item.Icon = new TextBlock { Text = "−", FontSize = 16, IsHitTestVisible = false };
@@ -296,7 +296,7 @@ public sealed class TaskbarWindowMenu : ContextMenu
 
     private static void DescribeWindow(MenuItem item, ShellTaskbarWindow window, string text, string minimizedLabel, string activeLabel, string attentionLabel)
     {
-        var state = window.HasOpenDialog ? attentionLabel : window.IsMinimized ? minimizedLabel : window.IsActive ? activeLabel : null;
+        var state = window.IsActive ? activeLabel : window.HasOpenDialog ? attentionLabel : window.IsMinimized ? minimizedLabel : null;
         if (state != null) AutomationProperties.SetHelpText(item, state);
         ToolTip.SetTip(item, state == null ? text : $"{text} · {state}");
     }

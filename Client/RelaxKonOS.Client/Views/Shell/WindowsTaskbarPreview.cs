@@ -205,17 +205,19 @@ internal sealed class WindowsTaskbarPreview : IDisposable
         content.Children.Add(image);
         content.Children.Add(fallback);
         var minimized = LocalizedText.Get("shell.overview.minimized", "Minimized");
+        var activeWindow = LocalizedText.Get("shell.overview.active", "Active window");
         var waiting = LocalizedText.Get("shell.taskbar.attention", "Needs attention");
         var label = new TextBlock { FontSize = 12, TextTrimming = TextTrimming.CharacterEllipsis };
         label.Bind(TextBlock.TextProperty, new MultiBinding
         {
             Bindings =
             {
+                new Binding(nameof(window.HasActiveDialog)) { Source = window },
                 new Binding(nameof(window.HasOpenDialog)) { Source = window },
                 new Binding(nameof(window.IsOnScreen)) { Source = window },
             },
             Converter = new Avalonia.Data.Converters.FuncMultiValueConverter<bool, string>(
-                (IReadOnlyList<bool> flags) => flags[0] ? waiting : flags[1] ? "" : minimized),
+                (IReadOnlyList<bool> flags) => flags[0] ? activeWindow : flags[1] ? waiting : flags[2] ? "" : minimized),
         });
         ThemeResources.Bind(label, TextBlock.ForegroundProperty, "TextPrimaryBrush");
         var badge = new Border

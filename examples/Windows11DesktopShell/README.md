@@ -26,7 +26,7 @@ Use Left and Right to move between Start, the taskbar applications and the syste
 
 When another document needs attention, its indicator stays visible beside the active app indicator. Nested dialogs on the current document do not trigger a separate reminder.
 
-A window with a pending dialog is marked with an exclamation point in the taskbar window list. Select it to return to the dialog. Its close action becomes available once the dialog is resolved.
+The window hosting the active dialog carries the current-window dot. A background window with a pending dialog carries an exclamation point. Select it to return to the dialog. Its close action becomes available once the dialog is resolved.
 
 On the taskbar, focus an application with multiple windows and press Up to open its window list. The active window receives focus when the list opens. If the group is inactive, the list prefers a window with a pending dialog, then a visible window. A dot marks the active window and a minus sign marks minimized windows in both the window list and the Close submenu. Moving focus leaves these indicators in place. Type part of a title, then press F3 or Shift+F3 to cycle through matches. Press Enter to activate the selected window.
 

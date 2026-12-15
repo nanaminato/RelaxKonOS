@@ -2240,7 +2240,19 @@ internal static class Windows11DesktopChecks
         Check(groupButton.ContextMenu.Items.OfType<MenuItem>().Any(row => row.IsFocused && Equals(row.Tag, documents[0].Id))
             && activated == 20, "An active sibling keeps priority over a waiting window.");
         groupButton.ContextMenu.Close();
-        documents = [documents[1] with { HasOpenDialog = false }];
+        documents = [documents[0] with { IsActive = false, HasOpenDialog = true }, documents[1] with { IsActive = true }];
+        groupButton.Focus();
+        Move(Key.Up, PhysicalKey.ArrowUp);
+        var dialogRows = groupButton.ContextMenu.Items.OfType<MenuItem>().Where(row => row.Tag is RelaxKonOS.Core.Windows.WindowId).ToArray();
+        Check(dialogRows.Length == 2 && dialogRows[1].IsFocused &&
+            dialogRows[1].Icon is Avalonia.Controls.Shapes.Ellipse &&
+            Avalonia.Automation.AutomationProperties.GetHelpText(dialogRows[1]) == vm.ActiveWindowLabel &&
+            dialogRows[0].Icon is TextBlock { Text: "!" } &&
+            Avalonia.Automation.AutomationProperties.GetHelpText(dialogRows[0]) == vm.TaskAttention &&
+            !groupButton.ContextMenu.Items.OfType<MenuItem>().Single(row => Equals(row.Header, vm.CloseWindowLabel)).IsEnabled,
+            "The active dialog owner is distinct from another waiting owner and neither permits closing.");
+        groupButton.ContextMenu.Close();
+        documents = [documents[1] with { HasOpenDialog = false, IsActive = false }];
         host.MouseDown(groupPoint, MouseButton.Right); host.MouseUp(groupPoint, MouseButton.Right);
         Dispatcher.UIThread.RunJobs();
         directClose = groupButton.ContextMenu.Items.OfType<MenuItem>().Single(item => Equals(item.Header, vm.CloseWindowLabel));

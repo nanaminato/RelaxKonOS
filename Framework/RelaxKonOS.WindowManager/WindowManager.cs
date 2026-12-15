@@ -577,6 +577,8 @@ public sealed class WindowManager : IWindowManager
         foreach (var w in _windows)
         {
             var active = ReferenceEquals(w, target);
+            // Keep actual input focus on the dialog, but identify its document on task surfaces.
+            w.HasActiveDialog = w.Info.Id == target.DialogRootId;
             w.Info.IsFocused = active;
             w.IsActive = active;
             w.View.SetActive(active);
@@ -620,7 +622,11 @@ public sealed class WindowManager : IWindowManager
             ? returnTo
             : _windows.Where(candidate => candidate.IsOnScreen).MaxBy(candidate => candidate.View.ZIndex);
         if (next is not null) Focus(next);
-        else ActiveWindowChanged?.Invoke(this, null);
+        else
+        {
+            foreach (var window in _windows) window.HasActiveDialog = false;
+            ActiveWindowChanged?.Invoke(this, null);
+        }
     }
 
     public void Restore(ManagedWindow window)

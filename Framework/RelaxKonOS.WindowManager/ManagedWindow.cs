@@ -35,6 +35,13 @@ public partial class ManagedWindow : ObservableObject
     /// <summary>Outermost document for an application dialog, including nested prompts.</summary>
     public WindowId? DialogRootId { get; internal init; }
 
+    private bool _hasActiveDialog;
+    public bool HasActiveDialog
+    {
+        get => _hasActiveDialog;
+        internal set => SetProperty(ref _hasActiveDialog, value);
+    }
+
     private bool _hasOpenDialog;
     public bool HasOpenDialog
     {

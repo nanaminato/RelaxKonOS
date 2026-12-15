@@ -4,7 +4,6 @@ using Avalonia.Media;
 using RelaxKonOS.Core.Applications;
 using RelaxKonOS.WindowManager;
 using RelaxKonOS.Shell;
-using RelaxKonOS.Core.Windows;
 
 namespace RelaxKonOS.Client.ViewModels.Shell;
 
@@ -43,28 +42,22 @@ public sealed partial class TaskbarGroupViewModel : ObservableObject
     public bool IsRunning => WindowCount > 0;
     public bool HasMultipleWindows => WindowCount > 1;
     internal ManagedWindow? PreferredWindow => Windows.FirstOrDefault(window => window.IsActive)
-        ?? Windows.FirstOrDefault(window => window.Info.Id == _activeDialogRoot)
+        ?? Windows.FirstOrDefault(window => window.HasActiveDialog)
         ?? Windows.FirstOrDefault(window => window.HasOpenDialog)
         ?? Windows.FirstOrDefault(window => window.IsOnScreen)
         ?? Windows.FirstOrDefault();
-    private WindowId? _activeDialogRoot;
 
     internal ShellTaskbarWindow[] GetTaskbarWindows() => Windows.Select(window =>
-        new ShellTaskbarWindow(window.Info.Id, window.Title, window.IsActive || window.Info.Id == _activeDialogRoot,
+        new ShellTaskbarWindow(window.Info.Id, window.Title, window.IsActive || window.HasActiveDialog,
             !window.IsOnScreen, window.HasOpenDialog)).ToArray();
 
-    public bool IsActive => _activeDialogRoot.HasValue || Windows.Any(window => window.IsActive);
+    public bool IsActive => Windows.Any(window => window.IsActive || window.HasActiveDialog);
     [ObservableProperty] private bool _needsAttention;
 
     internal void UpdateDialogs(IEnumerable<ManagedWindow> dialogs)
     {
         var active = dialogs.FirstOrDefault(dialog => dialog.IsActive);
         var root = active?.DialogRootId ?? active?.Info.Id;
-        if (_activeDialogRoot != root)
-        {
-            _activeDialogRoot = root;
-            OnPropertyChanged(nameof(IsActive));
-        }
         // Only prompts on the active document's own modal chain are already in view.
         NeedsAttention = dialogs.Any(dialog => (dialog.DialogRootId ?? dialog.Info.Id) != root);
     }
