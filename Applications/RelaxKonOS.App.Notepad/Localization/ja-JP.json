@@ -37,7 +37,7 @@
         "common.file_encoding": "ファイル エンコーディング",
         "common.font_size": "フォント サイズ",
         "notepad.settings.done": "完了",
-        "common.line_count_format": "行 {0}",
+        "common.line_count_format": "全 {0} 行",
         "common.character_count_format": "{0} 文字",
         "notepad.save_changes": "変更を保存しますか？",
         "common.discard": "破棄",

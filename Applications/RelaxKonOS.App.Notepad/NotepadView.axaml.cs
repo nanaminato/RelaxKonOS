@@ -103,13 +103,7 @@ public partial class NotepadView : UserControl
     private void IndexLines()
     {
         _lineStarts.Clear();
-        _lineStarts.Add(0);
-        var text = Document.Text ?? "";
-        for (var i = 0; i < text.Length; i++)
-        {
-            if (text[i] == '\r' && i + 1 < text.Length && text[i + 1] == '\n') i++;
-            if (text[i] is '\r' or '\n') _lineStarts.Add(i + 1);
-        }
+        NotepadViewModel.CountLines(Document.Text ?? "", _lineStarts);
         LineRange.Text = $"1–{_lineStarts.Count}";
         GoLine.IsEnabled = TargetLine() != null;
     }

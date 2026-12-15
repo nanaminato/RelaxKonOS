@@ -46,7 +46,7 @@ public sealed partial class NotepadViewModel : ObservableObject, IDisposable
     public string Title => Labels["notepad.title"];
     public bool CanEditDocument => !IsSaving;
     public string StatusText => _statusKey is { } key ? string.Format(Labels[key], _statusArguments) : string.Empty;
-    public string LineCountText => string.Format(Labels["common.line_count_format"], Text.Count(character => character == '\n') + 1);
+    public string LineCountText => string.Format(Labels["common.line_count_format"], CountLines(Text));
     public string CharacterCountText => string.Format(Labels["common.character_count_format"], Text.Length);
     public string DocumentName => CurrentPath is null ? Labels["notepad.document.untitled"] : FileName(CurrentPath);
     public IReadOnlyList<string> AvailableEncodings => TextFileEncodings.Available;
@@ -60,6 +60,20 @@ public sealed partial class NotepadViewModel : ObservableObject, IDisposable
     public Func<Task<EncodingChoice?>>? RequestEncodingAsync { get; set; }
     public Action? CloseSettingsAction { get; set; }
     public Func<string, Task>? SaveDefaultEncodingAsync { get; set; }
+
+    internal static int CountLines(string text, List<int>? starts = null)
+    {
+        var count = 1;
+        starts?.Add(0);
+        for (var i = 0; i < text.Length; i++)
+        {
+            if (text[i] == '\r' && i + 1 < text.Length && text[i + 1] == '\n') i++;
+            if (text[i] is not ('\r' or '\n')) continue;
+            starts?.Add(i + 1);
+            count++;
+        }
+        return count;
+    }
 
     partial void OnTextChanged(string value)
     {

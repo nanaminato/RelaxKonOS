@@ -51,10 +51,10 @@
                      AutomationProperties.Name="{ReflectionBinding Labels[notepad.line]}"
                      PlaceholderText="{ReflectionBinding Labels[notepad.line]}">
                 <TextBox.InnerRightContent>
-                    <TextBlock x:Name="LineRange" Margin="4,0,8,0" VerticalAlignment="Center" />
+                    <TextBlock x:Name="LineRange" Foreground="{DynamicResource TextSecondaryBrush}" Margin="4,0,8,0" VerticalAlignment="Center" />
                 </TextBox.InnerRightContent>
             </TextBox>
-            <Button x:Name="GoLine" Grid.Column="1" MinHeight="32" Content="{ReflectionBinding Labels[notepad.go]}" />
+            <Button x:Name="GoLine" Classes="primary" Grid.Column="1" MinHeight="32" Content="{ReflectionBinding Labels[notepad.go]}" />
             <Button x:Name="CancelLine" Grid.Column="2" MinHeight="32" Content="{ReflectionBinding Labels[common.cancel]}" />
         </Grid>
         <StackPanel x:Name="FindBar" Grid.Row="1" IsVisible="False" Margin="8,6" Spacing="4">

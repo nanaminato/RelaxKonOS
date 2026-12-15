@@ -37,7 +37,7 @@
         "common.file_encoding": "File encoding",
         "common.font_size": "Font size",
         "notepad.settings.done": "Done",
-        "common.line_count_format": "Ln {0}",
+        "common.line_count_format": "Lines: {0}",
         "common.character_count_format": "{0} characters",
         "notepad.save_changes": "Save changes?",
         "common.discard": "Discard",

@@ -378,6 +378,8 @@ internal static class EditorDraftStateChecks
             model.Text = "a\r\nb\rc\n";
             Dispatcher.UIThread.RunJobs();
             Press(Key.G, PhysicalKey.G, RawInputModifiers.Control);
+            Check(model.LineCountText == string.Format(model.Labels["common.line_count_format"], 4) &&
+                view.FindControl<TextBlock>("LineRange")!.Text == "1–4", "Line count and navigation agree on mixed endings.");
             number.Text = "4";
             Press(Key.Enter, PhysicalKey.Enter);
             Check(editor.IsFocused && editor.CaretIndex == 7 && editor.SelectedText == "", "Mixed newlines include the final empty line.");

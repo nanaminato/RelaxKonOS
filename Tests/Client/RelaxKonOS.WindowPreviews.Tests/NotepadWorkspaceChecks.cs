@@ -413,6 +413,52 @@ internal static class NotepadWorkspaceChecks
         finally { host.Content = null; host.Close(); }
     }
 
+    private static void CheckLineLayout(ISystemLanguage language, string culture,
+        Avalonia.Styling.ThemeVariant theme, DirectoryInfo output)
+    {
+        using var model = new NotepadViewModel(new NotepadText(language), null, null);
+        var view = new NotepadView { DataContext = model };
+        var host = new Window { Width = 640, Height = 400, Content = view, RequestedThemeVariant = theme };
+        host.Show();
+        try
+        {
+            model.Text = string.Join("\n", Enumerable.Range(1, 120).Select(i => $"Line {i}"));
+            Dispatcher.UIThread.RunJobs();
+            var editor = view.FindControl<TextBox>("Document")!;
+            var number = view.FindControl<TextBox>("LineNumber")!;
+            var range = view.FindControl<TextBlock>("LineRange")!;
+            var go = view.FindControl<Button>("GoLine")!;
+            var cancel = view.FindControl<Button>("CancelLine")!;
+            editor.Focus();
+            host.KeyPress(Key.G, RawInputModifiers.Control, PhysicalKey.G, null);
+            host.KeyRelease(Key.G, RawInputModifiers.Control, PhysicalKey.G, null);
+            number.Text = "110";
+            number.SelectAll();
+            foreach (var (width, height, scale) in new[] { (640, 400, 1d), (340, 320, 1.5), (320, 240, 2d) })
+            {
+                host.Width = width;
+                host.Height = height;
+                Dispatcher.UIThread.RunJobs();
+                host.UpdateLayout();
+                double Left(Control control) => control.TranslatePoint(default, view)!.Value.X;
+                Check(number.IsFocused && range.Text == "1–120" && go.IsEnabled &&
+                      Left(range) - Left(number) >= 60 && Left(range) + range.Bounds.Width <= Left(go) &&
+                      Left(go) + go.Bounds.Width <= Left(cancel) && Left(cancel) + cancel.Bounds.Width <= width &&
+                      editor.Bounds.Height > 48, $"Line controls clipped at {culture} {theme} {width}.");
+                using var frame = new RenderTargetBitmap(new PixelSize((int)(width * scale), (int)(height * scale)),
+                    new Vector(96 * scale, 96 * scale));
+                frame.Render(view);
+                frame.Save(Path.Combine(output.FullName, $"notepad-line-{culture}-{theme}-{width}.png"));
+            }
+            host.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+            host.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+            Dispatcher.UIThread.RunJobs();
+            Check(editor.IsFocused && editor.CaretIndex == model.Text.IndexOf("Line 110", StringComparison.Ordinal),
+                $"Line navigation after resizing failed in {culture} {theme}.");
+        }
+        finally { host.Content = null; host.Close(); }
+    }
+
     private static void CheckSettingsLayout(ShellSettings settings, ISystemLanguage language)
     {
         var originalLanguage = settings.Language;
@@ -430,6 +476,7 @@ internal static class NotepadWorkspaceChecks
                         ? RelaxKonOS.Protocol.Desktop.ThemeKind.Dark : RelaxKonOS.Protocol.Desktop.ThemeKind.Light
                 };
                 using var model = new NotepadViewModel(new NotepadText(language), null, null);
+                CheckLineLayout(language, culture, theme, output);
                 var closed = 0;
                 model.CloseSettingsAction = () => closed++;
                 var view = new NotepadSettingsView { DataContext = model };
