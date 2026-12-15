@@ -21,6 +21,7 @@ internal sealed record NativeSiteProof(string FileHash, string OriginalHash, str
         new(Hash(Encoding.UTF8.GetBytes(plan.Patch.Origin.Identity)), Hash(plan.Patch.Origin.Syntax.Source.Span),
             Hash(plan.Patch.Candidate.Span), plan.GraphRevision, plan.Preview.RequiresReload);
 
+    internal bool IsCandidate(ReadOnlySpan<byte> bytes) => CandidateHash == Hash(bytes);
     internal bool Matches(NginxFileImage image) => FileHash == Hash(Encoding.UTF8.GetBytes(image.Identity))
         && OriginalHash == Hash(image.Bytes);
 }

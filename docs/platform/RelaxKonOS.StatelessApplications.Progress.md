@@ -1,5 +1,9 @@
 # 内置应用无状态化实施记录
 
+## P2-02b · Windows 单文件条件事务
+
+Windows AMD64 NTFS，Server.Tests --nginx-native-only（UseAppHost=false）通过。隔离 Kestrel 和临时 include 文件使用事务句柄核对路径链、实体、原字节与安全属性，事务内回读再提交。覆盖占用写入者、属性漂移、同内容换实体、非评审字节、外部修改阻止补偿和精确恢复。仅针对支持 [CreateFileTransactedW](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-createfiletransactedw) 的环境，微软不建议将其作为通用依赖。不可用时拒绝，不退回普通覆盖。生产执行与完整图联动尚未放行。
+
 ## P2-02b · 进程证据与重载计划一致性
 
 Windows AMD64 Debug，Server.Tests（UseAppHost=false）--host-storage-only、--certificate-renewal-records-only、--certificate-binding-only、--nginx-native-only、--webserver-sites-only、--managed-component-cleanup-only、--webserver-only，WindowPreviews.Tests --nginx-native-only、--current-nginx-only 通过。实例观察区分运行、停止、未知。未知禁止评审，运行必须有重载与业务探测，停止禁止重载。同源进程代次冲突或同时出现停止和运行证据时标记分歧。尚未完成真实 OS 进程验收。

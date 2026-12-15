@@ -35,6 +35,7 @@ internal static partial class NginxNativeChecks
         await Deny(() => Open(root).SaveAsync(id, source, plan, default));
         await Deny(() => Open(Path.GetDirectoryName(patch.Origin.Path)!).SaveAsync(id, source, plan, default));
         var saved = await vault.SaveAsync(id, source, plan, default);
+        if (OperatingSystem.IsWindows()) await WindowsTransactionAsync(source, saved, patch);
         var path = Path.Combine(directory, id.ToString("N") + ".sealed");
         var encrypted = await File.ReadAllBytesAsync(path);
         TestAssert.Assert(encrypted.AsSpan().IndexOf(original.Bytes) < 0

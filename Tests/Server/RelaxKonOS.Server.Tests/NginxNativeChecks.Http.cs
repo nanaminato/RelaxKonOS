@@ -53,6 +53,9 @@ internal static partial class NginxNativeChecks
         {
             if (snapshot.Path != entry) throw new InvalidOperationException();
             Calls.Add(restore ? "undo" : "swap");
+            if (OperatingSystem.IsWindows())
+                return await new NginxDirectorySource([Path.GetDirectoryName(entry)!])
+                    .ExchangeWindowsAsync(snapshot, expected, replacement, restore, ct);
             await using var file = new FileStream(entry, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
             var original = new byte[checked((int)file.Length)];
             await file.ReadExactlyAsync(original, ct);

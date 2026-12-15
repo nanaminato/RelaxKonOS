@@ -33,14 +33,14 @@ internal sealed partial class NginxDirectorySource : INginxSource
         return path;
     }
 
-    private Opened Authorized(string path, bool directory)
+    private Opened Authorized(string path, bool directory, SafeFileHandle? transaction = null)
     {
         Validate(path);
         var parent = directory ? path : Path.GetDirectoryName(path);
         while (parent != null)
         {
             if (_roots.TryGetValue(parent, out var expected))
-                return Open(path, directory, parent, expected);
+                return Open(path, directory, parent, expected, transaction);
             parent = Path.GetDirectoryName(parent);
         }
         throw new UnauthorizedAccessException();
@@ -111,7 +111,8 @@ internal sealed partial class NginxDirectorySource : INginxSource
         }
     }
 
-    private static Opened Open(string path, bool directory, string? root = null, string? expected = null)
+    private static Opened Open(string path, bool directory, string? root = null, string? expected = null,
+        SafeFileHandle? transaction = null)
     {
         var result = new Opened();
         try
@@ -129,8 +130,10 @@ internal sealed partial class NginxDirectorySource : INginxSource
                 if (OperatingSystem.IsWindows())
                 {
                     // Pin every ancestor against deletion while descending. Open reparse points themselves.
-                    var handle = CreateFileW(cursor, folder ? 0x80u : 0x80000000u, folder ? 3u : 1u, 0, 3,
-                        0x00200000u | (folder ? 0x02000000u : 0u), 0);
+                    var handle = !folder && transaction != null
+                        ? OpenTransactionalTarget(cursor, transaction)
+                        : CreateFileW(cursor, folder ? 0x80u : 0x80000000u, folder ? 3u : 1u, 0, 3,
+                            0x00200000u | (folder ? 0x02000000u : 0u), 0);
                     result.Handles.Add(handle);
                     if (handle.IsInvalid || !GetFileInformationByHandle(handle, out var info)
                         || (info.Attributes & FileAttributes.ReparsePoint) != 0
