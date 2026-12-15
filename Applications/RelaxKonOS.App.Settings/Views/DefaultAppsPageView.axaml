@@ -14,7 +14,7 @@
                 <AutoCompleteBox x:Name="TypeInput" ItemsSource="{Binding AvailableSchemes}" Text="{Binding Scheme, Mode=TwoWay}"
                                  AutomationProperties.Name="{loc:Loc settings.mapping.type}" FilterMode="ContainsOrdinal" />
                 <TextBlock Text="{Binding Hint}" IsVisible="{Binding Hint, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
-                <ComboBox x:Name="Choice" IsEnabled="{Binding CanChoose}" ItemsSource="{Binding CompatibleApps}" HorizontalAlignment="Stretch"
+                <ComboBox IsVisible="{Binding !CanEditExisting}" x:Name="Choice" IsEnabled="{Binding CanChoose}" ItemsSource="{Binding CompatibleApps}" HorizontalAlignment="Stretch"
                           PlaceholderText="{loc:Loc settings.mapping.choose}" AutomationProperties.Name="{loc:Loc settings.mapping.choose}"
                           SelectedItem="{Binding SelectedApp, Mode=TwoWay}">
                     <ComboBox.ItemTemplate>
@@ -24,7 +24,9 @@
                     </ComboBox.ItemTemplate>
                 </ComboBox>
                 <WrapPanel>
-                    <Button Content="{Binding ApplyLabel}" Classes="primary" Command="{Binding ApplyCommand}" Margin="0,0,8,0" />
+                    <Button x:Name="EditExisting" IsVisible="{Binding CanEditExisting}" Command="{Binding EditExistingCommand}"
+                            Content="{loc:Loc settings.mapping.edit_existing}" Click="FocusExisting" Margin="0,0,8,0" />
+                    <Button IsVisible="{Binding !CanEditExisting}" Content="{Binding ApplyLabel}" Classes="primary" Command="{Binding ApplyCommand}" Margin="0,0,8,0" />
                     <Button Content="{loc:Loc common.cancel}" IsVisible="{Binding HasDraft}" Command="{Binding CancelCommand}" />
                 </WrapPanel>
             </StackPanel>

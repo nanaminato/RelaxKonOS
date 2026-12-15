@@ -610,6 +610,15 @@ internal static class SettingsInteractionChecks
         Type(".PNG");
         Check(!model.ApplyCommand.CanExecute(null) && model.Hint.Length > 0 && model.CompatibleApps.Single().Id == "image",
             "Duplicate extension was accepted or offered incompatible handlers.");
+        var existing = view.FindControl<Button>("EditExisting")!;
+        Check(existing.IsEffectivelyVisible && !choice.IsVisible && existing.Focus(),
+            "A duplicate offers direct editing instead of a disabled application picker.");
+        window.KeyPress(Key.Space, RawInputModifiers.None, PhysicalKey.Space, null);
+        window.KeyRelease(Key.Space, RawInputModifiers.None, PhysicalKey.Space, null);
+        Dispatcher.UIThread.RunJobs();
+        Check(choice.IsFocused && !existing.IsVisible && model.SelectedApp?.Id == "image" &&
+            !model.ApplyCommand.CanExecute(null) && saves == 0, "Editing a duplicate loads its handler without saving.");
+        model.CancelCommand.Execute(null);
         Type("https");
         Check(model.CompatibleApps.Single().Id == "browser", "Protocol accepted an undeclared handler.");
         Type("not supported");
@@ -626,6 +635,10 @@ internal static class SettingsInteractionChecks
         model.EditCommand.Execute(model.Mappings.Last());
         Dispatcher.UIThread.RunJobs();
         Check(!model.ApplyCommand.CanExecute(null) && model.SelectedApp?.Id == "editor", "Unchanged edit was enabled.");
+        Type(".png");
+        model.EditExistingCommand.Execute(null);
+        Check(!existing.IsVisible && !model.ApplyCommand.CanExecute(null) && saves == 1,
+            "A duplicate typed during an edit must not switch the draft to a different association.");
         Type(".other");
         model.CancelCommand.Execute(null);
         Check(saves == 1 && model.ToMappings().Last().Scheme == ".custom", "Cancel persisted an edit.");
@@ -648,6 +661,13 @@ internal static class SettingsInteractionChecks
         model.RequestResetCommand.Execute(null);
         model.ResetMappingsCommand.Execute(null);
         Check(!model.HasMappings && saves == 4, "Confirmed reset did not clear mappings once.");
+        model.SetMappings(Enumerable.Range(1, 64).Select(i => new RelaxKonOS.Protocol.Workspace.DefaultAppMappingDto($".test{i}", "editor")));
+        Type(".test64");
+        Check(existing.IsVisible && !model.ApplyCommand.CanExecute(null), "A full catalog still allows editing existing entries.");
+        model.EditExistingCommand.Execute(null);
+        Check(model.SelectedApp?.Id == "editor" && !model.CanEditExisting && saves == 4,
+            "An existing handler at the limit loads without saving.");
+        Console.WriteLine($"PASS: {culture} default association shortcut, edit collision and 64-entry limit.");
         window.Close();
     }
 

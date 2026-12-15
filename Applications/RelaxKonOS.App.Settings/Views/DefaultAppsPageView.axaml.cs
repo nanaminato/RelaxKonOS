@@ -16,6 +16,14 @@ public partial class DefaultAppsPageView : UserControl
             CancelReset.BringIntoView();
         });
 
+    private void FocusExisting(object? sender, RoutedEventArgs e) =>
+        Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+        {
+            if (!IsEffectivelyVisible) return;
+            if (Choice.IsEffectivelyEnabled && Choice.IsVisible) Choice.Focus(NavigationMethod.Directional);
+            else TypeInput.Focus(NavigationMethod.Directional);
+        });
+
     private void FocusEditor(object? sender, RoutedEventArgs e)
     {
         TypeInput.BringIntoView();

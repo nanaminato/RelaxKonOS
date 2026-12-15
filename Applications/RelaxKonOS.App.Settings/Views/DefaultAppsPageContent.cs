@@ -31,14 +31,24 @@ public sealed partial class DefaultAppsPageContent(Action save, Func<string, str
         ? Key.Length > 1 && Key.LastIndexOf('.') == 0 && !Key.Any(char.IsWhiteSpace) && Key.IndexOfAny(Path.GetInvalidFileNameChars()) < 0
         : Uri.CheckSchemeName(Key));
 
+    private DefaultAppMappingDto? Duplicate => Mappings.FirstOrDefault(item =>
+        item != _editing && item.Scheme.Equals(Key, StringComparison.OrdinalIgnoreCase));
+    public bool CanEditExisting => _editing is null && ValidKey && Duplicate is not null;
+
+    [RelayCommand]
+    private void EditExisting()
+    {
+        if (!ConfirmReset && CanEditExisting && Duplicate is { } mapping) Edit(mapping);
+    }
+
     public string Hint
     {
         get
         {
-            if (_editing is null && Mappings.Count >= 64) return Labels("settings.mapping.limit");
+            if (_editing is null && Mappings.Count >= 64 && !CanEditExisting) return Labels("settings.mapping.limit");
             if (Key.Length == 0) return "";
             if (!ValidKey) return Labels("settings.mapping.invalid");
-            if (Mappings.Any(item => item != _editing && item.Scheme.Equals(Key, StringComparison.OrdinalIgnoreCase)))
+            if (Duplicate is not null)
                 return Labels("settings.mapping.duplicate");
             return CompatibleApps.Count == 0 ? Labels("settings.mapping.unsupported") : "";
         }
@@ -67,6 +77,7 @@ public sealed partial class DefaultAppsPageContent(Action save, Func<string, str
         OnPropertyChanged(nameof(HasDraft));
         OnPropertyChanged(nameof(Hint));
         OnPropertyChanged(nameof(CanChoose));
+        OnPropertyChanged(nameof(CanEditExisting));
         OnPropertyChanged(nameof(ApplyLabel));
         ApplyCommand.NotifyCanExecuteChanged();
     }
@@ -149,6 +160,7 @@ public sealed partial class DefaultAppsPageContent(Action save, Func<string, str
         OnPropertyChanged(nameof(HasMappings));
         OnPropertyChanged(nameof(Hint));
         OnPropertyChanged(nameof(CanChoose));
+        OnPropertyChanged(nameof(CanEditExisting));
         ApplyCommand.NotifyCanExecuteChanged();
     }
 
