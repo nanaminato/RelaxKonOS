@@ -13,6 +13,17 @@ public partial class ServerMonitorMainView : UserControl
     public ServerMonitorMainView()
     {
         InitializeComponent();
+        void PositionDeviceCommands()
+        {
+            var stack = Bounds.Width < 320 && DeviceNavigation.IsVisible;
+            Grid.SetRow(DeviceCommands, stack ? 1 : 0);
+            Grid.SetColumn(DeviceCommands, stack ? 0 : 1);
+            Grid.SetColumnSpan(DeviceCommands, stack ? 2 : 1);
+        }
+        DeviceNavigation.PropertyChanged += (_, args) =>
+        {
+            if (args.Property == IsVisibleProperty) PositionDeviceCommands();
+        };
         OpenPermissions.LostFocus += (_, _) =>
         {
             if (DataContext is not ServerMonitorViewModel model) return;
@@ -244,6 +255,9 @@ public partial class ServerMonitorMainView : UserControl
         };
         SizeChanged += (_, change) =>
         {
+            var compact = change.NewSize.Width < 320;
+            Classes.Set("compact", compact);
+            PositionDeviceCommands();
             var narrow = change.NewSize.Width < 680;
             ArrangeCards(MetricsGrid, narrow ? 1 : 3);
             ArrangeCards(ChartsGrid, narrow ? 1 : 2);

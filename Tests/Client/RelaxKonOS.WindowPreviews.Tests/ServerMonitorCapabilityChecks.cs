@@ -546,6 +546,29 @@ internal static class ServerMonitorCapabilityChecks
             Check(filter.IsFocused && filter.SelectedText == model.Labels.Adapters, "Down past the last device returns to search.");
             var previousDevice = view.FindControl<Button>("PreviousDevice")!;
             var nextDevice = view.FindControl<Button>("NextDevice")!;
+            var deviceCommands = view.FindControl<StackPanel>("DeviceCommands")!;
+            var automatic = view.FindControl<CheckBox>("AutoRefreshToggle")!;
+            foreach (var width in new[] { 240, 420 })
+            {
+                window.Width = width;
+                Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+                var origin = deviceCommands.TranslatePoint(default, view)!.Value;
+                var check = automatic.TranslatePoint(default, view)!.Value;
+                Check(filter.IsFocused && filter.Text == model.Labels.Adapters &&
+                    previousDevice.IsEffectivelyVisible && nextDevice.IsEffectivelyVisible &&
+                    origin.X + deviceCommands.Bounds.Width <= view.Bounds.Width &&
+                    (width == 240 ? origin.Y >= check.Y + automatic.Bounds.Height :
+                        origin.X >= check.X + automatic.Bounds.Width),
+                    $"At {width} DIP device commands preserve the focused search and fit beside or below polling.");
+                if (width == 240)
+                {
+                    using var frame = new Avalonia.Media.Imaging.RenderTargetBitmap(new Avalonia.PixelSize(240, 340));
+                    frame.Render(view);
+                    var output = Directory.CreateDirectory(Path.Combine(System.AppContext.BaseDirectory, "preview-qa"));
+                    frame.Save(Path.Combine(output.FullName, "monitor-navigation-240.png"),
+                        Avalonia.Media.Imaging.PngBitmapEncoderOptions.Default);
+                }
+            }
             void ClickDevice(Button button)
             {
                 Check(button.IsEffectivelyVisible && button.Focus(NavigationMethod.Pointer), "Device navigation is available.");
@@ -918,12 +941,14 @@ internal static class ServerMonitorCapabilityChecks
             RefreshFromKeyboard();
             Check(fixture.Reads == before + 1 && busy.IsEffectivelyVisible && !button.IsEffectivelyEnabled,
                 "F5 shows a single pending manual refresh.");
-            window.Width = 340;
+            foreach (var paneWidth in new[] { 240, 340 })
             foreach (var language in new[] { "zh-CN", "ja-JP", "en-US" })
             {
+                window.Width = paneWidth;
                 model.SelectLanguage(language);
                 Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
-                Check(activeTab.IsFocused && busy.Text == model.Labels.Refreshing && button.Bounds.Right <= window.ClientSize.Width,
+                Check(activeTab.IsFocused && busy.Text == model.Labels.Refreshing &&
+                    busy.TextLayout.Width <= busy.Bounds.Width + 1 && button.Bounds.Right <= window.ClientSize.Width,
                     "Manual refresh preserves tab focus and fits the narrow localized header.");
             }
             tabs.SelectedIndex = 1;
@@ -936,9 +961,12 @@ internal static class ServerMonitorCapabilityChecks
                 "Denied refresh restores the action and displays the reason.");
             var status = view.FindControl<TextBlock>("MonitorStatus")!;
             var timestamp = view.FindControl<TextBlock>("LastReading")!;
+            foreach (var paneWidth in new[] { 240, 340 })
             foreach (var language in new[] { "zh-CN", "ja-JP", "en-US" })
             {
                 model.SelectLanguage(language);
+                Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+                window.Width = paneWidth;
                 Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
                 var performance = activeTab.GetVisualDescendants().OfType<TextBlock>()
                     .Single(label => label.Text == model.Labels.Performance);
@@ -955,8 +983,25 @@ internal static class ServerMonitorCapabilityChecks
                 using var frame = new Avalonia.Media.Imaging.RenderTargetBitmap(
                     new Avalonia.PixelSize((int)view.Bounds.Width, (int)view.Bounds.Height));
                 frame.Render(view);
-                frame.Save(Path.Combine(System.AppContext.BaseDirectory, "preview-qa", $"monitor-permission-{language}.png"),
+                var suffix = paneWidth == 340 ? "" : $"-{paneWidth}";
+                frame.Save(Path.Combine(System.AppContext.BaseDirectory, "preview-qa", $"monitor-permission-{language}{suffix}.png"),
                     Avalonia.Media.Imaging.PngBitmapEncoderOptions.Default);
+                var permissionLabel = permissions.GetVisualDescendants().OfType<TextBlock>()
+                    .Single(t => t.Text == model.Labels.Permissions);
+                Check(permissions.Bounds.Width >= permissionLabel.TextLayout.Width &&
+                    permissionLabel.TextLayout.Width <= permissionLabel.Bounds.Width + 1 &&
+                    permissionLabel.TextLayout.TextLines.All(line => !line.HasCollapsed),
+                    $"{language} {paneWidth}: permission label fits.");
+                Check(Math.Abs(activeTab.Bounds.Y - settingsTab.Bounds.Y) < 1,
+                    $"{language} {paneWidth}: both tabs share a row.");
+                foreach (var tab in new[] { activeTab, settingsTab })
+                {
+                    var title = tab.GetVisualDescendants().OfType<TextBlock>().First(t => !string.IsNullOrEmpty(t.Text));
+                    var position = title.TranslatePoint(default, tabs)!.Value;
+                    Check(position.X >= -1 && position.X + title.TextLayout.Width <= tabs.Bounds.Width + 1 &&
+                        title.TextLayout.TextLines.All(line => !line.HasCollapsed),
+                        $"{language} {paneWidth}: {title.Text} fits the tab strip at {position.X} of {tabs.Bounds.Width}.");
+                }
             }
             fixture.Pending = null;
             Read(null);

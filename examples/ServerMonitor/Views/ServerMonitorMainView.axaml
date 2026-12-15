@@ -20,6 +20,31 @@
     <KeyBinding Gesture="F5" Command="{Binding RefreshCommand}" />
   </UserControl.KeyBindings>
   <UserControl.Styles>
+    <Style Selector=":is(UserControl).compact Grid#MonitorHeader">
+      <Setter Property="Margin" Value="8,6,8,4" />
+    </Style>
+    <Style Selector=":is(UserControl).compact TextBlock#MonitorTitle">
+      <Setter Property="FontSize" Value="17" />
+    </Style>
+    <Style Selector=":is(UserControl).compact Button#RefreshMetrics">
+      <Setter Property="Padding" Value="6,4" />
+    </Style>
+    <Style Selector=":is(UserControl).compact TabControl#MonitorTabs">
+      <Setter Property="Margin" Value="8,0,8,8" />
+    </Style>
+    <Style Selector=":is(UserControl).compact TabItem">
+      <Setter Property="FontSize" Value="16" />
+      <Setter Property="Padding" Value="8,6" />
+    </Style>
+    <Style Selector=":is(UserControl).compact Button#OpenPermissions">
+      <Setter Property="Padding" Value="8,6" />
+    </Style>
+    <Style Selector="Grid#MonitorHeader">
+      <Setter Property="Margin" Value="20,16,20,12" />
+    </Style>
+    <Style Selector="TabControl#MonitorTabs">
+      <Setter Property="Margin" Value="20,0,20,20" />
+    </Style>
     <Style Selector="SelectableTextBlock.device-name:focus-visible">
       <Setter Property="Background" Value="{DynamicResource SelectionBackgroundBrush}" />
       <Setter Property="Foreground" Value="{DynamicResource SelectionForegroundBrush}" />
@@ -39,7 +64,7 @@
   </UserControl.Styles>
 
   <DockPanel LastChildFill="True">
-    <Grid DockPanel.Dock="Top" Margin="20,16,20,12" ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto">
+    <Grid x:Name="MonitorHeader" DockPanel.Dock="Top" ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto">
       <TextBlock x:Name="MonitorTitle" Text="{Binding Labels.Title}" TextWrapping="Wrap" Classes="app-title" />
       <Button x:Name="RefreshMetrics" Grid.Column="1" Command="{Binding RefreshCommand}" VerticalAlignment="Center"
               ToolTip.Tip="F5" AutomationProperties.Name="{Binding Labels.Refresh}">
@@ -49,14 +74,14 @@
         </Grid>
       </Button>
       <StackPanel Grid.Row="1" Grid.ColumnSpan="2" Spacing="4">
-        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="4">
+        <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="4">
           <WrapPanel VerticalAlignment="Center">
             <CheckBox x:Name="AutoRefreshToggle" Content="{Binding Labels.AutoRefresh}" Margin="0,0,12,0"
                       IsChecked="{Binding AutoRefresh, Mode=TwoWay}" IsEnabled="{Binding CanSchedule}" />
             <TextBlock x:Name="LastReading" Text="{Binding LastUpdatedText}" Classes="muted" FontSize="12"
                        VerticalAlignment="Center" IsVisible="{Binding LastUpdatedText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
           </WrapPanel>
-          <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center"
+          <StackPanel x:Name="DeviceCommands" Grid.Column="1" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center"
                       IsVisible="{Binding #PerformanceTab.IsSelected}">
             <StackPanel x:Name="DeviceNavigation" Orientation="Horizontal" Spacing="4" IsVisible="{Binding CanCycleDevices}">
               <Button x:Name="PreviousDevice" Width="36" Height="36" Padding="0"
@@ -96,7 +121,7 @@
       </StackPanel>
     </Grid>
 
-    <TabControl x:Name="MonitorTabs" Margin="20,0,20,20">
+    <TabControl x:Name="MonitorTabs">
       <TabItem x:Name="PerformanceTab" Header="{Binding Labels.Performance}">
         <ScrollViewer x:Name="OverviewScroll" Padding="0,10,0,0" HorizontalScrollBarVisibility="Disabled">
           <StackPanel Spacing="14">
