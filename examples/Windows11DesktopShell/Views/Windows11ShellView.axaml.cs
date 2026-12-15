@@ -52,6 +52,7 @@ public partial class Windows11ShellView : UserControl
         LauncherInteraction.KeepFocusVisible(QuickPanel, QuickScroll);
         string? focusedIcon = null;
         ShellApplicationEntry? focusedApp = null;
+        bool focusedAppInView = false;
         ShellTaskbarEntry? focusedTask = null;
         RelaxKonOS.Core.Applications.AppId? previousActive = null;
         int taskIndex = -1;
@@ -164,9 +165,13 @@ public partial class Windows11ShellView : UserControl
         void RememberApp(bool pinned)
         {
             var items = pinned ? PinnedTiles : AppTiles;
-            focusedApp = items.IsKeyboardFocusWithin
-                ? items.GetVisualDescendants().OfType<Button>().FirstOrDefault(b => b.IsFocused)?.DataContext as ShellApplicationEntry
+            var tile = items.IsKeyboardFocusWithin
+                ? items.GetVisualDescendants().OfType<Button>().FirstOrDefault(b => b.IsFocused)
                 : null;
+            focusedApp = tile?.DataContext as ShellApplicationEntry;
+            var scroll = pinned ? QuickActionsScroll : AppResults;
+            focusedAppInView = tile != null && tile.TranslatePoint(default, scroll) is { } point &&
+                point.Y < scroll.Viewport.Height && point.Y + tile.Bounds.Height > 0;
         }
 
         void RestoreApp(bool pinned)
@@ -178,6 +183,8 @@ public partial class Windows11ShellView : UserControl
             items.UpdateLayout();
             var target = items.GetVisualDescendants().OfType<Button>()
                 .FirstOrDefault(b => b.DataContext is ShellApplicationEntry app && app.Id == previous.Id);
+            // A catalog notification must not undo scrolling away from the focused tile.
+            if (target?.IsFocused == true && !focusedAppInView) return;
             if (target != null && (target.IsFocused || target.Focus(NavigationMethod.Directional)))
                 target.BringIntoView();
             else if (LauncherSearch.Focus(NavigationMethod.Directional))

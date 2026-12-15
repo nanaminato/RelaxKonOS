@@ -410,6 +410,18 @@ internal static class Windows11DesktopChecks
         Check(catalogScroll.GetVisualDescendants().OfType<Button>().Last(b => b.Classes.Contains("start-tile")).IsFocused &&
             vm.SearchQuery == "tool" && Math.Abs(catalogScroll.Offset.Y - filteredOffset) < 1,
             "Page Down enters the last visible match without changing the query or scrolling.");
+        var focusedResult = catalogScroll.GetVisualDescendants().OfType<Button>().Single(b => b.IsFocused);
+        catalogScroll.Offset = default;
+        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+        Check(focusedResult.TranslatePoint(default, catalogScroll)!.Value.Y >= catalogScroll.Viewport.Height,
+            "Manual scrolling hides the focused result.");
+        catalog[0] = catalog[0] with { Description = "Updated" };
+        state.PublishDesktop(state.Desktop! with { Applications = [.. catalog, exact] });
+        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+        Check(catalogScroll.Offset.Y < 1 && focusedResult.IsFocused && vm.SearchQuery == "tool",
+            "Refreshing another app preserves the manually scrolled results and keyboard focus.");
+        catalogScroll.ScrollToEnd();
+        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
         search.Focus();
         search.ClearSelection();
         Move(Key.Down, PhysicalKey.ArrowDown);
