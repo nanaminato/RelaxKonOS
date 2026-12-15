@@ -1,4 +1,11 @@
 {
+    "file_services.acl.unknown": "Unknown",
+    "file_services.acl.Absent": "No DACL",
+    "file_services.acl.Empty": "Empty DACL",
+    "file_services.acl.Present": "DACL present",
+    "file_services.acl.deny": "Deny entries",
+    "file_services.acl.inherited": "Inherited entries",
+    "file_services.acl.directory": "Directory permissions",
     "file_services.shares_partial": "Some share details could not be verified. Shares are read-only.",
   "Culture": "en-US",
   "Strings": {

@@ -7,6 +7,8 @@ public static class FileServiceChecks
     public static async Task RunAsync()
     {
         await SmbReadChecks.RunAsync();
+        var reads = new FakeProvider();
+        await ShareReadSessionChecks.RunAsync(reads, callback => reads.OnObserve = callback);
         var replayTransport = new ReplayCheckingSmbTransport();
         var wireAdapter = new WindowsSmbPlatformAdapter(new PrivilegedSmbOperations(replayTransport));
         var publicOperation = Guid.NewGuid();
@@ -277,7 +279,15 @@ public static class FileServiceChecks
             try { await Task.Delay(10, ct); return new(id, true); }
             finally { Interlocked.Decrement(ref _activeLifecycleCalls); }
         }
-        public Task<Observation<FileShareItem>> ObserveSharesAsync(CancellationToken ct) => Task.FromResult(ShareObservations.Missing("fixture"));
+        internal Action? OnObserve;
+        public Task<Observation<FileShareItem>> ObserveSharesAsync(CancellationToken ct)
+        {
+            OnObserve?.Invoke();
+            var item = ShareObservations.Item("fixture", new("Team", "Team", "/data", null, true, true, false, [], false),
+                ShareOwnershipEvidence.NoRecord, "revision", true, true) with { ShareAcl = new(ShareAclKind.Present, true, true) };
+            return Task.FromResult(new Observation<FileShareItem>(ObservationSummary.Create(DateTimeOffset.UtcNow,
+                [new("fixture", ObservationSourceStatus.Succeeded, [])]), [item]));
+        }
         public Task<FileServiceOperationResultDto> CreateShareAsync(UpsertFileShareRequest request, Guid id, CancellationToken ct) => Task.FromResult(new FileServiceOperationResultDto(id, true));
         public Task<FileServiceOperationResultDto> UpdateShareAsync(string id, UpsertFileShareRequest request, Guid operationId, CancellationToken ct) => Task.FromResult(new FileServiceOperationResultDto(operationId, true));
         public Task<FileServiceOperationResultDto> DeleteShareAsync(string id, Guid operationId, CancellationToken ct) => Task.FromResult(new FileServiceOperationResultDto(operationId, true));

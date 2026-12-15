@@ -1,4 +1,11 @@
 {
+    "file_services.acl.unknown": "不明",
+    "file_services.acl.Absent": "DACL なし",
+    "file_services.acl.Empty": "空の DACL",
+    "file_services.acl.Present": "DACL あり",
+    "file_services.acl.deny": "拒否エントリあり",
+    "file_services.acl.inherited": "継承エントリあり",
+    "file_services.acl.directory": "ディレクトリのアクセス許可",
     "file_services.shares_partial": "共有情報の一部を確認できないため、閲覧のみ可能です。",
   "Culture": "ja-JP",
   "Strings": {

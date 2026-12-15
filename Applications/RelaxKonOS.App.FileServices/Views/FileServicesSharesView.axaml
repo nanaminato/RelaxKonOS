@@ -24,6 +24,10 @@
                 <TextBox Grid.Column="1" x:Name="SelectedPath" Text="{Binding SelectedAddress, Mode=OneWay}"
                          IsReadOnly="True" AutomationProperties.Name="{loc:Loc file_services.share_address}" />
             </Grid>
+            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
+                <Button Content="{loc:Loc file_services.share_permissions}" Command="{Binding InspectPermissionsCommand}" />
+                <TextBlock Grid.Column="1" Text="{Binding PermissionText}" TextWrapping="Wrap" VerticalAlignment="Center" />
+            </Grid>
             <TextBlock IsVisible="{Binding UnmanagedSelection}" Text="{loc:Loc file_services.status.managed_only}"
                        TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" />
         </StackPanel>

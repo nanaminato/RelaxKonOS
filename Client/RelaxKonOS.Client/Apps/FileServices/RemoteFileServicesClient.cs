@@ -16,6 +16,9 @@ public sealed class RemoteFileServicesClient(HttpClient http, IAuthSession sessi
     public Task<FileServiceStatusDto> GetStatusAsync(CancellationToken ct = default) => Send<FileServiceStatusDto>(HttpMethod.Get, FileServiceApiRoutes.Status, ct);
     public Task<FileServiceCapabilitiesDto> GetCapabilitiesAsync(CancellationToken ct = default) => Send<FileServiceCapabilitiesDto>(HttpMethod.Get, FileServiceApiRoutes.Capabilities, ct);
     public Task<Observation<FileShareItem>> ObserveSharesAsync(CancellationToken ct = default) => Send<Observation<FileShareItem>>(HttpMethod.Get, FileServiceApiRoutes.Shares, ct);
+    public Task<SharePermissionDetails> GetSharePermissionsAsync(string shareRef, CancellationToken ct = default) =>
+        Send<SharePermissionDetails>(HttpMethod.Get, FileServiceApiRoutes.SharePermissions.Replace("{shareRef}",
+            Uri.EscapeDataString(shareRef), StringComparison.Ordinal), ct);
     public Task<FileServiceConnectionInfoDto> GetConnectionAsync(CancellationToken ct = default) => Send<FileServiceConnectionInfoDto>(HttpMethod.Get, FileServiceApiRoutes.Connection, ct);
     public Task<FileServiceOperationResultDto> LifecycleAsync(SmbLifecycleAction action, CancellationToken ct = default) => Send<FileServiceOperationResultDto>(HttpMethod.Post, action switch { SmbLifecycleAction.Start => FileServiceApiRoutes.Start, SmbLifecycleAction.Stop => FileServiceApiRoutes.Stop, SmbLifecycleAction.Restart => FileServiceApiRoutes.Restart, _ => throw new ArgumentOutOfRangeException(nameof(action)) }, ct);
     public Task<FileServiceOperationResultDto> CreateShareAsync(UpsertFileShareRequest request, CancellationToken ct = default) => Send<FileServiceOperationResultDto>(HttpMethod.Post, FileServiceApiRoutes.Shares, ct, request);

@@ -1,4 +1,9 @@
 using System.Diagnostics;
+using RelaxKonOS.Server.Observations;
+using RelaxKonOS.Server.UserExecution;
+using RelaxKonOS.Server.Identity;
+using RelaxKonOS.Server.Storage;
+using RelaxKonOS.Protocol.Workspace;
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Builder;
@@ -17,6 +22,40 @@ using RelaxKonOS.Server.Privileged;
 
 internal static class FileServicesLiveChecks
 {
+    private sealed class TestIdentity : IUserExecutionContextResolver
+    {
+        public UserExecutionContext Resolve(ClaimsPrincipal principal) => throw new InvalidOperationException();
+    }
+
+    private sealed class SessionClaims(Claim[] claims) : IClaimsTransformation
+    {
+        public Task<ClaimsPrincipal> TransformAsync(ClaimsPrincipal principal)
+        {
+            if (principal.Identity is ClaimsIdentity { IsAuthenticated: true } identity && !principal.HasClaim(c => c.Type == "sub"))
+                identity.AddClaims(claims);
+            return Task.FromResult(principal);
+        }
+    }
+
+    internal static void RegisterShareSession(IServiceCollection services)
+    {
+        var users = new InMemoryUserRepository();
+        var sessions = new InMemorySessionRepository();
+        var user = users.Add(new() { Id = Guid.NewGuid(), SecurityVersion = 1 });
+        var login = sessions.Add(new() { Id = Guid.NewGuid(), UserId = user.Id, WorkspaceId = Guid.NewGuid(),
+            DeviceId = Guid.NewGuid(), AuthenticationMethod = "system", Status = SessionStatus.Active });
+        services.AddSingleton<IUserRepository>(users);
+        services.AddSingleton<ISessionRepository>(sessions);
+        services.AddSingleton<IUserExecutionContextResolver, TestIdentity>();
+        services.AddSingleton<SessionValidityService>();
+        services.AddScoped<ObservationScopeFactory>();
+        services.AddScoped<ShareReadSession>();
+        services.AddSingleton(new RelaxKonOS.Server.FileServices.ShareReferences(TimeProvider.System));
+        services.AddSingleton<IClaimsTransformation>(new SessionClaims([new("sub", user.Id.ToString()),
+            new("workspace_id", login.WorkspaceId.ToString()), new("device_id", login.DeviceId.ToString()),
+            new("sid", login.Id.ToString()), new("security_version", "1"), new("auth_time", "1"), new("amr", "system")]));
+    }
+
     private sealed record PipeConfiguration(string? PipeName, string? SharedSecret);
 
     internal static Task RunAsync(string helper, string desktopRunner, string package)
@@ -69,6 +108,7 @@ internal static class FileServicesLiveChecks
             options.AddPolicy("FileServicesManage", policy => policy.RequireAssertion(context => manage && context.User.IsInRole("manager")));
         });
         builder.Services.AddSingleton<IServerModeResolver, ProgressTestMode>();
+        RegisterShareSession(builder.Services);
         var audit = new ManagementAudit();
         var grant = new ManagementGrant(manage);
         builder.Services.AddSingleton<IHostElevationSessionStore>(grant);

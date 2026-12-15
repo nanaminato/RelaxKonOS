@@ -10,7 +10,8 @@ public sealed record FileShareItem(
     [property: JsonRequired] ObservedResource<FileShareDto> Resource,
     [property: JsonRequired, JsonConverter(typeof(ObservationEnumConverter<ShareOwnershipEvidence>))]
     ShareOwnershipEvidence Ownership,
-    [property: JsonRequired] bool SharePermissionsReadable) : IJsonOnDeserialized
+    [property: JsonRequired] bool SharePermissionsReadable,
+    ShareAclSummary? ShareAcl = null) : IJsonOnDeserialized
 {
     public void OnDeserialized()
     {

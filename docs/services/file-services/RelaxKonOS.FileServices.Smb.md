@@ -134,6 +134,7 @@ POST   /api/v1.0/file-services/smb/start
 POST   /api/v1.0/file-services/smb/stop
 POST   /api/v1.0/file-services/smb/restart
 GET    /api/v1.0/file-services/smb/shares    # Observation<FileShareItem>
+GET    /api/v1.0/file-services/smb/shares/{shareRef}/permissions    # SharePermissionDetails
 POST   /api/v1.0/file-services/smb/shares
 PUT    /api/v1.0/file-services/smb/shares/{shareId}
 DELETE /api/v1.0/file-services/smb/shares/{shareId}
@@ -185,7 +186,11 @@ Linux 的普通共享请求只携带单个目标和私有列表修订。Helper �
 
 Windows 使用独立的 `SmbObserveWindowsShares` 读取本机 NetShareEnum 502 分页。只返回普通磁盘共享，排除隐藏名称、特殊类型及无路径项。失败页、重复游标、重复名称或超过预算时保留已确认项，标记 `Complete=false`。完整性仅描述这次普通列表枚举，不能用于证明卸载安全。业务列表保留部分结果。覆盖不足时桌面关闭共享变更入口。
 
-`ObserveSharesAsync` 通过 SDK 和 HTTP 返回 `Observation<FileShareItem>`，不接受旧数组。每项包含 `ObservedResource<FileShareDto>`、归属证据及共享权限可读性。Windows 将原生枚举与台账分列，区分未登记、待核对、已记录和未知。台账失败不隐藏原生行，孤立记录不补造共享。只读主体的管理动作由端点拒绝。ResourceKey 仅标识本次观察中的行，不能作为写入授权。当前修订不证明物理目录和同名共享的身份连续性。绑定主体的操作引用及独立评审接口尚待接入。
+`ObserveSharesAsync` 通过 SDK 和 HTTP 返回 `Observation<FileShareItem>`，不接受旧数组。每项包含 `ObservedResource<FileShareDto>`、归属证据及共享权限可读性。Windows 将原生枚举与台账分列，区分未登记、待核对、已记录和未知。台账失败不隐藏原生行，孤立记录不补造共享。只读主体的管理动作由端点拒绝。当前修订不证明物理目录和同名共享的身份连续性。
+
+列表和权限详情经 FileServicesRead 校验，在读取前后核对主机、主体、工作区、设备和活动登录会话。ResourceKey 是五分钟有效的只读 shareRef，绑定当前作用域、观察代次、共享身份字段、修订和归属状态。服务端仅保存进程内签名密钥，重启后旧引用失效。无效或过期引用返回 404，重新观察后目标不匹配返回 409，来源不可用返回 503。引用不授权写入。
+
+SDK 的 GetSharePermissionsAsync 仅接收 shareRef。Windows 详情区分无 DACL、空 DACL、存在 DACL、拒绝和继承标记。Linux 仅返回可核实的配置标志。尚未读取目录 ACL 时 DirectoryAcl 和 PermissionRevision 为空，变更权限动作标为未知。不会根据共享规则推断账号对目录的实际访问。
 
 Linux 系统模式通过独立的 `SmbObserveLinuxShares` 只读观察。Helper 核对 systemd 合并后的 smbd.service 命令、运行时主进程可执行路径与参数。仅接受直接执行 /usr/sbin/smbd 的已知参数组合。默认入口须由编译信息确认。停止时只接受无需环境变量展开的固定入口。前后复核服务状态及来源文件。
 

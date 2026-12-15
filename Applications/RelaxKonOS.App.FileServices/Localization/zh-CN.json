@@ -1,4 +1,11 @@
 {
+    "file_services.acl.unknown": "未知",
+    "file_services.acl.Absent": "无 DACL",
+    "file_services.acl.Empty": "空 DACL",
+    "file_services.acl.Present": "存在 DACL",
+    "file_services.acl.deny": "含拒绝项",
+    "file_services.acl.inherited": "含继承项",
+    "file_services.acl.directory": "目录权限",
     "file_services.shares_partial": "部分共享信息无法核实，当前仅可查看。",
   "Culture": "zh-CN",
   "Strings": {

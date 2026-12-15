@@ -1,4 +1,4 @@
-using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
 using RelaxKonOS.Protocol.Common;
 using RelaxKonOS.Protocol.FileServices;
 using RelaxKonOS.Protocol.Privileged;
@@ -17,11 +17,11 @@ public static class FileServiceEndpoints
         group.MapGet(FileServiceApiRoutes.RelativeToSmb(FileServiceApiRoutes.Status), (IFileServiceManager manager, CancellationToken ct) => manager.GetStatusAsync(ct)).RequireAuthorization("FileServicesRead");
         group.MapGet(FileServiceApiRoutes.RelativeToSmb(FileServiceApiRoutes.Capabilities), (IFileServiceManager manager, CancellationToken ct) => manager.GetCapabilitiesAsync(ct)).RequireAuthorization("FileServicesRead");
         group.MapGet(FileServiceApiRoutes.RelativeToSmb(FileServiceApiRoutes.Shares), (HttpContext context,
-            IAuthorizationService authorization, IFileServiceManager manager, CancellationToken ct) => ReadAsync(async () =>
-        {
-            var canManage = (await authorization.AuthorizeAsync(context.User, context, "FileServicesManage")).Succeeded;
-            return RestrictShareActions(await manager.ObserveSharesAsync(ct), canManage);
-        })).RequireAuthorization("FileServicesRead");
+            [FromServices] ShareReadSession reads, CancellationToken ct) => reads.ReadAsync(context, null, ct))
+            .RequireAuthorization("FileServicesRead");
+        group.MapGet(FileServiceApiRoutes.RelativeToSmb(FileServiceApiRoutes.SharePermissions), (HttpContext context,
+            string shareRef, [FromServices] ShareReadSession reads, CancellationToken ct) => reads.ReadAsync(context, shareRef, ct))
+            .RequireAuthorization("FileServicesRead");
         group.MapGet(FileServiceApiRoutes.RelativeToSmb(FileServiceApiRoutes.Connection), (IFileServiceManager manager) => Results.Ok(manager.GetConnectionInfo())).RequireAuthorization("FileServicesRead");
         group.MapPost(FileServiceApiRoutes.RelativeToSmb(FileServiceApiRoutes.Start), (HttpContext context, IHostElevationSessionStore elevations, IFileServiceAudit audit, IFileServiceManager manager, CancellationToken ct) => RunAsync(context, elevations, audit, "start", ElevationTarget, () => manager.LifecycleAsync(SmbLifecycleAction.Start, ct))).RequireAuthorization("FileServicesManage");
         group.MapPost(FileServiceApiRoutes.RelativeToSmb(FileServiceApiRoutes.Stop), (HttpContext context, IHostElevationSessionStore elevations, IFileServiceAudit audit, IFileServiceManager manager, CancellationToken ct) => RunAsync(context, elevations, audit, "stop", ElevationTarget, () => manager.LifecycleAsync(SmbLifecycleAction.Stop, ct))).RequireAuthorization("FileServicesManage");

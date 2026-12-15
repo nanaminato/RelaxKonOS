@@ -1,5 +1,9 @@
 # 内置应用无状态化实施记录
 
+## P2-03a · 作用域引用与只读权限详情
+
+Windows AMD64 Debug，Server.Tests 的 --smb-samples-only、--file-services-only、--managed-component-cleanup-only，FileServices.Tests 全套及 WindowPreviews.Tests --file-share-dialog-only 通过。列表和详情接入 ObservationScope，测试跨主机、主体、设备、工作区和会话拒绝，过期及名称输入不读提供者，读取中登出丢弃结果。桌面复选同一共享也会拒绝迟到回包。只读引用五分钟有效，不授权变更。目录 ACL 与完整权限修订未取得，权限写入不开放。未验证真实系统 ACL 或实机登录流程。
+
 ## P2-03a · Linux 原生磁盘共享发现
 
 Windows AMD64 Debug，Helper、Server.Tests、FileServices.Tests、WindowPreviews.Tests 构建，--smb-samples-only、--file-services-only、--managed-component-cleanup-only、客户端 FileServices.Tests 全套及 --file-share-dialog-only 通过。系统模式的普通列表改用 SmbObserveLinuxShares，样本覆盖显式入口、编译默认值、服务与进程冲突、停止状态、路径授权、隐藏与重复段、静态继承、未知字段及输出脱敏。未连接 Linux 主机，真实 systemd、smbd 编译信息、openat/statx、权限与服务重载仍待验。当前只报告磁盘定义，不能证明实际访问和管理权，桌面共享写入仍关闭。Helper 与服务端须同步更新。

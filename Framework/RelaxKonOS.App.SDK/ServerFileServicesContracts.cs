@@ -16,6 +16,7 @@ public interface IServerFileServices
     Task<FileServiceStatusDto> GetStatusAsync(CancellationToken ct = default);
     Task<FileServiceCapabilitiesDto> GetCapabilitiesAsync(CancellationToken ct = default);
     Task<Observation<FileShareItem>> ObserveSharesAsync(CancellationToken ct = default);
+    Task<SharePermissionDetails> GetSharePermissionsAsync(string shareRef, CancellationToken ct = default);
     Task<FileServiceConnectionInfoDto> GetConnectionAsync(CancellationToken ct = default);
     Task<FileServiceOperationResultDto> LifecycleAsync(SmbLifecycleAction action, CancellationToken ct = default);
     Task<FileServiceOperationResultDto> CreateShareAsync(UpsertFileShareRequest request, CancellationToken ct = default);

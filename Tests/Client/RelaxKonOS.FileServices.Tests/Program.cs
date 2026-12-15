@@ -121,6 +121,22 @@ locationVm.ShowShareEditorAsync = async editing =>
 };
 await locationVm.EditShareCommand.ExecuteAsync(null);
 Check(editChecked && locationVm.CanChangeShareLocation && locationClient.Writes == 0, "Windows edit leaked constraints or wrote a new target");
+SharePermissionDetails Details(string key) => new(key, ObservationSummary.Create(DateTimeOffset.UtcNow,
+    [new("directory.acl", ObservationSourceStatus.Failed, [new("directory.acl", "unknown", false)])]),
+    new(ShareAclKind.Present, true, true), null, null, null, new("permissions.change", ActionAvailability.Unknown, "unknown"));
+var latePermissions = new TaskCompletionSource<SharePermissionDetails>();
+locationClient.PermissionReader = key => latePermissions.Task;
+var readingPermissions = locationVm.InspectPermissionsCommand.ExecuteAsync(null);
+locationVm.SelectedShare = null;
+locationVm.SelectedShare = windowsOriginal;
+latePermissions.SetResult(Details(windowsOriginal.Id));
+await readingPermissions;
+Check(locationVm.PermissionText == string.Empty, "A late ACL reply survived a selection change");
+locationClient.PermissionReader = key => Task.FromResult(Details(key));
+await locationVm.InspectPermissionsCommand.ExecuteAsync(null);
+Check(locationVm.PermissionText.Contains(locationVm.Labels("file_services.acl.deny")) &&
+    locationVm.PermissionText.Contains(locationVm.Labels("file_services.acl.unknown")) && locationClient.Writes == 0,
+    "ACL details confused directory access with share rules");
 locationClient.PartialShares = true;
 await locationVm.RefreshCommand.ExecuteAsync(null);
 Check(locationVm.ShareCoverageIncomplete && locationVm.Shares.Count == 1 &&
@@ -276,6 +292,9 @@ sealed class FakeClient : IServerFileServices
  public FileServiceRuntimeState State = FileServiceRuntimeState.Running;
  public Task<FileServiceStatusDto> GetStatusAsync(CancellationToken ct = default) { Read("status"); StatusReads++; return Task.FromResult(new FileServiceStatusDto(FileServiceProtocol.Smb, State, "test", State == FileServiceRuntimeState.Running, true)); }
  public Task<FileServiceCapabilitiesDto> GetCapabilitiesAsync(CancellationToken ct = default) { Read("capabilities"); return Task.FromResult(new FileServiceCapabilitiesDto(Supported, Linux, Linux, true, !Linux)); }
+ public Task<SharePermissionDetails> GetSharePermissionsAsync(string shareRef, CancellationToken ct = default) =>
+     PermissionReader?.Invoke(shareRef) ?? throw new InvalidOperationException();
+ public Func<string, Task<SharePermissionDetails>>? PermissionReader;
  public bool PartialShares;
  public Task<Observation<FileShareItem>> ObserveSharesAsync(CancellationToken ct = default)
  {

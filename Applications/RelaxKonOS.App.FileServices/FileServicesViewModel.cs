@@ -55,6 +55,68 @@ public sealed partial class FileServicesViewModel(IServerFileServices client, IA
         T(CanList && Capabilities?.ManagedSharesSupported == true ? "shares_empty" : "shares_unavailable");
     public string UsersNotice => !FactsAvailable ? string.Empty :
         T(CanList && SupportsSambaCredentials ? "users_empty" : "users_unavailable");
+    private SharePermissionDetails? _permissionDetails;
+    private bool _permissionReadFailed;
+    private long _permissionVersion;
+    public string PermissionText
+    {
+        get
+        {
+            if (_permissionReadFailed) return T("refresh_failed");
+            if (_permissionDetails is not { } details) return string.Empty;
+            string Acl(ShareAclSummary? acl) => acl == null ? T("acl.unknown") :
+                string.Join(" · ", new[] { T("acl." + acl.Kind),
+                    acl.HasDeny ? T("acl.deny") : null, acl.HasInherited ? T("acl.inherited") : null }
+                    .Where(text => text != null));
+            return T("share_permissions") + " — " + Acl(details.ShareAcl) + "    " +
+                T("acl.directory") + " — " + Acl(details.DirectoryAcl);
+        }
+    }
+
+    private void ClearPermissionDetails()
+    {
+        _permissionVersion++;
+        _permissionDetails = null;
+        _permissionReadFailed = false;
+        OnPropertyChanged(nameof(PermissionText));
+        InspectPermissionsCommand.NotifyCanExecuteChanged();
+    }
+
+    partial void OnSelectedShareChanged(FileShareDto? value) => ClearPermissionDetails();
+
+    private FileShareItem? PermissionTarget() => SelectedShare is { } selected
+        ? _shareObservation?.Items.FirstOrDefault(x => x.Resource.Value.Id == selected.Id) : null;
+
+    private bool CanInspectPermissions() => FactsAvailable && !IsBusy && !IsAwaitingInput && isWindowSessionCurrent()
+        && PermissionTarget() != null;
+
+    [RelayCommand(CanExecute = nameof(CanInspectPermissions))]
+    private async Task InspectPermissionsAsync()
+    {
+        if (!CanInspectPermissions() || PermissionTarget() is not { } item) return;
+        ClearPermissionDetails();
+        var version = _permissionVersion;
+        var key = item.Resource.ResourceKey;
+        bool Current() => isWindowSessionCurrent() && version == _permissionVersion && FactsAvailable
+            && PermissionTarget()?.Resource.ResourceKey == key;
+        try
+        {
+            var details = await client.GetSharePermissionsAsync(key);
+            if (!Current()) return;
+            if (details.ShareRef == key) _permissionDetails = details;
+            else _permissionReadFailed = true;
+        }
+        catch (Exception)
+        {
+            if (Current()) _permissionReadFailed = true;
+        }
+        finally
+        {
+            if (!isWindowSessionCurrent()) InvalidateWindowSession();
+            else OnPropertyChanged(nameof(PermissionText));
+        }
+    }
+
     public bool UnmanagedSelection => SelectedShare is { Managed: false };
     public bool IneligibleSelection => SelectedUser is { Eligible: false };
     public bool ShowStart => RuntimeState == FileServiceRuntimeState.Stopped;
@@ -89,6 +151,7 @@ public sealed partial class FileServicesViewModel(IServerFileServices client, IA
         FactsAvailable = false;
         Capabilities = null; RuntimeState = null; VersionText = "—"; Connection = null; AddressFormat = 0;
         _shareObservation = null;
+        ClearPermissionDetails();
         Shares.Clear(); Users.Clear(); SelectedShare = null; SelectedUser = null;
         ShareName = SharePath = ShareDescription = string.Empty;
         ShareReadOnly = ShareGuestAllowed = false; ShareEnabled = true;
@@ -155,6 +218,7 @@ public sealed partial class FileServicesViewModel(IServerFileServices client, IA
     private void NotifyActions()
     {
         foreach (var command in new IRelayCommand[] { RefreshCommand, StartServiceCommand, StopCommand, RestartCommand, NewShareCommand, EditShareCommand, DeleteShareCommand, ToggleUserCommand, SetSambaPasswordCommand }) command.NotifyCanExecuteChanged();
+        InspectPermissionsCommand.NotifyCanExecuteChanged();
         OnPropertyChanged(nameof(ShareCoverageIncomplete));
         OnPropertyChanged(nameof(ShowShareWarning));
         OnPropertyChanged(nameof(SharesNotice));
@@ -196,6 +260,7 @@ public sealed partial class FileServicesViewModel(IServerFileServices client, IA
     private async Task LoadAsync()
     {
         EnsureWindowSession();
+        ClearPermissionDetails();
         FactsAvailable = false;
         NotifyActions();
         var capabilities = await client.GetCapabilitiesAsync();

@@ -103,7 +103,16 @@ public sealed class WindowsSmbFileServiceProvider(IWindowsSmbPlatformAdapter pla
             var share = item.Share with { Managed = record is not null,
                 Drifted = record is not null && !Matches(record, item) };
             return ShareObservations.Item(native, share, evidence, item.Fingerprint(),
-                item.Dacl != SmbDaclState.Unreadable, summary.Outcome == ObservationOutcome.Complete);
+                item.Dacl != SmbDaclState.Unreadable, summary.Outcome == ObservationOutcome.Complete) with
+            {
+                ShareAcl = item.Dacl == SmbDaclState.Unreadable ? null :
+                    new(item.Dacl switch
+                    {
+                        SmbDaclState.Absent => ShareAclKind.Absent,
+                        SmbDaclState.Empty => ShareAclKind.Empty,
+                        _ => ShareAclKind.Present
+                    }, item.HasDeny, item.HasInherited)
+            };
         }).ToArray());
     }
 
