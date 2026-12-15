@@ -137,6 +137,12 @@ await locationVm.InspectPermissionsCommand.ExecuteAsync(null);
 Check(locationVm.PermissionText.Contains(locationVm.Labels("file_services.acl.deny")) &&
     locationVm.PermissionText.Contains(locationVm.Labels("file_services.acl.unknown")) && locationClient.Writes == 0,
     "ACL details confused directory access with share rules");
+locationClient.PermissionReader = key => Task.FromResult(Details(key) with
+    { ShareAcl = null, UnixDirectory = new(493, true, true) });
+await locationVm.InspectPermissionsCommand.ExecuteAsync(null);
+Check(locationVm.PermissionText.Contains("0755") &&
+    locationVm.PermissionText.Contains(locationVm.Labels("file_services.acl.default")),
+    "POSIX directory mode or default ACL was not distinguished from share rules.");
 locationClient.PartialShares = true;
 await locationVm.RefreshCommand.ExecuteAsync(null);
 Check(locationVm.ShareCoverageIncomplete && locationVm.Shares.Count == 1 &&

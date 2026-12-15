@@ -1,4 +1,6 @@
 {
+    "file_services.acl.access": "アクセス ACL",
+    "file_services.acl.default": "既定の ACL",
     "file_services.acl.unknown": "不明",
     "file_services.acl.Absent": "DACL なし",
     "file_services.acl.Empty": "空の DACL",

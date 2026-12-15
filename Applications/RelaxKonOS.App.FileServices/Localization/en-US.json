@@ -1,4 +1,6 @@
 {
+    "file_services.acl.access": "Access ACL",
+    "file_services.acl.default": "Default ACL",
     "file_services.acl.unknown": "Unknown",
     "file_services.acl.Absent": "No DACL",
     "file_services.acl.Empty": "Empty DACL",

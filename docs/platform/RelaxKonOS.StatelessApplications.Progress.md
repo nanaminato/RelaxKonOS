@@ -1,5 +1,9 @@
 # 内置应用无状态化实施记录
 
+## P2-03a · 有效身份目录权限与独立修订
+
+Windows AMD64 Debug，Helper 和 Server.Tests、客户端 FileServices.Tests 与 WindowPreviews.Tests 构建通过。--user-execution-only、--terminal-contract-only、--host-storage-only、--smb-samples-only、--file-services-only、--managed-component-cleanup-only、客户端 FileServices.Tests 全套及 --file-share-dialog-only 通过。Windows 本地临时目录实读句柄及权限摘要，模拟授权缺失、执行拒绝不提升、二次读取目录替换冲突。用户执行协议 1.17，Server 与 Helper 必须同步更新。未实测 LocalSystem 模拟身份、Linux 降权与 ACL 扩展属性，未改动主机共享或目录权限。独立评审与写入仍待实施。
+
 ## P2-03a · 作用域引用与只读权限详情
 
 Windows AMD64 Debug，Server.Tests 的 --smb-samples-only、--file-services-only、--managed-component-cleanup-only，FileServices.Tests 全套及 WindowPreviews.Tests --file-share-dialog-only 通过。列表和详情接入 ObservationScope，测试跨主机、主体、设备、工作区和会话拒绝，过期及名称输入不读提供者，读取中登出丢弃结果。桌面复选同一共享也会拒绝迟到回包。只读引用五分钟有效，不授权变更。目录 ACL 与完整权限修订未取得，权限写入不开放。未验证真实系统 ACL 或实机登录流程。

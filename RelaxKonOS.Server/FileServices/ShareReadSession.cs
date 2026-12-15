@@ -1,4 +1,7 @@
 using System.Security.Claims;
+using System.Security.Cryptography;
+using System.Text.Json;
+using RelaxKonOS.Protocol.UserExecution;
 using Microsoft.AspNetCore.Authorization;
 using RelaxKonOS.Protocol.Common;
 using RelaxKonOS.Protocol.FileServices;
@@ -9,7 +12,7 @@ using RelaxKonOS.Server.Observations;
 namespace RelaxKonOS.Server.FileServices;
 
 internal sealed class ShareReadSession(ObservationScopeFactory scopes, SessionValidityService validity,
-    IAuthorizationService authorization, IFileServiceManager manager, ShareReferences references)
+    IAuthorizationService authorization, IFileServiceManager manager, ShareReferences references, IShareDirectoryReader directories)
 {
     private async Task<ObservationScope?> CaptureAsync(ClaimsPrincipal user, CancellationToken ct)
     {
@@ -40,18 +43,39 @@ internal sealed class ShareReadSession(ObservationScopeFactory scopes, SessionVa
             return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
         var item = references.Resolve(scope, shareRef, live);
         if (item == null) return Results.Conflict();
-        return Results.Ok(Details(item, shareRef, live.Summary));
+        var directory = await directories.ReadAsync(context.User, scope, item.Resource.Value.Path, ct);
+        if (scope != await CaptureAsync(context.User, ct)) return Results.Forbid();
+        if (directory != null)
+        {
+            var fresh = await manager.ObserveSharesAsync(ct);
+            if (scope != await CaptureAsync(context.User, ct)) return Results.Forbid();
+            item = references.Resolve(scope, shareRef, fresh);
+            if (item == null) return Results.Conflict();
+            var verified = await directories.ReadAsync(context.User, scope, item.Resource.Value.Path, ct);
+            if (scope != await CaptureAsync(context.User, ct)) return Results.Forbid();
+            if (verified != directory) return Results.Conflict();
+            live = fresh;
+        }
+        if (!references.Valid(scope, shareRef)) return Results.NotFound();
+        return Results.Ok(Details(item, shareRef, live.Summary, directory));
     }
 
-    internal static SharePermissionDetails Details(FileShareItem item, string shareRef, ObservationSummary inventory)
+    internal static SharePermissionDetails Details(FileShareItem item, string shareRef, ObservationSummary inventory, DirectorySecurityEvidence? directory)
     {
         var sources = inventory.Sources.ToList();
         if (item.ShareAcl is null)
             sources.Add(new("share.acl", ObservationSourceStatus.Failed, [new("share.acl", "unknown", true)]));
         else sources.Add(new("share.acl", ObservationSourceStatus.Succeeded, []));
-        sources.Add(new("directory.acl", ObservationSourceStatus.Failed, [new("directory.acl", "not_observed", false)]));
-        // No complete permission revision until both the directory and share evidence are available.
-        return new(shareRef, ObservationSummary.Create(inventory.ObservedAtUtc, sources), item.ShareAcl, null,
-            item.Resource.Value.DiskFlags, null, new("permissions.change", ActionAvailability.Unknown, "evidence_incomplete"));
+        sources.Add(directory == null
+            ? new("directory.acl", ObservationSourceStatus.Failed, [new("directory.acl", "not_observed", false)])
+            : new("directory.acl", ObservationSourceStatus.Succeeded, []));
+        var summary = ObservationSummary.Create(inventory.ObservedAtUtc, sources);
+        var revision = summary.Outcome == ObservationOutcome.Complete && item.Resource.Revision != null && directory != null
+            ? Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(
+                new[] { "smb-permissions-1", item.Resource.Revision, directory.Identity, directory.Revision })))
+            : null;
+        return new(shareRef, summary, item.ShareAcl, directory?.Windows, item.Resource.Value.DiskFlags, revision,
+            revision == null ? new("permissions.change", ActionAvailability.Unknown, "evidence_incomplete")
+                : new("permissions.change", ActionAvailability.Denied, "review_required"), directory?.Unix);
     }
 }

@@ -68,8 +68,13 @@ public sealed partial class FileServicesViewModel(IServerFileServices client, IA
                 string.Join(" · ", new[] { T("acl." + acl.Kind),
                     acl.HasDeny ? T("acl.deny") : null, acl.HasInherited ? T("acl.inherited") : null }
                     .Where(text => text != null));
+            var directory = details.UnixDirectory is { } unix
+                ? string.Join(" · ", new[] { Convert.ToString(unix.Mode, 8).PadLeft(4, '0'),
+                    unix.HasAccessAcl ? T("acl.access") : null, unix.HasDefaultAcl ? T("acl.default") : null }
+                    .Where(text => text != null))
+                : Acl(details.DirectoryAcl);
             return T("share_permissions") + " — " + Acl(details.ShareAcl) + "    " +
-                T("acl.directory") + " — " + Acl(details.DirectoryAcl);
+                T("acl.directory") + " — " + directory;
         }
     }
 

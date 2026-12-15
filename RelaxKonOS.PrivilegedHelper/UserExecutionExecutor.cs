@@ -132,6 +132,7 @@ public static class UserExecutionExecutor
             UserExecutionOperationKind.FileCopy => Copy(path!, destination!, request.Overwrite),
             UserExecutionOperationKind.FileUpload => await UploadAsync(path!, request.FileName!, request.ContentBase64!, home),
             UserExecutionOperationKind.FileCreateDirectory => Create(path!),
+            UserExecutionOperationKind.FileDirectorySecurity => ShareDirectorySecurity.Read(request.Path!),
             UserExecutionOperationKind.FileGetProperties => Properties(path!),
             UserExecutionOperationKind.FileSetUnixPermissions => SetMode(path!, request.UnixMode, request.Recursive),
             UserExecutionOperationKind.FileCreateStaging => CreateStaging(path!),

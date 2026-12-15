@@ -7,7 +7,7 @@ namespace RelaxKonOS.Protocol.UserExecution;
 /// <summary>Protocol constants for the dedicated, local-only user-execution channel.</summary>
 public static class UserExecutionProtocol
 {
-    public const string Version = "1.16";
+    public const string Version = "1.17";
     // A 12 MiB payload expands to 16 MiB in base64; leave bounded room for the JSON envelope.
     public const int MaximumRequestBytes = 17 * 1024 * 1024;
     public const int MaximumFileContentBytes = 12 * 1024 * 1024;
@@ -85,7 +85,14 @@ public enum UserExecutionOperationKind
     GitConflictSnapshot,
     GitConflictWrite,
     TerminalStart,
+    FileDirectorySecurity,
 }
+
+public sealed record DirectorySecurityEvidence(
+    [property: JsonRequired] string Identity,
+    [property: JsonRequired] string Revision,
+    [property: JsonRequired, JsonIgnore(Condition = JsonIgnoreCondition.Never)] FileServices.ShareAclSummary? Windows,
+    [property: JsonRequired, JsonIgnore(Condition = JsonIgnoreCondition.Never)] FileServices.UnixDirectoryPermissions? Unix);
 
 /// <summary>
 /// A server-derived stable OS identity reference. It is never an HTTP request field. Linux uses

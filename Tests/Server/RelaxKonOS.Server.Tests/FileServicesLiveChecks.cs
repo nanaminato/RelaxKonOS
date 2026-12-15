@@ -22,6 +22,13 @@ using RelaxKonOS.Server.Privileged;
 
 internal static class FileServicesLiveChecks
 {
+    private sealed class NoDirectoryGrant : IShareDirectoryReader
+    {
+        public Task<RelaxKonOS.Protocol.UserExecution.DirectorySecurityEvidence?> ReadAsync(ClaimsPrincipal principal,
+            ObservationScope shareScope, string path, CancellationToken ct) =>
+            Task.FromResult<RelaxKonOS.Protocol.UserExecution.DirectorySecurityEvidence?>(null);
+    }
+
     private sealed class TestIdentity : IUserExecutionContextResolver
     {
         public UserExecutionContext Resolve(ClaimsPrincipal principal) => throw new InvalidOperationException();
@@ -50,6 +57,7 @@ internal static class FileServicesLiveChecks
         services.AddSingleton<SessionValidityService>();
         services.AddScoped<ObservationScopeFactory>();
         services.AddScoped<ShareReadSession>();
+        services.AddSingleton<IShareDirectoryReader, NoDirectoryGrant>();
         services.AddSingleton(new RelaxKonOS.Server.FileServices.ShareReferences(TimeProvider.System));
         services.AddSingleton<IClaimsTransformation>(new SessionClaims([new("sub", user.Id.ToString()),
             new("workspace_id", login.WorkspaceId.ToString()), new("device_id", login.DeviceId.ToString()),

@@ -1,4 +1,6 @@
 using System.Security.Claims;
+using RelaxKonOS.PrivilegedHelper;
+using RelaxKonOS.Protocol.UserExecution;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
@@ -9,9 +11,78 @@ using RelaxKonOS.Server.FileServices;
 using RelaxKonOS.Server.HostMode;
 using RelaxKonOS.Server.Identity;
 using RelaxKonOS.Server.Observations;
+using RelaxKonOS.Server.UserExecution;
+using RelaxKonOS.Server.Files;
 
 internal static class ShareReadSessionChecks
 {
+    private static void CheckLocalDirectories()
+    {
+        if (!OperatingSystem.IsWindows() && !OperatingSystem.IsLinux()) return;
+        var root = Directory.CreateTempSubdirectory("smb-acl-");
+        try
+        {
+            var first = root.CreateSubdirectory("first");
+            var second = root.CreateSubdirectory("second");
+            var original = ShareDirectorySecurity.Read(first.FullName);
+            TestAssert.Assert(original == ShareDirectorySecurity.Read(first.FullName) &&
+                original.Identity != ShareDirectorySecurity.Read(second.FullName).Identity &&
+                (OperatingSystem.IsWindows() ? original.Windows != null && original.Unix == null :
+                    original.Windows == null && original.Unix != null), "Directory evidence was unstable or lost identity.");
+            var request = new UserExecutionRequest(new(OperatingSystem.IsWindows() ? HostPlatformKind.Windows :
+                HostPlatformKind.Linux, "test", "test", root.FullName), UserExecutionOperationKind.FileDirectorySecurity,
+                first.FullName, OperationId: Guid.NewGuid());
+            TestAssert.Assert(UserExecutionRequestPolicy.IsValid(request, false) &&
+                !UserExecutionRequestPolicy.IsValid(request with { UnixMode = 511 }, false) &&
+                !UserExecutionRequestPolicy.IsValid(request with { Version = "1.16" }, false) &&
+                !UserExecutionRequestPolicy.IsValid(request with { DestinationPath = second.FullName }, false),
+                "Directory inspection accepted a mutation or previous protocol.");
+            var file = Path.Combine(root.FullName, "file");
+            File.WriteAllText(file, "ordinary");
+            foreach (var path in new[] { file, Path.Combine(root.FullName, "first", "..", "second"), "relative" })
+            {
+                try { ShareDirectorySecurity.Read(path); }
+                catch (UnauthorizedAccessException) { continue; }
+                throw new Exception("Invalid directory target returned permission evidence.");
+            }
+            Console.WriteLine("PASS local SMB directory evidence and closed request shape.");
+        }
+        finally { root.Delete(true); }
+    }
+
+    private sealed class DirectoryFixture : IShareDirectoryReader
+    {
+        internal DirectorySecurityEvidence? Evidence;
+        internal int Reads;
+        internal bool Change;
+        public Task<DirectorySecurityEvidence?> ReadAsync(ClaimsPrincipal principal, ObservationScope scope,
+            string path, CancellationToken ct)
+        {
+            Reads++;
+            return Task.FromResult(Evidence != null && Change && Reads % 2 == 0
+                ? Evidence with { Identity = "replaced" } : Evidence);
+        }
+    }
+
+    private sealed class UserFixture(Guid id) : IUserExecutionContextResolver
+    {
+        public UserExecutionContext Resolve(ClaimsPrincipal principal) =>
+            new(id, new(HostPlatformKind.Windows, "S-1-5-21-1-2-3-1001", "sample", "home"));
+    }
+
+    private sealed class Transport : IUserExecutionTransport
+    {
+        public int Reads;
+        public Task<UserExecutionResult> ExecuteAsync(UserExecutionRequest request, CancellationToken cancellationToken = default)
+        {
+            Reads++;
+            TestAssert.Assert(request.Operation == UserExecutionOperationKind.FileDirectorySecurity &&
+                request.Identity.StableIdentity == "S-1-5-21-1-2-3-1001" && UserExecutionRequestPolicy.IsValid(request, false),
+                "Directory ACL request bypassed ordinary user scope.");
+            return Task.FromResult(new UserExecutionResult(false, ProblemCode: UserExecutionProblemCode.AccessDenied));
+        }
+    }
+
     private sealed class Clock : TimeProvider
     {
         internal DateTimeOffset Now = DateTimeOffset.UtcNow;
@@ -20,15 +91,19 @@ internal static class ShareReadSessionChecks
 
     internal static async Task RunAsync(IFileServiceProvider fixture, Action<Action> intercept)
     {
+        CheckLocalDirectories();
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddAuthorization(o =>
         {
+            o.AddPolicy(FileAuthorizationPolicies.Read, p => p.RequireClaim("read-directory"));
             o.AddPolicy("FileServicesRead", p => p.RequireRole("reader"));
             o.AddPolicy("FileServicesManage", p => p.RequireRole("manager"));
         });
         services.AddSingleton<IServerModeResolver, ProgressTestMode>();
         FileServicesLiveChecks.RegisterShareSession(services);
+        var directories = new DirectoryFixture();
+        services.AddSingleton<IShareDirectoryReader>(directories);
         var clock = new Clock();
         var references = new RelaxKonOS.Server.FileServices.ShareReferences(clock);
         services.AddSingleton(references);
@@ -62,8 +137,27 @@ internal static class ShareReadSessionChecks
         TestAssert.Assert(result.Value is { DirectoryAcl: null, PermissionRevision: null, ShareAcl.HasDeny: true,
             ShareAcl.HasInherited: true, ChangePermissions.Availability: ActionAvailability.Unknown } && calls == 2,
             "Share ACL was mistaken for directory permissions.");
+        var transport = new Transport();
+        var fileScopes = new ObservationScopeFactory(resolve.GetRequiredService<Microsoft.AspNetCore.Authorization.IAuthorizationService>(),
+            new ProgressTestMode(), resolve.GetRequiredService<SessionValidityService>(), new UserFixture(scope.SubjectId));
+        var reader = new ShareDirectoryReader(fileScopes, transport);
+        TestAssert.Assert(await reader.ReadAsync(http.User, scope, Path.GetTempPath(), default) == null && transport.Reads == 0,
+            "SMB read alone reached directory metadata.");
+        ((ClaimsIdentity)http.User.Identity!).AddClaim(new Claim("read-directory", "yes"));
+        TestAssert.Assert(await reader.ReadAsync(http.User, scope, Path.GetTempPath(), default) == null && transport.Reads == 1,
+            "Denied directory access retried or elevated.");
+        directories.Reads = 0;
+        directories.Evidence = new("directory", "acl", new(ShareAclKind.Empty, false, false), null);
+        var complete = (Ok<SharePermissionDetails>)await session.ReadAsync(http, key, default);
+        TestAssert.Assert(complete.Value is { DirectoryAcl.Kind: ShareAclKind.Empty, PermissionRevision.Length: 64,
+            ChangePermissions.Availability: ActionAvailability.Denied } && directories.Reads == 2,
+            "Directory evidence was not independently revalidated.");
+        directories.Change = true;
+        TestAssert.Assert(await session.ReadAsync(http, key, default) is Conflict,
+            "Replaced directory retained its permission revision.");
+        var priorReads = calls;
         clock.Now = clock.Now.AddMinutes(5);
-        TestAssert.Assert(await session.ReadAsync(http, key, default) is NotFound && calls == 2,
+        TestAssert.Assert(await session.ReadAsync(http, key, default) is NotFound && calls == priorReads,
             "Expired share reference reached the provider.");
         intercept(() => resolve.GetRequiredService<SessionValidityService>().ExpireSession(http.User));
         TestAssert.Assert(await session.ReadAsync(http, null, default) is ForbidHttpResult,

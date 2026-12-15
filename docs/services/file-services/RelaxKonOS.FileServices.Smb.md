@@ -190,7 +190,11 @@ Windows 使用独立的 `SmbObserveWindowsShares` 读取本机 NetShareEnum 502 
 
 列表和权限详情经 FileServicesRead 校验，在读取前后核对主机、主体、工作区、设备和活动登录会话。ResourceKey 是五分钟有效的只读 shareRef，绑定当前作用域、观察代次、共享身份字段、修订和归属状态。服务端仅保存进程内签名密钥，重启后旧引用失效。无效或过期引用返回 404，重新观察后目标不匹配返回 409，来源不可用返回 503。引用不授权写入。
 
-SDK 的 GetSharePermissionsAsync 仅接收 shareRef。Windows 详情区分无 DACL、空 DACL、存在 DACL、拒绝和继承标记。Linux 仅返回可核实的配置标志。尚未读取目录 ACL 时 DirectoryAcl 和 PermissionRevision 为空，变更权限动作标为未知。不会根据共享规则推断账号对目录的实际访问。
+SDK 的 GetSharePermissionsAsync 仅接收 shareRef。Windows 详情区分无 DACL、空 DACL、存在 DACL、拒绝和继承标记。Linux 共享规则仅返回可核实的配置标志。不会根据共享规则推断账号对目录的实际访问。
+
+目录读取另外检查 files.read、登录会话与有效系统身份。仅使用用户执行协议 1.17 的 FileDirectorySecurity，路径取自重新观察的目标，禁止提权重试。Windows 仅接受本地固定盘目录，在模拟用户身份下逐级打开并拒绝重解析点，返回 DirectoryAcl。Linux 在降权后逐层 openat，拒绝符号链接，返回 UnixDirectory 的模式位、访问 ACL 与默认 ACL 存在标记。原始描述符、扩展属性和目录身份不进入 HTTP 响应。
+
+先读目录，再重新核对共享和目录。身份或摘要变化返回冲突。没有目录证据时标记未知，完整权限修订为空。仅在来源完整且共享与目录证据均可核实时生成 PermissionRevision。此修订不能授权写入。
 
 Linux 系统模式通过独立的 `SmbObserveLinuxShares` 只读观察。Helper 核对 systemd 合并后的 smbd.service 命令、运行时主进程可执行路径与参数。仅接受直接执行 /usr/sbin/smbd 的已知参数组合。默认入口须由编译信息确认。停止时只接受无需环境变量展开的固定入口。前后复核服务状态及来源文件。
 

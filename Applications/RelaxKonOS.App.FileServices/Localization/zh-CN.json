@@ -1,4 +1,6 @@
 {
+    "file_services.acl.access": "访问 ACL",
+    "file_services.acl.default": "默认 ACL",
     "file_services.acl.unknown": "未知",
     "file_services.acl.Absent": "无 DACL",
     "file_services.acl.Empty": "空 DACL",

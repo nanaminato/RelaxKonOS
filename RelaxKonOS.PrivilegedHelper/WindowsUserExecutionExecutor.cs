@@ -113,6 +113,7 @@ internal static class WindowsUserExecutionExecutor
             UserExecutionOperationKind.FileUpload => Upload(ValidatePath(request.Path!),
                 request.FileName!, Decode(request.ContentBase64!), cancellationToken),
             UserExecutionOperationKind.FileCreateDirectory => CreateDirectory(ValidatePath(request.Path!)),
+            UserExecutionOperationKind.FileDirectorySecurity => ShareDirectorySecurity.Read(request.Path!),
             UserExecutionOperationKind.FileGetProperties => GetProperties(ValidatePath(request.Path!)),
             UserExecutionOperationKind.FileSetUnixPermissions => throw new UserExecutionUnsupportedException(),
             UserExecutionOperationKind.FileCreateStaging => CreateStaging(ValidatePath(request.Path!)),

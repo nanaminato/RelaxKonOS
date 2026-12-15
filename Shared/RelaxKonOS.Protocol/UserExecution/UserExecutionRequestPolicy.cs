@@ -58,6 +58,7 @@ public static class UserExecutionRequestPolicy
                 or UserExecutionOperationKind.GitDirectoryIdentity or UserExecutionOperationKind.GitPlainRevision
                 or UserExecutionOperationKind.FileReadText or UserExecutionOperationKind.FileDelete
                 or UserExecutionOperationKind.FileCreateDirectory or UserExecutionOperationKind.FileGetProperties
+                or UserExecutionOperationKind.FileDirectorySecurity
                 => !terminal && request.Path is not null && noDestination && noName && noContent
                     && noMode && noGit && noTerminal && noStaging && !request.Overwrite,
             UserExecutionOperationKind.FileRead => !terminal && request.Path is not null
