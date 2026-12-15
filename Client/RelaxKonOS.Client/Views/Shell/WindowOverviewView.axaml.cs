@@ -99,7 +99,7 @@ public partial class WindowOverviewView : UserControl
         base.OnPropertyChanged(change);
         if (change.Property != IsVisibleProperty) return;
 
-        _pasteVersion++;
+        _clipboardVersion++;
         if (IsVisible)
         {
             PlayEnterTransition();
@@ -167,29 +167,54 @@ public partial class WindowOverviewView : UserControl
         }, DispatcherPriority.Loaded);
     }
 
-    private int _pasteVersion;
+    private int _clipboardVersion;
 
     protected override async void OnKeyDown(KeyEventArgs e)
     {
         base.OnKeyDown(e);
         if (e.Handled || !IsFocused || Coordinator is not { IsOverviewVisible: true } coordinator ||
             TopLevel.GetTopLevel(this) is not { Clipboard: { } clipboard } ||
-            Application.Current?.PlatformSettings?.HotkeyConfiguration.Paste.Any(gesture => gesture.Matches(e)) != true) return;
+            Application.Current?.PlatformSettings?.HotkeyConfiguration is not { } shortcuts) return;
 
+        if (coordinator.IsQuerySelected)
+        {
+            var cut = shortcuts.Cut.Any(gesture => gesture.Matches(e));
+            if (cut || shortcuts.Copy.Any(gesture => gesture.Matches(e)))
+            {
+                e.Handled = true;
+                await CopyQueryAsync(coordinator, cut, text => clipboard.SetTextAsync(text));
+                return;
+            }
+        }
+        if (!shortcuts.Paste.Any(gesture => gesture.Matches(e))) return;
         e.Handled = true;
         await PasteTitleAsync(coordinator, async () => await clipboard.TryGetTextAsync());
     }
 
+    internal async Task CopyQueryAsync(SystemUiCoordinator coordinator, bool cut, Func<string, Task> writeText)
+    {
+        if (!coordinator.IsQuerySelected || !coordinator.IsSearching) return;
+        var revision = coordinator.SearchRevision;
+        var version = ++_clipboardVersion;
+        try { await writeText(coordinator.SearchText); }
+        catch (Exception) { return; }
+
+        // A delayed cut must never clear a replacement query or a newly opened overview.
+        if (cut && version == _clipboardVersion && IsFocused && Coordinator == coordinator &&
+            coordinator.IsOverviewVisible && coordinator.IsQuerySelected && coordinator.SearchRevision == revision)
+            coordinator.ResetSearch();
+    }
+
     internal async Task PasteTitleAsync(SystemUiCoordinator coordinator, Func<Task<string?>> readText)
     {
-        var version = ++_pasteVersion;
+        var version = ++_clipboardVersion;
         var revision = coordinator.SearchRevision;
         string? text;
         try { text = await readText(); }
         catch (Exception) { return; }
 
         // Clipboard access can finish after a new overview session or another edit.
-        if (version != _pasteVersion || !IsFocused || Coordinator != coordinator ||
+        if (version != _clipboardVersion || !IsFocused || Coordinator != coordinator ||
             !coordinator.IsOverviewVisible || coordinator.SearchRevision != revision || string.IsNullOrWhiteSpace(text)) return;
         coordinator.FindWindow(text.Trim());
     }

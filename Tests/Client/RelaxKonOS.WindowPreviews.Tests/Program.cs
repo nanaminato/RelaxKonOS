@@ -1312,6 +1312,32 @@ static void CheckOverviewKeyboard(string recipe, bool scaled = false)
         window.KeyTextInput("月报");
         Check(systemUi.SearchText == "月报" && !systemUi.IsQuerySelected, "Typing replaces the selected title query.");
         var countBeforeClear = windows.Windows.Count;
+        void ClipboardKey(Key key, PhysicalKey physical)
+        {
+            window.KeyPress(key, RawInputModifiers.Control, physical, null);
+            window.KeyRelease(key, RawInputModifiers.Control, physical, null);
+            Dispatcher.UIThread.RunJobs();
+        }
+        systemUi.HandleKey(Key.A, KeyModifiers.Control);
+        ClipboardKey(Key.C, PhysicalKey.C);
+        Check(window.Clipboard!.TryGetTextAsync().GetAwaiter().GetResult() == "月报" &&
+            systemUi.IsQuerySelected && systemUi.SearchText == "月报", "Copy preserves the selected overview query.");
+        var failedCut = switcher.CopyQueryAsync(systemUi, true, _ => Task.FromException(new IOException()));
+        Check(failedCut.IsCompletedSuccessfully && systemUi.IsQuerySelected && systemUi.SearchText == "月报",
+            "A clipboard failure preserves the selected query.");
+        var pendingCut = new TaskCompletionSource();
+        var cut = switcher.CopyQueryAsync(systemUi, true, _ => pendingCut.Task);
+        window.KeyTextInput("Ｐroject42");
+        systemUi.HandleKey(Key.A, KeyModifiers.Control);
+        pendingCut.SetResult();
+        Dispatcher.UIThread.RunJobs();
+        Check(cut.IsCompletedSuccessfully && systemUi.SearchText == "Ｐroject42" && systemUi.IsQuerySelected,
+            "A delayed cut cannot erase a newly selected replacement.");
+        ClipboardKey(Key.X, PhysicalKey.X);
+        Check(window.Clipboard.TryGetTextAsync().GetAwaiter().GetResult() == "Ｐroject42" &&
+            !systemUi.IsSearching && systemUi.IsOverviewVisible && windows.Windows.Count == countBeforeClear &&
+            windows.ActiveWindow == activeBeforeSearch, "Cut copies the original width and clears only the selected query.");
+        window.KeyTextInput("月报");
         foreach (var clear in new[] { Key.Delete, Key.Back, Key.Space })
         {
             systemUi.HandleKey(Key.A, KeyModifiers.Meta);
