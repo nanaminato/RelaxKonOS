@@ -124,6 +124,8 @@
     <!-- Server information -->
     <string name="more_server_information">Server information</string>
     <string name="more_sign_out">Sign out</string>
+    <string name="more_switch_discard">Switch logins and discard unsaved settings?</string>
+    <string name="more_sign_out_discard">Sign out and discard unsaved settings? Saved connections and passwords stay on this device.</string>
     <string name="more_sign_out_message">Sign out of this server? The saved connection and its password stay on this device.</string>
     <string name="more_switch_login">Switch login</string>
     <!-- More -->

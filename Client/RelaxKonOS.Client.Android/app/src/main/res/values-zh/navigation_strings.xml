@@ -123,6 +123,8 @@
     <!-- Server information -->
     <string name="more_server_information">服务器信息</string>
     <string name="more_sign_out">退出登录</string>
+    <string name="more_switch_discard">切换登录并放弃未保存的设置？</string>
+    <string name="more_sign_out_discard">退出登录并放弃未保存的设置？已保存的连接和密码会保留在本机。</string>
     <string name="more_sign_out_message">退出此服务器的登录？已保存的连接及其密码会保留在本机。</string>
     <string name="more_switch_login">切换登录</string>
     <string name="more_title">更多</string>

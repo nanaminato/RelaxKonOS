@@ -16,6 +16,7 @@ import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
 import app.relaxkonos.mobile.R
 import app.relaxkonos.mobile.RelaxKonApplication
+import app.relaxkonos.mobile.ui.common.LocalAppContainer
 import app.relaxkonos.mobile.core.auth.*
 import app.relaxkonos.mobile.core.net.*
 import app.relaxkonos.mobile.data.*
@@ -92,11 +93,15 @@ class OutboundProxyFeedbackFlowTest {
         rule.runOnUiThread { editor = OutboundProxyEditor(repository, owner, { session.state.value === owner }, scope) }
         rule.setContent { MaterialTheme {
             val density = LocalDensity.current
-            CompositionLocalProvider(LocalDensity provides Density(if (pane) 1f else density.density, 1.6f)) {
+            CompositionLocalProvider(LocalAppContainer provides app.container, LocalDensity provides Density(if (pane) 1f else density.density, 1.6f)) {
                 if (shell) {
                     ShellNavigation(owner, navigator) { _, modifier ->
                         if (navigator.route == Routes.MORE_NETWORK) {
-                            OutboundProxyContent(owner, editor, { navigator.pop() }, null, active.value, modifier)
+                            WorkspaceSection(active.value) {
+                                OutboundProxyContent(owner, editor, { navigator.pop() }, null, active.value, modifier)
+                            }
+                            if (!active.value) MoreScreen(androidx.compose.foundation.rememberScrollState(), {}, {},
+                                { error("Unexpected switch") }, modifier = modifier)
                         }
                     }
                 } else Box(Modifier.safeDrawingPadding().requiredSize(if (pane) 600.dp else 360.dp, 640.dp)) {
@@ -129,6 +134,20 @@ class OutboundProxyFeedbackFlowTest {
         rule.onNodeWithText(text(R.string.common_dismiss)).performClick()
         rule.waitUntil(5_000) { rule.onAllNodesWithText(text(R.string.common_dismiss)).fetchSemanticsNodes().isEmpty() }
     }
+    @Test fun hiddenProxyDraftSurvivesCancelledSwitch() {
+        show(shell = true)
+        rule.onNode(hasSetTextAction() and hasText(text(R.string.proxy_no_proxy)))
+            .performScrollTo().performTextReplacement("pending.invalid")
+        rule.runOnIdle { active.value = false }
+        rule.onNodeWithText(text(R.string.more_switch_login)).performScrollTo().performClick()
+        rule.onNodeWithText(text(R.string.more_switch_discard)).assertExists()
+        rule.onNodeWithText(text(R.string.common_cancel)).performClick()
+        rule.runOnIdle {
+            assertEquals("pending.invalid", editor.draft?.noProxy)
+            assertEquals(0, writes)
+        }
+    }
+
     @Test fun navigationCancelsThenDiscardsOnlyTheActiveProxyDraft() {
         show(shell = true)
         val field = rule.onNode(hasSetTextAction() and hasText(text(R.string.proxy_no_proxy)))

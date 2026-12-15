@@ -52,8 +52,14 @@ internal fun OutboundProxyContent(
     var showUrls by remember(ownerKey) { mutableStateOf(false) }
     val guard = LocalSettingsNavigationGuard.current
     DisposableEffect(guard, editor, active, available) {
-        if (active && available) guard?.proxy = editor
-        onDispose { if (guard != null && guard.proxy === editor) guard.proxy = null }
+        if (available) {
+            guard?.retainedProxy = editor
+            if (active) guard?.proxy = editor
+        }
+        onDispose {
+            if (guard != null && guard.proxy === editor) guard.proxy = null
+            if (guard != null && guard.retainedProxy === editor) guard.retainedProxy = null
+        }
     }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(editor, lifecycle, active) {

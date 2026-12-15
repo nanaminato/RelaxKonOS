@@ -16,10 +16,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -27,7 +23,6 @@ import app.relaxkonos.mobile.R
 import app.relaxkonos.mobile.core.net.ServerCapabilities
 import app.relaxkonos.mobile.ui.common.appContainer
 import app.relaxkonos.mobile.ui.common.revealSelectedRow
-import app.relaxkonos.mobile.ui.common.ConfirmDangerousDialog
 import app.relaxkonos.mobile.ui.common.IconBadge
 import app.relaxkonos.mobile.ui.common.ListRow
 import app.relaxkonos.mobile.ui.common.ScreenHeader
@@ -55,14 +50,16 @@ fun MoreScreen(
     selectedRoute: String? = null,
     modifier: Modifier = Modifier,
 ) {
-    var confirmSignOut by remember { mutableStateOf(false) }
+    val session = appContainer().activeSession
+    val requestExit = rememberSessionExit(session?.sessionInstanceId)
+    val canExit = LocalSettingsNavigationGuard.current?.busy != true
 
     Column(
         modifier = modifier.fillMaxSize().verticalScroll(scroll).padding(Spacing.lg),
         verticalArrangement = Arrangement.spacedBy(Spacing.lg),
     ) {
         ScreenHeader(title = stringResource(R.string.nav_more),
-            subtitle = appContainer().activeSession?.let { "${it.userName} · ${it.workspaceName}" })
+            subtitle = session?.let { "${it.userName} · ${it.workspaceName}" })
 
         SettingsGroups(
             selectedRoute = selectedRoute,
@@ -70,14 +67,14 @@ fun MoreScreen(
             onOpenRoute = onOpenRoute,
         )
 
-        OutlinedButton(onClick = onSwitchLogin, modifier = Modifier.fillMaxWidth()) {
+        OutlinedButton(enabled = canExit, onClick = { requestExit(SessionExit.Switch, onSwitchLogin) }, modifier = Modifier.fillMaxWidth()) {
             DesktopIcon(icon = DesktopIcons.connections, size = 18.dp)
             Spacer(Modifier.width(Spacing.sm))
             Text(stringResource(R.string.more_switch_login))
         }
 
         OutlinedButton(
-            onClick = { confirmSignOut = true },
+            enabled = canExit, onClick = { requestExit(SessionExit.SignOut, onSignOut) },
             modifier = Modifier.fillMaxWidth(),
             colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.5f)),
@@ -88,18 +85,6 @@ fun MoreScreen(
         }
     }
 
-    if (confirmSignOut) {
-        ConfirmDangerousDialog(
-            title = stringResource(R.string.more_sign_out),
-            message = stringResource(R.string.more_sign_out_message),
-            confirmLabel = stringResource(R.string.more_sign_out),
-            onConfirm = {
-                confirmSignOut = false
-                onSignOut()
-            },
-            onDismiss = { confirmSignOut = false },
-        )
-    }
 }
 
 @Composable

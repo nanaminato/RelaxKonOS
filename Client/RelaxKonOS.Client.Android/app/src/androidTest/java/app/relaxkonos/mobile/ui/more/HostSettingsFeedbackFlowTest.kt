@@ -20,6 +20,7 @@ import app.relaxkonos.mobile.ui.nav.MobileNavigator
 import app.relaxkonos.mobile.ui.nav.Routes
 import app.relaxkonos.mobile.ui.nav.ShellNavigation
 import app.relaxkonos.mobile.RelaxKonApplication
+import app.relaxkonos.mobile.ui.common.LocalAppContainer
 import app.relaxkonos.mobile.core.auth.*
 import app.relaxkonos.mobile.core.net.*
 import app.relaxkonos.mobile.data.*
@@ -36,6 +37,8 @@ class HostSettingsFeedbackFlowTest {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private lateinit var editor: HostSettingsEditor
     private var cancelRead = false
+    private var switches = 0
+    private var signOuts = 0
     private var writes = 0
     private var queries = 0
     private var backNavigations = 0
@@ -55,7 +58,7 @@ class HostSettingsFeedbackFlowTest {
     private val categories = SettingsNavigationGuard()
     private var outerBacks = 0
     private val navigator = MobileNavigator(Routes.MORE).apply { openSettings(Routes.MORE_HOST_SETTINGS) }
-    private fun show(pane: Boolean = false, shellWidth: Int? = null, pendingIdentity: Boolean = false) {
+    private fun show(pane: Boolean = false, shellWidth: Int? = null, pendingIdentity: Boolean = false, reviewExit: Boolean = false) {
         val app = context.applicationContext as RelaxKonApplication
         val gateway = object : RelaxKonGateway by app.container.gateway {
             override suspend fun login(serverUrl: String, identifier: String, password: CharArray) = ApiResult.Success(
@@ -97,7 +100,16 @@ class HostSettingsFeedbackFlowTest {
         }
         rule.setContent { MaterialTheme {
             val density = LocalDensity.current
-            if (shellWidth != null) {
+            if (reviewExit) {
+                CompositionLocalProvider(LocalAppContainer provides app.container,
+                    LocalSettingsNavigationGuard provides categories, LocalDensity provides Density(0.8f, 1f)) {
+                    Row(Modifier.requiredSize(720.dp, 640.dp)) {
+                        MoreScreen(androidx.compose.foundation.rememberScrollState(), {}, { signOuts++ }, { switches++ },
+                            modifier = Modifier.weight(1f))
+                        HostSettingsPresentation(editor, true, null, null, {}, Modifier.weight(1f))
+                    }
+                }
+            } else if (shellWidth != null) {
                 CompositionLocalProvider(LocalDensity provides Density(0.8f, 1f)) {
                     Box(Modifier.requiredWidth(shellWidth.dp).fillMaxHeight()) {
                         ShellNavigation(owner, navigator) { _, modifier ->
@@ -217,6 +229,30 @@ class HostSettingsFeedbackFlowTest {
             assertEquals(target, navigator.route)
             assertEquals(0, writes)
             assertFalse(editor.dirty)
+        }
+    }
+
+    @Test fun sessionExitReviewsUnsavedSettingsOnce() {
+        show(reviewExit = true)
+        fun confirm(id: Int) = rule.onNode(hasText(text(id)) and hasClickAction() and hasAnyAncestor(isDialog()))
+        button(R.string.more_switch_login).performScrollTo().performClick()
+        rule.runOnIdle { assertEquals(1, switches) }
+        rule.onNode(hasSetTextAction()).performScrollTo().performTextReplacement("Asia/Tokyo")
+        button(R.string.more_switch_login).performScrollTo().performClick()
+        rule.onNodeWithText(text(R.string.more_switch_discard)).assertExists()
+        confirm(R.string.common_cancel).performClick()
+        rule.runOnIdle {
+            assertEquals(1, switches)
+            assertEquals("Asia/Tokyo", editor.value)
+        }
+        button(R.string.more_sign_out).performScrollTo().performClick()
+        rule.onNodeWithText(text(R.string.more_sign_out_discard)).assertExists()
+        val submit = confirm(R.string.more_sign_out).fetchSemanticsNode().config[SemanticsActions.OnClick].action!!
+        rule.runOnIdle {
+            submit()
+            submit()
+            assertEquals(1, signOuts)
+            assertEquals(0, writes)
         }
     }
 

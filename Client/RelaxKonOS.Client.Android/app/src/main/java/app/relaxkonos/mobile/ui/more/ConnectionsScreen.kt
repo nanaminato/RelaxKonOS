@@ -111,6 +111,7 @@ internal fun ConnectionsContent(controller: ConnectionsActions, session: Session
         deleteTarget = null
         mutationFailed = false
     }
+    val requestExit = rememberSessionExit(session, active)
     fun switchLogin(login: SavedLogin) {
         if (!canMutate()) return
         dismissConfirmation()
@@ -206,7 +207,8 @@ internal fun ConnectionsContent(controller: ConnectionsActions, session: Session
                                 actions = {
                                     LoginActions(
                                         login, status, enabled = active && resumed,
-                                        onSwitch = { switchLogin(login) },
+                                        switchEnabled = LocalSettingsNavigationGuard.current?.busy != true,
+                                        onSwitch = { requestExit(SessionExit.Switch) { switchLogin(login) } },
                                         onForget = { openConfirmation { forgetTarget = login } },
                                         onDelete = { openConfirmation { deleteTarget = login } },
                                     )
@@ -271,12 +273,13 @@ private fun LoginActions(
     login: SavedLogin,
     status: CredentialStatus,
     enabled: Boolean,
+    switchEnabled: Boolean,
     onSwitch: () -> Unit,
     onForget: () -> Unit,
     onDelete: () -> Unit,
 ) {
     FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.xs, Alignment.End)) {
-        TextButton(enabled = enabled, onClick = onSwitch) {
+        TextButton(enabled = enabled && switchEnabled, onClick = onSwitch) {
             Text(stringResource(R.string.more_switch_login))
         }
         var expanded by remember(login, enabled) { mutableStateOf(false) }
