@@ -8,10 +8,9 @@ import android.view.InputDevice
 import android.view.MotionEvent
 import android.view.accessibility.AccessibilityWindowInfo
 import androidx.activity.ComponentActivity
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
+import app.relaxkonos.mobile.ui.theme.ColorMode
+import app.relaxkonos.mobile.ui.theme.RelaxKonOSTheme
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -72,7 +71,7 @@ class TextEditorFlowTest {
             store.put("editor", editor)
             editor.start(session.state.value as SessionState.Active, source.path.takeIf { existingFile })
         }
-        rule.setContent { MaterialTheme(colorScheme = if (darkTheme.value) darkColorScheme() else lightColorScheme()) {
+        rule.setContent { RelaxKonOSTheme(colorMode = if (darkTheme.value) ColorMode.Dark else ColorMode.Light, highContrast = false) {
             if (closed.value) Text("Parent page")
             else TextEditorContent(editor, source.path.takeIf { existingFile }, { savedCallbacks++ }, { closed.value = true })
         } }
@@ -180,6 +179,46 @@ class TextEditorFlowTest {
         rule.runOnIdle { assertEquals("original", editor.value.text); assertEquals(0, writes) }
     }
 
+    @Test fun longPathKeepsDraftAndSaveAboveActualKeyboard() {
+        val path = "/" + "nested-folder/".repeat(48) + "review.txt"
+        showEditor(source = file.copy(path = path))
+        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+        val info = automation.serviceInfo
+        val originalFlags = info.flags
+        info.flags = info.flags or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
+        automation.serviceInfo = info
+        try {
+            rule.onNodeWithText("original").performClick().performTextReplacement("long path draft")
+            rule.waitUntil(10_000) { automation.windows.any { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD } }
+            rule.waitForIdle()
+            val viewport = rule.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.HorizontalScrollAxisRange)
+                and hasAnyDescendant(hasText(path)))
+            val draft = rule.onNodeWithText("long path draft")
+            val save = rule.onNode(hasClickAction() and hasText(text(R.string.editor_save)))
+            val before = screenBounds(draft.assertIsFocused().assertHeightIsAtLeast(56.dp))
+            val evidence = File(InstrumentationRegistry.getInstrumentation().targetContext.getExternalFilesDir(null),
+                "editor-long-path-keyboard.png")
+            evidence.outputStream().use { automation.takeScreenshot().compress(Bitmap.CompressFormat.PNG, 100, it) }
+            viewport.performTouchInput { swipeRight() }
+            rule.waitForIdle()
+            val keyboard = automation.windows.single { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }
+            val ime = Rect().also(keyboard::getBoundsInScreen)
+            val button = screenBounds(save.assertIsEnabled())
+            assertEquals(before, screenBounds(draft.assertIsFocused()))
+            assertTrue("Draft $before and Save $button must clear keyboard $ime",
+                !button.isEmpty && before.bottom <= button.top && button.bottom <= ime.top)
+            rule.runOnIdle { assertEquals(0, writes) }
+            tapCenter(automation, button)
+            rule.waitUntil(5_000) { writes == 1 }
+            receipt.complete(ApiResult.Success(file.copy(path = path, content = "long path draft", version = "b".repeat(64))))
+            rule.waitUntil(5_000) { savedCallbacks == 1 }
+            rule.runOnIdle { assertEquals(path, editor.baseline?.path); assertEquals(1, writes) }
+        } finally {
+            info.flags = originalFlags
+            automation.serviceInfo = info
+        }
+    }
+
     @Test fun unsavedCloseCanReturnToDraftOrExplicitlyDiscard() {
         showEditor()
         rule.onNode(hasSetTextAction() and hasText("original")).performTextReplacement("retained draft")
@@ -187,8 +226,12 @@ class TextEditorFlowTest {
         Espresso.pressBack()
         rule.onNodeWithText(text(R.string.editor_unsaved)).assertIsDisplayed()
         rule.onNodeWithText(text(R.string.editor_continue_editing)).performClick()
+        rule.onNodeWithText(text(R.string.editor_unsaved)).assertDoesNotExist()
         rule.onNodeWithText("retained draft").assertIsDisplayed()
-        Espresso.pressBack()
+        // The activity underneath the editor cannot take focus while the editor dialog is open.
+        Espresso.onView(androidx.test.espresso.matcher.ViewMatchers.isRoot())
+            .inRoot(androidx.test.espresso.matcher.RootMatchers.isDialog())
+            .perform(androidx.test.espresso.action.ViewActions.pressBack())
         rule.onNodeWithText(text(R.string.editor_discard_changes)).performClick()
         rule.onNodeWithText("Parent page").assertIsDisplayed()
         rule.runOnIdle { assertEquals(0, writes); assertEquals(0, savedCallbacks); assertEquals("", editor.value.text) }
@@ -364,21 +407,25 @@ class TextEditorFlowTest {
             val closeBounds = screenBounds(rule.onNode(hasText(text(actionLabel)) and hasClickAction()))
             assertFalse(closeBounds.isEmpty)
             assertTrue("Close $closeBounds must remain above the real keyboard $keyboardBounds", closeBounds.bottom <= keyboardBounds.top)
-            val down = SystemClock.uptimeMillis()
-            listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP).forEach { action ->
-                val event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action,
-                    closeBounds.exactCenterX(), closeBounds.exactCenterY(), 0)
-                try {
-                    event.source = InputDevice.SOURCE_TOUCHSCREEN
-                    assertTrue(automation.injectInputEvent(event, true))
-                } finally { event.recycle() }
-            }
+            tapCenter(automation, closeBounds)
             rule.onNodeWithText(text(field)).assertDoesNotExist()
             rule.onNodeWithText("original").assertIsDisplayed()
             rule.runOnIdle { assertEquals(0, writes); assertEquals(0, savedCallbacks) }
         } finally {
             info.flags = originalFlags
             automation.serviceInfo = info
+        }
+    }
+
+    private fun tapCenter(automation: android.app.UiAutomation, bounds: Rect) {
+        val down = SystemClock.uptimeMillis()
+        listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP).forEach { action ->
+            val event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action,
+                bounds.exactCenterX(), bounds.exactCenterY(), 0)
+            try {
+                event.source = InputDevice.SOURCE_TOUCHSCREEN
+                assertTrue(automation.injectInputEvent(event, true))
+            } finally { event.recycle() }
         }
     }
 
