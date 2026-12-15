@@ -138,7 +138,21 @@ public sealed class HelpCenterView : UserControl
         };
         var back = NavigationButton("GuideBack", "M 8,1 L 9,2 3.75,7.25 15,7.25 15,8.75 3.75,8.75 9,14 8,15 1,8 Z");
         var forward = NavigationButton("GuideForward", "M 8,1 L 7,2 12.25,7.25 1,7.25 1,8.75 12.25,8.75 7,14 8,15 15,8 Z");
-        var toggle = new Button();
+        var searchIcon = new Avalonia.Controls.Shapes.Path
+        {
+            Width = 16, Height = 16, Stretch = Stretch.Uniform, StrokeThickness = 1.6,
+            Data = glyph.Data, VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false
+        };
+        ThemeResources.Bind(searchIcon, Avalonia.Controls.Shapes.Path.StrokeProperty, "TextPrimaryBrush");
+        var toggleLabel = new TextBlock { VerticalAlignment = VerticalAlignment.Center };
+        var toggle = new Button
+        {
+            Name = "GuideContents", MinHeight = 36,
+            Content = new StackPanel
+            {
+                Orientation = Orientation.Horizontal, Spacing = 6, Children = { searchIcon, toggleLabel }
+            }
+        };
         var sections = NavigationButton("GuideSections",
             "M0 1 H3 V4 H0 Z M5 1 H16 V4 H5 Z M0 7 H3 V10 H0 Z M5 7 H16 V10 H5 Z M0 13 H3 V16 H0 Z M5 13 H16 V16 H5 Z");
         var previousMatch = NavigationButton("PreviousGuideMatch", "M1,10 L8,3 15,10 14,11 8,5 2,11 Z");
@@ -191,7 +205,11 @@ public sealed class HelpCenterView : UserControl
             if (!resizing && compact && show && !browsing) SaveReadingPosition();
             browsing = show;
             toggle.IsVisible = compact;
-            toggle.Content = show ? viewModel.Labels.Read : viewModel.Labels.Contents;
+            searchIcon.IsVisible = !show;
+            toggleLabel.Text = show ? viewModel.Labels.Read : viewModel.Labels.Contents;
+            AutomationProperties.SetName(toggle, toggleLabel.Text);
+            AutomationProperties.SetHelpText(toggle, show ? "F6" : viewModel.Labels.Search);
+            ToolTip.SetTip(toggle, show ? $"{toggleLabel.Text} (F6)" : viewModel.Labels.Search);
             left.IsVisible = !compact || show;
             right.IsVisible = !compact || !show;
             sections.IsVisible = right.IsVisible && _document.Headings.Count > 1;
@@ -309,23 +327,23 @@ public sealed class HelpCenterView : UserControl
             search.RaiseEvent(new TextInputEventArgs { RoutedEvent = TextInputEvent, Text = e.Text });
             e.Handled = true;
         }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
+        void FindGuide()
+        {
+            ShowContents(true);
+            search.Focus();
+            search.SelectAll();
+        }
         toggle.Click += (_, _) =>
         {
             if (browsing) FocusReader();
-            else
-            {
-                ShowContents(true);
-                search.Focus();
-            }
+            else FindGuide();
         };
         AddHandler(KeyDownEvent, (_, e) =>
         {
             if (languagePicker.IsDropDownOpen) return;
             if (e.Key == Key.F && e.KeyModifiers is KeyModifiers.Control or KeyModifiers.Meta)
             {
-                ShowContents(true);
-                search.Focus();
-                search.SelectAll();
+                FindGuide();
             }
             else if (e.KeyModifiers == KeyModifiers.Alt && e.Key is Key.Left or Key.Right)
             {

@@ -262,6 +262,21 @@ internal static class HelpCenterChecks
             Check(search.IsFocused && search.Text == " Docker   UNINSTALL ", "F6 restores compact search without clearing the filter");
             Press(Key.F6, PhysicalKey.F6);
             Check(scroll.IsFocused && scroll.Offset == bottom, "F6 resumes compact reading at the same position");
+            var contentsButton = view.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "GuideContents");
+            void ToggleContents()
+            {
+                var pt = contentsButton.TranslatePoint(new Point(12, 14), host)!.Value;
+                host.MouseDown(pt, MouseButton.Left);
+                host.MouseUp(pt, MouseButton.Left);
+                Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+            }
+            Check(Equals(ToolTip.GetTip(contentsButton), model.Labels.Search), "Contents advertises guide search.");
+            ToggleContents();
+            Check(search.IsFocused && search.SelectedText == " Docker   UNINSTALL " &&
+                Avalonia.Automation.AutomationProperties.GetName(contentsButton) == model.Labels.Read,
+                "The compact contents button selects the existing search and offers a return to reading.");
+            ToggleContents();
+            Check(scroll.IsFocused && scroll.Offset == bottom, "Returning from contents keeps the final line visible.");
             var back = view.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "GuideBack");
             var forward = view.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "GuideForward");
             Check(back.IsEnabled && !forward.IsEnabled, "New guide can go back only.");
