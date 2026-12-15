@@ -1,0 +1,52 @@
+using System.Text.Json.Serialization;
+using RelaxKonOS.Protocol.Common;
+
+namespace RelaxKonOS.Protocol.WebServers;
+
+public enum SiteChangeKind { Create = 1, Update, Delete }
+public enum SiteFieldKind { ListenPort = 1, ServerName, Root, ProxyPass }
+
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record SiteFieldPatch([property: JsonRequired] string FieldRef,
+    [property: JsonRequired, JsonConverter(typeof(ObservationEnumConverter<SiteFieldKind>))] SiteFieldKind Kind,
+    int? Port = null, string? Name = null, string? RootRef = null, string? Upstream = null)
+{
+    internal bool Valid => WebServerSiteField.Reference(FieldRef, "nf_") && Kind switch
+    {
+        SiteFieldKind.ListenPort => Port is >= 1 and <= 65535 && Name == null && RootRef == null && Upstream == null,
+        SiteFieldKind.ServerName => Name is { Length: > 0 and <= 253 } && Port == null && RootRef == null && Upstream == null,
+        SiteFieldKind.Root => RootRef is { Length: > 0 and <= 256 } && Name == null && Port == null && Upstream == null,
+        SiteFieldKind.ProxyPass => Upstream is { Length: > 0 and <= 2048 } && Name == null && Port == null && RootRef == null,
+        _ => false
+    };
+}
+
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record NewStaticSite([property: JsonRequired] string Name, [property: JsonRequired] int Port,
+    [property: JsonRequired] string RootRef);
+
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record SiteChangeIntent(
+    [property: JsonRequired, JsonConverter(typeof(ObservationEnumConverter<SiteChangeKind>))] SiteChangeKind Kind,
+    string? ExpectedRevision, string? SiteRef = null, string? CreateTargetRef = null,
+    NewStaticSite? NewSite = null, IReadOnlyList<SiteFieldPatch>? Changes = null)
+{
+    public bool IsValid() => ExpectedRevision is { Length: 64 } && ExpectedRevision.All(char.IsAsciiHexDigitLower)
+        && Kind switch
+        {
+            SiteChangeKind.Create => SiteRef == null && WebServerSiteField.Reference(CreateTargetRef, "nc_")
+                && NewSite is { Name.Length: > 0 and <= 253, Port: >= 1 and <= 65535, RootRef.Length: > 0 and <= 256 }
+                && Changes == null,
+            SiteChangeKind.Update => WebServerSiteField.Reference(SiteRef, "ns_") && CreateTargetRef == null
+                && NewSite == null && Changes is { Count: > 0 and <= 64 } && Changes.All(c => c is { Valid: true })
+                && Changes.DistinctBy(c => c.FieldRef, StringComparer.Ordinal).Count() == Changes.Count,
+            SiteChangeKind.Delete => WebServerSiteField.Reference(SiteRef, "ns_") && CreateTargetRef == null
+                && NewSite == null && Changes == null,
+            _ => false
+        };
+}
+
+public sealed record SiteChangePreview([property: JsonRequired] string ReviewId,
+    [property: JsonRequired] DateTimeOffset ExpiresAtUtc, [property: JsonRequired] string ExpectedRevision,
+    [property: JsonRequired] int FirstLine, [property: JsonRequired] int LastLine,
+    [property: JsonRequired] IReadOnlyList<string> ChangedFields);

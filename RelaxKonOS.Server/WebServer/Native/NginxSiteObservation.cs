@@ -31,6 +31,12 @@ internal sealed class NginxSiteObservation(TimeProvider clock)
     internal string InstanceRef(ObservationScope scope, NginxInstance instance) =>
         "ni_" + Sign(Session(scope), "instance", instance.Stamp);
 
+    internal string Revision(ObservationScope scope, NginxInstance instance, string graphRevision) =>
+        Sign(Session(scope), "revision", instance.Stamp, graphRevision);
+
+    internal string CreateTarget(ObservationScope scope, NginxInstance instance, string graphRevision) =>
+        "nc_" + Sign(Session(scope), "create", instance.Stamp, graphRevision);
+
     internal Observation<WebServerSiteItem> Project(ObservationScope scope, NginxInstance instance, NginxGraph graph,
         CancellationToken ct)
     {
@@ -48,7 +54,7 @@ internal sealed class NginxSiteObservation(TimeProvider clock)
         var summary = ObservationSummary.Create(clock.GetUtcNow(),
             [new(Source, status, codes.Select(c => new ObservationIssue(Source, c, true)).ToArray())]);
         var revision = summary.Outcome == ObservationOutcome.Complete && graph.Revision != null
-            ? Sign(key, "revision", instance.Stamp, graph.Revision) : null;
+            ? Revision(scope, instance, graph.Revision) : null;
         var sites = new List<WebServerSiteItem>();
         foreach (var site in projection.Sites)
         {

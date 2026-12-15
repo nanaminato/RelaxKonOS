@@ -542,6 +542,7 @@ if (args.Contains("--nginx-native-only"))
     await NginxNativeChecks.ObservationAsync();
     await NginxNativeChecks.SessionAsync();
     await NginxNativeChecks.PatchAsync();
+    await NginxNativeChecks.ReviewAsync();
     Console.WriteLine("Native Nginx graph, file identity, launch, TLS and scoped observation checks passed.");
     return;
 }

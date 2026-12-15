@@ -1,0 +1,174 @@
+using System.Globalization;
+using System.Security.Cryptography;
+using System.Text.Json;
+using RelaxKonOS.Protocol.Common;
+using RelaxKonOS.Protocol.WebServers;
+using RelaxKonOS.Server.Observations;
+
+namespace RelaxKonOS.Server.WebServer.Native;
+
+// Rebuild this grant from the current authorization, full reverse index and execution plan on
+// every call. The client cannot supply a filename, ownership claim, validation plan or byte span.
+internal sealed record NginxEditGrant(string Stamp, IReadOnlySet<string> ExclusiveFiles,
+    Func<string, string?> ResolveDirectory, Func<string, bool> AllowsUpstream, Func<NginxHttpSite, bool> MayDelete);
+internal sealed record NginxPlannedChange(NginxDocumentPatch Patch, SiteChangePreview Preview, string GraphRevision);
+
+internal sealed class NginxChangePlanner(NginxSiteObservation presenter, TimeProvider clock)
+{
+    private readonly byte[] _key = RandomNumberGenerator.GetBytes(32);
+
+    internal async Task<NginxPlannedChange> PlanAsync(ObservationScope scope, NginxInstance instance,
+        INginxSource source, NginxEditGrant grant, SiteChangeIntent intent, string? reviewId, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        if (!intent.IsValid()) throw new ArgumentException("nginx.intent");
+        if (instance.Diverged || instance.Prefix == null || string.IsNullOrEmpty(grant.Stamp))
+            throw new UnauthorizedAccessException();
+        var instanceRef = presenter.InstanceRef(scope, instance);
+        var reader = new NginxConfigurationReader(source, clock);
+        var graph = await reader.ReadGraphAsync(instance.Stamp, instance.Entry, ct);
+        if (graph.Outcome != ObservationOutcome.Complete || graph.Revision == null ||
+            presenter.Revision(scope, instance, graph.Revision) != intent.ExpectedRevision)
+            throw new InvalidOperationException("nginx.changed");
+        var projection = NginxSiteProjection.From(graph, ct);
+        if (projection.Outcome != ObservationOutcome.Complete) throw new InvalidOperationException("nginx.incomplete");
+        var rows = presenter.Project(scope, instance, graph, ct).Items;
+        string Resolve(string reference) => grant.ResolveDirectory(reference) ?? throw new UnauthorizedAccessException();
+        void RequireExclusive(NginxOrigin file)
+        {
+            if (!grant.ExclusiveFiles.Contains(file.Identity)) throw new UnauthorizedAccessException();
+        }
+
+        NginxDocumentPatch patch;
+        int first, last, selected = -1;
+        if (intent.Kind == SiteChangeKind.Create)
+        {
+            if (intent.CreateTargetRef != presenter.CreateTarget(scope, instance, graph.Revision)
+                || graph.Nodes.Where(n => n.Directive.Name.Value == "http").ToArray() is not [var http]
+                || http.Origin.Path != instance.Entry) throw new InvalidOperationException("nginx.invalid_target");
+            RequireExclusive(http.Origin);
+            var create = intent.NewSite!;
+            patch = NginxDocumentPatch.Create(http, create.Name, create.Port, Resolve(create.RootRef), ct);
+            first = last = http.Directive.End - 1;
+        }
+        else
+        {
+            for (var i = 0; i < rows.Count; i++)
+                if (rows[i].SiteRef == intent.SiteRef) { selected = i; break; }
+            if (selected < 0) throw new InvalidOperationException("nginx.changed");
+            var site = projection.Sites[selected];
+            RequireExclusive(site.Block.Origin);
+            if (site.ReadOnlyReasons.Count != 0) throw new UnauthorizedAccessException();
+            if (intent.Kind == SiteChangeKind.Delete)
+            {
+                if (!grant.MayDelete(site)) throw new UnauthorizedAccessException();
+                patch = NginxDocumentPatch.Delete(site, ct);
+                first = site.Block.Directive.Name.Start;
+                last = site.Block.Directive.End;
+            }
+            else
+            {
+                var row = rows[selected];
+                var replacements = new List<NginxReplacement>();
+                foreach (var change in intent.Changes!)
+                {
+                    int Find(IReadOnlyList<WebServerSiteField> fields)
+                    {
+                        for (var i = 0; i < fields.Count; i++)
+                            if (fields[i].FieldRef == change.FieldRef && !fields[i].IsIncluded && !fields[i].IsInherited)
+                                return i;
+                        throw new InvalidOperationException("nginx.invalid_field");
+                    }
+                    replacements.Add(change.Kind switch
+                    {
+                        SiteFieldKind.ListenPort => new(site.Listeners[Find(row.Listeners)].Directive.Arguments.Single(),
+                            NginxDocumentPatch.Port(change.Port!.Value)),
+                        SiteFieldKind.ServerName => new(site.Names.SelectMany(n => n.Directive.Arguments).ElementAt(Find(row.Names)),
+                            NginxDocumentPatch.Domain(change.Name!)),
+                        SiteFieldKind.Root => new(site.Roots[Find(row.Roots)].Directive.Arguments.Single(),
+                            NginxDocumentPatch.Root(Resolve(change.RootRef!))),
+                        SiteFieldKind.ProxyPass when grant.AllowsUpstream(change.Upstream!) =>
+                            new(site.Locations[Find(row.Locations)].Children!.Single().Directive.Arguments.Single(),
+                                NginxDocumentPatch.Upstream(change.Upstream!)),
+                        _ => throw new UnauthorizedAccessException()
+                    });
+                }
+                patch = NginxDocumentPatch.Update(site, replacements, ct);
+                first = replacements.Min(r => r.Word.Start);
+                last = replacements.Max(r => r.Word.End);
+            }
+        }
+
+        var overlay = new Overlay(source, patch);
+        var candidate = await new NginxConfigurationReader(overlay, clock).ReadGraphAsync(instance.Stamp, instance.Entry, ct);
+        var projected = NginxSiteProjection.From(candidate, ct);
+        var delta = intent.Kind switch { SiteChangeKind.Create => 1, SiteChangeKind.Delete => -1, _ => 0 };
+        if (projected.Outcome != ObservationOutcome.Complete || candidate.Revision == null
+            || projected.Sites.Count != projection.Sites.Count + delta)
+            throw new InvalidOperationException("nginx.unexpected_diff");
+        if (intent.Kind != SiteChangeKind.Delete)
+            RejectCollision(projected.Sites, selected < 0 ? projected.Sites.Count - 1 : selected);
+        if ((await reader.ReadGraphAsync(instance.Stamp, instance.Entry, ct)).Revision != graph.Revision)
+            throw new InvalidOperationException("nginx.changed");
+
+        var now = clock.GetUtcNow();
+        var expiry = now.AddMinutes(5).ToUnixTimeSeconds();
+        if (reviewId != null && (reviewId.Length != 83 || !reviewId.StartsWith("nr_", StringComparison.Ordinal)
+            || !long.TryParse(reviewId.AsSpan(3, 16), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out expiry)
+            || expiry <= now.ToUnixTimeSeconds() || expiry > now.AddMinutes(5).ToUnixTimeSeconds()))
+            throw new InvalidOperationException("nginx.expired_review");
+        var payload = JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            instanceRef, grant.Stamp, intent, expiry, graph.Revision, Candidate = candidate.Revision,
+            patch.Origin.Identity, first, last
+        });
+        var token = $"nr_{expiry:x16}" + Convert.ToHexStringLower(HMACSHA256.HashData(_key, payload));
+        if (reviewId != null && !CryptographicOperations.FixedTimeEquals(
+            System.Text.Encoding.UTF8.GetBytes(token), System.Text.Encoding.UTF8.GetBytes(reviewId)))
+            throw new InvalidOperationException("nginx.review_changed");
+        int Line(int offset) => 1 + patch.Origin.Syntax.Source.Span[..offset].Count((byte)'\n');
+        var fields = intent.Changes?.Select(c => c.Kind.ToString()).ToArray() ?? [intent.Kind.ToString()];
+        ct.ThrowIfCancellationRequested();
+        return new(patch, new(token, DateTimeOffset.FromUnixTimeSeconds(expiry), intent.ExpectedRevision!,
+            Line(first), Line(last), fields), graph.Revision);
+    }
+
+    private static void RejectCollision(IReadOnlyList<NginxHttpSite> sites, int selected)
+    {
+        var target = sites[selected];
+        string[] Names(NginxHttpSite site) => site.Names.SelectMany(n => n.Directive.Arguments)
+            .Select(a => a.Value.TrimEnd('.')).DefaultIfEmpty("").ToArray();
+        var names = Names(target);
+        var ports = target.Listeners.Select(n => n.Directive.Arguments.Single().Value).DefaultIfEmpty("80").ToHashSet();
+        if (names.Distinct(StringComparer.OrdinalIgnoreCase).Count() != names.Length)
+            throw new InvalidOperationException("nginx.conflict");
+        foreach (var other in sites)
+        {
+            if (ReferenceEquals(other, target)) continue;
+            var otherNames = Names(other);
+            if (otherNames.Any(n => n.Contains('*') || n.StartsWith('~') || n.Contains('$')))
+                throw new InvalidOperationException("nginx.unknown_routing");
+            if (!otherNames.Intersect(names, StringComparer.OrdinalIgnoreCase).Any()) continue;
+            if (other.Listeners.Count == 0 && ports.Contains("80")
+                || other.Listeners.Any(n => n.Directive.Arguments.Count == 0 ||
+                    ports.Contains(n.Directive.Arguments[0].Value.Split(':')[^1])))
+                throw new InvalidOperationException("nginx.conflict");
+        }
+    }
+
+    private sealed class Overlay(INginxSource source, NginxDocumentPatch patch) : INginxSource
+    {
+        public async ValueTask<NginxFile> ReadAsync(string path, int remainingBytes, CancellationToken ct)
+        {
+            if (path != patch.Origin.Path) return await source.ReadAsync(path, remainingBytes, ct);
+            if (patch.Candidate.Length > remainingBytes) throw new InvalidDataException();
+            var actual = await source.ReadAsync(path, patch.Origin.Syntax.Source.Length, ct);
+            if (actual.Identity != patch.Origin.Identity || !actual.Bytes.Span.SequenceEqual(patch.Origin.Syntax.Source.Span))
+                throw new IOException("Configuration changed.");
+            return actual with { Bytes = patch.Candidate };
+        }
+
+        public ValueTask<NginxMatches> MatchAsync(string pattern, int remainingEntries, CancellationToken ct) =>
+            source.MatchAsync(pattern, remainingEntries, ct);
+    }
+}
