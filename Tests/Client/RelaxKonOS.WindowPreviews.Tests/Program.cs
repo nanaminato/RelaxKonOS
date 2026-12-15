@@ -228,6 +228,7 @@ static void CheckActionFocus(AppearanceService appearance)
     foreach (var scale in new[] { 1d, 2d })
     {
         appearance.Apply(mode, null, "relaxkonos.windows-like");
+        var samples = NativeShellScaleChecks.SamplePalettes(mode).ToArray();
         var panel = new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal };
         var host = new Window { Width = 960, Height = 200,
             Content = new LayoutTransformControl { Child = panel, LayoutTransform = new Avalonia.Media.ScaleTransform(scale, scale) } };
@@ -259,6 +260,31 @@ static void CheckActionFocus(AppearanceService appearance)
                 start.Focus(NavigationMethod.Tab);
                 host.UpdateLayout();
                 Check(ring.BorderThickness == default, "Focus leaves no stale outline.");
+                button.Focus(NavigationMethod.Tab);
+                foreach (var (name, palette) in samples)
+                {
+                    appearance.Apply(mode, palette, "relaxkonos.windows-like");
+                    Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                    var colors = RelaxKonOS.Protocol.Workspace.ThemePaletteDefaults.Resolve(palette,
+                        mode == RelaxKonOS.Protocol.Desktop.ThemeKind.Dark);
+                    var ink = ((ISolidColorBrush)ring.BorderBrush!).Color;
+                    var fill = ((ISolidColorBrush)button.Background!).Color;
+                    if (fill.A == 0) fill = ((ISolidColorBrush)button.FindResource("SurfaceBrush")!).Color;
+                    var ratio = ApplicationReadinessShellChecks.Contrast(ink, fill);
+                    var textRatio = ApplicationReadinessShellChecks.Contrast(((ISolidColorBrush)button.Foreground!).Color, fill);
+                    Check(textRatio >= 4.5 && (!button.Classes.Contains("nav-selected") ||
+                        Equals(button.BorderBrush, button.FindResource("AccentBrush"))),
+                        $"{name} {mode} {scale}x {button.Content} text contrast {textRatio:F2}:1.");
+                    Check(button.IsFocused && !ring.IsHitTestVisible && ink == Color.Parse(colors[brush[..^5]]) &&
+                        ratio >= 3 && ring.BorderThickness == (Thickness)button.FindResource("FocusRingThickness")! &&
+                        bounds.SequenceEqual(buttons.Select(b => b.Bounds)) && button.BorderThickness == thickness,
+                        $"{name} {mode} {scale}x {button.Content} retains focus and geometry with {ink} on {fill} ({ratio:F2}:1).");
+                }
+                appearance.Apply(mode, null, "relaxkonos.windows-like");
+                Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                Check(button.IsFocused && Equals(ring.BorderBrush, button.FindResource(brush)),
+                    "Restoring the default palette preserves the focused action.");
+                start.Focus(NavigationMethod.Tab);
             }
         }
         finally { host.Close(); }

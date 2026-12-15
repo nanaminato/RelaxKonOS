@@ -489,7 +489,7 @@ internal static class NativeShellScaleChecks
         if (windows.Windows.Count != 0) throw new InvalidOperationException("Discard left a window open.");
     }
 
-    private static IEnumerable<(string Name, AppearancePreferencesDto Preferences)> SamplePalettes(ThemeKind theme)
+    internal static IEnumerable<(string Name, AppearancePreferencesDto Preferences)> SamplePalettes(ThemeKind theme)
     {
         var baseline = AppearancePreferencesDto.Default with { Mode = theme };
         foreach (var name in new[] { "aurora", "ember" })
