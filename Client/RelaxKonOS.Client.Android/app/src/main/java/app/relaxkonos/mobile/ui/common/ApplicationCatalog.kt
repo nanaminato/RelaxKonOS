@@ -204,7 +204,12 @@ internal fun ApplicationCatalog(applications: List<CatalogApplication>, modifier
                 },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = { focusResults() }),
+                keyboardActions = KeyboardActions(onSearch = {
+                    if (matches.isEmpty()) {
+                        keyboard?.hide()
+                        focusSearch()
+                    } else focusResults()
+                }),
                 label = { Text(stringResource(R.string.manage_search_applications)) },
                 leadingIcon = { SearchMatchIndicator(if (resultStatus == null) 0 else matches.size) },
                 trailingIcon = searchClearIcon(query, onClear = ::clearFromButton),

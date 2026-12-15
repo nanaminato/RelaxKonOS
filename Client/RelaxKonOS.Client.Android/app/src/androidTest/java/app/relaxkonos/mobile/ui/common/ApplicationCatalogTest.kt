@@ -926,6 +926,31 @@ class ApplicationCatalogTest {
     }
 
     @OptIn(ExperimentalTestApi::class)
+    @Test fun unmatchedSubmitSelectsTheQueryButArrowsKeepTheCaret() {
+        var height by mutableStateOf(320.dp)
+        val files = CatalogApplication("files", "Files", "", DesktopIcons.navFiles) { error("Unexpected launch") }
+        rule.setContent {
+            RelaxKonOSTheme(ColorMode.Light, false) {
+                ApplicationCatalog(listOf(files), Modifier.requiredSize(260.dp, height))
+            }
+        }
+        val field = rule.onNode(hasSetTextAction())
+        for (size in listOf(320.dp, 140.dp)) {
+            rule.runOnIdle { height = size }
+            field.performClick().performTextReplacement("文件")
+            field.performTextInputSelection(androidx.compose.ui.text.TextRange(1))
+            field.performKeyInput { pressKey(Key.DirectionDown) }
+            field.assertIsFocused().performTextInput("夹")
+            field.assertTextContains("文夹件").performImeAction()
+            field.assertIsFocused().assertIsDisplayed().assertTextContains("文夹件")
+            field.performTextInput("Fil")
+            field.assertTextContains("Fil").performImeAction()
+            rule.onNodeWithText("Files").assertIsFocused()
+            rule.onNodeWithText("Files").performKeyInput { pressKey(Key.Escape) }
+        }
+    }
+
+    @OptIn(ExperimentalTestApi::class)
     @Test fun emptyDirectoryAndUnmatchedSearchHaveDistinctRecoverableStates() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val unavailable = rule.onNodeWithText(context.getString(R.string.catalog_no_applications))
