@@ -1,3 +1,5 @@
+using Avalonia.Input;
+
 namespace RelaxKonOS.Shell;
 
 /// <summary>Keep the starting icon fixed while Shift navigation moves either end of a selection.</summary>
@@ -7,6 +9,22 @@ public sealed class DesktopSelectionRange<T> where T : class
     private T? _end;
 
     private HashSet<T>? _baseline;
+
+    private static bool IsRangeModifier(Key key) =>
+        key is Key.LeftCtrl or Key.RightCtrl or Key.LWin or Key.RWin or Key.LeftShift or Key.RightShift;
+
+    public void HandleKeyDown(KeyEventArgs e)
+    {
+        // Pressing Ctrl before Shift must not discard the last Ctrl-click anchor.
+        if (IsRangeModifier(e.Key)) return;
+        if (!e.KeyModifiers.HasFlag(KeyModifiers.Shift)) Reset();
+    }
+
+    public void HandleKeyUp(object? sender, KeyEventArgs e)
+    {
+        if (_baseline is not null && IsRangeModifier(e.Key))
+            Reset(_end);
+    }
 
     public void Reset(T? item = null)
     {

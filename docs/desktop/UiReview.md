@@ -506,6 +506,12 @@ Windows 11 示例桌面同进程补验（2026-12-13）：`--native-video` 在 80
 
 ## 实施与验证记录
 
+### 桌面图标连续追加选择
+
+单独按下 Ctrl、Command 或 Shift 保留最后点击的图标作为起点。追加范围后松开组合键，下一次追加以当前选区为基础，避免收回上一次选中的图标。
+
+Windows Release 的 `--windows11-only` 和 `--readiness-only` 对四套桌面分别发送 Ctrl 按下、鼠标点击和组合键释放事件，验证起点与连续追加。Windows 11 示例包 1.7.26 通过 `--shell-package-startup` 安装启动及带窗口切换测试。使用 Avalonia 测试宿主，未验证原生 macOS、Ubuntu 或实体 Command 键。
+
 ### 桌面图标追加选择可反向收回
 
 Windows、macOS、Ubuntu 和 Windows 11 示例桌面 1.7.25 共用范围选择逻辑。按住 Ctrl 或 Command 配合 Shift 追加范围时，保留原有选择。反向缩小范围只取消本次经过的图标，鼠标和键盘可以接续操作。

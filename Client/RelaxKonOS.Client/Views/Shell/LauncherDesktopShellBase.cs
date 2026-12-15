@@ -1258,6 +1258,8 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
             if ((args.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta | KeyModifiers.Shift)) == 0)
                 ActivateDesktopItem(vm, item);
         };
+        button.AddHandler(InputElement.KeyUpEvent, (_, args) =>
+            button.FindAncestorOfType<DesktopIconPanel>()?.SelectionRange.HandleKeyUp(button, args), RoutingStrategies.Tunnel);
         button.AddHandler(InputElement.KeyDownEvent, (_, args) =>
         {
             if (button.FindAncestorOfType<DesktopIconPanel>() is not { } panel) return;
@@ -1267,7 +1269,7 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
             var appendRange = args.KeyModifiers is (KeyModifiers.Control | KeyModifiers.Shift) or (KeyModifiers.Meta | KeyModifiers.Shift);
             var extend = appendRange || args.KeyModifiers == KeyModifiers.Shift;
             var focusOnly = args.KeyModifiers is KeyModifiers.Control or KeyModifiers.Meta;
-            if (!extend) panel.SelectionRange.Reset();
+            panel.SelectionRange.HandleKeyDown(args);
             if (args.Key == Key.Enter && args.KeyModifiers == KeyModifiers.Alt)
             {
                 args.Handled = true;

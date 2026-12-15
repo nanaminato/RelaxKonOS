@@ -22,6 +22,7 @@ public partial class DesktopShortcutsView : UserControl
         _navigation = new DesktopIconNavigation(this);
         // Button consumes Enter before a bubbling handler can open the desktop item.
         AddHandler(KeyDownEvent, DesktopShortcut_OnKeyDown, RoutingStrategies.Tunnel);
+        AddHandler(KeyUpEvent, _selectionRange.HandleKeyUp, RoutingStrategies.Tunnel);
     }
 
     private void DesktopShortcut_OnPointerPressed(object? sender, PointerPressedEventArgs e)
@@ -88,7 +89,7 @@ public partial class DesktopShortcutsView : UserControl
                 () => vm.SelectDesktopEntry(entry))) return;
         var appendRange = e.KeyModifiers is (KeyModifiers.Control | KeyModifiers.Shift) or (KeyModifiers.Meta | KeyModifiers.Shift);
         var extend = appendRange || e.KeyModifiers == KeyModifiers.Shift;
-        if (!extend) _selectionRange.Reset();
+        _selectionRange.HandleKeyDown(e);
         var focusOnly = e.KeyModifiers is KeyModifiers.Control or KeyModifiers.Meta;
         if (e.Key == Key.Enter && e.KeyModifiers == KeyModifiers.Alt)
         {
