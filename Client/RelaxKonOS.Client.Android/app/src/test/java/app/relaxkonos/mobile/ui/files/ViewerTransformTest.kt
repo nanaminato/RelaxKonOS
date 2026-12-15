@@ -4,6 +4,14 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ViewerTransformTest {
+    @Test fun zoomUsesTheActualClampedRatioAroundTheScreenAnchor() {
+        val before = ViewerTransform(4f, turns = 1, x = 35f, y = -40f)
+        val after = before.zoomAt(12f, 10f, -20f)
+        assertEquals(ViewerTransform(8f, turns = 1, x = 60f, y = -60f), after)
+        assertEquals(after, after.zoomAt(10f, 200f, 300f))
+        assertEquals(before, after.zoomAt(4f, 10f, -20f))
+    }
+
     @Test fun doubleTapFillsTheShortAxisAndAnchorsTheTappedDetail() {
         val tall = ViewerTransform().doubleTap(100f, 50f, 200f, 200f, 100, 400)
         assertEquals(ViewerTransform(4f, y = 150f), tall)

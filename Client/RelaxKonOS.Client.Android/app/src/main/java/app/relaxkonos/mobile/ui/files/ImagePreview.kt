@@ -23,10 +23,9 @@ import androidx.compose.ui.draw.clipToBounds
 import kotlin.math.min
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.rememberTransformableState
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -327,7 +326,7 @@ internal fun ViewerCommands(
     }
     if (!ready) return
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-        IconButton({ onTransform(transform.copy(zoom = (transform.zoom / 1.25f).coerceAtLeast(.25f))) },
+        IconButton({ onTransform(transform.zoomAt(transform.zoom / 1.25f)) },
             Modifier.size(48.dp), enabled = transform.zoom > .25f) {
             Icon(painterResource(R.drawable.ic_viewer_zoom_out), stringResource(R.string.files_image_zoom_out))
         }
@@ -337,7 +336,7 @@ internal fun ViewerCommands(
             .clearAndSetSemantics { contentDescription = description },
             style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center, maxLines = 1,
             autoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = 14.sp))
-        IconButton({ onTransform(transform.copy(zoom = (transform.zoom * 1.25f).coerceAtMost(8f))) },
+        IconButton({ onTransform(transform.zoomAt(transform.zoom * 1.25f)) },
             Modifier.size(48.dp), enabled = transform.zoom < 8f) {
             Icon(painterResource(R.drawable.ic_viewer_zoom_in), stringResource(R.string.files_image_zoom_in))
         }
@@ -365,19 +364,20 @@ internal fun ViewerFailure(preview: ImagePreview.Unavailable, onReload: (Boolean
 @Composable
 internal fun Modifier.viewerGestures(
     bitmap: Bitmap,
-    widthPx: Float,
-    heightPx: Float,
     current: () -> ViewerTransform,
     update: (ViewerTransform) -> Unit,
 ): Modifier {
-    val gestures = rememberTransformableState { zoom, pan, _ ->
-        val before = current()
-        update(before.copy(zoom = before.zoom * zoom, x = before.x + pan.x, y = before.y + pan.y)
-            .bounded(widthPx, heightPx, bitmap.width, bitmap.height))
-    }
     val latest = rememberUpdatedState(current)
     val applyTransform = rememberUpdatedState(update)
-    return transformable(gestures).pointerInput(bitmap, current().turns) {
+    val turns = current().turns
+    return pointerInput(bitmap, turns) {
+        detectTransformGestures { centroid, pan, zoom, _ ->
+            val before = latest.value()
+            val scaled = before.zoomAt(before.zoom * zoom, centroid.x - size.width / 2f, centroid.y - size.height / 2f)
+            applyTransform.value(scaled.copy(x = scaled.x + pan.x, y = scaled.y + pan.y)
+                .bounded(size.width.toFloat(), size.height.toFloat(), bitmap.width, bitmap.height))
+        }
+    }.pointerInput(bitmap, turns) {
         detectTapGestures(onDoubleTap = { tap ->
             applyTransform.value(latest.value().doubleTap(tap.x, tap.y, size.width.toFloat(), size.height.toFloat(),
                 bitmap.width, bitmap.height))
@@ -416,7 +416,7 @@ fun ImagePreviewViewer(viewModel: FilesViewModel) {
                             val rotated = transform.turns % 2 != 0
                             val base = min(widthPx / (if (rotated) bitmap.height else bitmap.width),
                                 heightPx / (if (rotated) bitmap.width else bitmap.height))
-                            Box(Modifier.fillMaxSize().viewerGestures(bitmap, widthPx, heightPx,
+                            Box(Modifier.fillMaxSize().viewerGestures(bitmap,
                                 { viewModel.viewerTransform }, viewModel::changeViewerTransform),
                                 contentAlignment = Alignment.Center) {
                                 Image(bitmap.asImageBitmap(), entry.name, contentScale = ContentScale.Fit,

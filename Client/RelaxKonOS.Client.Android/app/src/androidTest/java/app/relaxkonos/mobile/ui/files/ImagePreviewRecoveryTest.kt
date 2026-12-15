@@ -36,12 +36,32 @@ class ImagePreviewRecoveryTest {
     private fun node(id: Int) = rule.onNodeWithText(context.getString(id))
     @After fun cleanup() { rule.runOnUiThread { scope.cancel() } }
 
+    @Test fun pinchKeepsTheDetailAtTheFingerMidpoint() {
+        val bitmap = Bitmap.createBitmap(200, 200, Bitmap.Config.ARGB_8888)
+        var transform by mutableStateOf(ViewerTransform())
+        rule.setContent {
+            Box(Modifier.requiredSize(240.dp).testTag("photo").viewerGestures(bitmap,
+                { transform }, { transform = it }))
+        }
+        var anchorY = 0f
+        rule.onNodeWithTag("photo").performTouchInput {
+            anchorY = -center.y / 2
+            val pivot = center.copy(y = center.y + anchorY)
+            val span = androidx.compose.ui.geometry.Offset(center.x / 5, 0f)
+            pinch(start0 = pivot - span, end0 = pivot - span * 4f,
+                start1 = pivot + span, end1 = pivot + span * 4f)
+        }
+        rule.runOnIdle {
+            assertTrue(transform.zoom > 1.5f)
+            assertEquals(transform.toString(), anchorY, (anchorY - transform.y) / transform.zoom, 1f)
+        }
+    }
+
     @Test fun doubleTapZoomsAtTheTouchedRowAndRestoresFit() {
         val bitmap = Bitmap.createBitmap(100, 400, Bitmap.Config.ARGB_8888)
         var transform by mutableStateOf(ViewerTransform())
         rule.setContent {
-            val side = with(LocalDensity.current) { 200.dp.toPx() }
-            Box(Modifier.requiredSize(200.dp).testTag("canvas").viewerGestures(bitmap, side, side,
+            Box(Modifier.requiredSize(200.dp).testTag("canvas").viewerGestures(bitmap,
                 { transform }, { transform = it }))
         }
         rule.onNodeWithTag("canvas").performTouchInput { doubleClick(center.copy(y = center.y / 2)) }
@@ -134,7 +154,7 @@ class ImagePreviewRecoveryTest {
     }
 
     @Test fun narrowViewerKeepsCommandsVisibleAndRespectsBounds() {
-        var transform by mutableStateOf(ViewerTransform(zoom = 8f))
+        var transform by mutableStateOf(ViewerTransform(zoom = 8f, x = 100f, y = -50f))
         var index by mutableStateOf(0)
         var count by mutableStateOf(2)
         var ready by mutableStateOf(true)
@@ -153,6 +173,10 @@ class ImagePreviewRecoveryTest {
         action(R.string.files_image_previous).assertIsNotEnabled()
         action(R.string.files_image_zoom_in).assertIsNotEnabled()
         action(R.string.files_image_zoom_out).performClick()
+        rule.runOnIdle {
+            assertEquals(80f, transform.x, .01f)
+            assertEquals(-40f, transform.y, .01f)
+        }
         rule.onNodeWithContentDescription(context.getString(R.string.files_image_zoom, 640)).assertIsDisplayed()
         action(R.string.files_image_fit).performClick().assertIsNotEnabled()
         action(R.string.files_image_rotate).assertIsDisplayed().performClick()
