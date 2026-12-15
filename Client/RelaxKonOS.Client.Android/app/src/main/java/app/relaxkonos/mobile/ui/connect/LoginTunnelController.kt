@@ -18,6 +18,7 @@ class LoginTunnelController(private val container: AppContainer) {
     var enabled by mutableStateOf(false)
     var host by mutableStateOf("")
     var port by mutableStateOf("22")
+    val invalidPort get() = port.toIntOrNull() !in 1..65535
     var userName by mutableStateOf("")
     var secret by mutableStateOf("")
     var passphrase by mutableStateOf("")

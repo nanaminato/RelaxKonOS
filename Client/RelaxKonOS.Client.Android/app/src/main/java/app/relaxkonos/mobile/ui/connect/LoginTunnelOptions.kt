@@ -4,6 +4,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.ImeAction
@@ -15,7 +17,7 @@ import app.relaxkonos.mobile.R
 import app.relaxkonos.mobile.ui.common.PasswordTextField
 
 @Composable
-fun LoginTunnelOptions(viewModel: LoginViewModel, activity: FragmentActivity) {
+fun LoginTunnelOptions(viewModel: LoginViewModel, activity: FragmentActivity, portFocus: FocusRequester) {
     val tunnel = viewModel.tunnel
     LoginCheckboxRow(tunnel.enabled, stringResource(R.string.login_tunnel_toggle), !viewModel.isLoggingIn) {
         tunnel.close(); tunnel.clearCredential(); tunnel.enabled = it
@@ -29,7 +31,7 @@ fun LoginTunnelOptions(viewModel: LoginViewModel, activity: FragmentActivity) {
                 Text(profile.displayText)
             }
         }
-        TunnelConfiguration(tunnel, viewModel.identifier, !viewModel.isLoggingIn)
+        TunnelConfiguration(tunnel, viewModel.identifier, !viewModel.isLoggingIn, Modifier.focusRequester(portFocus))
         OutlinedButton(onClick = { viewModel.testTunnel(activity) }, enabled = !viewModel.isLoggingIn) {
             Text(stringResource(R.string.login_tunnel_test))
         }
@@ -38,9 +40,9 @@ fun LoginTunnelOptions(viewModel: LoginViewModel, activity: FragmentActivity) {
 
 
 @Composable
-internal fun TunnelConfiguration(tunnel: LoginTunnelController, identifier: String, enabled: Boolean) {
+internal fun TunnelConfiguration(tunnel: LoginTunnelController, identifier: String, enabled: Boolean, portModifier: Modifier = Modifier) {
     val expanded = tunnel.configurationOpen
-    val invalidPort = tunnel.port.toIntOrNull() !in 1..65535
+    val invalidPort = tunnel.invalidPort
     TextButton(onClick = { tunnel.configurationOpen = !expanded }, enabled = enabled && (!expanded || !invalidPort)) {
         Text(stringResource(if (expanded) R.string.common_collapse else R.string.login_tunnel_configure))
     }
@@ -68,7 +70,7 @@ internal fun TunnelConfiguration(tunnel: LoginTunnelController, identifier: Stri
             { Text(stringResource(R.string.login_tunnel_invalid_port)) }
         } else null,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-        singleLine = true, enabled = enabled, modifier = Modifier.fillMaxWidth())
+        singleLine = true, enabled = enabled, modifier = portModifier.fillMaxWidth())
     LoginCheckboxRow(tunnel.useServerCredentials, stringResource(R.string.login_tunnel_reuse_server), enabled) {
         tunnel.setReuseServerCredentials(it)
     }

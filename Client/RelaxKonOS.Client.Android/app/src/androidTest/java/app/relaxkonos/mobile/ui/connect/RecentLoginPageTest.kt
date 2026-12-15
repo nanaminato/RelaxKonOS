@@ -1,6 +1,8 @@
 package app.relaxkonos.mobile.ui.connect
 
 import android.graphics.Bitmap
+import androidx.activity.compose.setContent
+import androidx.lifecycle.ViewModelProvider
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.test.core.app.ActivityScenario
@@ -16,6 +18,31 @@ import org.junit.Test
 /** Exercise the production login entry without sending credentials or touching a remote server. */
 class RecentLoginPageTest {
     @get:Rule val rule = createEmptyComposeRule()
+
+    @Test fun invalidTunnelPortReopensDetailsForBothActions() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            lateinit var login: LoginViewModel
+            scenario.onActivity { activity ->
+                login = ViewModelProvider(activity)[LoginViewModel::class.java]
+                login.tunnel.enabled = true
+                login.tunnel.port = "65536"
+                activity.setContent { androidx.compose.material3.MaterialTheme { LoginScreen(viewModel = login) } }
+            }
+            val port = rule.onNodeWithText(context.getString(R.string.login_tunnel_port))
+            for (action in listOf(login::submit, login::testTunnel)) {
+                rule.runOnIdle {
+                    login.connectionDetailsOpen = false
+                    login.tunnel.configurationOpen = false
+                }
+                port.assertDoesNotExist()
+                scenario.onActivity { action(it) }
+                port.assertIsFocused().assertIsDisplayed()
+                rule.onNodeWithText(context.getString(R.string.login_tunnel_invalid)).assertDoesNotExist()
+                rule.runOnIdle { check(!login.isLoggingIn) }
+            }
+        }
+    }
 
     @Test fun recentServerSummaryKeepsManualPasswordAndConnectionSettingsReachable() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()

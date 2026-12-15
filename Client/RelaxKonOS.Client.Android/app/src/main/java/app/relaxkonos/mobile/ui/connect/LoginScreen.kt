@@ -90,6 +90,7 @@ fun LoginScreen(
     // (ServerCertificatePrompt): the flow that needs it may be the owner-device pairing screen, which
     // is an alternative to this one rather than part of the same composition.
 
+    val portFocus = remember { FocusRequester() }
     val serverFocus = remember { FocusRequester() }
     val identifierFocus = remember { FocusRequester() }
     val passwordFocus = remember { FocusRequester() }
@@ -101,6 +102,7 @@ fun LoginScreen(
     LaunchedEffect(viewModel.focusRequest) {
         val target = when (viewModel.focusRequest) {
             LoginField.Server -> serverFocus
+            LoginField.TunnelPort -> portFocus
             LoginField.Identifier -> identifierFocus
             LoginField.Password -> passwordFocus
             null -> null
@@ -189,7 +191,7 @@ fun LoginScreen(
                             enabled = !viewModel.isLoggingIn && viewModel.managedHostName == null,
                             shape = MaterialTheme.shapes.medium,
                         )
-                        LoginTunnelOptions(viewModel, activity)
+                        LoginTunnelOptions(viewModel, activity, portFocus)
                         OutlinedTextField(
                             value = viewModel.identifier,
                             onValueChange = { viewModel.changeIdentifier(it) },

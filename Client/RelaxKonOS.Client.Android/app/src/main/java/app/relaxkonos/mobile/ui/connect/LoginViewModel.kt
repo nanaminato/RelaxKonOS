@@ -45,7 +45,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 /** The field a rejected click pointed at. One-shot: the screen focuses it, then clears the request. */
-enum class LoginField { Server, Identifier, Password }
+enum class LoginField { Server, TunnelPort, Identifier, Password }
 
 /** The address field's non-secret endpoint discovery feedback. */
 enum class EndpointDiscoveryState { Idle, Checking, Found, InvalidAddress, Unavailable }
@@ -449,7 +449,7 @@ class LoginViewModel(application: Application) : AndroidViewModel(application) {
     fun submit(activity: FragmentActivity) {
         if (isLoggingIn) return
         if (tunnel.enabled) {
-            if (runCatching { tunnel.profile(serverUrl, identifier) }.isFailure) { message = UiMessage(R.string.login_tunnel_invalid); return }
+            if (!validateTunnel()) return
             when (decision) {
                 is LoginDecision.ManualPassword, LoginDecision.UnlockSavedCredential -> Unit
                 else -> { submitResolved(activity); return }
@@ -1108,9 +1108,22 @@ class LoginViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private fun validateTunnel(): Boolean {
+        if (tunnel.invalidPort) {
+            connectionDetailsOpen = true
+            tunnel.configurationOpen = true
+            message = null
+            focusRequest = LoginField.TunnelPort
+            return false
+        }
+        if (runCatching { tunnel.profile(serverUrl, identifier) }.isSuccess) return true
+        message = UiMessage(R.string.login_tunnel_invalid)
+        return false
+    }
+
     fun testTunnel(activity: FragmentActivity) {
         if (isLoggingIn || !tunnel.enabled) return
-        if (runCatching { tunnel.profile(serverUrl, identifier) }.isFailure) { message = UiMessage(R.string.login_tunnel_invalid); return }
+        if (!validateTunnel()) return
         isLoggingIn = true
         viewModelScope.launch {
             try { openLoginTunnel(activity, testOnly = true); message = UiMessage(R.string.login_tunnel_ready) }
