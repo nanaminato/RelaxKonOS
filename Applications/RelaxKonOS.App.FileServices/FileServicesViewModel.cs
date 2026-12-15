@@ -182,6 +182,8 @@ public sealed partial class FileServicesViewModel(IServerFileServices client, IA
         FactsAvailable = false;
         Capabilities = null; RuntimeState = null; VersionText = "—"; Connection = null; AddressFormat = 0;
         _shareObservation = null;
+        _permissionEditorTarget = null;
+        _permissionEditorRevision = null;
         _detached = null;
         _pendingPatch = null;
         SetRecovered([]);
@@ -269,7 +271,7 @@ public sealed partial class FileServicesViewModel(IServerFileServices client, IA
         OnPropertyChanged(nameof(PlatformText)); OnPropertyChanged(nameof(PlatformHelp)); OnPropertyChanged(nameof(SupportsInstall)); OnPropertyChanged(nameof(VersionText));
         OnPropertyChanged(nameof(FactsAvailable)); OnPropertyChanged(nameof(CanManage));
     }
-    public bool CanChangeShareLocation => !IsWindowsServer || _editingShareId is null;
+    public bool CanChangeShareLocation => _editingShareId is null;
     public bool IsWindowsServer => Capabilities?.WindowsShareSecuritySupported == true;
     public void AddSharePermission(string principal = "", FileShareAccess access = FileShareAccess.Read) => SharePermissions.Add(new FileSharePermissionEditor(localize, principal, access, IsWindowsServer,
         SupportsSambaCredentials ? Users.Where(user => user.Eligible).Select(user => user.Username) : []));
@@ -282,7 +284,6 @@ public sealed partial class FileServicesViewModel(IServerFileServices client, IA
     public Func<Task<string?>>? RequestSambaPasswordAsync { get; set; }
     private bool _shareEditorOpen;
     private string? _editingShareId;
-    private FileShareDto? _editingShareBaseline;
     private long _shareEditorVersion;
     private bool _pickingSharePath;
     public async Task StartAsync() => await RefreshAsync();
@@ -373,32 +374,19 @@ public sealed partial class FileServicesViewModel(IServerFileServices client, IA
         ClearEditor();
         await OpenShareEditorAsync(false);
     }
-    [RelayCommand(CanExecute = nameof(CanEditShare))] private async Task EditShareAsync()
-    {
-        if (!CanManage || _shareEditorOpen) return;
-        if (SelectedShare is null || !CanEditShare()) { Status = Message("file_services.status.managed_only", "Only RelaxKonOS-managed shares can be edited."); return; }
-        ShareName = SelectedShare.Name; SharePath = SelectedShare.Path; ShareDescription = SelectedShare.Description ?? string.Empty; ShareReadOnly = SelectedShare.ReadOnly; ShareEnabled = SelectedShare.Enabled; ShareGuestAllowed = SelectedShare.GuestAllowed;
-        SharePermissions.Clear();
-        foreach (var permission in SelectedShare.Permissions.Where(permission => !IsGeneratedWindowsGuestPermission(permission)))
-            AddSharePermission(permission.Principal, permission.Access);
-        if (SharePermissions.Count == 0) AddSharePermission();
-        await OpenShareEditorAsync(true);
-    }
+    [RelayCommand(CanExecute = nameof(CanEditShare))] private Task EditShareAsync() => EditPermissionsAsync();
     private async Task OpenShareEditorAsync(bool editing)
     {
         if (ShowShareEditorAsync is null) return;
         _shareEditorOpen = true;
         _shareEditorVersion++;
         _editingShareId = editing ? SelectedShare?.Id : null;
-        _editingShareBaseline = editing && SelectedShare is { } original
-            ? original with { Permissions = original.Permissions.ToArray() } : null;
         OnPropertyChanged(nameof(CanChangeShareLocation));
         try { await ShowShareEditorAsync(editing); }
         finally
         {
             _shareEditorOpen = false;
             _editingShareId = null;
-            _editingShareBaseline = null;
             _shareEditorVersion++;
             OnPropertyChanged(nameof(CanChangeShareLocation));
         }
@@ -407,24 +395,13 @@ public sealed partial class FileServicesViewModel(IServerFileServices client, IA
     {
         if (_shareEditorOpen && editing != (_editingShareId is not null))
         { Status = Ref("share_target_changed"); return false; }
-        if (!(editing ? CanChangeShares() && Capabilities?.SharePermissionChangeSupported == true : CanCreateShare()) || !TryShareRequest(out var request)) return false;
-        var id = _shareEditorOpen ? _editingShareId : SelectedShare?.Id;
-        bool TargetCurrent() => FactsAvailable && _shareObservation?.Summary.Outcome == ObservationOutcome.Complete && (!editing || (id is not null && AllowsShareAction(id, "edit")
-            && Shares.Any(share => share.Id == id && share.Managed
-                && (!IsWindowsServer || share.Name == request.Name && share.Path == request.Path &&
-                    (share.Description ?? "") == (request.Description ?? ""))
-                && (_editingShareBaseline is null || SameShare(share, _editingShareBaseline)))));
-        if (editing && (id is null || !TargetCurrent())) { Status = Ref("share_target_changed"); return false; }
-        return await Apply(() => editing ? client.UpdateShareAsync(id!, request) : client.CreateShareAsync(request),
+        if (editing) return await SavePermissionsAsync();
+        if (!CanCreateShare() || !TryShareRequest(out var request)) return false;
+        return await Apply(() => client.CreateShareAsync(request),
             request.Enabled && RequiresSharePathWarning(request.Path, IsWindowsServer)
-                ? () => ConfirmSharePathAsync?.Invoke(request.Path) ?? Task.FromResult(false) : null, TargetCurrent);
+                ? () => ConfirmSharePathAsync?.Invoke(request.Path) ?? Task.FromResult(false) : null,
+            () => FactsAvailable && _shareObservation?.Summary.Outcome == ObservationOutcome.Complete);
     }
-    private static bool SameShare(FileShareDto current, FileShareDto original) =>
-        current.Id == original.Id && current.Name == original.Name && current.Path == original.Path
-        && current.Description == original.Description && current.ReadOnly == original.ReadOnly
-        && current.Enabled == original.Enabled && current.GuestAllowed == original.GuestAllowed
-        && current.Managed == original.Managed && current.Drifted == original.Drifted
-        && current.Permissions.SequenceEqual(original.Permissions);
     [RelayCommand(CanExecute = nameof(CanUser))] private Task ToggleUserAsync() => CanUser() && SelectedUser is { } user
         ? Apply(() => client.SetUserEnabledAsync(user.Username, !user.Enabled), targetCurrent: () => UserCurrent(user), targetFailure: "user_target_changed") : Task.CompletedTask;
     private bool UserCurrent(FileServiceUserDto user) => FactsAvailable && SupportsSambaCredentials
@@ -450,7 +427,13 @@ public sealed partial class FileServicesViewModel(IServerFileServices client, IA
         finally { password = null!; }
     }
     private bool CanRead() => isWindowSessionCurrent() && permissions.IsGranted(AppPermissions.ServerFileServicesRead) && !IsBusy && !IsAwaitingInput;
-    private bool CanEditShare() => CanChangeShares() && Capabilities?.SharePermissionChangeSupported == true && SelectedShare is { Managed: true, Drifted: false } share && AllowsShareAction(share.Id, "edit");
+    private bool CanEditShare() => CanChangeShares() && IsWindowsServer &&
+        permissions.IsGranted(AppPermissions.ServerFileServicesRead) &&
+        Capabilities is { SharePermissionReadSupported: true, SharePermissionChangeSupported: true } &&
+        PermissionTarget() is { Ownership: ShareOwnershipEvidence.Recorded, SharePermissionsReadable: true,
+            Resource: { ProviderId: "windows.netshare", Revision.Length: > 0,
+                Value: { Managed: true, Drifted: false, GuestAllowed: false } share } } &&
+        AllowsShareAction(share.Id, "edit");
     private bool CanUser() => CanManage && Capabilities?.SambaCredentialsSupported == true && SelectedUser is { Eligible: true };
     public async Task PickSharePathAsync()
     {
@@ -474,8 +457,6 @@ public sealed partial class FileServicesViewModel(IServerFileServices client, IA
         ShareReadOnly = ShareGuestAllowed = false;
         ShareEnabled = true;
     }
-    private bool IsGeneratedWindowsGuestPermission(FileSharePermissionDto permission) =>
-        IsWindowsServer && ShareGuestAllowed && (permission.Principal is "S-1-5-7" or "S-1-5-32-546");
     private bool TryShareRequest(out UpsertFileShareRequest request)
     {
         request = default!;

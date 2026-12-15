@@ -55,13 +55,13 @@
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
-                <CheckBox IsChecked="{Binding ShareReadOnly, Mode=TwoWay}">
+                <CheckBox IsVisible="{Binding CanChangeShareLocation}" IsChecked="{Binding ShareReadOnly, Mode=TwoWay}">
                     <TextBlock Text="{loc:Loc file_services.share_read_only}" TextWrapping="Wrap" />
                 </CheckBox>
-                <CheckBox IsChecked="{Binding ShareEnabled, Mode=TwoWay}">
+                <CheckBox IsVisible="{Binding CanChangeShareLocation}" IsChecked="{Binding ShareEnabled, Mode=TwoWay}">
                     <TextBlock Text="{loc:Loc file_services.share_enabled}" TextWrapping="Wrap" />
                 </CheckBox>
-                <CheckBox IsChecked="{Binding ShareGuestAllowed, Mode=TwoWay}">
+                <CheckBox IsVisible="{Binding CanChangeShareLocation}" IsChecked="{Binding ShareGuestAllowed, Mode=TwoWay}">
                     <TextBlock Text="{loc:Loc file_services.share_guest}" TextWrapping="Wrap" />
                 </CheckBox>
             </StackPanel>

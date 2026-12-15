@@ -48,9 +48,6 @@ internal sealed class ServerFileServicesCapability(AppId appId, IAppPermissionMa
     public Task<FileServiceOperationResultDto> CreateShareAsync(UpsertFileShareRequest request, CancellationToken ct) =>
         InvokeAsync(token => Client.CreateShareAsync(request, token), true, ct);
 
-    public Task<FileServiceOperationResultDto> UpdateShareAsync(string id, UpsertFileShareRequest request, CancellationToken ct) =>
-        InvokeAsync(token => Client.UpdateShareAsync(id, request, token), true, ct);
-
     public Task<IReadOnlyList<FileServiceUserDto>> ListUsersAsync(CancellationToken ct) =>
         InvokeAsync(token => Client.ListUsersAsync(token), false, ct);
 
