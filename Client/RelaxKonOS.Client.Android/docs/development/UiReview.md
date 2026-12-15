@@ -14,6 +14,12 @@
 
 真实宿主副作用与设备矩阵按照 [验证要求](Verification.md) 执行。Git 不属于 Android 支持范围，其余功能边界见 [移动端功能精简](../design/MobileSimplification.md)。
 
+## 全屏图片系统方向切换
+
+emulator-5580 调试版 ImageViewerOrientationTest 和 ImagePreviewRecoveryTest 共 9 项通过。使用 MainActivity 和 FilesViewModel，向生产预览对话框提供 432 × 432 本地标记位图。设置 6 倍缩放和偏移后请求系统从竖屏转横屏再转回。三次采样均验证中心为绿色标记、侧方为黑色背景，两个方向切换后按视口短边换算的偏移误差不超过 1 像素。
+
+主 Activity 按清单配置自行处理本次方向变化，没有重建。测试结束恢复原方向请求。未覆盖进程重启、远端下载或实体设备。
+
 ## 全屏图片视口改变尺寸
 
 全屏预览单独记录上一次有效布局尺寸，切换文件或会话时重置。详情页解码尺寸不参与偏移计算。ViewerTransformTest 7 项通过，覆盖中心、旋转后的边缘、居中、无效尺寸和缩放边界。

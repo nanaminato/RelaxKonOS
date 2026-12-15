@@ -363,8 +363,10 @@ internal fun ViewerFailure(preview: ImagePreview.Unavailable, onReload: (Boolean
 }
 
 internal class ViewerViewport {
-    private var width = 0f
-    private var height = 0f
+    var width = 0f
+        private set
+    var height = 0f
+        private set
 
     fun reset() {
         width = 0f
@@ -417,13 +419,20 @@ fun ImagePreviewViewer(viewModel: FilesViewModel) {
     val preview = viewModel.preview
     val entries = viewModel.viewerEntries
     val index = entries.indexOfFirst { it.path == entry.path }
+    ImageViewerDialog(viewModel, entry.name, preview, index, entries.size)
+}
+
+@Composable
+internal fun ImageViewerDialog(
+    viewModel: FilesViewModel, name: String, preview: ImagePreview, index: Int, count: Int,
+) {
     val density = LocalDensity.current
     Dialog(onDismissRequest = viewModel::closeViewer,
         properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
             Column(Modifier.fillMaxSize()) {
                 ViewerCommands(
-                    entry.name, index, entries.size, viewModel.viewerTransform,
+                    name, index, count, viewModel.viewerTransform,
                     preview is ImagePreview.Ready && (preview.image != null || preview.placeholder != null),
                     viewModel::switchViewer, viewModel::changeViewerTransform, viewModel::closeViewer,
                 )
@@ -445,7 +454,7 @@ fun ImagePreviewViewer(viewModel: FilesViewModel) {
                             Box(Modifier.fillMaxSize().viewerGestures(bitmap,
                                 { viewModel.viewerTransform }, viewModel::changeViewerTransform),
                                 contentAlignment = Alignment.Center) {
-                                Image(bitmap.asImageBitmap(), entry.name, contentScale = ContentScale.Fit,
+                                Image(bitmap.asImageBitmap(), name, contentScale = ContentScale.Fit,
                                     modifier = Modifier.requiredSize(with(density) { (bitmap.width * base).toDp() },
                                         with(density) { (bitmap.height * base).toDp() }).graphicsLayer(
                                         scaleX = transform.zoom, scaleY = transform.zoom,
@@ -453,7 +462,7 @@ fun ImagePreviewViewer(viewModel: FilesViewModel) {
                                         rotationZ = transform.turns * 90f))
                             }
                         }
-                        is ImagePreview.Downloading -> DownloadingImage(entry.name, preview)
+                        is ImagePreview.Downloading -> DownloadingImage(name, preview)
                         is ImagePreview.Unavailable -> ViewerFailure(preview, viewModel::reloadPreview)
                         ImagePreview.Hidden -> ActivityIndicator(stringResource(R.string.common_loading))
                     }
