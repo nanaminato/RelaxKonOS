@@ -49,7 +49,9 @@ internal static class WorktreeSessionChecks
         var host = new HostGitRepositoryAccess(provider.GetRequiredService<IServiceScopeFactory>(),
             DispatchProxy.Create<IUserExecutionTransport, RejectProxy>(), new UserMode(),
             new UserExecutionBackendSelection(UserExecutionBackend.Helper), http);
-        using var git = new LocalGitRepositoryService(DispatchProxy.Create<IGitRepositoryStorage, RejectProxy>(),
+        using var git = new LocalGitRepositoryService(
+            new(() => throw new Exception("Registration storage resolved during direct open")),
+            new(() => throw new Exception("Credential storage resolved during direct open")),
             new HostGitCli(), new EphemeralDataProtectionProvider(), NullLogger<LocalGitRepositoryService>.Instance, host);
         var resolver = new GitWorktreeResolver(auth, references, git, host);
         var (main, _) = await resolver.ResolveAsync(principal, sub, default);

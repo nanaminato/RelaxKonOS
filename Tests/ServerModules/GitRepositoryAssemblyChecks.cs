@@ -46,6 +46,11 @@ internal static class GitRepositoryAssemblyChecks
             var repository = Path.Combine(root, "worktree");
             Directory.CreateDirectory(repository);
             check((await proxy.InitRepositoryAsync(repository, owner)).Success, "collectible repository service initializes a real worktree");
+            var beforeDiscovery = database.Last;
+            var discovered = await proxy.DiscoverAsync(repository, owner, default);
+            check(discovered.Tree?.Root == repository && discovered.Tree.Commit is null
+                && ReferenceEquals(beforeDiscovery, database.Last),
+                "Native discovery in a collectible Git module opens no metadata context");
             var id = Guid.Parse((await proxy.RegisterRepositoryAsync(new("collectible", repository), owner)).Id);
             check(IsCollectible(coordinator), "actual repository service executes inside the collectible Git assembly");
             await proxy.GetStatusAsync(id, owner);
@@ -85,7 +90,7 @@ internal static class GitRepositoryAssemblyChecks
             check(releases.All(reference => !reference.IsAlive),
                 "100 repository ALCs are collected even while callers retain their completed credential request tasks");
             check(mode.Checked > 0, "Host metadata contexts are already disposed whenever actual Git execution checks its mode");
-            var storage = app.Services.GetRequiredService<IGitRepositoryStorage>();
+            var storage = app.Services.GetRequiredService<IGitCredentialStore>();
             await using (var edit = await storage.BeginCredentialUpdateAsync(owner, null, default))
             {
                 using var cancelled = new CancellationTokenSource();

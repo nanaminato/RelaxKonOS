@@ -39,6 +39,7 @@ internal static class ModuleBaselineWorkload
         builder.Services.AddDbContextFactory<RelaxKonOsDbContext>(options => options.UseSqlite($"Data Source={Path.Combine(root, "fixture.sqlite")};Pooling=False"));
         builder.Services.AddSingleton<IDataProtectionProvider>(new EphemeralDataProtectionProvider());
         builder.Services.AddSingleton<IGitRepositoryStorage, HostGitRepositoryStorage>();
+        builder.Services.AddSingleton<IGitCredentialStore, HostGitCredentialStore>();
         builder.Services.AddSingleton<IGitRepositoryHost, HostGitRepositoryAccess>();
         builder.Services.AddSingleton<IServerModeResolver, UserMode>();
         builder.Services.AddSingleton(new UserExecutionBackendSelection(UserExecutionBackend.Helper));

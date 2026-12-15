@@ -74,7 +74,7 @@ flowchart TD
 
 [GitEndpoints](../../RelaxKonOS.Server/Endpoints/GitEndpoints.cs#L36)目前用 GET/POST repositories 列举和登记。[LocalGitRepositoryService](../../ServerModules/RelaxKonOS.ServerModule.Git/LocalGitRepositoryService.cs#L61)的列表、详情和后续查找访问 storage。登记先在目标目录执行 rev-parse --is-inside-work-tree，再创建 GUID 并写入登记行。仅改列表会导致明细、工作区和后续命令仍找不到仓库。
 
-[HostGitRepositoryStorage](../../RelaxKonOS.Server/Git/HostGitRepositoryStorage.cs)还承担凭据相关读写，不能整体移除。[HostGitRepositoryAccess](../../RelaxKonOS.Server/Git/HostGitRepositoryAccess.cs)逐调用解析身份，Helper 与直接执行共享 [UserExecutionGitPolicy](../../Shared/RelaxKonOS.Protocol/UserExecution/UserExecutionGitPolicy.cs)。保留身份和命令约束，另为观察建立更小的只读操作集合。
+[HostGitCredentialStore](../../RelaxKonOS.Server/Git/HostGitCredentialStore.cs)已独立承担凭据读写，工作树解析不加载该存储。[HostGitRepositoryAccess](../../RelaxKonOS.Server/Git/HostGitRepositoryAccess.cs)逐调用解析身份，Helper 与直接执行共享 [UserExecutionGitPolicy](../../Shared/RelaxKonOS.Protocol/UserExecution/UserExecutionGitPolicy.cs)。保留身份和命令约束，另为观察建立更小的只读操作集合。
 
 ### 3.2 拟议契约
 

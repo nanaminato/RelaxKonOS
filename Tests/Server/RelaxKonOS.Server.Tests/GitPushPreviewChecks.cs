@@ -28,7 +28,7 @@ public static class GitPushPreviewChecks
                     [new System.Security.Claims.Claim("sub", user.ToString())], "test"))
             }
         };
-        var service = new LocalGitRepositoryService(new HostGitRepositoryStorage(factory), new HostGitCli(), new EphemeralDataProtectionProvider(), NullLogger<LocalGitRepositoryService>.Instance,
+        var service = new LocalGitRepositoryService(new(() => new HostGitRepositoryStorage(factory)), new(() => new HostGitCredentialStore(factory)), new HostGitCli(), new EphemeralDataProtectionProvider(), NullLogger<LocalGitRepositoryService>.Instance,
             new HostGitRepositoryAccess(executionScopeProvider.GetRequiredService<IServiceScopeFactory>(), DispatchProxy.Create<IUserExecutionTransport, RejectProxy>(), new TestUserModeResolver(), new UserExecutionBackendSelection(UserExecutionBackend.Helper), http));
 
         var count = 0;

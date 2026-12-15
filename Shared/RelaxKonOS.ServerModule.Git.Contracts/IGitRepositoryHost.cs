@@ -31,6 +31,10 @@ public interface IGitRepositoryStorage
     Task<GitRepositoryRecord?> FindAsync(Guid id, Guid userId, CancellationToken cancellationToken);
     Task AddAsync(GitRepositoryRecord repository, CancellationToken cancellationToken);
     Task<bool> RemoveAsync(Guid id, Guid userId, CancellationToken cancellationToken);
+}
+
+public interface IGitCredentialStore
+{
     Task<IReadOnlyList<GitCredentialSetting>> CredentialsAsync(Guid userId, CancellationToken cancellationToken);
     Task<GitCredentialSetting?> FindCredentialAsync(Guid userId, string key, CancellationToken cancellationToken);
     Task<IGitCredentialUpdate> BeginCredentialUpdateAsync(Guid userId, string? key, CancellationToken cancellationToken);

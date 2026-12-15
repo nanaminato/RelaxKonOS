@@ -30,7 +30,7 @@ public static class GitRegistrationChecks
         await using (var db = factory.CreateDbContext()) await db.Database.EnsureCreatedAsync();
         var transport = new Transport();
         var protection = new EphemeralDataProtectionProvider();
-        var service = new LocalGitRepositoryService(new HostGitRepositoryStorage(factory), new ForbiddenServiceGit(), protection, NullLogger<LocalGitRepositoryService>.Instance,
+        var service = new LocalGitRepositoryService(new(() => new HostGitRepositoryStorage(factory)), new(() => new HostGitCredentialStore(factory)), new ForbiddenServiceGit(), protection, NullLogger<LocalGitRepositoryService>.Instance,
             new HostGitRepositoryAccess(services.GetRequiredService<IServiceScopeFactory>(), transport, new HelperMode(), new UserExecutionBackendSelection(UserExecutionBackend.Helper), new FixtureAccessor { HttpContext = new DefaultHttpContext { User = new ClaimsPrincipal(new ClaimsIdentity(
                 [new Claim("sub", user.ToString())], "test")) } }));
         // Deliberately unavailable to the Server process; only the execution transport can inspect it.
@@ -150,7 +150,7 @@ public static class GitRegistrationChecks
         using var otherServices = new ServiceCollection()
             .AddSingleton<IUserExecutionContextResolver>(new Resolver(new(otherUser, identity)))
             .BuildServiceProvider();
-        using var otherService = new LocalGitRepositoryService(new HostGitRepositoryStorage(factory), new ForbiddenServiceGit(), protection,
+        using var otherService = new LocalGitRepositoryService(new(() => new HostGitRepositoryStorage(factory)), new(() => new HostGitCredentialStore(factory)), new ForbiddenServiceGit(), protection,
             NullLogger<LocalGitRepositoryService>.Instance, new HostGitRepositoryAccess(otherServices.GetRequiredService<IServiceScopeFactory>(),
                 transport, new HelperMode(), new UserExecutionBackendSelection(UserExecutionBackend.Helper),
                 new FixtureAccessor { HttpContext = new DefaultHttpContext { User = new ClaimsPrincipal(
@@ -203,7 +203,7 @@ public static class GitRegistrationChecks
         await service.PullAsync(repoId, user, new(Branch: "topic", Credentials: new("topic-user", "topic-secret")));
         Assert((await service.ListCredentialAccountsAsync(user)).Any(x => x.Username == "topic-user"), "Non-current branch fetch can save its supplied credential");
         await service.SaveCredentialAccountAsync(user, new(second.Host, second.Username, "rotated-secret", true));
-        var restarted = new LocalGitRepositoryService(new HostGitRepositoryStorage(factory), new ForbiddenServiceGit(), protection, NullLogger<LocalGitRepositoryService>.Instance,
+        var restarted = new LocalGitRepositoryService(new(() => new HostGitRepositoryStorage(factory)), new(() => new HostGitCredentialStore(factory)), new ForbiddenServiceGit(), protection, NullLogger<LocalGitRepositoryService>.Instance,
             new HostGitRepositoryAccess(services.GetRequiredService<IServiceScopeFactory>(), transport, new HelperMode(), new UserExecutionBackendSelection(UserExecutionBackend.Helper), new FixtureAccessor { HttpContext = new DefaultHttpContext { User = new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", user.ToString())], "test")) } }));
         await restarted.FetchAsync(repoId, user, new("multi"));
         Assert(transport.Requests.Last().GitCredentials is { Password: "rotated-secret" }, "A fresh service resolves the rotated token from persistent protected storage");

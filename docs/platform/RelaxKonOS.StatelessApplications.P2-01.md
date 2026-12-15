@@ -97,7 +97,7 @@ sequenceDiagram
 - **GitWorktreeSnapshot** 使用 WorktreeRef、RootPath、DisplayName、HeadKind、Branch、HeadObjectId、Upstream、ConfigVersion、Revision、Actions。分支无提交时 HeadObjectId 为空；detached 有对象 ID 但不虚构分支。未读出的统计以未知表达，不能当成零。git-dir、common-dir 的物理标识仅在受信端保存。
 - **GitFavoriteDto** 包含 FavoriteId、DisplayName、PathHint、Revision。独立表 git_favorites 仅存偏好，按主体隔离；不存 WorktreeRef、原始远端秘密、分支或变化数。读取收藏失败与成功空列表分开。旧表不作为新收藏的透明来源。
 - **IGitWorktreeResolver** 提供 ResolveAsync、DiscoverAsync 和 ResolveForOperationAsync。模块通过 [IGitRepositoryHost](../../Shared/RelaxKonOS.ServerModule.Git.Contracts/IGitRepositoryHost.cs)取得宿主绑定目标和锁租约，不持久化身份。将 [IGitRepositoryService](../../Shared/RelaxKonOS.ServerModule.Git.Contracts/IGitRepositoryService.cs) 的 Guid 仓库参数替换为专用引用类型，用户身份仍由认证上下文确定。
-- **IGitFavoriteStore / IGitCredentialStore** 分别负责收藏和现有 CredentialsAsync、FindCredentialAsync、BeginCredentialUpdateAsync。现有 [HostGitRepositoryStorage](../../RelaxKonOS.Server/Git/HostGitRepositoryStorage.cs)分拆后保留凭据事务和保护材料。故障注入时即使收藏存储不可用，本地操作也不能间接调用它。
+- **IGitFavoriteStore / IGitCredentialStore** 分别负责收藏和现有 CredentialsAsync、FindCredentialAsync、BeginCredentialUpdateAsync。[HostGitCredentialStore](../../RelaxKonOS.Server/Git/HostGitCredentialStore.cs)已保留凭据事务和保护材料。模块按需获取凭据和登记存储。故障注入时即使收藏存储不可用，本地操作也不能间接调用它。
 - **GitOperationPreconditions** 由各动作声明必需字段，复用已有 [GitDtos](../../Shared/RelaxKonOS.Protocol/Git/GitDtos.cs) 的 ConfigVersion、文件版本及冲突 Revision。缺失必要修订返回 428，格式错误 400，授权范围内目标变化 409，过期引用要求重新选择。权限、范围或会话失效按既有 401/403 和不可见目标策略处理。忙碌、依赖不可用与提交结果未知分别给稳定原因，禁止统一转成“不是仓库”。
 
 ### 4.3 操作矩阵

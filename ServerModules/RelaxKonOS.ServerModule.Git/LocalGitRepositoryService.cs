@@ -12,7 +12,8 @@ namespace RelaxKonOS.ServerModule.Git;
 /// Write operations are serialized by host-owned common and worktree directory identities.
 /// Runtime state (status/branches/log/diff) is never persisted—only GitRepository registration records.</summary>
 public sealed partial class LocalGitRepositoryService(
-    IGitRepositoryStorage storage,
+    Lazy<IGitRepositoryStorage> storage,
+    Lazy<IGitCredentialStore> credentialStore,
     IHostGitCli gitCli,
     IDataProtectionProvider dataProtection,
     ILogger<LocalGitRepositoryService> logger,
@@ -57,13 +58,13 @@ public sealed partial class LocalGitRepositoryService(
 
     public async Task<IReadOnlyList<GitRepositoryDto>> ListRepositoriesAsync(Guid userId, CancellationToken cancellationToken = default)
     {
-        var repos = await storage.ListAsync(userId, cancellationToken);
+        var repos = await storage.Value.ListAsync(userId, cancellationToken);
         return repos.Select(repo => repo.ToDto()).ToArray();
     }
 
     public async Task<GitRepositoryDto?> GetRepositoryAsync(Guid id, Guid userId, CancellationToken cancellationToken = default)
     {
-        var repo = await storage.FindAsync(id, userId, cancellationToken);
+        var repo = await storage.Value.FindAsync(id, userId, cancellationToken);
         if (repo is null) return null;
         var (branch, upstream, ahead, behind, isDetached, uncommitted) = await GetBranchSummaryAsync(repo.Path, cancellationToken);
         return repo.ToDto(branch, null, ahead, behind, !string.IsNullOrEmpty(upstream), uncommitted);
@@ -91,12 +92,12 @@ public sealed partial class LocalGitRepositoryService(
             Path = registration.Path,
             CreatedAt = DateTimeOffset.UtcNow
         };
-        await storage.AddAsync(repo, cancellationToken);
+        await storage.Value.AddAsync(repo, cancellationToken);
         return repo.ToDto();
     }
 
     public Task<bool> UnregisterRepositoryAsync(Guid id, Guid userId, CancellationToken cancellationToken = default)
-        => storage.RemoveAsync(id, userId, cancellationToken);
+        => storage.Value.RemoveAsync(id, userId, cancellationToken);
 
     // ── Real-time git operations ──
 
@@ -234,7 +235,7 @@ public sealed partial class LocalGitRepositoryService(
 
     private async Task<GitRepositoryRecord> GetRepoOrThrowAsync(Guid id, Guid userId, CancellationToken cancellationToken)
     {
-        return await storage.FindAsync(id, userId, cancellationToken)
+        return await storage.Value.FindAsync(id, userId, cancellationToken)
             ?? throw new InvalidOperationException($"Repository {id} not found.");
     }
 
