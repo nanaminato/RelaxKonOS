@@ -11,6 +11,7 @@ import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.hasScrollToIndexAction
 import app.relaxkonos.mobile.ui.common.FileSearchFocus
 import app.relaxkonos.mobile.ui.common.NoFileMatches
 import androidx.compose.foundation.layout.Column
@@ -471,7 +472,7 @@ class FilesNavigationTest {
         val entries = (1..120).map { RemoteEntry("/home/file$it", "file$it", false, null, null, null) }
         val query = mutableStateOf("")
         val pending = mutableStateOf<FileNameResult?>(null)
-        val consumed = mutableListOf<Boolean>()
+        val consumed = mutableListOf<String>()
         fun result(login: String = "first") = FileNameResult(login, "/home", "/home/file20", "file20",
             false, UiMessage(R.string.files_renamed, listOf("file20")))
         check(!result().matches(entries[19].copy(isDirectory = true)))
@@ -479,8 +480,8 @@ class FilesNavigationTest {
             RelaxKonOSTheme(ColorMode.Light, false) {
                 val visible = FileBrowserPolicy.visible(entries, query.value, false, FileSort.Name, true)
                 val list = rememberFileListState("/home", query.value, "first")
-                RevealFileNameResult(pending.value, "first", "/home", visible, list) { _, hidden ->
-                    consumed.add(hidden)
+                RevealFileNameResult(pending.value, "first", "/home", visible, list) {
+                    consumed.add(it.path)
                     pending.value = null
                 }
                 LazyColumn(Modifier.height(140.dp), state = list) {
@@ -490,11 +491,27 @@ class FilesNavigationTest {
         }
         rule.runOnIdle { pending.value = result("previous") }
         rule.onNodeWithText("file120").assertIsDisplayed()
-        rule.runOnIdle { assertEquals(emptyList<Boolean>(), consumed); pending.value = result() }
+        rule.runOnIdle { assertEquals(emptyList<String>(), consumed); pending.value = result() }
         rule.onNodeWithText("file20").assertIsDisplayed()
         rule.runOnIdle { query.value = "file119"; pending.value = result() }
         rule.onNodeWithText("file119").assertIsDisplayed()
-        rule.runOnIdle { assertEquals(listOf(false, true), consumed) }
+        rule.runOnIdle {
+            assertEquals(listOf("/home/file20"), consumed)
+            assertEquals(R.string.files_result_hidden, requireNotNull(pending.value).hiddenFeedback.resId)
+            query.value = "file2"
+        }
+        rule.onNodeWithText("file20").assertIsDisplayed()
+        rule.runOnIdle {
+            assertEquals(listOf("/home/file20", "/home/file20"), consumed)
+            query.value = ""
+        }
+        rule.runOnIdle { assertEquals(2, consumed.size) }
+        rule.onNode(hasScrollToIndexAction()).performScrollToIndex(0)
+        rule.runOnIdle { query.value = "file119"; pending.value = result() }
+        rule.onNodeWithText("file119").assertIsDisplayed()
+        rule.runOnIdle { query.value = "" }
+        rule.onNodeWithText("file20").assertIsDisplayed()
+        rule.runOnIdle { assertEquals(3, consumed.size) }
     }
 
     @Test fun folderHistoryConsumesEachParentOnceAndClearsOnLogout() {

@@ -98,13 +98,14 @@ import kotlinx.coroutines.launch
 @Composable
 internal fun RevealFileNameResult(
     result: FileNameResult?, login: String?, directory: String, visible: List<RemoteEntry>,
-    list: LazyListState, consume: (FileNameResult, Boolean) -> Unit,
+    list: LazyListState, consume: (FileNameResult) -> Unit,
 ) {
-    LaunchedEffect(result, login, directory, list) {
-        if (result == null || result.login != login || result.directory != directory) return@LaunchedEffect
-        val index = visible.indexOfFirst(result::matches)
-        if (index >= 0) list.scrollToItem(index)
-        consume(result, index < 0)
+    if (result == null || result.login != login || result.directory != directory) return
+    val index = visible.indexOfFirst(result::matches)
+    if (index < 0) return
+    LaunchedEffect(result, list, index) {
+        list.scrollToItem(index)
+        consume(result)
     }
 }
 
@@ -340,10 +341,11 @@ internal fun FilesDestinationLayout(
 @Composable
 fun FileActionFeedback(viewModel: FilesViewModel, modifier: Modifier = Modifier) {
     viewModel.message?.let { banner ->
+        val hidden = viewModel.nameResult?.takeIf { result -> viewModel.visibleEntries.none(result::matches) }
         ActionFeedback(
-            message = banner,
+            message = hidden?.hiddenFeedback ?: banner,
             onRetry = { viewModel.refresh() },
-            onDismiss = { viewModel.dismissMessage() },
+            onDismiss = { viewModel.dismissMessage(banner) },
             modifier = modifier.padding(horizontal = Spacing.lg, vertical = Spacing.sm),
         )
     }
