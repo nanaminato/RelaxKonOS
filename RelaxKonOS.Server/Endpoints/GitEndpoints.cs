@@ -133,7 +133,10 @@ public static class GitEndpoints
             var resolved = await resolver.ResolveForOperationAsync(principal, id, ct);
             if (resolved is null) return Results.NotFound();
             var repoId = resolved.Target;
-            return Results.Ok(await service.FetchAsync(repoId, GetUserId(principal), request, ct));
+            if (request.ExpectedConfigVersion == null) return Results.StatusCode(428);
+            if (!GitOperationPreconditions.IsRevision(request.ExpectedConfigVersion)) return Results.BadRequest();
+            var result = await service.FetchAsync(repoId, GetUserId(principal), request, ct);
+            return result.Operation == "config_changed" ? Results.Conflict() : Results.Ok(result);
         });
 
         group.MapPost("/worktrees/{id}/pull", async (string id, [FromServices] GitWorktreeResolver resolver, GitPullRequest request, ClaimsPrincipal principal, IGitRepositoryService service, CancellationToken ct) =>
@@ -141,7 +144,10 @@ public static class GitEndpoints
             var resolved = await resolver.ResolveForOperationAsync(principal, id, ct);
             if (resolved is null) return Results.NotFound();
             var repoId = resolved.Target;
-            return Results.Ok(await service.PullAsync(repoId, GetUserId(principal), request, ct));
+            if (request.ExpectedRevision == null) return Results.StatusCode(428);
+            if (!GitOperationPreconditions.IsRevision(request.ExpectedRevision)) return Results.BadRequest();
+            var result = await service.PullAsync(repoId, GetUserId(principal), request, ct);
+            return result.Operation == "status_changed" ? Results.Conflict() : Results.Ok(result);
         });
 
         group.MapPost("/worktrees/{id}/push", async (string id, [FromServices] GitWorktreeResolver resolver, GitPushRequest? request, ClaimsPrincipal principal, IGitRepositoryService service, CancellationToken ct) =>

@@ -360,6 +360,7 @@ public sealed partial class GitClientViewModel
             if (IsNonFastForwardPushRejection(result) &&
                 string.Equals(PushLocalBranchName, Status?.Branch, StringComparison.Ordinal))
             {
+                var reviewed = Status?.WorkspaceRevision;
                 var integration = ShowPushRejectedDialogAsync is null
                     ? null
                     : await ShowPushRejectedDialogAsync(owner);
@@ -369,6 +370,7 @@ public sealed partial class GitClientViewModel
                     PushStatusMessage = localize("git.dialog.push_rejected.updating");
                     var pull = await PullWithCredentialsAsync(integration with
                     {
+                        ExpectedRevision = reviewed,
                         Remote = pushRequest.Remote,
                         Refspec = pushRequest.RemoteBranch,
                     }, owner);

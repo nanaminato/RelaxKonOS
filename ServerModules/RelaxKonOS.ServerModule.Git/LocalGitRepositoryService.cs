@@ -88,8 +88,26 @@ public sealed partial class LocalGitRepositoryService(
         }
         GitFileChangeDto Attach(GitFileChangeDto change) =>
             change with { ContentRevision = versions.GetValueOrDefault(change.Path) };
+        string? workspace = null;
+        if (selection == null && status.Staged.Concat(status.Unstaged).Concat(status.Untracked).Concat(status.Conflicts)
+            .All(file => versions.GetValueOrDefault(file.Path) != null))
+        {
+            var refs = await RunGitAsync(gitPath, repo.Root,
+                ["for-each-ref", "--format=%(refname) %(objectname) %(symref)"], cancellationToken);
+            if (refs.Success && refs.Output.Length <= 4 * 1024 * 1024)
+            {
+                var evidence = new List<string> { status.StatusRevision, status.ConfigVersion, refs.Output };
+                foreach (var (path, value) in versions.OrderBy(pair => pair.Key, StringComparer.Ordinal))
+                {
+                    evidence.Add(path);
+                    evidence.Add(value!);
+                }
+                workspace = Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(evidence)));
+            }
+        }
         return status with
         {
+            WorkspaceRevision = workspace,
             Staged = status.Staged.Select(Attach).ToArray(), Unstaged = status.Unstaged.Select(Attach).ToArray(),
             Untracked = status.Untracked.Select(Attach).ToArray(), Conflicts = status.Conflicts.Select(Attach).ToArray()
         };

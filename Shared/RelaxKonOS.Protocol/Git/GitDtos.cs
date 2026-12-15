@@ -16,6 +16,9 @@ public sealed record GitStatusDto(
     [property: JsonPropertyName("behind")] int Behind = 0,
     [property: JsonPropertyName("isDetached")] bool IsDetached = false)
 {
+    [JsonRequired, JsonIgnore(Condition = JsonIgnoreCondition.Never)]
+    public string? WorkspaceRevision { get; init; }
+
     public GitOperationPreconditions? Review(IReadOnlyList<string> paths)
     {
         var observed = new Dictionary<string, string?>(StringComparer.Ordinal);
@@ -175,6 +178,7 @@ public sealed record GitBranchCreateRequest(
 /// </para>
 /// </remarks>
 public sealed record GitPullRequest(
+    [property: JsonPropertyName("expectedRevision")] string? ExpectedRevision,
     [property: JsonPropertyName("strategy")] string Strategy = "merge",
     [property: JsonPropertyName("remote")] string? Remote = null,
     [property: JsonPropertyName("refspec")] string? Refspec = null,

@@ -235,9 +235,11 @@ public sealed partial class GitClientViewModel
     {
         branch ??= SelectedBranch;
         if (branch is null) return;
+        var version = _remoteProjectVersion;
+        if (Status?.WorkspaceRevision is not { } reviewed) { await NotifyAsync(localize("git.vm.no_revision")); return; }
         if (!branch.IsRemote)
         {
-            GitPullRequest? branchRequest = new();
+            GitPullRequest? branchRequest = new(reviewed);
             if (ShowPullDialogAsync is not null)
                 branchRequest = await ShowPullDialogAsync();
             if (branchRequest is null || SelectedRepository is null) return;
@@ -247,7 +249,9 @@ public sealed partial class GitClientViewModel
             IsBusy = true;
             try
             {
-                var result = await PullWithCredentialsAsync(branchRequest with { Branch = branch.Name });
+                if (version != _remoteProjectVersion) return;
+                var result = await PullWithCredentialsAsync(branchRequest with { ExpectedRevision = reviewed, Branch = branch.Name });
+                if (version != _remoteProjectVersion) return;
                 if (result.Conflicts is { Count: > 0 })
                 {
                     await RefreshAllAsync();
@@ -275,7 +279,7 @@ public sealed partial class GitClientViewModel
             return;
         }
 
-        GitPullRequest? request = new();
+        GitPullRequest? request = new(reviewed);
         if (ShowPullDialogAsync is not null)
             request = await ShowPullDialogAsync();
         if (request is null || SelectedRepository is null) return;
@@ -285,8 +289,10 @@ public sealed partial class GitClientViewModel
         IsBusy = true;
         try
         {
+            if (version != _remoteProjectVersion) return;
             var result = await PullWithCredentialsAsync(
-                request with { Remote = branch.Name[..slash], Refspec = branch.Name[(slash + 1)..] });
+                request with { ExpectedRevision = reviewed, Remote = branch.Name[..slash], Refspec = branch.Name[(slash + 1)..] });
+            if (version != _remoteProjectVersion) return;
             if (result.Success)
             {
                 SetStatus("git.vm.pulled");

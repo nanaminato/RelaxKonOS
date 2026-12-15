@@ -17,6 +17,8 @@ public sealed partial class LocalGitRepositoryService
         var gitPath = ResolveGitPathOrThrow();
         return await WithWriteLockAsync(repo, userId, cancellationToken, async () =>
         {
+            if (request.ExpectedConfigVersion != await ReadConfigVersionAsync(gitPath, repo.Root, cancellationToken))
+                return new(false, "config_changed");
             if (!ValidRemoteInput(request.Remote)) return new GitOperationResult(false, "fetch", Message: "Invalid remote.");
             var remoteUri = await GetFetchRemoteUriAsync(gitPath, repo.Root, request.Remote, null, cancellationToken);
             if (!ValidCredentials(request.Credentials)) return InvalidCredentials("fetch");
@@ -38,6 +40,9 @@ public sealed partial class LocalGitRepositoryService
         var gitPath = ResolveGitPathOrThrow();
         return await WithWriteLockAsync(repo, userId, cancellationToken, async () =>
         {
+            if (request.ExpectedRevision == null ||
+                request.ExpectedRevision != (await GetStatusAsync(repo, userId, cancellationToken)).WorkspaceRevision)
+                return new(false, "status_changed");
             if (!ValidRemoteInput(request.Remote) || (!string.IsNullOrEmpty(request.Refspec) && !IsSafeRefComponent(request.Refspec)))
                 return new GitOperationResult(false, "pull", Message: "Invalid remote or refspec.");
             var currentBranch = await GetCurrentBranchAsync(gitPath, repo.Root, cancellationToken);

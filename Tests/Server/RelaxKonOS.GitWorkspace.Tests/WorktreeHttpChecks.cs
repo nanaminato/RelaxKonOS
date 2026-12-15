@@ -269,6 +269,14 @@ internal static class WorktreeHttpChecks
             && !(await client.GetFromJsonAsync<GitStatusDto>(Route(GitApiRoutes.Status), json))!.Staged.Any()
             && await File.ReadAllTextAsync(Path.Combine(root, "http-file.txt")) == "other window",
             "HTTP fresh unstage preserves working bytes even when displayed paths were identical");
+        var pullReview = (await client.GetFromJsonAsync<GitStatusDto>(Route(GitApiRoutes.Status), json))!;
+        await File.WriteAllTextAsync(Path.Combine(root, "http-file.txt"), "edited before pull");
+        using var stalePull = await client.PostAsJsonAsync(Route(GitApiRoutes.Pull),
+            new GitPullRequest(pullReview.WorkspaceRevision, "ff-only", ".", "new-branch"), json);
+        using var staleFetch = await client.PostAsJsonAsync(Route(GitApiRoutes.Fetch),
+            new GitFetchRequest(new string('a', 64), "."), json);
+        check(stalePull.StatusCode == HttpStatusCode.Conflict && staleFetch.StatusCode == HttpStatusCode.Conflict
+            && !File.Exists(Path.Combine(root, ".git", "FETCH_HEAD")), "HTTP stale pull and fetch stop before touching FETCH_HEAD");
         var remotes = Route(GitApiRoutes.Remotes);
         var byName = Route(GitApiRoutes.RemoteByName).Replace("{name}", "review");
         var initial = (await client.GetFromJsonAsync<GitRemoteSnapshot>(remotes, json))!;

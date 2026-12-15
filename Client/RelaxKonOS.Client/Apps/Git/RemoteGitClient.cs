@@ -119,10 +119,10 @@ public sealed class RemoteGitClient(HttpClient http, IAuthSession session) : ISe
         => SendAsync<GitOperationResult>(HttpMethod.Post, GitApiRoutes.Merge.Replace("{id}", Uri.EscapeDataString(id)), request, cancellationToken);
 
     public Task<GitOperationResult> FetchAsync(string id, GitFetchRequest request, CancellationToken cancellationToken = default)
-        => SendAsync<GitOperationResult>(HttpMethod.Post, GitApiRoutes.Fetch.Replace("{id}", Uri.EscapeDataString(id)), request, cancellationToken);
+        => SendReviewedAsync(GitApiRoutes.Fetch, id, request, cancellationToken);
 
     public Task<GitOperationResult> PullAsync(string id, GitPullRequest request, CancellationToken cancellationToken = default)
-        => SendAsync<GitOperationResult>(HttpMethod.Post, GitApiRoutes.Pull.Replace("{id}", Uri.EscapeDataString(id)), request, cancellationToken);
+        => SendReviewedAsync(GitApiRoutes.Pull, id, request, cancellationToken);
 
     public Task<GitOperationResult> PushAsync(string id, GitPushRequest request, CancellationToken cancellationToken = default)
         => SendReviewedAsync(GitApiRoutes.Push, id, request, cancellationToken);

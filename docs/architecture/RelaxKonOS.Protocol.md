@@ -320,7 +320,7 @@ Compose 编排的**每个变更都是持久操作，不是同步结果**（`stac
 | POST | `/api/v1.0/git/worktrees/resolve` | GitResolveWorktreeRequest | GitResolveResult，路径仅放在请求体中 | JWT |
 | GET | `/api/v1.0/git/worktrees/{worktreeRef}` | 当前会话引用 | GitWorktreeSnapshot，重新核验授权及目录身份 | JWT |
 | POST           | `/api/v1.0/git/init`                                         | GitInitRequest(path, expectedDirectoryRevision) | GitOperationResult（200），缺修订 428，冲突 409               | JWT |
-| GET            | `/api/v1.0/git/worktrees/{worktreeRef}/status`                     | —                                                    | 工作区状态 DTO（含 statusRevision、变更、暂存与冲突列表）     | JWT |
+| GET            | `/api/v1.0/git/worktrees/{worktreeRef}/status`                     | —                                                    | 工作区状态 DTO（含 statusRevision、workspaceRevision、变更、暂存与冲突列表）     | JWT |
 | GET            | `/api/v1.0/git/worktrees/{worktreeRef}/branches`                   | query: remotes?                                      | 分支 DTO\[]                 | JWT |
 | GET/DELETE     | `/api/v1.0/git/worktrees/{worktreeRef}/branches/{name}`            | —                                                    | 分支详情 / 204                | JWT |
 | POST           | `/api/v1.0/git/worktrees/{worktreeRef}/branches/{name}/rename`     | body: newName                                        | 分支 DTO                    | JWT |
@@ -330,8 +330,8 @@ Compose 编排的**每个变更都是持久操作，不是同步结果**（`stac
 | POST           | `/api/v1.0/git/worktrees/{worktreeRef}/stage` | expected, paths | GitOperationResult，缺前提 428，非法 400，变化 409 | JWT |
 | POST           | `/api/v1.0/git/worktrees/{worktreeRef}/unstage`                    | GitUnstageRequest(paths, expectedStatusRevision) | 缺版本 428，非法 400，状态已变 409，成功返回取消暂存结果                    | JWT |
 | POST           | `/api/v1.0/git/worktrees/{worktreeRef}/commit` | expected, message, paths, amend | GitOperationResult，缺前提 428，非法 400，变化 409 | JWT |
-| POST           | `/api/v1.0/git/worktrees/{worktreeRef}/fetch`                      | body: remote?                                        | 抓取结果                      | JWT |
-| POST           | `/api/v1.0/git/worktrees/{worktreeRef}/pull`                       | body: remote + branch + rebase?                      | 合并/变基结果 DTO               | JWT |
+| POST           | `/api/v1.0/git/worktrees/{worktreeRef}/fetch`                      | GitFetchRequest，含 expectedConfigVersion | 抓取结果，缺失 428，非法 400，变化 409                      | JWT |
+| POST           | `/api/v1.0/git/worktrees/{worktreeRef}/pull`                       | GitPullRequest，含 expectedRevision | 合并/变基结果，缺失 428，非法 400，变化 409               | JWT |
 | POST           | `/api/v1.0/git/worktrees/{worktreeRef}/push`                       | GitPushRequest，含 expectedRevision | 缺版本 428，非法 400，预览变化 409           | JWT |
 | GET            | `/api/v1.0/git/worktrees/{worktreeRef}/push/preview`               | query: localBranch/remote/remoteBranch/limit         | GitPushPreviewDto（含 revision，未出生分支为空）      | JWT |
 | GET            | `/api/v1.0/git/worktrees/{worktreeRef}/log`                        | query: limit/skip/branch/author                      | 提交摘要 DTO\[]（分页）           | JWT |

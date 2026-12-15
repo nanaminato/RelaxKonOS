@@ -17,5 +17,6 @@ public sealed record GitCredentialAccountRequest(
     [property: JsonPropertyName("isDefault")] bool IsDefault = true);
 
 public sealed record GitFetchRequest(
+    [property: JsonPropertyName("expectedConfigVersion")] string? ExpectedConfigVersion,
     [property: JsonPropertyName("remote")] string? Remote = null,
     [property: JsonPropertyName("credentials")] GitCredentialRequest? Credentials = null);

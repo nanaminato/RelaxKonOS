@@ -124,7 +124,7 @@ public sealed partial class GitClientViewModel
         IsBusy = true;
         try
         {
-            var result = await FetchWithCredentialsAsync(new GitFetchRequest(remote.Name));
+            var result = await FetchWithCredentialsAsync(new GitFetchRequest(_remoteConfigVersion, remote.Name));
             if (version != _remoteProjectVersion) return;
             if (result.Success) SetStatus("git.vm.fetched");
             else await NotifyAsync(FormatLabel("git.vm.failed_format", result.Message));
@@ -139,11 +139,17 @@ public sealed partial class GitClientViewModel
     private async Task<GitOperationResult> PullWithCredentialsAsync(GitPullRequest request, ManagedWindow? owner = null)
     {
         var id = SelectedRepository?.Id ?? throw new InvalidOperationException("No repository selected.");
+        var version = _remoteProjectVersion;
         var result = await client.PullAsync(id, request);
-        if (result.RequiresCredentials && ShowGitCredentialsDialogAsync is not null)
+        if (version == _remoteProjectVersion && result.RequiresCredentials && ShowGitCredentialsDialogAsync is not null)
         {
             var credentials = await ShowGitCredentialsDialogAsync(owner, result.CredentialHost);
-            if (credentials is not null) result = await client.PullAsync(id, request with { Credentials = credentials });
+            if (version == _remoteProjectVersion && credentials is not null) result = await client.PullAsync(id, request with { Credentials = credentials });
+        }
+        if (result.Operation == "status_changed" && version == _remoteProjectVersion)
+        {
+            await RefreshAllAsync();
+            return result with { Message = localize("git.vm.status_changed") };
         }
         return result;
     }
@@ -151,11 +157,17 @@ public sealed partial class GitClientViewModel
     private async Task<GitOperationResult> FetchWithCredentialsAsync(GitFetchRequest request)
     {
         var id = SelectedRepository?.Id ?? throw new InvalidOperationException("No repository selected.");
+        var version = _remoteProjectVersion;
         var result = await client.FetchAsync(id, request);
-        if (result.RequiresCredentials && ShowGitCredentialsDialogAsync is not null)
+        if (version == _remoteProjectVersion && result.RequiresCredentials && ShowGitCredentialsDialogAsync is not null)
         {
             var credentials = await ShowGitCredentialsDialogAsync(null, result.CredentialHost);
-            if (credentials is not null) result = await client.FetchAsync(id, request with { Credentials = credentials });
+            if (version == _remoteProjectVersion && credentials is not null) result = await client.FetchAsync(id, request with { Credentials = credentials });
+        }
+        if (result.Operation == "status_changed" && version == _remoteProjectVersion)
+        {
+            await RefreshAllAsync();
+            return result with { Message = localize("git.vm.status_changed") };
         }
         return result;
     }

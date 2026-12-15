@@ -136,7 +136,7 @@ public static class GitConflictChecks
             (dir, id) = await Setup("pull-" + strategy);
             // Opposite config proves the explicit strategy, rather than host config, controls pull.
             await Run(dir, "config", "pull.rebase", strategy == "merge" ? "true" : "false");
-            var pull = await service.PullAsync(id, user, new(strategy, ".", "topic"));
+            var pull = await service.PullAsync(id, user, new((await service.GetStatusAsync(id, user)).WorkspaceRevision, strategy, ".", "topic"));
             Check(!pull.Success && pull.Conflicts?.Single() == path, $"Pull {strategy} returns conflicts");
             Check((await service.GetConflictStateAsync(id, user)).Operation == strategy, $"Pull honors {strategy} strategy");
             Check((await service.ConflictOperationAsync(id, user, new(strategy, "abort"))).Success, $"Pull {strategy} aborts");

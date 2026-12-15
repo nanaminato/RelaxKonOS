@@ -400,9 +400,9 @@ internal static class ProjectEditorChecks
             "Fetch all handles each remote separately and prompts with its effective HTTPS host.");
         Check(remote.FetchRequests.Where(x => x.Credentials is not null).All(x => !x.Credentials!.SaveCredentials),
             "Fetch retries preserve the user's save opt-out.");
-        git.ShowPullDialogAsync = () => Task.FromResult<GitPullRequest?>(new(Remote: "mirror"));
+        git.ShowPullDialogAsync = () => Task.FromResult<GitPullRequest?>(new(null, Remote: "mirror"));
         await git.PullCommand.ExecuteAsync(null);
-        Check(remote.PullRequests.Count == 2 && remote.PullRequests.All(x => x.Remote == "mirror")
+        Check(remote.PullRequests.Count == 2 && remote.PullRequests.All(x => x.Remote == "mirror" && x.ExpectedRevision == new string('c', 64))
             && remote.PullRequests[1].Credentials?.Password == "one-operation-token", "Pull retries exactly the selected remote with the entered credential.");
         var beforeCancel = remote.PullRequests.Count;
         git.ShowGitCredentialsDialogAsync = (_, _) => Task.FromResult<GitCredentialRequest?>(null);
@@ -590,7 +590,7 @@ public class ProjectGit : DispatchProxy
                 return Task.FromResult(request.Credentials is null
                     ? new GitCloneResult(new(false, "clone", RequiresCredentials: true))
                     : new GitCloneResult(new(true, "clone"), request.Path));
-            case nameof(IServerGit.GetStatusAsync): return PendingStatuses.TryGetValue((string)args![0]!, out var pendingStatus) ? pendingStatus.Task : Task.FromResult(new GitStatusDto(new string('a', 64), "main", [new("app.cs", Staged: true, ContentRevision: new string('b', 64))], [new("app.cs", ContentRevision: new string('b', 64))], [], [], "v"));
+            case nameof(IServerGit.GetStatusAsync): return PendingStatuses.TryGetValue((string)args![0]!, out var pendingStatus) ? pendingStatus.Task : Task.FromResult(new GitStatusDto(new string('a', 64), "main", [new("app.cs", Staged: true, ContentRevision: new string('b', 64))], [new("app.cs", ContentRevision: new string('b', 64))], [], [], "v") { WorkspaceRevision = new string('c', 64) });
             case nameof(IServerGit.ListBranchesAsync): return Task.FromResult<IReadOnlyList<GitBranchDto>>([new("main", "abc", IsCurrent: true), new("feature", "abc"), new("other", "def")]);
             case nameof(IServerGit.GetGraphAsync): return Task.FromResult<IReadOnlyList<GitGraphCommitDto>>([]);
             case nameof(IServerGit.GetConsoleAsync): return Task.FromResult<IReadOnlyList<GitConsoleEntryDto>>([]);

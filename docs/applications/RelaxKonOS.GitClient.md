@@ -12,6 +12,8 @@
 
 远端配置通过 GET /git/worktrees/{worktreeRef}/remotes 返回 GitRemoteSnapshot，包含 configVersion 与 items。读取列表前后两次配置摘要必须一致。新增、修改和删除分别用 POST remotes、PUT remotes/{name} 和 DELETE remotes/{name}，查询参数 expectedConfigVersion 必须来自打开编辑或确认对话框前的列表。服务端在共同仓库锁内复核，缺失 428，非法 400，版本变化 409。客户端重新加载后由用户决定是否再次编辑。配置摘要覆盖有效 Git 配置，其他配置变化也可能触发刷新。多条 Git 命令按序执行，后续命令失败时应核对真实配置。
 
+抓取时锁内重查配置摘要，拉取时锁内重查完整工作区摘要。workspaceRevision 包含 statusRevision、有效配置版本、引用名称与对象及符号目标、变更文件路径与内容修订。引用输出大于 4 MiB 或无法核验任一变更文件时，完整工作区修订不可用。缺失修订 428，格式错误 400，已变化 409。提供凭据后仅对同一项目和同一版本重试，切换项目后丢弃。拉取前本机无法预知远端将返回的新提交，原生 Git 负责同步和冲突检测。
+
 > server.git 2.0。POST /git/worktrees/resolve 在正文中传入绝对路径。GET /git/worktrees/{worktreeRef} 和对应子路由按当前会话重新核验工作树。工作树引用仅供当前登录使用，不写入最近项目或收藏。Server、Git 模块、Helper、SDK 和应用包必须配套更新。
 
 > 2026-12-15 · P2-01 执行环境。仓库服务直接执行和 Windows、Linux Helper 启动 Git 前清除继承的 GIT_* 变量，随后按策略配置进程和本次凭据。status、rev-parse 等检查关闭可选锁、按需拉取、文件监视器与凭据助手。显式写操作仍使用 Git 必需的锁。部署此变化需同步更新执行模块、共享协议程序集和 Helper。该策略不能单独保证任意仓库配置下零写入或零联网，工作树身份、授权与登记解耦仍在实施。
@@ -138,7 +140,7 @@ Fetch              = /api/v1.0/git/worktrees/{worktreeRef}/fetch             (PO
 |-----|------|------|
 | `GitWorktreeSnapshot` | WorktreeRef / RootPath / DisplayName / HeadKind / Branch / HeadObjectId / Upstream / ConfigVersion / Revision / Actions | 当前工作树 |
 | `GitFavoriteDto` | FavoriteId / DisplayName / PathHint / Revision | 私有收藏 |
-| `GitStatusDto` | StatusRevision / Branch / Upstream? / Ahead / Behind / Staged / Unstaged / Untracked / Conflicts | 工作区状态聚合 |
+| `GitStatusDto` | StatusRevision / WorkspaceRevision / Branch / Upstream? / Ahead / Behind / Staged / Unstaged / Untracked / Conflicts | 工作区状态聚合 |
 | `GitFileChangeDto` | Path / OldPath? / Status (Modified/Added/Deleted/Renamed/Copied/Untracked/Conflicted) / Staged (bool) | 单文件变更项 |
 | `GitBranchDto` | Name / IsRemote (bool) / IsCurrent (bool) / IsDefault (bool) / Tracking? / Ahead / Behind | 分支项 |
 | `GitCommitDto` | Sha / ShortSha / Author / AuthorEmail / AuthorDate / Committer? / Subject / Body? | 提交项 |
@@ -149,7 +151,7 @@ Fetch              = /api/v1.0/git/worktrees/{worktreeRef}/fetch             (PO
 | `AddGitFavoriteRequest` | WorktreeRef / DisplayName | 显式收藏 |
 | `GitCommitRequest` | Expected / Message / Paths (要暂存的文件) / Amend (bool) | 提交请求 |
 | `GitBranchCreateRequest` | Name / StartPoint? / Track (bool) | 新建分支 |
-| `GitPullRequest` | Strategy (Merge/Rebase) / Remote? / Refspec? / Branch? / Credentials? | 拉取策略；`Branch` 指定未检出的本地分支时，服务端 fetch 后仅允许快进该 ref |
+| `GitPullRequest` | ExpectedRevision / Strategy (Merge/Rebase) / Remote? / Refspec? / Branch? / Credentials? | 拉取策略；`Branch` 指定未检出的本地分支时，服务端 fetch 后仅允许快进该 ref |
 | `GitPushRequest` | ExpectedRevision / Credentials? / LocalBranch? / Remote? / RemoteBranch? | 推送选项；显式 refspec 支持在 HEAD 位于 a 时推送 b |
 | `GitCheckoutRequest` | Branch / CreateIfMissing (bool) | 切换请求 |
 | `GitRevertRequest` | Sha / NoCommit (bool) | 反向提交请求 |
@@ -238,8 +240,8 @@ Windows 直接执行与 Linux 共用无 BOM、LF 换行的 `#!/bin/sh` askpass �
 | DELETE | `/api/v1.0/git/worktrees/{worktreeRef}/branches/{name}` | 删除分支 |
 | POST | `/api/v1.0/git/worktrees/{worktreeRef}/checkout` | 切换分支 |
 | POST | `/api/v1.0/git/worktrees/{worktreeRef}/commit` | 提交 |
-| POST | `/api/v1.0/git/worktrees/{worktreeRef}/fetch` | 仅抓取 |
-| POST | `/api/v1.0/git/worktrees/{worktreeRef}/pull` | 拉取（merge/rebase） |
+| POST | `/api/v1.0/git/worktrees/{worktreeRef}/fetch` | 仅抓取，expectedConfigVersion 取自远端列表 |
+| POST | `/api/v1.0/git/worktrees/{worktreeRef}/pull` | 拉取（merge/rebase），expectedRevision 取自工作区状态的 workspaceRevision |
 | POST | `/api/v1.0/git/worktrees/{worktreeRef}/push` | 推送 |
 | GET | `/api/v1.0/git/worktrees/{worktreeRef}/push/preview` | 待推送提交预览（query: localBranch, remote, remoteBranch, limit） |
 | GET | `/api/v1.0/git/worktrees/{worktreeRef}/log` | 提交历史（query: limit, skip） |

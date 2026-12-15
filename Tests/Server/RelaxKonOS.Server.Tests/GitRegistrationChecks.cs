@@ -112,30 +112,30 @@ public static class GitRegistrationChecks
             Credentials: new("read-user", "read-token")));
         await service.PushAsync(repoId, user, new(await PushRevision("origin"), LocalBranch: "main", Remote: "origin", RemoteBranch: "main",
             Credentials: new("write-user", "write-token")));
-        await service.FetchAsync(repoId, user, new());
+        await service.FetchAsync(repoId, user, new((await service.ListRemotesAsync(repoId, user)).ConfigVersion));
         Assert(transport.Requests.Last(request => request.GitArguments![0] == "fetch").GitCredentials is { Password: "read-token" },
             "Fetch reuses the saved credential for the fetch URL, never remote.pushurl");
-        await service.PullAsync(repoId, user, new("ff-only", Remote: "origin"));
+        await service.PullAsync(repoId, user, new((await service.GetStatusAsync(repoId, user)).WorkspaceRevision, "ff-only", Remote: "origin"));
         Assert(transport.Requests.Last(request => request.GitArguments![0] == "pull").GitCredentials is { Password: "read-token" },
             "Pull reuses the credential saved by a previous push to the same HTTPS authority");
         transport.Configuration["branch.main.remote"] = "upstream";
         transport.FetchUrls["upstream"] = "https://write.example.invalid/another-project";
-        await service.FetchAsync(repoId, user, new());
+        await service.FetchAsync(repoId, user, new((await service.ListRemotesAsync(repoId, user)).ConfigVersion));
         Assert(transport.Requests.Last(request => request.GitArguments![0] == "fetch").GitCredentials is { Password: "write-token" },
             "Fetch selects the current branch remote instead of assuming origin");
-        await service.PullAsync(repoId, user, new("ff-only", Remote: "https://read.example.invalid/explicit"));
+        await service.PullAsync(repoId, user, new((await service.GetStatusAsync(repoId, user)).WorkspaceRevision, "ff-only", Remote: "https://read.example.invalid/explicit"));
         Assert(transport.Requests.Last(request => request.GitArguments![0] == "pull").GitCredentials is { Password: "read-token" },
             "An explicit HTTPS pull URL uses only that authority's saved credential");
         transport.Configuration["branch.topic.remote"] = "origin";
         transport.Configuration["branch.topic.merge"] = "refs/heads/topic";
-        await service.PullAsync(repoId, user, new("ff-only", Branch: "topic"));
+        await service.PullAsync(repoId, user, new((await service.GetStatusAsync(repoId, user)).WorkspaceRevision, "ff-only", Branch: "topic"));
         Assert(transport.Requests.Last(request => request.GitArguments![0] == "fetch").GitCredentials is { Password: "read-token" },
             "Updating a non-checked-out branch also supplies the saved fetch credential");
         transport.FetchUrls["https://read.example.invalid/rewritten"] = "https://other.example.invalid/actual";
         foreach (var remote in new[] { "https://other.example.invalid/repo", "https://read.example.invalid:8443/repo",
             "http://read.example.invalid/repo", "ssh://read.example.invalid/repo", ".", "https://read.example.invalid/rewritten" })
         {
-            await service.PullAsync(repoId, user, new("ff-only", Remote: remote));
+            await service.PullAsync(repoId, user, new((await service.GetStatusAsync(repoId, user)).WorkspaceRevision, "ff-only", Remote: remote));
             Assert(transport.Requests.Last(request => request.GitArguments![0] == "pull").GitCredentials is null,
                 "Pull never forwards a saved token to a different authority, SSH, or local transport");
         }
@@ -149,7 +149,7 @@ public static class GitRegistrationChecks
                 new FixtureAccessor { HttpContext = new DefaultHttpContext { User = new ClaimsPrincipal(
                     new ClaimsIdentity([new Claim("sub", otherUser.ToString())], "test")) } }));
         var fetchCount = transport.Requests.Count(request => request.GitArguments![0] == "fetch");
-        await otherService.FetchAsync(repoId with { SubjectId = otherUser }, otherUser, new());
+        await otherService.FetchAsync(repoId with { SubjectId = otherUser }, otherUser, new((await otherService.ListRemotesAsync(repoId with { SubjectId = otherUser }, otherUser)).ConfigVersion));
         Assert(transport.Requests.Count(request => request.GitArguments![0] == "fetch") == fetchCount + 1 &&
             transport.Requests.Last(request => request.GitArguments![0] == "fetch").GitCredentials is null,
             "Another repository owner cannot reuse the first user's saved token");
@@ -172,39 +172,39 @@ public static class GitRegistrationChecks
             Assert((await db.AppSettings.Where(x => x.UserId == user).ToListAsync()).All(x => !x.ValueJson.Contains("first-secret") && !x.ValueJson.Contains("second-secret") && x.Key.Length <= 64),
                 "Tokens are protected at rest and setting keys fit the storage contract");
         transport.FetchUrls["multi"] = "https://gitlab.example.invalid:8443/group/repo";
-        await service.FetchAsync(repoId, user, new("multi"));
+        await service.FetchAsync(repoId, user, new((await service.ListRemotesAsync(repoId, user)).ConfigVersion, "multi"));
         Assert(transport.Requests.Last().GitCredentials is { Username: "second", Password: "second-secret" }, "Explicit remote fetch uses the host default account");
         await service.SaveCredentialAccountAsync(user, new(first.Host, first.Username, IsDefault: true));
-        await service.FetchAsync(repoId, user, new("multi"));
+        await service.FetchAsync(repoId, user, new((await service.ListRemotesAsync(repoId, user)).ConfigVersion, "multi"));
         Assert(transport.Requests.Last().GitCredentials is { Username: "first", Password: "first-secret" }, "Changing the default preserves the existing encrypted token");
         transport.FetchUrls["multi"] = "https://second@gitlab.example.invalid:8443/group/repo";
-        await service.FetchAsync(repoId, user, new("multi"));
+        await service.FetchAsync(repoId, user, new((await service.ListRemotesAsync(repoId, user)).ConfigVersion, "multi"));
         Assert(transport.Requests.Last().GitCredentials is { Username: "second", Password: "second-secret" }, "A URL username selects a non-default account");
         transport.FetchUrls["multi"] = "https://missing@gitlab.example.invalid:8443/group/repo";
-        await service.FetchAsync(repoId, user, new("multi"));
+        await service.FetchAsync(repoId, user, new((await service.ListRemotesAsync(repoId, user)).ConfigVersion, "multi"));
         Assert(transport.Requests.Last().GitCredentials is null, "An unknown URL username never falls back to another account");
         transport.FetchUrls["multi"] = "https://gitlab.example.invalid/group/repo";
-        await service.FetchAsync(repoId, user, new("multi"));
+        await service.FetchAsync(repoId, user, new((await service.ListRemotesAsync(repoId, user)).ConfigVersion, "multi"));
         Assert(transport.Requests.Last().GitCredentials is null, "Credentials do not cross ports");
         transport.FetchUrls["multi"] = "https://gitlab.example.invalid:8443/group/repo";
-        await service.FetchAsync(repoId, user, new("multi", new("once", "transient-secret", false)));
+        await service.FetchAsync(repoId, user, new((await service.ListRemotesAsync(repoId, user)).ConfigVersion, "multi", new("once", "transient-secret", false)));
         Assert(transport.Requests.Last().GitCredentials is { Password: "transient-secret" }
             && !(await service.ListCredentialAccountsAsync(user)).Any(x => x.Username == "once"), "Unsaved fetch credentials only apply to the current operation");
-        await service.PullAsync(repoId, user, new(Remote: "multi", Credentials: new("third", "third-secret")));
+        await service.PullAsync(repoId, user, new((await service.GetStatusAsync(repoId, user)).WorkspaceRevision, Remote: "multi", Credentials: new("third", "third-secret")));
         Assert((await service.ListCredentialAccountsAsync(user)).Any(x => x.Username == "third" && x.IsDefault), "Successful pull can save a new account");
-        await service.PullAsync(repoId, user, new(Branch: "topic", Credentials: new("topic-user", "topic-secret")));
+        await service.PullAsync(repoId, user, new((await service.GetStatusAsync(repoId, user)).WorkspaceRevision, Branch: "topic", Credentials: new("topic-user", "topic-secret")));
         Assert((await service.ListCredentialAccountsAsync(user)).Any(x => x.Username == "topic-user"), "Non-current branch fetch can save its supplied credential");
         await service.SaveCredentialAccountAsync(user, new(second.Host, second.Username, "rotated-secret", true));
         var restarted = new LocalGitRepositoryService(new(() => new HostGitCredentialStore(factory)), new ForbiddenServiceGit(), protection, NullLogger<LocalGitRepositoryService>.Instance,
             new HostGitRepositoryAccess(services.GetRequiredService<IServiceScopeFactory>(), transport, new HelperMode(), new UserExecutionBackendSelection(UserExecutionBackend.Helper), new FixtureAccessor { HttpContext = new DefaultHttpContext { User = new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", user.ToString())], "test")) } }));
-        await restarted.FetchAsync(repoId, user, new("multi"));
+        await restarted.FetchAsync(repoId, user, new((await restarted.ListRemotesAsync(repoId, user)).ConfigVersion, "multi"));
         Assert(transport.Requests.Last().GitCredentials is { Password: "rotated-secret" }, "A fresh service resolves the rotated token from persistent protected storage");
         Assert(await service.DeleteCredentialAccountAsync(user, second.Id), "A saved account can be deleted");
         Assert((await service.ListCredentialAccountsAsync(user)).Count(x => x.Host == first.Host && x.IsDefault) == 1, "Deleting a default promotes one remaining account");
         Assert(!await service.DeleteCredentialAccountAsync(user, second.Id), "Deleting an absent account reports not found");
         foreach (var remote in new[] { "ssh://gitlab.example.invalid:8443/repo", "http://gitlab.example.invalid:8443/repo", "." })
         {
-            await service.PullAsync(repoId, user, new(Remote: remote, Credentials: new("explicit", "must-not-forward", false)));
+            await service.PullAsync(repoId, user, new((await service.GetStatusAsync(repoId, user)).WorkspaceRevision, Remote: remote, Credentials: new("explicit", "must-not-forward", false)));
             Assert(transport.Requests.Last(request => request.GitArguments![0] == "pull").GitCredentials is null, "Explicit HTTPS credentials are not attached to SSH, HTTP or local operations");
         }
         foreach (var host in new[] { "http://example.invalid", "https://example.invalid/repo", "user@example.invalid", "example.invalid?token=x", "example.invalid#fragment" })
@@ -228,7 +228,7 @@ public static class GitRegistrationChecks
         await service.PushAsync(repoId, user, new(await PushRevision("multi-push"), Remote: "multi-push", LocalBranch: "main"));
         Assert(transport.Requests.Last().GitCredentials is { Password: "topic-secret" }, "Same-identity push URLs can reuse their host credential");
         transport.NetworkAuthenticationFails = true;
-        var failedFetch = await service.FetchAsync(repoId, user, new("multi", new("failed-user", "failed-secret")));
+        var failedFetch = await service.FetchAsync(repoId, user, new((await service.ListRemotesAsync(repoId, user)).ConfigVersion, "multi", new("failed-user", "failed-secret")));
         Assert(!failedFetch.Success && failedFetch.RequiresCredentials && failedFetch.CredentialHost == "gitlab.example.invalid:8443"
             && !(await service.ListCredentialAccountsAsync(user)).Any(x => x.Username == "failed-user"), "Failed authentication reports the actual host and never persists its supplied token");
         transport.NetworkAuthenticationFails = false;

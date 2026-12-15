@@ -226,9 +226,9 @@ public sealed partial class GitClientDialogs(IGitDialogPresenter presenter, Func
             Foreground = RelaxKonOS.UI.Themes.ThemeResources.Brush("TextOnAccentBrush"),
             Padding = new Thickness(14, 6),
         };
-        merge.Click += (_, _) => dialog.Close(new GitPullRequest("merge"));
+        merge.Click += (_, _) => dialog.Close(new GitPullRequest(null, "merge"));
         var rebase = new Button { Content = localize("git.dialog.push_rejected.rebase"), Padding = new Thickness(14, 6), Margin = new Thickness(8, 0, 0, 0) };
-        rebase.Click += (_, _) => dialog.Close(new GitPullRequest("rebase"));
+        rebase.Click += (_, _) => dialog.Close(new GitPullRequest(null, "rebase"));
         var cancel = new Button { Content = localize("git.dialog.push_rejected.cancel"), Padding = new Thickness(14, 6), Margin = new Thickness(8, 0, 0, 0) };
         cancel.Click += (_, _) => dialog.Cancel();
         return new StackPanel
@@ -391,7 +391,7 @@ public sealed partial class GitClientDialogs(IGitDialogPresenter presenter, Func
 
         var pullBtn = new Button { Content = localize("git.dialog.pull.pull_btn"), HorizontalAlignment = HorizontalAlignment.Right };
         pullBtn.Click += (_, _) =>
-            dialog.Close(new GitPullRequest(rebaseRadio.IsChecked == true ? "rebase" : "merge"));
+            dialog.Close(new GitPullRequest(null, rebaseRadio.IsChecked == true ? "rebase" : "merge"));
 
         var cancelBtn = new Button { Content = localize("git.dialog.pull.cancel"), HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(8, 0, 0, 0) };
         cancelBtn.Click += (_, _) => dialog.Cancel();

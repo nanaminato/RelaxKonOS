@@ -159,17 +159,19 @@ public sealed partial class GitClientViewModel
     [RelayCommand(CanExecute = nameof(CanManage))]
     private async Task PullAsync()
     {
-        if (SelectedRepository is null) return;
-        GitPullRequest? request = new();
+        if (SelectedRepository is not { } repository) return;
+        var version = _remoteProjectVersion;
+        if (Status?.WorkspaceRevision is not { } reviewed) { await NotifyAsync(localize("git.vm.no_revision")); return; }
+        GitPullRequest? request = new(reviewed);
         if (ShowPullDialogAsync is not null)
             request = await ShowPullDialogAsync();
-        if (request is null) return;
-        if (!await PrepareEditorAsync()) return;
+        if (request is null || !await PrepareEditorAsync() || version != _remoteProjectVersion || SelectedRepository != repository) return;
         IsBusy = true;
         SetStatus("git.vm.pull_progress");
         try
         {
-            var result = await PullWithCredentialsAsync(request);
+            var result = await PullWithCredentialsAsync(request with { ExpectedRevision = reviewed });
+            if (version != _remoteProjectVersion) return;
             if (result.Conflicts is { Count: > 0 })
             {
                 await RefreshAllAsync();
@@ -210,7 +212,10 @@ public sealed partial class GitClientViewModel
         IsBusy = true;
         try
         {
-            var remotes = (await client.ListRemotesAsync(SelectedRepository.Id)).Items;
+            var version = _remoteProjectVersion;
+            var snapshot = await client.ListRemotesAsync(SelectedRepository.Id);
+            if (version != _remoteProjectVersion) return;
+            var remotes = snapshot.Items;
             if (remotes.Count == 0)
             {
                 await NotifyAsync(localize("git.remotes.empty"));
@@ -219,7 +224,9 @@ public sealed partial class GitClientViewModel
             var succeeded = true;
             foreach (var remote in remotes)
             {
-                var result = await FetchWithCredentialsAsync(new GitFetchRequest(remote.Name));
+                if (version != _remoteProjectVersion) return;
+                var result = await FetchWithCredentialsAsync(new GitFetchRequest(snapshot.ConfigVersion, remote.Name));
+                if (version != _remoteProjectVersion) return;
                 if (result.Success) continue;
                 succeeded = false;
                 await NotifyAsync(FormatLabel("git.vm.failed_format", result.Message));
