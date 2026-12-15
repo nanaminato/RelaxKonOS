@@ -66,6 +66,12 @@ internal static class X11PreviewInput
             XTestFakeKeyEvent(display, release ? alt : f4, release ? 0 : 1, 0) != 0;
     });
 
+    public static void Move(nint window, PixelPoint point) =>
+        Send(window, display => XTestFakeMotionEvent(display, -1, point.X, point.Y, 0) != 0);
+
+    public static void LeftButton(nint window, bool down) =>
+        Send(window, display => XTestFakeButtonEvent(display, 1, down ? 1 : 0, 0) != 0);
+
     public static async Task ClickAsync(nint window, PixelPoint point, bool right)
     {
         var button = right ? 3u : 1u;

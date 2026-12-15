@@ -508,7 +508,9 @@ Windows 11 示例桌面同进程补验（2026-12-13）：`--native-video` 在 80
 
 ### 应用窗口 · 从最大化拖动还原
 
-Windows Release 无头 `--fused-apps-only` 通过。Windows、macOS、Ubuntu 三套标题栏分别验证轻微移动仍最大化、拖动后恢复原尺寸并保持横向抓取位置、继续移动无跳变、松开后最小化再打开保留落点。Windows 11 示例 `--windows11-only` 窗口菜单与焦点回归通过。拖动由 Avalonia 无头鼠标事件驱动，未在原生桌面或触摸屏复测。
+Windows Release 无头 `--fused-apps-only` 通过。Windows、macOS、Ubuntu 三套标题栏分别验证轻微移动仍最大化、拖动后恢复原尺寸并保持横向抓取位置、继续移动无跳变、松开后最小化再打开保留落点。Windows 11 示例 `--windows11-only` 窗口菜单与焦点回归通过。上述拖动由 Avalonia 无头鼠标事件驱动。
+
+另以 `--native-shell-close` 在 Windows 测试窗口和 Ubuntu X11 隔离容器（Xvfb、Openbox）复测，浅色和深色分别覆盖三套内置桌面与 Windows 11 示例，共 16 种组合通过。Windows 向测试窗口发送鼠标消息，X11 通过 XTest 操作虚拟指针。最大化后移动 2 DIP 保持状态，继续拖动验证还原尺寸及抓取位置，任务栏最小化再打开验证落点和草稿光标。未覆盖原生 macOS、Wayland 或触摸屏。
 
 ### 任务栏窗口菜单 · 未命中反馈与键盘保护
 

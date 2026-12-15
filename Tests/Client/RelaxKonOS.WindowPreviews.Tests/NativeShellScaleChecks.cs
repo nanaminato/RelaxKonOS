@@ -236,6 +236,53 @@ internal static class NativeShellScaleChecks
         await check("taskbar preview dismissed", false);
     }
 
+    private static async Task DragMaximizedAsync(Window host, ManagedWindow owner)
+    {
+        var original = owner.Info.Bounds;
+        owner.ToggleMaximizeCommand.Execute(null);
+        await Task.Delay(150);
+        var bar = owner.View.GetVisualDescendants().OfType<Border>().Single(b => b.Name == "PART_TitleBar");
+        var grip = new Point(bar.Bounds.Width / 2, bar.Bounds.Height / 2);
+        var handle = host.TryGetPlatformHandle()!.Handle;
+        var origin = host.PointToScreen(default);
+        var initial = owner.Info.Bounds;
+        var local = bar.TranslatePoint(grip, owner.View)!.Value;
+        var start = bar.PointToScreen(grip);
+        var end = bar.PointToScreen(grip + new Vector(48, 56));
+        void Pointer(uint message, PixelPoint point, bool held)
+        {
+            if (OperatingSystem.IsLinux())
+            {
+                if (message == 0x0200) X11PreviewInput.Move(handle, point);
+                else X11PreviewInput.LeftButton(handle, held);
+                return;
+            }
+            var packed = ((point.Y - origin.Y) << 16) | ((point.X - origin.X) & 0xffff);
+            if (!PostMessageW(handle, message, held ? 1u : 0u, packed))
+                throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
+        }
+
+        Pointer(0x0200, start, false);
+        await Task.Delay(60);
+        Pointer(0x0201, start, true);
+        try
+        {
+            await Task.Delay(60);
+            Pointer(0x0200, bar.PointToScreen(grip + new Vector(2, 2)), true);
+            await Task.Delay(80);
+            if (!owner.IsMaximized) throw new InvalidOperationException("Title grip jitter restored the draft.");
+            Pointer(0x0200, end, true);
+            await Task.Delay(100);
+        }
+        finally { Pointer(0x0202, end, false); }
+        await Task.Delay(100);
+        var drop = owner.Info.Bounds;
+        var expectedX = initial.X + local.X * (1 - original.Width / initial.Width) + 48;
+        if (owner.IsMaximized || drop.Size != original.Size ||
+            Math.Abs(drop.X - expectedX) > 2 || Math.Abs(drop.Y - initial.Y - 56) > 2)
+            throw new InvalidOperationException($"Unexpected drag from {initial} to {drop}, expected X={expectedX}.");
+    }
+
     internal static async Task ClickAsync(TopLevel host, Control control, bool right = false)
     {
         var hwnd = host.TryGetPlatformHandle()!.Handle;
@@ -366,6 +413,8 @@ internal static class NativeShellScaleChecks
             draft, new Rect(20, 20, 520, 320), IconGlyph: "D"));
         DraftWindowCloseGuard.Attach(windows, owner, () => false, () => true);
         await Task.Delay(200);
+        await DragMaximizedAsync(host, owner);
+        var dropped = owner.Info.Bounds;
         if (!draft.Focus()) throw new InvalidOperationException("Cannot focus draft.");
         Button TaskButton() => host.GetVisualDescendants().OfType<Button>().Single(b =>
             b.CommandParameter is TaskbarGroupViewModel group && group.AppId == owner.Info.OwnerAppId ||
@@ -380,7 +429,9 @@ internal static class NativeShellScaleChecks
         await Task.Delay(180);
         if (!owner.IsActive || !draft.IsFocused || draft.CaretIndex != 3 || draft.SelectionStart != draft.SelectionEnd)
             throw new InvalidOperationException($"{shell.Descriptor.Id} failed to restore the draft: active={owner.IsActive}, focused={draft.IsFocused}, selection={draft.SelectionStart}-{draft.SelectionEnd}.");
-        Console.WriteLine($"PASS: {shell.Descriptor.Id} task button minimizes and restores the draft caret.");
+        if (owner.Info.Bounds != dropped)
+            throw new InvalidOperationException($"{shell.Descriptor.Id} lost the draft position after restore.");
+        Console.WriteLine($"PASS: {shell.Descriptor.Id} drag from maximized, task button restores position and draft caret.");
         draft.SelectionStart = 2;
         draft.SelectionEnd = 6;
         await ClickAsync(host, TaskButton());
