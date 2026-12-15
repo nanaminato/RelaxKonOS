@@ -243,11 +243,13 @@ public sealed class MacosLikeDesktopShell() : LauncherDesktopShellBase(BuiltInSh
         void FitLaunchpad()
         {
             var height = overlay.Bounds.Height;
-            var compact = height < 280;
+            // Reserve two rows of readable icons and captions before making room for the Dock.
+            var compact = height < 320;
             dock.IsVisible = !overlay.IsVisible || !compact;
-            layout.RowSpacing = height < 380 ? 8 : 26;
-            var side = height < 380 ? 16 : Math.Clamp((overlay.Bounds.Width - 380) / 2, 16, 80);
-            layout.Margin = new Thickness(side, height < 380 ? 10 : 58, side, compact ? 10 : 78);
+            var extra = Math.Clamp(height - 380, 0, 66);
+            layout.RowSpacing = 8 + Math.Max(0, extra - 48);
+            var side = Math.Clamp((overlay.Bounds.Width - 380) / 2, 16, 80);
+            layout.Margin = new Thickness(side, 10 + Math.Min(48, extra), side, compact ? 10 : 78);
         }
         overlay.SizeChanged += (_, _) => FitLaunchpad();
         overlay.PropertyChanged += (_, change) =>

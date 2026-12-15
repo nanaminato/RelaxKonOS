@@ -882,6 +882,14 @@ internal static class ApplicationReadinessShellChecks
                         Check(badges.Length > 0 && badges.All(label => label.IsEffectivelyVisible &&
                             label.TextLayout.TextLines.All(line => !line.HasCollapsed)),
                             $"{kind} shows complete component status at 320 × {height} in {language} (dark={dark}).");
+                        if (kind == "macos")
+                        {
+                            var dockDivider = shell.View.GetVisualDescendants().OfType<Border>()
+                                .Single(b => b.Name == "DockLaunchpadDivider");
+                            var artwork = ((Grid)proxyTile.Content!).Children.OfType<Viewbox>().Single();
+                            Check(dockDivider.IsEffectivelyVisible == (height == 600) && artwork.Bounds.Height >= 36,
+                                $"Launchpad reserves readable icons at 320 × {height}: {artwork.Bounds}, Dock {dockDivider.IsEffectivelyVisible}.");
+                        }
                         var secondRow = gridTiles[3].TranslatePoint(default, viewport)!.Value;
                         Check(secondRow.Y > left.Y && secondRow.Y + gridTiles[3].Bounds.Height <= viewport.Viewport.Height + 1
                             && (height == 320 || gridTiles[0].Bounds.Height >= 118),
@@ -933,6 +941,16 @@ internal static class ApplicationReadinessShellChecks
                         viewport.Offset = default;
                         Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
                     }
+                }
+                if (kind == "macos")
+                {
+                    var divider = shell.View.GetVisualDescendants().OfType<Border>().Single(b => b.Name == "DockLaunchpadDivider");
+                    vm.ToggleStartCommand.Execute(null);
+                    Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                    Check(!vm.IsStartOpen && divider.IsEffectivelyVisible, "Closing compact Launchpad restores the Dock.");
+                    vm.ToggleStartCommand.Execute(null);
+                    Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                    Check(!divider.IsEffectivelyVisible && search.IsFocused, "Reopening compact Launchpad restores search focus.");
                 }
                 var savedPins = settings.PinnedAppIds;
                 if (kind is "macos" or "ubuntu")
