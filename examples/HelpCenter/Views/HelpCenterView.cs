@@ -243,16 +243,23 @@ public sealed class HelpCenterView : UserControl
             }
             sections.Flyout = menu;
         }
+        string[] PassageTerms(HelpDocument document, bool includeTitle)
+        {
+            var title = HelpCenterViewModel.FoldWidth(document.Title);
+            var terms = HelpCenterViewModel.SearchTerms(search.Text);
+            var body = terms.Where(term => !title.Contains(term, StringComparison.OrdinalIgnoreCase)).ToArray();
+            return includeTitle && body.Length == 0 ? terms : body;
+        }
+
         void OpenResult(HelpDocument document, bool keyboard = true)
         {
             viewModel.Open(document);
             if (keyboard || compact) FocusReader();
-            var title = HelpCenterViewModel.FoldWidth(document.Title);
-            var terms = HelpCenterViewModel.SearchTerms(search.Text)
-                .Where(term => !title.Contains(term, StringComparison.OrdinalIgnoreCase)).ToArray();
+            var terms = PassageTerms(document, includeTitle: false);
             if (terms.Length == 0) return;
             reader.UpdateLayout();
             _document.RevealMatch(reader, terms);
+            SaveReadingPosition();
             UpdateMatches();
         }
         _tree.Tapped += (_, e) =>
@@ -352,7 +359,17 @@ public sealed class HelpCenterView : UserControl
             else if (e.Key == Key.F3 && e.KeyModifiers is KeyModifiers.None or KeyModifiers.Shift &&
                      reader.IsEffectivelyVisible)
             {
-                if (!_document.MoveMatch(reader, e.KeyModifiers == KeyModifiers.Shift)) return;
+                var previous = e.KeyModifiers == KeyModifiers.Shift;
+                if (!_document.MoveMatch(reader, previous))
+                {
+                    if (!reader.IsKeyboardFocusWithin || string.IsNullOrWhiteSpace(search.Text) ||
+                        viewModel.CurrentDocument is not { } guide ||
+                        !viewModel.Search(search.Text).Any(result => result.Document == guide) ||
+                        !_document.ResumeMatch(reader, PassageTerms(guide, includeTitle: true), previous)) return;
+                }
+                // Showing the match counter can wrap the toolbar and resize the viewport.
+                // Restore the new match, not the reading position from before the jump.
+                SaveReadingPosition();
                 FocusReader();
             }
             else if (e.Key == Key.A && e.KeyModifiers is KeyModifiers.Control or KeyModifiers.Meta && ResumeQuery())

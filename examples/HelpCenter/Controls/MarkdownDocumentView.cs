@@ -43,7 +43,7 @@ public sealed class MarkdownDocumentView : UserControl
         _current = -1;
     }
 
-    internal void RevealMatch(ScrollViewer reader, string[] terms)
+    private int CollectMatches(string[] terms)
     {
         ClearMatch();
         var first = -1;
@@ -65,7 +65,25 @@ public sealed class MarkdownDocumentView : UserControl
             best = count;
             first = _matches.Count - 1;
         }
+        return first;
+    }
+
+    internal void RevealMatch(ScrollViewer reader, string[] terms)
+    {
+        var first = CollectMatches(terms);
         if (first >= 0) ShowMatch(reader, first);
+    }
+
+    internal bool ResumeMatch(ScrollViewer reader, string[] terms, bool previous)
+    {
+        if (CollectMatches(terms) < 0) return false;
+        var top = reader.Offset.Y;
+        var index = previous
+            ? _matches.FindLastIndex(hit => hit.Block.Bounds.Y < top - 1)
+            : _matches.FindIndex(hit => hit.Block.Bounds.Y > top + 1);
+        if (index < 0) index = previous ? _matches.Count - 1 : 0;
+        ShowMatch(reader, index);
+        return true;
     }
 
     internal bool MoveMatch(ScrollViewer reader, bool previous)

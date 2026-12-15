@@ -614,6 +614,24 @@ internal static class HelpCenterChecks
             Press(Key.Escape, PhysicalKey.Escape);
             Check(scroll.IsFocused && !hit.Classes.Contains("searchMatch") && search.Text == "systemctl",
                 "Escape dismisses a single highlight without clearing the filter.");
+            Press(Key.F3, PhysicalKey.F3);
+            Check(hit.Classes.Contains("searchMatch") && scroll.IsFocused && search.Text == "systemctl",
+                "F3 resumes the retained single passage without reopening contents.");
+            Press(Key.F6, PhysicalKey.F6);
+            search.Text = "Ｄｏｃｋｅｒ";
+            Dispatcher.UIThread.RunJobs();
+            Press(Key.Enter, PhysicalKey.Enter);
+            Press(Key.Home, PhysicalKey.Home);
+            Check(!position.IsEffectivelyVisible, "A title result opens without forcing a body jump.");
+            Press(Key.F3, PhysicalKey.F3);
+            Check(position.IsEffectivelyVisible && scroll.IsFocused && scroll.Offset.Y > 0,
+                $"F3 finds the next passage below the title with a full-width query ({position.Text}, {scroll.IsFocused}, {scroll.Offset}, {search.Text}, {model.CurrentDocument?.Route}, {scroll.Extent}, {scroll.Viewport}).");
+            Press(Key.Escape, PhysicalKey.Escape);
+            Press(Key.Home, PhysicalKey.Home);
+            Press(Key.F3, PhysicalKey.F3, RawInputModifiers.Shift);
+            var counter = position.Text?.Split(" / ");
+            Check(position.IsEffectivelyVisible && counter is [var number, var count] && number == count &&
+                int.Parse(count) > 1, "Reverse search from the top wraps to the last passage.");
         }
         finally { host.Close(); }
     }
