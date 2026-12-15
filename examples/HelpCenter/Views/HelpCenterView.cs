@@ -345,9 +345,20 @@ public sealed class HelpCenterView : UserControl
             if (browsing) FocusReader();
             else FindGuide();
         };
+        Key? returningArrow = null;
+        AddHandler(KeyUpEvent, (_, e) =>
+        {
+            if (returningArrow == e.Key) returningArrow = null;
+        }, Avalonia.Interactivity.RoutingStrategies.Tunnel, handledEventsToo: true);
+        search.LostFocus += (_, _) => returningArrow = null;
         AddHandler(KeyDownEvent, (_, e) =>
         {
             if (languagePicker.IsDropDownOpen) return;
+            if (returningArrow == e.Key && search.IsFocused && e.KeyModifiers == KeyModifiers.None)
+            {
+                e.Handled = true;
+                return;
+            }
             if (e.Key == Key.F && e.KeyModifiers is KeyModifiers.Control or KeyModifiers.Meta)
             {
                 FindGuide();
@@ -429,10 +440,15 @@ public sealed class HelpCenterView : UserControl
                 target.Focus(NavigationMethod.Directional);
                 target.BringIntoView();
             }
-            else if (e.Key == Key.Up && _tree.ContainerFromIndex(0) is TreeViewItem { IsFocused: true })
+            else if ((e.Key == Key.Up && _tree.ContainerFromIndex(0) is TreeViewItem { IsFocused: true }) ||
+                     (e.Key == Key.Down && !string.IsNullOrWhiteSpace(search.Text) && _tree.ItemCount > 0 &&
+                      _tree.ContainerFromIndex(_tree.ItemCount - 1) is TreeViewItem { IsFocused: true }))
             {
-                search.Focus(NavigationMethod.Directional);
-                search.SelectAll();
+                if (search.Focus(NavigationMethod.Directional))
+                {
+                    returningArrow = e.Key;
+                    search.SelectAll();
+                }
             }
             else if (e.Key == Key.Escape && e.Source is SelectableTextBlock code && reader.IsKeyboardFocusWithin)
             {

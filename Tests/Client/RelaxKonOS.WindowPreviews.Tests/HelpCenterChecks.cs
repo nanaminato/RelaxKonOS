@@ -436,6 +436,20 @@ internal static class HelpCenterChecks
             Press(Key.Up, PhysicalKey.ArrowUp);
             Check(tree.IsKeyboardFocusWithin && tree.SelectedItem == tree.Items[1] && model.CurrentDocument == reading,
                 "Up enters the last matching guide without opening it.");
+            foreach (var (arrow, physical) in new[] { (Key.Down, PhysicalKey.ArrowDown), (Key.Up, PhysicalKey.ArrowUp) })
+            {
+                for (var repeat = 0; repeat < 3; repeat++)
+                {
+                    host.KeyPress(arrow, RawInputModifiers.None, physical, null);
+                    Dispatcher.UIThread.RunJobs();
+                    Check(search.IsFocused && search.SelectedText == "Docker" && model.CurrentDocument == reading,
+                        $"Holding {arrow} at the result boundary returns to the query once without opening a guide.");
+                }
+                host.KeyRelease(arrow, RawInputModifiers.None, physical, null);
+                Press(arrow, physical);
+                Check(tree.IsKeyboardFocusWithin && tree.SelectedItem == tree.Items[arrow == Key.Down ? 0 : 1],
+                    $"Releasing {arrow} enables a fresh result jump.");
+            }
             Press(Key.F, PhysicalKey.F, RawInputModifiers.Control);
             Check(search.IsFocused && tree.SelectedItem == tree.Items[0] && model.CurrentDocument == reading,
                 "Returning to search highlights the first match again.");
