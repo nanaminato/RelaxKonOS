@@ -158,7 +158,8 @@ GET    /api/v1.0/file-services/smb/connection
 SmbDetect
 SmbPackageInstall                           # Linux Samba or the fixed Windows Server FS-FileServer role
 SmbServiceAction(action = Start | Stop | Restart | Reload)
-SmbReadManagedConfiguration                 # Linux only
+SmbObserveLinuxShares                       # Linux only, fixed service, no caller-supplied path
+SmbReadManagedConfiguration                 # Linux only, private mutation precondition
 SmbObserveWindowsShares                     # Windows only, SmbWindowsInventory(Complete, Items)
 SmbChangeLinuxShare(kind, id, expectedRevision, replacement, operationId) # Linux only, delete omits replacement
 SmbApplyWindowsShare(managedShare, expectedSnapshot, operationId)              # Windows only, immutable name and path on update
@@ -186,7 +187,11 @@ Windows 使用独立的 `SmbObserveWindowsShares` 读取本机 NetShareEnum 502 
 
 `ObserveSharesAsync` 通过 SDK 和 HTTP 返回 `Observation<FileShareItem>`，不接受旧数组。每项包含 `ObservedResource<FileShareDto>`、归属证据及共享权限可读性。Windows 将原生枚举与台账分列，区分未登记、待核对、已记录和未知。台账失败不隐藏原生行，孤立记录不补造共享。只读主体的管理动作由端点拒绝。ResourceKey 仅标识本次观察中的行，不能作为写入授权。当前修订不证明物理目录和同名共享的身份连续性。绑定主体的操作引用及独立评审接口尚待接入。
 
-Linux 专属文件只能证明局部配置，返回 Partial，直到能核对服务入口和静态配置图。该状态不代表 Samba 服务不可用。
+Linux 系统模式通过独立的 `SmbObserveLinuxShares` 只读观察。Helper 核对 systemd 合并后的 smbd.service 命令、运行时主进程可执行路径与参数。仅接受直接执行 /usr/sbin/smbd 的已知参数组合。默认入口须由编译信息确认。停止时只接受无需环境变量展开的固定入口。前后复核服务状态及来源文件。
+
+只读取 /etc/samba/ 下的绝对 .conf 路径。逐层 openat 禁止跟随链接，核对 root 属主、写权限、普通文件和链接数，使用设备号、inode、变更时间和字节摘要复核。相对 include、动态来源、重复定义与参数歧义不能证明完整。普通列表排除隐藏、特殊和路径未知的定义，不输出任意指令或原始账号规则。未被引用的专属文件不进入列表。
+
+当前结果仅描述磁盘配置。DiskFlags 的可空值表示静态只读、可用及访客配置，未知值由桌面三态显示，不证明实际访问权。目录 ACL、动态覆盖和身份连续性仍未核验，返回 Partial，不授予管理权。入口或文件身份无法核实则返回 Unavailable。
 
 Helper 对原始安全描述符做 SHA-256 摘要，区分不可读、无 DACL、空 DACL 和非空 DACL，并单列拒绝与继承标记。允许项投影不能证明有效访问。HostGlobal 的共享指纹覆盖名称、路径、备注、描述符摘要、权限状态、连接上限和原生权限字段。瞬时连接数不参与比较。旧摘要不自动重新登记。指纹不能证明同名重建后的身份连续。Server 与 Helper 须同步升级。
 

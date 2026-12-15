@@ -22,6 +22,8 @@ public sealed record FileSharePermissionDto(
     [property: JsonPropertyName("principal")] string Principal,
     [property: JsonPropertyName("access")] FileShareAccess Access);
 
+public sealed record SambaDiskFlags(bool? ReadOnly, bool? Available, bool? GuestAllowed);
+
 public sealed record FileShareDto(
     [property: JsonPropertyName("id")] string Id,
     [property: JsonPropertyName("name")] string Name,
@@ -32,7 +34,13 @@ public sealed record FileShareDto(
     [property: JsonPropertyName("guestAllowed")] bool GuestAllowed,
     [property: JsonPropertyName("permissions")] IReadOnlyList<FileSharePermissionDto> Permissions,
     [property: JsonPropertyName("managed")] bool Managed,
-    [property: JsonPropertyName("drifted")] bool Drifted = false);
+    [property: JsonPropertyName("drifted")] bool Drifted = false,
+    [property: JsonPropertyName("diskFlags")] SambaDiskFlags? DiskFlags = null)
+{
+    [JsonIgnore] public bool? DisplayReadOnly => DiskFlags is null ? ReadOnly : DiskFlags.ReadOnly;
+    [JsonIgnore] public bool? DisplayEnabled => DiskFlags is null ? Enabled : DiskFlags.Available;
+    [JsonIgnore] public bool? DisplayGuestAllowed => DiskFlags is null ? GuestAllowed : DiskFlags.GuestAllowed;
+}
 
 public sealed record UpsertFileShareRequest(
     [property: JsonPropertyName("name")] string Name,

@@ -25,6 +25,10 @@ internal static class SmbReadChecks
         transport.Result = new(true, OutputBase64: Convert.ToBase64String(Encoding.UTF8.GetBytes("[]")));
         TestAssert.Assert((await linux.ReadManagedSharesAsync(CancellationToken.None)).Count == 0, "Explicit valid empty list should be accepted.");
         await Refuses(() => windows.ObserveSharesAsync(default));
+        var missing = await linux.ObserveSharesAsync(default);
+        TestAssert.Assert(missing.Summary.Outcome == RelaxKonOS.Protocol.Common.ObservationOutcome.Unavailable &&
+            transport.Requests.Last().Operation == PrivilegedOperationKind.SmbObserveLinuxShares,
+            "Ordinary Samba discovery accepted a private array or used the private write inventory.");
         var row = new FileShareDto("Team", "Team", @"D:\Team", null, false, true, false, [], false);
         var partial = new SmbWindowsInventory(false, [new(row, SmbDaclState.Unreadable, null, false, false, uint.MaxValue, 0)]);
         transport.Result = new(true, OutputBase64: Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(partial)));

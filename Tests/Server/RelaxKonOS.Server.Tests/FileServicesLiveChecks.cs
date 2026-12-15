@@ -164,14 +164,14 @@ internal static class FileServicesLiveChecks
         public async Task<PrivilegedOperationResult> ExecuteAsync(PrivilegedOperationRequest request, CancellationToken cancellationToken = default)
         {
             if (request.Operation is not (PrivilegedOperationKind.SmbDetect or PrivilegedOperationKind.SmbReadManagedConfiguration
-                or PrivilegedOperationKind.SmbObserveWindowsShares or PrivilegedOperationKind.SmbReadUsers) && !(manage && request.Operation == PrivilegedOperationKind.SmbChangeLinuxShare))
+                or PrivilegedOperationKind.SmbObserveLinuxShares or PrivilegedOperationKind.SmbObserveWindowsShares or PrivilegedOperationKind.SmbReadUsers) && !(manage && request.Operation == PrivilegedOperationKind.SmbChangeLinuxShare))
                 throw new InvalidOperationException("Unexpected Helper operation in the live SMB check.");
             var result = await transport.ExecuteAsync(request, cancellationToken);
             if (result.Success)
             {
                 if (request.Operation == PrivilegedOperationKind.SmbDetect)
                     Interlocked.Increment(ref _successfulDetect);
-                else if (request.Operation == (OperatingSystem.IsWindows() ? PrivilegedOperationKind.SmbObserveWindowsShares : PrivilegedOperationKind.SmbReadManagedConfiguration))
+                else if (request.Operation == (OperatingSystem.IsWindows() ? PrivilegedOperationKind.SmbObserveWindowsShares : PrivilegedOperationKind.SmbObserveLinuxShares))
                     Interlocked.Increment(ref _successfulConfigurationRead);
             }
             return result;

@@ -419,6 +419,7 @@ public static partial class PrivilegedOperationExecutor
                 PrivilegedOperationKind.SmbDetect => await DetectSmbAsync(),
                 PrivilegedOperationKind.SmbPackageInstall => await InstallSambaPackageAsync(),
                 PrivilegedOperationKind.SmbServiceAction => await ApplySmbServiceActionAsync(request.SmbServiceAction),
+                PrivilegedOperationKind.SmbObserveLinuxShares => SmbOutput(await RelaxKonOS.Server.FileServices.SambaNativeObservation.ReadAsync(CancellationToken.None)),
                 PrivilegedOperationKind.SmbReadManagedConfiguration => await ReadSmbManagedConfigurationAsync(),
                 PrivilegedOperationKind.SmbReadUsers => await ReadSambaUsersAsync(),
                 PrivilegedOperationKind.SmbChangeLinuxShare => await ChangeLinuxShareAsync(request.SmbLinuxChange),

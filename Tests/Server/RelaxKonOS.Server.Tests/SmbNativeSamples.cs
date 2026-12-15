@@ -53,13 +53,64 @@ internal static class SmbNativeSamples
         public bool Unchanged(SambaInput file, CancellationToken ct) => Stable;
     }
 
+    private static void CheckServiceEntry()
+    {
+        const string unit = "Id=smbd.service\nLoadState=loaded\nNeedDaemonReload=no\nMainPID=42\n" +
+            "ActiveState=active\nSubState=running\nInvocationID=12345678123456781234567812345678\n" +
+            "ExecStart={ path=/usr/sbin/smbd ; argv[]=/usr/sbin/smbd -F -s /etc/samba/custom.conf ; ignore_errors=no ; }\n";
+        static string[] Arguments(int pid) => pid == 42 ?
+            ["/usr/sbin/smbd", "--foreground", "--configfile=/etc/samba/custom.conf"] : throw new Exception();
+        TestAssert.Assert(SambaServiceEntry.Parse(unit, Arguments).Configuration == "/etc/samba/custom.conf",
+            "Explicit service entry was ignored.");
+        var defaultUnit = unit.Replace(" -s /etc/samba/custom.conf", " $SMBDOPTIONS");
+        var compiled = SambaServiceEntry.BuildDefault("Paths:\n  CONFIGFILE: /etc/samba/smb.conf\n");
+        TestAssert.Assert(SambaServiceEntry.Parse(defaultUnit, _ => ["/usr/sbin/smbd", "-F"], compiled).Configuration
+            == "/etc/samba/smb.conf" && SambaServiceEntry.BuildDefault("CONFIGFILE: /other.conf") == null,
+            "Unverified compiled defaults authorized discovery.");
+        var stopped = unit.Replace("MainPID=42", "MainPID=0").Replace("=active", "=inactive").Replace("=running", "=dead");
+        TestAssert.Assert(SambaServiceEntry.Parse(stopped, _ => throw new Exception()).Pid == 0,
+            "Stopped service attempted a process read.");
+        foreach (var rejected in new[] { unit.Replace("custom.conf", "different.conf"),
+            unit.Replace(" -F ", " -s /etc/samba/other.conf "), unit.Replace("path=/usr/sbin/smbd", "path=/wrapper"),
+            unit.Replace("Reload=no", "Reload=yes"), stopped.Replace(" -F ", " $SMBDOPTIONS "),
+            unit.Replace("/etc/samba/custom.conf", "relative.conf") })
+        {
+            try { SambaServiceEntry.Parse(rejected, Arguments); }
+            catch (InvalidDataException) { continue; }
+            throw new Exception("Ambiguous service entry accepted.");
+        }
+        TestAssert.Assert(SambaDiskSource.Allowed("/etc/samba/includes/team.conf") &&
+            !new[] { "/etc/samba/../secrets.conf", "/etc/samba2/team.conf", "team.conf",
+                "/etc/samba//team.conf", "/etc/samba/%m.conf", "/etc/samba/passdb.tdb" }.Any(SambaDiskSource.Allowed),
+            "Configuration allowlist accepted an untrusted location.");
+    }
+
     private static void CheckGraph(SambaInputs inputs)
     {
         var files = Directory.GetFiles(Path.GetDirectoryName(inputs.Main)!)
             .ToDictionary(x => Path.GetFileName(x), File.ReadAllBytes);
         var source = new MemorySource(files);
         SambaSourceGraph Read(string name) => SambaSourceGraph.Read(source, name, default);
+        CheckServiceEntry();
         var graph = Read("smb.conf");
+        var disk = SambaNativeObservation.Project(graph, default);
+        var wire = JsonSerializer.Serialize(disk);
+        var roundTrip = JsonSerializer.Deserialize<RelaxKonOS.Protocol.Common.Observation<RelaxKonOS.Protocol.FileServices.FileShareItem>>(wire)!;
+        TestAssert.Assert(roundTrip.Items.Count == 2 && roundTrip.Items[0].Resource.Value is
+            { Name: "External", Description: "唯一备注", Managed: false, DisplayReadOnly: true,
+              DisplayEnabled: null, DisplayGuestAllowed: false } && !wire.Contains("writer") &&
+            !wire.Contains("external.conf") && !wire.Contains("Owned") &&
+            roundTrip.Items.All(x => !x.SharePermissionsReadable && x.Resource.Actions.All(a =>
+                a.Availability == RelaxKonOS.Protocol.Common.ActionAvailability.Unknown)),
+            "Native disk projection lost inherited values, exposed source data or granted management.");
+        files["visible"] = "[Hidden$]\npath=/hidden\n[private]\nbrowsable=no\npath=/private\n[visible]\npath=/ok\ninclude=%m\n"u8.ToArray();
+        var visible = SambaNativeObservation.Project(Read("visible"), default);
+        TestAssert.Assert(visible.Items.Single().Resource.Value.Name == "visible" &&
+            visible.Summary.Outcome == RelaxKonOS.Protocol.Common.ObservationOutcome.Partial,
+            "Hidden shares leaked into the partial disk view.");
+        TestAssert.Assert(SambaNativeObservation.Project(Read("duplicate.conf"), default).Items.All(x =>
+            !x.Resource.Value.Name.Equals("external", StringComparison.OrdinalIgnoreCase)),
+            "A duplicate section was treated as a unique target.");
         TestAssert.Assert(graph.Gaps.Count == 0 && graph.Files.Count == 2 &&
             graph.Sections.SequenceEqual(["External", "Sibling"]) && graph.Files[1].Parent == 0 &&
             graph.Files[1].Include?.Value == "external.conf", "Unreachable private include entered the source graph.");

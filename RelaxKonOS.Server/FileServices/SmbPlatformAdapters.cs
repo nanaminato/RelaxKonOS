@@ -1,3 +1,4 @@
+using RelaxKonOS.Protocol.Common;
 using System.Text;
 using System.Text.Json;
 using RelaxKonOS.Protocol.FileServices;
@@ -10,6 +11,7 @@ public interface ISambaPlatformAdapter
     Task<FileServiceStatusDto> DetectAsync(CancellationToken ct);
     Task<FileServiceOperationResultDto> InstallAsync(Guid id, CancellationToken ct);
     Task<FileServiceOperationResultDto> LifecycleAsync(SmbLifecycleAction action, Guid id, CancellationToken ct);
+    Task<Observation<FileShareItem>> ObserveSharesAsync(CancellationToken ct);
     Task<IReadOnlyList<FileShareDto>> ReadManagedSharesAsync(CancellationToken ct);
     Task<IReadOnlyList<FileServiceUserDto>> ReadUsersAsync(CancellationToken ct);
     Task<FileServiceOperationResultDto> ChangeManagedShareAsync(SmbLinuxChangeKind kind, string id, FileShareDto? replacement, Guid operationId, CancellationToken ct);
@@ -49,6 +51,21 @@ public sealed class LinuxSambaPlatformAdapter(IPrivilegedSmbOperations helper) :
     }
     public async Task<FileServiceOperationResultDto> LifecycleAsync(SmbLifecycleAction action, Guid id, CancellationToken ct) => Result(id,
         await helper.ServiceAsync(action switch { SmbLifecycleAction.Start => SmbServiceAction.Start, SmbLifecycleAction.Stop => SmbServiceAction.Stop, _ => SmbServiceAction.Restart }, id, ct));
+    public async Task<Observation<FileShareItem>> ObserveSharesAsync(CancellationToken ct)
+    {
+        var result = await helper.ObserveLinuxSharesAsync(Guid.NewGuid(), ct);
+        if (result.Success)
+        {
+            try
+            {
+                var observation = Decode<Observation<FileShareItem>>(result);
+                if (observation != null) return observation;
+            }
+            catch (FormatException) { }
+        }
+        return ShareObservations.Missing("samba.disk");
+    }
+
     public async Task<IReadOnlyList<FileShareDto>> ReadManagedSharesAsync(CancellationToken ct)
     {
         var result = await helper.ReadManagedConfigurationAsync(Guid.NewGuid(), ct);

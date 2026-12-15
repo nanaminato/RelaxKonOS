@@ -1,6 +1,6 @@
 namespace RelaxKonOS.Server.FileServices;
 
-internal enum SambaField { Path, Comment, ReadOnly, Guest, ValidUsers, InvalidUsers, ReadList, WriteList, Browseable }
+internal enum SambaField { Path, Comment, ReadOnly, Guest, ValidUsers, InvalidUsers, ReadList, WriteList, Browseable, Available }
 
 internal sealed record SambaFieldSource(IReadOnlyList<SambaAssignment> Local,
     IReadOnlyList<SambaAssignment> Global, SambaAssignment? Resolved)
@@ -11,7 +11,7 @@ internal sealed record SambaFieldSource(IReadOnlyList<SambaAssignment> Local,
         get
         {
             if (Resolved is not { Line: var line } ||
-                SambaFields.Classify(line.Parameter) is not (SambaField.ReadOnly or SambaField.Guest or SambaField.Browseable))
+                SambaFields.Classify(line.Parameter) is not (SambaField.ReadOnly or SambaField.Guest or SambaField.Browseable or SambaField.Available))
                 return null;
             bool? flag = line.Value.ToLowerInvariant() switch
             {
@@ -28,6 +28,7 @@ internal sealed record SambaFieldSource(IReadOnlyList<SambaAssignment> Local,
 internal sealed class SambaFields
 {
     private readonly ILookup<(string, SambaField?), SambaAssignment> fields;
+    private readonly Dictionary<SambaField, SambaAssignment[]> globals = [];
     private readonly HashSet<string> sections;
     private readonly HashSet<string> repeatedFiles;
     private readonly SambaSourceGraph graph;
@@ -45,7 +46,7 @@ internal sealed class SambaFields
     {
         if (!sections.Contains(section)) return new([], [], null);
         var local = fields[(section.ToUpperInvariant(), field)].ToArray();
-        var global = fields[("GLOBAL", field)].ToArray();
+        if (!globals.TryGetValue(field, out var global)) globals[field] = global = fields[("GLOBAL", field)].ToArray();
         var selected = local.Length == 0 ? global : local;
         var resolved = graph.Gaps.Count == 0 && selected.Length == 1 && !selected[0].Line.Continued
             ? selected[0] : null;
@@ -65,6 +66,7 @@ internal sealed class SambaFields
 
     internal static SambaField? Classify(string parameter) => parameter switch
     {
+        "available" => SambaField.Available,
         "path" or "directory" => SambaField.Path,
         "comment" => SambaField.Comment,
         "readonly" or "writable" or "writeable" or "writeok" => SambaField.ReadOnly,

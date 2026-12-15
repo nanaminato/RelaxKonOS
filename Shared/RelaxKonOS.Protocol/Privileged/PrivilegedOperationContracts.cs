@@ -247,6 +247,7 @@ public enum PrivilegedOperationKind
     SingBoxComponentObservation,
     MihomoComponentObservation,
     SmbObserveWindowsShares,
+    SmbObserveLinuxShares,
 }
 
 /// <summary>

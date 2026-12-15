@@ -21,20 +21,7 @@ public sealed class LinuxSambaFileServiceProvider(ISambaPlatformAdapter platform
     }
     public Task<FileServiceOperationResultDto> InstallAsync(Guid id, CancellationToken ct) => platform.InstallAsync(id, ct);
     public Task<FileServiceOperationResultDto> LifecycleAsync(SmbLifecycleAction action, Guid id, CancellationToken ct) => platform.LifecycleAsync(action, id, ct);
-    public async Task<Observation<FileShareItem>> ObserveSharesAsync(CancellationToken ct)
-    {
-        const string source = "samba.dedicated";
-        try
-        {
-            var shares = await platform.ReadManagedSharesAsync(ct);
-            var summary = ObservationSummary.Create(DateTimeOffset.UtcNow,
-                [new(source, ObservationSourceStatus.Succeeded, [new(source, "native_graph_unverified", false)])]);
-            return new(summary, shares.Select(share => ShareObservations.Item(source, share,
-                share.Managed ? ShareOwnershipEvidence.DedicatedFile : ShareOwnershipEvidence.Unknown,
-                null, true, false)).ToArray());
-        }
-        catch (FileServiceReadException) { return ShareObservations.Missing(source); }
-    }
+    public Task<Observation<FileShareItem>> ObserveSharesAsync(CancellationToken ct) => platform.ObserveSharesAsync(ct);
     public async Task<FileServiceOperationResultDto> CreateShareAsync(UpsertFileShareRequest request, Guid id, CancellationToken ct)
     {
         if (SmbValidators.ValidateShare(request, windows: false) is { } invalid) return new FileServiceOperationResultDto(id, false, invalid);

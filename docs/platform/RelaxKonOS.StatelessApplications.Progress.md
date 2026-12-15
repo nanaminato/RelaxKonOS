@@ -1,5 +1,9 @@
 # 内置应用无状态化实施记录
 
+## P2-03a · Linux 原生磁盘共享发现
+
+Windows AMD64 Debug，Helper、Server.Tests、FileServices.Tests、WindowPreviews.Tests 构建，--smb-samples-only、--file-services-only、--managed-component-cleanup-only、客户端 FileServices.Tests 全套及 --file-share-dialog-only 通过。系统模式的普通列表改用 SmbObserveLinuxShares，样本覆盖显式入口、编译默认值、服务与进程冲突、停止状态、路径授权、隐藏与重复段、静态继承、未知字段及输出脱敏。未连接 Linux 主机，真实 systemd、smbd 编译信息、openat/statx、权限与服务重载仍待验。当前只报告磁盘定义，不能证明实际访问和管理权，桌面共享写入仍关闭。Helper 与服务端须同步更新。
+
 ## P2-03a · 共享列表接入公共观察结果
 
 Windows AMD64 Debug，--smb-samples-only、--file-services-only、--managed-component-cleanup-only、FileServices.Tests 全套及 WindowPreviews.Tests --file-share-dialog-only 通过。GET shares 和 SDK 统一返回 Observation<FileShareItem>，已同步服务端和桌面。模拟台账中断、分页缺失、读取权限限制、局部列表保留和完整刷新恢复。Linux 目前仅有专属文件证据，桌面共享写入暂时关闭。真实原生来源、授权目标引用与变更评审未放行。

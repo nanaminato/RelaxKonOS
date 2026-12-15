@@ -18,6 +18,7 @@
     <None Include="../RelaxKonOS.Server/Assets/Mihomo/GeoData/geoip.metadb;../RelaxKonOS.Server/Assets/Mihomo/GeoData/geoip.dat;../RelaxKonOS.Server/Assets/Mihomo/GeoData/geosite.dat;../RelaxKonOS.Server/Assets/Mihomo/GeoData/country.mmdb;../RelaxKonOS.Server/Assets/Mihomo/GeoData/GeoLite2-ASN.mmdb"
           Link="Assets/Mihomo/GeoData/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Compile Include="../RelaxKonOS.Server/Proxy/Mihomo/MihomoVersionWorker.cs" Link="Proxy/MihomoVersionWorker.cs" />
+    <Compile Include="../RelaxKonOS.Server/FileServices/SambaDocument.cs;../RelaxKonOS.Server/FileServices/SambaFields.cs;../RelaxKonOS.Server/FileServices/SambaSourceGraph.cs;../RelaxKonOS.Server/FileServices/SambaServiceEntry.cs;../RelaxKonOS.Server/FileServices/SambaDiskSource.cs;../RelaxKonOS.Server/FileServices/SambaNativeObservation.cs;../RelaxKonOS.Server/FileServices/ShareObservations.cs" Link="FileServices/%(Filename)%(Extension)" />
     <Compile Include="../RelaxKonOS.Server/Terminal/TerminalUserEnvironment.cs" Link="Terminal/TerminalUserEnvironment.cs" />
     <Compile Include="../RelaxKonOS.Server/SystemMonitor/ProcessInstanceTermination.cs" Link="SystemMonitor/ProcessInstanceTermination.cs" />
     <Compile Include="../RelaxKonOS.Server/SystemPerformance/ProcessTreeMetadata.cs" Link="SystemPerformance/ProcessTreeMetadata.cs" />
