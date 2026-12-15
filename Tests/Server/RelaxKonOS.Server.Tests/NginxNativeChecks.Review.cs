@@ -31,7 +31,11 @@ internal static partial class NginxNativeChecks
         var folder = Directory.CreateTempSubdirectory("review-root-");
         try
         {
-            var grant = new NginxEditGrant("plan", new HashSet<string> { "nginx.conf" },
+            var inventory = new Observation<NginxInstance>(ObservationSummary.Create(clock.GetUtcNow(),
+                [new("nginx.instances", ObservationSourceStatus.Succeeded, [])]), [instance]);
+            var graphs = new Dictionary<string, NginxGraph> { [instance.Stamp] = graph };
+            var coverage = NginxFileCoverage.Build(inventory, graphs, instance, default)!;
+            var grant = new NginxEditGrant("plan", coverage, true,
                 id => id == "approved" ? folder.FullName : null, _ => false, _ => true);
             Task<NginxPlannedChange> Plan(SiteChangeIntent intent, string? token = null) =>
                 planner.PlanAsync(scope, instance, source, grant, intent, token, default);
@@ -44,7 +48,9 @@ internal static partial class NginxNativeChecks
             var replay = await Plan(update, token);
             TestAssert.Assert(preview.Preview is { FirstLine: 2, LastLine: 2 }
                 && preview.Patch.Candidate.Span.SequenceEqual(replay.Patch.Candidate.Span)
-                && !JsonSerializer.Serialize(preview.Preview, json).Contains("one.example")
+                && preview.Preview.RequiresReload
+                && preview.Preview.Differences is [{ Before: "one.example", After: "new.example", Redacted: false }]
+                && !JsonSerializer.Serialize(preview.Preview, json).Contains("nginx.conf")
                 && source.Files["nginx.conf"] == file, "Review is redacted, replayable and side-effect free.");
             async Task Reject(SiteChangeIntent intent, string? review = null)
             {
@@ -56,7 +62,17 @@ internal static partial class NginxNativeChecks
             await Reject(update with { Changes = [new(row.Names[0].FieldRef, SiteFieldKind.ServerName, Name: "two.example")] });
             await Reject(update with { Changes = [new(row.Listeners[0].FieldRef, SiteFieldKind.ListenPort, Port: 8080)] }, token);
             await Reject(update with { Changes = [update.Changes![0], update.Changes[0]] });
-            grant = grant with { Stamp = "different" };
+            grant = grant with { RequiresReload = false };
+            await Reject(update, token);
+            var second = instance with { Stamp = "second" };
+            var both = inventory with { Items = [instance, second] };
+            TestAssert.Assert(NginxFileCoverage.Build(both, graphs, instance, default) == null,
+                "Missing graphs prevent exclusive access.");
+            graphs.Add(second.Stamp, await new NginxConfigurationReader(source, clock)
+                .ReadGraphAsync(second.Stamp, second.Entry, default));
+            grant = grant with { RequiresReload = true, Coverage = NginxFileCoverage.Build(both, graphs, instance, default)! };
+            await Reject(update);
+            grant = grant with { Coverage = coverage, Stamp = "different" };
             await Reject(update, token);
             grant = grant with { Stamp = "plan" };
             var deletion = new SiteChangeIntent(SiteChangeKind.Delete, row.Revision, row.SiteRef);
@@ -68,7 +84,10 @@ internal static partial class NginxNativeChecks
             var creation = new SiteChangeIntent(SiteChangeKind.Create, row.Revision,
                 CreateTargetRef: presenter.CreateTarget(scope, instance, graph.Revision!),
                 NewSite: new("three.example", 8080, "approved"));
-            TestAssert.Assert((await Plan(creation)).Patch.Parsed.Directives.Single().Block!.Count == 3,
+            var created = await Plan(creation);
+            TestAssert.Assert(created.Patch.Parsed.Directives.Single().Block!.Count == 3
+                && created.Preview.Differences.Last() is { Redacted: true, After: null }
+                && !JsonSerializer.Serialize(created.Preview, json).Contains(folder.Name),
                 "Creation requires a unique target and server-resolved directory.");
             await Reject(creation with { NewSite = new("three.example", 8080, folder.FullName) });
             source.Files["nginx.conf"] += " # drift";

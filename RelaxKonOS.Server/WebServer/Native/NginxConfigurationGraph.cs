@@ -18,7 +18,10 @@ internal sealed record NginxOrigin(string Path, string Identity, int Expansion, 
 internal sealed record NginxNode(NginxOrigin Origin, NginxDirective Directive, IReadOnlyList<NginxNode>? Children);
 internal sealed record NginxInclude(int Parent, int Offset, bool InHttp, string Pattern, string? DirectoryStamp, IReadOnlyList<string> Matches);
 internal sealed record NginxGraph(ObservationOutcome Outcome, string? Revision, IReadOnlyList<NginxNode> Nodes,
-    IReadOnlyList<NginxInclude> Edges, IReadOnlyList<string> Issues);
+    IReadOnlyList<NginxInclude> Edges, IReadOnlyList<string> Issues)
+{
+    internal IReadOnlyList<string> FileIdentities { get; init; } = [];
+}
 
 internal sealed class NginxConfigurationReader(INginxSource source, TimeProvider clock)
 {
@@ -65,7 +68,10 @@ internal sealed class NginxConfigurationReader(INginxSource source, TimeProvider
             if (_changed) return new(ObservationOutcome.Unavailable, null, [], [], ["nginx.changed"]);
             if (_parsed.Count == 0) return new(ObservationOutcome.Unavailable, null, [], [], _issues.ToArray());
             return new(_issues.Count == 0 ? ObservationOutcome.Complete : ObservationOutcome.Partial,
-                _issues.Count == 0 ? Revision(instanceStamp, entry) : null, nodes, _edges, _issues.ToArray());
+                _issues.Count == 0 ? Revision(instanceStamp, entry) : null, nodes, _edges, _issues.ToArray())
+            {
+                FileIdentities = _files.Values.Select(item => item.File.Identity).ToArray()
+            };
         }
 
         private string Revision(string instanceStamp, string entry)

@@ -46,7 +46,14 @@ public sealed record SiteChangeIntent(
         };
 }
 
+public sealed record SiteChangeDifference(
+    [property: JsonRequired] string Field,
+    [property: JsonRequired, JsonIgnore(Condition = JsonIgnoreCondition.Never)] string? Before,
+    [property: JsonRequired, JsonIgnore(Condition = JsonIgnoreCondition.Never)] string? After,
+    [property: JsonRequired] bool Redacted);
+
 public sealed record SiteChangePreview([property: JsonRequired] string ReviewId,
     [property: JsonRequired] DateTimeOffset ExpiresAtUtc, [property: JsonRequired] string ExpectedRevision,
     [property: JsonRequired] int FirstLine, [property: JsonRequired] int LastLine,
-    [property: JsonRequired] IReadOnlyList<string> ChangedFields);
+    [property: JsonRequired] IReadOnlyList<SiteChangeDifference> Differences,
+    [property: JsonRequired] bool RequiresReload);

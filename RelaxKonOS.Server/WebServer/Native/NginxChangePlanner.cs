@@ -9,7 +9,7 @@ namespace RelaxKonOS.Server.WebServer.Native;
 
 // Rebuild this grant from the current authorization, full reverse index and execution plan on
 // every call. The client cannot supply a filename, ownership claim, validation plan or byte span.
-internal sealed record NginxEditGrant(string Stamp, IReadOnlySet<string> ExclusiveFiles,
+internal sealed record NginxEditGrant(string Stamp, NginxFileCoverage Coverage, bool RequiresReload,
     Func<string, string?> ResolveDirectory, Func<string, bool> AllowsUpstream, Func<NginxHttpSite, bool> MayDelete);
 internal sealed record NginxPlannedChange(NginxDocumentPatch Patch, SiteChangePreview Preview, string GraphRevision);
 
@@ -36,11 +36,13 @@ internal sealed class NginxChangePlanner(NginxSiteObservation presenter, TimePro
         string Resolve(string reference) => grant.ResolveDirectory(reference) ?? throw new UnauthorizedAccessException();
         void RequireExclusive(NginxOrigin file)
         {
-            if (!grant.ExclusiveFiles.Contains(file.Identity)) throw new UnauthorizedAccessException();
+            if (grant.Coverage.InstanceStamp != instance.Stamp || grant.Coverage.GraphRevision != graph.Revision
+                || !grant.Coverage.ExclusiveFiles.Contains(file.Identity)) throw new UnauthorizedAccessException();
         }
 
         NginxDocumentPatch patch;
         int first, last, selected = -1;
+        var differences = new List<SiteChangeDifference>();
         if (intent.Kind == SiteChangeKind.Create)
         {
             if (intent.CreateTargetRef != presenter.CreateTarget(scope, instance, graph.Revision)
@@ -50,6 +52,9 @@ internal sealed class NginxChangePlanner(NginxSiteObservation presenter, TimePro
             var create = intent.NewSite!;
             patch = NginxDocumentPatch.Create(http, create.Name, create.Port, Resolve(create.RootRef), ct);
             first = last = http.Directive.End - 1;
+            differences.Add(new("ServerName", null, create.Name, false));
+            differences.Add(new("ListenPort", null, NginxDocumentPatch.Port(create.Port), false));
+            differences.Add(new("Root", null, null, true));
         }
         else
         {
@@ -65,6 +70,7 @@ internal sealed class NginxChangePlanner(NginxSiteObservation presenter, TimePro
                 patch = NginxDocumentPatch.Delete(site, ct);
                 first = site.Block.Directive.Name.Start;
                 last = site.Block.Directive.End;
+                differences.Add(new("Delete", null, null, true));
             }
             else
             {
@@ -92,6 +98,11 @@ internal sealed class NginxChangePlanner(NginxSiteObservation presenter, TimePro
                                 NginxDocumentPatch.Upstream(change.Upstream!)),
                         _ => throw new UnauthorizedAccessException()
                     });
+                    var replacement = replacements[^1];
+                    var visible = change.Kind == SiteFieldKind.ListenPort
+                        || change.Kind == SiteFieldKind.ServerName && row.Names[Find(row.Names)].Value != null;
+                    differences.Add(new(change.Kind.ToString(), visible ? replacement.Word.Value : null,
+                        visible ? replacement.Value : null, !visible));
                 }
                 patch = NginxDocumentPatch.Update(site, replacements, ct);
                 first = replacements.Min(r => r.Word.Start);
@@ -119,7 +130,7 @@ internal sealed class NginxChangePlanner(NginxSiteObservation presenter, TimePro
             throw new InvalidOperationException("nginx.expired_review");
         var payload = JsonSerializer.SerializeToUtf8Bytes(new
         {
-            instanceRef, grant.Stamp, intent, expiry, graph.Revision, Candidate = candidate.Revision,
+            instanceRef, grant.Stamp, grant.Coverage.InventoryStamp, grant.RequiresReload, intent, expiry, graph.Revision, Candidate = candidate.Revision,
             patch.Origin.Identity, first, last
         });
         var token = $"nr_{expiry:x16}" + Convert.ToHexStringLower(HMACSHA256.HashData(_key, payload));
@@ -127,10 +138,9 @@ internal sealed class NginxChangePlanner(NginxSiteObservation presenter, TimePro
             System.Text.Encoding.UTF8.GetBytes(token), System.Text.Encoding.UTF8.GetBytes(reviewId)))
             throw new InvalidOperationException("nginx.review_changed");
         int Line(int offset) => 1 + patch.Origin.Syntax.Source.Span[..offset].Count((byte)'\n');
-        var fields = intent.Changes?.Select(c => c.Kind.ToString()).ToArray() ?? [intent.Kind.ToString()];
         ct.ThrowIfCancellationRequested();
         return new(patch, new(token, DateTimeOffset.FromUnixTimeSeconds(expiry), intent.ExpectedRevision!,
-            Line(first), Line(last), fields), graph.Revision);
+            Line(first), Line(last), differences, grant.RequiresReload), graph.Revision);
     }
 
     private static void RejectCollision(IReadOnlyList<NginxHttpSite> sites, int selected)
