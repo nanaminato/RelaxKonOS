@@ -1,5 +1,9 @@
 # 内置应用无状态化实施记录
 
+## P3-02 · 策略授权、持久执行与回执隔离
+
+Server.Tests --host-operation-authorization-only、--host-storage-only、--observations-only、--docker-reviewed-recovery-only、--firewall-reviewed-recovery-only 和 WindowPreviews.Tests --firewall-only 通过。Kestrel 授权夹具验证自动和记忆身份仍须申请具体目标。临时数据库与策略模拟执行器覆盖迟到撤权、跨类型互斥、回执隔离、丢失应答、换号防重放和条件恢复。防火墙七个独立进程中断用例使用规则夹具，策略专属进程中断、应用 HTTP 路由、客户端和真机写后连通性待验。
+
 ## P3-02 · 启停和默认策略独立评审
 
 Server.Tests --observations-only 与 --host-storage-only 通过。隔离宿主覆盖跨操作凭据复用、权限撤销、证据替换、修订漂移、停用 UFW、Windows 混合配置及到期上限。未接入实际提升和策略写入，独立控制台与管理路径仍需真机补验。

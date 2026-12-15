@@ -69,7 +69,7 @@ internal static class FirewallCrashChecks
         throw new Exception("Firewall interruption point was not reached");
     }
 
-    private sealed class Fixture : IConditionalFirewallHost
+    private sealed class Fixture : IConditionalFirewallHost<VerifiedFirewallChange>
     {
         private readonly string point;
         private readonly string receipt;
@@ -94,7 +94,7 @@ internal static class FirewallCrashChecks
             var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
                 { ["Storage:Provider"] = "sqlite", ["Storage:DatabasePath"] = Path.Combine(root, "host.db") }).Build();
             var refs = new FirewallReferenceLedger(config, new TestHostEnvironment(root), keys);
-            var journal = new FirewallOperationJournal(refs, keys, TimeProvider.System);
+            var journal = new FirewallOperationJournal<VerifiedFirewallChange>(refs, keys, TimeProvider.System);
             static Task<bool> Allow(FirewallReadGrant g, CancellationToken ct) => Task.FromResult(true);
             Observer = new(provider, provider, TimeProvider.System, Allow);
             var until = DateTimeOffset.UtcNow.AddMinutes(2);
@@ -115,10 +115,10 @@ internal static class FirewallCrashChecks
             await Task.Delay(Timeout.Infinite);
         }
 
-        public Task<FirewallRecoveryPlan> PrepareAsync(Guid id, VerifiedFirewallChange approved, CancellationToken ct) =>
-            Task.FromResult(new FirewallRecoveryPlan(id, approved, "after", "sealed-original"));
+        public Task<FirewallRecoveryPlan<VerifiedFirewallChange>> PrepareAsync(Guid id, VerifiedFirewallChange approved, CancellationToken ct) =>
+            Task.FromResult(new FirewallRecoveryPlan<VerifiedFirewallChange>(id, approved, "after", "sealed-original"));
 
-        public async Task<FirewallNativeReceipt> ApplyIfCurrentAsync(FirewallRecoveryPlan plan, CancellationToken ct)
+        public async Task<FirewallNativeReceipt> ApplyIfCurrentAsync(FirewallRecoveryPlan<VerifiedFirewallChange> plan, CancellationToken ct)
         {
             await Barrier("dispatching");
             await File.AppendAllLinesAsync(Effects, ["apply"], ct);
@@ -129,19 +129,19 @@ internal static class FirewallCrashChecks
             return proof;
         }
 
-        public async Task<FirewallNativeReceipt?> ReadReceiptAsync(FirewallRecoveryPlan plan, CancellationToken ct)
+        public async Task<FirewallNativeReceipt?> ReadReceiptAsync(FirewallRecoveryPlan<VerifiedFirewallChange> plan, CancellationToken ct)
         {
             Reads++;
             return File.Exists(receipt) ? JsonSerializer.Deserialize<FirewallNativeReceipt>(await File.ReadAllBytesAsync(receipt, ct)) : null;
         }
 
-        public async Task<FirewallChecks> CheckAsync(FirewallRecoveryPlan plan, bool original, CancellationToken ct)
+        public async Task<FirewallChecks> CheckAsync(FirewallRecoveryPlan<VerifiedFirewallChange> plan, bool original, CancellationToken ct)
         {
             await Barrier("committed");
             return new(original ? "before" : "after", true, true, point is not ("restoring" or "restored"));
         }
 
-        public async Task<FirewallNativeReceipt> RestoreIfCurrentAsync(FirewallRecoveryPlan plan, CancellationToken ct)
+        public async Task<FirewallNativeReceipt> RestoreIfCurrentAsync(FirewallRecoveryPlan<VerifiedFirewallChange> plan, CancellationToken ct)
         {
             await Barrier("restoring");
             await File.AppendAllLinesAsync(Effects, ["restore"], ct);

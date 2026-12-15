@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.DataProtection;
+using RelaxKonOS.Protocol.Privileged;
 using RelaxKonOS.Server.Firewall;
 using RelaxKonOS.Protocol.Firewall;
 using static RelaxKonOS.Protocol.Firewall.FirewallOperationPhase;
@@ -8,10 +9,10 @@ internal static class FirewallDeploymentChecks
     internal static async Task RunAsync(FirewallReadGrant grant, FirewallRuleReview review,
         FirewallRuleChange change, FirewallReferenceLedger ledger, DirectoryInfo keys, TimeProvider clock)
     {
-        var host = new Host();
+        var host = new Host<VerifiedFirewallChange>();
         var elevated = false;
         var manage = true;
-        FirewallOperationJournal Journal() => new(ledger, DataProtectionProvider.Create(keys), clock);
+        FirewallOperationJournal<VerifiedFirewallChange> Journal() => new(ledger, DataProtectionProvider.Create(keys), clock);
         ReviewedFirewallDeployment Open() => new(review, Journal(), host, clock,
             (_, _) => Task.FromResult(manage), (_, _, _) => Task.FromResult(elevated));
         async Task<FirewallOperationRequest> Request()
@@ -94,6 +95,8 @@ internal static class FirewallDeploymentChecks
         TestAssert.Assert((await Query(lost.OperationId))?.Phase == Verified && host.Writes == writes,
             "Receipt recovery executed a second write");
 
+        await PolicyAsync(grant, ledger, keys, clock, live.OperationId, Query, async () => { await Apply(await Request()); });
+
         host.Mode = "drift";
         var drift = await Apply(await Request());
         TestAssert.Assert(drift.Phase == RecoveryRequired && (await Query(drift.OperationId))?.Phase == RecoveryRequired &&
@@ -103,7 +106,67 @@ internal static class FirewallDeploymentChecks
         Console.WriteLine("PASS Firewall durable dispatch, host exclusion, receipt recovery, three path checks and guarded restore.");
     }
 
-    internal sealed class Host : IConditionalFirewallHost
+    private static async Task PolicyAsync(FirewallReadGrant grant, FirewallReferenceLedger ledger, DirectoryInfo keys,
+        TimeProvider clock, Guid ruleId, Func<Guid, Task<FirewallReceipt?>> ruleQuery, Func<Task> applyRule)
+    {
+        var host = new Host<VerifiedFirewallPolicy>();
+        var reader = new FirewallRuleReviewChecks.Reader();
+        var observer = new FirewallRuleObservation(reader, reader, clock, (_, _) => Task.FromResult(true));
+        var revision = (await observer.ReadAsync(grant, default)).RuleSetRevision!;
+        var proof = new FirewallPolicyEvidence(revision, "native", true, true, "management", "console",
+            "recovery", "allow-test", "deny-test", clock.GetUtcNow().AddMinutes(1));
+        var review = new FirewallPolicyReview(observer, clock, (_, _, _) => Task.FromResult(true),
+            (_, _, _) => Task.FromResult<FirewallPolicyEvidence?>(proof));
+        async Task<FirewallPolicyRequest> Request(FirewallPolicyIntent intent)
+        {
+            var preview = await review.PreviewAsync(grant, intent, default);
+            return new(Guid.NewGuid(), intent, preview.ReviewId ?? throw new Exception("Missing policy approval"));
+        }
+        var disable = await Request(new(FirewallPolicyAction.SetEnabled, revision, false));
+        var defaults = await Request(new(FirewallPolicyAction.SetDefaults, revision, null, "deny", "deny"));
+        var allowed = disable;
+        ReviewedPolicyDeployment Open() => new(review, new(ledger, DataProtectionProvider.Create(keys), clock),
+            host, clock, (_, _) => Task.FromResult(true), (_, capability, target, _) =>
+                Task.FromResult(allowed.Capability() == capability && allowed.ElevationTarget() == target));
+        Task<FirewallReceipt> Apply(FirewallPolicyRequest request) => Open().ApplyPolicyAsync(grant, request, default);
+        Task<FirewallReceipt?> Query(Guid id) => Open().GetOperationAsync(grant, id, default);
+        async Task Reject(Func<Task> action, int status)
+        {
+            try { await action(); }
+            catch (FirewallReviewException e) when (e.Status == status) { return; }
+            catch (UnauthorizedAccessException) when (status == 403) { return; }
+            throw new Exception("Policy operation failed to reject " + status);
+        }
+        TestAssert.Assert(disable.Capability() == HostElevationCapability.FirewallSetEnabled &&
+            defaults.Capability() == HostElevationCapability.FirewallSetDefaults &&
+            FirewallPolicyRequest.ValidElevationTarget(disable.Capability(), disable.ElevationTarget()) &&
+            !FirewallPolicyRequest.ValidElevationTarget(defaults.Capability(), disable.ElevationTarget()) &&
+            !FirewallOperationRequest.ValidElevationTarget(defaults.ElevationTarget()), "Elevation domains overlap");
+        await Reject(() => Query(ruleId), 403);
+        await Reject(() => Apply(defaults), 403);
+        host.AfterPrepare = () => allowed = defaults;
+        await Reject(() => Apply(disable), 403);
+        TestAssert.Assert((await Query(disable.OperationId))?.Phase == NotDispatched && host.Writes == 0,
+            "Revoked enablement approval dispatched");
+        host.AfterPrepare = null;
+        host.Mode = "lost";
+        var lost = await Apply(defaults);
+        TestAssert.Assert(lost.Phase == Unconfirmed && host.Writes == 1, "Policy response loss not recorded");
+        await Reject(() => ruleQuery(lost.OperationId), 403);
+        await Reject(applyRule, 409);
+        var recovered = await Query(lost.OperationId);
+        TestAssert.Assert(recovered?.Phase == Verified && await Apply(defaults) == recovered && host.Writes == 1,
+            "Policy recovery or replay repeated a mutation");
+        allowed = defaults with { OperationId = Guid.NewGuid() };
+        await Reject(() => Apply(allowed), 409);
+        allowed = await Request(disable.Change);
+        host.Mode = "management";
+        TestAssert.Assert((await Apply(allowed)).Phase == Restored && host.Restores == 1 && host.Writes == 2,
+            "Policy management failure did not restore");
+        Console.WriteLine("PASS Firewall policy elevation, shared exclusion, isolated receipts, replay and guarded recovery.");
+    }
+
+    internal sealed class Host<TApproval> : IConditionalFirewallHost<TApproval> where TApproval : IVerifiedFirewallChange
     {
         internal int Reads, Writes, Restores;
         internal string Mode = "";
@@ -112,13 +175,13 @@ internal static class FirewallDeploymentChecks
         internal TaskCompletionSource? Pause;
         internal TaskCompletionSource Entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        public Task<FirewallRecoveryPlan> PrepareAsync(Guid id, VerifiedFirewallChange approved, CancellationToken ct)
+        public Task<FirewallRecoveryPlan<TApproval>> PrepareAsync(Guid id, TApproval approved, CancellationToken ct)
         {
             AfterPrepare?.Invoke();
-            return Task.FromResult(new FirewallRecoveryPlan(id, approved, "post", "private-restore-data"));
+            return Task.FromResult(new FirewallRecoveryPlan<TApproval>(id, approved, "post", "private-restore-data"));
         }
 
-        public async Task<FirewallNativeReceipt> ApplyIfCurrentAsync(FirewallRecoveryPlan plan, CancellationToken ct)
+        public async Task<FirewallNativeReceipt> ApplyIfCurrentAsync(FirewallRecoveryPlan<TApproval> plan, CancellationToken ct)
         {
             if (Mode == "reject") return Proof(plan, FirewallNativeOutcome.Rejected);
             Writes++;
@@ -129,17 +192,17 @@ internal static class FirewallDeploymentChecks
             return Last;
         }
 
-        public Task<FirewallNativeReceipt?> ReadReceiptAsync(FirewallRecoveryPlan plan, CancellationToken ct)
+        public Task<FirewallNativeReceipt?> ReadReceiptAsync(FirewallRecoveryPlan<TApproval> plan, CancellationToken ct)
         {
             Reads++;
             return Task.FromResult(Last);
         }
 
-        public Task<FirewallChecks> CheckAsync(FirewallRecoveryPlan plan, bool original, CancellationToken ct) =>
-            Task.FromResult(original ? new FirewallChecks(plan.Approved.Evidence.NativeRevision!, true, true, true)
+        public Task<FirewallChecks> CheckAsync(FirewallRecoveryPlan<TApproval> plan, bool original, CancellationToken ct) =>
+            Task.FromResult(original ? new FirewallChecks(plan.Approved.NativeRevision!, true, true, true)
                 : new(Mode == "drift" ? "other" : plan.ExpectedAfter, Mode != "allow", Mode != "deny", Mode != "management"));
 
-        public Task<FirewallNativeReceipt> RestoreIfCurrentAsync(FirewallRecoveryPlan plan, CancellationToken ct)
+        public Task<FirewallNativeReceipt> RestoreIfCurrentAsync(FirewallRecoveryPlan<TApproval> plan, CancellationToken ct)
         {
             Restores++;
             if (Mode == "drift") throw new Exception("Unsafe restore");
@@ -147,8 +210,8 @@ internal static class FirewallDeploymentChecks
             return Task.FromResult(Last);
         }
 
-        private static FirewallNativeReceipt Proof(FirewallRecoveryPlan plan, FirewallNativeOutcome outcome) =>
-            new(plan.OperationId, plan.Approved.Evidence.RecoveryRevision!, outcome,
-                outcome == FirewallNativeOutcome.Applied ? plan.ExpectedAfter : plan.Approved.Evidence.NativeRevision!);
+        private static FirewallNativeReceipt Proof(FirewallRecoveryPlan<TApproval> plan, FirewallNativeOutcome outcome) =>
+            new(plan.OperationId, plan.Approved.RecoveryRevision!, outcome,
+                outcome == FirewallNativeOutcome.Applied ? plan.ExpectedAfter : plan.Approved.NativeRevision!);
     }
 }

@@ -12,7 +12,7 @@ public enum FirewallOperationPhase
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record FirewallOperationRequest([property: JsonRequired] Guid OperationId,
-    [property: JsonRequired] FirewallRuleChange Change, [property: JsonRequired] string ReviewId) : IJsonOnDeserialized
+    [property: JsonRequired] FirewallRuleChange Change, [property: JsonRequired] string ReviewId) : IFirewallOperationRequest, IJsonOnDeserialized
 {
     private const string Prefix = "firewall:rule:";
     public string ElevationTarget() => Prefix + Convert.ToHexString(SHA256.HashData(

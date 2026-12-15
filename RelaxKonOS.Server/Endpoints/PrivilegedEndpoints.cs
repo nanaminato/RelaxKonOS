@@ -27,6 +27,9 @@ public static class PrivilegedEndpoints
                 return Problem(400, "elevation-target-invalid", "The target resource is not valid.");
             switch (request.Capability)
             {
+                case HostElevationCapability.FirewallSetEnabled or HostElevationCapability.FirewallSetDefaults when
+                    !RelaxKonOS.Protocol.Firewall.FirewallPolicyRequest.ValidElevationTarget(request.Capability, request.Target):
+                    return Problem(400, "elevation-target-invalid", "Firewall policy authorization requires the matching action and review target.");
                 case HostElevationCapability.FirewallRuleApply when
                     !RelaxKonOS.Protocol.Firewall.FirewallOperationRequest.ValidElevationTarget(request.Target):
                     return Problem(400, "elevation-target-invalid", "Firewall authorization requires an operation and review target.");
@@ -59,6 +62,20 @@ public static class PrivilegedEndpoints
             // Current administrators are revalidated here; no automatic grant is cached.
             if (elevations.IsGranted(http.User, request.Capability, request.Target))
                 return Results.Ok(new HostElevationResult(true));
+            // Reuse verification only at the explicit grant endpoint. Dispatch requires the exact review target.
+            if (HostElevationSessionStore.RequiresFirewallReview(request.Capability))
+            {
+                var source = http.RequestServices.GetRequiredService<IHostAccountPrivilegeService>().Classify(http.User)
+                    is HostAccountPrivilege.HostAdministrator or HostAccountPrivilege.HostRoot
+                    ? HostElevationSessionStore.AutomaticReview
+                    : http.RequestServices.GetRequiredService<HostElevationSessionState>().IsAdministratorVerified(http.User)
+                        ? HostElevationSessionStore.RememberedReview : null;
+                if (source != null)
+                {
+                    var until = elevations.Grant(http.User, request.Capability, request.Target, false, source, http.TraceIdentifier);
+                    return Results.Ok(new HostElevationResult(true, until));
+                }
+            }
             var authentication = ownerDevices.IsOwner(http.User)
                 ? new HostAdministratorAuthenticationResult(true, string.Empty, "windows-owner-device", "owner-device:" + http.User.FindFirstValue("device_id"))
                 : AuthenticateAdministrator(http.User, request, administrators);

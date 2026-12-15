@@ -2,7 +2,7 @@ using RelaxKonOS.Protocol.Common;
 using RelaxKonOS.Protocol.Firewall;
 using RelaxKonOS.Server.Firewall;
 using RelaxKonOS.ServerModule.Firewall.Contracts;
-using static RelaxKonOS.Server.Firewall.FirewallPolicyAction;
+using static RelaxKonOS.Protocol.Firewall.FirewallPolicyAction;
 
 internal sealed class FirewallPolicyReviewChecks : TimeProvider, IUfwObservation, IWindowsFirewallObservation
 {

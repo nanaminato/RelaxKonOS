@@ -10,9 +10,14 @@ namespace RelaxKonOS.Server.Firewall;
 internal sealed record FirewallPolicyState(bool? Enabled, string? Incoming, string? Outgoing,
     WindowsPolicyProfile[]? Profiles);
 
-internal enum FirewallPolicyAction { SetEnabled, SetDefaults }
-internal sealed record FirewallPolicyIntent(FirewallPolicyAction Action, string ExpectedRevision,
-    bool? Enabled = null, string? Incoming = null, string? Outgoing = null);
+internal sealed record VerifiedFirewallPolicy(FirewallPolicyIntent Change, FirewallPolicyEvidence Evidence)
+    : IVerifiedFirewallChange
+{
+    public string NativeRevision => Evidence.NativeRevision;
+    public string RecoveryRevision => Evidence.RecoveryRevision;
+    public DateTimeOffset ExpiresAt => Evidence.ValidUntil;
+}
+
 internal sealed record FirewallPolicyEvidence(string RuleSetRevision, string NativeRevision, bool CanConditionallyApply,
     bool LocalAuthority, string ManagementPath, string IndependentConsole, string RecoveryRevision,
     string AllowProbe, string DenyProbe, DateTimeOffset ValidUntil);

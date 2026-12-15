@@ -20,7 +20,11 @@ internal sealed record FirewallChangeEvidence(string RuleSetRevision, string? Co
     string? ManagementPath, string? IndependentConsole, string? RecoveryRevision, DateTimeOffset ValidUntil);
 
 internal sealed record VerifiedFirewallChange(FirewallRuleChange Change, FirewallChangeEvidence Evidence,
-    DateTimeOffset ExpiresAt);
+    DateTimeOffset ExpiresAt) : IVerifiedFirewallChange
+{
+    public string NativeRevision => Evidence.NativeRevision!;
+    public string RecoveryRevision => Evidence.RecoveryRevision!;
+}
 
 internal sealed class FirewallRuleReview(FirewallRuleObservation observer, TimeProvider clock,
     Func<FirewallReadGrant, CancellationToken, Task<bool>> manage,

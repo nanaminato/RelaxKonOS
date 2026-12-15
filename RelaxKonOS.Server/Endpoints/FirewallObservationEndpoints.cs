@@ -83,9 +83,9 @@ internal static class FirewallObservationEndpoints
                         return Task.FromResult(expected == grant && services.GetRequiredService<IHostElevationSessionStore>()
                             .IsGranted(context.User, HostElevationCapability.FirewallRuleApply, operation.ElevationTarget()));
                     }
-                    var journal = new FirewallOperationJournal(references, services.GetRequiredService<IDataProtectionProvider>(), clock);
+                    var journal = new FirewallOperationJournal<VerifiedFirewallChange>(references, services.GetRequiredService<IDataProtectionProvider>(), clock);
                     var deployment = new ReviewedFirewallDeployment(review, journal,
-                        services.GetRequiredService<IConditionalFirewallHost>(), clock, Manage, Elevated);
+                        services.GetRequiredService<IConditionalFirewallHost<VerifiedFirewallChange>>(), clock, Manage, Elevated);
                     var receipt = request != null
                         ? await deployment.ApplyRuleChangeAsync(grant, request, ct)
                         : await deployment.GetOperationAsync(grant, operationId!.Value, ct);

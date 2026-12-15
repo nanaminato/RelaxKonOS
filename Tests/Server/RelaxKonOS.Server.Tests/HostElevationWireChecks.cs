@@ -67,10 +67,24 @@ public static class HostElevationWireChecks
             Assert(response.StatusCode == expected, "Unexpected elevation response: " + await response.Content.ReadAsStringAsync());
             return response.IsSuccessStatusCode;
         }
+        var enable = new HostElevationRequest(HostElevationCapability.FirewallSetEnabled, "firewall:enabled:" + new string('A', 64));
+        var defaults = new HostElevationRequest(HostElevationCapability.FirewallSetDefaults, "firewall:defaults:" + new string('B', 64));
+        var rule = new HostElevationRequest(HostElevationCapability.FirewallRuleApply, "firewall:rule:" + new string('C', 64));
+        var system = new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", "wire-user"),
+            new Claim("jti", "system-token"), new Claim("amr", "system")], "test"));
+        Assert(!store.IsGranted(system, enable.Capability, enable.Target), "Admin bypassed review target");
+        await Grant(enable with { Target = defaults.Target }, HttpStatusCode.BadRequest);
+        await Grant(defaults with { Target = rule.Target }, HttpStatusCode.BadRequest);
+        await Grant(enable, HttpStatusCode.OK);
+        Assert(store.IsGranted(system, enable.Capability, enable.Target) &&
+            !store.IsGranted(system, defaults.Capability, defaults.Target) &&
+            !store.IsGranted(system, enable.Capability, "firewall:enabled:" + new string('B', 64)),
+            "Automatic grant crossed review or action boundaries");
         var request = new HostElevationRequest(HostElevationCapability.HostEnvironmentChange, "host/environment/machine");
         await Grant(request, HttpStatusCode.OK);
         Assert(administrator.Calls == 0, "System administrator must not be challenged again");
         privileges.Level = HostAccountPrivilege.StandardUser;
+        Assert(!store.IsGranted(system, enable.Capability, enable.Target), "Revoked firewall administrator retained grant");
         await Grant(request, HttpStatusCode.Forbidden);
         Assert(administrator.Calls == 1, "Revocation must be checked before reusing automatic authorization");
         privileges.Level = HostAccountPrivilege.HostAdministrator; method = "alias";
@@ -132,6 +146,15 @@ public static class HostElevationWireChecks
         await Grant(selfSignedRequest, HttpStatusCode.Forbidden);
         await Grant(selfSignedRequest with { AdministratorUsername = "alice", Password = "test-password" }, HttpStatusCode.OK);
         var afterRemember = administrator.Calls;
+        var rememberedUser = new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", "wire-user"),
+            new Claim("jti", "alias-remembered-token"), new Claim("amr", "alias"),
+            new Claim("sid", "11111111-1111-1111-1111-111111111111"), new Claim("security_version", "1"),
+            new Claim("exp", rememberedExpiry)], "test"));
+        Assert(!store.IsGranted(rememberedUser, defaults.Capability, defaults.Target), "Session skipped policy grant");
+        await Grant(defaults, HttpStatusCode.OK);
+        Assert(store.IsGranted(rememberedUser, defaults.Capability, defaults.Target) &&
+            !store.IsGranted(rememberedUser, rule.Capability, rule.Target) && administrator.Calls == afterRemember,
+            "Remembered verification crossed firewall targets or required a redundant password");
         Assert(afterRemember == beforeRemember + 2, "Remembered mode still requires a successful first administrator verification");
         await Grant(processGrant, HttpStatusCode.OK);
         using (var rememberedProcess = await http.GetAsync(SystemMonitorApiRoutes.ProcessQuery + "?elevated=true"))

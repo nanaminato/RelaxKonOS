@@ -37,10 +37,10 @@ internal static class FirewallObservationHttpChecks
         builder.Services.AddAuthorization(AuthenticationServiceRegistration.AddFirewallObservationPolicy);
         builder.Services.AddSingleton(factory);
         builder.Services.AddSingleton<TimeProvider>(TimeProvider.System);
-        var executor = new FirewallDeploymentChecks.Host();
+        var executor = new FirewallDeploymentChecks.Host<VerifiedFirewallChange>();
         var elevation = new Elevation();
         builder.Services.AddSingleton<IHostElevationSessionStore>(elevation);
-        builder.Services.AddSingleton<IConditionalFirewallHost>(executor);
+        builder.Services.AddSingleton<IConditionalFirewallHost<VerifiedFirewallChange>>(executor);
         builder.Services.AddSingleton<IDataProtectionProvider>(new EphemeralDataProtectionProvider());
         var transport = new Reader();
         builder.Services.AddSingleton<IPrivilegedOperationTransport>(transport);

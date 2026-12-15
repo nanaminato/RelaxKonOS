@@ -8,7 +8,7 @@ using static RelaxKonOS.Protocol.Firewall.FirewallOperationPhase;
 namespace RelaxKonOS.Server.Firewall;
 
 internal sealed record FirewallTransition(FirewallOperationPhase Phase, DateTimeOffset At, FirewallChecks? Checks);
-internal sealed record FirewallOperation(Guid Id, string Owner, string Request, FirewallRecoveryPlan Plan,
+internal sealed record FirewallOperation<TApproval>(Guid Id, string Owner, string Request, FirewallRecoveryPlan<TApproval> Plan,
     FirewallTransition[] History)
 {
     internal FirewallOperationPhase Phase => History[^1].Phase;
@@ -18,7 +18,7 @@ internal sealed record FirewallOperation(Guid Id, string Owner, string Request, 
 }
 
 // One HostGlobal database owns one firewall policy. Only protected evidence survives a restart.
-internal sealed class FirewallOperationJournal(FirewallReferenceLedger store, IDataProtectionProvider protection,
+internal sealed class FirewallOperationJournal<TApproval>(FirewallReferenceLedger store, IDataProtectionProvider protection,
     TimeProvider clock)
 {
     private static string Hash(object value) =>
@@ -30,15 +30,25 @@ internal sealed class FirewallOperationJournal(FirewallReferenceLedger store, ID
         if (s.Policy != ObservationPolicy.Firewall || s.SubjectId == Guid.Empty || s.DeviceId == Guid.Empty ||
             s.WorkspaceId == Guid.Empty || grant.Generation == Guid.Empty || string.IsNullOrWhiteSpace(s.HostId))
             throw new UnauthorizedAccessException();
-        return Hash(new { s.HostId, s.SubjectId, s.DeviceId, s.WorkspaceId, s.AppId, grant.Platform });
+        var owner = Hash(new { s.HostId, s.SubjectId, s.DeviceId, s.WorkspaceId, s.AppId, grant.Platform });
+        return typeof(TApproval) == typeof(VerifiedFirewallPolicy) ? Hash(new { PolicyOwner = owner }) : owner;
     }
 
-    private static string Request(FirewallOperationRequest request) => Hash(new { request.Change, request.ReviewId });
+    // A review is consumed exactly once, even if the caller changes the operation ID.
+    private static string Request(IFirewallOperationRequest request) => request switch
+    {
+        FirewallOperationRequest rule when typeof(TApproval) == typeof(VerifiedFirewallChange) =>
+            Hash(new { rule.Change, rule.ReviewId }),
+        FirewallPolicyRequest policy when typeof(TApproval) == typeof(VerifiedFirewallPolicy) =>
+            Hash(new { Policy = policy.Change, policy.ReviewId }),
+        _ => throw new InvalidDataException()
+    };
     private IDataProtector Protector(Guid id, string owner) =>
-        protection.CreateProtector("RelaxKonOS.Firewall.RuleOperation.v1", id.ToString("N"), owner);
+        protection.CreateProtector(typeof(TApproval) == typeof(VerifiedFirewallPolicy)
+            ? "RelaxKonOS.Firewall.PolicyOperation.v1" : "RelaxKonOS.Firewall.RuleOperation.v1", id.ToString("N"), owner);
 
-    internal async Task<FirewallOperation?> FindAsync(FirewallReadGrant grant, Guid id,
-        FirewallOperationRequest? request, CancellationToken ct)
+    internal async Task<FirewallOperation<TApproval>?> FindAsync(FirewallReadGrant grant, Guid id,
+        IFirewallOperationRequest? request, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
         var owner = Owner(grant);
@@ -53,7 +63,7 @@ internal sealed class FirewallOperationJournal(FirewallReferenceLedger store, ID
         if (!await row.ReadAsync(ct)) return null;
         if (owner != row.GetString(0)) throw new UnauthorizedAccessException();
         var bytes = Protector(id, owner).Unprotect((byte[])row[4]);
-        var entry = JsonSerializer.Deserialize<FirewallOperation>(bytes) ?? throw new InvalidDataException();
+        var entry = JsonSerializer.Deserialize<FirewallOperation<TApproval>>(bytes) ?? throw new InvalidDataException();
         if (entry.Id != id || entry.Owner != owner || entry.Request != row.GetString(1) ||
             entry.History is not { Length: > 0 } || entry.History.Length - 1 != row.GetInt64(3) ||
             entry.Pending != row.GetBoolean(2) || entry.Plan.OperationId != id) throw new InvalidDataException();
@@ -62,17 +72,17 @@ internal sealed class FirewallOperationJournal(FirewallReferenceLedger store, ID
         return entry;
     }
 
-    internal async Task<FirewallOperation> ReserveAsync(FirewallReadGrant grant, FirewallOperationRequest request,
-        FirewallRecoveryPlan plan, CancellationToken ct)
+    internal async Task<FirewallOperation<TApproval>> ReserveAsync(FirewallReadGrant grant, IFirewallOperationRequest request,
+        FirewallRecoveryPlan<TApproval> plan, CancellationToken ct)
     {
         if (request.OperationId == Guid.Empty || plan.OperationId != request.OperationId) throw new InvalidDataException();
-        var entry = new FirewallOperation(request.OperationId, Owner(grant), Request(request), plan,
+        var entry = new FirewallOperation<TApproval>(request.OperationId, Owner(grant), Request(request), plan,
             [new(Prepared, clock.GetUtcNow(), null)]);
         if (!await SaveAsync(entry, ct)) throw new FirewallReviewException("firewall.busy_or_duplicate", 409);
         return entry;
     }
 
-    internal async Task<FirewallOperation> AdvanceAsync(FirewallOperation old, FirewallOperationPhase phase,
+    internal async Task<FirewallOperation<TApproval>> AdvanceAsync(FirewallOperation<TApproval> old, FirewallOperationPhase phase,
         FirewallChecks? checks, CancellationToken ct)
     {
         if ((old.Phase, phase) is not ((Prepared, NotDispatched or Dispatching)
@@ -87,7 +97,7 @@ internal sealed class FirewallOperationJournal(FirewallReferenceLedger store, ID
         return next;
     }
 
-    private async Task<bool> SaveAsync(FirewallOperation entry, CancellationToken ct)
+    private async Task<bool> SaveAsync(FirewallOperation<TApproval> entry, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
         var bytes = Protector(entry.Id, entry.Owner).Protect(JsonSerializer.SerializeToUtf8Bytes(entry));
