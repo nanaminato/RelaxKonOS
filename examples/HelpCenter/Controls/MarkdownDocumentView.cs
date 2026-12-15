@@ -58,7 +58,7 @@ public sealed class MarkdownDocumentView : UserControl
             };
             if (text?.Text is not { } value) continue;
             var searchable = HelpCenterViewModel.FoldWidth(value);
-            var count = terms.Count(term => searchable.Contains(term, StringComparison.OrdinalIgnoreCase));
+            var count = HelpCenterViewModel.CountMatches(searchable, terms);
             if (count == 0) continue;
             _matches.Add((block, text));
             if (count <= best) continue;

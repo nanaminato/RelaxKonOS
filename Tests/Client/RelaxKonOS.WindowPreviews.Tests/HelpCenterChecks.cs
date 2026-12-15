@@ -494,6 +494,21 @@ internal static class HelpCenterChecks
             Check(search.IsFocused && reader.IsEffectivelyVisible, "F6 reaches search without hiding the wide reader");
             Press(Key.F6, PhysicalKey.F6);
             Check(scroll.IsFocused && tree.IsEffectivelyVisible, "F6 returns to the wide reader");
+            search.Text = "安装 Ｄｏｃｋｅｒ";
+            Dispatcher.UIThread.RunJobs();
+            host.UpdateLayout();
+            Check(tree.ItemCount == 2 && tree.Items[0] is HelpTreeNode { Document.Route: "docker/install" } &&
+                tree.Items[1] is HelpTreeNode { Document.Route: "docker/uninstall" } && tree.SelectedItem == tree.Items[0],
+                "A title match stays first without hiding another guide's matching passage.");
+            var excerpt = tree.GetVisualDescendants().OfType<TextBlock>().Single(block => block.Name == "GuideExcerpt");
+            Check(excerpt.IsEffectivelyVisible && excerpt.MaxLines == 2 && excerpt.Text!.Contains("重新安装"),
+                "Only the body match shows a short excerpt containing the search term.");
+            search.Focus();
+            Press(Key.Up, PhysicalKey.ArrowUp);
+            Press(Key.Enter, PhysicalKey.Enter);
+            Check(model.CurrentDocument?.Route == "docker/uninstall" && reader.GetVisualDescendants().OfType<TextBlock>()
+                .Any(block => block.Classes.Contains("searchMatch") && block.Text!.Contains("重新安装")),
+                "Opening the secondary match highlights the passage shown in the results.");
             search.Text = "DOCKER　卸载";
             Dispatcher.UIThread.RunJobs();
             Check(tree.ItemCount == 1 && tree.Items[0] is HelpTreeNode { Document.Route: "docker/uninstall" },

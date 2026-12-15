@@ -46,11 +46,18 @@ public sealed class HelpCenterView : UserControl
         {
             ItemsSource = viewModel.Tree,
             Margin = new Thickness(0, 14, 0, 0),
-            ItemTemplate = new FuncTreeDataTemplate<HelpTreeNode>((node, _) => new TextBlock
+            ItemTemplate = new FuncTreeDataTemplate<HelpTreeNode>((node, _) =>
             {
-                Text = node.Title,
-                TextWrapping = TextWrapping.Wrap,
-                Margin = new Thickness(2, 4),
+                var title = new TextBlock { Text = node.Title, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(2, 4) };
+                if (node.Passage == null) return title;
+                var excerpt = new TextBlock
+                {
+                    Name = "GuideExcerpt", Text = node.Passage, FontSize = 12, MaxLines = 2,
+                    TextWrapping = TextWrapping.Wrap, TextTrimming = TextTrimming.CharacterEllipsis,
+                    Margin = new Thickness(2, 0, 2, 4)
+                };
+                ThemeResources.Bind(excerpt, TextBlock.ForegroundProperty, "TextSecondaryBrush");
+                return new StackPanel { Children = { title, excerpt } };
             }, node => node.Children),
         };
         _tree.Styles.Add(new Style(x => x.OfType<TreeViewItem>())

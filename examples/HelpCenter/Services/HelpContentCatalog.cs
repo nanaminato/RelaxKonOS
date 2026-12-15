@@ -107,7 +107,10 @@ public sealed class HelpDocument(string id, string route, string title, string m
     public string Title { get; } = title;
     internal IReadOnlyList<GuideBlock> Blocks { get; } = GuideBlock.Parse(markdown);
 }
-public sealed record HelpTreeNode(string Title, HelpDocument? Document, IReadOnlyList<HelpTreeNode> Children);
+public sealed record HelpTreeNode(string Title, HelpDocument? Document, IReadOnlyList<HelpTreeNode> Children)
+{
+    internal string? Passage { get; init; }
+}
 
 public sealed class LocalizedHelpContent(
     string code,

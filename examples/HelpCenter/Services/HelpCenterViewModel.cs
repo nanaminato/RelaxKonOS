@@ -38,20 +38,44 @@ public sealed class HelpCenterViewModel : INotifyPropertyChanged
         var terms = SearchTerms(query);
         var phrase = string.Join(' ', terms);
         const StringComparison comparison = StringComparison.OrdinalIgnoreCase;
-        var documents = _content.Documents.Values.Select(doc => (Document: doc, Title: FoldWidth(doc.Title))).ToArray();
-        var titles = documents
-            .Where(item => terms.All(term => item.Title.Contains(term, comparison)))
-            .OrderByDescending(item => item.Title.Equals(phrase, comparison))
-            .ThenByDescending(item => item.Title.StartsWith(phrase, comparison))
-            .ThenByDescending(item => item.Title.Contains(phrase, comparison))
-            .Select(item => new HelpTreeNode(item.Document.Title, item.Document, [])).ToArray();
-        if (titles.Length > 0) return titles;
+        var results = new List<(HelpTreeNode Node, int Rank)>();
+        foreach (var document in _content.Documents.Values)
+        {
+            var title = FoldWidth(document.Title);
+            var bodyTerms = terms.Where(term => !title.Contains(term, comparison)).ToArray();
+            if (bodyTerms.Length == 0)
+            {
+                var rank = title.Equals(phrase, comparison) ? 4 : title.StartsWith(phrase, comparison) ? 3 :
+                    title.Contains(phrase, comparison) ? 2 : 1;
+                results.Add((new HelpTreeNode(document.Title, document, []), rank));
+                continue;
+            }
 
-        return documents
-            .Where(item => terms.All(term => item.Title.Contains(term, comparison) ||
-                item.Document.Blocks.Any(block => FoldWidth(block.Text).Contains(term, comparison))))
-            .Select(item => new HelpTreeNode(item.Document.Title, item.Document, [])).ToArray();
+            var remaining = bodyTerms.ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var best = 0;
+            string? passage = null;
+            foreach (var block in document.Blocks)
+            {
+                var value = FoldWidth(block.Text);
+                remaining.RemoveWhere(term => value.Contains(term, comparison));
+                var score = CountMatches(value, bodyTerms);
+                if (score <= best) continue;
+                best = score;
+                // Keep the matched text in view even in a long command or paragraph.
+                var first = bodyTerms.Select(term => value.IndexOf(term, comparison)).Where(index => index >= 0).Min();
+                var start = Math.Max(0, first - 8);
+                if (start > 0 && char.IsLowSurrogate(block.Text[start])) start--;
+                passage = (start > 0 ? "…" : "") + block.Text[start..].Replace('\n', ' ').Trim();
+                if (score == bodyTerms.Length) break;
+            }
+            if (remaining.Count == 0)
+                results.Add((new HelpTreeNode(document.Title, document, []) { Passage = passage }, 0));
+        }
+        return results.OrderByDescending(item => item.Rank).Select(item => item.Node).ToArray();
     }
+
+    internal static int CountMatches(string folded, string[] terms) =>
+        terms.Count(term => folded.Contains(term, StringComparison.OrdinalIgnoreCase));
 
     internal static string[] SearchTerms(string? query) =>
         FoldWidth(query ?? string.Empty).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
