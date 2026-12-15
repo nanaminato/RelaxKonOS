@@ -116,6 +116,25 @@ class DeploymentRevisionFlowTest {
         rule.runOnIdle { assertNull(archive.value); assertEquals("", editor.entry); assertTrue(editor.arguments.isEmpty()); assertFalse(editor.selfContained); assertEquals(0, sends) }
     }
 
+    @Test fun previewStartsWithImpactAndEditReturnsToTheLastArgument() {
+        show()
+        rule.runOnIdle {
+            editor.image = "nginx:1.27.3-alpine"
+            repeat(18) { editor.arguments.add("arg-$it") }
+        }
+        val last = rule.onNode(hasSetTextAction() and hasText("arg-17"))
+        last.performScrollTo().assertIsDisplayed()
+        action(R.string.deployments_step_preview).performClick()
+        rule.onNodeWithText(text(R.string.deployments_replacement_note)).assertIsDisplayed()
+        rule.onNodeWithText("nginx:1.27.3-alpine").assertIsDisplayed()
+        rule.onNodeWithText("18: arg-17").performScrollTo()
+        action(R.string.common_edit).performClick()
+        last.assertIsDisplayed()
+        action(R.string.deployments_step_preview).performClick()
+        rule.onNodeWithText(text(R.string.deployments_replacement_note)).assertIsDisplayed()
+        rule.runOnIdle { assertEquals(0, sends) }
+    }
+
     @Test fun dispatchedExceptionIsUnknownAndRepeatedReadFailuresNeverReplayOrDiscardImage() {
         show()
         rule.runOnIdle { onSend = { throw IllegalStateException("private send detail") } }

@@ -138,11 +138,11 @@
     <string name="deployments_revision_argument">Argument %1$d</string>
     <string name="deployments_revision_arguments">Arguments (one per entry; empty values and spaces are preserved)</string>
     <string name="deployments_revision_default_base">Leave empty to use the current server base image: %1$s</string>
-    <string name="deployments_revision_effect">Publish new input using the complete current definition. Server retains ports, limits, volumes, configuration, secret versions and site. Manual input changes do not upgrade the template version.</string>
+    <string name="deployments_revision_effect">Keeps the current settings, secret versions and template version.</string>
     <string name="deployments_revision_from">Current artifact: %1$s</string>
     <string name="deployments_revision_number">Revision %1$d</string>
     <string name="deployments_revision_read_current">Read current facts and discard input draft</string>
-    <string name="deployments_revision_submit">Confirm publication to this instance</string>
+    <string name="deployments_revision_submit">Publish revision</string>
     <string name="deployments_revision_unknown">Submission outcome is unknown. Read the current instance and operations before preparing another revision.</string>
     <string name="deployments_revision_unsupported">This source does not support this revision workflow.</string>
     <string name="deployments_revisions">Revisions</string>

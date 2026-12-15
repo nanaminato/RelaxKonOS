@@ -138,11 +138,11 @@
     <string name="deployments_revision_argument">引数 %1$d</string>
     <string name="deployments_revision_arguments">起動引数（項目ごとに入力。空の値と空白を保持）</string>
     <string name="deployments_revision_default_base">空欄では現在のサーバーのベースイメージを使用：%1$s</string>
-    <string name="deployments_revision_effect">現在の完全な定義で、新しい成果物を公開します。ポート、制限、ボリューム、設定、シークレットの版、サイトはサーバーが保持します。手動の成果物変更ではテンプレートの版は更新されません。</string>
+    <string name="deployments_revision_effect">現在の設定、シークレットの版、テンプレートの版を維持します。</string>
     <string name="deployments_revision_from">現在の成果物：%1$s</string>
     <string name="deployments_revision_number">リビジョン %1$d</string>
     <string name="deployments_revision_read_current">現在の状態を読み込み、ソースの下書きを破棄</string>
-    <string name="deployments_revision_submit">このインスタンスへの公開を確認</string>
+    <string name="deployments_revision_submit">新しい版を公開</string>
     <string name="deployments_revision_unknown">送信結果は不明です。現在のインスタンスと操作を確認してから新しいリビジョンを準備してください。</string>
     <string name="deployments_revision_unsupported">このソースはこのリビジョン操作に対応していません。</string>
     <string name="deployments_revisions">リビジョン</string>

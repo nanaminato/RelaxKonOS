@@ -138,11 +138,11 @@
     <string name="deployments_revision_argument">参数 %1$d</string>
     <string name="deployments_revision_arguments">启动参数（逐项填写，保留空值和空格）</string>
     <string name="deployments_revision_default_base">留空使用服务器当前基础镜像：%1$s</string>
-    <string name="deployments_revision_effect">新产物使用当前完整定义发布到此实例。端口、资源、卷、配置、秘密版本和站点由服务器保留。模板版本不因手动更换产物而更新。</string>
+    <string name="deployments_revision_effect">沿用当前配置、秘密值版本和模板版本。</string>
     <string name="deployments_revision_from">当前产物：%1$s</string>
     <string name="deployments_revision_number">修订 %1$d</string>
     <string name="deployments_revision_read_current">读取当前事实并丢弃来源草稿</string>
-    <string name="deployments_revision_submit">确认发布到此实例</string>
+    <string name="deployments_revision_submit">发布新版本</string>
     <string name="deployments_revision_unknown">提交结果不明确。不要重复发布；先读取当前实例和操作，确认后再准备新的修订。</string>
     <string name="deployments_revision_unsupported">当前来源不支持此修订入口。</string>
     <string name="deployments_revisions">修订</string>

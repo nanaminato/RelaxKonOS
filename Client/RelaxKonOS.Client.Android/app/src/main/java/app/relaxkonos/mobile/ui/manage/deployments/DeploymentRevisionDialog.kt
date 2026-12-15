@@ -11,7 +11,6 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -67,12 +66,26 @@ internal fun DeploymentRevisionContent(
         DraftCloseGuard(!busy && !archiveStaging, result !is ApiResult.Success && dirty, onDismiss, editor, baseline.name) { requestClose ->
         Dialog(onDismissRequest = requestClose, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
             Surface(Modifier.fillMaxSize().safeDrawingPadding(), color = MaterialTheme.colorScheme.surface) {
-                Column(Modifier.fillMaxSize().imePadding()) {
-                    ScreenHeader(stringResource(R.string.deployments_new_revision), subtitle = baseline.name, onBack = if (!busy && !archiveStaging) requestClose else null,
-                        modifier = Modifier.padding(Spacing.lg))
+                val editingScroll = rememberScrollState()
+                val scroll = if (preview) rememberScrollState() else editingScroll
+                DeploymentWizardLayout(scroll, Modifier.imePadding()) { body ->
+                    ScreenHeader(
+                        title = stringResource(if (preview) R.string.deployments_step_preview else R.string.deployments_new_revision),
+                        subtitle = baseline.name,
+                        compact = true,
+                        onBack = if (!busy && !archiveStaging) requestClose else null,
+                        modifier = Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.sm),
+                    )
                     RefreshProgressIndicator(visible = busy || archiveStaging)
-                    Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = Spacing.lg), verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
-                        Text(stringResource(R.string.deployments_revision_effect))
+                    Column(body.padding(horizontal = Spacing.lg), verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
+                        if (preview) {
+                            Text(if (baseline.sourceKind == "image") image.trim() else archive?.fileName.orEmpty(),
+                                style = MaterialTheme.typography.titleMedium)
+                            if (result !is ApiResult.Success) {
+                                Text(stringResource(R.string.deployments_replacement_note), color = MaterialTheme.colorScheme.error)
+                            }
+                        }
+                        Text(stringResource(R.string.deployments_revision_effect), style = MaterialTheme.typography.bodyMedium)
                         Text(stringResource(R.string.deployments_source, stringResource(deploymentLabel(baseline.sourceKind))))
                         snapshot.revisions.firstOrNull { it.isCurrent }?.let { Text(stringResource(R.string.deployments_revision_from, it.imageReference)) }
                         if (!supported) Text(stringResource(R.string.deployments_revision_unsupported), color = MaterialTheme.colorScheme.error)
@@ -116,7 +129,6 @@ internal fun DeploymentRevisionContent(
                             }
                             TextButton(onClick = { arguments.add("") }, enabled = editable && arguments.size < 64) { Text(stringResource(R.string.deployments_revision_add_argument)) }
                         } else {
-                            Text(if (baseline.sourceKind == "image") image.trim() else archive?.fileName.orEmpty(), style = MaterialTheme.typography.titleMedium)
                             source.baseImage?.let { Text(it) }; source.runtimeVersion?.let { Text(it) }; source.programEntry?.let { Text(it) }
                             arguments.forEachIndexed { index, argument -> Text("${index + 1}: $argument") }
                             Text(stringResource(R.string.deployments_ports, baseline.hostPort?.let { "${baseline.bindAddress}:$it" } ?: stringResource(R.string.deployments_unpublished), baseline.containerPort))
@@ -133,12 +145,11 @@ internal fun DeploymentRevisionContent(
                             baseline.siteId?.let { Text("${stringResource(R.string.deployments_site)}: $it") }
                             baseline.catalogTemplateId?.let { Text(stringResource(R.string.catalog_instance_version, it, baseline.catalogTemplateVersion.orEmpty())) }
                             if (selfContained) Text(stringResource(R.string.deployments_self_contained))
-                            Text(stringResource(R.string.deployments_replacement_note), color = MaterialTheme.colorScheme.error)
                         }
                         Spacer(Modifier.height(Spacing.lg))
                     }
                     HorizontalDivider()
-                    FlowRow(Modifier.fillMaxWidth().padding(Spacing.lg), horizontalArrangement = Arrangement.End, verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+                    FlowRow(Modifier.fillMaxWidth().padding(horizontal = Spacing.lg, vertical = Spacing.sm), horizontalArrangement = Arrangement.End, verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
                         TextButton(onClick = requestClose, enabled = !busy && !archiveStaging) { Text(stringResource(R.string.common_close)) }
                         if (preview) TextButton(onClick = { preview = false }, enabled = editable) { Text(stringResource(R.string.common_edit)) }
                         Button(onClick = {

@@ -10,6 +10,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
@@ -278,11 +279,10 @@ private fun CatalogInstallDialog(
 }
 
 @Composable
-private fun WizardLayout(step: Int, modifier: Modifier, content: @Composable (Modifier) -> Unit) {
+internal fun DeploymentWizardLayout(scroll: ScrollState, modifier: Modifier, content: @Composable (Modifier) -> Unit) {
     BoxWithConstraints(modifier.fillMaxSize()) {
         // In a short window the header and actions would leave no room for the fields.
         val short = maxHeight < 320.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
-        val scroll = key(step) { rememberScrollState() }
         Column(if (short) Modifier.fillMaxSize().verticalScroll(scroll) else Modifier.fillMaxSize()) {
             content(if (short) Modifier else Modifier.weight(1f).verticalScroll(scroll))
         }
@@ -343,7 +343,7 @@ internal fun DeploymentCreateDialog(
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
     ) {
         Surface(modifier = Modifier.fillMaxSize().safeDrawingPadding(), color = MaterialTheme.colorScheme.surface) {
-            WizardLayout(form.step, modifier) { body ->
+            DeploymentWizardLayout(key(form.step) { rememberScrollState() }, modifier) { body ->
                 ScreenHeader(
                     title = stringResource(stepTitles[form.step]),
                     compact = true,
