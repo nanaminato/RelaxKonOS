@@ -1,6 +1,6 @@
 # Windows 11 Desktop Shell example
 
-Start and the taskbar use the same themed symbol when an application has no image. Changing the artwork preserves keyboard focus and the running indicators.
+Start, the taskbar and desktop shortcuts use the same themed symbol when an application has no image. A lower-left arrow identifies shortcuts and leaves the upper-right corner free for dependency status. Files and folders retain their own icons. Changing the artwork preserves keyboard focus and the running indicators.
 
 Start shares the taskbar pin list. Right-click an application in Start to pin or unpin it. Only applications in the current catalog appear above quick actions. Pinned apps and search results share a grid that fits two columns on a 320 DIP desktop and three on wider desktops.
 

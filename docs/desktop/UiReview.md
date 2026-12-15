@@ -506,6 +506,10 @@ Windows 11 示例桌面同进程补验（2026-12-13）：`--native-video` 在 80
 
 ## 实施与验证记录
 
+### 桌面快捷方式与依赖角标
+
+Release --readiness-only 在三个内置桌面、中英日和明暗主题下关闭启动器后检查 48 DIP 符号与左下角 16 DIP 矢量箭头。--windows11-only 验证依赖状态切换、角标位置、箭头不拦截点击、普通文件无快捷方式标记，以及壁纸文字色与符号主题色独立变化。--shell-package-startup 验证本地 1.8.7 示例包加载和四种桌面切换，保留两个窗口及草稿。以上均为 Avalonia 测试宿主结果。
+
 ### 任务栏及 Dock 缺图应用
 
 Release --desktop-shell-switch-only 两轮切换三个内置桌面，验证有图和缺图的运行窗口分别显示图片和圆角符号。--windows11-only 检查任务栏 24 DIP 图标位置、符号切换为图片再切回时的焦点及多窗口标记。--readiness-only 通过，复看窄屏 Windows 任务栏、Ubuntu Dock 和 macOS 启动器预览。--shell-package-startup 验证本地 1.8.6 示例包加载及四种桌面切换，保留窗口和草稿。以上均为 Avalonia 测试宿主结果。

@@ -1243,22 +1243,29 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
 
     private static Control Icon(DesktopShellViewModel vm, object item)
     {
-        var (name, glyph, image) = item switch
+        var name = item switch
         {
-            AppEntryViewModel app => (app.DisplayName, app.IconGlyph ?? "◼", app.IconImage),
-            DesktopFileEntryViewModel file => (file.DisplayName, file.IconGlyph, file.IconImage),
-            ShortcutEntryViewModel shortcut => (shortcut.DisplayName, shortcut.IconGlyph ?? "↗", null),
-            _ => (item.ToString() ?? string.Empty, "◼", null),
+            AppEntryViewModel app => app.DisplayName,
+            DesktopFileEntryViewModel file => file.DisplayName,
+            ShortcutEntryViewModel shortcut => shortcut.DisplayName,
+            _ => item.ToString() ?? string.Empty,
         };
         var content = new StackPanel { Spacing = 3, HorizontalAlignment = HorizontalAlignment.Center };
-        if (image is not null)
-            content.Children.Add(new Image { Source = image, Width = 48, Height = 48, Stretch = Stretch.Uniform, HorizontalAlignment = HorizontalAlignment.Center });
-        else
+        Control artwork = item switch
         {
-            var fallback = new TextBlock { Text = glyph, FontSize = 42, Height = 48, HorizontalAlignment = HorizontalAlignment.Center, TextAlignment = TextAlignment.Center };
-            fallback.Classes.Add("desktop-label");
-            content.Children.Add(fallback);
-        }
+            AppEntryViewModel app => LauncherArtwork(app, 48),
+            ShortcutEntryViewModel shortcut => ApplicationSymbol(48, new TextBlock { Text = shortcut.IconGlyph }),
+            DesktopFileEntryViewModel { IconImage: { } image } => new Image
+            {
+                Source = image, Width = 48, Height = 48, Stretch = Stretch.Uniform,
+                HorizontalAlignment = HorizontalAlignment.Center
+            },
+            _ => new TextBlock
+            {
+                Classes = { "desktop-label" }, Text = (item as DesktopFileEntryViewModel)?.IconGlyph ?? "◼",
+                FontSize = 42, Height = 48, HorizontalAlignment = HorizontalAlignment.Center, TextAlignment = TextAlignment.Center
+            }
+        };
         var label = new TextBlock
         {
             Text = name, MaxWidth = 88, MaxLines = 2, TextWrapping = TextWrapping.Wrap,
@@ -1270,16 +1277,24 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
         ToolTip.SetTip(label, name);
         if (item is AppEntryViewModel or ShortcutEntryViewModel)
         {
-            var artwork = content.Children[0];
-            content.Children.RemoveAt(0);
             var badge = new Grid { Width = 48, Height = 48 };
             badge.Children.Add(artwork);
-            badge.Children.Add(new Border
+            var arrow = new Avalonia.Controls.Shapes.Path
             {
-                Background = Brushes.White, CornerRadius = new CornerRadius(2),
+                Data = Geometry.Parse("M1,9 L9,1 M2,1 H9 V8"), StrokeThickness = 1.6,
+                Width = 10, Height = 10, HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            ThemeResources.Bind(arrow, Avalonia.Controls.Shapes.Shape.StrokeProperty, "TextPrimaryBrush");
+            var shortcutMark = new Border
+            {
+                Classes = { "shortcut-mark" }, Width = 16, Height = 16,
+                BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(4),
                 HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Bottom,
-                Child = new TextBlock { Text = "↗", Foreground = Brushes.Black, FontSize = 13, Margin = new Thickness(1, 0) },
-            });
+                IsHitTestVisible = false, Child = arrow
+            };
+            ThemeResources.BindSurface(shortcutMark, "SurfaceRaisedBrush", "BorderStrongBrush");
+            badge.Children.Add(shortcutMark);
             if (item is AppEntryViewModel { HasComponentDependency: true } app)
             {
                 var dependency = new DesktopAvailabilityBadge();
@@ -1290,8 +1305,9 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
                 badge.Children.Add(dependency);
                 label.Bind(ToolTip.TipProperty, new Binding(nameof(app.AccessibleName)) { Source = app });
             }
-            content.Children.Insert(0, badge);
+            artwork = badge;
         }
+        content.Children.Add(artwork);
         content.Children.Add(label);
         var button = new Button { Content = content, Width = 96, Height = 98, Margin = new Thickness(3),
             HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center,

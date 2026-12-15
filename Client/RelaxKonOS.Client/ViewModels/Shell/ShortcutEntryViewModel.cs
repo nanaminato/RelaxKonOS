@@ -18,7 +18,7 @@ public partial class ShortcutEntryViewModel : ObservableObject
 
     public RelaxKonOsShortcut Shortcut { get; }
     public string DisplayName => Shortcut.DisplayName;
-    public string? IconGlyph => Shortcut.Icon?.Glyph ?? "↗";
+    public string IconGlyph => string.IsNullOrWhiteSpace(Shortcut.Icon?.Glyph) ? "◇" : Shortcut.Icon.Glyph;
     [ObservableProperty] private bool _isDesktopSelected;
     [ObservableProperty] private string? _lastProblemCode;
 

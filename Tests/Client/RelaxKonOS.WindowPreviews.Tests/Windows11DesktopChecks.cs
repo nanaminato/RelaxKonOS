@@ -120,8 +120,16 @@ internal static class Windows11DesktopChecks
             Dispatcher.UIThread.RunJobs();
             var labels = view.GetVisualDescendants().OfType<TextBlock>()
                 .Where(text => text.Classes.Contains("desktop-label") && text.IsEffectivelyVisible).ToArray();
-            Check(labels.Length == 4 && labels.All(label => label.Foreground is Avalonia.Media.ISolidColorBrush brush && brush.Color == expected),
-                "Both shortcut names and fallback glyphs use the wallpaper foreground.");
+            Check(labels.Length == 3 && labels.Count(label => label.Classes.Contains("desktop-caption")) == 2 &&
+                labels.Any(label => label.Text == "F") &&
+                labels.All(label => label.Foreground is Avalonia.Media.ISolidColorBrush brush && brush.Color == expected),
+                "Desktop captions and the file glyph follow the wallpaper foreground.");
+            var symbol = view.GetVisualDescendants().OfType<Border>().Single(b =>
+                b.Classes.Contains("launcher-symbol") && b.IsEffectivelyVisible && b.DataContext is ShellDesktopEntry);
+            var glyph = symbol.GetVisualDescendants().OfType<TextBlock>().Single();
+            Check(glyph.Text == "A" && Equals(symbol.Background, symbol.FindResource("AccentBrush")) &&
+                Equals(glyph.Foreground, glyph.FindResource("TextOnAccentBrush")),
+                "The shortcut glyph follows its own surface when the wallpaper foreground changes.");
         }
         CheckWallpaperText(Avalonia.Media.Colors.White);
         state.PublishDesktop(state.Desktop! with { DesktopItemLabelForeground = Avalonia.Media.Brushes.Gold });
@@ -1115,6 +1123,10 @@ internal static class Windows11DesktopChecks
             var fullName = status is null ? "App shortcut" : $"App shortcut · {status.Label}";
             var marker = buttons[0].GetVisualDescendants().OfType<DesktopAvailabilityBadge>()
                 .SingleOrDefault(item => item.IsVisible);
+            ApplicationReadinessShellChecks.CheckShortcutArtwork(buttons[0], marker);
+            Check(!buttons[1].GetVisualDescendants().OfType<Border>().Any(b => b.IsEffectivelyVisible &&
+                (b.Classes.Contains("shortcut-mark") || b.Classes.Contains("launcher-symbol"))),
+                "A desktop file keeps its own artwork without a shortcut mark.");
             Check(buttons[0].IsFocused && Equals(ToolTip.GetTip(buttons[0]), fullName) &&
                 Avalonia.Automation.AutomationProperties.GetName(buttons[0]) == fullName &&
                 (marker != null) == (status != null) &&

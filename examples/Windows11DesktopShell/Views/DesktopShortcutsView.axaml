@@ -56,10 +56,24 @@
                     <StackPanel Spacing="4">
                         <Grid Width="48" Height="48">
                             <Image Source="{Binding IconImage}" IsVisible="{Binding HasIconImage}" Stretch="Uniform" />
-                            <TextBlock Classes="desktop-label desktop-icon" Text="{Binding IconGlyph}"
-                                       Foreground="{Binding DataContext.DesktopItemLabelForeground, ElementName=DesktopShortcutsRoot}" IsVisible="{Binding !HasIconImage}" />
-                            <Border IsVisible="{Binding IsShortcut}" HorizontalAlignment="Left" VerticalAlignment="Bottom" Background="White" CornerRadius="2">
-                                <TextBlock Text="↗" Foreground="Black" FontSize="13" Margin="1,0" />
+                            <Grid IsVisible="{Binding !HasIconImage}">
+                                <TextBlock Classes="desktop-label desktop-icon" Text="{Binding IconGlyph}"
+                                           Foreground="{Binding DataContext.DesktopItemLabelForeground, ElementName=DesktopShortcutsRoot}"
+                                           IsVisible="{Binding !IsShortcut}" />
+                                <Border Classes="launcher-symbol" IsVisible="{Binding IsShortcut}"
+                                        Background="{DynamicResource AccentBrush}" CornerRadius="11" Padding="6">
+                                    <Viewbox Stretch="Uniform">
+                                        <TextBlock Text="{Binding IconGlyph, TargetNullValue=◇}" FontWeight="SemiBold"
+                                                   Foreground="{DynamicResource TextOnAccentBrush}" />
+                                    </Viewbox>
+                                </Border>
+                            </Grid>
+                            <Border Classes="shortcut-mark" IsVisible="{Binding IsShortcut}" IsHitTestVisible="False"
+                                    HorizontalAlignment="Left" VerticalAlignment="Bottom" Width="16" Height="16"
+                                    Background="{DynamicResource SurfaceRaisedBrush}" BorderBrush="{DynamicResource BorderStrongBrush}"
+                                    BorderThickness="1" CornerRadius="4">
+                                <Path Data="M1,9 L9,1 M2,1 H9 V8" Stroke="{DynamicResource TextPrimaryBrush}" StrokeThickness="1.6"
+                                      Width="10" Height="10" HorizontalAlignment="Center" VerticalAlignment="Center" />
                             </Border>
                             <shell:DesktopAvailabilityBadge IsVisible="{Binding HasAvailability}"
                                     CanOpen="{Binding Availability.IsReady, FallbackValue=False}"

@@ -1629,6 +1629,13 @@ internal static class ApplicationReadinessShellChecks
                     Check(overviewCalls == 4 && !vm.IsStartOpen && string.IsNullOrEmpty(vm.StartSearchQuery),
                         "Once a window is available, Activities switches from applications to overview.");
                 }
+                // Launchpad hides the desktop while open. Measure badges on the visible desktop.
+                vm.IsStartOpen = false;
+                Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                var visibleShortcut = shell.View.GetVisualDescendants().OfType<Button>().Single(button =>
+                    button.Classes.Contains("desktop-shortcut") && ReferenceEquals(button.DataContext, proxy));
+                CheckShortcutArtwork(visibleShortcut, visibleShortcut.GetVisualDescendants().OfType<DesktopAvailabilityBadge>()
+                    .SingleOrDefault(item => item.IsVisible));
             }
             host.Close(); shell.DisposeAsync().GetAwaiter().GetResult(); Dispatcher.UIThread.RunJobs();
         }
@@ -1661,6 +1668,20 @@ internal static class ApplicationReadinessShellChecks
         var text = Luminance(foreground);
         var surface = Luminance(background);
         return (Math.Max(text, surface) + 0.05) / (Math.Min(text, surface) + 0.05);
+    }
+
+    internal static void CheckShortcutArtwork(Button button, DesktopAvailabilityBadge? status)
+    {
+        var surfaces = button.GetVisualDescendants().OfType<Border>().ToArray();
+        var symbol = surfaces.Single(item => item.Classes.Contains("launcher-symbol"));
+        var arrow = surfaces.Single(item => item.Classes.Contains("shortcut-mark"));
+        var origin = arrow.TranslatePoint(default, symbol);
+        Check(symbol.IsEffectivelyVisible && symbol.Bounds.Size == new Size(48, 48) && symbol.Background != null &&
+            arrow.IsEffectivelyVisible && !arrow.IsHitTestVisible && arrow.Bounds.Size == new Size(16, 16) &&
+            arrow.Child is Avalonia.Controls.Shapes.Path { Data: not null, Stroke: not null } &&
+            origin is { X: 0, Y: 32 } &&
+            (status == null || status.TranslatePoint(default, symbol) is { X: 32, Y: 0 }),
+            "Desktop symbol keeps the shortcut mark and readiness badge in opposite corners.");
     }
 
     private static void Check(bool condition, string message)
