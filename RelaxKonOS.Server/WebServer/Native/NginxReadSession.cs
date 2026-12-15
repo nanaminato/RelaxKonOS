@@ -13,8 +13,6 @@ internal interface INginxInstanceDiscovery
     Task<NginxGraph> InspectAsync(ObservationScope scope, NginxInstance instance, CancellationToken ct);
 }
 
-internal sealed record NginxInstanceSummary(string InstanceRef, IReadOnlyList<string> Sources, bool Diverged);
-
 internal sealed class NginxReadSession(ObservationScopeFactory scopes, SessionValidityService sessions,
     INginxInstanceDiscovery discovery, NginxSiteObservation presenter)
 {
@@ -25,16 +23,24 @@ internal sealed class NginxReadSession(ObservationScopeFactory scopes, SessionVa
         return scope?.SessionId != null && scope.Execution != null ? scope : null;
     }
 
-    internal async Task<IResult> ListAsync(ClaimsPrincipal principal, CancellationToken ct)
+    internal async Task<IResult> ListAsync(ClaimsPrincipal principal, CancellationToken ct, string? instanceRef = null)
     {
         var scope = await CaptureAsync(principal, ct);
         if (scope == null) return Results.Forbid();
         var result = await discovery.ObserveAsync(scope, ct);
         ct.ThrowIfCancellationRequested();
         if (scope != await CaptureAsync(principal, ct)) return Results.Forbid();
-        var items = result.Items.Select(i => new NginxInstanceSummary(presenter.InstanceRef(scope, i),
-            i.Evidence.Select(e => e.Kind.ToString()).Distinct(StringComparer.Ordinal).ToArray(), i.Diverged)).ToArray();
-        return Results.Ok(new Observation<NginxInstanceSummary>(result.Summary, items));
+        var items = result.Items.Select(i => new WebServerInstanceItem(presenter.InstanceRef(scope, i),
+            i.Evidence.Select(e => e.Kind.ToString()).Distinct(StringComparer.Ordinal).ToArray(), i.Diverged,
+            [new("read", ActionAvailability.Allowed, null),
+                new("configure", ActionAvailability.Denied, "nginx.review_required"),
+                new("reload", ActionAvailability.Denied, "nginx.control_unverified")])).ToArray();
+        if (instanceRef != null)
+        {
+            items = items.Where(i => i.InstanceRef == instanceRef).ToArray();
+            if (items.Length == 0) return Results.NotFound();
+        }
+        return Results.Ok(new Observation<WebServerInstanceItem>(result.Summary, items));
     }
 
     internal async Task<IResult> SitesAsync(string instanceRef, ClaimsPrincipal principal, CancellationToken ct)

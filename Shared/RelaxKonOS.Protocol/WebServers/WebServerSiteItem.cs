@@ -3,6 +3,19 @@ using RelaxKonOS.Protocol.Common;
 
 namespace RelaxKonOS.Protocol.WebServers;
 
+public sealed record WebServerInstanceItem(
+    [property: JsonRequired] string InstanceRef,
+    [property: JsonRequired] IReadOnlyList<string> Sources,
+    [property: JsonRequired] bool Diverged,
+    [property: JsonRequired] IReadOnlyList<ActionDecision> Actions) : IJsonOnDeserialized
+{
+    public void OnDeserialized() => ObservationGuard.Require(WebServerSiteField.Reference(InstanceRef, "ni_")
+        && Sources is { Count: > 0 } && Sources.All(ObservationGuard.Identifier)
+        && Sources.Distinct(StringComparer.Ordinal).Count() == Sources.Count
+        && Actions != null && Actions.All(a => a != null)
+        && Actions.DistinctBy(a => a.Action).Count() == Actions.Count);
+}
+
 // The identifiers are opaque, scope-bound references. A null value means this field was
 // deliberately withheld. An omitted directive is represented by an empty collection.
 public sealed record WebServerSiteField(

@@ -1,0 +1,25 @@
+using System.Security.Claims;
+using Microsoft.AspNetCore.Mvc;
+using RelaxKonOS.Protocol.WebServers;
+using RelaxKonOS.Server.HostMode;
+
+namespace RelaxKonOS.Server.WebServer.Native;
+
+// Map as one group in the isolated acceptance host. Production switches together with the
+// write contract and package manifest, never alongside a second handler for the same route.
+internal static class NginxReadRoutes
+{
+    internal static void MapNginxReads(this IEndpointRouteBuilder app)
+    {
+        var group = app.MapGroup(WebServerApiRoutes.WebServers).RequireAuthorization()
+            .RequireHostFeature(ServerHostFeature.WebServer).WithTags("WebServers");
+        group.MapGet(WebServerApiRoutes.CollectionPattern,
+            ([FromServices] NginxReadSession api, ClaimsPrincipal user, CancellationToken ct) => api.ListAsync(user, ct));
+        group.MapPost(WebServerApiRoutes.DiscoverPattern,
+            ([FromServices] NginxReadSession api, ClaimsPrincipal user, CancellationToken ct) => api.ListAsync(user, ct));
+        group.MapGet(WebServerApiRoutes.ByIdPattern,
+            (string id, [FromServices] NginxReadSession api, ClaimsPrincipal user, CancellationToken ct) => api.ListAsync(user, ct, id));
+        group.MapGet(WebServerApiRoutes.SitesPattern,
+            (string id, [FromServices] NginxReadSession api, ClaimsPrincipal user, CancellationToken ct) => api.SitesAsync(id, user, ct));
+    }
+}

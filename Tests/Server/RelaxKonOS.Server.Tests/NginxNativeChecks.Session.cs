@@ -72,7 +72,7 @@ internal static partial class NginxNativeChecks
                 "Authorization precedes all native discovery.");
             identity.AddClaim(new("read", "true"));
             async Task<string> ListAsync() =>
-                ((Ok<Observation<NginxInstanceSummary>>)await api.ListAsync(principal, default)).Value!.Items.Single().InstanceRef;
+                ((Ok<Observation<WebServerInstanceItem>>)await api.ListAsync(principal, default)).Value!.Items.Single().InstanceRef;
             var reference = await ListAsync();
             var scope = await scopes.CreateAsync(principal, ObservationPolicy.Nginx, default)
                 ?? throw new InvalidOperationException("No observation grant.");
@@ -92,6 +92,7 @@ internal static partial class NginxNativeChecks
             TestAssert.Assert(await api.SitesAsync(reference, principal, default) is NotFound,
                 "A new entry at the old path cannot inherit its reference.");
             reference = await ListAsync();
+            await HttpAsync(api, principal, reference, root.FullName);
             var revokeAt = catalog.Calls + 2;
             catalog.During = calls => { if (calls == revokeAt) validity.ExpireSession(principal); };
             TestAssert.Assert(await api.SitesAsync(reference, principal, default) is ForbidHttpResult,

@@ -1,5 +1,9 @@
 # 内置应用无状态化实施记录
 
+## P2-02a · 隔离只读 HTTP
+
+Windows AMD64 Debug。Server.Tests --nginx-native-only 在 Kestrel 回环宿主映射集合、主动发现、实例详情和站点列表。授权范围相同返回一致实例引用，工作区切换与旧路径散列返回 404，站点 POST 返回 405。--observations-only 通过。采用 WebServerInstanceItem 作为读侧实例摘要，阻止旧 WebServerDto 中的文件路径和维护标志流入窗口。仅隔离宿主映射，未切换生产。
+
 ## P2-02a · 安装线索与受信目录清单
 
 Windows AMD64 Debug，Server.Tests --nginx-native-only、--observations-only 通过。隔离目录验证仅有程序不构成受管证据，匹配的受管布局可读原生入口，不创建 sites.json。服务启动定义不能扩大程序和配置授权根。运行前缀未知且入口已明确时仅允许不完整观察。现有 Linux 用户模式受 ServerHostFeature.WebServer 禁用，不通过系统 Helper 升权。未切换生产路由。
