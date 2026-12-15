@@ -226,7 +226,8 @@ public partial class Windows11ShellView : UserControl
             AlignTaskbar();
             QuickPanel.HorizontalAlignment = e.NewSize.Width < 364
                 ? Avalonia.Layout.HorizontalAlignment.Stretch : Avalonia.Layout.HorizontalAlignment.Right;
-            var wideTray = e.NewSize.Width >= 480 && e.NewSize.Height < 360;
+            var wideTray = e.NewSize.Width >= 384 && e.NewSize.Height < 360;
+            QuickCommands.Classes.Set("compact", wideTray && e.NewSize.Width < 480);
             QuickCommands.Columns = wideTray ? 2 : 1;
             QuickPanel.Width = Math.Min(wideTray ? 500 : 340, Math.Max(0, e.NewSize.Width - 24));
             var shortPanel = e.NewSize.Height < 300;

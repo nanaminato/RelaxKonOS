@@ -37,6 +37,12 @@
             <Setter Property="HorizontalContentAlignment" Value="Stretch" />
             <Setter Property="CornerRadius" Value="{DynamicResource ControlCornerRadius}" />
         </Style>
+        <Style Selector="UniformGrid.compact Button.quick-action">
+            <Setter Property="Padding" Value="6,4" />
+        </Style>
+        <Style Selector="UniformGrid.compact Button.quick-action > Grid">
+            <Setter Property="ColumnSpacing" Value="8" />
+        </Style>
         <Style Selector="Button.start-tile">
             <Setter Property="Margin" Value="4" />
             <Setter Property="Padding" Value="6,14" />

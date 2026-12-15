@@ -1648,6 +1648,14 @@ internal static class Windows11DesktopChecks
             compactTimePoint.Y + quickClock.Bounds.Height <= quickScroll.Viewport.Height &&
             quickDate.TextLayout.TextLines.All(line => !line.HasCollapsed),
             "Short quick settings keep the complete date and clock side by side without clipping.");
+        var compactActions = view.FindControl<Avalonia.Controls.Primitives.UniformGrid>("QuickCommands")!;
+        Check(compactActions.Columns == 2 && quickScroll.Extent.Height <= quickScroll.Viewport.Height + 1 &&
+            compactActions.Children.OfType<Button>().All(action =>
+                action.Bounds.Height >= 40 && action.TranslatePoint(default, quickScroll) is { } point &&
+                point.Y >= 0 && point.Y + action.Bounds.Height <= quickScroll.Viewport.Height + 1 &&
+                action.GetVisualDescendants().OfType<TextBlock>().All(label =>
+                    label.TextLayout.TextLines.All(line => !line.HasCollapsed))),
+            $"All actions fit at 400 × 240 with a time zone ({quickScroll.Extent} in {quickScroll.Viewport}).");
         using (var compactFrame = new Avalonia.Media.Imaging.RenderTargetBitmap(new PixelSize((int)host.Width, (int)host.Height)))
         {
             compactFrame.Render(host);
