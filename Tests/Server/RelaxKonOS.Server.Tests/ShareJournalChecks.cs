@@ -1,0 +1,72 @@
+using Microsoft.AspNetCore.DataProtection;
+using RelaxKonOS.Protocol.FileServices;
+using RelaxKonOS.Server.FileServices;
+using RelaxKonOS.Server.Observations;
+
+internal static class ShareJournalChecks
+{
+    internal static async Task RunAsync(string root, IConfiguration configuration)
+    {
+        var keys = Directory.CreateDirectory(Path.Combine(root, "smb-keys"));
+        ShareOperationJournal Open() => new(configuration, new TestHostEnvironment(root),
+            DataProtectionProvider.Create(keys));
+        var journal = Open();
+        var owner = new ObservationScope("fixture", Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(),
+            Guid.NewGuid(), null, ObservationPolicy.Smb, null);
+        var other = owner with { SubjectId = Guid.NewGuid() };
+        var operation = Guid.NewGuid();
+        var intent = new ShareChangeIntent(ShareChangeKind.Patch, "fixture-reference", "rev", new("new"));
+        var recovery = new ShareRecovery("windows.netshare", "private-name", "private-comment", null, "rev", "after");
+        var accepted = await journal.ReserveAsync(owner, operation, intent, "review", recovery, default);
+        TestAssert.Assert(accepted.Status == ShareReservation.Accepted && accepted.Entry?.Recovery == recovery,
+            "Could not durably reserve an SMB operation.");
+        var reopened = Open();
+        TestAssert.Assert(await reopened.FindAsync(owner with { SessionId = Guid.NewGuid() }, operation, default) == accepted.Entry &&
+            await reopened.FindAsync(other, operation, default) == null &&
+            await reopened.FindAsync(owner with { DeviceId = Guid.NewGuid() }, operation, default) == null,
+            "SMB recovery did not survive reopen or leaked to another actor.");
+        TestAssert.Assert((await reopened.ReserveAsync(owner, operation, intent, "review", recovery, default)).Status == ShareReservation.Replay &&
+            (await reopened.ReserveAsync(owner, operation, intent with { Patch = new("changed") }, "review", recovery, default)).Status == ShareReservation.Conflict &&
+            (await reopened.ReserveAsync(other, operation, intent, "review", recovery, default)).Status == ShareReservation.Conflict &&
+            (await reopened.ReserveAsync(other, Guid.NewGuid(), intent, "review", recovery with { Name = "PRIVATE-NAME" }, default)).Status == ShareReservation.Busy,
+            "Duplicate operation, changed intent or overlapping target was accepted.");
+        var prepared = accepted.Entry!;
+        var dispatch = prepared.Result with { Stage = ShareOperationStage.Dispatching, NativeCommitted = null };
+        var sent = await journal.AdvanceAsync(prepared, dispatch, default);
+        try
+        {
+            await reopened.AdvanceAsync(prepared, dispatch, default);
+            throw new Exception("A stale writer advanced the same operation twice.");
+        }
+        catch (InvalidOperationException) { }
+        var written = await reopened.AdvanceAsync(sent, dispatch with
+            { Stage = ShareOperationStage.NativeCommitted, NativeCommitted = true }, default);
+        var verified = written.Result with { Stage = ShareOperationStage.Verified,
+            LedgerState = ShareRecordState.Recorded, AuditState = ShareRecordState.Recorded,
+            VerificationState = ShareVerificationState.Verified };
+        try
+        {
+            await journal.AdvanceAsync(written, verified with { AuditState = ShareRecordState.Failed }, default);
+            throw new Exception("Failed audit reported as success.");
+        }
+        catch (InvalidOperationException) { }
+        var done = await journal.AdvanceAsync(written, verified, default);
+        TestAssert.Assert(!done.Pending && done.Recovery == null &&
+            (await reopened.ReserveAsync(owner, operation, intent, "review", recovery, default)).Entry == done,
+            "Completed operation lost its receipt or retained its before-image.");
+        var next = await reopened.ReserveAsync(owner, Guid.NewGuid(), intent, "next", recovery, default);
+        var second = next.Entry!;
+        var secondSent = await reopened.AdvanceAsync(second, dispatch with { OperationId = second.Result.OperationId }, default);
+        var unknown = await reopened.AdvanceAsync(secondSent, secondSent.Result with { Stage = ShareOperationStage.Unknown }, default);
+        TestAssert.Assert(unknown.Pending && unknown.Result.NativeCommitted == null &&
+            (await Open().ReserveAsync(owner, Guid.NewGuid(), intent, "third", recovery, default)).Status == ShareReservation.Busy,
+            "An uncertain operation released its target.");
+        await using var db = new Microsoft.Data.Sqlite.SqliteConnection("Data Source=" + configuration["Storage:DatabasePath"]);
+        await db.OpenAsync();
+        await using var command = db.CreateCommand();
+        command.CommandText = "SELECT COUNT(*) FROM smb_share_operations WHERE instr(protected_record,'private-comment') > 0 OR instr(protected_record,'private-name') > 0";
+        TestAssert.Assert(Convert.ToInt32(await command.ExecuteScalarAsync()) == 0,
+            "Cleartext SMB recovery data was persisted.");
+        Console.WriteLine("PASS SMB protected operations, durable replay, target exclusion and conditional transitions.");
+    }
+}

@@ -402,6 +402,21 @@ internal static class HostGlobalMigrationRunner
                 INSERT INTO relaxkonos_host_schema_migrations(version, applied_at) VALUES (23, CURRENT_TIMESTAMP);
                 """, cancellationToken);
         }
+        if (!await IsAppliedAsync(connection, transaction, 24, cancellationToken))
+        {
+            await ExecuteAsync(connection, transaction, """
+                CREATE TABLE smb_share_operations (
+                    operation_id TEXT PRIMARY KEY NOT NULL,
+                    owner_hash TEXT NOT NULL,
+                    target_hash TEXT NOT NULL,
+                    pending INTEGER NOT NULL CHECK(pending IN (0,1)),
+                    generation INTEGER NOT NULL CHECK(generation >= 0),
+                    protected_record BLOB NOT NULL
+                );
+                CREATE UNIQUE INDEX ix_smb_share_operations_pending ON smb_share_operations(target_hash) WHERE pending=1;
+                INSERT INTO relaxkonos_host_schema_migrations(version, applied_at) VALUES (24, CURRENT_TIMESTAMP);
+                """, cancellationToken);
+        }
         transaction.Commit();
     }
 

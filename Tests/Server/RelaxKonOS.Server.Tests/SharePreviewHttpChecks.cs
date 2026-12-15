@@ -1,4 +1,7 @@
 using System.Net;
+using System.Security.Claims;
+using Microsoft.AspNetCore.DataProtection;
+using RelaxKonOS.Server.Observations;
 using System.Net.Http.Json;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Builder;
@@ -48,7 +51,23 @@ internal static class SharePreviewHttpChecks
 
     internal static async Task RunAsync()
     {
+        var root = Directory.CreateTempSubdirectory("smb-http-");
+        try { await CheckAsync(root.FullName); }
+        finally
+        {
+            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+            root.Delete(true);
+        }
+    }
+
+    private static async Task CheckAsync(string root)
+    {
         var builder = WebApplication.CreateBuilder();
+        var database = Path.Combine(root, "receipts.db");
+        builder.Configuration["Storage:Provider"] = "sqlite";
+        builder.Configuration["Storage:DatabasePath"] = database;
+        await HostGlobalMigrationRunner.MigrateAsync($"Data Source={database}", default);
+        builder.Services.AddDataProtection().PersistKeysToFileSystem(new DirectoryInfo(root));
         builder.WebHost.UseUrls("http://127.0.0.1:0");
         builder.Logging.ClearProviders();
         builder.Services.AddAuthentication("test").AddScheme<AuthenticationSchemeOptions, ProgressTestAuthentication>("test", _ => { });
@@ -100,6 +119,38 @@ internal static class SharePreviewHttpChecks
             review.Apply.Availability == ActionAvailability.Denied && review.Blockers.Contains("candidate_validation_required") &&
             !json.Contains("/private/fixture") && helper.Previews == 1 && helper.Reads == 3,
             "Preview did not verify the Linux patch or disclosed a private path.");
+        using var services = app.Services.CreateScope();
+        var principal = await services.ServiceProvider.GetRequiredService<IClaimsTransformation>().TransformAsync(
+            new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.Role, "manager")], "test")));
+        var owner = (await services.ServiceProvider.GetRequiredService<ObservationScopeFactory>()
+            .CreateAsync(principal, ObservationPolicy.Smb, default))!;
+        var journal = services.ServiceProvider.GetRequiredService<ShareOperationJournal>();
+        var operation = Guid.NewGuid();
+        var reserved = await journal.ReserveAsync(owner, operation, intent, review.ReviewId,
+            new("samba.disk", "team", "before-private", true, resource.Revision!, "candidate"), default);
+        async Task<HttpResponseMessage> Lookup(string role, Guid id)
+        {
+            using var message = new HttpRequestMessage(HttpMethod.Get, FileServiceApiRoutes.Operation(id));
+            message.Headers.Add("X-Test-Role", role);
+            return await client.SendAsync(message);
+        }
+        using var readOnly = await Lookup("reader", operation);
+        using var missing = await Lookup("manager", Guid.NewGuid());
+        using var pending = await Lookup("manager", operation);
+        var body = await pending.Content.ReadAsStringAsync();
+        TestAssert.Assert(readOnly.StatusCode == HttpStatusCode.Forbidden && missing.StatusCode == HttpStatusCode.NotFound &&
+            pending.StatusCode == HttpStatusCode.Accepted && pending.Headers.Location?.OriginalString == FileServiceApiRoutes.Operation(operation)
+            && !body.Contains("before-private") && !body.Contains(review.ReviewId) &&
+            JsonSerializer.Deserialize<ShareChangeResult>(body, RelaxKonOsJsonOptions.Default) == reserved.Entry!.Result,
+            "SMB operation lookup leaked recovery evidence or lost pending state.");
+        var sent = await journal.AdvanceAsync(reserved.Entry!, reserved.Entry!.Result with
+            { Stage = ShareOperationStage.Dispatching, NativeCommitted = null }, default);
+        await journal.AdvanceAsync(sent, sent.Result with { Stage = ShareOperationStage.Unknown }, default);
+        using var unknown = await Lookup("manager", operation);
+        var queried = await unknown.Content.ReadFromJsonAsync<ShareChangeResult>(RelaxKonOsJsonOptions.Default);
+        TestAssert.Assert(unknown.StatusCode == HttpStatusCode.OK && queried is
+            { Stage: ShareOperationStage.Unknown, NativeCommitted: null, Reobserve: true } &&
+            helper.Previews == 1 && helper.Reads == 3, "Query replayed an indeterminate operation.");
         await app.StopAsync();
         Console.WriteLine("PASS SMB loopback preview authorization, strict JSON and Linux candidate isolation.");
     }

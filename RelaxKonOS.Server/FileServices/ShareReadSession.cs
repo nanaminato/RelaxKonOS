@@ -23,6 +23,29 @@ internal sealed class ShareReadSession(ObservationScopeFactory scopes, SessionVa
         return scope;
     }
 
+    internal async Task<IResult> OperationAsync(HttpContext context, ShareOperationJournal journal,
+        Guid operationId, CancellationToken ct)
+    {
+        context.Response.Headers.CacheControl = "no-store";
+        var scope = await CaptureAsync(context.User, ct);
+        if (scope == null || !(await authorization.AuthorizeAsync(context.User, context, "FileServicesManage")).Succeeded)
+            return Results.Forbid();
+        if (operationId == Guid.Empty) return Results.BadRequest();
+        ShareJournalEntry? entry;
+        try { entry = await journal.FindAsync(scope, operationId, ct); }
+        catch (Exception e) when (e is Microsoft.Data.Sqlite.SqliteException or CryptographicException
+            or InvalidOperationException or IOException or InvalidDataException or JsonException)
+        {
+            return Results.StatusCode(503);
+        }
+        if (scope != await CaptureAsync(context.User, ct) ||
+            !(await authorization.AuthorizeAsync(context.User, context, "FileServicesManage")).Succeeded)
+            return Results.Forbid();
+        if (entry == null) return Results.NotFound();
+        return entry.Result.Stage is ShareOperationStage.Prepared or ShareOperationStage.Dispatching or ShareOperationStage.NativeCommitted
+            ? Results.Accepted(FileServiceApiRoutes.Operation(operationId), entry.Result) : Results.Ok(entry.Result);
+    }
+
     internal async Task<IResult> ReadAsync(HttpContext context, string? shareRef, CancellationToken ct)
     {
         context.Response.Headers.CacheControl = "no-store";

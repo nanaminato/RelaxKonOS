@@ -35,11 +35,12 @@ internal static async Task VerifyHostGlobalMigrationAsync(string root)
         await reopenedSmb.GetAsync(share.Id, default) == (share with { ReconciliationRequired = true }),
         "SMB change lost its pending state when reopening HostGlobal.");
     await reopenedSmb.RemoveAsync(share.Id, default);
+    await ShareJournalChecks.RunAsync(root, smbConfiguration);
     await using var connection = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={databasePath}");
     await connection.OpenAsync();
     await using var command = connection.CreateCommand();
     command.CommandText = "SELECT MAX(version) FROM relaxkonos_host_schema_migrations;";
-    TestAssert.Assert(Convert.ToInt32(await command.ExecuteScalarAsync()) == 23, "HostGlobal migrations did not reach the expected version.");
+    TestAssert.Assert(Convert.ToInt32(await command.ExecuteScalarAsync()) == 24, "HostGlobal migrations did not reach the expected version.");
     command.CommandText = "SELECT EXISTS(SELECT 1 FROM pragma_table_info('certificate_deployment_records') WHERE name='kestrel_chain_sha256');";
     TestAssert.Assert(Convert.ToInt64(await command.ExecuteScalarAsync()) == 1, "Kestrel deployment chain digest was not migrated.");
     command.CommandText = "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='docker_proxy_settings');";

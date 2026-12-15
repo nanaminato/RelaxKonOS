@@ -136,6 +136,7 @@ POST   /api/v1.0/file-services/smb/restart
 GET    /api/v1.0/file-services/smb/shares    # Observation<FileShareItem>
 GET    /api/v1.0/file-services/smb/shares/{shareRef}/permissions    # SharePermissionDetails
 POST   /api/v1.0/file-services/smb/shares/preview    # ShareChangeIntent -> ShareChangePreview
+GET    /api/v1.0/file-services/smb/operations/{operationId}    # ShareChangeResult
 POST   /api/v1.0/file-services/smb/shares
 PUT    /api/v1.0/file-services/smb/shares/{shareId}
 DELETE /api/v1.0/file-services/smb/shares/{shareId}
@@ -151,6 +152,10 @@ GET    /api/v1.0/file-services/smb/connection
 共享属性与移除预览要求 FileServicesRead 和 FileServicesManage，不触发主机提升。SDK 方法为 PreviewShareChangeAsync。请求使用当前观察返回的 shareRef 与 expectedRevision。kind 为 patch 时 patch 对象仅接受 description 和 Linux 的 readOnly，省略表示保持原值，空字符串表示清空备注。kind 为 removeDefinition 时不得附带 patch。拒绝重复键、大小写变体、路径、账号、权限和空补丁。缺失修订返回 428，旧修订或目标变化返回 409，无效引用返回 404。
 
 评审标识绑定短期共享引用、意图、目录证据、候选摘要、差异与阻断原因，过期时间不超过列表引用。返回字段级差异、目录保留、访问影响和重载提示。Linux 只在内存检查候选，Windows 备注保真和共享创建连续性仍需验证。当前评审返回禁止提交的原因，不能用作执行凭据。原有共享写入入口尚未切换至评审提交，不应将此版本作为 P2 发布版。
+
+HostGlobal v24 新增 smb_share_operations。记录仅用于条件变更的去重、核对与恢复，普通观察不查询该表。操作号全局唯一，未决操作在同主机、提供者和规范共享名下互斥。记录使用主机 Data Protection 密钥保护，阶段推进按代次条件更新，结束后移除恢复原值。无法访问 SQLite 或密钥时不能依赖内存替代持久记录。
+
+GetShareOperationAsync 同时要求 FileServicesRead 和 FileServicesManage，核对主机、主体、工作区、设备和应用。处理中返回 202 和查询地址。未知结果单独返回，NativeCommitted 允许为空。无对应记录或其他主体返回 404，存储不可用返回 503。响应不含恢复原值、目标名称或评审内容。查询不触发原生操作。现有直接写入不生成新式回执，未查到记录不能据此判断是否已经写入。
 
 密码更新请求只在 Linux Samba capability 启用时存在；它在 TLS 请求体中短暂存在，映射为 Helper 的一次性强类型请求后立即丢弃。Windows 不提供密码相关 Endpoint 或 UI。密码不得进入日志、审计、异常 detail、DTO、持久化实体、operation replay payload 或 UI state。
 

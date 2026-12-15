@@ -20,6 +20,9 @@ internal sealed class ServerFileServicesCapability(AppId appId, IAppPermissionMa
     public Task<Observation<FileShareItem>> ObserveSharesAsync(CancellationToken ct) =>
         InvokeAsync(token => Client.ObserveSharesAsync(token), false, ct);
 
+    public Task<ShareChangeResult> GetShareOperationAsync(Guid operationId, CancellationToken ct) =>
+        InvokeAsync(token => Client.GetShareOperationAsync(operationId, token), true, ct);
+
     public Task<ShareChangePreview> PreviewShareChangeAsync(ShareChangeIntent intent, CancellationToken ct) =>
         InvokeAsync(token => Client.PreviewShareChangeAsync(intent, token), true, ct);
 

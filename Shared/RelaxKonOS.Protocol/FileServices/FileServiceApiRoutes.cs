@@ -9,6 +9,8 @@ public static class FileServiceApiRoutes
     public const string Stop = Smb + "/stop";
     public const string Restart = Smb + "/restart";
     public const string Shares = Smb + "/shares";
+    public const string ShareOperation = Smb + "/operations/{operationId:guid}";
+    public static string Operation(Guid operationId) => ShareOperation.Replace("{operationId:guid}", operationId.ToString("D"), StringComparison.Ordinal);
     public const string SharePreview = Shares + "/preview";
     public const string SharePermissions = Shares + "/{shareRef}/permissions";
     public const string ShareById = Shares + "/{shareId}";

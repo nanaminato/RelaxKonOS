@@ -58,6 +58,8 @@ internal static class FileServicesLiveChecks
         services.AddScoped<ObservationScopeFactory>();
         services.AddScoped<ShareReadSession>();
         services.AddScoped<ShareChangeReview>();
+        services.AddDataProtection();
+        services.AddSingleton<ShareOperationJournal>();
         services.AddSingleton<IShareDirectoryReader, NoDirectoryGrant>();
         services.AddSingleton(new RelaxKonOS.Server.FileServices.ShareReferences(TimeProvider.System));
         services.AddSingleton<IClaimsTransformation>(new SessionClaims([new("sub", user.Id.ToString()),

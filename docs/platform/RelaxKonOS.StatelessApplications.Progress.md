@@ -1,5 +1,9 @@
 # 内置应用无状态化实施记录
 
+## P2-03b · 受保护的操作记录与状态查询
+
+HostGlobal v24 新增 smb_share_operations。Windows AMD64 Debug，Helper、Server.Tests、FileServices.Tests 和 WindowPreviews.Tests 构建通过，--host-storage-only、--smb-samples-only、--file-services-only、--managed-component-cleanup-only、客户端 FileServices.Tests 全套及 --file-share-dialog-only 通过。真实 SQLite 和临时密钥测试重开、意图去重、同目标互斥、阶段代次、审计失败与结果未知保留。回环 HTTP 验证权限、404、202、脱敏与查询不重放。测试记录由隔离测试写入，生产提交链、重启现场比对及故障补偿尚未接入。
+
 ## P2-03b · 属性与移除变更预览
 
 Windows AMD64 Debug，Server.Tests --smb-samples-only、--file-services-only、--managed-component-cleanup-only，客户端 FileServices.Tests 和 WindowPreviews.Tests --file-share-dialog-only 通过。回环 HTTP 以生产路由及模拟 Linux 传输验证管理授权、严格字段、目标重读和内存候选，无真实系统写入。会话测试覆盖缺失修订、旧修订、意图变化、过期引用和移除保留目录。预览仅报告差异和未放行原因，尚未替换现有写入入口。Android 观察结果契约修正已另提交，45 项 SMB 单测通过，设备测试仅编译。

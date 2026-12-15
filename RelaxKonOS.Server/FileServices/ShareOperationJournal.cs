@@ -1,0 +1,150 @@
+using System.Security.Cryptography;
+using System.Text.Json;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.Data.Sqlite;
+using RelaxKonOS.Protocol.FileServices;
+using RelaxKonOS.Server.Observations;
+using RelaxKonOS.Server.Storage;
+
+namespace RelaxKonOS.Server.FileServices;
+
+internal enum ShareReservation { Accepted, Replay, Conflict, Busy }
+
+// The minimal before-image is protected with the host key ring; it is never part of the HTTP receipt.
+internal sealed record ShareRecovery(string Provider, string Name, string? Description, bool? ReadOnly,
+    string BeforeRevision, string ExpectedAfterDigest);
+internal sealed record ShareJournalEntry(string Owner, string Target, string IntentDigest, long Generation,
+    ShareRecovery? Recovery, ShareChangeResult Result)
+{
+    internal bool Pending => Result.Stage is ShareOperationStage.Prepared or ShareOperationStage.Dispatching
+        or ShareOperationStage.NativeCommitted or ShareOperationStage.Unknown or ShareOperationStage.ReconciliationRequired;
+}
+
+internal sealed class ShareOperationJournal(IConfiguration configuration, IHostEnvironment environment, IDataProtectionProvider keys)
+{
+    private readonly StorageOptions _settings = configuration.GetSection("Storage").Get<StorageOptions>() ?? new();
+
+    private SqliteConnection Open()
+    {
+        if (StorageOptions.ResolveProvider(_settings.Provider) != "sqlite") throw new InvalidOperationException("Durable SMB storage required.");
+        var connection = new SqliteConnection(new SqliteConnectionStringBuilder
+        {
+            DataSource = Path.GetFullPath(_settings.DatabasePath, environment.ContentRootPath),
+            Mode = SqliteOpenMode.ReadWrite
+        }.ToString());
+        try { connection.Open(); return connection; }
+        catch { connection.Dispose(); throw; }
+    }
+
+    private static string Hash(object value) => Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(value)));
+    private static string Owner(ObservationScope scope) => Hash(new
+    {
+        scope.HostId, scope.SubjectId, scope.WorkspaceId, scope.DeviceId, scope.AppId
+    });
+
+    private IDataProtector Protector(Guid id, string owner) =>
+        keys.CreateProtector("RelaxKonOS.Smb.Operation.v1", id.ToString("N"), owner);
+
+    internal async Task<(ShareReservation Status, ShareJournalEntry? Entry)> ReserveAsync(ObservationScope scope,
+        Guid operationId, ShareChangeIntent intent, string reviewId, ShareRecovery recovery, CancellationToken ct)
+    {
+        if (operationId == Guid.Empty || !intent.ValidShape() || string.IsNullOrWhiteSpace(reviewId)
+            || string.IsNullOrWhiteSpace(recovery.Name) || string.IsNullOrWhiteSpace(recovery.BeforeRevision)
+            || string.IsNullOrWhiteSpace(recovery.ExpectedAfterDigest)) throw new ArgumentException();
+        var owner = Owner(scope);
+        var target = Hash(new { scope.HostId, recovery.Provider, Name = recovery.Name.ToUpperInvariant() });
+        var digest = Hash(new { intent, reviewId });
+        var entry = new ShareJournalEntry(owner, target, digest, 0, recovery,
+            new(operationId, ShareOperationStage.Prepared, false, ShareRecordState.Pending, ShareRecordState.Pending,
+                ShareVerificationState.Pending, true));
+        await using var connection = Open();
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            INSERT INTO smb_share_operations(operation_id, owner_hash, target_hash, pending, generation, protected_record)
+            VALUES ($id, $owner, $target, 1, 0, $record) ON CONFLICT DO NOTHING;
+            """;
+        Bind(command, entry);
+        if (await command.ExecuteNonQueryAsync(ct) == 1) return (ShareReservation.Accepted, entry);
+
+        var existing = await FindAsync(scope, operationId, ct);
+        if (existing != null)
+            return existing.IntentDigest == digest && existing.Target == target
+                ? (ShareReservation.Replay, existing) : (ShareReservation.Conflict, null);
+        // Never return another actor's receipt.
+        command.CommandText = "SELECT EXISTS(SELECT 1 FROM smb_share_operations WHERE operation_id=$id)";
+        return (Convert.ToInt64(await command.ExecuteScalarAsync(ct)) == 1 ? ShareReservation.Conflict : ShareReservation.Busy, null);
+    }
+
+    internal async Task<ShareJournalEntry?> FindAsync(ObservationScope scope, Guid id, CancellationToken ct)
+    {
+        var owner = Owner(scope);
+        await using var connection = Open();
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT target_hash, pending, generation, protected_record FROM smb_share_operations
+            WHERE operation_id=$id AND owner_hash=$owner;
+            """;
+        command.Parameters.AddWithValue("$id", id.ToString("N"));
+        command.Parameters.AddWithValue("$owner", owner);
+        await using var row = await command.ExecuteReaderAsync(ct);
+        if (!await row.ReadAsync(ct)) return null;
+        var bytes = Protector(id, owner).Unprotect((byte[])row[3]);
+        var entry = JsonSerializer.Deserialize<ShareJournalEntry>(bytes);
+        if (entry?.Result == null || entry.Owner != owner || entry.Result.OperationId != id || entry.Target != row.GetString(0)
+            || entry.Pending != row.GetBoolean(1) || entry.Generation != row.GetInt64(2)) throw new InvalidDataException();
+        return entry;
+    }
+
+    internal async Task<ShareJournalEntry> AdvanceAsync(ShareJournalEntry prior, ShareChangeResult result, CancellationToken ct)
+    {
+        if (prior.Result.OperationId != result.OperationId || !Transition(prior.Result, result))
+            throw new InvalidOperationException("Invalid SMB operation transition.");
+        var next = prior with { Generation = checked(prior.Generation + 1), Result = result };
+        if (!next.Pending) next = next with { Recovery = null };
+        await using var connection = Open();
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            UPDATE smb_share_operations SET pending=$pending, generation=generation+1, protected_record=$record
+            WHERE operation_id=$id AND owner_hash=$owner AND target_hash=$target AND generation=$prior AND pending=1;
+            """;
+        Bind(command, next);
+        command.Parameters.AddWithValue("$pending", next.Pending);
+        command.Parameters.AddWithValue("$prior", prior.Generation);
+        if (await command.ExecuteNonQueryAsync(ct) != 1) throw new InvalidOperationException("Stale SMB operation.");
+        return next;
+    }
+
+    private void Bind(SqliteCommand command, ShareJournalEntry entry)
+    {
+        var id = entry.Result.OperationId;
+        var bytes = Protector(id, entry.Owner).Protect(JsonSerializer.SerializeToUtf8Bytes(entry));
+        command.Parameters.AddWithValue("$id", id.ToString("N"));
+        command.Parameters.AddWithValue("$owner", entry.Owner);
+        command.Parameters.AddWithValue("$target", entry.Target);
+        command.Parameters.AddWithValue("$record", bytes);
+    }
+
+    private static bool Transition(ShareChangeResult before, ShareChangeResult after)
+    {
+        if (!after.Reobserve || before.NativeCommitted == true && after.NativeCommitted != true) return false;
+        var recorded = after.AuditState == ShareRecordState.Recorded &&
+            after.LedgerState is ShareRecordState.Recorded or ShareRecordState.NotRequired;
+        return (before.Stage, after.Stage) switch
+        {
+            (ShareOperationStage.Prepared, ShareOperationStage.Dispatching) => after.NativeCommitted == null,
+            (ShareOperationStage.Prepared or ShareOperationStage.Dispatching, ShareOperationStage.Conflict or ShareOperationStage.Rejected)
+                => after.NativeCommitted == false && recorded,
+            (ShareOperationStage.Dispatching, ShareOperationStage.Unknown) => after.NativeCommitted == null,
+            (ShareOperationStage.Dispatching, ShareOperationStage.NativeCommitted) => after.NativeCommitted == true,
+            (ShareOperationStage.NativeCommitted, ShareOperationStage.Verified) =>
+                recorded && after.VerificationState == ShareVerificationState.Verified,
+            (ShareOperationStage.NativeCommitted, ShareOperationStage.ConfigurationOnly) =>
+                recorded && after.VerificationState == ShareVerificationState.ConfigurationOnly,
+            (ShareOperationStage.NativeCommitted, ShareOperationStage.Compensated) =>
+                recorded && after.VerificationState == ShareVerificationState.Verified,
+            (ShareOperationStage.Dispatching or ShareOperationStage.NativeCommitted or ShareOperationStage.Unknown,
+                ShareOperationStage.ReconciliationRequired) => true,
+            _ => false
+        };
+    }
+}
