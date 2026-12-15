@@ -476,6 +476,19 @@ try
             }
             Console.WriteLine("PASS focus change and keyboard takeover during timeline preview");
             DragTimeline();
+            Press(Key.D5);
+            hostWindow.MouseUp(startPoint, MouseButton.Left);
+            if (Math.Abs(player.Time - 6000) > 100 || !slider.IsFocused || model.IsPlaying)
+                throw new Exception("A pointer release overwrote the midpoint shortcut or resumed playback.");
+            Press(Key.NumPad9);
+            Press(Key.D0, RawInputModifiers.Control);
+            Press(Key.D1, RawInputModifiers.Shift);
+            if (Math.Abs(player.Time - 10800) > 100 || model.Speed != 1f || model.Volume != savedVolume)
+                throw new Exception("Keypad navigation or modified digits disturbed playback.");
+            Press(Key.D0);
+            if (player.Time > 100 || model.IsPlaying) throw new Exception("Zero must seek to the start without playing.");
+            Console.WriteLine("PASS digit seeking, keypad, modifier isolation and drag cancellation");
+            DragTimeline();
             sliderPointer!.Capture(null);
             hostWindow.MouseUp(middle, MouseButton.Left);
             hostWindow.UpdateLayout();

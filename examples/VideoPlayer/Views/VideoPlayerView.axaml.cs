@@ -77,6 +77,23 @@ public partial class VideoPlayerView : UserControl
         };
         AddHandler(KeyDownEvent, (_, e) =>
         {
+            if (!e.Handled && !rates.IsOpen && e.KeyModifiers == KeyModifiers.None &&
+                DataContext is VideoPlayerViewModel { CanSeek: true } video)
+            {
+                var digit = e.Key switch
+                {
+                    >= Key.D0 and <= Key.D9 => e.Key - Key.D0,
+                    >= Key.NumPad0 and <= Key.NumPad9 => e.Key - Key.NumPad0,
+                    _ => -1
+                };
+                if (digit >= 0)
+                {
+                    Finish(false);
+                    video.Position = video.Duration * digit / 10;
+                    e.Handled = true;
+                    return;
+                }
+            }
             // Handle rate shortcuts before a focused timeline or volume slider can move.
             if (DataContext is VideoPlayerViewModel { CanChangeSpeed: true } current &&
                 !rates.IsOpen && scrubbing is null)
