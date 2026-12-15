@@ -86,21 +86,21 @@ internal sealed class ReviewedComposeDeployment(ComposeDeploymentJournal journal
         private readonly Thread owner;
         private readonly TaskCompletionSource<bool> ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        internal Lease(Guid id)
+        internal Lease(Guid id, int waitMilliseconds)
         {
-            owner = new Thread(() => Hold(id)) { IsBackground = true, Name = "Compose operation lease" };
+            owner = new Thread(() => Hold(id, waitMilliseconds)) { IsBackground = true, Name = "Compose operation lease" };
             owner.Start();
         }
 
         internal bool Acquired => ready.Task.GetAwaiter().GetResult();
 
-        private void Hold(Guid id)
+        private void Hold(Guid id, int waitMilliseconds)
         {
             try
             {
                 using var mutex = new Mutex(false, @"Global\RelaxKonOS.Compose." + id.ToString("N"));
                 bool acquired;
-                try { acquired = mutex.WaitOne(0); }
+                try { acquired = mutex.WaitOne(waitMilliseconds); }
                 catch (AbandonedMutexException) { acquired = true; }
                 ready.SetResult(acquired);
                 if (!acquired) return;
@@ -118,9 +118,9 @@ internal sealed class ReviewedComposeDeployment(ComposeDeploymentJournal journal
         }
     }
 
-    private static Lease? TryEnter(Guid id)
+    private static Lease? TryEnter(Guid id, int waitMilliseconds = 0)
     {
-        var lease = new Lease(id);
+        var lease = new Lease(id, waitMilliseconds);
         try { if (lease.Acquired) return lease; }
         catch { lease.Dispose(); throw; }
         lease.Dispose();
@@ -134,7 +134,10 @@ internal sealed class ReviewedComposeDeployment(ComposeDeploymentJournal journal
         var entry = await journal.FindAsync(grant, id, null, ct);
         await AuthorizeAsync(grant, ct);
         if (entry == null || !entry.Pending) return entry?.Receipt;
-        using var lease = TryEnter(id);
+        // The OS may still be releasing a dead worker's handles at the first recovery probe.
+        // A timeout means the dispatcher may still be live. Never infer abandonment from elapsed time.
+        using var lease = TryEnter(id, entry.HostRun == ComposeDeploymentJournal.HostRun ? 0 : 200);
+        ct.ThrowIfCancellationRequested();
         if (lease == null) return entry.Receipt;
         entry = await journal.FindAsync(grant, id, null, ct);
         if (entry == null || !entry.Pending) return entry?.Receipt;
