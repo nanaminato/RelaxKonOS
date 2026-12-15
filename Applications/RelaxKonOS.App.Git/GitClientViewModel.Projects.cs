@@ -77,6 +77,20 @@ public sealed partial class GitClientViewModel
         await ProbeAndOpenAsync(path);
     }
 
+    internal GitRepositoryDto? FindRegisteredProject(string path)
+    {
+        static string Key(string value)
+        {
+            if (value.StartsWith(@"\\", StringComparison.Ordinal) ||
+                value.Length >= 3 && char.IsAsciiLetter(value[0]) && value[1] == ':' && value[2] is '\\' or '/')
+                return value.Replace('\\', '/').TrimEnd('/') + "/";
+            return value.TrimEnd('/') + "/";
+        }
+
+        var key = Key(path);
+        return Repositories.FirstOrDefault(repo => string.Equals(Key(repo.Path), key, RepositoryPathComparison));
+    }
+
     /// <summary>手动注册一个绝对路径作为 Git 项目（输入对话框形式）。</summary>
     [RelayCommand(CanExecute = nameof(CanOpenProject))]
     private async Task RegisterRepositoryAsync()
@@ -85,7 +99,12 @@ public sealed partial class GitClientViewModel
         if (ShowRegisterRepositoryDialogAsync is null) { Log("ShowRegisterRepositoryDialogAsync=null"); return; }
         var registration = await ShowRegisterRepositoryDialogAsync();
         Log($"对话框返回: {(registration is null ? "null" : $"{registration.Name} @ {registration.Path}")}");
-        if (registration is null) return;
+        if (registration is null || !CanOpenProject) return;
+        if (FindRegisteredProject(registration.Path) is { } existing)
+        {
+            await OpenProjectCommand.ExecuteAsync(existing);
+            return;
+        }
         try
         {
             var dto = await client.RegisterRepositoryAsync(registration);
@@ -139,8 +158,7 @@ public sealed partial class GitClientViewModel
             }
 
             // 已是 Git 仓库：检查是否已注册
-            var existing = Repositories.FirstOrDefault(r =>
-                string.Equals(r.Path, path, RepositoryPathComparison));
+            var existing = FindRegisteredProject(path);
             if (existing is not null)
             {
                 Log($"路径已注册为「{existing.Name}」，直接打开");

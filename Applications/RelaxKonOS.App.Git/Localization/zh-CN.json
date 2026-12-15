@@ -431,6 +431,7 @@
 
         "git.dialog.register.absolute": "请输入服务器上的绝对路径。",
         "git.dialog.register.path_placeholder": "/srv/projects/repo",
+        "git.dialog.register.open": "打开",
         "git.dialog.register.register_btn": "注册",
         "git.dialog.register.cancel": "取消",
         "git.dialog.register.name_label": "名称",

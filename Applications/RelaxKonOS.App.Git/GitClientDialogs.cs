@@ -87,7 +87,7 @@ public sealed partial class GitClientDialogs(IGitDialogPresenter presenter, Func
 
     public Task<GitRepositoryRegistration?> ShowRegisterRepositoryDialogAsync(ManagedWindow owner, GitClientViewModel vm) =>
         presenter.ShowDialogAsync<GitRepositoryRegistration?>(owner, localize("git.dialog.register.title"),
-            dialog => BuildRegisterDialog(dialog),
+            dialog => BuildRegisterDialog(vm, dialog),
             new RelaxKonOS.Core.Primitives.Size(500, 260));
 
     public async Task<bool> ShowConfirmAsync(ManagedWindow owner, string message)
@@ -420,7 +420,7 @@ public sealed partial class GitClientDialogs(IGitDialogPresenter presenter, Func
         return layout;
     }
 
-    private Control BuildRegisterDialog(ModalDialog<GitRepositoryRegistration?> dialog)
+    private Control BuildRegisterDialog(GitClientViewModel vm, ModalDialog<GitRepositoryRegistration?> dialog)
     {
         var path = new TextBox { PlaceholderText = localize("git.dialog.register.path_placeholder") };
         var name = new TextBox();
@@ -428,6 +428,9 @@ public sealed partial class GitClientDialogs(IGitDialogPresenter presenter, Func
         var register = new Button { Content = localize("git.dialog.register.register_btn") };
         register.Classes.Add("primary");
         var cancel = new Button { Content = localize("git.dialog.register.cancel") };
+        var nameLabel = new TextBlock { Text = localize("git.dialog.register.name_label") };
+        var match = new TextBlock { TextWrapping = TextWrapping.Wrap };
+        GitRepositoryDto? existing = null;
         string suggestedName = "";
         string EffectiveName() => string.IsNullOrWhiteSpace(name.Text) ? suggestedName : name.Text.Trim();
         void Update()
@@ -444,11 +447,19 @@ public sealed partial class GitClientDialogs(IGitDialogPresenter presenter, Func
                 ? "" : folder.Trim();
             name.PlaceholderText = suggestedName;
             issue.IsVisible = !absolute && !string.IsNullOrWhiteSpace(value);
-            register.IsEnabled = absolute && EffectiveName().Length > 0;
+            existing = absolute ? vm.FindRegisteredProject(value) : null;
+            nameLabel.IsVisible = name.IsVisible = existing is null;
+            match.IsVisible = existing is not null;
+            match.Text = existing is null ? null : Format("git.vm.project_exists_format", existing.Name);
+            register.Content = localize(existing is null ? "git.dialog.register.register_btn" : "git.dialog.register.open");
+            register.IsEnabled = absolute && (existing is not null || EffectiveName().Length > 0);
         }
         void Submit()
         {
-            if (register.IsEnabled) dialog.Close(new GitRepositoryRegistration(EffectiveName(), path.Text!));
+            var previous = existing;
+            Update();
+            if (register.IsEnabled && previous == existing)
+                dialog.Close(new GitRepositoryRegistration(existing?.Name ?? EffectiveName(), path.Text!));
         }
         foreach (var box in new[] { path, name })
         {
@@ -470,7 +481,7 @@ public sealed partial class GitClientDialogs(IGitDialogPresenter presenter, Func
             Children =
             {
                 new TextBlock { Text = localize("git.dialog.register.path_label") }, path, issue,
-                new TextBlock { Text = localize("git.dialog.register.name_label") }, name
+                match, nameLabel, name
             }
         }, register, cancel);
         layout.Loaded += (_, _) => path.Focus();

@@ -135,6 +135,38 @@ internal static class GitDockChecks
             foreach (var culture in new[] { "en-US", "zh-CN", "ja-JP" })
             {
                 settings.Language = culture;
+                var known = new GitRepositoryDto("known", "Shared project", @"D:\Work\Shared");
+                vm.Repositories.Add(known);
+                GitRepositoryDto? openedProject = null;
+                vm.OpenEditorProjectAsync = item => { openedProject = item; return Task.FromResult(false); };
+                vm.ShowRegisterRepositoryDialogAsync = () => dialogs.ShowRegisterRepositoryDialogAsync(null!, vm);
+                vm.RepositoryPathComparison = StringComparison.Ordinal;
+                var opening = vm.RegisterRepositoryCommand.ExecuteAsync(null);
+                Dispatcher.UIThread.RunJobs();
+                var registrationForm = (Grid)host.Content!;
+                var inputs = registrationForm.GetVisualDescendants().OfType<TextBox>().ToArray();
+                var primary = registrationForm.GetVisualDescendants().OfType<Button>().Single(button => button.Classes.Contains("primary"));
+                inputs[1].Text = "Draft name";
+                inputs[0].Text = "D:/work/shared/";
+                Check(inputs[1].IsVisible, "Case-sensitive server paths do not collapse distinct names.");
+                vm.RepositoryPathComparison = StringComparison.OrdinalIgnoreCase;
+                inputs[0].Text = "D:/work/shared";
+                Check(!inputs[1].IsVisible && Equals(primary.Content, LocalizedText.Get("git.dialog.register.open")),
+                    "A registered server path offers Open instead of creating another project.");
+                inputs[0].Text = "D:/work/new";
+                Check(inputs[1].IsVisible && inputs[1].Text == "Draft name", "Editing away from a match restores the name draft.");
+                inputs[0].Text = "D:/work/shared/";
+                vm.Repositories.Clear();
+                Enter();
+                Check(!opening.IsCompleted && inputs[1].IsVisible, "A stale Open cannot silently register a repository.");
+                vm.Repositories.Add(known);
+                Enter();
+                Check(!opening.IsCompleted && !inputs[1].IsVisible, "A stale Register cannot silently switch to Open.");
+                Enter();
+                Check(opening.IsCompleted && openedProject == known, "Open reuses the registered repository with server path comparison.");
+                await opening;
+                vm.Repositories.Clear();
+                vm.RepositoryPathComparison = StringComparison.Ordinal;
                 foreach (var location in new[] { "/srv/" + new string('p', 100) + "/项目 A/", @"D:\work\项目 A\", @"\\host\share\项目 A" })
                 {
                     var registering = dialogs.ShowRegisterRepositoryDialogAsync(null!, vm);

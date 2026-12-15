@@ -431,6 +431,7 @@
 
         "git.dialog.register.absolute": "Enter an absolute path on the server.",
         "git.dialog.register.path_placeholder": "/srv/projects/repo",
+        "git.dialog.register.open": "Open",
         "git.dialog.register.register_btn": "Register",
         "git.dialog.register.cancel": "Cancel",
         "git.dialog.register.name_label": "Name",

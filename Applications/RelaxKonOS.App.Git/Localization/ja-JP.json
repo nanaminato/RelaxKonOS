@@ -431,6 +431,7 @@
 
         "git.dialog.register.absolute": "サーバー上の絶対パスを入力してください。",
         "git.dialog.register.path_placeholder": "/srv/projects/repo",
+        "git.dialog.register.open": "開く",
         "git.dialog.register.register_btn": "登録",
         "git.dialog.register.cancel": "キャンセル",
         "git.dialog.register.name_label": "名前",
