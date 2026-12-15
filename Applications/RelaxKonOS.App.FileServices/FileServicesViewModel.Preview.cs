@@ -108,6 +108,7 @@ public sealed partial class FileServicesViewModel
         _patchFailure = null;
         OnPropertyChanged(nameof(PatchSummary));
         PreviewPatchCommand.NotifyCanExecuteChanged();
+        SubmitPatchCommand.NotifyCanExecuteChanged();
     }
 
     private ShareChangeIntent? PatchIntent()
@@ -153,10 +154,8 @@ public sealed partial class FileServicesViewModel
             if (!Current()) return;
             if (ex is HttpRequestException { StatusCode: System.Net.HttpStatusCode.Conflict or System.Net.HttpStatusCode.NotFound })
             {
-                var share = target.Resource.Value;
                 _patchRefreshRequired = true;
-                _detached = new(target.Resource.ProviderId, share.Id, share.Name, share.Path,
-                    share.Description, share.DiskFlags?.ReadOnly, patch);
+                _detached = Detach(target, patch);
                 ResetPatch();
                 await RefreshAsync();
             }
@@ -165,7 +164,11 @@ public sealed partial class FileServicesViewModel
         finally
         {
             if (!isWindowSessionCurrent()) InvalidateWindowSession();
-            else OnPropertyChanged(nameof(PatchSummary));
+            else
+            {
+                OnPropertyChanged(nameof(PatchSummary));
+                SubmitPatchCommand.NotifyCanExecuteChanged();
+            }
         }
     }
 

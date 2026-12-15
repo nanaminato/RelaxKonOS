@@ -162,6 +162,9 @@ public sealed partial class FileServicesViewModel(IServerFileServices client, IA
         Capabilities = null; RuntimeState = null; VersionText = "—"; Connection = null; AddressFormat = 0;
         _shareObservation = null;
         _detached = null;
+        _pendingPatch = null;
+        _lastPatchId = null;
+        _patchResult = null;
         ResetPatch();
         ClearPermissionDetails();
         Shares.Clear(); Users.Clear(); SelectedShare = null; SelectedUser = null;
@@ -173,7 +176,7 @@ public sealed partial class FileServicesViewModel(IServerFileServices client, IA
         OnPropertyChanged(nameof(CanEditShareDraft));
         NotifyActions();
     }
-    public bool CanManage => isWindowSessionCurrent() && FactsAvailable && !_usersUnavailable && permissions.IsGranted(AppPermissions.ServerFileServicesManage) && !IsBusy && !IsAwaitingInput && Capabilities is { Supported: true, ManagedSharesSupported: true } && RuntimeState is FileServiceRuntimeState.Running or FileServiceRuntimeState.Stopped;
+    public bool CanManage => !HasPendingPatch && isWindowSessionCurrent() && FactsAvailable && !_usersUnavailable && permissions.IsGranted(AppPermissions.ServerFileServicesManage) && !IsBusy && !IsAwaitingInput && Capabilities is { Supported: true, ManagedSharesSupported: true } && RuntimeState is FileServiceRuntimeState.Running or FileServiceRuntimeState.Stopped;
     public FileServiceRuntimeState? RuntimeState { get; private set; }
     public string PlatformText => !isWindowSessionCurrent() ? T("session_ended") : Capabilities switch
     {
@@ -230,6 +233,7 @@ public sealed partial class FileServicesViewModel(IServerFileServices client, IA
     private void NotifyActions()
     {
         NotifyConflict();
+        NotifySubmission();
         PreviewPatchCommand.NotifyCanExecuteChanged();
         foreach (var command in new IRelayCommand[] { RefreshCommand, StartServiceCommand, StopCommand, RestartCommand, NewShareCommand, EditShareCommand, DeleteShareCommand, ToggleUserCommand, SetSambaPasswordCommand }) command.NotifyCanExecuteChanged();
         InspectPermissionsCommand.NotifyCanExecuteChanged();

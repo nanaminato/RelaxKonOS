@@ -299,10 +299,12 @@ sealed class FakeClient : IServerFileServices
  public FileServiceRuntimeState State = FileServiceRuntimeState.Running;
  public Task<FileServiceStatusDto> GetStatusAsync(CancellationToken ct = default) { Read("status"); StatusReads++; return Task.FromResult(new FileServiceStatusDto(FileServiceProtocol.Smb, State, "test", State == FileServiceRuntimeState.Running, true)); }
  public Task<FileServiceCapabilitiesDto> GetCapabilitiesAsync(CancellationToken ct = default) { Read("capabilities"); return Task.FromResult(new FileServiceCapabilitiesDto(Supported, Linux, Linux, true, !Linux)); }
+ public Func<ApplyShareChange, Task<ShareChangeResult>>? SubmitPatch;
+ public Func<Guid, Task<ShareChangeResult>>? QueryPatch;
  public Task<ShareChangeResult> ApplyShareChangeAsync(ApplyShareChange request, CancellationToken ct = default) =>
-     throw new InvalidOperationException("Unexpected share submission");
+     SubmitPatch?.Invoke(request) ?? throw new InvalidOperationException("Unexpected share submission");
  public Task<ShareChangeResult> GetShareOperationAsync(Guid operationId, CancellationToken ct = default) =>
-     throw new InvalidOperationException("Unexpected share operation query");
+     QueryPatch?.Invoke(operationId) ?? throw new InvalidOperationException("Unexpected share operation query");
  public Func<ShareChangeIntent, Task<ShareChangePreview>>? PreviewReader;
  public string ProviderId = "fixture";
  public string? ShareReference;

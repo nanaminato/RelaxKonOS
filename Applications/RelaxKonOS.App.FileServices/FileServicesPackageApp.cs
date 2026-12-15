@@ -83,6 +83,8 @@ public sealed class FileServicesPackageApp : IExternalRemoteApplication
         model.RequestSambaPasswordAsync = () => owner.ShowDialogAsync<string?>(Label("file_services.samba_password"),
             dialog => new FileServicesPasswordDialogView(dialog, Label, Label("file_services.samba_password"),
                 Label("file_services.password_rules"), validate: FileServicesViewModel.ValidSambaPassword), new Size(460, 210));
+        model.ConfirmPatchAsync = summary => owner.ShowDialogAsync<bool>(Label("file_services.patch_submit"),
+            dialog => FileServicesConfirmationView.ApplyPatch(summary, dialog, Label), new Size(560, 360));
         model.ConfirmDeleteAsync = name => owner.ShowDialogAsync<bool>(Label("file_services.delete"),
             dialog => FileServicesConfirmationView.RemoveShare(name, dialog, Label), new Size(440, 220));
         model.ShowShareEditorAsync = ShowShareEditorAsync;

@@ -83,5 +83,72 @@ internal static class PatchPreviewChecks
         Check(!vm.HasPatchConflict && !vm.PatchReadOnly && !vm.RestorePatchCommand.CanExecute(null),
             "Draft escaped its window session");
         Console.WriteLine("PASS: external SMB preview, field selection, stale review, conflicts and denied changes.");
+
+        client.PartialShares = false;
+        await vm.RefreshCommand.ExecuteAsync(null);
+        vm.SelectedShare = current;
+        vm.PatchDescription = "after";
+        var accepted = result with
+        {
+            Differences = [new("description", "third party", "after")],
+            Blockers = [], ReloadRequired = true,
+            Apply = new("apply", ActionAvailability.RequiresConfirmation, "host_elevation")
+        };
+        client.PreviewReader = _ => Task.FromResult(accepted);
+        vm.ConfirmPatchAsync = _ => Task.FromResult(false);
+        vm.RequestHostAdministratorCredentialsAsync = _ =>
+            Task.FromResult<RelaxKonOS.AppSDK.HostAdministratorCredentials?>(new("test", "test"));
+        await vm.PreviewPatchCommand.ExecuteAsync(null);
+        Check(vm.SubmitPatchCommand.CanExecute(null), "Valid review blocked");
+        await vm.SubmitPatchCommand.ExecuteAsync(null);
+        Check(client.ElevationCredentials.Count == 0 && !vm.HasPatchReceipt, "Cancellation elevated");
+        vm.ConfirmPatchAsync = _ => { vm.PatchDescription = "changed"; return Task.FromResult(true); };
+        await vm.SubmitPatchCommand.ExecuteAsync(null);
+        Check(client.ElevationCredentials.Count == 0 && !vm.SubmitPatchCommand.CanExecute(null),
+            "Edited draft survived confirmation");
+        vm.PatchDescription = "after";
+        string? confirmation = null;
+        vm.ConfirmPatchAsync = text => { confirmation = text; return Task.FromResult(true); };
+        var submissions = new List<ApplyShareChange>();
+        client.SubmitPatch = request => { submissions.Add(request); throw new IOException("lost receipt"); };
+        await vm.PreviewPatchCommand.ExecuteAsync(null);
+        await vm.SubmitPatchCommand.ExecuteAsync(null);
+        var submitted = submissions.Single();
+        Check(confirmation != null && confirmation.Contains(current.Path) && confirmation.Contains("third party → after") &&
+            confirmation.Contains("preview_reload") && submitted.OperationId != Guid.Empty &&
+            submitted.ReviewId == accepted.ReviewId && submitted.Intent.Patch == new SharePropertyPatch("after") &&
+            client.ElevationCredentials.Count == 1 && vm.HasPendingPatch && !vm.CanManage &&
+            vm.PatchReceipt.Contains(submitted.OperationId.ToString("D")), "Lost receipt did not freeze management");
+        await vm.SubmitPatchCommand.ExecuteAsync(null);
+        await vm.RefreshCommand.ExecuteAsync(null);
+        Check(submissions.Count == 1 && vm.HasPendingPatch && vm.QueryPatchCommand.CanExecute(null),
+            "Pending request was replayed or lost");
+        var verified = new ShareChangeResult(submitted.OperationId, ShareOperationStage.Verified, true,
+            ShareRecordState.NotRequired, ShareRecordState.Recorded, ShareVerificationState.Verified, true);
+        foreach (var invalid in new[] { verified with { OperationId = Guid.NewGuid() },
+            verified with { AuditState = ShareRecordState.Failed },
+            verified with { NativeCommitted = null },
+            verified with { Stage = ShareOperationStage.ReconciliationRequired } })
+        {
+            client.QueryPatch = _ => Task.FromResult(invalid);
+            await vm.QueryPatchCommand.ExecuteAsync(null);
+            Check(vm.HasPendingPatch && !vm.CanManage, "Unverified receipt released operation");
+        }
+        Check(vm.PatchReceipt.Contains("patch_native"), "Known native commit was hidden");
+        Guid queried = default;
+        client.QueryPatch = id => { queried = id; return Task.FromResult(verified with {
+            Stage = ShareOperationStage.ConfigurationOnly, VerificationState = ShareVerificationState.ConfigurationOnly }); };
+        await vm.QueryPatchCommand.ExecuteAsync(null);
+        Check(queried == submitted.OperationId && vm.PatchReceipt.Contains("patch_configuration") &&
+            !vm.HasPendingPatch && vm.CanManage && submissions.Count == 1 && client.ElevationCredentials.Count == 1,
+            "Configuration-only receipt reported verified, repeated elevation or resubmitted");
+        vm.PatchDescription = "after";
+        client.SubmitPatch = request => Task.FromResult(verified with { OperationId = request.OperationId });
+        await vm.PreviewPatchCommand.ExecuteAsync(null);
+        await vm.SubmitPatchCommand.ExecuteAsync(null);
+        Check(vm.PatchReceipt.Contains("patch_verified") && !vm.HasPendingPatch, "Verified receipt ignored");
+        vm.InvalidateWindowSession();
+        Check(!vm.HasPatchReceipt && !vm.HasPendingPatch, "Receipt leaked across sessions");
+        Console.WriteLine("PASS: conditional SMB submission, confirmation, lost receipt and read-only recovery.");
     }
 }
