@@ -4,6 +4,16 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ViewerTransformTest {
+    @Test fun doubleTapFillsTheShortAxisAndAnchorsTheTappedDetail() {
+        val tall = ViewerTransform().doubleTap(100f, 50f, 200f, 200f, 100, 400)
+        assertEquals(ViewerTransform(4f, y = 150f), tall)
+        val wide = ViewerTransform(turns = 1).doubleTap(150f, 100f, 200f, 200f, 100, 400)
+        assertEquals(ViewerTransform(4f, turns = 1, x = -150f), wide)
+        assertEquals(wide.fit(), wide.doubleTap(10f, 10f, 200f, 200f, 100, 400))
+        assertEquals(8f, ViewerTransform().doubleTap(0f, 0f, 100f, 100f, 10, 200).zoom)
+        assertEquals(2f, ViewerTransform().doubleTap(0f, 0f, 100f, 100f, 100, 100).zoom)
+    }
+
     @Test fun `pan clamps to displayed image not the whole viewport`() {
         val t = ViewerTransform(2f, x = 10000f, y = -10000f).bounded(1000f, 500f, 1000, 1000)
         assertEquals(0f, t.x); assertEquals(-250f, t.y)

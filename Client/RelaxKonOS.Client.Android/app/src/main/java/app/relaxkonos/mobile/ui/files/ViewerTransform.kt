@@ -6,6 +6,20 @@ import kotlin.math.min
 data class ViewerTransform(val zoom: Float = 1f, val turns: Int = 0, val x: Float = 0f, val y: Float = 0f) {
     fun fit() = ViewerTransform(turns = turns)
     fun rotate() = ViewerTransform(turns = (turns + 1) % 4)
+    internal fun doubleTap(
+        tapX: Float, tapY: Float, viewWidth: Float, viewHeight: Float, imageWidth: Int, imageHeight: Int,
+    ): ViewerTransform {
+        if (zoom > 1f || viewWidth <= 0 || viewHeight <= 0 || imageWidth <= 0 || imageHeight <= 0) return fit()
+        val widthRatio = viewWidth / (if (turns % 2 == 0) imageWidth else imageHeight)
+        val heightRatio = viewHeight / (if (turns % 2 == 0) imageHeight else imageWidth)
+        val target = (max(widthRatio, heightRatio) / min(widthRatio, heightRatio)).coerceIn(2f, 8f)
+        // Both the tap and translation are in screen coordinates, including after rotation.
+        val ratio = target / zoom.coerceIn(.25f, 1f)
+        fun anchored(tap: Float, center: Float, offset: Float) = (tap - center) * (1f - ratio) + offset * ratio
+        return copy(zoom = target, x = anchored(tapX, viewWidth / 2, x), y = anchored(tapY, viewHeight / 2, y))
+            .bounded(viewWidth, viewHeight, imageWidth, imageHeight)
+    }
+
     fun bounded(viewWidth: Float, viewHeight: Float, imageWidth: Int, imageHeight: Int): ViewerTransform {
         if (viewWidth <= 0 || viewHeight <= 0 || imageWidth <= 0 || imageHeight <= 0) return fit()
         val width = if (turns % 2 == 0) imageWidth.toFloat() else imageHeight.toFloat()

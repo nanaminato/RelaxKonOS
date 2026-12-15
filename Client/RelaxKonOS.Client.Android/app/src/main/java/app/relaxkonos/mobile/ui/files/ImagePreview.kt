@@ -24,6 +24,8 @@ import kotlin.math.min
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.rememberTransformableState
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -46,6 +48,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -360,6 +363,29 @@ internal fun ViewerFailure(preview: ImagePreview.Unavailable, onReload: (Boolean
 }
 
 @Composable
+internal fun Modifier.viewerGestures(
+    bitmap: Bitmap,
+    widthPx: Float,
+    heightPx: Float,
+    current: () -> ViewerTransform,
+    update: (ViewerTransform) -> Unit,
+): Modifier {
+    val gestures = rememberTransformableState { zoom, pan, _ ->
+        val before = current()
+        update(before.copy(zoom = before.zoom * zoom, x = before.x + pan.x, y = before.y + pan.y)
+            .bounded(widthPx, heightPx, bitmap.width, bitmap.height))
+    }
+    val latest = rememberUpdatedState(current)
+    val applyTransform = rememberUpdatedState(update)
+    return transformable(gestures).pointerInput(bitmap, current().turns) {
+        detectTapGestures(onDoubleTap = { tap ->
+            applyTransform.value(latest.value().doubleTap(tap.x, tap.y, size.width.toFloat(), size.height.toFloat(),
+                bitmap.width, bitmap.height))
+        })
+    }
+}
+
+@Composable
 fun ImagePreviewViewer(viewModel: FilesViewModel) {
     if (!viewModel.viewerOpen) return
     val entry = viewModel.selected ?: return
@@ -390,13 +416,9 @@ fun ImagePreviewViewer(viewModel: FilesViewModel) {
                             val rotated = transform.turns % 2 != 0
                             val base = min(widthPx / (if (rotated) bitmap.height else bitmap.width),
                                 heightPx / (if (rotated) bitmap.width else bitmap.height))
-                            val gestures = rememberTransformableState { zoom, pan, _ ->
-                                viewModel.changeViewerTransform(viewModel.viewerTransform.copy(
-                                    zoom = viewModel.viewerTransform.zoom * zoom,
-                                    x = viewModel.viewerTransform.x + pan.x, y = viewModel.viewerTransform.y + pan.y)
-                                    .bounded(widthPx, heightPx, bitmap.width, bitmap.height))
-                            }
-                            Box(Modifier.fillMaxSize().transformable(gestures), contentAlignment = Alignment.Center) {
+                            Box(Modifier.fillMaxSize().viewerGestures(bitmap, widthPx, heightPx,
+                                { viewModel.viewerTransform }, viewModel::changeViewerTransform),
+                                contentAlignment = Alignment.Center) {
                                 Image(bitmap.asImageBitmap(), entry.name, contentScale = ContentScale.Fit,
                                     modifier = Modifier.requiredSize(with(density) { (bitmap.width * base).toDp() },
                                         with(density) { (bitmap.height * base).toDp() }).graphicsLayer(

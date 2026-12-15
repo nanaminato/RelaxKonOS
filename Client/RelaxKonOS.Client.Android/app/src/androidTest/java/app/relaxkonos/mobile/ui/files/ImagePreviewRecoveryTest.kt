@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
@@ -34,6 +35,29 @@ class ImagePreviewRecoveryTest {
     private val context get() = InstrumentationRegistry.getInstrumentation().targetContext
     private fun node(id: Int) = rule.onNodeWithText(context.getString(id))
     @After fun cleanup() { rule.runOnUiThread { scope.cancel() } }
+
+    @Test fun doubleTapZoomsAtTheTouchedRowAndRestoresFit() {
+        val bitmap = Bitmap.createBitmap(100, 400, Bitmap.Config.ARGB_8888)
+        var transform by mutableStateOf(ViewerTransform())
+        rule.setContent {
+            val side = with(LocalDensity.current) { 200.dp.toPx() }
+            Box(Modifier.requiredSize(200.dp).testTag("canvas").viewerGestures(bitmap, side, side,
+                { transform }, { transform = it }))
+        }
+        rule.onNodeWithTag("canvas").performTouchInput { doubleClick(center.copy(y = center.y / 2)) }
+        rule.runOnIdle {
+            assertEquals(4f, transform.zoom)
+            assertTrue(transform.y > 0f)
+        }
+        val beforeDrag = rule.runOnIdle { transform.y }
+        rule.onNodeWithTag("canvas").performTouchInput { swipeUp() }
+        rule.runOnIdle {
+            assertTrue(transform.y < beforeDrag)
+            assertEquals(4f, transform.zoom)
+        }
+        rule.onNodeWithTag("canvas").performTouchInput { doubleClick() }
+        rule.runOnIdle { assertEquals(ViewerTransform(), transform) }
+    }
 
     @Test fun switchingImagesReplacesTheThumbnailAndPreservesDownloadProgress() {
         val bitmap = Bitmap.createBitmap(16, 12, Bitmap.Config.ARGB_8888)
