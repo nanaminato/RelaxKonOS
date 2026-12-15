@@ -42,8 +42,7 @@ internal static class SambaNativeObservation
         var items = new List<FileShareItem>();
         var fields = new SambaFields(graph);
         var gaps = new HashSet<string>(graph.Gaps, StringComparer.Ordinal) { "effective_access_unverified" };
-        var revision = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(
-            graph.Files.Select(x => new { x.Input.Identity, x.Input.Revision, x.Parent, Start = x.Include?.Start }))));
+        var revision = graph.Revision();
         var remaining = 4 * 1024 * 1024;
         foreach (var group in graph.Sections.GroupBy(x => x, StringComparer.OrdinalIgnoreCase))
         {

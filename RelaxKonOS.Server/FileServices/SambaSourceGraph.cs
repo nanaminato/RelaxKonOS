@@ -16,6 +16,38 @@ internal sealed record SambaAssignment(int Expansion, string Section, SambaLine 
 internal sealed record SambaSourceGraph(IReadOnlyList<SambaExpansion> Files,
     IReadOnlyList<string> Sections, IReadOnlyList<SambaAssignment> Assignments, IReadOnlySet<string> Gaps)
 {
+    internal string Revision()
+    {
+        using var hash = System.Security.Cryptography.IncrementalHash.CreateHash(System.Security.Cryptography.HashAlgorithmName.SHA256);
+        void Number(int value)
+        {
+            Span<byte> bytes = stackalloc byte[4];
+            System.Buffers.Binary.BinaryPrimitives.WriteInt32BigEndian(bytes, value);
+            hash.AppendData(bytes);
+        }
+        void Text(string value)
+        {
+            var bytes = System.Text.Encoding.UTF8.GetBytes(value);
+            Number(bytes.Length);
+            hash.AppendData(bytes);
+        }
+        Text("samba-graph-1");
+        Number(Files.Count);
+        foreach (var file in Files)
+        {
+            Text(file.Input.Identity);
+            Text(file.Input.Revision);
+            Number(file.Parent ?? -1);
+            Number(file.Include?.Start ?? -1);
+            Text(file.InitialSection);
+            Number(file.Document.Original.Length);
+            hash.AppendData(file.Document.Original.Span);
+        }
+        Number(Gaps.Count);
+        foreach (var gap in Gaps.Order(StringComparer.Ordinal)) Text(gap);
+        return Convert.ToHexString(hash.GetHashAndReset());
+    }
+
     internal static SambaSourceGraph Read(ISambaSource source, string entry, CancellationToken ct)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);

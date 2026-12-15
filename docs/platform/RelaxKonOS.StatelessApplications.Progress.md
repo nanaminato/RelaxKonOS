@@ -1,5 +1,9 @@
 # 内置应用无状态化实施记录
 
+## P2-03a · Samba 条件属性补丁
+
+Windows AMD64 Debug，Helper 和 Server.Tests 构建，--smb-samples-only、--file-services-only、--managed-component-cleanup-only 通过。静态来源图修订纳入展开次序、原始字节、来源位置、段上下文与缺口。候选仅改唯一显式字段并重新解析核对。测试覆盖同值兄弟段、混合换行、BOM、反向别名、重复键、继承拒绝、输入变化失效和字节级还原。仅验证内存候选，尚未执行 testparm 或原生发布。
+
 ## P2-03a · 有效身份目录权限与独立修订
 
 Windows AMD64 Debug，Helper 和 Server.Tests、客户端 FileServices.Tests 与 WindowPreviews.Tests 构建通过。--user-execution-only、--terminal-contract-only、--host-storage-only、--smb-samples-only、--file-services-only、--managed-component-cleanup-only、客户端 FileServices.Tests 全套及 --file-share-dialog-only 通过。Windows 本地临时目录实读句柄及权限摘要，模拟授权缺失、执行拒绝不提升、二次读取目录替换冲突。用户执行协议 1.17，Server 与 Helper 必须同步更新。未实测 LocalSystem 模拟身份、Linux 降权与 ACL 扩展属性，未改动主机共享或目录权限。独立评审与写入仍待实施。

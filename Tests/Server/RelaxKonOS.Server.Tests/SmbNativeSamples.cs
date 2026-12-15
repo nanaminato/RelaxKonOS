@@ -114,6 +114,34 @@ internal static class SmbNativeSamples
         TestAssert.Assert(graph.Gaps.Count == 0 && graph.Files.Count == 2 &&
             graph.Sections.SequenceEqual(["External", "Sibling"]) && graph.Files[1].Parent == 0 &&
             graph.Files[1].Include?.Value == "external.conf", "Unreachable private include entered the source graph.");
+        var revision = graph.Revision();
+        var patch = SambaPropertyPatch.Plan(graph, revision, "External", "new", null, default);
+        var raw = files["external.conf"];
+        byte[] expected = [.. raw[..inputs.Start], .. "new"u8, .. raw[inputs.End..]];
+        TestAssert.Assert(patch is { Expansion: 1 } && patch.Candidate.Span.SequenceEqual(expected) &&
+            patch.BeforeHash == Convert.ToHexString(SHA256.HashData(raw)) &&
+            patch.AfterHash == Convert.ToHexString(SHA256.HashData(expected)),
+            "A description edit touched unrelated bytes or a sibling comment.");
+        files["external.conf"] = expected;
+        var updated = Read("smb.conf");
+        TestAssert.Assert(updated.Revision() != revision &&
+            SambaPropertyPatch.Plan(updated, revision, "External", "later", null, default) == null &&
+            SambaPropertyPatch.Plan(updated, updated.Revision(), "External", "唯一备注", null, default)!
+                .Candidate.Span.SequenceEqual(raw), "Stale graph accepted or exact rollback failed.");
+        files["external.conf"] = raw;
+        var ambiguous = Read("ambiguous.conf");
+        TestAssert.Assert(SambaPropertyPatch.Plan(ambiguous, ambiguous.Revision(), "External", "new", null, default) == null &&
+            SambaPropertyPatch.Plan(graph, revision, "External", null, false, default) == null &&
+            new[] { "line\npath=/other", "%m", "trailing\\", "x # comment", "唯一备注" }.All(value =>
+                SambaPropertyPatch.Plan(graph, revision, "External", value, null, default) == null),
+            "Ambiguous, inherited, unsafe or empty change accepted.");
+        files["two"] = "\uFEFF[team]\r\npath=/team\nWritable = YES  \r\ncomment = old\n"u8.ToArray();
+        var two = Read("two");
+        var both = SambaPropertyPatch.Plan(two, two.Revision(), "team", "新备注", true, default);
+        TestAssert.Assert(both != null && both.Candidate.Span.SequenceEqual(
+            "\uFEFF[team]\r\npath=/team\nWritable = no  \r\ncomment = 新备注\n"u8),
+            "Multi-field patch lost the inverse spelling, whitespace, BOM or mixed line endings.");
+        Console.WriteLine("PASS Samba conditional property patches, stale inputs and exact byte reversal.");
         var comment = graph.Assignments.Single(x => x.Section == "External" && x.Line.Parameter == "comment");
         TestAssert.Assert(comment.Expansion == 1 && comment.Line.ValueStart == inputs.Start &&
             comment.Line.ValueEnd == inputs.End && comment.Line.Value == "唯一备注", "Incorrect UTF-8 comment span.");
