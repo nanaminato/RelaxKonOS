@@ -177,6 +177,12 @@ internal fun ProcessesContent(
     val canRefresh = active && viewModel.processesAvailable && !viewModel.processesLoading
     val canSearch = active && viewModel.processesAvailable && !singleDetail &&
         (!viewModel.processesLoading || viewModel.readingProcesses)
+    val canSubmitSearch = canSearch && viewModel.canSubmitProcessSearch
+    fun submitSearch() {
+        if (!canSubmitSearch) return
+        keyboard?.hide()
+        viewModel.searchProcesses()
+    }
     fun refreshPage() = viewModel.loadProcesses()
     val canCloseSearch = canSearch && showSearch
     BackHandler(enabled = canCloseSearch) { closeSearch() }
@@ -240,9 +246,7 @@ internal fun ProcessesContent(
                     modifier = Modifier.weight(1f).focusRequester(searchFocus),
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(onSearch = {
-                        if (!viewModel.processesLoading) { keyboard?.hide(); viewModel.searchProcesses() }
-                    }),
+                    keyboardActions = KeyboardActions(onSearch = { submitSearch() }),
                     trailingIcon = searchClearIcon(
                         searchText,
                         enabled = canSearch,
@@ -260,10 +264,9 @@ internal fun ProcessesContent(
                             )
                         }
                     } else null,
-                    leadingIcon = { DesktopIcon(icon = DesktopIcons.search, size = 20.dp) },
                     shape = MaterialTheme.shapes.medium,
                 )
-                Button(onClick = { keyboard?.hide(); viewModel.searchProcesses() }, enabled = !viewModel.processesLoading) {
+                Button(onClick = ::submitSearch, enabled = canSubmitSearch) {
                     Text(stringResource(R.string.common_search))
                 }
             }

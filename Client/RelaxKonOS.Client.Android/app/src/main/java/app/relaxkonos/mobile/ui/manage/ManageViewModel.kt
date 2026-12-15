@@ -53,14 +53,7 @@ class ManageViewModel(private val session: AuthSession, private val system: Syst
     fun resetProcessSearch() {
         if (processesLoading && !readingProcesses) return
         processFilter = ""
-        if (appliedFilter == null) return
-        if (readingProcesses) {
-            processGeneration++
-            processJob?.cancel()
-            readingProcesses = false
-            processesLoading = false
-        }
-        searchProcesses()
+        if (appliedFilter != null) searchProcesses()
     }
     private var processObserving = false
     var appliedFilter by mutableStateOf<String?>(null)
@@ -157,9 +150,20 @@ class ManageViewModel(private val session: AuthSession, private val system: Syst
         processFilter = value.take(512)
     }
 
+    private val requestedFilter get() = processFilter.trim().ifEmpty { null }
+    val canSubmitProcessSearch: Boolean
+        get() = !processesLoading || (readingProcesses && requestedFilter != appliedFilter)
+
     fun searchProcesses() {
-        if (processesLoading) return
-        appliedFilter = processFilter.trim().takeIf { it.isNotEmpty() }
+        if (!canSubmitProcessSearch) return
+        if (readingProcesses) {
+            // Invalidate the previous read before cancellation can run its completion handler.
+            processGeneration++
+            processJob?.cancel()
+            readingProcesses = false
+            processesLoading = false
+        }
+        appliedFilter = requestedFilter
         clearProcessQuery(keepPosition = true)
         loadProcesses(if (appliedFilter == null) unfilteredPage else 1)
     }

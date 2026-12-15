@@ -272,6 +272,39 @@ class ProcessFeedbackFlowTest {
         rule.runOnIdle { assertEquals(listOf(null, "worker", "worker", null), queries) }
     }
 
+    @Test fun changedQuerySupersedesAReadButRepeatedSubmitDoesNotRestartIt() {
+        failFirstRead = false
+        show(wide = true)
+        rule.runOnIdle { model.startProcessObserving() }
+        rule.waitUntil(5_000) { model.processItems.isNotEmpty() }
+        rule.onNodeWithContentDescription(text(R.string.manage_processes_filter)).performClick()
+        val field = rule.onNode(hasSetTextAction())
+        val submit = rule.onNodeWithText(text(R.string.common_search))
+        field.performTextInput("pending-query")
+        submit.performClick()
+        try {
+            rule.waitUntil(5_000) { reads == 2 && model.readingProcesses }
+            field.performTextReplacement(" pending-query ")
+            submit.assertIsNotEnabled()
+            field.performImeAction()
+            rule.runOnIdle { assertEquals(2, reads) }
+            field.performTextReplacement("worker")
+            submit.assertIsEnabled()
+            field.performImeAction()
+            rule.waitUntil(5_000) { reads == 3 && !model.processesLoading }
+        } finally {
+            delayedSearch.complete(Unit)
+        }
+        field.assertTextContains("worker")
+        rule.runOnIdle {
+            assertEquals(listOf(null, "pending-query", "worker"), queries)
+            assertEquals("worker", model.appliedFilter)
+            assertEquals(listedProcesses, model.processItems)
+            assertNull(model.processSelected)
+            assertEquals(0, kills)
+        }
+    }
+
     @Test fun backDuringSearchRestoresListAndIgnoresLateEmptyResult() {
         failFirstRead = false
         var exits = 0

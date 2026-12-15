@@ -14,6 +14,10 @@
 
 真实宿主副作用与设备矩阵按照 [验证要求](Verification.md) 执行。Git 不属于 Android 支持范围，其余功能边界见 [移动端功能精简](../design/MobileSimplification.md)。
 
+## 进程搜索替换进行中的读取
+
+emulator-5580 上 ProcessFeedbackFlowTest 24 项通过。搜索按钮和输入法搜索键共用提交条件。模拟旧查询延迟返回，验证相同条件不会重复读取、修改关键词可以立即提交、旧空结果不覆盖新列表。未对真实服务器执行进程操作。
+
 ## 性能监控搜索计数
 
 应用目录与性能页共用搜索计数显示。emulator-5580 上 MonitorFeedbackFlowTest 24 项和 ApplicationCatalogTest 的计数用例通过。模拟采样使匹配数与总数依次为 1/3、2/4、0/2，原查询保留，输入全角空格移除计数。检查了无障碍状态文本，未验证实际读屏播报。
