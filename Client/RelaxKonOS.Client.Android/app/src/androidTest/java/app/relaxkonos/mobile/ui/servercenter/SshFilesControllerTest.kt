@@ -939,6 +939,52 @@ class SshFilesControllerTest {
         rule.runOnIdle { assertEquals(2, connects); assertEquals(0, writes); assertCleared() }
     }
 
+    @Test fun multiSelectSeparatesRowMenuAndExplainsUnavailableDownload() {
+        val link = SshFileEntry("/link", "link", false, true)
+        val file = SshFileEntry("/notes", "notes", false, false, 3)
+        files[link.path] = link
+        files[file.path] = file
+        model.resume("isolated-host"); dispatcher.drain()
+        val before = connects to reads
+        rule.setContent {
+            val state by model.state.collectAsState()
+            androidx.compose.foundation.layout.Column {
+                SshSelectionActions(state, model)
+                SshFileRow(link, state.selecting, link.path in state.selectedPaths, false, state.busy,
+                    { model.open(link) }) { androidx.compose.material3.Text("single item menu") }
+            }
+        }
+        fun action(id: Int) = rule.onNodeWithText(rule.activity.getString(id))
+        rule.onNodeWithText("single item menu").assertIsDisplayed()
+        rule.runOnIdle { model.selectMode() }
+        rule.onNodeWithText("single item menu").assertDoesNotExist()
+        action(R.string.ssh_files_select_all).performClick()
+        action(R.string.ssh_files_download).assertIsNotEnabled()
+        action(R.string.ssh_files_copy).assertIsNotEnabled()
+        action(R.string.ssh_files_cut).assertIsNotEnabled()
+        action(R.string.ssh_files_symlink_transfer).assertIsDisplayed()
+        rule.runOnIdle {
+            model.clipboard(cut = true)
+            assertNull(model.state.value.clipboard)
+            assertEquals(setOf(file.path, link.path), model.state.value.selectedPaths)
+        }
+        rule.onNodeWithText("link").performClick()
+        action(R.string.ssh_files_download).assertIsEnabled()
+        action(R.string.ssh_files_copy).assertIsEnabled()
+        action(R.string.ssh_files_cut).assertIsEnabled()
+        action(R.string.ssh_files_symlink_transfer).assertDoesNotExist()
+        rule.runOnIdle { assertEquals(setOf(file.path), model.state.value.selectedPaths) }
+        action(R.string.ssh_files_selection_done).performClick()
+        rule.onNodeWithText("single item menu").assertIsDisplayed()
+        action(R.string.ssh_files_delete).assertDoesNotExist()
+        rule.runOnIdle {
+            assertTrue(model.state.value.selectedPaths.isEmpty())
+            assertFalse(model.state.value.selecting)
+            assertEquals(before, connects to reads)
+            assertEquals(0, writes)
+        }
+    }
+
     @Test fun refiningSearchKeepsOnlyVisibleChecksAndNeverRestoresExcludedPaths() {
         val first = SshFileEntry("/data-a.csv", "data-a.csv", false, false, 1)
         val second = SshFileEntry("/data-b.csv", "data-b.csv", false, false, 2)

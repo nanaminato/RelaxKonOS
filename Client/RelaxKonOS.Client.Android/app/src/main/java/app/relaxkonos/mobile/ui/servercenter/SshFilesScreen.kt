@@ -357,7 +357,7 @@ private fun SshFilesContent(hostId: String, modifier: Modifier) {
                                 model.toggleFileListCache()
                                 fileActions = false
                             }
-                            DropdownMenuItem(text = { Text(stringResource(if (state.selecting) R.string.ssh_files_selection_done else R.string.ssh_files_select_multiple)) },
+                            if (!state.selecting) DropdownMenuItem(text = { Text(stringResource(R.string.ssh_files_select_multiple)) },
                                 onClick = { fileActions = false; model.selectMode() })
                             if (!inlineHistory) {
                                 DropdownMenuItem(text = { Text(stringResource(R.string.ssh_files_forward)) }, enabled = state.historyIndex < state.history.lastIndex,
@@ -375,15 +375,7 @@ private fun SshFilesContent(hostId: String, modifier: Modifier) {
                         }
                     }
                 }
-                if (state.selecting || state.selectedPaths.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                    if (state.selecting) TextButton(model::selectAllVisible, enabled = !state.busy && visibleEntries.isNotEmpty()) { Text(stringResource(R.string.ssh_files_select_all)) }
-                    if (state.selectedPaths.isNotEmpty()) {
-                        TextButton({ model.clipboard(cut = false) }, enabled = !state.busy && !state.unknown) { Text(stringResource(R.string.ssh_files_copy)) }
-                        TextButton({ model.clipboard(cut = true) }, enabled = !state.busy && !state.unknown) { Text(stringResource(R.string.ssh_files_cut)) }
-                        TextButton({ model.askDelete() }, enabled = !state.busy && !state.unknown) { Text(stringResource(R.string.ssh_files_delete)) }
-                        TextButton({ model.requestDownload() }, enabled = !state.busy) { Text(stringResource(R.string.ssh_files_download)) }
-                    }
-                }
+                SshSelectionActions(state, model)
                 SshClipboardActions(state, model)
                 if (state.showingCachedFiles) Text(stringResource(R.string.files_cache_refreshing))
             }
@@ -429,6 +421,28 @@ private fun SshFilesContent(hostId: String, modifier: Modifier) {
     if (state.deleteEntries.isNotEmpty()) SshFileDeleteConfirmation(state.deleteEntries, state.busy, model::delete, model::dismissDelete)
 }
 
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun SshSelectionActions(state: SshFilesUiState, model: SshFilesController) {
+    if (!state.selecting && state.selectedPaths.isEmpty()) return
+    val hasLink = state.entries.any { it.isSymbolicLink && it.path in state.selectedPaths }
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+        if (state.selecting) {
+            TextButton(model::selectMode, enabled = !state.busy) { Text(stringResource(R.string.ssh_files_selection_done)) }
+            TextButton(model::selectAllVisible, enabled = !state.busy && state.visibleEntries.isNotEmpty()) {
+                Text(stringResource(R.string.ssh_files_select_all))
+            }
+        }
+        if (state.selectedPaths.isNotEmpty()) {
+            TextButton({ model.clipboard(cut = false) }, enabled = !state.busy && !state.unknown && !hasLink) { Text(stringResource(R.string.ssh_files_copy)) }
+            TextButton({ model.clipboard(cut = true) }, enabled = !state.busy && !state.unknown && !hasLink) { Text(stringResource(R.string.ssh_files_cut)) }
+            TextButton({ model.askDelete() }, enabled = !state.busy && !state.unknown) { Text(stringResource(R.string.ssh_files_delete)) }
+            TextButton({ model.requestDownload() }, enabled = !state.busy && !hasLink) { Text(stringResource(R.string.ssh_files_download)) }
+        }
+    }
+    if (hasLink) Text(stringResource(R.string.ssh_files_symlink_transfer), style = MaterialTheme.typography.bodySmall)
+}
+
 @Composable
 internal fun SshFileRow(
     entry: SshFileEntry,
@@ -449,7 +463,7 @@ internal fun SshFileRow(
             if (selecting) Checkbox(checked = checked, onCheckedChange = null, enabled = !busy)
             else IconBadge(DesktopIcons.fileFor(entry.name, entry.isDirectory))
         },
-        trailing = menu,
+        trailing = if (selecting) null else menu,
         onClick = if (selecting && busy) null else onOpen,
         selected = selected,
         checkable = selecting,
@@ -473,8 +487,8 @@ private fun SshEntryMenu(
     }
     DropdownMenu(expanded, { expanded = false }) {
         if (!entry.isSymbolicLink) DropdownMenuItem({ Text(stringResource(R.string.ssh_files_download)) }, { onDownload(entry); expanded = false })
-        DropdownMenuItem({ Text(stringResource(R.string.ssh_files_copy)) }, { onCopy(entry); expanded = false }, enabled = !unknown)
-        DropdownMenuItem({ Text(stringResource(R.string.ssh_files_cut)) }, { onCut(entry); expanded = false }, enabled = !unknown)
+        if (!entry.isSymbolicLink) DropdownMenuItem({ Text(stringResource(R.string.ssh_files_copy)) }, { onCopy(entry); expanded = false }, enabled = !unknown)
+        if (!entry.isSymbolicLink) DropdownMenuItem({ Text(stringResource(R.string.ssh_files_cut)) }, { onCut(entry); expanded = false }, enabled = !unknown)
         DropdownMenuItem({ Text(stringResource(R.string.ssh_files_rename)) }, { onRename(entry); expanded = false }, enabled = !unknown)
         DropdownMenuItem({ Text(stringResource(R.string.ssh_files_delete)) }, { onDelete(entry); expanded = false }, enabled = !unknown)
     }

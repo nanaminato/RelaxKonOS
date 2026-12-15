@@ -66,7 +66,7 @@
     <string name="ssh_files_select_multiple">複数選択</string>
     <string name="ssh_files_selection_done">選択を終了</string>
     <string name="ssh_files_source_changed">ソースが変わったか、現在の情報を確認できません。再取得してから操作してください。</string>
-    <string name="ssh_files_symlink_transfer">シンボリックリンクはコピー・出力しません。通常のファイルかフォルダーを選択してください。</string>
+    <string name="ssh_files_symlink_transfer">シンボリックリンクはコピー、切り取り、ダウンロードができません。</string>
     <string name="ssh_files_text_too_large">このテキストファイルは 1 MiB を超えるため、スマートフォンでは開けません。</string>
     <string name="ssh_files_title">SSH ファイル</string>
     <string name="ssh_files_transfer_help">転送について</string>

@@ -190,6 +190,7 @@ class SshFilesController(
         if (!currentWorkspace() || state.value.busy || state.value.unknown) return
         val entries = entry?.let(::listOf) ?: selected()
         if (entries.isEmpty()) return
+        if (entries.any { it.isSymbolicLink }) { problem("symlink-transfer"); return }
         mutable.update { it.copy(clipboard = SshClipboard(it.hostId, entries, cut), selecting = false, selectedPaths = emptySet(), pasteIntent = null) }
     }
     fun clearClipboard() { if (!state.value.busy) mutable.update { it.copy(clipboard = null, pasteIntent = null) } }
