@@ -40,6 +40,7 @@ internal sealed partial class ShareReadSession
         var verified = await directories.ReadAsync(context.User, scope, location.Path, ct);
         if (!await CreationAuthorizedAsync(context, scope, ct)) return Results.Forbid();
         if (verified != directory) return Results.Conflict();
+        if (expectedTarget != null) return Results.NoContent();
         return Results.Ok(references.BindCreation(scope, revision, target));
     }
 

@@ -45,10 +45,48 @@ public static partial class FileServiceChecks
             refs.ResolveCreation(scope, initial.ParentRef, new string('0', 64), initial.DirectoryRef) == null &&
             refs.ResolveCreation(scope, initial.ParentRef, initial.ExpectedRevision, initial.DirectoryRef + "A") == null &&
             !refs.Valid(scope, "sh_" + initial.ParentRef[3..]), "Creation references could be mixed, replayed or retagged.");
+        var reviews = ActivatorUtilities.CreateInstance<ShareChangeReview>(services, reads, manager, refs);
+        var intent = new ShareChangeIntent(ShareChangeKind.Create, initial.ParentRef, initial.ExpectedRevision,
+            Creation: new(initial.DirectoryRef, location.Name, "description", true, true, false,
+                [new("S-1-5-32-544", FileShareAccess.Read)]));
+        var wire = JsonSerializer.Serialize(intent);
+        var parsed = JsonSerializer.Deserialize<ShareChangeIntent>(wire)!;
+        Check(!wire.Contains("private-directory") && !wire.Contains("shareRef") && JsonSerializer.Serialize(parsed) == wire,
+            "Creation intent leaked a path or lost the parent reference.");
+        foreach (var malformed in new[]
+        {
+            wire.Replace("\"name\":", "\"path\":\"/other\",\"name\":"),
+            wire.Replace("\"enabled\":true", "\"enabled\":true,\"enabled\":true"),
+            wire.Replace("\"guestAllowed\":false,", ""),
+            wire.Replace("\"read\"", "0"),
+            wire.Replace("\"parentRef\"", "\"shareRef\"")
+        })
+        {
+            try { JsonSerializer.Deserialize<ShareChangeIntent>(malformed); }
+            catch (JsonException) { continue; }
+            throw new Exception("Invalid creation intent accepted.");
+        }
+        var reviewed = ((Ok<ShareChangePreview>)await reviews.PreviewAsync(http, parsed, default)).Value!;
+        Check(reviewed.DirectoryPreserved && reviewed.AccessMayChange &&
+            reviewed.Differences.Single(d => d.Field == "directory").After == location.Path &&
+            reviewed.Differences.Single(d => d.Field == "grant").After == "S-1-5-32-544:read" &&
+            reviewed.Blockers.Contains("creation_publication_unverified") && native.Shares.Count == 0,
+            "Creation preview omitted the selected directory, grant or execution gate.");
+        Check(await reviews.PreviewAsync(http, intent with { ExpectedRevision = null }, default)
+            is IStatusCodeHttpResult { StatusCode: 428 } &&
+            await reviews.PreviewAsync(http, intent with { Creation = intent.Creation! with { Name = "Renamed" } }, default)
+                is Conflict, "Missing revision or changed creation name was accepted.");
+        var directoryReader = (PublicationFixture)services.GetRequiredService<IShareDirectoryReader>();
+        var priorRevision = directoryReader.DirectoryRevision;
+        directoryReader.DirectoryRevision = "replaced";
+        Check(await reviews.PreviewAsync(http, intent, default) is Conflict,
+            "Directory authorization changed without invalidating the creation scope.");
+        directoryReader.DirectoryRevision = priorRevision;
         var existing = new FileShareDto("Existing", "Existing", location.Path, null, true, true, false, [], false);
         native.Shares.Add(existing);
         var changed = await Issue();
         Check(changed.ExpectedRevision != initial.ExpectedRevision &&
+            await reviews.PreviewAsync(http, intent, default) is Conflict &&
             await reads.CreationContextAsync(http, location with { Name = "existing" }, default) is Conflict,
             "Native addition or case-insensitive duplicate ignored.");
         native.Shares.Add(existing with { Id = "Second", Name = "Second" });

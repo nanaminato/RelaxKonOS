@@ -28,6 +28,8 @@ internal sealed partial class ShareChangeReview(ShareReadSession reads, IFileSer
         if (scope == null || !await CanManage()) return Results.Forbid();
         if (!intent.ValidShape()) return Results.BadRequest();
         if (string.IsNullOrWhiteSpace(intent.ExpectedRevision)) return Results.StatusCode(428);
+        if (intent.Kind == ShareChangeKind.Create)
+            return await EvaluateCreationAsync(context, scope, intent, ct);
         if (!references.Valid(scope, intent.ShareRef)) return Results.NotFound();
         var inventory = await manager.ObserveSharesAsync(ct);
         if (!await Current()) return Results.Forbid();
