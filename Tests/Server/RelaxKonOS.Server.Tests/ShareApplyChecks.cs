@@ -122,7 +122,7 @@ public static partial class FileServiceChecks
                 {
                     permissionCalls++;
                     onPermission?.Invoke();
-                    return new(query.ExpectedRevision, new string('F', 64));
+                    return new(query.ExpectedRevision, new string('F', 64), new string('C', 64));
                 },
                 Remark = query => new(new string(query.ExpectedRevision[0] == 'A' ? 'B' : 'A', 64), new string('C', 64))
             });

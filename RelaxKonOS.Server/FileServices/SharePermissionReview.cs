@@ -104,7 +104,7 @@ internal sealed partial class ShareChangeReview
             if (response.ProblemCode == PrivilegedProblemCode.Conflict) return Results.Conflict();
             if (!response.Success) return Results.StatusCode(503);
             var evidence = LinuxSambaPlatformAdapter.Decode<SmbWindowsPermissionsEvidence>(response);
-            if (evidence == null || evidence.Before != intent.ExpectedRevision || !Hash(evidence.After) ||
+            if (evidence == null || evidence.Before != intent.ExpectedRevision || !Hash(evidence.Proof) || !Hash(evidence.After) ||
                 evidence.After == evidence.Before) return Results.StatusCode(503);
 
             var fresh = await manager.ObserveSharesAsync(ct);

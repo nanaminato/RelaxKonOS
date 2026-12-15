@@ -37,10 +37,9 @@ internal static class WindowsSmbNativeOperations
             return Fail(PrivilegedProblemCode.InvalidRequest, "Invalid Windows permission preview.");
         try
         {
-            var row = GetShare(query.Name);
-            var plan = row == null ? null : WindowsSharePermissionPlan.Prepare(row, query.ExpectedRevision, query.Changes);
-            return plan == null ? Fail(PrivilegedProblemCode.Conflict, "Windows permission evidence unavailable.")
-                : Output(new SmbWindowsPermissionsEvidence(plan.ExpectedFingerprint, plan.ResultFingerprint));
+            var evidence = Permissions.Preview(query);
+            return evidence == null ? Fail(PrivilegedProblemCode.Conflict, "Windows permission evidence unavailable.")
+                : Output(evidence);
         }
         catch (Exception e) when (e is ArgumentException or InvalidOperationException or UnauthorizedAccessException
             or IOException or System.ComponentModel.Win32Exception)
@@ -70,9 +69,9 @@ internal static class WindowsSmbNativeOperations
     }
 
     // Production dispatch exposes only Prepare until the platform preservation gate passes.
-    internal static readonly WindowsRemarkTransaction Remarks = new(ReadRemarkSnapshot, SetRemark);
+    internal static readonly WindowsRemarkTransaction Remarks = new(ReadShareSnapshot, SetRemark);
 
-    private static WindowsRemarkSnapshot? ReadRemarkSnapshot(string name)
+    private static WindowsShareSnapshot? ReadShareSnapshot(string name)
     {
         var row = GetShare(name);
         if (row == null) return null;
@@ -91,6 +90,40 @@ internal static class WindowsSmbNativeOperations
         return confirmed != null && Fingerprint(confirmed) == Fingerprint(row)
             ? new(confirmed, flags, snapshot.SnapshotHash, healthy) : null;
     }
+
+    internal static readonly WindowsPermissionTransaction Permissions = new(ReadShareSnapshot, ResolvesSid, SetPermissions);
+
+    private static bool ResolvesSid(string value)
+    {
+        try
+        {
+            var sid = new SecurityIdentifier(value);
+            return sid.Translate(typeof(NTAccount)) is NTAccount account &&
+                sid.Equals(account.Translate(typeof(SecurityIdentifier)));
+        }
+        catch (IdentityNotMappedException) { return false; }
+    }
+
+    private static bool SetPermissions(string name, byte[] descriptor)
+    {
+        var pinned = GCHandle.Alloc(descriptor, GCHandleType.Pinned);
+        try
+        {
+            var value = new ShareInfo1501 { Reserved = 0, SecurityDescriptor = pinned.AddrOfPinnedObject() };
+            return SetSharePermissions(null, name, 1501, ref value, out _) == 0;
+        }
+        finally { pinned.Free(); }
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct ShareInfo1501
+    {
+        public uint Reserved;
+        public IntPtr SecurityDescriptor;
+    }
+
+    [DllImport("Netapi32.dll", EntryPoint = "NetShareSetInfo", ExactSpelling = true, CharSet = CharSet.Unicode)]
+    private static extern int SetSharePermissions(string? server, string name, int level, ref ShareInfo1501 value, out uint error);
 
     private static bool SetRemark(string name, string remark)
     {

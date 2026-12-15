@@ -378,7 +378,7 @@ internal static class SmbNativeSamples
     [SupportedOSPlatform("windows")]
     private static void CheckRemarks(WindowsShareRow original, byte[] reordered)
     {
-        var baseline = new WindowsRemarkSnapshot(original, 0, new string('A', 64), true);
+        var baseline = new WindowsShareSnapshot(original, 0, new string('A', 64), true);
         var query = new SmbWindowsRemarkQuery(original.Name!,
             WindowsSmbInventory.Describe(original).Fingerprint()!, "updated");
         var current = baseline;
@@ -412,7 +412,7 @@ internal static class SmbNativeSamples
             writes.SequenceEqual(["updated"]) && current.Row == (original with { Remark = "updated" }),
             "Remark mutation touched other fields.");
 
-        RemarkOutcome Run(Func<int, WindowsRemarkSnapshot> read)
+        RemarkOutcome Run(Func<int, WindowsShareSnapshot> read)
         {
             current = baseline;
             writes.Clear();
@@ -436,6 +436,60 @@ internal static class SmbNativeSamples
     }
 
     [SupportedOSPlatform("windows")]
+    private static void CheckPermissionTransaction(WindowsShareRow original)
+    {
+        var baseline = new WindowsShareSnapshot(original, 0, new string('A', 64), true);
+        const string extra = "S-1-5-21-101-202-303-2299";
+        var query = new SmbWindowsPermissionsQuery(original.Name!, WindowsSmbInventory.Describe(original).Fingerprint()!,
+            [new(extra, null, FileShareAccess.Read)]);
+        var current = baseline;
+        var writes = 0;
+        var reads = 0;
+        var failedHealth = false;
+        var lost = false;
+        var unresolved = false;
+        Func<int, WindowsShareSnapshot, WindowsShareSnapshot> alter = (_, state) => state;
+        var transaction = new WindowsPermissionTransaction(_ => alter(++reads, current),
+            sid => !unresolved || sid != extra, (name, bytes) =>
+            {
+                TestAssert.Assert(name == original.Name, "Wrong permission target.");
+                writes++;
+                current = current with { Row = current.Row with { Descriptor = bytes }, Healthy = !failedHealth || writes == 2 };
+                if (lost) throw new IOException();
+                return true;
+            });
+        var evidence = transaction.Preview(query)!;
+        TestAssert.Assert(evidence != null && writes == 0, "Windows permission preview changed state.");
+        PermissionOutcome Run()
+        {
+            current = baseline;
+            writes = reads = 0;
+            return transaction.Apply(query, evidence!);
+        }
+        TestAssert.Assert(Run() == PermissionOutcome.Committed && writes == 1 &&
+            WindowsSmbInventory.Describe(current.Row).Fingerprint() == evidence!.After, "Permission readback mismatch.");
+        unresolved = true;
+        TestAssert.Assert(Run() == PermissionOutcome.Conflict && writes == 0, "Unresolved SID reached publication.");
+        unresolved = false;
+        alter = (_, state) => state with { Flags = 8 };
+        TestAssert.Assert(Run() == PermissionOutcome.Conflict && writes == 0, "Share flags were not bound to the proof.");
+        alter = (n, state) => n == 2 ? state with { SecurityPolicy = new string('B', 64) } : state;
+        TestAssert.Assert(Run() == PermissionOutcome.Conflict && writes == 0, "Policy changed just before publication.");
+        alter = (n, state) => n == 3 ? state with { Row = state.Row with { Remark = "external" } } : state;
+        TestAssert.Assert(Run() == PermissionOutcome.ReconciliationRequired && writes == 1, "Overwrote an external change.");
+        failedHealth = true;
+        alter = (_, state) => state;
+        TestAssert.Assert(Run() == PermissionOutcome.Compensated && writes == 2 &&
+            current.Row.Descriptor!.SequenceEqual(original.Descriptor!), "Failed to restore the exact prior descriptor.");
+        alter = (n, state) => n == 4 ? state with { Row = state.Row with { Path = "different" } } : state;
+        TestAssert.Assert(Run() == PermissionOutcome.ReconciliationRequired && writes == 1, "Rollback crossed path drift.");
+        lost = true;
+        alter = (_, state) => state;
+        TestAssert.Assert(Run() == PermissionOutcome.Unknown && writes == 1, "Ambiguous setter was replayed.");
+        Console.WriteLine("PASS Windows isolated permission publication, stale proof, rollback and lost acknowledgement.");
+    }
+
+    [SupportedOSPlatform("windows")]
     private static void CheckWindows()
     {
         var pages = WindowsPages();
@@ -451,6 +505,7 @@ internal static class SmbNativeSamples
             inventory.Items.Skip(2).All(item => !item.PermissionProjectionLossless),
             "Only representable permissions can be offered for editing.");
         var canonical = Rows(0)[1];
+        CheckPermissionTransaction(canonical);
         var initialPermissions = WindowsSmbInventory.Describe(canonical);
         var revision = initialPermissions.Fingerprint()!;
         var reader = initialPermissions.Share.Permissions.Single().Principal;

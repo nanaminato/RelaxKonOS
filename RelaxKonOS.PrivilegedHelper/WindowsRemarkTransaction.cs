@@ -5,7 +5,7 @@ using RelaxKonOS.Protocol.Privileged;
 
 namespace RelaxKonOS.PrivilegedHelper;
 
-internal sealed record WindowsRemarkSnapshot(WindowsShareRow Row, uint Flags, string SecurityPolicy, bool Healthy);
+internal sealed record WindowsShareSnapshot(WindowsShareRow Row, uint Flags, string SecurityPolicy, bool Healthy);
 internal sealed record WindowsRemarkPlan(string Name, string Before, string After, string Desired,
     string Policy, uint Flags, string Proof);
 
@@ -14,7 +14,7 @@ internal enum RemarkOutcome { Conflict, Committed, Compensated, ReconciliationRe
 // The setter accepts only a name and a remark. There is no path, ACL, create or delete callback.
 // The Server independently checks directory evidence under the requesting user's identity.
 [SupportedOSPlatform("windows")]
-internal sealed class WindowsRemarkTransaction(Func<string, WindowsRemarkSnapshot?> observe, Func<string, string, bool> set)
+internal sealed class WindowsRemarkTransaction(Func<string, WindowsShareSnapshot?> observe, Func<string, string, bool> set)
 {
     internal WindowsRemarkPlan? Prepare(SmbWindowsRemarkQuery query)
     {
@@ -65,11 +65,11 @@ internal sealed class WindowsRemarkTransaction(Func<string, WindowsRemarkSnapsho
         }
     }
 
-    private static bool Matches(WindowsRemarkSnapshot? snapshot, WindowsRemarkPlan plan, string revision) =>
+    private static bool Matches(WindowsShareSnapshot? snapshot, WindowsRemarkPlan plan, string revision) =>
         snapshot != null && Ordinary(snapshot, plan.Name) && snapshot.Flags == plan.Flags &&
         snapshot.SecurityPolicy == plan.Policy && Fingerprint(snapshot.Row) == revision;
 
-    private static bool Ordinary(WindowsRemarkSnapshot state, string name) =>
+    private static bool Ordinary(WindowsShareSnapshot state, string name) =>
         state.Row.Type == 0 && state.Row.Name == name && !string.IsNullOrWhiteSpace(state.Row.Path)
         && (state.Flags & 3) == 0; // DFS and DFS root are not ordinary single-host shares.
 

@@ -38,4 +38,5 @@ public sealed record SmbWindowsPermissionsQuery(
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record SmbWindowsPermissionsEvidence(
     [property: JsonRequired] string Before,
-    [property: JsonRequired] string After);
+    [property: JsonRequired] string After,
+    [property: JsonRequired] string Proof);
