@@ -82,11 +82,12 @@ internal static class ExamplePackageChecks
             start.ArgumentList.Add(root.FullName);
             foreach (var archive in archives) start.ArgumentList.Add(Path.GetFullPath(archive));
             using var process = Process.Start(start) ?? throw new InvalidOperationException("Cannot start the preview host.");
-            var output = process.StandardOutput.ReadToEndAsync();
-            var errors = process.StandardError.ReadToEndAsync();
+            // Forward diagnostics as they arrive instead of printing all errors after uninstall.
+            process.OutputDataReceived += (_, e) => { if (e.Data is not null) Console.WriteLine(e.Data); };
+            process.ErrorDataReceived += (_, e) => { if (e.Data is not null) Console.Error.WriteLine(e.Data); };
+            process.BeginOutputReadLine();
+            process.BeginErrorReadLine();
             process.WaitForExit();
-            Console.Write(output.GetAwaiter().GetResult());
-            Console.Error.Write(errors.GetAwaiter().GetResult());
             if (process.ExitCode != 0) throw new InvalidOperationException($"Package check failed ({process.ExitCode}).");
         }
         finally { root.Delete(recursive: true); }
@@ -508,6 +509,12 @@ internal static class ExamplePackageChecks
                 var file = nativeVideo ? "/test/sample.avi" : "/test/silent.mp4";
                 var lease = new SilentLease(stream?.Url ?? sample, file);
                 fixture.Media = lease;
+                // Put phase markers on the same stream as native VLC diagnostics.
+                void Phase(string phase)
+                {
+                    if (nativeVideo) Console.Error.WriteLine($"[video] {phase}");
+                }
+                Phase("open");
                 await pilot.OpenFileAsync(files, file);
                 await Dispatcher.UIThread.InvokeAsync(host.UpdateLayout, DispatcherPriority.Background);
                 var player = windows.Windows.Single();
@@ -544,6 +551,7 @@ internal static class ExamplePackageChecks
                     }
                     await Until(AlternatingFrames, "visible red and green frames");
                     await Until(() => timeline.IsEnabled && timeline.Maximum == 24, "24-second seekable video");
+                    Phase("seek forward");
                     timeline.SetCurrentValue(Slider.ValueProperty, 18d);
                     await Until(() =>
                     {
@@ -553,9 +561,21 @@ internal static class ExamplePackageChecks
                     }, "blue frame after seek");
                     await Until(() => playing.IsVisible && timeline.Value >= 19, "continued playback after forward seek");
                     red = green = false;
+                    Phase("seek backward");
                     timeline.SetCurrentValue(Slider.ValueProperty, 2d);
                     await Until(() => timeline.Value is >= 2 and < 12 && AlternatingFrames(), "red and green after backward seek");
                     await Until(() => playing.IsVisible && timeline.Value is >= 4 and < 12, "continued playback after backward seek");
+                    Phase("playback verified");
+                    var stop = surface.FindControl<Button>("StopVideo")!;
+                    Phase("stop with window open");
+                    await NativeShellScaleChecks.ClickAsync(host, stop);
+                    await Until(() => !playing.IsVisible && timeline.Value == 0 && pause.IsFocused, "stop and focus replay");
+                    Phase("replay");
+                    red = green = false;
+                    await NativeShellScaleChecks.ClickAsync(host, pause);
+                    await Until(() => playing.IsVisible && timeline.Value is > 0 and < 12 && AlternatingFrames(),
+                        "visible playback after stop");
+                    Phase("replay verified");
                     if (stream!.RangeRequests == 0) throw new InvalidOperationException("Missing HTTP range request.");
                     Console.WriteLine($"PASS: Installed MJPEG playback at {video.Bounds.Size}, HTTP ranges={stream.RangeRequests}, forward and backward seeks.");
                 }
@@ -572,6 +592,19 @@ internal static class ExamplePackageChecks
                     await Until(() => !playing.IsVisible, "pause");
                     var position = timeline.Value;
                     var speed = surface.FindControl<Button>("PlaybackSpeed")!;
+                    if (!timeline.Focus()) throw new InvalidOperationException("Installed timeline cannot receive focus.");
+                    void Shortcut(Key key, PhysicalKey physical, RawInputModifiers modifiers)
+                    {
+                        host.KeyPress(key, modifiers, physical, null);
+                        host.KeyRelease(key, modifiers, physical, null);
+                    }
+                    Shortcut(Key.Up, PhysicalKey.ArrowUp, RawInputModifiers.Control | RawInputModifiers.Shift);
+                    if (!Equals(speed.Content, $"{1.25f:0.##}×") || timeline.Value != position || playing.IsVisible)
+                        throw new InvalidOperationException("Installed speed shortcut moved the paused timeline.");
+                    Shortcut(Key.D0, PhysicalKey.Digit0, RawInputModifiers.Control);
+                    if (!Equals(speed.Content, "1×") || timeline.Value != position || playing.IsVisible)
+                        throw new InvalidOperationException("Installed speed reset moved the paused timeline.");
+                    Console.WriteLine("PASS: Installed playback speed shortcuts preserve the paused timeline.");
                     Enter(speed);
                     await Dispatcher.UIThread.InvokeAsync(host.UpdateLayout, DispatcherPriority.Background);
                     host.KeyPress(Key.End, default, PhysicalKey.End, null);
@@ -597,9 +630,11 @@ internal static class ExamplePackageChecks
                         string.Equals(LocalPath(module.FileName), LocalPath(native), StringComparison.OrdinalIgnoreCase)))
                         throw new InvalidOperationException($"Installed player did not load its own {name}.");
                 }
+                Phase("close");
                 windows.Close(player);
                 await Until(() => lease.Releases > 0, "release");
                 if (lease.Requests != 1 || lease.Releases != 1) throw new InvalidOperationException("Unexpected lease count.");
+                Phase("lease released");
                 Console.WriteLine("PASS: Installed player loaded its native libraries and released its lease once.");
             }
             if (expected == "EmptyHint")
