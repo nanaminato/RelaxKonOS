@@ -2124,7 +2124,9 @@ internal static class Windows11DesktopChecks
         Check(tasks[0].IsFocused && strip.Offset.X == 0, "Home reveals the first application.");
         var showDesktop = view.FindControl<Button>("TrayShowDesktop")!;
         var beforeDesktop = actionCalls;
-        foreach (var width in new[] { 320, 353, 354, 360, 399, 400, 448, 459, 460, 499, 500, 560, 1000 })
+        double? previousStripWidth = null;
+        double? previousTaskViewX = null;
+        foreach (var width in new[] { 320, 353, 354, 360, 399, 400, 440, 448, 459, 460, 480, 499, 500, 501, 520, 560, 1000 })
         {
             host.Width = width;
             Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
@@ -2135,6 +2137,17 @@ internal static class Windows11DesktopChecks
                     button.TranslatePoint(new Point(button.Bounds.Width, 0), host)!.Value.X <= width)
                 && strip.Bounds.Width >= (width >= 400 ? 92 : 46) && strip.TranslatePoint(new Point(strip.Bounds.Width, 0), host)!.Value.X <=
                     tray.TranslatePoint(default, host)!.Value.X, $"Taskbar actions and the reserved application slots fit at {width}.");
+            if (width is >= 440 and <= 520)
+            {
+                var taskViewX = actionsInOrder[2].TranslatePoint(default, host)!.Value.X;
+                Check(previousStripWidth is null || strip.Bounds.Width >= previousStripWidth - 2,
+                    $"Growing the tray at {width} preserves app slots ({previousStripWidth} to {strip.Bounds.Width}).");
+                if (width is 500 or 501)
+                    Check(Math.Abs(taskViewX - previousTaskViewX!.Value) <= 2,
+                        $"Task View stays under the pointer across the 500 DIP boundary ({previousTaskViewX} to {taskViewX}).");
+                previousStripWidth = strip.Bounds.Width;
+                previousTaskViewX = taskViewX;
+            }
             var nextPage = view.FindControl<Button>("NextTaskbarPage")!;
             Check(nextPage.IsEffectivelyVisible
                 && !nextPage.Focusable && Equals(ToolTip.GetTip(nextPage), vm.NextApps),

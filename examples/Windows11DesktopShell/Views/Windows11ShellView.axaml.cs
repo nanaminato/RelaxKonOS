@@ -214,9 +214,12 @@ public partial class Windows11ShellView : UserControl
             // The clock still opens quick settings. Reclaim its decorative glyph only
             // when the compact strip would be too narrow for one slot and both arrows.
             QuickIconSlot.IsVisible = Bounds.Width >= 354 || launcher?.TaskbarEntries.Count is not > 1;
+            // The first catalog publication can precede the initial SizeChanged.
+            if (double.IsNaN(StartButton.Width)) return;
             var reserve = SystemTray.Bounds.Width + SystemTray.Margin.Right;
             // Reserve the three system actions, two app slots and both paging arrows before centering.
-            const int minimumCenter = 150 + 2 * 46 + 2 * 24;
+            var actionsWidth = 3 * StartButton.Width + 2 * TaskbarActions.Spacing + TaskbarCenter.ColumnSpacing;
+            var minimumCenter = actionsWidth + 2 * taskSlotWidth + 2 * 24;
             TaskbarCenter.Margin = new Thickness(Math.Clamp(Bounds.Width - reserve - minimumCenter, 0, reserve), 0, 0, 0);
         }
         StartActions.SizeChanged += (_, e) => StartActions.Columns = e.NewSize.Width < 390 ? 2 : 3;
@@ -224,12 +227,14 @@ public partial class Windows11ShellView : UserControl
         SizeChanged += (_, e) =>
         {
             StylePanel.Width = Math.Clamp(Math.Floor(e.NewSize.Width * 0.24), 124, 240);
-            var narrowTray = e.NewSize.Width < 500;
+            // Expand the five tray/launcher controls and four gaps over 80 DIP.
+            // A single breakpoint would take 66 DIP back from the running apps.
+            var expansion = Math.Clamp((e.NewSize.Width - 440) / 80, 0, 1);
             StartButton.Width = SearchButton.Width = TaskViewButton.Width =
-                TrayShowDesktop.Width = narrowTray ? 36 : 46;
+                TrayShowDesktop.Width = 36 + 10 * expansion;
             QuickIconSlot.Width = TrayShowDesktop.Width - 2;
-            TaskbarActions.Spacing = narrowTray ? 0 : 4;
-            TrayClock.Margin = new Thickness(narrowTray ? 4 : 8, 0);
+            TaskbarActions.Spacing = 4 * expansion;
+            TrayClock.Margin = new Thickness(4 + 4 * expansion, 0);
             TrayClock.Width = Math.Clamp(e.NewSize.Width - 340, 72, 100);
             AlignTaskbar();
             QuickPanel.HorizontalAlignment = e.NewSize.Width < 364
