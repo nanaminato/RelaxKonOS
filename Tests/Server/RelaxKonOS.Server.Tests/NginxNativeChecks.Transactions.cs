@@ -190,7 +190,7 @@ internal static partial class NginxNativeChecks
             const string undo = ",undo,old-test,old-reload,old-probe";
             await Run("ok", Verified, applied);
             await Run("audit", RecoveryRequired, applied);
-            await Run("prepare", Rejected, "prepare");
+            await Run("prepare", ValidationFailed, "prepare");
             await Run("conflict", Conflict, "prepare,swap");
             await Run("test", Restored, "prepare,swap,test" + undo);
             await Run("reload", Restored, "prepare,swap,test,reload" + undo);

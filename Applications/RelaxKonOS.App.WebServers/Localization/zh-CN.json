@@ -19,6 +19,7 @@
     "webservers.native.expires": "有效至",
     "webservers.native.InProgress": "正在处理，请查询操作进度。",
     "webservers.native.Conflict": "配置或评审已变化，请重新选择目标并预览。",
+    "webservers.native.ValidationFailed": "切换前校验未通过，原配置未改动。",
     "webservers.native.Rejected": "变更被拒绝，未切换配置。",
     "webservers.native.Restored": "变更失败，已恢复原配置。",
     "webservers.native.Verified": "重载与站点请求已验证。",

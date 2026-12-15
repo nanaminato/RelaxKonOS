@@ -19,6 +19,7 @@
     "webservers.native.expires": "有効期限",
     "webservers.native.InProgress": "処理中です。進捗を照会してください。",
     "webservers.native.Conflict": "設定または確認内容が変わりました。対象を選び直してプレビューしてください。",
+    "webservers.native.ValidationFailed": "事前検証に失敗しました。元の設定は変更されていません。",
     "webservers.native.Rejected": "変更は拒否され、設定は切り替わっていません。",
     "webservers.native.Restored": "変更に失敗し、元の設定に復元しました。",
     "webservers.native.Verified": "再読み込みとサイト応答を検証しました。",

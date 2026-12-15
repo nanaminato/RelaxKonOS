@@ -19,6 +19,7 @@
     "webservers.native.expires": "Expires",
     "webservers.native.InProgress": "In progress. Check operation status.",
     "webservers.native.Conflict": "Configuration or review changed. Select the target and preview again.",
+    "webservers.native.ValidationFailed": "Preflight failed. Original configuration unchanged.",
     "webservers.native.Rejected": "Change rejected before switching configuration.",
     "webservers.native.Restored": "Change failed. Original configuration restored.",
     "webservers.native.Verified": "Reload and site requests verified.",

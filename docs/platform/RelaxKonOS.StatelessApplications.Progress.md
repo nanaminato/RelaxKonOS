@@ -1,5 +1,9 @@
 # 内置应用无状态化实施记录
 
+## P2-02b · 切换前校验失败单独回执
+
+Windows AMD64 NTFS，Server.Tests（UseAppHost=false）--host-storage-only、--certificate-renewal-records-only、--certificate-binding-only、--nginx-native-only、--webserver-sites-only、--managed-component-cleanup-only、--webserver-only、--nginx-ntfs-validation-only <固定归档> 与 WindowPreviews.Tests --nginx-native-only、--current-nginx-only 均通过。实际 Nginx 1.30.6 拒绝测试无效指令，HTTP 返回 422 ValidationFailed 且保留原图修订；客户端测试验证不触发提升重试。
+
 ## P2-02b · Windows 固定归档真实入口校验
 
 Windows AMD64 NTFS，Server.Tests --nginx-native-only、--nginx-ntfs-validation-only <本地已固定归档绝对路径>（UseAppHost=false）通过。测试再次按 WindowsManagedRuntimeDefaults 核对 nginx/1.30.6 官方归档 SHA-256，只提取指定程序并逐次校验映像。使用独立临时前缀和完整 events/http 入口，真实 nginx -t 验证 4 次候选、5 次切换或补偿后的配置。首次发现缺 temp 父目录会导致语法正确但入口校验失败，已在专用测试前缀提供 logs 和 temp。未启动服务，未覆盖任意外部配置隔离、运行中重载和系统身份矩阵。

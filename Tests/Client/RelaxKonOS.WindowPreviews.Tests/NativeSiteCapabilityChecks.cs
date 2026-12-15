@@ -132,6 +132,11 @@ internal static class NativeSiteCapabilityChecks
         wire.Reply = _ => Reply(result with { Outcome = SiteChangeOutcome.Rejected, Switched = false }, HttpStatusCode.Forbidden);
         if (api.DeleteSiteAsync(instance, site, request, default).GetAwaiter().GetResult().Outcome != SiteChangeOutcome.Rejected
             || broker.Grants != 1) throw new Exception("An operation receipt must not trigger an elevation retry.");
+        var invalid = new SiteChangeResult(request.OperationId, SiteChangeOutcome.ValidationFailed,
+            "ValidationFailed", false, false, null, null, true);
+        wire.Reply = _ => Reply(invalid, HttpStatusCode.UnprocessableEntity);
+        if (api.DeleteSiteAsync(instance, site, request, default).GetAwaiter().GetResult() != invalid || broker.Grants != 1)
+            throw new Exception("Invalid candidate must not trigger elevation.");
         wire.Reply = _ => Reply(result with { ProbePassed = null });
         Reject<JsonException>(() => api.GetSiteChangeAsync(request.OperationId, default));
         wire.Reply = _ => Reply(result with { OperationId = Guid.NewGuid() });

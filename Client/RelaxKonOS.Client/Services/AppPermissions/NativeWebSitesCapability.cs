@@ -113,7 +113,7 @@ internal sealed class NativeWebSitesCapability(AppId app, IAppPermissionManager 
         if (address != session.EffectiveBaseUrl) throw new UnauthorizedAccessException();
         var status = response.StatusCode;
         if (!response.IsSuccessStatusCode && (operation == null || !manage
-            || status is not (HttpStatusCode.Forbidden or HttpStatusCode.Conflict)))
+            || status is not (HttpStatusCode.Forbidden or HttpStatusCode.Conflict or HttpStatusCode.UnprocessableEntity)))
             throw new WebServerApiException("nginx.request_failed", status);
         var data = await response.Content.ReadAsByteArrayAsync(ct).ConfigureAwait(false);
         Check(manage, ct);
@@ -130,6 +130,7 @@ internal sealed class NativeWebSitesCapability(AppId app, IAppPermissionManager 
         var value = JsonSerializer.Deserialize<T>(data, Json) ?? throw new InvalidDataException("nginx.response");
         if (value is SiteChangeResult result && (result.OperationId != operation
             || status == HttpStatusCode.Conflict && result.Outcome != SiteChangeOutcome.Conflict
+            || status == HttpStatusCode.UnprocessableEntity && result.Outcome != SiteChangeOutcome.ValidationFailed
             || status == HttpStatusCode.Forbidden && result.Outcome != SiteChangeOutcome.Rejected
             || status == HttpStatusCode.Accepted && result.Outcome != SiteChangeOutcome.InProgress))
             throw new InvalidDataException("nginx.receipt");

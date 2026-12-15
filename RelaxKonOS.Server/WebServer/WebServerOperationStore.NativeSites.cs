@@ -8,7 +8,7 @@ namespace RelaxKonOS.Server.WebServer;
 internal enum NativeSiteStage
 {
     Preparing, Switching, Switched, Reloading, Reloaded, Restoring, RestoredDisk, RestoringService,
-    Rejected, Conflict, Verified, DiskVerified, Restored, RecoveryRequired
+    Rejected, ValidationFailed, Conflict, Verified, DiskVerified, Restored, RecoveryRequired
 }
 
 // Only digests go into the ordinary journal. The executor holds the protected snapshot under
@@ -48,12 +48,13 @@ internal sealed partial class WebServerOperationStore
         var state = stage switch
         {
             NativeSiteStage.DiskVerified or NativeSiteStage.Verified => WebServerOperationState.Succeeded,
-            NativeSiteStage.Rejected or NativeSiteStage.Conflict or NativeSiteStage.Restored => WebServerOperationState.Failed,
+            NativeSiteStage.Rejected or NativeSiteStage.ValidationFailed or NativeSiteStage.Conflict or NativeSiteStage.Restored => WebServerOperationState.Failed,
             _ => WebServerOperationState.Running
         };
         var code = stage switch
         {
             NativeSiteStage.Rejected => "nginx.rejected",
+            NativeSiteStage.ValidationFailed => "nginx.validation_failed",
             NativeSiteStage.Conflict => "nginx.changed",
             NativeSiteStage.Restored => "nginx.restored",
             NativeSiteStage.RecoveryRequired => "nginx.recovery_required",
@@ -153,7 +154,7 @@ internal sealed partial class WebServerOperationStore
                     Switched = stage switch
                     {
                         NativeSiteStage.Switched => true,
-                        NativeSiteStage.Rejected or NativeSiteStage.Conflict => false,
+                        NativeSiteStage.Rejected or NativeSiteStage.ValidationFailed or NativeSiteStage.Conflict => false,
                         _ => prior.Switched
                     },
                     ValidationPassed = validation ?? prior.ValidationPassed,

@@ -60,7 +60,7 @@ INginxConfigurationReader.ReadGraphAsync(scope, instanceRef, ct) 在受信执行
 
 SiteChangeIntent 包含 Kind、ExpectedRevision 和互斥目标。Create 传 CreateTargetRef 与受限模板值，Update 传 SiteRef 和非空字段补丁数组，每项为 FieldRef、操作和类型化值，Delete 仅传 SiteRef。拒绝重复字段、任意路径、原始指令及客户端提供的字节偏移。移除 ExpectedUpdatedAt，[并发检查](../../RelaxKonOS.Server/WebServer/WebServerSiteConcurrency.cs) 比较原生修订，时间仅展示。
 
-ReviewId 绑定主体、实例、代次、目标、修订、规范化意图、精确差异摘要及验证计划，建议 5 分钟过期。预览要求可读相应内容和管理权限，提交保留 WebServer 特性与实例级 NginxConfigurationWrite 提升，在执行端复查。提升目标使用解析后的唯一实例身份。缺修订 428，格式错误 400，未认证或无权 401/403，授权范围内单项不存在 404，修订、目标、评审变化或同号不同请求 409。禁止退回旧 ID、旧路由别名或双格式解析。
+ReviewId 绑定主体、实例、代次、目标、修订、规范化意图、精确差异摘要及验证计划，建议 5 分钟过期。预览要求可读相应内容和管理权限，提交保留 WebServer 特性与实例级 NginxConfigurationWrite 提升，在执行端复查。提升目标使用解析后的唯一实例身份。缺修订 428，格式错误 400，未认证或无权 401/403，授权范围内单项不存在 404，修订、目标、评审变化或同号不同请求 409，切换前校验失败 422（ValidationFailed）。禁止退回旧 ID、旧路由别名或双格式解析。
 
 SiteChangeResult 以 OperationId 关联，区分已验证成功、仅磁盘已校验且未加载、拒绝、冲突、已恢复、结果未确认、待恢复。进行中返回 202 和查询位置。相同主体同号同内容只查原结果。响应丢失或取消后先核对操作与当前修订，不自动重放。GET/PUT current-nginx 按当前引用重新解析选择，旧选择不能唯一匹配时请用户重选。同步调整状态、测试、重载、集成及生命周期入口的目标解析，不给外部实例追加维护权限。
 

@@ -72,8 +72,12 @@ internal sealed partial class WebServerOperationStore
             try
             {
                 var plan = await evaluate(linked.Token);
-                if (plan.Preview.ReviewId != review || !await execution.PrepareAsync(plan, linked.Token))
-                    return await Save(Rejected);
+                if (plan.Preview.ReviewId != review) return await Save(Conflict);
+                if (!await execution.PrepareAsync(plan, linked.Token))
+                {
+                    validated = false;
+                    return await Save(ValidationFailed);
+                }
                 var current = await evaluate(linked.Token);
                 if (current.Preview.ReviewId != review || current.GraphRevision != plan.GraphRevision
                     || current.Patch.Origin.Identity != plan.Patch.Origin.Identity

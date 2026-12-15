@@ -40,12 +40,15 @@ internal static partial class NginxNativeChecks
         internal readonly List<string> Calls = [];
         internal Func<CancellationToken, Task>? BeforePrepare;
         internal bool FailValidation;
+        internal bool InvalidCandidate;
         internal Action<Guid, bool>? BeforeValidate;
         public async Task<bool> ValidateIsolatedAsync(NginxRecoveryImage snapshot, NginxPlannedChange plan, CancellationToken ct)
         {
             if (snapshot.Path != entry) throw new InvalidOperationException();
             if (BeforePrepare != null) await BeforePrepare(ct);
             Calls.Add("prepare");
+            if (InvalidCandidate)
+                return validator != null && await validator.ValidateAsync("events {} http { invalid_test_directive; }"u8.ToArray(), ct);
             return NginxSyntax.Parse(plan.Patch.Candidate, ct).Directives.Count > 0
                 && (validator == null || await validator.ValidateAsync(plan.Patch.Candidate, ct));
         }
@@ -175,6 +178,16 @@ internal static partial class NginxNativeChecks
         using var missing = await client.PostAsJsonAsync(sitesRoute,
             request with { Intent = intent with { ExpectedRevision = null } }, json);
         TestAssert.Assert((int)missing.StatusCode == 428, "Missing native revision is a precondition failure.");
+        executions.Target.InvalidCandidate = true;
+        using var invalid = await client.PostAsJsonAsync(sitesRoute, request with { OperationId = Guid.NewGuid() }, json);
+        TestAssert.Assert(invalid.StatusCode == HttpStatusCode.UnprocessableEntity
+            && await invalid.Content.ReadFromJsonAsync<SiteChangeResult>(json)
+                is { Outcome: SiteChangeOutcome.ValidationFailed, ValidationPassed: false, Switched: false }
+            && executions.Target.Calls is ["prepare"]
+            && (await client.GetFromJsonAsync<WebServerSiteObservation>(sitesRoute, json))!.Revision == row.Revision,
+            "An invalid candidate must report preflight failure without elevation retry or configuration change.");
+        executions.Target.InvalidCandidate = false;
+        executions.Target.Calls.Clear();
         var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var resume = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         executions.Target.BeforePrepare = async ct =>

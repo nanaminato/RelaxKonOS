@@ -30,6 +30,7 @@ internal sealed class NginxApplySession(NginxReadSession reads, NginxPreviewSess
             Verified => SiteChangeOutcome.Verified,
             DiskVerified => SiteChangeOutcome.DiskVerified,
             Rejected => SiteChangeOutcome.Rejected,
+            ValidationFailed => SiteChangeOutcome.ValidationFailed,
             Conflict => SiteChangeOutcome.Conflict,
             Restored => SiteChangeOutcome.Restored,
             RecoveryRequired when checkpoint.InterruptedAt is Switching or Reloading or RestoringService
@@ -85,6 +86,7 @@ internal sealed class NginxApplySession(NginxReadSession reads, NginxPreviewSess
                 SiteChangeOutcome.InProgress => Results.Accepted(WebServerApiRoutes.Operations.Replace(
                     "{operationId}", request.OperationId.ToString("D")), result),
                 SiteChangeOutcome.Conflict => Results.Conflict(result),
+                SiteChangeOutcome.ValidationFailed => Results.UnprocessableEntity(result),
                 SiteChangeOutcome.Rejected => Results.Json(result, statusCode: StatusCodes.Status403Forbidden),
                 _ => Results.Ok(result)
             };

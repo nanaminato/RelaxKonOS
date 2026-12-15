@@ -9,7 +9,7 @@ public sealed record ApplySiteChangeRequest([property: JsonRequired] Guid Operat
 
 public enum SiteChangeOutcome
 {
-    InProgress = 1, Verified, DiskVerified, Rejected, Conflict, Restored, Unconfirmed, RecoveryRequired
+    InProgress = 1, Verified, DiskVerified, Rejected, ValidationFailed, Conflict, Restored, Unconfirmed, RecoveryRequired
 }
 
 public sealed record SiteChangeResult([property: JsonRequired] Guid OperationId,
@@ -32,6 +32,8 @@ public sealed record SiteChangeResult([property: JsonRequired] Guid OperationId,
                 SiteChangeOutcome.DiskVerified => Switched == true && ValidationPassed == true
                     && ReloadConfirmed == null && ProbePassed == null,
                 SiteChangeOutcome.Restored => Switched == true,
+                SiteChangeOutcome.ValidationFailed => Switched == false && ValidationPassed == false
+                    && ReloadConfirmed == null && ProbePassed == null,
                 SiteChangeOutcome.Conflict or SiteChangeOutcome.Rejected => Switched != true,
                 SiteChangeOutcome.InProgress or SiteChangeOutcome.Unconfirmed or SiteChangeOutcome.RecoveryRequired => true,
                 _ => false
