@@ -274,6 +274,23 @@ internal static class CloudBrowserLayoutChecks
         TrailKey(Key.Enter, PhysicalKey.Enter);
         Check(folders.Count == 2 && entries.Single().Reference == "ref-child",
             "Enter immediately reopens the restored cloud folder");
+        foreach (var (key, physical, modifiers) in new[]
+        {
+            (Key.Up, PhysicalKey.ArrowUp, RawInputModifiers.Alt),
+            (Key.Back, PhysicalKey.Backspace, RawInputModifiers.None)
+        })
+        {
+            var currentCrumb = trail.GetVisualDescendants().OfType<Button>().Last();
+            Check(currentCrumb.Focus(NavigationMethod.Tab), "Cloud path accepts keyboard navigation");
+            host.KeyPress(key, modifiers, physical, null);
+            host.KeyRelease(key, modifiers, physical, null);
+            Pump(host);
+            Check(folders.Count == 1 && grid.IsKeyboardFocusWithin &&
+                grid.SelectedItem is CloudEntryRow { Reference: "ref-photos" },
+                $"{key} from the path returns to the exact folder in the table");
+            TrailKey(Key.Enter, PhysicalKey.Enter);
+            Check(folders.Count == 2, "The returned folder can immediately reopen");
+        }
         var upButton = view.FindControl<Button>("UpButton")!;
         upButton.Focus(NavigationMethod.Tab);
         TrailKey(Key.Enter, PhysicalKey.Enter);
@@ -362,6 +379,16 @@ internal static class CloudBrowserLayoutChecks
         Check(paste.IsEnabled && summary.IsVisible && summary.Text!.Contains("child.txt"),
             "Returning to a different directory keeps the pending file visible and enables paste");
         grid.SelectedItem = entries[2];
+        var refreshCrumb = trail.GetVisualDescendants().OfType<Button>().Last();
+        refreshCrumb.Focus(NavigationMethod.Tab);
+        var feedback = view.FindControl<TextBlock>("Status")!;
+        feedback.Text = "";
+        TrailKey(Key.F5, PhysicalKey.F5);
+        Check(refreshCrumb.IsFocused && !string.IsNullOrWhiteSpace(feedback.Text) &&
+            grid.SelectedItem is CloudEntryRow { Reference: "ref-report" },
+            "F5 from the cloud path reports a failed refresh without moving focus or selection");
+        feedback.Text = "";
+        grid.Focus();
         Press(Key.F5, PhysicalKey.F5);
         Check(grid.SelectedItem is CloudEntryRow { Reference: "ref-report" } && entries.Count == 4 &&
             !string.IsNullOrWhiteSpace(view.FindControl<TextBlock>("Status")!.Text),

@@ -55,6 +55,8 @@ public partial class CloudBrowserView : UserControl, IExplorerCloudBrowser, IExp
         BreadcrumbNavigation.Attach(CrumbScroll);
         SizeChanged += (_, e) => UpdateLayoutMode(e.NewSize);
         CloudEntries.ItemsSource = _entries;
+        LocationBar.AddHandler(KeyDownEvent, Navigation_KeyDown, RoutingStrategies.Tunnel);
+        CloudEntries.AddHandler(KeyDownEvent, Navigation_KeyDown, RoutingStrategies.Tunnel);
         CloudEntries.AddHandler(KeyDownEvent, Entries_KeyDown, RoutingStrategies.Tunnel);
         // The status band keeps one line: a message replaces the page's own explanation rather
         // than sitting above or below it.
@@ -563,6 +565,23 @@ public partial class CloudBrowserView : UserControl, IExplorerCloudBrowser, IExp
         CloudEntries.ScrollIntoView(entry, null);
     }
 
+    private void Navigation_KeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Handled || _busy || _loading is not null || CloudEntries.ContextMenu?.IsOpen == true) return;
+        switch (e.KeyModifiers, e.Key)
+        {
+            case (KeyModifiers.Alt, Key.Up) or (KeyModifiers.None, Key.Back) when UpButton.IsEnabled:
+                e.Handled = true;
+                // LoadAsync can restore table focus only if the initiating button still owns it.
+                Up_Click(e.Source as Button, e);
+                break;
+            case (KeyModifiers.None, Key.F5) when RefreshButton.IsEnabled:
+                e.Handled = true;
+                Refresh_Click(sender, e);
+                break;
+        }
+    }
+
     private void Entries_KeyDown(object? sender, KeyEventArgs e)
     {
         if (e.Handled || _busy || _loading is not null || CloudEntries.ContextMenu?.IsOpen == true) return;
@@ -591,14 +610,6 @@ public partial class CloudBrowserView : UserControl, IExplorerCloudBrowser, IExp
             case (KeyModifiers.None, Key.Enter) when OpenButton.IsEnabled:
                 e.Handled = true;
                 Open_Click(sender, e);
-                break;
-            case (KeyModifiers.Alt, Key.Up) or (KeyModifiers.None, Key.Back) when UpButton.IsEnabled:
-                e.Handled = true;
-                Up_Click(sender, e);
-                break;
-            case (KeyModifiers.None, Key.F5) when RefreshButton.IsEnabled:
-                e.Handled = true;
-                Refresh_Click(sender, e);
                 break;
         }
     }
