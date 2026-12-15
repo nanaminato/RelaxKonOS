@@ -116,13 +116,14 @@ public sealed class MacosLikeDesktopShell() : LauncherDesktopShellBase(BuiltInSh
         ThemeResources.Bind(clock, TextBlock.ForegroundProperty, "TextPrimaryBrush");
         clock.Name = "TopBarTime";
         clock.Bind(TextBlock.TextProperty, new Binding(nameof(vm.Clock)));
-        var date = new TextBlock { FontSize = 14, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 0) };
+        var date = new TrayDateLabel { FontSize = 14, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 0) };
         ThemeResources.Bind(date, TextBlock.ForegroundProperty, "TextPrimaryBrush");
         date.Name = "TopBarDate";
         date.MaxWidth = 140;
         date.TextTrimming = TextTrimming.CharacterEllipsis;
         date.Bind(ToolTip.TipProperty, new Binding(nameof(vm.DateText)));
-        date.Bind(TextBlock.TextProperty, new Binding(nameof(vm.DateText)));
+        date.Bind(TrayDateLabel.DateTextProperty, new Binding(nameof(vm.DateText)));
+        date.Bind(TrayDateLabel.CompactDateTextProperty, new Binding(nameof(vm.CompactDateText)));
         status.Children.Add(ClockButton(vm, new StackPanel
         {
             Orientation = Orientation.Horizontal, Spacing = status.Spacing, Children = { clock, date }

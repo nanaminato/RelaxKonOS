@@ -596,6 +596,7 @@ internal static class ApplicationReadinessShellChecks
                 if (kind == "windows")
                 {
                     var previousDate = vm.DateText;
+                    var savedCompact = vm.CompactDateText;
                     var previousClock = vm.Clock;
                     vm.DateText = "Wednesday, September 30, 2026";
                     vm.Clock = "11:59 PM";
@@ -620,6 +621,11 @@ internal static class ApplicationReadinessShellChecks
                             Check(!audio.Flyout!.IsOpen && controls.Single(b => b.Command == vm.OpenNetworkSettingsCommand).IsFocused,
                                 "Windows closes the hidden audio hint and keeps focus in the tray.");
                         if (width == 320) CheckClock();
+                        vm.CompactDateText = "9/30";
+                        vm.DateText = "Wednesday, September 30, 2026";
+                        host.UpdateLayout();
+                        Check(date.Text == "9/30" && date.TextLayout.TextLines.All(line => !line.HasCollapsed),
+                            $"Windows displays the complete month and day at {width}.");
                         Check(audio.IsVisible == (width >= 420) && strip.Bounds.Width >= 80 &&
                             date.Bounds.Width <= 140 && Equals(ToolTip.GetTip(date), vm.DateText)
                             && date.TranslatePoint(new Point(date.Bounds.Width, 0), host)!.Value.X <= width,
@@ -635,6 +641,7 @@ internal static class ApplicationReadinessShellChecks
                         }
                     }
                     vm.DateText = previousDate;
+                    vm.CompactDateText = savedCompact;
                     vm.Clock = previousClock;
                 }
                 else
@@ -643,6 +650,7 @@ internal static class ApplicationReadinessShellChecks
                         g.Name == (kind == "macos" ? "MacosTopBar" : "UbuntuTopBar"));
                     var previousClock = vm.Clock;
                     var previousDate = vm.DateText;
+                    var savedCompact = vm.CompactDateText;
                     vm.Clock = "11:59 PM";
                     vm.DateText = "Wednesday, September 30, 2026";
                     foreach (var width in new[] { 1000, 320, 520, 799, 800, 1000 })
@@ -653,6 +661,16 @@ internal static class ApplicationReadinessShellChecks
                         var labels = bar.GetVisualDescendants().OfType<TextBlock>()
                             .Where(b => b.IsEffectivelyVisible && b.Name is "TopBarTime" or "TopBarDate").ToArray();
                         if (width == 320) CheckClock();
+                        if (width >= 520)
+                        {
+                            vm.CompactDateText = "9/30";
+                            vm.DateText = "Wednesday, September 30, 2026";
+                            host.UpdateLayout();
+                            var topDate = labels.Single(label => label.Name == "TopBarDate");
+                            Check(topDate.Text == "9/30" && Equals(ToolTip.GetTip(topDate), vm.DateText) &&
+                                topDate.TextLayout.TextLines.All(line => !line.HasCollapsed),
+                                $"{kind} displays the complete month and day at {width}.");
+                        }
                         Check(labels.Length == (width >= 520 ? 2 : 1), kind + " prioritizes time on compact screens.");
                         var face = buttons.Single(b => b.Name == "HostClockButton");
                         Check(labels.All(label => label.TranslatePoint(default, face) is { } origin && origin.X >= -1 &&
@@ -743,6 +761,7 @@ internal static class ApplicationReadinessShellChecks
                     }
                     vm.Clock = previousClock;
                     vm.DateText = previousDate;
+                    vm.CompactDateText = savedCompact;
                 }
                 host.Width = 560;
                 host.Height = 400;

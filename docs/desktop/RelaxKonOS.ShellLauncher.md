@@ -26,7 +26,7 @@ Shell 渲染桌面、启动器、任务栏/Dock、菜单栏及布局相关弹层
 
 macOS 风格启动台使用壁纸文字配套的阴影画刷覆盖背景，避免浅色壁纸影响应用名称和组件状态的可读性。搜索框和列表切换按钮保留独立表面。
 
-外置桌面从 `ShellDesktopState.Clock` 和 `DateText` 读取宿主按服务器时区、语言和用户格式生成的显示文本。展开的时钟面板使用 `ShellDesktopState.FullDateText`，按界面语言显示服务器所在时区的完整日期，任务栏继续使用用户配置的日期格式。`ShellDesktopState.HostZoneText` 提供当前 UTC 偏移和时区标识。服务器时间不可用时沿用宿主的占位提示，时区文本为空时隐藏对应行并清空无障碍提示。Windows 11 示例按窗口宽度为时钟预留空间。自定义日期过宽时显示宿主按服务器时区生成的 `ShellDesktopState.CompactDateText`（月/日），悬停仍可查看原格式。
+外置桌面从 `ShellDesktopState.Clock` 和 `DateText` 读取宿主按服务器时区、语言和用户格式生成的显示文本。展开的时钟面板使用 `ShellDesktopState.FullDateText`，按界面语言显示服务器所在时区的完整日期，任务栏优先使用用户配置的日期格式。`ShellDesktopState.HostZoneText` 提供当前 UTC 偏移和时区标识。服务器时间不可用时沿用宿主的占位提示，时区文本为空时隐藏对应行并清空无障碍提示。Windows 11 示例按窗口宽度为时钟预留空间。自定义日期过宽时显示宿主按服务器时区生成的 `ShellDesktopState.CompactDateText`（月/日），悬停仍可查看原格式。
 
 宿主通过 `ShellDesktopState.ConnectionUser` 提供当前 SSH 或服务端连接的用户名。Windows 11 示例在开始菜单页脚显示该名称，名称过长时可悬停查看全文。未提供名称时隐藏账户标识。
 

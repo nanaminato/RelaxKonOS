@@ -238,13 +238,14 @@ public sealed class WindowsLikeDesktopShell() : LauncherDesktopShellBase(BuiltIn
         var time = new TextBlock { FontSize = 12, HorizontalAlignment = HorizontalAlignment.Right };
         ThemeResources.Bind(time, TextBlock.ForegroundProperty, "TextPrimaryBrush");
         time.Bind(TextBlock.TextProperty, new Binding(nameof(vm.Clock)));
-        var date = new TextBlock { FontSize = 11, HorizontalAlignment = HorizontalAlignment.Right };
+        var date = new TrayDateLabel { FontSize = 11, HorizontalAlignment = HorizontalAlignment.Right };
         ThemeResources.Bind(date, TextBlock.ForegroundProperty, "TextSecondaryBrush");
         date.Name = "WindowsTaskbarDate";
         date.TextTrimming = TextTrimming.CharacterEllipsis;
         date.MaxWidth = 140;
         date.Bind(ToolTip.TipProperty, new Binding(nameof(vm.DateText)));
-        date.Bind(TextBlock.TextProperty, new Binding(nameof(vm.DateText)));
+        date.Bind(TrayDateLabel.DateTextProperty, new Binding(nameof(vm.DateText)));
+        date.Bind(TrayDateLabel.CompactDateTextProperty, new Binding(nameof(vm.CompactDateText)));
         runningApps.Name = "WindowsTaskbarApps";
         layout.SizeChanged += (_, e) =>
         {

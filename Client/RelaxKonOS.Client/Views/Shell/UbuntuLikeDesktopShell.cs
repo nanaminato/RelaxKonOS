@@ -139,13 +139,14 @@ public sealed class UbuntuLikeDesktopShell() : LauncherDesktopShellBase(BuiltInS
         layout.Children.Add(activities);
 
         var clock = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center };
-        var date = new TextBlock { FontSize = 14 };
+        var date = new TrayDateLabel { FontSize = 14 };
         ThemeResources.Bind(date, TextBlock.ForegroundProperty, "TaskbarForegroundBrush");
         date.Name = "TopBarDate";
         date.MaxWidth = 140;
         date.TextTrimming = TextTrimming.CharacterEllipsis;
         date.Bind(ToolTip.TipProperty, new Binding(nameof(vm.DateText)));
-        date.Bind(TextBlock.TextProperty, new Binding(nameof(vm.DateText)));
+        date.Bind(TrayDateLabel.DateTextProperty, new Binding(nameof(vm.DateText)));
+        date.Bind(TrayDateLabel.CompactDateTextProperty, new Binding(nameof(vm.CompactDateText)));
         var time = new TextBlock { FontSize = 14, FontWeight = FontWeight.SemiBold };
         ThemeResources.Bind(time, TextBlock.ForegroundProperty, "TaskbarForegroundBrush");
         time.Name = "TopBarTime";
