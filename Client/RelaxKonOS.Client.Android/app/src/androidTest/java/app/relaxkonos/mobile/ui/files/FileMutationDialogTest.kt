@@ -12,6 +12,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.espresso.Espresso
@@ -129,6 +130,26 @@ class FileMutationDialogTest {
     }
 
     private fun renameButton() = rule.onNode(hasText(text(R.string.files_action_rename)) and hasClickAction())
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test fun hardwareEnterSubmitsOnceWithoutModifiers() {
+        val submitted = mutableListOf<String>()
+        val entry = RemoteEntry("/tmp/old.txt", "old.txt", false, 0, null, null)
+        rule.setContent { MaterialTheme { RenameDialog(entry, true, {}, { submitted.add(it) }) } }
+        val field = rule.onNode(hasSetTextAction())
+        field.assertIsFocused().performKeyInput { pressKey(Key.Enter) }
+        field.performTextReplacement("Projects")
+        field.performKeyInput {
+            withKeyDown(Key.ShiftLeft) { pressKey(Key.Enter) }
+            withKeyDown(Key.CtrlLeft) { pressKey(Key.NumPadEnter) }
+            keyDown(Key.Enter)
+            advanceEventTime(850)
+            keyUp(Key.Enter)
+        }
+        rule.runOnIdle { assertEquals(listOf("Projects"), submitted) }
+        field.performKeyInput { pressKey(Key.NumPadEnter) }
+        rule.runOnIdle { assertEquals(listOf("Projects", "Projects"), submitted) }
+    }
 
     @Test fun renameSelectsStemAndResetsSelectionWhenTargetChanges() {
         fun file(name: String, directory: Boolean = false) = RemoteEntry("/tmp/$name", name, directory, 0, null, null)

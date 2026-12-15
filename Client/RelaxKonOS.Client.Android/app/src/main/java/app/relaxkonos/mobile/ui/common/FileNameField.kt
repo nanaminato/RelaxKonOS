@@ -5,6 +5,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.*
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -48,7 +49,14 @@ internal fun FileNameField(
     val focus = remember { FocusRequester() }
     val problem = error?.takeIf { value.isNotEmpty() }
     OutlinedTextField(
-        modifier = Modifier.focusRequester(focus),
+        modifier = Modifier.focusRequester(focus).onPreviewKeyEvent { event ->
+            if (event.key != Key.Enter && event.key != Key.NumPadEnter) return@onPreviewKeyEvent false
+            if (editing.composition != null) return@onPreviewKeyEvent false
+            if (enabled && event.type == KeyEventType.KeyDown && event.nativeKeyEvent.repeatCount == 0 &&
+                !event.isShiftPressed && !event.isCtrlPressed && !event.isAltPressed && !event.isMetaPressed
+            ) onDone()
+            true
+        },
         value = editing.copy(text = value),
         enabled = enabled,
         onValueChange = {
@@ -63,5 +71,5 @@ internal fun FileNameField(
         keyboardActions = KeyboardActions(onDone = { if (enabled) onDone() }),
         shape = MaterialTheme.shapes.medium,
     )
-    LaunchedEffect(Unit) { if (enabled) focus.requestFocus() }
+    LaunchedEffect(enabled) { if (enabled) focus.requestFocus() }
 }

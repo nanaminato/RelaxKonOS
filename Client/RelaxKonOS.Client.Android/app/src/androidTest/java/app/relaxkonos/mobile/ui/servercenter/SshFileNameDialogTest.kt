@@ -2,6 +2,7 @@ package app.relaxkonos.mobile.ui.servercenter
 
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.espresso.Espresso
@@ -14,6 +15,32 @@ import org.junit.Test
 
 class SshFileNameDialogTest {
     @get:Rule val rule = createComposeRule()
+    @OptIn(ExperimentalTestApi::class)
+    @Test fun hardwareEnterSubmitsOnceWithoutModifiers() {
+        val submitted = mutableListOf<String>()
+        val value = mutableStateOf("Projects")
+        val busy = mutableStateOf(false)
+        rule.setContent { MaterialTheme {
+            NameDialog("Create", value.value, { value.value = it }, { submitted.add(value.value) }, {},
+                busy.value, false, null)
+        } }
+        val field = rule.onNode(hasSetTextAction())
+        rule.runOnIdle { busy.value = true }
+        rule.onNodeWithText("Projects").assertIsNotEnabled()
+        rule.runOnIdle { busy.value = false }
+        field.assertIsFocused()
+        field.performKeyInput {
+            withKeyDown(Key.ShiftLeft) { pressKey(Key.Enter) }
+            withKeyDown(Key.CtrlLeft) { pressKey(Key.NumPadEnter) }
+            keyDown(Key.Enter)
+            advanceEventTime(850)
+            keyUp(Key.Enter)
+        }
+        rule.runOnIdle { assertEquals(listOf("Projects"), submitted) }
+        field.performKeyInput { pressKey(Key.NumPadEnter) }
+        rule.runOnIdle { assertEquals(listOf("Projects", "Projects"), submitted) }
+    }
+
     @Test fun renameSelectsStemAndOnlySubmitsAChangedSafeName() {
         val entry = SshFileEntry("/archive.tar.gz", "archive.tar.gz", false, false)
         val value = mutableStateOf(entry.name)
