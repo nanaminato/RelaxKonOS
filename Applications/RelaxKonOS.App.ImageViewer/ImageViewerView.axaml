@@ -50,7 +50,7 @@
                 <Button x:Name="ViewerMore" Classes="header-action" Content="⋯" ToolTip.Tip="{Binding MoreText}" AutomationProperties.Name="{Binding MoreText}">
                     <Button.Flyout><MenuFlyout>
                         <MenuItem Header="{Binding OpenText}" Command="{Binding OpenImageCommand}" InputGesture="Ctrl+O" />
-                        <MenuItem Header="{Binding RetryText}" InputGesture="F5" Command="{Binding RetryCommand}" AutomationProperties.HelpText="{Binding RetryPath}" IsVisible="{Binding CanRetry}" />
+                        <MenuItem Header="{Binding RetryText}" InputGesture="F5" Command="{Binding RetryCommand}" AutomationProperties.HelpText="{Binding RetryPath}" IsVisible="{Binding ShowRetry}" />
                         <MenuItem Header="{Binding PermissionsText}" Command="{Binding ShowPermissionsCommand}" IsVisible="{Binding NeedsPermission}" />
                         <Separator />
                         <MenuItem Header="{Binding RotateRightText}" Command="{Binding RotateRightCommand}" InputGesture="Ctrl+R" />
@@ -101,7 +101,7 @@
                                 <TextBlock Text="▧" FontSize="25" Foreground="{DynamicResource AccentBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
                             </Border>
                         </Grid>
-                        <Button x:Name="RetryFileLink" IsVisible="{Binding CanRetry}" Padding="0" MinHeight="20"
+                        <Button x:Name="RetryFileLink" IsVisible="{Binding ShowRetry}" Padding="0" MinHeight="20"
                                 Background="Transparent" BorderThickness="0" HorizontalAlignment="Center" MaxWidth="{Binding #EmptyHint.MaxWidth}"
                                 AutomationProperties.Name="{Binding ShowPathText}" AutomationProperties.HelpText="{Binding RetryPath}">
                             <TextBlock x:Name="RetryFile" Text="{Binding RetryFileName}" ToolTip.Tip="{Binding RetryPath}"
@@ -112,7 +112,7 @@
                             <Button x:Name="ImagePermissions" Classes="primary" Content="{Binding PermissionsText}"
                                     Command="{Binding ShowPermissionsCommand}" IsVisible="{Binding NeedsPermission}" />
                             <Button x:Name="RetryImage" Content="{Binding RetryText}"
-                                    Command="{Binding RetryCommand}" AutomationProperties.HelpText="{Binding RetryPath}" IsVisible="{Binding CanRetry}" />
+                                    Command="{Binding RetryCommand}" AutomationProperties.HelpText="{Binding RetryPath}" IsVisible="{Binding ShowRetry}" />
                             <Button x:Name="OpenImage" Classes.primary="{Binding !NeedsPermission}" Content="{Binding OpenText}"
                                     Command="{Binding OpenImageCommand}" IsVisible="{Binding !IsLoading}" />
                         </WrapPanel>
@@ -132,7 +132,7 @@
         <Border Grid.Row="2" Classes="app-statusbar" IsVisible="{Binding HasImage}">
             <Grid RowDefinitions="Auto,Auto" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
                 <StackPanel Grid.ColumnSpan="3" Spacing="2">
-                    <Button x:Name="ReplacementFileLink" IsVisible="{Binding CanRetry}" Padding="0" MinHeight="20"
+                    <Button x:Name="ReplacementFileLink" IsVisible="{Binding ShowRetry}" Padding="0" MinHeight="20"
                             Background="Transparent" BorderThickness="0" HorizontalAlignment="Left"
                             AutomationProperties.Name="{Binding ShowPathText}" AutomationProperties.HelpText="{Binding RetryPath}">
                         <TextBlock x:Name="ReplacementFile" Text="{Binding RetryFileName}" ToolTip.Tip="{Binding RetryPath}"
@@ -146,7 +146,7 @@
                         Content="{Binding PermissionsText}" Command="{Binding ShowPermissionsCommand}"
                         IsVisible="{Binding NeedsPermission}" Padding="8,4" />
                 <Button x:Name="RetryReplacement" Grid.Row="1" Grid.Column="2" Content="{Binding RetryText}" Padding="8,2"
-                        Command="{Binding RetryCommand}" AutomationProperties.HelpText="{Binding RetryPath}" IsVisible="{Binding CanRetry}" />
+                        Command="{Binding RetryCommand}" AutomationProperties.HelpText="{Binding RetryPath}" IsVisible="{Binding ShowRetry}" />
                 <TextBlock Grid.Row="1" IsVisible="{Binding !NeedsPermission}" Text="{Binding StatusText}" ToolTip.Tip="{Binding StatusText}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" TextTrimming="CharacterEllipsis" />
                 <Button x:Name="CompactZoomLabel" Grid.Row="1" Grid.Column="1" IsVisible="False" Classes="viewer-tool" Padding="5,2"
                         Content="{Binding ZoomText}" Command="{Binding ToggleZoomCommand}"

@@ -65,7 +65,9 @@ public sealed partial class ImageViewerViewModel : ObservableObject, IDisposable
     public string? RetryFileName => Path.GetFileName(_retryPath);
     public string ShowPathText => Text("image_viewer.show_path");
     public string RetryText => Text("image_viewer.retry");
-    public bool CanRetry => CanReadFiles && !IsLoading && _retryPath is not null;
+    private bool _picking;
+    public bool ShowRetry => CanReadFiles && !IsLoading && _retryPath is not null;
+    public bool CanRetry => ShowRetry && !_picking;
 
     [RelayCommand(CanExecute = nameof(CanRetry))]
     private Task RetryAsync() => CanRetry ? OpenPathAsync(_retryPath!) : Task.CompletedTask;
@@ -75,10 +77,12 @@ public sealed partial class ImageViewerViewModel : ObservableObject, IDisposable
         _statusKey is "image_viewer.status.permission_denied" or "image_viewer.status.settings_failed";
     internal Func<Task>? OpenPermissionsAsync { get; set; }
 
-    [RelayCommand]
+    private bool CanShowPermissions => CanReadFiles && NeedsPermission && !_picking;
+
+    [RelayCommand(CanExecute = nameof(CanShowPermissions))]
     private async Task ShowPermissionsAsync()
     {
-        if (!CanReadFiles || !NeedsPermission) return;
+        if (!CanShowPermissions) return;
         var version = _statusVersion;
         try
         {
@@ -262,7 +266,17 @@ public sealed partial class ImageViewerViewModel : ObservableObject, IDisposable
     }
 
     internal bool CanReadFiles => !_disposed && !_expired;
-    private bool CanOpenImage => CanReadFiles && !IsLoading && RequestImageAsync is not null;
+    private bool CanOpenImage => CanReadFiles && !IsLoading && !_picking && RequestImageAsync is not null;
+
+    private void SetPicking(bool picking)
+    {
+        _picking = picking;
+        OpenImageCommand.NotifyCanExecuteChanged();
+        ShowPermissionsCommand.NotifyCanExecuteChanged();
+        OnPropertyChanged(nameof(CanRetry));
+        RetryCommand.NotifyCanExecuteChanged();
+    }
+
     partial void OnIsLoadingChanged(bool value)
     {
         OpenImageCommand.NotifyCanExecuteChanged();
@@ -273,6 +287,7 @@ public sealed partial class ImageViewerViewModel : ObservableObject, IDisposable
     {
         OnPropertyChanged(nameof(RetryPath));
         OnPropertyChanged(nameof(RetryFileName));
+        OnPropertyChanged(nameof(ShowRetry));
         OnPropertyChanged(nameof(CanRetry));
         RetryCommand.NotifyCanExecuteChanged();
     }
@@ -281,6 +296,7 @@ public sealed partial class ImageViewerViewModel : ObservableObject, IDisposable
     private async Task OpenImageAsync()
     {
         if (!CanOpenImage) return;
+        SetPicking(true);
         try
         {
             var path = await RequestImageAsync!();
@@ -295,6 +311,7 @@ public sealed partial class ImageViewerViewModel : ObservableObject, IDisposable
         {
             if (CanReadFiles) SetStatus("image_viewer.status.open_failed");
         }
+        finally { SetPicking(false); }
     }
 
     public async Task OpenPathAsync(string path, CancellationToken cancellationToken = default)
@@ -424,6 +441,7 @@ public sealed partial class ImageViewerViewModel : ObservableObject, IDisposable
         _statusVersion++;
         _statusKey = key;
         OnPropertyChanged(nameof(NeedsPermission));
+        ShowPermissionsCommand.NotifyCanExecuteChanged();
         OnPropertyChanged(nameof(StatusText));
     }
 

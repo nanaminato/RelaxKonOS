@@ -1,7 +1,7 @@
 {
   "id": "relaxkonos.imageviewer",
   "displayName": "Image Viewer",
-  "version": "1.0.13",
+  "version": "1.0.14",
   "permissionModelVersion": 2,
   "entryAssembly": "lib/net10.0/RelaxKonOS.App.ImageViewer.dll",
   "entryType": "RelaxKonOS.App.ImageViewer.ImageViewerApp",

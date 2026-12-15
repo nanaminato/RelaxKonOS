@@ -826,6 +826,30 @@ internal static class ImageViewerWorkspaceChecks
             Check(fixture.SettingsVisits == visits + 1 && denied.CanRetry && denied.NeedsPermission &&
                 ReferenceEquals(original, denied.ImageSource) && denied.ZoomPercent == 100 && denied.Rotation == 90,
                 "Opening permissions must preserve the current image and pending replacement.");
+            fixture.ReadPermission = AppPermissionStatus.Granted;
+            fixture.PendingPick = new();
+            var reads = fixture.ReadCount;
+            var choosingReplacement = denied.OpenImageCommand.ExecuteAsync(null);
+            Dispatcher.UIThread.RunJobs();
+            host.UpdateLayout();
+            Check(!choosingReplacement.IsCompleted && retryReplacement.IsEffectivelyVisible &&
+                !retryReplacement.IsEffectivelyEnabled && !access.IsEffectivelyEnabled &&
+                replacementFile.IsEffectivelyVisible && replacementFile.Text == "replacement.svg",
+                "Pending picker keeps the failed file visible without enabling competing actions.");
+            KeyPress(manager.Windows.Single(), Key.F5, KeyModifiers.None);
+            denied.RetryCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+            OpenPermissions();
+            Check(fixture.ReadCount == reads && fixture.SettingsVisits == visits + 1,
+                "F5, direct retry and settings must not compete with file selection.");
+            fixture.PendingPick.SetResult(new(AppCapabilityResult.Succeeded));
+            Dispatcher.UIThread.RunJobs();
+            choosingReplacement.GetAwaiter().GetResult();
+            fixture.PendingPick = null;
+            Check(retryReplacement.IsEffectivelyEnabled && access.IsEffectivelyEnabled &&
+                denied.RetryPath == "/test/replacement.svg" && ReferenceEquals(original, denied.ImageSource) &&
+                denied.ZoomPercent == 100 && denied.Rotation == 90,
+                "Cancelling file selection restores recovery actions and the original image transform.");
+            fixture.ReadPermission = AppPermissionStatus.Denied;
             denied.OpenImageCommand.ExecuteAsync(null).GetAwaiter().GetResult();
             Check(!denied.CanRetry && denied.NeedsPermission, "Picker denial must not retry an unrelated path.");
             fixture.ReadPermission = AppPermissionStatus.Granted;
@@ -919,6 +943,8 @@ public class ImageViewerPackageFixture : DispatchProxy, IServerFiles, IExternalA
     internal IExternalServerConnection? Connection { get; set; }
     internal IExternalMediaService? Media { get; set; }
     internal TaskCompletionSource<ServerFileReadResult>? Pending { get; set; }
+    public int ReadCount { get; private set; }
+    public TaskCompletionSource<ServerFilePickResult>? PendingPick { get; set; }
     public string? ReadPath { get; private set; }
     public AppPermissionStatus ReadPermission { get; set; } = AppPermissionStatus.Granted;
     public int PermissionRequests { get; private set; }
@@ -948,6 +974,7 @@ public class ImageViewerPackageFixture : DispatchProxy, IServerFiles, IExternalA
 
     public Task<ServerFileReadResult> OpenReadAsync(string path, CancellationToken cancellationToken = default)
     {
+        ReadCount++;
         ReadPath = path;
         if (Pending != null) return Pending.Task;
         return Task.FromResult(ReadPermission != AppPermissionStatus.Granted
@@ -976,7 +1003,7 @@ public class ImageViewerPackageFixture : DispatchProxy, IServerFiles, IExternalA
     public Task<ServerFilePickResult> PickAsync(IExternalAppWindowHandle owner, ServerFilePickerOptions options, ManagedWindow? dialogOwner = null)
     {
         Options = options;
-        return Task.FromResult(PickResult);
+        return PendingPick?.Task ?? Task.FromResult(PickResult);
     }
 
     public AppPermissionStatus GetStatus(string permissionId) => ReadPermission;
