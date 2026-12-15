@@ -2,21 +2,18 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using RelaxKonOS.Protocol.Common;
 using RelaxKonOS.Server.Observations;
+using RelaxKonOS.Protocol.Docker;
 
 namespace RelaxKonOS.Server.Docker;
 
 // A grant is issued after host, subject and Engine authorization. Never take it from a request body.
 internal sealed record DockerReadGrant(ObservationScope Scope, Guid Generation, string Endpoint, string EngineId);
-internal enum EngineResourceKind { Container, Image, Network, Volume }
 internal sealed record EnginePort(string Protocol, int Target, string Address, int? Published);
 internal sealed record EngineMount(string Type, string Source, string Destination, bool Writable);
 internal sealed record ComposeHint(string Project, string WorkingDirectory, string OrderedFiles, string Service);
 internal sealed record EngineFact(EngineResourceKind Kind, string Name, string Id, string State,
     string Driver = "", string Scope = "", string Created = "", IReadOnlyList<EngineMount>? Mounts = null,
     ComposeHint? Compose = null, string ImageId = "", IReadOnlyList<EnginePort>? Ports = null);
-internal sealed record DockerResourceItem(EngineResourceKind Kind, string Name, string State,
-    IReadOnlyList<string> VolumeConsumers, bool HasComposeHint);
-
 internal interface IDockerInventoryReader
 {
     // The reader must pin every read to the authorized endpoint, including identity probes.

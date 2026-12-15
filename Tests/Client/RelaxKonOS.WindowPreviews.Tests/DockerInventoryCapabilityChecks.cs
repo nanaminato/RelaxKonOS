@@ -8,6 +8,7 @@ using RelaxKonOS.Client.Services;
 using RelaxKonOS.Client.Services.AppPermissions;
 using RelaxKonOS.Client.Services.Auth;
 using RelaxKonOS.Core.Applications;
+using RelaxKonOS.Protocol.Common;
 using RelaxKonOS.Protocol.Docker;
 using RelaxKonOS.Protocol.ImageMirrors;
 
@@ -26,6 +27,7 @@ internal static class DockerInventoryCapabilityChecks
         IServerDockerResources capability = sdk;
         IServerDockerImageMirrors mirrors = sdk;
 
+        await RejectAsync<UnauthorizedAccessException>(() => capability.ObserveInventoryAsync());
         await RejectAsync<UnauthorizedAccessException>(() => capability.GetStatusAsync());
         Check(transport.Requests == 0, "A missing read grant sent an inventory request.");
         grants.Granted = true;
@@ -56,18 +58,21 @@ internal static class DockerInventoryCapabilityChecks
         Check(confirmed.Success && transport.Requests == 6 && transport.SelectedMirror == customMirror.Id
             && customMirror.IsSelected && !mirrorModel.Mirrors.Single(item => item.IsDefault).IsSelected,
             "The mirror workspace did not persist and display the selected account mirror.");
+        var snapshot = await capability.ObserveInventoryAsync();
+        Check(snapshot.Resources.Items.Single().ResourceKey == snapshot.Projects.Items.Single().Value.Members.Single().ContainerRef &&
+            transport.Requests == 7, "Docker native inventory associations lost.");
         transport.BeforeResponse = () => session.ServiceId = "https://replacement.invalid";
-        await RejectAsync<InvalidOperationException>(() => capability.GetStatusAsync());
+        await RejectAsync<InvalidOperationException>(() => capability.ObserveInventoryAsync());
         await RejectAsync<InvalidOperationException>(() => capability.GetStatusAsync());
         await RejectAsync<InvalidOperationException>(() => capability.ApplyContainerActionAsync(
             "fixture-container", "stop", new(Confirmed: true)));
         await RejectAsync<InvalidOperationException>(() => mirrors.SelectAsync(null));
         await mirrorModel.SelectCommand.ExecuteAsync(mirrorModel.Mirrors.Single(item => item.IsDefault));
-        Check(transport.Requests == 7 && customMirror.IsSelected && !mirrorModel.IsLoading
+        Check(transport.Requests == 8 && customMirror.IsSelected && !mirrorModel.IsLoading
             && mirrorModel.StatusText.StartsWith("docker.mirrors.select_failed", StringComparison.Ordinal),
             "A stale mirror workspace contacted the replacement server or lost its observed selection.");
         await proxyModel.LoadAsync();
-        Check(transport.Requests == 7 && proxyModel.HasProblem && !proxyModel.HasDesktopProxy
+        Check(transport.Requests == 8 && proxyModel.HasProblem && !proxyModel.HasDesktopProxy
             && proxyModel.DesktopProxyHttp.Length == 0, "A stale proxy workspace retained data or contacted the replacement server.");
         Console.WriteLine("Docker inventory SDK permission checks and connection binding passed.");
     }
@@ -97,6 +102,17 @@ internal static class DockerInventoryCapabilityChecks
                 "The Docker capability did not use the captured authenticated connection.");
             Requests++;
             BeforeResponse?.Invoke();
+            if (request.Method == HttpMethod.Get && request.RequestUri!.AbsolutePath == DockerApiRoutes.Inventory)
+            {
+                var summary = ObservationSummary.Create(DateTimeOffset.UtcNow,
+                    [new("docker.container", ObservationSourceStatus.Succeeded, [])]);
+                var snapshot = new DockerInventorySnapshot(
+                    new(summary, [new("docker.engine", "id", "native", "version",
+                        new(EngineResourceKind.Container, "web", "running", [], true), [])]),
+                    new(summary, [new("docker.compose", "project", "native", "revision",
+                        new("demo", [new("id", "web", "running")], false, ["authorized_source"]), [])]));
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(snapshot, options: RelaxKonOsJsonOptions.Default) };
+            }
             if (request.Method == HttpMethod.Post && request.RequestUri!.AbsolutePath == DockerApiRoutes.ContainerAction
                 .Replace("{id}", "fixture-container").Replace("{action}", "stop"))
                 return new HttpResponseMessage(HttpStatusCode.OK)

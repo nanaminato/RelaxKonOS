@@ -13,6 +13,9 @@ internal sealed class ServerDockerResourcesCapability(AppId appId, IAppPermissio
     UsageMemoryScope connection, IRemoteDockerClient client, IServerDockerImageMirrors mirrors)
     : IServerDockerResources, IServerDockerImageMirrors
 {
+    public Task<DockerInventorySnapshot> ObserveInventoryAsync(CancellationToken cancellationToken) =>
+        ReadAsync(client.ObserveInventoryAsync, cancellationToken);
+
     public Task<DockerProxyStatusDto> GetProxyStatusAsync(CancellationToken cancellationToken) =>
         ReadAsync(client.GetProxyStatusAsync, cancellationToken);
 

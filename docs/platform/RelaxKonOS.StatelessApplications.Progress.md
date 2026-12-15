@@ -1,5 +1,11 @@
 # 内置应用无状态化实施记录
 
+## P3-01 · 原生清单 HTTP 与 SDK 隔离接入
+
+[观察契约](../../Shared/RelaxKonOS.Protocol/Docker/DockerInventorySnapshot.cs) 将同次采集的两份观察结果传给桌面 SDK，校验同批时间、唯一资源键、卷占用和项目成员关联。测试宿主按 DockerRead 与 Engine 授权前后两次核验，客户端权限代理拒绝无读权限或连接已变的结果。仅映射到隔离测试宿主，正式 Docker Manager 尚未启用新接口。
+
+Windows Debug 运行 Server.Tests 的 --observations-only（回环 HTTP）、--docker-observation-only、--docker-reviewed-recovery-only、--docker-process-recovery-only、--host-storage-only、--docker-resources-only、--docker-compose-code-only、--docker-isolated-render-only，以及 WindowPreviews.Tests --docker-inventory-only（模拟传输）通过。未验证正式包到真实 Engine 的联合调用。
+
 ## P3-01 · 完成凭据持久化与四个中断点
 
 执行端返回完成凭据后，先检查操作号、Engine、评审指纹、完整容器 ID 与各服务成员数，再将最小成员摘要和 CompletionRecorded 阶段原子写入原受保护记录，保留 Engine 排他。只有已存凭据与独立观察匹配才可转 Verified。恢复不从现有容器或外部效果重新生成凭据。

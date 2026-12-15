@@ -12,6 +12,9 @@ namespace RelaxKonOS.Client.Apps.Docker;
 /// <summary>Typed JWT client for the server's local Docker facade.</summary>
 public sealed class RemoteDockerClient(HttpClient http, IAuthSession session) : IRemoteDockerClient
 {
+    public Task<DockerInventorySnapshot> ObserveInventoryAsync(CancellationToken cancellationToken = default) =>
+        SendAsync<DockerInventorySnapshot>(DockerApiRoutes.Inventory, cancellationToken);
+
     public Task<DockerStatusDto> GetStatusAsync(CancellationToken cancellationToken = default) => SendAsync<DockerStatusDto>(DockerApiRoutes.Status, cancellationToken);
     public Task<IReadOnlyList<DockerContainerDto>> ListContainersAsync(CancellationToken cancellationToken = default) => SendAsync<IReadOnlyList<DockerContainerDto>>(DockerApiRoutes.Containers, cancellationToken);
     public Task<IReadOnlyList<DockerImageDto>> ListImagesAsync(CancellationToken cancellationToken = default) => SendAsync<IReadOnlyList<DockerImageDto>>(DockerApiRoutes.Images, cancellationToken);

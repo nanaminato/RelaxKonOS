@@ -1,14 +1,7 @@
 using RelaxKonOS.Protocol.Common;
+using RelaxKonOS.Protocol.Docker;
 
 namespace RelaxKonOS.Server.Docker;
-
-internal sealed record DockerInventorySnapshot(
-    Observation<ObservedResource<DockerResourceItem>> Resources,
-    Observation<ObservedResource<DockerProjectItem>> Projects);
-
-internal sealed record DockerProjectMember(string ContainerRef, string? Service, string State);
-internal sealed record DockerProjectItem(string? Name, IReadOnlyList<DockerProjectMember> Members,
-    bool AssociationConflict, IReadOnlyList<string> MissingInputs);
 
 internal sealed partial class DockerEngineObservation
 {

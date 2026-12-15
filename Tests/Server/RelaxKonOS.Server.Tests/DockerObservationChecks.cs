@@ -2,7 +2,7 @@ using System.Text.Json;
 using RelaxKonOS.Protocol.Common;
 using RelaxKonOS.Server.Docker;
 using RelaxKonOS.Server.Observations;
-using static RelaxKonOS.Server.Docker.EngineResourceKind;
+using static RelaxKonOS.Protocol.Docker.EngineResourceKind;
 
 internal static class DockerObservationChecks
 {

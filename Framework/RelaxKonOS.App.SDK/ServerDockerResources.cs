@@ -9,6 +9,7 @@ public interface IServerDockerResources
     /// <summary>Stops and restarts require explicit operator confirmation.</summary>
     Task<DockerEngineControlResult> ApplyEngineActionAsync(DockerEngineAction action, bool confirmed,
         CancellationToken cancellationToken = default);
+    Task<DockerInventorySnapshot> ObserveInventoryAsync(CancellationToken cancellationToken = default);
     Task<DockerStatusDto> GetStatusAsync(CancellationToken cancellationToken = default);
     Task<IReadOnlyList<DockerContainerDto>> ListContainersAsync(CancellationToken cancellationToken = default);
     Task<IReadOnlyList<DockerImageDto>> ListImagesAsync(CancellationToken cancellationToken = default);

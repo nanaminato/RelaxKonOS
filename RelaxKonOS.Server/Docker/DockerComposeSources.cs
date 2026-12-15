@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.DataProtection;
 using RelaxKonOS.Protocol.Common;
 using RelaxKonOS.Server.Files;
 using RelaxKonOS.Server.Observations;
+using RelaxKonOS.Protocol.Docker;
 
 namespace RelaxKonOS.Server.Docker;
 
