@@ -462,17 +462,13 @@
         "git.dialog.merge.strategy_label": "合并策略",
         "git.dialog.merge.message_label": "合并提交消息（可选）",
 
-        "git.dialog.tracking.unset": "取消跟踪 (--unset-upstream)",
-        "git.dialog.tracking.auto_format": "自动推断 (origin/{0})",
-        "git.dialog.tracking.custom": "自定义远程 / 分支",
+        "git.dialog.tracking.unset": "取消跟踪",
         "git.dialog.tracking.remote_placeholder": "选择远程仓库…",
         "git.dialog.tracking.branch_placeholder": "远程分支名称…",
         "git.dialog.tracking.remote_label": "远程仓库",
         "git.dialog.tracking.branch_label": "远程分支",
         "git.dialog.tracking.set_btn": "设置",
         "git.dialog.tracking.cancel": "取消",
-        "git.dialog.tracking.local_branch_format": "本地分支：{0}{1}",
-        "git.dialog.tracking.current_suffix": "（当前）",
         "git.dialog.tracking.current_tracking_format": "当前跟踪：{0}",
         "git.dialog.tracking.not_set": "(未设置)",
 

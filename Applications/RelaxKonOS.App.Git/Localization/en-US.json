@@ -462,17 +462,13 @@
         "git.dialog.merge.strategy_label": "Merge strategy",
         "git.dialog.merge.message_label": "Merge commit message (optional)",
 
-        "git.dialog.tracking.unset": "Unset (--unset-upstream)",
-        "git.dialog.tracking.auto_format": "Auto-infer (origin/{0})",
-        "git.dialog.tracking.custom": "Custom remote / branch",
+        "git.dialog.tracking.unset": "Unset",
         "git.dialog.tracking.remote_placeholder": "Select remote repository…",
         "git.dialog.tracking.branch_placeholder": "Remote branch name…",
         "git.dialog.tracking.remote_label": "Remote repository",
         "git.dialog.tracking.branch_label": "Remote branch",
         "git.dialog.tracking.set_btn": "Set",
         "git.dialog.tracking.cancel": "Cancel",
-        "git.dialog.tracking.local_branch_format": "Local branch: {0}{1}",
-        "git.dialog.tracking.current_suffix": " (current)",
         "git.dialog.tracking.current_tracking_format": "Current tracking: {0}",
         "git.dialog.tracking.not_set": "(not set)",
 

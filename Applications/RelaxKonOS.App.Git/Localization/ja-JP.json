@@ -462,17 +462,13 @@
         "git.dialog.merge.strategy_label": "マージストラテジー",
         "git.dialog.merge.message_label": "マージコミットメッセージ（省略可）",
 
-        "git.dialog.tracking.unset": "解除 (--unset-upstream)",
-        "git.dialog.tracking.auto_format": "自動推論 (origin/{0})",
-        "git.dialog.tracking.custom": "カスタムリモート / ブランチ",
+        "git.dialog.tracking.unset": "解除",
         "git.dialog.tracking.remote_placeholder": "リモートリポジトリを選択…",
         "git.dialog.tracking.branch_placeholder": "リモートブランチ名…",
         "git.dialog.tracking.remote_label": "リモートリポジトリ",
         "git.dialog.tracking.branch_label": "リモートブランチ",
         "git.dialog.tracking.set_btn": "設定",
         "git.dialog.tracking.cancel": "キャンセル",
-        "git.dialog.tracking.local_branch_format": "ローカルブランチ：{0}{1}",
-        "git.dialog.tracking.current_suffix": "（現在）",
         "git.dialog.tracking.current_tracking_format": "現在の追跡：{0}",
         "git.dialog.tracking.not_set": "(未設定)",
 

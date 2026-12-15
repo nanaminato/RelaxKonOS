@@ -135,6 +135,41 @@ internal static class GitDockChecks
             foreach (var culture in new[] { "en-US", "zh-CN", "ja-JP" })
             {
                 settings.Language = culture;
+                var tracked = vm.Branches[1] with { Tracking = "team/topic/ui" };
+                vm.Remotes.Add(new("origin", "/origin"));
+                vm.Remotes.Add(new("team", "/team"));
+                var setting = dialogs.ShowSetTrackingDialogAsync(null!, tracked, vm);
+                Dispatcher.UIThread.RunJobs();
+                var form = (Grid)host.Content!;
+                var remoteChoice = form.GetVisualDescendants().OfType<ComboBox>().Single();
+                var target = form.GetVisualDescendants().OfType<TextBox>().Single(box => box.Parent is StackPanel);
+                var apply = form.GetVisualDescendants().OfType<Button>().Single(b => b.Classes.Contains("primary"));
+                Check(Equals(remoteChoice.SelectedItem, "team") && target.Text == "topic/ui" && !apply.IsEnabled,
+                    "Tracking retains the actual remote and nested branch and rejects unchanged input.");
+                target.Text = "bad..name";
+                target.Focus();
+                Enter();
+                Check(!apply.IsEnabled && !setting.IsCompleted, "Invalid tracking input stays open.");
+                target.Text = "topic/new";
+                host.UpdateLayout();
+                Check(apply.IsEnabled && apply.TranslatePoint(default, host) is { } offset &&
+                    offset.Y >= 0 && offset.Y + apply.Bounds.Height <= host.ClientSize.Height,
+                    "Tracking actions stay inside the compact window.");
+                Enter();
+                Check(setting.IsCompleted && await setting is { Remote: "team", Branch: "topic/new" },
+                    "Tracking submits the selected remote and nested branch.");
+                vm.Remotes.Clear();
+                setting = dialogs.ShowSetTrackingDialogAsync(null!, tracked, vm);
+                Dispatcher.UIThread.RunJobs();
+                form = (Grid)host.Content!;
+                var remove = form.GetVisualDescendants().OfType<CheckBox>().Single();
+                apply = form.GetVisualDescendants().OfType<Button>().Single(b => b.Classes.Contains("primary"));
+                Check(!apply.IsEnabled && remove.IsFocused, "Missing remotes cannot assign an implicit origin.");
+                remove.IsChecked = true;
+                apply.Focus();
+                Enter();
+                Check(setting.IsCompleted && await setting == new GitBranchTrackingRequest(),
+                    "An explicit unset remains available after the remote disappears.");
                 var renaming = dialogs.ShowRenameBranchDialogAsync(null!, vm.Branches[1], vm);
                 Dispatcher.UIThread.RunJobs();
                 var renameRoot = (Grid)host.Content!;

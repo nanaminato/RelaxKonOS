@@ -149,7 +149,7 @@ public sealed partial class GitClientDialogs(IGitDialogPresenter presenter, Func
     public Task<GitBranchTrackingRequest?> ShowSetTrackingDialogAsync(ManagedWindow owner, GitBranchDto localBranch, GitClientViewModel vm)
         => presenter.ShowDialogAsync<GitBranchTrackingRequest?>(owner, Format("git.dialog.set_tracking.title_format", localBranch.Name),
             dialog => BuildSetTrackingDialog(localBranch, vm, dialog),
-            new RelaxKonOS.Core.Primitives.Size(460, 260));
+            new RelaxKonOS.Core.Primitives.Size(460, 340));
 
     public Task<string[]?> ShowWorkspaceInputAsync(ManagedWindow owner, string titleKey, IReadOnlyList<GitInputField> fields)
         => presenter.ShowDialogAsync<string[]?>(owner, localize(titleKey), dialog =>
@@ -654,112 +654,85 @@ public sealed partial class GitClientDialogs(IGitDialogPresenter presenter, Func
 
     private Control BuildSetTrackingDialog(GitBranchDto localBranch, GitClientViewModel vm, ModalDialog<GitBranchTrackingRequest?> dialog)
     {
-        var currentTracking = localBranch.Tracking ?? localize("git.dialog.tracking.not_set");
-
-        var unsetRadio = new RadioButton { Content = localize("git.dialog.tracking.unset"), GroupName = "tracking" };
-        var autoRadio = new RadioButton { Content = Format("git.dialog.tracking.auto_format", localBranch.Name), GroupName = "tracking", IsChecked = true };
-        var customRadio = new RadioButton { Content = localize("git.dialog.tracking.custom"), GroupName = "tracking" };
-
-        var remotes = vm.Remotes.ToList();
-        var remoteBox = new ComboBox
+        var tracking = localBranch.Tracking;
+        var hasTracking = !string.IsNullOrWhiteSpace(tracking);
+        var remotes = vm.Remotes.Select(r => r.Name).ToArray();
+        var currentRemote = remotes.OrderByDescending(r => r.Length)
+            .FirstOrDefault(r => tracking?.StartsWith(r + "/", StringComparison.Ordinal) == true);
+        var remote = new ComboBox
         {
+            ItemsSource = remotes, HorizontalAlignment = HorizontalAlignment.Stretch,
             PlaceholderText = localize("git.dialog.tracking.remote_placeholder"),
-            ItemsSource = remotes.Select(r => r.Name).ToList(),
+            SelectedItem = currentRemote ?? (remotes.Length == 1 ? remotes[0] : null)
         };
-        if (remotes.Count > 0) remoteBox.SelectedIndex = 0;
-
-        var branchBox = new TextBox
+        var name = new TextBox
         {
-            PlaceholderText = localize("git.dialog.tracking.branch_placeholder"),
-            Text = localBranch.Name,
+            Text = currentRemote is null ? localBranch.Name : tracking![(currentRemote.Length + 1)..],
+            PlaceholderText = localize("git.dialog.tracking.branch_placeholder")
         };
-
-        // 自定义区域容器：选中 custom 时启用
-        var customPanel = new StackPanel
+        var issue = new TextBlock { Text = localize("git.dialog.new_branch.invalid"), TextWrapping = TextWrapping.Wrap };
+        var unset = new CheckBox { Content = localize("git.dialog.tracking.unset"), IsVisible = hasTracking };
+        var fields = new StackPanel
         {
-            IsEnabled = false,
-            Spacing = 8,
-        };
-        var label1 = new TextBlock { Text = localize("git.dialog.tracking.remote_label"), FontSize = 13 };
-        var label2 = new TextBlock { Text = localize("git.dialog.tracking.branch_label"), FontSize = 13, Margin = new Thickness(0, 4, 0, 0) };
-        customPanel.Children.Add(label1);
-        customPanel.Children.Add(remoteBox);
-        customPanel.Children.Add(label2);
-        customPanel.Children.Add(branchBox);
-
-        // 点击 any Radio 时刷新 customPanel 启用状态
-        void RefreshEnabled(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
-        {
-            customPanel.IsEnabled = customRadio.IsChecked == true;
-        }
-        unsetRadio.Click += RefreshEnabled;
-        autoRadio.Click += RefreshEnabled;
-        customRadio.Click += RefreshEnabled;
-
-        var setBtn = new Button
-        {
-            Content = localize("git.dialog.tracking.set_btn"),
-            Background = RelaxKonOS.UI.Themes.ThemeResources.Brush("AccentBrush"),
-            Foreground = RelaxKonOS.UI.Themes.ThemeResources.Brush("TextOnAccentBrush"),
-            Padding = new Thickness(14, 6),
-        };
-        setBtn.Click += (_, _) =>
-        {
-            if (unsetRadio.IsChecked == true)
-            {
-                dialog.Close(new GitBranchTrackingRequest(Upstream: null, Remote: null, Branch: null));
-                return;
-            }
-            if (autoRadio.IsChecked == true)
-            {
-                dialog.Close(new GitBranchTrackingRequest(Remote: "origin", Branch: localBranch.Name));
-                return;
-            }
-            // 自定义
-            var remote = remoteBox.SelectedItem as string;
-            var branch = string.IsNullOrWhiteSpace(branchBox.Text) ? null : branchBox.Text!.Trim();
-            if (string.IsNullOrWhiteSpace(remote) || string.IsNullOrWhiteSpace(branch)) return;
-            dialog.Close(new GitBranchTrackingRequest(Remote: remote, Branch: branch));
-        };
-
-        var cancelBtn = new Button { Content = localize("git.dialog.tracking.cancel"), Padding = new Thickness(14, 6), Margin = new Thickness(8, 0, 0, 0) };
-        cancelBtn.Click += (_, _) => dialog.Cancel();
-
-        var currentSuffix = localBranch.IsCurrent ? localize("git.dialog.tracking.current_suffix") : string.Empty;
-
-        return new StackPanel
-        {
-            Margin = new Thickness(16),
-            Spacing = 12,
+            Spacing = 6, IsVisible = remotes.Length > 0,
             Children =
             {
-                new TextBlock
-                {
-                    Text = Format("git.dialog.tracking.local_branch_format", localBranch.Name, currentSuffix),
-                    FontSize = 13,
-                    Foreground = RelaxKonOS.UI.Themes.ThemeResources.Brush("TextSecondaryBrush"),
-                },
-                new TextBlock
-                {
-                    Text = Format("git.dialog.tracking.current_tracking_format", currentTracking),
-                    FontSize = 13,
-                    Foreground = RelaxKonOS.UI.Themes.ThemeResources.Brush("TextSecondaryBrush"),
-                },
-                new Separator(),
-                new StackPanel
-                {
-                    Spacing = 6,
-                    Children = { unsetRadio, autoRadio, customRadio },
-                },
-                customPanel,
-                new StackPanel
-                {
-                    Orientation = Orientation.Horizontal,
-                    HorizontalAlignment = HorizontalAlignment.Right,
-                    Children = { setBtn, cancelBtn },
-                },
-            },
+                new TextBlock { Text = localize("git.dialog.tracking.remote_label") }, remote,
+                new TextBlock { Text = localize("git.dialog.tracking.branch_label") }, name, issue
+            }
         };
+        var submit = new Button();
+        submit.Classes.Add("primary");
+        var cancel = new Button { Content = localize("git.dialog.tracking.cancel") };
+        void Update()
+        {
+            var remove = unset.IsChecked == true;
+            var value = name.Text?.Trim() ?? "";
+            fields.IsVisible = !remove && remotes.Length > 0;
+            issue.IsVisible = value.Length > 0 && !IsValidBranchName(value);
+            submit.Content = localize(remove ? "git.dialog.tracking.unset" : "git.dialog.tracking.set_btn");
+            submit.IsEnabled = remove || (remote.SelectedItem is string selected &&
+                value.Length > 0 && !issue.IsVisible && $"{selected}/{value}" != tracking &&
+                vm.Remotes.Any(r => r.Name == selected));
+        }
+        void Submit()
+        {
+            Update();
+            if (!submit.IsEnabled) return;
+            dialog.Close(unset.IsChecked == true ? new GitBranchTrackingRequest() :
+                new GitBranchTrackingRequest(Remote: (string)remote.SelectedItem!, Branch: name.Text!.Trim()));
+        }
+        remote.SelectionChanged += (_, _) => Update();
+        unset.IsCheckedChanged += (_, _) => Update();
+        name.TextChanging += (_, _) => Update();
+        name.KeyDown += (_, e) =>
+        {
+            if (e.Key != Key.Enter || e.KeyModifiers != KeyModifiers.None) return;
+            e.Handled = true;
+            Submit();
+        };
+        submit.Click += (_, _) => Submit();
+        cancel.Click += (_, _) => dialog.Cancel();
+        Update();
+        var layout = DialogLayout(new StackPanel
+        {
+            Spacing = 6,
+            Children =
+            {
+                new TextBlock { Text = Format("git.dialog.tracking.current_tracking_format",
+                    hasTracking ? tracking! : localize("git.dialog.tracking.not_set")), TextWrapping = TextWrapping.Wrap },
+                unset,
+                new TextBlock { Text = localize("git.remotes.empty"), IsVisible = remotes.Length == 0, TextWrapping = TextWrapping.Wrap },
+                fields
+            }
+        }, submit, cancel);
+        layout.Loaded += (_, _) =>
+        {
+            if (remotes.Length > 0) remote.Focus();
+            else if (hasTracking) unset.Focus();
+            else cancel.Focus();
+        };
+        return layout;
     }
 
     // ── Push dialog ──
