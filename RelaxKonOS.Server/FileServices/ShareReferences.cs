@@ -68,9 +68,10 @@ internal sealed partial class ShareReferences(TimeProvider clock)
     internal string ReviewId(ShareChangeIntent intent, RelaxKonOS.Protocol.UserExecution.DirectorySecurityEvidence? directory,
         RelaxKonOS.Protocol.Privileged.SmbLinuxPatchEvidence? evidence,
         RelaxKonOS.Protocol.Privileged.SmbWindowsRemarkEvidence? remark,
-        IReadOnlyList<SharePropertyDifference> changes, IReadOnlyList<string> blockers, SharePatchPlan? plan) =>
+        IReadOnlyList<SharePropertyDifference> changes, IReadOnlyList<string> blockers, SharePatchPlan? plan,
+        RelaxKonOS.Protocol.Privileged.SmbWindowsCreationEvidence? creation = null) =>
         "sr_" + WebEncoders.Base64UrlEncode(HMACSHA256.HashData(_secret,
-            JsonSerializer.SerializeToUtf8Bytes(new { Version = 4, plan?.Ownership, intent, directory, evidence, remark, changes, blockers, plan?.PlatformProof, plan?.ExpectedAfterRevision })));
+            JsonSerializer.SerializeToUtf8Bytes(new { Version = 5, creation, plan?.Ownership, intent, directory, evidence, remark, changes, blockers, plan?.PlatformProof, plan?.ExpectedAfterRevision })));
 
     internal string PermissionReviewId(string shareRef, SharePermissionIntent intent, WindowsSmbOwnershipRecord ownership,
         RelaxKonOS.Protocol.Privileged.SmbWindowsPermissionsEvidence evidence, ActionDecision apply) =>

@@ -19,6 +19,57 @@ public static partial class FileServiceChecks
         public IFileServiceProvider Resolve(FileServiceProtocol protocol) => provider;
     }
 
+    private static async Task CheckConditionalCreationAsync(IServiceProvider services, ClaimsPrincipal user)
+    {
+        foreach (var scenario in new[] { "normal", "collision", "drift", "lost", "audit" })
+        {
+            var native = new FakeWindowsPlatform { ChangeAfterWrite = scenario == "drift", LoseCreationReceipt = scenario == "lost" };
+            var ledger = new FakeWindowsLedger();
+            var manager = new FileServiceManager(new CreationResolver(new WindowsSmbFileServiceProvider(native, ledger)));
+            var reads = ActivatorUtilities.CreateInstance<ShareReadSession>(services, manager);
+            var reviews = ActivatorUtilities.CreateInstance<ShareChangeReview>(services, reads, manager, ledger, native);
+            var grant = new FileServicesLiveChecks.ManagementGrant(true);
+            var audit = new PublicationFixture { FailAudit = scenario == "audit" };
+            var execution = ActivatorUtilities.CreateInstance<ShareChangeExecution>(services, reads, reviews, grant, manager, ledger, audit);
+            var http = new DefaultHttpContext { User = user };
+            var location = new ShareCreationLocation("Create-" + scenario, Path.GetFullPath("private-directory"));
+            var context = ((Ok<ShareCreationContext>)await reads.CreationContextAsync(http, location, default)).Value!;
+            var intent = new ShareChangeIntent(ShareChangeKind.Create, context.ParentRef, context.ExpectedRevision,
+                Creation: new(context.DirectoryRef, location.Name, "reviewed", true, true, false,
+                    [new("S-1-5-32-544", FileShareAccess.Read)]));
+            var preview = ((Ok<ShareChangePreview>)await reviews.PreviewAsync(http, intent, default)).Value!;
+            var request = new ApplyShareChange(Guid.NewGuid(), preview.ReviewId, intent);
+            Check(preview.Blockers.Count == 0 && await execution.ApplyAsync(http, request, default)
+                is IStatusCodeHttpResult { StatusCode: 403 } && native.CreationCalls == 0,
+                "Creation bypassed elevation.");
+            grant.Grant(user, HostElevationCapability.SmbManage, "smb:managed", false, "system");
+            native.CreationProof = new string('D', 64);
+            Check(await execution.ApplyAsync(http, request, default) is Conflict && native.CreationCalls == 0 &&
+                await ledger.GetAsync(location.Name, default) == null, "Changed creation evidence reserved a name.");
+            native.CreationProof = new string('B', 64);
+            if (scenario == "collision")
+                ledger.AfterReserve = () => native.Shares.Add(new(location.Name, location.Name, location.Path, "external",
+                    false, true, false, [], false));
+            var result = ((Ok<ShareChangeResult>)await execution.ApplyAsync(http, request, default)).Value!;
+            var replay = ((Ok<ShareChangeResult>)await execution.ApplyAsync(http, request, default)).Value!;
+            var owner = await ledger.GetAsync(location.Name, default);
+            Check(replay.OperationId == result.OperationId && native.Shares.Count == 1 &&
+                native.CreationCalls == (scenario == "collision" ? 0 : 1), "Creation replay repeated a native operation.");
+            if (scenario == "normal")
+                Check(result is { Stage: ShareOperationStage.ConfigurationOnly, NativeCommitted: true,
+                        LedgerState: ShareRecordState.Recorded, AuditState: ShareRecordState.Recorded } &&
+                    owner?.HasCreationReceipt == true && owner.CreationOperation == request.OperationId &&
+                    owner.PendingOperation == null && owner.CreationSnapshot == owner.SnapshotHash,
+                    "Confirmed creation did not establish a scoped receipt.");
+            else
+                Check(result.Stage == (scenario == "lost" ? ShareOperationStage.Unknown : ShareOperationStage.ReconciliationRequired) &&
+                    owner?.PendingOperation == request.OperationId && !owner.HasCreationReceipt &&
+                    (scenario != "collision" || native.Shares.Single().Description == "external"),
+                    "Ambiguous or externally replaced creation became owned: " + scenario);
+        }
+        Console.WriteLine("PASS SMB conditional creation, policy drift, replay, collision, audit and lost receipt.");
+    }
+
     private static async Task CheckCreationContextAsync(IServiceProvider services, ClaimsPrincipal user)
     {
         var clock = new CreationClock();
@@ -93,6 +144,7 @@ public static partial class FileServiceChecks
         var ordered = await Issue();
         native.Shares.Reverse();
         Check((await Issue()).ExpectedRevision == ordered.ExpectedRevision, "Enumeration order changed parent revision.");
+        await CheckConditionalCreationAsync(services, user);
         native.Complete = false;
         Check(await reads.CreationContextAsync(http, location, default) is IStatusCodeHttpResult { StatusCode: 503 },
             "Partial inventory authorized creation.");

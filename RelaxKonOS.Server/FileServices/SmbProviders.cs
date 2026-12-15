@@ -83,7 +83,9 @@ public sealed class WindowsSmbFileServiceProvider(IWindowsSmbPlatformAdapter pla
         return inventory.Items;
     }
 
-    public async Task<Observation<FileShareItem>> ObserveSharesAsync(CancellationToken ct)
+    public Task<Observation<FileShareItem>> ObserveSharesAsync(CancellationToken ct) => ObserveParentAsync(null, ct);
+
+    internal async Task<Observation<FileShareItem>> ObserveParentAsync(WindowsSmbOwnershipRecord? reservation, CancellationToken ct)
     {
         const string native = "windows.netshare";
         const string ownership = "windows.ownership";
@@ -102,13 +104,18 @@ public sealed class WindowsSmbFileServiceProvider(IWindowsSmbPlatformAdapter pla
             or InvalidOperationException or InvalidCastException) { ct.ThrowIfCancellationRequested(); }
 
         ct.ThrowIfCancellationRequested();
+        // Only the exact outstanding reservation may be excluded from orphan detection.
+        // Never suppress a native row or any other in-flight operation.
+        if (reservation != null && (owned?.GetValueOrDefault(reservation.Id) != reservation ||
+            reservation.PendingOperation == null || reservation.CreationOperation != reservation.PendingOperation ||
+            reservation.HasCreationReceipt)) return ShareObservations.Missing(ownership);
         var sources = new List<ObservationSource> { new(native, ObservationSourceStatus.Succeeded, issues) };
         if (owned is null)
             sources.Add(new(ownership, ObservationSourceStatus.Failed, [new(ownership, "ledger_unavailable", true)]));
         else
         {
             var ids = inventory.Items.Select(x => x.Share.Id).ToHashSet(StringComparer.Ordinal);
-            var orphan = inventory.Complete && owned.Values.Any(x => !x.Name.EndsWith('$') && !ids.Contains(x.Id));
+            var orphan = inventory.Complete && owned.Values.Any(x => x != reservation && !x.Name.EndsWith('$') && !ids.Contains(x.Id));
             sources.Add(new(ownership, ObservationSourceStatus.Succeeded,
                 orphan ? [new(ownership, "unmatched_record", true)] : []));
         }

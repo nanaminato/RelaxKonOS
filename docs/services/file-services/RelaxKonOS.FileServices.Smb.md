@@ -167,7 +167,7 @@ GET    /api/v1.0/file-services/smb/connection
 
 评审标识绑定短期共享引用、意图、目录证据、候选摘要、差异与阻断原因，过期时间不超过列表引用。返回字段级差异、目录保留、访问影响和重载提示。Linux 只在内存检查候选，Windows 备注保真和共享创建连续性仍需验证。当前评审返回禁止提交的原因，不能用作执行凭据。原有共享写入入口尚未切换至评审提交，不应将此版本作为 P2 发布版。
 
-条件提交通过 ApplyShareChangeAsync 发送 operationId、reviewId 和原 intent。只有读取及管理授权均有效时才查询同号操作。相同请求返回已有回执，同号不同意图返回 409。新请求在 SMB 互斥锁内重新检查登录、提升、目标、修订、目录和候选。未放行的候选返回 409，不写入操作记录。该通道覆盖外部共享属性和具备创建凭据的 Windows 共享备注，当前生产环境没有注册已验证的原生发布器。
+条件提交通过 ApplyShareChangeAsync 发送 operationId、reviewId 和原 intent。只有读取及管理授权均有效时才查询同号操作。相同请求返回已有回执，同号不同意图返回 409。新请求在 SMB 互斥锁内重新检查登录、提升、目标、修订、目录和候选。未放行的候选返回 409，不写入操作记录。该通道覆盖 Windows 创建、外部共享属性和具备创建凭据的 Windows 共享备注。属性及备注的生产发布器尚未注册。
 
 Windows 备注变更统一走字段评审。权限编辑器锁定备注，Server 与 Helper 已移除全量更新，权限更新保留原生备注。托管备注评审号绑定创建操作、初始摘要和当前快照。执行前先条件标记台账，再复核权限、目录与操作范围。只有独立回读符合预期、发布器验证通过且原生结果已审计时才条件完成台账。最终记录另行审计。托管成功回执要求 ledgerState 为 recorded，外部成功回执要求 notRequired。原生提交后任何核验、台账或审计缺口都不能报告完整成功。
 
@@ -302,11 +302,13 @@ Linux 配置事务在持有 SMB protocol lock 时严格执行：
 
 切换前失败不改原文件。切换后校验、重载或健康检查失败时，Helper 只在确认主配置与本次写入的 include 未发生漂移时尝试恢复，先验证再恢复并重新加载。未知结果要求人工核对。持久恢复与外部原生共享的局部发布仍待 P2-03b 验收。
 
-Windows 创建在 SMB 互斥区内核对原生清单和归属，独占保留名称并调用 NetShareAdd。名称已存在时返回冲突，不转为覆盖。Server 与 Helper 须同步升级。当前创建请求使用 CreateFileShareRequest，条件创建提交流程仍待接入。
+Windows 创建在 SMB 互斥区内核对原生清单和归属，独占保留名称并调用 NetShareAdd。名称已存在时返回冲突，不转为覆盖。Server 与 Helper 须同步升级。条件创建使用公共评审和提交。旧 CreateFileShareRequest 调用仍待两端迁移和撤销。
 
 创建上下文是只读请求。请求严格限定 name 和 path，需同时具备共享读取、管理和普通用户文件读取权限。Windows 原生与归属来源均完整时，按名称排序，以带版本和长度的二进制编码计算父范围修订。名称冲突、部分覆盖或目录身份变化均不签发引用。响应包含 parentRef、expectedRevision、directoryRef、expiresAtUtc。目录引用使用进程密钥加密名称、路径与普通用户目录证据，并绑定本次父引用。五分钟到期，跨会话、重启或混用引用均失效。探测不创建目录、不保留名称、不新增归属记录。Linux 尚不签发创建上下文。
 
-公共 `POST /shares/preview` 接受 `kind=create`、`parentRef`、`expectedRevision` 和 `creation`。创建对象要求 directoryRef、name、description、readOnly、enabled、guestAllowed、permissions。初始授权采用 principal 和 access（read 或 readWrite），不能用重复 SID、隐式访客 SID 或空策略代替。名称须与签发时一致。禁止传入 path 或 shareRef。缺少父修订返回 428，过期或不匹配的引用返回 404，清单、名称或目录变化返回 409。预览确认目录、初始属性和每个主体的访问级别。当前返回 creation_publication_unverified，未授权条件写入。
+公共 `POST /shares/preview` 接受 `kind=create`、`parentRef`、`expectedRevision` 和 `creation`。创建对象要求 directoryRef、name、description、readOnly、enabled、guestAllowed、permissions。初始授权采用 principal 和 access（read 或 readWrite），不能用重复 SID、隐式访客 SID 或空策略代替。名称须与签发时一致。禁止传入 path 或 shareRef。缺少父修订返回 428，过期或不匹配的引用返回 404，清单、名称或目录变化返回 409。预览确认目录、初始属性和每个主体的访问级别。缺少执行端或有效策略证据时返回 creation_publication_unverified，禁用状态的创建也不开放。
+
+Windows 条件创建提交时按操作号和意图摘要去重，在写入前记录父范围修订与预期原生指纹，保留名称后重新枚举并仅排除本次对应的待定归属记录。原生同名对象始终参与判重。再次检查用户目录证据、会话、提权、引用及名称保留记录后才调用独占新增。收到匹配回执并独立回读一致后，先审计原生结果，再完成归属登记并审计最终结果。成功返回 configurationOnly，不推断实际网络访问。未知回执、第三方替换或原生审计缺失时冻结该目标，不自动重试、删除或认领。
 
 HostGlobal v25 为 Windows 所有权表增加创建操作号、首次回读摘要、待核对操作号和规范共享名。旧记录不补造凭据。Helper 只读准备候选，核对 SID 和服务状态并绑定初始授权、原生候选指纹及全局策略。写入前独占保留名称与操作号，冲突时不调用新增接口。该条记录在完成前不能证明归属。Helper 的 SmbWindowsWriteReceipt 返回操作号、原生指纹和策略证据。Server 比较操作号、路径、名称及独立回读指纹后，才允许以原操作号条件完成登记。后续更新不覆盖创建摘要。派发后发生断连仍继续核对，回读失败或完成登记失败保留待核对状态。Server、Helper 和 HostGlobal 迁移须同步部署。
 

@@ -6,14 +6,16 @@ using RelaxKonOS.Protocol.UserExecution;
 
 namespace RelaxKonOS.Server.FileServices;
 
-internal sealed record ShareReviewResult(ShareChangePreview Preview, SharePatchPlan? Plan, ISharePatchPublisher? Publisher) : IResult
+internal sealed record ShareReviewResult(ShareChangePreview Preview, SharePatchPlan? Plan, ISharePatchPublisher? Publisher,
+    ShareCreationPlan? Creation = null) : IResult
 {
     public Task ExecuteAsync(HttpContext context) => Results.Ok(Preview).ExecuteAsync(context);
 }
 
 internal sealed partial class ShareChangeReview(ShareReadSession reads, IFileServiceManager manager, ShareReferences references,
     IShareDirectoryReader directories, IPrivilegedSmbOperations helper, IAuthorizationService authorization, IEnumerable<ISharePatchPublisher> publishers,
-    IEnumerable<ISharePermissionPublisher> permissionPublishers, IWindowsSmbOwnershipLedger? ledger = null)
+    IEnumerable<ISharePermissionPublisher> permissionPublishers, IWindowsSmbOwnershipLedger? ledger = null,
+    IWindowsSmbPlatformAdapter? windows = null)
 {
     internal async Task<IResult> PreviewAsync(HttpContext context, ShareChangeIntent intent, CancellationToken ct)
     {

@@ -14,7 +14,7 @@ internal enum ShareReservation { Accepted, Replay, Conflict, Busy }
 // The minimal before-image is protected with the host key ring; it is never part of the HTTP receipt.
 internal sealed record PriorShareGrant(string Sid, FileShareAccess? Access);
 internal sealed record ShareRecovery(string Provider, string Name, string? Description, bool? ReadOnly,
-    string BeforeRevision, string ExpectedAfterDigest, IReadOnlyList<PriorShareGrant>? PriorGrants = null);
+    string BeforeRevision, string ExpectedAfterDigest, IReadOnlyList<PriorShareGrant>? PriorGrants = null, bool Creating = false);
 internal sealed record ShareJournalEntry(Guid HostRun, string Owner, string Target, string IntentDigest, long Generation,
     ShareRecovery? Recovery, ShareChangeResult Result)
 {
@@ -191,7 +191,7 @@ internal sealed class ShareOperationJournal(IConfiguration configuration, IHostE
         if (matches.Length != 1 || matches[0].Resource.Revision is not { Length: > 0 } revision)
             return ShareRecoveryObservation.Unavailable;
         if (matches[0].Resource.Value.Name != recovery.Name) return ShareRecoveryObservation.Different;
-        if (revision == recovery.BeforeRevision) return ShareRecoveryObservation.Before;
+        if (!recovery.Creating && revision == recovery.BeforeRevision) return ShareRecoveryObservation.Before;
         return revision == recovery.ExpectedAfterDigest
             ? ShareRecoveryObservation.ExpectedAfter : ShareRecoveryObservation.Different;
     }

@@ -28,14 +28,22 @@ internal interface ISharePatchPublisher
     Task<ShareVerificationState> VerifyAsync(SharePatchPlan plan, Guid operation);
 }
 
-internal sealed class ShareChangeExecution(ShareReadSession reads, ShareChangeReview reviews,
+internal sealed partial class ShareChangeExecution(ShareReadSession reads, ShareChangeReview reviews,
     ShareOperationJournal journal, IAuthorizationService authorization, IHostElevationSessionStore elevations,
     IFileServiceAudit audit, IFileServiceManager manager, IShareDirectoryReader directories, ShareReferences references, IWindowsSmbOwnershipLedger? ledger = null)
 {
+    private abstract record Submission(ShareRecovery Recovery);
+    private sealed record CreationSubmission(ShareCreationPlan Plan) : Submission(new ShareRecovery(
+        "windows.netshare", Plan.Share.Name, null, null, Plan.Intent.ExpectedRevision!, Plan.Evidence.Fingerprint, Creating: true));
+
     private sealed record Publication(string ShareRef, FileShareItem Target, DirectorySecurityEvidence Directory,
         string ExpectedAfterRevision, WindowsSmbOwnershipRecord? Ownership, string AuditAction,
         Func<Guid, Task<ShareWriteOutcome>> Publish, Func<Guid, Task<ShareVerificationState>> Verify, Func<FileShareItem, bool>? CheckReadback = null,
-        IReadOnlyList<PriorShareGrant>? PriorGrants = null);
+        IReadOnlyList<PriorShareGrant>? PriorGrants = null) : Submission(new ShareRecovery(
+            Target.Resource.ProviderId, Target.Resource.Value.Name,
+            PriorGrants == null ? Target.Resource.Value.Description : null,
+            PriorGrants == null ? Target.Resource.Value.DiskFlags?.ReadOnly : null,
+            Target.Resource.Revision!, ExpectedAfterRevision, PriorGrants));
 
     internal async Task<IResult> ApplyPermissionsAsync(HttpContext context, string shareRef,
         ApplySharePermissions request, CancellationToken ct)
@@ -72,6 +80,9 @@ internal sealed class ShareChangeExecution(ShareReadSession reads, ShareChangeRe
                 var reviewed = await reviews.EvaluateAsync(context, request.Intent, ct);
                 if (reviewed is not ShareReviewResult accepted) return (reviewed, null);
                 if (accepted.Preview.ReviewId != request.ReviewId) return (Results.Conflict(), null);
+                if (accepted.Creation is { } creation && accepted.Preview.Blockers.Count == 0 &&
+                    accepted.Preview.Apply.Availability == ActionAvailability.RequiresConfirmation)
+                    return (null, new CreationSubmission(creation));
                 if (accepted.Preview.Blockers.Count != 0 || accepted.Plan == null || accepted.Publisher == null)
                     return (Results.Conflict(accepted.Preview), null);
                 var plan = accepted.Plan;
@@ -82,7 +93,7 @@ internal sealed class ShareChangeExecution(ShareReadSession reads, ShareChangeRe
     }
 
     private async Task<IResult> ApplyReviewedAsync(HttpContext context, Guid operationId, string digest,
-        Func<Task<(IResult? Error, Publication? Plan)>> evaluate, CancellationToken ct)
+        Func<Task<(IResult? Error, Submission? Plan)>> evaluate, CancellationToken ct)
     {
         var scope = await reads.CaptureAsync(context.User, ct);
         if (scope == null || !await ManageAsync(context)) return Results.Forbid();
@@ -105,18 +116,18 @@ internal sealed class ShareChangeExecution(ShareReadSession reads, ShareChangeRe
             if (!await audit.AvailableAsync(ct))
                 return Results.Problem(statusCode: 503, extensions: new Dictionary<string, object?>
                     { ["problemCode"] = FileServiceProblemCodes.AuditUnavailable });
-            var target = plan.Target.Resource;
-            var recovery = new ShareRecovery(target.ProviderId, target.Value.Name,
-                plan.PriorGrants == null ? target.Value.Description : null,
-                plan.PriorGrants == null ? target.Value.DiskFlags?.ReadOnly : null,
-                target.Revision!, plan.ExpectedAfterRevision, plan.PriorGrants);
-            var reservation = await journal.ReserveReviewedAsync(scope, operationId, digest, recovery, ct);
+            var reservation = await journal.ReserveReviewedAsync(scope, operationId, digest, plan.Recovery, ct);
             if (reservation.Status == ShareReservation.Replay)
                 return await reads.OperationAsync(context, journal, operationId, ct);
             if (reservation.Status != ShareReservation.Accepted) return Results.Conflict();
             // Receipt ownership has transferred. Do not allow a disconnected client to cancel
             // the native operation or the final evidence/audit writes.
-            var entry = await ExecuteAsync(context, scope, reservation.Entry!, plan);
+            var entry = plan switch
+            {
+                CreationSubmission create => await ExecuteCreationAsync(context, scope, reservation.Entry!, create.Plan),
+                Publication publish => await ExecuteAsync(context, scope, reservation.Entry!, publish),
+                _ => throw new InvalidOperationException()
+            };
             if (scope != await reads.CaptureAsync(context.User, CancellationToken.None) || !await ManageAsync(context))
                 return Results.Forbid();
             return Results.Ok(entry.Result);
@@ -199,6 +210,18 @@ internal sealed class ShareChangeExecution(ShareReadSession reads, ShareChangeRe
             }
             catch (Exception) { verification = ShareVerificationState.Unknown; }
         }
+        return await FinishAsync(context, entry, plan.AuditAction, plan.Ownership?.Name, expected,
+            ledgerState, outcome, verification);
+    }
+
+    private async Task<ShareJournalEntry> FinishAsync(HttpContext context, ShareJournalEntry entry,
+        string action, string? ownedName, string expected, ShareRecordState ledgerState,
+        ShareWriteOutcome outcome, ShareVerificationState verification)
+    {
+        var id = entry.Result.OperationId;
+        var ct = CancellationToken.None;
+        var compensated = outcome == ShareWriteOutcome.Compensated;
+        var committed = outcome is ShareWriteOutcome.Committed or ShareWriteOutcome.Compensated or ShareWriteOutcome.CommittedUnverified;
         var stage = outcome switch
         {
             ShareWriteOutcome.Conflict => ShareOperationStage.Conflict,
@@ -216,7 +239,7 @@ internal sealed class ShareChangeExecution(ShareReadSession reads, ShareChangeRe
         try
         {
             var success = stage is ShareOperationStage.Verified or ShareOperationStage.ConfigurationOnly;
-            await audit.WriteAsync(context.User, plan.Ownership == null ? plan.AuditAction : plan.AuditAction + "-native",
+            await audit.WriteAsync(context.User, ownedName == null ? action : action + "-native",
                 entry.Target + "." + entry.IntentDigest,
                 success, success ? null : "smb." + stage.ToString().ToLowerInvariant(), id, ct);
         }
@@ -226,11 +249,11 @@ internal sealed class ShareChangeExecution(ShareReadSession reads, ShareChangeRe
             stage = ShareOperationStage.ReconciliationRequired;
         }
         // Never release the ownership marker on an ambiguous write, failed verification or audit gap.
-        if (plan.Ownership is { } owned && stage is ShareOperationStage.Verified or ShareOperationStage.ConfigurationOnly or ShareOperationStage.Compensated)
+        if (ownedName != null && stage is ShareOperationStage.Verified or ShareOperationStage.ConfigurationOnly or ShareOperationStage.Compensated)
         {
             try
             {
-                ledgerState = await ledger!.TryCompleteAsync(owned.Name, id, expected, ct)
+                ledgerState = await ledger!.TryCompleteAsync(ownedName, id, expected, ct)
                     ? ShareRecordState.Recorded : ShareRecordState.Failed;
             }
             catch (Exception) { ledgerState = ShareRecordState.Failed; }
@@ -238,7 +261,7 @@ internal sealed class ShareChangeExecution(ShareReadSession reads, ShareChangeRe
             try
             {
                 var recorded = ledgerState == ShareRecordState.Recorded;
-                await audit.WriteAsync(context.User, plan.AuditAction, entry.Target + "." + entry.IntentDigest,
+                await audit.WriteAsync(context.User, action, entry.Target + "." + entry.IntentDigest,
                     recorded && !compensated, !recorded ? "smb.ledger_failed" : compensated ? "smb.compensated" : null, id, ct);
             }
             catch (Exception)

@@ -405,6 +405,9 @@ public static partial class FileServiceChecks
         public bool Complete { get; set; } = true;
         public string? DescriptorHash = new string('A', 64);
         public bool ChangeAfterWrite;
+        public bool LoseCreationReceipt;
+        public int CreationCalls;
+        public string CreationProof = new('B', 64);
         public bool Lossless = true;
         private SmbWindowsItem Describe(FileShareDto x) => new(x,
             DescriptorHash == null ? SmbDaclState.Unreadable : SmbDaclState.Present,
@@ -412,12 +415,14 @@ public static partial class FileServiceChecks
         public Task<SmbWindowsInventory> ObserveSharesAsync(CancellationToken ct) =>
             Task.FromResult(new SmbWindowsInventory(Complete, Shares.Select(Describe).ToArray()));
         public Task<SmbWindowsCreationEvidence?> PreviewCreationAsync(FileShareDto share, CancellationToken ct) =>
-            Task.FromResult<SmbWindowsCreationEvidence?>(new(Describe(share).Fingerprint()!, new string('B', 64)));
+            Task.FromResult<SmbWindowsCreationEvidence?>(new(Describe(share).Fingerprint()!, CreationProof));
         public Task<WindowsShareWrite> CreateShareAsync(FileShareDto share, SmbWindowsCreationEvidence evidence, Guid id, CancellationToken ct)
         {
+            CreationCalls++;
             var digest = Describe(share).Fingerprint();
             if (Shares.Any(item => item.Id == share.Id)) throw new Exception("Duplicate share reached creation");
             Shares.Add(share with { Managed = true, Description = ChangeAfterWrite ? "external" : share.Description });
+            if (LoseCreationReceipt) throw new IOException("Lost creation reply");
             return Task.FromResult(new WindowsShareWrite(new(id, true), digest));
         }
 
@@ -462,8 +467,13 @@ public static partial class FileServiceChecks
     {
         private readonly Dictionary<string, WindowsSmbOwnershipRecord> _shares = new(StringComparer.Ordinal);
         private WindowsSmbServerSecurityRecord? _security;
-        public Task<bool> TryReserveCreationAsync(string name, string pathHash, Guid operation, CancellationToken ct) =>
-            Task.FromResult(_shares.TryAdd(name, new(name, name, pathHash, "", true, operation, null, operation)));
+        public Action? AfterReserve;
+        public Task<bool> TryReserveCreationAsync(string name, string pathHash, Guid operation, CancellationToken ct)
+        {
+            var reserved = _shares.TryAdd(name, new(name, name, pathHash, "", true, operation, null, operation));
+            if (reserved) AfterReserve?.Invoke();
+            return Task.FromResult(reserved);
+        }
 
         internal bool FailCompletion;
         public Task<bool> TryCompleteAsync(string name, Guid operation, string fingerprint, CancellationToken ct)
