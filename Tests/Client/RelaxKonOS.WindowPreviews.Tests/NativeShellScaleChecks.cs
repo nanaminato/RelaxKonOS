@@ -325,11 +325,26 @@ internal static class NativeShellScaleChecks
         fields[2].SetCurrentValue(TextBlock.TextProperty, "研发工作区");
         await Task.Delay(160);
         Capture("connection");
-        await ClickAsync(host, dismiss);
+        var hitTrace = new List<string>();
+        void RecordHit(object? sender, Avalonia.Input.PointerEventArgs e)
+        {
+            var source = e.Source as Control;
+            var button = source as Button ?? source?.FindAncestorOfType<Button>();
+            var center = dismiss.TranslatePoint(new Point(dismiss.Bounds.Width / 2, dismiss.Bounds.Height / 2), host);
+            hitTrace.Add($"{e.RoutedEvent?.Name} at {e.GetPosition(host)}, target={button?.Name ?? source?.Name ?? source?.GetType().Name}, center={center}");
+        }
+        host.AddHandler(Avalonia.Input.InputElement.PointerPressedEvent, RecordHit, Avalonia.Interactivity.RoutingStrategies.Tunnel, true);
+        host.AddHandler(Avalonia.Input.InputElement.PointerReleasedEvent, RecordHit, Avalonia.Interactivity.RoutingStrategies.Tunnel, true);
+        try { await ClickAsync(host, dismiss); }
+        finally
+        {
+            host.RemoveHandler(Avalonia.Input.InputElement.PointerPressedEvent, RecordHit);
+            host.RemoveHandler(Avalonia.Input.InputElement.PointerReleasedEvent, RecordHit);
+        }
         // The native button release is queued. Wait for both the dismissal and the focus transfer.
         for (var i = 0; i < 20 && (details.IsVisible || !openerButton.IsFocused); i++) await Task.Delay(25);
         if (details.IsVisible || !openerButton.IsFocused)
-            throw new InvalidOperationException($"Connection details did not restore focus: visible={details.IsVisible}, focus={host.FocusManager?.GetFocusedElement()}.");
+            throw new InvalidOperationException($"Connection details did not restore focus: visible={details.IsVisible}, focus={(host.FocusManager?.GetFocusedElement() as Control)?.Name}, {string.Join(" / ", hitTrace)}.");
 
         var draft = new TextBox { Text = "unfinished" };
         var owner = windows.Create(new WindowCreateOptions(new AppId("test.app0"), "Draft",

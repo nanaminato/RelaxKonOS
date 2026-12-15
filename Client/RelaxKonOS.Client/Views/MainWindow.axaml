@@ -300,7 +300,7 @@
                     <Button x:Name="CloseConnectionInfo" Grid.Column="1" Width="32" Height="32" Padding="0"
                             Background="Transparent" HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
                             AutomationProperties.Name="{loc:Loc common.close}" ToolTip.Tip="{loc:Loc common.close}"
-                            Click="ConnectionInfo_OnClick">
+                            Click="CloseConnectionInfo_OnClick">
                         <Path Classes="caption-glyph" Width="{DynamicResource WindowCaptionGlyphSize}"
                               Height="{DynamicResource WindowCaptionGlyphSize}" Data="{DynamicResource WindowCaptionCloseGlyph}"
                               Stroke="{Binding $parent[Button].Foreground}" />

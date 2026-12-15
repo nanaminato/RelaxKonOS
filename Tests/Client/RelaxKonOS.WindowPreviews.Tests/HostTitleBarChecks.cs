@@ -484,6 +484,12 @@ internal static class HostTitleBarChecks
             CheckPanelAnchor();
             Click(infoClose);
             Check(!info.IsVisible && infoButton.IsFocused, "The details close action returns to its opener.");
+            editor.Focus();
+            Click(infoClose);
+            Check(!info.IsVisible && editor.IsFocused, "A late close action cannot reopen details or steal editor focus.");
+            Click(infoButton);
+            Click(infoButton);
+            Check(!info.IsVisible && infoButton.IsFocused, "The connection bar button still toggles the details panel.");
             var right = bar.TranslatePoint(new Point(bar.Bounds.Width, 0), window)!.Value.X;
             var captionLeft = minimize.TranslatePoint(default, window)!.Value.X;
             Check(right <= captionLeft, "The connection bar cannot cover the caption controls.");

@@ -330,8 +330,11 @@ public partial class MainWindow : Window
         ConnectionCopyStatus.IsVisible = true;
     }
 
+    private void CloseConnectionInfo_OnClick(object? sender, RoutedEventArgs e) => CloseConnectionDetails();
+
     private void CloseConnectionDetails()
     {
+        if (!ConnectionInfo.IsVisible) return;
         ConnectionInfo.IsVisible = false;
         InfoButton.Focus(NavigationMethod.Tab);
         ScheduleConnectionBarHide();
