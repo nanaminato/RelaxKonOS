@@ -1,5 +1,9 @@
 # 内置应用无状态化实施记录
 
+## P2-02b · Windows 工作进程代次核验
+
+Windows AMD64 NTFS，Server.Tests --nginx-native-only、--nginx-windows-reload-only 通过。服务端持有专用 Job 内受信工作进程句柄，重载后要求旧进程退出、新代次与监听归属通过。不同 Job 和已退出的代次均未触发派发。实测补偿 bd95b3089d6f429a92f6cde7b3d2f859、修改 41d58835ded84e21a2e666235e7fdb34、删除 e0d7ba0bab544090843bb04f8a8e0edc。应用于受信单工作进程的隔离运行场景，生产信号派发未切换。
+
 ## P2-02b · Windows 运行实例重载与业务补偿
 
 Windows AMD64 NTFS，2026-12-16，Server.Tests Debug（UseAppHost=false）--nginx-windows-reload-only 使用固定 nginx/1.30.6，测试进程当前用户、专用 Job、临时独立目录、空操作库、IPv4 回环，真实 nginx -t、-s reload、工作进程代次更换与 HTTP 请求。以下为配置图 SHA-256 前缀。

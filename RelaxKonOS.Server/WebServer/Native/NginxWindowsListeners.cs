@@ -11,15 +11,15 @@ internal static class NginxWindowsListeners
 {
     // The process must already be bound by the execution authority. Only exact loopback
     // bindings are eligible. Wildcards or competing owners disable probing.
-    internal static bool Owns(Process master, DateTime startedUtc, string executable,
+    internal static bool Owns(Process owner, DateTime startedUtc, string executable,
         IReadOnlyList<NginxRouteCheck> checks, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
         if (!NginxRouteChecks.Valid(checks)) return false;
         try
         {
-            if (master.HasExited || master.StartTime.ToUniversalTime() != startedUtc
-                || !string.Equals(master.MainModule?.FileName, executable, StringComparison.OrdinalIgnoreCase))
+            if (owner.HasExited || owner.StartTime.ToUniversalTime() != startedUtc
+                || !string.Equals(owner.MainModule?.FileName, executable, StringComparison.OrdinalIgnoreCase))
                 return false;
             foreach (var group in checks.GroupBy(c => c.IPv6))
             {
@@ -31,11 +31,11 @@ internal static class NginxWindowsListeners
                 {
                     var relevant = rows.Where(row => row.Port == port
                         && (row.Address.Equals(loopback) || row.Address.Equals(any))).ToArray();
-                    if (relevant.Length == 0 || relevant.Any(r => r.ProcessId != master.Id || !r.Address.Equals(loopback)))
+                    if (relevant.Length == 0 || relevant.Any(r => r.ProcessId != owner.Id || !r.Address.Equals(loopback)))
                         return false;
                 }
             }
-            return !master.HasExited;
+            return !owner.HasExited;
         }
         catch (Exception error) when (error is RuntimePolicyException or System.ComponentModel.Win32Exception
             or InvalidOperationException or NotSupportedException or UnauthorizedAccessException)

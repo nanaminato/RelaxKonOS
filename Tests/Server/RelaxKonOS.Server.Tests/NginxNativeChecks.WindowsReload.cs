@@ -51,8 +51,12 @@ internal static partial class NginxNativeChecks
             try
             {
                 var source = new NginxDirectorySource([config]);
-                var platform = new LivePlatform(root.FullName, executable, job, master, source, validator);
-                await platform.RunAsync(entry, port, ct);
+                using var worker = new NginxWindowsWorker(job, master, executable);
+                var platform = new LivePlatform(root.FullName, executable, worker, master, source, validator);
+                using var stale = new NginxWindowsWorker(job, master, executable);
+                using var wrongJob = WindowsComponentJob.Create();
+                using var foreign = new NginxWindowsWorker(wrongJob, master, executable);
+                await platform.RunAsync(entry, port, stale, foreign, ct);
             }
             finally
             {
@@ -65,7 +69,7 @@ internal static partial class NginxNativeChecks
     }
 
     [SupportedOSPlatform("windows")]
-    private sealed class LivePlatform(string root, string executable, SafeFileHandle job, Process master,
+    private sealed class LivePlatform(string root, string executable, NginxWindowsWorker worker, Process master,
         NginxDirectorySource files, PinnedValidation validator) : INginxPlatformSession
     {
         private readonly DateTime _started = master.StartTime.ToUniversalTime();
@@ -96,30 +100,6 @@ internal static partial class NginxNativeChecks
             }
         }
 
-        private int[] Workers()
-        {
-            var data = new byte[8 + 32 * IntPtr.Size];
-            if (!QueryInformationJobObject(job, 3, data, data.Length, out _)) throw new IOException("Job evidence unavailable.");
-            var count = BitConverter.ToInt32(data, 4);
-            if (count is < 1 or > 32 || BitConverter.ToInt32(data) != count) throw new IOException("Incomplete job.");
-            var members = Enumerable.Range(0, count).Select(i => BitConverter.ToInt32(data, 8 + i * IntPtr.Size)).ToArray();
-            if (!members.Contains(master.Id) || master.HasExited) throw new IOException("Master exited.");
-            var workers = new List<int>();
-            foreach (var id in members.Where(id => id != master.Id))
-            {
-                try
-                {
-                    using var child = Process.GetProcessById(id);
-                    if (child.StartTime.ToUniversalTime() >= _started
-                        && string.Equals(child.MainModule?.FileName, executable, StringComparison.OrdinalIgnoreCase)
-                        && !child.HasExited) workers.Add(id);
-                }
-                catch (Exception error) when (error is ArgumentException or InvalidOperationException
-                    or System.ComponentModel.Win32Exception) { return []; }
-            }
-            return workers.ToArray();
-        }
-
         public Task<bool> ValidateIsolatedAsync(NginxRecoveryImage snapshot, NginxPlannedChange plan, CancellationToken ct) =>
             validator.ValidateAsync(plan.Patch.Candidate, ct);
 
@@ -130,24 +110,21 @@ internal static partial class NginxNativeChecks
         public Task<bool> ValidateEntryAsync(Guid id, bool original, CancellationToken ct) =>
             validator.ValidateAsync(null, ct);
 
+        private IReadOnlyList<NginxRouteCheck> _checks = [];
         public Task<bool> OwnsListenersAsync(Guid id, IReadOnlyList<NginxRouteCheck> checks, CancellationToken ct)
         {
-            if (Workers() is not [var pid]) return Task.FromResult(false);
-            using var worker = Process.GetProcessById(pid);
-            var started = worker.StartTime.ToUniversalTime();
-            return Task.FromResult(started >= _started && NginxWindowsListeners.Owns(worker, started, executable, checks, ct)
-                && Workers() is [var after] && pid == after && !worker.HasExited);
+            _checks = checks;
+            return Task.FromResult(worker.Owns(checks, ct));
         }
 
-        public async Task<SiteReload> ReloadAsync(Guid id, bool original, CancellationToken ct)
+        public Task<SiteReload> ReloadAsync(Guid id, bool original, CancellationToken ct) =>
+            worker.ReloadAsync(_checks, DispatchAsync, ct);
+
+        private async Task<bool> DispatchAsync(CancellationToken token)
         {
-            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            deadline.CancelAfter(TimeSpan.FromSeconds(12));
-            var token = deadline.Token;
             using var pid = File.OpenRead(Path.Combine(root, "logs", "nginx.pid"));
             using var reader = new StreamReader(pid);
-            if (!int.TryParse(await reader.ReadToEndAsync(token), out var recorded) || recorded != master.Id
-                || Workers() is not [var previous]) return SiteReload.Unknown;
+            if (!int.TryParse(await reader.ReadToEndAsync(token), out var recorded) || recorded != master.Id) return false;
             var start = new ProcessStartInfo(executable) { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = root };
             foreach (var argument in new[] { "-p", root.Replace('\\', '/') + "/", "-c", "conf/nginx.conf", "-s", "reload" })
                 start.ArgumentList.Add(argument);
@@ -155,20 +132,11 @@ internal static partial class NginxNativeChecks
             _signals++;
             try { await signal.WaitForExitAsync(token); }
             finally { if (!signal.HasExited) signal.Kill(); }
-            if (signal.ExitCode != 0) return SiteReload.Unknown;
-            while (!token.IsCancellationRequested)
-            {
-                if (Workers() is [var next] && next != previous)
-                {
-                    Console.WriteLine($"Worker replaced for {id:N}, compensation={original}.");
-                    return SiteReload.Confirmed;
-                }
-                await Task.Delay(75, token);
-            }
-            return SiteReload.Unknown;
+            return signal.ExitCode == 0;
         }
 
-        internal async Task RunAsync(string entry, int port, CancellationToken ct)
+        internal async Task RunAsync(string entry, int port, NginxWindowsWorker stale,
+            NginxWindowsWorker foreign, CancellationToken ct)
         {
             static NginxRouteMarker Marker(string value) => new(200,
                 Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(value))), null);
@@ -180,9 +148,11 @@ internal static partial class NginxNativeChecks
             ];
             using var startup = CancellationTokenSource.CreateLinkedTokenSource(ct);
             startup.CancelAfter(TimeSpan.FromSeconds(12));
-            while (Workers().Length != 1 || !await OwnsListenersAsync(default, checks, startup.Token)
+            while (!await OwnsListenersAsync(default, checks, startup.Token)
                 || !await NginxRouteChecks.VerifyAsync(checks, true, startup.Token)) await Task.Delay(100, startup.Token);
 
+            TestAssert.Assert(stale.Owns(checks, ct) && !foreign.Owns(checks, ct),
+                "A worker must belong to the dedicated job that owns the master.");
             var clock = TimeProvider.System;
             var host = new TestHostEnvironment(root);
             var config = new ConfigurationBuilder()
@@ -234,6 +204,10 @@ internal static partial class NginxNativeChecks
             bad[1] = bad[1] with { After = Marker("incorrect") };
             TestAssert.Assert((await Apply(bad)).Stage == NativeSiteStage.Restored && _signals == 2
                 && await NginxRouteChecks.VerifyAsync(checks, true, ct), "Failed probe must restore the original routes.");
+            var attempted = false;
+            TestAssert.Assert(!stale.Owns(checks, ct)
+                && await stale.ReloadAsync(checks, _ => { attempted = true; return Task.FromResult(true); }, ct) == SiteReload.Unknown
+                && !attempted, "A stale worker handle cannot redispatch to a successor.");
             TestAssert.Assert((await Apply(checks)).Stage == NativeSiteStage.Verified && _signals == 3
                 && await NginxRouteChecks.VerifyAsync(checks, false, ct), "Reloaded routes must match the review.");
             graph = await new NginxConfigurationReader(files, clock).ReadGraphAsync(instance.Stamp, entry, ct);
@@ -271,7 +245,5 @@ internal static partial class NginxNativeChecks
             ref StartupInfo startup, out ProcessInfo info);
         [DllImport("kernel32.dll")] private static extern uint ResumeThread(SafeFileHandle thread);
         [DllImport("kernel32.dll")] private static extern bool TerminateProcess(SafeFileHandle process, uint code);
-        [DllImport("kernel32.dll", SetLastError = true)]
-        private static extern bool QueryInformationJobObject(SafeFileHandle job, int kind, [Out] byte[] data, int size, out int written);
     }
 }
