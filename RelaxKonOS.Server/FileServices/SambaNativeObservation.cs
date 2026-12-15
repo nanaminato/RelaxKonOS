@@ -96,7 +96,7 @@ internal static class SambaNativeObservation
             var share = new FileShareDto("disk-" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(name))),
                 name, paths[0].Line.Value, comment != null && StaticText(comment, 1024) ? comment : null,
                 flags.ReadOnly ?? true, flags.Available ?? false, flags.GuestAllowed ?? false, [], false, DiskFlags: flags);
-            var item = ShareObservations.Item(Source, share, ShareOwnershipEvidence.Unknown, revision, false, false);
+            var item = ShareObservations.Item(Source, share, fields.Ownership(name), revision, false, false);
             remaining -= JsonSerializer.SerializeToUtf8Bytes(item).Length + 1;
             if (remaining < 0 || items.Count >= 4096) { gaps.Add("limit"); break; }
             items.Add(item);

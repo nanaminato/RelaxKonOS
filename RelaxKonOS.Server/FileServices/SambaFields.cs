@@ -1,3 +1,5 @@
+using RelaxKonOS.Protocol.FileServices;
+
 namespace RelaxKonOS.Server.FileServices;
 
 internal enum SambaField { Path, Comment, ReadOnly, Guest, ValidUsers, InvalidUsers, ReadList, WriteList, Browseable, Available }
@@ -32,10 +34,27 @@ internal sealed class SambaFields
     private readonly HashSet<string> sections;
     private readonly HashSet<string> repeatedFiles;
     private readonly SambaSourceGraph graph;
+    private readonly HashSet<string> dedicated = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> external = new(StringComparer.OrdinalIgnoreCase);
+
+    // Source location is not proof that this installation created the share.
+    internal ShareOwnershipEvidence Ownership(string name)
+    {
+        if (graph.Gaps.Count != 0 || !sections.Contains(name)) return ShareOwnershipEvidence.Unknown;
+        if (dedicated.Contains(name)) return external.Contains(name)
+            ? ShareOwnershipEvidence.Unknown : ShareOwnershipEvidence.DedicatedFile;
+        return external.Contains(name) ? ShareOwnershipEvidence.NoRecord : ShareOwnershipEvidence.Unknown;
+    }
 
     internal SambaFields(SambaSourceGraph graph)
     {
         this.graph = graph;
+        foreach (var file in graph.Files)
+            foreach (var line in file.Document.Lines)
+                if (line.Kind == SambaLineKind.Section)
+                    (file.Dedicated ? dedicated : external).Add(line.Value);
+        foreach (var assignment in graph.Assignments)
+            (graph.Files[assignment.Expansion].Dedicated ? dedicated : external).Add(assignment.Section);
         sections = graph.Sections.ToHashSet(StringComparer.OrdinalIgnoreCase);
         fields = graph.Assignments.ToLookup(x => (x.Section.ToUpperInvariant(), Classify(x.Line.Parameter)));
         repeatedFiles = graph.Files.GroupBy(x => x.Input.Identity, StringComparer.Ordinal)

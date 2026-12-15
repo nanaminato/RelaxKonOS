@@ -104,7 +104,9 @@ internal static class SharePreviewHttpChecks
         using var response = await client.SendAsync(request);
         response.EnsureSuccessStatusCode();
         var observation = await response.Content.ReadFromJsonAsync<Observation<FileShareItem>>(RelaxKonOsJsonOptions.Default);
-        var resource = observation!.Items.Single().Resource;
+        TestAssert.Assert(observation!.Items.Single().Ownership == ShareOwnershipEvidence.NoRecord &&
+            !observation.Items.Single().Resource.Value.Managed, "Native external row was not eligible for client preview.");
+        var resource = observation.Items.Single().Resource;
         var intent = new ShareChangeIntent(ShareChangeKind.Patch, resource.ResourceKey, resource.Revision, new("updated", false));
         var payload = JsonSerializer.Serialize(intent, RelaxKonOsJsonOptions.Default);
         using var denied = await Preview("reader", payload);
@@ -119,7 +121,7 @@ internal static class SharePreviewHttpChecks
         var review = JsonSerializer.Deserialize<ShareChangePreview>(json, RelaxKonOsJsonOptions.Default)!;
         TestAssert.Assert(review.Differences.Count == 2 && review.ReloadRequired == true && review.AccessMayChange &&
             review.Apply.Availability == ActionAvailability.Denied && review.Blockers.Contains("candidate_validation_required") &&
-            !json.Contains("/private/fixture") && helper.Previews == 1 && helper.Reads == 3,
+            !review.Blockers.Contains("ownership_unverified") && !json.Contains("/private/fixture") && helper.Previews == 1 && helper.Reads == 3,
             "Preview did not verify the Linux patch or disclosed a private path.");
         using var services = app.Services.CreateScope();
         var principal = await services.ServiceProvider.GetRequiredService<IClaimsTransformation>().TransformAsync(

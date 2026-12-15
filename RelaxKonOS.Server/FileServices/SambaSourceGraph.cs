@@ -10,7 +10,7 @@ internal interface ISambaSource
 }
 
 internal sealed record SambaExpansion(SambaInput Input, SambaDocument Document, int? Parent,
-    SambaLine? Include, string InitialSection);
+    SambaLine? Include, string InitialSection, bool Dedicated);
 internal sealed record SambaAssignment(int Expansion, string Section, SambaLine Line);
 
 internal sealed record SambaSourceGraph(IReadOnlyList<SambaExpansion> Files,
@@ -31,7 +31,7 @@ internal sealed record SambaSourceGraph(IReadOnlyList<SambaExpansion> Files,
             Number(bytes.Length);
             hash.AppendData(bytes);
         }
-        Text("samba-graph-1");
+        Text("samba-graph-2");
         Number(Files.Count);
         foreach (var file in Files)
         {
@@ -40,6 +40,7 @@ internal sealed record SambaSourceGraph(IReadOnlyList<SambaExpansion> Files,
             Number(file.Parent ?? -1);
             Number(file.Include?.Start ?? -1);
             Text(file.InitialSection);
+            Number(file.Dedicated ? 1 : 0);
             Number(file.Document.Original.Length);
             hash.AppendData(file.Document.Original.Span);
         }
@@ -137,7 +138,7 @@ internal sealed record SambaSourceGraph(IReadOnlyList<SambaExpansion> Files,
                 return;
             }
             var index = files.Count;
-            files.Add(new(input, document, parent, include, section));
+            files.Add(new(input, document, parent, include, section, location == "/etc/samba/relaxkonos.conf"));
             foreach (var line in document.Lines)
             {
                 token.ThrowIfCancellationRequested();

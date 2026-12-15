@@ -132,6 +132,25 @@ internal static class SmbNativeSamples
         }
         TestAssert.Assert(SambaNativeObservation.Project(Read("denied.conf"), default).Summary.Outcome ==
             RelaxKonOS.Protocol.Common.ObservationOutcome.Unavailable, "A denied root became a partial success.");
+        const string dedicated = "/etc/samba/relaxkonos.conf";
+        files[dedicated] = files["relaxkonos.conf"];
+        files["linked"] = Encoding.UTF8.GetBytes("[global]\ninclude = " + dedicated + "\n[global]\ninclude = external.conf\n");
+        var linked = Read("linked");
+        var linkedView = SambaNativeObservation.Project(linked, default);
+        var owned = linkedView.Items.Single(x => x.Resource.Value.Name == "Owned");
+        TestAssert.Assert(owned.Ownership == RelaxKonOS.Protocol.FileServices.ShareOwnershipEvidence.DedicatedFile &&
+            !owned.Resource.Value.Managed && !JsonSerializer.Serialize(linkedView).Contains(dedicated) &&
+            SambaPropertyPatch.Plan(linked, linked.Revision(), "Owned", "update", null, default) == null &&
+            linkedView.Items.Single(x => x.Resource.Value.Name == "External").Ownership ==
+                RelaxKonOS.Protocol.FileServices.ShareOwnershipEvidence.NoRecord,
+            "A dedicated source granted ownership, leaked a path or accepted an external patch.");
+        files[dedicated] = "comment = injected\n"u8.ToArray();
+        files["split"] = Encoding.UTF8.GetBytes("[mixed]\npath=/mixed\ninclude=" + dedicated + "\n");
+        var split = Read("split");
+        TestAssert.Assert(SambaNativeObservation.Project(split, default).Items.Single().Ownership ==
+            RelaxKonOS.Protocol.FileServices.ShareOwnershipEvidence.Unknown &&
+            SambaPropertyPatch.Plan(split, split.Revision(), "mixed", "update", null, default) == null,
+            "A section split across ownership boundaries received an external patch.");
         var revision = graph.Revision();
         var patch = SambaPropertyPatch.Plan(graph, revision, "External", "new", null, default);
         var entry = new SambaServiceEntry("/etc/samba/smb.conf", 42, "instance", "smbd");

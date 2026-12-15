@@ -19,6 +19,7 @@ internal sealed record SambaPropertyPatch(int Expansion, string GraphRevision, s
             description.Any(c => char.IsControl(c) || c is '\\' or '%' or '"' or ';' or '#' or '\u2028' or '\u2029'))) return null;
 
         var fields = new SambaFields(graph);
+        if (fields.Ownership(section) != RelaxKonOS.Protocol.FileServices.ShareOwnershipEvidence.NoRecord) return null;
         var browse = fields.Get(section, SambaField.Browseable);
         if ((browse.Local.Count > 0 || browse.Global.Count > 0) && browse.ConfiguredFlag != true) return null;
         if (fields.Get(section, SambaField.Path) is not { Local.Count: 1, Resolved.Line.Value: var path } ||
