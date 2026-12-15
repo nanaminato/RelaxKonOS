@@ -4,6 +4,7 @@ using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.Configuration;
@@ -33,6 +34,19 @@ internal static partial class NginxNativeChecks
             using var portLease = new TcpListener(IPAddress.Loopback, 0);
             portLease.Start();
             var port = ((IPEndPoint)portLease.LocalEndpoint).Port;
+            using var tlsLease = new TcpListener(IPAddress.Loopback, 0);
+            tlsLease.Start();
+            var tlsPort = ((IPEndPoint)tlsLease.LocalEndpoint).Port;
+            using var key = RSA.Create(2048);
+            var request = new CertificateRequest("CN=secure.invalid", key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+            var san = new SubjectAlternativeNameBuilder();
+            san.AddDnsName("secure.invalid");
+            request.CertificateExtensions.Add(san.Build());
+            using var certificate = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-5), DateTimeOffset.UtcNow.AddHours(1));
+            var fingerprint = Convert.ToHexStringLower(certificate.GetCertHash(HashAlgorithmName.SHA256));
+            var tls = root.CreateSubdirectory("tls").FullName;
+            await File.WriteAllTextAsync(Path.Combine(tls, "leaf.pem"), certificate.ExportCertificatePem());
+            await File.WriteAllTextAsync(Path.Combine(tls, "leaf.key"), key.ExportPkcs8PrivateKeyPem());
             var sites = new[] { "fallback", "before", "control" };
             var text = new StringBuilder("worker_processes 1;\nevents {}\nhttp {\n");
             foreach (var name in sites)
@@ -41,10 +55,15 @@ internal static partial class NginxNativeChecks
                 await File.WriteAllTextAsync(Path.Combine(directory.FullName, "marker"), name);
                 text.AppendLine($"server {{ listen 127.0.0.1:{port}; server_name {name}.invalid; root {name}; }}");
             }
+            var tlsPath = tls.Replace('\\', '/');
+            if (tlsPath.IndexOfAny(['$', '"', '\n', '\r']) >= 0) throw new InvalidDataException();
+            text.AppendLine($"server {{ listen 127.0.0.1:{tlsPort} ssl; server_name secure.invalid; root control;")
+                .AppendLine($"ssl_certificate \"{tlsPath}/leaf.pem\"; ssl_certificate_key \"{tlsPath}/leaf.key\"; }}");
             await File.WriteAllTextAsync(entry, text.AppendLine("}").ToString());
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(70));
             var ct = timeout.Token;
             portLease.Stop();
+            tlsLease.Stop();
             if (!await validator.ValidateAsync(null, ct)) throw new Exception("Invalid isolated startup entry.");
             using var job = WindowsComponentJob.Create();
             using var master = LivePlatform.Start(root.FullName, executable, job);
@@ -56,7 +75,7 @@ internal static partial class NginxNativeChecks
                 using var stale = new NginxWindowsWorker(job, master, executable);
                 using var wrongJob = WindowsComponentJob.Create();
                 using var foreign = new NginxWindowsWorker(wrongJob, master, executable);
-                await platform.RunAsync(entry, port, stale, foreign, ct);
+                await platform.RunAsync(entry, port, tlsPort, fingerprint, stale, foreign, ct);
             }
             finally
             {
@@ -135,22 +154,28 @@ internal static partial class NginxNativeChecks
             return signal.ExitCode == 0;
         }
 
-        internal async Task RunAsync(string entry, int port, NginxWindowsWorker stale,
+        internal async Task RunAsync(string entry, int port, int tlsPort, string fingerprint, NginxWindowsWorker stale,
             NginxWindowsWorker foreign, CancellationToken ct)
         {
             static NginxRouteMarker Marker(string value) => new(200,
                 Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(value))), null);
+            var secure = Marker("control") with { CertificateHash = fingerprint };
             NginxRouteCheck[] checks =
             [
                 new("before.invalid", port, "/marker", false, false, Marker("before"), Marker("fallback")),
                 new("after.invalid", port, "/marker", false, false, Marker("fallback"), Marker("before")),
-                new("control.invalid", port, "/marker", false, true, Marker("control"), Marker("control"))
+                new("control.invalid", port, "/marker", false, true, Marker("control"), Marker("control")),
+                new("secure.invalid", tlsPort, "/marker", false, true, secure, secure)
             ];
             using var startup = CancellationTokenSource.CreateLinkedTokenSource(ct);
             startup.CancelAfter(TimeSpan.FromSeconds(12));
             while (!await OwnsListenersAsync(default, checks, startup.Token)
                 || !await NginxRouteChecks.VerifyAsync(checks, true, startup.Token)) await Task.Delay(100, startup.Token);
 
+            var wrongLeaf = secure with { CertificateHash = new string('0', 64) };
+            TestAssert.Assert(!await NginxRouteChecks.VerifyAsync([checks[0],
+                checks[3] with { Before = wrongLeaf, After = wrongLeaf }], true, ct),
+                "A mismatched TLS control certificate must fail verification.");
             TestAssert.Assert(stale.Owns(checks, ct) && !foreign.Owns(checks, ct),
                 "A worker must belong to the dedicated job that owns the master.");
             var clock = TimeProvider.System;
@@ -202,7 +227,8 @@ internal static partial class NginxNativeChecks
             }
             var bad = checks.ToArray();
             bad[1] = bad[1] with { After = Marker("incorrect") };
-            TestAssert.Assert((await Apply(bad)).Stage == NativeSiteStage.Restored && _signals == 2
+            // Check both controls first so the intentional failure cannot short-circuit them.
+            TestAssert.Assert((await Apply([bad[3], bad[2], bad[0], bad[1]])).Stage == NativeSiteStage.Restored && _signals == 2
                 && await NginxRouteChecks.VerifyAsync(checks, true, ct), "Failed probe must restore the original routes.");
             var attempted = false;
             TestAssert.Assert(!stale.Owns(checks, ct)
@@ -218,12 +244,17 @@ internal static partial class NginxNativeChecks
             NginxRouteCheck[] removal =
             [
                 new("after.invalid", port, "/marker", false, false, Marker("before"), Marker("fallback")),
-                checks[2]
+                checks[2], checks[3]
             ];
             TestAssert.Assert((await Apply(removal, true)).Stage == NativeSiteStage.Verified && _signals == 4
                 && await NginxRouteChecks.VerifyAsync(removal, false, ct)
                 && await File.ReadAllTextAsync(Path.Combine(root, "before", "marker"), ct) == "before",
                 "Deleting the route must retain its directory and preserve the unrelated site.");
+            using var remaining = X509Certificate2.CreateFromPem(
+                await File.ReadAllTextAsync(Path.Combine(root, "tls", "leaf.pem"), ct));
+            TestAssert.Assert(Convert.ToHexStringLower(remaining.GetCertHash(HashAlgorithmName.SHA256)) == fingerprint,
+                "The control certificate changed.");
+            Console.WriteLine("PASS HTTPS control site responded with the pinned leaf through every reload.");
             await store.StopAsync(default);
         }
 

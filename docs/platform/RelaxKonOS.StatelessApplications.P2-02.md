@@ -118,7 +118,7 @@ SaveSiteAsync 和 DeleteSiteAsync 均走编辑、预览、确认、按需提升�
 
 ## 7. 验收与证据
 
-Windows 隔离执行可用 Server.Tests 的 `--nginx-ntfs-validation-only <归档绝对路径>` 和 `--nginx-windows-reload-only <归档绝对路径>`。两者仅接受 WindowsManagedRuntimeDefaults 中 SHA-256 匹配的归档。前者验证停止实例，后者在专用 Windows Job 内使用单工作进程与动态 IPv4 回环端口，执行配置校验、切换、重载、业务失败补偿、删除和重复操作检查。需要支持文件事务的 NTFS 工作目录。临时配置只有测试生成的独立 HTTP 入口，未覆盖生产服务、任意模块与证书路径。
+Windows 隔离执行可用 Server.Tests 的 `--nginx-ntfs-validation-only <归档绝对路径>` 和 `--nginx-windows-reload-only <归档绝对路径>`。两者仅接受 WindowsManagedRuntimeDefaults 中 SHA-256 匹配的归档。前者验证停止实例，后者在专用 Windows Job 内使用单工作进程与动态 IPv4 回环端口，执行配置校验、切换、重载、业务失败补偿、删除和重复操作检查。需要支持文件事务的 NTFS 工作目录。临时配置使用测试生成的独立入口，运行测试另含 HTTPS 对照站点和临时自签证书。未覆盖生产服务、任意模块与外部证书路径。
 
 可先运行 `python -I -B Tests/Stateless/nginx_configuration_samples.py -v` 自检[隔离样本](../../Tests/Stateless/nginx_configuration_samples.py)。后续集成测试可在独立空临时目录构造 ConfigSamples。primary 和 secondary 分别表示两个入口目录。blocks 保存主样本的三个 HTTP 块，位置为从零开始、右端不含的原文字节区间，root_span 只覆盖参数值。edges 是按构造顺序记录的预期展开边。dependencies 仅按已知布局核对通配命中、文件实体和字节摘要，不能替代被测解析器。snapshot 用于比较完整样本目录，忽略访问时间，不证明 ACL 未变化。
 

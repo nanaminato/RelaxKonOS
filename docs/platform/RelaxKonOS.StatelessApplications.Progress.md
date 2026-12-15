@@ -1,5 +1,9 @@
 # 内置应用无状态化实施记录
 
+## P2-02b · 运行中 HTTPS 对照站点
+
+Windows AMD64 NTFS，Server.Tests --nginx-windows-reload-only（UseAppHost=false），固定 1.30.6、动态回环端口、独立 Job、临时自签证书和空操作库。错误叶证书指纹被拒绝，四次重载均检查 HTTP 和 HTTPS 对照站点。失败补偿 b56cf0f6ccbe46418340cce098512d66 恢复图 7424d72b34e9，修改 49e01c587fef4db78904d6902905dddb 得到图 1eb8ae8e876c，删除 c08ee0ecead74784a5fd56106f4d5a91 得到图 4e1af8031810，证书和内容文件保留，临时进程组退出。仅验证对照站连续性，证书续期与跨实例联动仍待补验。
+
 ## P2-02b · Windows 工作进程代次核验
 
 Windows AMD64 NTFS，Server.Tests --nginx-native-only、--nginx-windows-reload-only 通过。服务端持有专用 Job 内受信工作进程句柄，重载后要求旧进程退出、新代次与监听归属通过。不同 Job 和已退出的代次均未触发派发。实测补偿 bd95b3089d6f429a92f6cde7b3d2f859、修改 41d58835ded84e21a2e666235e7fdb34、删除 e0d7ba0bab544090843bb04f8a8e0edc。应用于受信单工作进程的隔离运行场景，生产信号派发未切换。
