@@ -17,6 +17,7 @@ internal static partial class NginxNativeChecks
             await File.WriteAllTextAsync(snippet, "server { listen 8443; }");
             var source = new NginxDirectorySource([root]);
             var reader = new NginxConfigurationReader(source, TimeProvider.System);
+            await VaultAsync(sandbox, root, entry, source, await reader.ReadGraphAsync("instance", entry, default));
             Task<NginxGraph> Read() => reader.ReadGraphAsync("instance", entry, default);
             async Task<string?> Bootstrap(string? temporary = null) =>
                 NginxBootstrapBoundary.Verify(await Read(), directory, temporary, default);

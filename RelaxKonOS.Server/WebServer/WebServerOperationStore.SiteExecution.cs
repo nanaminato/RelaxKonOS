@@ -1,5 +1,4 @@
 using System.Security.Cryptography;
-using System.Text;
 using System.Text.Json;
 using RelaxKonOS.Protocol.WebServers;
 using RelaxKonOS.Server.WebServer.Native;
@@ -82,9 +81,7 @@ internal sealed partial class WebServerOperationStore
                     return await Save(Conflict);
                 linked.Token.ThrowIfCancellationRequested();
                 var running = current.Preview.RequiresReload;
-                await Save(Switching, new(Digest(Encoding.UTF8.GetBytes(current.Patch.Origin.Identity)),
-                    Digest(current.Patch.Origin.Syntax.Source.Span), Digest(current.Patch.Candidate.Span),
-                    current.GraphRevision, running));
+                await Save(Switching, NativeSiteProof.From(current));
                 var exchange = await execution.ExchangeAsync(false, drain);
                 if (exchange == SiteExchange.Conflict) return await Save(Conflict);
                 if (exchange != SiteExchange.Applied) return await Save(RecoveryRequired);

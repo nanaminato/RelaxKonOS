@@ -8,7 +8,7 @@ namespace RelaxKonOS.Server.WebServer.Native;
 
 // Construct only for server-authorized roots under the current execution identity.
 // No privilege fallback. Unsupported link layouts, file aliases and glob forms fail closed.
-internal sealed class NginxDirectorySource : INginxSource
+internal sealed partial class NginxDirectorySource : INginxSource
 {
     private readonly Dictionary<string, string> _roots = new(StringComparer.Ordinal);
     internal NginxDirectorySource(IEnumerable<string> authorizedDirectories)
@@ -186,6 +186,8 @@ internal sealed class NginxDirectorySource : INginxSource
     {
         [FieldOffset(0)] public uint Mask;
         [FieldOffset(16)] public uint Links;
+        [FieldOffset(20)] public uint Uid;
+        [FieldOffset(24)] public uint Gid;
         [FieldOffset(28)] public ushort Mode;
         [FieldOffset(32)] public ulong Inode;
         [FieldOffset(136)] public uint Major;

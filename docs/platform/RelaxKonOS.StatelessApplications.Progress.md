@@ -1,5 +1,9 @@
 # 内置应用无状态化实施记录
 
+## P2-02b · 受保护原文快照
+
+Windows AMD64 Debug，Server.Tests --nginx-native-only 通过。真实临时配置与独立 Data Protection 密钥环验证原字节、物理身份、路径戳、所有者、组、DACL 和文件属性回读，快照只授予当前用户，重复创建、错执行身份、操作号移植、密文篡改、配置范围内保存均拒绝。Linux uid/gid、mode 与 POSIX ACL 采集尚待实机补验，遇未支持的扩展属性拒绝。尚未启用生产密钥环或执行器。
+
 ## P2-02b · 启动只读核验
 
 Windows AMD64 Debug，Server.Tests --host-storage-only、--certificate-renewal-records-only、--certificate-binding-only、--nginx-native-only、--webserver-sites-only、--managed-component-cleanup-only、--webserver-only 通过。用中断阶段的真实日志副本和模拟执行证据验证原值未切换、停止实例候选已验盘、运行实例重载与路由确认、原配置补偿。错操作号、未静止、权限不明、图漂移、未知重载、候选回执误用于补偿均保持屏障。启动不重放写入，缺少受信执行端时维持待恢复。
