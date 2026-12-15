@@ -462,6 +462,11 @@ internal static class SettingsWindowChecks
             window.KeyPress(Key.Up, RawInputModifiers.None, PhysicalKey.ArrowUp, null); Pump();
             Check(resultList.SelectedIndex == resultList.Items.Count - 1 && resultList.IsKeyboardFocusWithin,
                 "Up from the search box did not reach the last match.");
+            window.KeyPress(Key.Down, RawInputModifiers.None, PhysicalKey.ArrowDown, null); Pump();
+            Check(view.SearchBar.SearchBox.IsFocused && view.SearchBar.SearchBox.SelectedText == "region",
+                "Down from the last match should select the query for editing.");
+            window.KeyPress(Key.Up, RawInputModifiers.None, PhysicalKey.ArrowUp, null); Pump();
+            Check(resultList.IsKeyboardFocusWithin, "Returning to the last match failed.");
             window.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null); Pump();
             Check(!model.HasSearch && view.SearchBar.SearchBox.IsFocused, "Escape did not restore search focus.");
             foreach (var character in "region")

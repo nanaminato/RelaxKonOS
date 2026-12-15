@@ -31,7 +31,12 @@ public partial class SettingsSearchResultsView : UserControl
 
     public SettingsSearchResultsView() => InitializeComponent();
 
-    internal bool FirstResultFocused => Matches.ContainerFromIndex(0)?.IsKeyboardFocusWithin == true;
+    internal bool LeavesResults(Key key)
+    {
+        if (Matches.Items.Count == 0 || key is not (Key.Up or Key.Down)) return false;
+        var edge = key == Key.Up ? 0 : Matches.Items.Count - 1;
+        return Matches.ContainerFromIndex(edge)?.IsKeyboardFocusWithin == true;
+    }
 
     internal bool ActivateFromSearch(Key key)
     {

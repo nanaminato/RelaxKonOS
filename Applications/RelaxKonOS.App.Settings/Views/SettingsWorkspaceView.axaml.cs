@@ -29,7 +29,7 @@ public partial class SettingsWorkspaceView : UserControl
         }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
         SearchMatches.AddHandler(KeyDownEvent, (_, args) =>
         {
-            if (args.KeyModifiers != KeyModifiers.None || args.Key != Key.Up || !SearchMatches.FirstResultFocused) return;
+            if (args.KeyModifiers != KeyModifiers.None || !SearchMatches.LeavesResults(args.Key)) return;
             SettingsSearchBar.FocusSearch();
             args.Handled = true;
         }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
