@@ -59,6 +59,10 @@ internal static class WorktreeSessionChecks
             "Live login resolves subdirectory and linked worktree with a throwing registration store");
         check(await resolver.ResolveForOperationAsync(principal, main!.Reference, default) == main,
             "A new Git observation revalidates the reference without storage");
+        await FavoriteChecks.RunAsync(main, other!, check);
+        check((await resolver.ResolveAsync(principal, sub, default)).Tree?.Target == main.Target
+            && await resolver.ResolveForOperationAsync(principal, main.Reference, default) == main,
+            "Direct resolution and existing references are independent of favorite availability");
         var held = linked + ".original";
         Directory.Move(linked, held);
         try

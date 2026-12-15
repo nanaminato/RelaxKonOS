@@ -93,6 +93,7 @@ internal static class StorageStartup
             if (identityPreflight.Any(entry => entry.Problem is not null))
                 throw new InvalidOperationException("Identity preflight failed. Run auth preflight --database <absolute path> and resolve ownership before upgrading.");
             db.Database.EnsureCreated();
+            RelaxKonOS.Server.Git.GitFavoriteStore.EnsureSchema(db);
 
             // 增量补齐：仅当表不存在时创建（与 EF Core 模型一致，索引/列类型对齐 OnModelCreating）。
             db.Database.ExecuteSqlRaw("""

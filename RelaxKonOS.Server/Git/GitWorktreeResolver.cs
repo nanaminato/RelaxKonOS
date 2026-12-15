@@ -4,7 +4,7 @@ using RelaxKonOS.ServerModule.Git.Contracts;
 
 namespace RelaxKonOS.Server.Git;
 
-internal sealed record GitResolvedWorktree(string Reference, GitWorktreeTarget Target, GitNativeWorktree Native);
+internal sealed record GitResolvedWorktree(Guid SubjectId, string Reference, GitWorktreeTarget Target, GitNativeWorktree Native);
 
 /// <summary>Scoped host boundary. No database registration, favorite or credential lookup.</summary>
 internal sealed class GitWorktreeResolver(GitWorktreeAuthorization authorization, GitWorktreeReferences references,
@@ -47,20 +47,22 @@ internal sealed class GitWorktreeResolver(GitWorktreeAuthorization authorization
         ct.ThrowIfCancellationRequested();
         if (native is null || target is null) return (null, problem);
         var key = references.Issue(scope, target);
-        return key is null ? (null, "git.reference_unavailable") : (new(key, target, native), null);
+        return key is null ? (null, "git.reference_unavailable") : (new(scope.SubjectId, key, target, native), null);
     }
 
     internal async Task<GitResolvedWorktree?> ResolveForOperationAsync(
         ClaimsPrincipal principal, string reference, CancellationToken ct)
     {
         GitNativeWorktree? native = null;
+        Guid subject = default;
         var target = await references.ResolveAsync(reference, token => authorization.CaptureAsync(principal, token),
             async (scope, root, token) =>
             {
                 var result = await InspectAsync(root, scope, token);
                 native = result.Native;
+                subject = scope.SubjectId;
                 return result.Target;
             }, ct);
-        return target is null || native is null ? null : new(reference, target, native);
+        return target is null || native is null ? null : new(subject, reference, target, native);
     }
 }

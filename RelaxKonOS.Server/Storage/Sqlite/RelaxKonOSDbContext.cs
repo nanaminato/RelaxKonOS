@@ -272,6 +272,15 @@ public sealed class RelaxKonOsDbContext : DbContext
             e.HasIndex(mirror => new { mirror.UserId, mirror.Target });
         });
 
+        mb.Entity<RelaxKonOS.Server.Git.GitFavorite>(e =>
+        {
+            e.ToTable("git_favorites");
+            e.HasKey(r => r.FavoriteId);
+            e.Property(r => r.DisplayName).HasMaxLength(256).IsRequired();
+            e.Property(r => r.PathHint).HasMaxLength(4096).IsRequired();
+            e.HasIndex(r => new { r.UserId, r.PathKey }).IsUnique();
+        });
+
         // ── git_repositories ── registered Git repository metadata (user-isolated).
         // Only Id/Name/Path/UserId/CreatedAt are persisted; branch/commit/status/diff are real-time git results.
         mb.Entity<GitRepository>(e =>
