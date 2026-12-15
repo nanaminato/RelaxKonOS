@@ -42,7 +42,11 @@ internal static class WorktreeSessionChecks
         services.AddLogging();
         services.AddSingleton<IUserRepository>(users);
         services.AddSingleton<ISessionRepository>(sessions);
-        services.AddAuthorization(o => o.AddPolicy(FileAuthorizationPolicies.Read, p => p.RequireClaim("read")));
+        services.AddAuthorization(o =>
+        {
+            o.AddPolicy(FileAuthorizationPolicies.Read, p => p.RequireClaim("read"));
+            o.AddPolicy(FileAuthorizationPolicies.List, p => p.RequireClaim("list"));
+        });
         using var provider = services.BuildServiceProvider();
         var validity = new SessionValidityService(provider.GetRequiredService<IServiceScopeFactory>());
         var auth = new GitWorktreeAuthorization(new ObservationScopeFactory(provider.GetRequiredService<IAuthorizationService>(),
@@ -60,6 +64,8 @@ internal static class WorktreeSessionChecks
             new(() => throw new Exception("Credential storage resolved during direct open")),
             new HostGitCli(), new EphemeralDataProtectionProvider(), NullLogger<LocalGitRepositoryService>.Instance, host);
         var resolver = new GitWorktreeResolver(auth, references, git, host);
+        check(await new GitWorktreeSearch(TimeProvider.System).RunAsync(new([root], 0), principal, auth, host, git, default)
+            is ForbidHttpResult, "Discovery requires list permission in addition to read.");
         var (main, _) = await resolver.ResolveAsync(principal, sub, default);
         var (other, _) = await resolver.ResolveAsync(principal, linked, default);
         check(main?.Target.Root == root && other?.Target.Root == linked && main.Reference != other.Reference

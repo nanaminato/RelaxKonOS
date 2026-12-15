@@ -53,6 +53,7 @@ internal class GitModule : IServerModule, IServerModuleResidency, IServerModuleD
     {
         builder.Services.AddSingleton(services => new GitWorktreeReferences(
             services.GetRequiredService<RelaxKonOS.Server.Identity.SessionValidityService>(), TimeProvider.System));
+        builder.Services.AddSingleton(new GitWorktreeSearch(TimeProvider.System));
         builder.Services.AddScoped<GitWorktreeAuthorization>();
         builder.Services.AddScoped<GitWorktreeResolver>();
         builder.Services.AddSingleton<IGitFavoriteStore>(services =>

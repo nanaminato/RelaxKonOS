@@ -151,6 +151,9 @@ internal sealed class ServerGitCapability(AppId appId, IAppPermissionManager per
     public Task<GitOperationResult> UnstageAsync(string id, GitUnstageRequest request, CancellationToken cancellationToken) =>
         ManageAsync(token => Client.UnstageAsync(id, request, token), cancellationToken);
 
+    public Task<GitDiscoveryPage> DiscoverWorktreesAsync(GitDiscoverRequest request, CancellationToken cancellationToken) =>
+        ReadAsync(token => Client.DiscoverWorktreesAsync(request, token), cancellationToken);
+
     public Task<GitResolveResult> ResolveWorktreeAsync(GitResolveWorktreeRequest request, CancellationToken cancellationToken) =>
         ReadAsync(token => Client.ResolveWorktreeAsync(request, token), cancellationToken);
 

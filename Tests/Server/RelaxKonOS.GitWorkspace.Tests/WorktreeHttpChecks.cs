@@ -34,6 +34,7 @@ internal static class WorktreeHttpChecks
             o.AddPolicy(FileAuthorizationPolicies.Manage, p => p.RequireAuthenticatedUser());
         });
         builder.Services.AddSingleton(host);
+        builder.Services.AddSingleton(new GitWorktreeSearch(TimeProvider.System));
         builder.Services.AddSingleton(git);
         builder.Services.AddSingleton(resolver);
         builder.Services.AddSingleton(auth);
@@ -50,6 +51,58 @@ internal static class WorktreeHttpChecks
         await app.StartAsync();
         using var client = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
         var json = RelaxKonOsJsonOptions.Default;
+        var list = new Claim("list", "true");
+        var identity = (ClaimsIdentity)principal.Identity!;
+        identity.AddClaim(list);
+        async Task<GitDiscoveryPage> DiscoverAsync(GitDiscoverRequest query, int status = 200)
+        {
+            using var response = await client.PostAsJsonAsync(GitApiRoutes.DiscoverWorktrees, query, json);
+            check((int)response.StatusCode == status, $"HTTP discovery expected {status}, got {response.StatusCode}");
+            return status == 200 ? (await response.Content.ReadFromJsonAsync<GitDiscoveryPage>(json))! : null!;
+        }
+        await DiscoverAsync(new([root], 4), 400);
+        var exact = await DiscoverAsync(new([root], 0));
+        check(exact.Observation.Items.Count == 1 && exact.NextCursor == null, "HTTP marker check at depth limit");
+        var searchTree = Directory.CreateTempSubdirectory("git-search-");
+        try
+        {
+            for (var i = 0; i < 51; i++)
+            {
+                var child = searchTree.CreateSubdirectory($"project{i}");
+                await File.WriteAllTextAsync(Path.Combine(child.FullName, ".git"),
+                    "gitdir: " + Path.Combine(root, ".git").Replace('\\', '/') + "\n");
+            }
+            check((await DiscoverAsync(new([searchTree.FullName], 0))).Observation.Items.Count == 0, "HTTP depth boundary");
+            var query = new GitDiscoverRequest([searchTree.FullName], 1);
+            var page = await DiscoverAsync(query);
+            check(page.NextCursor != null && page.Observation.Summary.Outcome == ObservationOutcome.Partial,
+                "HTTP discovery returns an incomplete page");
+            var workspace = identity.FindFirst("workspace_id")!;
+            identity.RemoveClaim(workspace);
+            identity.AddClaim(new Claim("workspace_id", Guid.NewGuid().ToString()));
+            try { await DiscoverAsync(query with { Cursor = page.NextCursor }, 409); }
+            finally
+            {
+                identity.RemoveClaim(identity.FindFirst("workspace_id")!);
+                identity.AddClaim(workspace);
+            }
+            var paths = page.Observation.Items.Select(item => item.RootPath).ToList();
+            for (var i = 0; i < 20 && page.NextCursor != null; i++)
+            {
+                var next = query with { Cursor = page.NextCursor };
+                await DiscoverAsync(next with { MaxDepth = 2 }, 409);
+                page = await DiscoverAsync(next);
+                await DiscoverAsync(next, 409);
+                paths.AddRange(page.Observation.Items.Select(item => item.RootPath));
+            }
+            check(page.NextCursor == null && paths.Count == 51 && paths.Distinct().Count() == 51,
+                $"HTTP discovery returned {paths.Count} projects across pages");
+        }
+        finally
+        {
+            searchTree.Delete(true);
+            identity.RemoveClaim(identity.FindFirst("list")!);
+        }
         async Task<GitResolveResult> InspectAsync(string path)
         {
             using var response = await client.PostAsJsonAsync(GitApiRoutes.ResolveWorktree, new GitResolveWorktreeRequest(path), json);

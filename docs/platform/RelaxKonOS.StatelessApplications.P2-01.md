@@ -1,6 +1,6 @@
 # P2-01 · Git 工作树直接打开与仓库登记解耦
 
-> 2026-12-15 已切换工作树引用、收藏 API 与项目选择器。第 2 节描述改造前基线。操作前提、目录搜索和实机验收尚待完成。设计基线 `3023dfeb1`。01-1 中的 P1 环境证据按 [P1-07](RelaxKonOS.StatelessApplications.P1-07.md) 延期补验，未完成实机验收。
+> 2026-12-15 已切换工作树引用、收藏 API 与项目选择器。第 2 节描述改造前基线。已接入主动搜索。操作前提和实机验收尚待完成。设计基线 `3023dfeb1`。01-1 中的 P1 环境证据按 [P1-07](RelaxKonOS.StatelessApplications.P1-07.md) 延期补验，未完成实机验收。
 
 ## 1. 目标与边界
 
@@ -82,7 +82,7 @@ sequenceDiagram
 | 方法与路径 | 输入 → 返回 | 语义 |
 | --- | --- | --- |
 | POST /git/worktrees/resolve | GitResolveWorktreeRequest(Path) → GitResolveResult | 只读。返回 Kind、Observation、可空 Worktree 和诊断。明确非仓库可返回普通目录结果；失败不得生成可写引用 |
-| POST /git/worktrees/discover | GitDiscoverRequest(Roots, MaxDepth, Cursor) → Observation<GitWorktreeCandidate> | 用户主动选择有限搜索。候选仅用于展示和重新解析，不为结果页全部签发长期引用 |
+| POST /git/worktrees/discover | GitDiscoverRequest(Roots, MaxDepth, Cursor) → GitDiscoveryPage(Observation<GitWorktreeCandidate>, NextCursor) | 用户主动选择有限搜索。候选仅用于展示和重新解析，不为结果页全部签发长期引用 |
 | GET /git/worktrees/{worktreeRef} | 当前引用 → GitWorktreeSnapshot | 复核工作树详情。当前分支和上游来自真实查询，不能从收藏推断 |
 | GET /git/favorites | 当前主体 → GitFavoriteDto 列表 | 只读偏好，不隐式遍历收藏路径或连接远端。失败不阻断直接打开 |
 | POST /git/favorites | AddGitFavoriteRequest(WorktreeRef, DisplayName) → GitFavoriteDto | 显式收藏，使用服务端解析出的实际根。按用户与规范目标幂等判重，关联工作树可分别收藏 |

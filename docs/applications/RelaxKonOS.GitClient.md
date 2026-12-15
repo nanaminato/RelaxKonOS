@@ -4,6 +4,8 @@
 
 相对 API 前缀，GET /git/favorites 读取当前登录用户的偏好，POST /git/favorites 通过请求体 worktreeRef 和 displayName 显式收藏。DELETE /git/favorites/{favoriteId}?revision=... 缺版本返回 428，格式错误返回 400，未匹配返回 409，删除成功返回 204。SDK 列表要求 Git 读取权限，写入要求同时具备 Git 管理权限。服务端要求实时登录、文件读取范围及主体隔离。
 
+选择器仅在用户主动选定搜索目录时调用 DiscoverWorktreesAsync。请求体 roots 限 1 至 4 个绝对路径，maxDepth 为 0 至 3，续页提交相同参数与 cursor。服务端按有效用户身份检查目录，每页最多 50 项、1,000 次目录处理或 5 秒。GitDiscoveryPage 包含 observation 与 nextCursor。候选不携带授权引用。结果不完整时显示提示，取消搜索清空候选。单次搜索最多记录 4,096 个不同工作树，单目录最多枚举 65,536 项。达到硬上限时报告不完整，可缩小范围重新搜索。游标仅在当前服务进程和原登录作用域有效，单次使用，两分钟过期，每会话最多保留 4 个，全局 64 个。
+
 > server.git 2.0。POST /git/worktrees/resolve 在正文中传入绝对路径。GET /git/worktrees/{worktreeRef} 和对应子路由按当前会话重新核验工作树。工作树引用仅供当前登录使用，不写入最近项目或收藏。Server、Git 模块、Helper、SDK 和应用包必须配套更新。
 
 > 2026-12-15 · P2-01 执行环境。仓库服务直接执行和 Windows、Linux Helper 启动 Git 前清除继承的 GIT_* 变量，随后按策略配置进程和本次凭据。status、rev-parse 等检查关闭可选锁、按需拉取、文件监视器与凭据助手。显式写操作仍使用 Git 必需的锁。部署此变化需同步更新执行模块、共享协议程序集和 Helper。该策略不能单独保证任意仓库配置下零写入或零联网，工作树身份、授权与登记解耦仍在实施。
@@ -39,7 +41,7 @@ GitClient 是项目编辑器的 Git 领域模块；项目壳与共享文件编�
 
 - **架构归属**：§6.2 Remote Service Application —— UI 完全在 Client 本地渲染；仓库状态、提交历史、分支列表与变更结果**数据来源在 Server 端通过 `git` 实时采集**（不持久化运行时状态，每次请求都是当下快照）。
 - **复用宿主 OS 权限**：Server 的 Git 操作使用有效身份执行；System/Helper 模式以登录账号绑定的宿主身份执行，User 模式使用当前进程身份。SSH 使用宿主 Git/SSH agent；HTTPS 的交互与保存范围见下述凭据说明。
-- **凭据边界**：不管理 SSH 私钥。现有 HTTPS 推送与本轮克隆可由用户输入凭据，经短期 askpass 传给子进程；只有用户选择保存时，才按用户和远程主机通过 Data Protection 加密存储。System Mode 下凭据随 `GitExecute` 请求的 `gitCredentials` 交给 Helper，由其在完成身份降权后生成一次性 askpass 脚本（用户执行协议 `1.14`，Server 与 Helper 必须同版本部署）；Windows Helper 使用受限 S4U primary token 和 `CreateProcessAsUserW` 执行同一 `GitExecute` 合约。
+- **凭据边界**：不管理 SSH 私钥。现有 HTTPS 推送与本轮克隆可由用户输入凭据，经短期 askpass 传给子进程；只有用户选择保存时，才按用户和远程主机通过 Data Protection 加密存储。System Mode 下凭据随 `GitExecute` 请求的 `gitCredentials` 交给 Helper，由其在完成身份降权后生成一次性 askpass 脚本（用户执行协议 `1.15`，Server 与 Helper 必须同版本部署）；Windows Helper 使用受限 S4U primary token 和 `CreateProcessAsUserW` 执行同一 `GitExecute` 合约。
 
 用户执行协议 1.13 为工作树文本提供 GitTextRead 与 GitTextWrite。Server 与 Helper 同步部署。两种请求均绑定根目录实体和相对路径，目标须为已存在的单链接普通文件。读取后复查会话与目标。写入需要文件写权限及原始字节版本，先获取公共目录和工作树锁再复查。缺失版本返回 428，版本不一致返回 409。原地写入不保证崩溃原子性，外部程序也不一定遵守平台锁。
 
@@ -50,6 +52,7 @@ GitClient 是项目编辑器的 Git 领域模块；项目壳与共享文件编�
 
 | 功能 | 能力 | 数据源 |
 |------|------|--------|
+| 主动搜索 | 选定目录后按页发现候选，打开时重新解析 | `POST /api/v1.0/git/worktrees/discover` |
 | 仓库选择 | 打开目录或从收藏重新解析 | `POST /api/v1.0/git/worktrees/resolve` |
 | 工作区状态 | 已暂存/未暂存/未跟踪/冲突文件清单 + 当前分支 + upstream 落后/领先计数 | `GET /api/v1.0/git/worktrees/{worktreeRef}/status` |
 | 分支管理 | 本地+远程分支列表、切换(checkout)、新建、删除 | `GET/POST/DELETE /api/v1.0/git/worktrees/{worktreeRef}/branches` |
@@ -217,6 +220,7 @@ Windows 直接执行与 Linux 共用无 BOM、LF 换行的 `#!/bin/sh` askpass �
 | Method | Route | 用途 |
 |--------|-------|------|
 | GET / POST | `/api/v1.0/git/favorites` | 列表 / 显式收藏 |
+| POST | `/api/v1.0/git/worktrees/discover` | GitDiscoverRequest | GitDiscoveryPage，需读取和列举权限，游标失效返回 409 | JWT |
 | POST | `/api/v1.0/git/worktrees/resolve` | 读取原生工作树 |
 | GET | `/api/v1.0/git/worktrees/{worktreeRef}` | 复核工作树 |
 | DELETE | `/api/v1.0/git/favorites/{favoriteId}?revision=…` | 取消收藏 |

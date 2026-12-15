@@ -21,6 +21,10 @@ public static class GitEndpoints
 
         app.MapGitWorkspaceEndpoints();
         app.MapGitFavorites();
+        app.MapPost(GitApiRoutes.DiscoverWorktrees, (GitDiscoverRequest request, ClaimsPrincipal principal,
+            [FromServices] GitWorktreeSearch search, [FromServices] GitWorktreeAuthorization auth,
+            [FromServices] IGitRepositoryHost host, [FromServices] IGitRepositoryService git, CancellationToken ct) =>
+            search.RunAsync(request, principal, auth, host, git, ct)).RequireAuthorization().WithTags("Git");
 
         // ── Host Git engine probe & install (host-level, user-agnostic) ──
         group.MapGet("/engine/status", (IGitRepositoryService service, CancellationToken ct) =>

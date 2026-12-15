@@ -123,6 +123,14 @@ internal sealed class GitWorktreeReferences : IDisposable
 
 internal sealed class GitWorktreeAuthorization(ObservationScopeFactory scopes, SessionValidityService sessions)
 {
+    internal async Task<ObservationScope?> CaptureSearchAsync(ClaimsPrincipal principal, CancellationToken ct)
+    {
+        var read = await CaptureAsync(principal, ct);
+        if (read == null) return null;
+        var list = await scopes.CreateAsync(principal, ObservationPolicy.ListFiles, ct);
+        return list == (read with { Policy = ObservationPolicy.ListFiles }) ? read : null;
+    }
+
     internal async Task<ObservationScope?> CaptureAsync(ClaimsPrincipal principal, CancellationToken ct)
     {
         if (principal.HasClaim(RelaxKonOsAuthSchemes.TokenTypeClaim, RelaxKonOsAuthSchemes.FileCapabilityTokenType))

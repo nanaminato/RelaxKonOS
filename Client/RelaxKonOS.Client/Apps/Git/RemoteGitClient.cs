@@ -199,6 +199,9 @@ public sealed class RemoteGitClient(HttpClient http, IAuthSession session) : ISe
     public Task<GitOperationResult> UnstageAsync(string id, GitUnstageRequest request, CancellationToken cancellationToken = default)
         => SendAsync<GitOperationResult>(HttpMethod.Post, GitApiRoutes.Unstage.Replace("{id}", Uri.EscapeDataString(id)), request, cancellationToken);
 
+    public Task<GitDiscoveryPage> DiscoverWorktreesAsync(GitDiscoverRequest request, CancellationToken cancellationToken = default)
+        => SendAsync<GitDiscoveryPage>(HttpMethod.Post, GitApiRoutes.DiscoverWorktrees, request, cancellationToken);
+
     public Task<GitResolveResult> ResolveWorktreeAsync(GitResolveWorktreeRequest request, CancellationToken cancellationToken = default)
         => SendAsync<GitResolveResult>(HttpMethod.Post, GitApiRoutes.ResolveWorktree, request, cancellationToken);
 

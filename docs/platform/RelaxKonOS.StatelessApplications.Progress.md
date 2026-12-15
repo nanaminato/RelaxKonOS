@@ -1,5 +1,14 @@
 # 内置应用无状态化实施记录
 
+## P2-01 · 用户主动搜索工作树
+
+Windows AMD64，Debug。用户执行协议 1.15，首次切换同步发布 Server、Git 模块、Helper、SDK 与应用包。仅在用户选择搜索目录后开始发现。目录枚举、原生验证与登录范围分开检查。续页仅保存在宿主进程内存中，不写收藏、目录索引或工作树引用。
+
+- GitWorkspace.Tests 在工作树外独立 TEMP 下通过。最终一次共 160 项检查，数量随分页轮数浮动。覆盖缺少列举权限、深度、51 个候选跨页无重复、工作区切换拒绝、参数变化与重放拒绝。
+- Server.Tests 的 --user-execution-only、--terminal-contract-only 通过。Helper 构建通过。ServerModules --module-residency-checks 通过，含 100 代模块重新打开同一工作树。
+- WindowPreviews 的 --git-capability-only、--project-editor-only、--git-dock-only 通过，含迟到响应丢弃和收藏隔离。随后仅调整服务端续页祖先核验、Windows Helper 取消传播和服务端测试。
+- 未验 Linux 挂载隔离、实机 Helper、链接循环、搜索中目录替换和精确超时注入。P1 环境项按 P1-07 延期。尚未完成操作前提矩阵，未放行 P2-01。
+
 ## P2-01 · 普通目录与条件初始化
 
 Windows AMD64，用户执行协议 1.14，首次部署需同步 Server 和 Helper。GitWorkspace.Tests 和 ServerModules 的初始化用例要求 TEMP 与 TMP 位于可读写、可核验祖先且不在现有仓库内的独立目录。系统临时目录在本机无法核验用户配置文件祖先，改用项目同级的临时目录，在构建后用 dotnet 直接执行测试 DLL。测试目录已清理。

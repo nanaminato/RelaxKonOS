@@ -5,7 +5,11 @@ namespace RelaxKonOS.App.Git.Views;
 
 public partial class GitProjectPickerView : UserControl
 {
-    public GitProjectPickerView() => InitializeComponent();
+    public GitProjectPickerView()
+    {
+        InitializeComponent();
+        DetachedFromVisualTree += (_, _) => (DataContext as GitClientViewModel)?.CancelDiscovery();
+    }
     public GitProjectPickerView(GitClientViewModel vm) : this() => DataContext = vm;
 
     private void Search_KeyDown(object? sender, KeyEventArgs e)

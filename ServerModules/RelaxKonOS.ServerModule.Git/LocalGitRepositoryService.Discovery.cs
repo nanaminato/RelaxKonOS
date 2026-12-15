@@ -4,6 +4,18 @@ namespace RelaxKonOS.ServerModule.Git;
 
 public sealed partial class LocalGitRepositoryService
 {
+    public async Task<string?> FindWorktreeRootAsync(string path, Guid userId, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        if (userId == Guid.Empty || host.CurrentUserId != userId || !ValidNativePath(path)) return null;
+        var result = await RunGitAsync(ResolveGitPathOrThrow(), path,
+            ["rev-parse", "--is-inside-work-tree", "--is-bare-repository", "--show-toplevel"], ct);
+        ct.ThrowIfCancellationRequested();
+        return result.Success && host.CurrentUserId == userId
+            && Lines(result.Output) is ["true", "false", var root] && ValidNativePath(root)
+            ? Path.GetFullPath(root) : null;
+    }
+
     public async Task<(GitNativeWorktree? Tree, string? Problem)> DiscoverAsync(
         string path, Guid userId, CancellationToken ct)
     {

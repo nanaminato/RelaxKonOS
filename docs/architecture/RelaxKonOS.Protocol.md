@@ -316,6 +316,7 @@ Compose 编排的**每个变更都是持久操作，不是同步结果**（`stac
 | GET | `/api/v1.0/git/favorites` | — | GitFavoriteDto[] | JWT |
 | POST | `/api/v1.0/git/favorites` | AddGitFavoriteRequest | GitFavoriteDto | JWT |
 | DELETE | `/api/v1.0/git/favorites/{favoriteId}` | revision | 204 | JWT |
+| POST | `/api/v1.0/git/worktrees/discover` | GitDiscoverRequest | GitDiscoveryPage，需读取和列举权限，游标失效返回 409 | JWT |
 | POST | `/api/v1.0/git/worktrees/resolve` | GitResolveWorktreeRequest | GitResolveResult，路径仅放在请求体中 | JWT |
 | GET | `/api/v1.0/git/worktrees/{worktreeRef}` | 当前会话引用 | GitWorktreeSnapshot，重新核验授权及目录身份 | JWT |
 | POST           | `/api/v1.0/git/init`                                         | GitInitRequest(path, expectedDirectoryRevision) | GitOperationResult（200），缺修订 428，冲突 409               | JWT |

@@ -59,6 +59,7 @@ public static class GitApiRoutes
     public const string BuildRefs = Builds + "/refs";
 
     // ── 路径探测与初始化（不依赖已注册仓库）──
+    public const string DiscoverWorktrees = $"/{V1}/git/worktrees/discover";
     public const string ResolveWorktree = $"/{V1}/git/worktrees/resolve";
     public const string Worktree = $"/{V1}/git/worktrees/{{worktreeRef}}";
     public const string Init = $"/{V1}/git/init";

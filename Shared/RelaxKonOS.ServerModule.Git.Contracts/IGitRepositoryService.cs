@@ -9,6 +9,7 @@ public sealed record GitNativeWorktree(string Root, string GitDirectory, string 
 /// <summary>The only server boundary allowed to invoke the host's git CLI for validated worktrees.</summary>
 public interface IGitRepositoryService
 {
+    Task<string?> FindWorktreeRootAsync(string path, Guid userId, CancellationToken ct);
     Task<(GitNativeWorktree? Tree, string? Problem)> DiscoverAsync(string path, Guid userId, CancellationToken ct);
     Task<IReadOnlyList<GitGraphCommitDto>> GetGraphAsync(GitWorktreeTarget target, Guid userId, string? reference = null, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<GitConsoleEntryDto>> GetConsoleAsync(GitWorktreeTarget target, Guid userId, long after = 0, CancellationToken cancellationToken = default);

@@ -525,6 +525,25 @@ internal static class GitDockChecks
                 view.FindControl<Button>("Retry")!.Focus();
                 Press(Key.Enter, PhysicalKey.Enter);
                 Check(Visible("Empty") && !Visible("Retry"), "Retry can return an empty catalog.");
+                var delayed = new TaskCompletionSource<GitDiscoveryPage>();
+                vm.ShowRemotePathPickerAsync = () => Task.FromResult<string?>("/chosen");
+                fake.Discover = query => query is { Roots: ["/chosen"], MaxDepth: 3, Cursor: null }
+                    ? delayed.Task : throw new InvalidOperationException();
+                var discovery = vm.SearchWorktreesCommand.ExecuteAsync(null);
+                Check(vm.IsSearching && !discovery.IsCompleted, "Search only starts for an explicitly selected folder.");
+                vm.CancelDiscoveryCommand.Execute(null);
+                var result = new GitDiscoveryPage(new(
+                    RelaxKonOS.Protocol.Common.ObservationSummary.Create(DateTimeOffset.UtcNow,
+                        [new("git.search", RelaxKonOS.Protocol.Common.ObservationSourceStatus.Succeeded, [])]),
+                    [new("/chosen/project", "project")]), null);
+                delayed.SetResult(result);
+                await discovery;
+                Check(!vm.IsSearching && vm.DiscoveryResults.Count == 0, "Ignore cancelled discovery replies.");
+                fake.Discover = _ => Task.FromResult(result);
+                await vm.SearchWorktreesCommand.ExecuteAsync(null);
+                Check(vm.DiscoveryResults.Count == 1 && vm.PickerProjects.Count == 0, "Discovery never favorites candidates.");
+                vm.CancelDiscoveryCommand.Execute(null);
+                vm.ShowRemotePathPickerAsync = null;
                 var favorite = new GitFavoriteDto("one", "Alpha" + new string('a', 80), "/workspace/" + new string('b', 130), "revision");
                 var repo = GitProjectItem.FromFavorite(favorite);
                 fake.ListProjects = () => Task.FromResult<IReadOnlyList<GitFavoriteDto>>([favorite, new("two", "Beta", "/two", "revision")]);
@@ -1283,6 +1302,7 @@ public class DockGitClient : DispatchProxy
     public List<GitPushRequest> Pushes { get; } = [];
     public List<string> RemoteWrites { get; } = [];
     public List<GitConsoleEntryDto> ConsoleEntries { get; } = [];
+    public Func<GitDiscoverRequest, Task<GitDiscoveryPage>>? Discover { get; set; }
     protected override object? Invoke(MethodInfo? method, object?[]? args)
     {
         switch (method!.Name)
@@ -1294,6 +1314,7 @@ public class DockGitClient : DispatchProxy
                         [new("git.native", RelaxKonOS.Protocol.Common.ObservationSourceStatus.Succeeded, [])]),
                     new("wt_" + new string('a', 48), selected, "selected", GitHeadKind.Unborn, "main", null, null,
                         new string('b', 64), new string('c', 64), [])));
+            case nameof(IServerGit.DiscoverWorktreesAsync): return Discover!((GitDiscoverRequest)args![0]!);
             case nameof(IServerGit.ListFavoritesAsync): return ListProjects!();
             case nameof(IServerGit.GetStatusAsync): return ReadStatus();
             case nameof(IServerGit.CommitAsync):
