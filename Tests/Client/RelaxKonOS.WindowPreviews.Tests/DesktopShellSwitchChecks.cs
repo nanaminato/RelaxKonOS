@@ -1358,6 +1358,28 @@ internal static class DesktopShellSwitchChecks
                     var waiting = windows.Create(new WindowCreateOptions(first.Info.OwnerAppId, "Waiting document", new Border()));
                     _ = windows.ShowDialogAsync<bool>(waiting, "Confirm changes", _ => new Button());
                     var pending = windows.Windows.Single(w => w.IsModalDialog);
+                    windows.Focus(first);
+                    Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                    var activeMark = groupButton.GetVisualDescendants().OfType<Border>().Single(b => b.Name == "IsActive");
+                    if (!group.IsActive || !group.NeedsAttention || !activeMark.IsEffectivelyVisible || !attention.IsEffectivelyVisible ||
+                        attention.TranslatePoint(default, activeMark) is not { } offset ||
+                        (offset.X < activeMark.Bounds.Width && offset.Y < activeMark.Bounds.Height))
+                        throw new Exception("An active document and a sibling's pending dialog need separate visible marks.");
+                    windows.Focus(waiting);
+                    _ = windows.ShowDialogAsync<bool>(pending, "Nested prompt", _ => new Button());
+                    var nestedPrompt = windows.ActiveWindow!;
+                    if (nestedPrompt.DialogRootId != waiting.Info.Id || group.NeedsAttention || !group.IsActive)
+                        throw new Exception("The active dialog chain must not request attention for its own parent.");
+                    _ = windows.ShowDialogAsync<bool>(first, "Other prompt", _ => new Button());
+                    var otherPrompt = windows.ActiveWindow!;
+                    windows.Focus(waiting);
+                    if (!group.NeedsAttention || group.PreferredWindow != waiting || windows.ActiveWindow != nestedPrompt ||
+                        group.GetTaskbarWindows().Single(row => row.IsActive).Id != waiting.Info.Id)
+                        throw new Exception("A second document's prompt stays visible while the active dialog chain keeps priority.");
+                    windows.ForceClose(otherPrompt);
+                    windows.ForceClose(nestedPrompt);
+                    Dispatcher.UIThread.RunJobs();
+                    Console.WriteLine($"PASS {next.Descriptor.Id} active and waiting marks distinguish separate dialog chains.");
                     windows.Focus(second);
                     Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
                     if (group.Windows.First() == waiting || group.PreferredWindow != waiting)

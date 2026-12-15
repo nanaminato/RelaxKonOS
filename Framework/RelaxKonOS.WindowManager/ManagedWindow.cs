@@ -32,6 +32,9 @@ public partial class ManagedWindow : ObservableObject
     /// <summary>Whether this window is a transient modal dialog rather than an application task.</summary>
     public bool IsModalDialog { get; }
 
+    /// <summary>Outermost document for an application dialog, including nested prompts.</summary>
+    public WindowId? DialogRootId { get; internal init; }
+
     private bool _hasOpenDialog;
     public bool HasOpenDialog
     {

@@ -3,6 +3,8 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using Avalonia.Media;
 using RelaxKonOS.Core.Applications;
 using RelaxKonOS.WindowManager;
+using RelaxKonOS.Shell;
+using RelaxKonOS.Core.Windows;
 
 namespace RelaxKonOS.Client.ViewModels.Shell;
 
@@ -41,22 +43,30 @@ public sealed partial class TaskbarGroupViewModel : ObservableObject
     public bool IsRunning => WindowCount > 0;
     public bool HasMultipleWindows => WindowCount > 1;
     internal ManagedWindow? PreferredWindow => Windows.FirstOrDefault(window => window.IsActive)
+        ?? Windows.FirstOrDefault(window => window.Info.Id == _activeDialogRoot)
         ?? Windows.FirstOrDefault(window => window.HasOpenDialog)
         ?? Windows.FirstOrDefault(window => window.IsOnScreen)
         ?? Windows.FirstOrDefault();
-    private bool _hasActiveDialog;
-    public bool IsActive => _hasActiveDialog || Windows.Any(window => window.IsActive);
+    private WindowId? _activeDialogRoot;
+
+    internal ShellTaskbarWindow[] GetTaskbarWindows() => Windows.Select(window =>
+        new ShellTaskbarWindow(window.Info.Id, window.Title, window.IsActive || window.Info.Id == _activeDialogRoot,
+            !window.IsOnScreen, window.HasOpenDialog)).ToArray();
+
+    public bool IsActive => _activeDialogRoot.HasValue || Windows.Any(window => window.IsActive);
     [ObservableProperty] private bool _needsAttention;
 
     internal void UpdateDialogs(IEnumerable<ManagedWindow> dialogs)
     {
-        var active = dialogs.Any(dialog => dialog.IsActive);
-        if (_hasActiveDialog != active)
+        var active = dialogs.FirstOrDefault(dialog => dialog.IsActive);
+        var root = active?.DialogRootId ?? active?.Info.Id;
+        if (_activeDialogRoot != root)
         {
-            _hasActiveDialog = active;
+            _activeDialogRoot = root;
             OnPropertyChanged(nameof(IsActive));
         }
-        NeedsAttention = !IsActive && dialogs.Any();
+        // Only prompts on the active document's own modal chain are already in view.
+        NeedsAttention = dialogs.Any(dialog => (dialog.DialogRootId ?? dialog.Info.Id) != root);
     }
     public string? IconGlyph => Windows.FirstOrDefault()?.IconGlyph ?? _application?.IconGlyph;
     public IImage? IconImage => Windows.FirstOrDefault()?.IconImage ?? _application?.IconImage;

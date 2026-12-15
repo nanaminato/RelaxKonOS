@@ -16,7 +16,7 @@ public sealed class TaskbarStatusConverter : IMultiValueConverter
 
         var parts = new List<string>(3);
         if (attention) parts.Add(attentionLabel);
-        else if (active) parts.Add(activeLabel);
+        if (active) parts.Add(activeLabel);
         if (count > 0) parts.Add(string.Format(culture, windows, count));
         if (pinned) parts.Add(pinnedLabel);
         return string.Join(" · ", parts);

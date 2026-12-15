@@ -1907,6 +1907,11 @@ internal static class Windows11DesktopChecks
             Avalonia.Automation.AutomationProperties.GetHelpText(tasks[^1]) == "Active · Windows: 2 · Pinned" &&
             Equals(ToolTip.GetTip(tasks[^1]), "Renamed group\nActive · Windows: 2 · Pinned"),
             "The focused group keeps keyboard focus when its title and window count change.");
+        PublishTasks([.. updatedTasks[..^1], updatedTasks[^1] with { NeedsAttention = true }]);
+        var waitingMark = tasks[^1].GetVisualDescendants().OfType<Border>().Single(b => b.Name == "NeedsAttention");
+        Check(waitingMark.IsEffectivelyVisible && waitingMark.Bounds.Width == 5 &&
+            Avalonia.Automation.AutomationProperties.GetHelpText(tasks[^1]) == "Needs attention · Active · Windows: 2 · Pinned",
+            "An active group also exposes a pending sibling without covering the active mark.");
         PublishTasks([.. updatedTasks[..^1], updatedTasks[^1] with { NeedsAttention = true, IsActive = false }]);
         Check(Avalonia.Automation.AutomationProperties.GetHelpText(tasks[^1]) == "Needs attention · Windows: 2 · Pinned",
             "Inactive dialogs replace the active status while keeping the window count and pin.");

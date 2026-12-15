@@ -136,7 +136,9 @@ public sealed class WindowManager : IWindowManager
             session.Blocker.ApplyBounds(bounds);
     }
 
-    public ManagedWindow Create(WindowCreateOptions options)
+    public ManagedWindow Create(WindowCreateOptions options) => CreateCore(options, null);
+
+    private ManagedWindow CreateCore(WindowCreateOptions options, WindowId? dialogRootId)
     {
         if (_host == null)
             throw new InvalidOperationException("WindowManager is not attached to a host canvas.");
@@ -171,7 +173,7 @@ public sealed class WindowManager : IWindowManager
         // (including its caption controls) in one Tab cycle without changing ordinary windows.
         if (options.IsModalDialog)
             KeyboardNavigation.SetTabNavigation(view, KeyboardNavigationMode.Cycle);
-        var managed = new ManagedWindow(info, view, options.IsModalDialog);
+        var managed = new ManagedWindow(info, view, options.IsModalDialog) { DialogRootId = dialogRootId };
         view.DataContext = managed;
 
         managed.KeyDownFallback += (_, e) => HandleWindowKeyDown(managed, e);
@@ -231,7 +233,7 @@ public sealed class WindowManager : IWindowManager
             ownerBounds.Y + Math.Max(28, (ownerBounds.Height - 300) / 2),
             Math.Min(460, Math.Max(320, ownerBounds.Width - 48)),
             Math.Min(320, Math.Max(220, ownerBounds.Height - 56)));
-        var dialogWindow = Create(new WindowCreateOptions(
+        var dialogWindow = CreateCore(new WindowCreateOptions(
             OwnerAppId: owner.Info.OwnerAppId,
             Title: title,
             Content: contentFactory(dialog),
@@ -241,7 +243,7 @@ public sealed class WindowManager : IWindowManager
             CanMinimize: false,
             CanMaximize: false,
             IsModalDialog: true,
-            IconPath: owner.Info.IconPath));
+            IconPath: owner.Info.IconPath), owner.DialogRootId ?? owner.Info.Id);
         var dialogHost = GetWindowHost(owner);
         MoveToHost(dialogWindow, dialogHost);
         dialog.Attach(dialogWindow);

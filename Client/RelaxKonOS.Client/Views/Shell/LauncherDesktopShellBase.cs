@@ -291,7 +291,17 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
             segment.Name = property;
             ThemeResources.Bind(segment, Border.BackgroundProperty, brush);
             segment.Bind(Visual.IsVisibleProperty, new Binding(property) { Source = group });
-            activity.Children.Add(segment);
+            if (property == nameof(group.NeedsAttention))
+            {
+                segment.Bind(vertical ? Layoutable.HeightProperty : Layoutable.WidthProperty,
+                    new Binding(nameof(group.IsActive))
+                    {
+                        Source = group,
+                        Converter = new FuncValueConverter<bool, double>(active => active ? 5 : length),
+                    });
+                mark.Children.Add(segment);
+            }
+            else activity.Children.Add(segment);
         }
         var multiple = new Border
         {
@@ -1492,7 +1502,7 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
         }
 
         var menu = new TaskbarWindowMenu(
-            () => group.Windows.Select(w => new ShellTaskbarWindow(w.Info.Id, w.Title, w.IsActive, !w.IsOnScreen, w.HasOpenDialog)).ToArray(),
+            group.GetTaskbarWindows,
             id =>
             {
                 if (group.Windows.FirstOrDefault(w => w.Info.Id == id) is { } window)

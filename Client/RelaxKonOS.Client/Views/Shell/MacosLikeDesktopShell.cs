@@ -411,8 +411,7 @@ public sealed class MacosLikeDesktopShell() : LauncherDesktopShellBase(BuiltInSh
         void Populate()
         {
             var items = new List<Control> { overviewItem, fullScreenItem };
-            var windows = vm.TaskbarGroups.SelectMany(group => group.Windows)
-                .Select(window => new ShellTaskbarWindow(window.Info.Id, window.Title, window.IsActive, !window.IsOnScreen, window.HasOpenDialog)).ToArray();
+            var windows = vm.TaskbarGroups.SelectMany(group => group.GetTaskbarWindows()).ToArray();
             if (windows.Length > 0)
             {
                 items.Add(new Separator());
