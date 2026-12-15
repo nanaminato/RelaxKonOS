@@ -8,7 +8,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -93,8 +95,12 @@ internal fun HomeContent(
         viewModel.recentOperations(session).collectAsStateValue()
     }
     val scroll = rememberScrollState()
+    val returnTarget = rememberSaveable(session.sessionInstanceId) { mutableStateOf<String?>(null) }
     Column(
-        modifier = modifier.fillMaxSize().verticalScroll(scroll).padding(Spacing.lg),
+        modifier = modifier.fillMaxSize()
+            .onFocusChanged { if (applications.isEmpty() && it.hasFocus) returnTarget.value = null }
+            .focusGroup()
+            .verticalScroll(scroll).padding(Spacing.lg),
         verticalArrangement = Arrangement.spacedBy(Spacing.lg),
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
@@ -198,7 +204,10 @@ internal fun HomeContent(
         if (!session.executionEligibility.available) ExecutionEligibilityNotice(
             reason = session.executionEligibility.reason,
             privilegedFilesAvailable = session.executionEligibility.privilegedFilesAvailable)
-        ApplicationTiles(applications, scroll = scroll)
+        // The grid consumes its saved focus on entry. Wait until it has real targets.
+        if (applications.isNotEmpty()) {
+            ApplicationTiles(applications, scroll = scroll, returnTarget = returnTarget)
+        }
         if (recentOperations.isNotEmpty()) {
             SectionCard(title = stringResource(R.string.home_recent_title), leading = DesktopIcons.history) {
                 androidx.compose.runtime.key(session.sessionInstanceId) {

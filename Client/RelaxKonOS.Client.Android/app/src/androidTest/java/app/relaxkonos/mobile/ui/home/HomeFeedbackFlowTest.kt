@@ -8,6 +8,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.InputModeManager
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -57,6 +62,8 @@ class HomeFeedbackFlowTest {
         session.login(ServerConnectionIdentityRules.direct("https://home-review.invalid"), "review", "test".toCharArray()) {}
     }
     private var opened: String? = null
+    private val applicationsAvailable = androidx.compose.runtime.mutableStateOf(true)
+    private lateinit var inputMode: InputModeManager
     private val navigator = MobileNavigator(Routes.HOME)
     private fun show(
         fontScale: Float = 1.6f,
@@ -82,6 +89,7 @@ class HomeFeedbackFlowTest {
             store.put("home", model)
         }
         val content: @androidx.compose.runtime.Composable () -> Unit = { RelaxKonOSTheme(ColorMode.Light, false) {
+            inputMode = LocalInputModeManager.current
             val owner by session.state.collectAsStateWithLifecycle()
             val density = LocalDensity.current
             CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale)) {
@@ -89,7 +97,7 @@ class HomeFeedbackFlowTest {
                     (owner as? SessionState.Active)?.let { active ->
                         val desktop = rememberDesktopState(active.sessionInstanceId)
                         if (navigator.route == Routes.HOME) desktop.SaveableStateProvider("home-" + active.sessionInstanceId) {
-                            HomeContent(model, active, {}, applications = mobileApplications(active.capabilities, active.privilegedOperations) { route ->
+                            HomeContent(model, active, {}, applications = if (!applicationsAvailable.value) emptyList() else mobileApplications(active.capabilities, active.privilegedOperations) { route ->
                                 opened = route
                                 navigator.push(route)
                             })
@@ -339,6 +347,37 @@ class HomeFeedbackFlowTest {
         disk.assertDoesNotExist()
         assertSample(12.5)
         assertSample(25.0)
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test fun keyboardReturnWaitsForApplicationsAndRespectsNewHomeFocus() {
+        show(1f, heightDp = 320)
+        rule.waitUntil(5_000) { model.snapshot != null && !model.loading }
+        val tile = rule.onNodeWithText(text(R.string.docker_title))
+        val header = rule.onNodeWithContentDescription(text(R.string.desktop_switch_server))
+        rule.runOnIdle { inputMode.requestInputMode(InputMode.Keyboard) }
+        fun visitDocker() {
+            tile.performScrollTo().performSemanticsAction(SemanticsActions.RequestFocus)
+            tile.assertIsFocused().performKeyInput { pressKey(Key.Enter) }
+            tile.assertDoesNotExist()
+            rule.runOnIdle {
+                assertEquals(Routes.MANAGE_DOCKER, navigator.route)
+                applicationsAvailable.value = false
+                check(navigator.pop())
+            }
+            header.assertExists()
+            tile.assertDoesNotExist()
+        }
+        visitDocker()
+        rule.runOnIdle { applicationsAvailable.value = true }
+        tile.assertIsFocused().assertIsDisplayed()
+        visitDocker()
+        header.performScrollTo().performSemanticsAction(SemanticsActions.RequestFocus)
+        header.assertIsFocused()
+        rule.runOnIdle { applicationsAvailable.value = true }
+        header.assertIsFocused().assertIsDisplayed()
+        tile.assertIsNotFocused()
+        rule.runOnIdle { assertEquals(Routes.HOME, navigator.route) }
     }
 
     @Test fun returningToHomeRestoresPositionAndRefreshesOnlyForCurrentLogin() {
