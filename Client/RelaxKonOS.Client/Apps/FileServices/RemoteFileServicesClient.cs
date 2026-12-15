@@ -24,6 +24,9 @@ public sealed class RemoteFileServicesClient(HttpClient http, IAuthSession sessi
         Send<ShareChangeResult>(HttpMethod.Get, FileServiceApiRoutes.Operation(operationId), ct);
     public Task<ShareChangePreview> PreviewShareChangeAsync(ShareChangeIntent intent, CancellationToken ct = default) =>
         Send<ShareChangePreview>(HttpMethod.Post, FileServiceApiRoutes.SharePreview, ct, intent);
+    public Task<ShareChangeResult> ApplySharePermissionsAsync(string shareRef, ApplySharePermissions request, CancellationToken ct = default) =>
+        Send<ShareChangeResult>(HttpMethod.Post, FileServiceApiRoutes.SharePermissionApply.Replace("{shareRef}",
+            Uri.EscapeDataString(shareRef), StringComparison.Ordinal), ct, request);
     public Task<SharePermissionPreview> PreviewSharePermissionsAsync(string shareRef, SharePermissionIntent intent, CancellationToken ct = default) =>
         Send<SharePermissionPreview>(HttpMethod.Post, FileServiceApiRoutes.SharePermissionPreview.Replace("{shareRef}",
             Uri.EscapeDataString(shareRef), StringComparison.Ordinal), ct, intent);

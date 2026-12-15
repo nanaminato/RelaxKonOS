@@ -14,12 +14,15 @@ using RelaxKonOS.Server.Privileged;
 
 public static partial class FileServiceChecks
 {
-    private sealed class PublicationFixture : ISharePatchPublisher, IFileServiceAudit, IShareDirectoryReader
+    private sealed class PublicationFixture : ISharePatchPublisher, ISharePermissionPublisher, IFileServiceAudit, IShareDirectoryReader
     {
         internal string DirectoryRevision = "acl";
         internal bool Managed;
         internal bool Pending;
         public string ProviderId => Managed ? "windows.netshare" : "fixture";
+        internal IReadOnlyList<FileSharePermissionDto> Grants = [new("S-1-5-32-544", FileShareAccess.Read)];
+        internal bool DropUnrelatedGrant;
+        internal int PermissionWrites;
         internal int Writes;
         internal int Audits;
         internal bool FailAudit;
@@ -29,7 +32,7 @@ public static partial class FileServiceChecks
         internal string Name = "example";
         internal string Description = "old";
         internal FileShareItem Observe() => ShareObservations.Item(ProviderId,
-            new(Name, Name, "/fixture", Description, true, true, false, [], Managed, Pending),
+            new(Name, Name, "/fixture", Description, true, true, false, Grants, Managed, Pending),
             Pending ? ShareOwnershipEvidence.Pending : Managed ? ShareOwnershipEvidence.Recorded : ShareOwnershipEvidence.NoRecord, Revision, true, true, Managed)
             with { ShareAcl = Managed ? new(ShareAclKind.Present, false, false) : null };
 
@@ -42,6 +45,19 @@ public static partial class FileServiceChecks
             SmbWindowsRemarkEvidence? remark, CancellationToken ct) =>
             Task.FromResult<SharePatchPlan?>(new(intent, target, directory,
                 new string(Revision[0] == 'A' ? 'B' : 'A', 64), new string('C', 64)));
+
+        public Task<ShareWriteOutcome> PublishAsync(SharePermissionPlan plan, Guid id)
+        {
+            PermissionWrites++;
+            Pending = true;
+            if (Revision != plan.Evidence.Before) return Task.FromResult(ShareWriteOutcome.Conflict);
+            Revision = plan.Evidence.After;
+            Grants = DropUnrelatedGrant ? [plan.ExpectedGrants[0]] : plan.ExpectedGrants;
+            return Task.FromResult(ShareWriteOutcome.Committed);
+        }
+
+        public Task<ShareVerificationState> VerifyAsync(SharePermissionPlan plan, Guid id) =>
+            Task.FromResult(ShareVerificationState.Verified);
 
         public async Task<ShareWriteOutcome> PublishAsync(SharePatchPlan plan, Guid id)
         {
@@ -93,6 +109,7 @@ public static partial class FileServiceChecks
             var grant = new FileServicesLiveChecks.ManagementGrant(true);
             services.AddSingleton<IHostElevationSessionStore>(grant);
             services.AddSingleton<ISharePatchPublisher>(fixture);
+            services.AddSingleton<ISharePermissionPublisher>(fixture);
             services.AddSingleton<IShareDirectoryReader>(fixture);
             services.AddSingleton<IFileServiceAudit>(fixture);
             var ledger = new FakeWindowsLedger();
@@ -188,7 +205,7 @@ public static partial class FileServiceChecks
             var permissions = new SharePermissionIntent(fixture.Revision, details.Value!.PermissionRevision,
                 [new("S-1-5-21-11-22-33-1001", null, FileShareAccess.Read)]);
             var evaluated = await reviews.PreviewPermissionsAsync(Context(), reference, permissions, default);
-            Check(evaluated is Ok<SharePermissionPreview> { Value.Apply.Availability: ActionAvailability.Denied }
+            Check(evaluated is Ok<SharePermissionPreview> { Value.Apply.Availability: ActionAvailability.RequiresConfirmation }
                 && permissionCalls == 1 && fixture.Writes == 3, "Permission review must not dispatch a mutation.");
             Check(await reviews.PreviewPermissionsAsync(Context(), reference,
                 permissions with { PermissionRevision = new string('1', 64) }, default) is Conflict && permissionCalls == 1,
@@ -200,7 +217,44 @@ public static partial class FileServiceChecks
             onPermission = () => ledger.UpsertAsync(initial with { CreationOperation = Guid.NewGuid() }, default).GetAwaiter().GetResult();
             Check(await reviews.PreviewPermissionsAsync(Context(), reference, permissions, default) is Conflict && fixture.Writes == 3,
                 "Changed creation receipt did not invalidate permission review.");
+            var permissionRequest = new ApplySharePermissions(Guid.NewGuid(),
+                ((Ok<SharePermissionPreview>)evaluated).Value!.ReviewId, permissions);
+            var roundTrip = JsonSerializer.Deserialize<ApplySharePermissions>(
+                JsonSerializer.Serialize(permissionRequest, RelaxKonOsJsonOptions.Default), RelaxKonOsJsonOptions.Default)!;
             onPermission = null;
+            Check(await execution.ApplyPermissionsAsync(Context(), reference, roundTrip, default) is Conflict &&
+                fixture.PermissionWrites == 0, "A superseded ownership receipt was accepted for permission publication.");
+            await ledger.UpsertAsync(initial, default);
+            for (var attempt = 0; attempt < 2; attempt++)
+                Check(await execution.ApplyPermissionsAsync(Context(), reference, roundTrip, default) is Ok<ShareChangeResult>
+                    { Value: { Stage: ShareOperationStage.Verified, NativeCommitted: true, LedgerState: ShareRecordState.Recorded,
+                        AuditState: ShareRecordState.Recorded } } && fixture.PermissionWrites == 1,
+                    "Permission apply did not verify and replay exactly once.");
+            var changedPermission = roundTrip with { Intent = permissions with
+                { Changes = [permissions.Changes.Single() with { After = FileShareAccess.ReadWrite }] } };
+            Check(await execution.ApplyPermissionsAsync(Context(), reference, changedPermission, default) is Conflict &&
+                await execution.ApplyPermissionsAsync(Context(), reference + "other", roundTrip, default) is Conflict &&
+                await execution.ApplyAsync(Context(), request with { OperationId = roundTrip.OperationId }, default) is Conflict &&
+                fixture.PermissionWrites == 1, "Permission receipt allowed another SID delta, reference or operation kind.");
+            fixture.Pending = false;
+            fixture.Name = "owned-mismatch";
+            fixture.DropUnrelatedGrant = true;
+            fixture.Grants = [new("S-1-5-32-544", FileShareAccess.Read)];
+            fixture.Revision = initial.SnapshotHash;
+            await ledger.UpsertAsync(initial with { Name = fixture.Name, Id = fixture.Name, CreationOperation = Guid.NewGuid() }, default);
+            var mismatchList = (Ok<Observation<FileShareItem>>)await reads.ReadAsync(Context(), null, default);
+            var mismatchRef = mismatchList.Value!.Items.Single().Resource.ResourceKey;
+            var mismatchReview = (Ok<SharePermissionPreview>)await reviews.PreviewPermissionsAsync(Context(), mismatchRef, permissions, default);
+            var mismatchRequest = new ApplySharePermissions(Guid.NewGuid(), mismatchReview.Value!.ReviewId, permissions);
+            Check(await execution.ApplyPermissionsAsync(Context(), mismatchRef, mismatchRequest, default) is Ok<ShareChangeResult>
+                { Value: { Stage: ShareOperationStage.ReconciliationRequired, NativeCommitted: true,
+                    VerificationState: ShareVerificationState.Failed, LedgerState: ShareRecordState.Pending } } &&
+                (await ledger.GetAsync(fixture.Name, default))?.PendingOperation == mismatchRequest.OperationId,
+                "Loss of an unrelated grant was masked by the candidate fingerprint.");
+            fixture.Pending = false;
+            fixture.Name = "owned-remark";
+            initial = initial with { Name = fixture.Name, Id = fixture.Name, SnapshotHash = fixture.Revision,
+                CreationOperation = Guid.NewGuid() };
             await ledger.UpsertAsync(initial, default);
             var stale = await Prepare("reviewed");
             var replaced = initial with { CreationOperation = Guid.NewGuid() };

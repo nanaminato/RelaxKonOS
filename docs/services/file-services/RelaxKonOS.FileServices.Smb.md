@@ -136,6 +136,7 @@ POST   /api/v1.0/file-services/smb/restart
 GET    /api/v1.0/file-services/smb/shares    # Observation<FileShareItem>
 GET    /api/v1.0/file-services/smb/shares/{shareRef}/permissions    # SharePermissionDetails
 POST   /api/v1.0/file-services/smb/shares/{shareRef}/permissions/preview    # SharePermissionIntent -> SharePermissionPreview
+POST   /api/v1.0/file-services/smb/shares/{shareRef}/permissions/apply      # ApplySharePermissions -> ShareChangeResult
 POST   /api/v1.0/file-services/smb/shares/preview    # ShareChangeIntent -> ShareChangePreview
 POST   /api/v1.0/file-services/smb/shares/apply      # ApplyShareChange -> ShareChangeResult
 GET    /api/v1.0/file-services/smb/operations/pending?after={guid}    # Guid[], optional exclusive cursor
@@ -271,6 +272,8 @@ Helper 对原始安全描述符做 SHA-256 摘要，区分不可读、无 DACL�
 Helper 回传必填的 `PermissionProjectionLossless`。仅对包含 1 至 128 个不重复 SID、无访客、拒绝或继承项的非空 DACL，尝试按客户端可见顺序重建描述符。整个二进制结果须与现场逐字节一致，包括所有者、组、控制位、掩码与 ACE 顺序。不能无损还原时仍展示可读信息，权限编辑返回 `permissions_not_representable`。Server 在登记写入前检查，Helper 重新取证后再检查。该证据只判断当前授权能否表示，不证明所有权、实际访问、目录授权或写入审批。旧全量更新仍须替换为绑定权限修订的主体差异意图。
 
 独立权限评审要求读和管理授权、有效短期引用、完整观察、可无损表达的自有 Windows 共享及匹配的创建收据。请求中的 `expectedRevision` 来自共享，`permissionRevision` 来自权限详情。每项 `changes` 必须显式给出 `sid`、`before`、`after`。授权值限于 `read`、`readWrite` 或表示不存在的 null。缺修订返回 428，重复字段、目录 ACL、口令或重复主体返回 400。Helper 只读单项并计算候选指纹。服务端复核会话、授权、目录、共享及收据，变更返回 409。评审签名绑定原意图、作用域引用、归属、候选证据和执行决定。当前 `permission_publication_unverified` 表示尚未开放独立提交，此预览不能授权旧 PUT。
+
+独立权限提交使用 `operationId`、`reviewId` 与原始 `intent`。提交路径在共享互斥区内核验授权、提权、评审与审计可用性，操作日志按共享目标排他，权限摘要覆盖操作种类、引用、评审号和主体差异。相同请求只返回已有回执，同号异意图返回 409。写后检查完整授权列表、备注、目录证据、候选指纹及原归属记录。核验失败保留待核对标记，禁止把原生提交判为已验证。当前仅隔离测试注册权限执行器，生产环境未注册时拒绝执行。
 
 账本只定义“是否允许本模块修改/删除此资源”，不是 share Desired State：每次变更均先从 Windows API 读取实际对象，发现 share 被删除、改名、替换、路径或 ACL 在外部变更时，显示 drift 并要求用户重新确认或解除管理，绝不静默覆盖。系统默认管理共享（如 `ADMIN$`、`C$`、`IPC$`）和 cluster share 永远不可管理。
 

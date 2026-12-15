@@ -48,18 +48,26 @@ internal sealed class ShareOperationJournal(IConfiguration configuration, IHostE
     private IDataProtector Protector(Guid id, string owner) =>
         keys.CreateProtector("RelaxKonOS.Smb.Operation.v1", id.ToString("N"), owner);
 
-    internal static bool SameIntent(ShareJournalEntry entry, ApplyShareChange request) =>
-        entry.IntentDigest == Hash(new { intent = request.Intent, reviewId = request.ReviewId });
+    internal static string PatchDigest(ShareChangeIntent intent, string reviewId) => Hash(new { intent, reviewId });
 
-    internal async Task<(ShareReservation Status, ShareJournalEntry? Entry)> ReserveAsync(ObservationScope scope,
+    internal static string PermissionDigest(string shareRef, ApplySharePermissions request) =>
+        Hash(new { Domain = "smb-permissions-1", shareRef, request.Intent, request.ReviewId });
+
+    internal Task<(ShareReservation Status, ShareJournalEntry? Entry)> ReserveAsync(ObservationScope scope,
         Guid operationId, ShareChangeIntent intent, string reviewId, ShareRecovery recovery, CancellationToken ct)
     {
-        if (operationId == Guid.Empty || !intent.ValidShape() || string.IsNullOrWhiteSpace(reviewId)
+        if (!intent.ValidShape() || string.IsNullOrWhiteSpace(reviewId)) throw new ArgumentException();
+        return ReserveReviewedAsync(scope, operationId, PatchDigest(intent, reviewId), recovery, ct);
+    }
+
+    internal async Task<(ShareReservation Status, ShareJournalEntry? Entry)> ReserveReviewedAsync(ObservationScope scope,
+        Guid operationId, string digest, ShareRecovery recovery, CancellationToken ct)
+    {
+        if (operationId == Guid.Empty || string.IsNullOrWhiteSpace(digest)
             || string.IsNullOrWhiteSpace(recovery.Name) || string.IsNullOrWhiteSpace(recovery.BeforeRevision)
             || string.IsNullOrWhiteSpace(recovery.ExpectedAfterDigest)) throw new ArgumentException();
         var owner = Owner(scope);
         var target = Hash(new { scope.HostId, recovery.Provider, Name = recovery.Name.ToUpperInvariant() });
-        var digest = Hash(new { intent, reviewId });
         var entry = new ShareJournalEntry(_hostRun, owner, target, digest, 0, recovery,
             new(operationId, ShareOperationStage.Prepared, false, ShareRecordState.Pending, ShareRecordState.Pending,
                 ShareVerificationState.Pending, true));

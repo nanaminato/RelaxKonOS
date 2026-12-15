@@ -13,7 +13,7 @@ internal sealed record ShareReviewResult(ShareChangePreview Preview, SharePatchP
 
 internal sealed partial class ShareChangeReview(ShareReadSession reads, IFileServiceManager manager, ShareReferences references,
     IShareDirectoryReader directories, IPrivilegedSmbOperations helper, IAuthorizationService authorization, IEnumerable<ISharePatchPublisher> publishers,
-    IWindowsSmbOwnershipLedger? ledger = null)
+    IEnumerable<ISharePermissionPublisher> permissionPublishers, IWindowsSmbOwnershipLedger? ledger = null)
 {
     internal async Task<IResult> PreviewAsync(HttpContext context, ShareChangeIntent intent, CancellationToken ct)
     {

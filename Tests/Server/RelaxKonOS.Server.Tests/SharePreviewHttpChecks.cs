@@ -210,6 +210,16 @@ internal static class SharePreviewHttpChecks
         TestAssert.Assert(afterRestart.StatusCode == HttpStatusCode.OK && recovery is
             { Stage: ShareOperationStage.Unknown, NativeCommitted: null, RecoveryObservation: ShareRecoveryObservation.Unavailable }
             && helper.Previews == 1 && helper.Reads == 4, "Restart polled forever or treated partial coverage as absence.");
+        var applyRoute = FileServiceApiRoutes.SharePermissionApply.Replace("{shareRef}", resource.ResourceKey);
+        var permissionSubmission = new ApplySharePermissions(Guid.NewGuid(), "sp_" + new string('A', 43), permissionIntent);
+        var permissionEnvelope = JsonSerializer.Serialize(permissionSubmission, RelaxKonOsJsonOptions.Default);
+        using var wrongDomain = await Preview("manager", permissionEnvelope.Replace("sp_", "sr_"), applyRoute);
+        using var repeated = await Preview("manager", permissionEnvelope.Replace("\"intent\":", "\"intent\":null,\"intent\":"), applyRoute);
+        using var noPermissionGrant = await Preview("manager", permissionEnvelope, applyRoute);
+        TestAssert.Assert(wrongDomain.StatusCode == HttpStatusCode.BadRequest && repeated.StatusCode == HttpStatusCode.BadRequest &&
+            noPermissionGrant.StatusCode == HttpStatusCode.Forbidden && helper.Reads == 4 &&
+            await journal.FindAsync(owner, permissionSubmission.OperationId, default) == null,
+            "Invalid or non-elevated permission submission reached the Helper or journal.");
         var submission = new ApplyShareChange(Guid.NewGuid(), review.ReviewId, intent);
         var envelope = JsonSerializer.Serialize(submission, RelaxKonOsJsonOptions.Default);
         using var invalid = await Preview("manager", envelope.Replace("\"intent\":", "\"operationId\":null,\"intent\":"), FileServiceApiRoutes.ShareApply);

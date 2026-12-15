@@ -32,44 +32,87 @@ internal sealed class ShareChangeExecution(ShareReadSession reads, ShareChangeRe
     ShareOperationJournal journal, IAuthorizationService authorization, IHostElevationSessionStore elevations,
     IFileServiceAudit audit, IFileServiceManager manager, IShareDirectoryReader directories, ShareReferences references, IWindowsSmbOwnershipLedger? ledger = null)
 {
+    private sealed record Publication(string ShareRef, FileShareItem Target, DirectorySecurityEvidence Directory,
+        string ExpectedAfterRevision, WindowsSmbOwnershipRecord? Ownership, string AuditAction,
+        Func<Guid, Task<ShareWriteOutcome>> Publish, Func<Guid, Task<ShareVerificationState>> Verify, Func<FileShareItem, bool>? CheckReadback = null);
+
+    internal async Task<IResult> ApplyPermissionsAsync(HttpContext context, string shareRef,
+        ApplySharePermissions request, CancellationToken ct)
+    {
+        context.Response.Headers.CacheControl = "no-store";
+        if (request.OperationId == Guid.Empty || !SmbWindowsPermissionsQuery.ValidChanges(request.Intent.Changes))
+            return Results.BadRequest();
+        if (string.IsNullOrWhiteSpace(request.Intent.ExpectedRevision) ||
+            string.IsNullOrWhiteSpace(request.Intent.PermissionRevision)) return Results.StatusCode(428);
+        return await ApplyReviewedAsync(context, request.OperationId,
+            ShareOperationJournal.PermissionDigest(shareRef, request), async () =>
+            {
+                var reviewed = await reviews.EvaluatePermissionsAsync(context, shareRef, request.Intent, ct);
+                if (reviewed is not PermissionReviewResult accepted) return (reviewed, null);
+                if (accepted.Preview.ReviewId != request.ReviewId) return (Results.Conflict(), null);
+                if (accepted.Publisher == null || accepted.Preview.Apply.Availability != ActionAvailability.RequiresConfirmation)
+                    return (Results.Conflict(accepted.Preview), null);
+                var plan = accepted.Plan;
+                return (null, new Publication(shareRef, plan.Target, plan.Directory, plan.Evidence.After,
+                    plan.Ownership, "share-permissions", id => accepted.Publisher.PublishAsync(plan, id),
+                    id => accepted.Publisher.VerifyAsync(plan, id), plan.MatchesReadback));
+            }, ct);
+    }
+
     internal async Task<IResult> ApplyAsync(HttpContext context, ApplyShareChange request, CancellationToken ct)
     {
         context.Response.Headers.CacheControl = "no-store";
         if (request.OperationId == Guid.Empty || !request.Intent.ValidShape()) return Results.BadRequest();
         if (string.IsNullOrWhiteSpace(request.Intent.ExpectedRevision)) return Results.StatusCode(428);
+        return await ApplyReviewedAsync(context, request.OperationId,
+            ShareOperationJournal.PatchDigest(request.Intent, request.ReviewId), async () =>
+            {
+                var reviewed = await reviews.EvaluateAsync(context, request.Intent, ct);
+                if (reviewed is not ShareReviewResult accepted) return (reviewed, null);
+                if (accepted.Preview.ReviewId != request.ReviewId) return (Results.Conflict(), null);
+                if (accepted.Preview.Blockers.Count != 0 || accepted.Plan == null || accepted.Publisher == null)
+                    return (Results.Conflict(accepted.Preview), null);
+                var plan = accepted.Plan;
+                return (null, new Publication(plan.Intent.ShareRef, plan.Target, plan.Directory, plan.ExpectedAfterRevision,
+                    plan.Ownership, "share-patch", id => accepted.Publisher.PublishAsync(plan, id),
+                    id => accepted.Publisher.VerifyAsync(plan, id)));
+            }, ct);
+    }
+
+    private async Task<IResult> ApplyReviewedAsync(HttpContext context, Guid operationId, string digest,
+        Func<Task<(IResult? Error, Publication? Plan)>> evaluate, CancellationToken ct)
+    {
         var scope = await reads.CaptureAsync(context.User, ct);
         if (scope == null || !await ManageAsync(context)) return Results.Forbid();
         await FileServiceManager.SmbGate.WaitAsync(ct);
         try
         {
             if (scope != await reads.CaptureAsync(context.User, ct) || !await ManageAsync(context)) return Results.Forbid();
-            var existing = await journal.FindAsync(scope, request.OperationId, ct);
+            var existing = await journal.FindAsync(scope, operationId, ct);
             if (existing != null)
             {
-                if (!ShareOperationJournal.SameIntent(existing, request)) return Results.Conflict();
-                return await reads.OperationAsync(context, journal, request.OperationId, ct);
+                if (existing.IntentDigest != digest) return Results.Conflict();
+                return await reads.OperationAsync(context, journal, operationId, ct);
             }
             if (!Elevated(context.User)) return ElevationRequired();
-            var reviewed = await reviews.EvaluateAsync(context, request.Intent, ct);
-            if (reviewed is not ShareReviewResult accepted) return reviewed;
-            if (accepted.Preview.ReviewId != request.ReviewId) return Results.Conflict();
-            if (accepted.Preview.Blockers.Count != 0 || accepted.Plan == null || accepted.Publisher == null)
-                return Results.Conflict(accepted.Preview);
+            var (error, plan) = await evaluate();
+            if (error != null) return error;
+            if (plan == null) return Results.Conflict();
             if (scope != await reads.CaptureAsync(context.User, ct) || !await ManageAsync(context)) return Results.Forbid();
             if (!Elevated(context.User)) return ElevationRequired();
             if (!await audit.AvailableAsync(ct))
                 return Results.Problem(statusCode: 503, extensions: new Dictionary<string, object?>
                     { ["problemCode"] = FileServiceProblemCodes.AuditUnavailable });
-            var target = accepted.Plan.Target.Resource;
+            var target = plan.Target.Resource;
             var recovery = new ShareRecovery(target.ProviderId, target.Value.Name, target.Value.Description,
-                target.Value.DiskFlags?.ReadOnly, target.Revision!, accepted.Plan.ExpectedAfterRevision);
-            var reservation = await journal.ReserveAsync(scope, request.OperationId, request.Intent, request.ReviewId, recovery, ct);
+                target.Value.DiskFlags?.ReadOnly, target.Revision!, plan.ExpectedAfterRevision);
+            var reservation = await journal.ReserveReviewedAsync(scope, operationId, digest, recovery, ct);
             if (reservation.Status == ShareReservation.Replay)
-                return await reads.OperationAsync(context, journal, request.OperationId, ct);
+                return await reads.OperationAsync(context, journal, operationId, ct);
             if (reservation.Status != ShareReservation.Accepted) return Results.Conflict();
             // Receipt ownership has transferred. Do not allow a disconnected client to cancel
             // the native operation or the final evidence/audit writes.
-            var entry = await ExecuteAsync(context, scope, reservation.Entry!, accepted.Plan, accepted.Publisher);
+            var entry = await ExecuteAsync(context, scope, reservation.Entry!, plan);
             if (scope != await reads.CaptureAsync(context.User, CancellationToken.None) || !await ManageAsync(context))
                 return Results.Forbid();
             return Results.Ok(entry.Result);
@@ -83,7 +126,7 @@ internal sealed class ShareChangeExecution(ShareReadSession reads, ShareChangeRe
     }
 
     private async Task<ShareJournalEntry> ExecuteAsync(HttpContext context, ObservationScope scope, ShareJournalEntry entry,
-        SharePatchPlan plan, ISharePatchPublisher publisher)
+        Publication plan)
     {
         var id = entry.Result.OperationId;
         var ct = CancellationToken.None;
@@ -96,7 +139,7 @@ internal sealed class ShareChangeExecution(ShareReadSession reads, ShareChangeRe
         try
         {
             var authorized = scope == await reads.CaptureAsync(context.User, ct) && await ManageAsync(context) &&
-                Elevated(context.User) && references.Valid(scope, plan.Intent.ShareRef);
+                Elevated(context.User) && references.Valid(scope, plan.ShareRef);
             if (!authorized)
             {
                 ledgerState = ShareRecordState.NotRequired;
@@ -112,9 +155,11 @@ internal sealed class ShareChangeExecution(ShareReadSession reads, ShareChangeRe
                 // The durable ownership reservation may have waited on SQLite.
                 var stillAuthorized = plan.Ownership == null ||
                     scope == await reads.CaptureAsync(context.User, ct) && await ManageAsync(context) &&
-                    Elevated(context.User) && references.Valid(scope, plan.Intent.ShareRef) &&
-                    await directories.ReadAsync(context.User, scope, plan.Target.Resource.Value.Path, ct) == plan.Directory;
-                outcome = stillAuthorized ? await publisher.PublishAsync(plan, id) : ShareWriteOutcome.Rejected;
+                    Elevated(context.User) && references.Valid(scope, plan.ShareRef) &&
+                    await directories.ReadAsync(context.User, scope, plan.Target.Resource.Value.Path, ct) == plan.Directory &&
+                    scope == await reads.CaptureAsync(context.User, ct) && await ManageAsync(context) &&
+                    Elevated(context.User) && references.Valid(scope, plan.ShareRef);
+                outcome = stillAuthorized ? await plan.Publish(id) : ShareWriteOutcome.Rejected;
             }
         }
         catch (Exception) { outcome = ShareWriteOutcome.Unknown; }
@@ -138,8 +183,9 @@ internal sealed class ShareChangeExecution(ShareReadSession reads, ShareChangeRe
                           await ledger!.GetAsync(original.Value.Id, ct) ==
                               (plan.Ownership with { PendingOperation = id, ReconciliationRequired = true })) &&
                     after.Resource.Value.Name == original.Value.Name && after.Resource.Value.Path == original.Value.Path &&
-                    after.Resource.Revision == plan.ExpectedAfterRevision && directory == plan.Directory
-                    ? await publisher.VerifyAsync(plan, id) : ShareVerificationState.Failed;
+                    after.Resource.Revision == plan.ExpectedAfterRevision && directory == plan.Directory &&
+                    (plan.CheckReadback == null || plan.CheckReadback(after))
+                    ? await plan.Verify(id) : ShareVerificationState.Failed;
             }
             catch (Exception) { verification = ShareVerificationState.Unknown; }
         }
@@ -158,7 +204,7 @@ internal sealed class ShareChangeExecution(ShareReadSession reads, ShareChangeRe
         try
         {
             var success = stage is ShareOperationStage.Verified or ShareOperationStage.ConfigurationOnly;
-            await audit.WriteAsync(context.User, plan.Ownership == null ? "share-patch" : "share-patch-native",
+            await audit.WriteAsync(context.User, plan.Ownership == null ? plan.AuditAction : plan.AuditAction + "-native",
                 entry.Target + "." + entry.IntentDigest,
                 success, success ? null : "smb." + stage.ToString().ToLowerInvariant(), id, ct);
         }
@@ -180,7 +226,7 @@ internal sealed class ShareChangeExecution(ShareReadSession reads, ShareChangeRe
             try
             {
                 var recorded = ledgerState == ShareRecordState.Recorded;
-                await audit.WriteAsync(context.User, "share-patch", entry.Target + "." + entry.IntentDigest,
+                await audit.WriteAsync(context.User, plan.AuditAction, entry.Target + "." + entry.IntentDigest,
                     recorded, recorded ? null : "smb.ledger_failed", id, ct);
             }
             catch (Exception)
@@ -197,6 +243,7 @@ internal sealed class ShareChangeExecution(ShareReadSession reads, ShareChangeRe
     }
 
     private async Task<bool> ManageAsync(HttpContext context) =>
+        (await authorization.AuthorizeAsync(context.User, context, "FileServicesRead")).Succeeded &&
         (await authorization.AuthorizeAsync(context.User, context, "FileServicesManage")).Succeeded;
     private bool Elevated(ClaimsPrincipal principal) => elevations.IsGranted(principal, HostElevationCapability.SmbManage, "smb:managed");
     private static IResult ElevationRequired() => Results.Problem(statusCode: 403,

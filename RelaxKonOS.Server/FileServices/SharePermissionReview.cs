@@ -5,9 +5,60 @@ using RelaxKonOS.Protocol.Privileged;
 
 namespace RelaxKonOS.Server.FileServices;
 
+internal sealed record SharePermissionPlan(string ShareRef, SharePermissionIntent Intent, FileShareItem Target,
+    RelaxKonOS.Protocol.UserExecution.DirectorySecurityEvidence Directory, WindowsSmbOwnershipRecord Ownership,
+    SmbWindowsPermissionsEvidence Evidence, IReadOnlyList<FileSharePermissionDto> ExpectedGrants)
+{
+    internal bool MatchesReadback(FileShareItem after)
+    {
+        var share = after.Resource.Value;
+        return after is { SharePermissionsReadable: true,
+                ShareAcl: { Kind: ShareAclKind.Present, HasDeny: false, HasInherited: false } } &&
+            share.Description == Target.Resource.Value.Description && share.Enabled == Target.Resource.Value.Enabled &&
+            !share.GuestAllowed && share.ReadOnly == ExpectedGrants.All(p => p.Access == FileShareAccess.Read) &&
+            share.Permissions.SequenceEqual(ExpectedGrants);
+    }
+
+    internal static FileSharePermissionDto[]? Expected(FileShareDto share, SharePermissionIntent intent)
+    {
+        if (share.GuestAllowed || share.Permissions.Count is 0 or > 128) return null;
+        var grants = new Dictionary<string, FileShareAccess>(StringComparer.Ordinal);
+        foreach (var grant in share.Permissions)
+            if (!grants.TryAdd(grant.Principal, grant.Access)) return null;
+        foreach (var change in intent.Changes)
+        {
+            FileShareAccess? previous = grants.TryGetValue(change.Sid, out var access) ? access : null;
+            if (previous != change.Before) return null;
+            if (change.After is { } next) grants[change.Sid] = next;
+            else grants.Remove(change.Sid);
+        }
+        return grants.Count is 0 or > 128 ? null : grants.OrderBy(g => g.Key, StringComparer.Ordinal)
+            .Select(g => new FileSharePermissionDto(g.Key, g.Value)).ToArray();
+    }
+}
+
+internal interface ISharePermissionPublisher
+{
+    Task<ShareWriteOutcome> PublishAsync(SharePermissionPlan plan, Guid operation);
+    Task<ShareVerificationState> VerifyAsync(SharePermissionPlan plan, Guid operation);
+}
+
+internal sealed record PermissionReviewResult(SharePermissionPreview Preview, SharePermissionPlan Plan,
+    ISharePermissionPublisher? Publisher) : IResult
+{
+    public Task ExecuteAsync(HttpContext context) => Results.Ok(Preview).ExecuteAsync(context);
+}
+
 internal sealed partial class ShareChangeReview
 {
     internal async Task<IResult> PreviewPermissionsAsync(HttpContext context, string shareRef,
+        SharePermissionIntent intent, CancellationToken ct)
+    {
+        var result = await EvaluatePermissionsAsync(context, shareRef, intent, ct);
+        return result is PermissionReviewResult review ? Results.Ok(review.Preview) : result;
+    }
+
+    internal async Task<IResult> EvaluatePermissionsAsync(HttpContext context, string shareRef,
         SharePermissionIntent intent, CancellationToken ct)
     {
         context.Response.Headers.CacheControl = "no-store";
@@ -30,6 +81,8 @@ internal sealed partial class ShareChangeReview
         var target = references.Resolve(scope, shareRef, inventory);
         if (!Eligible(target) || target == null) return Results.Conflict();
         var share = target.Resource.Value;
+        var expected = SharePermissionPlan.Expected(share, intent);
+        if (expected == null) return Results.Conflict();
         var directory = await directories.ReadAsync(context.User, scope, share.Path, ct);
         if (!await Current()) return Results.Forbid();
         if (directory?.Windows == null || ShareReadSession.Details(target, shareRef, inventory.Summary, directory)
@@ -64,9 +117,13 @@ internal sealed partial class ShareChangeReview
                 return Results.Conflict();
             if (!await Current()) return Results.Forbid();
             if (!references.Valid(scope, shareRef)) return Results.Conflict();
-            var apply = new ActionDecision("apply", ActionAvailability.Denied, "permission_publication_unverified");
-            return Results.Ok(new SharePermissionPreview(references.PermissionReviewId(shareRef, intent, owner, evidence, apply),
-                references.ExpiresAt(shareRef), intent, apply));
+            var publisher = permissionPublishers.SingleOrDefault();
+            var apply = publisher == null
+                ? new ActionDecision("apply", ActionAvailability.Denied, "permission_publication_unverified")
+                : new ActionDecision("apply", ActionAvailability.RequiresConfirmation, "host_elevation");
+            var preview = new SharePermissionPreview(references.PermissionReviewId(shareRef, intent, owner, evidence, apply),
+                references.ExpiresAt(shareRef), intent, apply);
+            return new PermissionReviewResult(preview, new(shareRef, intent, target, directory, owner, evidence, expected), publisher);
         }
         catch (Exception error) when (error is FileServiceReadException or Microsoft.Data.Sqlite.SqliteException
             or IOException or InvalidDataException or UnauthorizedAccessException or FormatException)
