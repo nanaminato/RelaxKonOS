@@ -94,6 +94,7 @@
         "shell.launcher.power": "電源",
         "shell.launcher.filtered_apps": "準備ができていないため、一致するアプリは非表示です。",
         "shell.launcher.no_matching_apps": "一致するアプリはありません",
+    "shell.launcher.match_count": "一致するアプリ：{0} 件",
     "shell.launcher.pinned": "ピン留め済み",
     "shell.launcher.all_apps": "すべてのアプリ",
     "shell.launcher.clear_search": "検索をクリア",

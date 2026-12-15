@@ -179,8 +179,9 @@ public partial class DesktopShellViewModel
                 StartSearchResults.Clear();
                 foreach (var entry in entries) StartSearchResults.Add(entry);
             }
-            LauncherContentChanged?.Invoke();
         }
+        // A query can match the entire catalog without replacing any tiles.
+        LauncherContentChanged?.Invoke();
         HasFilteredMatches = entries.Length == 0 && HasReadinessFilteredMatches(StartSearchQuery);
         OnPropertyChanged(nameof(HasFilteredMatches));
         OnPropertyChanged(nameof(HasNoSearchMatches));

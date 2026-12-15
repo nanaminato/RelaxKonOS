@@ -94,6 +94,7 @@
         "shell.launcher.power": "电源",
         "shell.launcher.filtered_apps": "匹配的应用尚未就绪，已被筛选隐藏。",
         "shell.launcher.no_matching_apps": "没有匹配的应用",
+    "shell.launcher.match_count": "匹配的应用：{0} 个",
     "shell.launcher.pinned": "已固定",
     "shell.launcher.all_apps": "全部应用",
     "shell.launcher.clear_search": "清除搜索",

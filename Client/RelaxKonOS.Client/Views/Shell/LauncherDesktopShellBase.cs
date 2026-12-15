@@ -361,6 +361,22 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
         glyph.HorizontalAlignment = HorizontalAlignment.Left;
         glyph.VerticalAlignment = VerticalAlignment.Center;
         glyph.Margin = new Thickness(8, 0, 0, 0);
+        var count = new TextBlock { FontSize = 12, FontWeight = FontWeight.SemiBold, TextAlignment = TextAlignment.Center };
+        var counter = new Border
+        {
+            Child = count, MinWidth = 26, Height = 20, CornerRadius = new CornerRadius(6),
+        };
+        count.VerticalAlignment = VerticalAlignment.Center;
+        ThemeResources.Bind(counter, Border.BackgroundProperty, "SelectionBackgroundBrush");
+        ThemeResources.Bind(count, TextBlock.ForegroundProperty, "SelectionForegroundBrush");
+        AutomationProperties.SetLiveSetting(count, AutomationLiveSetting.Polite);
+        var badge = new Viewbox
+        {
+            Name = "LauncherMatchCount", Child = counter, Width = 26, Height = 20,
+            StretchDirection = StretchDirection.DownOnly, Margin = new Thickness(5, 0, 0, 0),
+            HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center,
+            IsHitTestVisible = false, IsVisible = false,
+        };
         search.VerticalContentAlignment = VerticalAlignment.Center;
         void UpdatePadding() => search.Padding = new Thickness(34, 0, clear.IsVisible ? 38 : 8, 0);
         clear.PropertyChanged += (_, change) =>
@@ -382,7 +398,7 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
             ColumnSpacing = 6,
             Margin = search.Margin,
             MaxWidth = search.MaxWidth,
-            Children = { search, glyph, clear, actions },
+            Children = { search, glyph, badge, clear, actions },
         };
         search.Margin = default;
         KeyboardNavigation.SetTabNavigation(launcher, KeyboardNavigationMode.Cycle);
@@ -401,8 +417,18 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
             if (catalogRefresh) focusedApp = app.Id;
             else search.Focus(NavigationMethod.Directional);
         }
+        void UpdateCount()
+        {
+            var matches = vm.StartSearchResults.Count;
+            badge.IsVisible = matches > 0 && !string.IsNullOrWhiteSpace(vm.StartSearchQuery);
+            glyph.IsVisible = !badge.IsVisible;
+            count.Text = badge.IsVisible ? matches.ToString() : string.Empty;
+            AutomationProperties.SetName(count, badge.IsVisible
+                ? LocalizedText.Format("shell.launcher.match_count", matches) : string.Empty);
+        }
         void AfterUpdate()
         {
+            UpdateCount();
             if (focusedApp is not { } id) return;
             focusedApp = null;
             launcher.UpdateLayout();
@@ -417,6 +443,7 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
         {
             vm.LauncherContentChanging += BeforeUpdate;
             vm.LauncherContentChanged += AfterUpdate;
+            UpdateCount();
         };
         launcher.DetachedFromVisualTree += (_, _) =>
         {

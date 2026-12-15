@@ -94,6 +94,7 @@
         "shell.launcher.power": "Power",
         "shell.launcher.filtered_apps": "The ready-only filter hides matching apps.",
         "shell.launcher.no_matching_apps": "No matching applications",
+    "shell.launcher.match_count": "Matching apps: {0}",
     "shell.launcher.pinned": "Pinned",
     "shell.launcher.all_apps": "All apps",
     "shell.launcher.clear_search": "Clear search",

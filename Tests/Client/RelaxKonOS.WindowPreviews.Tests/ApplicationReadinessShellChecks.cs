@@ -1065,7 +1065,8 @@ internal static class ApplicationReadinessShellChecks
                 Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
                 var emptyWidth = search.Bounds.Width;
                 var searchGlyph = shell.View.GetVisualDescendants().OfType<Viewbox>().Single(v => v.Name == "LauncherSearchGlyph");
-                Check(!searchGlyph.IsHitTestVisible && searchGlyph.IsEffectivelyVisible &&
+                var matchCount = shell.View.GetVisualDescendants().OfType<Viewbox>().Single(v => v.Name == "LauncherMatchCount");
+                Check(!matchCount.IsVisible && !searchGlyph.IsHitTestVisible && searchGlyph.IsEffectivelyVisible &&
                     searchGlyph.TranslatePoint(new Point(searchGlyph.Bounds.Width, 0), search)!.Value.X <= search.Padding.Left,
                     kind + " keeps the search icon outside the editable text.");
                 search.Text = "   ";
@@ -1087,6 +1088,21 @@ internal static class ApplicationReadinessShellChecks
                 SwitchList("ShowLauncherPins");
                 search.Text = other.Id.Value;
                 Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                Check(matchCount.IsEffectivelyVisible && !searchGlyph.IsVisible && !matchCount.IsHitTestVisible &&
+                    matchCount.Child is Border { Child: TextBlock number } && number.Text == vm.StartSearchResults.Count.ToString() &&
+                    Avalonia.Automation.AutomationProperties.GetName(number) ==
+                        LocalizedText.Format("shell.launcher.match_count", vm.StartSearchResults.Count) &&
+                    matchCount.TranslatePoint(new Point(matchCount.Bounds.Width, 0), search)!.Value.X <= search.Padding.Left,
+                    kind + " shows the localized result count inside the search glyph slot.");
+                Check(matchCount.Child is Border { Child: TextBlock { Foreground: Avalonia.Media.ISolidColorBrush ink },
+                        Background: Avalonia.Media.ISolidColorBrush counterSurface } &&
+                    Contrast(ink.Color, counterSurface.Color) >= 4.5 && search.Bounds.Width - search.Padding.Left - search.Padding.Right >= 48,
+                    $"{kind} {language} result count has readable contrast and leaves room for typing at 320 DIP.");
+                using (var snapshot = new RenderTargetBitmap(new PixelSize(320, (int)host.Height)))
+                {
+                    snapshot.Render(host);
+                    snapshot.Save(Path.Combine(directory, $"{kind}-matches-{language}-{dark}.png"), new PngBitmapEncoderOptions());
+                }
                 LauncherShortcut(Key.Down, PhysicalKey.ArrowDown, RawInputModifiers.None);
                 LauncherShortcut(Key.BrowserBack, PhysicalKey.BrowserBack, RawInputModifiers.Control);
                 Check(!search.IsFocused && vm.StartSearchQuery == other.Id.Value,
@@ -1463,6 +1479,9 @@ internal static class ApplicationReadinessShellChecks
                 opener.Command!.Execute(null);
                 Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
                 search.Text = "missing";
+                Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                Check(!matchCount.IsVisible && searchGlyph.IsEffectivelyVisible && vm.StartSearchResults.Count == 0,
+                    kind + " restores the search glyph when no applications match.");
                 Move(Key.Escape, PhysicalKey.Escape);
                 Check(!vm.IsStartOpen && opener.IsFocused, kind + " Escape returns focus to the original launcher button.");
                 foreach (var mouseBack in new[] { false, true })
