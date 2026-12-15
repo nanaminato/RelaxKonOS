@@ -30,34 +30,35 @@ public static class LauncherInteraction
                 !(e.Key == Key.Left && e.KeyModifiers == KeyModifiers.Alt ||
                   e.Key == Key.BrowserBack && e.KeyModifiers == KeyModifiers.None)) return;
             e.Handled = true;
-            // The first step can move focus outside the launcher. Catch repeats at the host
-            // until release, including when Alt comes up before the arrow.
-            if (TopLevel.GetTopLevel(launcher) is { } host)
-            {
-                var held = e.Key;
-                void IgnoreRepeat(object? sender, KeyEventArgs key)
-                {
-                    if (key.Key == held) key.Handled = true;
-                }
-                void Release(object? sender, KeyEventArgs key)
-                {
-                    if (key.Key == held) Reset();
-                }
-                void Cancel(object? sender, EventArgs args) => Reset();
-                void Reset()
-                {
-                    host.RemoveHandler(InputElement.KeyDownEvent, IgnoreRepeat);
-                    host.RemoveHandler(InputElement.KeyUpEvent, Release);
-                    launcher.DetachedFromVisualTree -= Cancel;
-                    if (host is Window window) window.Deactivated -= Cancel;
-                }
-                host.AddHandler(InputElement.KeyDownEvent, IgnoreRepeat, RoutingStrategies.Tunnel);
-                host.AddHandler(InputElement.KeyUpEvent, Release, RoutingStrategies.Tunnel, handledEventsToo: true);
-                launcher.DetachedFromVisualTree += Cancel;
-                if (host is Window window) window.Deactivated += Cancel;
-            }
+            SuppressRepeatsUntilRelease(launcher, e.Key);
             back();
         }, RoutingStrategies.Tunnel);
+    }
+
+    // Do not let a held key act on the new focus target.
+    private static void SuppressRepeatsUntilRelease(Control launcher, Key held)
+    {
+        if (TopLevel.GetTopLevel(launcher) is not { } host) return;
+        void IgnoreRepeat(object? sender, KeyEventArgs key)
+        {
+            if (key.Key == held) key.Handled = true;
+        }
+        void Release(object? sender, KeyEventArgs key)
+        {
+            if (key.Key == held) Reset();
+        }
+        void Cancel(object? sender, EventArgs args) => Reset();
+        void Reset()
+        {
+            host.RemoveHandler(InputElement.KeyDownEvent, IgnoreRepeat);
+            host.RemoveHandler(InputElement.KeyUpEvent, Release);
+            launcher.DetachedFromVisualTree -= Cancel;
+            if (host is Window window) window.Deactivated -= Cancel;
+        }
+        host.AddHandler(InputElement.KeyDownEvent, IgnoreRepeat, RoutingStrategies.Tunnel);
+        host.AddHandler(InputElement.KeyUpEvent, Release, RoutingStrategies.Tunnel, handledEventsToo: true);
+        launcher.DetachedFromVisualTree += Cancel;
+        if (host is Window window) window.Deactivated += Cancel;
     }
 
     public static ContextMenu PinMenu(Func<MenuItem> action) => new LauncherPinMenu(action);
@@ -696,7 +697,14 @@ public static class LauncherInteraction
             {
                 if (FocusResult(next) && vertical) preferredX = columnX;
             }
-            else if (e.Key == Key.Up) search.Focus(NavigationMethod.Directional);
+            else if (e.Key is Key.Up or Key.Down)
+            {
+                if (search.Focus(NavigationMethod.Directional))
+                {
+                    search.SelectAll();
+                    SuppressRepeatsUntilRelease(search, e.Key);
+                }
+            }
             // A wheel or scrollbar can move the focused tile offscreen even at the grid boundary.
             else current.BringIntoView();
             e.Handled = true;

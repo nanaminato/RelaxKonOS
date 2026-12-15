@@ -480,6 +480,14 @@ internal static class Windows11DesktopChecks
         Move(Key.Up, PhysicalKey.ArrowUp);
         Check(tiles[^1].IsFocused && catalogScroll.Offset.Y > 0 && search.Text == "tool",
             "Up from search reveals the final match without editing the query.");
+        host.KeyPress(Key.Down, RawInputModifiers.None, PhysicalKey.ArrowDown, null);
+        host.KeyPress(Key.Down, RawInputModifiers.None, PhysicalKey.ArrowDown, null);
+        host.KeyRelease(Key.Down, RawInputModifiers.None, PhysicalKey.ArrowDown, null);
+        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+        Check(search.IsFocused && search.SelectedText == "tool",
+            "Holding Down from the last match stops at the selected search query.");
+        Move(Key.Down, PhysicalKey.ArrowDown);
+        Check(tiles[0].IsFocused, "A fresh Down after release enters the best match.");
         StartShortcut(Key.F, PhysicalKey.F, RawInputModifiers.Control);
         Move(Key.Down, PhysicalKey.ArrowDown);
         Check(tiles[0].IsFocused, "Down from search focuses the best match.");

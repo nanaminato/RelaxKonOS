@@ -1302,6 +1302,9 @@ internal static class ApplicationReadinessShellChecks
                     .Last(b => b.Classes.Contains("launcher-app") && b.IsEffectivelyVisible && b.IsEffectivelyEnabled).IsFocused
                     && listScroll.Offset.Y > 0 && search.Text == retainedQuery,
                     kind + " Up from search reveals the last match and preserves the query.");
+                Move(Key.Down, PhysicalKey.ArrowDown);
+                Check(search.IsFocused && search.SelectedText == retainedQuery,
+                    kind + " Down from the final row selects the query for editing.");
                 LauncherShortcut(Key.F, PhysicalKey.F, RawInputModifiers.Control);
                 search.ClearSelection();
                 listScroll.ScrollToEnd();
