@@ -506,6 +506,10 @@ Windows 11 示例桌面同进程补验（2026-12-13）：`--native-video` 在 80
 
 ## 实施与验证记录
 
+### 服务器监控 0.2.21-dev 设备筛选
+
+Windows Release `--server-monitor-only` 通过。模拟网卡重名时，Enter 和 Shift+Enter 分别定位首尾，Esc 返回保留全角查询，无匹配时 Enter 全选关键词。`--example-packages-only` 验证新版包安装、权限入口渲染和卸载。未连接真实服务器。
+
 ### 任务栏和 Dock 的关闭子菜单逐级返回
 
 Windows 无头宿主 Release `--windows11-only` 和 `--desktop-shell-switch-only` 通过。Windows 11 示例在长窗口列表翻页后按 Esc 返回关闭菜单项，再按 Esc 返回任务栏按钮。Windows、macOS 和 Ubuntu 内置布局验证左键和 Esc 逐级返回、父项焦点与窗口保留。未在原生 macOS 或 Ubuntu 验收。

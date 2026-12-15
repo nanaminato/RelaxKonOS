@@ -608,6 +608,10 @@ internal static class ServerMonitorCapabilityChecks
                 "An unmatched filter shows one empty state.");
             Inspect(Key.F3, PhysicalKey.F3);
             Check(filter.IsFocused && filter.Text == "missing-device", "Empty device results retain query focus.");
+            filter.CaretIndex = filter.Text.Length;
+            Inspect(Key.Enter, PhysicalKey.Enter);
+            Check(filter.IsFocused && filter.SelectedText == "missing-device",
+                "Submitting an unmatched device query selects the entire term for replacement.");
             filter.Text = "workspace";
             Dispatcher.UIThread.RunJobs();
             model.SelectLanguage("ja-JP");
@@ -752,6 +756,14 @@ internal static class ServerMonitorCapabilityChecks
                     new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
             }
             filter.Focus(NavigationMethod.Tab);
+            Inspect(Key.Enter, PhysicalKey.Enter);
+            Check(adapterName.IsFocused, "Enter focuses the first duplicate in display order.");
+            Inspect(Key.Escape, PhysicalKey.Escape);
+            Check(filter.IsFocused && filter.SelectedText == "ＥＴＨ０", "Escape preserves the original full-width search.");
+            Inspect(Key.Enter, PhysicalKey.Enter, RawInputModifiers.Shift);
+            Check(view.GetVisualDescendants().OfType<SelectableTextBlock>().Any(item =>
+                item.IsFocused && item.DataContext == model.Networks[2]), "Shift+Enter focuses the last duplicate.");
+            Inspect(Key.Escape, PhysicalKey.Escape);
             Inspect(Key.F3, PhysicalKey.F3, RawInputModifiers.Shift);
             Check(view.GetVisualDescendants().OfType<SelectableTextBlock>().Any(item =>
                 item.IsFocused && item.DataContext == model.Networks[2]), "Reverse search targets the second duplicate before removal.");

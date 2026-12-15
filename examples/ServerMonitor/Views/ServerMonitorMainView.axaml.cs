@@ -97,8 +97,15 @@ public partial class ServerMonitorMainView : UserControl
 
         bool NavigateDevices(KeyEventArgs e)
         {
-            if (e.KeyModifiers != KeyModifiers.None || string.IsNullOrWhiteSpace(DeviceFilter.Text) ||
-                e.Key is not (Key.Up or Key.Down or Key.Home or Key.End)) return false;
+            if (string.IsNullOrWhiteSpace(DeviceFilter.Text)) return false;
+            if (DeviceFilter.IsFocused && e.Key == Key.Enter && e.KeyModifiers is KeyModifiers.None or KeyModifiers.Shift)
+            {
+                var matches = VisibleDevices();
+                if (matches.Length == 0) DeviceFilter.SelectAll();
+                else FocusDevice(e.KeyModifiers == KeyModifiers.Shift ? matches[^1] : matches[0]);
+                return true;
+            }
+            if (e.KeyModifiers != KeyModifiers.None || e.Key is not (Key.Up or Key.Down or Key.Home or Key.End)) return false;
             if (DeviceFilter.IsFocused)
             {
                 if (e.Key is Key.Home or Key.End) return false;
