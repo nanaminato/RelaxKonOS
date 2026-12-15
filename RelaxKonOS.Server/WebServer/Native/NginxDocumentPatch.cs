@@ -24,6 +24,21 @@ internal sealed record NginxDocumentPatch(NginxOrigin Origin, ReadOnlyMemory<byt
     internal static string Port(int value) => value is >= 1 and <= 65535
         ? value.ToString(CultureInfo.InvariantCulture) : throw new InvalidDataException("nginx.invalid_port");
 
+    internal static bool TryListenPort(string listener, out ushort port)
+    {
+        port = 0;
+        var separator = listener.LastIndexOf(':');
+        if (separator >= 0 && listener[..separator] is not ("127.0.0.1" or "[::1]")) return false;
+        return ushort.TryParse(listener.AsSpan(separator + 1), NumberStyles.None, CultureInfo.InvariantCulture, out port)
+            && port > 0;
+    }
+
+    internal static NginxReplacement ChangePort(NginxWord listener, int port)
+    {
+        if (!TryListenPort(listener.Value, out _)) throw new InvalidDataException("nginx.complex_listen");
+        return new(listener, listener.Value[..(listener.Value.LastIndexOf(':') + 1)] + Port(port));
+    }
+
     internal static string Root(string authorized)
     {
         if (!NginxWebServerManager.TryNormalizeRootPath(authorized, out var path, requireAccessibleDirectory: true)
@@ -59,6 +74,9 @@ internal sealed record NginxDocumentPatch(NginxOrigin Origin, ReadOnlyMemory<byt
             var word = change.Word;
             if (!allowed.Remove(word) || !word.IsLiteral || word.Start <= site.Block.Directive.Delimiter
                 || word.End >= site.Block.Directive.End) throw new InvalidDataException("nginx.invalid_field");
+            if (site.Listeners.Any(n => ReferenceEquals(n.Directive.Arguments.Single(), word))
+                && (!TryListenPort(change.Value, out var port) || ChangePort(word, port).Value != change.Value))
+                throw new InvalidDataException("nginx.invalid_listener");
             var value = Literal(change.Value);
             if (word.Quoted)
             {

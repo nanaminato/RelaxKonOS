@@ -38,6 +38,20 @@ internal static partial class NginxNativeChecks
         Reject(() => NginxDocumentPatch.Upstream("https://name:secret@example.test"));
         Reject(() => NginxDocumentPatch.Port(65536));
         Reject(() => NginxDocumentPatch.Domain("bad$host"));
+        foreach (var host in new[] { "127.0.0.1", "[::1]" })
+        {
+            var text = $"http {{ server {{ listen {host}:8080; }} }}";
+            source.Files["nginx.conf"] = text;
+            var local = await new NginxConfigurationReader(source, TimeProvider.System)
+                .ReadGraphAsync("local", source.Resolve("nginx.conf"), default);
+            var loopback = NginxSiteProjection.From(local, default).Sites.Single();
+            var address = loopback.Listeners.Single().Directive.Arguments.Single();
+            var changed = NginxDocumentPatch.Update(loopback, [NginxDocumentPatch.ChangePort(address, 8090)], default);
+            TestAssert.Assert(Encoding.UTF8.GetString(changed.Candidate.Span) == text.Replace("8080", "8090"),
+                "Editing a loopback port must preserve the bind address.");
+            Reject(() => NginxDocumentPatch.Update(loopback, [new(address, "8090")], default));
+        }
+        source.Files["nginx.conf"] = prefix + first + suffix;
         var directory = Directory.CreateTempSubdirectory("nginx-root-");
         try
         {

@@ -1,5 +1,9 @@
 # 内置应用无状态化实施记录
 
+## P2-02b · 保留回环监听地址
+
+Windows AMD64 Debug，Server.Tests --nginx-native-only（UseAppHost=false）、WindowPreviews.Tests --nginx-native-only、--current-nginx-only 通过。允许独立字面量 127.0.0.1 和 [::1] 端口修改，按数字端口判断命名冲突，原字节补丁拒绝移除地址前缀。带监听选项、非回环地址等继续只读。
+
 ## P2-02b · 切换前校验失败单独回执
 
 Windows AMD64 NTFS，Server.Tests（UseAppHost=false）--host-storage-only、--certificate-renewal-records-only、--certificate-binding-only、--nginx-native-only、--webserver-sites-only、--managed-component-cleanup-only、--webserver-only、--nginx-ntfs-validation-only <固定归档> 与 WindowPreviews.Tests --nginx-native-only、--current-nginx-only 均通过。实际 Nginx 1.30.6 拒绝测试无效指令，HTTP 返回 422 ValidationFailed 且保留原图修订；客户端测试验证不触发提升重试。

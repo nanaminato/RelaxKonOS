@@ -102,8 +102,8 @@ internal sealed class NginxChangePlanner(NginxSiteObservation presenter, TimePro
                     }
                     replacements.Add(change.Kind switch
                     {
-                        SiteFieldKind.ListenPort => new(site.Listeners[Find(row.Listeners)].Directive.Arguments.Single(),
-                            NginxDocumentPatch.Port(change.Port!.Value)),
+                        SiteFieldKind.ListenPort => NginxDocumentPatch.ChangePort(
+                            site.Listeners[Find(row.Listeners)].Directive.Arguments.Single(), change.Port!.Value),
                         SiteFieldKind.ServerName => new(site.Names.SelectMany(n => n.Directive.Arguments).ElementAt(Find(row.Names)),
                             NginxDocumentPatch.Domain(change.Name!)),
                         SiteFieldKind.Root => new(site.Roots[Find(row.Roots)].Directive.Arguments.Single(),
@@ -168,7 +168,16 @@ internal sealed class NginxChangePlanner(NginxSiteObservation presenter, TimePro
         string[] Names(NginxHttpSite site) => site.Names.SelectMany(n => n.Directive.Arguments)
             .Select(a => a.Value.TrimEnd('.')).DefaultIfEmpty("").ToArray();
         var names = Names(target);
-        var ports = target.Listeners.Select(n => n.Directive.Arguments.Single().Value).DefaultIfEmpty("80").ToHashSet();
+        static int Port(NginxNode listener)
+        {
+            if (listener.Directive.Arguments.Count == 0) throw new InvalidOperationException("nginx.unknown_routing");
+            var address = listener.Directive.Arguments[0].Value;
+            if (!ushort.TryParse(address.AsSpan(address.LastIndexOf(':') + 1), NumberStyles.None,
+                CultureInfo.InvariantCulture, out var port) || port == 0)
+                throw new InvalidOperationException("nginx.unknown_routing");
+            return port;
+        }
+        var ports = target.Listeners.Select(Port).DefaultIfEmpty(80).ToHashSet();
         if (names.Distinct(StringComparer.OrdinalIgnoreCase).Count() != names.Length)
             throw new InvalidOperationException("nginx.conflict");
         foreach (var other in sites)
@@ -178,9 +187,7 @@ internal sealed class NginxChangePlanner(NginxSiteObservation presenter, TimePro
             if (otherNames.Any(n => n.Contains('*') || n.StartsWith('~') || n.Contains('$')))
                 throw new InvalidOperationException("nginx.unknown_routing");
             if (!otherNames.Intersect(names, StringComparer.OrdinalIgnoreCase).Any()) continue;
-            if (other.Listeners.Count == 0 && ports.Contains("80")
-                || other.Listeners.Any(n => n.Directive.Arguments.Count == 0 ||
-                    ports.Contains(n.Directive.Arguments[0].Value.Split(':')[^1])))
+            if (other.Listeners.Select(Port).DefaultIfEmpty(80).Any(ports.Contains))
                 throw new InvalidOperationException("nginx.conflict");
         }
     }

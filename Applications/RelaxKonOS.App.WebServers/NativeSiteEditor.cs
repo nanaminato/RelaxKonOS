@@ -114,7 +114,9 @@ public sealed partial class NativeSiteEditor(ISystemLanguage language, INativeWe
                     {
                         index++;
                         if (field.IsInherited || field.IsIncluded || field.Value == null && kind != SiteFieldKind.Root) continue;
-                        if (kind == SiteFieldKind.ListenPort && !field.Value!.All(char.IsAsciiDigit)) continue;
+                        if (kind == SiteFieldKind.ListenPort && !field.Value!.All(char.IsAsciiDigit)
+                            && !field.Value.StartsWith("127.0.0.1:", StringComparison.Ordinal)
+                            && !field.Value.StartsWith("[::1]:", StringComparison.Ordinal)) continue;
                         options.Add(new($"{label} · {Text(kind.ToString())} {index} · {field.Value ?? Text("hidden")}",
                             SiteChangeKind.Update, item.SiteRef, kind, field.FieldRef));
                     }
