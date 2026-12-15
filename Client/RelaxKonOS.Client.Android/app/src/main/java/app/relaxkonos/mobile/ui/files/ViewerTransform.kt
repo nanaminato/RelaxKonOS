@@ -28,6 +28,29 @@ data class ViewerTransform(val zoom: Float = 1f, val turns: Int = 0, val x: Floa
             .bounded(viewWidth, viewHeight, imageWidth, imageHeight)
     }
 
+    internal fun resized(
+        oldWidth: Float, oldHeight: Float, width: Float, height: Float, imageWidth: Int, imageHeight: Int,
+    ): ViewerTransform {
+        if (width <= 0 || height <= 0) return this
+        if (oldWidth <= 0 || oldHeight <= 0 || imageWidth <= 0 || imageHeight <= 0 ||
+            (oldWidth == width && oldHeight == height)) return bounded(width, height, imageWidth, imageHeight)
+        val w = if (turns % 2 == 0) imageWidth else imageHeight
+        val h = if (turns % 2 == 0) imageHeight else imageWidth
+        val before = min(oldWidth / w, oldHeight / h)
+        val after = min(width / w, height / h)
+        fun move(offset: Float, pixels: Int, oldSize: Float, newSize: Float): Float {
+            val limit = (pixels * before * zoom - oldSize) / 2
+            // An axis with no scroll range was centered, not pinned to either edge.
+            if (limit > .5f && kotlin.math.abs(offset) >= limit - .5f) {
+                val edge = max(0f, (pixels * after * zoom - newSize) / 2)
+                return if (offset < 0) -edge else edge
+            }
+            return offset * after / before
+        }
+        return copy(x = move(x, w, oldWidth, width), y = move(y, h, oldHeight, height))
+            .bounded(width, height, imageWidth, imageHeight)
+    }
+
     fun bounded(viewWidth: Float, viewHeight: Float, imageWidth: Int, imageHeight: Int): ViewerTransform {
         if (viewWidth <= 0 || viewHeight <= 0 || imageWidth <= 0 || imageHeight <= 0) return fit()
         val width = if (turns % 2 == 0) imageWidth.toFloat() else imageHeight.toFloat()
@@ -36,7 +59,8 @@ data class ViewerTransform(val zoom: Float = 1f, val turns: Int = 0, val x: Floa
         val scale = zoom.takeIf { it.isFinite() }?.coerceIn(.25f, 8f) ?: 1f
         val maxX = max(0f, (width * fit * scale - viewWidth) / 2)
         val maxY = max(0f, (height * fit * scale - viewHeight) / 2)
-        return copy(zoom = scale, x = x.takeIf { it.isFinite() }?.coerceIn(-maxX, maxX) ?: 0f,
-            y = y.takeIf { it.isFinite() }?.coerceIn(-maxY, maxY) ?: 0f)
+        fun clamp(offset: Float, limit: Float) =
+            if (limit == 0f || !offset.isFinite()) 0f else offset.coerceIn(-limit, limit)
+        return copy(zoom = scale, x = clamp(x, maxX), y = clamp(y, maxY))
     }
 }

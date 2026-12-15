@@ -155,6 +155,8 @@ class FilesViewModel(application: Application) : AndroidViewModel(application) {
         private set
     var propertiesNeedsElevation by mutableStateOf(false)
         private set
+    // The detail pane also reports decode bounds. Only the full-screen canvas owns pan coordinates.
+    internal val viewerViewport = ViewerViewport()
     var viewerTransform by mutableStateOf(ViewerTransform())
         private set
     private var mutationJob: Job? = null
@@ -590,6 +592,7 @@ class FilesViewModel(application: Application) : AndroidViewModel(application) {
         propertiesNeedsElevation = false
         permissionsOpen = false
         permissionMessage = null
+        viewerViewport.reset()
         viewerTransform = ViewerTransform()
         selected = entry
         properties = null
@@ -1251,6 +1254,7 @@ class FilesViewModel(application: Application) : AndroidViewModel(application) {
         permissionsOpen = false; permissionInput = ""; propertiesNeedsElevation = false
         permissionMessage = null
         propertyMessage = null
+        viewerViewport.reset()
         viewerTransform = ViewerTransform()
         editorOpen = false
         editorPath = null

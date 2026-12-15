@@ -4,6 +4,26 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ViewerTransformTest {
+    @Test fun resizeKeepsTheSameDetailAndNeverPinsAnInitiallyCenteredAxis() {
+        val start = ViewerTransform(4f, x = 60f, y = -80f)
+        val wide = start.resized(200f, 400f, 600f, 300f, 400, 400)
+        assertEquals(ViewerTransform(4f, x = 90f, y = -120f), wide)
+        assertEquals(start, wide.resized(600f, 300f, 200f, 400f, 400, 400))
+        assertEquals(start, start.resized(200f, 400f, 0f, 0f, 400, 400))
+        val centered = ViewerTransform(2f)
+        assertEquals(centered, centered.resized(400f, 200f, 200f, 400f, 400, 400))
+    }
+
+    @Test fun resizeKeepsRotatedEdgesAndClampsWhenThePictureFits() {
+        val end = ViewerTransform(4f, turns = 1, x = -300f)
+        // At 4x the rotated 400:100 image spans 2400 px inside a 600 px viewport.
+        val edge = (2400f - 600f) / 2
+        assertEquals(end.copy(x = -edge), end.resized(200f, 200f, 600f, 200f, 100, 400))
+        assertEquals(end.copy(x = edge), end.copy(x = 300f).resized(200f, 200f, 600f, 200f, 100, 400))
+        assertEquals(end.copy(x = 0f), end.resized(200f, 200f, 800f, 50f, 100, 400))
+        assertEquals(ViewerTransform(), ViewerTransform(x = 20f).resized(200f, 200f, 400f, 400f, 400, 400))
+    }
+
     @Test fun zoomUsesTheActualClampedRatioAroundTheScreenAnchor() {
         val before = ViewerTransform(4f, turns = 1, x = 35f, y = -40f)
         val after = before.zoomAt(12f, 10f, -20f)

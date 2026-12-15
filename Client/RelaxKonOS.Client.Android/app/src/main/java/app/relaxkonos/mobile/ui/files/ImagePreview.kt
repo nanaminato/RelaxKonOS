@@ -47,6 +47,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
@@ -361,6 +362,30 @@ internal fun ViewerFailure(preview: ImagePreview.Unavailable, onReload: (Boolean
     }
 }
 
+internal class ViewerViewport {
+    private var width = 0f
+    private var height = 0f
+
+    fun reset() {
+        width = 0f
+        height = 0f
+    }
+
+    @Composable
+    fun layout(
+        widthPx: Float, heightPx: Float, bitmap: Bitmap,
+        current: ViewerTransform, update: (ViewerTransform) -> Unit,
+    ): ViewerTransform {
+        val adjusted = current.resized(width, height, widthPx, heightPx, bitmap.width, bitmap.height)
+        if (widthPx > 0 && heightPx > 0) SideEffect {
+            width = widthPx
+            height = heightPx
+            if (adjusted != current) update(adjusted)
+        }
+        return adjusted
+    }
+}
+
 @Composable
 internal fun Modifier.viewerGestures(
     bitmap: Bitmap,
@@ -409,10 +434,11 @@ fun ImagePreviewViewer(viewModel: FilesViewModel) {
                     }
                     when (preview) {
                         is ImagePreview.Ready -> (preview.image ?: preview.placeholder)?.let { bitmap ->
-                            val widthPx = with(density) { maxWidth.toPx() }
-                            val heightPx = with(density) { maxHeight.toPx() }
-                            val transform = viewModel.viewerTransform.bounded(widthPx, heightPx, bitmap.width, bitmap.height)
-                            LaunchedEffect(transform) { viewModel.changeViewerTransform(transform) }
+                            val widthPx = constraints.maxWidth.toFloat()
+                            val heightPx = constraints.maxHeight.toFloat()
+                            val transform = viewModel.viewerViewport.layout(
+                                widthPx, heightPx, bitmap, viewModel.viewerTransform, viewModel::changeViewerTransform,
+                            )
                             val rotated = transform.turns % 2 != 0
                             val base = min(widthPx / (if (rotated) bitmap.height else bitmap.width),
                                 heightPx / (if (rotated) bitmap.width else bitmap.height))

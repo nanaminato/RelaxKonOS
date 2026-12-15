@@ -2,6 +2,7 @@ package app.relaxkonos.mobile.ui.files
 
 import android.graphics.Bitmap
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.foundation.layout.requiredWidth
@@ -35,6 +36,30 @@ class ImagePreviewRecoveryTest {
     private val context get() = InstrumentationRegistry.getInstrumentation().targetContext
     private fun node(id: Int) = rule.onNodeWithText(context.getString(id))
     @After fun cleanup() { rule.runOnUiThread { scope.cancel() } }
+
+    @Test fun changingPaneSizeKeepsTheSameImageDetailAcrossRecomposition() {
+        val bitmap = Bitmap.createBitmap(200, 200, Bitmap.Config.ARGB_8888)
+        val viewport = ViewerViewport()
+        var wide by mutableStateOf(false)
+        var transform by mutableStateOf(ViewerTransform(4f, x = 60f, y = -80f))
+        rule.setContent {
+            BoxWithConstraints(Modifier.requiredSize(if (wide) 300.dp else 100.dp, if (wide) 150.dp else 200.dp)) {
+                viewport.layout(constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat(), bitmap, transform) {
+                    transform = it
+                }
+            }
+        }
+        rule.runOnIdle { wide = true }
+        rule.runOnIdle {
+            assertEquals(90f, transform.x, 1f)
+            assertEquals(-120f, transform.y, 1f)
+            wide = false
+        }
+        rule.runOnIdle {
+            assertEquals(60f, transform.x, 1f)
+            assertEquals(-80f, transform.y, 1f)
+        }
+    }
 
     @Test fun pinchKeepsTheDetailAtTheFingerMidpoint() {
         val bitmap = Bitmap.createBitmap(200, 200, Bitmap.Config.ARGB_8888)
