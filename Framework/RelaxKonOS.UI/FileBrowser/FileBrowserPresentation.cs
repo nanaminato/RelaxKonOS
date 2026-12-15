@@ -252,9 +252,9 @@ public sealed class FileBrowserPresentation
         }, RoutingStrategies.Tunnel);
     }
 
-    public static void LayoutCommands(Button more, bool visible, params ReadOnlySpan<Button> commands)
+    public static void LayoutCommands(Button more, bool visible, params ReadOnlySpan<(Button Button, MenuItem Item)> commands)
     {
-        foreach (var command in commands)
+        foreach (var (command, item) in commands)
         {
             if (command.IsVisible == visible) continue;
             if (more.Flyout is { IsOpen: true } menu)
@@ -262,10 +262,35 @@ public sealed class FileBrowserPresentation
                 menu.Hide();
                 more.Focus(NavigationMethod.Directional);
             }
-            else if (!visible && command.IsKeyboardFocusWithin)
-                more.Focus(NavigationMethod.Directional);
+            else if (!visible && command.IsKeyboardFocusWithin && more.Focus(NavigationMethod.Directional))
+                ResumeInOverflow(more, item);
 
             command.IsVisible = visible;
+        }
+    }
+
+    private static void ResumeInOverflow(Button more, MenuItem item)
+    {
+        var menu = more.Flyout!;
+        menu.Opened += OnOpened;
+        more.LostFocus += OnLostFocus;
+        void Detach()
+        {
+            menu.Opened -= OnOpened;
+            more.LostFocus -= OnLostFocus;
+        }
+        void OnLostFocus(object? sender, RoutedEventArgs args)
+        {
+            if (!menu.IsOpen) Detach();
+        }
+        void OnOpened(object? sender, EventArgs args)
+        {
+            Detach();
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (menu.IsOpen && item.IsEffectivelyVisible && item.IsEffectivelyEnabled)
+                    item.Focus(NavigationMethod.Directional);
+            }, DispatcherPriority.Background);
         }
     }
 

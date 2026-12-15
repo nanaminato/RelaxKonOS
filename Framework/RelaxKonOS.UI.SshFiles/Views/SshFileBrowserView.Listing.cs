@@ -34,7 +34,8 @@ internal partial class SshFileBrowserView
 
     private void NavigationToolbar_SizeChanged(object? sender, SizeChangedEventArgs e)
     {
-        FileBrowserPresentation.LayoutCommands(MoreActionsButton, e.NewSize.Width >= 520, UpButton, RefreshButton);
+        FileBrowserPresentation.LayoutCommands(MoreActionsButton, e.NewSize.Width >= 520,
+            (UpButton, OverflowUp), (RefreshButton, OverflowRefresh));
         FileBrowserPresentation.LayoutSearch(e.NewSize.Width, InlineSearchHost, SearchBox,
             CompactSearchButton, _searchFlyout, CompactSearchBox);
     }
@@ -42,8 +43,10 @@ internal partial class SshFileBrowserView
     private void CommandToolbar_SizeChanged(object? sender, SizeChangedEventArgs e)
     {
         var width = e.NewSize.Width;
-        FileBrowserPresentation.LayoutCommands(MoreActionsButton, width >= 760, RenameButton, DeleteButton);
-        FileBrowserPresentation.LayoutCommands(MoreActionsButton, width >= 620, CutButton, CopyButton, PasteButton);
+        FileBrowserPresentation.LayoutCommands(MoreActionsButton, width >= 760,
+            (RenameButton, OverflowRename), (DeleteButton, OverflowDelete));
+        FileBrowserPresentation.LayoutCommands(MoreActionsButton, width >= 620,
+            (CutButton, OverflowCut), (CopyButton, OverflowCopy), (PasteButton, OverflowPaste));
         EditingDivider.IsVisible = width >= 620;
         ViewDivider.IsVisible = !IsPackagePicker && width >= 480;
         NewFolderLabel.IsVisible = SortLabel.IsVisible = ViewLabel.IsVisible = width >= 480;

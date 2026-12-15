@@ -259,6 +259,11 @@ internal static class FusedApplicationChecks
             var explorerWindow = manager.Create(new WindowCreateOptions(new AppId("test.explorer"), "Explorer", explorerView, new CoreRect(10, 10, 960, 640)));
             explorerView.AttachWindowHeader(explorerWindow);
             CheckExplorerMenu(host, explorerView, explorer);
+            CheckOverflowFocus(host, explorerView, width =>
+            {
+                Resize(explorerWindow, width);
+                Pump(); host.UpdateLayout(); Pump();
+            });
             var output = Path.Combine(AppContext.BaseDirectory, "preview-qa", "fused-apps");
             Directory.CreateDirectory(output);
             foreach (var style in new[] { SystemStyleIds.WindowsLike, SystemStyleIds.MacOsLike })
@@ -1547,6 +1552,25 @@ internal static class FusedApplicationChecks
         window.View.Width = width;
     }
     private static void Pump() => Dispatcher.UIThread.RunJobs();
+    internal static void CheckOverflowFocus(Window host, Control view, Action<int> resize)
+    {
+        resize(960);
+        var refreshAction = view.FindControl<Button>("RefreshButton")!;
+        var overflowAction = view.FindControl<Button>("MoreActionsButton")!;
+        // Keep the pointer from the previous click test outside the popup during keyboard navigation.
+        host.MouseMove(new Point(host.Bounds.Width - 2, host.Bounds.Height - 2)); Pump();
+        Check(refreshAction.Focus(), "Could not focus refresh before resizing.");
+        resize(320);
+        Check(overflowAction.IsFocused, "Hidden refresh lost keyboard focus.");
+        host.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+        host.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null); Pump();
+        Check(overflowAction.Flyout!.IsOpen && view.FindControl<MenuItem>("OverflowRefresh")!.IsFocused,
+            $"Opening overflow should resume at refresh, got {(host.FocusManager?.GetFocusedElement() as Control)?.Name}.");
+        resize(960);
+        Check(!overflowAction.Flyout.IsOpen && overflowAction.IsFocused,
+            "Expanding toolbar left focus inside a stale menu.");
+    }
+
     internal static void CheckOverflow(Control view, bool ssh)
     {
         var more = view.FindControl<Button>("MoreActionsButton")!;

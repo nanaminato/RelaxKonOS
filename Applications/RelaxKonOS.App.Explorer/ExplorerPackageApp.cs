@@ -11,7 +11,7 @@ public sealed class ExplorerPackageApp : IExternalRemoteApplication, IExternalAp
     private WeakReference<ManagedWindow>? _activationWindow;
     private bool _activationNeedsLogin;
 
-    public ApplicationManifest Manifest { get; } = new(Id, "RemoteExplorer", "1.0.22", "📁", "Remote file manager",
+    public ApplicationManifest Manifest { get; } = new(Id, "RemoteExplorer", "1.0.23", "📁", "Remote file manager",
         [AppPermissions.ServerFilesRead, AppPermissions.ServerFilesWrite]);
 
     public Task ActivateAsync(IExternalAppContext context, CancellationToken cancellationToken = default)

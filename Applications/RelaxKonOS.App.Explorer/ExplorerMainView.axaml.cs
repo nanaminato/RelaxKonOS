@@ -291,7 +291,8 @@ public partial class ExplorerMainView : UserControl, IExplorerBrowserView
 
     private void NavigationToolbar_SizeChanged(object? sender, SizeChangedEventArgs e)
     {
-        FileBrowserPresentation.LayoutCommands(MoreActionsButton, e.NewSize.Width >= 520, GoUpButton, RefreshButton);
+        FileBrowserPresentation.LayoutCommands(MoreActionsButton, e.NewSize.Width >= 520,
+            (GoUpButton, OverflowUp), (RefreshButton, OverflowRefresh));
         FileBrowserPresentation.LayoutSearch(e.NewSize.Width, InlineSearchHost, SearchBox,
             CompactSearchButton, _searchFlyout, CompactSearchBox);
     }
@@ -300,8 +301,10 @@ public partial class ExplorerMainView : UserControl, IExplorerBrowserView
     {
         // Respond to this row's available width, including when the host reparents navigation.
         var width = e.NewSize.Width;
-        FileBrowserPresentation.LayoutCommands(MoreActionsButton, width >= 760, RenameAction, DeleteAction);
-        FileBrowserPresentation.LayoutCommands(MoreActionsButton, width >= 620, CutAction, CopyAction, PasteAction);
+        FileBrowserPresentation.LayoutCommands(MoreActionsButton, width >= 760,
+            (RenameAction, OverflowRename), (DeleteAction, OverflowDelete));
+        FileBrowserPresentation.LayoutCommands(MoreActionsButton, width >= 620,
+            (CutAction, OverflowCut), (CopyAction, OverflowCopy), (PasteAction, OverflowPaste));
         EditingDivider.IsVisible = width >= 620;
         ViewDivider.IsVisible = width >= 480;
         var labels = width >= 480;

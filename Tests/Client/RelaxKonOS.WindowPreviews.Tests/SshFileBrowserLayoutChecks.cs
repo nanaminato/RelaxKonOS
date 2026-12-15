@@ -147,6 +147,8 @@ internal static class SshFileBrowserLayoutChecks
                     rendered.Save(Path.Combine(directory, $"{(dark ? "dark" : "light")}-{width}.png"), new PngBitmapEncoderOptions());
                 }
             }
+            FusedApplicationChecks.CheckOverflowFocus(host, view, ResizeSearch);
+            ResizeSearch(320);
             view.FocusSearchBox(); Pump();
             var compact = view.FindControl<TextBox>("CompactSearchBox")!;
             Check(ReferenceEquals(host.FocusManager?.GetFocusedElement(), compact), "Compact SSH search did not focus its popup.");
