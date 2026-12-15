@@ -52,7 +52,7 @@
     <string name="ssh_files_open">浏览 SSH 文件</string>
     <string name="ssh_files_password_hint">请输入本次会话的 SSH 密码。页面打开期间它只保留在内存中。</string>
     <string name="ssh_files_paste">粘贴到此处</string>
-    <string name="ssh_files_paste_confirm">%1$d 项 → %2$s\n拒绝已存在的目标，批次可能在部分完成后停止。</string>
+    <string name="ssh_files_paste_confirm">不会覆盖同名文件或文件夹。操作中断时，已完成的更改会保留。</string>
     <string name="ssh_files_paste_self">不能将目录粘贴到自身或其子目录。</string>
     <string name="ssh_files_preview">预览</string>
     <string name="ssh_files_properties">属性</string>

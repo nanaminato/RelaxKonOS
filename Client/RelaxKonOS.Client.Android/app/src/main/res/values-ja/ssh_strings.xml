@@ -52,7 +52,7 @@
     <string name="ssh_files_open">SSH ファイルを参照</string>
     <string name="ssh_files_password_hint">このセッションの SSH パスワードを入力してください。画面を開いている間だけメモリに保持されます。</string>
     <string name="ssh_files_paste">ここに貼り付け</string>
-    <string name="ssh_files_paste_confirm">%1$d 件 → %2$s\n既存の宛先は拒否します。一部完了した時点で中止される場合があります。</string>
+    <string name="ssh_files_paste_confirm">既存のファイルやフォルダーは上書きしません。中断しても完了した変更は残ります。</string>
     <string name="ssh_files_paste_self">フォルダーを自身やその配下に貼り付けることはできません。</string>
     <string name="ssh_files_preview">プレビュー</string>
     <string name="ssh_files_properties">プロパティ</string>

@@ -52,7 +52,7 @@
     <string name="ssh_files_open">Browse SSH files</string>
     <string name="ssh_files_password_hint">Enter the SSH password for this session. It stays only in memory while this page is open.</string>
     <string name="ssh_files_paste">Paste here</string>
-    <string name="ssh_files_paste_confirm">%1$d items → %2$s\nExisting destinations are refused. A batch can stop after partial completion.</string>
+    <string name="ssh_files_paste_confirm">Existing files and folders won’t be overwritten. If the operation stops, completed changes remain.</string>
     <string name="ssh_files_paste_self">A directory cannot be pasted onto itself or into its own descendants.</string>
     <string name="ssh_files_preview">Preview</string>
     <string name="ssh_files_properties">Properties</string>

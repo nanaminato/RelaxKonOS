@@ -46,7 +46,13 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.AlertDialogDefaults
+import androidx.compose.ui.platform.LocalDensity
 import app.relaxkonos.mobile.ui.common.FileBrowserLayout
 import app.relaxkonos.mobile.ui.common.FileSortButton
 import app.relaxkonos.mobile.ui.common.FileMenuToggle
@@ -720,13 +726,32 @@ internal fun SshClipboardActions(state: SshFilesUiState, model: SshFilesControll
 }
 
 @Composable
+internal fun SshPasteReview(expected: SshPasteIntent) {
+    BoxWithConstraints(Modifier.heightIn(max = 400.dp)) {
+        val pinned = maxHeight >= 220.dp * LocalDensity.current.fontScale
+        val destination: @Composable () -> Unit = {
+            Column(Modifier.fillMaxWidth().background(AlertDialogDefaults.containerColor).padding(bottom = Spacing.xs)) {
+                Text(stringResource(R.string.files_destination_directory), style = MaterialTheme.typography.labelMedium)
+                SelectionContainer(Modifier.horizontalScroll(rememberScrollState(), reverseScrolling = true)) {
+                    Text(expected.directory, maxLines = 1, softWrap = false)
+                }
+            }
+        }
+        LazyColumn(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+            if (pinned) stickyHeader(key = "destination") { destination() }
+            else item(key = "destination") { destination() }
+            item { Text(stringResource(R.string.ssh_files_paste_confirm)) }
+            item { Text(stringResource(R.string.files_batch_confirmation, expected.clipboard.entries.size)) }
+            items(expected.clipboard.entries) { Text(it.path, style = MaterialTheme.typography.bodySmall) }
+        }
+    }
+}
+
+@Composable
 internal fun SshFileApprovals(state: SshFilesUiState, model: SshFilesController) {
     state.pasteIntent?.let { expected -> key(expected) {
         AlertDialog(onDismissRequest = { model.cancelPaste(expected) }, title = { Text(stringResource(if (expected.clipboard.cut) R.string.files_move_title else R.string.files_copy_title)) },
-            text = { Column(Modifier.heightIn(max = 400.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                Text(stringResource(R.string.ssh_files_paste_confirm, expected.clipboard.entries.size, expected.directory))
-                expected.clipboard.entries.forEach { Text(it.path, style = MaterialTheme.typography.bodySmall) }
-            } },
+            text = { SshPasteReview(expected) },
             confirmButton = { TextButton(enabled = !state.busy && !state.unknown && state.clipboard === expected.clipboard && state.path == expected.directory,
                 onClick = { model.paste(expected) }) {
                     Text(stringResource(if (expected.clipboard.cut) R.string.files_action_move else R.string.files_action_copy))

@@ -537,6 +537,63 @@ class SshFilesControllerTest {
         val state by model.state.collectAsState()
         MaterialTheme { SshFileApprovals(state, model) }
     }
+    @Test fun shortPasteReviewScrollsLongDestinationAndSourcesAtLargeText() {
+        val entries = List(50) { SshFileEntry("/file-$it", "file-$it", false, false, 1) }
+        val destination = "/" + "nested-folder/".repeat(20) + "target"
+        val intent = SshPasteIntent(SshClipboard("isolated-host", entries, false), destination)
+        rule.setContent {
+            val density = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(density.density, 1.6f)) {
+                MaterialTheme {
+                    androidx.compose.foundation.layout.Box(Modifier.requiredSize(280.dp, 180.dp)) {
+                        SshPasteReview(intent)
+                    }
+                }
+            }
+        }
+        val path = rule.onNodeWithText(destination)
+        path.assertIsDisplayed()
+        val scroller = rule.onNode(SemanticsMatcher.keyIsDefined(
+            androidx.compose.ui.semantics.SemanticsProperties.HorizontalScrollAxisRange))
+        val axis = scroller.fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties.HorizontalScrollAxisRange]
+        assertTrue(axis.reverseScrolling && axis.value() == 0f && axis.maxValue() > 0f)
+        scroller.performTouchInput { swipeRight() }
+        rule.waitUntil(5_000) { axis.value() > 0f }
+        val list = rule.onNode(hasScrollToIndexAction())
+        list.performScrollToIndex(entries.size + 2)
+        rule.onNodeWithText(entries.last().path).assertIsDisplayed()
+        path.assertIsNotDisplayed()
+        list.performScrollToIndex(0)
+        path.assertIsDisplayed()
+    }
+
+    @Test fun longMoveReviewKeepsDestinationVisibleAndCancellationRetainsClipboard() {
+        repeat(120) {
+            val entry = SshFileEntry("/source/file-$it", "file-$it", false, false, 1)
+            files[entry.path] = entry
+        }
+        model.resume("isolated-host"); dispatcher.drain()
+        model.selectMode(); model.selectAllVisible(); model.clipboard(cut = true)
+        val clipboard = requireNotNull(model.state.value.clipboard)
+        val destination = "/" + "projects/".repeat(12) + "target"
+        model.navigate(destination); dispatcher.drain(); model.requestPaste()
+        showApprovals()
+        val last = clipboard.entries.last().path
+        rule.onNodeWithText(last).assertDoesNotExist()
+        rule.onNodeWithText(rule.activity.getString(R.string.files_batch_confirmation, clipboard.entries.size)).assertIsDisplayed()
+        rule.onNode(hasScrollToIndexAction()).performScrollToIndex(clipboard.entries.size + 2)
+        val path = rule.onNodeWithText(destination).assertIsDisplayed()
+        val end = rule.onNodeWithText(last).assertIsDisplayed()
+        assertTrue(path.getUnclippedBoundsInRoot().bottom <= end.getUnclippedBoundsInRoot().top)
+        rule.onNode(hasClickAction() and hasText(rule.activity.getString(R.string.files_action_move))).assertIsDisplayed()
+        rule.onNodeWithText(rule.activity.getString(R.string.common_cancel)).performClick()
+        rule.runOnIdle {
+            assertNull(model.state.value.pasteIntent)
+            assertSame(clipboard, model.state.value.clipboard)
+            assertEquals(0, writes)
+        }
+    }
+
     @Test fun productionPasteApprovalReopenRejectsOriginalConfirmAndCancelNodes() {
         preparePaste(false); showApprovals()
         val old = requireNotNull(model.state.value.pasteIntent)
@@ -548,7 +605,8 @@ class SshFilesControllerTest {
             model.cancelPaste(old); model.navigate("/other"); dispatcher.drain(); model.requestPaste()
             fresh = requireNotNull(model.state.value.pasteIntent)
         }
-        rule.onNodeWithText(rule.activity.getString(R.string.ssh_files_paste_confirm, 1, "/other")).assertIsDisplayed()
+        rule.onNodeWithText("/other").assertIsDisplayed()
+        rule.onNodeWithText(rule.activity.getString(R.string.ssh_files_paste_confirm)).assertIsDisplayed()
         rule.runOnIdle { confirm(); cancel(); dispatcher.drain(); assertSame(fresh, model.state.value.pasteIntent); assertEquals(0, writes) }
         rule.onAllNodesWithText(rule.activity.getString(R.string.files_action_copy)).filter(hasClickAction()).onLast().performClick()
         rule.runOnIdle { dispatcher.drain(); assertEquals(1, writes); assertTrue("/other/first" in files) }
