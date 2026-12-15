@@ -116,7 +116,17 @@ public sealed class TaskbarWindowMenu : ContextMenu
                 close.Click += (_, _) => InvokeWindow(target.Id, close: true);
             }
             else
+            {
                 close.ItemsSource = CreateWindowItems(current, id => InvokeWindow(id, close: true), _minimizedLabel(), _activeLabel(), _attentionLabel(), label);
+                close.AddHandler(KeyDownEvent, (_, e) =>
+                {
+                    if (e.Handled || !close.IsSubMenuOpen || e.Key != Key.Escape ||
+                        e.KeyModifiers != KeyModifiers.None) return;
+                    e.Handled = true;
+                    close.IsSubMenuOpen = false;
+                    if (close.Focus(NavigationMethod.Directional)) close.BringIntoView();
+                }, RoutingStrategies.Tunnel);
+            }
             items.Add(close);
         }
         ItemsSource = items;

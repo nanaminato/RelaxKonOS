@@ -2524,7 +2524,11 @@ internal static class Windows11DesktopChecks
         Check(closeRows[0].IsFocused && closedId == 10 && activated == 20,
             "Paging back in the close submenu stops at the first document.");
         Move(Key.Escape, PhysicalKey.Escape);
-        if (groupMenu.IsOpen) Move(Key.Escape, PhysicalKey.Escape);
+        Check(groupMenu.IsOpen && !closeGroup.IsSubMenuOpen && closeGroup.IsFocused && closedId == 10 && activated == 20,
+            "Escape leaves only the close submenu and restores the parent action.");
+        Move(Key.Escape, PhysicalKey.Escape);
+        Check(!groupMenu.IsOpen && groupButton.IsFocused && closedId == 10 && activated == 20,
+            "A second Escape returns to the taskbar without changing documents.");
         var manager = new RelaxKonOS.WindowManager.WindowManager();
         manager.Attach(view.WindowHostSurface);
         manager.AttachFullScreenHost(view.FullScreenHostSurface);

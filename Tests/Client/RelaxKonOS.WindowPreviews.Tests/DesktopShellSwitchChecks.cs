@@ -943,6 +943,13 @@ internal static class DesktopShellSwitchChecks
                     Move(Key.Left, PhysicalKey.ArrowLeft);
                     if (!menu.IsOpen || returnMenu.IsSubMenuOpen || !extra.IsActive)
                         throw new Exception("Left should leave only the close submenu.");
+                    Move(Key.Right, PhysicalKey.ArrowRight);
+                    closeTarget.Focus();
+                    Move(Key.Escape, PhysicalKey.Escape);
+                    if (!menu.IsOpen || returnMenu.IsSubMenuOpen || !returnMenu.IsFocused || !extra.IsActive ||
+                        !windows.Windows.Contains(first) || !windows.Windows.Contains(extra))
+                        throw new Exception($"{next.Descriptor.Id}: Escape must restore the parent close action without changing documents.");
+                    Console.WriteLine($"PASS {next.Descriptor.Id} Escape returns from the close submenu to its parent.");
                     if (vertical)
                     {
                         Move(Key.Left, PhysicalKey.ArrowLeft, RawInputModifiers.Control);

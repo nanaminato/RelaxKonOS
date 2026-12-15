@@ -506,6 +506,10 @@ Windows 11 示例桌面同进程补验（2026-12-13）：`--native-video` 在 80
 
 ## 实施与验证记录
 
+### 任务栏和 Dock 的关闭子菜单逐级返回
+
+Windows 无头宿主 Release `--windows11-only` 和 `--desktop-shell-switch-only` 通过。Windows 11 示例在长窗口列表翻页后按 Esc 返回关闭菜单项，再按 Esc 返回任务栏按钮。Windows、macOS 和 Ubuntu 内置布局验证左键和 Esc 逐级返回、父项焦点与窗口保留。未在原生 macOS 或 Ubuntu 验收。
+
 ### Git 注册路径匹配已有仓库时直接提供打开操作
 
 0.3.15 的 Release --git-dock-only 和 --project-editor-only 通过。Windows 无头宿主 320 × 200，中英日三语验证按服务器大小写规则匹配、Windows 路径分隔符和尾斜杠、恢复名称草稿、项目列表变化后再次确认操作。模拟项目打开回调，未连接真实服务器。
