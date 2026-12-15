@@ -386,6 +386,22 @@ internal static class HostGlobalMigrationRunner
                 INSERT INTO relaxkonos_host_schema_migrations(version, applied_at) VALUES (22, CURRENT_TIMESTAMP);
                 """, cancellationToken);
         }
+        if (!await IsAppliedAsync(connection, transaction, 23, cancellationToken))
+        {
+            // Only explicit TLS deployments create bindings. No backfill from site metadata.
+            await ExecuteAsync(connection, transaction, """
+                CREATE TABLE nginx_certificate_bindings (
+                    instance_id TEXT NOT NULL,
+                    site_id TEXT NOT NULL,
+                    certificate_id TEXT NOT NULL,
+                    deployment_stamp TEXT NOT NULL,
+                    PRIMARY KEY(instance_id, site_id)
+                );
+                CREATE INDEX ix_nginx_certificate_bindings_certificate
+                    ON nginx_certificate_bindings(certificate_id, instance_id);
+                INSERT INTO relaxkonos_host_schema_migrations(version, applied_at) VALUES (23, CURRENT_TIMESTAMP);
+                """, cancellationToken);
+        }
         transaction.Commit();
     }
 

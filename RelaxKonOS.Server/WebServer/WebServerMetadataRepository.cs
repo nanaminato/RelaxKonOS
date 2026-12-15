@@ -10,7 +10,7 @@ internal sealed record NginxConfigurationSnapshot(string Id, string ContentHash)
 /// <summary>Host-global metadata for detected instances and configuration transactions. Snapshot
 /// content is never put in SQLite or audit records; the V1 integration changes only a RelaxKonOS-
 /// owned file, so a main-configuration hash is sufficient to detect unsafe external changes.</summary>
-internal sealed class WebServerMetadataRepository
+internal sealed partial class WebServerMetadataRepository
 {
     private readonly string _connectionString;
     private readonly bool _enabled;

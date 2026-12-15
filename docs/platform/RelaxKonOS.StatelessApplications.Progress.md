@@ -1,5 +1,9 @@
 # 内置应用无状态化实施记录
 
+## P2-02a · 证书部署绑定存储
+
+HostGlobal v23 新建 nginx_certificate_bindings，以实例和站点作为主键，仅记录证书 ID 与部署摘要。无元数据导入。Windows AMD64 Debug，Server.Tests --host-storage-only、--certificate-renewal-records-only、--certificate-binding-only、--nginx-native-only、--webserver-sites-only、--managed-component-cleanup-only、--webserver-only 通过。覆盖重复迁移、空库、重新打开、幂等写、改绑与撤销。此提交仅建立存储，未调整续期目标。
+
 ## P2-02a · 网站引导空图复核
 
 Windows AMD64 Debug，Server.Tests --nginx-native-only、--webserver-sites-only、--managed-component-cleanup-only、--webserver-only 通过。隔离文件覆盖无 JSON 的已有站点、错误上下文、合法空目录、缺失依赖和空图修订变化。仅给已有写路径增加阻断，未部署生产切换。Linux 系统包、Helper、正式 ACME 和重载恢复未验。

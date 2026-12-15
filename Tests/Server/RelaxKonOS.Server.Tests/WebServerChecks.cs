@@ -101,7 +101,20 @@ internal static async Task VerifyCurrentNginxAsync(string root)
     TestAssert.Assert(WebServerMetadataRepository.ResolveCurrentNginx(null, [first, second]).ServerId is null, "Multiple Nginx instances require a selection.");
     TestAssert.Assert(WebServerMetadataRepository.ResolveCurrentNginx(second.Id, [first, second]).ServerId == second.Id, "Explicit host selection must win.");
     TestAssert.Assert(WebServerMetadataRepository.ResolveCurrentNginx("removed", [first]).ServerId is null, "A stale selection must never fall back to another Nginx.");
-    Console.WriteLine("Current Nginx persistence and resolution checks passed (8 assertions).");
+    var cert = Guid.NewGuid();
+    var binding = new NginxCertificateBinding("instance", "site", cert, new string('a', 64));
+    TestAssert.Assert((await selection.BindingsAsync(cert, default)).Count == 0, "Selection does not grant TLS deployment.");
+    await selection.SetBindingAsync("instance", "site", binding, default);
+    await selection.SetBindingAsync("instance", "site", binding, default);
+    TestAssert.Assert((await reopened.BindingsAsync(cert, default)).Single() == binding, "TLS deployment survives reopening without duplicates.");
+    var rotated = binding with { CertificateId = Guid.NewGuid() };
+    await reopened.SetBindingAsync("instance", "site", rotated, default);
+    TestAssert.Assert((await selection.BindingsAsync(cert, default)).Count == 0
+        && (await selection.BindingsAsync(rotated.CertificateId, default)).Single() == rotated,
+        "Rebinding a site retires the prior certificate.");
+    await reopened.SetBindingAsync("instance", "site", null, default);
+    TestAssert.Assert((await selection.BindingsAsync(rotated.CertificateId, default)).Count == 0, "Retired sites lose renewal authority.");
+    Console.WriteLine("Current Nginx selection and certificate deployment checks passed.");
 }
 internal static async Task VerifyDeploymentAndNginxSnapshotsAsync(string root)
 {
