@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using RelaxKonOS.ServerModule.Git.Contracts;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.Extensions.DependencyInjection;
 using RelaxKonOS.Protocol.Workspace;
@@ -50,7 +51,7 @@ internal static class GitWorktreeReferenceChecks
         var scope = await Authorize(default) ?? throw new Exception("Missing live login");
         var clock = new Clock();
         using var refs = new GitWorktreeReferences(validity, clock);
-        var target = new GitWorktreeTarget(Path.GetFullPath("fixture"), "root", "admin", "common");
+        var target = new GitWorktreeTarget(user.Id, Path.GetFullPath("fixture"), "root", "admin", "common");
         var reads = 0;
         Task<GitWorktreeTarget?> Inspect(ObservationScope caller, string path, CancellationToken ct)
         {

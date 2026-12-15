@@ -1,4 +1,4 @@
-using System.Collections.Concurrent;
+using RelaxKonOS.ServerModule.Git.Contracts;
 using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.AspNetCore.DataProtection;
@@ -104,11 +104,14 @@ public sealed partial class LocalGitRepositoryService
         }
     }
 
-    private async Task<GitOperationResult> WithWriteLockAsync(string path, Guid user, CancellationToken ct,
+    private async Task<GitOperationResult> WithWriteLockAsync(GitWorktreeTarget expected, Guid user, CancellationToken ct,
         Func<Task<GitOperationResult>> operation)
     {
+        var path = expected.Root;
         var target = await ResolveWriteTargetAsync(path, user, ct);
         if (target is null) return new GitOperationResult(false, "worktree_unavailable");
+        if (target.Root != expected.RootId || target.Admin != expected.AdminId || target.Common != expected.CommonId
+            || target.Selected != expected.RootId) return new GitOperationResult(false, "worktree_changed");
         using var lease = await host.AcquireWriteAsync(target.Common, target.Root, target.Admin, ct);
         if (lease is null) return new GitOperationResult(false, "busy", Message: "Repository is busy, another operation is in progress.");
         if (target != await ResolveWriteTargetAsync(path, user, ct))

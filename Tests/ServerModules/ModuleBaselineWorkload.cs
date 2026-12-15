@@ -1,3 +1,4 @@
+using RelaxKonOS.Protocol.UserExecution;
 using RelaxKonOS.ServerModule.Git.Contracts;
 using RelaxKonOS.ServerModule.Terminal;
 using System.Diagnostics;
@@ -38,7 +39,6 @@ internal static class ModuleBaselineWorkload
         builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?> { ["ModuleResidency:IdleGraceSeconds"] = "300" });
         builder.Services.AddDbContextFactory<RelaxKonOsDbContext>(options => options.UseSqlite($"Data Source={Path.Combine(root, "fixture.sqlite")};Pooling=False"));
         builder.Services.AddSingleton<IDataProtectionProvider>(new EphemeralDataProtectionProvider());
-        builder.Services.AddSingleton<IGitRepositoryStorage, HostGitRepositoryStorage>();
         builder.Services.AddSingleton<IGitCredentialStore, HostGitCredentialStore>();
         builder.Services.AddSingleton<IGitRepositoryHost, HostGitRepositoryAccess>();
         builder.Services.AddSingleton<IServerModeResolver, UserMode>();
@@ -63,14 +63,15 @@ internal static class ModuleBaselineWorkload
         var repository = Path.Combine(root, "worktree"); Directory.CreateDirectory(repository);
         var business = Stopwatch.StartNew();
         if (!(await proxy.InitRepositoryAsync(repository, owner)).Success) throw new IOException("Git init failed");
-        var id = Guid.Parse((await proxy.RegisterRepositoryAsync(new("baseline", repository), owner)).Id);
+        var tree = (await proxy.DiscoverAsync(repository, owner, default)).Tree ?? throw new IOException("Missing worktree");
+        var id = new GitWorktreeTarget(owner, tree.Root, GitDirectoryIdentity.Read(tree.Root),
+            GitDirectoryIdentity.Read(tree.GitDirectory), GitDirectoryIdentity.Read(tree.CommonDirectory));
         await File.WriteAllTextAsync(Path.Combine(repository, "tracked.txt"), "MB-01 deterministic fixture\n");
         var staged = await proxy.StageAsync(id, owner, new(["tracked.txt"]));
         if (!staged.Success) throw new IOException("Git stage failed: " + staged.Message);
         VerifyStatus(await proxy.GetStatusAsync(id, owner));
-        var registered = await proxy.ListRepositoriesAsync(owner);
-        if (registered.Count != 1 || registered[0].Id != id.ToString() || registered[0].Path != repository)
-            throw new IOException("Git registration read did not return the expected sole repository");
+        if ((await proxy.DiscoverAsync(repository, owner, default)).Tree?.Root != repository)
+            throw new IOException("Git worktree no longer resolves");
         var console = await proxy.GetConsoleAsync(id, owner);
         if (!console.Any(entry => entry.Command == "git --literal-pathspecs add -- tracked.txt" && entry.ExitCode == 0))
             throw new IOException("Git console did not confirm the successful staging command");

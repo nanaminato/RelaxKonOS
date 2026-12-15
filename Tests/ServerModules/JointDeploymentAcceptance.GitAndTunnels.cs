@@ -85,15 +85,15 @@ internal static partial class JointDeploymentAcceptance
         initialized.EnsureSuccessStatusCode();
         Require((await initialized.Content.ReadFromJsonAsync<GitOperationResult>(RelaxKonOsJsonOptions.Default))?.Success == true,
             "the installed Git package initializes a real temporary worktree through HTTP");
-        using var registration = await businessClient.PostAsJsonAsync(GitApiRoutes.Repositories,
-            new GitRepositoryRegistration("Signed Git", worktree), RelaxKonOsJsonOptions.Default);
-        registration.EnsureSuccessStatusCode();
-        var repository = (await registration.Content.ReadFromJsonAsync<GitRepositoryDto>(RelaxKonOsJsonOptions.Default))!;
+        using var resolution = await businessClient.PostAsJsonAsync(GitApiRoutes.ResolveWorktree,
+            new GitResolveWorktreeRequest(worktree), RelaxKonOsJsonOptions.Default);
+        resolution.EnsureSuccessStatusCode();
+        var repository = (await resolution.Content.ReadFromJsonAsync<GitResolveResult>(RelaxKonOsJsonOptions.Default))!.Worktree!;
         await File.WriteAllTextAsync(Path.Combine(worktree, "joint.txt"), "signed Git deployment");
-        using var staged = await businessClient.PostAsJsonAsync(GitApiRoutes.Stage.Replace("{id}", repository.Id),
+        using var staged = await businessClient.PostAsJsonAsync(GitApiRoutes.Stage.Replace("{id}", repository.WorktreeRef),
             new GitStageRequest(["joint.txt"]), RelaxKonOsJsonOptions.Default);
         staged.EnsureSuccessStatusCode();
-        var worktreeStatus = await businessClient.GetFromJsonAsync<GitStatusDto>(GitApiRoutes.Status.Replace("{id}", repository.Id),
+        var worktreeStatus = await businessClient.GetFromJsonAsync<GitStatusDto>(GitApiRoutes.Status.Replace("{id}", repository.WorktreeRef),
             RelaxKonOsJsonOptions.Default);
         Require((await staged.Content.ReadFromJsonAsync<GitOperationResult>(RelaxKonOsJsonOptions.Default))?.Success == true
             && worktreeStatus?.Staged is [{ Path: "joint.txt" }], "the joint-installed Git package stages and reads the real Git index");

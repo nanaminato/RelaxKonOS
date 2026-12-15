@@ -1,12 +1,10 @@
 using System.Security.Claims;
+using RelaxKonOS.ServerModule.Git.Contracts;
 using System.Security.Cryptography;
 using RelaxKonOS.Server.Identity;
 using RelaxKonOS.Server.Observations;
 
 namespace RelaxKonOS.Server.Git;
-
-// Only immutable host data crosses an idle module unload. Never retain request services or principals.
-internal sealed record GitWorktreeTarget(string Root, string RootId, string AdminId, string CommonId);
 
 internal sealed class GitWorktreeReferences : IDisposable
 {
@@ -39,7 +37,7 @@ internal sealed class GitWorktreeReferences : IDisposable
 
     internal string? Issue(ObservationScope scope, GitWorktreeTarget target)
     {
-        if (!Valid(scope) || !Path.IsPathFullyQualified(target.Root)
+        if (!Valid(scope) || scope.SubjectId != target.SubjectId || !Path.IsPathFullyQualified(target.Root)
             || string.IsNullOrWhiteSpace(target.RootId) || string.IsNullOrWhiteSpace(target.AdminId)
             || string.IsNullOrWhiteSpace(target.CommonId)) return null;
         lock (_entries)

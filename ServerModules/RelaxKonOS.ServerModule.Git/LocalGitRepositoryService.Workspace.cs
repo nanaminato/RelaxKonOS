@@ -1,3 +1,4 @@
+using RelaxKonOS.ServerModule.Git.Contracts;
 using System.Text;
 using RelaxKonOS.Protocol.Git;
 
@@ -20,53 +21,53 @@ public sealed partial class LocalGitRepositoryService
         return sha;
     }
 
-    public async Task<IReadOnlyList<GitTagDto>> ListTagsAsync(Guid id, Guid userId, CancellationToken cancellationToken = default)
+    public async Task<IReadOnlyList<GitTagDto>> ListTagsAsync(GitWorktreeTarget target, Guid userId, CancellationToken cancellationToken = default)
     {
-        var repo = await GetRepoOrThrowAsync(id, userId, cancellationToken);
-        var result = await RunGitAsync(ResolveGitPathOrThrow(), repo.Path, ["for-each-ref", "--format=%(refname:strip=2)%09%(objectname)%09%(*objectname)", "refs/tags"], cancellationToken);
+        var repo = RequireTarget(target, userId, cancellationToken);
+        var result = await RunGitAsync(ResolveGitPathOrThrow(), repo.Root, ["for-each-ref", "--format=%(refname:strip=2)%09%(objectname)%09%(*objectname)", "refs/tags"], cancellationToken);
         if (!result.Success) throw new InvalidOperationException(result.Error);
         return result.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(line => line.TrimEnd('\r').Split('\t'))
             .Where(parts => parts.Length == 3).Select(parts => new GitTagDto(parts[0], string.IsNullOrEmpty(parts[2]) ? parts[1] : parts[2])).ToArray();
     }
 
-    public async Task<GitOperationResult> CreateTagAsync(Guid id, Guid userId, GitTagCreateRequest request, CancellationToken cancellationToken = default)
+    public async Task<GitOperationResult> CreateTagAsync(GitWorktreeTarget target, Guid userId, GitTagCreateRequest request, CancellationToken cancellationToken = default)
     {
-        var repo = await GetRepoOrThrowAsync(id, userId, cancellationToken);
+        var repo = RequireTarget(target, userId, cancellationToken);
         var git = ResolveGitPathOrThrow();
-        return await WithWriteLockAsync(repo.Path, userId, cancellationToken, async () =>
+        return await WithWriteLockAsync(repo, userId, cancellationToken, async () =>
         {
             var name = CheckedReference(request.Name);
-            var valid = await RunGitAsync(git, repo.Path, ["check-ref-format", "refs/tags/" + name], cancellationToken);
+            var valid = await RunGitAsync(git, repo.Root, ["check-ref-format", "refs/tags/" + name], cancellationToken);
             if (!valid.Success) return new GitOperationResult(false, "tag", Message: "Invalid tag name.");
-            var sha = await CommitShaAsync(git, repo.Path, request.Reference, cancellationToken);
-            var result = await RunGitAsync(git, repo.Path, ["tag", "--", name, sha], cancellationToken);
+            var sha = await CommitShaAsync(git, repo.Root, request.Reference, cancellationToken);
+            var result = await RunGitAsync(git, repo.Root, ["tag", "--", name, sha], cancellationToken);
             return new GitOperationResult(result.Success, "tag", Message: result.Success ? null : result.Error);
         });
     }
 
-    public Task<GitOperationResult> RebaseAsync(Guid id, Guid userId, GitReferenceRequest request, CancellationToken cancellationToken = default)
-        => IntegrateReferenceAsync(id, userId, request, "rebase", cancellationToken);
-    public Task<GitOperationResult> CherryPickAsync(Guid id, Guid userId, GitReferenceRequest request, CancellationToken cancellationToken = default)
-        => IntegrateReferenceAsync(id, userId, request, "cherry-pick", cancellationToken);
+    public Task<GitOperationResult> RebaseAsync(GitWorktreeTarget target, Guid userId, GitReferenceRequest request, CancellationToken cancellationToken = default)
+        => IntegrateReferenceAsync(target, userId, request, "rebase", cancellationToken);
+    public Task<GitOperationResult> CherryPickAsync(GitWorktreeTarget target, Guid userId, GitReferenceRequest request, CancellationToken cancellationToken = default)
+        => IntegrateReferenceAsync(target, userId, request, "cherry-pick", cancellationToken);
 
-    private async Task<GitOperationResult> IntegrateReferenceAsync(Guid id, Guid userId, GitReferenceRequest request, string operation, CancellationToken ct)
+    private async Task<GitOperationResult> IntegrateReferenceAsync(GitWorktreeTarget target, Guid userId, GitReferenceRequest request, string operation, CancellationToken ct)
     {
-        var repo = await GetRepoOrThrowAsync(id, userId, ct);
+        var repo = RequireTarget(target, userId, ct);
         var git = ResolveGitPathOrThrow();
-        return await WithWriteLockAsync(repo.Path, userId, ct, async () =>
+        return await WithWriteLockAsync(repo, userId, ct, async () =>
         {
-            if (await ConflictOperationNameAsync(git, repo.Path, ct) is not null)
+            if (await ConflictOperationNameAsync(git, repo.Root, ct) is not null)
                 return new GitOperationResult(false, operation, Message: "Finish or abort the operation already in progress first.");
-            var sha = await CommitShaAsync(git, repo.Path, request.Reference, ct);
-            var result = await RunGitAsync(git, repo.Path, [operation, sha], ct);
-            return new GitOperationResult(result.Success, operation, Conflicts: await TryGetConflictPathsAsync(git, repo.Path, ct), Message: result.Success ? null : result.Error);
+            var sha = await CommitShaAsync(git, repo.Root, request.Reference, ct);
+            var result = await RunGitAsync(git, repo.Root, [operation, sha], ct);
+            return new GitOperationResult(result.Success, operation, Conflicts: await TryGetConflictPathsAsync(git, repo.Root, ct), Message: result.Success ? null : result.Error);
         });
     }
 
-    public async Task<IReadOnlyList<GitStashDto>> ListStashesAsync(Guid id, Guid userId, CancellationToken cancellationToken = default)
+    public async Task<IReadOnlyList<GitStashDto>> ListStashesAsync(GitWorktreeTarget target, Guid userId, CancellationToken cancellationToken = default)
     {
-        var repo = await GetRepoOrThrowAsync(id, userId, cancellationToken);
-        return await ReadStashesAsync(ResolveGitPathOrThrow(), repo.Path, cancellationToken);
+        var repo = RequireTarget(target, userId, cancellationToken);
+        return await ReadStashesAsync(ResolveGitPathOrThrow(), repo.Root, cancellationToken);
     }
     private async Task<IReadOnlyList<GitStashDto>> ReadStashesAsync(string git, string root, CancellationToken ct)
     {
@@ -75,44 +76,44 @@ public sealed partial class LocalGitRepositoryService
         return result.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(line => line.TrimEnd('\r').Split('\t', 3))
             .Where(parts => parts.Length == 3).Select(parts => new GitStashDto(parts[0], parts[1], parts[2])).ToArray();
     }
-    public async Task<GitOperationResult> StashAsync(Guid id, Guid userId, GitStashRequest request, CancellationToken cancellationToken = default)
+    public async Task<GitOperationResult> StashAsync(GitWorktreeTarget target, Guid userId, GitStashRequest request, CancellationToken cancellationToken = default)
     {
         if (request.Action is not ("save" or "apply" or "pop" or "drop")) throw new ArgumentException("Invalid stash action.");
         if (request.Message is { Length: > 1024 } || request.Message?.Any(char.IsControl) == true) throw new ArgumentException("Invalid stash message.");
-        var repo = await GetRepoOrThrowAsync(id, userId, cancellationToken);
+        var repo = RequireTarget(target, userId, cancellationToken);
         var git = ResolveGitPathOrThrow();
-        return await WithWriteLockAsync(repo.Path, userId, cancellationToken, async () =>
+        return await WithWriteLockAsync(repo, userId, cancellationToken, async () =>
         {
-            if (await ConflictOperationNameAsync(git, repo.Path, cancellationToken) is not null
-                || await TryGetConflictPathsAsync(git, repo.Path, cancellationToken) is { Count: > 0 })
+            if (await ConflictOperationNameAsync(git, repo.Root, cancellationToken) is not null
+                || await TryGetConflictPathsAsync(git, repo.Root, cancellationToken) is { Count: > 0 })
                 return new GitOperationResult(false, "stash", Message: "Resolve the current Git operation first.");
             CommandResult result;
             if (request.Action == "save")
-                result = await RunGitAsync(git, repo.Path, ["stash", "push", "--include-untracked", "--message", request.Message ?? "RelaxKonOS"], cancellationToken);
+                result = await RunGitAsync(git, repo.Root, ["stash", "push", "--include-untracked", "--message", request.Message ?? "RelaxKonOS"], cancellationToken);
             else
             {
-                var stash = (await ReadStashesAsync(git, repo.Path, cancellationToken)).FirstOrDefault(item => item.Sha == request.Sha);
+                var stash = (await ReadStashesAsync(git, repo.Root, cancellationToken)).FirstOrDefault(item => item.Sha == request.Sha);
                 if (stash is null) return new GitOperationResult(false, "stash", Message: "This stash no longer exists. Refresh the list.");
-                if (request.Action == "drop") result = await RunGitAsync(git, repo.Path, ["stash", "drop", stash.Reference], cancellationToken);
+                if (request.Action == "drop") result = await RunGitAsync(git, repo.Root, ["stash", "drop", stash.Reference], cancellationToken);
                 else
                 {
-                    result = await RunGitAsync(git, repo.Path, ["stash", "apply", stash.Sha], cancellationToken);
+                    result = await RunGitAsync(git, repo.Root, ["stash", "apply", stash.Sha], cancellationToken);
                     // Never drop the saved content when applying it failed or conflicted.
                     if (result.Success && request.Action == "pop")
                     {
-                        var fresh = (await ReadStashesAsync(git, repo.Path, cancellationToken)).FirstOrDefault(item => item.Sha == stash.Sha);
-                        if (fresh is not null) result = await RunGitAsync(git, repo.Path, ["stash", "drop", fresh.Reference], cancellationToken);
+                        var fresh = (await ReadStashesAsync(git, repo.Root, cancellationToken)).FirstOrDefault(item => item.Sha == stash.Sha);
+                        if (fresh is not null) result = await RunGitAsync(git, repo.Root, ["stash", "drop", fresh.Reference], cancellationToken);
                     }
                 }
             }
-            return new GitOperationResult(result.Success, "stash", Conflicts: await TryGetConflictPathsAsync(git, repo.Path, cancellationToken), Message: result.Success ? result.Output : result.Error);
+            return new GitOperationResult(result.Success, "stash", Conflicts: await TryGetConflictPathsAsync(git, repo.Root, cancellationToken), Message: result.Success ? result.Output : result.Error);
         });
     }
 
-    public async Task<IReadOnlyList<GitWorktreeDto>> ListWorktreesAsync(Guid id, Guid userId, CancellationToken cancellationToken = default)
+    public async Task<IReadOnlyList<GitWorktreeDto>> ListWorktreesAsync(GitWorktreeTarget target, Guid userId, CancellationToken cancellationToken = default)
     {
-        var repo = await GetRepoOrThrowAsync(id, userId, cancellationToken);
-        var result = await RunGitAsync(ResolveGitPathOrThrow(), repo.Path, ["worktree", "list", "--porcelain", "-z"], cancellationToken);
+        var repo = RequireTarget(target, userId, cancellationToken);
+        var result = await RunGitAsync(ResolveGitPathOrThrow(), repo.Root, ["worktree", "list", "--porcelain", "-z"], cancellationToken);
         if (!result.Success) throw new InvalidOperationException(result.Error);
         var trees = new List<GitWorktreeDto>();
         string? path = null, branch = null; bool locked = false;
@@ -131,72 +132,72 @@ public sealed partial class LocalGitRepositoryService
             || path.Replace('\\', '/').Split('/').Any(part => part == ".." || string.Equals(part, ".git", StringComparison.OrdinalIgnoreCase))) throw new ArgumentException("An absolute destination outside .git is required.");
         return Path.GetFullPath(path);
     }
-    public async Task<GitOperationResult> CreateWorktreeAsync(Guid id, Guid userId, GitWorktreeCreateRequest request, CancellationToken cancellationToken = default)
+    public async Task<GitOperationResult> CreateWorktreeAsync(GitWorktreeTarget target, Guid userId, GitWorktreeCreateRequest request, CancellationToken cancellationToken = default)
     {
         var path = CheckedAbsolutePath(request.Path);
-        var repo = await GetRepoOrThrowAsync(id, userId, cancellationToken);
+        var repo = RequireTarget(target, userId, cancellationToken);
         var git = ResolveGitPathOrThrow();
-        return await WithWriteLockAsync(repo.Path, userId, cancellationToken, async () =>
+        return await WithWriteLockAsync(repo, userId, cancellationToken, async () =>
         {
-            var sha = await CommitShaAsync(git, repo.Path, request.Reference, cancellationToken);
+            var sha = await CommitShaAsync(git, repo.Root, request.Reference, cancellationToken);
             List<string> args = ["worktree", "add"];
             if (!string.IsNullOrWhiteSpace(request.NewBranch))
             {
                 var branch = CheckedReference(request.NewBranch);
-                var valid = await RunGitAsync(git, repo.Path, ["check-ref-format", "refs/heads/" + branch], cancellationToken);
+                var valid = await RunGitAsync(git, repo.Root, ["check-ref-format", "refs/heads/" + branch], cancellationToken);
                 if (!valid.Success) return new GitOperationResult(false, "worktree", Message: "Invalid branch name.");
                 args.AddRange(["-b", branch]);
             }
             else args.Add("--detach");
             args.AddRange(["--", path, sha]);
-            var result = await RunGitAsync(git, repo.Path, args, cancellationToken);
+            var result = await RunGitAsync(git, repo.Root, args, cancellationToken);
             return new GitOperationResult(result.Success, "worktree", Message: result.Success ? null : result.Error);
         });
     }
-    public async Task<GitOperationResult> RemoveWorktreeAsync(Guid id, Guid userId, GitWorktreeRemoveRequest request, CancellationToken cancellationToken = default)
+    public async Task<GitOperationResult> RemoveWorktreeAsync(GitWorktreeTarget target, Guid userId, GitWorktreeRemoveRequest request, CancellationToken cancellationToken = default)
     {
         var path = CheckedAbsolutePath(request.Path);
-        var repo = await GetRepoOrThrowAsync(id, userId, cancellationToken);
-        return await WithWriteLockAsync(repo.Path, userId, cancellationToken, async () =>
+        var repo = RequireTarget(target, userId, cancellationToken);
+        return await WithWriteLockAsync(repo, userId, cancellationToken, async () =>
         {
             // Git refuses the main, dirty and locked worktrees; never bypass it with --force.
-            var result = await RunGitAsync(ResolveGitPathOrThrow(), repo.Path, ["worktree", "remove", "--", path], cancellationToken);
+            var result = await RunGitAsync(ResolveGitPathOrThrow(), repo.Root, ["worktree", "remove", "--", path], cancellationToken);
             return new GitOperationResult(result.Success, "worktree", Message: result.Success ? null : result.Error);
         });
     }
-    public async Task<GitPatchDto> ExportPatchAsync(Guid id, Guid userId, GitPatchRequest request, CancellationToken cancellationToken = default)
+    public async Task<GitPatchDto> ExportPatchAsync(GitWorktreeTarget target, Guid userId, GitPatchRequest request, CancellationToken cancellationToken = default)
     {
-        var repo = await GetRepoOrThrowAsync(id, userId, cancellationToken);
+        var repo = RequireTarget(target, userId, cancellationToken);
         var git = ResolveGitPathOrThrow();
         List<string> args;
         if (request.Reference is { Length: > 0 })
-            args = ["show", "--format=", "--no-ext-diff", "--no-textconv", await CommitShaAsync(git, repo.Path, request.Reference, cancellationToken), "--"];
+            args = ["show", "--format=", "--no-ext-diff", "--no-textconv", await CommitShaAsync(git, repo.Root, request.Reference, cancellationToken), "--"];
         else { args = ["diff", "--no-ext-diff", "--no-textconv"]; if (request.Staged) args.Add("--cached"); args.Add("--"); }
-        var result = await RunGitAsync(git, repo.Path, args, cancellationToken);
+        var result = await RunGitAsync(git, repo.Root, args, cancellationToken);
         if (!result.Success) throw new InvalidOperationException(result.Error);
         if (Encoding.UTF8.GetByteCount(result.Output) > MaxDiffPatchSize || result.Output.Contains("Binary files ", StringComparison.Ordinal) || result.Output.Contains('\uFFFD'))
             throw new InvalidOperationException("This patch is too large or contains binary/non-UTF-8 content. Export it using a local Git tool.");
         return new GitPatchDto(result.Output);
     }
-    public async Task<GitOperationResult> ApplyPatchAsync(Guid id, Guid userId, GitPatchApplyRequest request, CancellationToken cancellationToken = default)
+    public async Task<GitOperationResult> ApplyPatchAsync(GitWorktreeTarget target, Guid userId, GitPatchApplyRequest request, CancellationToken cancellationToken = default)
     {
         var path = CheckedAbsolutePath(request.Path);
-        var repo = await GetRepoOrThrowAsync(id, userId, cancellationToken);
+        var repo = RequireTarget(target, userId, cancellationToken);
         var git = ResolveGitPathOrThrow();
-        return await WithWriteLockAsync(repo.Path, userId, cancellationToken, async () =>
+        return await WithWriteLockAsync(repo, userId, cancellationToken, async () =>
         {
-            if (await ConflictOperationNameAsync(git, repo.Path, cancellationToken) is not null
-                || await TryGetConflictPathsAsync(git, repo.Path, cancellationToken) is { Count: > 0 })
+            if (await ConflictOperationNameAsync(git, repo.Root, cancellationToken) is not null
+                || await TryGetConflictPathsAsync(git, repo.Root, cancellationToken) is { Count: > 0 })
                 return new GitOperationResult(false, "apply-patch", Message: "Resolve the current Git operation first.");
             List<string> check = ["apply", "--check"];
             if (request.Stage) check.Add("--index");
             check.AddRange(["--", path]);
-            var result = await RunGitAsync(git, repo.Path, check, cancellationToken);
+            var result = await RunGitAsync(git, repo.Root, check, cancellationToken);
             if (!result.Success) return new GitOperationResult(false, "apply-patch", Message: result.Error);
             List<string> apply = ["apply"];
             if (request.Stage) apply.Add("--index");
             apply.AddRange(["--", path]);
-            result = await RunGitAsync(git, repo.Path, apply, cancellationToken);
+            result = await RunGitAsync(git, repo.Root, apply, cancellationToken);
             return new GitOperationResult(result.Success, "apply-patch", Message: result.Success ? null : result.Error);
         });
     }
@@ -214,7 +215,6 @@ public sealed partial class LocalGitRepositoryService
         var result = await RunGitAsync(ResolveGitPathOrThrow(), parent, ["clone", "--", request.Url, path], cancellationToken, credentials);
         if (!result.Success) return new GitCloneResult(new GitOperationResult(false, "clone", Message: result.Error, RequiresCredentials: remote is not null && IsCredentialError(result.Error), CredentialHost: remote?.Authority));
         if (remote is not null && request.Credentials is { SaveCredentials: true }) await SaveCredentialsAsync(userId, remote, request.Credentials, cancellationToken);
-        var repo = await RegisterRepositoryAsync(new GitRepositoryRegistration(Path.GetFileName(path), path), userId, cancellationToken);
-        return new GitCloneResult(new GitOperationResult(true, "clone"), repo);
+        return new GitCloneResult(new GitOperationResult(true, "clone"), path);
     }
 }

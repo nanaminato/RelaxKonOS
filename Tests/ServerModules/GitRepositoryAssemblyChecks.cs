@@ -1,3 +1,4 @@
+using RelaxKonOS.Protocol.UserExecution;
 using RelaxKonOS.ServerModule.Git;
 using RelaxKonOS.ServerModule.Git.Contracts;
 using System.Reflection;
@@ -51,7 +52,9 @@ internal static class GitRepositoryAssemblyChecks
             check(discovered.Tree?.Root == repository && discovered.Tree.Commit is null
                 && ReferenceEquals(beforeDiscovery, database.Last),
                 "Native discovery in a collectible Git module opens no metadata context");
-            var id = Guid.Parse((await proxy.RegisterRepositoryAsync(new("collectible", repository), owner)).Id);
+            var tree = discovered.Tree ?? throw new IOException("Missing worktree");
+            var id = new GitWorktreeTarget(owner, tree.Root, GitDirectoryIdentity.Read(tree.Root),
+                GitDirectoryIdentity.Read(tree.GitDirectory), GitDirectoryIdentity.Read(tree.CommonDirectory));
             check(IsCollectible(coordinator), "actual repository service executes inside the collectible Git assembly");
             await proxy.GetStatusAsync(id, owner);
             await proxy.SaveCredentialAccountAsync(owner, new("example.invalid", "first", "first-test-token", true));
@@ -60,7 +63,7 @@ internal static class GitRepositoryAssemblyChecks
             var accounts = await proxy.ListCredentialAccountsAsync(owner);
             check(accounts.Count == 3 && accounts.Count(value => value.IsDefault) == 1,
                 "concurrent credential edits preserve all accounts and one default through the Host storage port");
-            check((await proxy.ListRepositoriesAsync(Guid.NewGuid())).Count == 0
+            check((await proxy.DiscoverAsync(repository, Guid.NewGuid(), default)).Tree is null
                 && (await proxy.ListCredentialAccountsAsync(Guid.NewGuid())).Count == 0,
                 "materialized repository and credential reads retain user isolation");
             await File.WriteAllTextAsync(Path.Combine(repository, "tracked.txt"), "collectible repository test");
@@ -79,14 +82,14 @@ internal static class GitRepositoryAssemblyChecks
                 var read = proxy.ListCredentialAccountsAsync(owner);
                 retainedTasks.Add(read);
                 valid &= (await read).Count == 3;
-                valid &= (await proxy.ListRepositoriesAsync(owner)).Single().Id == id.ToString();
+                valid &= (await proxy.DiscoverAsync(repository, owner, default)).Tree?.Root == repository;
                 await proxy.GetStatusAsync(id, owner);
                 releases.Add(factory.LastCodeReference!);
                 if (await coordinator.TrySleepAsync(RelaxKonOS.Server.Startup.ServerModules.GitId, default) is not null)
                     throw new InvalidOperationException("Repository generation did not release.");
                 await CollectAsync(factory.LastCodeReference!);
             }
-            check(valid, "100 repository generations reopen the same registration and protected accounts and run real Git status");
+            check(valid, "100 repository generations reopen the same native worktree and protected accounts and run real Git status");
             check(releases.All(reference => !reference.IsAlive),
                 "100 repository ALCs are collected even while callers retain their completed credential request tasks");
             check(mode.Checked > 0, "Host metadata contexts are already disposed whenever actual Git execution checks its mode");
@@ -115,7 +118,7 @@ internal static class GitRepositoryAssemblyChecks
             {
                 var nextProxy = nextHost.Services.GetRequiredService<IGitRepositoryService>();
                 check(updated.Installed.InstalledVersion == "2.0.0"
-                    && (await nextProxy.ListRepositoriesAsync(owner)).Single().Id == id.ToString()
+                    && (await nextProxy.DiscoverAsync(repository, owner, default)).Tree?.Root == repository
                     && (await nextProxy.GetStatusAsync(id, owner)).Staged.Any(file => file.Path == "tracked.txt"),
                     "the updated Git host reads the original repository registration and index");
                 await File.WriteAllTextAsync(Path.Combine(repository, "updated.txt"), "staged by the updated Git package");
@@ -130,8 +133,8 @@ internal static class GitRepositoryAssemblyChecks
                 && (await restoredProxy.GetStatusAsync(id, owner)).Staged.Select(file => file.Path).ToHashSet()
                     .SetEquals(["tracked.txt", "updated.txt"]),
                 "the rolled-back Git host reads both original and updated index entries");
-            check(await restoredProxy.UnregisterRepositoryAsync(id, owner) && Directory.Exists(repository),
-                "unregistering through the Host port preserves the user's actual worktree");
+            check((await restoredProxy.DiscoverAsync(repository, owner, default)).Tree?.Root == repository && Directory.Exists(repository),
+                "the restored module reopens the user's actual worktree");
             GC.KeepAlive(retainedTasks);
             GC.KeepAlive(proxy);
 

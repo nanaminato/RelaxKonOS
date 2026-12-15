@@ -58,7 +58,6 @@ internal class GitModule : IServerModule, IServerModuleResidency, IServerModuleD
         builder.Services.AddSingleton<IGitFavoriteStore>(services =>
             ActivatorUtilities.CreateInstance<GitFavoriteStore>(services));
         // Deferred Host ports: build-only usage and residency metadata never open repository storage.
-        builder.Services.AddSingleton<IGitRepositoryStorage>(services => ActivatorUtilities.CreateInstance<HostGitRepositoryStorage>(services));
         builder.Services.AddSingleton<IGitCredentialStore>(services => ActivatorUtilities.CreateInstance<HostGitCredentialStore>(services));
         builder.Services.AddSingleton<IGitRepositoryHost>(services => ActivatorUtilities.CreateInstance<HostGitRepositoryAccess>(services));
         // Gates, not implementations: a lease loads the runtime, the call runs, the lease releases and

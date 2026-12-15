@@ -1,3 +1,4 @@
+using RelaxKonOS.ServerModule.Git.Contracts;
 using RelaxKonOS.ServerModule.Git;
 using System.Diagnostics;
 using Microsoft.AspNetCore.DataProtection;
@@ -29,7 +30,7 @@ public static class GitConflictChecks
                     [new System.Security.Claims.Claim("sub", user.ToString())], "test"))
             }
         };
-        var service = new LocalGitRepositoryService(new(() => new HostGitRepositoryStorage(factory)), new(() => new HostGitCredentialStore(factory)), new HostGitCli(), new EphemeralDataProtectionProvider(), NullLogger<LocalGitRepositoryService>.Instance,
+        var service = new LocalGitRepositoryService(new(() => new HostGitCredentialStore(factory)), new HostGitCli(), new EphemeralDataProtectionProvider(), NullLogger<LocalGitRepositoryService>.Instance,
             new HostGitRepositoryAccess(executionScopeProvider.GetRequiredService<IServiceScopeFactory>(), DispatchProxy.Create<IUserExecutionTransport, RejectProxy>(), new TestUserModeResolver(), new UserExecutionBackendSelection(UserExecutionBackend.Helper), http));
         var count = 0;
         void Check(bool value, string name) { if (!value) throw new Exception(name); Console.WriteLine($"PASS GIT {++count}: {name}"); }
@@ -51,7 +52,7 @@ public static class GitConflictChecks
             if (process.ExitCode != 0 && args[0] is not ("merge" or "rebase" or "revert" or "cherry-pick")) throw new Exception(await error);
             return text;
         }
-        async Task<(string Dir, Guid Id)> Setup(string name, bool binary = false, bool delete = false)
+        async Task<(string Dir, GitWorktreeTarget Id)> Setup(string name, bool binary = false, bool delete = false)
         {
             var dir = Path.Combine(root, name); Directory.CreateDirectory(dir);
             await Run(dir, "init", "-b", "main");
@@ -67,8 +68,8 @@ public static class GitConflictChecks
             if (delete) await Run(dir, "rm", "--", "a space 文件.txt");
             else await File.WriteAllTextAsync(Path.Combine(dir, "a space 文件.txt"), binary ? "ours\0data" : "ours\n");
             await Run(dir, "commit", "-am", "main");
-            var repo = await service.RegisterRepositoryAsync(new(name, dir), user);
-            return (dir, Guid.Parse(repo.Id));
+            var repo = await GitRegistrationChecks.BindAsync(service, dir, user);
+            return (dir, repo);
         }
         const string path = "a space 文件.txt";
         var (dir, id) = await Setup("merge");
@@ -108,7 +109,7 @@ public static class GitConflictChecks
         (dir, id) = await Setup("worktree");
         var worktree = Path.Combine(root, "linked");
         await Run(dir, "worktree", "add", "-b", "linked", worktree, "main");
-        id = Guid.Parse((await service.RegisterRepositoryAsync(new("linked", worktree), user)).Id);
+        id = await GitRegistrationChecks.BindAsync(service, worktree, user);
         await service.MergeBranchAsync(id, user, new("topic"));
         Check((await service.GetConflictStateAsync(id, user)).Operation == "merge", "Worktree .git file supported");
         Check(!(await service.ConflictOperationAsync(id, user, new("rebase", "abort"))).Success, "Stale operation type rejected");
@@ -259,13 +260,13 @@ public static class GitConflictChecks
         try { await service.GetDiffAsync(id, user, path, @ref: "missing-reference"); throw new Exception("Invalid diff should fail"); }
         catch (InvalidOperationException) { Check(true, "Unreadable diff never becomes empty success"); }
         var unborn = Path.Combine(root, "unborn"); Directory.CreateDirectory(unborn); await Run(unborn, "init", "-b", "main");
-        var unbornId = (await service.RegisterRepositoryAsync(new("unborn", unborn), user)).Id;
-        Check((await service.GetLogAsync(Guid.Parse(unbornId), user)).Count == 0, "Unborn branches legitimately have empty history");
+        var unbornId = await GitRegistrationChecks.BindAsync(service, unborn, user);
+        Check((await service.GetLogAsync(unbornId, user)).Count == 0, "Unborn branches legitimately have empty history");
         await File.WriteAllTextAsync(Path.Combine(unborn, ".git", "config"), "[broken config");
         foreach (var read in new Func<Task>[] {
-                     async () => { await service.GetStatusAsync(Guid.Parse(unbornId), user); },
-                     async () => { await service.GetLogAsync(Guid.Parse(unbornId), user); },
-                     async () => { await service.ListRemotesAsync(Guid.Parse(unbornId), user); } })
+                     async () => { await service.GetStatusAsync(unbornId, user); },
+                     async () => { await service.GetLogAsync(unbornId, user); },
+                     async () => { await service.ListRemotesAsync(unbornId, user); } })
         {
             try { await read(); throw new Exception("Corrupt config should fail"); }
             catch (InvalidOperationException) { Check(true, "Unreadable config fails closed instead of projecting empty repository facts"); }

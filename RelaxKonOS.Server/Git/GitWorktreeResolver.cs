@@ -27,7 +27,7 @@ internal sealed class GitWorktreeResolver(GitWorktreeAuthorization authorization
                 : await host.DirectoryIdentityAsync(native.CommonDirectory, ct);
             if (string.IsNullOrWhiteSpace(selected) || selected != await host.DirectoryIdentityAsync(path, ct)
                 || host.CurrentUserId != scope.SubjectId) return (null, null, "git.target_changed");
-            return (native, new(native.Root, root, admin, common), null);
+            return (native, new(scope.SubjectId, native.Root, root, admin, common), null);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or NotSupportedException
             or ArgumentException or InvalidOperationException or FormatException or System.Text.Json.JsonException)

@@ -3,18 +3,8 @@ using RelaxKonOS.Protocol.Git;
 
 namespace RelaxKonOS.ServerModule.Git.Contracts;
 
-/// <summary>Materialized registration metadata; never an EF entity or query provider.</summary>
-public sealed class GitRepositoryRecord
-{
-    public Guid Id { get; set; }
-    public Guid UserId { get; set; }
-    public string Name { get; set; } = "";
-    public string Path { get; set; } = "";
-    public DateTimeOffset CreatedAt { get; set; }
-    public GitRepositoryDto ToDto(string? currentBranch = null, string? defaultBranch = null,
-        int headAhead = 0, int headBehind = 0, bool hasUpstream = false, int uncommittedCount = 0) =>
-        new(Id.ToString(), Name, Path, currentBranch, defaultBranch, headAhead, headBehind, hasUpstream, uncommittedCount);
-}
+/// <summary>Validated host target passed across a module lease. Never a request-body contract.</summary>
+public sealed record GitWorktreeTarget(Guid SubjectId, string Root, string RootId, string AdminId, string CommonId);
 
 public sealed record GitCredentialSetting(string Key, string ValueJson);
 
@@ -23,14 +13,6 @@ public interface IGitCredentialUpdate : IAsyncDisposable
 {
     IReadOnlyList<GitCredentialSetting> Settings { get; }
     Task SaveAsync(string key, string? valueJson, CancellationToken cancellationToken);
-}
-
-public interface IGitRepositoryStorage
-{
-    Task<IReadOnlyList<GitRepositoryRecord>> ListAsync(Guid userId, CancellationToken cancellationToken);
-    Task<GitRepositoryRecord?> FindAsync(Guid id, Guid userId, CancellationToken cancellationToken);
-    Task AddAsync(GitRepositoryRecord repository, CancellationToken cancellationToken);
-    Task<bool> RemoveAsync(Guid id, Guid userId, CancellationToken cancellationToken);
 }
 
 public interface IGitCredentialStore

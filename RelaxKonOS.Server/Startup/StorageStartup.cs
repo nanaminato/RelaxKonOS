@@ -18,7 +18,7 @@ internal static class StorageStartup
             if (!string.IsNullOrEmpty(dbDir))
                 Directory.CreateDirectory(dbDir);
             // AddDbContextFactory: 注册 IDbContextFactory<RelaxKonOsDbContext>（Singleton）供 Singleton 消费者
-            // （如 HostGitRepositoryStorage）按操作创建短生命周期 DbContext；同时保留 RelaxKonOsDbContext 为
+            // （如 HostGitCredentialStore）按操作创建短生命周期 DbContext；同时保留 RelaxKonOsDbContext 为
             // Scoped，使既有 Scoped 仓储（SqliteUserRepository 等）直接注入不变。
             builder.Services.AddDbContextFactory<RelaxKonOsDbContext>(o => o.UseSqlite($"Data Source={dbPath}"));
             // 仓储为 Scoped（依赖 Scoped 的 DbContext）；Minimal API [FromServices] 每请求创建 scope，兼容
@@ -144,15 +144,6 @@ internal static class StorageStartup
                     "UpdatedAt" TEXT NOT NULL
                 );
                 CREATE INDEX IF NOT EXISTS "IX_image_mirrors_UserId_Target" ON "image_mirrors" ("UserId", "Target");
-
-                CREATE TABLE IF NOT EXISTS "git_repositories" (
-                    "Id" TEXT NOT NULL PRIMARY KEY,
-                    "UserId" TEXT NOT NULL,
-                    "Name" TEXT NOT NULL,
-                    "Path" TEXT NOT NULL,
-                    "CreatedAt" TEXT NOT NULL
-                );
-                CREATE INDEX IF NOT EXISTS "IX_git_repositories_UserId" ON "git_repositories" ("UserId");
 
                 CREATE TABLE IF NOT EXISTS "tunnel_server_profiles" (
                     "Id" TEXT NOT NULL PRIMARY KEY,

@@ -37,7 +37,7 @@ public sealed record GitPatchApplyRequest(
     [property: JsonPropertyName("stage")] bool Stage = false);
 public sealed record GitCloneResult(
     [property: JsonPropertyName("result")] GitOperationResult Result,
-    [property: JsonPropertyName("repository")] GitRepositoryDto? Repository = null);
+    [property: JsonPropertyName("destinationPath")] string? DestinationPath = null);
 public sealed record GitCloneRequest(
     [property: JsonPropertyName("url")] string Url,
     [property: JsonPropertyName("path")] string Path,

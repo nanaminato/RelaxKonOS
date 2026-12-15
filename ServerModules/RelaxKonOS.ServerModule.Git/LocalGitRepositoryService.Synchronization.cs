@@ -1,3 +1,4 @@
+using RelaxKonOS.ServerModule.Git.Contracts;
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Security.Cryptography;
@@ -10,18 +11,18 @@ namespace RelaxKonOS.ServerModule.Git;
 
 public sealed partial class LocalGitRepositoryService
 {
-    public async Task<GitOperationResult> FetchAsync(Guid id, Guid userId, GitFetchRequest request, CancellationToken cancellationToken = default)
+    public async Task<GitOperationResult> FetchAsync(GitWorktreeTarget target, Guid userId, GitFetchRequest request, CancellationToken cancellationToken = default)
     {
-        var repo = await GetRepoOrThrowAsync(id, userId, cancellationToken);
+        var repo = RequireTarget(target, userId, cancellationToken);
         var gitPath = ResolveGitPathOrThrow();
-        return await WithWriteLockAsync(repo.Path, userId, cancellationToken, async () =>
+        return await WithWriteLockAsync(repo, userId, cancellationToken, async () =>
         {
             if (!ValidRemoteInput(request.Remote)) return new GitOperationResult(false, "fetch", Message: "Invalid remote.");
-            var remoteUri = await GetFetchRemoteUriAsync(gitPath, repo.Path, request.Remote, null, cancellationToken);
+            var remoteUri = await GetFetchRemoteUriAsync(gitPath, repo.Root, request.Remote, null, cancellationToken);
             if (!ValidCredentials(request.Credentials)) return InvalidCredentials("fetch");
             var credentials = remoteUri is null ? null : request.Credentials ?? await GetStoredCredentialsAsync(userId, remoteUri, cancellationToken);
             var args = string.IsNullOrWhiteSpace(request.Remote) ? new[] { "fetch" } : new[] { "fetch", request.Remote };
-            var result = await RunGitAsync(gitPath, repo.Path, args, cancellationToken, credentials);
+            var result = await RunGitAsync(gitPath, repo.Root, args, cancellationToken, credentials);
             if (result.Success && remoteUri is not null && request.Credentials is { SaveCredentials: true })
                 await SaveCredentialsAsync(userId, remoteUri, request.Credentials, cancellationToken);
             return new GitOperationResult(result.Success, "fetch",
@@ -31,18 +32,18 @@ public sealed partial class LocalGitRepositoryService
         });
     }
 
-    public async Task<GitOperationResult> PullAsync(Guid id, Guid userId, GitPullRequest request, CancellationToken cancellationToken = default)
+    public async Task<GitOperationResult> PullAsync(GitWorktreeTarget target, Guid userId, GitPullRequest request, CancellationToken cancellationToken = default)
     {
-        var repo = await GetRepoOrThrowAsync(id, userId, cancellationToken);
+        var repo = RequireTarget(target, userId, cancellationToken);
         var gitPath = ResolveGitPathOrThrow();
-        return await WithWriteLockAsync(repo.Path, userId, cancellationToken, async () =>
+        return await WithWriteLockAsync(repo, userId, cancellationToken, async () =>
         {
             if (!ValidRemoteInput(request.Remote) || (!string.IsNullOrEmpty(request.Refspec) && !IsSafeRefComponent(request.Refspec)))
                 return new GitOperationResult(false, "pull", Message: "Invalid remote or refspec.");
-            var currentBranch = await GetCurrentBranchAsync(gitPath, repo.Path, cancellationToken);
+            var currentBranch = await GetCurrentBranchAsync(gitPath, repo.Root, cancellationToken);
             if (!string.IsNullOrWhiteSpace(request.Branch) &&
                 !string.Equals(request.Branch, currentBranch, StringComparison.Ordinal))
-                return await UpdateNonCurrentBranchAsync(userId, gitPath, repo.Path, request, cancellationToken);
+                return await UpdateNonCurrentBranchAsync(userId, gitPath, repo.Root, request, cancellationToken);
 
             if (!string.IsNullOrEmpty(request.Refspec) && string.IsNullOrEmpty(request.Remote))
                 return new GitOperationResult(false, "pull", Message: "A remote is required when a refspec is supplied.");
@@ -57,13 +58,13 @@ public sealed partial class LocalGitRepositoryService
             }
             if (!string.IsNullOrEmpty(request.Remote)) args.Add(request.Remote);
             if (!string.IsNullOrEmpty(request.Refspec)) args.Add(request.Refspec);
-            var remoteUri = await GetFetchRemoteUriAsync(gitPath, repo.Path, request.Remote, currentBranch, cancellationToken);
+            var remoteUri = await GetFetchRemoteUriAsync(gitPath, repo.Root, request.Remote, currentBranch, cancellationToken);
             if (!ValidCredentials(request.Credentials)) return InvalidCredentials("pull");
             var credentials = remoteUri is null ? null : request.Credentials ?? await GetStoredCredentialsAsync(userId, remoteUri, cancellationToken);
-            var result = await RunGitAsync(gitPath, repo.Path, [.. args], cancellationToken, credentials);
+            var result = await RunGitAsync(gitPath, repo.Root, [.. args], cancellationToken, credentials);
             if (result.Success && remoteUri is not null && request.Credentials is { SaveCredentials: true })
                 await SaveCredentialsAsync(userId, remoteUri, request.Credentials, cancellationToken);
-            var conflicts = await TryGetConflictPathsAsync(gitPath, repo.Path, cancellationToken);
+            var conflicts = await TryGetConflictPathsAsync(gitPath, repo.Root, cancellationToken);
             return new GitOperationResult(result.Success, "pull",
                 Conflicts: conflicts,
                 RequiresCredentials: remoteUri is not null && !result.Success && IsCredentialError(result.Error),
@@ -72,37 +73,37 @@ public sealed partial class LocalGitRepositoryService
         });
     }
 
-    public async Task<GitOperationResult> PushAsync(Guid id, Guid userId, GitPushRequest? request = null, CancellationToken cancellationToken = default)
+    public async Task<GitOperationResult> PushAsync(GitWorktreeTarget target, Guid userId, GitPushRequest? request = null, CancellationToken cancellationToken = default)
     {
-        var repo = await GetRepoOrThrowAsync(id, userId, cancellationToken);
+        var repo = RequireTarget(target, userId, cancellationToken);
         var gitPath = ResolveGitPathOrThrow();
-        return await WithWriteLockAsync(repo.Path, userId, cancellationToken, async () =>
+        return await WithWriteLockAsync(repo, userId, cancellationToken, async () =>
         {
             var localBranch = request?.LocalBranch;
             if (string.IsNullOrWhiteSpace(localBranch))
-                localBranch = await GetCurrentBranchAsync(gitPath, repo.Path, cancellationToken);
+                localBranch = await GetCurrentBranchAsync(gitPath, repo.Root, cancellationToken);
             if (string.IsNullOrWhiteSpace(localBranch) || !IsSafeRefComponent(localBranch))
                 return new GitOperationResult(false, "push", Message: "A valid local branch is required.");
 
-            var localRef = await RunGitAsync(gitPath, repo.Path,
+            var localRef = await RunGitAsync(gitPath, repo.Root,
                 ["show-ref", "--verify", "--quiet", $"refs/heads/{localBranch}"], cancellationToken);
             if (!localRef.Success)
                 return new GitOperationResult(false, "push", Message: $"Local branch '{localBranch}' does not exist.");
 
-            var configuredRemote = await GetBranchConfigAsync(gitPath, repo.Path, localBranch, "remote", cancellationToken);
+            var configuredRemote = await GetBranchConfigAsync(gitPath, repo.Root, localBranch, "remote", cancellationToken);
             var remote = string.IsNullOrWhiteSpace(request?.Remote) ? configuredRemote : request!.Remote!.Trim();
             if (string.IsNullOrWhiteSpace(remote)) remote = "origin";
             if (!IsSafeRefComponent(remote))
                 return new GitOperationResult(false, "push", Message: "A valid remote name is required.");
 
-            var configuredMerge = await GetBranchConfigAsync(gitPath, repo.Path, localBranch, "merge", cancellationToken);
+            var configuredMerge = await GetBranchConfigAsync(gitPath, repo.Root, localBranch, "merge", cancellationToken);
             var remoteBranch = string.IsNullOrWhiteSpace(request?.RemoteBranch)
                 ? StripHeadsPrefix(configuredMerge) ?? localBranch
                 : request!.RemoteBranch!.Trim();
             if (!IsSafeRefComponent(remoteBranch))
                 return new GitOperationResult(false, "push", Message: "A valid remote branch is required.");
 
-            var target = await GetPushCredentialTargetAsync(gitPath, repo.Path, remote, cancellationToken);
+            var target = await GetPushCredentialTargetAsync(gitPath, repo.Root, remote, cancellationToken);
             if (target.IsAmbiguous)
                 return new GitOperationResult(false, "push", Message: "Push URLs use different credential identities. Configure a separate remote for each host or account.");
             var remoteUri = target.Uri;
@@ -118,7 +119,7 @@ public sealed partial class LocalGitRepositoryService
 
             // Use an explicit refspec so a selected local branch can be pushed while another
             // branch remains checked out. This is equivalent to IDEA's Push on a non-HEAD branch.
-            var result = await RunGitAsync(gitPath, repo.Path,
+            var result = await RunGitAsync(gitPath, repo.Root,
                 ["push", remote, $"refs/heads/{localBranch}:refs/heads/{remoteBranch}"], cancellationToken, credentials);
             if (result.Success && suppliedCredentials is not null && request?.SaveCredentials != false && suppliedCredentials.SaveCredentials && remoteUri is not null)
                 await SaveCredentialsAsync(userId, remoteUri, suppliedCredentials, cancellationToken);

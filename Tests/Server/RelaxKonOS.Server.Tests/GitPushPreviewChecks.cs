@@ -28,7 +28,7 @@ public static class GitPushPreviewChecks
                     [new System.Security.Claims.Claim("sub", user.ToString())], "test"))
             }
         };
-        var service = new LocalGitRepositoryService(new(() => new HostGitRepositoryStorage(factory)), new(() => new HostGitCredentialStore(factory)), new HostGitCli(), new EphemeralDataProtectionProvider(), NullLogger<LocalGitRepositoryService>.Instance,
+        var service = new LocalGitRepositoryService(new(() => new HostGitCredentialStore(factory)), new HostGitCli(), new EphemeralDataProtectionProvider(), NullLogger<LocalGitRepositoryService>.Instance,
             new HostGitRepositoryAccess(executionScopeProvider.GetRequiredService<IServiceScopeFactory>(), DispatchProxy.Create<IUserExecutionTransport, RejectProxy>(), new TestUserModeResolver(), new UserExecutionBackendSelection(UserExecutionBackend.Helper), http));
 
         var count = 0;
@@ -68,7 +68,7 @@ public static class GitPushPreviewChecks
         await File.WriteAllTextAsync(Path.Combine(dir, "Program.cs.txt"), "changed\n");
         await Run(dir, "add", ".");
         await Run(dir, "commit", "-m", "test");
-        var repoId = Guid.Parse((await service.RegisterRepositoryAsync(new("push-new-branch", dir), user)).Id);
+        var repoId = await GitRegistrationChecks.BindAsync(service, dir, user);
 
         var status = await service.GetStatusAsync(repoId, user);
         Check(status.Upstream is null && status.Ahead == 0,
@@ -126,7 +126,7 @@ public static class GitPushPreviewChecks
         var unborn = Path.Combine(root, "push-unborn");
         Directory.CreateDirectory(unborn);
         await Run(unborn, "init", "-b", "main");
-        var unbornId = Guid.Parse((await service.RegisterRepositoryAsync(new("push-unborn", unborn), user)).Id);
+        var unbornId = await GitRegistrationChecks.BindAsync(service, unborn, user);
         var unbornPreview = await service.GetPushPreviewAsync(unbornId, user, "main");
         Check(!unbornPreview.RemoteBranchExists && unbornPreview.AheadCount == 0 && unbornPreview.Commits.Count == 0,
             "An unborn branch previews an empty push instead of failing");

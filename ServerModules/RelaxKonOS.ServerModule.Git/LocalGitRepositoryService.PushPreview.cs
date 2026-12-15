@@ -1,3 +1,4 @@
+using RelaxKonOS.ServerModule.Git.Contracts;
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Security.Cryptography;
@@ -16,37 +17,37 @@ public sealed partial class LocalGitRepositoryService
     /// destination branch that does not exist yet yields no tracking ref at all. The push itself
     /// works in both cases (the explicit refspec creates the remote branch), so the preview resolves
     /// the destination first and then diffs against what that remote is known to contain.</para></summary>
-    public async Task<GitPushPreviewDto> GetPushPreviewAsync(Guid id, Guid userId, string? localBranch = null,
+    public async Task<GitPushPreviewDto> GetPushPreviewAsync(GitWorktreeTarget target, Guid userId, string? localBranch = null,
         string? remote = null, string? remoteBranch = null, int limit = 200, CancellationToken cancellationToken = default)
     {
-        var repo = await GetRepoOrThrowAsync(id, userId, cancellationToken);
+        var repo = RequireTarget(target, userId, cancellationToken);
         var gitPath = ResolveGitPathOrThrow();
 
         var branch = string.IsNullOrWhiteSpace(localBranch)
-            ? await GetCurrentBranchAsync(gitPath, repo.Path, cancellationToken)
+            ? await GetCurrentBranchAsync(gitPath, repo.Root, cancellationToken)
             : localBranch.Trim();
         if (string.IsNullOrWhiteSpace(branch) || !IsSafeRefComponent(branch))
             throw new ArgumentException("A valid local branch is required.", nameof(localBranch));
 
         var resolvedRemote = string.IsNullOrWhiteSpace(remote)
-            ? await ResolveDefaultPushRemoteAsync(gitPath, repo.Path, branch, cancellationToken)
+            ? await ResolveDefaultPushRemoteAsync(gitPath, repo.Root, branch, cancellationToken)
             : remote.Trim();
         if (!IsSafeRefComponent(resolvedRemote) && !string.Equals(resolvedRemote, ".", StringComparison.Ordinal))
             throw new ArgumentException("A valid remote name is required.", nameof(remote));
 
-        var configuredMerge = await GetBranchConfigAsync(gitPath, repo.Path, branch, "merge", cancellationToken);
+        var configuredMerge = await GetBranchConfigAsync(gitPath, repo.Root, branch, "merge", cancellationToken);
         var resolvedRemoteBranch = string.IsNullOrWhiteSpace(remoteBranch)
             ? StripHeadsPrefix(configuredMerge) ?? branch
             : remoteBranch.Trim();
         if (!IsSafeRefComponent(resolvedRemoteBranch))
             throw new ArgumentException("A valid remote branch is required.", nameof(remoteBranch));
 
-        var localCommit = await RunGitAsync(gitPath, repo.Path,
+        var localCommit = await RunGitAsync(gitPath, repo.Root,
             ["rev-parse", "--verify", "--quiet", $"refs/heads/{branch}^{{commit}}"], cancellationToken);
         if (!localCommit.Success)
         {
             // An unborn branch is a legitimate empty preview; a name that does not resolve at all is not.
-            var symbolic = await RunGitAsync(gitPath, repo.Path, ["symbolic-ref", "--quiet", "--short", "HEAD"], cancellationToken);
+            var symbolic = await RunGitAsync(gitPath, repo.Root, ["symbolic-ref", "--quiet", "--short", "HEAD"], cancellationToken);
             if (symbolic.Success && string.Equals(symbolic.Output.Trim(), branch, StringComparison.Ordinal))
                 return new GitPushPreviewDto(branch, resolvedRemote, resolvedRemoteBranch, false, 0, []);
             throw new ArgumentException($"Local branch '{branch}' does not exist.", nameof(localBranch));
@@ -57,7 +58,7 @@ public sealed partial class LocalGitRepositoryService
         var targetRef = isLocalRemote
             ? $"refs/heads/{resolvedRemoteBranch}"
             : $"refs/remotes/{resolvedRemote}/{resolvedRemoteBranch}";
-        var targetExists = (await RunGitAsync(gitPath, repo.Path,
+        var targetExists = (await RunGitAsync(gitPath, repo.Root,
             ["rev-parse", "--verify", "--quiet", $"{targetRef}^{{commit}}"], cancellationToken)).Success;
 
         // Existing destination: only the commits it lacks. New destination: everything this remote is
@@ -67,7 +68,7 @@ public sealed partial class LocalGitRepositoryService
             : isLocalRemote ? ["--not", "--remotes"] : ["--not", $"--remotes={resolvedRemote}"];
 
         var localRef = $"refs/heads/{branch}";
-        var countResult = await RunGitAsync(gitPath, repo.Path, ["rev-list", "--count", localRef, .. exclusion], cancellationToken);
+        var countResult = await RunGitAsync(gitPath, repo.Root, ["rev-list", "--count", localRef, .. exclusion], cancellationToken);
         if (!countResult.Success || !int.TryParse(countResult.Output.Trim(), out var ahead))
             throw new InvalidOperationException($"The commits to push could not be read: {countResult.Error.Trim()}");
 
@@ -75,7 +76,7 @@ public sealed partial class LocalGitRepositoryService
         IReadOnlyList<GitCommitDto> commits = [];
         if (ahead > 0)
         {
-            var logResult = await RunGitAsync(gitPath, repo.Path,
+            var logResult = await RunGitAsync(gitPath, repo.Root,
                 ["log", $"--pretty=tformat:{CommitLogFormat}", "--date=iso-strict", "--topo-order",
                  "-n", limit.ToString(System.Globalization.CultureInfo.InvariantCulture), localRef, .. exclusion],
                 cancellationToken);

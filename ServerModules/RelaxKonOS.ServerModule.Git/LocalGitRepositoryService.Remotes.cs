@@ -1,3 +1,4 @@
+using RelaxKonOS.ServerModule.Git.Contracts;
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Security.Cryptography;
@@ -12,27 +13,27 @@ public sealed partial class LocalGitRepositoryService
 {
     // ── 远程仓库（remote）管理 ──
 
-    public async Task<IReadOnlyList<GitRemoteDto>> ListRemotesAsync(Guid id, Guid userId, CancellationToken cancellationToken = default)
+    public async Task<IReadOnlyList<GitRemoteDto>> ListRemotesAsync(GitWorktreeTarget target, Guid userId, CancellationToken cancellationToken = default)
     {
-        var repo = await GetRepoOrThrowAsync(id, userId, cancellationToken);
+        var repo = RequireTarget(target, userId, cancellationToken);
         var gitPath = ResolveGitPathOrThrow();
-        return await GetRemotesAsync(gitPath, repo.Path, cancellationToken);
+        return await GetRemotesAsync(gitPath, repo.Root, cancellationToken);
     }
 
-    public async Task<GitOperationResult> AddRemoteAsync(Guid id, Guid userId, GitRemoteRequest request, CancellationToken cancellationToken = default)
+    public async Task<GitOperationResult> AddRemoteAsync(GitWorktreeTarget target, Guid userId, GitRemoteRequest request, CancellationToken cancellationToken = default)
     {
-        var repo = await GetRepoOrThrowAsync(id, userId, cancellationToken);
+        var repo = RequireTarget(target, userId, cancellationToken);
         var gitPath = ResolveGitPathOrThrow();
         if (string.IsNullOrWhiteSpace(request.Name) || string.IsNullOrWhiteSpace(request.Url))
             return new GitOperationResult(false, "add-remote", Message: "Remote name and URL are required.");
-        return await WithWriteLockAsync(repo.Path, userId, cancellationToken, async () =>
+        return await WithWriteLockAsync(repo, userId, cancellationToken, async () =>
         {
-            var result = await RunGitAsync(gitPath, repo.Path, ["remote", "add", request.Name, request.Url], cancellationToken);
+            var result = await RunGitAsync(gitPath, repo.Root, ["remote", "add", request.Name, request.Url], cancellationToken);
             if (!result.Success)
                 return new GitOperationResult(false, "add-remote", Message: result.Error);
             if (!string.IsNullOrEmpty(request.PushUrl))
             {
-                var pushResult = await RunGitAsync(gitPath, repo.Path,
+                var pushResult = await RunGitAsync(gitPath, repo.Root,
                     ["remote", "set-url", "--push", request.Name, request.PushUrl], cancellationToken);
                 if (!pushResult.Success)
                     return new GitOperationResult(false, "add-remote", Message: $"Remote added but push URL update failed: {pushResult.Error}");
@@ -41,28 +42,28 @@ public sealed partial class LocalGitRepositoryService
         });
     }
 
-    public async Task<GitOperationResult> UpdateRemoteAsync(Guid id, Guid userId, string name, GitRemoteRequest request, CancellationToken cancellationToken = default)
+    public async Task<GitOperationResult> UpdateRemoteAsync(GitWorktreeTarget target, Guid userId, string name, GitRemoteRequest request, CancellationToken cancellationToken = default)
     {
-        var repo = await GetRepoOrThrowAsync(id, userId, cancellationToken);
+        var repo = RequireTarget(target, userId, cancellationToken);
         var gitPath = ResolveGitPathOrThrow();
         if (string.IsNullOrWhiteSpace(name) || string.IsNullOrWhiteSpace(request.Url))
             return new GitOperationResult(false, "update-remote", Message: "Remote name and URL are required.");
-        return await WithWriteLockAsync(repo.Path, userId, cancellationToken, async () =>
+        return await WithWriteLockAsync(repo, userId, cancellationToken, async () =>
         {
             // 若新旧名不同，先重命名；同名则只是 set-url
             if (!string.Equals(name, request.Name, StringComparison.Ordinal))
             {
-                var rename = await RunGitAsync(gitPath, repo.Path, ["remote", "rename", name, request.Name], cancellationToken);
+                var rename = await RunGitAsync(gitPath, repo.Root, ["remote", "rename", name, request.Name], cancellationToken);
                 if (!rename.Success)
                     return new GitOperationResult(false, "update-remote", Message: rename.Error);
                 name = request.Name;
             }
-            var setUrl = await RunGitAsync(gitPath, repo.Path, ["remote", "set-url", name, request.Url], cancellationToken);
+            var setUrl = await RunGitAsync(gitPath, repo.Root, ["remote", "set-url", name, request.Url], cancellationToken);
             if (!setUrl.Success)
                 return new GitOperationResult(false, "update-remote", Message: setUrl.Error);
             if (!string.IsNullOrEmpty(request.PushUrl))
             {
-                var setPush = await RunGitAsync(gitPath, repo.Path,
+                var setPush = await RunGitAsync(gitPath, repo.Root,
                     ["remote", "set-url", "--push", name, request.PushUrl], cancellationToken);
                 if (!setPush.Success)
                     return new GitOperationResult(false, "update-remote", Message: $"Fetch URL updated but push URL update failed: {setPush.Error}");
@@ -71,15 +72,15 @@ public sealed partial class LocalGitRepositoryService
         });
     }
 
-    public async Task<GitOperationResult> RemoveRemoteAsync(Guid id, Guid userId, string name, CancellationToken cancellationToken = default)
+    public async Task<GitOperationResult> RemoveRemoteAsync(GitWorktreeTarget target, Guid userId, string name, CancellationToken cancellationToken = default)
     {
-        var repo = await GetRepoOrThrowAsync(id, userId, cancellationToken);
+        var repo = RequireTarget(target, userId, cancellationToken);
         var gitPath = ResolveGitPathOrThrow();
         if (string.IsNullOrWhiteSpace(name))
             return new GitOperationResult(false, "remove-remote", Message: "Remote name is required.");
-        return await WithWriteLockAsync(repo.Path, userId, cancellationToken, async () =>
+        return await WithWriteLockAsync(repo, userId, cancellationToken, async () =>
         {
-            var result = await RunGitAsync(gitPath, repo.Path, ["remote", "remove", name], cancellationToken);
+            var result = await RunGitAsync(gitPath, repo.Root, ["remote", "remove", name], cancellationToken);
             return new GitOperationResult(result.Success, "remove-remote", Message: result.Success ? null : result.Error);
         });
     }

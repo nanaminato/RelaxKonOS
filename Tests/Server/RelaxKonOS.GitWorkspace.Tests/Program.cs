@@ -1,3 +1,4 @@
+using RelaxKonOS.ServerModule.Git.Contracts;
 using RelaxKonOS.ServerModule.Git;
 using System.Diagnostics;
 using System.Reflection;
@@ -17,10 +18,15 @@ var root = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "test-data", 
 Directory.CreateDirectory(root);
 var git = new HostGitCli().ResolveGitPath() ?? throw new Exception("Git is required.");
 var factory = new Factory(new DbContextOptionsBuilder<RelaxKonOsDbContext>().UseSqlite($"Data Source={Path.Combine(root, "git.sqlite")};Pooling=False").Options);
-await using (var db = factory.CreateDbContext()) await db.Database.EnsureCreatedAsync();
+await using (var db = factory.CreateDbContext())
+{
+    await db.Database.EnsureCreatedAsync();
+    if (await db.Database.SqlQueryRaw<int>("SELECT COUNT(*) AS Value FROM sqlite_master WHERE name = 'git_repositories'").SingleAsync() != 0)
+        throw new Exception("A fresh Git workspace created the legacy registration table");
+}
 using var scopes = new ServiceCollection().BuildServiceProvider();
 var http = new Microsoft.AspNetCore.Http.HttpContextAccessor();
-var service = new LocalGitRepositoryService(new(() => new HostGitRepositoryStorage(factory)), new(() => new HostGitCredentialStore(factory)), new HostGitCli(), new EphemeralDataProtectionProvider(), NullLogger<LocalGitRepositoryService>.Instance,
+var service = new LocalGitRepositoryService(new(() => new HostGitCredentialStore(factory)), new HostGitCli(), new EphemeralDataProtectionProvider(), NullLogger<LocalGitRepositoryService>.Instance,
             new HostGitRepositoryAccess(scopes.GetRequiredService<IServiceScopeFactory>(), DispatchProxy.Create<IUserExecutionTransport, RejectProxy>(), new UserMode(), new UserExecutionBackendSelection(UserExecutionBackend.Helper), http));
 var user = Guid.NewGuid();
 http.HttpContext = new Microsoft.AspNetCore.Http.DefaultHttpContext { User = new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity([new System.Security.Claims.Claim("sub", user.ToString())], "test")) };
@@ -42,7 +48,7 @@ async Task Reject(Func<Task> action, string name)
     catch (Exception ex) when (ex is ArgumentException or InvalidOperationException) { Check(true, name); return; }
     throw new Exception("Expected rejection: " + name);
 }
-async Task<(string Path, Guid Id)> Setup(string name)
+async Task<(string Path, GitWorktreeTarget Id)> Setup(string name)
 {
     var path = Path.Combine(root, name); Directory.CreateDirectory(path);
     await Run(path, "init", "-b", "main");
@@ -51,7 +57,7 @@ async Task<(string Path, Guid Id)> Setup(string name)
     await Run(path, "config", "core.autocrlf", "false");
     await File.WriteAllTextAsync(Path.Combine(path, "file.txt"), "base\n");
     await Run(path, "add", "."); await Run(path, "commit", "-m", "base");
-    return (path, Guid.Parse((await service.RegisterRepositoryAsync(new(name, path), user)).Id));
+    return (path, await GitRegistrationChecks.BindAsync(service, path, user));
 }
 var native = Directory.CreateDirectory(Path.Combine(root, "原生 worktree")).FullName;
 await Run(native, "init", "-b", "new-branch");
@@ -59,8 +65,8 @@ var sub = Directory.CreateDirectory(Path.Combine(native, "child folder")).FullNa
 var empty = await service.DiscoverAsync(sub, user, default);
 Check(empty.Tree is { Branch: "new-branch", Commit: null } && empty.Tree.Root == native,
     "Subdirectory resolves to an unborn branch without registration");
-Check((await service.DiscoverAsync(sub, user, default)).Tree is { Commit: null, Branch: "new-branch" }
-    && (await service.ListRepositoriesAsync(user)).Count == 0, "Native probe leaves repository storage empty");
+Check((await service.DiscoverAsync(sub, user, default)).Tree is { Commit: null, Branch: "new-branch" },
+    "Native probe opens an unregistered directory");
 Check((await service.DiscoverAsync(native, Guid.NewGuid(), default)).Problem == "git.identity_mismatch",
     "Rejects a mismatched caller");
 var bare = Path.Combine(root, "bare.git");
@@ -93,7 +99,7 @@ var siblingHost = new HostGitRepositoryAccess(scopes.GetRequiredService<IService
     new UserExecutionBackendSelection(UserExecutionBackend.Helper), http);
 var commonId = GitDirectoryIdentity.Read(mainTree.CommonDirectory);
 var mainId = GitDirectoryIdentity.Read(mainTree.Root);
-var linkedId = Guid.Parse((await service.RegisterRepositoryAsync(new("linked", nativeLinked), user)).Id);
+var linkedId = await GitRegistrationChecks.BindAsync(service, nativeLinked, user);
 using (var lease = await siblingHost.AcquireWriteAsync(commonId, mainId, commonId, default))
 {
     Check(lease != null && (await service.CreateTagAsync(linkedId, user, new("blocked"))).Operation == "busy",
@@ -108,7 +114,7 @@ using (var lease = await siblingHost.AcquireWriteAsync(commonId, mainId, commonI
 }
 Check((await service.CreateTagAsync(linkedId, user, new("blocked"))).Success,
     "Blocked tag was never created and retry succeeds after disposal");
-await service.UnregisterRepositoryAsync(linkedId, user);
+
 File.WriteAllText(Path.Combine(native, ".git", "refs", "heads", "new-branch"), new string('a', 40) + "\n");
 Check((await service.DiscoverAsync(native, user, default)).Problem == "git.invalid_head",
     "An existing ref pointing at a missing object is not an unborn branch");
@@ -185,9 +191,8 @@ var clonePath = Path.Combine(root, "clone");
 var clone = await service.CloneAsync(new(path, clonePath), user);
 if (!clone.Result.Success)
     throw new InvalidOperationException($"Local Git clone failed: {clone.Result.Message}");
-Check(Directory.Exists(Path.Combine(clonePath, ".git")) && clone.Repository is { } clonedRepository
-    && (await service.ListRepositoriesAsync(user)).Any(repo => repo.Id == clonedRepository.Id),
-    "Clone creates repository and registers it for its owner");
+Check(Directory.Exists(Path.Combine(clonePath, ".git")) && clone.DestinationPath == clonePath,
+    "Clone returns the native destination without registering it");
 await Reject(async () => { await service.CloneAsync(new("ext::anything", Path.Combine(root, "unsafe")), user); }, "Clone rejects external command transports");
 Check(!(await service.CloneAsync(new(path, clonePath), user)).Result.Success, "Clone refuses a nonempty destination");
 var (integrate, integrateId) = await Setup("integrate");
@@ -285,7 +290,7 @@ await Reject(async () => { await service.GetConsoleAsync(graphId, Guid.NewGuid()
 await service.StashAsync(id, user, new("save", Message: "https://name:trace-secret@example.invalid/repo?token=private-token"));
 var safe = await service.GetConsoleAsync(id, user);
 Check(safe.Any(item => item.Command.Contains("https://example.invalid/repo")) && safe.All(item => !(item.Command + item.Output + item.Error).Contains("trace-secret") && !(item.Command + item.Output + item.Error).Contains("private-token")), "Console removes URL passwords and query tokens from real command records");
-Check((await service.GetConsoleAsync(Guid.Parse(clone.Repository!.Id), user)).Any(item => item.Command.StartsWith("git clone --")), "Successful clone transcript follows the newly registered destination repository");
+Check((await service.GetConsoleAsync(await GitRegistrationChecks.BindAsync(service, clonePath, user), user)).Any(item => item.Command.StartsWith("git clone --")), "Successful clone transcript follows the native destination");
 await GitRegistrationChecks.RunAsync(root);
 Console.WriteLine($"Git workspace integration checks passed: {count}. Temporary repositories: {root}");
 

@@ -30,18 +30,15 @@ public static class GitRegistrationChecks
         await using (var db = factory.CreateDbContext()) await db.Database.EnsureCreatedAsync();
         var transport = new Transport();
         var protection = new EphemeralDataProtectionProvider();
-        var service = new LocalGitRepositoryService(new(() => new HostGitRepositoryStorage(factory)), new(() => new HostGitCredentialStore(factory)), new ForbiddenServiceGit(), protection, NullLogger<LocalGitRepositoryService>.Instance,
+        var service = new LocalGitRepositoryService(new(() => new HostGitCredentialStore(factory)), new ForbiddenServiceGit(), protection, NullLogger<LocalGitRepositoryService>.Instance,
             new HostGitRepositoryAccess(services.GetRequiredService<IServiceScopeFactory>(), transport, new HelperMode(), new UserExecutionBackendSelection(UserExecutionBackend.Helper), new FixtureAccessor { HttpContext = new DefaultHttpContext { User = new ClaimsPrincipal(new ClaimsIdentity(
                 [new Claim("sub", user.ToString())], "test")) } }));
         // Deliberately unavailable to the Server process; only the execution transport can inspect it.
         var path = Path.GetFullPath(Path.Combine(root, "private-user-home", "repository"));
         Assert(!Directory.Exists(path), "Fixture must be invisible to service-side directory checks");
-        var registered = await service.RegisterRepositoryAsync(new("private repository", path), user);
-        Assert(registered.Path == path && (await service.ListRepositoriesAsync(user)).Count == 1,
-            "Registration persists a repository visible only to the effective user");
-        Assert(transport.Requests.Single().Identity == identity && transport.Requests.Single().Path == path &&
-            transport.Requests.Single().Operation == UserExecutionOperationKind.GitExecute,
-            "Registration validates the working directory through the authenticated user identity");
+        var native = await service.DiscoverAsync(path, user, default);
+        Assert(native.Tree?.Root == path && transport.Requests.All(r => r.Identity == identity && r.Path == path
+            && r.Operation == UserExecutionOperationKind.GitExecute), "Discovery uses the authenticated user identity");
         var engine = await service.GetEngineStatusAsync();
         Assert(engine.IsAvailable && engine.Version == "test-helper" && engine.ExecutablePath is null
             && transport.Requests.Last().Path == identity.HomeDirectory,
@@ -54,8 +51,6 @@ public static class GitRegistrationChecks
         var refused = await service.DiscoverAsync(path, user, default);
         Assert(refused.Tree is null && refused.Problem == "git.discovery_failed",
             "A refused work tree reports a stable problem without raw stderr");
-        await RejectAsync(() => service.RegisterRepositoryAsync(new("refused", path), user),
-            "detected dubious ownership");
         transport.Failure = null;
 
         // init must reach the same identity as registration: an existence check here would run as the
@@ -80,7 +75,8 @@ public static class GitRegistrationChecks
 
         // In system mode Git runs as the effective user, so the Server cannot apply a credential itself.
         // It has to travel through the closed user-execution contract instead of being refused there.
-        var repoId = Guid.Parse(registered.Id);
+        var admin = "fixture:" + Path.Combine(path, ".git");
+        var repoId = new GitWorktreeTarget(user, path, "fixture:" + path, admin, admin);
         transport.ReplaceDirectory = path;
         var drifted = await service.CreateTagAsync(repoId, user, new("must-not-write"));
         Assert(!drifted.Success && drifted.Operation == "worktree_changed"
@@ -150,14 +146,13 @@ public static class GitRegistrationChecks
         using var otherServices = new ServiceCollection()
             .AddSingleton<IUserExecutionContextResolver>(new Resolver(new(otherUser, identity)))
             .BuildServiceProvider();
-        using var otherService = new LocalGitRepositoryService(new(() => new HostGitRepositoryStorage(factory)), new(() => new HostGitCredentialStore(factory)), new ForbiddenServiceGit(), protection,
+        using var otherService = new LocalGitRepositoryService(new(() => new HostGitCredentialStore(factory)), new ForbiddenServiceGit(), protection,
             NullLogger<LocalGitRepositoryService>.Instance, new HostGitRepositoryAccess(otherServices.GetRequiredService<IServiceScopeFactory>(),
                 transport, new HelperMode(), new UserExecutionBackendSelection(UserExecutionBackend.Helper),
                 new FixtureAccessor { HttpContext = new DefaultHttpContext { User = new ClaimsPrincipal(
                     new ClaimsIdentity([new Claim("sub", otherUser.ToString())], "test")) } }));
-        var otherRepository = await otherService.RegisterRepositoryAsync(new("other owner", path), otherUser);
         var fetchCount = transport.Requests.Count(request => request.GitArguments![0] == "fetch");
-        await otherService.FetchAsync(Guid.Parse(otherRepository.Id), otherUser, new());
+        await otherService.FetchAsync(repoId with { SubjectId = otherUser }, otherUser, new());
         Assert(transport.Requests.Count(request => request.GitArguments![0] == "fetch") == fetchCount + 1 &&
             transport.Requests.Last(request => request.GitArguments![0] == "fetch").GitCredentials is null,
             "Another repository owner cannot reuse the first user's saved token");
@@ -165,7 +160,7 @@ public static class GitRegistrationChecks
             && !UserExecutionGitPolicy.IsAllowed(["ls-remote", "https://example.invalid/repo"])
             && !UserExecutionGitPolicy.IsAllowed(["ls-remote", "--upload-pack=evil", "repo"]),
             "Helper permits only offline URL expansion, never network ls-remote or command injection");
-        await otherService.UnregisterRepositoryAsync(Guid.Parse(otherRepository.Id), otherUser);
+
 
         // Persistent multi-account workflow, including selection through the effective URL.
         var first = await service.SaveCredentialAccountAsync(user, new("GITLAB.example.invalid:8443", "first", "first-secret"));
@@ -203,7 +198,7 @@ public static class GitRegistrationChecks
         await service.PullAsync(repoId, user, new(Branch: "topic", Credentials: new("topic-user", "topic-secret")));
         Assert((await service.ListCredentialAccountsAsync(user)).Any(x => x.Username == "topic-user"), "Non-current branch fetch can save its supplied credential");
         await service.SaveCredentialAccountAsync(user, new(second.Host, second.Username, "rotated-secret", true));
-        var restarted = new LocalGitRepositoryService(new(() => new HostGitRepositoryStorage(factory)), new(() => new HostGitCredentialStore(factory)), new ForbiddenServiceGit(), protection, NullLogger<LocalGitRepositoryService>.Instance,
+        var restarted = new LocalGitRepositoryService(new(() => new HostGitCredentialStore(factory)), new ForbiddenServiceGit(), protection, NullLogger<LocalGitRepositoryService>.Instance,
             new HostGitRepositoryAccess(services.GetRequiredService<IServiceScopeFactory>(), transport, new HelperMode(), new UserExecutionBackendSelection(UserExecutionBackend.Helper), new FixtureAccessor { HttpContext = new DefaultHttpContext { User = new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", user.ToString())], "test")) } }));
         await restarted.FetchAsync(repoId, user, new("multi"));
         Assert(transport.Requests.Last().GitCredentials is { Password: "rotated-secret" }, "A fresh service resolves the rotated token from persistent protected storage");
@@ -246,7 +241,7 @@ public static class GitRegistrationChecks
         var cloned = await service.CloneAsync(new(cloneTarget, cloneRequestPath, new("clone-user", "clone-secret")), user);
         Assert(cloned.Result.Success && (await service.ListCredentialAccountsAsync(user)).Any(x => x.Host == "gitlab.example.invalid:8443" && x.Username == "clone-user"),
             "Clone persists its credential against Git's rewritten HTTPS authority");
-        await service.UnregisterRepositoryAsync(Guid.Parse(cloned.Repository!.Id), user);
+        Assert(cloned.DestinationPath == cloneRequestPath, "Clone returns its destination without registration");
         foreach (var account in (await service.ListCredentialAccountsAsync(user)).Where(x => x.Host == "gitlab.example.invalid:8443"))
             await service.DeleteCredentialAccountAsync(user, account.Id);
         Assert(!(await service.ListCredentialAccountsAsync(user)).Any(x => x.Host == "gitlab.example.invalid:8443"), "Deleting the last host account removes its saved document");
@@ -255,27 +250,22 @@ public static class GitRegistrationChecks
         foreach (var failure in new[] { "not-worktree", "inaccessible" })
         {
             transport.Failure = failure;
-            await RejectAsync(() => service.RegisterRepositoryAsync(new(failure, path), user));
-            Assert((await service.ListRepositoriesAsync(user)).Count == 1,
-                "Failed Git validation never creates a registration");
+            Assert((await service.DiscoverAsync(path, user, default)).Tree is null, "Failed native query cannot open a worktree");
         }
         transport.Failure = null;
         var calls = transport.Requests.Count;
-        await RejectAsync(() => service.RegisterRepositoryAsync(new("relative", "relative/repository"), user));
+        Assert((await service.DiscoverAsync("relative/repository", user, default)).Tree is null, "Relative path rejected");
         Assert(transport.Requests.Count == calls, "Relative paths are rejected before user execution");
-        Console.WriteLine("Git registration identity checks passed.");
+        Console.WriteLine("Git worktree identity checks passed.");
     }
 
-    private static async Task RejectAsync(Func<Task<GitRepositoryDto>> action, string? contains = null)
+    internal static async Task<GitWorktreeTarget> BindAsync(IGitRepositoryService service, string path, Guid user)
     {
-        try { await action(); }
-        catch (ArgumentException exception)
-        {
-            if (contains is null || exception.Message.Contains(contains, StringComparison.Ordinal)) return;
-            throw new Exception($"Rejection should mention '{contains}', got: {exception.Message}");
-        }
-        throw new Exception("Invalid repository registration should be rejected");
+        var tree = (await service.DiscoverAsync(path, user, default)).Tree ?? throw new Exception("Missing test worktree");
+        return new(user, tree.Root, GitDirectoryIdentity.Read(tree.Root), GitDirectoryIdentity.Read(tree.GitDirectory),
+            GitDirectoryIdentity.Read(tree.CommonDirectory));
     }
+
     private static void Assert(bool condition, string message)
     { if (!condition) throw new Exception(message); }
     private sealed class Factory(DbContextOptions<RelaxKonOsDbContext> options) : IDbContextFactory<RelaxKonOsDbContext>
@@ -338,7 +328,7 @@ public static class GitRegistrationChecks
             var isWorktree = request.GitArguments!.SequenceEqual(["rev-parse", "--is-inside-work-tree"]);
             var arguments = request.GitArguments!;
             string? configured = null;
-            if (arguments is ["rev-parse", "--is-inside-work-tree", "--is-bare-repository"]) configured = "true\nfalse\n";
+            if (arguments is ["rev-parse", "--is-inside-work-tree", "--is-bare-repository"]) configured = Failure == "not-worktree" ? "false\nfalse\n" : "true\nfalse\n";
             else if (arguments is ["rev-parse", "--path-format=absolute", "--show-toplevel", "--absolute-git-dir", "--git-common-dir"])
                 configured = $"{request.Path}\n{request.Path}/.git\n{request.Path}/.git\n";
             else if (arguments is ["symbolic-ref", "--quiet", "HEAD"]) configured = "refs/heads/main";

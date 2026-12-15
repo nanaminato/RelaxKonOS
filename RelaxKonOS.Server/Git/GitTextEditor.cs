@@ -6,34 +6,34 @@ using RelaxKonOS.ServerModule.Git.Contracts;
 namespace RelaxKonOS.Server.Git;
 
 /// <summary>Small working-tree text edits under the same effective OS identity as Files.</summary>
-public sealed class GitTextEditor(IGitRepositoryService repositories, IFileService files)
+public sealed class GitTextEditor(IFileService files)
 {
 
-    public async Task<TextFileDto> ReadAsync(Guid repositoryId, Guid userId, string relativePath, CancellationToken cancellationToken)
+    public async Task<TextFileDto> ReadAsync(GitWorktreeTarget repositoryId, Guid userId, string relativePath, CancellationToken cancellationToken)
     {
-        var path = await ResolveAsync(repositoryId, userId, relativePath, cancellationToken);
+        var path = Resolve(repositoryId, userId, relativePath, cancellationToken);
         return (await new TextFileEditor(files).ReadAsync(path, cancellationToken)) with { Path = relativePath };
     }
 
-    public async Task<TextFileDto?> SaveAsync(Guid repositoryId, Guid userId, string relativePath,
+    public async Task<TextFileDto?> SaveAsync(GitWorktreeTarget repositoryId, Guid userId, string relativePath,
         SaveTextFileRequest request, CancellationToken cancellationToken)
     {
-        var path = await ResolveAsync(repositoryId, userId, relativePath, cancellationToken);
+        var path = Resolve(repositoryId, userId, relativePath, cancellationToken);
         var saved = await new TextFileEditor(files).SaveAsync(path, request, cancellationToken);
         return saved is null ? null : saved with { Path = relativePath };
     }
 
-    private async Task<string> ResolveAsync(Guid repositoryId, Guid userId,
+    private static string Resolve(GitWorktreeTarget repositoryId, Guid userId,
         string relativePath, CancellationToken cancellationToken)
     {
-        var repository = await repositories.GetRepositoryAsync(repositoryId, userId, cancellationToken)
-            ?? throw new FileNotFoundException("Git repository not found.");
+        cancellationToken.ThrowIfCancellationRequested();
+        if (repositoryId.SubjectId != userId) throw new FileNotFoundException("Worktree unavailable.");
         if (string.IsNullOrWhiteSpace(relativePath) || Path.IsPathRooted(relativePath)
             || relativePath.Contains('\\') || relativePath.Contains(':')
             || relativePath.Split('/').Any(part => part is "" or "." or ".."
                 || part.Equals(".git", StringComparison.OrdinalIgnoreCase)))
             throw new ArgumentException("Invalid Git text path.");
-        var root = PathSafety.Normalize(repository.Path);
+        var root = PathSafety.Normalize(repositoryId.Root);
         var target = Path.GetFullPath(Path.Combine(root, relativePath));
         if (string.Equals(root, PathSafety.Normalize(target), PathSafety.Comparison) || !PathSafety.IsWithin(root, target))
             throw new ArgumentException("Git text path leaves the repository.");

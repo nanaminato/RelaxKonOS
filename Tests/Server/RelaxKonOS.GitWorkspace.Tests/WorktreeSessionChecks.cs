@@ -57,7 +57,6 @@ internal static class WorktreeSessionChecks
             DispatchProxy.Create<IUserExecutionTransport, RejectProxy>(), new UserMode(),
             new UserExecutionBackendSelection(UserExecutionBackend.Helper), http);
         using var git = new LocalGitRepositoryService(
-            new(() => throw new Exception("Registration storage resolved during direct open")),
             new(() => throw new Exception("Credential storage resolved during direct open")),
             new HostGitCli(), new EphemeralDataProtectionProvider(), NullLogger<LocalGitRepositoryService>.Instance, host);
         var resolver = new GitWorktreeResolver(auth, references, git, host);
@@ -65,7 +64,7 @@ internal static class WorktreeSessionChecks
         var (other, _) = await resolver.ResolveAsync(principal, linked, default);
         check(main?.Target.Root == root && other?.Target.Root == linked && main.Reference != other.Reference
             && main.Target.CommonId == other.Target.CommonId && main.Target.AdminId != other.Target.AdminId,
-            "Live login resolves subdirectory and linked worktree with a throwing registration store");
+            "Live login resolves subdirectory and linked worktree without a registration store");
         check(await resolver.ResolveForOperationAsync(principal, main!.Reference, default) == main,
             "A new Git observation revalidates the reference without storage");
         var resolved = (Ok<GitResolveResult>)await GitWorktreeEndpoints.ResolveAsync(new(sub), principal, resolver, default);
@@ -97,6 +96,7 @@ internal static class WorktreeSessionChecks
             .UseSqlite($"Data Source={preferencePath};Pooling=False").Options);
         await using (var db = factory.CreateDbContext()) GitFavoriteStore.EnsureSchema(db);
         var store = new GitFavoriteStore(factory);
+        await WorktreeHttpChecks.RunAsync(root, sub, principal, git, resolver, auth, store, check);
         var saved = await GitFavoriteEndpoints.AddAsync(new(main.Reference, "main"), principal, resolver, auth, store, default);
         var favorite = ((Ok<GitFavoriteDto>)saved).Value!;
         check(favorite.PathHint == root && (await GitFavoriteEndpoints.ListAsync(principal, auth, store, default))
