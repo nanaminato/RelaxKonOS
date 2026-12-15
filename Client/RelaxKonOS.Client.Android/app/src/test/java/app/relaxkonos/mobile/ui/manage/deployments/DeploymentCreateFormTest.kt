@@ -8,6 +8,33 @@ class DeploymentCreateFormTest {
     private val image = DeploymentTemplate("image", "Image", null, false, true, false, 8080)
     private val python = DeploymentTemplate("pythonProject", "Python", "python:3.13-slim", true, false, false, 8000)
 
+    @Test fun `definition skips artifact but validates runtime and configuration`() {
+        for (template in listOf(image, python)) {
+            val form = DeploymentCreateForm(listOf(template))
+            form.name = "sample"
+            form.chooseDeployment(false)
+            assertEquals(6, form.stepCount)
+            assertTrue(form.next())
+            assertEquals(2, form.step)
+            assertEquals(2, form.stepNumber)
+            form.chooseDeployment(true)
+            assertFalse(form.deployNow)
+            assertEquals(2, form.firstProblemStep())
+            form.hostPort = "18080"
+            form.volumes = "bad"
+            assertEquals(3, form.firstProblemStep())
+            form.volumes = ""
+            assertNull(form.firstProblemStep())
+            form.back()
+            assertEquals(0, form.step)
+            form.chooseDeployment(true)
+            assertEquals(7, form.stepCount)
+            assertTrue(form.next())
+            assertEquals(1, form.firstProblemStep())
+            assertFalse(form.next())
+        }
+    }
+
     @Test fun `raw invalid input and unadded secrets require discard confirmation`() {
         val form = DeploymentCreateForm(listOf(image, python))
         assertFalse(form.dirty)

@@ -171,6 +171,8 @@
     <string name="deployments_step_configuration">配置与资源</string>
     <string name="deployments_step_entry">代码或镜像</string>
     <string name="deployments_step_error">继续前请检查 %1$s 字段。</string>
+    <string name="deployments_review_definition">确认应用定义</string>
+    <string name="deployments_definition_result">保存结果</string>
     <string name="deployments_step_preview">确认部署</string>
     <string name="deployments_step_progress">部署进度</string>
     <string name="deployments_step_proxy">代理站点</string>

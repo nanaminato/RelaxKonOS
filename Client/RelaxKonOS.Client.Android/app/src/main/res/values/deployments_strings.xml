@@ -171,6 +171,8 @@
     <string name="deployments_step_configuration">Configuration and resources</string>
     <string name="deployments_step_entry">Code or image</string>
     <string name="deployments_step_error">Check the %1$s field before continuing.</string>
+    <string name="deployments_review_definition">Review definition</string>
+    <string name="deployments_definition_result">Save result</string>
     <string name="deployments_step_preview">Review deployment</string>
     <string name="deployments_step_progress">Deployment progress</string>
     <string name="deployments_step_proxy">Proxy site</string>

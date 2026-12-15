@@ -171,6 +171,8 @@
     <string name="deployments_step_configuration">構成とリソース</string>
     <string name="deployments_step_entry">コードまたはイメージ</string>
     <string name="deployments_step_error">続行前に %1$s フィールドを確認してください。</string>
+    <string name="deployments_review_definition">アプリ定義の確認</string>
+    <string name="deployments_definition_result">保存結果</string>
     <string name="deployments_step_preview">デプロイ確認</string>
     <string name="deployments_step_progress">デプロイの進行状況</string>
     <string name="deployments_step_proxy">プロキシサイト</string>

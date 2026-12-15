@@ -24,7 +24,10 @@ class DeploymentCreateDialogTest {
 
     @Test fun shortWindowScrollsToActionsAndResetsOnNavigation() = verifyWizard(true)
 
-    private fun verifyWizard(short: Boolean) {
+    @Test fun definitionOnlySavesWithoutAnImageOrDeployment() = verifyWizard(false, definitionOnly = true)
+
+    private fun verifyWizard(short: Boolean, definitionOnly: Boolean = false) {
+        var savedName: String? = null
         val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as RelaxKonApplication
         val busy = mutableStateOf(false)
         rule.setContent {
@@ -38,7 +41,10 @@ class DeploymentCreateDialogTest {
                         imageTags = null, imageTagsRepository = null, imageTagsLoading = false,
                         onLookupImageTags = {}, onDismiss = { error("Unexpected close") },
                         onImageSubmit = { _, _ -> error("Unexpected deployment") },
-                        onDefinitionSubmit = { _, _ -> error("Unexpected save") },
+                        onDefinitionSubmit = { image, archive ->
+                            check(definitionOnly && archive == null && savedName == null)
+                            savedName = checkNotNull(image).name
+                        },
                         onArchiveStage = {}, onServerArchiveStage = {}, onClearArchive = {},
                         onArchiveSubmit = { _, _ -> error("Unexpected deployment") },
                     )
@@ -57,6 +63,23 @@ class DeploymentCreateDialogTest {
         rule.onNodeWithText(rule.activity.getString(R.string.deployments_step_error,
             rule.activity.getString(R.string.deployments_name))).assertIsDisplayed()
         text(R.string.deployments_name).performScrollTo().performTextInput("sample-app")
+        if (definitionOnly) {
+            text(R.string.deployment_worker).performScrollTo().performClick()
+            text(R.string.deployments_deploy_now).performScrollTo().performClick()
+            rule.onNodeWithText("1 / 6").assertIsDisplayed()
+            next()
+            text(R.string.deployments_step_runtime).assertIsDisplayed()
+            text(R.string.common_back).performClick()
+            rule.onNodeWithText("sample-app").assertIsDisplayed()
+            repeat(4) { next() }
+            text(R.string.deployments_review_definition).assertIsDisplayed()
+            rule.onNodeWithText("5 / 6").assertIsDisplayed()
+            text(R.string.deployments_replacement_note).assertDoesNotExist()
+            text(R.string.deployments_save_definition).performClick()
+            text(R.string.deployments_definition_result).assertIsDisplayed()
+            rule.runOnIdle { org.junit.Assert.assertEquals("sample-app", savedName) }
+            return
+        }
         next()
         text(R.string.deployments_step_entry).assertIsDisplayed()
         rule.onNodeWithText("2 / 7").assertIsDisplayed()

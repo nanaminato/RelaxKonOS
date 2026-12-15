@@ -6,7 +6,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import app.relaxkonos.mobile.core.net.*
 
-/** Ephemeral seven-step counterpart of the desktop application deployment wizard. */
+/** Step IDs stay stable when definition-only creation skips the artifact page. */
 class DeploymentCreateForm(private val templates: List<DeploymentTemplate>) {
     var step by mutableStateOf(0)
         private set
@@ -31,6 +31,22 @@ class DeploymentCreateForm(private val templates: List<DeploymentTemplate>) {
     var pidsLimit by mutableStateOf("")
     var siteId by mutableStateOf("")
     var deployNow by mutableStateOf(true)
+        private set
+    private val steps get() = if (deployNow) allSteps else definitionSteps
+    private val position get() = steps.indexOf(step)
+    val stepNumber get() = position + 1
+    val stepCount get() = steps.size
+
+    fun chooseDeployment(enabled: Boolean) {
+        if (step == 0) deployNow = enabled
+    }
+
+    fun firstProblemStep() = steps.firstOrNull { it < 5 && problemAt(it) != null }
+
+    private companion object {
+        val allSteps = (0..6).toList()
+        val definitionSteps = allSteps - 1
+    }
     var archiveName by mutableStateOf("")
     val configuration = mutableStateListOf<DeploymentConfigEntry>()
     var configurationName by mutableStateOf("")
@@ -127,12 +143,12 @@ class DeploymentCreateForm(private val templates: List<DeploymentTemplate>) {
 
     fun next(): Boolean {
         if (problemAt(step) != null || step >= 5) return false
-        step++
+        step = steps[position + 1]
         return true
     }
 
-    fun back() { if (step in 1..5) step-- }
-    fun goTo(index: Int) { if (index in 0..5) step = index }
+    fun back() { if (step in 1..5) step = steps[position - 1] }
+    fun goTo(index: Int) { if (index in steps && index <= 5) step = index }
     fun showProgress() { step = 6 }
 
     fun imageDefinition() = ImageDeploymentDefinition(

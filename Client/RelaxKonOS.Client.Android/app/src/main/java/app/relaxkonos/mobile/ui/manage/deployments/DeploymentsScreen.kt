@@ -330,8 +330,9 @@ internal fun DeploymentCreateDialog(
     }
     val stepTitles = listOf(
         R.string.deployments_step_source, R.string.deployments_step_entry, R.string.deployments_step_runtime,
-        R.string.deployments_step_configuration, R.string.deployments_step_proxy, R.string.deployments_step_preview,
-        R.string.deployments_step_progress,
+        R.string.deployments_step_configuration, R.string.deployments_step_proxy,
+        if (form.deployNow) R.string.deployments_step_preview else R.string.deployments_review_definition,
+        if (form.deployNow) R.string.deployments_step_progress else R.string.deployments_definition_result,
     )
     val problem = if (attemptedNext) form.problemAt(form.step) else null
     val accepted = form.step == 6 &&
@@ -348,7 +349,7 @@ internal fun DeploymentCreateDialog(
                     title = stringResource(stepTitles[form.step]),
                     compact = true,
                     inlineTrailing = true,
-                    trailing = { Text("${form.step + 1} / ${stepTitles.size}", style = MaterialTheme.typography.labelLarge) },
+                    trailing = { Text("${form.stepNumber} / ${form.stepCount}", style = MaterialTheme.typography.labelLarge) },
                     onBack = if (!submitting && !archiveStaging) requestClose else null,
                     modifier = Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.md),
                 )
@@ -379,6 +380,8 @@ internal fun DeploymentCreateDialog(
                                     FilterChip(selected = form.workload == kind, onClick = { form.selectWorkload(kind) }, label = { Text(stringResource(title)) })
                                 }
                             }
+                            CheckboxOption(form.deployNow, stringResource(R.string.deployments_deploy_now),
+                                !submitting && !archiveStaging, form::chooseDeployment)
                         }
                         1 -> {
                             if (form.template?.requiresImageReference == true) {
@@ -480,17 +483,19 @@ internal fun DeploymentCreateDialog(
                             Text(stringResource(R.string.deployments_site_note), style = MaterialTheme.typography.bodySmall)
                         }
                         5 -> {
-                            SectionCard(title = stringResource(R.string.deployments_step_preview)) {
-                                Text(form.name)
-                                Text("${label(form.sourceKind)} · ${if (form.isArchive) form.archiveName else form.image}")
-                                Text("${form.bindAddress}:${form.hostPort.ifBlank { "—" }} → ${form.port}")
-                                Text("${form.readiness} ${if (form.readiness == "http") form.healthPath else ""}")
+                            SectionCard(title = form.name.trim()) {
+                                Text(stringResource(R.string.deployments_source, label(form.sourceKind)))
+                                if (form.deployNow) Text(if (form.isArchive) form.archiveName else form.image.trim())
+                                Text(stringResource(R.string.deployments_ports,
+                                    form.parsedHostPort?.let { "${form.bindAddress.trim()}:$it" } ?: stringResource(R.string.deployments_unpublished),
+                                    form.parsedPort!!))
+                                Text(stringResource(R.string.deployments_workload, label(form.workload)))
+                                Text(stringResource(R.string.deployments_readiness, label(form.readiness)))
+                                if (form.readiness == "http") Text(form.healthPath.trim())
                                 Text(stringResource(R.string.deployments_preview_counts, form.volumes.lines().count { it.isNotBlank() },
                                     form.configuration.count { !it.isSecret }, form.configuration.count { it.isSecret }))
-                                Text(form.siteId.ifBlank { "—" })
+                                if (form.siteId.isNotBlank()) Text("${stringResource(R.string.deployments_site)}: ${form.siteId.trim()}")
                             }
-                            CheckboxOption(form.deployNow, stringResource(R.string.deployments_deploy_now), !submitting) { form.deployNow = it }
-                            if (form.deployNow) Text(stringResource(R.string.deployments_replacement_note), style = MaterialTheme.typography.bodySmall)
                         }
                         6 -> {
                             RefreshProgressIndicator(visible = submitting)
@@ -536,7 +541,7 @@ internal fun DeploymentCreateDialog(
                         Text(stringResource(R.string.deployments_next))
                     }
                     if (form.step == 5) Button(onClick = {
-                        val firstProblem = (0..4).firstOrNull { form.problemAt(it) != null }
+                        val firstProblem = form.firstProblemStep()
                         if (firstProblem != null) {
                             form.goTo(firstProblem)
                             attemptedNext = true
