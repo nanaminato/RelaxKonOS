@@ -2,7 +2,7 @@
   "id": "relaxkonos.tunnels",
   "displayName": "Tunnel Manager",
   "description": "Manage FRP tunnel desired state and runtime status",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "permissionModelVersion": 2,
   "entryAssembly": "lib/net10.0/RelaxKonOS.App.Tunnels.dll",
   "entryType": "RelaxKonOS.App.Tunnels.TunnelManagerPackageApp",

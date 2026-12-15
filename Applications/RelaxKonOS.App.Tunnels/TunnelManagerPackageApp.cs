@@ -10,7 +10,7 @@ namespace RelaxKonOS.App.Tunnels;
 public sealed class TunnelManagerPackageApp : IExternalRemoteApplication
 {
     public ApplicationManifest Manifest { get; } = new(new AppId("relaxkonos.tunnels"),
-        "Tunnel Manager", "1.1.0", "↔", "Manage FRP tunnel desired state and runtime status",
+        "Tunnel Manager", "1.1.1", "↔", "Manage FRP tunnel desired state and runtime status",
         [AppPermissions.ServerTunnelsRead, AppPermissions.ServerTunnelsManage, AppPermissions.ServerComponentsRead],
         ServerRequirements: new ApplicationServerRequirements(Capabilities: [ServerCapabilities.Tunnels]),
         InstancePolicy: ApplicationInstancePolicy.SingleWindow);
@@ -21,9 +21,25 @@ public sealed class TunnelManagerPackageApp : IExternalRemoteApplication
         var language = context.SystemLanguage;
         string Label(string key) => TunnelsLocalization.Resolve(language, key, key);
         var connection = context.ServerConnection;
-        void ShowNotice(string key) =>
-            context.Windows.ShowWindow(Label("tunnels.title"), new TunnelLoginRequiredView(Label, language, key),
-                new Rect(180, 160, 470, 180), Manifest.IconGlyph, false, false, false);
+        void ShowNotice(string key)
+        {
+            IExternalAppWindowHandle? notice = null;
+            var activation = context.Activations;
+            var uri = RelaxKonOsActivationUris.LaunchApplication(context.AppId);
+            void Dismiss(bool reopen)
+            {
+                if (notice == null || notice.Closed.IsCancellationRequested) return;
+                var closed = notice.Closed;
+                notice.Window.CloseCommand.Execute(null);
+                if (reopen && closed.IsCancellationRequested) activation.Activate(uri);
+            }
+            var page = new TunnelLoginRequiredView(Label, language, key, Dismiss,
+                key == "tunnels.read_required" ? context.Permissions.OpenSettingsAsync : null);
+            notice = context.Windows.ShowWindow(Label("tunnels.title"), page,
+                new Rect(180, 160, 470, 210), Manifest.IconGlyph, false, false, false);
+            var subscription = ObserveLanguage(null, notice.Closed, () => notice.Window.Title = Label("tunnels.title"));
+            notice.Closed.Register(subscription.Dispose);
+        }
 
         bool CheckConnection()
         {
@@ -152,7 +168,7 @@ public sealed class TunnelManagerPackageApp : IExternalRemoteApplication
         });
         await vm.StartAsync();
 
-        IDisposable ObserveLanguage(TunnelObservableObject model, CancellationToken closed, Action? updateTitle = null)
+        IDisposable ObserveLanguage(TunnelObservableObject? model, CancellationToken closed, Action? updateTitle = null)
         {
             var subscription = new LanguageSubscription();
             void Refresh(object? sender, SystemLanguageChangedEventArgs args)
@@ -161,7 +177,7 @@ public sealed class TunnelManagerPackageApp : IExternalRemoteApplication
                 {
                     if (closed.IsCancellationRequested || subscription.IsDisposed) return;
                     updateTitle?.Invoke();
-                    model.OnLanguageChanged(sender, args);
+                    model?.OnLanguageChanged(sender, args);
                 }
                 if (Dispatcher.UIThread.CheckAccess()) Apply();
                 else Dispatcher.UIThread.Post(Apply);

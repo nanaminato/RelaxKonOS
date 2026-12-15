@@ -1,7 +1,14 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              x:Class="RelaxKonOS.App.Tunnels.Views.TunnelLoginRequiredView" Classes="builtin-app">
-    <ScrollViewer Margin="20,12" HorizontalScrollBarVisibility="Disabled">
-        <TextBlock x:Name="Notice" TextWrapping="Wrap" VerticalAlignment="Center" />
-    </ScrollViewer>
+    <Grid RowDefinitions="*,Auto" Margin="12" RowSpacing="8">
+        <ScrollViewer HorizontalScrollBarVisibility="Disabled" Margin="8,0">
+            <TextBlock x:Name="Notice" TextWrapping="Wrap" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite" />
+        </ScrollViewer>
+        <StackPanel Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+            <Button x:Name="PermissionsButton" Classes="primary" IsVisible="False" Padding="10,6" />
+            <Button x:Name="ReopenButton" Padding="10,6" />
+            <Button x:Name="CloseButton" />
+        </StackPanel>
+    </Grid>
 </UserControl>

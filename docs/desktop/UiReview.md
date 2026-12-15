@@ -506,6 +506,12 @@ Windows 11 示例桌面同进程补验（2026-12-13）：`--native-video` 在 80
 
 ## 实施与验证记录
 
+### UI-131 · 内网穿透 1.1.1 访问提示
+
+未登录或当前服务器不支持时，连接合适的服务器后可直接选择“重新打开”。缺少读取权限时提供“应用权限”，打开失败后允许重试。重新打开先关闭旧提示，再由宿主启动当前应用。Esc 只关闭提示。
+
+Windows Release 及 Avalonia 无头 `--tunnels-scope-only` 通过。260 × 160、默认缩放与主题下，三语窗口检查三种原因的文字、按钮宽度、初始焦点及操作回调。使用模拟权限入口，未实测实际登录切换与宿主重新启动。DevCli 包通过 ZIP、版本与入口程序集校验。
+
 ### UI-045 · 文件服务 1.0.1 登录与连接提示
 
 Windows Release 和 Avalonia 无头 `--file-share-dialog-only` 通过。模拟会话验证未登录时可关闭、连接失效后重新启动请求指向文件服务、旧按钮不重复触发。模拟 SSH 入口仅显示关闭，Esc 不触发启动。440 × 200 提示采用固定操作区，测试沿用默认主题和缩放，未验证真实服务器切换。安装包通过 ZIP、版本与入口程序集比对。
@@ -2469,7 +2475,7 @@ Windows 本机 `--task-manager-package-http` 使用临时回环服务和普通�
 |---|---|---|---|
 | UI-129 [TunnelDefinitionEditorView](../../Applications/RelaxKonOS.App.Tunnels/Views/TunnelDefinitionEditorView.axaml) | 端口校验、协议切换、保存与关闭确认 | 窄窗口、键盘操作、状态反馈 | 三语 320/650 验证单双列切换，模拟缺失服务器、无效端口、保存失败保留、取消关闭、新建和删除原目标。未操作真实隧道。 |
 | UI-130 [TunnelDefinitionsView](../../Applications/RelaxKonOS.App.Tunnels/Views/TunnelDefinitionsView.axaml) | 按 ID 保留选择，回车编辑，缺少服务器时提供创建入口 | 窄窗口、键盘操作、状态反馈 | 480 宽窗口验证更新、失败保留并禁用编辑、重试及删除清选。Release 包验收通过 |
-| UI-131 [TunnelLoginRequiredView](../../Applications/RelaxKonOS.App.Tunnels/Views/TunnelLoginRequiredView.axaml) | 区分未登录、无隧道能力与缺少读取权限，提示重新打开 | 窄窗口、键盘操作、状态反馈 | 三语 260 宽提示与具备能力的 Release 包启动已验证，未实测重新登录 |
+| UI-131 [TunnelLoginRequiredView](../../Applications/RelaxKonOS.App.Tunnels/Views/TunnelLoginRequiredView.axaml) | 区分未登录、无隧道能力与缺少读取权限，提示重新打开 | 窄窗口、键盘操作、状态反馈 | 三语 260 × 160 已验焦点、重新打开、权限入口失败与重试、Esc。真实登录与权限切换待验。 |
 | UI-132 [TunnelLogWindowView](../../Applications/RelaxKonOS.App.Tunnels/Views/TunnelLogWindowView.axaml) | 可暂停轮询，F5 手动刷新，失败标明旧日志，连接失效清空 | 窄窗口、键盘操作、状态反馈 | 320 宽长行、快捷键绑定、暂停后手动刷新、失败和延迟返回测试及 Release 包通过，未实测切换服务器 |
 | UI-133 [TunnelManagedFrpsConfigurationView](../../Applications/RelaxKonOS.App.Tunnels/Views/TunnelManagedFrpsConfigurationView.axaml) | 独立配置草稿、校验端口与范围、确认放弃，凭据默认隐藏 | 窄窗口、键盘操作、状态反馈 | 320 与 720 宽表单、保存失败、版本、重载和断线晚回包测试及 Release 包通过，未改动真实服务器 |
 | UI-134 [TunnelManagedFrpsDiagnosticsView](../../Applications/RelaxKonOS.App.Tunnels/Views/TunnelManagedFrpsDiagnosticsView.axaml) | 日志与审计分标签独立加载，F5 刷新，失败提示旧记录，断线清空 | 窄窗口、键盘操作、状态反馈 | 320 宽长行、部分失败、空记录、配置审计文案、断线晚回包及 Release 包通过，未连接真实服务器 |

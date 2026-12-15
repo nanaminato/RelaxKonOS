@@ -31,11 +31,42 @@ internal static class TunnelCapabilityChecks
                 settings.Language = culture;
                 foreach (var key in new[] { "tunnels.login_required", "tunnels.unavailable", "tunnels.read_required" })
                 {
-                    var notice = new TunnelLoginRequiredView(Label, language, key);
-                    notice.Measure(new Avalonia.Size(260, 160));
-                    var message = notice.FindControl<TextBlock>("Notice")!;
-                    Check(message.Text == Label(key) && message.Text != key && message.DesiredSize.Width <= 220,
-                        "Missing or overflowing access notice.");
+                    var denied = key == "tunnels.read_required";
+                    bool? restart = null;
+                    var attempts = 0;
+                    var notice = new TunnelLoginRequiredView(Label, language, key, value => restart = value,
+                        denied ? () => ++attempts == 1 ? Task.FromException(new InvalidOperationException()) : Task.CompletedTask : null);
+                    var accessHost = new Window { Content = notice, Width = 260, Height = 160 };
+                    accessHost.Show();
+                    try
+                    {
+                        Dispatcher.UIThread.RunJobs();
+                        accessHost.UpdateLayout();
+                        var message = notice.FindControl<TextBlock>("Notice")!;
+                        Check(message.Text == Label(key) && message.Text != key && message.DesiredSize.Width <= 220,
+                            "Missing or overflowing access notice.");
+                        var permissionsButton = notice.FindControl<Button>("PermissionsButton")!;
+                        var retry = notice.FindControl<Button>("ReopenButton")!;
+                        var close = notice.FindControl<Button>("CloseButton")!;
+                        Check((denied ? permissionsButton : retry).IsFocused && permissionsButton.IsVisible == denied && close.IsVisible != denied &&
+                            retry.Parent is StackPanel actions && actions.DesiredSize.Width <= 236 &&
+                            Equals(retry.Content, Label("tunnels.reopen")), "Narrow access actions must fit.");
+                        if (denied)
+                        {
+                            permissionsButton.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                            Check(message.Text == Label("tunnels.permissions_failed") && permissionsButton.IsEnabled,
+                                "Failed permission navigation remains retryable.");
+                            permissionsButton.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                            Check(attempts == 2 && message.Text == Label(key) && restart == null,
+                                "Opening permissions does not relaunch the window.");
+                        }
+                        retry.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                        Check(restart == true, "Reopen requests a fresh context.");
+                        notice.RaiseEvent(new Avalonia.Input.KeyEventArgs { RoutedEvent = Avalonia.Input.InputElement.KeyDownEvent,
+                            Key = Avalonia.Input.Key.Escape });
+                        Check(restart == false, "Escape only closes the notice.");
+                    }
+                    finally { accessHost.Close(); }
                 }
                 var vm = new TunnelDefinitionEditorViewModel(client, [server], original, Label);
                 var view = new TunnelDefinitionEditorView { DataContext = vm };
