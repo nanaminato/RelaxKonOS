@@ -1,5 +1,9 @@
 # 内置应用无状态化实施记录
 
+## P2-02a · 服务启动定义读取
+
+Windows AMD64 Debug，Server.Tests --nginx-native-only 与 --observations-only 通过。合成 systemd 文件覆盖空服务、引号、同名 drop-in 的根顺序、ExecStart 重置、包装器拒绝。Windows 原生命令行解析验证带空格的路径和环境变量拒绝。未读取本机真实注册表或运行候选程序。服务存在、正在运行、配置已生效三者不等价，Linux 实机与 Windows SCM 实机仍待验。
+
 ## P2-02a · 当前身份只读会话
 
 Windows AMD64 Debug。Server.Tests --nginx-native-only、--observations-only 通过。隔离目录、合成启动目录清单与实际本机身份下，未授权请求未触发提供者，替换入口后旧引用不可见，图读取中会话撤销拒绝返回。程序和配置授权根独立，启动参数无权扩大范围。当前身份管线不跨身份执行，尚未部署 Helper 或切换生产路由。
