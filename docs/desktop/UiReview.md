@@ -506,6 +506,10 @@ Windows 11 示例桌面同进程补验（2026-12-13）：`--native-video` 在 80
 
 ## 实施与验证记录
 
+### Video Player 0.2.15-dev 窗口关闭
+
+Release 静音样本、--video-package-only 与 Windows x64 --native-video-package 通过。安装包用例检查正常关闭时先解绑 VLC 再移除视图，再次打开后强制关闭也会解除绑定。两次播放分别只释放一次授权。原生静音 MJPEG 验证播放、双向跳转和重播。普通关闭阶段仍能复现时间戳、avcodec 和 Direct3D SetThumbNailClip 错误，强制关闭也出现 SetThumbNailClip 错误。关闭顺序改动未消除这些日志，根因待查。
+
 ### Video Player 0.2.14-dev 选文件和权限返回
 
 Release 静音样本测试覆盖文件选择与权限窗口等待期间禁用重试、F5 与直接调用均无额外请求、取消恢复按钮焦点及保留已移到标题的焦点。三语 320 × 240 布局通过。--video-package-only 和 --native-video-package 验证本地 Windows x64 安装包、静音 MJPEG 播放、双向跳转、重播及单次释放。暂停时有 VLC 预取日志，原生窗口关闭后仍出现解码和 Direct3D 缩略图错误日志，未验证真实服务器授权。

@@ -14,7 +14,7 @@ public sealed class VideoPlayerApp : IExternalRemoteApplication, IExternalFileOp
     public ApplicationManifest Manifest { get; } = new(
         new AppId("com.relaxkonos.example.video-player"),
         "Video Player",
-        "0.2.14-dev",
+        "0.2.15-dev",
         "🎞️",
         "VLC-based remote video player for Windows",
         [AppPermissions.ServerFilesRead],
@@ -84,9 +84,24 @@ public sealed class VideoPlayerApp : IExternalRemoteApplication, IExternalFileOp
         }
 
         host.Content = new VideoPlayerHomeView { DataContext = home };
+        void ReleasePlayback()
+        {
+            var lifetime = current;
+            current = null;
+            lifetime?.Dispose();
+        }
+
+        // Closed is signalled after the native child has been detached. Stop VLC first
+        // on ordinary closes, keeping the token callback for forced teardown.
+        window.Window.CanCloseAsync = () =>
+        {
+            ReleasePlayback();
+            return Task.FromResult(true);
+        };
         window.Closed.Register(() =>
         {
-            current?.Dispose();
+            window.Window.CanCloseAsync = null;
+            ReleasePlayback();
             home.Dispose();
         });
         return string.IsNullOrWhiteSpace(path) ? Task.CompletedTask : home.OpenCommand.ExecuteAsync(null);

@@ -630,12 +630,40 @@ internal static class ExamplePackageChecks
                         string.Equals(LocalPath(module.FileName), LocalPath(native), StringComparison.OrdinalIgnoreCase)))
                         throw new InvalidOperationException($"Installed player did not load its own {name}.");
                 }
+                var videoSurface = surface.FindControl<Control>("PlayerSurface")!;
+                var mediaPlayer = videoSurface.GetType().GetProperty("MediaPlayer")!;
+                if (mediaPlayer.GetValue(videoSurface) == null)
+                    throw new InvalidOperationException("Expected the installed player to be bound before close.");
+                bool? detachedWithoutPlayer = null;
+                surface.DetachedFromVisualTree += (_, _) => detachedWithoutPlayer = mediaPlayer.GetValue(videoSurface) == null;
                 Phase("close");
                 windows.Close(player);
                 await Until(() => lease.Releases > 0, "release");
+                if (detachedWithoutPlayer != true || windows.Windows.Contains(player))
+                    throw new InvalidOperationException("VLC must be unbound before its host is detached.");
+                Console.WriteLine("PASS: Installed player detached only after VLC unbound the native surface.");
                 if (lease.Requests != 1 || lease.Releases != 1) throw new InvalidOperationException("Unexpected lease count.");
                 Phase("lease released");
                 Console.WriteLine("PASS: Installed player loaded its native libraries and released its lease once.");
+
+                Phase("force-close setup");
+                var forcedLease = new SilentLease(stream?.Url ?? sample, file);
+                fixture.Media = forcedLease;
+                await pilot.OpenFileAsync(files, file);
+                await Dispatcher.UIThread.InvokeAsync(host.UpdateLayout, DispatcherPriority.Background);
+                var forcedWindow = windows.Windows.Single();
+                var forcedSurface = ((Control)forcedWindow.View.Content!).GetVisualDescendants().OfType<UserControl>()
+                    .Single(control => control.GetType().Name == "VideoPlayerView" && control.GetType().Assembly == assembly);
+                var forcedVideo = forcedSurface.FindControl<Control>("PlayerSurface")!;
+                await Until(() => forcedSurface.FindControl<PathIcon>("PauseIcon")!.IsVisible &&
+                    mediaPlayer.GetValue(forcedVideo) != null, "playback before forced close");
+                Phase("force close");
+                windows.ForceClose(forcedWindow);
+                await Until(() => forcedLease.Releases > 0, "release after forced close");
+                if (forcedLease.Requests != 1 || forcedLease.Releases != 1 || lease.Releases != 1 ||
+                    mediaPlayer.GetValue(forcedVideo) != null || windows.Windows.Contains(forcedWindow))
+                    throw new InvalidOperationException("Forced close left a player bound or released a lease more than once.");
+                Console.WriteLine("PASS: Forced close unbound VLC and released only the new lease once.");
             }
             if (expected == "EmptyHint")
             {
