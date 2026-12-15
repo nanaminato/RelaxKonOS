@@ -355,7 +355,8 @@ internal static class OfficialRoappChecks
                         var optional = await WaitForChildAsync("app_installer.deployment.optional");
                         var choices = optional.GetLogicalDescendants().OfType<ItemsControl>().Single().ItemsSource!
                             .Cast<CheckBox>().ToArray();
-                        Check(choices is [{ IsChecked: true }] && Equals(choices[0].Content, expectedModule),
+                        Check(choices is [{ IsChecked: true, Content: TextBlock { Text: var moduleId,
+                            TextWrapping: Avalonia.Media.TextWrapping.Wrap } }] && moduleId == expectedModule,
                             "The catalog installer shows the actual Terminal module selected by default.");
                         choices[0].IsChecked = false;
                         ClickReview(optional, "common.ok");
