@@ -172,6 +172,7 @@ public sealed class Windows11ShellViewModel : ObservableObject, IDisposable
     public string CloseQuickSettings => T("taskbar.close_quick_settings", "Close quick settings");
     public string Start => T("taskbar.start", "Start");
     public string Search => T("taskbar.search", "Search");
+    public string NoMatchingWindows => T("taskbar.no_matches", "No matching windows");
     public string EmptyTaskView => T("taskbar.empty_view", "No windows are open.");
     public string TaskView => T("taskbar.task_view", "Task view");
     public string Settings => T("common.settings", "Settings");

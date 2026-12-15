@@ -2557,8 +2557,10 @@ internal static class Windows11DesktopChecks
         Check(otherReport.IsFocused && activated == 20 && closedId == 10, "Shift+F3 wraps without activating or closing.");
         Move(Key.F3, PhysicalKey.F3);
         host.KeyTextInput("missing");
-        Check(report.IsFocused && groupMenu.IsOpen && ((TextBlock)report.Header!).Text == documents[22].Title,
-            "Unmatched text preserves focus and restores the full window title.");
+        Move(Key.Enter, PhysicalKey.Enter);
+        Move(Key.Space, PhysicalKey.Space);
+        Check(report.IsFocused && groupMenu.IsOpen && ((TextBlock)report.Header!).Text!.Contains(vm.NoMatchingWindows) &&
+            activated == 20 && closedId == 10, "A failed menu search cannot activate the old window.");
         Move(Key.End, PhysicalKey.End);
         Check(((TextBlock)report.Header!).Text == documents[22].Title, "Leaving a match restores the original window title.");
         var documentRows = groupMenu.Items.OfType<MenuItem>().Where(item => item.Tag is RelaxKonOS.Core.Windows.WindowId).ToArray();

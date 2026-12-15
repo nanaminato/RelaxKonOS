@@ -506,6 +506,10 @@ Windows 11 示例桌面同进程补验（2026-12-13）：`--native-video` 在 80
 
 ## 实施与验证记录
 
+### 任务栏窗口菜单 · 未命中反馈与键盘保护
+
+Windows Release 无头 `--desktop-shell-switch-only` 两轮及 `--windows11-only` 通过。四套桌面验证未命中后按 Enter 或空格不激活旧焦点窗口，后续输入或移动恢复选择。沿用测试默认缩放，未做系统读屏实测。共享 TaskbarWindowMenu 和 CreateWindowItems 增加未命中文案参数，调用方需同步更新。Windows 11 示例 1.8.17 核对 ZIP、版本和程序集，通过 `--shell-package-startup` 隔离安装、同名窗口切换关闭与四桌面切换。
+
 ### Windows 风格任务栏 · 缩略图标题未命中
 
 Windows Release 无头 `--desktop-shell-switch-only` 两轮通过。键盘定位缩略图后输入错误字符，检查本地化提示可见，Enter 与空格不切换窗口。退格恢复匹配、逐字删除到空及 Home 导航均验证提示状态。沿用测试默认主题、语言和缩放。未更改鼠标直接选择窗口的行为，未验证系统读屏播报。

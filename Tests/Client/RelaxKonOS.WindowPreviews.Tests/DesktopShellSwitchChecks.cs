@@ -896,6 +896,11 @@ internal static class DesktopShellSwitchChecks
                     Move(Key.G, PhysicalKey.G, RawInputModifiers.Control);
                     if (!startMatch.IsFocused) throw new Exception("An empty query cycled menu rows.");
                     Console.WriteLine($"PASS: {next.Descriptor.Id} grouped window search preserves activation and minimization.");
+                    host.KeyTextInput("missing-title");
+                    Move(Key.Enter, PhysicalKey.Enter);
+                    Move(Key.Space, PhysicalKey.Space);
+                    if (!menu.IsOpen || !startMatch.IsFocused || windows.Windows.SingleOrDefault(window => window.IsActive) != beforeSearch)
+                        throw new Exception($"{next.Descriptor.Id}: failed window search activated an old selection.");
                     host.KeyTextInput("SECOND");
                     Dispatcher.UIThread.RunJobs();
                     if (!choice.IsFocused || !menu.IsOpen || extra.IsActive)

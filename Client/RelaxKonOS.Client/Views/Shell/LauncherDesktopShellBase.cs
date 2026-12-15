@@ -1585,6 +1585,7 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
             () => LocalizedText.Get("shell.overview.minimized", "Minimized"),
             () => LocalizedText.Get("shell.overview.active", "Active window"),
             () => LocalizedText.Get("shell.taskbar.attention", "Needs attention"),
+            () => LocalizedText.Get("shell.overview.no_matches", "No matching windows"),
             () => new MenuItem
             {
                 Header = LocalizedText.Get(group.IsPinned ? "shell.taskbar.unpin" : "shell.taskbar.pin"),

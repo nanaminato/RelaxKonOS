@@ -20,13 +20,14 @@ public sealed class TaskbarWindowMenu : ContextMenu
     private readonly Func<string> _minimizedLabel;
     private readonly Func<string> _activeLabel;
     private readonly Func<string> _attentionLabel;
+    private readonly Func<string> _noMatchesLabel;
     private readonly Func<MenuItem> _pin;
     private Button? _opener;
 
     protected override Type StyleKeyOverride => typeof(ContextMenu);
 
     public TaskbarWindowMenu(Func<IReadOnlyList<ShellTaskbarWindow>> windows,
-        Action<WindowId> activate, Action<WindowId> close, Func<string> closeLabel, Func<string> minimizedLabel, Func<string> activeLabel, Func<string> attentionLabel, Func<MenuItem> pin)
+        Action<WindowId> activate, Action<WindowId> close, Func<string> closeLabel, Func<string> minimizedLabel, Func<string> activeLabel, Func<string> attentionLabel, Func<string> noMatchesLabel, Func<MenuItem> pin)
     {
         Placement = PlacementMode.Top;
         _windows = windows;
@@ -36,6 +37,7 @@ public sealed class TaskbarWindowMenu : ContextMenu
         _minimizedLabel = minimizedLabel;
         _activeLabel = activeLabel;
         _attentionLabel = attentionLabel;
+        _noMatchesLabel = noMatchesLabel;
         _pin = pin;
         Opening += (_, _) => Populate(_windows());
         ContextMenuKeyboard.HandleRelease(this);
@@ -98,7 +100,7 @@ public sealed class TaskbarWindowMenu : ContextMenu
         var items = new List<Control>();
         if (current.Count > 1)
         {
-            items.AddRange(CreateWindowItems(current, id => InvokeWindow(id, close: false), _minimizedLabel(), _activeLabel(), _attentionLabel()));
+            items.AddRange(CreateWindowItems(current, id => InvokeWindow(id, close: false), _minimizedLabel(), _activeLabel(), _attentionLabel(), _noMatchesLabel()));
             items.Add(new Separator());
         }
         items.Add(_pin());
@@ -117,7 +119,7 @@ public sealed class TaskbarWindowMenu : ContextMenu
             }
             else
             {
-                close.ItemsSource = CreateWindowItems(current, id => InvokeWindow(id, close: true), _minimizedLabel(), _activeLabel(), _attentionLabel(), label);
+                close.ItemsSource = CreateWindowItems(current, id => InvokeWindow(id, close: true), _minimizedLabel(), _activeLabel(), _attentionLabel(), _noMatchesLabel(), label);
                 close.AddHandler(KeyDownEvent, (_, e) =>
                 {
                     if (e.Handled || !close.IsSubMenuOpen || e.Key != Key.Escape ||
@@ -133,7 +135,7 @@ public sealed class TaskbarWindowMenu : ContextMenu
     }
 
     /// <summary>Build searchable rows for one menu opening. The caller revalidates the selected window ID.</summary>
-    public static MenuItem[] CreateWindowItems(IReadOnlyList<ShellTaskbarWindow> windows, Action<WindowId> action, string minimizedLabel, string activeLabel, string attentionLabel, string? label = null)
+    public static MenuItem[] CreateWindowItems(IReadOnlyList<ShellTaskbarWindow> windows, Action<WindowId> action, string minimizedLabel, string activeLabel, string attentionLabel, string noMatchesLabel, string? label = null)
     {
         var excerpts = new Dictionary<string, string>(StringComparer.Ordinal);
         var tails = WindowTitleSearch.DistinctFileTitles(windows.Select(window => window.Title), excerpts);
@@ -142,6 +144,24 @@ public sealed class TaskbarWindowMenu : ContextMenu
         var rows = windows.Select((window, index) => WindowItem(window, action, minimizedLabel, activeLabel, attentionLabel, label,
             tails.Contains(window.Title), numbers[index], out titles[index])).ToArray();
         var display = windows.Select(window => window.Title).ToArray();
+        MenuItem? missed = null;
+        void ShowMiss(int index)
+        {
+            missed = rows[index];
+            var name = titles[index];
+            name.Text = name.TextTrimming == TextTrimming.LeadingCharacterEllipsis
+                ? $"{display[index]} · {noMatchesLabel}" : $"{noMatchesLabel} · {display[index]}";
+            AutomationProperties.SetHelpText(missed, noMatchesLabel);
+        }
+        void Restore(int index)
+        {
+            titles[index].Text = display[index];
+            if (missed != rows[index]) return;
+            missed = null;
+            var window = windows[index];
+            AutomationProperties.SetHelpText(rows[index], window.IsActive ? activeLabel :
+                window.HasOpenDialog ? attentionLabel : window.IsMinimized ? minimizedLabel : null);
+        }
         for (var i = 0; i < rows.Length; i++)
         {
             var index = i;
@@ -155,9 +175,9 @@ public sealed class TaskbarWindowMenu : ContextMenu
                     title.Text = excerpt;
                 };
             }
-            rows[index].LostFocus += (_, _) => title.Text = display[index];
+            rows[index].LostFocus += (_, _) => Restore(index);
         }
-        GuardWindowKeys(rows);
+        GuardWindowKeys(rows, row => row == missed);
         var search = new WindowTitleSearch();
         var numbered = windows.Select((window, index) => (window, number: numbers[index]))
             .Where(pair => pair.number != null)
@@ -181,7 +201,7 @@ public sealed class TaskbarWindowMenu : ContextMenu
             if (index < 0)
             {
                 var current = Array.IndexOf(rows, (MenuItem)sender);
-                titles[current].Text = display[current];
+                ShowMiss(current);
                 return;
             }
             FocusMatch(index);
@@ -190,6 +210,7 @@ public sealed class TaskbarWindowMenu : ContextMenu
         void FocusMatch(int index)
         {
             var target = rows[index];
+            if (target == missed) Restore(index);
             if (target.Focus(NavigationMethod.Directional))
             {
                 // A matching filename can be beyond the ellipsis of a long shared path.
@@ -209,10 +230,15 @@ public sealed class TaskbarWindowMenu : ContextMenu
                 sender is MenuItem { IsFocused: true } row)
             {
                 var rowIndex = Array.IndexOf(rows, row);
-                if (!search.TryCorrect(windows, SearchTitle, rowIndex, out var corrected)) return;
+                if (!search.TryCorrect(windows, SearchTitle, rowIndex, out var corrected))
+                {
+                    if (row != missed) return;
+                    search.Reset();
+                }
                 e.Handled = true;
                 if (corrected >= 0) FocusMatch(corrected);
-                else titles[rowIndex].Text = display[rowIndex];
+                else if (search.HasMissedQuery) ShowMiss(rowIndex);
+                else Restore(rowIndex);
                 return;
             }
             if (label is null && search.IsCycleShortcut(e.Key, e.KeyModifiers) &&
@@ -230,7 +256,7 @@ public sealed class TaskbarWindowMenu : ContextMenu
                 search.Reset();
                 // At a list boundary navigation can keep focus, so LostFocus won't restore the title.
                 var focusedIndex = Array.IndexOf(rows, (MenuItem)sender!);
-                titles[focusedIndex].Text = display[focusedIndex];
+                Restore(focusedIndex);
             }
             if (e.KeyModifiers != KeyModifiers.None || e.Key is not (Key.Home or Key.End or Key.PageUp or Key.PageDown) ||
                 sender is not MenuItem current || current.FindAncestorOfType<ScrollViewer>() is not { } scroll ||
@@ -257,7 +283,7 @@ public sealed class TaskbarWindowMenu : ContextMenu
         }
     }
 
-    private static void GuardWindowKeys(MenuItem[] rows)
+    private static void GuardWindowKeys(MenuItem[] rows, Func<MenuItem, bool>? blocked = null)
     {
         // A held key can repeat without its modifier after focus moves to another row.
         var enterHeld = false;
@@ -270,9 +296,10 @@ public sealed class TaskbarWindowMenu : ContextMenu
 
         void Down(object? sender, KeyEventArgs e)
         {
-            if (e.Key == Key.Enter && (enterHeld || e.KeyModifiers != KeyModifiers.None))
+            var suppress = e.KeyModifiers != KeyModifiers.None || sender is MenuItem item && blocked?.Invoke(item) == true;
+            if (e.Key == Key.Enter && (enterHeld || suppress))
                 enterHeld = e.Handled = true;
-            else if (e.Key == Key.Space && (spaceHeld || e.KeyModifiers != KeyModifiers.None))
+            else if (e.Key == Key.Space && (spaceHeld || suppress))
                 spaceHeld = e.Handled = true;
             else if (e.KeyModifiers != KeyModifiers.None &&
                      e.Key is Key.Home or Key.End or Key.Up or Key.Down or Key.PageUp or Key.PageDown)

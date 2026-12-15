@@ -14,6 +14,7 @@
     "taskbar.close_quick_settings": "クイック設定を閉じる",
     "taskbar.start": "スタート",
     "taskbar.search": "検索",
+    "taskbar.no_matches": "一致するウィンドウはありません",
     "taskbar.empty_view": "開いているウィンドウはありません。",
     "taskbar.task_view": "タスク ビュー",
     "taskbar.previous_apps": "前のアプリ一覧",

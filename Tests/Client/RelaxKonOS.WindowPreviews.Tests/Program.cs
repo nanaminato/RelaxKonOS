@@ -588,7 +588,7 @@ static void CheckWindowStackFallback()
         foreach (var verb in new string?[] { null, "Close" })
         {
             var selected = first.Info.Id;
-            var rows = TaskbarWindowMenu.CreateWindowItems(menuTitles, id => selected = id, "Minimized", "Active", "Waiting", verb);
+            var rows = TaskbarWindowMenu.CreateWindowItems(menuTitles, id => selected = id, "Minimized", "Active", "Waiting", "No matching windows", verb);
             Check(rows[0].Header is Grid header && header.Children.OfType<TextBlock>().Last().Text == "#1" &&
                 Equals(ToolTip.GetTip(rows[0]), "Report #1 · Minimized") &&
                 Avalonia.Automation.AutomationProperties.GetName(rows[1]) == (verb == null ? "report #2" : "Close report #2"),
