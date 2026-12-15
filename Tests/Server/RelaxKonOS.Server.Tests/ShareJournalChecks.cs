@@ -18,6 +18,34 @@ internal static class ShareJournalChecks
         var operation = Guid.NewGuid();
         var intent = new ShareChangeIntent(ShareChangeKind.Patch, "fixture-reference", "rev", new("new"));
         var recovery = new ShareRecovery("windows.netshare", "private-name", "private-comment", null, "rev", "after");
+        // Use a separate, disposable HostGlobal file. Keep the first installation intact.
+        var path = Path.Combine(root, "smb;reinstall.db");
+        var connectionString = new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder
+            { DataSource = path, Pooling = false }.ToString();
+        var isolated = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+            { ["Storage:DatabasePath"] = path, ["Storage:Provider"] = "sqlite" }).Build();
+        var host = new TestHostEnvironment(root);
+        var ledger = new WindowsSmbOwnershipLedger(isolated, host);
+        var operations = new ShareOperationJournal(isolated, host, DataProtectionProvider.Create(keys));
+        await HostGlobalMigrationRunner.MigrateAsync(connectionString, default);
+        await ledger.UpsertAsync(new("old", "old", "path", "digest", false), default);
+        var old = await operations.ReserveAsync(owner, operation, intent, "old", recovery, default);
+        TestAssert.Assert(old.Status == ShareReservation.Accepted && (await ledger.ListAsync(default)).Count == 1 &&
+            (await operations.FindAsync(owner, operation, default)) != null, "Missing first installation evidence.");
+        File.Move(path, path + ".first");
+        try
+        {
+            await ledger.GetAsync("old", default);
+            throw new Exception("Missing HostGlobal file was opened or recreated.");
+        }
+        catch (FileServiceReadException) { }
+        TestAssert.Assert(!File.Exists(path), "Ownership lookup initialized a replacement database.");
+        await HostGlobalMigrationRunner.MigrateAsync(connectionString, default);
+        TestAssert.Assert((await ledger.ListAsync(default)).Count == 0 &&
+            (await operations.PendingAsync(owner, null, default)).Count == 0 &&
+            await operations.FindAsync(owner, operation, default) == null && File.Exists(path + ".first"),
+            "Reinstalled HostGlobal inherited ownership or pending operations from stale handles.");
+
         var accepted = await journal.ReserveAsync(owner, operation, intent, "review", recovery, default);
         TestAssert.Assert(accepted.Status == ShareReservation.Accepted && accepted.Entry?.Recovery == recovery,
             "Could not durably reserve an SMB operation.");

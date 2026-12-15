@@ -161,6 +161,36 @@ public static partial class FileServiceChecks
                 decoded.Items.Single() is { Ownership: ShareOwnershipEvidence.Unknown, Resource.Value.Managed: false } &&
                 !json.Contains("private ledger error"), "Ledger failure hid native shares or granted management");
             shareLedger.Offline = false;
+            foreach (var storage in new[] { "sqlite", "memory" })
+            {
+                var missingDb = Path.Combine(shareDirectory.FullName, "missing;ownership.db");
+                var ledgerConfig = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+                {
+                    ["Storage:Provider"] = storage, ["Storage:DatabasePath"] = missingDb
+                }).Build();
+                var durable = new WindowsSmbOwnershipLedger(ledgerConfig, new TestHostEnvironment(shareDirectory.FullName));
+                var observer = new WindowsSmbFileServiceProvider(sharePlatform, durable);
+                var nativeOnly = await observer.ObserveSharesAsync(default);
+                Check(nativeOnly.Summary.Outcome == ObservationOutcome.Partial &&
+                    nativeOnly.Items.Single().Ownership == ShareOwnershipEvidence.Unknown &&
+                    nativeOnly.Items.Single().Resource.Actions.All(action => action.Availability == ActionAvailability.Unknown) &&
+                    !Directory.EnumerateFiles(shareDirectory.FullName).Any(),
+                    "Missing ownership storage created a database or authorized a Windows share");
+                try
+                {
+                    await observer.CreateShareAsync(createRequest with { Name = "another" }, Guid.NewGuid(), default);
+                    throw new Exception("Missing durable storage accepted share creation.");
+                }
+                catch (FileServiceReadException) { }
+                Check(sharePlatform.Shares.Count == 1 && !File.Exists(missingDb),
+                    "Share creation reached native dispatch or initialized missing storage");
+                try
+                {
+                    await observer.ObserveSharesAsync(new CancellationToken(true));
+                    throw new Exception("Cancelled ownership read became a partial inventory.");
+                }
+                catch (OperationCanceledException) { }
+            }
             foreach (var changed in new[] { createRequest with { Name = "renamed" },
                 createRequest with { Path = shareDirectory.CreateSubdirectory("other").FullName } })
             {

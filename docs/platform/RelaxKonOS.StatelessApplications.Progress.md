@@ -1,5 +1,9 @@
 # 内置应用无状态化实施记录
 
+## P2-03b · Windows 归属查询不创建数据库
+
+Windows AMD64 Debug，host-storage、smb-samples、file-services、managed-component-cleanup 四组通过。真实临时 SQLite 文件名包含分号，写入归属与未决操作后保留原库并在同一路径迁移新库。原服务实例读取新库未复用旧归属或操作号，缺库读取没有创建文件。另覆盖 memory 提供程序、取消、不可用台账不丢原生行且禁止创建。尚未在真实主机执行卸载或修改系统共享。
+
 ## P2-03b · 跨窗口查找未决共享操作
 
 新增仅返回当前授权范围操作号的分页查询，桌面按需发现并复用单号查询。Windows AMD64 Debug 下 host-storage、smb-samples、file-services、managed-component-cleanup 和 FileServices.Tests 通过。覆盖 34 条未决记录分页、不同账号/设备/工作区、重新打开记录库、HTTP 权限和缓存、桌面新窗口核对与禁止重发。初次窄窗口检查失败，调整详情滚动区域后 WindowPreviews.Tests --file-share-dialog-only 通过。真实主机恢复演练待补验。

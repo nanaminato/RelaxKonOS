@@ -80,9 +80,10 @@ public sealed class WindowsSmbFileServiceProvider(IWindowsSmbPlatformAdapter pla
             issues.Add(new(native, "descriptor_unreadable", true));
         IReadOnlyDictionary<string, WindowsSmbOwnershipRecord>? owned = null;
         try { owned = await ledger.ListAsync(ct); }
-        catch (Exception e) when (e is Microsoft.Data.Sqlite.SqliteException or IOException or UnauthorizedAccessException
+        catch (Exception e) when (e is FileServiceReadException or Microsoft.Data.Sqlite.SqliteException or IOException or UnauthorizedAccessException
             or InvalidOperationException or InvalidCastException) { ct.ThrowIfCancellationRequested(); }
 
+        ct.ThrowIfCancellationRequested();
         var sources = new List<ObservationSource> { new(native, ObservationSourceStatus.Succeeded, issues) };
         if (owned is null)
             sources.Add(new(ownership, ObservationSourceStatus.Failed, [new(ownership, "ledger_unavailable", true)]));

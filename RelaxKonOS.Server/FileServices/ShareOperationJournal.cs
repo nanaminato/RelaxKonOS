@@ -26,13 +26,14 @@ internal sealed class ShareOperationJournal(IConfiguration configuration, IHostE
     private readonly Guid _hostRun = Guid.NewGuid();
     private readonly StorageOptions _settings = configuration.GetSection("Storage").Get<StorageOptions>() ?? new();
 
-    private SqliteConnection Open()
+    private SqliteConnection Open(bool write = false)
     {
         if (StorageOptions.ResolveProvider(_settings.Provider) != "sqlite") throw new InvalidOperationException("Durable SMB storage required.");
         var connection = new SqliteConnection(new SqliteConnectionStringBuilder
         {
             DataSource = Path.GetFullPath(_settings.DatabasePath, environment.ContentRootPath),
-            Mode = SqliteOpenMode.ReadWrite
+            Mode = write ? SqliteOpenMode.ReadWrite : SqliteOpenMode.ReadOnly,
+            Pooling = false
         }.ToString());
         try { connection.Open(); return connection; }
         catch { connection.Dispose(); throw; }
@@ -62,7 +63,7 @@ internal sealed class ShareOperationJournal(IConfiguration configuration, IHostE
         var entry = new ShareJournalEntry(_hostRun, owner, target, digest, 0, recovery,
             new(operationId, ShareOperationStage.Prepared, false, ShareRecordState.Pending, ShareRecordState.Pending,
                 ShareVerificationState.Pending, true));
-        await using var connection = Open();
+        await using var connection = Open(write: true);
         await using var command = connection.CreateCommand();
         command.CommandText = """
             INSERT INTO smb_share_operations(operation_id, owner_hash, target_hash, pending, generation, protected_record)
@@ -135,7 +136,7 @@ internal sealed class ShareOperationJournal(IConfiguration configuration, IHostE
             throw new InvalidOperationException("Invalid SMB operation transition.");
         var next = prior with { Generation = checked(prior.Generation + 1), Result = result };
         if (!next.Pending) next = next with { Recovery = null };
-        await using var connection = Open();
+        await using var connection = Open(write: true);
         await using var command = connection.CreateCommand();
         command.CommandText = """
             UPDATE smb_share_operations SET pending=$pending, generation=generation+1, protected_record=$record

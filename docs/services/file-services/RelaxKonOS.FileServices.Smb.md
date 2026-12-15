@@ -222,6 +222,8 @@ Windows 外部备注预览通过 [NetShareGetInfo](https://learn.microsoft.com/e
 
 `ObserveSharesAsync` 通过 SDK 和 HTTP 返回 `Observation<FileShareItem>`，不接受旧数组。每项包含 `ObservedResource<FileShareDto>`、归属证据及共享权限可读性。Windows 将原生枚举与台账分列，区分未登记、待核对、已记录和未知。台账失败不隐藏原生行，孤立记录不补造共享。只读主体的管理动作由端点拒绝。当前修订不证明物理目录和同名共享的身份连续性。
 
+Windows 归属台账及 SMB 条件操作记录仅打开已存在的 HostGlobal SQLite 文件。查询使用只读连接，变更使用读写连接，两者均禁用连接池，初始化由 HostGlobal 迁移负责。库缺失、不可访问或使用 memory 提供程序时，Windows 归属来源报告不可用，原生枚举成功的共享仍可查看，归属为未知。此时不能授权依赖台账的创建、更新或删除。更换数据库后不会从旧连接继承任何共享归属或操作回执。
+
 列表和权限详情经 FileServicesRead 校验，在读取前后核对主机、主体、工作区、设备和活动登录会话。ResourceKey 是五分钟有效的只读 shareRef，绑定当前作用域、观察代次、共享身份字段、修订和归属状态。服务端仅保存进程内签名密钥，重启后旧引用失效。无效或过期引用返回 404，重新观察后目标不匹配返回 409，来源不可用返回 503。引用不授权写入。
 
 SDK 的 GetSharePermissionsAsync 仅接收 shareRef。Windows 详情区分无 DACL、空 DACL、存在 DACL、拒绝和继承标记。Linux 共享规则仅返回可核实的配置标志。不会根据共享规则推断账号对目录的实际访问。
