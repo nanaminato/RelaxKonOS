@@ -320,6 +320,17 @@ internal static class NativeShellScaleChecks
         if (!owner.IsActive || !draft.IsFocused || draft.CaretIndex != 3 || draft.SelectionStart != draft.SelectionEnd)
             throw new InvalidOperationException($"{shell.Descriptor.Id} failed to restore the draft: active={owner.IsActive}, focused={draft.IsFocused}, selection={draft.SelectionStart}-{draft.SelectionEnd}.");
         Console.WriteLine($"PASS: {shell.Descriptor.Id} task button minimizes and restores the draft caret.");
+        draft.SelectionStart = 2;
+        draft.SelectionEnd = 6;
+        await ClickAsync(host, TaskButton());
+        await Task.Delay(180);
+        if (owner.IsOnScreen) throw new InvalidOperationException($"{shell.Descriptor.Id} did not minimize the selection.");
+        draft.ClearSelection();
+        await ClickAsync(host, TaskButton());
+        await Task.Delay(180);
+        if (!owner.IsActive || !draft.IsFocused || draft.SelectedText != "fini")
+            throw new InvalidOperationException($"{shell.Descriptor.Id} failed to restore the selection: {draft.SelectionStart}-{draft.SelectionEnd}.");
+        Console.WriteLine($"PASS: {shell.Descriptor.Id} task button restores the selected text.");
         Capture("caption");
         var close = owner.View.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "PART_Close");
         // A keyboard user who deliberately focused the caption should return there.

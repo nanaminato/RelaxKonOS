@@ -214,11 +214,11 @@ public class RemoteWindow : TemplatedControl
                 _beforeCaptionClose = null;
         }, handledEventsToo: true);
 
-        // A task button can take focus before its click command minimizes the window.
-        AddHandler(LostFocusEvent, (_, e) =>
+        // Task buttons take focus before minimizing. LostFocus is too late because
+        // TextBox has already collapsed the selection by then.
+        AddHandler(LosingFocusEvent, (_, e) =>
         {
-            // Keep an earlier snapshot if the window manager already captured the selection before blur.
-            if (_draftSelection is null && e.Source is TextBox box &&
+            if (e.OldFocusedElement is TextBox box &&
                 _lastChildFocus?.TryGetTarget(out var child) == true && child == box)
                 RememberEditor(box);
         }, handledEventsToo: true);
