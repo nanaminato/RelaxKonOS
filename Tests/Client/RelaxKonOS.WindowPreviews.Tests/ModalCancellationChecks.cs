@@ -42,15 +42,43 @@ internal static class ModalCancellationChecks
         var auth = DispatchProxy.Create<IAuthSession, EventAlertsAuthFixture>();
         using var http = new HttpClient();
         var memory = new UsageMemoryStore(Path.Combine(System.AppContext.BaseDirectory, "preview-qa", "docker-dialog-memory.json"));
+        var navigation = new PackageNavigationProbe(new CertificateCapabilityChecks.Permission("relaxkonos.docker")) { Accept = true };
         var factory = new ExternalAppContextFactory(null!, null!, language, settings, null!, auth,
             null!, manager, null!, new ExplorerClient(http, auth, memory), new SshDesktopSession(null!, settings),
-            null!, null!, null!, null!, null!, memory, null!, null!, null!, null!);
+            null!, null!, null!, null!, navigation, memory, null!, null!, null!, null!);
         var application = new DockerPackageApp();
         var session = (EventAlertsAuthFixture)(object)auth;
         var originalLanguage = settings.Language;
         try
         {
             session.State = default;
+            var noticeHost = new Window { Width = 1100, Height = 800, Content = canvas };
+            noticeHost.Show();
+            try
+            {
+                foreach (var (locale, label) in new[] { ("en-US", "Reopen"), ("zh-CN", "重新打开"), ("ja-JP", "開き直す") })
+                {
+                    settings.Language = locale;
+                    application.ActivateAsync(factory.Create(application.Manifest)).GetAwaiter().GetResult();
+                    Dispatcher.UIThread.RunJobs();
+                    noticeHost.UpdateLayout();
+                    var page = (DockerLoginRequiredView)manager.Windows.Single().View.Content!;
+                    var retry = page.FindControl<Button>("ReopenButton")!;
+                    var close = page.FindControl<Button>("CloseButton")!;
+                    Check(retry.IsFocused && Equals(retry.Content, label) && retry.Bounds.Width > 0 &&
+                        close.TranslatePoint(default, page) is { } at && at.X + close.Bounds.Width <= page.Bounds.Width &&
+                        at.Y + close.Bounds.Height <= page.Bounds.Height, $"Docker sign-in actions in {locale}.");
+                    if (locale == "zh-CN") close.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    else
+                    {
+                        noticeHost.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+                        noticeHost.KeyRelease(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+                    }
+                    Dispatcher.UIThread.RunJobs();
+                    Check(manager.Windows.Count == 0 && navigation.Request == null, "Dismissal must not relaunch Docker.");
+                }
+            }
+            finally { noticeHost.Content = null; noticeHost.Close(); }
             settings.Language = "en-US";
             application.ActivateAsync(factory.Create(application.Manifest)).GetAwaiter().GetResult();
             var signIn = manager.Windows.Single();
@@ -59,8 +87,16 @@ internal static class ModalCancellationChecks
             settings.Language = "ja-JP";
             Dispatcher.UIThread.RunJobs();
             Check(signIn.Title == "Docker マネージャー", "The open sign-in window follows the workspace language.");
-            manager.Close(signIn);
+            var notice = (DockerLoginRequiredView)signIn.View.Content!;
+            var reopen = notice.FindControl<Button>("ReopenButton")!;
             session.State = AuthSessionState.Authenticated;
+            reopen.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Dispatcher.UIThread.RunJobs();
+            Check(manager.Windows.Count == 0 && navigation.Request?.Uri == RelaxKonOsActivationUris.LaunchApplication(application.Manifest.Id),
+                "Reopen closes the stale Docker window before requesting a fresh activation.");
+            navigation.Request = null;
+            reopen.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Check(navigation.Request == null, "A closed notice cannot relaunch Docker again.");
             application.ActivateAsync(factory.Create(application.Manifest)).GetAwaiter().GetResult();
             var workspace = manager.Windows.Single();
             Check(workspace.Title == "Docker マネージャー" && workspace.View.Content is DockerManagerWorkspace

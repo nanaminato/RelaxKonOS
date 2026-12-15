@@ -2,10 +2,16 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:loc="clr-namespace:RelaxKonOS.App.Docker"
              x:Class="RelaxKonOS.App.Docker.Views.DockerLoginRequiredView" Classes="builtin-app">
-    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-        <StackPanel Spacing="8" Margin="20">
-            <TextBlock Text="{loc:Loc docker.sign_in}" FontSize="18" FontWeight="SemiBold" TextWrapping="Wrap" />
-            <TextBlock Text="{loc:Loc docker.login_required}" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}" />
+    <Grid RowDefinitions="*,Auto" Margin="16" RowSpacing="8">
+        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <StackPanel Spacing="6">
+                <TextBlock Text="{loc:Loc docker.sign_in}" FontSize="18" FontWeight="SemiBold" TextWrapping="Wrap" />
+                <TextBlock Text="{loc:Loc docker.login_required}" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}" />
+            </StackPanel>
+        </ScrollViewer>
+        <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+            <Button x:Name="ReopenButton" Classes="primary" Content="{loc:Loc docker.reopen}" />
+            <Button x:Name="CloseButton" Content="{loc:Loc common.close}" />
         </StackPanel>
-    </ScrollViewer>
+    </Grid>
 </UserControl>

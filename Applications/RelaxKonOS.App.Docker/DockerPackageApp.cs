@@ -13,7 +13,7 @@ public sealed class DockerPackageApp : IExternalRemoteApplication
     private const string TitleKey = "application.relaxkonos.docker.display_name";
 
     public ApplicationManifest Manifest { get; } = new(new AppId("relaxkonos.docker"), "Docker Manager",
-        "0.3.4", "🐳", "Manage the local Docker Engine on the RelaxKonOS Server",
+        "0.3.5", "🐳", "Manage the local Docker Engine on the RelaxKonOS Server",
         [AppPermissions.ServerDockerRead, AppPermissions.ServerDockerManage, AppPermissions.ServerComponentsRead],
         ServerRequirements: new ApplicationServerRequirements(Capabilities: [ServerCapabilities.Docker]),
         InstancePolicy: ApplicationInstancePolicy.SingleWindow);
@@ -25,8 +25,12 @@ public sealed class DockerPackageApp : IExternalRemoteApplication
         var text = DockerLocalization.ForLanguage(language);
         if (!context.HasAuthenticatedServer)
         {
-            var signInWindow = context.Windows.ShowWindow(text.Get(TitleKey), new DockerLoginRequiredView(text, language),
-                new Rect(180, 160, 470, 180), Manifest.IconGlyph, false, false, false);
+            var notice = new DockerLoginRequiredView(text, language);
+            var signInWindow = context.Windows.ShowWindow(text.Get(TitleKey), notice,
+                new Rect(180, 160, 470, 210), Manifest.IconGlyph, false, false, false);
+            var activation = context.Activations;
+            var uri = RelaxKonOsActivationUris.LaunchApplication(context.AppId);
+            notice.AttachActions(signInWindow, () => activation.Activate(uri));
             ObserveLanguage(signInWindow, language, text, () => { });
             return Task.CompletedTask;
         }

@@ -506,6 +506,10 @@ Windows 11 示例桌面同进程补验（2026-12-13）：`--native-video` 在 80
 
 ## 实施与验证记录
 
+### UI-023 · Docker 管理器 0.3.5 登录提示
+
+Windows Release 构建及 Avalonia 无头 `--docker-dialogs-only` 通过。1100 × 800 宿主中的 470 × 210 提示窗口验证中英日按钮、初始焦点及按钮边界，Esc 和关闭按钮不请求启动。模拟会话验证旧窗口关闭后请求启动同一应用，重复点击旧按钮不再触发。默认主题和缩放，未实测真实登录切换。安装包已核对 ZIP 完整性、版本和入口程序集。
+
 ### 文件浏览共享控件 · 从筛选框定位首末项
 
 Windows Release 和 Avalonia 无头 `--fused-apps-only`、`--ssh-files-only` 通过。服务器文件选择器验证长按 Enter 不提交，松开后定位首项，Shift+Enter 定位末项，筛选无结果时选中原词。SSH 紧凑搜索框同样验证无匹配时保留焦点并全选。复用原有样式、主题、语言及宽度组合，使用默认缩放和模拟目录。未改布局或重新发布独立应用包。
@@ -2245,7 +2249,7 @@ Windows Release 无头 `--notepad-only` 和 `--project-editor-only` 通过。使
 | UI-020 [DockerErrorDialogView](../../Applications/RelaxKonOS.App.Docker/Views/DockerErrorDialogView.axaml) | Docker 状态与反馈 | 长错误可选中、滚动和关闭 | 已验三语 320 × 180、2000 字符消息与关闭按钮。 |
 | UI-021 [DockerImageMirrorsView](../../Applications/RelaxKonOS.App.Docker/Views/DockerImageMirrorsView.axaml) | 刷新、选择、添加、删除 | 地址本地校验，添加使用服务端返回值，删除当前源提示切回 Docker Hub。读取失败保留草稿并禁用旧列表。 | 已验中英日窄窗、刷新重试、添加请求次数、选择、取消和确认删除、连接更换。真实仓库拉取待验收。 |
 | UI-022 [DockerImagesView](../../Applications/RelaxKonOS.App.Docker/Views/DockerImagesView.axaml) | 刷新、资源操作、空状态 | 按 ID、仓库和标签恢复选择，删除确认显示完整引用和 ID | 已验证三语 320/720 工具栏、刷新与失败锁定、目标消失。原生长列和远程操作待验收。 |
-| UI-023 [DockerLoginRequiredView](../../Applications/RelaxKonOS.App.Docker/Views/DockerLoginRequiredView.axaml) | Docker 状态与反馈 | 提示登录服务器后重新打开应用 | 已验未登录与已登录分支、窗口标题语言切换。登录后需手动重新打开。 |
+| UI-023 [DockerLoginRequiredView](../../Applications/RelaxKonOS.App.Docker/Views/DockerLoginRequiredView.axaml) | Docker 状态与反馈 | 提示登录服务器后重新打开应用 | 已验三语提示操作、关闭和重新启动请求、旧窗口重复点击与已登录入口。真实登录切换待验。 |
 | UI-024 [DockerManagerWorkspace](../../Applications/RelaxKonOS.App.Docker/Views/DockerManagerWorkspace.axaml) | 导航、资源入口、状态 | 重复选择当前页保留表格，窄窗下可打开状态详情。宽窄切换恢复侧栏和内容尺寸 | 已验证三语、浅深色、三种桌面样式、320/640/800 布局与资源页切换。真实引擎操作待验收。 |
 | UI-025 [创建网络](../../Applications/RelaxKonOS.App.Docker/Views/DockerResourceDialogView.axaml) | 输入、提交、取消 | 仅修改驱动也保护草稿，重试保留驱动 | 已验中英日 320 × 220 窗口按钮边界、空输入、重复提交、忙碌关闭、拒绝与重试。远程执行待验收。 |
 | UI-026 [DockerNetworksView](../../Applications/RelaxKonOS.App.Docker/Views/DockerNetworksView.axaml) | 刷新、资源操作、空状态 | 按 ID 恢复选择，Enter 打开网络详情 | 已验证三语 320/720 工具栏、刷新与失败锁定、目标消失。原生长列和远程操作待验收。 |
