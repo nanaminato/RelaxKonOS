@@ -1,5 +1,9 @@
 # 内置应用无状态化实施记录
 
+## P2-03b · 桌面端外部属性差异预览
+
+Windows AMD64 Debug FileServices.Tests 与 WindowPreviews.Tests --file-share-dialog-only 通过。覆盖 Windows 仅备注、Samba 仅读写标记、返回字段替换、草稿改回原值后延迟响应作废及冲突零写入。预览使用当前引用和修订，不发起主机提升。冲突后手动刷新仍会清空草稿，跨刷新差异复核、实际提交及设备验收待完成。
+
 ## P2-03b · 桌面端隔离 Samba 账号读取失败
 
 账号请求网络失败、超时、服务端 5xx 或 JSON 损坏时显示最新共享，清除账号与选择，保留草稿并阻止管理操作，完整刷新后恢复。403 仍阻断整次刷新。Windows Debug FileServices.Tests 和 WindowPreviews.Tests --file-share-dialog-only 通过。

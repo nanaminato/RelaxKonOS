@@ -28,6 +28,17 @@
                 <Button Content="{loc:Loc file_services.share_permissions}" Command="{Binding InspectPermissionsCommand}" />
                 <TextBlock Grid.Column="1" Text="{Binding PermissionText}" TextWrapping="Wrap" VerticalAlignment="Center" />
             </Grid>
+            <StackPanel IsVisible="{Binding ShowPatch}" Spacing="4">
+                <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+                    <TextBox Text="{Binding PatchDescription, Mode=TwoWay}" MaxLength="255"
+                             Watermark="{loc:Loc file_services.share_description}"
+                             AutomationProperties.Name="{loc:Loc file_services.share_description}" />
+                    <CheckBox Grid.Column="1" IsVisible="{Binding ShowPatchReadOnly}" IsChecked="{Binding PatchReadOnly}"
+                              Content="{loc:Loc file_services.share_read_only}" />
+                    <Button Grid.Column="2" Command="{Binding PreviewPatchCommand}" Content="{loc:Loc file_services.preview}" />
+                </Grid>
+                <TextBlock Text="{Binding PatchSummary}" TextWrapping="Wrap" MaxLines="8" />
+            </StackPanel>
             <TextBlock IsVisible="{Binding UnmanagedSelection}" Text="{loc:Loc file_services.status.managed_only}"
                        TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" />
         </StackPanel>

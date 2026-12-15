@@ -98,6 +98,7 @@ Check(vm.SupportsInstall, "Host install capability stays a reported fact even wh
 client.Supported = true;
 await InstallationRoutingChecks.RunAsync(vm);
 await ReadRecoveryChecks.RunAsync();
+await PatchPreviewChecks.RunAsync();
 var originalShare = new FileShareDto("original", "original", "/srv/relaxkonos-shares/original", null, false, true, false, [new("nanami", FileShareAccess.Read)], true);
 var otherShare = originalShare with { Id = "other", Name = "other" };
 var windowsOriginal = originalShare with { Path = @"D:\RelaxKonOSShares\original", Permissions = [new("S-1-5-32-544", FileShareAccess.Read)] };
@@ -302,8 +303,10 @@ sealed class FakeClient : IServerFileServices
      throw new InvalidOperationException("Unexpected share submission");
  public Task<ShareChangeResult> GetShareOperationAsync(Guid operationId, CancellationToken ct = default) =>
      throw new InvalidOperationException("Unexpected share operation query");
+ public Func<ShareChangeIntent, Task<ShareChangePreview>>? PreviewReader;
+ public string ProviderId = "fixture";
  public Task<ShareChangePreview> PreviewShareChangeAsync(ShareChangeIntent intent, CancellationToken ct = default) =>
-     throw new InvalidOperationException("Unexpected share preview");
+     PreviewReader?.Invoke(intent) ?? throw new InvalidOperationException("Unexpected share preview");
  public Task<SharePermissionDetails> GetSharePermissionsAsync(string shareRef, CancellationToken ct = default) =>
      PermissionReader?.Invoke(shareRef) ?? throw new InvalidOperationException();
  public Func<string, Task<SharePermissionDetails>>? PermissionReader;
@@ -314,7 +317,7 @@ sealed class FakeClient : IServerFileServices
      var summary = ObservationSummary.Create(DateTimeOffset.UtcNow, [new("fixture", ObservationSourceStatus.Succeeded,
          PartialShares ? [new("fixture", "partial", true)] : [])]);
      return Task.FromResult(new Observation<FileShareItem>(summary, ShareData.Select(x =>
-         new FileShareItem(new("fixture", x.Id, "fixture", "test", x,
+         new FileShareItem(new(ProviderId, x.Id, "fixture", "test", x,
              [new("edit", ActionAvailability.RequiresConfirmation, "test"), new("remove", ActionAvailability.RequiresConfirmation, "test")]),
              x.Managed ? ShareOwnershipEvidence.Recorded : ShareOwnershipEvidence.NoRecord, true)).ToArray()));
  }

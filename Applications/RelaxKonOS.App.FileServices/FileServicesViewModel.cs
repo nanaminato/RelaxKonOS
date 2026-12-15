@@ -88,7 +88,11 @@ public sealed partial class FileServicesViewModel(IServerFileServices client, IA
         InspectPermissionsCommand.NotifyCanExecuteChanged();
     }
 
-    partial void OnSelectedShareChanged(FileShareDto? value) => ClearPermissionDetails();
+    partial void OnSelectedShareChanged(FileShareDto? value)
+    {
+        ClearPermissionDetails();
+        ResetPatch();
+    }
 
     private FileShareItem? PermissionTarget() => SelectedShare is { } selected
         ? _shareObservation?.Items.FirstOrDefault(x => x.Resource.Value.Id == selected.Id) : null;
@@ -223,6 +227,8 @@ public sealed partial class FileServicesViewModel(IServerFileServices client, IA
 
     private void NotifyActions()
     {
+        OnPropertyChanged(nameof(ShowPatch));
+        PreviewPatchCommand.NotifyCanExecuteChanged();
         foreach (var command in new IRelayCommand[] { RefreshCommand, StartServiceCommand, StopCommand, RestartCommand, NewShareCommand, EditShareCommand, DeleteShareCommand, ToggleUserCommand, SetSambaPasswordCommand }) command.NotifyCanExecuteChanged();
         InspectPermissionsCommand.NotifyCanExecuteChanged();
         OnPropertyChanged(nameof(ShareCoverageIncomplete));
@@ -269,6 +275,7 @@ public sealed partial class FileServicesViewModel(IServerFileServices client, IA
         ClearPermissionDetails();
         FactsAvailable = false;
         NotifyActions();
+        InvalidatePatch();
         var capabilities = await client.GetCapabilitiesAsync();
         EnsureWindowSession();
         var status = await client.GetStatusAsync();
@@ -306,6 +313,7 @@ public sealed partial class FileServicesViewModel(IServerFileServices client, IA
             foreach (var item in shares.Items) Shares.Add(item.Resource.Value);
         foreach (var user in users) Users.Add(user);
         SelectedShare = Shares.FirstOrDefault(share => share.Id == selectedShareId);
+        ResetPatch();
         SelectedUser = Users.FirstOrDefault(user => user.Username == selectedUsername);
         Connection = connection;
         Status = status.HealthProblemCode is { } code ? Problem(code) :
