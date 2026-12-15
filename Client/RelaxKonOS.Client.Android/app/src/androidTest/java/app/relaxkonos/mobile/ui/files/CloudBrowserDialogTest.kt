@@ -3,6 +3,7 @@ package app.relaxkonos.mobile.ui.files
 import android.text.format.Formatter
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.CompositionLocalProvider
@@ -141,6 +142,44 @@ class CloudBrowserDialogTest {
         field.assertDoesNotExist()
         rule.onNodeWithText("First.txt").assertIsDisplayed()
         rule.runOnIdle { assertEquals(listOf(null, "next", "next", null), cursors) }
+    }
+
+    @Test fun shortCloudDialogKeepsResultsAndRetryReachableWithLargeText() {
+        var attempts = 0
+        val downloaded = mutableListOf<String>()
+        rule.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1.6f)) {
+                RelaxKonOSTheme(ColorMode.Light, false) {
+                    CloudDirectoryDialog(CloudConnection("one", "Work", "s3", false), false, null, {},
+                        fetch = { _, cursor ->
+                            if (cursor == null) CloudDirectory(List(25) { CloudEntry("$it", "Work $it", false, 1) }, "next")
+                            else if (++attempts == 1) null
+                            else CloudDirectory(listOf(CloudEntry("last", "Work 25", false, 1)), null)
+                        }, upload = { error("Unexpected upload") }, download = { downloaded.add(it.reference) },
+                        modifier = Modifier.heightIn(max = 340.dp))
+                }
+            }
+        }
+        val list = rule.onNode(hasScrollToIndexAction())
+        list.performScrollToIndex(25)
+        rule.onNodeWithContentDescription(label(R.string.cloud_filter_page)).performClick()
+        rule.onNode(hasSetTextAction()).assertIsFocused().assertIsDisplayed().performTextInput("Work")
+        list.performScrollToNode(hasText("Work 24"))
+        rule.onNodeWithText("Work 24").assertIsDisplayed()
+        val next = label(R.string.cloud_next_page)
+        list.performScrollToIndex(0)
+        fun activate(node: SemanticsNodeInteraction) {
+            if (!node.isDisplayed()) node.performScrollTo()
+            node.assertIsDisplayed().performClick()
+        }
+        activate(rule.onNodeWithContentDescription(next))
+        list.performScrollToIndex(25)
+        rule.onNodeWithText("Work 24").assertIsDisplayed()
+        list.performScrollToIndex(0)
+        activate(rule.onNodeWithText(label(R.string.cloud_read_retry)))
+        list.performScrollToNode(hasText("Work 25"))
+        rule.onNodeWithText("Work 25").assertIsDisplayed().performClick()
+        rule.runOnIdle { assertEquals(listOf("last"), downloaded) }
     }
 
     @Test fun failedPageRetriesSameCursorAndBackRestoresTheParentPage() {

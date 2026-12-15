@@ -32,6 +32,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import app.relaxkonos.mobile.AppContainer
@@ -188,6 +189,7 @@ internal fun CloudDirectoryDialog(
     fetch: suspend (String, String?) -> CloudDirectory?,
     upload: (String) -> Unit,
     download: (CloudEntry) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     var location by remember { mutableStateOf(CloudLocation(connection.name)) }
     var request by remember { mutableStateOf<CloudLocation?>(location) }
@@ -221,10 +223,6 @@ internal fun CloudDirectoryDialog(
         if (query == null) current.filter = ""
         focusFilter = true
     }
-    LaunchedEffect(focusFilter) {
-        if (focusFilter && query != null) field.requestFocus()
-        focusFilter = false
-    }
     val pending = request
     val busy = transferring || pending != null
     fun navigate(target: CloudLocation) {
@@ -256,6 +254,7 @@ internal fun CloudDirectoryDialog(
         request = null
     }
     AlertDialog(
+        modifier = modifier,
         onDismissRequest = {
             val parent = current.parent
             if (query != null) editFilter(null)
@@ -281,71 +280,95 @@ internal fun CloudDirectoryDialog(
         text = {
             val keys = Modifier.fillMaxWidth().searchShortcuts(query.orEmpty(), ::find, { editFilter("") },
                 onEmptyEscape = if (query == null) null else ({ editFilter(null) }))
-            Column(keys, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                if (query == null) {
-                    val provider = cloudProviderLabel(connection.protocol)
-                    Text(if (current.parent == null) provider else "${connection.name} · $provider",
-                        style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                } else {
-                    OutlinedTextField(
-                        query, { editFilter(it) }, Modifier.fillMaxWidth().focusRequester(field),
-                        label = { Text(stringResource(R.string.cloud_filter_page)) },
-                        singleLine = true, readOnly = busy,
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                        trailingIcon = searchClearIcon(query, enabled = !busy) { editFilter("") },
-                    )
+            BoxWithConstraints(keys) {
+                // Keep controls in the first list item when fixed chrome would consume the file viewport.
+                val minimumHeight = if (notice != null) 300.dp else 220.dp
+                val short = maxHeight < minimumHeight * LocalDensity.current.fontScale.coerceAtLeast(1f)
+                LaunchedEffect(focusFilter, short) {
+                    if (short && focusFilter) scroll.scrollToItem(0)
                 }
-                if (busy) WaitingBar(Modifier.fillMaxWidth())
-                LazyColumn(Modifier.weight(1f, fill = false).heightIn(max = 360.dp), state = scroll) {
-                    item {
-                        FlowRow {
-                            TextButton(enabled = !busy, onClick = { navigate(current) }) { Text(stringResource(R.string.cloud_refresh)) }
-                            if (connection.canWrite) {
-                                TextButton(enabled = !busy && page != null, onClick = { if (request == null) upload(current.reference) }) {
-                                    Text(stringResource(R.string.cloud_upload))
-                                }
+                val header: @Composable () -> Unit = {
+                    if (query == null) {
+                        val provider = cloudProviderLabel(connection.protocol)
+                        Text(if (current.parent == null) provider else "${connection.name} · $provider",
+                            style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    } else {
+                        LaunchedEffect(focusFilter) {
+                            if (focusFilter) field.requestFocus()
+                            focusFilter = false
+                        }
+                        OutlinedTextField(
+                            query, { editFilter(it) }, Modifier.fillMaxWidth().focusRequester(field),
+                            label = { Text(stringResource(R.string.cloud_filter_page)) },
+                            singleLine = true, readOnly = busy,
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                            trailingIcon = searchClearIcon(query, enabled = !busy) { editFilter("") },
+                        )
+                    }
+                    if (busy) WaitingBar(Modifier.fillMaxWidth())
+                }
+                val paging: @Composable () -> Unit = {
+                    val next = page?.nextCursor
+                    if (current.previous != null || next != null) {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            IconButton(enabled = !busy && current.previous != null,
+                                onClick = { current.previous?.let(::navigate) }) {
+                                DesktopIcon(DesktopIcons.back, contentDescription = stringResource(R.string.cloud_previous_page))
+                            }
+                            Text(stringResource(R.string.cloud_page_number, current.pageNumber),
+                                style = MaterialTheme.typography.labelLarge)
+                            IconButton(enabled = !busy && next != null, onClick = {
+                                if (next != null) navigate(CloudLocation(current.name, current.reference, current.parent, next, current))
+                            }) {
+                                DesktopIcon(DesktopIcons.disclosure, contentDescription = stringResource(R.string.cloud_next_page))
                             }
                         }
                     }
-                    if (page?.entries?.isEmpty() == true && page?.nextCursor == null && current.previous == null) {
-                        item { Text(stringResource(R.string.cloud_empty)) }
-                    }
-                    if (terms.isNotEmpty() && entries.isNotEmpty() && matches.isEmpty()) {
-                        item { Text(stringResource(R.string.cloud_no_page_matches)) }
-                    }
-                    items(matches) { entry ->
-                        CloudEntryRow(entry, enabled = !busy) {
-                            if (entry.isDirectory) navigate(CloudLocation(entry.name, entry.reference, current))
-                            else if (request == null) download(entry)
+                    retry?.let { target ->
+                        TextButton(enabled = !busy, onClick = { navigate(target) }) {
+                            Text(stringResource(R.string.cloud_read_retry))
                         }
                     }
+                    notice?.let { Text(stringResource(it), style = MaterialTheme.typography.bodySmall) }
                 }
-                val next = page?.nextCursor
-                if (current.previous != null || next != null) {
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        IconButton(enabled = !busy && current.previous != null,
-                            onClick = { current.previous?.let(::navigate) }) {
-                            DesktopIcon(DesktopIcons.back, contentDescription = stringResource(R.string.cloud_previous_page))
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (!short) header()
+                    LazyColumn(Modifier.weight(1f, fill = false).heightIn(max = 360.dp), state = scroll) {
+                        item {
+                            if (short) {
+                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    header()
+                                    paging()
+                                }
+                            }
+                            FlowRow {
+                                TextButton(enabled = !busy, onClick = { navigate(current) }) { Text(stringResource(R.string.cloud_refresh)) }
+                                if (connection.canWrite) {
+                                    TextButton(enabled = !busy && page != null, onClick = { if (request == null) upload(current.reference) }) {
+                                        Text(stringResource(R.string.cloud_upload))
+                                    }
+                                }
+                            }
                         }
-                        Text(stringResource(R.string.cloud_page_number, current.pageNumber),
-                            style = MaterialTheme.typography.labelLarge)
-                        IconButton(enabled = !busy && next != null, onClick = {
-                            if (next != null) navigate(CloudLocation(current.name, current.reference, current.parent, next, current))
-                        }) {
-                            DesktopIcon(DesktopIcons.disclosure, contentDescription = stringResource(R.string.cloud_next_page))
+                        if (page?.entries?.isEmpty() == true && page?.nextCursor == null && current.previous == null) {
+                            item { Text(stringResource(R.string.cloud_empty)) }
+                        }
+                        if (terms.isNotEmpty() && entries.isNotEmpty() && matches.isEmpty()) {
+                            item { Text(stringResource(R.string.cloud_no_page_matches)) }
+                        }
+                        items(matches) { entry ->
+                            CloudEntryRow(entry, enabled = !busy) {
+                                if (entry.isDirectory) navigate(CloudLocation(entry.name, entry.reference, current))
+                                else if (request == null) download(entry)
+                            }
                         }
                     }
+                    if (!short) paging()
                 }
-                retry?.let { target ->
-                    TextButton(enabled = !busy, onClick = { navigate(target) }) {
-                        Text(stringResource(R.string.cloud_read_retry))
-                    }
-                }
-                notice?.let { Text(stringResource(it), style = MaterialTheme.typography.bodySmall) }
             }
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cloud_close)) } },
