@@ -25,6 +25,8 @@
     <string name="editor_search_replace">查找替换</string>
     <string name="editor_title">代码编辑器</string>
     <string name="editor_unknown">保存结果待核实；请刷新重新读取文件，核实前不能再次保存。</string>
+    <string name="editor_save_before_close">关闭前保存修改？</string>
+    <string name="editor_save_close">保存并关闭</string>
     <string name="editor_unsaved">放弃未保存内容？</string>
     <string name="editor_unsaved_note">关闭后草稿将被清除。保存结果待核实时，关闭不会撤销服务器写入。</string>
     <string name="editor_with_bom">带 BOM</string>

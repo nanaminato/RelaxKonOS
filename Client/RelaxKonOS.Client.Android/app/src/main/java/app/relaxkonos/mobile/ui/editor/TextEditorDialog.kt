@@ -79,7 +79,19 @@ internal fun TextEditorContent(editor: TextEditorViewModel, path: String?,
     val canWrite = !editor.busy && editor.valid && !editor.unknown && editor.latest == null
     val canSave = canWrite && if (editor.baseline != null) editor.dirty
         else path == null && editor.destination.isNotBlank()
-    LaunchedEffect(editor.saved, editor.baseline) { if (editor.saved) editor.baseline?.let(onSaved) }
+    var closeAfterSave by remember(editor, path) { mutableStateOf(false) }
+    LaunchedEffect(editor.saved, editor.baseline, editor.busy, closeAfterSave) {
+        if (editor.busy) return@LaunchedEffect
+        val finish = closeAfterSave
+        closeAfterSave = false
+        if (editor.saved) editor.baseline?.let { file ->
+            onSaved(file)
+            if (finish && !editor.dirty) {
+                editor.clear()
+                onClose()
+            }
+        }
+    }
     fun close() { if (editor.dirty || editor.unknown) confirmClose = true else { editor.clear(); onClose() } }
     Dialog(onDismissRequest = { if (!editor.busy) close() }, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         EditorSystemBars()
@@ -240,10 +252,32 @@ internal fun TextEditorContent(editor: TextEditorViewModel, path: String?,
             confirmButton = { TextButton(onClick = { editor.save(true); saveAsDialog = false },
                 enabled = canWrite && editor.destination.isNotBlank()) { Text(stringResource(R.string.editor_save_as)) } },
             dismissButton = { TextButton(onClick = { saveAsDialog = false }, enabled = !editor.busy) { Text(stringResource(R.string.common_cancel)) } })
-        if (confirmClose) AlertDialog(onDismissRequest = { confirmClose = false }, title = { Text(stringResource(R.string.editor_unsaved)) },
-            text = { Text(stringResource(R.string.editor_unsaved_note)) },
-            confirmButton = { TextButton(onClick = { editor.clear(); onClose() }) { Text(stringResource(R.string.editor_discard_changes)) } },
-            dismissButton = { TextButton(onClick = { confirmClose = false }) { Text(stringResource(R.string.editor_continue_editing)) } })
+        if (confirmClose) AlertDialog(
+            onDismissRequest = { confirmClose = false },
+            title = { Text(stringResource(if (canSave) R.string.editor_save_before_close else R.string.editor_unsaved)) },
+            text = if (editor.unknown) {{ Text(stringResource(R.string.editor_unsaved_note)) }} else null,
+            confirmButton = {
+                if (canSave) Button(onClick = {
+                    if (confirmClose && !editor.busy) {
+                        confirmClose = false
+                        closeAfterSave = true
+                        editor.save()
+                    }
+                }) { Text(stringResource(R.string.editor_save_close)) }
+            },
+            dismissButton = {
+                FlowRow(horizontalArrangement = Arrangement.End) {
+                    TextButton(onClick = {
+                        if (confirmClose && !editor.busy) {
+                            confirmClose = false
+                            editor.clear()
+                            onClose()
+                        }
+                    }) { Text(stringResource(R.string.editor_discard_changes), color = MaterialTheme.colorScheme.error) }
+                    TextButton(onClick = { confirmClose = false }) { Text(stringResource(R.string.editor_continue_editing)) }
+                }
+            },
+        )
     }
 }
 

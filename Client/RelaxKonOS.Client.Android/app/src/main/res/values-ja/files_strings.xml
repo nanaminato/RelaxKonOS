@@ -25,6 +25,8 @@
     <string name="editor_search_replace">検索と置換</string>
     <string name="editor_title">コードエディター</string>
     <string name="editor_unknown">保存結果が不明です。再保存の前に更新してファイルを確認してください。</string>
+    <string name="editor_save_before_close">閉じる前に変更を保存しますか？</string>
+    <string name="editor_save_close">保存して閉じる</string>
     <string name="editor_unsaved">未保存の変更を破棄しますか？</string>
     <string name="editor_unsaved_note">閉じると下書きが消去されます。保存結果が未確認の場合、閉じてもサーバーへの書き込みは取り消されません。</string>
     <string name="editor_with_bom">BOM あり</string>

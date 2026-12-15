@@ -25,6 +25,8 @@
     <string name="editor_search_replace">Find and replace</string>
     <string name="editor_title">Code editor</string>
     <string name="editor_unknown">Save result is unknown. Refresh to verify the file before saving again.</string>
+    <string name="editor_save_before_close">Save changes before closing?</string>
+    <string name="editor_save_close">Save and close</string>
     <string name="editor_unsaved">Discard unsaved changes?</string>
     <string name="editor_unsaved_note">Closing clears the draft. When a save is unverified, closing does not undo the server write.</string>
     <string name="editor_with_bom">with BOM</string>

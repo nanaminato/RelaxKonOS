@@ -242,14 +242,42 @@ class TextEditorFlowTest {
         }
     }
 
+    private fun requestSaveAndClose() {
+        showEditor()
+        rule.onNode(hasSetTextAction() and hasText("original")).performTextReplacement("pending draft")
+        Espresso.closeSoftKeyboard()
+        Espresso.pressBack()
+        rule.onNodeWithText(text(R.string.editor_save_close)).performClick()
+        rule.waitUntil(5_000) { writes == 1 }
+        rule.runOnIdle { assertEquals(false, closed.value); assertEquals(0, savedCallbacks) }
+    }
+
+    @Test fun saveAndCloseWaitsForReceipt() {
+        requestSaveAndClose()
+        receipt.complete(ApiResult.Success(file.copy(content = "pending draft", version = "b".repeat(64))))
+        rule.waitUntil(5_000) { closed.value }
+        rule.runOnIdle { assertEquals(1, savedCallbacks); assertEquals(1, writes); assertEquals("", editor.value.text) }
+    }
+
+    @Test fun uncertainSaveKeepsEditorOpen() {
+        requestSaveAndClose()
+        receipt.complete(ApiResult.Transport(null))
+        rule.waitUntil(5_000) { editor.unknown && !editor.busy }
+        rule.runOnIdle {
+            assertEquals(false, closed.value)
+            assertEquals("pending draft", editor.value.text)
+            assertEquals(0, savedCallbacks)
+        }
+    }
+
     @Test fun unsavedCloseCanReturnToDraftOrExplicitlyDiscard() {
         showEditor()
         rule.onNode(hasSetTextAction() and hasText("original")).performTextReplacement("retained draft")
         Espresso.closeSoftKeyboard()
         Espresso.pressBack()
-        rule.onNodeWithText(text(R.string.editor_unsaved)).assertIsDisplayed()
+        rule.onNodeWithText(text(R.string.editor_save_before_close)).assertIsDisplayed()
         rule.onNodeWithText(text(R.string.editor_continue_editing)).performClick()
-        rule.onNodeWithText(text(R.string.editor_unsaved)).assertDoesNotExist()
+        rule.onNodeWithText(text(R.string.editor_save_before_close)).assertDoesNotExist()
         rule.onNodeWithText("retained draft").assertIsDisplayed()
         // The activity underneath the editor cannot take focus while the editor dialog is open.
         Espresso.onView(androidx.test.espresso.matcher.ViewMatchers.isRoot())
