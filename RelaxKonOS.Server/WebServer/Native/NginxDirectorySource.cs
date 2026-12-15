@@ -46,6 +46,12 @@ internal sealed class NginxDirectorySource : INginxSource
         throw new UnauthorizedAccessException();
     }
 
+    internal string Identify(string path)
+    {
+        using var opened = Authorized(path, false);
+        return opened.Stamp;
+    }
+
     public async ValueTask<NginxFile> ReadAsync(string path, int remainingBytes, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
