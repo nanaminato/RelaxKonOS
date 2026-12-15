@@ -48,6 +48,7 @@ public partial class MainWindow : Window
     private DesktopShellViewModel? _attachedShell;
     private int _desktopLoadGeneration;
     private bool _isDisconnecting;
+    private bool _checkingHostClose;
     private bool _closeKeyHeld;
     private bool _overviewDeleteHeld;
     private Key? _overviewActivationKey;
@@ -104,6 +105,7 @@ public partial class MainWindow : Window
         ConnectionBar.SizeChanged += (_, _) => ApplyConnectionBarOffset();
         DataContextChanged += async (_, _) => await AttachShellAsync();
         Opened += async (_, _) => await AttachShellAsync();
+        Closing += OnHostClosing;
         Closed += OnClosed;
         // System shortcuts must run before a managed application's own key handler.  They own
         // desktop-wide navigation, whereas application shortcuts are only meaningful inside the
@@ -149,6 +151,27 @@ public partial class MainWindow : Window
 
     private void OnLanguageChanged(object? sender, RelaxKonOS.AppSDK.SystemLanguageChangedEventArgs e) => RefreshLocalizedText();
     private void OnSystemUiChanged(object? sender, EventArgs e) => WindowOverview.IsVisible = _systemUi!.IsOverviewVisible;
+
+    private void OnHostClosing(object? sender, WindowClosingEventArgs e)
+    {
+        // Session replacement and OS teardown must not wait on an interactive prompt.
+        if (e.Cancel || e.IsProgrammatic || e.CloseReason != WindowCloseReason.WindowClosing || _systemUi is null) return;
+        e.Cancel = true;
+        if (_checkingHostClose || _isDisconnecting) return;
+        _checkingHostClose = true;
+        // Leave the native Closing callback before a synchronous approval can call Close again.
+        Dispatcher.UIThread.Post(async () =>
+        {
+            try
+            {
+                if (!IsVisible || _isDisconnecting) return;
+                CloseDesktopMenus();
+                ConnectionInfo.IsVisible = false;
+                if (await _systemUi.CanCloseHostAsync() && IsVisible && !_isDisconnecting) Close();
+            }
+            finally { _checkingHostClose = false; }
+        });
+    }
 
     private void OnClosed(object? sender, EventArgs e)
     {
@@ -413,6 +436,12 @@ public partial class MainWindow : Window
 
     private void DismissDesktopPopups()
     {
+        CloseDesktopMenus();
+        ShellHost.IsEnabled = false;
+    }
+
+    private void CloseDesktopMenus()
+    {
         // Popup roots can still accept input after their placement target is disabled.
         // Closing one can rebuild its owner, so snapshot the open targets first.
         var targets = HostSurface.GetVisualDescendants().OfType<Control>()
@@ -425,7 +454,6 @@ public partial class MainWindow : Window
             target.ContextFlyout?.Hide();
             if (target is Button button) button.Flyout?.Hide();
         }
-        ShellHost.IsEnabled = false;
     }
 
     private async Task DisconnectAsync()

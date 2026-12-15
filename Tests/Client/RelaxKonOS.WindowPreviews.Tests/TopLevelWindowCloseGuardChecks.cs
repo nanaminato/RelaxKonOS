@@ -17,6 +17,34 @@ internal static class TopLevelWindowCloseGuardChecks
 {
     public static void Run()
     {
+        {
+            var manager = NewManager(out var background);
+            var active = manager.Create(new WindowCreateOptions(new AppId("test.host-exit"), "Second",
+                new TextBox(), new Rect(20, 20, 400, 300)));
+            manager.Minimize(background);
+            var calls = 0;
+            active.CanCloseAsync = () => { calls++; return Task.FromResult(true); };
+            var answer = new TaskCompletionSource<bool>();
+            background.CanCloseAsync = () => answer.Task;
+            var exit = manager.CanCloseHostAsync();
+            Check(!active.View.IsEnabled && background.View.IsEnabled, "A previously approved editor cannot accept new input during another prompt.");
+            answer.SetResult(false);
+            PumpUntil(() => exit.IsCompleted);
+            Check(!exit.Result && calls == 1 && manager.Windows.Count == 2 && active.View.IsEnabled,
+                "A minimized editor can veto host exit without closing an earlier editor.");
+            background.CanCloseAsync = () => throw new InvalidOperationException();
+            Check(!manager.CanCloseHostAsync().Result, "A failing guard cannot discard the workspace.");
+            var gate = new TaskCompletionSource<bool>();
+            active.CanCloseAsync = () => gate.Task;
+            var pending = manager.CanCloseHostAsync();
+            Check(!pending.IsCompleted && !manager.CanCloseHostAsync().Result, "Host exit cannot stack close checks.");
+            manager.ForceClose(background);
+            gate.SetResult(true);
+            PumpUntil(() => pending.IsCompleted);
+            Check(!pending.Result && manager.Windows.Single() == active, "A changed workspace invalidates host exit.");
+            Check(manager.CanCloseHostAsync().Result, "Approving the remaining editor permits host exit.");
+        }
+
         // A window nothing guards keeps closing immediately; the shared close path must not
         // change behavior for the applications that were already correct.
         {

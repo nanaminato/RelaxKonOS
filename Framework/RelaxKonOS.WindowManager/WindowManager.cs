@@ -452,20 +452,49 @@ public sealed class WindowManager : IWindowManager
         _ = CloseWithGuardAsync(window);
     }
 
-    private async Task CloseWithGuardAsync(ManagedWindow window)
+    public async Task<bool> CanCloseHostAsync()
     {
-        if (window.IsCheckingClose) return;
-        window.IsCheckingClose = true;
+        // A later veto must leave earlier editors intact. Check the foreground first,
+        // including minimized editors, and reject a changed workspace rather than guessing.
+        var snapshot = _windows.Reverse().Select(w => (Window: w, Guard: w.CanCloseAsync)).ToArray();
+        if (IsSystemModalOpen || snapshot.Any(item => item.Window.IsModalDialog || item.Window.IsCheckingClose)) return false;
+        var approved = new List<RemoteWindow>();
         try
         {
-            if (!_windows.Contains(window)) return;
-            bool canClose;
-            try { canClose = await window.CanCloseAsync!(); }
-            // A guard that fails must not silently discard the window's state.
-            catch { canClose = false; }
-            if (canClose && _windows.Contains(window))
-                ForceClose(window);
+            foreach (var (window, guard) in snapshot)
+            {
+                if (!_windows.Contains(window) || window.HasOpenDialog || window.CanCloseAsync != guard) return false;
+                if (guard is null) continue;
+                if (!await CheckCloseAsync(window)) return false;
+                // Do not accept more edits under a previous approval while another editor asks.
+                if (window.View.IsEnabled)
+                {
+                    approved.Add(window.View);
+                    window.View.SetCurrentValue(InputElement.IsEnabledProperty, false);
+                }
+            }
+            return !IsSystemModalOpen && snapshot.Length == _windows.Count &&
+                snapshot.All(item => _windows.Contains(item.Window) && item.Window.CanCloseAsync == item.Guard &&
+                    !item.Window.HasOpenDialog && !item.Window.IsCheckingClose);
         }
+        finally
+        {
+            foreach (var view in approved) view.SetCurrentValue(InputElement.IsEnabledProperty, true);
+        }
+    }
+
+    private async Task CloseWithGuardAsync(ManagedWindow window)
+    {
+        if (await CheckCloseAsync(window) && _windows.Contains(window)) ForceClose(window);
+    }
+
+    private async Task<bool> CheckCloseAsync(ManagedWindow window)
+    {
+        if (window.IsCheckingClose || !_windows.Contains(window)) return false;
+        window.IsCheckingClose = true;
+        try { return await window.CanCloseAsync!(); }
+        // A guard that fails must not silently discard the window's state.
+        catch { return false; }
         finally { window.IsCheckingClose = false; }
     }
 

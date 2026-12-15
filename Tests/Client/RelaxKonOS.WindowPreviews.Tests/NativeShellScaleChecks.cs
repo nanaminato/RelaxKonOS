@@ -292,6 +292,14 @@ internal static class NativeShellScaleChecks
         }
     }
 
+    private static void RequestHostClose(Window host)
+    {
+        var handle = host.TryGetPlatformHandle()!.Handle;
+        if (OperatingSystem.IsLinux()) X11PreviewInput.RequestHostClose(handle);
+        else if (!PostMessageW(handle, 0x0010, 0, 0))
+            throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
+    }
+
     private static async Task VerifyCloseAsync(Window host, RelaxKonOS.WindowManager.WindowManager windows, SystemUiCoordinator coordinator, DesktopShellViewModel vm, IDesktopShell shell, ThemeKind theme, Action dismissDesktop)
     {
         void Capture(string stage, Control? target = null)
@@ -367,6 +375,20 @@ internal static class NativeShellScaleChecks
         await Task.Delay(180);
         if (!close.IsFocused) throw new InvalidOperationException("Lost keyboard caption focus.");
         if (!draft.Focus()) throw new InvalidOperationException("Cannot resume editing.");
+
+        RequestHostClose(host);
+        await Task.Delay(250);
+        if (!host.IsVisible || windows.Windows.Count != 2 || windows.Windows.Last().View.Content is not ConfirmDialogView hostPrompt)
+            throw new InvalidOperationException("Native close did not protect the draft.");
+        RequestHostClose(host);
+        await Task.Delay(150);
+        if (!host.IsVisible || windows.Windows.Count != 2 || windows.Windows.Last().View.Content != hostPrompt)
+            throw new InvalidOperationException("Repeated native close bypassed the prompt.");
+        await ClickAsync(host, hostPrompt.FindControl<Button>("Cancel")!);
+        await Task.Delay(180);
+        if (!host.IsVisible || !draft.IsFocused || draft.Text != "unfinished" || windows.Windows.Single() != owner)
+            throw new InvalidOperationException($"Cancelling native close lost the draft or focus: visible={host.IsVisible}, focus={draft.IsFocused}, windows={windows.Windows.Count}.");
+        Console.WriteLine($"PASS: {shell.Descriptor.Id} native host close protects the draft and resumes editing.");
 
         var closePresses = 0;
         void CountClose(object? sender, Avalonia.Input.KeyEventArgs e)
@@ -985,7 +1007,14 @@ internal static class NativeShellScaleChecks
                 windows.Detach();
                 surface.Content = null;
             }
+            if (closeChecks)
+            {
+                RequestHostClose(host);
+                for (var i = 0; i < 20 && host.IsVisible; i++) await Task.Delay(50);
+                if (host.IsVisible) throw new InvalidOperationException("An empty host refused to close.");
+                Console.WriteLine("PASS: a native close exits an empty workspace.");
+            }
         }
-        finally { host.Close(); }
+        finally { if (host.IsVisible) host.Close(); }
     }
 }

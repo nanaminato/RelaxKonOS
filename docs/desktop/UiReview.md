@@ -506,6 +506,13 @@ Windows 11 示例桌面同进程补验（2026-12-13）：`--native-video` 在 80
 
 ## 实施与验证记录
 
+### 用户从系统关闭桌面宿主 · 草稿与焦点
+
+用户请求关闭原生窗口时，由 `IWindowManager.CanCloseHostAsync` 从前到后检查现有窗口的 `CanCloseAsync`，包含最小化的窗口。检查期间不移除窗口，已批准的编辑器暂停接收输入，取消退出后恢复可用。存在模态流程、检查尚未完成、任一检查拒绝或失败、窗口集合或检查委托变化时均不退出。程序主动关闭、会话失效、断开连接与系统关机保持原有清理语义。
+
+Release `--window-close-guards-only` 通过 20 条检查。Windows 通过 WM_CLOSE、Ubuntu 24.04 Xvfb 通过 Openbox 的 Alt+Shift+F4 发送窗口管理器关闭请求。两平台的 `--native-shell-close` 和 `--native-shell-close --dark` 各 30 条 PASS。四套 Shell 均验证重复请求只显示一次确认、取消后原草稿和编辑焦点保留、空工作区正常退出。Windows 浅色曾在连接详情关闭步骤观察到面板仍可见，后续两轮通过，未确定该次失败的原因。未覆盖强制结束进程、Wayland 或 macOS 原生窗口。
+
+
 ### Ubuntu X11 和 Windows · 应用窗口关闭与草稿保护
 
 Windows 和 Ubuntu 24.04 Xvfb + Openbox 的 Release 原生窗口在浅、深主题下各输出 25 条 PASS，覆盖 Windows、macOS、Ubuntu 风格及 Windows 11 示例。标题栏、任务栏菜单和窗口概览关闭草稿会要求确认，取消后恢复编辑焦点。长按 Alt+F4 验证宿主实际收到重复按键，确认框和下一扇窗口不会被连带关闭。另验证最小化、选区、全屏与普通窗口之间的输入切换。Windows 浅色首次未在原生消息返回时观察到连接详情焦点恢复，改为最多等待 500 毫秒并同时检查详情隐藏和入口焦点，复测通过。

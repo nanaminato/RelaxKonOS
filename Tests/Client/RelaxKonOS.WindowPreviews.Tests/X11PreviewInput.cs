@@ -48,6 +48,15 @@ internal static class X11PreviewInput
         return code != 0 && XTestFakeKeyEvent(display, code, 1, 0) != 0 && XTestFakeKeyEvent(display, code, 0, 0) != 0;
     });
 
+    // The private Openbox configuration maps Alt+Shift+F4 to WM_DELETE_WINDOW.
+    public static void RequestHostClose(nint window) => Send(window, display =>
+    {
+        var keys = new nuint[] { 0xffe9, 0xffe1, 0xffc1 }.Select(symbol => XKeysymToKeycode(display, symbol)).ToArray();
+        return keys.All(code => code != 0) &&
+            keys.All(code => XTestFakeKeyEvent(display, code, 1, 0) != 0) &&
+            keys.Reverse().All(code => XTestFakeKeyEvent(display, code, 0, 0) != 0);
+    });
+
     public static void AltF4(nint window, bool release) => Send(window, display =>
     {
         var alt = XKeysymToKeycode(display, 0xffe9);

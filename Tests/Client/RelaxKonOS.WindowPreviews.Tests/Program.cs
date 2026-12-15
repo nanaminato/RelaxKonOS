@@ -319,6 +319,7 @@ static void CheckActionFocus(AppearanceService appearance)
         finally { host.Close(); }
     }
 }
+if (args.Contains("--window-close-guards-only")) { TopLevelWindowCloseGuardChecks.Run(); return; }
 if (args.Contains("--windows11-only")) { Windows11DesktopChecks.RunAsync().GetAwaiter().GetResult(); return; }
 if (args.Contains("--memory-lifecycle-only")) { MemoryLifecycleChecks.Run(settings, localization, services); return; }
 if (args is ["--shell-package-startup", var startupPackage])

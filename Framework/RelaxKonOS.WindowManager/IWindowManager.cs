@@ -91,6 +91,9 @@ public interface IWindowManager
     /// </summary>
     void Close(ManagedWindow window);
 
+    /// <summary>Check a user request to exit the native host without removing any managed window.</summary>
+    Task<bool> CanCloseHostAsync();
+
     /// <summary>
     /// Closes a window immediately without consulting its close guard. Use this for owner or
     /// session teardown, application removal and automation, where a prompt would be wrong or

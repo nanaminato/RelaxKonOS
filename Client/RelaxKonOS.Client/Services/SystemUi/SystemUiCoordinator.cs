@@ -310,6 +310,12 @@ public sealed class SystemUiCoordinator : ObservableObject, IDisposable
         return _overview.Activate(windowId);
     }
 
+    internal Task<bool> CanCloseHostAsync()
+    {
+        if (IsOverviewVisible) HideOverview();
+        return _windows.CanCloseHostAsync();
+    }
+
     public bool CloseSelection() => _overview.CloseSelection();
 
     /// <summary>Closes a specific window from its card; the overview yields to any confirmation dialog.</summary>
