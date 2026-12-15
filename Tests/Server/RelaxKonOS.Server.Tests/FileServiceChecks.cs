@@ -50,24 +50,29 @@ public static partial class FileServiceChecks
             && !RelaxKonOS.PrivilegedHelper.SambaMainConfiguration.HasManagedInclude(integrated + marker, marker, include),
             "Ordinary share changes require an existing unambiguous include and never repair the main file.");
         var service = new SambaServiceEntry("/etc/samba/smb.conf", 42, "instance", "smbd");
-        var staging = "/etc/samba/relaxkonos.conf." + Guid.NewGuid().ToString("N") + ".new";
+        var staging = Guid.NewGuid();
         var baseline = "# /etc/samba/relaxkonos.conf\r\n" + integrated.Replace("[printers]", "[external]");
-        var view = RelaxKonOS.PrivilegedHelper.SambaMainConfiguration.ValidationView(service,
-            Encoding.UTF8.GetBytes(baseline), Encoding.UTF8.GetBytes(config), staging);
-        Check(Encoding.UTF8.GetString(view) == baseline.Replace(include, "include = " + staging),
+        var tree = RelaxKonOS.PrivilegedHelper.SambaMainConfiguration.Inspect(service,
+            Encoding.UTF8.GetBytes(baseline), Encoding.UTF8.GetBytes(config));
+        var view = SambaCandidateTree.ValidationView(tree, staging, default)!;
+        var isolated = SambaCandidateTree.ValidationDirectory(staging);
+        Check(Encoding.UTF8.GetString(view[isolated + "/0000.conf"].Bytes.Span) ==
+                baseline.Replace(include, "include = " + isolated + "/0001.conf") &&
+            Encoding.UTF8.GetString(view[isolated + "/0001.conf"].Bytes.Span) == config &&
+            SambaCandidateTree.ValidationView(tree, Guid.Empty, default) == null,
             "Only the active include value changed in the validation entry.");
-        foreach (var (entry, body, target) in new[] {
-            (service with { Configuration = "/etc/samba/other.conf" }, config, staging),
-            (service, config + "[EXTERNAL]\npath=/other\n", staging),
-            (service, config + "include=/etc/samba/other.conf\n", staging),
-            (service, config + "copy=other\n", staging),
-            (service, config, "/etc/samba/other.conf")
+        foreach (var (entry, body) in new[] {
+            (service with { Configuration = "/etc/samba/other.conf" }, config),
+            (service, config + "[EXTERNAL]\npath=/other\n"),
+            (service, config + "include=/etc/samba/other.conf\n"),
+            (service, config + "copy=other\n"),
+            (service, config + "[homes]\npath=/fixture\n")
         })
         {
             try
             {
-                RelaxKonOS.PrivilegedHelper.SambaMainConfiguration.ValidationView(entry, Encoding.UTF8.GetBytes(baseline),
-                    Encoding.UTF8.GetBytes(body), target);
+                RelaxKonOS.PrivilegedHelper.SambaMainConfiguration.Inspect(entry, Encoding.UTF8.GetBytes(baseline),
+                    Encoding.UTF8.GetBytes(body));
                 throw new InvalidOperationException("Unsafe Samba candidate accepted");
             }
             catch (InvalidDataException) { }

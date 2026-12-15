@@ -87,6 +87,32 @@ internal static class SmbNativeSamples
             "Configuration allowlist accepted an untrusted location.");
     }
 
+    [SupportedOSPlatform("linux")]
+    internal static async Task CheckTestparmAsync()
+    {
+        const string root = "/etc/samba/fixture-main.conf";
+        const string child = "/etc/samba/fixture-child.conf";
+        var files = new Dictionary<string, byte[]>
+        {
+            [root] = Encoding.UTF8.GetBytes("[global]\ninclude = " + child + "\n"),
+            [child] = "[example]\npath = /tmp\nread only = yes\ncomment = original\n"u8.ToArray()
+        };
+        var service = new SambaServiceEntry(root, 0, "", "fixture");
+        SambaCandidateTree Build()
+        {
+            var graph = SambaSourceGraph.Read(new MemorySource(files), root, default);
+            return SambaCandidateTree.Plan(graph, service, "example", "updated", null, default)
+                ?? throw new InvalidOperationException("Static candidate rejected.");
+        }
+        var valid = Build();
+        TestAssert.Assert(await SambaTestparm.CandidateAsync(valid.Candidate, default),
+            "testparm did not accept a complete, isolated candidate.");
+        files[child] = "[global]\nsecurity = invalid-fixture-mode\n[example]\npath = /tmp\ncomment = original\n"u8.ToArray();
+        TestAssert.Assert(!await SambaTestparm.CandidateAsync(Build().Candidate, default),
+            "testparm accepted an invalid security mode in an included file.");
+        Console.WriteLine("PASS Samba testparm accepted a valid candidate and rejected invalid included configuration.");
+    }
+
     private static void CheckGraph(SambaInputs inputs)
     {
         var files = Directory.GetFiles(Path.GetDirectoryName(inputs.Main)!)

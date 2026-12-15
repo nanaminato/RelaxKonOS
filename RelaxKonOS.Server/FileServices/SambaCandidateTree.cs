@@ -40,16 +40,21 @@ internal sealed class SambaCandidateTree
 
     // Only the isolated validation copies contain redirected include values. The bytes
     // eligible for publication always come from Patch.Candidate, never from this view.
-    internal IReadOnlyDictionary<string, SambaInput>? ValidationView(Guid nonce, CancellationToken ct)
+    internal static string ValidationDirectory(Guid nonce) => $"/tmp/rkos-samba-{nonce:N}";
+
+    internal IReadOnlyDictionary<string, SambaInput>? ValidationView(Guid nonce, CancellationToken ct) =>
+        ValidationView(Candidate, nonce, ct);
+
+    internal static IReadOnlyDictionary<string, SambaInput>? ValidationView(SambaSourceGraph graph, Guid nonce, CancellationToken ct)
     {
-        if (nonce == Guid.Empty) return null;
-        string Name(int index) => $"/tmp/rkos-samba-{nonce:N}/{index:D4}.conf";
+        if (nonce == Guid.Empty || graph.Files.Count == 0 || graph.Gaps.Count != 0) return null;
+        string Name(int index) => $"{ValidationDirectory(nonce)}/{index:D4}.conf";
         var files = new Dictionary<string, SambaInput>(StringComparer.Ordinal);
-        var children = Candidate.Files.Select((file, index) => (file, index)).ToLookup(x => x.file.Parent);
-        for (var i = 0; i < Candidate.Files.Count; i++)
+        var children = graph.Files.Select((file, index) => (file, index)).ToLookup(x => x.file.Parent);
+        for (var i = 0; i < graph.Files.Count; i++)
         {
             ct.ThrowIfCancellationRequested();
-            var file = Candidate.Files[i];
+            var file = graph.Files[i];
             var original = file.Document.Original.Span;
             using var output = new MemoryStream();
             var cursor = 0;
@@ -67,10 +72,10 @@ internal sealed class SambaCandidateTree
             files.Add(Name(i), file.Input with { Bytes = output.ToArray() });
         }
         var isolated = SambaSourceGraph.Read(new Snapshot(files), Name(0), ct);
-        if (!SameStructure(Candidate, isolated)) return null;
+        if (!SameStructure(graph, isolated)) return null;
         for (var i = 0; i < isolated.Assignments.Count; i++)
         {
-            var before = Candidate.Assignments[i].Line;
+            var before = graph.Assignments[i].Line;
             var after = isolated.Assignments[i].Line;
             if (before.Parameter != "include" && before.Value != after.Value) return null;
         }

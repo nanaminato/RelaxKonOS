@@ -52,18 +52,6 @@ internal static class SambaMainConfiguration
         return graph;
     }
 
-    internal static byte[] ValidationView(SambaServiceEntry service, byte[] main, byte[] candidate, string staging)
-    {
-        if (!staging.StartsWith(Dedicated + ".", StringComparison.Ordinal) ||
-            !staging.EndsWith(".new", StringComparison.Ordinal) || staging.Length != Dedicated.Length + 37 ||
-            !Guid.TryParseExact(staging[(Dedicated.Length + 1)..^4], "N", out _)) throw new InvalidDataException();
-        var include = Inspect(service, main, candidate).Files[1].Include!;
-        if (!main.AsSpan(include.ValueStart, include.ValueEnd - include.ValueStart)
-            .SequenceEqual(System.Text.Encoding.UTF8.GetBytes(Dedicated))) throw new InvalidDataException();
-        return [.. main.AsSpan(0, include.ValueStart), .. System.Text.Encoding.UTF8.GetBytes(staging),
-            .. main.AsSpan(include.ValueEnd)];
-    }
-
     private sealed class Pair(byte[] main, byte[] body) : ISambaSource
     {
         public SambaInput? Read(SambaInput? parent, string location, int remainingBytes, CancellationToken ct) =>

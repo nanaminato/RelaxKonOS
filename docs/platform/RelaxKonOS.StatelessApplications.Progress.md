@@ -1,5 +1,9 @@
 # 内置应用无状态化实施记录
 
+## P2-03b · Samba 隔离原生校验执行器
+
+Windows AMD64 Debug Helper 与 Server.Tests 构建及四组服务端回归通过。专属变更和回滚统一使用完整配置图验证副本，健康检查按实际服务入口核验。新增 --smb-testparm-only 已编译，当前没有 Linux testparm 或远程验收连接，未运行原生校验及服务重载。
+
 ## P2-03b · Samba 外部补丁完整候选图
 
 Helper 和 Server.Tests 构建及四组服务端专项通过。嵌套绝对 include 样本验证两次重新展开、原始换行与同名注释不变、隔离路径不进入待写字节、错误入口及相对路径拒绝。只验证内存结构，不代表真实 testparm 已通过。

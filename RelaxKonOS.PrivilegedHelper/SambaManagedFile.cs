@@ -40,7 +40,7 @@ internal sealed record SambaManagedFile(string Path, ulong Device, ulong Inode, 
     }
 
     internal async Task<SambaManagedFile> ReplaceAsync(SambaManagedFile main, byte[] candidate,
-        Func<string, Task<bool>> validate)
+        Func<Task<bool>> validate)
     {
         if (Path != Include || main.Path != "/etc/samba/smb.conf" || candidate.Length > 1024 * 1024)
             throw new InvalidDataException();
@@ -58,7 +58,7 @@ internal sealed record SambaManagedFile(string Path, ulong Device, ulong Inode, 
                 await output.WriteAsync(candidate);
                 output.Flush(true);
             }
-            if (!await validate(staging) || !(await File.ReadAllBytesAsync(staging)).AsSpan().SequenceEqual(candidate))
+            if (!await validate() || !(await File.ReadAllBytesAsync(staging)).AsSpan().SequenceEqual(candidate))
                 throw new InvalidDataException();
             File.SetUnixFileMode(staging, Mode);
             var staged = Info(staging);
@@ -75,28 +75,30 @@ internal sealed record SambaManagedFile(string Path, ulong Device, ulong Inode, 
         finally { if (created) File.Delete(staging); }
     }
 
-    internal async Task<bool> ValidateAsync(RelaxKonOS.Server.FileServices.SambaServiceEntry service, byte[] body,
-        string staging, Func<string, Task<bool>> test)
+    internal static bool TrustedTempParent()
     {
-        if (Path != SambaMainConfiguration.Main) return false;
-        var candidate = SambaMainConfiguration.ValidationView(service, Bytes, body, staging);
-        var view = Path + "." + Guid.NewGuid().ToString("N") + ".new";
-        var created = false;
-        try
+        var parent = Info("/tmp");
+        return parent.Owner == 0 && (parent.Mode & 0xf000) == 0x4000 &&
+            ((parent.Mode & 0x12) == 0 || (parent.Mode & 0x200) != 0);
+    }
+
+    internal static bool PrivateDirectory(string path)
+    {
+        var info = Info(path);
+        return info.Owner == geteuid() && info.Mode == 0x41c0;
+    }
+
+    internal static bool TrustedTestparm()
+    {
+        foreach (var path in new[] { "/usr", "/usr/bin", "/usr/bin/testparm" })
         {
-            await using (var output = new FileStream(view, new FileStreamOptions
-            {
-                Mode = FileMode.CreateNew, Access = FileAccess.Write, Share = FileShare.None,
-                UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite
-            }))
-            {
-                created = true;
-                await output.WriteAsync(candidate);
-                output.Flush(true);
-            }
-            return await test(view);
+            var metadata = Info(path);
+            var binary = path == "/usr/bin/testparm";
+            if (metadata.Owner != 0 || (metadata.Mode & 0x12) != 0 ||
+                (metadata.Mode & 0xf000) != (binary ? 0x8000 : 0x4000) ||
+                binary && ((metadata.Mode & 0xd00) != 0x100 || metadata.Links != 1)) return false;
         }
-        finally { if (created) File.Delete(view); }
+        return true;
     }
 
     private static Metadata Info(string path)
@@ -120,6 +122,7 @@ internal sealed record SambaManagedFile(string Path, ulong Device, ulong Inode, 
         [FieldOffset(136)] public uint Major;
         [FieldOffset(140)] public uint Minor;
     }
+    [DllImport("libc")] private static extern uint geteuid();
     [DllImport("libc")] private static extern int statx(int fd, string path, int flags, uint mask, out Metadata metadata);
     [DllImport("libc")] private static extern nint listxattr(string path, nint names, nuint length);
 }

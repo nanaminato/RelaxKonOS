@@ -1,4 +1,10 @@
 using RelaxKonOS.Protocol.Proxy;
+if (args is ["--smb-testparm-only"])
+{
+    if (!OperatingSystem.IsLinux()) throw new PlatformNotSupportedException("Requires Linux and /usr/bin/testparm.");
+    await SmbNativeSamples.CheckTestparmAsync();
+    return;
+}
 if (args is ["--smb-samples-only"])
 {
     await SmbReadChecks.RunAsync();

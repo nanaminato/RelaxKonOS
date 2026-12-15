@@ -27,6 +27,8 @@
     <Compile Include="../../../Client/RelaxKonOS.Client/Apps/ApplicationDeployments/DeploymentUploadContent.cs" Link="DeploymentUploadContent.cs" />
     <Compile Include="../../../RelaxKonOS.PrivilegedHelper/SambaShareConfiguration.cs" Link="SambaShareConfiguration.cs" />
     <Compile Include="../../../RelaxKonOS.PrivilegedHelper/SambaMainConfiguration.cs" Link="SambaMainConfiguration.cs" />
+    <Compile Include="../../../RelaxKonOS.PrivilegedHelper/SambaManagedFile.cs" Link="SambaManagedFile.cs" />
+    <Compile Include="../../../RelaxKonOS.PrivilegedHelper/SambaTestparm.cs" Link="SambaTestparm.cs" />
     <Compile Include="../../../RelaxKonOS.PrivilegedHelper/SambaCredentialCommand.cs" Link="SambaCredentialCommand.cs" />
     <Compile Include="../../../RelaxKonOS.PrivilegedHelper/SambaUserStatus.cs" Link="SambaUserStatus.cs" />
     <Compile Include="../../../RelaxKonOS.PrivilegedHelper/LinuxDistributionSupport.cs" Link="LinuxDistributionSupport.cs" />
