@@ -1,5 +1,17 @@
 # 内置应用无状态化实施记录
 
+## P2-02b · Windows 运行实例重载与业务补偿
+
+Windows AMD64 NTFS，2026-12-16，Server.Tests Debug（UseAppHost=false）--nginx-windows-reload-only 使用固定 nginx/1.30.6，测试进程当前用户、专用 Job、临时独立目录、空操作库、IPv4 回环，真实 nginx -t、-s reload、工作进程代次更换与 HTTP 请求。以下为配置图 SHA-256 前缀。
+
+| 操作号 | 图变化 | 证据 |
+| --- | --- | --- |
+| 66d75dab54924675a8f279f4b69f874e | 2ae8b6cd3d4c → 2ae8b6cd3d4c | 故意指定错误响应，首次重载后业务验证失败，恢复配置并再次重载，旧站与对照站正常 |
+| ddcadc6f5e1d42e8bae39305d708892f | 2ae8b6cd3d4c → 698113b85eed | 修改域名后旧域名回到指定默认内容，新域名命中原站点内容 |
+| 07940565bd9340c5ad2c3ffa1a5e5d59 | 698113b85eed → 97e80cbce903 | 删除后命中指定默认内容，保留目录与文件，对照站不变 |
+
+三项重试均未重复派发。共四次重载，Job 退出已确认。服务注册、生产授权、TLS 重载与 Linux 尚待补验。
+
 ## P2-02b · Windows 回环监听归属
 
 Windows AMD64 Debug，Server.Tests --nginx-native-only（UseAppHost=false）通过。在隔离 HTTP 和 HTTPS 监听上通过 Windows IP Helper 复核端口归属、主进程创建时间和程序路径。错误代次和错误映像均拒绝。仅允许精确回环绑定。
