@@ -45,7 +45,9 @@ public partial class NotepadView : UserControl
 
     private void ResetEditor()
     {
-        var editingSearch = FindBar.IsKeyboardFocusWithin;
+        var editingSearch = FindBar.IsKeyboardFocusWithin || LineBar.IsKeyboardFocusWithin;
+        LineBar.IsVisible = false;
+        _lineStarts.Clear();
         FindBar.IsVisible = NoMatches.IsVisible = ReplaceRow.IsVisible = false;
         MatchCase.IsChecked = false;
         Query.Text = Replacement.Text = string.Empty;
@@ -65,7 +67,14 @@ public partial class NotepadView : UserControl
         AddHandler(KeyDownEvent, HandleSearchKeys, RoutingStrategies.Tunnel);
         Query.TextChanging += (_, _) => ResetMatches();
         MatchCase.IsCheckedChanged += (_, _) => ResetMatches();
-        Document.TextChanging += (_, _) => ResetMatches();
+        Document.TextChanging += (_, _) =>
+        {
+            ResetMatches();
+            if (LineBar.IsVisible) IndexLines();
+        };
+        LineNumber.TextChanging += (_, _) => GoLine.IsEnabled = TargetLine() != null;
+        GoLine.Click += (_, _) => JumpToLine();
+        CancelLine.Click += (_, _) => HideLine();
         Document.PropertyChanged += (_, change) =>
         {
             if (change.Property == TextBox.SelectionStartProperty || change.Property == TextBox.SelectionEndProperty)
@@ -89,11 +98,61 @@ public partial class NotepadView : UserControl
         };
     }
 
+    private readonly List<int> _lineStarts = [];
+
+    private void IndexLines()
+    {
+        _lineStarts.Clear();
+        _lineStarts.Add(0);
+        var text = Document.Text ?? "";
+        for (var i = 0; i < text.Length; i++)
+        {
+            if (text[i] == '\r' && i + 1 < text.Length && text[i + 1] == '\n') i++;
+            if (text[i] is '\r' or '\n') _lineStarts.Add(i + 1);
+        }
+        LineRange.Text = $"1–{_lineStarts.Count}";
+        GoLine.IsEnabled = TargetLine() != null;
+    }
+
+    private int? TargetLine() => int.TryParse(LineNumber.Text, out var line) && line > 0 && line <= _lineStarts.Count
+        ? _lineStarts[line - 1] : null;
+
+    private void OpenLine(object? sender, RoutedEventArgs args)
+    {
+        FindBar.IsVisible = false;
+        IndexLines();
+        var current = _lineStarts.BinarySearch(Document.CaretIndex);
+        LineNumber.Text = (current < 0 ? ~current : current + 1).ToString();
+        LineBar.IsVisible = true;
+        LineNumber.Focus();
+        LineNumber.SelectAll();
+    }
+
+    private void HideLine()
+    {
+        LineBar.IsVisible = false;
+        _lineStarts.Clear();
+        Document.Focus();
+    }
+
+    private void JumpToLine()
+    {
+        if (TargetLine() is not int offset)
+        {
+            LineNumber.SelectAll();
+            return;
+        }
+        HideLine();
+        Document.SelectionStart = Document.SelectionEnd = Document.CaretIndex = offset;
+    }
+
     private void OpenFind(object? sender, RoutedEventArgs args) => ShowSearch(false);
     private void OpenReplace(object? sender, RoutedEventArgs args) => ShowSearch(true);
 
     private void ShowSearch(bool replace, bool useSelection = true)
     {
+        LineBar.IsVisible = false;
+        _lineStarts.Clear();
         if (useSelection && (!FindBar.IsVisible || Document.IsFocused) && Document.SelectedText is { Length: > 0 } selection && !selection.Contains('\n') && !selection.Contains('\r'))
             Query.Text = selection;
         FindBar.IsVisible = true;
@@ -147,10 +206,17 @@ public partial class NotepadView : UserControl
         }
         else if (e.KeyModifiers is KeyModifiers.Control or KeyModifiers.Meta && e.Key is Key.F or Key.H)
             ShowSearch(e.Key == Key.H);
+        else if (e.KeyModifiers is KeyModifiers.Control or KeyModifiers.Meta && e.Key == Key.G)
+            OpenLine(sender, e);
+        else if (LineBar.IsVisible && e.KeyModifiers == KeyModifiers.None && e.Key == Key.Escape)
+            HideLine();
+        else if (LineNumber.IsFocused && e.KeyModifiers == KeyModifiers.None && e.Key == Key.Enter)
+            JumpToLine();
         else if (FindBar.IsVisible && e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None)
             HideSearch();
         else if (e.Key == Key.F3 && e.KeyModifiers is KeyModifiers.None or KeyModifiers.Shift)
         {
+            if (LineBar.IsVisible) HideLine();
             if (string.IsNullOrEmpty(Query.Text)) ShowSearch(false);
             else Find(e.KeyModifiers == KeyModifiers.Shift);
         }

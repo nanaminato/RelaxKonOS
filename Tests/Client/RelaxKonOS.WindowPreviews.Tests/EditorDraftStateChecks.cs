@@ -359,6 +359,29 @@ internal static class EditorDraftStateChecks
             Press(Key.F3, PhysicalKey.F3, RawInputModifiers.Shift);
             Dispatcher.UIThread.RunJobs();
             Check(editor.SelectedText == "first" && scroller.Offset.Y < 16, "Reverse search reveals the first line.");
+            Press(Key.G, PhysicalKey.G, RawInputModifiers.Control);
+            var number = view.FindControl<TextBox>("LineNumber")!;
+            var go = view.FindControl<Button>("GoLine")!;
+            Check(number.IsFocused && number.SelectedText == "1" && !query.IsEffectivelyVisible &&
+                number.Bounds.Width >= 100, "Go to line replaces Find and selects the current logical line.");
+            number.Text = "0";
+            Press(Key.Enter, PhysicalKey.Enter);
+            Check(!go.IsEnabled && number.IsFocused && editor.SelectedText == "first", "Reject invalid lines without moving the selection.");
+            Press(Key.Escape, PhysicalKey.Escape);
+            Check(editor.IsFocused && editor.SelectedText == "first", "Cancel keeps the selection.");
+            Press(Key.G, PhysicalKey.G, RawInputModifiers.Control);
+            number.Text = "101";
+            Press(Key.Enter, PhysicalKey.Enter);
+            Check(editor.IsFocused && editor.CaretIndex == model.Text.Length - "target".Length &&
+                scroller.Offset.Y + scroller.Viewport.Height >= scroller.Extent.Height - 16,
+                "Go to line reveals the destination in a long document.");
+            model.Text = "a\r\nb\rc\n";
+            Dispatcher.UIThread.RunJobs();
+            Press(Key.G, PhysicalKey.G, RawInputModifiers.Control);
+            number.Text = "4";
+            Press(Key.Enter, PhysicalKey.Enter);
+            Check(editor.IsFocused && editor.CaretIndex == 7 && editor.SelectedText == "", "Mixed newlines include the final empty line.");
+            Press(Key.H, PhysicalKey.H, RawInputModifiers.Control);
             model.Text = "aaaaa";
             Dispatcher.UIThread.RunJobs();
             Check(!position.IsVisible, "Editing the document invalidates the result index.");

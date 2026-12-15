@@ -3,6 +3,8 @@
     "Strings": {
         "notepad.edit": "编辑",
         "notepad.clear_query": "清空查找内容",
+        "notepad.line": "转到行",
+        "notepad.go": "转到",
         "notepad.find": "查找",
         "notepad.match_case": "区分大小写",
         "notepad.replace": "替换",

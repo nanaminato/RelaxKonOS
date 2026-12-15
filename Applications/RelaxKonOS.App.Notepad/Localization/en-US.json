@@ -3,6 +3,8 @@
     "Strings": {
         "notepad.edit": "Edit",
         "notepad.clear_query": "Clear search",
+        "notepad.line": "Go to line",
+        "notepad.go": "Go",
         "notepad.find": "Find",
         "notepad.match_case": "Match case",
         "notepad.replace": "Replace",

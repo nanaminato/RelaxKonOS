@@ -3,6 +3,8 @@
     "Strings": {
         "notepad.edit": "編集",
         "notepad.clear_query": "検索内容をクリア",
+        "notepad.line": "行に移動",
+        "notepad.go": "移動",
         "notepad.find": "検索",
         "notepad.match_case": "大文字と小文字を区別",
         "notepad.replace": "置換",
