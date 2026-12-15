@@ -176,6 +176,32 @@ class RemotePathResultsTest {
         rule.onNodeWithText("item-140").assertIsDisplayed()
     }
 
+    @Test fun returningToParentFindsFilteredFolderAfterDelayedLoad() {
+        val loading = mutableStateOf(false)
+        val entries = (100..179).map { RemoteEntry("/home/item-$it", "item-$it", true, null, null, null) }
+        rule.setContent {
+            RelaxKonOSTheme(ColorMode.Light, false) {
+                Column(Modifier.size(310.dp, 300.dp)) {
+                    val rows = if (path.value == "/home") entries else emptyList()
+                    RemotePathResults(path.value, if (loading.value) null else DirectoryListing(path.value, path.value, rows),
+                        null, RemotePathKind.Directory, { true }, R.string.remote_path_empty,
+                        { path.value = it }, { error("Unexpected selection") }, {})
+                }
+            }
+        }
+        rule.onNode(hasSetTextAction()).performTextReplacement("item-165")
+        rule.onNode(hasText("item-165") and !hasSetTextAction()).performClick()
+        rule.runOnIdle {
+            assertEquals("/home/item-165", path.value)
+            loading.value = true
+            path.value = "/home"
+        }
+        rule.waitForIdle()
+        rule.runOnIdle { loading.value = false }
+        rule.onNodeWithText("item-165").assertIsDisplayed()
+        rule.onNodeWithText("item-166").assertIsDisplayed()
+    }
+
     @Test fun backClearsPickerFilterBeforeParentNavigationAndRestoresScroll() {
         lateinit var back: OnBackPressedDispatcher
         var parents = 0

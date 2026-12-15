@@ -100,6 +100,24 @@ class SshBundlePickerTest {
         rule.runOnIdle { assertEquals("/part2.zip", selected) }
     }
 
+    @Test fun returningToBundleParentRestoresFolderByPathAfterInsertion() {
+        fun folders(start: Int) = (start..179).map { SshFileEntry("/item-$it", "item-$it", true, false) }
+        val state = mutableStateOf(SshFilesUiState(path = "/", connected = true, entries = folders(100)))
+        rule.setContent {
+            MaterialTheme {
+                SshBundlePickerContent(state.value, { error("Unexpected dismissal") },
+                    onUp = { state.value = state.value.copy(path = "/", entries = folders(50)) },
+                    onRetry = {},
+                    onOpen = { state.value = state.value.copy(path = it.path, entries = emptyList()) })
+            }
+        }
+        rule.onNode(hasScrollToIndexAction()).performScrollToIndex(55)
+        rule.onNodeWithText("item-155").performClick()
+        rule.runOnIdle { assertTrue(state.value.path == "/item-155") }
+        rule.onNodeWithContentDescription(text(R.string.files_action_up)).performClick()
+        rule.onNodeWithText("item-155").assertIsDisplayed()
+    }
+
     @OptIn(ExperimentalTestApi::class)
     @Test fun searchingBundlesResetsOnNavigationAndBackReturnsToParent() {
         InstrumentationRegistry.getInstrumentation().setInTouchMode(true)

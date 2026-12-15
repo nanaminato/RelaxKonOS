@@ -1,5 +1,6 @@
 package app.relaxkonos.mobile.ui.common
 
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -37,6 +38,25 @@ internal fun rememberFileListState(path: String, query: String, hostId: String? 
         }
         if (terms.isEmpty()) directory else key(terms) { rememberLazyListState() }
     }
+
+// Keep only the folder entered at each parent, scoped to this picker instance.
+// Resolve against the fresh listing because backend ordering and membership may change.
+@Composable
+internal fun rememberPickerFolder(
+    path: String,
+    ready: Boolean,
+    list: LazyListState,
+    indexOfFolder: (String) -> Int,
+): (String) -> Unit {
+    val parents = remember { mutableMapOf<String, String>() }
+    LaunchedEffect(path, ready) {
+        if (!ready) return@LaunchedEffect
+        val child = parents.remove(path) ?: return@LaunchedEffect
+        val index = indexOfFolder(child)
+        if (index >= 0) list.scrollToItem(index)
+    }
+    return { child -> parents[path] = child }
+}
 
 internal class FileSearchFocus {
     val field = FocusRequester()

@@ -238,6 +238,9 @@ internal fun ColumnScope.RemotePathResults(
         shortcuts.fillMaxWidth().pickerResults(error == null && entries.isNotEmpty()), search = search)
     RefreshProgressIndicator(visible = listing == null && error == null)
     val listState = rememberFileListState(path, term)
+    val rememberFolder = rememberPickerFolder(path, listing != null && error == null, listState) { child ->
+        entries.indexOfFirst { it.isDirectory && it.path == child }
+    }
     Box(shortcuts.weight(1f).fillMaxWidth()) {
         if (error != null) {
             EmptyState(
@@ -261,7 +264,10 @@ internal fun ColumnScope.RemotePathResults(
                 items(entries, key = { it.path }) { entry ->
                     ListItem(modifier = Modifier.clickable(role = Role.Button) {
                         keyboard?.hide()
-                        if (entry.isDirectory) onNavigate(entry.path) else onSelect(entry.path)
+                        if (entry.isDirectory) {
+                            rememberFolder(entry.path)
+                            onNavigate(entry.path)
+                        } else onSelect(entry.path)
                     }, headlineContent = {
                         Text(entry.name, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }, leadingContent = {

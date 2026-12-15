@@ -15,6 +15,7 @@ import app.relaxkonos.mobile.ui.common.NoFileMatches
 import androidx.compose.ui.platform.LocalFocusManager
 import app.relaxkonos.mobile.ui.common.ListRow
 import app.relaxkonos.mobile.ui.common.rememberFileListState
+import app.relaxkonos.mobile.ui.common.rememberPickerFolder
 import app.relaxkonos.mobile.ui.icons.DesktopIcon
 import app.relaxkonos.mobile.ui.icons.DesktopIcons
 import androidx.compose.foundation.layout.*
@@ -123,6 +124,9 @@ internal fun SshBundlePickerContent(
         val entries = candidates.filter { matches(it.name) }
             .sortedWith(FileBrowserPolicy.pickerOrder({ it.isDirectory }, { it.name }))
         val listState = rememberFileListState(state.path, term)
+        val rememberFolder = rememberPickerFolder(state.path, ready, listState) { child ->
+            entries.indexOfFirst { it.isDirectory && it.path == child }
+        }
         val canGoUp = state.path != "/" && !state.busy
         fun up() {
             keyboard?.hide()
@@ -175,6 +179,7 @@ internal fun SshBundlePickerContent(
                                 leading = { DesktopIcon(if (entry.isDirectory) DesktopIcons.folder else DesktopIcons.file, size = 28.dp) },
                                 onClick = {
                                     keyboard?.hide()
+                                    if (entry.isDirectory) rememberFolder(entry.path)
                                     onOpen(entry)
                                 },
                             )
