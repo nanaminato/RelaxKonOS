@@ -369,6 +369,7 @@ public static partial class FileServiceChecks
         public Task<RelaxKonOS.Protocol.Privileged.PrivilegedOperationResult> ServiceAsync(RelaxKonOS.Protocol.Privileged.SmbServiceAction action, Guid operationId, CancellationToken ct) => TimedOut();
         public Task<RelaxKonOS.Protocol.Privileged.PrivilegedOperationResult> ReadManagedConfigurationAsync(Guid operationId, CancellationToken ct) => TimedOut();
         public Task<RelaxKonOS.Protocol.Privileged.PrivilegedOperationResult> ObserveWindowsSharesAsync(Guid operationId, CancellationToken ct) => TimedOut();
+        public Task<PrivilegedOperationResult> ApplyWindowsPermissionsAsync(SmbWindowsPermissionWrite write, Guid operationId, CancellationToken ct) => TimedOut();
         internal Func<SmbWindowsPermissionsQuery, SmbWindowsPermissionsEvidence>? Permissions;
         public Task<PrivilegedOperationResult> PreviewWindowsPermissionsAsync(SmbWindowsPermissionsQuery query, Guid operationId, CancellationToken ct) =>
             Permissions == null ? TimedOut() : Task.FromResult(new PrivilegedOperationResult(true,
@@ -459,10 +460,22 @@ public static partial class FileServiceChecks
     {
         public HashSet<Guid> RequestIds { get; } = [];
         public bool WrongOperation;
+        public bool WrongProof;
+        public PermissionOutcome PermissionResult = PermissionOutcome.Committed;
         public Task<RelaxKonOS.Protocol.Privileged.PrivilegedOperationResult> ExecuteAsync(RelaxKonOS.Protocol.Privileged.PrivilegedOperationRequest request, CancellationToken cancellationToken = default)
         {
             if (!RequestIds.Add(request.OperationId!.Value))
                 return Task.FromResult(new RelaxKonOS.Protocol.Privileged.PrivilegedOperationResult(false, ProblemCode: RelaxKonOS.Protocol.Privileged.PrivilegedProblemCode.Conflict));
+            if (request.Operation == PrivilegedOperationKind.SmbApplyWindowsPermissions)
+            {
+                var write = request.SmbWindowsPermissionWrite!;
+                Check(!cancellationToken.CanBeCanceled && write.IsValid() && request.SmbShare == null,
+                    "Permission dispatch mixed a full replacement or retained cancellation.");
+                var receipt = new SmbWindowsPermissionReceipt(WrongOperation ? Guid.NewGuid() : request.OperationId.Value,
+                    WrongProof ? "different" : write.Evidence.Proof, PermissionResult);
+                return Task.FromResult(new PrivilegedOperationResult(true,
+                    OutputBase64: Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(receipt))));
+            }
             return Task.FromResult(new RelaxKonOS.Protocol.Privileged.PrivilegedOperationResult(
                 request.Operation == RelaxKonOS.Protocol.Privileged.PrivilegedOperationKind.SmbApplyWindowsShare,
                 OutputBase64: Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(new SmbWindowsWriteReceipt(WrongOperation ? Guid.NewGuid() : request.OperationId.Value, new string('A', 64))))));

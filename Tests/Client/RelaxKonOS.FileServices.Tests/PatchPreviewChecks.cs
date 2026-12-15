@@ -177,6 +177,13 @@ internal static class PatchPreviewChecks
         Check(!ownedVm.HasPendingPatch && ownedVm.PatchReceipt.Contains("patch_verified"),
             "Managed receipt remained blocked after audited ledger confirmation");
         ownedVm.PatchDescription = "after";
+        ownedClient.SubmitPatch = request => Task.FromResult(verified with { OperationId = request.OperationId,
+            LedgerState = ShareRecordState.Recorded, Stage = ShareOperationStage.Compensated });
+        await ownedVm.PreviewPatchCommand.ExecuteAsync(null);
+        await ownedVm.SubmitPatchCommand.ExecuteAsync(null);
+        Check(!ownedVm.HasPendingPatch && ownedVm.PatchReceipt.Contains("patch_compensated"),
+            "Verified compensation was treated as a successful change or remained pending");
+        ownedVm.PatchDescription = "after";
         ownedClient.SubmitPatch = _ => throw new HttpRequestException(FileServiceProblemCodes.AuditUnavailable, null,
             System.Net.HttpStatusCode.ServiceUnavailable);
         await ownedVm.PreviewPatchCommand.ExecuteAsync(null);

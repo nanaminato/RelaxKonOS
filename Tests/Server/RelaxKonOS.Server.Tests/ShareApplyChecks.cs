@@ -21,6 +21,7 @@ public static partial class FileServiceChecks
         internal bool Pending;
         public string ProviderId => Managed ? "windows.netshare" : "fixture";
         internal IReadOnlyList<FileSharePermissionDto> Grants = [new("S-1-5-32-544", FileShareAccess.Read)];
+        internal ShareWriteOutcome PermissionOutcomeOverride = ShareWriteOutcome.Committed;
         internal bool DropUnrelatedGrant;
         internal int PermissionWrites;
         internal int Writes;
@@ -51,9 +52,11 @@ public static partial class FileServiceChecks
             PermissionWrites++;
             Pending = true;
             if (Revision != plan.Evidence.Before) return Task.FromResult(ShareWriteOutcome.Conflict);
+            if (PermissionOutcomeOverride == ShareWriteOutcome.Compensated)
+                return Task.FromResult(PermissionOutcomeOverride);
             Revision = plan.Evidence.After;
             Grants = DropUnrelatedGrant ? [plan.ExpectedGrants[0]] : plan.ExpectedGrants;
-            return Task.FromResult(ShareWriteOutcome.Committed);
+            return Task.FromResult(PermissionOutcomeOverride);
         }
 
         public Task<ShareVerificationState> VerifyAsync(SharePermissionPlan plan, Guid id) =>
@@ -207,6 +210,32 @@ public static partial class FileServiceChecks
             var evaluated = await reviews.PreviewPermissionsAsync(Context(), reference, permissions, default);
             Check(evaluated is Ok<SharePermissionPreview> { Value.Apply.Availability: ActionAvailability.RequiresConfirmation }
                 && permissionCalls == 1 && fixture.Writes == 3, "Permission review must not dispatch a mutation.");
+            var wireTransport = new ReplayCheckingSmbTransport();
+            var publisher = new WindowsSharePermissionPublisher(new PrivilegedSmbOperations(wireTransport));
+            var wirePlan = new SharePermissionPlan(reference, permissions, inventory.Value.Items.Single(),
+                (await fixture.ReadAsync(user, (await reads.CaptureAsync(user, default))!, "/fixture", default))!,
+                initial, new(fixture.Revision, new string('F', 64), new string('C', 64)),
+                SharePermissionPlan.Expected(fixture.Observe().Resource.Value, permissions)!);
+            foreach (var (native, expected) in new[]
+            {
+                (PermissionOutcome.Committed, ShareWriteOutcome.Committed),
+                (PermissionOutcome.Compensated, ShareWriteOutcome.Compensated),
+                (PermissionOutcome.ReconciliationRequired, ShareWriteOutcome.CommittedUnverified),
+                (PermissionOutcome.Unknown, ShareWriteOutcome.Unknown),
+                (PermissionOutcome.Conflict, ShareWriteOutcome.Conflict)
+            })
+            {
+                wireTransport.PermissionResult = native;
+                var id = Guid.NewGuid();
+                Check(await publisher.PublishAsync(wirePlan, id) == expected && wireTransport.RequestIds.Contains(id),
+                    "Permission dispatch lost the operation identity or native outcome.");
+            }
+            wireTransport.PermissionResult = PermissionOutcome.Committed;
+            wireTransport.WrongProof = true;
+            Check(await publisher.PublishAsync(wirePlan, Guid.NewGuid()) == ShareWriteOutcome.Unknown, "Accepted foreign proof.");
+            wireTransport.WrongProof = false;
+            wireTransport.WrongOperation = true;
+            Check(await publisher.PublishAsync(wirePlan, Guid.NewGuid()) == ShareWriteOutcome.Unknown, "Accepted foreign receipt.");
             Check(await reviews.PreviewPermissionsAsync(Context(), reference,
                 permissions with { PermissionRevision = new string('1', 64) }, default) is Conflict && permissionCalls == 1,
                 "Stale directory revision reached the Helper.");
@@ -236,6 +265,29 @@ public static partial class FileServiceChecks
                 await execution.ApplyPermissionsAsync(Context(), reference + "other", roundTrip, default) is Conflict &&
                 await execution.ApplyAsync(Context(), request with { OperationId = roundTrip.OperationId }, default) is Conflict &&
                 fixture.PermissionWrites == 1, "Permission receipt allowed another SID delta, reference or operation kind.");
+            fixture.Pending = false;
+            foreach (var simulated in new[] { ShareWriteOutcome.Compensated, ShareWriteOutcome.CommittedUnverified })
+            {
+                fixture.PermissionOutcomeOverride = simulated;
+                fixture.Pending = false;
+                fixture.Name = "owned-" + simulated;
+                fixture.Grants = [new("S-1-5-32-544", FileShareAccess.Read)];
+                fixture.Revision = initial.SnapshotHash;
+                var prior = initial with { Id = fixture.Name, Name = fixture.Name, CreationOperation = Guid.NewGuid() };
+                await ledger.UpsertAsync(prior, default);
+                var snapshot = (Ok<Observation<FileShareItem>>)await reads.ReadAsync(Context(), null, default);
+                var key = snapshot.Value!.Items.Single().Resource.ResourceKey;
+                var review = (Ok<SharePermissionPreview>)await reviews.PreviewPermissionsAsync(Context(), key, permissions, default);
+                var apply = new ApplySharePermissions(Guid.NewGuid(), review.Value!.ReviewId, permissions);
+                var result = (Ok<ShareChangeResult>)await execution.ApplyPermissionsAsync(Context(), key, apply, default);
+                var restored = simulated == ShareWriteOutcome.Compensated;
+                Check(result.Value!.NativeCommitted == true && result.Value.Stage == (restored
+                    ? ShareOperationStage.Compensated : ShareOperationStage.ReconciliationRequired) &&
+                    await ledger.GetAsync(fixture.Name, default) == (restored ? prior :
+                        prior with { PendingOperation = apply.OperationId, ReconciliationRequired = true }),
+                    "Permission compensation or acknowledged failure lost the original ownership state.");
+            }
+            fixture.PermissionOutcomeOverride = ShareWriteOutcome.Committed;
             fixture.Pending = false;
             fixture.Name = "owned-mismatch";
             fixture.DropUnrelatedGrant = true;

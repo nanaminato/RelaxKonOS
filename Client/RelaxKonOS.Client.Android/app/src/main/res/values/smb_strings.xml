@@ -136,5 +136,6 @@
     <string name="smb_patch_native">Native change committed. Verification or recording incomplete.</string>
     <string name="smb_patch_verified">Change verified</string>
     <string name="smb_patch_config">Configuration saved. Runtime effect unverified.</string>
+    <string name="smb_patch_compensated">Change rolled back. The original configuration was restored and verified.</string>
     <string name="smb_patch_rejected">Change rejected. Review again.</string>
 </resources>

@@ -460,6 +460,18 @@ internal static class SmbNativeSamples
             });
         var evidence = transaction.Preview(query)!;
         TestAssert.Assert(evidence != null && writes == 0, "Windows permission preview changed state.");
+        var operation = Guid.NewGuid();
+        var request = new PrivilegedOperationRequest(PrivilegedOperationKind.SmbApplyWindowsPermissions,
+            OperationId: operation, SmbWindowsPermissionWrite: new(query, evidence!));
+        var copy = JsonSerializer.Deserialize<PrivilegedOperationRequest>(JsonSerializer.Serialize(request))!;
+        TestAssert.Assert(transaction.Dispatch(copy with { SmbUsername = "unrelated" }) == null &&
+            transaction.Dispatch(copy with { OperationId = Guid.Empty }) == null &&
+            transaction.Dispatch(copy with { SmbWindowsPermissionWrite = new(query, evidence! with { Proof = new string('B', 64) }) })
+                is { Outcome: PermissionOutcome.Conflict } && writes == 0,
+            "Unexpected permission fields or mismatched proof reached the setter.");
+        var receipt = transaction.Dispatch(copy);
+        TestAssert.Assert(receipt == new SmbWindowsPermissionReceipt(operation, evidence!.Proof, PermissionOutcome.Committed)
+            && writes == 1, "Helper permission receipt lost operation or proof.");
         PermissionOutcome Run()
         {
             current = baseline;

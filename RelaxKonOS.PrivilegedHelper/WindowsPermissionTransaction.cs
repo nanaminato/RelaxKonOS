@@ -5,8 +5,6 @@ using RelaxKonOS.Protocol.Privileged;
 
 namespace RelaxKonOS.PrivilegedHelper;
 
-internal enum PermissionOutcome { Conflict, Committed, Compensated, ReconciliationRequired, Unknown }
-
 // The execution boundary accepts only the reviewed descriptor. Directory evidence stays
 // with the Server's impersonated reader, never a LocalSystem ACL fallback.
 [SupportedOSPlatform("windows")]
@@ -33,6 +31,17 @@ internal sealed class WindowsPermissionTransaction(Func<string, WindowsShareSnap
             Domain = "windows-share-permissions-1", query, source.Flags, source.SecurityPolicy, plan.ResultFingerprint
         })));
         return new(source, plan, new(plan.ExpectedFingerprint, plan.ResultFingerprint, proof));
+    }
+
+    internal SmbWindowsPermissionReceipt? Dispatch(PrivilegedOperationRequest request)
+    {
+        if (request.Operation != PrivilegedOperationKind.SmbApplyWindowsPermissions ||
+            request.OperationId is not { } id || id == Guid.Empty ||
+            request.SmbWindowsPermissionWrite is not { } write || !write.IsValid() ||
+            request != new PrivilegedOperationRequest(request.Operation, OperationId: id,
+                Version: request.Version, Correlation: request.Correlation, SmbWindowsPermissionWrite: write))
+            return null;
+        return new(id, write.Evidence.Proof, Apply(write.Query, write.Evidence));
     }
 
     internal PermissionOutcome Apply(SmbWindowsPermissionsQuery query, SmbWindowsPermissionsEvidence expected)

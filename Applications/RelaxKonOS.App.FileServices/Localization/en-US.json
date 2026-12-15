@@ -35,6 +35,7 @@
     "file_services.patch_lookup_failed": "Pending operations could not be retrieved.",
     "file_services.patch_verified": "Change verified",
     "file_services.patch_configuration": "Configuration saved. Runtime effect unverified.",
+    "file_services.patch_compensated": "Change rolled back. The original configuration was restored and verified.",
     "file_services.patch_reconcile": "Manual verification required. Do not resubmit.",
     "file_services.patch_native": "Native change committed. Verification or recording is incomplete. Do not resubmit.",
     "file_services.patch_refresh_failed": "Refresh failed. Check the operation receipt before continuing.",

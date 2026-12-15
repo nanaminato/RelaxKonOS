@@ -201,6 +201,7 @@ SmbReadManagedConfiguration                 # Linux only, private mutation preco
 SmbObserveWindowsShares                     # Windows only, SmbWindowsInventory(Complete, Items)
 SmbPreviewWindowsRemark(name, expectedRevision, description) # Windows only, read-only
 SmbPreviewWindowsPermissions(name, expectedRevision, changes) # Windows only, before/after fingerprints and policy proof
+SmbApplyWindowsPermissions(query, evidence, operationId) # Windows only, operation- and proof-bound receipt
 SmbChangeLinuxShare(kind, id, expectedRevision, replacement, operationId) # Linux only, create/update only, replacement required
 SmbApplyWindowsShare(managedShare, expectedSnapshot, operationId)              # Windows only, immutable name and path on update
 # Windows removal is unavailable without proof of creation continuity.
@@ -277,7 +278,9 @@ Helper 回传必填的 `PermissionProjectionLossless`。仅对包含 1 至 128 �
 
 权限变更的加密恢复记录仅保留涉及的 SID 和原权限（null 表示原先无授权）、目标与前后指纹，不保存无关授权、共享备注或原始描述符。待核对记录跨进程保留，完成时清除恢复内容。HTTP 操作回执不含主体明细。
 
-Windows Helper 在评审和执行准备时核对共享标志、服务状态、全局安全策略摘要及 SID 解析，拒绝 DFS 或无法解析的主体。候选摘要和以上策略证据参与评审。内部执行器通过 [NetShareSetInfo](https://learn.microsoft.com/en-us/windows/win32/api/lmshare/nf-lmshare-netsharesetinfo) 的 [SHARE_INFO_1501](https://learn.microsoft.com/en-us/windows/win32/api/lmshare/ns-lmshare-share_info_1501) 只传共享描述符，保留字段为零。健康检查持续失败时，仅在目标和策略仍匹配写后状态时恢复原描述符。此调用没有原子比较交换保证。仅验证了注入的读写样本，未启用生产写入分派，真实 API、目录授权和网络访问仍待隔离验收。
+Windows Helper 在评审和执行准备时核对共享标志、服务状态、全局安全策略摘要及 SID 解析，拒绝 DFS 或无法解析的主体。候选摘要和以上策略证据参与评审。内部执行器通过 [NetShareSetInfo](https://learn.microsoft.com/en-us/windows/win32/api/lmshare/nf-lmshare-netsharesetinfo) 的 [SHARE_INFO_1501](https://learn.microsoft.com/en-us/windows/win32/api/lmshare/ns-lmshare-share_info_1501) 只传共享描述符，保留字段为零。健康检查持续失败时，仅在目标和策略仍匹配写后状态时恢复原描述符。此调用没有原子比较交换保证。仅验证了注入的读写样本，Helper 已接入专用写入分派，生产 Server 尚未注册权限发布器，真实 API、目录授权和网络访问仍待隔离验收。
+
+Helper 回执必须匹配操作号和评审指纹。丢失或不匹配时报告未知。已写入但现场异常时保留原生提交事实和待核对状态。补偿时按原始指纹、完整原授权、目录及待处理记录核验，审计和台账完成后返回 `compensated`，桌面端提示原配置已恢复。配置写入不证明网络用户可访问。
 
 账本只定义“是否允许本模块修改/删除此资源”，不是 share Desired State：每次变更均先从 Windows API 读取实际对象，发现 share 被删除、改名、替换、路径或 ACL 在外部变更时，显示 drift 并要求用户重新确认或解除管理，绝不静默覆盖。系统默认管理共享（如 `ADMIN$`、`C$`、`IPC$`）和 cluster share 永远不可管理。
 

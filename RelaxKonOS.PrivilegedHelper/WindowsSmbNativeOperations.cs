@@ -22,6 +22,8 @@ internal static class WindowsSmbNativeOperations
         PrivilegedOperationKind.SmbDetect => Task.FromResult(Detect()),
         PrivilegedOperationKind.SmbPackageInstall => Task.FromResult(WindowsFileServerFeatureOperations.Install()),
         PrivilegedOperationKind.SmbServiceAction => Lifecycle(request.SmbServiceAction),
+        PrivilegedOperationKind.SmbApplyWindowsPermissions => Task.FromResult(Permissions.Dispatch(request) is { } receipt
+            ? Output(receipt) : Fail(PrivilegedProblemCode.InvalidRequest, "Invalid Windows permission submission.")),
         PrivilegedOperationKind.SmbPreviewWindowsPermissions => Task.FromResult(PreviewPermissions(request)),
         PrivilegedOperationKind.SmbPreviewWindowsRemark => Task.FromResult(PreviewRemark(request)),
         PrivilegedOperationKind.SmbObserveWindowsShares => Task.FromResult(Output(WindowsSmbInventory.Read(ReadPage))),
@@ -68,7 +70,7 @@ internal static class WindowsSmbNativeOperations
         }
     }
 
-    // Production dispatch exposes only Prepare until the platform preservation gate passes.
+    // Remark publication remains unavailable until the platform preservation gate passes.
     internal static readonly WindowsRemarkTransaction Remarks = new(ReadShareSnapshot, SetRemark);
 
     private static WindowsShareSnapshot? ReadShareSnapshot(string name)

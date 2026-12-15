@@ -195,6 +195,7 @@ WorkspaceSection(section == "overview") {
             Text(stringResource(when {
                 !result.resolved && result.committed == true -> R.string.smb_patch_native
                 !result.resolved -> R.string.smb_patch_pending
+                result.stage == "compensated" -> R.string.smb_patch_compensated
                 result.stage == "verified" -> R.string.smb_patch_verified
                 result.stage == "configurationOnly" -> R.string.smb_patch_config
                 else -> R.string.smb_patch_rejected

@@ -197,6 +197,9 @@ public sealed partial class FileServicesViewModel
             managed != (result.LedgerState == ShareRecordState.Recorded)) return;
         switch (result.Stage, result.NativeCommitted, result.VerificationState)
         {
+            case (ShareOperationStage.Compensated, true, ShareVerificationState.Verified):
+                _patchResult = "patch_compensated";
+                break;
             case (ShareOperationStage.Verified, true, ShareVerificationState.Verified):
                 _patchResult = "patch_verified";
                 break;

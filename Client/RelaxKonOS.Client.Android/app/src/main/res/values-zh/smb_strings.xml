@@ -136,5 +136,6 @@
     <string name="smb_patch_native">原生变更已提交，核验或记录尚未完成。</string>
     <string name="smb_patch_verified">变更已核验</string>
     <string name="smb_patch_config">配置已写入，运行状态尚未核验。</string>
+    <string name="smb_patch_compensated">变更未生效，已恢复并核验原配置。</string>
     <string name="smb_patch_rejected">变更被拒绝，请重新评审。</string>
 </resources>

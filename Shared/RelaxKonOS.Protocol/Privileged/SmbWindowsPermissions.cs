@@ -40,3 +40,22 @@ public sealed record SmbWindowsPermissionsEvidence(
     [property: JsonRequired] string Before,
     [property: JsonRequired] string After,
     [property: JsonRequired] string Proof);
+
+public enum PermissionOutcome { Conflict = 1, Committed, Compensated, ReconciliationRequired, Unknown }
+
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record SmbWindowsPermissionWrite(
+    [property: JsonRequired] SmbWindowsPermissionsQuery Query,
+    [property: JsonRequired] SmbWindowsPermissionsEvidence Evidence)
+{
+    public bool IsValid() => Query != null && Query.IsValid() && Evidence != null &&
+        Evidence.Before == Query.ExpectedRevision && Evidence.Before != Evidence.After &&
+        Evidence.After is { Length: 64 } && Evidence.After.All(Uri.IsHexDigit) &&
+        Evidence.Proof is { Length: 64 } && Evidence.Proof.All(Uri.IsHexDigit);
+}
+
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record SmbWindowsPermissionReceipt(
+    [property: JsonRequired] Guid OperationId,
+    [property: JsonRequired] string Proof,
+    [property: JsonRequired] PermissionOutcome Outcome);

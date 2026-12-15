@@ -5,6 +5,15 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class SmbWireTest {
+    @Test fun `compensation resolves only after verification and accounting`() {
+        val restored = SmbPatchReceipt("id", "compensated", true, "recorded", "recorded", "verified", "none")
+        assertTrue(restored.resolved)
+        assertFalse(restored.copy(committed = null).resolved)
+        assertFalse(restored.copy(verification = "unknown").resolved)
+        assertFalse(restored.copy(ledger = "pending").resolved)
+        assertFalse(restored.copy(audit = "failed").resolved)
+    }
+
     @Test fun `native enumeration and creation require separate boolean fields`() {
         val payload = JSONObject("""{"supported":true,"installSupported":false,"sambaCredentialsSupported":false,"windowsShareSecuritySupported":false,"nativeSharesSupported":true,"shareCreationSupported":false,"configurationValidationSupported":false,"sharePermissionReadSupported":false,"sharePermissionChangeSupported":false,"shareRemovalSupported":false,"serviceControlSupported":false,"problemCode":null}""")
         val caps = SmbWire.capabilities(payload.toString())

@@ -35,6 +35,7 @@
     "file_services.patch_lookup_failed": "未完了の操作を取得できませんでした。",
     "file_services.patch_verified": "変更を検証しました",
     "file_services.patch_configuration": "設定を保存しました。実行状態は未確認です。",
+    "file_services.patch_compensated": "変更を取り消し、元の設定への復元を確認しました。",
     "file_services.patch_reconcile": "手動確認が必要です。再送信しないでください。",
     "file_services.patch_native": "ネイティブの変更は適用済みです。検証または記録が未完了です。再送信しないでください。",
     "file_services.patch_refresh_failed": "更新に失敗しました。操作結果を確認してください。",

@@ -31,7 +31,7 @@ data class SmbPatchReview(val patch: SmbPatch, val id: String, val expiresAt: Lo
 data class SmbPatchReceipt(val id: String, val stage: String, val committed: Boolean?, val ledger: String,
     val audit: String, val verification: String, val recovery: String) {
     val resolved get() = ledger in setOf("notRequired", "recorded") && audit == "recorded" && when (stage) {
-        "verified" -> committed == true && verification == "verified"
+        "verified", "compensated" -> committed == true && verification == "verified"
         "configurationOnly" -> committed == true && verification == "configurationOnly"
         "conflict", "rejected" -> committed == false
         else -> false

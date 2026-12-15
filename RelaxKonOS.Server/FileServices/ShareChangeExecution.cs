@@ -15,7 +15,7 @@ namespace RelaxKonOS.Server.FileServices;
 internal sealed record SharePatchPlan(ShareChangeIntent Intent, FileShareItem Target, DirectorySecurityEvidence Directory,
     string ExpectedAfterRevision, string PlatformProof, WindowsSmbOwnershipRecord? Ownership = null);
 
-internal enum ShareWriteOutcome { Conflict, Rejected, Committed, Unknown }
+internal enum ShareWriteOutcome { Conflict, Rejected, Committed, Compensated, CommittedUnverified, Unknown }
 
 // Only a verified platform implementation can attest a publication plan. The execution side
 // must compare all native evidence again; a successful HTTP preview is never a write grant.
@@ -169,7 +169,10 @@ internal sealed class ShareChangeExecution(ShareReadSession reads, ShareChangeRe
         catch (Exception) { outcome = ShareWriteOutcome.Unknown; }
 
         var verification = ShareVerificationState.Unknown;
-        if (outcome == ShareWriteOutcome.Committed)
+        var compensated = outcome == ShareWriteOutcome.Compensated;
+        var committed = outcome is ShareWriteOutcome.Committed or ShareWriteOutcome.Compensated or ShareWriteOutcome.CommittedUnverified;
+        var expected = compensated ? plan.Target.Resource.Revision! : plan.ExpectedAfterRevision;
+        if (committed)
         {
             entry = await journal.AdvanceAsync(entry, entry.Result with
                 { Stage = ShareOperationStage.NativeCommitted, NativeCommitted = true }, ct);
@@ -180,16 +183,19 @@ internal sealed class ShareChangeExecution(ShareReadSession reads, ShareChangeRe
                 var after = current.Items.SingleOrDefault(x => x.Resource.ProviderId == original.ProviderId &&
                     x.Resource.Value.Id == original.Value.Id);
                 var directory = await directories.ReadAsync(context.User, scope, original.Value.Path, ct);
-                verification = current.Summary.Outcome == ObservationOutcome.Complete && after != null &&
+                var matches = current.Summary.Outcome == ObservationOutcome.Complete && after != null &&
                     (plan.Ownership == null
                         ? !after.Resource.Value.Managed && !after.Resource.Value.Drifted && after.Ownership == plan.Target.Ownership
                         : after.Resource.Value.Managed && after.Ownership == ShareOwnershipEvidence.Pending &&
                           await ledger!.GetAsync(original.Value.Id, ct) ==
                               (plan.Ownership with { PendingOperation = id, ReconciliationRequired = true })) &&
                     after.Resource.Value.Name == original.Value.Name && after.Resource.Value.Path == original.Value.Path &&
-                    after.Resource.Revision == plan.ExpectedAfterRevision && directory == plan.Directory &&
-                    (plan.CheckReadback == null || plan.CheckReadback(after))
-                    ? await plan.Verify(id) : ShareVerificationState.Failed;
+                    after.Resource.Revision == expected && directory == plan.Directory &&
+                    (compensated ? after.Resource.Value.Permissions.SequenceEqual(original.Value.Permissions)
+                        : plan.CheckReadback == null || plan.CheckReadback(after));
+                verification = !matches || outcome == ShareWriteOutcome.CommittedUnverified
+                    ? ShareVerificationState.Failed
+                    : compensated ? ShareVerificationState.Verified : await plan.Verify(id);
             }
             catch (Exception) { verification = ShareVerificationState.Unknown; }
         }
@@ -199,7 +205,9 @@ internal sealed class ShareChangeExecution(ShareReadSession reads, ShareChangeRe
             ShareWriteOutcome.Rejected => ShareOperationStage.Rejected,
             ShareWriteOutcome.Committed when verification == ShareVerificationState.Verified => ShareOperationStage.Verified,
             ShareWriteOutcome.Committed when verification == ShareVerificationState.ConfigurationOnly => ShareOperationStage.ConfigurationOnly,
-            ShareWriteOutcome.Committed => ShareOperationStage.ReconciliationRequired,
+            ShareWriteOutcome.Compensated when verification == ShareVerificationState.Verified => ShareOperationStage.Compensated,
+            ShareWriteOutcome.Compensated or ShareWriteOutcome.CommittedUnverified or ShareWriteOutcome.Committed =>
+                ShareOperationStage.ReconciliationRequired,
             _ => ShareOperationStage.Unknown
         };
         if (ledgerState == ShareRecordState.Pending && outcome is ShareWriteOutcome.Conflict or ShareWriteOutcome.Rejected)
@@ -218,11 +226,11 @@ internal sealed class ShareChangeExecution(ShareReadSession reads, ShareChangeRe
             stage = ShareOperationStage.ReconciliationRequired;
         }
         // Never release the ownership marker on an ambiguous write, failed verification or audit gap.
-        if (plan.Ownership is { } owned && stage is ShareOperationStage.Verified or ShareOperationStage.ConfigurationOnly)
+        if (plan.Ownership is { } owned && stage is ShareOperationStage.Verified or ShareOperationStage.ConfigurationOnly or ShareOperationStage.Compensated)
         {
             try
             {
-                ledgerState = await ledger!.TryCompleteAsync(owned.Name, id, plan.ExpectedAfterRevision, ct)
+                ledgerState = await ledger!.TryCompleteAsync(owned.Name, id, expected, ct)
                     ? ShareRecordState.Recorded : ShareRecordState.Failed;
             }
             catch (Exception) { ledgerState = ShareRecordState.Failed; }
@@ -231,7 +239,7 @@ internal sealed class ShareChangeExecution(ShareReadSession reads, ShareChangeRe
             {
                 var recorded = ledgerState == ShareRecordState.Recorded;
                 await audit.WriteAsync(context.User, plan.AuditAction, entry.Target + "." + entry.IntentDigest,
-                    recorded, recorded ? null : "smb.ledger_failed", id, ct);
+                    recorded && !compensated, !recorded ? "smb.ledger_failed" : compensated ? "smb.compensated" : null, id, ct);
             }
             catch (Exception)
             {
@@ -241,7 +249,7 @@ internal sealed class ShareChangeExecution(ShareReadSession reads, ShareChangeRe
         }
         return await journal.AdvanceAsync(entry, entry.Result with
         {
-            NativeCommitted = outcome == ShareWriteOutcome.Unknown ? null : outcome == ShareWriteOutcome.Committed,
+            NativeCommitted = outcome == ShareWriteOutcome.Unknown ? null : committed,
             Stage = stage, LedgerState = ledgerState, AuditState = auditState, VerificationState = verification
         }, ct);
     }
