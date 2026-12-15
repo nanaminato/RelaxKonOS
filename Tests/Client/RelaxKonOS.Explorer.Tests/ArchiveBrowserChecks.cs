@@ -22,6 +22,12 @@ public static class ArchiveBrowserChecks
         check(!up.IsEnabled && Avalonia.Automation.AutomationProperties.GetName(up) == LocalizedText.Get("explorer.up"),
             "Archive root disables and labels the parent command");
         check(list.Items.Count == 3 && list.Items[0]!.ToString()!.Contains("folder"), "Archive browser synthesizes parent directories and sorts them first");
+        var filter = root.Children.OfType<TextBox>().Single();
+        filter.Text = "missing";
+        check(list.Items.Count == 0 && preview.Content is TextBlock empty && empty.Text == LocalizedText.Get("explorer.no_matches"),
+            "An unmatched filter is distinct from an empty archive folder");
+        filter.Text = "ＦＯＬ";
+        check(list.Items.Count == 1 && list.SelectedIndex == -1 && fake.Reads.Count == 0, "Filtering never previews a member");
         list.SelectedItem = list.Items[0];
         list.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
         check(list.Items.Count == 1 && list.Items[0]!.ToString()!.Contains("note.txt"), "Enter opens an archive directory without navigating the host filesystem");
@@ -30,6 +36,10 @@ public static class ArchiveBrowserChecks
         check(fake.Reads.SequenceEqual(new[] { "folder/note.txt" }) && preview.Content is TextBox { IsReadOnly: true, Text: "<script>plain text</script>" }, "Archive text is shown read-only without executing markup");
         check(up.IsEnabled, "Archive parent command becomes available inside a folder");
         up.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        check(filter.Text == "ＦＯＬ" && list.Items.Count == 1 && list.SelectedIndex == 0, "Returning restores the parent query and folder");
+        var escape = new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape };
+        list.RaiseEvent(escape);
+        check(escape.Handled && string.IsNullOrEmpty(filter.Text), "Escape clears the current filter");
         check(list.Items.Count == 3 && list.SelectedIndex == 0 && !up.IsEnabled, "Archive parent restores the previous folder");
         foreach (var (key, modifiers) in new[] { (Key.Back, KeyModifiers.None), (Key.Up, KeyModifiers.Alt) })
         {

@@ -10,6 +10,7 @@ using Avalonia.Media;
 using RelaxKonOS.AppSDK;
 using RelaxKonOS.Protocol.Files;
 using RelaxKonOS.UI.Imaging;
+using RelaxKonOS.UI.FileBrowser;
 
 namespace RelaxKonOS.App.Explorer;
 
@@ -69,6 +70,10 @@ public sealed class ArchiveBrowserView : UserControl, IExplorerArchiveView
         VerticalContentAlignment = VerticalAlignment.Stretch
     };
     private IReadOnlyList<ArchiveEntryDto> _entries = [];
+    private readonly TextBox _filter = new() { IsEnabled = false };
+    private readonly Dictionary<string, string> _queries = new(StringComparer.Ordinal);
+    private Row[] _rows = [];
+    private bool _updating;
     private string _prefix = "";
     private IDisposable? _image;
     private bool _disposed;
@@ -91,7 +96,7 @@ public sealed class ArchiveBrowserView : UserControl, IExplorerArchiveView
         _source = source;
         _archivePath = archivePath;
         _label = label;
-        var root = new Grid { RowDefinitions = new RowDefinitions("Auto,*"), Margin = new Thickness(12), RowSpacing = 8 };
+        var root = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto,*"), Margin = new Thickness(12), RowSpacing = 8 };
         var header = new DockPanel { LastChildFill = true };
         var upLabel = _label("explorer.up");
         AutomationProperties.SetName(_up, upLabel);
@@ -113,7 +118,23 @@ public sealed class ArchiveBrowserView : UserControl, IExplorerArchiveView
             Grid.SetRow(_content, stacked ? 1 : 0);
         };
         panes.Children.Add(_list); Grid.SetColumn(_content, 1); panes.Children.Add(_content);
-        Grid.SetRow(panes, 1); root.Children.Add(panes); Content = root;
+        Grid.SetRow(panes, 2); root.Children.Add(panes);
+        _filter.PlaceholderText = _label("explorer.filter_folder");
+        AutomationProperties.SetName(_filter, _filter.PlaceholderText);
+        var clear = new Button { Content = "×", IsVisible = false, MinWidth = 32 };
+        AutomationProperties.SetName(clear, _label("explorer.clear_filter"));
+        ToolTip.SetTip(clear, _label("explorer.clear_filter"));
+        clear.Click += (_, _) => { _filter.Clear(); _filter.Focus(); };
+        _filter.InnerRightContent = clear;
+        _filter.PropertyChanged += (_, e) =>
+        {
+            if (e.Property != TextBox.TextProperty) return;
+            clear.IsVisible = !string.IsNullOrEmpty(_filter.Text);
+            if (!_updating) ApplyFilter();
+        };
+        Grid.SetRow(_filter, 1);
+        root.Children.Add(_filter);
+        Content = root;
         _list.DoubleTapped += (_, e) =>
         {
             if (e.KeyModifiers == KeyModifiers.None && e.Source is Control { DataContext: Row { Directory: true } row })
@@ -121,7 +142,25 @@ public sealed class ArchiveBrowserView : UserControl, IExplorerArchiveView
         };
         root.AddHandler(KeyDownEvent, (_, e) =>
         {
-            if (e.Key == Key.Home && e.KeyModifiers == KeyModifiers.Alt && _up.IsEnabled)
+            if (e.Key == Key.F && e.KeyModifiers is KeyModifiers.Control or KeyModifiers.Meta && _filter.IsEnabled)
+            {
+                _filter.Focus();
+                _filter.SelectAll();
+                e.Handled = true;
+            }
+            else if (e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None && !string.IsNullOrEmpty(_filter.Text))
+            {
+                _filter.Clear();
+                _filter.Focus();
+                e.Handled = true;
+            }
+            else if (e.Key == Key.Down && e.KeyModifiers == KeyModifiers.None && _filter.IsKeyboardFocusWithin && _list.Items.Count > 0)
+            {
+                if (_list.SelectedIndex < 0) _list.SelectedIndex = 0;
+                FocusSelection();
+                e.Handled = true;
+            }
+            else if (e.Key == Key.Home && e.KeyModifiers == KeyModifiers.Alt && _up.IsEnabled)
             {
                 ReturnTo(0);
                 e.Handled = true;
@@ -145,6 +184,7 @@ public sealed class ArchiveBrowserView : UserControl, IExplorerArchiveView
         }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
         _list.SelectionChanged += async (_, _) =>
         {
+            if (_updating) return;
             if (_list.SelectedItem is Row { Directory: false } row) await PreviewAsync(row);
             else { _preview?.Cancel(); ClearImage(); ShowSelectionHint(); }
         };
@@ -221,6 +261,11 @@ public sealed class ArchiveBrowserView : UserControl, IExplorerArchiveView
         var child = _prefix[.._prefix.IndexOf('/', offset)];
         Navigate(_prefix[..offset]);
         _list.SelectedItem = _list.Items.OfType<Row>().FirstOrDefault(row => row.Directory && row.Path == child);
+        FocusSelection();
+    }
+
+    private void FocusSelection()
+    {
         if (_list.SelectedIndex >= 0) _list.ScrollIntoView(_list.SelectedIndex);
         _list.Focus();
         var selected = _list.SelectedItem;
@@ -236,6 +281,8 @@ public sealed class ArchiveBrowserView : UserControl, IExplorerArchiveView
     {
         _preview?.Cancel(); ClearImage();
         _up.IsEnabled = path.Length > 0;
+        if (path.StartsWith(_prefix, StringComparison.Ordinal) && path.Length > _prefix.Length &&
+            !string.IsNullOrWhiteSpace(_filter.Text)) _queries[_prefix] = _filter.Text;
         _prefix = path;
         UpdateAddress();
         var rows = new Dictionary<string, Row>(StringComparer.Ordinal);
@@ -247,13 +294,39 @@ public sealed class ArchiveBrowserView : UserControl, IExplorerArchiveView
             var directory = slash >= 0 || entry.IsDirectory;
             rows[name] = new Row(_prefix + name, name, directory, directory ? 0 : entry.Size);
         }
-        _list.ItemsSource = rows.Values.OrderByDescending(r => r.Directory).ThenBy(r => r.Name, StringComparer.CurrentCultureIgnoreCase).ToArray();
-        ShowSelectionHint();
+        _rows = rows.Values.OrderByDescending(r => r.Directory).ThenBy(r => r.Name, StringComparer.CurrentCultureIgnoreCase).ToArray();
+        _filter.IsEnabled = rows.Count > 0;
+        _updating = true;
+        _filter.Text = _queries.GetValueOrDefault(path, "");
+        _queries.Remove(path);
+        foreach (var key in _queries.Keys.Where(key => key.StartsWith(path, StringComparison.Ordinal)).ToArray())
+            _queries.Remove(key);
+        _updating = false;
+        ApplyFilter(resetSelection: true);
         if (rows.Count == 0 && _up.IsEnabled) _up.Focus(NavigationMethod.Directional);
     }
 
+    private void ApplyFilter(bool resetSelection = false)
+    {
+        var selected = resetSelection ? null : _list.SelectedItem as Row;
+        var matches = FileName.CreateFilter(_filter.Text);
+        var visible = string.IsNullOrWhiteSpace(_filter.Text) ? _rows : _rows.Where(row => matches(row.Name)).ToArray();
+        _updating = true;
+        try
+        {
+            _list.ItemsSource = visible;
+            _list.SelectedItem = selected != null && visible.Contains(selected) ? selected : null;
+        }
+        finally { _updating = false; }
+        if (_list.SelectedItem is Row { Directory: false }) return;
+        _preview?.Cancel();
+        ClearImage();
+        ShowSelectionHint();
+    }
+
     private void ShowSelectionHint() =>
-        _content.Content = Message(_list.Items.Count == 0 ? "explorer.empty_view" : "explorer.archive.preview_hint");
+        _content.Content = Message(_rows.Length == 0 ? "explorer.empty_view" :
+            _list.Items.Count == 0 ? "explorer.no_matches" : "explorer.archive.preview_hint");
 
     private async Task PreviewAsync(Row row)
     {

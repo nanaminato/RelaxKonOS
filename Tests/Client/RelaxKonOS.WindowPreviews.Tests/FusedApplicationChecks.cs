@@ -54,7 +54,19 @@ internal static class FusedApplicationChecks
             var list = view.GetVisualDescendants().OfType<ListBox>().Single();
             list.SelectedIndex = 1;
             Pump();
-            var editor = view.GetVisualDescendants().OfType<TextBox>().Single();
+            var editor = view.GetVisualDescendants().OfType<TextBox>().Single(box => box.IsReadOnly);
+            var filter = view.GetVisualDescendants().OfType<TextBox>().Single(box => !box.IsReadOnly);
+            editor.Focus();
+            host.KeyPress(Key.F, RawInputModifiers.Control, PhysicalKey.F, null);
+            host.KeyRelease(Key.F, RawInputModifiers.Control, PhysicalKey.F, null);
+            Check(filter.IsFocused, "Ctrl+F from the preview should focus the folder filter.");
+            filter.Text = "report monthly";
+            Pump();
+            Check(list.SelectedIndex == 0 && list.Items.Count == 1 && source.Reads == 1 && editor.IsEffectivelyVisible,
+                "Keeping a matching preview should not read it again.");
+            host.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+            host.KeyRelease(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+            Pump();
             var address = view.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Text == "report.zip/");
             foreach (var width in new[] { 320, 840 })
             {
