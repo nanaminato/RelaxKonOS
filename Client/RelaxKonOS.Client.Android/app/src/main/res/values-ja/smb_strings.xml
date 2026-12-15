@@ -114,4 +114,18 @@
     <string name="smb_acl_empty">空の ACL</string>
     <string name="smb_acl_absent">ACL なし</string>
     <string name="smb_aces">拒否エントリ %1$s · 継承エントリ %2$s</string>
+    <string name="smb_patch_title">外部共有のプロパティ</string>
+    <string name="smb_patch_preview">変更をプレビュー</string>
+    <string name="smb_patch_apply">確認済みの変更を適用</string>
+    <string name="smb_patch_query">操作結果を確認</string>
+    <string name="smb_patch_impact">ディレクトリとファイルは保持されます。</string>
+    <string name="smb_patch_access">アクセス権が変わる可能性があります。</string>
+    <string name="smb_patch_reload">サービスの再読み込みが必要</string>
+    <string name="smb_patch_blocked">送信できません。現在の情報を確認してください。</string>
+    <string name="smb_patch_failed">プレビューに失敗しました。更新して共有を確認してください。</string>
+    <string name="smb_patch_pending">結果が未確認です。元の操作を確認し、再送信しないでください。</string>
+    <string name="smb_patch_native">変更は適用済みです。検証または記録が未完了です。</string>
+    <string name="smb_patch_verified">変更を検証しました</string>
+    <string name="smb_patch_config">設定を保存しました。実行状態は未確認です。</string>
+    <string name="smb_patch_rejected">変更が拒否されました。再確認してください。</string>
 </resources>

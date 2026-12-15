@@ -87,6 +87,34 @@ class SmbViewModelTest {
         assertTrue(journal.pending(owner).isEmpty())
     }
 
+    @Test fun `patch recovery checks original operation only and refresh cannot dismiss pending marker`() = runTest {
+        login(); runCurrent()
+        val owner = requireNotNull(model.state.owner)
+        val marker = journal.begin(owner, SmbChange(SmbChangeKind.PatchShare))
+        var reads = 0
+        val receipt = SmbPatchReceipt(marker.markerId, "verified", true, "notRequired", "recorded", "verified", "none")
+        gateway.onPatchOperation = {
+            assertEquals(marker.markerId, it)
+            reads++
+            ApiResult.Success(if (reads == 1) receipt.copy(stage = "reconciliationRequired") else receipt)
+        }
+        model.refresh(); advanceUntilIdle()
+        assertEquals(marker, model.state.pending.single())
+        val stale = model.state.pending.single()
+        model.refresh(); advanceUntilIdle()
+        model.accept(model.interactionVersion, owner, stale); advanceUntilIdle()
+        assertEquals(0, reads)
+        model.accept(model.interactionVersion, owner, model.state.pending.single()); advanceUntilIdle()
+        assertEquals(marker, model.state.pending.single())
+        assertFalse(requireNotNull(model.state.patchReceipt).resolved)
+        assertEquals(1, reads)
+        model.accept(model.interactionVersion, owner, model.state.pending.single()); advanceUntilIdle()
+        assertEquals(2, reads)
+        assertTrue(model.state.pending.isEmpty())
+        assertEquals(receipt, model.state.patchReceipt)
+        assertEquals(0, sends)
+    }
+
     @Test fun `cancelled refresh clears previously verified facts and permits explicit recovery`() = runTest {
         login(); runCurrent(); model.refresh(); advanceUntilIdle()
         assertEquals(facts, model.state.facts)

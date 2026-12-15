@@ -117,13 +117,15 @@ internal fun SmbContent(model: SmbViewModel, owner: SessionState.Active?, onBack
         }
         if (visible && section == "records") state.pending.forEach { pending ->
             SmbPanel {
-            Text(stringResource(R.string.smb_pending), color = MaterialTheme.colorScheme.error)
+            val conditional = pending.kind == SmbChangeKind.PatchShare
+            if (conditional) Text(stringResource(R.string.smb_receipt_id, pending.markerId))
+            Text(stringResource(if (conditional) R.string.smb_patch_pending else R.string.smb_pending), color = MaterialTheme.colorScheme.error)
             Text(smbActionLabel(pending.kind)); pending.target?.let { Text(it) }
             pending.receiptId?.let { Text(stringResource(R.string.smb_receipt_id, it), style = MaterialTheme.typography.bodySmall) }
             key(interactionVersion, state.feedbackVersion, pending) {
                 OutlinedButton(enabled = !state.busy, onClick = {
                     model.accept(interactionVersion, requireNotNull(owner), pending)
-                }) { Text(stringResource(R.string.smb_accept_facts)) }
+                }) { Text(stringResource(if (conditional) R.string.smb_patch_query else R.string.smb_accept_facts)) }
             }
             }
         }
@@ -186,13 +188,23 @@ WorkspaceSection(section == "overview") {
             } else Text(stringResource(R.string.smb_unverified))
             }
         }
+        state.patchReceipt?.let { result -> SmbPanel {
+            Text(stringResource(R.string.smb_receipt_id, result.id))
+            Text(stringResource(when {
+                !result.resolved && result.committed == true -> R.string.smb_patch_native
+                !result.resolved -> R.string.smb_patch_pending
+                result.stage == "verified" -> R.string.smb_patch_verified
+                result.stage == "configurationOnly" -> R.string.smb_patch_config
+                else -> R.string.smb_patch_rejected
+            }))
+        } }
         state.receipt?.let { receipt -> SmbPanel {
             Text(stringResource(R.string.smb_receipt_id, receipt.operationId), style = MaterialTheme.typography.titleSmall)
             SmbStatusBadge(installationStateLabel(if (receipt.succeeded) InstallationState.Succeeded else InstallationState.Failed), receipt.succeeded)
             receipt.problemCode?.let { Text(smbProblem(it), color = MaterialTheme.colorScheme.error) }
             Text(stringResource(R.string.smb_receipt_note), style = MaterialTheme.typography.bodySmall)
         } }
-        if (state.pending.isEmpty() && !state.pendingInstallation && state.installation == null && state.receipt == null) SmbPanel { Text(stringResource(R.string.smb_records_empty)) }
+        if (state.pending.isEmpty() && !state.pendingInstallation && state.installation == null && state.receipt == null && state.patchReceipt == null) SmbPanel { Text(stringResource(R.string.smb_records_empty)) }
         }
         if (facts != null && facts.capabilities.supported && facts.status.state.manageable) {
             if (section == "shares" && facts.shares != null && (draft == null || facts.capabilities.managedSharesSupported)) {
@@ -247,6 +259,15 @@ WorkspaceSection(section == "overview") {
                                 }
                                 if (!state.busy && chosen.shareRef.isNotEmpty()) key(chosen.shareRef, interactionVersion) {
                                     SmbPermissionPanel { if (currentInteraction()) model.permissions(requireNotNull(owner), facts, chosen) else null }
+                                }
+                                if (canManage && chosen.ownership == "noRecord" && !chosen.managed && !chosen.drifted &&
+                                    chosen.providerId in setOf("windows.netshare", "samba.disk") && !chosen.revision.isNullOrBlank()) {
+                                    key(chosen.shareRef, interactionVersion) {
+                                        SmbPatchPanel(model, requireNotNull(owner), facts, chosen, ready) {
+                                            currentInteraction() && section == "shares" && selected == chosen.id &&
+                                                draft == null && model.state.facts === facts
+                                        }
+                                    }
                                 }
                                 if (!chosen.permissionsReadable) Text(stringResource(R.string.smb_acl_unknown))
                                 if (chosen.permissionsReadable) chosen.permissions.forEach { Text(it.principal + " · " + smbAccessLabel(it.access)) }
@@ -353,7 +374,7 @@ WorkspaceSection(section == "overview") {
     }
 }
 
-@Composable private fun smbFlag(value: Boolean?) = stringResource(when (value) {
+@Composable internal fun smbFlag(value: Boolean?) = stringResource(when (value) {
     true -> R.string.smb_yes
     false -> R.string.smb_no
     null -> R.string.smb_unknown_flag

@@ -43,7 +43,7 @@ data class SmbShareRequest(val name: String, val path: String, val description: 
     }.bool("readOnly", readOnly).bool("enabled", enabled).bool("guestAllowed", guestAllowed)
         .raw("permissions", JSONArray(permissions.map { JSONObject().put("principal", it.principal).put("access", it.access.wire) }).toString())
 }
-enum class SmbChangeKind { Start, Stop, Restart, CreateShare, UpdateShare, DeleteShare, EnableUser, DisableUser, Password }
+enum class SmbChangeKind { Start, Stop, Restart, CreateShare, UpdateShare, DeleteShare, EnableUser, DisableUser, Password, PatchShare }
 data class SmbChange(val kind: SmbChangeKind, val target: String? = null, val share: SmbShareRequest? = null)
 object SmbRoutes {
     const val ROOT = "/api/v1.0/file-services/smb"
@@ -63,6 +63,7 @@ object SmbRoutes {
         SmbChangeKind.EnableUser -> user(requireNotNull(change.target)) + "/enable"
         SmbChangeKind.DisableUser -> user(requireNotNull(change.target)) + "/disable"
         SmbChangeKind.Password -> user(requireNotNull(change.target)) + "/password"
+        SmbChangeKind.PatchShare -> error("A reviewed patch requires an operation ID")
     }
     fun method(kind: SmbChangeKind) = when (kind) { SmbChangeKind.UpdateShare, SmbChangeKind.Password -> "PUT"; SmbChangeKind.DeleteShare -> "DELETE"; else -> "POST" }
 }

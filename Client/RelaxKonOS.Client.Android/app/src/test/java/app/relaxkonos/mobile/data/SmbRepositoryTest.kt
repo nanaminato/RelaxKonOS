@@ -101,6 +101,77 @@ class SmbRepositoryTest {
         assertEquals("file-services.smb.facts_changed", (repository.change(owner, facts, change, password, ElevationAnswerProvider.Declines).result as ApiResult.Problem).code)
         assertTrue(password.all { it == '\u0000' }); assertTrue(repository.pending(owner).isEmpty())
     }
+    private fun patchReview(): SmbPatchReview {
+        val target = facts.shares!!.single().copy(managed = false, providerId = "samba.disk",
+            shareRef = "sh_" + "d".repeat(118), revision = "v1", ownership = "noRecord")
+        return SmbPatchReview(SmbPatch(target, "private-note", null), "sr_" + "r".repeat(43),
+            System.currentTimeMillis() + 60000, true, emptyList())
+    }
+
+    @Test fun `reviewed patch survives lost receipt and repository restart without replay or adoption`() = runTest {
+        val owner = signIn()
+        val review = patchReview()
+        val snapshot = facts.copy(shares = listOf(review.patch.target))
+        var sends = 0
+        var operation = ""
+        gateway.onElevation = { _, _, capability, target, _, _ ->
+            assertEquals("smbManage", capability)
+            assertEquals("smb:managed", target)
+            ApiResult.Success(ElevationGrant(true, null))
+        }
+        gateway.onPreviewPatch = { assertEquals(review.patch, it); ApiResult.Success(review) }
+        gateway.onApplyPatch = { id, submitted ->
+            sends++
+            operation = id
+            assertEquals(review, submitted)
+            assertEquals(id, journal.pending(owner).single().markerId)
+            ApiResult.Transport(null)
+        }
+        val provider = ElevationAnswerProvider { _, _ -> ElevationAnswer("root", "secret".toCharArray()) }
+        assertTrue(repository.applyPatch(owner, snapshot, review, provider) { true } is ApiResult.Transport)
+        val stored = storage.bytes!!.decodeToString()
+        for (secret in listOf(review.patch.target.path, review.id, review.patch.target.shareRef, "private-note", "secret"))
+            assertFalse(stored.contains(secret))
+        val recovered = SmbRepository(gateway, session, elevation, SmbMutationJournal(storage))
+        val pending = recovered.pending(owner).single()
+        assertEquals(operation, pending.markerId)
+        assertNull(pending.target)
+        assertTrue(runCatching { recovered.acceptFacts(owner, pending) }.isFailure)
+        assertTrue(runCatching { recovered.applyPatch(owner, snapshot, review, provider) { true } }.isFailure)
+        val verified = SmbPatchReceipt(operation, "verified", true, "notRequired", "recorded", "verified", "none")
+        for (wrong in listOf(verified.copy(id = "other"), verified.copy(audit = "failed"),
+            verified.copy(stage = "reconciliationRequired", recovery = "expectedAfter"))) {
+            gateway.onPatchOperation = { assertEquals(operation, it); ApiResult.Success(wrong) }
+            recovered.queryPatch(owner, pending)
+            assertEquals(pending, recovered.pending(owner).single())
+        }
+        gateway.onPatchOperation = { assertEquals(operation, it); ApiResult.Success(verified) }
+        assertEquals(ApiResult.Success(verified), recovered.queryPatch(owner, pending))
+        assertTrue(recovered.pending(owner).isEmpty())
+        assertEquals(1, sends)
+    }
+
+    @Test fun `patch denied expired drifted or abandoned during elevation never dispatches`() = runTest {
+        val owner = signIn()
+        val review = patchReview()
+        val snapshot = facts.copy(shares = listOf(review.patch.target))
+        var calls = 0
+        val provider = ElevationAnswerProvider { _, _ -> ElevationAnswer("root", "secret".toCharArray()) }
+        var selected = true
+        gateway.onElevation = { _, _, _, _, _, _ -> calls++; ApiResult.Success(ElevationGrant(true, null)) }
+        for (blocked in listOf(review.copy(expiresAt = 0), review.copy(blockers = listOf("coverage_incomplete")),
+            review.copy(reload = null))) {
+            assertTrue(repository.applyPatch(owner, snapshot, blocked, provider) { true } is ApiResult.Problem)
+        }
+        assertEquals(0, calls)
+        gateway.onPreviewPatch = { ApiResult.Success(review.copy(id = "changed")) }
+        assertTrue(repository.applyPatch(owner, snapshot, review, provider) { true } is ApiResult.Problem)
+        gateway.onElevation = { _, _, _, _, _, _ -> selected = false; ApiResult.Success(ElevationGrant(true, null)) }
+        gateway.onPreviewPatch = { error("Abandoned review") }
+        assertTrue(repository.applyPatch(owner, snapshot, review, provider) { selected } is ApiResult.Problem)
+        assertTrue(journal.pending(owner).isEmpty())
+    }
+
     @Test fun `SMB elevation uses exact capability target and rereads after authorization`() = runTest {
         val owner = signIn(); var calls = 0; val admin = "admin-secret".toCharArray()
         gateway.onSmbChange = { _, _ -> calls++; ApiResult.Problem(403, "file-services.smb.elevation_required", null) }

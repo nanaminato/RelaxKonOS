@@ -34,6 +34,64 @@ class SmbRepository(private val gateway: RelaxKonGateway, private val session: A
         verify(owner)
         return ApiResult.Success(SmbFacts(caps.value, status.value, shares?.value?.items, (users as? ApiResult.Success)?.value, connection.value, shares?.value?.outcome))
     }
+    suspend fun previewPatch(owner: SessionState.Active, snapshot: SmbFacts, patch: SmbPatch): ApiResult<SmbPatchReview> {
+        verify(owner)
+        require(owner.privilegedOperations && snapshot.capabilities.supported && snapshot.status.state.manageable &&
+            snapshot.shares?.singleOrNull { it.shareRef == patch.target.shareRef } == patch.target)
+        return call(owner) { url, token -> gateway.smbPreviewPatch(url, token, patch) }
+    }
+
+    suspend fun applyPatch(owner: SessionState.Active, snapshot: SmbFacts, review: SmbPatchReview,
+        provider: ElevationAnswerProvider, stillConfirmed: () -> Boolean): ApiResult<SmbPatchReceipt> = mutations.withLock {
+        verify(owner)
+        require(owner.privilegedOperations && snapshot.completeShares && !snapshot.usersUnavailable &&
+            snapshot.shares?.singleOrNull { it.shareRef == review.patch.target.shareRef } == review.patch.target &&
+            journal.pending(owner).isEmpty())
+        val stale = ApiResult.Problem(409, "file-services.smb.facts_changed", null)
+        if (!stillConfirmed() || !review.applicable()) return@withLock stale
+        when (val elevation = elevations.elevateHost("smbManage", "smb:managed", provider)) {
+            is ElevationOutcome.Cancelled -> return@withLock ApiResult.Problem(403, ProblemCodes.ELEVATION_REQUIRED, null)
+            is ElevationOutcome.Rejected -> return@withLock ApiResult.Problem(403, elevation.code, null)
+            is ElevationOutcome.Transport -> return@withLock ApiResult.Transport(elevation.detail)
+            is ElevationOutcome.Granted -> Unit
+        }
+        verify(owner)
+        if (!stillConfirmed() || !review.applicable()) return@withLock stale
+        val current = previewPatch(owner, snapshot, review.patch)
+        if (current !is ApiResult.Success) return@withLock failure(current)
+        if (current.value != review) return@withLock stale
+        var sent: PendingSmbMutation? = null
+        val result = call(owner) { url, token ->
+            currentCoroutineContext().ensureActive()
+            // Token refresh must never repeat an ambiguous write.
+            if (sent != null) return@call ApiResult.Transport(null)
+            if (!stillConfirmed() || !review.applicable()) return@call stale
+            val marker = journal.begin(owner, SmbChange(SmbChangeKind.PatchShare))
+            sent = marker
+            gateway.smbApplyPatch(url, token, marker.markerId, review)
+        }
+        val marker = sent ?: return@withLock result
+        if (result is ApiResult.Problem && result.status in setOf(404, 409, 428)) journal.complete(marker)
+        checkReceipt(marker, result)
+    }
+
+    suspend fun queryPatch(owner: SessionState.Active, pending: PendingSmbMutation): ApiResult<SmbPatchReceipt> =
+        mutations.withLock {
+            verify(owner)
+            require(owner.privilegedOperations && pending.kind == SmbChangeKind.PatchShare && pending in journal.pending(owner))
+            val result = call(owner) { url, token -> gateway.smbPatchOperation(url, token, pending.markerId) }
+            currentCoroutineContext().ensureActive()
+            checkReceipt(pending, result)
+        }
+
+    private fun checkReceipt(marker: PendingSmbMutation, result: ApiResult<SmbPatchReceipt>): ApiResult<SmbPatchReceipt> {
+        if (result is ApiResult.Success) {
+            if (result.value.id != marker.markerId) return ApiResult.Transport(null)
+            if (result.value.resolved) journal.complete(marker)
+        }
+        return result
+    }
+
     suspend fun change(owner: SessionState.Active, expected: SmbFacts, change: SmbChange, password: CharArray?, provider: ElevationAnswerProvider): SmbChangeOutcome = try {
         mutations.withLock {
             verify(owner); require(owner.privilegedOperations && expected.capabilities.supported && expected.status.state.manageable)
@@ -74,7 +132,7 @@ class SmbRepository(private val gateway: RelaxKonGateway, private val session: A
         }
     } finally { password?.fill('\u0000') }
     suspend fun acceptFacts(owner: SessionState.Active, pending: PendingSmbMutation): ApiResult<SmbFacts> = mutations.withLock {
-        verify(owner); require(pending in journal.pending(owner))
+        verify(owner); require(pending.kind != SmbChangeKind.PatchShare && pending in journal.pending(owner))
         facts(owner).also {
             currentCoroutineContext().ensureActive()
             verify(owner)
@@ -82,6 +140,7 @@ class SmbRepository(private val gateway: RelaxKonGateway, private val session: A
         }
     }
     private fun SmbFacts.canConfirm(kind: SmbChangeKind) = !usersUnavailable && when (kind) {
+        SmbChangeKind.PatchShare -> false
         SmbChangeKind.CreateShare, SmbChangeKind.UpdateShare, SmbChangeKind.DeleteShare -> completeShares
         else -> true
     }
@@ -89,6 +148,7 @@ class SmbRepository(private val gateway: RelaxKonGateway, private val session: A
     private fun validate(facts: SmbFacts, change: SmbChange, password: CharArray?) {
         require(!facts.usersUnavailable)
         when (change.kind) {
+            SmbChangeKind.PatchShare -> error("Use the reviewed patch workflow")
             SmbChangeKind.Start -> require(facts.status.state == SmbRuntimeState.Stopped)
             SmbChangeKind.Stop, SmbChangeKind.Restart -> require(facts.status.state == SmbRuntimeState.Running)
             SmbChangeKind.CreateShare, SmbChangeKind.UpdateShare, SmbChangeKind.DeleteShare -> {
