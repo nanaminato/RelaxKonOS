@@ -1080,6 +1080,13 @@ internal static class DesktopShellSwitchChecks
                         if (pathLabel.TextTrimming != Avalonia.Media.TextTrimming.LeadingCharacterEllipsis ||
                             !Equals(ToolTip.GetTip(pathLabel), more[6].Title))
                             throw new Exception("Preview must distinguish parent folders while retaining the complete path.");
+                        var buildPath = "/" + new string('W', 80) + "/out/report.txt";
+                        more[0].Title = pathPrefix + "North" + buildPath;
+                        more[6].Title = pathPrefix + "South" + buildPath;
+                        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                        if (pathLabel.Text != "…/South/…/report.txt" || !Equals(ToolTip.GetTip(pathLabel), more[6].Title))
+                            throw new Exception("Preview lost the distinguishing folder between long shared paths.");
+                        Console.WriteLine("PASS preview displays the distinguishing middle folder and retains its full tooltip.");
                         more[1].Title = backupTitle;
                         more[0].Title = savedTitle;
                         Dispatcher.UIThread.RunJobs(); host.UpdateLayout();

@@ -36,6 +36,7 @@ public sealed partial class WindowOverviewCard : ObservableObject
     public string AccessibleTitle => DuplicateNumber is null ? Item.Title : $"{Item.Title} {DuplicateNumber}";
 
     [ObservableProperty] private bool _showFileName;
+    [ObservableProperty] private string? _pathExcerpt;
     [ObservableProperty] private string? _matchedTitle;
     public string DisplayTitle => MatchedTitle ?? Item.Title;
     partial void OnMatchedTitleChanged(string? value) => OnPropertyChanged(nameof(DisplayTitle));
@@ -509,7 +510,8 @@ public sealed class SystemUiCoordinator : ObservableObject, IDisposable
         while (_cards.Count > items.Count) _cards.RemoveAt(_cards.Count - 1);
         if (titlesChanged)
         {
-            var tails = WindowTitleSearch.DistinctFileTitles(items.Select(item => item.Title));
+            var excerpts = new Dictionary<string, string>(StringComparer.Ordinal);
+            var tails = WindowTitleSearch.DistinctFileTitles(items.Select(item => item.Title), excerpts);
             // Creation order is independent of focus, so switching windows keeps their numbers.
             var byId = _cards.ToDictionary(card => card.WindowId);
             var ordered = _windows.Windows.Where(window => byId.ContainsKey(window.Info.Id))
@@ -521,6 +523,7 @@ public sealed class SystemUiCoordinator : ObservableObject, IDisposable
                 foreach (var card in group)
                 {
                     card.ShowFileName = tails.Contains(card.Item.Title);
+                    card.PathExcerpt = excerpts.GetValueOrDefault(card.Item.Title);
                     card.DuplicateNumber = duplicate ? $"#{++number}" : null;
                 }
             }

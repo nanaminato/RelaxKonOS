@@ -1092,6 +1092,18 @@ static void CheckOverviewKeyboard(string recipe, bool scaled = false)
         Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
         Check(!backupCard.ShowFileName && titleTarget.ShowFileName && systemUi.Cards[1].ShowFileName,
             "A copy on another drive leaves both neighbouring folders distinguishable.");
+        var buildPath = "/" + new string('W', 80) + "/out/report.txt";
+        targetWindow.Title = folderPath + "North" + buildPath;
+        sibling.Title = folderPath + "South" + buildPath;
+        Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+        Check(pathLabel.Text == "…/North/…/report.txt" && titleTarget.AccessibleTitle == targetWindow.Title,
+            "Task view retains the middle folder for shared build paths and exposes the entire title.");
+        window.KeyTextInput("North");
+        Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+        Check(titleTarget.MatchedTitle?.Contains("North") == true, "Search reveals a match in the complete build path.");
+        systemUi.ResetSearch();
+        Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+        Check(pathLabel.Text == "…/North/…/report.txt", "Clearing search restores the distinguishing path.");
         backupWindow.Title = backupTitle;
         sibling.Title = previousTitle;
         Dispatcher.UIThread.RunJobs(); window.UpdateLayout();

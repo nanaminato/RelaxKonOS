@@ -248,8 +248,8 @@
                                             <shell:WindowPreviewIcon IsVisible="{Binding !Item.Thumbnail.HasImage}"
                                                                      IconImage="{Binding Item.IconImage}" IconGlyph="{Binding Item.IconGlyph}" />
                                             <Grid Grid.Row="1" ColumnDefinitions="*,Auto" Margin="14,0,14,14">
-                                                <TextBlock Classes="overview-card-title" Classes.filename="{Binding ShowFileName}"
-                                                           Text="{Binding DisplayTitle}" />
+                                                <shell:WindowPathLabel Classes="overview-card-title" Classes.filename="{Binding ShowFileName}"
+                                                           FullTitle="{Binding Item.Title}" Match="{Binding MatchedTitle}" Excerpt="{Binding PathExcerpt}" />
                                                 <TextBlock Grid.Column="1" Classes="overview-number" Text="{Binding DuplicateNumber}"
                                                            FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center"
                                                            Foreground="{DynamicResource TextPrimaryBrush}" />

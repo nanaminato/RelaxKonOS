@@ -506,6 +506,10 @@ Windows 11 示例桌面同进程补验（2026-12-13）：`--native-video` 在 80
 
 ## 实施与验证记录
 
+### 窗口总览与任务栏预览区分同名文件
+
+Windows 无头宿主 Release `--overview-keyboard-only` 在 Windows 网格、macOS 横向列表、GNOME 总览的常规和缩放布局中检查保留中间目录、完整无障碍名称、查找及退出搜索恢复。六组均通过。`--desktop-shell-switch-only` 两轮切换均通过，Windows 任务栏预览检查缩写和完整路径提示。未在原生 macOS 或 Ubuntu 运行。
+
 ### 分组窗口菜单区分长路径中的同名文件
 
 Windows 无头宿主 Release `--windows11-only` 检查 48 个窗口的切换列表和关闭子菜单。相同长根目录和构建目录中的 preview.png 显示 East 或 West，提示和无障碍名称保留完整路径。`--desktop-shell-switch-only` 验证 Windows、macOS、Ubuntu 内置布局的分组切换和菜单返回。未在原生 macOS、Ubuntu 上验证。

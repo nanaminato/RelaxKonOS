@@ -175,15 +175,16 @@ internal sealed class WindowsTaskbarPreview : IDisposable
         button.Click += (_, _) => Trace("icon.click", new { app = group.AppId.ToString(), button = Describe(button) });
     }
 
-    private sealed class PreviewCard(ManagedWindow window, TextBlock title, TextBlock number,
+    private sealed class PreviewCard(ManagedWindow window, WindowPathLabel title, TextBlock number,
         Button activate, Button close, string closeLabel) : Grid
     {
         public ManagedWindow Window => window;
 
-        public void UpdateTitle(string? suffix, bool showTail)
+        public void UpdateTitle(string? suffix, bool showTail, string? excerpt)
         {
             var name = suffix == null ? window.Title : $"{window.Title} {suffix}";
             number.Text = suffix;
+            title.Excerpt = excerpt;
             title.TextTrimming = showTail ? TextTrimming.LeadingCharacterEllipsis : TextTrimming.CharacterEllipsis;
             ToolTip.SetTip(title, name);
             AutomationProperties.SetName(activate, name);
@@ -246,24 +247,26 @@ internal sealed class WindowsTaskbarPreview : IDisposable
         activate.Bind(AutomationProperties.HelpTextProperty, label.GetObservable(TextBlock.TextProperty));
         ObserveCardButton(activate, "activate", window);
 
-        var title = new TextBlock
+        var title = new WindowPathLabel
         {
             Name = "PreviewTitle", FontSize = 12, TextTrimming = TextTrimming.CharacterEllipsis,
             VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 4, 0),
         };
         title.PropertyChanged += (_, e) =>
         {
-            if (e.Property == TextBlock.TextProperty) ScheduleTitleLayout();
+            if (e.Property != WindowPathLabel.FullTitleProperty) return;
+            title.Match = null;
+            ScheduleTitleLayout();
         };
-        title.Bind(TextBlock.TextProperty, new Binding(nameof(window.Title)) { Source = window });
-        activate.LostFocus += (_, _) => title.SetCurrentValue(TextBlock.TextProperty, window.Title);
+        title.Bind(WindowPathLabel.FullTitleProperty, new Binding(nameof(window.Title)) { Source = window });
+        activate.LostFocus += (_, _) => title.Match = null;
         activate.TextInput += (_, e) =>
         {
             if (!activate.IsFocused || string.IsNullOrWhiteSpace(e.Text) || e.Text.Any(char.IsControl) ||
                 _vm.OpenTaskbarGroup is not { } group) return;
             e.Handled = true;
             var index = _titleSearch.Find(e.Text, group.Windows, SearchTitles(group));
-            if (index < 0) title.SetCurrentValue(TextBlock.TextProperty, window.Title);
+            if (index < 0) title.Match = null;
             else FocusMatch(group, index);
         };
         ThemeResources.Bind(title, TextBlock.ForegroundProperty, "TextPrimaryBrush");
@@ -408,14 +411,15 @@ internal sealed class WindowsTaskbarPreview : IDisposable
             _titleLayoutPending = false;
             if (_vm.OpenTaskbarGroup is not { } group) return;
             var titles = group.Windows.Select(window => window.Title).ToArray();
-            var tails = WindowTitleSearch.DistinctFileTitles(titles);
+            var excerpts = new Dictionary<string, string>(StringComparer.Ordinal);
+            var tails = WindowTitleSearch.DistinctFileTitles(titles, excerpts);
             var numbers = WindowTitleSearch.DuplicateNumbers(titles);
             var index = 0;
             foreach (var window in group.Windows)
             {
                 if (_cards.ContainerFromIndex(index)?.GetVisualDescendants().OfType<PreviewCard>().FirstOrDefault() is { } card &&
                     card.Window == window)
-                    card.UpdateTitle(numbers[index], tails.Contains(window.Title));
+                    card.UpdateTitle(numbers[index], tails.Contains(window.Title), excerpts.GetValueOrDefault(window.Title));
                 index++;
             }
         }, DispatcherPriority.Loaded);
@@ -557,11 +561,9 @@ internal sealed class WindowsTaskbarPreview : IDisposable
     {
         var target = group.Windows[index];
         FocusCard(target, _vm.ActivateTaskbarWindowCommand);
-        var label = _cards.ContainerFromItem(target)?.GetVisualDescendants().OfType<TextBlock>()
-            .FirstOrDefault(block => block.Name == "PreviewTitle");
+        var label = _cards.ContainerFromItem(target)?.GetVisualDescendants().OfType<WindowPathLabel>().FirstOrDefault();
         if (label != null && (label.Text != target.Title || label.TextLayout.TextLines.Any(line => line.HasCollapsed)))
-            label.SetCurrentValue(TextBlock.TextProperty,
-                _titleSearch.RevealMatch(target.Title, group.Windows.Select(item => item.Title), label));
+            label.Match = _titleSearch.RevealMatch(target.Title, group.Windows.Select(item => item.Title), label);
     }
 
     private void OnKeyUp(object? sender, KeyEventArgs e)
@@ -648,8 +650,8 @@ internal sealed class WindowsTaskbarPreview : IDisposable
         {
             e.Handled = true;
             if (corrected >= 0) FocusMatch(current, corrected);
-            else _cards.ContainerFromItem(window)?.GetVisualDescendants().OfType<TextBlock>()
-                .FirstOrDefault(block => block.Name == "PreviewTitle")?.SetCurrentValue(TextBlock.TextProperty, window.Title);
+            else if (_cards.ContainerFromItem(window)?.GetVisualDescendants().OfType<WindowPathLabel>().FirstOrDefault() is { } label)
+                label.Match = null;
             return;
         }
         if (_titleSearch.IsCycleShortcut(e.Key, e.KeyModifiers) &&

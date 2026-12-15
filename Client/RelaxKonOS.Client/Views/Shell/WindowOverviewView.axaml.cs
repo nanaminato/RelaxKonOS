@@ -276,7 +276,7 @@ public partial class WindowOverviewView : UserControl
             PART_Cards.ContainerFromIndex(coordinator.SelectedIndex) is { } container &&
             container.GetVisualDescendants().OfType<TextBlock>().FirstOrDefault(label =>
                 label.Classes.Contains("overview-card-title")) is { } title &&
-            (card.MatchedTitle is not null || title.TextLayout.TextLines.Any(line => line.HasCollapsed)))
+            (title.Text != card.Item.Title || card.MatchedTitle is not null || title.TextLayout.TextLines.Any(line => line.HasCollapsed)))
             card.MatchedTitle = coordinator.RevealMatch(card.Item.Title, title);
     }
 
