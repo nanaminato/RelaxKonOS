@@ -411,6 +411,7 @@
         "explorer.cloud.access_readwrite": "Read and write",
         "explorer.cloud.access_readonly": "Read only",
         "explorer.cloud.kind": "Type",
+        "explorer.cloud.page_empty": "No items on this page. Load more to continue.",
         "explorer.cloud.folder_empty": "This folder is empty.",
         "explorer.cloud.manage_connection": "Manage cloud connection",
         "explorer.cloud.filter": "Filter loaded items",

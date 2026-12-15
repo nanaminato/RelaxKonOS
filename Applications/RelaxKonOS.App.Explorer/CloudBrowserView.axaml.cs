@@ -522,7 +522,9 @@ public partial class CloudBrowserView : UserControl, IExplorerCloudBrowser, IExp
             && CloudEntries.SelectedItem is CloudEntryRow;
         FindEntries.IsEnabled = directoryReady;
         FilterEmpty.IsVisible = browsing && _hasDirectory && !loading && _entries.Count > 0 && VisibleEntries.Count == 0;
-        FolderEmpty.IsVisible = browsing && _hasDirectory && !loading && _entries.Count == 0;
+        var noEntries = browsing && _hasDirectory && !loading && _entries.Count == 0;
+        FolderEmpty.IsVisible = noEntries && _cursor is null;
+        PageEmpty.IsVisible = noEntries && _cursor is not null;
     }
 
     private void Close_Click(object? sender, RoutedEventArgs e)
@@ -643,7 +645,7 @@ public partial class CloudBrowserView : UserControl, IExplorerCloudBrowser, IExp
         var count = _entries.Count;
         EntryCount.Text = !_hasDirectory ? "" : filtered
             ? $"{VisibleEntries.Count} / {count}{(_cursor is null ? "" : "+")}"
-            : count == 0 ? Localize("explorer.cloud.item_none")
+            : count == 0 && _cursor is null ? Localize("explorer.cloud.item_none")
             : Format(_cursor is null ? "explorer.cloud.item_count" : "explorer.cloud.item_count_more", count);
     }
 
@@ -678,6 +680,7 @@ public partial class CloudBrowserView : UserControl, IExplorerCloudBrowser, IExp
                     RestoreEntry((e.Key == Key.Up ? VisibleEntries[^1] : VisibleEntries[0]).Reference);
                     CloudEntries.Focus(NavigationMethod.Directional);
                 }
+                else if (e.Key == Key.Enter) EntryFilter.SelectAll();
                 e.Handled = true;
             }
             return;

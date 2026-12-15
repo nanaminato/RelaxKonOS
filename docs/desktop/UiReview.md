@@ -506,6 +506,10 @@ Windows 11 示例桌面同进程补验（2026-12-13）：`--native-video` 在 80
 
 ## 实施与验证记录
 
+### 资源管理器 1.0.17 云存储空页与筛选
+
+Windows Release `--cloud-browser-only` 和 `--explorer-cloud-only` 通过。带下一页游标的空列表保留加载按钮和 0+ 计数，完整空目录才显示文件夹为空。筛选无匹配时 Enter 全选，方向键保留光标。三语明暗布局使用本地样例。`--official-roapp-only` 和 `--explorer-package-only` 验证安装、更新、卸载、目录路由及编辑保护。未连接真实云盘。
+
 ### 同名文件的上级目录也重名时保留项目名
 
 Windows 无头宿主 Release `--windows11-only` 检查四个同名文件在切换和关闭菜单中的区分，`--overview-keyboard-only` 覆盖三种总览的常规和缩放布局，验证改名后自动去掉多余的上级目录。`--desktop-shell-switch-only` 两轮 Windows 预览均显示项目名和构建目录。未在原生 macOS 或 Ubuntu 运行。

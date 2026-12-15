@@ -309,6 +309,10 @@
                                    VerticalAlignment="Center" IsHitTestVisible="False" TextWrapping="Wrap"
                                    Text="{loc:Loc explorer.cloud.no_matches}" AutomationProperties.LiveSetting="Polite"
                                    FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" />
+                        <TextBlock x:Name="PageEmpty" IsVisible="False" HorizontalAlignment="Center"
+                                   VerticalAlignment="Center" IsHitTestVisible="False" TextWrapping="Wrap"
+                                   Text="{loc:Loc explorer.cloud.page_empty}" AutomationProperties.LiveSetting="Polite"
+                                   FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" />
                         <TextBlock x:Name="FolderEmpty" IsVisible="False" HorizontalAlignment="Center"
                                    VerticalAlignment="Center" IsHitTestVisible="False"
                                    Text="{loc:Loc explorer.cloud.folder_empty}"

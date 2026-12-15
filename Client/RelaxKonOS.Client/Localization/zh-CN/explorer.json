@@ -411,6 +411,7 @@
         "explorer.cloud.access_readwrite": "可读写",
         "explorer.cloud.access_readonly": "只读",
         "explorer.cloud.kind": "类型",
+        "explorer.cloud.page_empty": "本页为空，可继续加载。",
         "explorer.cloud.folder_empty": "此文件夹为空。",
         "explorer.cloud.manage_connection": "管理云存储连接",
         "explorer.cloud.filter": "筛选已加载项",

@@ -64,6 +64,22 @@ internal static class CloudBrowserLayoutChecks
             Invoke(view, "PresentPath");
             Invoke(view, "UpdateButtons");
         }
+        Set(view, "_hasDirectory", true);
+        Set(view, "_cursor", "more");
+        Invoke(view, "PresentPath");
+        Invoke(view, "UpdateButtons");
+        Pump(host);
+        var pageEmpty = view.FindControl<TextBlock>("PageEmpty")!;
+        var folderEmpty = view.FindControl<TextBlock>("FolderEmpty")!;
+        Check(pageEmpty.IsEffectivelyVisible && !folderEmpty.IsVisible &&
+            view.FindControl<Button>("MoreButton") is { IsEffectivelyVisible: true, IsEnabled: true } &&
+            view.FindControl<TextBlock>("EntryCount")!.Text?.Contains("0+") == true,
+            "An empty page retains the next cursor without claiming the folder is empty.");
+        Set(view, "_cursor", null);
+        Invoke(view, "PresentPath");
+        Invoke(view, "UpdateButtons");
+        Pump(host);
+        Check(!pageEmpty.IsVisible && folderEmpty.IsEffectivelyVisible, "Only a complete empty listing shows the empty folder.");
         Fill();
         Pump(host);
 
@@ -187,6 +203,14 @@ internal static class CloudBrowserLayoutChecks
         Check(view.FindControl<TextBlock>("FilterEmpty")!.IsVisible && !view.FindControl<TextBlock>("FolderEmpty")!.IsVisible &&
             grid.SelectedItem is null && !view.FindControl<Button>("DownloadButton")!.IsEnabled,
             "No loaded matches hides the old download target without claiming the folder is empty.");
+        filter.CaretIndex = 2;
+        host.KeyPress(Key.Down, RawInputModifiers.None, PhysicalKey.ArrowDown, null);
+        host.KeyRelease(Key.Down, RawInputModifiers.None, PhysicalKey.ArrowDown, null);
+        Check(filter.IsFocused && filter.CaretIndex == 2, "An unmatched arrow key preserves the correction point.");
+        host.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+        host.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+        Check(filter.IsFocused && filter.SelectedText == "missing" && grid.SelectedItem is null,
+            "Enter selects the unmatched cloud query without opening a stale selection.");
         Set(view, "_cursor", "next");
         Invoke(view, "PresentPath");
         Invoke(view, "UpdateButtons");
