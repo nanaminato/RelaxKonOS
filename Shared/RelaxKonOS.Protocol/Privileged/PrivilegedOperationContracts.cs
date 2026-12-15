@@ -201,11 +201,10 @@ public enum PrivilegedOperationKind
     SmbDetect,
     SmbPackageInstall,
     SmbServiceAction,
-    SmbReadManagedConfiguration,
-    SmbReadUsers,
-    SmbChangeLinuxShare,
-    // Retired full write, removal and global policy slots stay unused.
-    SmbSetUserEnabled = SmbChangeLinuxShare + 4,
+    // Retired private configuration read.
+    SmbReadUsers = SmbServiceAction + 2,
+    // Retired creation, full write, removal and global policy slots stay unused.
+    SmbSetUserEnabled = SmbReadUsers + 5,
     SmbSetUserPassword,
     AuthenticateSystemUser,
     /// <summary>Checks the current host sudo policy for a canonical Linux account. This is a
@@ -368,7 +367,6 @@ public sealed record SmbWindowsRemarkQuery(string Name, string ExpectedRevision,
 }
 
 public sealed record SmbWindowsRemarkEvidence(string ExpectedAfterRevision, string Proof);
-public sealed record SmbLinuxWriteReceipt([property: JsonRequired] Guid OperationId, [property: JsonRequired] bool ConfigurationOnly);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record SmbWindowsCreationEvidence([property: JsonRequired] string Fingerprint, [property: JsonRequired] string Proof)
 {
@@ -537,7 +535,6 @@ public sealed record PrivilegedOperationRequest(
     [property: JsonPropertyName("smbWindowsPermissions")] SmbWindowsPermissionsQuery? SmbWindowsPermissions = null,
     [property: JsonPropertyName("smbWindowsRemark")] SmbWindowsRemarkQuery? SmbWindowsRemark = null,
     [property: JsonPropertyName("smbLinuxPatch")] SmbLinuxPatchQuery? SmbLinuxPatch = null,
-    [property: JsonPropertyName("smbLinuxChange")] SmbLinuxShareChange? SmbLinuxChange = null,
     [property: JsonPropertyName("smbCreationEvidence")] SmbWindowsCreationEvidence? SmbCreationEvidence = null,
     [property: JsonPropertyName("smbShare")] SmbManagedShareRequest? SmbShare = null,
     [property: JsonPropertyName("systemAuthenticationUsername")] string? SystemAuthenticationUsername = null,

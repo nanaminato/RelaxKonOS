@@ -12,9 +12,7 @@ public interface ISambaPlatformAdapter
     Task<FileServiceOperationResultDto> InstallAsync(Guid id, CancellationToken ct);
     Task<FileServiceOperationResultDto> LifecycleAsync(SmbLifecycleAction action, Guid id, CancellationToken ct);
     Task<Observation<FileShareItem>> ObserveSharesAsync(CancellationToken ct);
-    Task<IReadOnlyList<FileShareDto>> ReadManagedSharesAsync(CancellationToken ct);
     Task<IReadOnlyList<FileServiceUserDto>> ReadUsersAsync(CancellationToken ct);
-    Task<FileServiceOperationResultDto> ChangeManagedShareAsync(SmbLinuxChangeKind kind, string id, FileShareDto? replacement, Guid operationId, CancellationToken ct);
     Task<FileServiceOperationResultDto> SetUserAsync(string username, bool enabled, string? password, Guid id, CancellationToken ct);
 }
 
@@ -66,41 +64,10 @@ public sealed class LinuxSambaPlatformAdapter(IPrivilegedSmbOperations helper) :
         return ShareObservations.Missing("samba.disk");
     }
 
-    public async Task<IReadOnlyList<FileShareDto>> ReadManagedSharesAsync(CancellationToken ct)
-    {
-        var result = await helper.ReadManagedConfigurationAsync(Guid.NewGuid(), ct);
-        return ReadCollection<FileShareDto>(result);
-    }
     public async Task<IReadOnlyList<FileServiceUserDto>> ReadUsersAsync(CancellationToken ct)
     {
         var result = await helper.ReadUsersAsync(Guid.NewGuid(), ct);
         return ReadCollection<FileServiceUserDto>(result);
-    }
-    public async Task<FileServiceOperationResultDto> ChangeManagedShareAsync(SmbLinuxChangeKind kind, string id, FileShareDto? replacement, Guid operationId, CancellationToken ct)
-    {
-        var current = await ReadManagedSharesAsync(ct);
-        if (!SmbLinuxShareChange.ValidBaseline(current) || replacement is { Managed: false } or { Drifted: true })
-            return new(operationId, false, FileServiceProblemCodes.ReconciliationRequired);
-        var exists = current.Any(s => s.Id == id);
-        if (kind != SmbLinuxChangeKind.Create && !exists)
-            return new(operationId, false, FileServiceProblemCodes.ConfigurationUnmanaged);
-        if (kind == SmbLinuxChangeKind.Create && exists || replacement != null
-            && current.Any(s => s.Id != id && string.Equals(s.Name, replacement.Name, StringComparison.OrdinalIgnoreCase)))
-            return new(operationId, false, FileServiceProblemCodes.ShareConflict);
-        var change = new SmbLinuxShareChange(kind, id, SmbLinuxShareChange.Revision(current),
-            replacement == null ? null : SmbLinuxShareChange.ToRequest(replacement));
-        if (!change.IsValid()) return new(operationId, false, FileServiceProblemCodes.ConfigurationInvalid);
-        ct.ThrowIfCancellationRequested();
-        var result = await helper.ChangeLinuxShareAsync(change, operationId, ct);
-        if (!result.Success) return Result(operationId, result);
-        try
-        {
-            var receipt = Decode<SmbLinuxWriteReceipt>(result);
-            if (receipt != null && receipt.OperationId == operationId && operationId != Guid.Empty)
-                return new(operationId, true, ConfigurationOnly: receipt.ConfigurationOnly);
-        }
-        catch (FormatException) { }
-        return new(operationId, false, FileServiceProblemCodes.ReconciliationRequired);
     }
     public async Task<FileServiceOperationResultDto> SetUserAsync(string username, bool enabled, string? password, Guid id, CancellationToken ct) => CredentialResult(id, password is null
         ? await helper.SetUserEnabledAsync(username, enabled, id, ct) : await helper.SetUserPasswordAsync(username, password, id, ct));

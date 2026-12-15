@@ -13,14 +13,6 @@ internal sealed record SambaManagedFile(string Path, ulong Device, ulong Inode, 
     internal static readonly SemaphoreSlim Gate = new(1, 1);
     private const string Include = "/etc/samba/relaxkonos.conf";
 
-    internal static Task<SambaManagedFile> ReadAsync(string path)
-    {
-        if (path is not (Include or "/etc/samba/smb.conf")) throw new UnauthorizedAccessException();
-        var file = ReadExisting(path, default);
-        if (file.Bytes.Length > 1024 * 1024) throw new InvalidDataException();
-        return Task.FromResult(file);
-    }
-
     private string Identity => $"{Device >> 32:x}.{(uint)Device:x}.{Inode:x}";
 
     private static SambaManagedFile ReadExisting(string path, CancellationToken ct)
@@ -51,20 +43,11 @@ internal sealed record SambaManagedFile(string Path, ulong Device, ulong Inode, 
         return result == null ? null : new(result.Identity, result.Revision, result.Bytes);
     }
 
-    internal Task<bool> MatchesAsync()
+    private Task<bool> MatchesAsync()
     {
         var current = ReadExisting(Path, default);
         return Task.FromResult(current.Device == Device && current.Inode == Inode && current.Mode == Mode
             && current.Revision == Revision && current.Bytes.AsSpan().SequenceEqual(Bytes));
-    }
-
-    internal async Task<SambaManagedFile> ReplaceAsync(SambaManagedFile main, byte[] candidate,
-        Func<Task<bool>> validate)
-    {
-        if (Path != Include || main.Path != "/etc/samba/smb.conf" || candidate.Length > 1024 * 1024)
-            throw new InvalidDataException();
-        return await SwitchAsync(candidate, async () => await validate() && await main.MatchesAsync(), default)
-            ?? throw new InvalidDataException();
     }
 
     private async Task<SambaManagedFile?> SwitchAsync(byte[] candidate, Func<Task<bool>> current, CancellationToken ct)

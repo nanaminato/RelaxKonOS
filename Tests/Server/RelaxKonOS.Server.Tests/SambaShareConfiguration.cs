@@ -3,37 +3,9 @@ using RelaxKonOS.Protocol.Privileged;
 
 namespace RelaxKonOS.PrivilegedHelper;
 
+// Historical managed configuration fixtures for discovery and preservation checks.
 internal static class SambaShareConfiguration
 {
-    internal static string Change(byte[] current, SmbLinuxShareChange change, Func<SmbManagedShareRequest, bool> isValid)
-    {
-        if (!change.IsValid() || change.Replacement is { } replacement && !isValid(replacement))
-            throw new InvalidDataException();
-        var text = System.Text.Encoding.UTF8.GetString(current);
-        var baseline = Parse(text.Split('\n'), isValid);
-        if (!SmbLinuxShareChange.ValidBaseline(baseline)
-            || SmbLinuxShareChange.Revision(baseline) != change.ExpectedRevision)
-            throw new InvalidDataException();
-        var items = baseline.Select(SmbLinuxShareChange.ToRequest).ToList();
-        // Prove the entire private document is represented. The display parser may have
-        // skipped hand-authored sections, comments, duplicate directives or unknown globals.
-        if (!System.Text.Encoding.UTF8.GetBytes(Serialize(items)).AsSpan().SequenceEqual(current))
-            throw new InvalidDataException();
-        var index = items.FindIndex(item => item.Id == change.Id);
-        var guestPolicy = items.Any(item => item.GuestAllowed);
-        switch (change.Kind)
-        {
-            case SmbLinuxChangeKind.Create when index < 0 && items.Count < 128:
-                items.Add(change.Replacement!);
-                break;
-            default: throw new InvalidDataException();
-        }
-        if (items.Any(item => item.GuestAllowed) != guestPolicy
-            || items.DistinctBy(item => item.Name, StringComparer.OrdinalIgnoreCase).Count() != items.Count)
-            throw new InvalidDataException();
-        return Serialize(items);
-    }
-
     public static string Serialize(IReadOnlyList<SmbManagedShareRequest> shares)
     {
         var builder = new System.Text.StringBuilder("# RelaxKonOS managed Samba include. Do not edit.\nserver min protocol = SMB2\nclient min protocol = SMB2\nguest account = nobody\nmap to guest = Never\n");

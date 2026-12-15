@@ -429,9 +429,7 @@ public static partial class PrivilegedOperationExecutor
                     ? SmbOutput(await RelaxKonOS.Server.FileServices.SambaNativeObservation.PreviewAsync(patch, CancellationToken.None))
                     : Fail(64, PrivilegedProblemCode.InvalidRequest, "invalid Samba preview request"),
                 PrivilegedOperationKind.SmbObserveLinuxShares => SmbOutput(await RelaxKonOS.Server.FileServices.SambaNativeObservation.ReadAsync(CancellationToken.None)),
-                PrivilegedOperationKind.SmbReadManagedConfiguration => await ReadSmbManagedConfigurationAsync(),
                 PrivilegedOperationKind.SmbReadUsers => await ReadSambaUsersAsync(),
-                PrivilegedOperationKind.SmbChangeLinuxShare => await ChangeLinuxShareAsync(request),
                 PrivilegedOperationKind.SmbSetUserEnabled => await SetSambaUserEnabledAsync(request.SmbUsername, request.SmbUserEnabled),
                 PrivilegedOperationKind.SmbSetUserPassword => await SetSambaUserPasswordAsync(request.SmbUsername, request.SmbPassword),
                 PrivilegedOperationKind.AuthenticateSystemUser => LinuxPamAuthentication.Execute(request),

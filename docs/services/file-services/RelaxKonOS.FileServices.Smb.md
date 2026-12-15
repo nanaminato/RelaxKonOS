@@ -52,7 +52,7 @@ V1 不包括：
 | 平台 | Linux：Debian/Ubuntu 系 + systemd + Samba 4。Windows：Windows Server 2019+、`LanmanServer` 与 Windows `SmbShare` 管理能力。其他平台/发行版返回明确“不受支持”，不猜测其 service/package 命令。 |
 | 服务后端 | Linux 为 `smbd`；Windows 为 `LanmanServer`。`nmbd`/WS-Discovery、域控制器/AD 管理、打印服务和 cluster/Scale-Out File Server 不在范围。 |
 | 安装 | Linux 仅由平台适配器选择固定受信任包与固定包管理器，Helper 接受 `SmbPackageInstall`，不接受包名、版本、仓库、参数或 shell 文本。Windows Server 的同一封闭操作仅安装固定 `FS-FileServer` role；不支持客户端 Windows，也不接受 role/feature 名、源、参数或 shell 文本。 |
-| 管理模式 | 仅 `RelaxKonOS managed`。Linux 不编辑非托管 share，缺少已核实的受管 include 时拒绝普通变更。Windows 通过 HostGlobal ownership ledger 识别由 RelaxKonOS 创建的 share；实际 API 状态仍是数据来源，账本不重建、接管或覆盖外部 share。 |
+| 管理模式 | 两平台按原生清单展示共享，权限和归属分别判断。Linux 未放行共享写入，私有配置不再提供独立读写入口。Windows 创建须经条件提交，历史台账不能授权覆盖外部共享。 |
 | 配置数据来源 | Linux 为已解析、已验证的 Samba 实际配置；Windows 为 SMB 系统 API 返回的实际 service、share、share ACL 与 server configuration。数据库只保存 ownership、审计和操作记录，不能成为 shares 的第二个 Desired State。 |
 | 身份 | Linux 的 Samba user 关联现有本地系统账户；Windows share ACL 使用现有 local/domain account 或 group SID。它们都不是 RelaxKonOS 登录账户；本轮不管理任何宿主账户或密码，Linux 的 Samba password backend 设置是唯一例外。 |
 | 默认安全策略 | 建议禁用 SMB1，最低协议 SMB2，Windows 仅检测全机策略，guest 默认关闭，匿名写入禁止；SMB3 encryption 只在后端与 Windows Server 版本明确支持时声明/配置，不能伪造“已加密”。 |
@@ -198,12 +198,10 @@ SmbPackageInstall                           # Linux Samba or the fixed Windows S
 SmbServiceAction(action = Start | Stop | Restart | Reload)
 SmbObserveLinuxShares                       # Linux only, fixed service, no caller-supplied path
 SmbPreviewLinuxPatch(targetId, expectedRevision, description?, readOnly?) # Linux only, no disk writes
-SmbReadManagedConfiguration                 # Linux only, private mutation precondition
 SmbObserveWindowsShares                     # Windows only, SmbWindowsInventory(Complete, Items)
 SmbPreviewWindowsRemark(name, expectedRevision, description) # Windows only, read-only
 SmbPreviewWindowsPermissions(name, expectedRevision, changes) # Windows only, before/after fingerprints and policy proof
 SmbApplyWindowsPermissions(query, evidence, operationId) # Windows only, operation- and proof-bound receipt
-SmbChangeLinuxShare(kind, id, expectedRevision, replacement, operationId) # Linux only, create only, replacement required
 SmbPreviewWindowsCreation(managedShare, operationId) # Windows only, candidate fingerprint and policy proof
 SmbCreateWindowsShare(managedShare, evidence, operationId) # Windows only, exclusive NetShareAdd
 # Windows removal is unavailable without proof of creation continuity.

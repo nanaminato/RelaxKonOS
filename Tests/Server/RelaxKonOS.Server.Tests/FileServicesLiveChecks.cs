@@ -199,7 +199,7 @@ internal static class FileServicesLiveChecks
 
         public async Task<PrivilegedOperationResult> ExecuteAsync(PrivilegedOperationRequest request, CancellationToken cancellationToken = default)
         {
-            if (request.Operation is not (PrivilegedOperationKind.SmbDetect or PrivilegedOperationKind.SmbReadManagedConfiguration
+            if (request.Operation is not (PrivilegedOperationKind.SmbDetect
                 or PrivilegedOperationKind.SmbObserveLinuxShares or PrivilegedOperationKind.SmbObserveWindowsShares or PrivilegedOperationKind.SmbReadUsers))
                 throw new InvalidOperationException("Unexpected Helper operation in the live SMB check.");
             var result = await transport.ExecuteAsync(request, cancellationToken);

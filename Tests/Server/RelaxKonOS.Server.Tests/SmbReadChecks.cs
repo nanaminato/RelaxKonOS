@@ -33,12 +33,17 @@ internal static class SmbReadChecks
             new PrivilegedOperationResult(true, OutputBase64: Convert.ToBase64String(Encoding.UTF8.GetBytes("{broken"))) })
         {
             transport.Result = result;
-            await Refuses(() => linux.ReadManagedSharesAsync(CancellationToken.None));
+            var failed = await linux.ObserveSharesAsync(default);
+            TestAssert.Assert(failed.Summary.Outcome == RelaxKonOS.Protocol.Common.ObservationOutcome.Unavailable &&
+                transport.Requests.Last().Operation == PrivilegedOperationKind.SmbObserveLinuxShares,
+                "Failed native discovery must stay unavailable without private fallback.");
             await Refuses(() => linux.ReadUsersAsync(CancellationToken.None));
             await Refuses(() => windows.ObserveSharesAsync(CancellationToken.None));
         }
         transport.Result = new(true, OutputBase64: Convert.ToBase64String(Encoding.UTF8.GetBytes("[]")));
-        TestAssert.Assert((await linux.ReadManagedSharesAsync(CancellationToken.None)).Count == 0, "Explicit valid empty list should be accepted.");
+        TestAssert.Assert(!Enum.IsDefined(PrivilegedOperationKind.SmbServiceAction + 1) &&
+            PrivilegedOperationKind.SmbReadUsers == PrivilegedOperationKind.SmbServiceAction + 2,
+            "Retired private Samba inventory slot was reused.");
         await Refuses(() => windows.ObserveSharesAsync(default));
         var missing = await linux.ObserveSharesAsync(default);
         TestAssert.Assert(missing.Summary.Outcome == RelaxKonOS.Protocol.Common.ObservationOutcome.Unavailable &&
@@ -59,79 +64,13 @@ internal static class SmbReadChecks
         item[nameof(SmbWindowsItem.PermissionProjectionLossless)] = true;
         transport.Result = new(true, OutputBase64: Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(incomplete)));
         await Refuses(() => windows.ObserveSharesAsync(default));
-        var directory = Directory.CreateTempSubdirectory("smb-read-failure-");
-        try
-        {
-            transport.Result = new(false, ProblemCode: PrivilegedProblemCode.HelperUnavailable);
-            transport.Requests.Clear();
-            await Refuses(() => linux.ChangeManagedShareAsync(SmbLinuxChangeKind.Create, "NewShare",
-                new("NewShare", "NewShare", directory.FullName, null, false, true, false, [], true), Guid.NewGuid(), default));
-            TestAssert.Assert(transport.Requests.All(request => request.Operation == PrivilegedOperationKind.SmbReadManagedConfiguration),
-                "A failed shared configuration read must not send a replacement configuration to the Helper.");
-        }
-        finally { directory.Delete(); }
-        await ManagedBoundaryAsync(linux, transport);
+        TestAssert.Assert(typeof(PrivilegedOperationRequest).GetProperty("SmbLinuxChange") == null &&
+            Enumerable.Range(1, 4).All(offset => !Enum.IsDefined(PrivilegedOperationKind.SmbReadUsers + offset)) &&
+            PrivilegedOperationKind.SmbSetUserEnabled == PrivilegedOperationKind.SmbReadUsers + 5,
+            "Retired Samba writes must stay unreachable without renumbering credential operations.");
         await SambaPublicationChecks.RunAsync();
         Console.WriteLine("SMB exact wire and failed-read protection checks passed.");
     }
-    private static async Task ManagedBoundaryAsync(LinuxSambaPlatformAdapter adapter, Transport transport)
-    {
-        var first = new FileShareDto("one", "Team", "/srv/team", null, false, true, false, [], true);
-        var other = first with { Id = "two", Name = "Unrelated", Path = "/srv/unrelated" };
-        Task<FileServiceOperationResultDto> Create(Guid operationId) =>
-            adapter.ChangeManagedShareAsync(SmbLinuxChangeKind.Create, "three", first with { Id = "three", Name = "New", Description = "new" }, operationId, default);
-        void Respond(params FileShareDto[] items)
-        {
-            transport.Requests.Clear();
-            transport.Result = new(true, OutputBase64: Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(items)));
-        }
-
-        foreach (var foreign in new[] { other with { Managed = false }, other with { Drifted = true },
-            other with { Id = first.Id }, other with { Name = "team" } })
-        {
-            Respond(first, foreign);
-            var rejected = await Create(Guid.NewGuid());
-            TestAssert.Assert(!rejected.Succeeded && transport.Requests is [{ Operation: PrivilegedOperationKind.SmbReadManagedConfiguration }],
-                "An ambiguous or mixed baseline must not reach a privileged share mutation.");
-        }
-
-        Respond(first, other);
-        var id = Guid.NewGuid();
-        transport.WriteReceipt = new(id, true);
-        var result = await Create(id);
-        var sent = transport.Requests.Last();
-        var wire = JsonSerializer.Serialize(sent);
-        TestAssert.Assert(result.Succeeded && result.ConfigurationOnly && sent.Operation == PrivilegedOperationKind.SmbChangeLinuxShare
-            && sent.OperationId == id && sent.SmbLinuxChange is { Kind: SmbLinuxChangeKind.Create, Id: "three", Replacement.Description: "new" }
-            && !wire.Contains("Unrelated") && !wire.Contains("/srv/unrelated"), "A single create carries no unrelated share content.");
-        transport.WriteReceipt = new(Guid.NewGuid(), false);
-        TestAssert.Assert(!(await Create(id)).Succeeded,
-            "Mismatched Linux write receipt was accepted.");
-        transport.WriteReceipt = null;
-        TestAssert.Assert(!(await Create(id)).Succeeded,
-            "A missing Linux write receipt was accepted.");
-        var baseline = SambaShareConfiguration.Serialize([SmbLinuxShareChange.ToRequest(first), SmbLinuxShareChange.ToRequest(other)]);
-        var change = JsonSerializer.Deserialize<PrivilegedOperationRequest>(wire)!.SmbLinuxChange!;
-        string Apply(string text, SmbLinuxShareChange request) =>
-            SambaShareConfiguration.Change(Encoding.UTF8.GetBytes(text), request, _ => true);
-        void Reject(string text, SmbLinuxShareChange request)
-        {
-            try { Apply(text, request); }
-            catch (InvalidDataException) { return; }
-            throw new InvalidOperationException("Unsafe Samba replacement accepted.");
-        }
-        Reject("[External]\npath = /external\n" + baseline, change);
-        Reject(baseline.Replace("SMB2", "SMB3"), change);
-        Reject(baseline.Replace("/srv/unrelated", "/changed"), change);
-        Reject(baseline, change with { Kind = (SmbLinuxChangeKind)3, Replacement = null });
-        Reject(baseline, change with { Kind = (SmbLinuxChangeKind)2 });
-        Reject(baseline, change with { Replacement = change.Replacement! with { GuestAllowed = true } });
-        Reject(baseline, change with { Replacement = change.Replacement! with { Name = "unrelated" } });
-        Reject(baseline, change with { Id = "two" });
-        TestAssert.Assert(Apply(baseline, change).Contains("[New]"), "Create must add a single reviewed definition.");
-        Console.WriteLine("PASS Samba single-target mutation, drift, foreign rows and global policy isolation.");
-    }
-
     private static async Task Refuses<T>(Func<Task<T>> read)
     {
         var refused = false;
@@ -142,14 +81,10 @@ internal static class SmbReadChecks
     private sealed class Transport : IPrivilegedOperationTransport
     {
         internal PrivilegedOperationResult Result = new(false, ProblemCode: PrivilegedProblemCode.HelperUnavailable);
-        internal SmbLinuxWriteReceipt? WriteReceipt;
         internal List<PrivilegedOperationRequest> Requests = [];
         public Task<PrivilegedOperationResult> ExecuteAsync(PrivilegedOperationRequest request, CancellationToken cancellationToken = default)
         {
             Requests.Add(request);
-            if (request.Operation == PrivilegedOperationKind.SmbChangeLinuxShare)
-                return Task.FromResult(new PrivilegedOperationResult(true, OutputBase64: WriteReceipt == null ? null :
-                    Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(WriteReceipt))));
             return Task.FromResult(Result);
         }
     }

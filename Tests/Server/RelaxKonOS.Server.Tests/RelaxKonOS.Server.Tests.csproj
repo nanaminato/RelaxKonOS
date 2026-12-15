@@ -25,7 +25,6 @@
     <Compile Include="../../../RelaxKonOS.PrivilegedHelper/WindowsRuntimeConfigurationWriter.cs" Link="WindowsRuntimeConfigurationWriter.cs" />
     <PackageReference Include="Microsoft.AspNetCore.SignalR.Client" />
     <Compile Include="../../../Client/RelaxKonOS.Client/Apps/ApplicationDeployments/DeploymentUploadContent.cs" Link="DeploymentUploadContent.cs" />
-    <Compile Include="../../../RelaxKonOS.PrivilegedHelper/SambaShareConfiguration.cs" Link="SambaShareConfiguration.cs" />
     <Compile Include="../../../RelaxKonOS.PrivilegedHelper/SambaMainConfiguration.cs" Link="SambaMainConfiguration.cs" />
     <Compile Include="../../../RelaxKonOS.PrivilegedHelper/SambaManagedFile.cs" Link="SambaManagedFile.cs" />
     <Compile Include="../../../RelaxKonOS.PrivilegedHelper/SambaTestparm.cs" Link="SambaTestparm.cs" />

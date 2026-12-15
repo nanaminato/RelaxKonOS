@@ -90,7 +90,7 @@ internal static class ShareReadSessionChecks
         {
             Calls++;
             TestAssert.Assert(request.Operation == PrivilegedOperationKind.SmbPreviewLinuxPatch &&
-                request.SmbLinuxPatch?.IsValid() == true && request.SmbShare == null && request.SmbLinuxChange == null,
+                request.SmbLinuxPatch?.IsValid() == true && request.SmbShare == null,
                 "A preview attempted a mutation or an unbounded read.");
             var proof = new SmbLinuxPatchEvidence(new string('A', 64), new string('B', 64), true, null);
             return Task.FromResult(new PrivilegedOperationResult(true, OutputBase64:

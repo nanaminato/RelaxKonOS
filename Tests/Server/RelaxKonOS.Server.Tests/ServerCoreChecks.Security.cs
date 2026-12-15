@@ -166,9 +166,9 @@ internal static void VerifyLinuxSystemAuthenticationProvider()
 internal static void VerifySmbProtocolAndElevationContract()
 {
     TestAssert.Assert(Enum.GetValues<FileServiceProtocol>().SequenceEqual([FileServiceProtocol.Smb]), "File Services V1 must expose SMB only.");
-    TestAssert.Assert(Enum.IsDefined(PrivilegedOperationKind.SmbDetect) && Enum.IsDefined(PrivilegedOperationKind.SmbChangeLinuxShare)
+    TestAssert.Assert(Enum.IsDefined(PrivilegedOperationKind.SmbDetect)
         && Enum.IsDefined(PrivilegedOperationKind.SmbCreateWindowsShare)
-        && Enumerable.Range(1, 3).All(i => !Enum.IsDefined(PrivilegedOperationKind.SmbChangeLinuxShare + i))
+        && Enumerable.Range(1, 4).All(i => !Enum.IsDefined(PrivilegedOperationKind.SmbReadUsers + i))
         && Enum.IsDefined(PrivilegedOperationKind.SmbReadUsers)
         && Enum.IsDefined(PrivilegedOperationKind.SmbSetUserPassword), "Closed SMB Helper operations are missing.");
     TestAssert.Assert(FileServiceApiRoutes.Status.EndsWith("/file-services/smb/status", StringComparison.Ordinal)

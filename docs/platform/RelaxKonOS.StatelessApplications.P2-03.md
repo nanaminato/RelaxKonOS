@@ -9,7 +9,7 @@
 | 现有代码 | 核对结果 | 本次设计要求 |
 | --- | --- | --- |
 | [FileServiceManager](../../RelaxKonOS.Server/FileServices/FileServiceManager.cs)、[服务抽象](../../RelaxKonOS.Server/FileServices/Abstractions.cs) | ListSharesAsync 在无 provider 时返回空数组。变更由管理层分配新 GUID | 用带范围的观察结果区分空与不可读。首次意图即确定操作号，断连可查 |
-| [SmbProviders](../../RelaxKonOS.Server/FileServices/SmbProviders.cs)、[平台适配器](../../RelaxKonOS.Server/FileServices/SmbPlatformAdapters.cs) | 两端均调用 ReadManagedSharesAsync。03a-1 已将 Linux 整表提交改为单项 ChangeManagedShareAsync，Helper 重验私有列表修订。Windows 读取叠加台账，创建、更新、删除及生命周期可调用 EnsureServerSecurityAsync | 拆分枚举、单项变更及全局策略。扩大读取范围前先隔离旧写入消费者 |
+| [SmbProviders](../../RelaxKonOS.Server/FileServices/SmbProviders.cs)、[平台适配器](../../RelaxKonOS.Server/FileServices/SmbPlatformAdapters.cs) | 03b 已切换到原生观察并撤销私有列表读写指令。Windows 创建通过独立评审和条件提交，台账只叠加归属证据 | 拆分枚举、单项变更及全局策略。扩大读取范围前先隔离旧写入消费者 |
 | [Helper 入口](../../RelaxKonOS.PrivilegedHelper/Program.cs#L1081)、[主配置](../../RelaxKonOS.PrivilegedHelper/SambaMainConfiguration.cs)、[受管段](../../RelaxKonOS.PrivilegedHelper/SambaShareConfiguration.cs) | Linux 仅读 /etc/samba/relaxkonos.conf，缺文件返回空。普通变更已停止修改主配置，仅在已核实的专属文件内生成单项变更，仍待原生图接入 | 从实际入口只读建图，普通操作禁止顺带建立锚点、改全局或重写全部共享 |
 | [Windows 原生操作](../../RelaxKonOS.PrivilegedHelper/WindowsSmbNativeOperations.cs)、[台账](../../RelaxKonOS.Server/FileServices/WindowsSmbOwnershipLedger.cs) | NetShareEnum 已枚举有路径的非隐藏对象。ReadPermissions 仅投影允许项，多个缺失分支返回空。两端 Snapshot 未含描述及完整描述符。改路径会触发删除再创建 | 原始安全证据与展示字段分开，独立计算原生修订。禁止通过全量 DTO 更新外部共享 |
 | [清理](../../RelaxKonOS.Server/Installations/ManagedComponentCleanup.cs#L106) | Linux 缺专属 include 即提前返回。其余路径用同一列表检查数据根 D 并按 Managed 删除 | 全量路径风险与可信自有候选分开，任何业务列表均不能直接驱动清理 |
