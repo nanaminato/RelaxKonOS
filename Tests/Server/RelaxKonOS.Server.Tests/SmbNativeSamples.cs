@@ -2,6 +2,7 @@ using System.Runtime.Versioning;
 using System.Security.AccessControl;
 using System.Security.Principal;
 using RelaxKonOS.PrivilegedHelper;
+using RelaxKonOS.Protocol.FileServices;
 using RelaxKonOS.Protocol.Privileged;
 using RelaxKonOS.Server.FileServices;
 
@@ -450,6 +451,32 @@ internal static class SmbNativeSamples
             inventory.Items.Skip(2).All(item => !item.PermissionProjectionLossless),
             "Only representable permissions can be offered for editing.");
         var canonical = Rows(0)[1];
+        var initialPermissions = WindowsSmbInventory.Describe(canonical);
+        var revision = initialPermissions.Fingerprint()!;
+        var reader = initialPermissions.Share.Permissions.Single().Principal;
+        const string extra = "S-1-5-21-101-202-303-2299";
+        var grant = new WindowsGrantChange(extra, null, FileShareAccess.Read);
+        var promote = new WindowsGrantChange(reader, FileShareAccess.Read, FileShareAccess.ReadWrite);
+        var plan = WindowsSharePermissionPlan.Prepare(canonical, revision, [grant, promote])!;
+        var reversed = WindowsSharePermissionPlan.Prepare(canonical, revision, [promote, grant])!;
+        var staged = canonical with { Descriptor = plan.Descriptor };
+        var revoke = new WindowsGrantChange(extra, FileShareAccess.Read, null);
+        var reduced = WindowsSharePermissionPlan.Prepare(staged, plan.ResultFingerprint, [revoke])!;
+        var retained = WindowsSmbInventory.Describe(staged with { Descriptor = reduced.Descriptor });
+        TestAssert.Assert(plan.Descriptor.SequenceEqual(reversed.Descriptor) &&
+            retained.Share.Permissions.Single() == new FileSharePermissionDto(reader, FileShareAccess.ReadWrite) &&
+            WindowsSmbInventory.Describe(canonical).Fingerprint() == revision,
+            "A SID delta changed an unrelated grant, depended on input order or modified its source.");
+        foreach (var invalid in new WindowsGrantChange[][] {
+            [], [grant, grant], [revoke], [promote with { Before = null }], [promote with { After = null }],
+            [grant with { Sid = "Everyone" }], [grant with { Sid = "S-1-5-7" }],
+            [grant with { After = (FileShareAccess)99 }], [promote with { After = FileShareAccess.Read }]
+        })
+            TestAssert.Assert(WindowsSharePermissionPlan.Prepare(canonical, revision, invalid) == null,
+                "An ambiguous, empty or stale SID change produced a plan.");
+        TestAssert.Assert(WindowsSharePermissionPlan.Prepare(staged, revision, [revoke]) == null &&
+            WindowsSharePermissionPlan.Prepare(Rows(1)[0], inventory.Items[2].Fingerprint()!, [grant]) == null,
+            "Stale or lossy Windows permission evidence was accepted.");
         var descriptor = new RawSecurityDescriptor(canonical.Descriptor!, 0);
         var entry = (CommonAce)descriptor.DiscretionaryAcl![0];
         var originalMask = entry.AccessMask;
