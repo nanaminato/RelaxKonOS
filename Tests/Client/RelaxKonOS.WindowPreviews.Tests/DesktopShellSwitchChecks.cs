@@ -503,12 +503,27 @@ internal static class DesktopShellSwitchChecks
                 host.Width = 320;
                 SettleTasks();
                 Cycle();
+                var hasDock = next is MacosLikeDesktopShell or UbuntuLikeDesktopShell;
+                Button? dockShortcut = null;
+                if (hasDock)
+                {
+                    dockShortcut = host.FocusManager?.GetFocusedElement() as Button;
+                    if (dockShortcut?.Command != vm.OpenFileExplorerCommand || !dockShortcut.IsEffectivelyVisible)
+                        throw new Exception($"{next.Descriptor.Id}: F6 skipped pinned Files when no applications were running.");
+                    CheckBarFocus(dockShortcut);
+                    Cycle();
+                }
                 if (host.FocusManager?.GetFocusedElement() is not Button compactSystem || compactSystem == launcher ||
                     compactSystem.TranslatePoint(default, host) is not { } trayOrigin ||
                     trayOrigin.X < -1 || trayOrigin.X + compactSystem.Bounds.Width > host.Bounds.Width + 1)
                     throw new Exception($"{next.Descriptor.Id}: empty taskbar did not reach a visible system action at 320 DIP.");
                 Cycle(true);
-                if (!launcher.IsFocused) throw new Exception($"{next.Descriptor.Id}: reverse cycle did not skip empty tasks.");
+                if (dockShortcut != null)
+                {
+                    if (!dockShortcut.IsFocused) throw new Exception($"{next.Descriptor.Id}: reverse cycle skipped Dock shortcuts.");
+                    Cycle(true);
+                }
+                if (!launcher.IsFocused) throw new Exception($"{next.Descriptor.Id}: reverse cycle did not return to launcher.");
                 host.Width = previousWidth;
                 SettleTasks();
                 foreach (var originalTask in originalTasks) vm.TaskbarGroups.Add(originalTask);

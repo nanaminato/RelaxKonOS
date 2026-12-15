@@ -558,6 +558,7 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
     private readonly Border _backdrop = new() { Background = Brushes.Transparent };
     private Control? _desktopSurface;
     private ItemsControl? _tasks;
+    private IReadOnlyCollection<Button> _dockShortcuts = [];
     private Button? _launcherButton;
     protected Control? LauncherRegion { get; set; }
     protected Control? SystemRegion { get; set; }
@@ -785,7 +786,7 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
         // Restrict the cycle to shell regions. Managed windows and overlays own their own keys.
         var current = _desktopSurface.IsKeyboardFocusWithin ? 0
             : (LauncherRegion ?? _launcherButton).IsKeyboardFocusWithin ? 1
-            : _tasks.IsKeyboardFocusWithin ? 2
+            : _tasks.IsKeyboardFocusWithin || _dockShortcuts.Any(button => button.IsKeyboardFocusWithin) ? 2
             : SystemRegion.IsKeyboardFocusWithin ? 3 : -1;
         if (current < 0) return;
 
@@ -802,7 +803,8 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
                     .FirstOrDefault() ?? _backdrop,
                 1 => _launcherButton,
                 2 => Buttons(_tasks).Where(b => b.CommandParameter is TaskbarGroupViewModel)
-                    .OrderByDescending(b => b.CommandParameter is TaskbarGroupViewModel { IsActive: true }).FirstOrDefault(),
+                    .OrderByDescending(b => b.CommandParameter is TaskbarGroupViewModel { IsActive: true }).FirstOrDefault()
+                    ?? _dockShortcuts.FirstOrDefault(button => button.IsEffectivelyVisible && button.IsEffectivelyEnabled && button.Focusable),
                 _ => Buttons(SystemRegion).FirstOrDefault()
             };
             if (target is null || !target.Focus(NavigationMethod.Directional)) continue;
@@ -834,6 +836,7 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
     protected void AttachDockGroups(ItemsControl running, Button applications, DesktopShellViewModel vm,
         Dictionary<AppId, Button> defaults, Border? divider = null)
     {
+        _dockShortcuts = defaults.Values;
         // A pinned or running group owns the Dock entry, including its window menu and status mark.
         void SyncShortcuts(object? sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs? args)
         {
