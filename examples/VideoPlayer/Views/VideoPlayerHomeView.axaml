@@ -14,7 +14,7 @@
       <TextBlock x:Name="HomeFeedback" AutomationProperties.LiveSetting="Polite" Text="{Binding HintText}" TextWrapping="Wrap" TextAlignment="Center"
                  IsVisible="{Binding HintText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
                  Foreground="{DynamicResource TextSecondaryBrush}" />
-      <Button x:Name="OpenVideo" Content="{Binding OpenText}" Command="{Binding OpenCommand}"
+      <Button x:Name="OpenVideo" IsVisible="{Binding !IsExpired}" Content="{Binding OpenText}" Command="{Binding OpenCommand}"
               ToolTip.Tip="{Binding OpenHint}" AutomationProperties.AcceleratorKey="{Binding OpenShortcut}"
               Classes.primary="{Binding !NeedsPermission}"
               HorizontalAlignment="Center" Padding="20,8" />

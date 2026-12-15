@@ -286,6 +286,7 @@ public sealed partial class VideoPlayerViewModel : ObservableObject, IDisposable
         }
         if (_disposed || _playbackStatus == PlaybackStatus.Expired) return;
         SetStatus(PlaybackStatus.Expired);
+        OnPropertyChanged(nameof(IsExpired));
         _opening?.Cancel();
         _clock.Stop();
         _playback.StateChanged -= OnPlaybackChanged;
@@ -396,6 +397,7 @@ public sealed partial class VideoPlayerViewModel : ObservableObject, IDisposable
         RefreshLocalizedText();
     }
 
+    public bool IsExpired => _playbackStatus == PlaybackStatus.Expired;
     public bool IsPlaying => _playbackStatus == PlaybackStatus.Playing;
     public bool ShowInlineState => !_speedFailed && _playbackStatus is PlaybackStatus.Paused or PlaybackStatus.Stopped;
     public bool ShowStatusMessage => !string.IsNullOrEmpty(StatusText) && !ShowInlineState && (!IsPlaying || _speedFailed);
@@ -437,7 +439,7 @@ public sealed partial class VideoPlayerViewModel : ObservableObject, IDisposable
             PlaybackStatus.Playing => _localizer.Get("status.playing", "Playing"),
             PlaybackStatus.Paused => _localizer.Get("status.paused", "Paused"),
             PlaybackStatus.Stopped => _localizer.Get("status.stopped", "Stopped"),
-            PlaybackStatus.Expired => _localizer.Get("status.expired", "Connection changed. Reopen the video."),
+            PlaybackStatus.Expired => _localizer.Get("status.expired", "Connection changed. Close this window and reopen the video."),
             PlaybackStatus.Failed => _localizer.Get("status.failed", "Unable to play this video."),
             _ => string.Empty,
         };

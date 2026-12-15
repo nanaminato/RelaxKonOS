@@ -25,7 +25,7 @@
     "status.playing": "Playing",
     "status.paused": "Paused",
     "status.stopped": "Stopped",
-    "status.expired": "Connection changed. Reopen the video.",
+    "status.expired": "Connection changed. Close this window and reopen the video.",
     "status.failed": "Unable to play this video.",
     "command.play": "Play",
     "command.pause": "Pause",

@@ -506,6 +506,10 @@ Windows 11 示例桌面同进程补验（2026-12-13）：`--native-video` 在 80
 
 ## 实施与验证记录
 
+### 视频播放器 0.2.17-dev · 连接失效
+
+连接更换后隐藏旧会话的打开入口，在播放区显示单条可聚焦的重新打开提示。Windows Release 无声本地与回环 HTTP 测试检查过期提示和快捷键隔离。`--video-package-only` 和 `--native-video-package` 通过播放、定位、解绑及租约释放检查。VLC 的暂停预读取、关闭时解码及 SetThumbNailClip 错误仍可复现。
+
 ### 视频播放器 0.2.16-dev · 按比例跳转
 
 可定位的视频支持主键盘与数字小键盘 0–9 跳到 0%–90%。保留暂停、音量和倍速，取消未提交的拖动。Windows Release 下 VideoPlayer.Tests 两次使用本地和回环 HTTP 无声样本验证数字键、修饰键和拖动接管。安装包通过 `--video-package-only` 和 `--native-video-package`，原生窗口验证无声 MJPEG 播放、前后定位、重播及释放。

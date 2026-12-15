@@ -106,6 +106,9 @@ try
         await home.OpenCommand.ExecuteAsync(null);
         if (selected != result.Path || home.HintText.Length != 0) throw new Exception("Picked file did not reach playback");
         homeConnection.Expire();
+        Dispatcher.UIThread.RunJobs();
+        if (button.IsEffectivelyVisible || !homeView.FindControl<TextBlock>("HomeFeedback")!.IsEffectivelyVisible)
+            throw new Exception("Expired picker still offers an unusable open button.");
         if (home.OpenCommand.CanExecute(null) || !home.HintText.Contains("连接已更改")) throw new Exception("Expired picker still active");
         host.Close();
         language.Change("en-US");
@@ -223,7 +226,8 @@ try
         var attempt = model.RetryCommand.ExecutionTask ?? throw new Exception("Enter did not retry");
         void RetryKey(RawInputModifiers modifiers = RawInputModifiers.None)
         {
-            if (!open.Focus()) throw new Exception("Cannot focus the player header");
+            Control target = model.IsExpired ? view.FindControl<ScrollViewer>("ExpiredPanel")! : open;
+            if (!target.Focus()) throw new Exception("Cannot focus the active playback surface");
             window.KeyPress(Key.F5, modifiers, PhysicalKey.F5, "");
             window.KeyRelease(Key.F5, modifiers, PhysicalKey.F5, "");
             Dispatcher.UIThread.RunJobs();
@@ -751,7 +755,14 @@ try
             language.Change("zh-CN");
             if (!model.StatusText.Contains("连接已更改")) throw new Exception("Expired message lost localization.");
             language.Change("en-US");
-            view.FindControl<Button>("OpenAnotherVideo")!.Focus();
+            Dispatcher.UIThread.RunJobs();
+            hostWindow.UpdateLayout();
+            var expiredNotice = view.FindControl<TextBlock>("ExpiredNotice")!;
+            if (!expiredNotice.IsEffectivelyVisible || expiredNotice.Text != model.StatusText || expiredNotice.Bounds.Height <= 0 ||
+                notice.IsEffectivelyVisible || view.FindControl<Button>("OpenAnotherVideo")!.IsEffectivelyVisible)
+                throw new Exception("Expired playback must present one localized recovery instruction.");
+            if (!view.FindControl<ScrollViewer>("ExpiredPanel")!.Focus()) throw new Exception("Expired notice must accept keyboard focus.");
+            Console.WriteLine("PASS expired playback hides stale actions and presents one recovery instruction");
             Press(Key.P, RawInputModifiers.Control);
             Press(Key.MediaPlayPause);
             if (model.VolumeUpCommand.CanExecute(null) || model.VolumeDownCommand.CanExecute(null))

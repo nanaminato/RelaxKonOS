@@ -34,8 +34,9 @@ public sealed partial class VideoPlayerHomeViewModel : ObservableObject, IDispos
     public string OpenShortcut => OperatingSystem.IsMacOS() ? "⌘O" : "Ctrl+O";
     public string OpenHint => $"{OpenText} ({OpenShortcut})";
     public string SettingsText => _localizer.Get("command.permissions", "App permissions");
+    public bool IsExpired => !_connection.IsCurrent;
     public bool ShowPickerFeedback => Available && (_failure != Failure.None || NeedsPermission);
-    public string HintText => !_connection.IsCurrent ? _localizer.Get("status.expired", "Connection changed. Reopen the video.")
+    public string HintText => !_connection.IsCurrent ? _localizer.Get("status.expired", "Connection changed. Close this window and reopen the video.")
         : _failure == Failure.Settings ? _localizer.Get("home.settings_failed", "Could not open app permissions. Try again.")
         : _failure == Failure.Video ? _localizer.Get("home.failed", "Could not open the video. Try again.")
         : NeedsPermission ? _localizer.Get("home.denied", "Allow access to server files.")
@@ -124,6 +125,7 @@ public sealed partial class VideoPlayerHomeViewModel : ObservableObject, IDispos
         if (_disposed) return;
         NeedsPermission = false;
         OpenCommand.NotifyCanExecuteChanged();
+        OnPropertyChanged(nameof(IsExpired));
         RefreshFeedback();
     }
 

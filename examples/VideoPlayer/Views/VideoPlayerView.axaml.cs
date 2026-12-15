@@ -14,6 +14,11 @@ public partial class VideoPlayerView : UserControl
         VideoPlayerHomeView.RestorePickerFocus(this, OpenAnotherVideo, VideoPermissions);
         var rates = new MenuFlyout();
         PlaybackSpeed.Flyout = rates;
+        PlaybackSpeed.PropertyChanged += (_, change) =>
+        {
+            if (change.Property == IsEnabledProperty && !PlaybackSpeed.IsEnabled && rates.IsOpen)
+                rates.Hide();
+        };
         foreach (var speed in VideoPlayerViewModel.Speeds)
         {
             var option = new MenuItem

@@ -18,7 +18,7 @@
     <KeyBinding Gesture="MediaStop" Command="{Binding StopCommand}" />
   </UserControl.KeyBindings>
   <Grid RowDefinitions="Auto,*,Auto">
-    <Border Background="{DynamicResource SurfaceBrush}" Padding="14,4">
+    <Border IsVisible="{Binding !IsExpired}" Background="{DynamicResource SurfaceBrush}" Padding="14,4">
       <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10" RowDefinitions="Auto,Auto" RowSpacing="4">
         <DockPanel>
           <TextBlock x:Name="InlineState" DockPanel.Dock="Right" Margin="8,0,0,0" VerticalAlignment="Center"
@@ -48,6 +48,11 @@
         <vlc:VideoView x:Name="PlayerSurface" />
       </ui:NativeSurfaceLayer>
     </Border>
+    <ScrollViewer x:Name="ExpiredPanel" Grid.Row="1" Focusable="True" IsVisible="{Binding IsExpired}" HorizontalScrollBarVisibility="Disabled">
+      <TextBlock x:Name="ExpiredNotice" Text="{Binding StatusText}" AutomationProperties.LiveSetting="Polite"
+                 TextWrapping="Wrap" TextAlignment="Center" VerticalAlignment="Center" HorizontalAlignment="Center"
+                 Margin="16" MaxWidth="380" Foreground="{DynamicResource TextSecondaryBrush}" />
+    </ScrollViewer>
     <Border Grid.Row="2" IsVisible="{Binding CanControlPlayback}" Background="{DynamicResource SurfaceBrush}" Padding="14,4">
       <Grid RowDefinitions="Auto,Auto" RowSpacing="4">
         <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="6">
