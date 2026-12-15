@@ -9,6 +9,7 @@ public interface IPrivilegedSmbOperations
     Task<PrivilegedOperationResult> ServiceAsync(SmbServiceAction action, Guid operationId, CancellationToken ct);
     Task<PrivilegedOperationResult> ReadManagedConfigurationAsync(Guid operationId, CancellationToken ct);
     Task<PrivilegedOperationResult> ObserveWindowsSharesAsync(Guid operationId, CancellationToken ct);
+    Task<PrivilegedOperationResult> PreviewWindowsPermissionsAsync(SmbWindowsPermissionsQuery query, Guid operationId, CancellationToken ct);
     Task<PrivilegedOperationResult> PreviewWindowsRemarkAsync(SmbWindowsRemarkQuery query, Guid operationId, CancellationToken ct);
     Task<PrivilegedOperationResult> PreviewLinuxPatchAsync(SmbLinuxPatchQuery query, Guid operationId, CancellationToken ct);
     Task<PrivilegedOperationResult> ObserveLinuxSharesAsync(Guid operationId, CancellationToken ct);
@@ -27,6 +28,8 @@ public sealed class PrivilegedSmbOperations(RelaxKonOS.Server.Privileged.IPrivil
     public Task<PrivilegedOperationResult> ServiceAsync(SmbServiceAction action, Guid id, CancellationToken ct) => Run(new PrivilegedOperationRequest(PrivilegedOperationKind.SmbServiceAction, SmbServiceAction: action, OperationId: id), ct);
     public Task<PrivilegedOperationResult> ReadManagedConfigurationAsync(Guid id, CancellationToken ct) => Run(new PrivilegedOperationRequest(PrivilegedOperationKind.SmbReadManagedConfiguration, OperationId: id), ct);
     public Task<PrivilegedOperationResult> ObserveWindowsSharesAsync(Guid id, CancellationToken ct) => Run(new PrivilegedOperationRequest(PrivilegedOperationKind.SmbObserveWindowsShares, OperationId: id), ct);
+    public Task<PrivilegedOperationResult> PreviewWindowsPermissionsAsync(SmbWindowsPermissionsQuery query, Guid operationId, CancellationToken ct) =>
+        Run(new PrivilegedOperationRequest(PrivilegedOperationKind.SmbPreviewWindowsPermissions, SmbWindowsPermissions: query, OperationId: operationId), ct);
     public Task<PrivilegedOperationResult> PreviewWindowsRemarkAsync(SmbWindowsRemarkQuery query, Guid operationId, CancellationToken ct) =>
         Run(new PrivilegedOperationRequest(PrivilegedOperationKind.SmbPreviewWindowsRemark, SmbWindowsRemark: query, OperationId: operationId), ct);
     public Task<PrivilegedOperationResult> PreviewLinuxPatchAsync(SmbLinuxPatchQuery query, Guid operationId, CancellationToken ct) =>

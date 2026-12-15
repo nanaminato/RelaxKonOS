@@ -122,6 +122,27 @@ internal static class SharePreviewHttpChecks
         TestAssert.Assert(denied.StatusCode == HttpStatusCode.Forbidden && duplicate.StatusCode == HttpStatusCode.BadRequest &&
             path.StatusCode == HttpStatusCode.BadRequest && helper.Reads == 1 && helper.Previews == 0,
             "Invalid or unauthorized preview reached the native boundary.");
+        var permissionRoute = FileServiceApiRoutes.SharePermissionPreview.Replace("{shareRef}", resource.ResourceKey);
+        var permissionIntent = new SharePermissionIntent(new string('A', 64), new string('B', 64),
+            [new("S-1-5-21-11-22-33-1001", null, FileShareAccess.Read)]);
+        var permissionBody = JsonSerializer.Serialize(permissionIntent, RelaxKonOsJsonOptions.Default);
+        using var unauthorized = await Preview("reader", permissionBody, permissionRoute);
+        using var missingPermission = await Preview("manager", JsonSerializer.Serialize(permissionIntent with { PermissionRevision = null }), permissionRoute);
+        TestAssert.Assert(unauthorized.StatusCode == HttpStatusCode.Forbidden && (int)missingPermission.StatusCode == 428,
+            "Permission preview lost authorization or revision requirements.");
+        foreach (var invalidPermission in new[]
+        {
+            permissionBody.Replace("\"before\":null,", ""),
+            permissionBody.Replace("\"before\":null", "\"before\":null,\"before\":null"),
+            permissionBody.Replace("\"read\"", "0"),
+            permissionBody.Replace("\"changes\"", "\"directoryAcl\":{},\"changes\""),
+            permissionBody.Replace("\"sid\"", "\"password\":\"invalid\",\"sid\"")
+        })
+        {
+            using var bad = await Preview("manager", invalidPermission, permissionRoute);
+            TestAssert.Assert(bad.StatusCode == HttpStatusCode.BadRequest, "Permission preview accepted a malformed SID delta.");
+        }
+        TestAssert.Assert(helper.Reads == 1 && helper.Previews == 0, "Malformed permission review reached the Helper.");
         using var accepted = await Preview("manager", payload);
         accepted.EnsureSuccessStatusCode();
         var json = await accepted.Content.ReadAsStringAsync();

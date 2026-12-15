@@ -22,11 +22,33 @@ internal static class WindowsSmbNativeOperations
         PrivilegedOperationKind.SmbDetect => Task.FromResult(Detect()),
         PrivilegedOperationKind.SmbPackageInstall => Task.FromResult(WindowsFileServerFeatureOperations.Install()),
         PrivilegedOperationKind.SmbServiceAction => Lifecycle(request.SmbServiceAction),
+        PrivilegedOperationKind.SmbPreviewWindowsPermissions => Task.FromResult(PreviewPermissions(request)),
         PrivilegedOperationKind.SmbPreviewWindowsRemark => Task.FromResult(PreviewRemark(request)),
         PrivilegedOperationKind.SmbObserveWindowsShares => Task.FromResult(Output(WindowsSmbInventory.Read(ReadPage))),
         PrivilegedOperationKind.SmbApplyWindowsShare => Task.FromResult(ApplyShare(request.SmbShare, request.SmbExpectedSnapshot, request.OperationId)),
         _ => Task.FromResult(Fail(PrivilegedProblemCode.UnsupportedOperation, "SMB operation is unavailable on Windows")),
     };
+    private static PrivilegedOperationResult PreviewPermissions(PrivilegedOperationRequest request)
+    {
+        if (request.OperationId is not { } id || id == Guid.Empty ||
+            request.SmbWindowsPermissions is not { } query || !query.IsValid() ||
+            request != new PrivilegedOperationRequest(request.Operation, OperationId: id,
+                Version: request.Version, Correlation: request.Correlation, SmbWindowsPermissions: query))
+            return Fail(PrivilegedProblemCode.InvalidRequest, "Invalid Windows permission preview.");
+        try
+        {
+            var row = GetShare(query.Name);
+            var plan = row == null ? null : WindowsSharePermissionPlan.Prepare(row, query.ExpectedRevision, query.Changes);
+            return plan == null ? Fail(PrivilegedProblemCode.Conflict, "Windows permission evidence unavailable.")
+                : Output(new SmbWindowsPermissionsEvidence(plan.ExpectedFingerprint, plan.ResultFingerprint));
+        }
+        catch (Exception e) when (e is ArgumentException or InvalidOperationException or UnauthorizedAccessException
+            or IOException or System.ComponentModel.Win32Exception)
+        {
+            return Fail(PrivilegedProblemCode.InternalError, "Windows permission preview unavailable.");
+        }
+    }
+
     private static PrivilegedOperationResult PreviewRemark(PrivilegedOperationRequest request)
     {
         if (request.OperationId is not { } id || id == Guid.Empty ||

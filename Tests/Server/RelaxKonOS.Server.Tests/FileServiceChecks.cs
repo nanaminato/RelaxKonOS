@@ -369,6 +369,10 @@ public static partial class FileServiceChecks
         public Task<RelaxKonOS.Protocol.Privileged.PrivilegedOperationResult> ServiceAsync(RelaxKonOS.Protocol.Privileged.SmbServiceAction action, Guid operationId, CancellationToken ct) => TimedOut();
         public Task<RelaxKonOS.Protocol.Privileged.PrivilegedOperationResult> ReadManagedConfigurationAsync(Guid operationId, CancellationToken ct) => TimedOut();
         public Task<RelaxKonOS.Protocol.Privileged.PrivilegedOperationResult> ObserveWindowsSharesAsync(Guid operationId, CancellationToken ct) => TimedOut();
+        internal Func<SmbWindowsPermissionsQuery, SmbWindowsPermissionsEvidence>? Permissions;
+        public Task<PrivilegedOperationResult> PreviewWindowsPermissionsAsync(SmbWindowsPermissionsQuery query, Guid operationId, CancellationToken ct) =>
+            Permissions == null ? TimedOut() : Task.FromResult(new PrivilegedOperationResult(true,
+                OutputBase64: Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(Permissions(query)))));
         internal Func<SmbWindowsRemarkQuery, SmbWindowsRemarkEvidence>? Remark;
         public Task<PrivilegedOperationResult> PreviewWindowsRemarkAsync(SmbWindowsRemarkQuery query, Guid operationId, CancellationToken ct) =>
             Remark == null ? TimedOut() : Task.FromResult(new PrivilegedOperationResult(true,

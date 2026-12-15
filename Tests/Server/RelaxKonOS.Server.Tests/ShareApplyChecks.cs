@@ -16,6 +16,7 @@ public static partial class FileServiceChecks
 {
     private sealed class PublicationFixture : ISharePatchPublisher, IFileServiceAudit, IShareDirectoryReader
     {
+        internal string DirectoryRevision = "acl";
         internal bool Managed;
         internal bool Pending;
         public string ProviderId => Managed ? "windows.netshare" : "fixture";
@@ -29,11 +30,12 @@ public static partial class FileServiceChecks
         internal string Description = "old";
         internal FileShareItem Observe() => ShareObservations.Item(ProviderId,
             new(Name, Name, "/fixture", Description, true, true, false, [], Managed, Pending),
-            Pending ? ShareOwnershipEvidence.Pending : Managed ? ShareOwnershipEvidence.Recorded : ShareOwnershipEvidence.NoRecord, Revision, true, true);
+            Pending ? ShareOwnershipEvidence.Pending : Managed ? ShareOwnershipEvidence.Recorded : ShareOwnershipEvidence.NoRecord, Revision, true, true, Managed)
+            with { ShareAcl = Managed ? new(ShareAclKind.Present, false, false) : null };
 
         public Task<DirectorySecurityEvidence?> ReadAsync(ClaimsPrincipal principal, ObservationScope scope,
             string path, CancellationToken ct) => Task.FromResult<DirectorySecurityEvidence?>(
-                new("fixture", "acl", new(ShareAclKind.Present, true, true), null));
+                new("fixture", DirectoryRevision, new(ShareAclKind.Present, true, true), null));
 
         public Task<SharePatchPlan?> PrepareAsync(ShareChangeIntent intent, FileShareItem target,
             DirectorySecurityEvidence directory, SmbLinuxPatchEvidence? candidate,
@@ -95,8 +97,16 @@ public static partial class FileServiceChecks
             services.AddSingleton<IFileServiceAudit>(fixture);
             var ledger = new FakeWindowsLedger();
             services.AddSingleton<IWindowsSmbOwnershipLedger>(ledger);
+            var permissionCalls = 0;
+            Action? onPermission = null;
             services.AddSingleton<IPrivilegedSmbOperations>(new TimedOutSmbOperations
             {
+                Permissions = query =>
+                {
+                    permissionCalls++;
+                    onPermission?.Invoke();
+                    return new(query.ExpectedRevision, new string('F', 64));
+                },
                 Remark = query => new(new string(query.ExpectedRevision[0] == 'A' ? 'B' : 'A', 64), new string('C', 64))
             });
             services.AddSingleton<IFileServiceManager>(new FileServiceManager(
@@ -171,6 +181,26 @@ public static partial class FileServiceChecks
             fixture.Name = "owned";
             var initial = new WindowsSmbOwnershipRecord(fixture.Name, fixture.Name, WindowsSmbOwnershipLedger.PathHash("/fixture"),
                 fixture.Revision, false, Guid.NewGuid(), fixture.Revision, null);
+            await ledger.UpsertAsync(initial, default);
+            var inventory = (Ok<Observation<FileShareItem>>)await reads.ReadAsync(Context(), null, default);
+            var reference = inventory.Value!.Items.Single().Resource.ResourceKey;
+            var details = (Ok<SharePermissionDetails>)await reads.ReadAsync(Context(), reference, default);
+            var permissions = new SharePermissionIntent(fixture.Revision, details.Value!.PermissionRevision,
+                [new("S-1-5-21-11-22-33-1001", null, FileShareAccess.Read)]);
+            var evaluated = await reviews.PreviewPermissionsAsync(Context(), reference, permissions, default);
+            Check(evaluated is Ok<SharePermissionPreview> { Value.Apply.Availability: ActionAvailability.Denied }
+                && permissionCalls == 1 && fixture.Writes == 3, "Permission review must not dispatch a mutation.");
+            Check(await reviews.PreviewPermissionsAsync(Context(), reference,
+                permissions with { PermissionRevision = new string('1', 64) }, default) is Conflict && permissionCalls == 1,
+                "Stale directory revision reached the Helper.");
+            onPermission = () => fixture.DirectoryRevision = "changed";
+            Check(await reviews.PreviewPermissionsAsync(Context(), reference, permissions, default) is Conflict,
+                "Directory change during permission review escaped the final read.");
+            fixture.DirectoryRevision = "acl";
+            onPermission = () => ledger.UpsertAsync(initial with { CreationOperation = Guid.NewGuid() }, default).GetAwaiter().GetResult();
+            Check(await reviews.PreviewPermissionsAsync(Context(), reference, permissions, default) is Conflict && fixture.Writes == 3,
+                "Changed creation receipt did not invalidate permission review.");
+            onPermission = null;
             await ledger.UpsertAsync(initial, default);
             var stale = await Prepare("reviewed");
             var replaced = initial with { CreationOperation = Guid.NewGuid() };

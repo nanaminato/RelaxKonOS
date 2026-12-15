@@ -30,6 +30,9 @@ internal sealed class ServerFileServicesCapability(AppId appId, IAppPermissionMa
     public Task<ShareChangePreview> PreviewShareChangeAsync(ShareChangeIntent intent, CancellationToken ct) =>
         InvokeAsync(token => Client.PreviewShareChangeAsync(intent, token), true, ct);
 
+    public Task<SharePermissionPreview> PreviewSharePermissionsAsync(string shareRef, SharePermissionIntent intent, CancellationToken ct) =>
+        InvokeAsync(token => Client.PreviewSharePermissionsAsync(shareRef, intent, token), true, ct);
+
     public Task<SharePermissionDetails> GetSharePermissionsAsync(string shareRef, CancellationToken ct) =>
         InvokeAsync(token => Client.GetSharePermissionsAsync(shareRef, token), false, ct);
 

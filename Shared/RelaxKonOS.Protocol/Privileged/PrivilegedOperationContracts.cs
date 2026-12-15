@@ -249,6 +249,7 @@ public enum PrivilegedOperationKind
     SmbObserveLinuxShares,
     SmbPreviewLinuxPatch,
     SmbPreviewWindowsRemark,
+    SmbPreviewWindowsPermissions,
 }
 
 /// <summary>
@@ -522,6 +523,7 @@ public sealed record PrivilegedOperationRequest(
     [property: JsonPropertyName("smbUsername")] string? SmbUsername = null,
     [property: JsonPropertyName("smbPassword")] string? SmbPassword = null,
     [property: JsonPropertyName("smbUserEnabled")] bool? SmbUserEnabled = null,
+    [property: JsonPropertyName("smbWindowsPermissions")] SmbWindowsPermissionsQuery? SmbWindowsPermissions = null,
     [property: JsonPropertyName("smbWindowsRemark")] SmbWindowsRemarkQuery? SmbWindowsRemark = null,
     [property: JsonPropertyName("smbLinuxPatch")] SmbLinuxPatchQuery? SmbLinuxPatch = null,
     [property: JsonPropertyName("smbLinuxChange")] SmbLinuxShareChange? SmbLinuxChange = null,

@@ -11,7 +11,7 @@ internal sealed record ShareReviewResult(ShareChangePreview Preview, SharePatchP
     public Task ExecuteAsync(HttpContext context) => Results.Ok(Preview).ExecuteAsync(context);
 }
 
-internal sealed class ShareChangeReview(ShareReadSession reads, IFileServiceManager manager, ShareReferences references,
+internal sealed partial class ShareChangeReview(ShareReadSession reads, IFileServiceManager manager, ShareReferences references,
     IShareDirectoryReader directories, IPrivilegedSmbOperations helper, IAuthorizationService authorization, IEnumerable<ISharePatchPublisher> publishers,
     IWindowsSmbOwnershipLedger? ledger = null)
 {

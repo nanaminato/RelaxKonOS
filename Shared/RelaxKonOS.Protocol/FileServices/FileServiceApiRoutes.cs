@@ -16,6 +16,7 @@ public static class FileServiceApiRoutes
     public static string Operation(Guid operationId) => ShareOperation.Replace("{operationId:guid}", operationId.ToString("D"), StringComparison.Ordinal);
     public const string ShareApply = Shares + "/apply";
     public const string SharePreview = Shares + "/preview";
+    public const string SharePermissionPreview = SharePermissions + "/preview";
     public const string SharePermissions = Shares + "/{shareRef}/permissions";
     public const string ShareById = Shares + "/{shareId}";
     public const string Users = Smb + "/users";

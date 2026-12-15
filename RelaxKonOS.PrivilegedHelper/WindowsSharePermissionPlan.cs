@@ -1,10 +1,9 @@
 using System.Runtime.Versioning;
 using System.Security.Principal;
 using RelaxKonOS.Protocol.FileServices;
+using RelaxKonOS.Protocol.Privileged;
 
 namespace RelaxKonOS.PrivilegedHelper;
-
-internal sealed record WindowsGrantChange(string Sid, FileShareAccess? Before, FileShareAccess? After);
 
 [SupportedOSPlatform("windows")]
 internal sealed record WindowsSharePermissionPlan(byte[] Descriptor, string ExpectedFingerprint, string ResultFingerprint)

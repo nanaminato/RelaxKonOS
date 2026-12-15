@@ -272,7 +272,7 @@ public static partial class PrivilegedOperationExecutor
             return await WindowsManagedRuntimeHost.FileAsync(request, policy.WindowsRuntimes);
         if (OperatingSystem.IsWindows() && request.Operation is (>= PrivilegedOperationKind.SmbDetect
             and <= PrivilegedOperationKind.SmbSetUserPassword) or PrivilegedOperationKind.SmbObserveWindowsShares
-            or PrivilegedOperationKind.SmbPreviewWindowsRemark)
+            or PrivilegedOperationKind.SmbPreviewWindowsRemark or PrivilegedOperationKind.SmbPreviewWindowsPermissions)
         {
             if (request.Operation == PrivilegedOperationKind.SmbPackageInstall && progress is not null)
                 await progress(PrivilegedOperationFrame.Report(InstallationStage.Installing));

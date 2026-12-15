@@ -72,6 +72,11 @@ internal sealed class ShareReferences(TimeProvider clock)
         "sr_" + WebEncoders.Base64UrlEncode(HMACSHA256.HashData(_secret,
             JsonSerializer.SerializeToUtf8Bytes(new { Version = 4, plan?.Ownership, intent, directory, evidence, remark, changes, blockers, plan?.PlatformProof, plan?.ExpectedAfterRevision })));
 
+    internal string PermissionReviewId(string shareRef, SharePermissionIntent intent, WindowsSmbOwnershipRecord ownership,
+        RelaxKonOS.Protocol.Privileged.SmbWindowsPermissionsEvidence evidence, ActionDecision apply) =>
+        "sp_" + WebEncoders.Base64UrlEncode(HMACSHA256.HashData(_secret,
+            JsonSerializer.SerializeToUtf8Bytes(new { Domain = "smb-permissions-review-1", shareRef, intent, ownership, evidence, apply })));
+
     private byte[] Sign(ObservationScope scope, byte[] bytes) =>
         HMACSHA256.HashData(_secret, JsonSerializer.SerializeToUtf8Bytes(new
         {
