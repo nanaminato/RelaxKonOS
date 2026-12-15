@@ -506,6 +506,12 @@ Windows 11 示例桌面同进程补验（2026-12-13）：`--native-video` 在 80
 
 ## 实施与验证记录
 
+### 四套桌面启动器 · 键盘返回搜索框
+
+Windows、macOS、Ubuntu 风格与 Windows 11 示例 1.8.12 在启动器内统一支持 F3、Ctrl+F 和 Meta+F。焦点在结果列表时，快捷键返回搜索框并选中原查询，方便直接替换。Shift+F3 保留给其他操作。
+
+Windows 上构建 WindowPreviews 并运行无头套件 `--windows11-only`、`--readiness-only` 均通过。四套启动器验证 F3 选中查询，示例另验证 Shift+F3 保持结果焦点。本次未验证原生系统功能键映射。
+
 ### 视频播放器 0.2.18-dev · 控制栏按宽度排布
 
 窗口宽度达到 480 DIP 时音量与播放操作同排，达到 768 DIP 时显示文字按钮。Windows Release 下本地及回环 HTTP 无声样本覆盖中英日文字、控件间距及焦点。480 DIP 宽时，窗口高度由 299 增至 300，画面高度由 182 增至 183。安装包及原生窗口播放检查通过。暂停预读取和关闭时 VLC 解码、SetThumbNailClip 错误仍可复现。

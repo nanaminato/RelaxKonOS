@@ -1122,6 +1122,9 @@ internal static class ApplicationReadinessShellChecks
                         kind + " selects the entire launcher query with " + modifier + "+A.");
                 }
                 LauncherShortcut(Key.Down, PhysicalKey.ArrowDown, RawInputModifiers.None);
+                LauncherShortcut(Key.F3, PhysicalKey.F3, RawInputModifiers.None);
+                Check(search.IsFocused && search.SelectedText == other.Id.Value, kind + " selects the query with F3.");
+                LauncherShortcut(Key.Down, PhysicalKey.ArrowDown, RawInputModifiers.None);
                 LauncherShortcut(Key.Back, PhysicalKey.Backspace, RawInputModifiers.Control);
                 Check(search.IsFocused && vm.StartSearchQuery.Length < other.Id.Value.Length - 1 && vm.IsStartOpen,
                     kind + " deletes a word from a focused result and resumes editing.");

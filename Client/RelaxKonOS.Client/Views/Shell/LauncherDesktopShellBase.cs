@@ -515,6 +515,7 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
             if (!Restore(target)) Restore(alternateOpener);
         }
 
+        LauncherInteraction.AttachSearchShortcut(launcher, search, () => vm.IsStartOpen);
         LauncherInteraction.AttachBackNavigation(launcher, () => vm.IsStartOpen, () =>
         {
             if (vm.StartSearchQuery.Length != 0) vm.StartSearchQuery = string.Empty;
@@ -529,13 +530,6 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
         launcher.AddHandler(InputElement.KeyDownEvent, (_, e) =>
         {
             if (e.Handled || !vm.IsStartOpen) return;
-            if (e.Key == Key.F && e.KeyModifiers is KeyModifiers.Control or KeyModifiers.Meta)
-            {
-                if (!search.Focus(NavigationMethod.Directional)) return;
-                search.SelectAll();
-                e.Handled = true;
-                return;
-            }
             if (e.Key != Key.Escape || e.KeyModifiers != KeyModifiers.None) return;
             DismissLauncher();
             e.Handled = true;

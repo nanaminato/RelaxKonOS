@@ -39,7 +39,8 @@ public partial class Windows11ShellView : UserControl
         };
         LauncherInteraction.PreserveSearchPosition(StartLayer, LauncherSearch, AppResults, () =>
             DataContext is Windows11ShellViewModel { IsAllAppsOpen: true } ? AppResults : QuickActionsScroll);
-        StartLayer.AddHandler(KeyDownEvent, NavigateStart, RoutingStrategies.Tunnel);
+        LauncherInteraction.AttachSearchShortcut(StartLayer, LauncherSearch,
+            () => DataContext is Windows11ShellViewModel { IsStartOpen: true });
         LauncherInteraction.AttachBackNavigation(StartLayer,
             () => DataContext is Windows11ShellViewModel { IsStartOpen: true },
             NavigateStartBack);
@@ -426,18 +427,6 @@ public partial class Windows11ShellView : UserControl
             };
             if (target is null || !target.Focus(NavigationMethod.Directional)) continue;
             target.BringIntoView();
-            e.Handled = true;
-            return;
-        }
-    }
-
-    private void NavigateStart(object? sender, KeyEventArgs e)
-    {
-        if (e.Handled || DataContext is not Windows11ShellViewModel { IsStartOpen: true }) return;
-        if (e.Key == Key.F && e.KeyModifiers is KeyModifiers.Control or KeyModifiers.Meta)
-        {
-            if (!LauncherSearch.Focus(NavigationMethod.Directional)) return;
-            LauncherSearch.SelectAll();
             e.Handled = true;
             return;
         }

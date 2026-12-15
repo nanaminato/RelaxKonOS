@@ -14,6 +14,19 @@ namespace RelaxKonOS.Shell;
 /// <summary>Search and keyboard behavior shared by desktop application launchers.</summary>
 public static class LauncherInteraction
 {
+    public static void AttachSearchShortcut(Control launcher, TextBox search, Func<bool> isOpen)
+    {
+        launcher.AddHandler(InputElement.KeyDownEvent, (_, e) =>
+        {
+            if (e.Handled || !(e.Key == Key.F3 && e.KeyModifiers == KeyModifiers.None ||
+                e.Key == Key.F && e.KeyModifiers is KeyModifiers.Control or KeyModifiers.Meta)) return;
+            if (!isOpen() || !search.IsEffectivelyVisible || !search.IsEffectivelyEnabled ||
+                (!search.IsFocused && !search.Focus(NavigationMethod.Directional))) return;
+            search.SelectAll();
+            e.Handled = true;
+        }, RoutingStrategies.Tunnel);
+    }
+
     public static void AttachBackNavigation(Control launcher, Func<bool> isOpen, Action back)
     {
         launcher.AddHandler(InputElement.PointerPressedEvent, (_, e) =>

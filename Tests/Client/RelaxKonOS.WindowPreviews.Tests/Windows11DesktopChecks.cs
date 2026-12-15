@@ -454,6 +454,11 @@ internal static class Windows11DesktopChecks
         Move(Key.Down, PhysicalKey.ArrowDown);
         Move(Key.End, PhysicalKey.End);
         Check(!search.IsFocused, "Start shortcut test needs focus in search results.");
+        StartShortcut(Key.F3, PhysicalKey.F3, RawInputModifiers.Shift);
+        Check(!search.IsFocused, "Modified F3 leaves the focused result alone.");
+        StartShortcut(Key.F3, PhysicalKey.F3, RawInputModifiers.None);
+        Check(search.IsFocused && search.SelectedText == "tool", "F3 selects the existing Start query.");
+        Move(Key.Down, PhysicalKey.ArrowDown);
         StartShortcut(Key.F, PhysicalKey.F, RawInputModifiers.Control);
         Check(search.IsFocused && search.SelectedText == "tool", "Ctrl+F selects the existing Start query from results.");
         Move(Key.Down, PhysicalKey.ArrowDown);
