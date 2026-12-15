@@ -570,6 +570,28 @@ internal static class SettingsWindowChecks
                     window.Width = size.Width; window.Height = size.Height; model.OpenPageCommand.Execute("home"); Pump();
                     Check(view.FindControl<Grid>("CompactNavigation")!.IsVisible == (size.Width < 760), "Responsive navigation chose the wrong mode.");
                     Capture(window, size, Path.Combine(output, $"window-home-{language}-{size.Width}x{size.Height}.png"));
+                    if (size.Width != 640) continue;
+                    model.OpenPageCommand.Execute("system"); Pump();
+                    var homePin = view.FindControl<Avalonia.Controls.Primitives.ToggleButton>("PinCurrentPageButton")!;
+                    Check(Equals(homePin.Content, model.Labels("settings.home.pin")), $"{language} missing pin action.");
+                    Click(window, homePin);
+                    Check(model.IsCurrentPagePinned && Equals(homePin.Content, model.Labels("settings.home.unpin")),
+                        $"{language} pinned page did not offer unpin ({homePin.Content}).");
+                    model.OpenPageCommand.Execute("home"); Pump();
+                    var home = view.GetVisualDescendants().OfType<SettingsHomePageView>().Single();
+                    var links = home.GetVisualDescendants().OfType<Button>().Where(b => b.Classes.Contains("settings-link")).ToArray();
+                    var systemLink = links.Single(b => Equals(b.Tag, "system"));
+                    double Top(Control control) => control.TranslatePoint(default, home)!.Value.Y;
+                    double Heading(string key) => Top(home.GetVisualDescendants().OfType<TextBlock>().Single(b => b.Text == model.Labels(key)));
+                    Check(Heading("settings.home.pinned") < Top(systemLink) && Top(systemLink) < Heading("settings.home.quick_links")
+                        && Heading("settings.home.quick_links") < Top(links.First(b => b != systemLink)),
+                        $"{language} home headings must precede their own links.");
+                    Capture(window, size, Path.Combine(output, $"home-pinned-{language}.png"));
+                    Click(window, systemLink);
+                    Check(homePin.IsChecked == true, "The pinned shortcut did not reopen its page.");
+                    Click(window, homePin);
+                    Check(!model.IsCurrentPagePinned && Equals(homePin.Content, model.Labels("settings.home.pin")),
+                        $"{language} unpin did not restore the pin action.");
                 }
             }
             foreach (var width in new[] { 320, 640, 1024, 1440, 1920 })

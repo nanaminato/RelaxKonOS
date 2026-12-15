@@ -8,6 +8,12 @@
              Background="{DynamicResource SurfaceBrush}" Classes="builtin-app">
 
     <UserControl.Styles>
+        <Style Selector="ToggleButton#PinCurrentPageButton">
+            <Setter Property="Content" Value="{settingsApp:Loc settings.home.pin}" />
+        </Style>
+        <Style Selector="ToggleButton#PinCurrentPageButton:checked">
+            <Setter Property="Content" Value="{settingsApp:Loc settings.home.unpin}" />
+        </Style>
         <Style Selector="Border.settings-search-target">
             <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
             <Setter Property="BorderThickness" Value="2" />
@@ -145,7 +151,7 @@
                         <TextBlock x:Name="PageHeading" Focusable="True" AutomationProperties.Name="{Binding SelectedPage.LocalizedDisplayName}"
                                    Text="{Binding SelectedPage.LocalizedDisplayName}" FontSize="28" FontWeight="SemiBold" TextWrapping="Wrap" VerticalAlignment="Center" />
                     </WrapPanel>
-                    <ToggleButton x:Name="PinCurrentPageButton" Grid.Column="1" IsVisible="{Binding CanPinCurrentPage}" IsChecked="{Binding IsCurrentPagePinned, Mode=TwoWay}" Content="{settingsApp:Loc settings.home.pin}" ToolTip.Tip="{settingsApp:Loc settings.home.pin_hint}" VerticalAlignment="Center" />
+                    <ToggleButton x:Name="PinCurrentPageButton" Grid.Column="1" IsVisible="{Binding CanPinCurrentPage}" IsChecked="{Binding IsCurrentPagePinned, Mode=TwoWay}" VerticalAlignment="Center" />
                 </Grid>
                 <TextBlock Text="{Binding PageScopeDescription}" IsVisible="{Binding HasPageScopeDescription}" TextWrapping="Wrap" Classes="subtle" />
                 <Button Content="{settingsApp:Loc settings.page.default_apps}" IsVisible="{Binding IsAppsCategory}" Command="{Binding OpenPageCommand}" CommandParameter="default-apps" HorizontalAlignment="Left" />

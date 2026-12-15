@@ -29,16 +29,16 @@
                         </Canvas>
                     </Viewbox>
                     <TextBlock Grid.Column="1" Text="{Binding LocalizedDisplayName}" TextWrapping="Wrap" VerticalAlignment="Center" />
-                    <TextBlock Grid.Column="2" Text="›" FontSize="22" VerticalAlignment="Center" />
+                    <Path Grid.Column="2" Data="M4,1 L10,7 L4,13" Stroke="{DynamicResource TextSecondaryBrush}"
+                          StrokeThickness="1.5" Width="14" Height="14" VerticalAlignment="Center" />
                 </Grid>
             </Button>
         </DataTemplate>
     </UserControl.Resources>
     <StackPanel Spacing="16" HorizontalAlignment="Stretch">
-        <TextBlock Text="{local:Loc settings.home.description}" TextWrapping="Wrap" Classes="subtle" />
-        <TextBlock Text="{local:Loc settings.home.quick_links}" IsVisible="{Binding HasEntries}" FontSize="18" FontWeight="SemiBold" />
         <TextBlock Text="{local:Loc settings.home.pinned}" IsVisible="{Binding HasPinnedEntries}" FontSize="18" FontWeight="SemiBold" />
         <ItemsControl ItemsSource="{Binding PinnedEntries}" IsVisible="{Binding HasPinnedEntries}" ItemTemplate="{StaticResource RouteTemplate}" />
-        <ItemsControl ItemsSource="{Binding Entries}" ItemTemplate="{StaticResource RouteTemplate}" />
+        <TextBlock Text="{local:Loc settings.home.quick_links}" IsVisible="{Binding HasEntries}" FontSize="18" FontWeight="SemiBold" />
+        <ItemsControl IsVisible="{Binding HasEntries}" ItemsSource="{Binding Entries}" ItemTemplate="{StaticResource RouteTemplate}" />
     </StackPanel>
 </UserControl>
