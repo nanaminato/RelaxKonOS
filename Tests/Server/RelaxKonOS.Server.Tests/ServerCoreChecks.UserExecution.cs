@@ -148,6 +148,16 @@ internal static void VerifyUserExecutionContextContract()
         && !UserExecutionRequestPolicy.IsValid(plainRequest with { GitArguments = ["init"] }, false)
         && !UserExecutionRequestPolicy.IsValid(plainRequest with { FileName = ".git" }, false),
         "Only a directory path can be supplied for ordinary-directory inspection.");
+    var revisions = directoryKey with { Operation = UserExecutionOperationKind.GitFileRevisions, GitRootIdentity = "root", GitPaths = ["src/a", "b"] };
+    TestAssert.Assert(UserExecutionRequestPolicy.IsValid(revisions, false)
+        && !UserExecutionRequestPolicy.IsValid(revisions with { Version = "1.15" }, false)
+        && !UserExecutionRequestPolicy.IsValid(revisions with { GitPaths = [".git/index"] }, false)
+        && !UserExecutionRequestPolicy.IsValid(revisions with { GitPaths = ["../a"] }, false)
+        && !UserExecutionRequestPolicy.IsValid(revisions with { GitPaths = ["a", "a"] }, false)
+        && !UserExecutionRequestPolicy.IsValid(revisions with { GitPaths = Enumerable.Range(0, 33).Select(i => $"f{i}").ToArray() }, false)
+        && !UserExecutionRequestPolicy.IsValid(revisions with { GitArguments = ["status"] }, false)
+        && !UserExecutionRequestPolicy.IsValid(directoryKey with { GitPaths = ["a"] }, false),
+        "File revisions accept only bounded distinct relative paths under a verified worktree.");
     var textRead = directoryKey with { Operation = UserExecutionOperationKind.GitTextRead, FileName = "src/Main.cs", GitRootIdentity = "test-id" };
     var textWrite = textRead with { Operation = UserExecutionOperationKind.GitTextWrite, ExpectedSha256 = new string('a', 64), ContentBase64 = "" };
     TestAssert.Assert(UserExecutionRequestPolicy.IsValid(textRead, false) && UserExecutionRequestPolicy.IsValid(textWrite, false)

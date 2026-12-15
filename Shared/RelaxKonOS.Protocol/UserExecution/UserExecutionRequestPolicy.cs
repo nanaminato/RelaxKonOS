@@ -13,7 +13,9 @@ public static class UserExecutionRequestPolicy
             || request.OperationId is not { } operationId || operationId == Guid.Empty
             || !Enum.IsDefined(request.Operation))
             return false;
-        if (request.Operation is UserExecutionOperationKind.GitTextRead or UserExecutionOperationKind.GitTextWrite or UserExecutionOperationKind.GitSearchDirectory)
+        if (request.Operation != UserExecutionOperationKind.GitFileRevisions && request.GitPaths != null) return false;
+        if (request.Operation is UserExecutionOperationKind.GitTextRead or UserExecutionOperationKind.GitTextWrite
+            or UserExecutionOperationKind.GitSearchDirectory or UserExecutionOperationKind.GitFileRevisions)
         {
             if (request.GitRootIdentity is not { Length: > 0 and <= 128 }) return false;
         }
@@ -95,6 +97,9 @@ public static class UserExecutionRequestPolicy
             UserExecutionOperationKind.FileCommitStaging => !terminal && request.Path is not null
                 && request.DestinationPath is not null && noName && noContent && noMode && noGit
                 && noTerminal && noStaging && !request.Overwrite,
+            UserExecutionOperationKind.GitFileRevisions => !terminal && request.Path is not null
+                && noDestination && noName && noContent && noMode && noGit && noTerminal && noStaging
+                && !request.Overwrite && GitDirectoryIdentity.ValidRevisionPaths(request.GitPaths),
             UserExecutionOperationKind.GitSearchDirectory => !terminal && request.Path is not null
                 && noDestination && noName && noContent && noMode && noGit && noTerminal
                 && request.ExpectedBytes is null && !request.Overwrite

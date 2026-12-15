@@ -1,5 +1,9 @@
 # 内置应用无状态化实施记录
 
+## P2-01 · 有效身份下的文件修订读取
+
+Windows AMD64，用户执行协议 1.16。Helper 和 Server 构建通过，Server.Tests --user-execution-only、--terminal-contract-only、GitWorkspace.Tests 152 项通过。直接执行覆盖不同二进制内容但同字节数、空文件、缺失与非文件。策略拒绝路径逃逸、元数据、重复、超量、附带命令和旧协议。Helper 实机与 Linux 文件系统边界待补验。部署需同步更新 Server 和 Helper。
+
 ## P2-01 · 取消暂存的索引前提
 
 Windows AMD64，Debug，GitWorkspace.Tests 150 项通过。Server.Tests --git-conflicts-only 与 WindowPreviews --git-capability-only、--project-editor-only、--git-dock-only 通过。后续补充 409 提示、权限与无重试检查后重跑三组客户端测试通过。

@@ -39,6 +39,7 @@ public interface IGitRepositoryHost
     Task<GitHostCommandResult> ExecuteHelperAsync(string root, IReadOnlyList<string> arguments,
         GitCredentialRequest? credentials, CancellationToken cancellationToken);
     Task<FileSystemEntryDto?> GetInfoAsync(string path, CancellationToken cancellationToken);
+    Task<string?[]> FileRevisionsAsync(GitWorktreeTarget target, IReadOnlyList<string> paths, CancellationToken ct);
     Task<byte[]> ReadTextAsync(GitWorktreeTarget target, string relative, CancellationToken ct);
     Task<bool> WriteTextAsync(GitWorktreeTarget target, string relative, byte[] content, string version, CancellationToken ct);
     Task<GitConflictSnapshot> ReadConflictAsync(string root, string relative, CancellationToken cancellationToken);

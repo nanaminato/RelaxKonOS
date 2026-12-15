@@ -73,6 +73,23 @@ internal static class WorktreeSessionChecks
             "Live login resolves subdirectory and linked worktree without a registration store");
         check(await resolver.ResolveForOperationAsync(principal, main!.Reference, default) == main,
             "A new Git observation revalidates the reference without storage");
+        var sample = Path.Combine(root, "revision-test.bin");
+        try
+        {
+            await File.WriteAllBytesAsync(sample, [0, 255, 1]);
+            var versions = await host.FileRevisionsAsync(main.Target,
+                ["revision-test.bin", "missing.bin", Path.GetFileName(sub)], default);
+            check(versions is [{ Length: 64 }, "absent", null],
+                "Batch inspection distinguishes binary, missing and non-file entries");
+            await File.WriteAllBytesAsync(sample, [0, 255, 2]);
+            var edited = await host.FileRevisionsAsync(main.Target, ["revision-test.bin"], default);
+            await File.WriteAllBytesAsync(sample, []);
+            var empty = await host.FileRevisionsAsync(main.Target, ["revision-test.bin"], default);
+            check(edited[0] is { Length: 64 } && edited[0] != versions[0]
+                && empty[0] == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+                "Byte revisions detect equal-length edits and distinguish empty files from missing files");
+        }
+        finally { File.Delete(sample); }
         var resolved = (Ok<GitResolveResult>)await GitWorktreeEndpoints.ResolveAsync(new(sub), principal, resolver, default);
         var wire = JsonSerializer.Serialize(resolved.Value, RelaxKonOsJsonOptions.Default);
         var snapshot = JsonSerializer.Deserialize<GitResolveResult>(wire, RelaxKonOsJsonOptions.Default)!.Worktree!;

@@ -29,6 +29,7 @@ internal static class DirectUserExecutionOperations
             UserExecutionOperationKind.GitTextWrite => GitDirectoryIdentity.WriteText(request.Path!, request.GitRootIdentity!, request.FileName!,
                 Convert.FromBase64String(request.ContentBase64!), request.ExpectedSha256!),
             UserExecutionOperationKind.GitDirectoryIdentity => GitDirectoryIdentity.Read(request.Path!),
+            UserExecutionOperationKind.GitFileRevisions => GitDirectoryIdentity.FileRevisions(request.Path!, request.GitRootIdentity!, request.GitPaths!, cancellationToken),
             UserExecutionOperationKind.GitSearchDirectory => GitDirectoryIdentity.Search(request.Path!, request.GitRootIdentity!, (int?)request.Offset),
             UserExecutionOperationKind.GitPlainRevision => GitDirectoryIdentity.PlainRevision(request.Path!),
             UserExecutionOperationKind.GitConflictSnapshot => GitConflictFileAccess.Read(request.Path!, request.FileName!),
