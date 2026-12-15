@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Input;
 
 namespace RelaxKonOS.App.ComponentCenter;
 
@@ -11,10 +12,26 @@ public partial class ServerModulesView : UserControl
     public ServerModulesView()
     {
         InitializeComponent();
+        ModuleSearch.TextChanging += (_, _) => ClearModuleSearch.IsVisible = !string.IsNullOrEmpty(ModuleSearch.Text);
+        ClearModuleSearch.Click += (_, _) => ClearQuery();
+        ModuleSearch.AddHandler(KeyDownEvent, (_, e) =>
+        {
+            if (e.KeyModifiers != KeyModifiers.None || string.IsNullOrEmpty(ModuleSearch.Text)) return;
+            if (e.Key == Key.Escape) ClearQuery();
+            else if (e.Key == Key.Enter && ModuleList.ItemCount == 0) ModuleSearch.SelectAll();
+            else return;
+            e.Handled = true;
+        }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
         PageHeader.Content = new ServerModulesHeaderView();
         Packages.Content = new ServerModulePackagesView();
         Store.Content = new ServerModuleStoreView();
         Security.Content = new ServerModuleSecurityView();
+    }
+
+    private void ClearQuery()
+    {
+        ModuleSearch.Focus(NavigationMethod.Directional);
+        ModuleSearch.Clear();
     }
 
     /// <summary>

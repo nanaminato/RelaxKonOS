@@ -237,6 +237,36 @@ internal static class ServerModuleCatalogChecks
             var window = new Window { Content = moduleScroll, Width = 680, Height = 1100 };
             window.Show(); Dispatcher.UIThread.RunJobs(); view.UpdateLayout();
             var detail = view.FindControl<StackPanel>("ModuleDetail")!;
+            var moduleQuery = view.FindControl<TextBox>("ModuleSearch")!;
+            var clearQuery = view.FindControl<Button>("ClearModuleSearch")!;
+            var reading = model.Selected;
+            var checkedModule = model.VisibleModules.First();
+            checkedModule.IsSelected = true;
+            var checkedCount = model.SelectedCount;
+            moduleQuery.Focus();
+            moduleQuery.SetCurrentValue(TextBox.TextProperty, "no-such-module-42");
+            Dispatcher.UIThread.RunJobs(); view.UpdateLayout();
+            Check(model.ShowListEmpty && clearQuery.IsEffectivelyVisible && ReferenceEquals(model.Selected, reading),
+                "An empty filter result keeps the open module details.");
+            void QueryKey(Avalonia.Input.Key key)
+            {
+                var keyEvent = new Avalonia.Input.KeyEventArgs { RoutedEvent = Avalonia.Input.InputElement.KeyDownEvent, Key = key };
+                moduleQuery.RaiseEvent(keyEvent);
+                Dispatcher.UIThread.RunJobs(); view.UpdateLayout();
+                Check(keyEvent.Handled, $"Module search handles {key} locally.");
+            }
+            QueryKey(Avalonia.Input.Key.Enter);
+            Check(moduleQuery.SelectedText == "no-such-module-42", "An unmatched module query can be overwritten.");
+            QueryKey(Avalonia.Input.Key.Escape);
+            Check(!model.ShowListEmpty && !clearQuery.IsVisible && moduleQuery.IsFocused, "Escape clears only the query.");
+            moduleQuery.SetCurrentValue(TextBox.TextProperty, "no-such-module-42");
+            Dispatcher.UIThread.RunJobs();
+            clearQuery.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            Dispatcher.UIThread.RunJobs(); view.UpdateLayout();
+            Check(moduleQuery.IsFocused && string.IsNullOrEmpty(model.Search) && model.SelectedCount == checkedCount &&
+                checkedModule.IsSelected && model.VisibleModules.Contains(checkedModule) && ReferenceEquals(model.Selected, reading),
+                "Clearing search keeps the module and checked targets.");
+            checkedModule.IsSelected = false;
             Check(Grid.GetColumn(detail) == 0 && Grid.GetRow(detail) == 1,
                 "A narrow module page stacks the catalog above the detail instead of squeezing both panes.");
             Check(view.GetVisualDescendants().OfType<CheckBox>().Count(box => box.DataContext is ServerModuleSelection) == model.VisibleModules.Count(),
