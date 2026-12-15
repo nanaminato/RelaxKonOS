@@ -1,10 +1,8 @@
 using System.Security.Principal;
 using System.Text.Json;
-using RelaxKonOS.Protocol.FileServices;
 using RelaxKonOS.Protocol.Privileged;
 using RelaxKonOS.Protocol.Proxy;
 using RelaxKonOS.Protocol.Tunnels;
-using RelaxKonOS.Server.FileServices;
 using RelaxKonOS.Server.Proxy;
 using RelaxKonOS.Server.Proxy.Platform;
 using RelaxKonOS.Server.Runtimes;
@@ -103,28 +101,8 @@ public static class ManagedComponentCleanup
         }
     }
 
-    private static async Task<string?> RemoveSharesAsync(IServiceProvider services, string dataRoot, CancellationToken ct)
-    {
-        var provider = services.GetServices<IFileServiceProvider>().Single(x => x.IsApplicable);
-        // A missing Linux include means we own no shares. Do not probe or change an
-        // unrelated Samba installation (including systems without Samba installed).
-        if (OperatingSystem.IsLinux() && !File.Exists("/etc/samba/relaxkonos.conf")) return null;
-        var shares = await provider.ListSharesAsync(ct);
-        if (shares.Any(share => SharedPathOverlapsDataRoot(share.Path, dataRoot))) return "deployment.shared_data_inside_data_root";
-        if (OperatingSystem.IsWindows())
-        {
-            var ledger = services.GetRequiredService<IWindowsSmbOwnershipLedger>();
-            var owned = await ledger.ListAsync(ct);
-            if (owned.Keys.Any(id => !shares.Any(share => share.Id == id))) return FileServiceProblemCodes.ReconciliationRequired;
-        }
-        foreach (var share in shares.Where(x => x.Managed))
-        {
-            if (share.Drifted) return FileServiceProblemCodes.ReconciliationRequired;
-            var result = await provider.DeleteShareAsync(share.Id, Guid.NewGuid(), ct);
-            if (!result.Succeeded) return result.ProblemCode ?? "deployment.component_cleanup_failed";
-        }
-        return null;
-    }
+    private static Task<string?> RemoveSharesAsync(IServiceProvider services, string dataRoot, CancellationToken ct)
+        => SmbCleanupInspection.CheckAsync(services.GetService<ISmbCleanupInspection>(), dataRoot, ct);
 
     internal static bool SharedPathOverlapsDataRoot(string sharePath, string dataRoot)
     {

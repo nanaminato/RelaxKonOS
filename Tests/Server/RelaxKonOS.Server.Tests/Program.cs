@@ -369,14 +369,6 @@ if (args.Contains("--managed-component-cleanup-only"))
     Console.WriteLine("Managed component cleanup failure/receipt checks passed.");
     return;
 }
-if (args.Contains("--managed-component-cleanup-only"))
-{
-    var cleanupRoot = Path.Combine(Path.GetTempPath(), "relaxkonos-cleanup-" + Guid.NewGuid().ToString("N"));
-    try { await ManagedComponentCleanupChecks.RunAsync(cleanupRoot); }
-    finally { if (Directory.Exists(cleanupRoot)) Directory.Delete(cleanupRoot, recursive: true); }
-    Console.WriteLine("Managed component cleanup failure/receipt checks passed.");
-    return;
-}
 if (args.Contains("--certificate-renewal-records-only"))
 {
     var renewalRoot = Path.Combine(Path.GetTempPath(), "relaxkonos-renewal-tests-" + Guid.NewGuid().ToString("N"));

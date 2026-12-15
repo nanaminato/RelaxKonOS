@@ -1,5 +1,9 @@
 # 内置应用无状态化实施记录
 
+## P2-03a · 卸载引用与所有权分离
+
+Windows AMD64 Debug，Server.Tests 构建以及 --smb-samples-only、--file-services-only、--managed-component-cleanup-only 通过。维护入口不再调用业务列表或按 Managed 删除。模拟完整与不完整覆盖、目录及物理路径交叉、孤立或失效收据、重验时覆盖变化和个人模式。真实平台物理解析、来源覆盖和收据查询未接入，系统模式选择 SMB 清理或完整删除数据会阻断。仅验证模拟候选，未执行卸载，脚本和真实清理交 P5。
+
 ## P2-03a · Linux 单目标写入隔离
 
 Windows AMD64 Debug，Helper 和 Server.Tests 构建通过，--smb-samples-only、--file-services-only、--managed-component-cleanup-only 通过。删除 Linux 整表写入接口，变更仅携带单个目标与私有清单修订。Helper 复核原字节，普通操作禁止修改主配置、建立锚点、覆盖外部段或改变全局访客策略。只支持已集成的可核实专属文件，无锚点时普通创建将被拒绝。Server 和 Helper 契约同时变更，不可混合部署。Linux 实际文件权限、testparm、服务与并发故障待实机验证。未切换原生发现生产路径。
