@@ -1,4 +1,5 @@
 using Avalonia;
+using RelaxKonOS.AppSDK;
 using Avalonia.Controls;
 using Avalonia.Threading;
 using RelaxKonOS.App.WebServers;
@@ -8,9 +9,19 @@ using RelaxKonOS.Protocol.WebServers;
 
 internal static class NativeSitesChecks
 {
+    private sealed class Sites(Func<string, CancellationToken, Task<WebServerSiteObservation>> read) : INativeWebSites
+    {
+        public Task<WebServerSiteObservation> ListSitesAsync(string instanceRef, CancellationToken ct) => read(instanceRef, ct);
+        public Task<SiteChangePreview> PreviewSiteChangeAsync(string id, SiteChangeIntent intent, CancellationToken ct) => throw new NotSupportedException();
+        public Task<SiteChangeResult> ApplySiteChangeAsync(string id, ApplySiteChangeRequest request, CancellationToken ct) => throw new NotSupportedException();
+        public Task<SiteChangeResult> DeleteSiteAsync(string id, string site, ApplySiteChangeRequest request, CancellationToken ct) => throw new NotSupportedException();
+        public Task<SiteChangeResult> GetSiteChangeAsync(Guid id, CancellationToken ct) => throw new NotSupportedException();
+    }
+
     public static void Run()
     {
         NativeSiteCapabilityChecks.Run();
+        new NativeSiteEditorChecks().Run();
         var authorized = true;
         var language = CurrentNginxChecks.Language;
         var delayed = new TaskCompletionSource<WebServerSiteObservation>();
@@ -19,14 +30,14 @@ internal static class NativeSitesChecks
             new(ObservationSummary.Create(DateTimeOffset.UtcNow,
                 [new("nginx.config", ObservationSourceStatus.Succeeded,
                     partial ? [new("nginx.config", "nginx.unreadable", true)] : [])]), sites, null, null);
-        using var vm = new NativeSitesViewModel(language, () => authorized, (id, ct) => id switch
+        using var vm = new NativeSitesViewModel(language, () => authorized, () => false, new Sites((id, ct) => id switch
         {
             "slow" => delayed.Task,
             "partial" => Task.FromResult(Result(true, site)),
             "incomplete" => Task.FromResult(Result(true)),
             "offline" => Task.FromException<WebServerSiteObservation>(new IOException("sensitive path")),
             _ => Task.FromResult(Result(false))
-        });
+        }), _ => Task.FromResult<string?>(null), TimeProvider.System);
         var view = new NativeSitesView { DataContext = vm };
         var slow = vm.SelectAsync("slow");
         vm.SelectAsync("partial").GetAwaiter().GetResult();

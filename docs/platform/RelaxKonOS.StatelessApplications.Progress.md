@@ -1,5 +1,9 @@
 # 内置应用无状态化实施记录
 
+## P2-02b · 桌面评审和操作追踪
+
+Windows AMD64 Debug，WindowPreviews.Tests --nginx-native-only、--current-nginx-only 通过。Avalonia 无窗口测试覆盖静态站点创建草稿、字段选择、显式确认、变更与到期作废、冲突保留文本、断线查原号、切换实例后恢复待查号、删除待恢复、重读失败标记时间和撤权后迟到结果。中英日资源同步。单字段编辑和目录授权回调仅接入隔离视图，未联调真实目录选择或生产包。
+
 ## P2-02b · 空配置父修订与创建目标
 
 Windows AMD64 Debug，Server.Tests --nginx-native-only（UseAppHost=false）、WindowPreviews.Tests --nginx-native-only、--current-nginx-only 通过。WebServerSiteObservation 保留集合的修订和可选创建目标。隔离 Kestrel 删除最后一个站点再评审、创建并重读首站，读权限不提供创建引用，preview 动作不代表可直接写入。目录引用由授权夹具签发，生产目录选择器未接入。
