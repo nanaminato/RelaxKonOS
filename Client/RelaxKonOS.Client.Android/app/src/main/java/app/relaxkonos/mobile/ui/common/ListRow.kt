@@ -2,6 +2,10 @@ package app.relaxkonos.mobile.ui.common
 
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Arrangement
@@ -98,8 +102,14 @@ fun ListRow(
                 shape = shape,
             )
             .let {
-                if (onClick != null) it.clip(shape).selectable(selected = selected, role = Role.Button, onClick = onClick)
-                else it.semantics { this.selected = selected }
+                if (onClick == null) it.semantics { this.selected = selected }
+                else {
+                    val focused = remember { mutableStateOf(false) }
+                    it.clip(shape)
+                        .then(if (focused.value) Modifier.border(2.dp, colors.primary, shape) else Modifier)
+                        .onFocusChanged { state -> focused.value = state.isFocused }
+                        .selectable(selected = selected, role = Role.Button, onClick = onClick)
+                }
             }
             .drawBehind {
                 if (selected) {

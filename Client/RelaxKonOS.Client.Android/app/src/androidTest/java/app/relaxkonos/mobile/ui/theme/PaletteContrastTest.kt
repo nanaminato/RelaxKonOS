@@ -11,9 +11,13 @@ import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.test.captureToImage
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.foundation.layout.Column
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.InputModeManager
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.*
 import app.relaxkonos.mobile.ui.common.ListRow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
@@ -25,6 +29,46 @@ import org.junit.Test
 
 class PaletteContrastTest {
     @get:Rule val rule = createComposeRule()
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test fun listFocusMovesIndependentlyOfSelectionAndTracksPalette() {
+        lateinit var inputMode: InputModeManager
+        val high = mutableStateOf(false)
+        var primary = Color.Unspecified
+        var opens = 0
+        rule.setContent {
+            inputMode = LocalInputModeManager.current
+            RelaxKonOSTheme(ColorMode.Dark, high.value) {
+                val accent = MaterialTheme.colorScheme.primary
+                SideEffect { primary = accent }
+                Column {
+                    ListRow("First", Modifier.testTag("first"), selected = true, onClick = { opens++ })
+                    ListRow("Summary", Modifier.testTag("summary"))
+                    ListRow("Last", Modifier.testTag("last"), onClick = { opens++ })
+                }
+            }
+        }
+        rule.runOnIdle { inputMode.requestInputMode(InputMode.Keyboard) }
+        val first = rule.onNodeWithTag("first")
+        val last = rule.onNodeWithTag("last")
+        fun topEdge(row: SemanticsNodeInteraction): Color {
+            val pixels = row.captureToImage().toPixelMap()
+            return pixels[pixels.width / 2, 1]
+        }
+        val bounds = last.getUnclippedBoundsInRoot()
+        first.performSemanticsAction(SemanticsActions.RequestFocus)
+        assertEquals(primary, topEdge(first.assertIsFocused().assertIsSelected()))
+        first.performKeyInput { pressKey(Key.DirectionDown) }
+        last.assertIsFocused().assertIsNotSelected()
+        assertEquals(primary, topEdge(last))
+        assertTrue(topEdge(first.assertIsSelected()) != primary)
+        rule.runOnIdle { assertEquals(0, opens); high.value = true }
+        rule.waitForIdle()
+        assertEquals(primary, topEdge(last.assertIsFocused()))
+        assertEquals(bounds, last.getUnclippedBoundsInRoot())
+        last.performKeyInput { pressKey(Key.Enter) }
+        rule.runOnIdle { assertEquals(1, opens) }
+    }
 
     @Test fun switchingModesReplacesBothMaterialAndStatusColors() {
         val mode = mutableStateOf(ColorMode.Light to false)
