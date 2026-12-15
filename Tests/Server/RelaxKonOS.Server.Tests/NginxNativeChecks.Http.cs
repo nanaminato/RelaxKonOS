@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Security.Claims;
 using System.Text.Json;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Configuration;
@@ -20,10 +21,57 @@ using RelaxKonOS.Server.WebServer.Native;
 
 internal static partial class NginxNativeChecks
 {
-    private sealed class FixtureExecutions : INativeSiteExecutionFactory
+    private sealed class FixtureExecutions(string root) : INativeSiteExecutionFactory
     {
-        internal readonly Execution Target = new("ok", _ => { });
-        public INativeSiteExecution Bind(ObservationScope scope, string instanceRef, ApplySiteChangeRequest request) => Target;
+        internal readonly TempPlatform Target = new(Path.Combine(root, "conf", "nginx.conf"));
+        private readonly NginxDirectorySource _files = new([Path.Combine(root, "conf")]);
+        private readonly IDataProtectionProvider _keys = DataProtectionProvider.Create(
+            Directory.CreateDirectory(Path.Combine(root, "keys")));
+
+        public INativeSiteExecution Bind(ObservationScope scope, string instanceRef, ApplySiteChangeRequest request) =>
+            new NginxLocalSiteExecution(request.OperationId, _files,
+                new NginxRecoveryVault(Path.Combine(root, "data"), scope.HostId, scope.SubjectId.ToString("N"),
+                    _keys, TimeProvider.System), Target, TimeProvider.System);
+    }
+
+    // Test-only, single temporary file. No service or actual platform exchange is available here.
+    private sealed class TempPlatform(string entry) : INginxPlatformSession
+    {
+        internal readonly List<string> Calls = [];
+        internal Func<CancellationToken, Task>? BeforePrepare;
+        internal bool FailValidation;
+        public async Task<bool> ValidateIsolatedAsync(NginxRecoveryImage snapshot, NginxPlannedChange plan, CancellationToken ct)
+        {
+            if (snapshot.Path != entry) throw new InvalidOperationException();
+            if (BeforePrepare != null) await BeforePrepare(ct);
+            Calls.Add("prepare");
+            return NginxSyntax.Parse(plan.Patch.Candidate, ct).Directives.Count == 1;
+        }
+
+        public async Task<SiteExchange> ExchangeIfUnchangedAsync(NginxRecoveryImage snapshot, NginxFileImage expected,
+            ReadOnlyMemory<byte> replacement, bool restore, CancellationToken ct)
+        {
+            if (snapshot.Path != entry) throw new InvalidOperationException();
+            Calls.Add(restore ? "undo" : "swap");
+            await using var file = new FileStream(entry, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+            var original = new byte[checked((int)file.Length)];
+            await file.ReadExactlyAsync(original, ct);
+            if (!original.AsSpan().SequenceEqual(expected.Bytes)) return SiteExchange.Conflict;
+            file.Position = 0;
+            await file.WriteAsync(replacement, ct);
+            file.SetLength(replacement.Length);
+            file.Flush(true);
+            return SiteExchange.Applied;
+        }
+
+        public async Task<bool> ValidateEntryAsync(Guid id, bool original, CancellationToken ct)
+        {
+            Calls.Add(original ? "old-test" : "test");
+            var reader = new NginxConfigurationReader(new NginxDirectorySource([Path.GetDirectoryName(entry)!]), TimeProvider.System);
+            return (original || !FailValidation) && (await reader.ReadGraphAsync("fixture", entry, ct)).Revision != null;
+        }
+        public Task<SiteReload> ReloadAsync(Guid id, bool original, CancellationToken ct) => throw new NotSupportedException();
+        public Task<bool> ProbeAsync(Guid id, bool original, CancellationToken ct) => throw new NotSupportedException();
     }
 
     private sealed class FixtureAuthority(NginxReviewContext context) : INginxReviewAuthority
@@ -57,7 +105,8 @@ internal static partial class NginxNativeChecks
         using var operations = new WebServerOperationStore(environment, new HostOperationJournal(environment, config),
             NullLogger<WebServerOperationStore>.Instance, new TestResidentBackgroundLeases());
         await operations.StartAsync(default);
-        var executions = new FixtureExecutions();
+        Directory.CreateDirectory(Path.Combine(root, "data"));
+        var executions = new FixtureExecutions(root);
         builder.Services.AddSingleton(new NginxApplySession(api, preview, elevations, operations, executions));
         await using var app = builder.Build();
         app.Use(async (context, next) => { context.User = user; await next(); });
@@ -99,6 +148,12 @@ internal static partial class NginxNativeChecks
         var result = await response.Content.ReadFromJsonAsync<SiteChangePreview>(json);
         TestAssert.Assert(result?.Differences is [{ Before: "8000", After: "8010" }] && authority.Calls == 2,
             "HTTP preview reauthorizes the complete plan.");
+        authority.Drift = true;
+        using var drift = await client.PostAsJsonAsync(route, intent, json);
+        TestAssert.Assert(drift.StatusCode == HttpStatusCode.Conflict
+            && await File.ReadAllTextAsync(Path.Combine(root, "conf", "nginx.conf")) == "http { server { listen 8000; } }",
+            "A changed authorization plan invalidates preview without changing the entry.");
+        authority.Drift = false;
         identity.AddClaim(new("jti", Guid.NewGuid().ToString()));
         var request = new ApplySiteChangeRequest(Guid.NewGuid(), result!.ReviewId, intent);
         var query = WebServerApiRoutes.Operations.Replace("{operationId}", request.OperationId.ToString());
@@ -142,6 +197,11 @@ internal static partial class NginxNativeChecks
             && receipt == await client.GetFromJsonAsync<SiteChangeResult>(query, json)
             && collision.StatusCode == HttpStatusCode.Conflict && executions.Target.Calls is ["prepare", "swap", "test"],
             "A scoped operation can be queried and repeated without redispatch.");
+        using var stale = await client.PostAsJsonAsync(route, intent, json);
+        var refreshed = await client.GetFromJsonAsync<Observation<WebServerSiteItem>>(sitesRoute, json);
+        row = refreshed!.Items.Single();
+        TestAssert.Assert(stale.StatusCode == HttpStatusCode.Conflict && row.Listeners.Single().Value == "8010"
+            && row.Revision != intent.ExpectedRevision, "HTTP reads the changed temporary configuration and rejects stale edits.");
         var delete = new SiteChangeIntent(SiteChangeKind.Delete, row.Revision, row.SiteRef);
         using var deletePreview = await client.PostAsJsonAsync(route, delete, json);
         deletePreview.EnsureSuccessStatusCode();
@@ -156,16 +216,20 @@ internal static partial class NginxNativeChecks
         }
         using var mismatch = await DeleteAsync("ns_" + new string('0', 64));
         using var wrongVerb = await client.PostAsJsonAsync(sitesRoute, deleteRequest, json);
+        executions.Target.FailValidation = true;
+        using var compensated = await DeleteAsync(row.SiteRef);
+        var restored = await client.GetFromJsonAsync<Observation<WebServerSiteItem>>(sitesRoute, json);
+        TestAssert.Assert(await compensated.Content.ReadFromJsonAsync<SiteChangeResult>(json)
+                is { Outcome: SiteChangeOutcome.Restored, ValidationPassed: false }
+            && restored!.Items.Single().Revision == row.Revision, "Failed validation restores the authenticated original.");
+        executions.Target.FailValidation = false;
+        deleteRequest = deleteRequest with { OperationId = Guid.NewGuid() };
         using var deleted = await DeleteAsync(row.SiteRef);
         TestAssert.Assert(mismatch.StatusCode == HttpStatusCode.BadRequest && wrongVerb.StatusCode == HttpStatusCode.BadRequest
-            && deleted.IsSuccessStatusCode && executions.Target.Calls.Count == 6,
+            && deleted.IsSuccessStatusCode && executions.Target.Calls.Count == 11
+            && (await client.GetFromJsonAsync<Observation<WebServerSiteItem>>(sitesRoute, json))!.Items.Count == 0,
             "Only the reviewed delete route may dispatch removal.");
-        authority.Drift = true;
-        using var drift = await client.PostAsJsonAsync(route, intent, json);
         identity.RemoveClaim(identity.FindFirst("write")!);
-        TestAssert.Assert(drift.StatusCode == HttpStatusCode.Conflict
-            && await File.ReadAllTextAsync(Path.Combine(root, "conf", "nginx.conf")) == "http { server { listen 8000; } }",
-            "A changed authorization plan invalidates preview without changing the entry.");
         var workspace = identity.FindFirst("workspace_id")!;
         identity.RemoveClaim(workspace);
         identity.AddClaim(new("workspace_id", Guid.NewGuid().ToString()));

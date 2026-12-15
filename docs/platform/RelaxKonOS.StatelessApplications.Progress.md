@@ -1,5 +1,9 @@
 # 内置应用无状态化实施记录
 
+## P2-02b · 本地执行与真实临时文件回滚
+
+Windows AMD64 Debug，Server.Tests --host-storage-only、--certificate-renewal-records-only、--certificate-binding-only、--nginx-native-only、--webserver-sites-only、--managed-component-cleanup-only、--webserver-only 通过。隔离 Kestrel 通过本地执行器加密快照，临时文件测试适配器实际修改监听端口并重新发现，拒绝旧修订，删除校验失败后从快照恢复原字节，删除成功后重查为空。独立测试确认调度前丢失快照或属性变化会阻断切换。测试适配器仅操作测试文件，尚未实现生产原子替换、等价隔离视图和真实重载探测。
+
 ## P2-02b · 受保护原文快照
 
 Windows AMD64 Debug，Server.Tests --nginx-native-only 通过。真实临时配置与独立 Data Protection 密钥环验证原字节、物理身份、路径戳、所有者、组、DACL 和文件属性回读，快照只授予当前用户，重复创建、错执行身份、操作号移植、密文篡改、配置范围内保存均拒绝。Linux uid/gid、mode 与 POSIX ACL 采集尚待实机补验，遇未支持的扩展属性拒绝。尚未启用生产密钥环或执行器。

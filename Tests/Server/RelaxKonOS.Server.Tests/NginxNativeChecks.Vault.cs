@@ -19,7 +19,7 @@ internal static partial class NginxNativeChecks
         var site = NginxSiteProjection.From(graph, default).Sites.Single();
         var port = site.Listeners.Single().Directive.Arguments.Single();
         var patch = NginxDocumentPatch.Update(site, [new(port, "8444")], default);
-        var plan = new NginxPlannedChange(patch, new SiteChangePreview("fixture", DateTimeOffset.UtcNow,
+        var plan = new NginxPlannedChange(patch, new SiteChangePreview("fixture", DateTimeOffset.UtcNow.AddMinutes(5),
             graph.Revision!, 1, 1, [], true), graph.Revision!);
         var proof = NativeSiteProof.From(plan);
         var original = await source.CaptureAsync(patch.Origin.Path, default);
@@ -66,6 +66,29 @@ internal static partial class NginxNativeChecks
         var other = Guid.NewGuid();
         File.Copy(path, Path.Combine(directory, other.ToString("N") + ".sealed"));
         await Deny(() => reopened.ReadAsync(other, proof, default));
+        async Task CheckBlockedAsync(Action<string> disrupt)
+        {
+            var operation = Guid.NewGuid();
+            var platform = new TempPlatform(patch.Origin.Path);
+            var execution = new NginxLocalSiteExecution(operation, source, vault, platform, TimeProvider.System);
+            TestAssert.Assert(await execution.PrepareAsync(plan, default), "The temporary target was prepared.");
+            disrupt(Path.Combine(directory, operation.ToString("N") + ".sealed"));
+            TestAssert.Assert(await execution.ExchangeAsync(false, default) == SiteExchange.Conflict
+                && platform.Calls is ["prepare"], "A changed target or unavailable snapshot must block dispatch.");
+        }
+        await CheckBlockedAsync(File.Delete);
+        if (OperatingSystem.IsWindows())
+        {
+            var attributes = File.GetAttributes(patch.Origin.Path);
+            try { await CheckBlockedAsync(_ => File.SetAttributes(patch.Origin.Path, attributes ^ FileAttributes.Hidden)); }
+            finally { File.SetAttributes(patch.Origin.Path, attributes); }
+        }
+        if (OperatingSystem.IsLinux())
+        {
+            var mode = File.GetUnixFileMode(patch.Origin.Path);
+            try { await CheckBlockedAsync(_ => File.SetUnixFileMode(patch.Origin.Path, mode ^ UnixFileMode.UserExecute)); }
+            finally { File.SetUnixFileMode(patch.Origin.Path, mode); }
+        }
         encrypted[^1] ^= 1;
         await File.WriteAllBytesAsync(path, encrypted);
         await Deny(() => reopened.ReadAsync(id, proof, default));

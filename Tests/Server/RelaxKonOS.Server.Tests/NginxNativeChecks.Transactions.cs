@@ -24,12 +24,8 @@ internal static partial class NginxNativeChecks
             return Task.FromResult(result);
         }
 
-        internal Func<CancellationToken, Task>? BeforePrepare;
-        public async Task<bool> PrepareAsync(NginxPlannedChange plan, CancellationToken ct)
-        {
-            if (BeforePrepare != null) await BeforePrepare(ct);
-            return await Step("prepare", fault != "prepare");
-        }
+        public Task<bool> PrepareAsync(NginxPlannedChange plan, CancellationToken ct) =>
+            Step("prepare", fault != "prepare");
         public Task<SiteExchange> ExchangeAsync(bool restore, CancellationToken ct) =>
             Step(restore ? "undo" : "swap", fault == (restore ? "drift" : "conflict")
                 ? SiteExchange.Conflict : SiteExchange.Applied);
