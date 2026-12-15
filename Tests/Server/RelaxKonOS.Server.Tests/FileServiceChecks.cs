@@ -125,6 +125,20 @@ public static partial class FileServiceChecks
                 "Windows failed or unknown installation state never succeeds");
         var provider = new FakeProvider();
         var manager = new FileServiceManager(new FileServiceProviderResolver([provider]));
+        var full = provider.Capabilities;
+        var draft = new UpsertFileShareRequest("fixture", "fixture", null, false, true, false, []);
+        provider.Capabilities = full with { ShareCreationSupported = false };
+        Check(!(await manager.CreateShareAsync(draft, default)).Succeeded &&
+            (await manager.UpdateShareAsync("fixture", draft, default)).Succeeded, "Creation is independent of permission changes");
+        provider.Capabilities = full with { SharePermissionChangeSupported = false, ShareRemovalSupported = false };
+        Check((await manager.CreateShareAsync(draft, default)).Succeeded &&
+            !(await manager.UpdateShareAsync("fixture", draft, default)).Succeeded &&
+            !(await manager.DeleteShareAsync("fixture", default)).Succeeded, "Creation grants neither permission changes nor removal");
+        provider.Capabilities = full with { ServiceControlSupported = false, SambaCredentialsSupported = false };
+        Check(!(await manager.LifecycleAsync(SmbLifecycleAction.Restart, default)).Succeeded && provider.LifecycleCalls == 0 &&
+            !(await manager.SetUserEnabledAsync("fixture", true, default)).Succeeded &&
+            !(await manager.SetUserPasswordAsync("fixture", "fixture", default)).Succeeded, "Unavailable actions never reach the provider");
+        provider.Capabilities = full;
         var status = await manager.GetStatusAsync(CancellationToken.None);
         Check(status.Protocol == FileServiceProtocol.Smb && status.State == FileServiceRuntimeState.Running, "SMB resolver selects the applicable provider");
         var connection = manager.GetConnectionInfo();
@@ -367,7 +381,8 @@ public static partial class FileServiceChecks
         public FileServiceProtocol Protocol => FileServiceProtocol.Smb;
         public bool IsApplicable => true;
         public Task<FileServiceStatusDto> GetStatusAsync(CancellationToken ct) => Task.FromResult(new FileServiceStatusDto(FileServiceProtocol.Smb, FileServiceRuntimeState.Running, "fake", true, true));
-        public Task<FileServiceCapabilitiesDto> GetCapabilitiesAsync(CancellationToken ct) => Task.FromResult(new FileServiceCapabilitiesDto(true, true, true, false, true, true, true, true, true, true, true, null));
+        public FileServiceCapabilitiesDto Capabilities { get; set; } = new(true, true, true, false, true, true, true, true, true, true, true, null);
+        public Task<FileServiceCapabilitiesDto> GetCapabilitiesAsync(CancellationToken ct) => Task.FromResult(Capabilities);
         public Task<FileServiceOperationResultDto> InstallAsync(Guid id, CancellationToken ct) => Task.FromResult(new FileServiceOperationResultDto(id, true));
         public async Task<FileServiceOperationResultDto> LifecycleAsync(SmbLifecycleAction action, Guid id, CancellationToken ct)
         {
