@@ -128,29 +128,21 @@ public sealed partial class GitClientViewModel
     private async Task MergeBranchAsync(GitBranchDto? branch)
     {
         branch ??= SelectedBranch;
-        if (branch is null || SelectedRepository is null) return;
+        if (branch is null || branch.IsCurrent || SelectedRepository is not { } repository ||
+            ShowMergeDialogAsync is null || Branches.FirstOrDefault(b => b.IsCurrent) is not { } target) return;
 
-        GitMergeRequest? request;
-        if (ShowMergeDialogAsync is not null)
-        {
-            request = await ShowMergeDialogAsync(branch);
-            if (request is null) return;
-        }
-        else
-        {
-            // 默认策略：普通 merge（非 ff-only / squash），让 git 根据仓库配置决定是否生成合并提交
-            request = new GitMergeRequest(branch.Name);
-            if (ShowConfirmAsync is not null
-                && !await ShowConfirmAsync(FormatLabel("git.vm.merge_confirm_format", branch.Name)))
-                return;
-        }
-
-        if (!await PrepareEditorAsync()) return;
+        bool Current() => CanManage && ReferenceEquals(SelectedRepository, repository) && Branches.Contains(target) &&
+            (Status?.Branch is null || Status.Branch == target.Name) &&
+            (Branches.Contains(branch) || Tags.Any(tag => branch.Name == "refs/tags/" + tag.Name && tag.Sha == branch.Sha));
+        if (!Current()) return;
+        var request = await ShowMergeDialogAsync(branch);
+        if (request is null || request.Source != branch.Name || !Current() ||
+            !await PrepareEditorAsync() || !Current()) return;
 
         IsBusy = true;
         try
         {
-            var result = await client.MergeBranchAsync(SelectedRepository.Id, request);
+            var result = await client.MergeBranchAsync(repository.Id, request);
             if (result.Conflicts is not null && result.Conflicts.Count > 0)
             {
                 SetStatus("git.vm.merge_conflicts_format", result.Conflicts.Count);

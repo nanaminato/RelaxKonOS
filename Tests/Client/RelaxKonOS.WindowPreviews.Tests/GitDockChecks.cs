@@ -135,6 +135,34 @@ internal static class GitDockChecks
             foreach (var culture in new[] { "en-US", "zh-CN", "ja-JP" })
             {
                 settings.Language = culture;
+                foreach (var mode in new[] { "merge", "no-ff", "ff-only", "squash", "cancel" })
+                {
+                    var merging = dialogs.ShowMergeDialogAsync(null!, vm.Branches[1], vm);
+                    Dispatcher.UIThread.RunJobs();
+                    var mergeForm = (Grid)host.Content!;
+                    var strategy = mergeForm.GetVisualDescendants().OfType<ComboBox>().Single();
+                    var skip = mergeForm.GetVisualDescendants().OfType<CheckBox>().Single();
+                    var draft = mergeForm.GetVisualDescendants().OfType<TextBox>().Single(box => box.AcceptsReturn);
+                    var action = mergeForm.GetVisualDescendants().OfType<Button>().Single(button =>
+                        Equals(button.Content, LocalizedText.Get(mode == "cancel" ? "git.dialog.merge.cancel" : "git.dialog.merge.merge_btn")));
+                    draft.Text = " summary ";
+                    skip.IsChecked = true;
+                    Check(!draft.IsEffectivelyVisible, "Skipping a merge commit hides its message.");
+                    strategy.SelectedIndex = 2;
+                    Check(!skip.IsEffectivelyVisible && !draft.IsEffectivelyVisible, "Fast-forward hides commit options.");
+                    strategy.SelectedIndex = 1;
+                    skip.IsChecked = false;
+                    Check(draft.IsEffectivelyVisible && draft.Text == " summary ", "Changing strategies preserves the message draft.");
+                    strategy.SelectedIndex = mode switch { "no-ff" => 1, "ff-only" => 2, "squash" => 3, _ => 0 };
+                    host.UpdateLayout();
+                    Check(action.TranslatePoint(default, host) is { } location && location.Y >= 0 &&
+                        location.Y + action.Bounds.Height <= host.ClientSize.Height && action.Focus(),
+                        "Merge actions remain reachable at 320 by 200.");
+                    Enter();
+                    Check(merging.IsCompleted && await merging == (mode == "cancel" ? null :
+                        new GitMergeRequest("feature", mode, mode == "squash", mode is "merge" or "no-ff" ? "summary" : null)),
+                        "The merge dialog only submits applicable options for " + mode);
+                }
                 var tracked = vm.Branches[1] with { Tracking = "team/topic/ui" };
                 vm.Remotes.Add(new("origin", "/origin"));
                 vm.Remotes.Add(new("team", "/team"));
@@ -1071,6 +1099,20 @@ internal static class GitDockChecks
         vm.ShowSetTrackingDialogAsync = _ => Task.FromResult<GitBranchTrackingRequest?>(new(Remote: "origin", Branch: "main"));
         await vm.SetUpstreamBranchCommand.ExecuteAsync(vm.Branches.First(item => item.IsCurrent));
         Check(remote.BranchWrites == 3, "An explicitly chosen upstream submits once.");
+        var source = vm.Branches.Single(item => item.Name == "feature/ui");
+        await vm.MergeBranchCommand.ExecuteAsync(source);
+        Check(remote.BranchWrites == 3, "A missing merge dialog never implies consent.");
+        vm.ShowMergeDialogAsync = item => Task.FromResult<GitMergeRequest?>(new(item.Name));
+        var ready = new TaskCompletionSource<bool>();
+        vm.PrepareEditorOperationAsync = () => ready.Task;
+        var merge = vm.MergeBranchCommand.ExecuteAsync(source);
+        var destination = vm.Branches.Single(item => item.IsCurrent);
+        vm.Branches[vm.Branches.IndexOf(destination)] = destination with { Sha = "advanced" };
+        ready.SetResult(true);
+        await merge;
+        Check(remote.BranchWrites == 3, "A merge stops if the destination changes during editor preparation.");
+        await vm.MergeBranchCommand.ExecuteAsync(source);
+        Check(remote.BranchWrites == 4, "A newly confirmed merge submits exactly once.");
     }
 
     public static async Task RunAsync(ShellSettings settings)
@@ -1508,6 +1550,7 @@ public class DockGitClient : DispatchProxy
                 Pushes.Add((GitPushRequest)args![1]!);
                 return PendingPush!.Task;
             case nameof(IServerGit.GetPushPreviewAsync): return Preview?.Invoke() ?? Task.FromResult(new GitPushPreviewDto("main", "origin", "main", true, 1, [Commits[0]]));
+            case nameof(IServerGit.MergeBranchAsync):
             case nameof(IServerGit.RenameBranchAsync):
             case nameof(IServerGit.SetBranchTrackingAsync):
             case nameof(IServerGit.DeleteBranchAsync):

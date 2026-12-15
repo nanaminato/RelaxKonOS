@@ -141,7 +141,7 @@ public sealed partial class GitClientDialogs(IGitDialogPresenter presenter, Func
 
     /// <summary>Prompts for merge strategy (merge/no-ff/ff-only/squash) + optional message. Returns null on cancel.</summary>
     public Task<GitMergeRequest?> ShowMergeDialogAsync(ManagedWindow owner, GitBranchDto sourceBranch, GitClientViewModel vm)
-        => presenter.ShowDialogAsync<GitMergeRequest?>(owner, Format("git.dialog.merge.title_format", sourceBranch.Name),
+        => presenter.ShowDialogAsync<GitMergeRequest?>(owner, localize("git.dialog.merge.merge_btn"),
             dialog => BuildMergeDialog(sourceBranch, vm, dialog),
             new RelaxKonOS.Core.Primitives.Size(460, 340));
 
@@ -575,81 +575,59 @@ public sealed partial class GitClientDialogs(IGitDialogPresenter presenter, Func
 
     private Control BuildMergeDialog(GitBranchDto sourceBranch, GitClientViewModel vm, ModalDialog<GitMergeRequest?> dialog)
     {
-        var currentBranchName = vm.Status?.Branch ?? localize("git.dialog.merge.unknown_branch");
-
-        var mergeRadio = new RadioButton { Content = localize("git.dialog.merge.merge_default"), GroupName = "strategy", IsChecked = true };
-        var noFfRadio = new RadioButton { Content = localize("git.dialog.merge.no_ff"), GroupName = "strategy" };
-        var ffOnlyRadio = new RadioButton { Content = localize("git.dialog.merge.ff_only"), GroupName = "strategy" };
-        var squashRadio = new RadioButton { Content = localize("git.dialog.merge.squash"), GroupName = "strategy" };
-
-        var noCommitCheck = new CheckBox
+        var destination = vm.Branches.FirstOrDefault(b => b.IsCurrent)?.Name ?? vm.Status?.Branch;
+        var strategies = new[] { "merge", "no-ff", "ff-only", "squash" };
+        var strategy = new ComboBox
         {
-            Content = localize("git.dialog.merge.no_commit"),
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            ItemsSource = new[] { "merge_default", "no_ff", "ff_only", "squash" }
+                .Select(key => localize("git.dialog.merge." + key)).ToArray(),
+            SelectedIndex = 0
         };
-
-        var messageBox = new TextBox
+        var noCommit = new CheckBox { Content = localize("git.dialog.merge.no_commit") };
+        var message = new TextBox { MinHeight = 70, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap };
+        var editor = new StackPanel
         {
-            PlaceholderText = localize("git.dialog.merge.message_placeholder"),
-            MinHeight = 70,
-            AcceptsReturn = true,
-            TextWrapping = TextWrapping.Wrap,
+            Spacing = 4,
+            Children = { new TextBlock { Text = localize("git.dialog.merge.message_label"), TextWrapping = TextWrapping.Wrap }, message }
         };
-
-        var mergeBtn = new Button
+        var submit = new Button { Content = localize("git.dialog.merge.merge_btn") };
+        submit.Classes.Add("primary");
+        var cancel = new Button { Content = localize("git.dialog.merge.cancel") };
+        void Update()
         {
-            Content = localize("git.dialog.merge.merge_btn"),
-            Background = RelaxKonOS.UI.Themes.ThemeResources.Brush("AccentBrush"),
-            Foreground = RelaxKonOS.UI.Themes.ThemeResources.Brush("TextOnAccentBrush"),
-            Padding = new Thickness(14, 6),
+            noCommit.IsVisible = strategy.SelectedIndex is 0 or 1;
+            editor.IsVisible = noCommit.IsVisible && noCommit.IsChecked != true;
+            submit.IsEnabled = strategy.SelectedIndex >= 0 && !string.IsNullOrWhiteSpace(destination) && !sourceBranch.IsCurrent;
+        }
+        strategy.SelectionChanged += (_, _) => Update();
+        noCommit.IsCheckedChanged += (_, _) => Update();
+        submit.Click += (_, _) =>
+        {
+            if (!submit.IsEnabled) return;
+            dialog.Close(new GitMergeRequest(sourceBranch.Name, strategies[strategy.SelectedIndex],
+                NoCommit: strategy.SelectedIndex == 3 || (noCommit.IsVisible && noCommit.IsChecked == true),
+                Message: editor.IsVisible && !string.IsNullOrWhiteSpace(message.Text) ? message.Text.Trim() : null));
         };
-        mergeBtn.Click += (_, _) =>
+        cancel.Click += (_, _) => dialog.Cancel();
+        Update();
+        var layout = DialogLayout(new StackPanel
         {
-            string strategy;
-            bool noCommit;
-            if (noFfRadio.IsChecked == true) { strategy = "no-ff"; noCommit = noCommitCheck.IsChecked == true; }
-            else if (ffOnlyRadio.IsChecked == true) { strategy = "ff-only"; noCommit = false; }
-            else if (squashRadio.IsChecked == true) { strategy = "squash"; noCommit = true; }
-            else { strategy = "merge"; noCommit = noCommitCheck.IsChecked == true; }
-
-            dialog.Close(new GitMergeRequest(
-                Source: sourceBranch.Name,
-                Strategy: strategy,
-                NoCommit: noCommit,
-                Message: string.IsNullOrWhiteSpace(messageBox.Text) ? null : messageBox.Text!.Trim()));
-        };
-
-        var cancelBtn = new Button { Content = localize("git.dialog.merge.cancel"), Padding = new Thickness(14, 6), Margin = new Thickness(8, 0, 0, 0) };
-        cancelBtn.Click += (_, _) => dialog.Cancel();
-
-        return new StackPanel
-        {
-            Margin = new Thickness(16),
-            Spacing = 12,
+            Spacing = 6,
             Children =
             {
                 new TextBlock
                 {
-                    Text = Format("git.dialog.merge.title_format_v2", sourceBranch.Name, currentBranchName),
-                    FontSize = 14,
-                    FontWeight = FontWeight.SemiBold,
+                    Text = Format("git.dialog.merge.title_format_v2", sourceBranch.Name,
+                        destination ?? localize("git.dialog.merge.unknown_branch")),
+                    TextWrapping = TextWrapping.Wrap, FontWeight = FontWeight.SemiBold
                 },
-                new TextBlock { Text = localize("git.dialog.merge.strategy_label"), FontSize = 13, Margin = new Thickness(0, 4, 0, 0) },
-                new StackPanel
-                {
-                    Spacing = 6,
-                    Children = { mergeRadio, noFfRadio, ffOnlyRadio, squashRadio },
-                },
-                noCommitCheck,
-                new TextBlock { Text = localize("git.dialog.merge.message_label"), FontSize = 13 },
-                messageBox,
-                new StackPanel
-                {
-                    Orientation = Orientation.Horizontal,
-                    HorizontalAlignment = HorizontalAlignment.Right,
-                    Children = { mergeBtn, cancelBtn },
-                },
-            },
-        };
+                new TextBlock { Text = localize("git.dialog.merge.strategy_label") },
+                strategy, noCommit, editor
+            }
+        }, submit, cancel);
+        layout.Loaded += (_, _) => strategy.Focus();
+        return layout;
     }
 
     private Control BuildSetTrackingDialog(GitBranchDto localBranch, GitClientViewModel vm, ModalDialog<GitBranchTrackingRequest?> dialog)
