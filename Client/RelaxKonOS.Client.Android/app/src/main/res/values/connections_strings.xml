@@ -23,6 +23,7 @@
     <string name="connections_sign_out_note">Signing out keeps the saved connections and their passwords.</string>
     <string name="connections_swipe_actions">Swipe left to forget the password or delete this login.</string>
     <!-- Connections -->
+    <string name="connections_match_count">%1$d of %2$d entries match</string>
     <string name="connections_search">Name, address or account</string>
     <string name="connections_no_matches">No matching connections.</string>
     <string name="connections_title">Connections</string>

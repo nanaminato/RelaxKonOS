@@ -22,6 +22,7 @@
     <string name="connections_saved_password_screen_lock">已保存密码，用锁屏解锁</string>
     <string name="connections_sign_out_note">退出登录会保留已保存的连接及其密码。</string>
     <string name="connections_swipe_actions">向左滑动可忘记密码或删除这条登录记录。</string>
+    <string name="connections_match_count">共 %2$d 条记录，匹配 %1$d 条</string>
     <string name="connections_search">名称、地址或账号</string>
     <string name="connections_no_matches">没有匹配的连接。</string>
     <string name="connections_title">连接管理</string>

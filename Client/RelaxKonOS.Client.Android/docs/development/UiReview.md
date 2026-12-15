@@ -14,6 +14,10 @@
 
 真实宿主副作用与设备矩阵按照 [验证要求](Verification.md) 执行。Git 不属于 Android 支持范围，其余功能边界见 [移动端功能精简](../design/MobileSimplification.md)。
 
+## 登录选择器搜索反馈
+
+仅在 emulator-5580 运行 ConnectionListReviewTest，12 项通过。五个账号和一个配对设备验证匹配计数、零匹配后替换关键词、清除计数和显式选择前不触发账号操作。另覆盖 300 × 150 dp、1.5 倍字体的搜索与列表滚动。使用 Compose 语义检查计数，未实测 TalkBack 朗读。
+
 ## 应用目录无匹配时替换关键词
 
 仅在 emulator-5580 上运行 ApplicationCatalogTest，28 项通过。260 × 320 dp 和 260 × 140 dp 下验证无匹配时按方向键保留中文输入中间的光标，提交搜索后直接输入替换整个查询，再提交匹配词只聚焦应用。使用 Compose 输入法动作，未验证第三方输入法候选窗口。

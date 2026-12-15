@@ -22,6 +22,7 @@
     <string name="connections_saved_password_screen_lock">パスワード保存済み、画面ロックで解錠</string>
     <string name="connections_sign_out_note">サインアウトしても、保存された接続とパスワードは残ります。</string>
     <string name="connections_swipe_actions">左にスワイプすると、パスワードを忘れるかこのログインを削除できます。</string>
+    <string name="connections_match_count">全 %2$d 件中 %1$d 件が一致</string>
     <string name="connections_search">名前・アドレス・アカウント</string>
     <string name="connections_no_matches">一致する接続はありません。</string>
     <string name="connections_title">接続</string>

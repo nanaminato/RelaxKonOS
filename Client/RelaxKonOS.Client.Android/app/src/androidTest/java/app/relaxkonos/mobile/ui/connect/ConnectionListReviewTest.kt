@@ -7,6 +7,7 @@ import androidx.compose.material3.Text
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
@@ -138,16 +139,27 @@ class ConnectionListReviewTest {
                 { selected = it }, { error("Unexpected pairing") }, { writes++ }, { writes++ }, {}, { writes++ }) }
         } }
         val search = rule.onNode(hasSetTextAction())
-        search.performTextInput("ｐａｉｒｅｄ")
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        fun count(value: Int) = SemanticsMatcher.expectValue(
+            SemanticsProperties.StateDescription, context.getString(R.string.connections_match_count, value, 6),
+        )
+        val noCount = SemanticsMatcher.keyNotDefined(SemanticsProperties.StateDescription)
+        search.assert(noCount).performTextInput("ｐａｉｒｅｄ")
+        search.assert(count(1))
         rule.onNodeWithText("https://paired.invalid").assertExists()
         rule.onNodeWithText("Office 1").assertDoesNotExist()
         search.performTextReplacement("absent")
+        search.assert(count(0)).performImeAction()
         rule.onNodeWithText(text(R.string.connections_no_matches)).assertExists()
+        search.performTextInput("invalid")
+        search.assertTextContains("invalid").assert(count(6))
+        rule.runOnIdle { assertNull(selected); assertEquals(0, writes) }
+        search.performTextReplacement("absent")
         val clear = rule.onNodeWithContentDescription(text(R.string.catalog_clear_search))
         clear.performSemanticsAction(SemanticsActions.RequestFocus)
         clear.assertIsFocused().performKeyInput { pressKey(Key.Enter) }
         rule.onNodeWithText("Office 1").assertExists()
-        search.assertIsFocused().performTextInput("ＵＳＥＲ５　team  office")
+        search.assertIsFocused().assert(noCount).performTextInput("ＵＳＥＲ５　team  office")
         search.assertTextContains("ＵＳＥＲ５　team  office").performImeAction()
         rule.onNodeWithText("Office 1").assertDoesNotExist()
         rule.onNodeWithText("https://paired.invalid").assertDoesNotExist()

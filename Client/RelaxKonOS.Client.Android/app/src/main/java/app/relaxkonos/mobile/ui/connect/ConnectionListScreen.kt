@@ -23,6 +23,9 @@ import androidx.compose.ui.layout.positionInParent
 import kotlinx.coroutines.launch
 import app.relaxkonos.mobile.ui.common.searchClearAction
 import app.relaxkonos.mobile.ui.common.searchClearIcon
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import app.relaxkonos.mobile.ui.common.SearchMatchIndicator
 import app.relaxkonos.mobile.ui.common.searchShortcuts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -303,7 +306,9 @@ internal fun ConnectionDirectory(
     }
     val devices = ownerDeviceServiceIds.filter { matches(it) }
     val accounts = logins.filter { matches(it.displayName, it.serviceId, it.identifier) }
-    val searchable = logins.size + ownerDeviceServiceIds.size >= 5 || query.text.isNotEmpty()
+    val total = logins.size + ownerDeviceServiceIds.size
+    val matchCount = devices.size + accounts.size
+    val searchable = total >= 5 || query.text.isNotEmpty()
     if (footer == null && logins.isEmpty() && ownerDeviceServiceIds.isEmpty()) {
         EmptyState(text = stringResource(R.string.connections_empty))
     } else {
@@ -339,14 +344,22 @@ internal fun ConnectionDirectory(
                 verticalArrangement = Arrangement.spacedBy(Spacing.sm),
             ) {
                 header?.invoke()
+                val status = if (terms.isEmpty()) null else
+                    stringResource(R.string.connections_match_count, matchCount, total)
                 if (searchable) OutlinedTextField(
                     value = query, onValueChange = { query = it }, singleLine = true,
-                    modifier = Modifier.fillMaxWidth().focusRequester(field),
+                    modifier = Modifier.fillMaxWidth().focusRequester(field).semantics {
+                        if (status != null) stateDescription = status
+                    },
+                    leadingIcon = { SearchMatchIndicator(if (status == null) 0 else matchCount) },
                     label = { Text(stringResource(R.string.connections_search)) },
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                     keyboardActions = KeyboardActions(onSearch = {
                         keyboard?.hide()
-                        if (terms.isNotEmpty()) scope.launch { scroll.scrollTo(if (short) resultsTop else 0) }
+                        if (terms.isNotEmpty()) {
+                            if (matchCount == 0) query = query.copy(selection = TextRange(0, query.text.length), composition = null)
+                            scope.launch { scroll.scrollTo(if (short) resultsTop else 0) }
+                        }
                     }),
                     trailingIcon = searchClearIcon(query.text, onClear = searchClearAction(::clearFromButton)),
                 )
@@ -355,7 +368,7 @@ internal fun ConnectionDirectory(
                         else Modifier.weight(1f, fill = false).verticalScroll(scroll),
                     verticalArrangement = Arrangement.spacedBy(Spacing.sm),
                 ) {
-                    if (terms.isNotEmpty() && devices.isEmpty() && accounts.isEmpty()) {
+                    if (terms.isNotEmpty() && matchCount == 0) {
                         EmptyState(text = stringResource(R.string.connections_no_matches), action = if (short) {
                             { ClearSearchButton(::clearFromButton) }
                         } else null)
