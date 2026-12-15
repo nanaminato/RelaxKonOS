@@ -350,6 +350,23 @@ internal static class Windows11DesktopChecks
             switchList.Focus();
             Move(Key.Enter, PhysicalKey.Enter);
         }
+        var listLabel = view.FindControl<TextBlock>("LauncherListLabel")!;
+        var initialSize = host.ClientSize;
+        host.Width = 320;
+        host.Height = 320;
+        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+        Check(!listLabel.IsVisible && switchList.Bounds.Width == 38 && search.Bounds.Width >= 210 &&
+            Avalonia.Automation.AutomationProperties.GetName(switchList) == vm.AllApps &&
+            Equals(ToolTip.GetTip(switchList), vm.AllApps), "Compact Start reserves query space and names the app grid.");
+        SwitchList();
+        Check(vm.IsAllAppsOpen && search.IsFocused && Avalonia.Automation.AutomationProperties.GetName(switchList) == vm.BackToPinned &&
+            Equals(ToolTip.GetTip(switchList), vm.BackToPinned), "The compact switch becomes a labelled Back button.");
+        SwitchList();
+        host.Width = initialSize.Width;
+        host.Height = initialSize.Height;
+        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+        Check(listLabel.IsEffectivelyVisible && listLabel.Text == vm.AllApps && switchList.Bounds.Width > 38 && search.IsFocused,
+            "Growing Start restores the text label without dropping search focus.");
         SwitchList();
         Check(vm.IsAllAppsOpen && search.IsFocused, "All apps accepts typing and Down immediately.");
         Move(Key.Down, PhysicalKey.ArrowDown);

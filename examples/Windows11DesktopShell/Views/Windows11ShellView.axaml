@@ -306,7 +306,20 @@
                     </Grid>
                     <Grid x:Name="SectionRow" IsVisible="{Binding ShowStartSection}" Grid.Row="1" ColumnDefinitions="*,Auto" Margin="38,0,38,12">
                         <TextBlock x:Name="SectionHeading" Classes="primary" Text="{Binding StartSectionTitle}" TextWrapping="Wrap" VerticalAlignment="Center" FontSize="15" FontWeight="SemiBold" />
-                        <Button x:Name="SwitchLauncherList" Grid.Column="1" IsVisible="{Binding !IsSearching}" Content="{Binding AllAppsButtonText}" Padding="12,5" Command="{Binding ToggleAllAppsCommand}" />
+                        <Button x:Name="SwitchLauncherList" Grid.Column="1" IsVisible="{Binding !IsSearching}"
+                                AutomationProperties.Name="{Binding AllAppsButtonText}" ToolTip.Tip="{Binding AllAppsButtonText}"
+                                HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                                Padding="12,5" Command="{Binding ToggleAllAppsCommand}">
+                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                <Path IsVisible="{Binding IsAllAppsOpen}" Width="14" Height="14" Stretch="Uniform"
+                                      VerticalAlignment="Center" Stroke="{Binding $parent[Button].Foreground}" StrokeThickness="1.6"
+                                      Data="M7,1 L1,7 L7,13 M1,7 H14" />
+                                <TextBlock x:Name="LauncherListLabel" Text="{Binding AllAppsButtonText}" VerticalAlignment="Center" />
+                                <Path IsVisible="{Binding !IsAllAppsOpen}" Width="14" Height="14" Stretch="Uniform"
+                                      VerticalAlignment="Center" Fill="{Binding $parent[Button].Foreground}"
+                                      Data="M0,0 H6 V6 H0 Z M8,0 H14 V6 H8 Z M0,8 H6 V14 H0 Z M8,8 H14 V14 H8 Z" />
+                            </StackPanel>
+                        </Button>
                     </Grid>
                     <ScrollViewer x:Name="QuickActionsScroll" Grid.Row="2" Grid.ColumnSpan="2" HorizontalScrollBarVisibility="Disabled"
                                   Margin="30,0,30,26" IsVisible="{Binding IsPinnedOpen}">

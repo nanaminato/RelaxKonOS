@@ -182,8 +182,8 @@ public sealed class Windows11ShellViewModel : ObservableObject, IDisposable
     public string ClearSearch => T("start.clear_search", "Clear search");
     public string QuickActions => T("start.quick_actions", "Quick actions");
     public string NoMatchingApps => T("start.no_matches", "No matching applications");
-    public string AllApps => T("start.all_apps", "All apps  ›");
-    public string BackToPinned => T("start.back_to_pinned", "‹ Back");
+    public string AllApps => T("start.all_apps", "All apps");
+    public string BackToPinned => T("start.back_to_pinned", "Back");
     public string AllApplications => T("start.all_applications", "All apps");
     public ObservableCollection<ShellApplicationEntry> PinnedApplications { get; } = [];
     public bool HasPinnedApplications => PinnedApplications.Count != 0;

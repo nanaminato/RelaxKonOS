@@ -244,6 +244,11 @@ public partial class Windows11ShellView : UserControl
             NoMatchesNotice.Margin = FilterNotice.Margin = new Thickness(
                 SearchRow.Margin.Left, 0, SearchRow.Margin.Right, compact ? 8 : 16);
             SectionHeading.IsVisible = !compact;
+            var iconOnly = compact && narrow;
+            LauncherListLabel.IsVisible = !iconOnly;
+            SwitchLauncherList.Width = iconOnly ? 38 : double.NaN;
+            SwitchLauncherList.Height = iconOnly ? 38 : double.NaN;
+            SwitchLauncherList.Padding = iconOnly ? default : new Thickness(12, 5);
             UpdateFooter();
             Grid.SetRow(SectionRow, compact ? 0 : 1);
             Grid.SetColumn(SectionRow, compact ? 1 : 0);
