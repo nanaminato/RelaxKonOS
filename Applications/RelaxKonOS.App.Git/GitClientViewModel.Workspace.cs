@@ -130,10 +130,46 @@ public sealed partial class GitClientViewModel
     [RelayCommand(CanExecute = nameof(CanManage))]
     private async Task MergeIntoHeadAsync()
     {
-        var repo = SelectedRepository;
-        var values = await InputAsync("git.workspace.merge", new GitInputField("git.workspace.reference", SelectedBranch?.Name ?? ""));
-        if (values is null || SelectedRepository?.Id != repo?.Id || !CanManage) return;
-        await MergeBranchAsync(new GitBranchDto(values[0], ""));
+        if (SelectedRepository is not { } repo || ShowMergeDialogAsync is null) return;
+        var target = Branches.FirstOrDefault(item => item.IsCurrent);
+        if (target is null) { await NotifyAsync(localize("git.vm.merge_no_branch")); return; }
+        bool Current() => ReferenceEquals(SelectedRepository, repo) && CanManage && Branches.Contains(target);
+        var suggestion = SelectedBranch is { IsCurrent: false } selected ? selected.Name : "";
+        var values = await InputAsync("git.workspace.merge", new GitInputField("git.workspace.reference", suggestion));
+        if (values is null || !Current()) return;
+        var reference = values[0].Trim();
+        var branch = Branches.FirstOrDefault(item => item.Name == reference ||
+            (item.IsRemote ? "refs/remotes/" : "refs/heads/") + item.Name == reference);
+        if (branch is not null)
+        {
+            if (branch.IsCurrent) SetStatus("git.vm.merge_same_branch");
+            else await MergeBranchAsync(branch);
+            return;
+        }
+        var tag = Tags.FirstOrDefault(item => item.Name == reference || "refs/tags/" + item.Name == reference);
+        if (tag is not null)
+        {
+            await MergeBranchAsync(new GitBranchDto("refs/tags/" + tag.Name, tag.Sha));
+            return;
+        }
+
+        // Resolve free-form revisions once so a relative expression cannot move during confirmation.
+        if (reference.Length == 0 || reference.StartsWith('-') || reference.Contains("..", StringComparison.Ordinal))
+        {
+            await NotifyAsync(localize("git.vm.merge_unknown_revision"));
+            return;
+        }
+        GitCommitDetailDto detail;
+        try { detail = await client.GetCommitDetailAsync(repo.Id, reference); }
+        catch (Exception)
+        {
+            if (Current()) await NotifyAsync(localize("git.vm.merge_unknown_revision"));
+            return;
+        }
+        if (!Current()) return;
+        if (detail.Sha == target.Sha) { SetStatus("git.vm.merge_same_branch"); return; }
+        var revision = new GitBranchDto(detail.Sha, detail.Sha);
+        await ConfirmMergeAsync(revision, Current);
     }
     [RelayCommand(CanExecute = nameof(CanManage))]
     private async Task ResetHeadAsync()

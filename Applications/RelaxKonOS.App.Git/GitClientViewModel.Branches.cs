@@ -128,12 +128,19 @@ public sealed partial class GitClientViewModel
     private async Task MergeBranchAsync(GitBranchDto? branch)
     {
         branch ??= SelectedBranch;
-        if (branch is null || branch.IsCurrent || SelectedRepository is not { } repository ||
-            ShowMergeDialogAsync is null || Branches.FirstOrDefault(b => b.IsCurrent) is not { } target) return;
+        if (branch is null || branch.IsCurrent) return;
+        await ConfirmMergeAsync(branch, () => Branches.Contains(branch) ||
+            Tags.Any(tag => branch.Name == "refs/tags/" + tag.Name && tag.Sha == branch.Sha));
+    }
+
+    private async Task ConfirmMergeAsync(GitBranchDto branch, Func<bool> sourceCurrent)
+    {
+        if (SelectedRepository is not { } repository || ShowMergeDialogAsync is null ||
+            Branches.FirstOrDefault(b => b.IsCurrent) is not { } target) return;
 
         bool Current() => CanManage && ReferenceEquals(SelectedRepository, repository) && Branches.Contains(target) &&
             (Status?.Branch is null || Status.Branch == target.Name) &&
-            (Branches.Contains(branch) || Tags.Any(tag => branch.Name == "refs/tags/" + tag.Name && tag.Sha == branch.Sha));
+            sourceCurrent();
         if (!Current()) return;
         var request = await ShowMergeDialogAsync(branch);
         if (request is null || request.Source != branch.Name || !Current() ||

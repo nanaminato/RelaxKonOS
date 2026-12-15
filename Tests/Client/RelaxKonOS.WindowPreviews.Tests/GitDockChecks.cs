@@ -1193,6 +1193,29 @@ internal static class GitDockChecks
         Check(remote.BranchWrites == 3, "A merge stops if the destination changes during editor preparation.");
         await vm.MergeBranchCommand.ExecuteAsync(source);
         Check(remote.BranchWrites == 4, "A newly confirmed merge submits exactly once.");
+        var mergeSources = new List<string>();
+        vm.ShowMergeDialogAsync = item =>
+        {
+            mergeSources.Add(item.Name);
+            return Task.FromResult<GitMergeRequest?>(new(item.Name));
+        };
+        foreach (var reference in new[] { "main", "feature/ui", "v1.0", DockGitClient.C })
+        {
+            vm.ShowWorkspaceInputAsync = (_, _) => Task.FromResult<string[]?>([reference]);
+            await vm.MergeIntoHeadCommand.ExecuteAsync(null);
+        }
+        Check(mergeSources.SequenceEqual(new[] { "feature/ui", "refs/tags/v1.0", DockGitClient.C }) &&
+            remote.BranchWrites == 7, "Workspace merge confirms branch, tag and commit but skips the current branch.");
+        var revisionRead = new TaskCompletionSource<GitCommitDetailDto>();
+        remote.DetailRead = _ => revisionRead.Task;
+        var resolving = vm.MergeIntoHeadCommand.ExecuteAsync(null);
+        var current = vm.Branches.Single(item => item.IsCurrent);
+        vm.Branches[vm.Branches.IndexOf(current)] = current with { Sha = "advanced" };
+        revisionRead.SetResult(new(DockGitClient.C, "Author", "date", "subject", [], []));
+        await resolving;
+        remote.DetailRead = null;
+        Check(mergeSources.Count == 3 && remote.BranchWrites == 7,
+            "A changed destination discards a late revision lookup before confirmation.");
         vm.ShowPullDialogAsync = _ => Task.FromResult<GitPullRequest?>(new("rebase"));
         vm.PrepareEditorOperationAsync = () => Task.FromResult(false);
         await vm.PullBranchCommand.ExecuteAsync(vm.Branches.Single(item => item.Name == "feature/ui"));
