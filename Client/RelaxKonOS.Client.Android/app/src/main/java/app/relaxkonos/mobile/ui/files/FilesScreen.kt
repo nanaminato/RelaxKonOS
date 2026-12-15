@@ -30,6 +30,7 @@ import app.relaxkonos.mobile.ui.common.FileSearchFocus
 import app.relaxkonos.mobile.ui.common.NoFileMatches
 import app.relaxkonos.mobile.ui.common.FileBrowserLayout
 import app.relaxkonos.mobile.ui.common.rememberFileListState
+import app.relaxkonos.mobile.ui.common.rememberFolderReturn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -178,7 +179,12 @@ fun FilesScreen(
 
     val listing = viewModel.listing
     val visible = viewModel.visibleEntries
-    val fileListState = rememberFileListState(viewModel.path, viewModel.query, appContainer().activeSession?.sessionInstanceId)
+    val sessionId = appContainer().activeSession?.sessionInstanceId
+    val fileListState = rememberFileListState(viewModel.path, viewModel.query, sessionId)
+    rememberFolderReturn(
+        viewModel.path, listing != null && !viewModel.loading && !viewModel.directoryReadFailed &&
+            !viewModel.showingCachedFiles && viewModel.query.isBlank(), fileListState, sessionId, viewModel.folderReturns,
+    ) { child -> visible.indexOfFirst { it.isDirectory && it.path == child } }
     val search = remember(viewModel) { FileSearchFocus() }
     FileBrowserLayout(viewModel.path, browsing = true,
         modifier = search.shortcuts(modifier, viewModel.query) { viewModel.query = it }

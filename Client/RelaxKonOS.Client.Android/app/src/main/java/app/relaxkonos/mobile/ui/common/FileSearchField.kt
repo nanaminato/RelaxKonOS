@@ -39,23 +39,36 @@ internal fun rememberFileListState(path: String, query: String, hostId: String? 
         if (terms.isEmpty()) directory else key(terms) { rememberLazyListState() }
     }
 
-// Keep only the folder entered at each parent, scoped to this picker instance.
+// Keep only the folder entered at each parent, scoped to this browser and session.
 // Resolve against the fresh listing because backend ordering and membership may change.
 @Composable
-internal fun rememberPickerFolder(
+internal fun rememberFolderReturn(
     path: String,
     ready: Boolean,
     list: LazyListState,
+    ownerId: String? = null,
+    history: FolderReturnHistory = remember(ownerId) { FolderReturnHistory() },
     indexOfFolder: (String) -> Int,
 ): (String) -> Unit {
-    val parents = remember { mutableMapOf<String, String>() }
-    LaunchedEffect(path, ready) {
+    LaunchedEffect(history, path, ready) {
         if (!ready) return@LaunchedEffect
-        val child = parents.remove(path) ?: return@LaunchedEffect
+        val child = history.take(path) ?: return@LaunchedEffect
         val index = indexOfFolder(child)
         if (index >= 0) list.scrollToItem(index)
     }
-    return { child -> parents[path] = child }
+    return { child -> history.enter(path, child) }
+}
+
+internal class FolderReturnHistory {
+    private val parents = linkedMapOf<String, String>()
+    fun clear() = parents.clear()
+    fun take(path: String) = parents.remove(path)
+    fun enter(path: String, child: String) {
+        parents.remove(path)
+        parents[path] = child
+        // Address-bar jumps can leave unvisited ancestors. Bound them like file navigation history.
+        if (parents.size > 100) parents.remove(parents.keys.first())
+    }
 }
 
 internal class FileSearchFocus {

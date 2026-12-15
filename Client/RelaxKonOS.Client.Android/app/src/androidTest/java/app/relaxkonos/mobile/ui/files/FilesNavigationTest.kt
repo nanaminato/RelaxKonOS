@@ -47,6 +47,8 @@ import androidx.compose.ui.test.performTextInput
 import app.relaxkonos.mobile.ui.common.UiMessage
 import app.relaxkonos.mobile.ui.common.FileSearchField
 import app.relaxkonos.mobile.ui.common.rememberFileListState
+import app.relaxkonos.mobile.ui.common.rememberFolderReturn
+import app.relaxkonos.mobile.ui.common.FolderReturnHistory
 import androidx.activity.compose.BackHandler
 import androidx.compose.material3.Text
 import androidx.compose.foundation.layout.Box
@@ -463,6 +465,49 @@ class FilesNavigationTest {
         row.assertIsFocused().performKeyInput { pressKey(Key.Escape) }
         field.assertIsFocused()
         rule.runOnIdle { assertEquals("", query.value) }
+    }
+
+    @Test fun folderHistoryConsumesEachParentOnceAndClearsOnLogout() {
+        val history = FolderReturnHistory()
+        history.enter("/", "/home")
+        history.enter("/home", "/home/first")
+        history.enter("/home", "/home/second")
+        assertEquals("/home/second", history.take("/home"))
+        assertEquals(null, history.take("/home"))
+        history.clear()
+        assertEquals(null, history.take("/"))
+    }
+
+    @Test fun folderReturnWaitsForFreshListingAndNeverCrossesSessions() {
+        val path = mutableStateOf("/home")
+        val session = mutableStateOf("first")
+        val ready = mutableStateOf(true)
+        rule.setContent {
+            RelaxKonOSTheme(ColorMode.Light, false) {
+                val parent = path.value
+                val list = rememberFileListState(parent, "", session.value)
+                val rememberFolder = rememberFolderReturn(parent, ready.value, list, session.value) { child ->
+                    if (child == "$parent/60") 60 else -1
+                }
+                LazyColumn(Modifier.height(140.dp).testTag("entries"), state = list) {
+                    items(80) { index ->
+                        val child = "$parent/$index"
+                        Text(child, Modifier.height(48.dp).clickable { rememberFolder(child); path.value = child })
+                    }
+                }
+            }
+        }
+        val list = rule.onNodeWithTag("entries")
+        list.performScrollToIndex(60)
+        rule.onNodeWithText("/home/60").performClick()
+        rule.onNodeWithText("/home/60/0").assertIsDisplayed()
+        rule.runOnIdle { ready.value = false; path.value = "/home" }
+        rule.onNodeWithText("/home/0").assertIsDisplayed()
+        rule.runOnIdle { ready.value = true }
+        rule.onNodeWithText("/home/60").assertIsDisplayed().performClick()
+        rule.onNodeWithText("/home/60/0").assertIsDisplayed()
+        rule.runOnIdle { session.value = "second"; path.value = "/home" }
+        rule.onNodeWithText("/home/0").assertIsDisplayed()
     }
 
     @Test fun fileSearchReturnsToFirstRowAndKeepsTypingFocusWhenCleared() {

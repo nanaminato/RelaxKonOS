@@ -42,6 +42,7 @@ import app.relaxkonos.mobile.data.isDecodableImage
 import app.relaxkonos.mobile.data.isSingleShotLength
 import app.relaxkonos.mobile.service.UploadForegroundService
 import app.relaxkonos.mobile.ui.common.StatusTone
+import app.relaxkonos.mobile.ui.common.FolderReturnHistory
 import app.relaxkonos.mobile.ui.common.UiMessage
 import app.relaxkonos.mobile.ui.common.failureMessage
 import app.relaxkonos.mobile.ui.common.fileReadFailureMessage
@@ -116,6 +117,7 @@ class FilesViewModel(application: Application) : AndroidViewModel(application) {
     val selectionMode get() = selection.active
     val checkedPaths get() = selection.paths
     val visibleEntries get() = FileBrowserPolicy.visible(listing?.entries.orEmpty(), query, showHidden, sort, sortDescending)
+    internal val folderReturns = FolderReturnHistory()
     private val backPaths = mutableListOf<String>()
     private val forwardPaths = mutableListOf<String>()
     var canGoBack by mutableStateOf(false)
@@ -483,6 +485,8 @@ class FilesViewModel(application: Application) : AndroidViewModel(application) {
 
     fun open(nextPath: String) {
         if (batchRunning || mutationBusy || nextPath == path) return
+        if (listing?.entries?.any { it.isDirectory && it.path == nextPath } == true)
+            folderReturns.enter(path, nextPath)
         recordVisit()
         navigate(nextPath)
     }
@@ -1223,6 +1227,7 @@ class FilesViewModel(application: Application) : AndroidViewModel(application) {
         selection.clear(); clipboard = null
         approvals.clear(); batchReport = null; batchRunning = false; batchStopRequested = false
         batchPath = ""; batchProgress = 0; batchTotal = 0; mutationBusy = false
+        folderReturns.clear()
         backPaths.clear(); forwardPaths.clear(); updateHistory()
         query = ""; showHidden = false; sort = FileSort.Name; sortDescending = false
         permissionsOpen = false; permissionInput = ""; propertiesNeedsElevation = false

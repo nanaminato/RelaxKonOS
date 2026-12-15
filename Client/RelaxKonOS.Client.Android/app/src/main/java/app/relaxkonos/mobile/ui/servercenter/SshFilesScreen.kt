@@ -31,6 +31,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import app.relaxkonos.mobile.ui.common.rememberFileListState
+import app.relaxkonos.mobile.ui.common.rememberFolderReturn
 import app.relaxkonos.mobile.ui.common.FileSearchField
 import app.relaxkonos.mobile.ui.common.FileSearchFocus
 import app.relaxkonos.mobile.ui.common.NoFileMatches
@@ -263,6 +264,10 @@ private fun SshFilesContent(hostId: String, modifier: Modifier) {
         }
     }
     val visibleEntries = remember(state.entries, state.search, state.sort, state.descending) { state.visibleEntries }
+    val rememberFolder = rememberFolderReturn(
+        state.path, state.connected && !state.busy && state.problem == null && state.search.isNullOrBlank(),
+        fileListState, hostId,
+    ) { child -> visibleEntries.indexOfFirst { it.isDirectory && !it.isSymbolicLink && it.path == child } }
     val search = remember(state.path, state.search != null) { FileSearchFocus() }
     FileBrowserLayout(state.path, state.connected && state.detailEntry == null, state.busy,
         modifier.sshFileSearchShortcuts(state, editAddress, search, model) { editAddress = true }, controls = {
@@ -384,7 +389,11 @@ private fun SshFilesContent(hostId: String, modifier: Modifier) {
             items(visibleEntries, key = { it.path }) { entry ->
                 SshFileRow(
                     entry, state.selecting, entry.path in state.selectedPaths, state.selected?.path == entry.path,
-                    state.busy, onToggle = { model.toggle(entry) }, onOpen = { model.open(entry) },
+                    state.busy, onToggle = { model.toggle(entry) }, onOpen = {
+                        if (entry.isDirectory && !entry.isSymbolicLink && !state.selecting && !state.busy)
+                            rememberFolder(entry.path)
+                        model.open(entry)
+                    },
                 ) {
                     SshEntryMenu(entry, model::beginRename, { model.askDelete(it) }, { model.requestDownload(it) },
                         { model.clipboard(it, false) }, { model.clipboard(it, true) }, state.busy, state.unknown)

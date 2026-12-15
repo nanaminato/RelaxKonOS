@@ -238,7 +238,7 @@ internal fun ColumnScope.RemotePathResults(
         shortcuts.fillMaxWidth().pickerResults(error == null && entries.isNotEmpty()), search = search)
     RefreshProgressIndicator(visible = listing == null && error == null)
     val listState = rememberFileListState(path, term)
-    val rememberFolder = rememberPickerFolder(path, listing != null && error == null, listState) { child ->
+    val rememberFolder = rememberFolderReturn(path, listing != null && error == null, listState) { child ->
         entries.indexOfFirst { it.isDirectory && it.path == child }
     }
     Box(shortcuts.weight(1f).fillMaxWidth()) {
