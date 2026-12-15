@@ -12,6 +12,7 @@
                     "image_viewer.reset_zoom":  "Reset zoom",
                     "image_viewer.fit_to_view":  "Fit",
                     "image_viewer.fit_width": "Fit width",
+                    "image_viewer.fit_height": "Fit height",
                     "image_viewer.fit_to_view_hint":  "Fit to view (F)",
                     "image_viewer.session.server":  "RelaxKonOS Server desktop",
                     "image_viewer.session.ssh":  "SSH desktop",

@@ -74,6 +74,7 @@
                         </MenuItem>
                         <MenuItem x:Name="FitAction" ToggleType="Radio" Header="{Binding FitText}" Command="{Binding FitToViewCommand}" InputGesture="F" />
                         <MenuItem x:Name="FitWidthAction" ToggleType="Radio" Header="{Binding FitWidthText}" Command="{Binding FitWidthCommand}" InputGesture="W" />
+                        <MenuItem x:Name="FitHeightAction" ToggleType="Radio" Header="{Binding FitHeightText}" Command="{Binding FitHeightCommand}" InputGesture="H" />
                         <MenuItem x:Name="ResetZoomAction" ToggleType="Radio" Header="{Binding ResetZoomText}" Command="{Binding ResetZoomCommand}" InputGesture="Ctrl+0" />
                     </MenuFlyout></Button.Flyout>
                 </Button>

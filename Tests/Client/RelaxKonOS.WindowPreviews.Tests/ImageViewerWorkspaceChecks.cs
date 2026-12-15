@@ -547,6 +547,29 @@ internal static class ImageViewerWorkspaceChecks
             KeyPress(pilotWindow, Key.R, KeyModifiers.Control);
             Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
             Check(pilotModel.Rotation == 0 && pilotViewport.Extent == landscape, "Rotating back restores the pilot scroll extent.");
+            KeyPress(pilotWindow, Key.H, KeyModifiers.None);
+            Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+            var heightAction = pilotView.FindControl<MenuItem>("FitHeightAction")!;
+            Check(heightAction.IsChecked && !widthAction.IsChecked && pilotModel.FitHeightText == "高さに合わせる" &&
+                pilotViewport.Extent.Height <= pilotViewport.Viewport.Height + 1 &&
+                pilotViewport.Extent.Width > pilotViewport.Viewport.Width &&
+                Math.Abs(pilotImage.Bounds.Height - (pilotViewport.Viewport.Height - 72)) <= 2,
+                $"Height fit leaves only horizontal scrolling: {pilotViewport.Extent} {pilotViewport.Viewport} {pilotImage.Bounds}.");
+            pilotViewport.Offset = new Vector((pilotViewport.Extent.Width - pilotViewport.Viewport.Width) / 3, 0);
+            Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+            var horizontalPosition = ReadingPosition();
+            ResizePilot(270, 360);
+            Check(Math.Abs(ReadingPosition() - horizontalPosition) < 0.01 && heightAction.IsChecked,
+                $"Height fit keeps the centered detail on resize: {horizontalPosition} -> {ReadingPosition()}.");
+            KeyPress(pilotWindow, Key.End, KeyModifiers.Shift);
+            Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+            ResizePilot(270, 320);
+            Check(Math.Abs(pilotViewport.Offset.X + pilotViewport.Viewport.Width - pilotViewport.Extent.Width) < 1,
+                "Height fit keeps the right edge on resize.");
+            KeyPress(pilotWindow, Key.Home, KeyModifiers.Shift);
+            pilotModel.SelectZoomCommand.Execute(400);
+            Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+            Check(!heightAction.IsChecked, "A fixed zoom exits height fit.");
             var pilotPoint = pilotViewport.TranslatePoint(new Point(80, 80), host)!.Value;
             pilotViewport.Offset = new Vector(40, 40);
             host.UpdateLayout();
@@ -817,6 +840,13 @@ internal static class ImageViewerWorkspaceChecks
         Check(model.ZoomPercent == 300, "Fit width follows resize independently of height.");
         model.RotateLeftCommand.Execute(null);
         Check(model.ZoomPercent == 150, "Fit width follows the displayed orientation.");
+        model.FitHeightCommand.Execute(null);
+        Check(model.ZoomPercent == 100, "Height fit fills the available height.");
+        model.SetViewportSize(252, 192);
+        Check(model.ZoomPercent == 200, "Fit height follows resize independently of width.");
+        model.RotateRightCommand.Execute(null);
+        Check(model.ZoomPercent == 100, "Height fit follows the displayed orientation.");
+        model.RotateLeftCommand.Execute(null);
         model.RotateRightCommand.Execute(null);
         model.SetViewportSize(192, 132);
         model.FitToViewCommand.Execute(null);

@@ -22,7 +22,7 @@ public sealed partial class ImageViewerViewModel : ObservableObject, IDisposable
     private bool _disposed;
     private bool _expired;
     private IDisposable? _connectionObservation;
-    internal enum ZoomMode { Manual, Fit, Width }
+    internal enum ZoomMode { Manual, Fit, Width, Height }
     private ZoomMode _mode;
     internal ZoomMode Mode
     {
@@ -31,6 +31,7 @@ public sealed partial class ImageViewerViewModel : ObservableObject, IDisposable
     }
     private double _viewportWidth;
     private double _scrollableWidth;
+    private double _scrollableHeight;
     private double _viewportHeight;
 
     public ImageViewerViewModel(ISystemLanguage language, Func<string, CancellationToken, Task<byte[]?>>? readFile,
@@ -102,6 +103,7 @@ public sealed partial class ImageViewerViewModel : ObservableObject, IDisposable
     public string RotateRightText => Text("image_viewer.rotate_right");
     public string RotateLeftText => Text("image_viewer.rotate_left");
     public string FitWidthText => Text("image_viewer.fit_width");
+    public string FitHeightText => Text("image_viewer.fit_height");
     public string FitText => Text("image_viewer.fit_to_view");
     public string ResetZoomText => Text("image_viewer.reset_zoom");
     public string ShortcutsText => Text("image_viewer.shortcuts");
@@ -141,6 +143,7 @@ public sealed partial class ImageViewerViewModel : ObservableObject, IDisposable
         ToggleZoomCommand.NotifyCanExecuteChanged();
         FitToViewCommand.NotifyCanExecuteChanged();
         FitWidthCommand.NotifyCanExecuteChanged();
+        FitHeightCommand.NotifyCanExecuteChanged();
         RotateRightCommand.NotifyCanExecuteChanged();
         RotateLeftCommand.NotifyCanExecuteChanged();
     }
@@ -213,6 +216,9 @@ public sealed partial class ImageViewerViewModel : ObservableObject, IDisposable
     [RelayCommand(CanExecute = nameof(HasImage))]
     private void FitWidth() => ApplyFit(ZoomMode.Width);
 
+    [RelayCommand(CanExecute = nameof(HasImage))]
+    private void FitHeight() => ApplyFit(ZoomMode.Height);
+
     private void ApplyFit(ZoomMode mode)
     {
         var wasActualSize = IsActualSize;
@@ -223,15 +229,22 @@ public sealed partial class ImageViewerViewModel : ObservableObject, IDisposable
         // Match the canvas padding. Large images may need less than one percent to fit.
         var sideways = Rotation is 90 or 270;
         var availableWidth = mode == ZoomMode.Width ? _scrollableWidth : _viewportWidth;
-        var scale = Math.Max(1, availableWidth - 72) / (sideways ? PixelHeight : PixelWidth);
-        if (mode == ZoomMode.Fit)
-            scale = Math.Min(scale, Math.Max(1, _viewportHeight - 72) / (sideways ? PixelWidth : PixelHeight));
+        var availableHeight = mode == ZoomMode.Height ? _scrollableHeight : _viewportHeight;
+        var byWidth = Math.Max(1, availableWidth - 72) / (sideways ? PixelHeight : PixelWidth);
+        var byHeight = Math.Max(1, availableHeight - 72) / (sideways ? PixelWidth : PixelHeight);
+        var scale = mode switch
+        {
+            ZoomMode.Width => byWidth,
+            ZoomMode.Height => byHeight,
+            _ => Math.Min(byWidth, byHeight)
+        };
         ZoomPercent = Math.Min(scale * 100, 400);
     }
 
-    public void SetViewportSize(double width, double height, double? scrollableWidth = null)
+    public void SetViewportSize(double width, double height, double? scrollableWidth = null, double? scrollableHeight = null)
     {
         _scrollableWidth = scrollableWidth ?? width;
+        _scrollableHeight = scrollableHeight ?? height;
         _viewportWidth = width;
         _viewportHeight = height;
         if (Mode != ZoomMode.Manual && HasImage) ApplyFit(Mode);
@@ -424,7 +437,7 @@ public sealed partial class ImageViewerViewModel : ObservableObject, IDisposable
     {
         if (_disposed) return;
         foreach (var property in new[] { nameof(ViewerTitle), nameof(DocumentName), nameof(DimensionsText), nameof(SessionText),
-                     nameof(ShowPathText), nameof(RetryText), nameof(PermissionsText), nameof(OpenText), nameof(ImageFilterText), nameof(ZoomLevelText), nameof(ZoomInText), nameof(ZoomOutText), nameof(MoreText), nameof(RotateRightText), nameof(RotateLeftText), nameof(FitText), nameof(FitWidthText), nameof(ResetZoomText),
+                     nameof(ShowPathText), nameof(RetryText), nameof(PermissionsText), nameof(OpenText), nameof(ImageFilterText), nameof(ZoomLevelText), nameof(ZoomInText), nameof(ZoomOutText), nameof(MoreText), nameof(RotateRightText), nameof(RotateLeftText), nameof(FitText), nameof(FitWidthText), nameof(FitHeightText), nameof(ResetZoomText),
                      nameof(ShortcutsText), nameof(ToggleZoomText), nameof(StatusText) })
             OnPropertyChanged(property);
     }

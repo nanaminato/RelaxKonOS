@@ -1,6 +1,6 @@
 # Image Viewer 官方包迁移预研
 
-按 W 适应宽度并上下滚动查看长图，按 F 恢复整图显示。
+按 W 适应宽度并上下滚动查看长图，按 H 适应高度并左右滚动查看宽幅图，按 F 恢复整图显示。
 
 该项目使用第三方示例 ID 和 SDK 外部入口，可以通过 `deploy ./examples/ImageViewerPilot` 或常规 `.roapp` 安装。它复用[官方独立图片查看器](../../docs/applications/RelaxKonOS.ImageViewer.md)的窗口、缩放、旋转、快捷键及语言资源。启动、热更新和 `.roapp` 流程见[开发者模式](../../docs/development/RelaxKonOS.DeveloperMode.md)。
 

@@ -42,6 +42,7 @@ public partial class ImageViewerView : UserControl
             var manual = viewModel.HasImage && viewModel.Mode == ImageViewerViewModel.ZoomMode.Manual;
             FitAction.IsChecked = viewModel.HasImage && viewModel.Mode == ImageViewerViewModel.ZoomMode.Fit;
             FitWidthAction.IsChecked = viewModel.HasImage && viewModel.Mode == ImageViewerViewModel.ZoomMode.Width;
+            FitHeightAction.IsChecked = viewModel.HasImage && viewModel.Mode == ImageViewerViewModel.ZoomMode.Height;
             ResetZoomAction.IsChecked = manual && viewModel.ZoomPercent == 100;
             foreach (var item in ZoomLevels.Items.OfType<MenuItem>())
                 item.IsChecked = manual && item.CommandParameter is int percent && viewModel.ZoomPercent == percent;
@@ -138,6 +139,7 @@ public partial class ImageViewerView : UserControl
             {
                 "F5" when e.Modifiers == RemoteKeyModifiers.None => viewModel.RetryCommand,
                 "W" when e.Modifiers == RemoteKeyModifiers.None => viewModel.FitWidthCommand,
+                "H" when e.Modifiers == RemoteKeyModifiers.None => viewModel.FitHeightCommand,
                 "F" when e.Modifiers == RemoteKeyModifiers.None => viewModel.FitToViewCommand,
                 "R" when primary => viewModel.RotateRightCommand,
                 "R" when shifted => viewModel.RotateLeftCommand,
@@ -172,7 +174,7 @@ public partial class ImageViewerView : UserControl
         ImageViewport.SizeChanged += (_, _) => ReportViewportSize();
         ImageViewport.ScrollChanged += (_, change) =>
         {
-            if (change.ViewportDelta.X != 0) ReportViewportSize();
+            if (change.ViewportDelta != default) ReportViewportSize();
         };
         AttachedToVisualTree += (_, _) => ReportViewportSize();
     }
@@ -207,23 +209,29 @@ public partial class ImageViewerView : UserControl
             PreviewImage.Cursor = CanPan() ? move : null;
             var offset = ImageViewport.Offset;
             var previousOffset = offset - e.OffsetDelta;
-            if (DataContext is ImageViewerViewModel { Mode: ImageViewerViewModel.ZoomMode.Width })
+            if (DataContext is ImageViewerViewModel model && model.Mode != ImageViewerViewModel.ZoomMode.Manual)
             {
-                var height = ImageViewport.Viewport.Height;
-                var extent = ImageViewport.Extent.Height;
-                var oldHeight = height - e.ViewportDelta.Y;
-                var oldExtent = extent - e.ExtentDelta.Y;
-                if (extent <= height || oldExtent <= oldHeight) return;
+                if (model.Mode == ImageViewerViewModel.ZoomMode.Fit) return;
+                var horizontal = model.Mode == ImageViewerViewModel.ZoomMode.Height;
+                var viewport = ImageViewport.Viewport;
+                var size = horizontal ? viewport.Width : viewport.Height;
+                var extent = horizontal ? ImageViewport.Extent.Width : ImageViewport.Extent.Height;
+                var oldSize = size - (horizontal ? e.ViewportDelta.X : e.ViewportDelta.Y);
+                var oldExtent = extent - (horizontal ? e.ExtentDelta.X : e.ExtentDelta.Y);
+                if (extent <= size || oldExtent <= oldSize) return;
 
-                // Keep either edge pinned, or anchor the visible center within the scaled image.
+                // Pin either edge or keep the visible center on the same image detail.
                 var padding = ImageViewport.Padding;
-                var inset = padding.Top + padding.Bottom;
+                var start = horizontal ? padding.Left : padding.Top;
+                var inset = start + (horizontal ? padding.Right : padding.Bottom);
                 if (oldExtent <= inset) return;
-                var fraction = (previousOffset.Y + oldHeight / 2 - padding.Top) / (oldExtent - inset);
-                var y = previousOffset.Y <= 0.5 ? 0 :
-                    oldExtent - oldHeight - previousOffset.Y <= 1 ? extent - height :
-                    padding.Top + fraction * (extent - inset) - height / 2;
-                ImageViewport.Offset = new Vector(0, Math.Clamp(y, 0, extent - height));
+                var previousStart = horizontal ? previousOffset.X : previousOffset.Y;
+                var fraction = (previousStart + oldSize / 2 - start) / (oldExtent - inset);
+                var next = previousStart <= 0.5 ? 0 :
+                    oldExtent - oldSize - previousStart <= 1 ? extent - size :
+                    start + fraction * (extent - inset) - size / 2;
+                next = Math.Clamp(next, 0, extent - size);
+                ImageViewport.Offset = horizontal ? new Vector(next, 0) : new Vector(0, next);
                 return;
             }
 
@@ -359,10 +367,12 @@ public partial class ImageViewerView : UserControl
         EmptyHint.MaxWidth = Math.Max(80, ImageViewport.Bounds.Width - 72);
         if (DataContext is ImageViewerViewModel viewModel)
         {
-            // Width fit must leave room for the vertical scrollbar and layout rounding.
+            // Allow for the opposite scrollbar and layout rounding in each axis.
             var width = ImageViewport.Viewport.Width;
+            var height = ImageViewport.Viewport.Height;
             viewModel.SetViewportSize(ImageViewport.Bounds.Width, ImageViewport.Bounds.Height,
-                width > 1 ? width - 1 : ImageViewport.Bounds.Width);
+                width > 1 ? width - 1 : ImageViewport.Bounds.Width,
+                height > 1 ? height - 1 : ImageViewport.Bounds.Height);
         }
     }
 }
