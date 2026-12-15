@@ -23,6 +23,27 @@ internal sealed class ShareReadSession(ObservationScopeFactory scopes, SessionVa
         return scope;
     }
 
+    internal async Task<IResult> PendingAsync(HttpContext context, ShareOperationJournal journal,
+        Guid? after, CancellationToken ct)
+    {
+        context.Response.Headers.CacheControl = "no-store";
+        var scope = await CaptureAsync(context.User, ct);
+        if (scope == null || !(await authorization.AuthorizeAsync(context.User, context, "FileServicesManage")).Succeeded)
+            return Results.Forbid();
+        if (after == Guid.Empty) return Results.BadRequest();
+        IReadOnlyList<Guid> ids;
+        try { ids = await journal.PendingAsync(scope, after, ct); }
+        catch (Exception e) when (e is Microsoft.Data.Sqlite.SqliteException or CryptographicException
+            or InvalidOperationException or IOException or InvalidDataException or JsonException)
+        {
+            return Results.StatusCode(503);
+        }
+        if (scope != await CaptureAsync(context.User, ct) ||
+            !(await authorization.AuthorizeAsync(context.User, context, "FileServicesManage")).Succeeded)
+            return Results.Forbid();
+        return Results.Ok(ids);
+    }
+
     internal async Task<IResult> OperationAsync(HttpContext context, ShareOperationJournal journal,
         Guid operationId, CancellationToken ct)
     {

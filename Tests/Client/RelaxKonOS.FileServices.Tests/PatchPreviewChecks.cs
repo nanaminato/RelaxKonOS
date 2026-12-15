@@ -153,5 +153,31 @@ internal static class PatchPreviewChecks
         vm.InvalidateWindowSession();
         Check(!vm.HasPatchReceipt && !vm.HasPendingPatch, "Receipt leaked across sessions");
         Console.WriteLine("PASS: conditional SMB submission, confirmation, lost receipt and read-only recovery.");
+
+        var reopened = new FileServicesViewModel(client, new Permissions(), () => true, key => key);
+        var ids = Enumerable.Range(0, 33).Select(_ => Guid.NewGuid()).Order().ToArray();
+        var pages = 0;
+        client.PendingReader = cursor =>
+        {
+            pages++;
+            return Task.FromResult<IReadOnlyList<Guid>>(cursor == null ? ids[..32] : cursor == ids[31] ? ids[32..] : []);
+        };
+        await reopened.StartAsync();
+        Check(pages == 0 && reopened.Shares.Count > 0, "Native discovery relied on pending operation storage");
+        await reopened.DiscoverCommand.ExecuteAsync(null);
+        Check(reopened.HasRecoveredIds && reopened.NextPageCommand.CanExecute(null) &&
+            reopened.SelectedOperation == ids[0], "Pending operation discovery lost the first page");
+        await reopened.NextPageCommand.ExecuteAsync(null);
+        Check(reopened.SelectedOperation == ids[32] && !reopened.NextPageCommand.CanExecute(null), "Incorrect page cursor");
+        client.QueryPatch = id => { queried = id; return Task.FromResult(verified with { OperationId = id,
+            Stage = ShareOperationStage.ReconciliationRequired }); };
+        await reopened.InspectRecoveredCommand.ExecuteAsync(null);
+        Check(queried == ids[32] && reopened.HasPendingPatch && !reopened.CanManage &&
+            reopened.PatchReceipt.Contains("patch_native") && submissions.Count == 1, "Recovered ID was replayed or lost");
+        client.QueryPatch = id => Task.FromResult(verified with { OperationId = id });
+        await reopened.QueryPatchCommand.ExecuteAsync(null);
+        Check(!reopened.HasPendingPatch && reopened.CanManage, "Verified recovered receipt remained frozen");
+        reopened.InvalidateWindowSession();
+        Check(!reopened.HasRecoveredIds && reopened.SelectedOperation == null, "Recovered IDs leaked across sessions");
     }
 }

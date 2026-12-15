@@ -137,6 +137,7 @@ GET    /api/v1.0/file-services/smb/shares    # Observation<FileShareItem>
 GET    /api/v1.0/file-services/smb/shares/{shareRef}/permissions    # SharePermissionDetails
 POST   /api/v1.0/file-services/smb/shares/preview    # ShareChangeIntent -> ShareChangePreview
 POST   /api/v1.0/file-services/smb/shares/apply      # ApplyShareChange -> ShareChangeResult
+GET    /api/v1.0/file-services/smb/operations/pending?after={guid}    # Guid[], optional exclusive cursor
 GET    /api/v1.0/file-services/smb/operations/{operationId}    # ShareChangeResult
 POST   /api/v1.0/file-services/smb/shares
 PUT    /api/v1.0/file-services/smb/shares/{shareId}
@@ -158,7 +159,9 @@ GET    /api/v1.0/file-services/smb/connection
 
 桌面端仅在列表完整、评审未过期、没有阻断项且服务端明确要求确认及主机提升时允许提交。确认框展示名称、路径和精确差异。确认和提升后各检查一次当前会话、权限、选择、草稿版本与评审期限。一次生成一个操作号，提交原评审及意图。生产环境尚无通过验收的发布器，因此实际预览仍阻止提交。
 
-断连或回执缺失后，同一窗口保留操作号并暂停管理操作。用户可按原操作号查询并刷新现场，不会重放请求。操作号错配、审计缺口或原生已提交但核验未完成时保持冻结。仅配置生效和完整验证分别提示。窗口会话结束清除本地状态，跨窗口恢复仍待接入。
+断连或回执缺失后，同一窗口保留操作号并暂停管理操作。用户可按原操作号查询并刷新现场，不会重放请求。操作号错配、审计缺口或原生已提交但核验未完成时保持冻结。仅配置生效和完整验证分别提示。窗口会话结束清除本地状态，新窗口可通过“查找未决操作”重新查询。
+
+`ListPendingShareOperationsAsync` 需要读取和管理权限，读取前后重新校验会话及授权。按主机、用户、工作区、设备和应用限定范围，只返回经过解密及索引一致性检查的未决操作号。按 GUID 的 N 格式升序每页最多 32 条，首请求省略 after，后续传上一页最后一个非空操作号。分页期间记录可能变化，重新查询首页可发现落在旧游标之前的新记录。结果禁止缓存。查找由用户主动发起，不参与原生共享的观察流程。列表为空不能证明某个操作成功，选择记录后仍需查询原操作回执。
 
 评审标识绑定短期共享引用、意图、目录证据、候选摘要、差异与阻断原因，过期时间不超过列表引用。返回字段级差异、目录保留、访问影响和重载提示。Linux 只在内存检查候选，Windows 备注保真和共享创建连续性仍需验证。当前评审返回禁止提交的原因，不能用作执行凭据。原有共享写入入口尚未切换至评审提交，不应将此版本作为 P2 发布版。
 

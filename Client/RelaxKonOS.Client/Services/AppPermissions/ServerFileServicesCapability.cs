@@ -22,6 +22,8 @@ internal sealed class ServerFileServicesCapability(AppId appId, IAppPermissionMa
 
     public Task<ShareChangeResult> ApplyShareChangeAsync(ApplyShareChange request, CancellationToken ct) =>
         InvokeAsync(token => Client.ApplyShareChangeAsync(request, token), true, ct);
+    public Task<IReadOnlyList<Guid>> ListPendingShareOperationsAsync(Guid? after, CancellationToken ct) =>
+        InvokeAsync(token => Client.ListPendingShareOperationsAsync(after, token), true, ct);
     public Task<ShareChangeResult> GetShareOperationAsync(Guid operationId, CancellationToken ct) =>
         InvokeAsync(token => Client.GetShareOperationAsync(operationId, token), true, ct);
 

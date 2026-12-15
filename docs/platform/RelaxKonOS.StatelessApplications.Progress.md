@@ -1,5 +1,9 @@
 # 内置应用无状态化实施记录
 
+## P2-03b · 跨窗口查找未决共享操作
+
+新增仅返回当前授权范围操作号的分页查询，桌面按需发现并复用单号查询。Windows AMD64 Debug 下 host-storage、smb-samples、file-services、managed-component-cleanup 和 FileServices.Tests 通过。覆盖 34 条未决记录分页、不同账号/设备/工作区、重新打开记录库、HTTP 权限和缓存、桌面新窗口核对与禁止重发。初次窄窗口检查失败，调整详情滚动区域后 WindowPreviews.Tests --file-share-dialog-only 通过。真实主机恢复演练待补验。
+
 ## P2-03b · 共享观察脱离托管能力门控
 
 Windows AMD64 Debug FileServices.Tests 与 WindowPreviews.Tests --file-share-dialog-only 通过。关闭托管共享能力后原生列表、独立的服务操作与外部属性评审可用，托管创建仍被禁用。移动端同步约束与测试见 Android 自有 SMB 文档和测试。

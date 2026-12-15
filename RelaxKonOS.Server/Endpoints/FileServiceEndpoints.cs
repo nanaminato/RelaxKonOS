@@ -19,6 +19,10 @@ public static class FileServiceEndpoints
         group.MapGet(FileServiceApiRoutes.RelativeToSmb(FileServiceApiRoutes.Shares), (HttpContext context,
             [FromServices] ShareReadSession reads, CancellationToken ct) => reads.ReadAsync(context, null, ct))
             .RequireAuthorization("FileServicesRead");
+        group.MapGet(FileServiceApiRoutes.RelativeToSmb(FileServiceApiRoutes.PendingShareOperations), (HttpContext context,
+            [FromQuery] Guid? after, [FromServices] ShareReadSession reads, [FromServices] ShareOperationJournal journal, CancellationToken ct) =>
+            reads.PendingAsync(context, journal, after, ct))
+            .RequireAuthorization("FileServicesRead", "FileServicesManage");
         group.MapGet(FileServiceApiRoutes.RelativeToSmb(FileServiceApiRoutes.ShareOperation), (HttpContext context,
             Guid operationId, [FromServices] ShareReadSession reads, [FromServices] ShareOperationJournal journal, CancellationToken ct) =>
             reads.OperationAsync(context, journal, operationId, ct))

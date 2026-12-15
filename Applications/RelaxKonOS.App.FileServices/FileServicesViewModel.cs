@@ -163,6 +163,7 @@ public sealed partial class FileServicesViewModel(IServerFileServices client, IA
         _shareObservation = null;
         _detached = null;
         _pendingPatch = null;
+        SetRecovered([]);
         _lastPatchId = null;
         _patchResult = null;
         ResetPatch();

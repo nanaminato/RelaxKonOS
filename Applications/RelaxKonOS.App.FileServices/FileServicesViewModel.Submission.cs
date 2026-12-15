@@ -8,10 +8,83 @@ namespace RelaxKonOS.App.FileServices;
 public sealed partial class FileServicesViewModel
 {
     public Func<string, Task<bool>>? ConfirmPatchAsync { get; set; }
-    private sealed record PendingPatch(Guid Id, DetachedPatch Draft);
+    private sealed record PendingPatch(Guid Id, DetachedPatch? Draft);
     private PendingPatch? _pendingPatch;
     private Guid? _lastPatchId;
     private string? _patchResult;
+    private IReadOnlyList<Guid> _recoveredIds = [];
+    private Guid? _selectedOperation;
+    public IReadOnlyList<Guid> RecoveredIds => _recoveredIds;
+    public bool HasRecoveredIds => _recoveredIds.Count > 0;
+    public Guid? SelectedOperation
+    {
+        get => _selectedOperation;
+        set
+        {
+            if (SetProperty(ref _selectedOperation, value))
+                InspectRecoveredCommand.NotifyCanExecuteChanged();
+        }
+    }
+
+    private void SetRecovered(IReadOnlyList<Guid> ids)
+    {
+        _recoveredIds = ids;
+        OnPropertyChanged(nameof(RecoveredIds));
+        OnPropertyChanged(nameof(HasRecoveredIds));
+        SelectedOperation = ids.Count == 0 ? null : ids[0];
+    }
+
+    private bool CanDiscover() => CanRead() && permissions.IsGranted(AppPermissions.ServerFileServicesManage)
+        && _pendingPatch?.Draft == null;
+
+    private bool CanNextPage() => CanDiscover() && _recoveredIds.Count == 32;
+    private bool CanInspectRecovered() => CanDiscover() && SelectedOperation is { } id && _recoveredIds.Contains(id);
+
+    [RelayCommand(CanExecute = nameof(CanDiscover))]
+    private Task DiscoverAsync() => DiscoverPageAsync(null);
+
+    [RelayCommand(CanExecute = nameof(CanNextPage))]
+    private Task NextPageAsync() => CanNextPage() ? DiscoverPageAsync(_recoveredIds[^1]) : Task.CompletedTask;
+
+    private async Task DiscoverPageAsync(Guid? after)
+    {
+        if (!CanDiscover()) return;
+        IsBusy = true;
+        NotifyActions();
+        try
+        {
+            var ids = await client.ListPendingShareOperationsAsync(after);
+            EnsureWindowSession();
+            if (!permissions.IsGranted(AppPermissions.ServerFileServicesManage) ||
+                !permissions.IsGranted(AppPermissions.ServerFileServicesRead))
+            {
+                SetRecovered([]);
+                return;
+            }
+            if (ids.Count > 32 || ids.Any(id => id == Guid.Empty || after.HasValue && id.CompareTo(after.Value) <= 0)
+                || !ids.SequenceEqual(ids.Distinct().Order())) throw new InvalidDataException();
+            if (ids.Count != 0 || after == null) SetRecovered(ids.ToArray());
+            Status = Ref(ids.Count > 0 ? "patch_choose" : after == null ? "patch_none" : "patch_end");
+        }
+        catch (Exception) { if (isWindowSessionCurrent()) Status = Ref("patch_lookup_failed"); }
+        finally
+        {
+            if (!isWindowSessionCurrent()) InvalidateWindowSession();
+            IsBusy = false;
+            NotifyActions();
+        }
+    }
+
+    [RelayCommand(CanExecute = nameof(CanInspectRecovered))]
+    private Task InspectRecoveredAsync()
+    {
+        if (!CanInspectRecovered() || SelectedOperation is not { } id) return Task.CompletedTask;
+        _pendingPatch = new(id, null);
+        _lastPatchId = id;
+        _patchResult = null;
+        return QueryPatchAsync();
+    }
+
     public bool HasPendingPatch => _pendingPatch != null;
     public bool HasPatchReceipt => _lastPatchId != null;
     public string PatchReceipt => _lastPatchId is { } id
@@ -24,6 +97,9 @@ public sealed partial class FileServicesViewModel
         OnPropertyChanged(nameof(PatchReceipt));
         SubmitPatchCommand.NotifyCanExecuteChanged();
         QueryPatchCommand.NotifyCanExecuteChanged();
+        DiscoverCommand.NotifyCanExecuteChanged();
+        NextPageCommand.NotifyCanExecuteChanged();
+        InspectRecoveredCommand.NotifyCanExecuteChanged();
     }
 
     private bool CanSubmitPatch() => ConfirmPatchAsync != null && CanManage && _shareObservation?.Summary.Outcome == ObservationOutcome.Complete && PatchIntent() != null &&
@@ -118,7 +194,8 @@ public sealed partial class FileServicesViewModel
                 _patchResult = "patch_configuration";
                 break;
             case (ShareOperationStage.Conflict or ShareOperationStage.Rejected, false, _):
-                HoldForReview(pending.Draft);
+                if (pending.Draft != null) HoldForReview(pending.Draft);
+                else { _pendingPatch = null; _patchResult = "operation_failed"; }
                 return;
             default: return;
         }

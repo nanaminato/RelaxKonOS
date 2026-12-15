@@ -136,6 +136,21 @@ internal static class SharePreviewHttpChecks
             message.Headers.Add("X-Test-Role", role);
             return await client.SendAsync(message);
         }
+        async Task<HttpResponseMessage> Discover(string role, Guid? after)
+        {
+            using var message = new HttpRequestMessage(HttpMethod.Get, FileServiceApiRoutes.PendingOperations(after));
+            message.Headers.Add("X-Test-Role", role);
+            return await client.SendAsync(message);
+        }
+        using var deniedDiscovery = await Discover("reader", null);
+        using var invalidCursor = await Discover("manager", Guid.Empty);
+        using var discovery = await Discover("manager", null);
+        using var tail = await Discover("manager", operation);
+        TestAssert.Assert(deniedDiscovery.StatusCode == HttpStatusCode.Forbidden &&
+            invalidCursor.StatusCode == HttpStatusCode.BadRequest && discovery.Headers.CacheControl?.NoStore == true &&
+            (await discovery.Content.ReadFromJsonAsync<Guid[]>())!.SequenceEqual([operation]) &&
+            (await tail.Content.ReadFromJsonAsync<Guid[]>())!.Length == 0,
+            "Pending operation HTTP access, cursor or receipt isolation failed.");
         using var readOnly = await Lookup("reader", operation);
         using var missing = await Lookup("manager", Guid.NewGuid());
         using var pending = await Lookup("manager", operation);

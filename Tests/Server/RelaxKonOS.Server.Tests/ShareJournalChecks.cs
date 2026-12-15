@@ -91,6 +91,23 @@ internal static class ShareJournalChecks
         TestAssert.Assert(unknown.Pending && unknown.Result.NativeCommitted == null &&
             (await Open().ReserveAsync(owner, Guid.NewGuid(), intent, "third", recovery, default)).Status == ShareReservation.Busy,
             "An uncertain operation released its target.");
+        var expectedIds = new List<Guid> { second.Result.OperationId };
+        for (var i = 0; i < 33; i++)
+        {
+            var id = Guid.NewGuid();
+            var row = await journal.ReserveAsync(owner, id, intent, "page", recovery with { Name = "page-" + i }, default);
+            TestAssert.Assert(row.Status == ShareReservation.Accepted, "Failed to prepare pending page.");
+            expectedIds.Add(id);
+        }
+        var page = await reopened.PendingAsync(owner, null, default);
+        var nextPage = await reopened.PendingAsync(owner, page.Last(), default);
+        TestAssert.Assert(page.Count == 32 && nextPage.Count == 2 &&
+            page.Concat(nextPage).SequenceEqual(expectedIds.OrderBy(id => id.ToString("N"), StringComparer.Ordinal)) &&
+            (await reopened.PendingAsync(owner, nextPage.Last(), default)).Count == 0 &&
+            (await reopened.PendingAsync(other, null, default)).Count == 0 &&
+            (await reopened.PendingAsync(owner with { DeviceId = Guid.NewGuid() }, null, default)).Count == 0 &&
+            (await reopened.PendingAsync(owner with { WorkspaceId = Guid.NewGuid() }, null, default)).Count == 0,
+            "Pending recovery page leaked completed or foreign operations, skipped IDs or duplicated a cursor.");
         await using var db = new Microsoft.Data.Sqlite.SqliteConnection("Data Source=" + configuration["Storage:DatabasePath"]);
         await db.OpenAsync();
         await using var command = db.CreateCommand();

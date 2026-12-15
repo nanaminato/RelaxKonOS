@@ -80,6 +80,29 @@ internal sealed class ShareOperationJournal(IConfiguration configuration, IHostE
         return (Convert.ToInt64(await command.ExecuteScalarAsync(ct)) == 1 ? ShareReservation.Conflict : ShareReservation.Busy, null);
     }
 
+    internal async Task<IReadOnlyList<Guid>> PendingAsync(ObservationScope scope, Guid? after, CancellationToken ct)
+    {
+        var owner = Owner(scope);
+        await using var connection = Open();
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT target_hash, pending, generation, protected_record, operation_id FROM smb_share_operations
+            WHERE pending=1 AND owner_hash=$owner AND operation_id > $after
+            ORDER BY operation_id LIMIT 32;
+            """;
+        command.Parameters.AddWithValue("$owner", owner);
+        command.Parameters.AddWithValue("$after", after?.ToString("N") ?? "");
+        await using var row = await command.ExecuteReaderAsync(ct);
+        var ids = new List<Guid>();
+        while (await row.ReadAsync(ct))
+        {
+            if (!Guid.TryParseExact(row.GetString(4), "N", out var id) || id == Guid.Empty)
+                throw new InvalidDataException();
+            ids.Add(Decode(row, id, owner).Result.OperationId);
+        }
+        return ids;
+    }
+
     internal async Task<ShareJournalEntry?> FindAsync(ObservationScope scope, Guid id, CancellationToken ct)
     {
         var owner = Owner(scope);
@@ -93,6 +116,11 @@ internal sealed class ShareOperationJournal(IConfiguration configuration, IHostE
         command.Parameters.AddWithValue("$owner", owner);
         await using var row = await command.ExecuteReaderAsync(ct);
         if (!await row.ReadAsync(ct)) return null;
+        return Decode(row, id, owner);
+    }
+
+    private ShareJournalEntry Decode(SqliteDataReader row, Guid id, string owner)
+    {
         var bytes = Protector(id, owner).Unprotect((byte[])row[3]);
         var entry = JsonSerializer.Deserialize<ShareJournalEntry>(bytes);
         if (entry?.Result == null || entry.HostRun == Guid.Empty || entry.Owner != owner || entry.Result.OperationId != id || entry.Target != row.GetString(0)

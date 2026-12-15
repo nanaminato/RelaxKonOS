@@ -18,6 +18,8 @@ public sealed class RemoteFileServicesClient(HttpClient http, IAuthSession sessi
     public Task<Observation<FileShareItem>> ObserveSharesAsync(CancellationToken ct = default) => Send<Observation<FileShareItem>>(HttpMethod.Get, FileServiceApiRoutes.Shares, ct);
     public Task<ShareChangeResult> ApplyShareChangeAsync(ApplyShareChange request, CancellationToken ct = default) =>
         Send<ShareChangeResult>(HttpMethod.Post, FileServiceApiRoutes.ShareApply, ct, request);
+    public Task<IReadOnlyList<Guid>> ListPendingShareOperationsAsync(Guid? after, CancellationToken ct = default) =>
+        Send<IReadOnlyList<Guid>>(HttpMethod.Get, FileServiceApiRoutes.PendingOperations(after), ct);
     public Task<ShareChangeResult> GetShareOperationAsync(Guid operationId, CancellationToken ct = default) =>
         Send<ShareChangeResult>(HttpMethod.Get, FileServiceApiRoutes.Operation(operationId), ct);
     public Task<ShareChangePreview> PreviewShareChangeAsync(ShareChangeIntent intent, CancellationToken ct = default) =>

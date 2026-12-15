@@ -17,6 +17,7 @@ public interface IServerFileServices
     Task<FileServiceCapabilitiesDto> GetCapabilitiesAsync(CancellationToken ct = default);
     Task<Observation<FileShareItem>> ObserveSharesAsync(CancellationToken ct = default);
     Task<ShareChangeResult> ApplyShareChangeAsync(ApplyShareChange request, CancellationToken ct = default);
+    Task<IReadOnlyList<Guid>> ListPendingShareOperationsAsync(Guid? after, CancellationToken ct = default);
     Task<ShareChangeResult> GetShareOperationAsync(Guid operationId, CancellationToken ct = default);
     Task<ShareChangePreview> PreviewShareChangeAsync(ShareChangeIntent intent, CancellationToken ct = default);
     Task<SharePermissionDetails> GetSharePermissionsAsync(string shareRef, CancellationToken ct = default);

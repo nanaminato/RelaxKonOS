@@ -150,6 +150,12 @@ public static partial class FileServiceChecks
                 Check(await execution.ApplyAsync(Context(), unknown, default) is Ok<ShareChangeResult>
                     { Value.Stage: ShareOperationStage.Unknown, Value.NativeCommitted: null } && fixture.Writes == 3,
                     "An indeterminate publication was repeated or reported as a refusal.");
+            var context = Context();
+            var pending = await reads.PendingAsync(context, sp.GetRequiredService<ShareOperationJournal>(), null, default);
+            Check(pending is Ok<IReadOnlyList<Guid>> { Value: { Count: 2 } ids } &&
+                ids.Contains(failed.OperationId) && ids.Contains(unknown.OperationId) &&
+                context.Response.Headers.CacheControl == "no-store" && fixture.Writes == 3,
+                "Pending discovery omitted unresolved operations, exposed history or replayed a write.");
         }
         finally
         {

@@ -304,6 +304,9 @@ sealed class FakeClient : IServerFileServices
  public Func<Guid, Task<ShareChangeResult>>? QueryPatch;
  public Task<ShareChangeResult> ApplyShareChangeAsync(ApplyShareChange request, CancellationToken ct = default) =>
      SubmitPatch?.Invoke(request) ?? throw new InvalidOperationException("Unexpected share submission");
+ public Func<Guid?, Task<IReadOnlyList<Guid>>>? PendingReader;
+ public Task<IReadOnlyList<Guid>> ListPendingShareOperationsAsync(Guid? after, CancellationToken ct = default) =>
+     PendingReader?.Invoke(after) ?? throw new InvalidOperationException("Unexpected pending query");
  public Task<ShareChangeResult> GetShareOperationAsync(Guid operationId, CancellationToken ct = default) =>
      QueryPatch?.Invoke(operationId) ?? throw new InvalidOperationException("Unexpected share operation query");
  public Func<ShareChangeIntent, Task<ShareChangePreview>>? PreviewReader;
