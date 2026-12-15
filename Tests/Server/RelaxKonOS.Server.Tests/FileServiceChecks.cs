@@ -9,10 +9,9 @@ public static class FileServiceChecks
         var replayTransport = new ReplayCheckingSmbTransport();
         var wireAdapter = new WindowsSmbPlatformAdapter(new PrivilegedSmbOperations(replayTransport));
         var publicOperation = Guid.NewGuid();
-        var securityStep = await wireAdapter.ApplyServerSecurityAsync(null, publicOperation, CancellationToken.None);
         var shareStep = await wireAdapter.ApplyShareAsync(new("共享", "共享", @"E:\Test", null, false, true, true, [], true), null, publicOperation, CancellationToken.None);
-        Check(securityStep.Operation.Succeeded && shareStep.Succeeded && replayTransport.RequestIds.Count == 2,
-            "Security check and share creation use distinct Helper request IDs within one public operation");
+        Check(shareStep.Succeeded && replayTransport.RequestIds.SetEquals([publicOperation]),
+            "Share creation sends a single Helper operation");
         var directory = Directory.CreateTempSubdirectory("smb-validation-");
         try
         {
@@ -116,12 +115,8 @@ public static class FileServiceChecks
         var windows = new FakeWindowsPlatform(); var windowsLedger = new FakeWindowsLedger();
         var windowsProvider = new WindowsSmbFileServiceProvider(windows, windowsLedger);
         var lifecycle = await windowsProvider.LifecycleAsync(SmbLifecycleAction.Start, Guid.NewGuid(), CancellationToken.None);
-        Check(lifecycle.Succeeded && windows.SecurityCalls == 1 && (await windowsLedger.GetServerSecurityAsync(CancellationToken.None))?.SnapshotHash == "security-snapshot",
-            "Windows lifecycle establishes the fixed server-security snapshot before service mutation");
-        windows.FailSecurityWithDrift = true;
-        var drift = await windowsProvider.LifecycleAsync(SmbLifecycleAction.Restart, Guid.NewGuid(), CancellationToken.None);
-        Check(!drift.Succeeded && drift.ProblemCode == FileServiceProblemCodes.ReconciliationRequired && (await windowsLedger.GetServerSecurityAsync(CancellationToken.None))?.ReconciliationRequired == true,
-            "Windows server-security drift is fail-closed and marked for reconciliation");
+        Check(lifecycle.Succeeded && await windowsLedger.GetServerSecurityAsync(CancellationToken.None) is null,
+            "Windows lifecycle leaves global policy ownership untouched");
         // Share fingerprint lifecycle: the ledger must hold the digest, and that same digest is what
         // drift comparison and the Helper's expected-snapshot check consume.
         var sharePlatform = new FakeWindowsPlatform(); var shareLedger = new FakeWindowsLedger();
@@ -206,7 +201,6 @@ public static class FileServiceChecks
         public Task<RelaxKonOS.Protocol.Privileged.PrivilegedOperationResult> ChangeLinuxShareAsync(RelaxKonOS.Protocol.Privileged.SmbLinuxShareChange change, Guid operationId, CancellationToken ct) => TimedOut();
         public Task<RelaxKonOS.Protocol.Privileged.PrivilegedOperationResult> ApplyWindowsShareAsync(RelaxKonOS.Protocol.Privileged.SmbManagedShareRequest share, string? snapshot, Guid operationId, CancellationToken ct) => TimedOut();
         public Task<RelaxKonOS.Protocol.Privileged.PrivilegedOperationResult> RemoveWindowsShareAsync(string id, string? snapshot, Guid operationId, CancellationToken ct) => TimedOut();
-        public Task<RelaxKonOS.Protocol.Privileged.PrivilegedOperationResult> SetWindowsServerSecurityAsync(string? snapshot, Guid operationId, CancellationToken ct) => TimedOut();
         public Task<RelaxKonOS.Protocol.Privileged.PrivilegedOperationResult> SetUserEnabledAsync(string username, bool enabled, Guid operationId, CancellationToken ct) => TimedOut();
         public Task<RelaxKonOS.Protocol.Privileged.PrivilegedOperationResult> SetUserPasswordAsync(string username, string password, Guid operationId, CancellationToken ct) => TimedOut();
     }
@@ -238,8 +232,6 @@ public static class FileServiceChecks
     }
     private sealed class FakeWindowsPlatform : IWindowsSmbPlatformAdapter
     {
-        public int SecurityCalls { get; private set; }
-        public bool FailSecurityWithDrift { get; set; }
         public List<FileShareDto> Shares { get; } = [];
         public Task<FileServiceStatusDto> DetectAsync(CancellationToken ct) => Task.FromResult(new FileServiceStatusDto(FileServiceProtocol.Smb, FileServiceRuntimeState.Running, "fake", true, true));
         public Task<FileServiceOperationResultDto> InstallAsync(Guid id, CancellationToken ct) => Task.FromResult(new FileServiceOperationResultDto(id, true));
@@ -254,13 +246,6 @@ public static class FileServiceChecks
         {
             Shares.RemoveAll(item => item.Id == id);
             return Task.FromResult(new FileServiceOperationResultDto(operationId, true));
-        }
-        public Task<WindowsSmbSecurityOperationResult> ApplyServerSecurityAsync(string? expectedSnapshot, Guid operationId, CancellationToken ct)
-        {
-            SecurityCalls++;
-            return Task.FromResult(FailSecurityWithDrift
-                ? new WindowsSmbSecurityOperationResult(new(operationId, false, FileServiceProblemCodes.ReconciliationRequired), null)
-                : new WindowsSmbSecurityOperationResult(new(operationId, true), "security-snapshot"));
         }
     }
     private sealed class FakeLinuxPlatform(FileServiceStatusDto status) : ISambaPlatformAdapter
@@ -280,9 +265,8 @@ public static class FileServiceChecks
         {
             if (!RequestIds.Add(request.OperationId!.Value))
                 return Task.FromResult(new RelaxKonOS.Protocol.Privileged.PrivilegedOperationResult(false, ProblemCode: RelaxKonOS.Protocol.Privileged.PrivilegedProblemCode.Conflict));
-            var snapshot = new RelaxKonOS.Protocol.Privileged.SmbWindowsServerSecuritySnapshot("security", false, true, true, true, true);
-            return Task.FromResult(new RelaxKonOS.Protocol.Privileged.PrivilegedOperationResult(true,
-                OutputBase64: Convert.ToBase64String(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(snapshot))));
+            return Task.FromResult(new RelaxKonOS.Protocol.Privileged.PrivilegedOperationResult(
+                request.Operation == RelaxKonOS.Protocol.Privileged.PrivilegedOperationKind.SmbApplyWindowsShare));
         }
     }
     private sealed class FakeWindowsLedger : IWindowsSmbOwnershipLedger

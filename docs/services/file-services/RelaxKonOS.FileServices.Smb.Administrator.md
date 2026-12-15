@@ -13,6 +13,8 @@ Server 本身不应以 root、Administrator 或 LocalSystem 运行。Helper 不�
 
 首次 Linux 安装由 Helper 从受信任默认 APT 源安装固定 `samba` 包；Windows Server 安装由 Helper 通过 Windows Server Manager WMI 部署 API 启用固定 `FS-FileServer` role。该操作不接受 role 名、源、参数或命令文本；客户端 Windows 不支持此安装。防火墙不由本模块更改：TCP 445 冲突和防火墙状态只会显示为诊断。
 
+Windows 仅检测主机 SMB 安全策略。服务控制与共享操作不会自动禁用 SMB1、启用 SMB2 或重设空会话列表。请由主机管理员独立核对策略。Server 和 Helper 须同时升级。
+
 ## 所有权与共享根
 
 Linux 可共享任意现有的真实目录；共享根目录或系统目录可能暴露敏感信息。它只拥有：
@@ -76,4 +78,4 @@ Samba uses a read-only default plus an explicit write list for authenticated use
 
 Enabling a share outside `D:\RelaxKonOSShares` (Windows) or `/srv/relaxkonos-shares` (Linux) opens a confirmation dialog owned by the share editor. Continue proceeds to administrator authentication; Cancel closes the warning without saving or enabling the share. The server accepts existing directories outside these defaults. Administrator authentication uses a system modal that covers the desktop, including the share editor.
 
-The Helper uses a unique request ID for server-security verification, distinct from the subsequent share or lifecycle mutation ID. Reusing the public operation ID for both requests triggers replay protection and must not be mistaken for actual configuration drift. Real external share/security changes remain protected by snapshot checks.
+Windows share and service operations no longer issue a separate server-security mutation. Host policy is inspected during status checks. Share snapshot checks still apply.

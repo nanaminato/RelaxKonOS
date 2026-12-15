@@ -55,13 +55,13 @@ V1 不包括：
 | 管理模式 | 仅 `RelaxKonOS managed`。Linux 不编辑非托管 share，缺少已核实的受管 include 时拒绝普通变更。Windows 通过 HostGlobal ownership ledger 识别由 RelaxKonOS 创建的 share；实际 API 状态仍是数据来源，账本不重建、接管或覆盖外部 share。 |
 | 配置数据来源 | Linux 为已解析、已验证的 Samba 实际配置；Windows 为 SMB 系统 API 返回的实际 service、share、share ACL 与 server configuration。数据库只保存 ownership、审计和操作记录，不能成为 shares 的第二个 Desired State。 |
 | 身份 | Linux 的 Samba user 关联现有本地系统账户；Windows share ACL 使用现有 local/domain account 或 group SID。它们都不是 RelaxKonOS 登录账户；本轮不管理任何宿主账户或密码，Linux 的 Samba password backend 设置是唯一例外。 |
-| 默认安全策略 | SMB1 禁用，最低协议 SMB2，guest 默认关闭，匿名写入禁止；SMB3 encryption 只在后端与 Windows Server 版本明确支持时声明/配置，不能伪造“已加密”。 |
+| 默认安全策略 | 建议禁用 SMB1，最低协议 SMB2，Windows 仅检测全机策略，guest 默认关闭，匿名写入禁止；SMB3 encryption 只在后端与 Windows Server 版本明确支持时声明/配置，不能伪造“已加密”。 |
 | 防火墙 | 只读诊断或跳转到现有 Firewall 应用；不由 Samba Provider 写 UFW/nftables/iptables。 |
-| 特权模型 | Server 保持最小权限。Linux 的写配置、安装、服务控制和 Samba password backend 经 root-owned Helper；Windows 的 share/ACL/service/security 策略经现有 LocalSystem named-pipe Helper。HTTP Endpoint、ViewModel 和 Manager 均不得启动特权进程或 PowerShell。 |
+| 特权模型 | Server 保持最小权限。Linux 的写配置、安装、服务控制和 Samba password backend 经 root-owned Helper；Windows 的 share/ACL/service 操作和全机安全状态读取经现有 LocalSystem named-pipe Helper。HTTP Endpoint、ViewModel 和 Manager 均不得启动特权进程或 PowerShell。 |
 
 所有新线协议与本地 Helper contract 均直接采用本文定义的当前接口。项目尚未正式发布，不保留旧路由、旧 DTO 字段、兼容别名、双格式解析或 legacy Provider adapter；同一提交必须更新全部仓内调用方、测试、示例和文档。
 
-Windows 适配器的能力依据 Windows Server 的 SMB Share / SMB Server 管理面：系统能够读取/创建 share、授予 share access，并配置 SMB server 安全策略；实现必须通过受限的编译绑定 API，而非把这些管理命令当作可拼接的 PowerShell 文本。
+Windows 适配器的能力依据 Windows Server 的 SMB Share / SMB Server 管理面：系统能够读取/创建 share、授予 share access，并只读核对 SMB server 安全策略；实现必须通过受限的编译绑定 API，而非把这些管理命令当作可拼接的 PowerShell 文本。
 
 [Microsoft 的 SMB Share 文档](https://learn.microsoft.com/en-us/powershell/module/smbshare/new-smbshare?view=windowsserver2025-ps)与 [SMB server security 文档](https://learn.microsoft.com/en-us/windows-server/storage/file-server/smb-security)仅用作能力与行为参考，不构成对任意 Windows 命令执行的授权。
 
@@ -162,7 +162,7 @@ SmbReadManagedConfiguration                 # Linux only
 SmbChangeLinuxShare(kind, id, expectedRevision, replacement, operationId) # Linux only, delete omits replacement
 SmbApplyWindowsShare(managedShare, expectedSnapshot, operationId)              # Windows only
 SmbRemoveWindowsShare(shareId, expectedSnapshot, operationId)                   # Windows only
-SmbSetWindowsServerSecurity(policy, expectedSnapshot, operationId)              # Windows only
+
 SmbSetUserEnabled(username, enabled)        # Linux Samba only
 SmbSetUserPassword(username, password)      # Linux Samba only; input never enters results/audit
 ```
@@ -200,9 +200,9 @@ Linux 配置事务在持有 SMB protocol lock 时严格执行：
 
 切换前失败不改原文件。切换后校验、重载或健康检查失败时，Helper 只在确认主配置与本次写入的 include 未发生漂移时尝试恢复，先验证再恢复并重新加载。未知结果要求人工核对。持久恢复与外部原生共享的局部发布仍待 P2-03b 验收。
 
-Windows 事务在同一 SMB lock 内执行：读取并验证实际 share/server security snapshot → 验证目标目录、SID 和 share ACL → 通过固定 Windows API apply → 重新读取实际对象/ACL、检查 `LanmanServer` 和 TCP 445 → 写入 ownership ledger 与审计。
+Windows 事务在同一 SMB lock 内执行：读取并验证实际 share snapshot → 验证目标目录、SID 和 share ACL → 通过固定 Windows API apply → 重新读取实际对象/ACL、检查 `LanmanServer` 和 TCP 445 → 写入 ownership ledger 与审计。
 
-任何 apply 或 health failure 都要使用 snapshot 回滚已修改的 share/ACL/server security setting；无法安全回滚时，将资源标记为 `reconciliation-required`，返回稳定 problem code，绝不写入“成功”。
+任何 apply 或 health failure 都要使用 snapshot 回滚已修改的 share/ACL；无法安全回滚时，将资源标记为 `reconciliation-required`，返回稳定 problem code，绝不写入“成功”。
 
 Windows API 的共享权限与 NTFS ACL 分别检查、分别显示，share ACL 允许访问不意味着文件系统访问一定成功。
 
@@ -221,7 +221,7 @@ Windows API 的共享权限与 NTFS ACL 分别检查、分别显示，share ACL 
 - Helper 对每个 SMB operation 的 allowlist、Linux 系统账户/Windows SID 检验、固定 package/service/API 资源、请求大小/超时/operation ID、secret redaction 和 fail-closed 行为。
 - fake adapter/transport 的 install、service、share、Linux credential、Windows ACL/security 和审计集成测试；CI 不要求 root、LocalSystem、真实 Samba、Windows SMB 或 TCP 445。
 
-隔离 VM 手工验证至少覆盖：Linux 的 Samba 未安装/安装、stop/start/restart、Samba password 改动、主配置人工 drift、无效 share 配置回滚；Windows 的 `LanmanServer`、share/ACL CRUD、外部 share/ACL drift、security policy change/recovery；两平台均验证只读/读写 share、关闭 guest、Windows Explorer 或 `smbclient` 的真实访问、445 被占用、Server 非 root/LocalSystem 运行、Helper 不可用和授权过期。
+隔离 VM 手工验证至少覆盖：Linux 的 Samba 未安装/安装、stop/start/restart、Samba password 改动、主配置人工 drift、无效 share 配置回滚；Windows 的 `LanmanServer`、share/ACL CRUD、外部 share/ACL drift、全机安全策略在共享操作前后保持一致；两平台均验证只读/读写 share、关闭 guest、Windows Explorer 或 `smbclient` 的真实访问、445 被占用、Server 非 root/LocalSystem 运行、Helper 不可用和授权过期。
 
 不要在开发机或生产服务器首次验证 root-owned Helper 或 LocalSystem SMB mutation。
 
@@ -230,7 +230,7 @@ SMB V1 只有同时满足以下条件才可标记完成：
 1. 功能、安全与平台验收全部满足，且 Linux/Samba 与 Windows Server SMB 支持范围清楚可操作。
 2. RelaxKonOS 是 SMB 控制面而非数据面：没有协议栈、代理、传输会话或文件客户端实现。
 3. 所有特权变更经封闭、版本化的 Helper contract；无 shell、任意服务/包、任意路径或 generic config-write 接口。
-4. Linux 托管配置先验证后原子应用，Windows 受管 share/ACL/security 先 snapshot 再 apply；失败时保留或恢复最后一个已知可工作状态；管理员未托管配置/share 不被覆盖。
-5. SMB1/guest/anonymous-write 安全默认值、路径边界、系统账户验证和文件系统权限提示均已落实。
+4. Linux 托管配置先验证后原子应用，Windows 受管 share/ACL 先 snapshot 再 apply；失败时保留或恢复最后一个已知可工作状态；管理员未托管配置/share 不被覆盖。
+5. Windows SMB1 状态检测、guest/anonymous-write 安全默认值、路径边界、系统账户验证和文件系统权限提示均已落实。
 6. 密码和其他秘密不出现在 API、Client 状态、日志、审计、异常或普通持久化中。
 7. UI/API/审计中的状态可反映实际 Samba 或 Windows SMB 服务与配置，不把“请求已接受”伪装为“SMB 已健康”。

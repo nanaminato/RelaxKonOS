@@ -206,8 +206,8 @@ public enum PrivilegedOperationKind
     SmbChangeLinuxShare,
     SmbApplyWindowsShare,
     SmbRemoveWindowsShare,
-    SmbSetWindowsServerSecurity,
-    SmbSetUserEnabled,
+    // Never reinterpret a retired global-policy request as an account mutation.
+    SmbSetUserEnabled = SmbRemoveWindowsShare + 2,
     SmbSetUserPassword,
     AuthenticateSystemUser,
     /// <summary>Checks the current host sudo policy for a canonical Linux account. This is a

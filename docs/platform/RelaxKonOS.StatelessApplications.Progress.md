@@ -1,5 +1,9 @@
 # 内置应用无状态化实施记录
 
+## P2-03a · Windows 全机策略只读隔离
+
+Windows AMD64 Debug，Helper 和 Server.Tests 构建及 --smb-samples-only、--file-services-only、--managed-component-cleanup-only 通过。移除共享操作与服务控制的全机策略写入及对应 Helper 操作，保留检测和既有策略台账。模拟传输验证共享创建仅发送一次目标请求，服务控制未写策略记录。Server 和 Helper 需同时升级。未部署，Windows Server 实机策略前后对照待验。
+
 ## P2-03a · Samba 字段来源与局部编辑定位
 
 Windows AMD64 Debug，Server.Tests 构建及 --smb-samples-only、--file-services-only、--managed-component-cleanup-only 通过。按展开顺序分列共享显式值和全局值，保留用户与读写列表来源，识别反向别名。继承、重复、来源变化或重复引用的字段不提供独立编辑位置。该判断仅用于静态配置，不证明账号有效访问权或授予写权限。

@@ -27,7 +27,6 @@ internal static class WindowsSmbNativeOperations
         PrivilegedOperationKind.SmbReadManagedConfiguration => Task.FromResult(ListShares()),
         PrivilegedOperationKind.SmbApplyWindowsShare => Task.FromResult(ApplyShare(request.SmbShare, request.SmbExpectedSnapshot)),
         PrivilegedOperationKind.SmbRemoveWindowsShare => Task.FromResult(RemoveShare(request.SmbShareId, request.SmbExpectedSnapshot)),
-        PrivilegedOperationKind.SmbSetWindowsServerSecurity => Task.FromResult(WindowsSmbServerSecurity.ApplyBaseline(request.SmbExpectedSnapshot)),
         _ => Task.FromResult(Fail(PrivilegedProblemCode.UnsupportedOperation, "SMB operation is unavailable on Windows")),
     };
     private static PrivilegedOperationResult Detect()
