@@ -6,6 +6,11 @@ namespace RelaxKonOS.Server.FileServices;
 
 internal static partial class SmbValidators
 {
+    internal static bool ValidCreationLocation(ShareCreationLocation location) =>
+        location.Name is { Length: > 0 and <= 80 } name && name.Trim() == name && !name.EndsWith('.') &&
+        ShareName().IsMatch(name) && !IsInjection(name) && location.Path is { Length: > 0 and <= 4096 } path &&
+        Path.IsPathFullyQualified(path) && !IsInjection(path) && path.IndexOfAny(Path.GetInvalidPathChars()) < 0;
+
     public static string? ValidateShare(CreateFileShareRequest request, bool windows)
     {
         if (string.IsNullOrWhiteSpace(request.Name) || !ShareName().IsMatch(request.Name) || IsInjection(request.Name)) return FileServiceProblemCodes.ConfigurationInvalid;

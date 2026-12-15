@@ -505,6 +505,8 @@ internal static class FileShareDialogChecks
         await RejectAsync<UnauthorizedAccessException>(() => capability.GetShareOperationAsync(Guid.NewGuid(), default));
         await RejectAsync<UnauthorizedAccessException>(() => capability.ApplySharePermissionsAsync(
             "ref", new(Guid.NewGuid(), "review", new("rev", "acl", [new("S-1-5-32-544", null, FileShareAccess.Read)])), default));
+        await RejectAsync<UnauthorizedAccessException>(() => capability.GetShareCreationContextAsync(
+            new("example", "/private"), default));
         await RejectAsync<UnauthorizedAccessException>(() => capability.PreviewSharePermissionsAsync(
             "ref", new("rev", "acl", [new("S-1-5-32-544", null, FileShareAccess.Read)]), default));
         await RejectAsync<UnauthorizedAccessException>(() => capability.PreviewShareChangeAsync(

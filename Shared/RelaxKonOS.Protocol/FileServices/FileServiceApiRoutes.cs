@@ -14,6 +14,7 @@ public static class FileServiceApiRoutes
         ? PendingShareOperations + "?after=" + cursor.ToString("D") : PendingShareOperations;
     public const string ShareOperation = Smb + "/operations/{operationId:guid}";
     public static string Operation(Guid operationId) => ShareOperation.Replace("{operationId:guid}", operationId.ToString("D"), StringComparison.Ordinal);
+    public const string ShareCreationContext = Shares + "/creation-context";
     public const string ShareApply = Shares + "/apply";
     public const string SharePreview = Shares + "/preview";
     public const string SharePermissionApply = SharePermissions + "/apply";

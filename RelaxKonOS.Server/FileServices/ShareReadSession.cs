@@ -11,7 +11,7 @@ using RelaxKonOS.Server.Observations;
 
 namespace RelaxKonOS.Server.FileServices;
 
-internal sealed class ShareReadSession(ObservationScopeFactory scopes, SessionValidityService validity,
+internal sealed partial class ShareReadSession(ObservationScopeFactory scopes, SessionValidityService validity,
     IAuthorizationService authorization, IFileServiceManager manager, ShareReferences references, IShareDirectoryReader directories)
 {
     internal async Task<ObservationScope?> CaptureAsync(ClaimsPrincipal user, CancellationToken ct)

@@ -113,6 +113,15 @@ internal static class SharePreviewHttpChecks
             message.Headers.Add("X-Test-Role", role);
             return await client.SendAsync(message);
         }
+        var location = JsonSerializer.Serialize(new ShareCreationLocation("New", Path.GetFullPath("fixture")));
+        using var readerCreation = await Preview("reader", location, FileServiceApiRoutes.ShareCreationContext);
+        using var duplicateName = await Preview("manager", """{"name":"one","name":"two","path":"/test"}""",
+            FileServiceApiRoutes.ShareCreationContext);
+        using var relative = await Preview("manager", """{"name":"New","path":"relative"}""",
+            FileServiceApiRoutes.ShareCreationContext);
+        TestAssert.Assert(readerCreation.StatusCode == HttpStatusCode.Forbidden &&
+            duplicateName.StatusCode == HttpStatusCode.BadRequest && relative.StatusCode == HttpStatusCode.BadRequest &&
+            helper.Reads == 0, "Unauthorized or invalid creation lookup reached native enumeration.");
         using var request = new HttpRequestMessage(HttpMethod.Get, FileServiceApiRoutes.Shares);
         request.Headers.Add("X-Test-Role", "manager");
         using var response = await client.SendAsync(request);

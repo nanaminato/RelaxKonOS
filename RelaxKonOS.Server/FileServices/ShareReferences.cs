@@ -10,7 +10,7 @@ namespace RelaxKonOS.Server.FileServices;
 
 // One key per host endpoint lifetime. No lookup table, client path, or persisted bearer grant.
 // A signed target digest can be checked against a fresh authorized inventory after verifying scope.
-internal sealed class ShareReferences(TimeProvider clock)
+internal sealed partial class ShareReferences(TimeProvider clock)
 {
     private readonly byte[] _secret = RandomNumberGenerator.GetBytes(32);
     private const int Payload = 8 + 16 + 32;

@@ -334,6 +334,8 @@ sealed class FakeClient : IServerFileServices
      PreviewReader?.Invoke(intent) ?? throw new InvalidOperationException("Unexpected share preview");
  public Task<ShareChangeResult> ApplySharePermissionsAsync(string shareRef, ApplySharePermissions request, CancellationToken ct = default) =>
     PermissionSubmit?.Invoke(shareRef, request) ?? throw new InvalidOperationException("Unexpected permission submission.");
+ public Task<ShareCreationContext> GetShareCreationContextAsync(ShareCreationLocation location, CancellationToken ct = default) =>
+    throw new InvalidOperationException("Unexpected share creation context.");
  public Task<SharePermissionPreview> PreviewSharePermissionsAsync(string shareRef, SharePermissionIntent intent, CancellationToken ct = default) =>
     PermissionPreview?.Invoke(shareRef, intent) ?? throw new InvalidOperationException("Unexpected permission preview.");
  public Task<SharePermissionDetails> GetSharePermissionsAsync(string shareRef, CancellationToken ct = default) =>

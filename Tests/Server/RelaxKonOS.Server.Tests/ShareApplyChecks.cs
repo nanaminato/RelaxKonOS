@@ -138,6 +138,7 @@ public static partial class FileServiceChecks
             var sp = scope.ServiceProvider;
             var user = await sp.GetRequiredService<IClaimsTransformation>().TransformAsync(
                 new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.Role, "manager")], "test")));
+            await CheckCreationContextAsync(sp, user);
             var reads = sp.GetRequiredService<ShareReadSession>();
             var reviews = sp.GetRequiredService<ShareChangeReview>();
             var execution = sp.GetRequiredService<ShareChangeExecution>();
