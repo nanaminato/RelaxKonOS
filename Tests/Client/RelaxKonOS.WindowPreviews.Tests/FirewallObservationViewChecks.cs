@@ -15,6 +15,10 @@ internal static class FirewallObservationViewChecks
     {
         public Task<FirewallRulePreview> PreviewRuleChangeAsync(FirewallRuleChange change, CancellationToken ct) =>
             throw new Exception("Observation view requested management access");
+        public Task<FirewallReceipt> ApplyRuleChangeAsync(Guid operationId, FirewallRulePreview preview, CancellationToken ct) =>
+            throw new Exception("Read-only view submitted a firewall change");
+        public Task<FirewallReceipt> GetOperationAsync(Guid operationId, CancellationToken ct) =>
+            throw new Exception("Read-only view queried an operation");
         internal Task<FirewallRuleSet> Next = Task.FromResult(Snapshot("AB"));
         public Task<FirewallRuleSet> ObserveRulesAsync(CancellationToken cancellationToken) => Next;
     }

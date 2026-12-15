@@ -27,6 +27,9 @@ public static class PrivilegedEndpoints
                 return Problem(400, "elevation-target-invalid", "The target resource is not valid.");
             switch (request.Capability)
             {
+                case HostElevationCapability.FirewallRuleApply when
+                    !RelaxKonOS.Protocol.Firewall.FirewallOperationRequest.ValidElevationTarget(request.Target):
+                    return Problem(400, "elevation-target-invalid", "Firewall authorization requires an operation and review target.");
                 case HostElevationCapability.DockerComposeDeploy when
                     !RelaxKonOS.Protocol.Docker.ApplyReviewedCompose.ValidElevationTarget(request.Target):
                     return Problem(400, "elevation-target-invalid", "Compose authorization requires an operation and review target.");

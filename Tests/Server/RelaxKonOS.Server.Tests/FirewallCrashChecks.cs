@@ -6,7 +6,7 @@ using RelaxKonOS.Protocol.Firewall;
 using RelaxKonOS.Server.Firewall;
 using RelaxKonOS.Server.Observations;
 using RelaxKonOS.Server.Storage.Sqlite;
-using static RelaxKonOS.Server.Firewall.FirewallOperationPhase;
+using static RelaxKonOS.Protocol.Firewall.FirewallOperationPhase;
 
 internal static class FirewallCrashChecks
 {

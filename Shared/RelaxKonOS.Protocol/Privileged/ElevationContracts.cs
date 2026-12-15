@@ -48,6 +48,7 @@ public enum HostElevationCapability
     RegistryManage,
     ServerRuntimeConfigure,
     DockerComposeDeploy,
+    FirewallRuleApply,
 }
 
 /// <summary>Verifies a non-file capability/resource. Server sessionValid policy can remember successful

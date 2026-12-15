@@ -3,24 +3,18 @@ using System.Text.Json;
 using Microsoft.AspNetCore.DataProtection;
 using RelaxKonOS.Protocol.Firewall;
 using RelaxKonOS.Server.Observations;
-using static RelaxKonOS.Server.Firewall.FirewallOperationPhase;
+using static RelaxKonOS.Protocol.Firewall.FirewallOperationPhase;
 
 namespace RelaxKonOS.Server.Firewall;
 
-internal enum FirewallOperationPhase
-{
-    Prepared, NotDispatched, Dispatching, Unconfirmed, Committed, Verified, RecoveryRequired, Restoring, Restored
-}
-
-internal sealed record FirewallOperationRequest(Guid OperationId, FirewallRuleChange Change, string ReviewId);
 internal sealed record FirewallTransition(FirewallOperationPhase Phase, DateTimeOffset At, FirewallChecks? Checks);
-internal sealed record FirewallReceipt(Guid OperationId, FirewallOperationPhase Phase, DateTimeOffset UpdatedAt, FirewallChecks? Checks);
 internal sealed record FirewallOperation(Guid Id, string Owner, string Request, FirewallRecoveryPlan Plan,
     FirewallTransition[] History)
 {
     internal FirewallOperationPhase Phase => History[^1].Phase;
     internal bool Pending => Phase is not (Verified or Restored or NotDispatched);
-    internal FirewallReceipt Receipt => new(Id, Phase, History[^1].At, History[^1].Checks);
+    internal FirewallReceipt Receipt => new(Id, Phase, History[^1].At, History[^1].Checks is { } checks
+        ? new(checks.AllowedPath, checks.DeniedPath, checks.ManagementPath) : null);
 }
 
 // One HostGlobal database owns one firewall policy. Only protected evidence survives a restart.

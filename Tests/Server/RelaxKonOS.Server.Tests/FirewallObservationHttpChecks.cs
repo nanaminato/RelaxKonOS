@@ -1,4 +1,6 @@
 using System.Net;
+using RelaxKonOS.Protocol.Privileged;
+using System.Text.Json;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Data.Sqlite;
 using RelaxKonOS.Server.Storage.Sqlite;
@@ -35,6 +37,11 @@ internal static class FirewallObservationHttpChecks
         builder.Services.AddAuthorization(AuthenticationServiceRegistration.AddFirewallObservationPolicy);
         builder.Services.AddSingleton(factory);
         builder.Services.AddSingleton<TimeProvider>(TimeProvider.System);
+        var executor = new FirewallDeploymentChecks.Host();
+        var elevation = new Elevation();
+        builder.Services.AddSingleton<IHostElevationSessionStore>(elevation);
+        builder.Services.AddSingleton<IConditionalFirewallHost>(executor);
+        builder.Services.AddSingleton<IDataProtectionProvider>(new EphemeralDataProtectionProvider());
         var transport = new Reader();
         builder.Services.AddSingleton<IPrivilegedOperationTransport>(transport);
         var runtime = new FirewallModuleRuntimeFactory();
@@ -125,6 +132,51 @@ internal static class FirewallObservationHttpChecks
         TestAssert.Assert(conflict.StatusCode == HttpStatusCode.Conflict && approved.Headers.CacheControl?.NoStore == true &&
             preview is { ReviewId: not null, Affected.Count: 1 } && preview.Change == remove &&
             !(await approved.Content.ReadAsStringAsync()).Contains("private"), "Preview leaked safety evidence or changed scope");
+        var operation = new FirewallOperationRequest(Guid.NewGuid(), remove, preview!.ReviewId!);
+        async Task<HttpResponseMessage> Submit(FirewallOperationRequest? body, HttpStatusCode expected, string role = "controller")
+        {
+            using var request = body == null
+                ? new HttpRequestMessage(HttpMethod.Get, FirewallApiRoutes.Operation.Replace("{operationId:guid}", operation.OperationId.ToString("D")))
+                : new HttpRequestMessage(HttpMethod.Post, FirewallApiRoutes.RuleApply)
+                    { Content = JsonContent.Create(body, options: RelaxKonOsJsonOptions.Default) };
+            request.Headers.Add("X-Test-Role", role);
+            var reply = await http.SendAsync(request);
+            TestAssert.Assert(reply.StatusCode == expected, $"Firewall request {request.Method} returned {reply.StatusCode} instead of {expected}");
+            return reply;
+        }
+        using var missingOperation = await Submit(null, HttpStatusCode.NotFound);
+        using var observerApply = await Submit(operation, HttpStatusCode.Forbidden, "observer");
+        using var observerQuery = await Submit(null, HttpStatusCode.Forbidden, "observer");
+        using var invalid = await Submit(operation with { OperationId = Guid.Empty }, HttpStatusCode.BadRequest);
+        elevation.Target = (operation with { OperationId = Guid.NewGuid() }).ElevationTarget();
+        using var deniedGrant = await Submit(operation, HttpStatusCode.Forbidden);
+        TestAssert.Assert(executor.Writes == 0 && FirewallOperationRequest.ValidElevationTarget(operation.ElevationTarget()) &&
+            !FirewallOperationRequest.ValidElevationTarget("host/firewall"), "Unscoped elevation admitted");
+        elevation.Target = operation.ElevationTarget();
+        executor.Mode = "lost";
+        using var submitted = await Submit(operation, HttpStatusCode.OK);
+        var initial = await submitted.Content.ReadFromJsonAsync<FirewallReceipt>(RelaxKonOsJsonOptions.Default);
+        TestAssert.Assert(initial?.Phase == FirewallOperationPhase.Unconfirmed, "Lost reply became success");
+        elevation.Target = null;
+        var calls = transport.Calls;
+        using var altered = await Submit(operation with { ReviewId = "different" }, HttpStatusCode.Conflict);
+        using var replay = await Submit(operation, HttpStatusCode.OK);
+        using var query = await Submit(null, HttpStatusCode.OK);
+        var receipt = await query.Content.ReadFromJsonAsync<FirewallReceipt>(RelaxKonOsJsonOptions.Default);
+        var json = await query.Content.ReadAsStringAsync();
+        TestAssert.Assert(receipt is { Phase: FirewallOperationPhase.Verified, Checks.Passed: true } &&
+            receipt.OperationId == operation.OperationId && query.Headers.CacheControl?.NoStore == true &&
+            await replay.Content.ReadFromJsonAsync<FirewallReceipt>(RelaxKonOsJsonOptions.Default) == initial &&
+            executor.Writes == 1 && transport.Calls == calls && !json.Contains("nativeRevision") && !json.Contains("private"),
+            "Receipt leaked native evidence, repeated submission or required a new grant");
+        try
+        {
+            JsonSerializer.Deserialize<FirewallReceipt>(json.Replace("\"managementPath\":true", "\"managementPath\":false"),
+                RelaxKonOsJsonOptions.Default);
+            throw new Exception("Inconsistent verified receipt accepted");
+        }
+        catch (JsonException) { }
+        Console.WriteLine("PASS Firewall scoped apply, denied, conflict, lost reply, redaction and GET-only recovery.");
         TestAssert.Assert(await references.RecordAsync(Guid.NewGuid(), new(Guid.NewGuid(), "app"), native, native, default),
             "External reuse could not be recorded");
         using var protectedRule = await Preview(remove);
@@ -143,6 +195,16 @@ internal static class FirewallObservationHttpChecks
         using var write = await http.DeleteAsync(FirewallApiRoutes.Rules + "/1");
         TestAssert.Assert(write.StatusCode == HttpStatusCode.NotFound, "Numbered mutation route exposed on the pilot");
         Console.WriteLine("PASS Firewall HTTP authorization, physical rules, private evidence, partial and late connection.");
+    }
+
+    private sealed class Elevation : IHostElevationSessionStore
+    {
+        internal string? Target;
+        public bool IsGranted(ClaimsPrincipal principal, HostElevationCapability capability, string target) =>
+            capability == HostElevationCapability.FirewallRuleApply && target == Target;
+        public DateTimeOffset Grant(ClaimsPrincipal principal, HostElevationCapability capability, string target,
+            bool includeDescendants, string authenticationMethod, string? correlationId = null) => throw new NotSupportedException();
+        public void Revoke(ClaimsPrincipal principal) => Target = null;
     }
 
     private sealed class Reader : IPrivilegedOperationTransport

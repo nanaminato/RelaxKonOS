@@ -1,4 +1,10 @@
+using System.Security.Cryptography;
+using System.Text.Json;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.Data.Sqlite;
+using RelaxKonOS.Protocol.Privileged;
+using RelaxKonOS.Server.Privileged;
 using RelaxKonOS.Protocol.Firewall;
 using RelaxKonOS.Server.Firewall;
 using RelaxKonOS.Server.Observations;
@@ -32,7 +38,13 @@ internal static class FirewallObservationEndpoints
         routes.MapPost(FirewallApiRoutes.RulePreview, (HttpContext context, FirewallRuleChange change, CancellationToken ct) =>
             Handle(context, change, ct)).RequireAuthorization(policy.ReadPolicy, ManagePolicy);
 
-        async Task<IResult> Handle(HttpContext context, FirewallRuleChange? change, CancellationToken ct)
+        routes.MapPost(FirewallApiRoutes.RuleApply, (HttpContext context, FirewallOperationRequest request, CancellationToken ct) =>
+            Handle(context, null, ct, request)).RequireAuthorization(policy.ReadPolicy, ManagePolicy);
+        routes.MapGet(FirewallApiRoutes.Operation, (HttpContext context, Guid operationId, CancellationToken ct) =>
+            Handle(context, null, ct, operationId: operationId)).RequireAuthorization(policy.ReadPolicy, ManagePolicy);
+
+        async Task<IResult> Handle(HttpContext context, FirewallRuleChange? change, CancellationToken ct,
+            FirewallOperationRequest? request = null, Guid? operationId = null)
         {
             var services = context.RequestServices;
             var scopes = services.GetRequiredService<ObservationScopeFactory>();
@@ -56,19 +68,42 @@ internal static class FirewallObservationEndpoints
                 services.GetRequiredService<IWindowsFirewallObservation>(), clock, Current);
             try
             {
-                if (change != null)
+                if (change != null || request != null || operationId != null)
                 {
                     async Task<FirewallChangeEvidence?> Inspect(FirewallReadGrant target, FirewallRuleChange intent,
                         CancellationToken token) => await references.InspectAsync(target, intent,
                             await inspect(target, intent, token), token);
                     var review = new FirewallRuleReview(observer, clock, Manage, Inspect);
-                    return Results.Ok(await review.PreviewRuleChangeAsync(grant, change, ct));
+                    if (change != null) return Results.Ok(await review.PreviewRuleChangeAsync(grant, change, ct));
+                    if (operationId == Guid.Empty) return Results.BadRequest();
+
+                    Task<bool> Elevated(FirewallReadGrant expected, FirewallOperationRequest operation, CancellationToken token)
+                    {
+                        token.ThrowIfCancellationRequested();
+                        return Task.FromResult(expected == grant && services.GetRequiredService<IHostElevationSessionStore>()
+                            .IsGranted(context.User, HostElevationCapability.FirewallRuleApply, operation.ElevationTarget()));
+                    }
+                    var journal = new FirewallOperationJournal(references, services.GetRequiredService<IDataProtectionProvider>(), clock);
+                    var deployment = new ReviewedFirewallDeployment(review, journal,
+                        services.GetRequiredService<IConditionalFirewallHost>(), clock, Manage, Elevated);
+                    var receipt = request != null
+                        ? await deployment.ApplyRuleChangeAsync(grant, request, ct)
+                        : await deployment.GetOperationAsync(grant, operationId!.Value, ct);
+                    if (receipt == null) throw new FirewallReviewException("firewall.receipt_unknown", 404);
+                    return Results.Ok(receipt);
                 }
                 var snapshot = await observer.ReadAsync(grant, ct);
                 ct.ThrowIfCancellationRequested();
                 return Results.Ok(snapshot);
             }
             catch (UnauthorizedAccessException) { return Results.Forbid(); }
+            catch (Exception error) when (error is SqliteException or CryptographicException or InvalidDataException or
+                JsonException or IOException or TimeoutException or FirewallExecutionException or FirewallRulesUnavailableException)
+            {
+                ct.ThrowIfCancellationRequested();
+                return Results.Problem(statusCode: 503, title: "firewall.operation_unavailable",
+                    extensions: new Dictionary<string, object?> { ["problemCode"] = "firewall.operation_unavailable" });
+            }
             catch (FirewallReviewException error)
             {
                 return Results.Problem(statusCode: error.Status, title: error.Code,

@@ -1,5 +1,6 @@
 using RelaxKonOS.Server.Storage;
-using static RelaxKonOS.Server.Firewall.FirewallOperationPhase;
+using RelaxKonOS.Protocol.Firewall;
+using static RelaxKonOS.Protocol.Firewall.FirewallOperationPhase;
 
 namespace RelaxKonOS.Server.Firewall;
 

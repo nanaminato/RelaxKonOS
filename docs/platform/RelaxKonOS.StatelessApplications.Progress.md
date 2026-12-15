@@ -1,5 +1,9 @@
 # 内置应用无状态化实施记录
 
+## P3-02 · 规则提交及原编号查询
+
+Windows Debug，Server.Tests --host-storage-only、--observations-only、--firewall-reviewed-recovery-only 和 --docker-reviewed-recovery-only 通过。隔离 HTTP 宿主使用模拟执行器和模拟授权，核验观察者拒绝、错误提权目标、未知编号、意图冲突、丢失响应后原编号查询及回执脱敏。WindowPreviews.Tests --firewall-only 通过，覆盖评审实例单次使用、提权前后权限变化及错号响应拒收。没有正式入口、真实提权交互或宿主策略变更。
+
 ## P3-02 · 条件执行与七个进程中断点
 
 HostGlobal 迁移 28。Windows Debug，--host-storage-only 和 --observations-only 通过。临时 SQLite 验证同号重放、跨主体拒绝、主机排他、引用冻结、提权撤销、三种路径检查失败、受控恢复和写后漂移。--firewall-reviewed-recovery-only 真实终止七个独立测试子进程。准备阶段未派发，派发中或效果已发生但缺回执保持未核实，持久回执及已提交阶段可复验，恢复中断保持待恢复，恢复回执可核实原值。--docker-reviewed-recovery-only 四个中断点回归通过。原生变更、路径探测和恢复为模拟，未通过 F02 实机门槛。

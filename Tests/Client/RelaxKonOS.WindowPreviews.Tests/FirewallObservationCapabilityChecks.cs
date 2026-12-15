@@ -1,4 +1,6 @@
 using System.Net;
+using RelaxKonOS.Client.Services.Privileged;
+using RelaxKonOS.Protocol.Privileged;
 using System.Net.Http.Json;
 using System.Reflection;
 using System.Text.Json;
@@ -19,11 +21,12 @@ internal static class FirewallObservationCapabilityChecks
         var auth = DispatchProxy.Create<IAuthSession, EventAlertsAuthFixture>();
         var session = (EventAlertsAuthFixture)(object)auth;
         var memory = new UsageMemoryStore(Path.Combine(System.AppContext.BaseDirectory, "preview-qa", "firewall-observation.json"));
+        var broker = new Broker();
         using var transport = new Reader();
         using var http = new HttpClient(transport);
         using var lifetime = new CancellationTokenSource();
         IServerFirewallObservation client = new ServerFirewallObservationCapability(id, grants,
-            new ExternalServerConnection(memory.Capture(auth)), http, lifetime.Token);
+            new ExternalServerConnection(memory.Capture(auth)), http, broker, lifetime.Token);
         async Task Reject<T>(FirewallRuleChange? change = null) where T : Exception
         {
             try
@@ -43,8 +46,37 @@ internal static class FirewallObservationCapabilityChecks
             new("allow", "in", "tcp", "any", "any", "8443"));
         await Reject<UnauthorizedAccessException>(change);
         grants.Manage = true;
-        if ((await client.PreviewRuleChangeAsync(change)).ReviewId != "review" || transport.Calls != 2)
+        var approval = await client.PreviewRuleChangeAsync(change);
+        if (approval.ReviewId != "review" || transport.Calls != 2)
             throw new Exception("Preview did not enforce a distinct management permission");
+        var operationId = Guid.NewGuid();
+        broker.Target = new FirewallOperationRequest(operationId, change, approval.ReviewId!).ElevationTarget();
+        async Task Unsent(FirewallRulePreview approved)
+        {
+            try { await client.ApplyRuleChangeAsync(operationId, approved); }
+            catch (FirewallNotSubmittedException) { return; }
+            throw new Exception("Unapproved change reached submission");
+        }
+        await Unsent(approval with { });
+        grants.ManageRevision++;
+        await Unsent(approval);
+        if (broker.Prompts != 0) throw new Exception("Stale approval prompted");
+        broker.DuringPrompt = () => grants.Revision++;
+        await Unsent(await client.PreviewRuleChangeAsync(change));
+        broker.DuringPrompt = null;
+        approval = await client.PreviewRuleChangeAsync(change);
+        var sent = await client.ApplyRuleChangeAsync(operationId, approval);
+        await Unsent(approval);
+        var confirmed = await client.GetOperationAsync(operationId);
+        if (sent.Phase != FirewallOperationPhase.Unconfirmed || confirmed.Phase != FirewallOperationPhase.Verified ||
+            broker.Prompts != 2 || transport.Writes != 1) throw new Exception("Unexpected firewall submission or retry");
+        grants.Manage = false;
+        try { await client.GetOperationAsync(operationId); throw new Exception("Missing management check"); }
+        catch (UnauthorizedAccessException) { }
+        grants.Manage = true;
+        try { await client.GetOperationAsync(Guid.NewGuid()); throw new Exception("Wrong operation accepted"); }
+        catch (JsonException) { }
+        Console.WriteLine("PASS Firewall single-use approval, scope change before and during elevation, receipt ID and GET-only recovery.");
         transport.Wrong = true;
         await Reject<JsonException>(change);
         transport.Wrong = false;
@@ -61,19 +93,54 @@ internal static class FirewallObservationCapabilityChecks
         await Reject<InvalidOperationException>();
         lifetime.Cancel();
         await Reject<OperationCanceledException>();
-        if (transport.Calls != 7) throw new Exception("Denied call reached the network or old response was retried");
+        if (transport.Calls != 12) throw new Exception("Denied call reached the network or old response was retried");
         Console.WriteLine("PASS Firewall SDK read scope, strict contract, revision change and stale connection.");
+    }
+
+    private sealed class Broker : IHostElevationBroker
+    {
+        internal int Prompts;
+        internal string? Target;
+        internal Action? DuringPrompt;
+        public Task<bool> RequestGrantAsync(HostElevationCapability capability, string target, CancellationToken ct)
+        {
+            Prompts++;
+            DuringPrompt?.Invoke();
+            return Task.FromResult(capability == HostElevationCapability.FirewallRuleApply && target == Target);
+        }
+        public Task<T> ExecuteAsync<T>(HostElevationCapability capability, string target, Func<Task<T>> operation,
+            CancellationToken ct) => throw new Exception("Firewall must not retry a submission");
     }
 
     private sealed class Reader : HttpMessageHandler
     {
         internal int Calls;
+        internal int Writes;
+        private Guid submitted;
         internal bool Wrong;
         internal bool ArrayResponse;
         internal Action? BeforeReturn;
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
             Calls++;
+            if (request.RequestUri?.Host != "fixture.invalid" ||
+                request.Headers.Authorization is not { Scheme: "Bearer", Parameter: "fixture-token" })
+                throw new Exception("Unauthenticated firewall request");
+            if (request.Method == HttpMethod.Post && request.RequestUri.AbsolutePath == FirewallApiRoutes.RuleApply)
+            {
+                var apply = await request.Content!.ReadFromJsonAsync<FirewallOperationRequest>(RelaxKonOsJsonOptions.Default, ct);
+                if (apply is not { ReviewId: "review", Change.Desired.Port: "8443" } || ++Writes != 1)
+                    throw new Exception("Unexpected deployment");
+                submitted = apply.OperationId;
+                return new(HttpStatusCode.OK) { Content = JsonContent.Create(
+                    new FirewallReceipt(submitted, FirewallOperationPhase.Unconfirmed, DateTimeOffset.UtcNow, null),
+                    options: RelaxKonOsJsonOptions.Default) };
+            }
+            if (request.Method == HttpMethod.Get && request.RequestUri.AbsolutePath.Contains("/firewall/operations/") &&
+                request.Content == null)
+                return new(HttpStatusCode.OK) { Content = JsonContent.Create(
+                    new FirewallReceipt(submitted, FirewallOperationPhase.Verified, DateTimeOffset.UtcNow, new(true, true, true)),
+                    options: RelaxKonOsJsonOptions.Default) };
             if (request.Method == HttpMethod.Post && request.RequestUri?.Host == "fixture.invalid" &&
                 request.RequestUri.PathAndQuery == FirewallApiRoutes.RulePreview &&
                 request.Headers.Authorization is { Scheme: "Bearer", Parameter: "fixture-token" })

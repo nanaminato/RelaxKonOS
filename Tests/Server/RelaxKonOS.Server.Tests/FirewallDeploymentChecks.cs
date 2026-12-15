@@ -1,7 +1,7 @@
 using Microsoft.AspNetCore.DataProtection;
 using RelaxKonOS.Server.Firewall;
 using RelaxKonOS.Protocol.Firewall;
-using static RelaxKonOS.Server.Firewall.FirewallOperationPhase;
+using static RelaxKonOS.Protocol.Firewall.FirewallOperationPhase;
 
 internal static class FirewallDeploymentChecks
 {
@@ -103,7 +103,7 @@ internal static class FirewallDeploymentChecks
         Console.WriteLine("PASS Firewall durable dispatch, host exclusion, receipt recovery, three path checks and guarded restore.");
     }
 
-    private sealed class Host : IConditionalFirewallHost
+    internal sealed class Host : IConditionalFirewallHost
     {
         internal int Reads, Writes, Restores;
         internal string Mode = "";

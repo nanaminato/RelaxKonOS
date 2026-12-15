@@ -2,11 +2,17 @@ using RelaxKonOS.Protocol.Firewall;
 
 namespace RelaxKonOS.AppSDK;
 
+/// <summary>The client stopped before sending the approved change.</summary>
+public sealed class FirewallNotSubmittedException(Exception cause)
+    : UnauthorizedAccessException("The firewall change was not submitted.", cause);
+
 /// <summary>Scoped physical rules for the observation host. No numbered mutation interface.</summary>
 public interface IServerFirewallObservation
 {
     Task<FirewallRuleSet> ObserveRulesAsync(CancellationToken cancellationToken = default);
     Task<FirewallRulePreview> PreviewRuleChangeAsync(FirewallRuleChange change, CancellationToken cancellationToken = default);
+    Task<FirewallReceipt> ApplyRuleChangeAsync(Guid operationId, FirewallRulePreview preview, CancellationToken cancellationToken = default);
+    Task<FirewallReceipt> GetOperationAsync(Guid operationId, CancellationToken cancellationToken = default);
 }
 
 public interface IServerFirewall
