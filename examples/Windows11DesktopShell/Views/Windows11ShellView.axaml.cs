@@ -195,7 +195,7 @@ public partial class Windows11ShellView : UserControl
         const double taskSlotWidth = 46;
         LauncherInteraction.AttachTaskbarPaging(TaskbarPages, TaskbarApplicationScroller, PreviousTaskbarPage, NextTaskbarPage, taskSlotWidth);
         LauncherInteraction.EnableSteppedWheel(TaskbarApplicationScroller, taskSlotWidth);
-        LauncherInteraction.KeepFocusVisible(DesktopShortcuts, DesktopScroller);
+        LauncherInteraction.AttachDesktopIcons(DesktopShortcuts, DesktopScroller);
         LauncherInteraction.EnableSteppedWheel(DesktopScroller, 102);
         LauncherInteraction.AttachButtonNavigation(TaskbarRow, arrowsOnly: true);
         AddHandler(KeyDownEvent, CycleShellFocus, RoutingStrategies.Tunnel);

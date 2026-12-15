@@ -699,7 +699,7 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
                 viewport.Offset = new Vector(Math.Max(0, limit - distance), 0);
             };
         }
-        LauncherInteraction.KeepFocusVisible(icons, viewport);
+        LauncherInteraction.AttachDesktopIcons(icons, viewport);
         LauncherInteraction.EnableSteppedWheel(viewport, mirrored ? -DesktopIconPanel.CellWidth : DesktopIconPanel.CellWidth);
         workspace.Children.Add(viewport);
         if (this is MacosLikeDesktopShell) _windowHost.Margin = new Thickness(0, 0, 0, 88);

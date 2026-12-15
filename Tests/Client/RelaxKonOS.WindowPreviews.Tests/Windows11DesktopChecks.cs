@@ -1062,6 +1062,25 @@ internal static class Windows11DesktopChecks
                 $"Desktop readiness updates focus, badge and full label for {fullName}.");
         }
         var desktopBeforeRetarget = state.Desktop!;
+        var longCaption = new string('W', 80) + ".txt";
+        state.PublishDesktop(desktopBeforeRetarget with
+        {
+            DesktopEntries = desktopBeforeRetarget.DesktopEntries.Select(item =>
+                item.Id == "app" ? item : item with { DisplayName = longCaption }).ToArray()
+        });
+        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+        buttons = Icons();
+        buttons[1].Focus(NavigationMethod.Directional);
+        Dispatcher.UIThread.RunJobs();
+        Check(ToolTip.GetIsOpen(buttons[1]) && Equals(ToolTip.GetTip(buttons[1]), longCaption),
+            "Keyboard focus reveals the complete clipped desktop file name.");
+        buttons[0].Focus(NavigationMethod.Tab);
+        Dispatcher.UIThread.RunJobs();
+        Check(!ToolTip.GetIsOpen(buttons[1]) && !ToolTip.GetIsOpen(buttons[0]),
+            "Moving to a short caption closes the old tip without opening another.");
+        state.PublishDesktop(desktopBeforeRetarget);
+        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+        buttons = Icons();
         var unchangedFileButton = buttons[1];
         var changedAppId = new RelaxKonOS.Core.Applications.AppId("test.retarget");
         state.PublishDesktop(desktopBeforeRetarget with

@@ -548,6 +548,12 @@ public static class LauncherInteraction
     public static void AttachTaskbarTips(ScrollViewer scroller, bool vertical = false) =>
         AttachKeyboardTips((Control)scroller.Content!, scroller, null, vertical ? PlacementMode.Right : PlacementMode.Top);
 
+    public static void AttachDesktopIcons(Control icons, ScrollViewer scroller)
+    {
+        KeepFocusVisible(icons, scroller);
+        AttachKeyboardTips(icons, scroller, "desktop-shortcut", PlacementMode.Bottom);
+    }
+
     private static void AttachKeyboardTips(Control items, ScrollViewer scroller, string? tileClass, PlacementMode placement)
     {
         // Pointer users already have hover tips. Anchor keyboard tips to the focused
