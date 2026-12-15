@@ -506,6 +506,10 @@ Windows 11 示例桌面同进程补验（2026-12-13）：`--native-video` 在 80
 
 ## 实施与验证记录
 
+### 桌面图标的属性与详情
+
+Windows、macOS、Ubuntu 风格桌面及 Windows 11 示例包 1.8.4 支持按住 Alt 双击图标查看属性或应用详情。Release 下 --desktop-clipboard-only 覆盖三个内置桌面从已选文件夹改点文件且只请求一次属性，--windows11-only 验证应用详情不启动应用、普通双击仍只启动一次。--shell-package-startup 加载本地 win184.roapp，四种桌面切换保留两个窗口及草稿。以上为 Avalonia 测试宿主验收，未验证各原生系统是否拦截 Alt 手势。
+
 ### 任务管理器 1.0.6 · 性能趋势拖动查看
 
 图表支持按住左键拖动查看采样，移出边界时停在首尾，松开保留当前读数。Esc 取消拖动并回到概览。缺失样本显示时间与本地化的“无读数”，保留真实零值。Windows Release `--task-manager-only` 验证拖动、越界、释放、取消及零值与断点。`--task-manager-package-only` 和 `--official-roapp-only` 通过安装、模拟采样恢复、更新和卸载验证。未接入真实服务器。

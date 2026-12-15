@@ -272,6 +272,15 @@ internal static class DesktopClipboardChecks
             Shortcut(Key.V, PhysicalKey.V);
             Check(target == folder.Entry.Path, "Paste targets the sole selected folder even when a file has focus.");
             propertiesRequests = [];
+            for (var i = 0; i < 2; i++)
+            {
+                host.MouseDown(center, MouseButton.Left, RawInputModifiers.Alt);
+                host.MouseUp(center, MouseButton.Left, RawInputModifiers.Alt);
+            }
+            Dispatcher.UIThread.RunJobs();
+            Check(propertiesRequests.SequenceEqual([icon.Entry.Path]), "Alt+double-click inspects the clicked file once.");
+            propertiesRequests.Clear();
+            shell.SetDesktopSelection([folder]);
             var previousErrors = errors;
             void Properties()
             {

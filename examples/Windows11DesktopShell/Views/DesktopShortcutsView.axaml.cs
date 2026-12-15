@@ -70,13 +70,24 @@ public partial class DesktopShortcutsView : UserControl
         if ((e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta | KeyModifiers.Shift)) != 0) return;
         if (sender is not Control { DataContext: ShellDesktopEntry entry }
             || DataContext is not Windows11ShellViewModel viewModel) return;
+        if (e.KeyModifiers == KeyModifiers.Alt)
+        {
+            e.Handled = true;
+            ShowProperties(viewModel, entry);
+            return;
+        }
         await viewModel.OpenDesktopEntryAsync(entry);
     }
 
     internal static void ShowSelectedProperties(Windows11ShellViewModel vm)
     {
         var selection = vm.DesktopEntries.Where(item => item.IsSelected).Take(2).ToArray();
-        if (selection is [{ Kind: ShellDesktopEntryKind.File or ShellDesktopEntryKind.Folder or ShellDesktopEntryKind.Application } selected])
+        if (selection is [var selected]) ShowProperties(vm, selected);
+    }
+
+    private static void ShowProperties(Windows11ShellViewModel vm, ShellDesktopEntry selected)
+    {
+        if (selected.Kind is ShellDesktopEntryKind.File or ShellDesktopEntryKind.Folder or ShellDesktopEntryKind.Application)
             vm.ShowDesktopEntryPropertiesCommand.Execute(selected);
     }
 

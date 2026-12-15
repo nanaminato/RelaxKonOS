@@ -1482,6 +1482,11 @@ internal static class Windows11DesktopChecks
         ClickIcon(0, RawInputModifiers.None);
         Check(openedDesktopIds.SequenceEqual(["app", "app"]), "An unmodified double-click still opens the shortcut once.");
         propertiesRequests.Clear();
+        ClickIcon(0, RawInputModifiers.Alt);
+        ClickIcon(0, RawInputModifiers.Alt);
+        Check(propertiesRequests.SequenceEqual(["app"]) && openedDesktopIds.Count == 2,
+            "Alt+double-click requests details once without launching the shortcut.");
+        propertiesRequests.Clear();
         actions.ClearDesktopSelection();
         var start = buttons[0].TranslatePoint(new Point(-5, -5), host)!.Value;
         var end = buttons[1].TranslatePoint(new Point(103, 105), host)!.Value;

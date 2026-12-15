@@ -914,9 +914,14 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
     private static void ShowSelectedProperties(DesktopShellViewModel vm)
     {
         var selection = vm.DesktopItems.Where(DesktopShellViewModel.IsDesktopItemSelected).Take(2).ToArray();
-        if (selection is [DesktopFileEntryViewModel file])
+        if (selection is [var item]) ShowDesktopProperties(vm, item);
+    }
+
+    private static void ShowDesktopProperties(DesktopShellViewModel vm, object item)
+    {
+        if (item is DesktopFileEntryViewModel file)
             vm.ShowDesktopEntryPropertiesCommand.Execute(file);
-        else if (selection is [AppEntryViewModel app])
+        else if (item is AppEntryViewModel app)
             vm.ShowDesktopAppDetailsCommand.Execute(app);
     }
 
@@ -1314,7 +1319,12 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
         }, RoutingStrategies.Bubble, handledEventsToo: true);
         button.DoubleTapped += (_, args) =>
         {
-            if ((args.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta | KeyModifiers.Shift)) == 0)
+            if (args.KeyModifiers == KeyModifiers.Alt)
+            {
+                args.Handled = true;
+                ShowDesktopProperties(vm, item);
+            }
+            else if (args.KeyModifiers == KeyModifiers.None)
                 ActivateDesktopItem(vm, item);
         };
         button.AddHandler(InputElement.KeyUpEvent, (_, args) =>
