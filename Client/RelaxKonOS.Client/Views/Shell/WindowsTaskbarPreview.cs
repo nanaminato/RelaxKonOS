@@ -205,16 +205,30 @@ internal sealed class WindowsTaskbarPreview : IDisposable
         content.Children.Add(image);
         content.Children.Add(fallback);
         var minimized = LocalizedText.Get("shell.overview.minimized", "Minimized");
-        var label = new TextBlock { Text = minimized, FontSize = 12, TextTrimming = TextTrimming.CharacterEllipsis };
+        var waiting = LocalizedText.Get("shell.taskbar.attention", "Needs attention");
+        var label = new TextBlock { FontSize = 12, TextTrimming = TextTrimming.CharacterEllipsis };
+        label.Bind(TextBlock.TextProperty, new MultiBinding
+        {
+            Bindings =
+            {
+                new Binding(nameof(window.HasOpenDialog)) { Source = window },
+                new Binding(nameof(window.IsOnScreen)) { Source = window },
+            },
+            Converter = new Avalonia.Data.Converters.FuncMultiValueConverter<bool, string>(
+                (IReadOnlyList<bool> flags) => flags[0] ? waiting : flags[1] ? "" : minimized),
+        });
         ThemeResources.Bind(label, TextBlock.ForegroundProperty, "TextPrimaryBrush");
         var badge = new Border
         {
-            Name = "PreviewMinimized", Child = label, IsHitTestVisible = false,
+            Name = "PreviewStatus", Child = label, IsHitTestVisible = false,
             HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Bottom,
             Margin = new Thickness(10), Padding = new Thickness(6, 2), CornerRadius = new CornerRadius(4),
         };
         ThemeResources.Bind(badge, Border.BackgroundProperty, "SurfaceRaisedBrush");
-        badge.Bind(Visual.IsVisibleProperty, new Binding("!IsOnScreen") { Source = window });
+        badge.Bind(Visual.IsVisibleProperty, new Binding(nameof(label.Text))
+        {
+            Source = label, Converter = Avalonia.Data.Converters.StringConverters.IsNotNullOrEmpty,
+        });
         content.Children.Add(badge);
         var activate = new Button
         {
@@ -227,11 +241,7 @@ internal sealed class WindowsTaskbarPreview : IDisposable
             Command = _vm.ActivateTaskbarWindowCommand,
             CommandParameter = window,
         };
-        activate.Bind(AutomationProperties.HelpTextProperty, new Binding(nameof(window.IsOnScreen))
-        {
-            Source = window,
-            Converter = new Avalonia.Data.Converters.FuncValueConverter<bool, string>(visible => visible ? "" : minimized),
-        });
+        activate.Bind(AutomationProperties.HelpTextProperty, label.GetObservable(TextBlock.TextProperty));
         ObserveCardButton(activate, "activate", window);
 
         var title = new TextBlock
@@ -266,6 +276,7 @@ internal sealed class WindowsTaskbarPreview : IDisposable
             Content = mark, MinWidth = 30, MinHeight = 30, Width = 30, Height = 30,
             Command = _vm.CloseTaskbarWindowCommand, CommandParameter = window,
         };
+        close.Bind(InputElement.IsEnabledProperty, new Binding("!HasOpenDialog") { Source = window });
         mark.Bind(ShapePath.StrokeProperty, close.GetObservable(Button.ForegroundProperty));
         var closeLabel = LocalizedText.Get("shell.overview.close", "Close window");
         close.Bind(ToolTip.TipProperty, close.GetObservable(AutomationProperties.NameProperty));

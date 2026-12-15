@@ -112,6 +112,7 @@ public partial class DesktopShellViewModel
     [RelayCommand]
     private void CloseTaskbarWindow(ManagedWindow window)
     {
+        if (window.HasOpenDialog || window.IsModalDialog) return;
         TraceTaskbar("vm.window.close", new { window = window.Info.Id.ToString() });
         _windowManager.Close(window);
     }

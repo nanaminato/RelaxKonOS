@@ -2086,7 +2086,7 @@ internal static class Windows11DesktopChecks
         Check(taskbarButton.IsEffectivelyVisible, "a pinned closed application is rendered in the taskbar.");
         var forwarded = 0;
         var activated = 0;
-        var documents = new ShellTaskbarWindow[] { new(new(10), "First", true, false), new(new(20), "Second", false, false) };
+        var documents = new ShellTaskbarWindow[] { new(new(10), "First", true, false, false), new(new(20), "Second", false, false, false) };
         var closedId = 0;
         var beforeTaskbarHandler = ((DesktopClipboardProxy)(object)actions).Handler;
         ((DesktopClipboardProxy)(object)actions).Handler = (method, values) =>
@@ -2151,7 +2151,7 @@ internal static class Windows11DesktopChecks
         secondWindow.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
         Check(!groupButton.ContextMenu.IsOpen, "the list closes before returning focus to the window.");
         Check(activated == 20, "window selection activates the requested host window.");
-        documents = [new(new(10), "First", false, true), new(new(20), "Renamed", true, false)];
+        documents = [new(new(10), "First", false, true, false), new(new(20), "Renamed", true, false, false)];
         host.MouseDown(groupPoint, MouseButton.Left); host.MouseUp(groupPoint, MouseButton.Left);
         Dispatcher.UIThread.RunJobs();
         var currentDocument = groupButton.ContextMenu.Items.OfType<MenuItem>().Single(item =>
@@ -2204,11 +2204,35 @@ internal static class Windows11DesktopChecks
             }
         }
         CheckWindowKeys(directClose);
-        documents = [new(new(30), "Replacement", false, false)];
+        documents = [documents[0] with { HasOpenDialog = true }];
+        directClose.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        Check(closedId == 10 && !groupButton.ContextMenu.IsOpen, "A late dialog invalidates an already open close command.");
+        host.MouseDown(groupPoint, MouseButton.Right); host.MouseUp(groupPoint, MouseButton.Right);
+        Dispatcher.UIThread.RunJobs();
+        var protectedClose = groupButton.ContextMenu.Items.OfType<MenuItem>().Single(item => Equals(item.Header, vm.CloseWindowLabel));
+        Check(!protectedClose.IsEnabled && Avalonia.Automation.AutomationProperties.GetHelpText(protectedClose) == vm.TaskAttention,
+            "A single dialog owner has a disabled close command with an explanation.");
+        groupButton.ContextMenu.Close();
+        documents = [documents[0], new(new(30), "Replacement", false, false, false)];
+        groupButton.Focus();
+        Move(Key.Up, PhysicalKey.ArrowUp);
+        var blocked = groupButton.ContextMenu.Items.OfType<MenuItem>().Single(row => Equals(row.Tag, documents[0].Id));
+        var closeOptions = groupButton.ContextMenu.Items.OfType<MenuItem>().Single(item => item.Items.Count == 2);
+        Check(blocked.IsEnabled && blocked.Icon is TextBlock { Text: "!" } &&
+            Avalonia.Automation.AutomationProperties.GetHelpText(blocked) == vm.TaskAttention &&
+            closeOptions.Items.OfType<MenuItem>().Select(row => row.IsEnabled).SequenceEqual([false, true]),
+            "A pending dialog can be resumed but only its sibling can be closed.");
+        groupButton.ContextMenu.Close();
+        documents = [documents[0] with { HasOpenDialog = false }];
+        host.MouseDown(groupPoint, MouseButton.Right); host.MouseUp(groupPoint, MouseButton.Right);
+        Dispatcher.UIThread.RunJobs();
+        directClose = groupButton.ContextMenu.Items.OfType<MenuItem>().Single(item => Equals(item.Header, vm.CloseWindowLabel));
+        Check(directClose.IsEnabled, "Resolving the dialog restores the close command.");
+        documents = [new(new(30), "Replacement", false, false, false)];
         directClose.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
         Check(closedId == 10 && !groupButton.ContextMenu.IsOpen,
             "A replacement window cannot inherit an open close command.");
-        documents = [new(new(10), "Hidden", false, true), documents[0]];
+        documents = [new(new(10), "Hidden", false, true, false), documents[0]];
         groupButton.Focus();
         Move(Key.Up, PhysicalKey.ArrowUp);
         Check(groupButton.ContextMenu.Items.OfType<MenuItem>().Any(row => row.IsFocused && Equals(row.Tag, documents[1].Id))
@@ -2216,7 +2240,7 @@ internal static class Windows11DesktopChecks
         groupButton.ContextMenu.Close();
         Dispatcher.UIThread.RunJobs();
         documents = Enumerable.Range(1, 48).Select(index => new ShellTaskbarWindow(
-            new(index), $"Document {index} " + new string('W', 100) + (index is 23 or 43 ? "报告" : ""), index == 48, false)).ToArray();
+            new(index), $"Document {index} " + new string('W', 100) + (index is 23 or 43 ? "报告" : ""), index == 48, false, false)).ToArray();
         var sharedTail = "Archive/" + new string('W', 100);
         documents[4] = documents[4] with { Title = sharedTail + "/North👩‍💻" };
         documents[8] = documents[8] with { Title = sharedTail + "/South" };

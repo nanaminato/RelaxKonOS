@@ -24,6 +24,8 @@ Select the clock or settings icon to see the full host date, time zone and curre
 
 Use Left and Right to move between Start, the taskbar applications and the system tray. Within the application list, Home and End move to the first and last application.
 
+A window with a pending dialog is marked with an exclamation point in the taskbar window list. Select it to return to the dialog. Its close action becomes available once the dialog is resolved.
+
 On the taskbar, focus an application with multiple windows and press Up to open its window list. The active window receives focus when the list opens. A dot marks the active window and a minus sign marks minimized windows in both the window list and the Close submenu. Moving focus leaves these indicators in place. Type part of a title, then press F3 or Shift+F3 to cycle through matches. Press Enter to activate the selected window.
 
 On the taskbar, use Page Up and Page Down to move focus through applications one page at a time. The same keys page through grouped windows and the Close submenu without activating or closing a window. In either list, press Home or End to focus the first or last window.

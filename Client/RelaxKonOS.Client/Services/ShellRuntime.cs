@@ -363,7 +363,7 @@ internal sealed class DesktopShellActions(ShellStateStore state, IWindowManager 
     public bool HasReadinessFilteredMatches(string query) => Vm.HasReadinessFilteredMatches(query);
     public IReadOnlyList<ShellTaskbarWindow> GetTaskbarWindows(AppId appId) =>
         windows.Windows.Where(w => !w.IsModalDialog && w.Info.OwnerAppId == appId)
-            .Select(w => new ShellTaskbarWindow(w.Info.Id, w.Title, w.IsActive, !w.IsOnScreen)).ToArray();
+            .Select(w => new ShellTaskbarWindow(w.Info.Id, w.Title, w.IsActive, !w.IsOnScreen, w.HasOpenDialog)).ToArray();
 
     public void ToggleWindowGroup(AppId appId) { var group = Vm.TaskbarGroups.FirstOrDefault(x => x.AppId == appId); if (group is not null) Vm.ToggleTaskbarGroupCommand.Execute(group); }
     public Task SetTaskbarPinnedAsync(AppId appId, bool pinned, CancellationToken cancellationToken = default)
@@ -379,7 +379,7 @@ internal sealed class DesktopShellActions(ShellStateStore state, IWindowManager 
         else windows.Focus(window);
     }
     public void MinimizeWindow(WindowId windowId) { var w = windows.Windows.FirstOrDefault(x => x.Info.Id == windowId); if (w is not null) windows.Minimize(w); }
-    public void CloseWindow(WindowId windowId) { var w = windows.Windows.FirstOrDefault(x => x.Info.Id == windowId); if (w is not null) windows.Close(w); }
+    public void CloseWindow(WindowId windowId) { var w = windows.Windows.FirstOrDefault(x => x.Info.Id == windowId); if (w is { HasOpenDialog: false, IsModalDialog: false }) windows.Close(w); }
     public void OpenSettings(SettingsRoute route)
     {
         var command = route switch

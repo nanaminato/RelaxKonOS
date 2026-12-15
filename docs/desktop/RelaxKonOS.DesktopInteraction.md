@@ -57,7 +57,7 @@
 
 `TaskbarWindowMenu` 构造函数和 `CreateWindowItems` 都要求提供当前窗口的本地化说明 `activeLabel`，与最小化说明分开传入。窗口切换和关闭菜单按 `IsActive` 标记当前窗口，焦点移动不更改此状态。宿主在加载前拒绝旧版本接口的桌面包。
 
-`ShellTaskbarWindow.IsMinimized` 由宿主投影，窗口列表和关闭子菜单按此字段显示状态。标题保持原文，定位和关闭继续使用窗口 ID。
+`ShellTaskbarWindow.IsMinimized` 和 `HasOpenDialog` 由宿主按窗口投影。任务栏、Dock 与窗口菜单为待处理窗口显示感叹号和状态提示，Windows 预览显示“等待处理”。对话框所属窗口仍可激活，关闭命令暂不可用。执行关闭前重新检查窗口标识和对话框状态。标题保持原文，定位和关闭继续使用窗口 ID。
 
 桌面图标区、任务栏与 Dock 共用 `LauncherInteraction.EnableSteppedWheel`，替换原有的横向滚轮和任务栏滚轮方法。旧包引用的入口已移除，必须用当前 SDK 重新编译。宿主依据清单中的 `shellApiVersion` 检查包是否可用。
 

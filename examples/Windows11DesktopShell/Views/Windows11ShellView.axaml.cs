@@ -511,7 +511,7 @@ public partial class Windows11ShellView : UserControl
     {
         if (sender is not Control { DataContext: ShellTaskbarEntry entry } control || DataContext is not Windows11ShellViewModel vm) return;
         control.ContextMenu = new TaskbarWindowMenu(() => vm.GetWindows(entry), vm.ActivateWindow,
-            vm.CloseWindow, () => vm.CloseWindowLabel, () => vm.MinimizedLabel, () => vm.ActiveWindowLabel,
+            vm.CloseWindow, () => vm.CloseWindowLabel, () => vm.MinimizedLabel, () => vm.ActiveWindowLabel, () => vm.TaskAttention,
             () => new MenuItem { Header = entry.IsPinned ? vm.UnpinFromTaskbar : vm.PinToTaskbar, Command = vm.ToggleTaskbarPinCommand, CommandParameter = entry });
     }
 

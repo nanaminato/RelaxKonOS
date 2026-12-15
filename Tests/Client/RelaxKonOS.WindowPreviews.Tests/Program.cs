@@ -581,13 +581,13 @@ static void CheckWindowStackFallback()
         windows.Minimize(first);
         var menuTitles = new[]
         {
-            new ShellTaskbarWindow(first.Info.Id, "Report", false, true),
-            new ShellTaskbarWindow(newest.Info.Id, "report", true, false)
+            new ShellTaskbarWindow(first.Info.Id, "Report", false, true, false),
+            new ShellTaskbarWindow(newest.Info.Id, "report", true, false, false)
         };
         foreach (var verb in new string?[] { null, "Close" })
         {
             var selected = first.Info.Id;
-            var rows = TaskbarWindowMenu.CreateWindowItems(menuTitles, id => selected = id, "Minimized", "Active", verb);
+            var rows = TaskbarWindowMenu.CreateWindowItems(menuTitles, id => selected = id, "Minimized", "Active", "Waiting", verb);
             Check(rows[0].Header is Grid header && header.Children.OfType<TextBlock>().Last().Text == "#1" &&
                 Equals(ToolTip.GetTip(rows[0]), "Report #1 · Minimized") &&
                 Avalonia.Automation.AutomationProperties.GetName(rows[1]) == (verb == null ? "report #2" : "Close report #2"),
@@ -664,6 +664,27 @@ static void CheckTaskbarFallback()
         item.Thumbnail.Refresh(force: true);
         Pump(50);
         Check(item.Thumbnail.HasImage && !icon.IsEffectivelyVisible, "Captured taskbar content replaces the fallback.");
+        ModalDialog<bool>? prompt = null;
+        _ = windows.ShowDialogAsync<bool>(item, "Pending", dialog =>
+        {
+            prompt = dialog;
+            return new TextBox { Text = "draft" };
+        });
+        state.ShowTaskbarPreview(group);
+        Pump(80);
+        var status = previews.Host.GetVisualDescendants().OfType<Border>().Single(b => b.Name == "PreviewStatus");
+        var activate = status.GetVisualAncestors().OfType<Button>().First();
+        var close = previews.Host.GetVisualDescendants().OfType<Button>()
+            .Single(b => ReferenceEquals(b.Command, state.CloseTaskbarWindowCommand));
+        Check(status.IsEffectivelyVisible && status.Child is TextBlock text &&
+            text.Text == RelaxKonOS.Client.Localization.LocalizedText.Get("shell.taskbar.attention") &&
+            Avalonia.Automation.AutomationProperties.GetHelpText(activate) == text.Text &&
+            !close.IsEnabled && activate.IsEnabled, "The taskbar preview identifies a dialog owner and protects its close button.");
+        prompt!.Close(true);
+        var deadline = DateTime.UtcNow.AddSeconds(3);
+        while (item.HasOpenDialog && DateTime.UtcNow < deadline) Pump(10);
+        Pump(30);
+        Check(!status.IsVisible && close.IsEnabled, "Resolving a dialog updates the existing preview and re-enables close.");
         previews.Dismiss();
         windows.Close(item);
     }

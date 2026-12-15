@@ -19,13 +19,14 @@ public sealed class TaskbarWindowMenu : ContextMenu
     private readonly Func<string> _closeLabel;
     private readonly Func<string> _minimizedLabel;
     private readonly Func<string> _activeLabel;
+    private readonly Func<string> _attentionLabel;
     private readonly Func<MenuItem> _pin;
     private Button? _opener;
 
     protected override Type StyleKeyOverride => typeof(ContextMenu);
 
     public TaskbarWindowMenu(Func<IReadOnlyList<ShellTaskbarWindow>> windows,
-        Action<WindowId> activate, Action<WindowId> close, Func<string> closeLabel, Func<string> minimizedLabel, Func<string> activeLabel, Func<MenuItem> pin)
+        Action<WindowId> activate, Action<WindowId> close, Func<string> closeLabel, Func<string> minimizedLabel, Func<string> activeLabel, Func<string> attentionLabel, Func<MenuItem> pin)
     {
         Placement = PlacementMode.Top;
         _windows = windows;
@@ -34,6 +35,7 @@ public sealed class TaskbarWindowMenu : ContextMenu
         _closeLabel = closeLabel;
         _minimizedLabel = minimizedLabel;
         _activeLabel = activeLabel;
+        _attentionLabel = attentionLabel;
         _pin = pin;
         Opening += (_, _) => Populate(_windows());
         ContextMenuKeyboard.HandleRelease(this);
@@ -95,37 +97,37 @@ public sealed class TaskbarWindowMenu : ContextMenu
         var items = new List<Control>();
         if (current.Count > 1)
         {
-            items.AddRange(CreateWindowItems(current, id => InvokeWindow(id, _activate), _minimizedLabel(), _activeLabel()));
+            items.AddRange(CreateWindowItems(current, id => InvokeWindow(id, close: false), _minimizedLabel(), _activeLabel(), _attentionLabel()));
             items.Add(new Separator());
         }
         items.Add(_pin());
         if (current.Count > 0)
         {
             var label = _closeLabel();
-            var close = new MenuItem { Header = label };
+            var close = new MenuItem { Header = label, IsEnabled = current.Any(window => !window.HasOpenDialog) };
             if (current.Count == 1)
             {
                 var target = current[0];
                 var name = $"{label} {target.Title}";
                 AutomationProperties.SetName(close, name);
-                DescribeWindow(close, target, name, _minimizedLabel(), _activeLabel());
+                DescribeWindow(close, target, name, _minimizedLabel(), _activeLabel(), _attentionLabel());
                 GuardWindowKeys([close]);
-                close.Click += (_, _) => InvokeWindow(target.Id, _close);
+                close.Click += (_, _) => InvokeWindow(target.Id, close: true);
             }
             else
-                close.ItemsSource = CreateWindowItems(current, id => InvokeWindow(id, _close), _minimizedLabel(), _activeLabel(), label);
+                close.ItemsSource = CreateWindowItems(current, id => InvokeWindow(id, close: true), _minimizedLabel(), _activeLabel(), _attentionLabel(), label);
             items.Add(close);
         }
         ItemsSource = items;
     }
 
     /// <summary>Build searchable rows for one menu opening. The caller revalidates the selected window ID.</summary>
-    public static MenuItem[] CreateWindowItems(IReadOnlyList<ShellTaskbarWindow> windows, Action<WindowId> action, string minimizedLabel, string activeLabel, string? label = null)
+    public static MenuItem[] CreateWindowItems(IReadOnlyList<ShellTaskbarWindow> windows, Action<WindowId> action, string minimizedLabel, string activeLabel, string attentionLabel, string? label = null)
     {
         var tails = WindowTitleSearch.DistinctFileTitles(windows.Select(window => window.Title));
         var numbers = WindowTitleSearch.DuplicateNumbers(windows.Select(window => window.Title).ToArray());
         var titles = new TextBlock[windows.Count];
-        var rows = windows.Select((window, index) => WindowItem(window, action, minimizedLabel, activeLabel, label,
+        var rows = windows.Select((window, index) => WindowItem(window, action, minimizedLabel, activeLabel, attentionLabel, label,
             tails.Contains(window.Title), numbers[index], out titles[index])).ToArray();
         GuardWindowKeys(rows);
         var search = new WindowTitleSearch();
@@ -203,13 +205,15 @@ public sealed class TaskbarWindowMenu : ContextMenu
 
             // Keep paging within this window list, away from the pin and close commands.
             var step = Math.Max(1, (int)(scroll.Viewport.Height / current.Bounds.Height) - 1);
-            var index = Array.IndexOf(rows, current);
+            var enabled = rows.Where(row => row.IsEnabled).ToArray();
+            var index = Array.IndexOf(enabled, current);
+            if (index < 0) return;
             var target = e.Key switch
             {
-                Key.Home => rows[0],
-                Key.End => rows[^1],
-                Key.PageUp => rows[Math.Max(0, index - step)],
-                _ => rows[Math.Min(rows.Length - 1, index + step)],
+                Key.Home => enabled[0],
+                Key.End => enabled[^1],
+                Key.PageUp => enabled[Math.Max(0, index - step)],
+                _ => enabled[Math.Min(enabled.Length - 1, index + step)],
             };
             e.Handled = true;
             if (target.Focus(NavigationMethod.Directional))
@@ -249,7 +253,7 @@ public sealed class TaskbarWindowMenu : ContextMenu
         }
     }
 
-    private static MenuItem WindowItem(ShellTaskbarWindow window, Action<WindowId> action, string minimizedLabel, string activeLabel, string? actionLabel, bool showTail, string? number, out TextBlock title)
+    private static MenuItem WindowItem(ShellTaskbarWindow window, Action<WindowId> action, string minimizedLabel, string activeLabel, string attentionLabel, string? actionLabel, bool showTail, string? number, out TextBlock title)
     {
         var label = new TextBlock
         {
@@ -272,7 +276,9 @@ public sealed class TaskbarWindowMenu : ContextMenu
             name = $"{name} {number}";
         }
         AutomationProperties.SetName(item, actionLabel is null ? name : $"{actionLabel} {name}");
-        if (window.IsMinimized)
+        if (window.HasOpenDialog)
+            item.Icon = new TextBlock { Text = "!", FontWeight = FontWeight.Bold, IsHitTestVisible = false };
+        else if (window.IsMinimized)
             item.Icon = new TextBlock { Text = "−", FontSize = 16, IsHitTestVisible = false };
         else if (window.IsActive)
         {
@@ -280,22 +286,26 @@ public sealed class TaskbarWindowMenu : ContextMenu
             marker.Bind(Avalonia.Controls.Shapes.Shape.FillProperty, item.GetObservable(ForegroundProperty));
             item.Icon = marker;
         }
-        DescribeWindow(item, window, name, minimizedLabel, activeLabel);
+        DescribeWindow(item, window, name, minimizedLabel, activeLabel, attentionLabel);
         item.LostFocus += (_, _) => label.Text = window.Title;
-        item.Click += (_, _) => action(window.Id);
+        item.IsEnabled = actionLabel is null || !window.HasOpenDialog;
+        item.Click += (_, _) => { if (item.IsEnabled) action(window.Id); };
         return item;
     }
 
-    private static void DescribeWindow(MenuItem item, ShellTaskbarWindow window, string text, string minimizedLabel, string activeLabel)
+    private static void DescribeWindow(MenuItem item, ShellTaskbarWindow window, string text, string minimizedLabel, string activeLabel, string attentionLabel)
     {
-        var state = window.IsMinimized ? minimizedLabel : window.IsActive ? activeLabel : null;
+        var state = window.HasOpenDialog ? attentionLabel : window.IsMinimized ? minimizedLabel : window.IsActive ? activeLabel : null;
         if (state != null) AutomationProperties.SetHelpText(item, state);
         ToolTip.SetTip(item, state == null ? text : $"{text} · {state}");
     }
 
-    private void InvokeWindow(WindowId id, Action<WindowId> action)
+    private void InvokeWindow(WindowId id, bool close)
     {
         Close();
-        if (_windows().Any(window => window.Id == id)) action(id);
+        // An owner can acquire a dialog while this menu is open.
+        if (_windows().FirstOrDefault(window => window.Id == id) is not { } target) return;
+        if (!close) _activate(id);
+        else if (!target.HasOpenDialog) _close(id);
     }
 }

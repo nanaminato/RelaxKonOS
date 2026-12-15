@@ -33,10 +33,10 @@ public partial class ManagedWindow : ObservableObject
     public bool IsModalDialog { get; }
 
     private bool _hasOpenDialog;
-    internal bool HasOpenDialog
+    public bool HasOpenDialog
     {
         get => _hasOpenDialog;
-        set => SetProperty(ref _hasOpenDialog, value);
+        internal set => SetProperty(ref _hasOpenDialog, value);
     }
 
     /// <summary>

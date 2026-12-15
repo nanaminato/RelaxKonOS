@@ -412,7 +412,7 @@ public sealed class MacosLikeDesktopShell() : LauncherDesktopShellBase(BuiltInSh
         {
             var items = new List<Control> { overviewItem, fullScreenItem };
             var windows = vm.TaskbarGroups.SelectMany(group => group.Windows)
-                .Select(window => new ShellTaskbarWindow(window.Info.Id, window.Title, window.IsActive, !window.IsOnScreen)).ToArray();
+                .Select(window => new ShellTaskbarWindow(window.Info.Id, window.Title, window.IsActive, !window.IsOnScreen, window.HasOpenDialog)).ToArray();
             if (windows.Length > 0)
             {
                 items.Add(new Separator());
@@ -425,7 +425,8 @@ public sealed class MacosLikeDesktopShell() : LauncherDesktopShellBase(BuiltInSh
                     vm.CloseStartCommand.Execute(null);
                     vm.ActivateTaskbarWindowCommand.Execute(target);
                 }, LocalizedText.Get("shell.overview.minimized", "Minimized"),
-                    LocalizedText.Get("shell.overview.active", "Active window")));
+                    LocalizedText.Get("shell.overview.active", "Active window"),
+                    LocalizedText.Get("shell.taskbar.attention", "Needs attention")));
             }
             menu.ItemsSource = items;
         }

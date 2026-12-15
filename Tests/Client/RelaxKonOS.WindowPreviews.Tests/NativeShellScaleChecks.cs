@@ -561,7 +561,7 @@ internal static class NativeShellScaleChecks
             {
                 if (method.Name == nameof(IShellActions.GetTaskbarWindows))
                     return windows.Windows.Where(w => !w.IsModalDialog && Equals(w.Info.OwnerAppId, args![0]))
-                        .Select(w => new ShellTaskbarWindow(w.Info.Id, w.Title, w.IsActive, !w.IsOnScreen)).ToArray();
+                        .Select(w => new ShellTaskbarWindow(w.Info.Id, w.Title, w.IsActive, !w.IsOnScreen, w.HasOpenDialog)).ToArray();
                 if (method.Name == nameof(IShellActions.ToggleWindowGroup))
                     vm.ToggleTaskbarGroupCommand.Execute(vm.TaskbarGroups.Single(group => Equals(group.AppId, args![0])));
                 if (method.Name == nameof(IShellActions.CloseWindow))

@@ -1077,7 +1077,7 @@ internal static class DesktopShellSwitchChecks
                             .Single(block => block.Name == "PreviewTitle" && block.Text == "…报告");
                         var matchStrip = matchTitle.GetVisualAncestors().OfType<ScrollViewer>().First();
                         var matchCard = matchTitle.GetVisualAncestors().OfType<ItemsControl>().First().ContainerFromItem(more[6])!;
-                        var statusBadge = matchCard.GetVisualDescendants().OfType<Border>().Single(b => b.Name == "PreviewMinimized");
+                        var statusBadge = matchCard.GetVisualDescendants().OfType<Border>().Single(b => b.Name == "PreviewStatus");
                         var previewAction = statusBadge.GetVisualAncestors().OfType<Button>().First();
                         if (!statusBadge.IsEffectivelyVisible || statusBadge.IsHitTestVisible ||
                             statusBadge.Child is not TextBlock { Text: { Length: > 0 } minimizedText } ||

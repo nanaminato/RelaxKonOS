@@ -116,7 +116,7 @@ public sealed record ShellDesktopState(
     string FullDateText = "—",
     string CompactDateText = "—");
 
-public sealed record ShellTaskbarWindow(WindowId Id, string Title, bool IsActive, bool IsMinimized);
+public sealed record ShellTaskbarWindow(WindowId Id, string Title, bool IsActive, bool IsMinimized, bool HasOpenDialog);
 
 public sealed record ShellTaskbarEntry(AppId Id, string DisplayName, string? IconGlyph, IImage? IconImage, bool IsPinned, int WindowCount, bool IsActive, bool NeedsAttention)
 {
