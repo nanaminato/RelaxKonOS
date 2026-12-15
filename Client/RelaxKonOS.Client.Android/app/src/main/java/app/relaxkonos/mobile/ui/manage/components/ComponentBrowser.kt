@@ -20,6 +20,7 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import app.relaxkonos.mobile.R
+import app.relaxkonos.mobile.core.foldSearchWidth
 import app.relaxkonos.mobile.data.ComponentRead
 import app.relaxkonos.mobile.ui.common.ClearSearchButton
 import app.relaxkonos.mobile.ui.common.EmptyState
@@ -41,7 +42,7 @@ internal fun ComponentBrowser(
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     val catalogScroll = rememberScrollState()
-    val terms = remember(query) { searchTerms(query) }
+    val terms = remember(query) { searchTerms(query.foldSearchWidth()) }
     val available = rows.isNotEmpty()
     val filtered = available && terms.isNotEmpty()
     val filterKey = remember(terms) { terms.filterScrollKey() }
@@ -66,7 +67,9 @@ internal fun ComponentBrowser(
             var matched = false
             for (row in rows) {
                 val title = ComponentCatalog.definition(row.componentId)?.let { stringResource(it.title) }.orEmpty()
-                if (terms.all { title.contains(it, true) || row.componentId.contains(it, true) }) {
+                val name = title.foldSearchWidth()
+                val id = row.componentId.foldSearchWidth()
+                if (terms.all { name.contains(it, true) || id.contains(it, true) }) {
                     matched = true
                     key(row.componentId) { card(row) }
                 }

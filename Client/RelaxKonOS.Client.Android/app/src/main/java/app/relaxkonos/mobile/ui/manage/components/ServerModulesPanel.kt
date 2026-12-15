@@ -13,6 +13,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -20,6 +22,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import app.relaxkonos.mobile.R
+import app.relaxkonos.mobile.core.foldSearchWidth
 import app.relaxkonos.mobile.core.auth.SessionState
 import app.relaxkonos.mobile.core.net.*
 import app.relaxkonos.mobile.ui.common.ClearSearchButton
@@ -73,7 +76,12 @@ internal fun ServerModulesPanel(owner: SessionState.Active, onBack: () -> Unit, 
         lifecycle.addObserver(observer)
         onDispose { lifecycle.removeObserver(observer); actionJob?.cancel() }
     }
-    BackHandler(plan != null || policyEditing || detail != null) { if (plan != null) { if (!busy) plan = null } else if (policyEditing) policyEditing = false else detail = null }
+    val filters = remember(owner, initialModuleId) { ServerModuleFilters() }
+    BackHandler(plan != null || policyEditing) {
+        if (plan != null) {
+            if (!busy) plan = null
+        } else policyEditing = false
+    }
     LaunchedEffect(owner, lifecycle, revision) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             facts = null
@@ -154,10 +162,10 @@ internal fun ServerModulesPanel(owner: SessionState.Active, onBack: () -> Unit, 
         }
     }
     Column(modifier.fillMaxSize().padding(Spacing.lg), verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
-        ScreenHeader(stringResource(R.string.server_modules_title), onBack = { if (detail != null) detail = null else onBack() })
+        ServerModuleHeader(filters, detail, plan == null && !policyEditing, { detail = null }, onBack)
         key(owner) {
             ServerModuleBrowser(
-                rows = facts, busy = busy, selected = selected, detail = detail,
+                rows = facts, busy = busy, selected = selected, detail = detail, filters = filters,
                 onDetail = {
                     detail = it
                     if (status == "module-not-found") status = ""
@@ -209,6 +217,35 @@ internal fun ServerModulesPanel(owner: SessionState.Active, onBack: () -> Unit, 
     }
 }
 
+internal class ServerModuleFilters {
+    var query by mutableStateOf("")
+    var pending by mutableStateOf(false)
+}
+
+@Composable
+internal fun ServerModuleHeader(
+    filters: ServerModuleFilters, detail: String?, enabled: Boolean,
+    closeDetail: () -> Unit, onBack: () -> Unit,
+) {
+    val keyboard = LocalSoftwareKeyboardController.current
+    val focus = LocalFocusManager.current
+    fun back() {
+        if (!enabled) return
+        when {
+            detail != null -> closeDetail()
+            filters.query.isNotEmpty() -> {
+                keyboard?.hide()
+                focus.clearFocus()
+                filters.query = ""
+            }
+            filters.pending -> filters.pending = false
+            else -> onBack()
+        }
+    }
+    BackHandler(enabled && (detail != null || filters.query.isNotEmpty() || filters.pending), ::back)
+    ScreenHeader(stringResource(R.string.server_modules_title), onBack = ::back)
+}
+
 @Composable
 internal fun ServerModuleBrowser(
     rows: List<ServerModuleFact>?,
@@ -220,16 +257,18 @@ internal fun ServerModuleBrowser(
     modifier: Modifier = Modifier,
     controls: @Composable () -> Unit,
     actions: @Composable (List<ServerModuleFact>) -> Unit,
+    filters: ServerModuleFilters,
 ) {
-    var query by remember { mutableStateOf("") }
-    var pending by remember { mutableStateOf(false) }
+    val query = filters.query
+    val pending = filters.pending
     val search = remember { FileSearchFocus() }
-    val terms = remember(query) { searchTerms(query) }
+    val terms = remember(query) { searchTerms(query.foldSearchWidth()) }
     val matches = rows.orEmpty().filter { row ->
-        (!pending || row.restartRequired) && terms.all { row.id.contains(it, ignoreCase = true) }
+        val id = row.id.foldSearchWidth()
+        (!pending || row.restartRequired) && terms.all { id.contains(it, ignoreCase = true) }
     }
     fun filter(value: String) {
-        query = value
+        filters.query = value
         onDetail(null)
     }
     val currentDetail = detail?.takeIf { id -> matches.any { it.id == id } }
@@ -255,7 +294,7 @@ internal fun ServerModuleBrowser(
                         return@catalog
                     }
                     Row(Modifier.fillMaxWidth().toggleable(pending, role = Role.Switch) {
-                        pending = it
+                        filters.pending = it
                         onDetail(null)
                     }, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                         Switch(checked = pending, onCheckedChange = null)
@@ -270,7 +309,7 @@ internal fun ServerModuleBrowser(
                     if (matches.isEmpty()) {
                         Text(stringResource(R.string.server_modules_no_matches))
                         ClearSearchButton { refocus ->
-                            pending = false
+                            filters.pending = false
                             search.clear(refocus, ::filter)
                         }
                     }

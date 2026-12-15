@@ -9,7 +9,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
 import app.relaxkonos.mobile.R
@@ -172,7 +173,7 @@ class ServerModuleBrowserTest {
         rule.onNodeWithText(text(R.string.module_packages_preview)).assertDoesNotExist()
     }
 
-    @get:Rule val rule = createComposeRule()
+    @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
     private fun text(id: Int) = InstrumentationRegistry.getInstrumentation().targetContext.getString(id)
     private fun module(id: String, pending: Boolean) = ServerModuleFact(
         id, "service", true, true, pending, "revision", "generation", "1.0", null, null, null,
@@ -186,7 +187,8 @@ class ServerModuleBrowserTest {
             CompositionLocalProvider(LocalDensity provides Density(1f)) {
                 MaterialTheme {
                     ServerModuleBrowser(rows, false, emptySet(), detail.value, { detail.value = it },
-                        {}, Modifier.size(800.dp, 500.dp), controls = {}, actions = {})
+                        {}, Modifier.size(800.dp, 500.dp), controls = {}, actions = {},
+                        filters = androidx.compose.runtime.remember { ServerModuleFilters() })
                 }
             }
         }
@@ -197,6 +199,31 @@ class ServerModuleBrowserTest {
         rule.runOnIdle { assertNull(detail.value) }
     }
 
+    @Test fun headerAndSystemBackUnwindDetailsThenFiltersWithoutLeavingThePage() {
+        val filters = ServerModuleFilters().apply { query = "test"; pending = true }
+        val detail = mutableStateOf<String?>("test.monitor")
+        val dialog = mutableStateOf(true)
+        var exits = 0
+        rule.setContent {
+            MaterialTheme {
+                androidx.activity.compose.BackHandler(dialog.value) { dialog.value = false }
+                ServerModuleHeader(filters, detail.value, !dialog.value, { detail.value = null }, { exits++ })
+            }
+        }
+        fun systemBack() = rule.runOnIdle { rule.activity.onBackPressedDispatcher.onBackPressed() }
+        val back = rule.onNodeWithContentDescription(text(R.string.common_back))
+        systemBack()
+        rule.runOnIdle { assertFalse(dialog.value); assertEquals("test.monitor", detail.value) }
+        back.performClick()
+        rule.runOnIdle { assertNull(detail.value); assertEquals("test", filters.query) }
+        systemBack()
+        rule.runOnIdle { assertEquals("", filters.query); assertTrue(filters.pending) }
+        back.performClick()
+        rule.runOnIdle { assertFalse(filters.pending); assertEquals(0, exits) }
+        back.performClick()
+        rule.runOnIdle { assertEquals(1, exits) }
+    }
+
     @Test fun searchLeavesDetailsAndClearsBothFiltersWithoutChangingSelection() {
         val rows = listOf(module("test.files", false), module("test.monitor", true))
         val detail = mutableStateOf<String?>("test.monitor")
@@ -205,13 +232,14 @@ class ServerModuleBrowserTest {
             MaterialTheme {
                 ServerModuleBrowser(rows, false, selection.value, detail.value, { detail.value = it },
                     { selection.value = it }, Modifier.size(320.dp, 320.dp),
-                    controls = { Text("controls") }, actions = { Text("actions") })
+                    controls = { Text("controls") }, actions = { Text("actions") },
+                    filters = androidx.compose.runtime.remember { ServerModuleFilters() })
             }
         }
         rule.onNodeWithText("test.files").assertDoesNotExist()
         rule.onNodeWithText("actions").assertDoesNotExist()
         val search = rule.onNode(hasSetTextAction())
-        search.performTextReplacement("FILES　test")
+        search.performTextReplacement("ＦＩＬＥＳ　test")
         rule.runOnIdle { assertNull(detail.value) }
         rule.onNodeWithText("test.files").performScrollTo().assertIsDisplayed()
         rule.onNodeWithText(text(R.string.server_modules_pending)).performScrollTo().performClick()

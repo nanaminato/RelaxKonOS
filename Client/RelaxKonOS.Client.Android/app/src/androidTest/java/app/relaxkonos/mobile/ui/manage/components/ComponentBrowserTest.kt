@@ -47,7 +47,7 @@ class ComponentBrowserTest {
             }
         }
         val search = rule.onNode(hasSetTextAction())
-        search.performTextReplacement("BOX　" + text(R.string.proxy_server_title))
+        search.performTextReplacement("ＢＯＸ　" + text(R.string.proxy_server_title))
         rule.onNodeWithText("sing-box").assertIsDisplayed()
         rule.onNodeWithText("docker").assertDoesNotExist()
         rule.runOnIdle { rows.value = listOf("docker", "nginx") }
