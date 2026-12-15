@@ -101,7 +101,7 @@ public sealed class UbuntuLikeDesktopShell() : LauncherDesktopShellBase(BuiltInS
         apps.Bind(ItemsControl.ItemsSourceProperty, new Binding(nameof(vm.StartSearchResults)));
         var scroller = LauncherResults(apps, search, panel, tileWidth: LauncherTileWidth);
         apps.ItemTemplate = new FuncDataTemplate<AppEntryViewModel>((app, _) =>
-            LauncherGridTile(vm, app, scroller, UbuntuAppIcon(app, 56), LauncherTileWidth));
+            LauncherGridTile(vm, app, scroller, LauncherArtwork(app, 56), LauncherTileWidth));
         Grid.SetRow(scroller, 1);
         layout.Children.Add(scroller);
         panel.Child = layout;
@@ -340,15 +340,6 @@ public sealed class UbuntuLikeDesktopShell() : LauncherDesktopShellBase(BuiltInS
         };
         BindActionLabel(button, labelKey);
         return button;
-    }
-
-    private static Control UbuntuAppIcon(AppEntryViewModel app, double size)
-    {
-        if (app.IconImage is { } image)
-            return new Image { Source = image, Width = size, Height = size };
-        var text = new TextBlock { Text = app.IconGlyph ?? "◼", FontSize = size - 5 };
-        ThemeResources.Bind(text, TextBlock.ForegroundProperty, "TextPrimaryBrush");
-        return text;
     }
 
     private static Control UbuntuAppIcon(TaskbarGroupViewModel group, double size) => GroupArtwork(group, size);

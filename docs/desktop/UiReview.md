@@ -506,6 +506,10 @@ Windows 11 示例桌面同进程补验（2026-12-13）：`--native-video` 在 80
 
 ## 实施与验证记录
 
+### 启动器缺图应用
+
+Release --readiness-only 验证 Windows、macOS、Ubuntu 风格启动器在中英日、明暗主题、320 × 320 和 320 × 600 下使用圆角符号并保留原图。--windows11-only 验证 28 和 38 DIP 两种符号尺寸及双列布局。复看内置窄屏明暗预览、Windows 11 固定区和搜索结果。--shell-package-startup 加载本地 1.8.5 示例包并在四种桌面间切换，保留窗口和草稿。以上为 Avalonia 测试宿主结果。
+
 ### Docker 0.3.4 Compose 项目核对
 
 Release --docker-inventory-only 使用模拟客户端验证项目名和文件信息、取消与缺少确认时不提交、切换项目或刷新列表及详情后旧确认失效、明确重启两次使用独立请求键，以及启动直接执行。--docker-dialogs-only 通过资源对话框和 Compose 取消回归。--official-roapp-only 通过本地包来源、完整性、更新、安装失败、重启和卸载检查。未操作真实 Compose 项目。

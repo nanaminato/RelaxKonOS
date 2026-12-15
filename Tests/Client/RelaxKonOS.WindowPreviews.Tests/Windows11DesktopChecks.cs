@@ -550,6 +550,12 @@ internal static class Windows11DesktopChecks
                 $"Application results fit two columns at 320 × {height}.");
             TextBlock AppName(int index) => tiles.Single(tile => Equals(tile.DataContext, catalog[index]))
                 .GetVisualDescendants().OfType<TextBlock>().Single(label => label.Classes.Contains("app-title"));
+            var symbols = tiles.Select(tile => tile.GetVisualDescendants().OfType<Border>()
+                .Single(b => b.Classes.Contains("launcher-symbol"))).ToArray();
+            Check(symbols.All(symbol => symbol.IsEffectivelyVisible && symbol.Background != null &&
+                    symbol.Bounds.Width == symbol.Bounds.Height && symbol.CornerRadius.TopLeft > 0) &&
+                symbols.Any(symbol => symbol.Bounds.Width == 28) && symbols.Any(symbol => symbol.Bounds.Width == 38),
+                "Missing artwork uses a themed square symbol that leaves space for availability.");
             var wrapped = AppName(0);
             var constrained = AppName(1);
             var statusLabel = constrained.GetVisualParent()!.GetVisualDescendants().OfType<TextBlock>()

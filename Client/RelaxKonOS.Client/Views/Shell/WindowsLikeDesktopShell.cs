@@ -128,7 +128,7 @@ public sealed class WindowsLikeDesktopShell() : LauncherDesktopShellBase(BuiltIn
     private static Button WindowsStartAppButton(DesktopShellViewModel vm, AppEntryViewModel app)
     {
         var row = new Grid { ColumnDefinitions = new ColumnDefinitions("48,*"), Height = 52 };
-        var icon = AppIcon(app, 32);
+        var icon = LauncherArtwork(app, 32);
         icon.HorizontalAlignment = HorizontalAlignment.Center;
         row.Children.Add(icon);
         var name = new TextBlock
@@ -318,15 +318,6 @@ public sealed class WindowsLikeDesktopShell() : LauncherDesktopShellBase(BuiltIn
         ThemeResources.Bind(button, Control.HeightProperty, "TaskbarIconSize");
         if (labelKey.Length > 0) BindActionLabel(button, labelKey);
         return button;
-    }
-
-    private static Control AppIcon(AppEntryViewModel app, double size)
-    {
-        if (app.IconImage is { } image)
-            return new Image { Source = image, Width = size, Height = size, VerticalAlignment = VerticalAlignment.Center };
-        var text = new TextBlock { Text = app.IconGlyph ?? "◼", FontSize = size - 4, VerticalAlignment = VerticalAlignment.Center };
-        ThemeResources.Bind(text, TextBlock.ForegroundProperty, "TextPrimaryBrush");
-        return text;
     }
 
     private static Control AppIcon(TaskbarGroupViewModel group, double size) => GroupArtwork(group, size);

@@ -285,7 +285,7 @@ public sealed class MacosLikeDesktopShell() : LauncherDesktopShellBase(BuiltInSh
 
     private static Button MacosAppTile(DesktopShellViewModel vm, AppEntryViewModel app, Grid results)
     {
-        var button = LauncherGridTile(vm, app, results, MacosIcon(app, 58), tileWidth: LauncherTileWidth, overWallpaper: true);
+        var button = LauncherGridTile(vm, app, results, LauncherArtwork(app, 58), tileWidth: LauncherTileWidth, overWallpaper: true);
         button.Classes.Add("wallpaper-app");
         // Let selecting an app run its existing launch command, rather than treating the app
         // tile itself as a blank Launchpad click.
@@ -450,15 +450,6 @@ public sealed class MacosLikeDesktopShell() : LauncherDesktopShellBase(BuiltInSh
         ThemeResources.Bind(button, Avalonia.Controls.Documents.TextElement.ForegroundProperty, "TextPrimaryBrush");
         BindActionLabel(button, labelKey);
         return button;
-    }
-
-    private static Control MacosIcon(AppEntryViewModel app, double size)
-    {
-        if (app.IconImage is { } image)
-            return new Image { Source = image, Width = size, Height = size };
-        var text = new TextBlock { Text = app.IconGlyph ?? "◼", FontSize = size - 6 };
-        text.Classes.Add("desktop-label");
-        return text;
     }
 
     private static Control MacosIcon(TaskbarGroupViewModel group, double size) => GroupArtwork(group, size);

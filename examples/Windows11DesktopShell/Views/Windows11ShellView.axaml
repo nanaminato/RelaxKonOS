@@ -64,15 +64,9 @@
             <Setter Property="Width" Value="38" />
             <Setter Property="Height" Value="38" />
         </Style>
-        <Style Selector="Grid.app-icon > TextBlock">
-            <Setter Property="FontSize" Value="32" />
-        </Style>
         <Style Selector="StackPanel.app-content.with-status > Grid.app-icon">
             <Setter Property="Width" Value="28" />
             <Setter Property="Height" Value="28" />
-        </Style>
-        <Style Selector="StackPanel.app-content.with-status > Grid.app-icon > TextBlock">
-            <Setter Property="FontSize" Value="23" />
         </Style>
         <Style Selector="TextBlock.primary">
             <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
@@ -364,8 +358,13 @@
                                         <StackPanel Classes="app-content" Classes.with-status="{Binding HasAvailability}">
                                             <Grid Classes="app-icon" HorizontalAlignment="Center">
                                                 <Image Source="{Binding IconImage}" IsVisible="{Binding HasIconImage}" Stretch="Uniform" />
-                                                <TextBlock Text="{Binding IconGlyph}" TextAlignment="Center"
-                                                           IsVisible="{Binding !HasIconImage}" />
+                                                <Border Classes="launcher-symbol" Background="{DynamicResource AccentBrush}"
+                                                        CornerRadius="8" Padding="5" IsVisible="{Binding !HasIconImage}">
+                                                    <Viewbox Stretch="Uniform">
+                                                        <TextBlock Text="{Binding IconGlyph, TargetNullValue=◇}" FontWeight="SemiBold"
+                                                                   Foreground="{DynamicResource TextOnAccentBrush}" />
+                                                    </Viewbox>
+                                                </Border>
                                             </Grid>
                                             <TextBlock Classes="primary app-title" MaxLines="2" Text="{Binding DisplayName}" FontSize="12"
                                                        TextAlignment="Center" TextTrimming="CharacterEllipsis" TextWrapping="Wrap" />

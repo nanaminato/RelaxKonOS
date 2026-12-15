@@ -844,6 +844,12 @@ internal static class ApplicationReadinessShellChecks
                     var proxyTile = gridTiles.Single(tile => tile.DataContext is AppEntryViewModel app &&
                         app.Id.Value == "relaxkonos.proxy-server");
                     var proxyEntry = (AppEntryViewModel)proxyTile.DataContext!;
+                    var symbol = proxyTile.GetVisualDescendants().OfType<Border>().Single(b => b.Classes.Contains("launcher-symbol"));
+                    Check(symbol.IsEffectivelyVisible && symbol.Bounds.Width == symbol.Bounds.Height &&
+                        symbol.Background != null && symbol.Bounds.Width > 0 && symbol.CornerRadius.TopLeft > 0 &&
+                        gridTiles.Any(tile => tile.DataContext is AppEntryViewModel { IconImage: not null } &&
+                            !tile.GetVisualDescendants().OfType<Border>().Any(b => b.Classes.Contains("launcher-symbol"))),
+                        $"{kind} reserves rounded symbols for applications without artwork.");
                     var labels = proxyTile.GetVisualDescendants().OfType<TextBlock>().ToArray();
                     var titleLine = labels.Single(label => label.Text == proxyEntry.DisplayName);
                     var statusLine = labels.Single(label => label.Text == proxyEntry.AvailabilityLabel);

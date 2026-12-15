@@ -1068,6 +1068,32 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
 
     protected const double LauncherTileWidth = 136;
 
+    protected static Control LauncherArtwork(AppEntryViewModel app, double size)
+    {
+        if (app.IconImage is { } image)
+            return new Image { Source = image, Width = size, Height = size, VerticalAlignment = VerticalAlignment.Center };
+
+        var glyph = new TextBlock
+        {
+            Text = string.IsNullOrWhiteSpace(app.IconGlyph) ? "◇" : app.IconGlyph,
+            FontSize = size * 0.56,
+            FontWeight = FontWeight.SemiBold,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        var surface = new Border
+        {
+            Classes = { "launcher-symbol" },
+            Width = size, Height = size, CornerRadius = new CornerRadius(Math.Round(size * 0.23)),
+            Padding = new Thickness(Math.Round(size * 0.12)),
+            VerticalAlignment = VerticalAlignment.Center,
+            Child = new Viewbox { Child = glyph, StretchDirection = StretchDirection.DownOnly }
+        };
+        ThemeResources.Bind(surface, Border.BackgroundProperty, "AccentBrush");
+        ThemeResources.Bind(glyph, TextBlock.ForegroundProperty, "TextOnAccentBrush");
+        return surface;
+    }
+
     protected static Button LauncherGridTile(DesktopShellViewModel vm, AppEntryViewModel app,
         Grid results, Control icon, double tileWidth, bool overWallpaper = false)
     {
