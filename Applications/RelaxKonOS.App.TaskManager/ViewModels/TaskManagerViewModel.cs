@@ -50,8 +50,9 @@ public sealed partial class TaskManagerViewModel : ObservableObject, IAsyncDispo
             if (SelectedPerformanceItem is not { } item || index < 0 || index >= _sampleTimes.Count || index >= item.History.Count)
                 return _text.Get("task_manager.performance.history_window");
             var value = item.History[index];
-            var reading = item.IsCpu || item.IsMemory ? FormatPercent(value)
-                : value is double rate ? _text.Format("task_manager.performance.combined", FormatRate((long)rate)) : "—";
+            var reading = value is not double sample ? _text.Get("task_manager.performance.no_reading")
+                : item.IsCpu || item.IsMemory ? FormatPercent(sample)
+                : _text.Format("task_manager.performance.combined", FormatRate((long)sample));
             return $"{_sampleTimes.ElementAt(index).LocalDateTime:HH:mm:ss} · {reading}";
         }
     }

@@ -477,7 +477,27 @@ internal static class TaskManagerSortingChecks
         Check(plot.SampleIndex == -1 && plot.IsFocused, "Escape restores the summary without losing keyboard focus.");
         Sample(65, 50, 100, stale: true);
         Inspect(Key.End, PhysicalKey.End);
-        Check(label.Text == $"{Time(65)} · —", "Missing samples never show a fabricated zero.");
+        var gap = TaskManagerLocalization.Resolve(language, "task_manager.performance.no_reading");
+        Check(label.Text == $"{Time(65)} · {gap}" && gap != "task_manager.performance.no_reading",
+            "Missing samples explicitly identify an unavailable reading.");
+        var zero = plot.TranslatePoint(new Point(.5 + (plot.Bounds.Width - 1) * 58 / 59, plot.Bounds.Height / 2), host)!.Value;
+        host.MouseDown(at, MouseButton.Left);
+        host.MouseMove(zero, RawInputModifiers.LeftMouseButton);
+        Pump();
+        Check(label.Text == $"{Time(64)} · 0%", "Dragging from a gap reveals a genuine zero.");
+        host.MouseMove(at + new Vector(40, 0), RawInputModifiers.LeftMouseButton);
+        Pump();
+        Check(label.Text == $"{Time(65)} · {gap}", "Dragging beyond the right edge stops at the latest sample.");
+        host.MouseUp(at, MouseButton.Left);
+        host.MouseMove(zero);
+        Pump();
+        Check(plot.SampleIndex == 59, "Releasing the pointer retains the inspected reading.");
+        host.MouseDown(zero, MouseButton.Left);
+        Inspect(Key.Escape, PhysicalKey.Escape);
+        host.MouseMove(at, RawInputModifiers.LeftMouseButton);
+        host.MouseUp(at, MouseButton.Left);
+        Pump();
+        Check(plot.SampleIndex == -1, "Escape cancels the gesture before mouse release.");
         vm.SelectedPerformanceItem = disk;
         Pump();
         Check(plot.SampleIndex == -1, "Changing resources clears the inspected reading.");

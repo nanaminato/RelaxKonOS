@@ -32,16 +32,49 @@ public sealed class PerformanceLineChart : Control
     public PerformanceLineChart()
     {
         Focusable = true;
-        LostFocus += (_, _) => SetCurrentValue(SampleIndexProperty, -1);
-        PointerPressed += (_, e) =>
+        IPointer? inspecting = null;
+        void StopTracking()
         {
-            if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed || Values is null) return;
-            var count = Values.Count();
-            if (count == 0) return;
-            Focus(NavigationMethod.Pointer);
+            if (inspecting?.Captured == this) inspecting.Capture(null);
+            inspecting = null;
+        }
+        bool Inspect(PointerEventArgs e)
+        {
+            var count = Values?.Count() ?? 0;
+            if (count == 0) return false;
             var fraction = Math.Clamp((e.GetPosition(this).X - 0.5) / Math.Max(1, Bounds.Width - 1), 0, 1);
             SetCurrentValue(SampleIndexProperty, (int)Math.Round(fraction * (count - 1)));
+            return true;
+        }
+        LostFocus += (_, _) =>
+        {
+            StopTracking();
+            SetCurrentValue(SampleIndexProperty, -1);
+        };
+        PointerPressed += (_, e) =>
+        {
+            if (inspecting != null || e.GetCurrentPoint(this).Properties.PointerUpdateKind != PointerUpdateKind.LeftButtonPressed ||
+                !Inspect(e)) return;
+            Focus(NavigationMethod.Pointer);
+            inspecting = e.Pointer;
+            e.Pointer.Capture(this);
             e.Handled = true;
+        };
+        PointerMoved += (_, e) =>
+        {
+            if (e.Pointer != inspecting) return;
+            if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) StopTracking();
+            else e.Handled = Inspect(e);
+        };
+        PointerReleased += (_, e) =>
+        {
+            if (e.Pointer != inspecting || e.InitialPressMouseButton != MouseButton.Left) return;
+            StopTracking();
+            e.Handled = true;
+        };
+        PointerCaptureLost += (_, e) =>
+        {
+            if (e.Pointer == inspecting) inspecting = null;
         };
         KeyDown += (_, e) =>
         {
@@ -58,6 +91,7 @@ public sealed class PerformanceLineChart : Control
                 _ => (int?)null
             };
             if (next is null) return;
+            StopTracking();
             SetCurrentValue(SampleIndexProperty, next.Value);
             e.Handled = true;
         };
