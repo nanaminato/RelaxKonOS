@@ -171,7 +171,7 @@ public sealed partial class GitClientDialogs(IGitDialogPresenter presenter, Func
             void Update()
             {
                 var value = reference.Text?.Trim() ?? "";
-                issue.IsVisible = value.StartsWith('-') || value.Length > 1024 || value.Any(char.IsControl);
+                issue.IsVisible = InvalidReference(value);
                 review.IsEnabled = value.Length > 0 && !issue.IsVisible;
             }
             void Review()
@@ -204,25 +204,109 @@ public sealed partial class GitClientDialogs(IGitDialogPresenter presenter, Func
     public Task<string[]?> ShowWorkspaceInputAsync(ManagedWindow owner, string titleKey, IReadOnlyList<GitInputField> fields)
         => presenter.ShowDialogAsync<string[]?>(owner, localize(titleKey), dialog =>
         {
-            var panel = new StackPanel { Margin = new Thickness(20), Spacing = 10 };
+            var panel = new StackPanel { Spacing = 6 };
             var boxes = new List<TextBox>();
+            var issues = new List<TextBlock>();
+            var advancing = false;
+            var action = titleKey switch
+            {
+                "git.workspace.merge" or "git.workspace.rebase" => localize("git.dialog.reset.review"),
+                "git.workspace.checkout_revision" => localize("git.branches.checkout"),
+                _ => localize(titleKey).TrimEnd('…')
+            };
+            var submit = new Button { Content = action };
+            submit.Classes.Add("primary");
+            var cancel = new Button { Content = localize("common.cancel") };
+            string? Problem(int i)
+            {
+                var value = boxes[i].Text?.Trim() ?? "";
+                if (value.Length == 0) return null;
+                return fields[i].LabelKey switch
+                {
+                    "git.workspace.destination" or "git.workspace.patch_server_path"
+                        when !ServerPath(value).Absolute => "git.dialog.register.absolute",
+                    "git.workspace.reference" when InvalidReference(value) => "git.dialog.reset.invalid",
+                    "git.workspace.new_branch_optional" when !IsValidBranchName(value) => "git.dialog.new_branch.invalid",
+                    _ => null
+                };
+            }
+            bool Valid(int i) => !issues[i].IsVisible && (!fields[i].Required || !string.IsNullOrWhiteSpace(boxes[i].Text));
+            void Validate()
+            {
+                for (var i = 0; i < boxes.Count; i++)
+                {
+                    var problem = Problem(i);
+                    issues[i].Text = problem is null ? null : localize(problem);
+                    issues[i].IsVisible = problem is not null;
+                    Avalonia.Automation.AutomationProperties.SetHelpText(boxes[i], issues[i].Text ?? "");
+                }
+                submit.IsEnabled = Enumerable.Range(0, boxes.Count).All(Valid);
+            }
+            void FocusField(int i)
+            {
+                var box = boxes[i];
+                if (box.Focus(NavigationMethod.Tab)) box.SelectAll();
+            }
             foreach (var field in fields)
             {
-                panel.Children.Add(new TextBlock { Text = localize(field.LabelKey), TextWrapping = TextWrapping.Wrap });
+                var label = localize(field.LabelKey);
                 var box = new TextBox { Text = field.Value };
-                boxes.Add(box); panel.Children.Add(box);
+                Avalonia.Automation.AutomationProperties.SetName(box, label);
+                var issue = new TextBlock { TextWrapping = TextWrapping.Wrap };
+                var index = boxes.Count;
+                boxes.Add(box);
+                issues.Add(issue);
+                panel.Children.Add(new TextBlock { Text = label, TextWrapping = TextWrapping.Wrap });
+                panel.Children.Add(box);
+                panel.Children.Add(issue);
+                box.TextChanging += (_, _) => Validate();
+                box.KeyDown += (_, e) =>
+                {
+                    if (e.Key != Key.Enter || e.KeyModifiers != KeyModifiers.None) return;
+                    e.Handled = true;
+                    advancing = true;
+                    if (!Valid(index)) return;
+                    if (index + 1 < boxes.Count) FocusField(index + 1);
+                    else if (submit.IsEnabled) submit.Focus(NavigationMethod.Tab);
+                    else FocusField(Enumerable.Range(0, boxes.Count).First(i => !Valid(i)));
+                };
             }
-            var ok = new Button { Content = localize("common.ok"), HorizontalAlignment = HorizontalAlignment.Right };
-            void Validate() => ok.IsEnabled = fields.Select((field, index) => !field.Required || !string.IsNullOrWhiteSpace(boxes[index].Text)).All(valid => valid);
-            foreach (var box in boxes) box.TextChanged += (_, _) => Validate();
-            ok.Click += (_, _) => dialog.Close(boxes.Select(box => box.Text?.Trim() ?? "").ToArray());
-            var cancel = new Button { Content = localize("common.cancel") };
+            submit.Click += (_, _) =>
+            {
+                if (submit.IsEnabled) dialog.Close(boxes.Select(box => box.Text?.Trim() ?? "").ToArray());
+            };
             cancel.Click += (_, _) => dialog.Cancel();
-            panel.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Spacing = 8, Children = { ok, cancel } });
             Validate();
-            panel.AttachedToVisualTree += (_, _) => Avalonia.Threading.Dispatcher.UIThread.Post(() => boxes.FirstOrDefault()?.Focus());
-            return panel;
+            var layout = DialogLayout(panel, submit, cancel);
+            // A held Enter must not move through the form and submit it.
+            layout.AddHandler(InputElement.KeyDownEvent, (_, e) =>
+            {
+                if (advancing && e.Key == Key.Enter) e.Handled = true;
+            }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
+            layout.AddHandler(InputElement.KeyUpEvent, (_, e) =>
+            {
+                if (e.Key == Key.Enter) advancing = false;
+            }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
+            layout.LostFocus += (_, _) => { if (!layout.IsKeyboardFocusWithin) advancing = false; };
+            layout.Loaded += (_, _) => { if (boxes.Count > 0) FocusField(0); };
+            return layout;
         }, new RelaxKonOS.Core.Primitives.Size(480, 140 + fields.Count * 78));
+
+    private static bool InvalidReference(string value) =>
+        value.StartsWith('-') || value.Length > 1024 || value.Any(char.IsControl);
+
+    // Interpret server paths independently of the desktop operating system.
+    private static (bool Absolute, string Folder) ServerPath(string value)
+    {
+        var drive = value.Length >= 3 && char.IsAsciiLetter(value[0]) && value[1] == ':' && value[2] is '/' or '\\';
+        var unc = value.StartsWith(@"\\", StringComparison.Ordinal);
+        var normalized = drive || unc ? value.Replace('\\', '/') : value;
+        var absolute = value.StartsWith('/') || drive ||
+            (unc && normalized.Split('/', StringSplitOptions.RemoveEmptyEntries).Length >= 2);
+        var folder = normalized.TrimEnd('/').Split('/').Last();
+        return (absolute, !absolute || folder is "." or ".." || (drive && normalized.TrimEnd('/').Length == 2)
+            ? "" : folder.Trim());
+    }
 
     // ── Dialog builders (programmatic — no separate AXAML files needed) ──
 
@@ -485,16 +569,9 @@ public sealed partial class GitClientDialogs(IGitDialogPresenter presenter, Func
         string EffectiveName() => string.IsNullOrWhiteSpace(name.Text) ? suggestedName : name.Text.Trim();
         void Update()
         {
-            // Interpret the server path independently of the desktop operating system.
             var value = path.Text ?? "";
-            var drive = value.Length >= 3 && char.IsAsciiLetter(value[0]) && value[1] == ':' && value[2] is '/' or '\\';
-            var unc = value.StartsWith(@"\\", StringComparison.Ordinal);
-            var normalized = drive || unc ? value.Replace('\\', '/') : value;
-            var absolute = value.StartsWith('/') || drive ||
-                (unc && normalized.Split('/', StringSplitOptions.RemoveEmptyEntries).Length >= 2);
-            var folder = normalized.TrimEnd('/').Split('/').Last();
-            suggestedName = !absolute || folder is "." or ".." || (drive && normalized.TrimEnd('/').Length == 2)
-                ? "" : folder.Trim();
+            var (absolute, folder) = ServerPath(value);
+            suggestedName = folder;
             name.PlaceholderText = suggestedName;
             issue.IsVisible = !absolute && !string.IsNullOrWhiteSpace(value);
             existing = absolute ? vm.FindRegisteredProject(value) : null;

@@ -136,6 +136,41 @@ internal static class GitDockChecks
             foreach (var culture in new[] { "en-US", "zh-CN", "ja-JP" })
             {
                 settings.Language = culture;
+                var worktree = dialogs.ShowWorkspaceInputAsync(null!, "git.workspace.new_worktree",
+                    [new("git.workspace.destination"), new("git.workspace.reference", "HEAD"), new("git.workspace.new_branch_optional", "", false)]);
+                Dispatcher.UIThread.RunJobs();
+                var workForm = (Grid)host.Content!;
+                var workFields = workForm.GetVisualDescendants().OfType<TextBox>().ToArray();
+                var createTree = workForm.GetVisualDescendants().OfType<Button>().Single(button => button.Classes.Contains("primary"));
+                Check(workFields[0].IsFocused && !createTree.IsEnabled &&
+                    workFields.All(box => !string.IsNullOrWhiteSpace(Avalonia.Automation.AutomationProperties.GetName(box))),
+                    "Worktree opens in the required destination with named fields.");
+                workFields[0].Text = "relative";
+                Enter();
+                Check(workFields[0].IsFocused && !createTree.IsEnabled &&
+                    Avalonia.Automation.AutomationProperties.GetHelpText(workFields[0]) == LocalizedText.Get("git.dialog.register.absolute"),
+                    "The server path error stays with the invalid field.");
+                workFields[0].Text = "/srv/Project A";
+                Enter();
+                Check(workFields[1].IsFocused && workFields[1].SelectedText == "HEAD", "Enter selects the default revision.");
+                workFields[1].Text = "--invalid";
+                Check(!createTree.IsEnabled, "Options are rejected as revisions.");
+                workFields[1].Text = " main ";
+                Enter();
+                workFields[2].Text = "bad..name";
+                Check(!createTree.IsEnabled && workFields[2].IsFocused, "Invalid optional branch names cannot be submitted.");
+                workFields[2].Text = "";
+                host.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+                host.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+                host.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+                Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                Check(!worktree.IsCompleted && createTree.IsFocused && createTree.IsEnabled &&
+                    createTree.TranslatePoint(default, host) is { } workPoint && workPoint.Y >= 0 &&
+                    workPoint.Y + createTree.Bounds.Height <= host.ClientSize.Height,
+                    "Holding Enter reaches the visible worktree action without submitting.");
+                Enter();
+                Check(worktree.IsCompleted && (await worktree)!.SequenceEqual(new[] { "/srv/Project A", "main", "" }),
+                    "A new Enter submits the trimmed values and preserves the empty optional branch.");
                 foreach (var mode in new[] { "mixed", "soft", "cancel" })
                 {
                     var reset = dialogs.ShowResetDialogAsync(null!);
