@@ -13,7 +13,7 @@ public sealed partial class AppInstallerViewModel
     private IReadOnlyDictionary<string, string> _profileMinimumVersions = new Dictionary<string, string>();
     private bool _disposed;
 
-    public Func<OfficialAppListing, Task<bool>>? ConfirmUninstallAsync { get; set; }
+    public Func<DeveloperAppInfo, Task<bool>>? ConfirmUninstallAsync { get; set; }
     internal BundledApplicationProvisioner? ProfileChoices { get; init; }
     public bool ShowOfficialStore => AllowPackageSelection && !HasPackage && !HasOfflineCatalog;
     internal bool CanCloseWindow => !IsBusy || RefreshOfficialCommand.IsRunning || DownloadOfficialCommand.IsRunning;
@@ -127,10 +127,10 @@ public sealed partial class AppInstallerViewModel
         IsBusy = true;
         try
         {
-            if (!await ConfirmUninstallAsync(row) || _disposed ||
+            if (!await ConfirmUninstallAsync(installed) || _disposed ||
                 SelectedOfficialApp?.Id != row.Id || SelectedOfficialApp.Installed != installed) return;
             if (await _installer.UninstallOfficialAsync(installed))
-                Status = LocalizedText.Ref("app_installer.store.uninstalled", row.DisplayName);
+                Status = LocalizedText.Ref("app_installer.store.uninstalled", installed.DisplayName);
         }
         catch (Exception error) when (AppPackageInstallerService.IsStoreFailure(error))
         {

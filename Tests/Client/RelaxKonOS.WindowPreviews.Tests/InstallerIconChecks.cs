@@ -44,6 +44,21 @@ internal static class InstallerIconChecks
         try
         {
             host.Show();
+            var installed = new DeveloperAppInfo("test.local.editor", "Local Editor", "2.3.4", "/private/path");
+            bool? uninstall = null;
+            var review = AppInstallerApp.CreateUninstallReview(installed, () => uninstall = true, () => uninstall = false);
+            host.Content = review;
+            Dispatcher.UIThread.RunJobs();
+            host.UpdateLayout();
+            var labels = review.GetVisualDescendants().OfType<TextBlock>().Select(label => label.Text).ToArray();
+            if (!labels.Contains(LocalizedText.Format("app_installer.store.confirm_uninstall", installed.DisplayName)) ||
+                !labels.Contains(installed.Id) || !labels.Contains(LocalizedText.Format("app_installer.current_version", installed.Version)) ||
+                !review.GetVisualDescendants().OfType<Button>().Single(b => Equals(b.Content, LocalizedText.Get("common.cancel"))).IsFocused)
+                throw new Exception($"{language} uninstall review lost installed identity or cancel focus.");
+            host.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+            host.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+            Dispatcher.UIThread.RunJobs();
+            if (uninstall != false) throw new Exception($"{language} Enter did not cancel uninstall.");
             foreach (var key in new[] { "common.ok", "common.install", "app_installer.store.uninstall" })
             {
                 bool? decision = null;

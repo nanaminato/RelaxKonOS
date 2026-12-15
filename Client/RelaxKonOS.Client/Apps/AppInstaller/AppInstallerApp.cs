@@ -1,4 +1,6 @@
 using RelaxKonOS.Client.Services;
+using RelaxKonOS.Client.Services.Developer;
+using Avalonia.Threading;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
@@ -96,9 +98,9 @@ public sealed class AppInstallerApp : RemoteApplicationBase, IFileOpenApplicatio
         };
         viewModel.ShowMessageAsync = (title, message) => context.ShowDialogAsync<bool>(window, title,
             dialog => CreateMessageView(dialog, message));
-        viewModel.ConfirmUninstallAsync = async row => await context.ShowDialogAsync<bool>(window,
-            LocalizedText.Get("app_installer.store.uninstall"), dialog => CreateMessageView(dialog,
-                LocalizedText.Format("app_installer.store.confirm_uninstall", row.DisplayName), confirmUninstall: true));
+        viewModel.ConfirmUninstallAsync = installed => context.ShowDialogAsync<bool>(window,
+            LocalizedText.Get("app_installer.store.uninstall"), dialog =>
+                CreateUninstallReview(installed, () => dialog.Close(true), dialog.Cancel));
         viewModel.SelectOptionalAsync = requirements =>
             context.ShowDialogAsync<IReadOnlyList<DeploymentRequirement>>(window,
                 LocalizedText.Get("app_installer.deployment.optional"), dialog => CreateOptionalSelection(dialog, requirements));
@@ -200,6 +202,12 @@ public sealed class AppInstallerApp : RemoteApplicationBase, IFileOpenApplicatio
             var decline = new Button { Content = LocalizedText.Get("common.cancel"), Margin = new Thickness(0, 0, 8, 0) };
             decline.Click += (_, _) => cancel();
             actions.Children.Add(decline);
+            if (confirmKey == "app_installer.store.uninstall")
+                decline.AttachedToVisualTree += (_, _) => Dispatcher.UIThread.Post(() =>
+                {
+                    if (!actions.IsKeyboardFocusWithin && TopLevel.GetTopLevel(decline) is not null)
+                        decline.Focus();
+                }, DispatcherPriority.Input);
         }
         if (confirmKey != "app_installer.store.uninstall") accept.Classes.Add("accent");
         actions.Children.Add(accept);
@@ -227,10 +235,20 @@ public sealed class AppInstallerApp : RemoteApplicationBase, IFileOpenApplicatio
             Math.Min(520, Math.Max(320, bounds.Height - 56)));
     }
 
-    private static Control CreateMessageView(ModalDialog<bool> dialog, string message, bool confirmUninstall = false)
+    internal static Control CreateUninstallReview(DeveloperAppInfo installed, Action confirm, Action cancel)
     {
-        return DeploymentDialog(new TextBlock { Text = message, TextWrapping = Avalonia.Media.TextWrapping.Wrap },
-            confirmUninstall ? "app_installer.store.uninstall" : "common.ok",
-            () => dialog.Close(true), confirmUninstall ? dialog.Cancel : null);
+        var content = new StackPanel { Spacing = 4 };
+        foreach (var line in new[]
+        {
+            LocalizedText.Format("app_installer.store.confirm_uninstall", installed.DisplayName),
+            installed.Id,
+            LocalizedText.Format("app_installer.current_version", installed.Version),
+        })
+            content.Children.Add(new TextBlock { Text = line, TextWrapping = Avalonia.Media.TextWrapping.Wrap });
+        return DeploymentDialog(content, "app_installer.store.uninstall", confirm, cancel);
     }
+
+    private static Control CreateMessageView(ModalDialog<bool> dialog, string message) =>
+        DeploymentDialog(new TextBlock { Text = message, TextWrapping = Avalonia.Media.TextWrapping.Wrap },
+            "common.ok", () => dialog.Close(true), null);
 }

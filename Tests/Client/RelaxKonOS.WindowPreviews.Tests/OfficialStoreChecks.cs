@@ -261,6 +261,16 @@ internal static class OfficialStoreChecks
                 await model.RefreshOfficialCommand.ExecuteAsync(null);
                 Check(model.SelectedOfficialApp?.AvailableVersion == "1.0.0" && !model.DownloadOfficialCommand.CanExecute(null),
                     "Bundled releases stay browsable after a source failure, and no downgrade is offered.");
+                var reviewedInstalled = false;
+                model.ConfirmUninstallAsync = target =>
+                {
+                    reviewedInstalled = target.Id == AppIdText && target.Version == "1.1.0";
+                    return Task.FromResult(false);
+                };
+                await model.UninstallOfficialCommand.ExecuteAsync(null);
+                Check(reviewedInstalled && packages.FindInstalled(AppIdText)?.Version == "1.1.0" && applications.IsRegistered(id),
+                    "Cancellation keeps the reviewed installation even when the catalog lists a different version.");
+                model.ConfirmUninstallAsync = _ => Task.FromResult(true);
                 await model.UninstallOfficialCommand.ExecuteAsync(null);
                 Check(packages.FindInstalled(AppIdText) is null && !applications.IsRegistered(id),
                     "The store uninstalls via the existing application lifecycle.");
