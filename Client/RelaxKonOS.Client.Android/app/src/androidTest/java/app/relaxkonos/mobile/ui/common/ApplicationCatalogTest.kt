@@ -940,6 +940,32 @@ class ApplicationCatalogTest {
     }
 
     @OptIn(ExperimentalTestApi::class)
+    @Test fun enterReleasesIntoResultsWithoutLaunching() {
+        lateinit var mode: InputModeManager
+        val apps = (1..6).map {
+            CatalogApplication("$it", "Tool $it", "", DesktopIcons.navFiles) { error("Unexpected launch") }
+        }
+        rule.setContent {
+            mode = LocalInputModeManager.current
+            RelaxKonOSTheme(ColorMode.Light, false) {
+                ApplicationCatalog(apps, Modifier.requiredSize(260.dp, 320.dp))
+            }
+        }
+        rule.runOnIdle { mode.requestInputMode(InputMode.Keyboard) }
+        val field = rule.onNode(hasSetTextAction())
+        field.performTextInput("missing")
+        field.performKeyInput { pressKey(Key.NumPadEnter) }
+        field.assertIsFocused().performTextInput("Tool")
+        field.assertTextContains("Tool").performKeyInput { keyDown(Key.Enter) }
+        field.assertIsFocused().performKeyInput { keyUp(Key.Enter) }
+        rule.onNodeWithText("Tool 1").assertIsFocused().performKeyInput {
+            withKeyDown(Key.CtrlLeft) { pressKey(Key.F) }
+        }
+        field.assertIsFocused().performKeyInput { withKeyDown(Key.ShiftLeft) { pressKey(Key.Enter) } }
+        rule.onNodeWithText("Tool 6").assertIsFocused().assertIsDisplayed()
+    }
+
+    @OptIn(ExperimentalTestApi::class)
     @Test fun unmatchedSubmitSelectsTheQueryButArrowsKeepTheCaret() {
         var height by mutableStateOf(320.dp)
         val files = CatalogApplication("files", "Files", "", DesktopIcons.navFiles) { error("Unexpected launch") }

@@ -178,6 +178,14 @@ internal fun ApplicationCatalog(applications: List<CatalogApplication>, modifier
                 focusSearch()
             }
         }
+        fun submit(target: CatalogEntry) {
+            if (matches.isEmpty()) {
+                keyboard?.hide()
+                focusSearch()
+            } else focusResults(target)
+        }
+        var fieldFocused by remember { mutableStateOf(false) }
+        var pendingEnter by remember { mutableStateOf<Pair<Key, CatalogEntry>?>(null) }
         val keys = Modifier.searchShortcuts(query, ::focusSearch, ::clearSearch)
         Column(
             if (short) keys.verticalScroll(scroll) else keys,
@@ -189,7 +197,26 @@ internal fun ApplicationCatalog(applications: List<CatalogApplication>, modifier
                 value = input, onValueChange = { input = it },
                 modifier = Modifier.fillMaxWidth().semantics {
                     if (resultStatus != null) stateDescription = resultStatus
-                }.onSizeChanged { fieldHeight = it.height }.focusRequester(field).onPreviewKeyEvent { event ->
+                }.onSizeChanged { fieldHeight = it.height }.focusRequester(field).onFocusChanged {
+                    fieldFocused = it.isFocused
+                    if (!it.isFocused) pendingEnter = null
+                }.onPreviewKeyEvent { event ->
+                    // Keep repeats on the field until release so a held Enter cannot launch a tile.
+                    if (fieldFocused && (event.key == Key.Enter || event.key == Key.NumPadEnter)) {
+                        if (event.type == KeyEventType.KeyUp && pendingEnter?.first == event.key) {
+                            val target = pendingEnter!!.second
+                            pendingEnter = null
+                            submit(target)
+                            return@onPreviewKeyEvent true
+                        }
+                        if (event.type == KeyEventType.KeyDown && !event.isAltPressed &&
+                            !event.isMetaPressed && !event.isCtrlPressed && input.composition == null
+                        ) {
+                            if (event.nativeKeyEvent.repeatCount == 0)
+                                pendingEnter = event.key to if (event.isShiftPressed) CatalogEntry.Last else CatalogEntry.First
+                            return@onPreviewKeyEvent true
+                        }
+                    }
                     if (event.type != KeyEventType.KeyDown ||
                         event.isAltPressed || event.isMetaPressed || event.isCtrlPressed || event.isShiftPressed
                     ) return@onPreviewKeyEvent false
@@ -204,12 +231,7 @@ internal fun ApplicationCatalog(applications: List<CatalogApplication>, modifier
                 },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = {
-                    if (matches.isEmpty()) {
-                        keyboard?.hide()
-                        focusSearch()
-                    } else focusResults()
-                }),
+                keyboardActions = KeyboardActions(onSearch = { submit(CatalogEntry.First) }),
                 label = { Text(stringResource(R.string.manage_search_applications)) },
                 leadingIcon = { SearchMatchIndicator(if (resultStatus == null) 0 else matches.size) },
                 trailingIcon = searchClearIcon(query, onClear = ::clearFromButton),
