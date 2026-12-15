@@ -269,5 +269,29 @@ internal static class WorktreeHttpChecks
             && !(await client.GetFromJsonAsync<GitStatusDto>(Route(GitApiRoutes.Status), json))!.Staged.Any()
             && await File.ReadAllTextAsync(Path.Combine(root, "http-file.txt")) == "other window",
             "HTTP fresh unstage preserves working bytes even when displayed paths were identical");
+        var remotes = Route(GitApiRoutes.Remotes);
+        var byName = Route(GitApiRoutes.RemoteByName).Replace("{name}", "review");
+        var initial = (await client.GetFromJsonAsync<GitRemoteSnapshot>(remotes, json))!;
+        var remote = new GitRemoteRequest("review", "https://example.invalid/original");
+        string Version(GitRemoteSnapshot snapshot) => "?expectedConfigVersion=" + snapshot.ConfigVersion;
+        using var missingConfig = await client.PostAsJsonAsync(remotes, remote, json);
+        using var malformed = await client.DeleteAsync(byName + "?expectedConfigVersion=bad");
+        check((int)missingConfig.StatusCode == 428 && malformed.StatusCode == HttpStatusCode.BadRequest,
+            "HTTP remote management requires a config revision even for an empty list");
+        using var added = await client.PostAsJsonAsync(remotes + Version(initial), remote, json);
+        added.EnsureSuccessStatusCode();
+        var configured = (await client.GetFromJsonAsync<GitRemoteSnapshot>(remotes, json))!;
+        var update = remote with { Url = "https://example.invalid/new" };
+        using var changed = await client.PutAsJsonAsync(byName + Version(configured), update, json);
+        changed.EnsureSuccessStatusCode();
+        using var obsolete = await client.PutAsJsonAsync(byName + Version(configured), remote, json);
+        using var remove = await client.DeleteAsync(byName + Version(configured));
+        var latestConfig = (await client.GetFromJsonAsync<GitRemoteSnapshot>(remotes, json))!;
+        check(obsolete.StatusCode == HttpStatusCode.Conflict && remove.StatusCode == HttpStatusCode.Conflict
+            && latestConfig.Items.Single(item => item.Name == "review").FetchUrl == update.Url,
+            "HTTP stale edits and deletes preserve another window's remote");
+        using var removedRemote = await client.DeleteAsync(byName + Version(latestConfig));
+        check(removedRemote.IsSuccessStatusCode && (await client.GetFromJsonAsync<GitRemoteSnapshot>(remotes, json))!
+            .Items.All(item => item.Name != "review"), "HTTP reviewed remote removal succeeds");
     }
 }

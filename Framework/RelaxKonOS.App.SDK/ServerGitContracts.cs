@@ -68,8 +68,8 @@ public interface IServerGit
     Task<GitOperationResult> InitRepositoryAsync(GitInitRequest request, CancellationToken cancellationToken = default);
 
     // ── 远程（remote）管理 ──
-    Task<IReadOnlyList<GitRemoteDto>> ListRemotesAsync(string id, CancellationToken cancellationToken = default);
-    Task<GitOperationResult> AddRemoteAsync(string id, GitRemoteRequest request, CancellationToken cancellationToken = default);
-    Task<GitOperationResult> UpdateRemoteAsync(string id, string name, GitRemoteRequest request, CancellationToken cancellationToken = default);
-    Task<GitOperationResult> RemoveRemoteAsync(string id, string name, CancellationToken cancellationToken = default);
+    Task<GitRemoteSnapshot> ListRemotesAsync(string id, CancellationToken cancellationToken = default);
+    Task<GitOperationResult> AddRemoteAsync(string id, GitRemoteRequest request, string expectedConfigVersion, CancellationToken cancellationToken = default);
+    Task<GitOperationResult> UpdateRemoteAsync(string id, string name, GitRemoteRequest request, string expectedConfigVersion, CancellationToken cancellationToken = default);
+    Task<GitOperationResult> RemoveRemoteAsync(string id, string name, string expectedConfigVersion, CancellationToken cancellationToken = default);
 }

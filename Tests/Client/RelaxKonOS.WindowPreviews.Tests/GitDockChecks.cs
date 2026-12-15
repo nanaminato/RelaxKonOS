@@ -1292,6 +1292,7 @@ public class DockGitClient : DispatchProxy
     public TaskCompletionSource<GitOperationResult>? PendingCheckout;
     public TaskCompletionSource<IReadOnlyList<GitConsoleEntryDto>>? PendingConsole;
     public Func<Task<IReadOnlyList<GitFavoriteDto>>>? ListProjects;
+    private async Task<GitRemoteSnapshot> ReadRemotesAsync() => new(new string('a', 64), await ListRemotes());
     public Func<Task<IReadOnlyList<GitRemoteDto>>> ListRemotes = () => Task.FromResult<IReadOnlyList<GitRemoteDto>>([]);
     public Func<Task<IReadOnlyList<GitBranchDto>>>? ReadBranches;
     public Func<Task<GitPushPreviewDto>>? Preview;
@@ -1323,10 +1324,11 @@ public class DockGitClient : DispatchProxy
             case nameof(IServerGit.ListBranchesAsync): return ReadBranches?.Invoke() ?? Task.FromResult<IReadOnlyList<GitBranchDto>>([new("main", A, IsCurrent: true), new("feature/ui", B), new("origin/main", A, IsRemote: true)]);
             case nameof(IServerGit.GetGraphAsync): return Task.FromResult<IReadOnlyList<GitGraphCommitDto>>(new GitGraphCommitDto[] { new(A, [B, C], true), new(B, [D], false), new(C, [D], false), new(D, [ExtraSha(0)], false) }.Concat(Enumerable.Range(0, 20).Select(index => new GitGraphCommitDto(ExtraSha(index), index == 19 ? [] : [ExtraSha(index + 1)], false))).ToArray());
             case nameof(IServerGit.ListTagsAsync): return Task.FromResult<IReadOnlyList<GitTagDto>>([new("v1.0", D)]);
-            case nameof(IServerGit.ListRemotesAsync): return ListRemotes();
+            case nameof(IServerGit.ListRemotesAsync): return ReadRemotesAsync();
             case nameof(IServerGit.AddRemoteAsync):
             case nameof(IServerGit.UpdateRemoteAsync):
             case nameof(IServerGit.RemoveRemoteAsync):
+                if ((string)args![^2]! != new string('a', 64)) throw new Exception("Missing reviewed remote configuration.");
                 RemoteWrites.Add((string)args![0]!);
                 return Task.FromResult(new GitOperationResult(true));
             case nameof(IServerGit.GetConflictStateAsync): return Task.FromResult(ConflictState);

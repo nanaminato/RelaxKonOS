@@ -1,5 +1,9 @@
 # 内置应用无状态化实施记录
 
+## P2-01 · 远端配置条件修改
+
+Windows AMD64 Debug。GitWorkspace.Tests 158 项通过。回环 HTTP 验证空列表也需要配置版本，拒绝缺失或非法版本，模拟另一窗口更新 URL 后拒绝旧编辑和删除，使用新版本删除成功。仅使用合成仓库与 .invalid 地址，无网络操作。WindowPreviews 三组 Git 及项目编辑器测试、ServerModules --module-residency-checks 通过。配置复核在共同仓库锁内完成，仍需实机验证系统身份和外部 Git 并发。
+
 ## P2-01 · 暂存、提交和还原的操作前提
 
 Windows AMD64 Debug。GitWorkspace.Tests 155 项通过，回环 HTTP 覆盖请求缺失、格式错误、同状态下未跟踪和已跟踪文件内容变化、旧提交在暂存前拒绝及按字面路径提交。Server.Tests --git-conflicts-only 通过，含仅提交索引保留未暂存内容。WindowPreviews 初次构建缺少 UI 引用，增量重试时 Notepad 预编译 XAML 缺失，单独重建 Notepad 并串行运行 --git-capability-only、--project-editor-only、--git-dock-only 后全部通过。ServerModules --module-residency-checks 通过，含 100 代工作树检查。联合部署调用方已构建，未在设备上执行。

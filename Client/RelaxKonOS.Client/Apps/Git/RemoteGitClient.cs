@@ -225,21 +225,33 @@ public sealed class RemoteGitClient(HttpClient http, IAuthSession session) : ISe
     public Task<GitOperationResult> InitRepositoryAsync(GitInitRequest request, CancellationToken cancellationToken = default)
         => SendAsync<GitOperationResult>(HttpMethod.Post, GitApiRoutes.Init, request, cancellationToken);
 
-    public Task<IReadOnlyList<GitRemoteDto>> ListRemotesAsync(string id, CancellationToken cancellationToken = default)
-        => SendAsync<IReadOnlyList<GitRemoteDto>>(HttpMethod.Get, GitApiRoutes.Remotes.Replace("{id}", Uri.EscapeDataString(id)), null, cancellationToken);
+    public Task<GitRemoteSnapshot> ListRemotesAsync(string id, CancellationToken cancellationToken = default)
+        => SendAsync<GitRemoteSnapshot>(HttpMethod.Get, GitApiRoutes.Remotes.Replace("{id}", Uri.EscapeDataString(id)), null, cancellationToken);
 
-    public Task<GitOperationResult> AddRemoteAsync(string id, GitRemoteRequest request, CancellationToken cancellationToken = default)
-        => SendAsync<GitOperationResult>(HttpMethod.Post, GitApiRoutes.Remotes.Replace("{id}", Uri.EscapeDataString(id)), request, cancellationToken);
+    public Task<GitOperationResult> AddRemoteAsync(string id, GitRemoteRequest request, string expectedConfigVersion, CancellationToken cancellationToken = default)
+        => WriteRemoteAsync(HttpMethod.Post, GitApiRoutes.Remotes, id, null, request, expectedConfigVersion, cancellationToken);
 
-    public Task<GitOperationResult> UpdateRemoteAsync(string id, string name, GitRemoteRequest request, CancellationToken cancellationToken = default)
-        => SendAsync<GitOperationResult>(HttpMethod.Put,
-            GitApiRoutes.RemoteByName.Replace("{id}", Uri.EscapeDataString(id)).Replace("{name}", Uri.EscapeDataString(name)),
-            request, cancellationToken);
+    public Task<GitOperationResult> UpdateRemoteAsync(string id, string name, GitRemoteRequest request, string expectedConfigVersion, CancellationToken cancellationToken = default)
+        => WriteRemoteAsync(HttpMethod.Put, GitApiRoutes.RemoteByName, id, name, request, expectedConfigVersion, cancellationToken);
 
-    public Task<GitOperationResult> RemoveRemoteAsync(string id, string name, CancellationToken cancellationToken = default)
-        => SendAsync<GitOperationResult>(HttpMethod.Delete,
-            GitApiRoutes.RemoteByName.Replace("{id}", Uri.EscapeDataString(id)).Replace("{name}", Uri.EscapeDataString(name)),
-            null, cancellationToken);
+    public Task<GitOperationResult> RemoveRemoteAsync(string id, string name, string expectedConfigVersion, CancellationToken cancellationToken = default)
+        => WriteRemoteAsync(HttpMethod.Delete, GitApiRoutes.RemoteByName, id, name, null, expectedConfigVersion, cancellationToken);
+
+    private async Task<GitOperationResult> WriteRemoteAsync(HttpMethod method, string route, string id, string? name,
+        GitRemoteRequest? request, string version, CancellationToken ct)
+    {
+        route = route.Replace("{id}", Uri.EscapeDataString(id));
+        if (name != null) route = route.Replace("{name}", Uri.EscapeDataString(name));
+        try
+        {
+            return await SendAsync<GitOperationResult>(method,
+                route + "?expectedConfigVersion=" + Uri.EscapeDataString(version), request, ct);
+        }
+        catch (RelaxKonOsAuthException error) when (error.Status == 409)
+        {
+            return new(false, "config_changed");
+        }
+    }
 
     // ── HTTP helpers (same pattern as RemoteDockerClient / RemoteFirewallClient) ──
 

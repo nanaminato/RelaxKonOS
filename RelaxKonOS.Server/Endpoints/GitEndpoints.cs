@@ -350,28 +350,37 @@ public static class GitEndpoints
             catch (InvalidOperationException ex) { return Results.Problem(detail: ex.Message, statusCode: 500, title: "Git error", type: ProblemBase + "remotes-failed"); }
         });
 
-        group.MapPost("/worktrees/{id}/remotes", async (string id, [FromServices] GitWorktreeResolver resolver, GitRemoteRequest request, ClaimsPrincipal principal, IGitRepositoryService service, CancellationToken ct) =>
+        group.MapPost("/worktrees/{id}/remotes", async (string id, [FromServices] GitWorktreeResolver resolver, GitRemoteRequest request, string? expectedConfigVersion, ClaimsPrincipal principal, IGitRepositoryService service, CancellationToken ct) =>
         {
             var resolved = await resolver.ResolveForOperationAsync(principal, id, ct);
             if (resolved is null) return Results.NotFound();
             var repoId = resolved.Target;
-            return Results.Ok(await service.AddRemoteAsync(repoId, GetUserId(principal), request, ct));
+            if (expectedConfigVersion == null) return Results.StatusCode(428);
+            if (!GitOperationPreconditions.IsRevision(expectedConfigVersion)) return Results.BadRequest();
+            var result = await service.AddRemoteAsync(repoId, GetUserId(principal), request, expectedConfigVersion, ct);
+            return result.Operation == "config_changed" ? Results.Conflict() : Results.Ok(result);
         });
 
-        group.MapPut("/worktrees/{id}/remotes/{name}", async (string id, [FromServices] GitWorktreeResolver resolver, string name, GitRemoteRequest request, ClaimsPrincipal principal, IGitRepositoryService service, CancellationToken ct) =>
+        group.MapPut("/worktrees/{id}/remotes/{name}", async (string id, [FromServices] GitWorktreeResolver resolver, string name, GitRemoteRequest request, string? expectedConfigVersion, ClaimsPrincipal principal, IGitRepositoryService service, CancellationToken ct) =>
         {
             var resolved = await resolver.ResolveForOperationAsync(principal, id, ct);
             if (resolved is null) return Results.NotFound();
             var repoId = resolved.Target;
-            return Results.Ok(await service.UpdateRemoteAsync(repoId, GetUserId(principal), name, request, ct));
+            if (expectedConfigVersion == null) return Results.StatusCode(428);
+            if (!GitOperationPreconditions.IsRevision(expectedConfigVersion)) return Results.BadRequest();
+            var result = await service.UpdateRemoteAsync(repoId, GetUserId(principal), name, request, expectedConfigVersion, ct);
+            return result.Operation == "config_changed" ? Results.Conflict() : Results.Ok(result);
         });
 
-        group.MapDelete("/worktrees/{id}/remotes/{name}", async (string id, [FromServices] GitWorktreeResolver resolver, string name, ClaimsPrincipal principal, IGitRepositoryService service, CancellationToken ct) =>
+        group.MapDelete("/worktrees/{id}/remotes/{name}", async (string id, [FromServices] GitWorktreeResolver resolver, string name, string? expectedConfigVersion, ClaimsPrincipal principal, IGitRepositoryService service, CancellationToken ct) =>
         {
             var resolved = await resolver.ResolveForOperationAsync(principal, id, ct);
             if (resolved is null) return Results.NotFound();
             var repoId = resolved.Target;
-            return Results.Ok(await service.RemoveRemoteAsync(repoId, GetUserId(principal), name, ct));
+            if (expectedConfigVersion == null) return Results.StatusCode(428);
+            if (!GitOperationPreconditions.IsRevision(expectedConfigVersion)) return Results.BadRequest();
+            var result = await service.RemoveRemoteAsync(repoId, GetUserId(principal), name, expectedConfigVersion, ct);
+            return result.Operation == "config_changed" ? Results.Conflict() : Results.Ok(result);
         });
 
         return app;

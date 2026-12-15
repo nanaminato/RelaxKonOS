@@ -604,7 +604,7 @@ public class ProjectGit : DispatchProxy
                 MaintenanceReads++;
                 if (FailMaintenanceReads) throw new HttpRequestException("Not Found", null, System.Net.HttpStatusCode.NotFound);
                 return Task.FromResult<IReadOnlyList<GitWorktreeDto>>([]);
-            case nameof(IServerGit.ListRemotesAsync): return Task.FromResult(Remotes);
+            case nameof(IServerGit.ListRemotesAsync): return Task.FromResult(new GitRemoteSnapshot(new string('a', 64), Remotes));
             case nameof(IServerGit.GetConflictStateAsync): return Task.FromResult(new GitConflictStateDto(null, []));
             case nameof(IServerGit.GetDiffAsync): return PendingDiff?.Task ?? Task.FromResult(new GitDiffDto((string)args![1]!, "v", Patch: "@@ -1 +1 @@\n-old\n+new\n"));
             case nameof(IServerGit.CheckoutAsync): Checkouts++; return Task.FromResult(new GitOperationResult(true));

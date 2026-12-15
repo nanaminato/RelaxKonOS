@@ -139,6 +139,10 @@ public sealed record GitRemoteDto(
     [property: JsonPropertyName("fetchUrl")] string FetchUrl,
     [property: JsonPropertyName("pushUrl")] string? PushUrl = null);
 
+public sealed record GitRemoteSnapshot(
+    [property: JsonRequired] string ConfigVersion,
+    [property: JsonRequired] IReadOnlyList<GitRemoteDto> Items);
+
 /// <summary>Add or update a Git remote. <c>Name</c> is the remote name (origin/upstream/...);
 /// <c>Url</c> is the fetch URL; <c>PushUrl</c> overrides the push URL if non-null.</summary>
 public sealed record GitRemoteRequest(

@@ -210,7 +210,7 @@ public sealed partial class GitClientViewModel
         IsBusy = true;
         try
         {
-            var remotes = await client.ListRemotesAsync(SelectedRepository.Id);
+            var remotes = (await client.ListRemotesAsync(SelectedRepository.Id)).Items;
             if (remotes.Count == 0)
             {
                 await NotifyAsync(localize("git.remotes.empty"));

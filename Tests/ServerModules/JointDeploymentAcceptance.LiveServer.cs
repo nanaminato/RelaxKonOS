@@ -225,7 +225,7 @@ internal static partial class JointDeploymentAcceptance
             var git = new RelaxKonOS.Client.Apps.Git.RemoteGitClient(loginHttp, auth);
             var tree = (await git.ResolveWorktreeAsync(new(repository))).Worktree ?? throw new IOException("Cannot resolve joint worktree");
             const string remoteName = "fixture-acceptance";
-            Require((await git.ListRemotesAsync(tree.WorktreeRef)).SingleOrDefault(remote => remote.Name == remoteName)
+            Require((await git.ListRemotesAsync(tree.WorktreeRef)).Items.SingleOrDefault(remote => remote.Name == remoteName)
                     is { } remote && (remote.PushUrl ?? remote.FetchUrl) == repository + ".git",
                 "the fixture push target is the dedicated local bare repository");
             var before = await git.GetGraphAsync(tree.WorktreeRef);

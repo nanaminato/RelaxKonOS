@@ -10,6 +10,8 @@
 
 变更行的 contentRevision 为小写 SHA-256 或 absent。链接、非普通文件、超过 128 MiB 的文件及无法核验的条目缺少内容修订，不能按该路径暂存、还原或提交。取消暂存只核对索引状态。只读状态检查会分批读取变更文件，成本随变更字节数上升。外部进程不受宿主锁控制，复核与 Git 命令之间仍有竞争窗口。
 
+远端配置通过 GET /git/worktrees/{worktreeRef}/remotes 返回 GitRemoteSnapshot，包含 configVersion 与 items。读取列表前后两次配置摘要必须一致。新增、修改和删除分别用 POST remotes、PUT remotes/{name} 和 DELETE remotes/{name}，查询参数 expectedConfigVersion 必须来自打开编辑或确认对话框前的列表。服务端在共同仓库锁内复核，缺失 428，非法 400，版本变化 409。客户端重新加载后由用户决定是否再次编辑。配置摘要覆盖有效 Git 配置，其他配置变化也可能触发刷新。多条 Git 命令按序执行，后续命令失败时应核对真实配置。
+
 > server.git 2.0。POST /git/worktrees/resolve 在正文中传入绝对路径。GET /git/worktrees/{worktreeRef} 和对应子路由按当前会话重新核验工作树。工作树引用仅供当前登录使用，不写入最近项目或收藏。Server、Git 模块、Helper、SDK 和应用包必须配套更新。
 
 > 2026-12-15 · P2-01 执行环境。仓库服务直接执行和 Windows、Linux Helper 启动 Git 前清除继承的 GIT_* 变量，随后按策略配置进程和本次凭据。status、rev-parse 等检查关闭可选锁、按需拉取、文件监视器与凭据助手。显式写操作仍使用 Git 必需的锁。部署此变化需同步更新执行模块、共享协议程序集和 Helper。该策略不能单独保证任意仓库配置下零写入或零联网，工作树身份、授权与登记解耦仍在实施。

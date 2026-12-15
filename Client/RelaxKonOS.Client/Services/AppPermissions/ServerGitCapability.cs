@@ -163,17 +163,17 @@ internal sealed class ServerGitCapability(AppId appId, IAppPermissionManager per
     public Task<GitOperationResult> InitRepositoryAsync(GitInitRequest request, CancellationToken cancellationToken) =>
         ManageAsync(token => Client.InitRepositoryAsync(request, token), cancellationToken);
 
-    public Task<IReadOnlyList<GitRemoteDto>> ListRemotesAsync(string id, CancellationToken cancellationToken) =>
+    public Task<GitRemoteSnapshot> ListRemotesAsync(string id, CancellationToken cancellationToken) =>
         ReadAsync(token => Client.ListRemotesAsync(id, token), cancellationToken);
 
-    public Task<GitOperationResult> AddRemoteAsync(string id, GitRemoteRequest request, CancellationToken cancellationToken) =>
-        ManageAsync(token => Client.AddRemoteAsync(id, request, token), cancellationToken);
+    public Task<GitOperationResult> AddRemoteAsync(string id, GitRemoteRequest request, string expectedConfigVersion, CancellationToken cancellationToken) =>
+        ManageAsync(token => Client.AddRemoteAsync(id, request, expectedConfigVersion, token), cancellationToken);
 
-    public Task<GitOperationResult> UpdateRemoteAsync(string id, string name, GitRemoteRequest request, CancellationToken cancellationToken) =>
-        ManageAsync(token => Client.UpdateRemoteAsync(id, name, request, token), cancellationToken);
+    public Task<GitOperationResult> UpdateRemoteAsync(string id, string name, GitRemoteRequest request, string expectedConfigVersion, CancellationToken cancellationToken) =>
+        ManageAsync(token => Client.UpdateRemoteAsync(id, name, request, expectedConfigVersion, token), cancellationToken);
 
-    public Task<GitOperationResult> RemoveRemoteAsync(string id, string name, CancellationToken cancellationToken) =>
-        ManageAsync(token => Client.RemoveRemoteAsync(id, name, token), cancellationToken);
+    public Task<GitOperationResult> RemoveRemoteAsync(string id, string name, string expectedConfigVersion, CancellationToken cancellationToken) =>
+        ManageAsync(token => Client.RemoveRemoteAsync(id, name, expectedConfigVersion, token), cancellationToken);
 
     private Task<T> ReadAsync<T>(Func<CancellationToken, Task<T>> operation, CancellationToken cancellationToken) =>
         RunAsync(operation, manage: false, cancellationToken);

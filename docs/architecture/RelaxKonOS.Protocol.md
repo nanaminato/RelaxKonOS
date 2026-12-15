@@ -342,9 +342,9 @@ Compose 编排的**每个变更都是持久操作，不是同步结果**（`stac
 | POST           | `/api/v1.0/git/worktrees/{worktreeRef}/reset`                      | body: mode（soft/mixed/hard）+ target（commit/branch）   | 重置结果                      | JWT |
 | POST           | `/api/v1.0/git/worktrees/{worktreeRef}/restore` | expected, paths, source? | GitOperationResult，缺前提 428，非法 400，变化 409 | JWT |
 | POST           | `/api/v1.0/git/worktrees/{worktreeRef}/resolve`                    | body: ResolveRequest（冲突路径 + 策略 theirs/ours/内容）       | 冲突解决结果                    | JWT |
-| GET            | `/api/v1.0/git/worktrees/{worktreeRef}/remotes`                    | —                                                    | 远程 DTO\[]                 | JWT |
-| POST           | `/api/v1.0/git/worktrees/{worktreeRef}/remotes`                    | body: CreateRemoteRequest（name + url）                | 远程 DTO（201）               | JWT |
-| GET/PUT/DELETE | `/api/v1.0/git/worktrees/{worktreeRef}/remotes/{name}`             | —                                                    | 远程详情 / 更新 URL / 删除        | JWT |
+| GET | `/api/v1.0/git/worktrees/{worktreeRef}/remotes` | — | GitRemoteSnapshot(configVersion, items) | JWT |
+| POST | `/api/v1.0/git/worktrees/{worktreeRef}/remotes` | 查询 expectedConfigVersion，正文 GitRemoteRequest | GitOperationResult，缺失 428，非法 400，版本变化 409 | JWT |
+| PUT/DELETE | `/api/v1.0/git/worktrees/{worktreeRef}/remotes/{name}` | 查询 expectedConfigVersion，PUT 正文 GitRemoteRequest | GitOperationResult，缺失 428，非法 400，版本变化 409 | JWT |
 
 ### Tunnels（FRP 隧道管理）
 

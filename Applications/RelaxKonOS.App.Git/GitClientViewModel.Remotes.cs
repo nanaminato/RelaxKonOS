@@ -15,6 +15,7 @@ public sealed partial class GitClientViewModel
 {
     // ── 远程（remote）管理 ──
 
+    private string? _remoteConfigVersion;
     private int _remoteReadVersion;
     private int _remoteProjectVersion;
     private bool CanManageRemotes => SelectedRepository is not null && !IsBusy && !IsWritingRemote;
@@ -34,6 +35,7 @@ public sealed partial class GitClientViewModel
 
     private void ResetRemotes()
     {
+        _remoteConfigVersion = null;
         _remoteProjectVersion++;
         _remoteReadVersion++;
         IsReadingRemotes = ShowEmptyRemotes = false;
@@ -59,7 +61,8 @@ public sealed partial class GitClientViewModel
             var name = preferredName ?? SelectedRemote?.Name;
             SelectedRemote = null;
             Remotes.Clear();
-            foreach (var remote in remotes) Remotes.Add(remote);
+            _remoteConfigVersion = remotes.ConfigVersion;
+            foreach (var remote in remotes.Items) Remotes.Add(remote);
             SelectedRemote = Remotes.FirstOrDefault(r => r.Name == name) ?? Remotes.FirstOrDefault();
             ShowEmptyRemotes = Remotes.Count == 0;
         }
@@ -87,6 +90,8 @@ public sealed partial class GitClientViewModel
     {
         if (!CanManageRemotes || SelectedRepository is not { } repo || (remove && remote is null)) return;
         var version = _remoteProjectVersion;
+        if (_remoteConfigVersion == null) await LoadRemotesAsync();
+        if (version != _remoteProjectVersion || _remoteConfigVersion is not { } reviewed || !CanManageRemotes) return;
         var failure = remove ? "git.vm.delete_remote_failed_format" :
             remote is null ? "git.vm.add_remote_failed_format" : "git.vm.update_remote_failed_format";
         IsWritingRemote = true;
@@ -105,13 +110,18 @@ public sealed partial class GitClientViewModel
                 if (request is null) return;
             }
             if (version != _remoteProjectVersion || IsBusy || (remote is not null && !Remotes.Contains(remote))) return;
-            var result = remove ? await client.RemoveRemoteAsync(repo.Id, remote!.Name) :
-                remote is null ? await client.AddRemoteAsync(repo.Id, request!) :
-                await client.UpdateRemoteAsync(repo.Id, remote.Name, request!);
+            var result = remove ? await client.RemoveRemoteAsync(repo.Id, remote!.Name, reviewed) :
+                remote is null ? await client.AddRemoteAsync(repo.Id, request!, reviewed) :
+                await client.UpdateRemoteAsync(repo.Id, remote.Name, request!, reviewed);
             if (version != _remoteProjectVersion) return;
             if (!result.Success)
             {
-                await NotifyAsync(FormatLabel(failure, result.Message));
+                if (result.Operation == "config_changed")
+                {
+                    await LoadRemotesAsync();
+                    if (version == _remoteProjectVersion) await NotifyAsync(localize("git.vm.status_changed"));
+                }
+                else await NotifyAsync(FormatLabel(failure, result.Message));
                 return;
             }
             var success = remove ? "git.vm.delete_remote_format" :
