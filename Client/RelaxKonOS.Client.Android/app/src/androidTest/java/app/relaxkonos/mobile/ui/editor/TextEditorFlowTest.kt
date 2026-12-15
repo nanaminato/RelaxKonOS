@@ -259,6 +259,31 @@ class TextEditorFlowTest {
         rule.runOnIdle { assertFalse(editor.dirty); assertEquals(1, writes) }
     }
 
+    @Test fun refreshOnlyBlocksSavingWhenRemoteFileChanged() {
+        showEditor()
+        rule.onNodeWithText("original").performTextReplacement("local draft")
+        rule.onNodeWithText("local draft").performTextInputSelection(TextRange(0, 5))
+        Espresso.closeSoftKeyboard()
+        val refresh = rule.onNodeWithText(text(R.string.common_refresh))
+        val save = rule.onNodeWithText(text(R.string.editor_save))
+        refresh.performClick()
+        rule.waitUntil(5_000) { !editor.busy }
+        rule.onNodeWithText(text(R.string.editor_conflict)).assertDoesNotExist()
+        save.assertIsEnabled()
+        rule.runOnIdle {
+            assertEquals(TextRange(0, 5), editor.value.selection)
+            readFile = file.copy(content = "other version", version = "b".repeat(64))
+        }
+        refresh.performClick()
+        rule.waitUntil(5_000) { editor.latest != null && !editor.busy }
+        rule.onNodeWithText(text(R.string.editor_conflict)).assertIsDisplayed()
+        save.assertIsNotEnabled()
+        rule.runOnIdle {
+            assertEquals("local draft", editor.value.text)
+            assertEquals(0, writes); assertEquals(0, savedCallbacks)
+        }
+    }
+
     @Test fun busySaveBlocksBackAndUnknownReceiptKeepsDraftUntilReadback() {
         showEditor()
         rule.onNode(hasSetTextAction() and hasText("original")).performTextReplacement("unconfirmed draft")

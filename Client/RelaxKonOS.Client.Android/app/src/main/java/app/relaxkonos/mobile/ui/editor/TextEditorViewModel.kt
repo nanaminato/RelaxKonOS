@@ -134,7 +134,10 @@ class TextEditorViewModel(private val session: AuthSession, private val client: 
             verifyOperation(session, version)
             when (result) {
                 is ApiResult.Success -> {
-                    if (dirty || unknown) {
+                    if (!unknown && result.value == baseline) {
+                        // Only the local draft changed. Keep its selection and formatting intact.
+                        latest = null
+                    } else if (dirty || unknown) {
                         if (result.value.content == value.text && result.value.encoding == encoding && result.value.bom == bom) {
                             accept(result.value); saved = true
                         } else latest = result.value

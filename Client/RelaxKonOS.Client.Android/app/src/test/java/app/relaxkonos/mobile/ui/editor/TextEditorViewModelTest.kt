@@ -92,6 +92,24 @@ class TextEditorViewModelTest {
         assertTrue(editor.value.selection.collapsed)
         assertEquals(0, creates)
     }
+    @Test fun `unchanged refresh preserves selection and local format without a conflict`() = runTest {
+        editor.start(login(), file.path); advanceUntilIdle()
+        val selection = androidx.compose.ui.text.TextRange(5, 1)
+        editor.edit(TextFieldValue(file.content, selection))
+        editor.reload(); advanceUntilIdle()
+        assertEquals(selection, editor.value.selection)
+        editor.setBomEnabled(true)
+        editor.reload(); advanceUntilIdle()
+        assertTrue(editor.bom); assertTrue(editor.dirty); assertNull(editor.latest)
+        onRead = { ApiResult.Success(file.copy(version = "b".repeat(64))) }
+        editor.reload(); advanceUntilIdle()
+        assertEquals("b".repeat(64), editor.latest?.version)
+        onRead = { ApiResult.Success(file) }
+        editor.reload(); advanceUntilIdle()
+        assertNull(editor.latest); assertEquals(selection, editor.value.selection)
+        assertTrue(editor.dirty); assertFalse(editor.saved)
+    }
+
     @Test fun `refresh of a new draft preserves content and format until explicit adoption`() = runTest {
         editor.start(login(), null)
         editor.destination = "/new"
