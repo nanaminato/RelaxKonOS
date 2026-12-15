@@ -127,7 +127,21 @@ internal fun ApplicationCatalog(applications: List<CatalogApplication>, modifier
         focus.clearFocus()
         input = TextFieldValue()
     }
-    BackHandler(enabled = query.isNotEmpty(), onBack = ::exitSearch)
+    var resumeGrid by remember { mutableStateOf(false) }
+    BackHandler(enabled = query.isNotEmpty()) {
+        resumeGrid = inputMode.inputMode == InputMode.Keyboard
+        exitSearch()
+    }
+    if (resumeGrid) {
+        LaunchedEffect(Unit) {
+            // Wait for the unfiltered grid to measure against the restored directory scroll.
+            withFrameNanos { }
+            resumeGrid = false
+            if (inputMode.inputMode == InputMode.Keyboard && input.text.isEmpty()) {
+                results.request?.invoke(CatalogEntry.Visible)
+            }
+        }
+    }
     BoxWithConstraints(modifier) {
         val short = maxHeight < 160.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
         val scope = rememberCoroutineScope()
@@ -267,6 +281,7 @@ internal fun ApplicationCatalog(applications: List<CatalogApplication>, modifier
                 }
                 ApplicationTiles(
                     matches, grid, gridFocus = results, scroll = scroll,
+                    gridTop = if (short) fieldHeight + gridGap else 0,
                     returnTarget = returnTarget, onMissingReturn = ::focusSearch, onReturnToSearch = ::focusSearch,
                 ) { id, focused ->
                     if (focused) focusedId = id else if (focusedId == id) focusedId = null
@@ -319,6 +334,7 @@ internal fun ApplicationTiles(
     modifier: Modifier = Modifier,
     gridFocus: CatalogGridFocus? = null,
     scroll: ScrollState? = null,
+    gridTop: Int = 0,
     returnTarget: MutableState<String?> = rememberSaveable { mutableStateOf(null) },
     onMissingReturn: (() -> Unit)? = null,
     onReturnToSearch: (() -> Unit)? = null,
@@ -342,11 +358,11 @@ internal fun ApplicationTiles(
         val heights = remember(rowCount, columns) { IntArray(rowCount) }
         val gap = with(LocalDensity.current) { Spacing.md.roundToPx() }
         if (gridFocus != null && scroll != null) {
-            DisposableEffect(gridFocus, scroll, heights, targets, gap) {
+            DisposableEffect(gridFocus, scroll, heights, targets, gap, gridTop) {
                 gridFocus.request = { target ->
                     var row = 0
                     if (target == CatalogEntry.Visible && scroll.value > 0) {
-                        var top = -scroll.value
+                        var top = gridTop - scroll.value
                         var largest = 0
                         for ((index, height) in heights.withIndex()) {
                             val visible = minOf(top + height, scroll.viewportSize) - maxOf(top, 0)

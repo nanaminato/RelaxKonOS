@@ -596,7 +596,9 @@ class ApplicationCatalogTest {
     @OptIn(ExperimentalTestApi::class)
     @Test fun downEntersTheVisiblePageOfTheCatalogAndSearchResults() {
         lateinit var inputMode: InputModeManager
+        lateinit var back: OnBackPressedDispatcher
         rule.setContent {
+            back = checkNotNull(LocalOnBackPressedDispatcherOwner.current).onBackPressedDispatcher
             inputMode = LocalInputModeManager.current
             RelaxKonOSTheme(ColorMode.Light, false) {
                 ApplicationCatalog((1..40).map {
@@ -616,6 +618,14 @@ class ApplicationCatalogTest {
             last.assertIsDisplayed()
             rule.onNodeWithText("Tool 1").assertIsNotDisplayed()
         }
+        field.performSemanticsAction(SemanticsActions.RequestFocus)
+        field.performTextReplacement("Tool 1")
+        field.performImeAction()
+        rule.onNode(isFocused() and hasClickAction() and hasText("Tool 1")).assertIsDisplayed()
+        rule.runOnIdle { back.onBackPressed() }
+        rule.onNode(isFocused() and hasClickAction() and hasText("Tool ", substring = true)).assertIsDisplayed()
+        rule.onNodeWithText("Tool 40").assertIsDisplayed()
+        rule.onNodeWithText("Tool 1").assertIsNotDisplayed()
     }
 
     @OptIn(ExperimentalTestApi::class)
@@ -790,8 +800,12 @@ class ApplicationCatalogTest {
         input.performImeAction()
         rule.onNodeWithText("Files").assertIsFocused()
         rule.runOnIdle { back.onBackPressed() }
-        input.assertTextContains("")
-        rule.onNodeWithText("Files").assertIsDisplayed()
+        input.assertTextContains("").assertIsNotFocused()
+        rule.onNodeWithText("Files").assertIsDisplayed().assertIsFocused()
+            .performKeyInput { withKeyDown(Key.CtrlLeft) { pressKey(Key.F) } }
+        input.assertIsFocused().performTextInput("missing")
+        rule.runOnIdle { back.onBackPressed() }
+        rule.onNodeWithText("Files").assertIsFocused()
         rule.runOnIdle { assertEquals(1, exits) }
 
         input.performTextInput("keep")
