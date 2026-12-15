@@ -2,7 +2,7 @@
   "id": "relaxkonos.codeeditor",
   "displayName": "Code Editor",
   "description": "Syntax-highlighted editor for remote files",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "permissionModelVersion": 2,
   "entryAssembly": "lib/net10.0/RelaxKonOS.App.CodeEditor.dll",
   "entryType": "RelaxKonOS.App.CodeEditor.CodeEditorPackageApp",

@@ -67,6 +67,8 @@
         "code_editor.context.close_right": "关闭右侧",
         "code_editor.context.close_saved": "关闭已保存",
         "code_editor.context.close_all": "全部关闭",
+        "code_editor.context.create": "创建",
+        "code_editor.context.invalid_name": "名称不能只含空格、使用 . 或 ..，也不能包含 /、\\ 或 :。",
         "code_editor.context.delete_file": "删除文件？",
         "code_editor.context.delete_folder": "删除文件夹？",
         "code_editor.context.delete_contents": "{0}\n文件夹中的所有内容也会被删除。",

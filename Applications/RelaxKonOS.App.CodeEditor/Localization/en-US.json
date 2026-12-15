@@ -67,6 +67,8 @@
         "code_editor.context.close_right": "Close to the Right",
         "code_editor.context.close_saved": "Close Saved",
         "code_editor.context.close_all": "Close All",
+        "code_editor.context.create": "Create",
+        "code_editor.context.invalid_name": "Use a name other than spaces, . or .. without /, \\ or :.",
         "code_editor.context.delete_file": "Delete file?",
         "code_editor.context.delete_folder": "Delete folder?",
         "code_editor.context.delete_contents": "{0}\nAll folder contents will also be deleted.",

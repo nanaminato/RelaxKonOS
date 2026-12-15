@@ -17,7 +17,7 @@ public sealed partial class CodeEditorViewModel
     private bool _closingDocuments;
     private readonly bool _allowExclusiveCreation;
     public bool CanCreateWorkspaceFile => _allowExclusiveCreation && (_conditionalWriter is not null || _files is IEditorFileWriter);
-    public Func<string, string, Task<string?>>? RequestEntryNameAsync { get; set; }
+    public Func<EditorTreeAction, CodeEditorFolderNode, Task<string?>>? RequestEntryNameAsync { get; set; }
     public Func<string, bool, Task<bool>>? RequestDeleteEntryAsync { get; set; }
     public Func<string, Task>? ShowTreeOperationErrorAsync { get; set; }
 
@@ -98,9 +98,8 @@ public sealed partial class CodeEditorViewModel
             }
             else
             {
-                name = await (RequestEntryNameAsync?.Invoke(_localize("code_editor.context." + action.ToString().ToLowerInvariant()),
-                    action == EditorTreeAction.Rename ? node.Name : string.Empty) ?? Task.FromResult<string?>(null));
-                if (name is null) return;
+                name = await (RequestEntryNameAsync?.Invoke(action, node) ?? Task.FromResult<string?>(null));
+                if (name is null || (action == EditorTreeAction.Rename && name == node.Name)) return;
                 if (!IsValidEntryName(name)) { SetStatus("explorer.input_invalid"); return; }
             }
             if (_disposed) return;

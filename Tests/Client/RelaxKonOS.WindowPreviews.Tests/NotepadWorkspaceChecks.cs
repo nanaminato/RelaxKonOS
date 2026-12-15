@@ -138,6 +138,29 @@ internal static class NotepadWorkspaceChecks
                 && packageModel.Text == FileTransport.Original, "The external Code Editor entry opens a localized SDK window and reads the selected file.");
             Check(packageModel.RequestEntryNameAsync is not null && packageModel.RequestEncodingAsync is not null
                 && packageModel.RequestSavePathAsync is not null, "The external entry wires editor operations through the SDK.");
+            var namingHost = new Window { Width = 1100, Height = 800, Content = desktop };
+            namingHost.Show();
+            try
+            {
+                var naming = packageModel.RequestEntryNameAsync!(EditorTreeAction.Rename,
+                    new CodeEditorFolderNode("sample.cs", "/remote/sample.cs", false));
+                Dispatcher.UIThread.RunJobs();
+                var prompt = manager.Windows.Last().View;
+                var name = prompt.GetVisualDescendants().OfType<TextBox>().Single();
+                var renameButton = prompt.GetVisualDescendants().OfType<Button>().Single(button => button.IsDefault);
+                Check(name.IsFocused && name.SelectedText == "sample" && !renameButton.IsEnabled,
+                    "Rename selects the file stem and blocks submitting the unchanged name.");
+                name.Text = "../outside";
+                Dispatcher.UIThread.RunJobs();
+                Check(!renameButton.IsEnabled && prompt.GetVisualDescendants().OfType<TextBlock>().Any(label =>
+                    label.IsEffectivelyVisible && label.Text?.Contains("..") == true), "Invalid names explain the restriction inline.");
+                name.Text = "next.cs";
+                Dispatcher.UIThread.RunJobs();
+                namingHost.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+                Dispatcher.UIThread.RunJobs();
+                Check(naming.IsCompletedSuccessfully && naming.Result == "next.cs", "Enter submits the corrected file name.");
+            }
+            finally { namingHost.Content = null; namingHost.Close(); }
             manager.ForceClose(packageWindow);
             var create = context.ServerFiles.CreateDirectoryAsync("/remote/draft");
             var invalidRename = context.ServerFiles.RenameAsync("/remote/draft", "../renamed");

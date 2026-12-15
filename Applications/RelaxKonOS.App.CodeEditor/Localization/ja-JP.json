@@ -67,6 +67,8 @@
         "code_editor.context.close_right": "右側を閉じる",
         "code_editor.context.close_saved": "保存済みを閉じる",
         "code_editor.context.close_all": "すべて閉じる",
+        "code_editor.context.create": "作成",
+        "code_editor.context.invalid_name": "空白のみ、.、.. は使用できません。/、\\、: を除いてください。",
         "code_editor.context.delete_file": "ファイルを削除しますか？",
         "code_editor.context.delete_folder": "フォルダーを削除しますか？",
         "code_editor.context.delete_contents": "{0}\nフォルダー内のすべての項目も削除されます。",

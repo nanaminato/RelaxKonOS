@@ -18,7 +18,7 @@ namespace RelaxKonOS.App.CodeEditor;
 public sealed class CodeEditorPackageApp : IExternalRemoteApplication, IExternalFileOpenApplication
 {
     public ApplicationManifest Manifest { get; } = new(new AppId("relaxkonos.codeeditor"), "Code Editor",
-        "1.0.1", "💻", "Syntax-highlighted editor for remote files",
+        "1.0.3", "💻", "Syntax-highlighted editor for remote files",
         [AppPermissions.ServerFilesRead, AppPermissions.ServerFilesWrite],
         SupportedFileExtensions: CodeEditorFileTypes.SupportedExtensions,
         SupportedFileNames: CodeEditorFileTypes.SupportedFileNames, SupportsTextFiles: true);
@@ -157,17 +157,47 @@ public sealed class CodeEditorPackageApp : IExternalRemoteApplication, IExternal
             }
             finally { model.CloseSettingsAction = null; }
         };
-        model.RequestEntryNameAsync = (prompt, initial) => owner.ShowDialogAsync<string>(prompt, dialog =>
+        model.RequestEntryNameAsync = (action, node) =>
         {
-            var input = new TextBox { Text = initial };
-            var accept = new Button { Content = Label("common.ok"), IsEnabled = CodeEditorViewModel.IsValidEntryName(initial) };
-            input.TextChanged += (_, _) => accept.IsEnabled = CodeEditorViewModel.IsValidEntryName(input.Text);
-            accept.Click += (_, _) => dialog.Close(input.Text!);
-            var cancel = new Button { Content = Label("common.cancel") };
-            cancel.Click += (_, _) => dialog.Cancel();
-            return new StackPanel { Margin = new Thickness(20), Spacing = 12, Children =
-                { input, new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { cancel, accept } } } };
-        }, new Size(420, 180));
+            var rename = action == EditorTreeAction.Rename;
+            var initial = rename ? node.Name : string.Empty;
+            var title = Label("code_editor.context." + action.ToString().ToLowerInvariant()).TrimEnd('…');
+            return owner.ShowDialogAsync<string>(title, dialog =>
+            {
+                var input = new TextBox { Text = initial };
+                Avalonia.Automation.AutomationProperties.SetName(input, title);
+                var error = new TextBlock { Text = Label("code_editor.context.invalid_name"), TextWrapping = TextWrapping.Wrap };
+                var accept = new Button { Content = rename ? title : Label("code_editor.context.create"), IsDefault = true };
+                accept.Classes.Add("accent");
+                var cancel = new Button { Content = Label("common.cancel"), IsCancel = true };
+                void Validate()
+                {
+                    var valid = CodeEditorViewModel.IsValidEntryName(input.Text);
+                    error.IsVisible = !valid && !string.IsNullOrEmpty(input.Text);
+                    accept.IsEnabled = valid && input.Text != initial;
+                }
+                input.TextChanged += (_, _) => Validate();
+                Validate();
+                input.AttachedToVisualTree += (_, _) => Dispatcher.UIThread.Post(() =>
+                {
+                    if (TopLevel.GetTopLevel(input) is null || !input.Focus()) return;
+                    var dot = initial.LastIndexOf('.');
+                    input.SelectionStart = 0;
+                    input.SelectionEnd = !node.IsDirectory && dot > 0 ? dot : initial.Length;
+                }, DispatcherPriority.Input);
+                accept.Click += (_, _) =>
+                {
+                    Validate();
+                    if (accept.IsEnabled) dialog.Close(input.Text!);
+                };
+                cancel.Click += (_, _) => dialog.Cancel();
+                var actions = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right,
+                    Spacing = 8, Children = { accept, cancel } };
+                DockPanel.SetDock(actions, Dock.Bottom);
+                return new DockPanel { Margin = new Thickness(16), Children =
+                    { actions, new ScrollViewer { Content = new StackPanel { Spacing = 8, Children = { input, error } } } } };
+            }, new Size(420, 220));
+        };
         model.ShowTreeOperationErrorAsync = message => owner.ShowDialogAsync<bool>(Label("code_editor.context.operation_error"), dialog =>
         {
             var accept = new Button { Content = Label("common.ok") };
