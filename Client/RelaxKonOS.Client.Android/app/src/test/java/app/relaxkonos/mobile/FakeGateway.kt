@@ -107,7 +107,7 @@ class FakeGateway : RelaxKonGateway {
 
     var onSmbStatus: (() -> ApiResult<SmbStatus>)? = null
     var onSmbCapabilities: (() -> ApiResult<SmbCapabilities>)? = null
-    var onSmbShares: (() -> ApiResult<List<SmbShare>>)? = null
+    var onSmbShares: (() -> ApiResult<SmbShareObservation>)? = null
     var onSmbUsers: (() -> ApiResult<List<SmbUser>>)? = null
     var onSmbConnection: (() -> ApiResult<SmbConnection>)? = null
     var onSmbChange: ((SmbChange, CharArray?) -> ApiResult<SmbReceipt>)? = null

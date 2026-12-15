@@ -1,6 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Keep this feature file and its resource keys aligned across values, values-zh and values-ja. -->
 <resources>
+    <string name="smb_partial">共有情報が不完全なため変更できません。</string>
+    <string name="smb_not_observed">共有情報を取得できません。</string>
+    <string name="smb_acl_unknown">共有権限は不明です</string>
+    <string name="smb_unknown_flag">不明</string>
     <string name="smb_accept_facts">現在のホスト状態を取得して受け入れる</string>
     <string name="smb_access_read">読み取り</string>
     <string name="smb_access_write">読み書き</string>

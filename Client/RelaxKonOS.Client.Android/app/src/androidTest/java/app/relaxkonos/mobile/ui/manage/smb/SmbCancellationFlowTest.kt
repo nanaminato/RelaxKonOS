@@ -57,7 +57,7 @@ class SmbCancellationFlowTest {
     }
     private val facts = SmbFacts(SmbCapabilities(true, true, true, true, false, null),
         SmbStatus(SmbRuntimeState.Running, "4", true, true, null), emptyList(), emptyList(),
-        SmbConnection("review-host", 445, "\\\\review-host\\", "smb://review-host/"))
+        SmbConnection("review-host", 445, "\\\\review-host\\", "smb://review-host/"), "complete")
     private fun show(includeUser: Boolean = false, notInstalled: Boolean = false) {
         val app = context.applicationContext as RelaxKonApplication
         val gateway = object : RelaxKonGateway by app.container.gateway {
@@ -73,7 +73,7 @@ class SmbCancellationFlowTest {
             override suspend fun smbStatus(serverUrl: String, accessToken: String) = ApiResult.Success(
                 if (notInstalled) facts.status.copy(state = SmbRuntimeState.NotInstalled, serviceActive = false, port445Listening = false) else facts.status)
             override suspend fun smbConnection(serverUrl: String, accessToken: String) = ApiResult.Success(facts.connection)
-            override suspend fun smbShares(serverUrl: String, accessToken: String): ApiResult<List<SmbShare>> = ApiResult.Success(currentShares)
+            override suspend fun smbShares(serverUrl: String, accessToken: String): ApiResult<SmbShareObservation> = ApiResult.Success(SmbShareObservation("complete", currentShares))
             override suspend fun smbUsers(serverUrl: String, accessToken: String): ApiResult<List<SmbUser>> =
                 if (delayUsers) kotlin.coroutines.suspendCoroutine { pendingUsers = it }
                 else ApiResult.Success(if (includeUser) listOf(SmbUser("review-user", true, true)) else emptyList())

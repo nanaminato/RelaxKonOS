@@ -39,7 +39,7 @@ class SmbViewModelTest {
     private val installations = InstallationRepository(gateway, session, elevation, index, InstallationRequestJournal(Storage()))
     private val facts = SmbFacts(SmbCapabilities(true, true, true, true, false, null),
         SmbStatus(SmbRuntimeState.Running, "4", true, true, null), emptyList(), listOf(SmbUser("review-user", true, true)),
-        SmbConnection("review-host", 445, "prefix", "smb://review-host"))
+        SmbConnection("review-host", 445, "prefix", "smb://review-host"), "complete")
     private val store = ViewModelStore()
     private lateinit var model: SmbViewModel
     private var sends = 0
@@ -51,7 +51,7 @@ class SmbViewModelTest {
         gateway.onSmbCapabilities = { ApiResult.Success(facts.capabilities) }
         gateway.onSmbStatus = { ApiResult.Success(facts.status) }
         gateway.onSmbConnection = { ApiResult.Success(facts.connection) }
-        gateway.onSmbShares = { ApiResult.Success(facts.shares!!) }
+        gateway.onSmbShares = { ApiResult.Success(SmbShareObservation("complete", facts.shares!!)) }
         gateway.onSmbUsers = { ApiResult.Success(facts.users!!) }
         gateway.onActiveInstallation = { ApiResult.Success(null) }
         gateway.onSmbChange = { _, _ -> sends++; ApiResult.Transport(null) }

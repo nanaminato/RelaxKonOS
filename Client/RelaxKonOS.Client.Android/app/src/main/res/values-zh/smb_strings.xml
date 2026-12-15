@@ -1,6 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Keep this feature file and its resource keys aligned across values, values-zh and values-ja. -->
 <resources>
+    <string name="smb_partial">共享信息不完整，已停用共享变更。</string>
+    <string name="smb_not_observed">无法读取共享信息。</string>
+    <string name="smb_acl_unknown">共享权限未知</string>
+    <string name="smb_unknown_flag">未知</string>
     <string name="smb_accept_facts">读取并接受主机当前状态</string>
     <string name="smb_access_read">读取</string>
     <string name="smb_access_write">读写</string>

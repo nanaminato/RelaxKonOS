@@ -25,7 +25,7 @@ class SmbRetainedShareEditorTest {
             permissions = listOf(SmbPermission("review-user", SmbAccess.Read)))
         val facts = SmbFacts(SmbCapabilities(true, true, true, true, false, null),
             SmbStatus(SmbRuntimeState.Running, null, true, true, null), emptyList(), emptyList(),
-            SmbConnection("review-host", 445, "\\\\review-host", "smb://review-host"))
+            SmbConnection("review-host", 445, "\\\\review-host", "smb://review-host"), "complete")
         var refreshed = 0
         var discarded = false
         rule.setContent { MaterialTheme { Column(Modifier.verticalScroll(rememberScrollState())) {

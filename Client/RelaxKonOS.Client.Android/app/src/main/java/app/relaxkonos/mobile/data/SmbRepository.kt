@@ -25,19 +25,19 @@ class SmbRepository(private val gateway: RelaxKonGateway, private val session: A
         val users = if (manageable && caps.value.sambaCredentialsSupported) call(owner, gateway::smbUsers) else null
         if (users != null && users !is ApiResult.Success) return failure(users)
         verify(owner)
-        return ApiResult.Success(SmbFacts(caps.value, status.value, shares?.value, users?.value, connection.value))
+        return ApiResult.Success(SmbFacts(caps.value, status.value, shares?.value?.items, users?.value, connection.value, shares?.value?.outcome))
     }
     suspend fun change(owner: SessionState.Active, expected: SmbFacts, change: SmbChange, password: CharArray?, provider: ElevationAnswerProvider): SmbChangeOutcome = try {
         mutations.withLock {
             verify(owner); require(owner.privilegedOperations && expected.capabilities.supported && expected.status.state.manageable)
             require(journal.pending(owner).isEmpty()); validate(expected, change, password)
             val before = facts(owner); if (before !is ApiResult.Success) return@withLock SmbChangeOutcome(failure(before), before)
-            if (before.value != expected) return@withLock SmbChangeOutcome(ApiResult.Problem(409, "file-services.smb.facts_changed", null), before)
+            if (!before.value.sameEvidence(expected)) return@withLock SmbChangeOutcome(ApiResult.Problem(409, "file-services.smb.facts_changed", null), before)
             val pending = journal.begin(owner, change)
             val result = elevations.withElevation("smbManage", "smb:managed", provider) { url, token ->
                 verify(owner)
                 val latest = facts(owner); if (latest !is ApiResult.Success) return@withElevation failure(latest)
-                if (latest.value != expected) return@withElevation ApiResult.Problem(409, "file-services.smb.facts_changed", null)
+                if (!latest.value.sameEvidence(expected)) return@withElevation ApiResult.Problem(409, "file-services.smb.facts_changed", null)
                 gateway.smbChange(url, token, change, password).let {
                     if (it is ApiResult.Problem && it.code == "file-services.smb.elevation_required")
                         ApiResult.Problem(it.status, ProblemCodes.ELEVATION_REQUIRED, it.traceId) else it
@@ -58,7 +58,7 @@ class SmbRepository(private val gateway: RelaxKonGateway, private val session: A
             } catch (_: Exception) { verify(owner); ApiResult.Transport(null) }
             val refused = result is ApiResult.Problem && result.code in setOf(ProblemCodes.ELEVATION_REQUIRED, ProblemCodes.UNAUTHORIZED)
             val confirmed = result is ApiResult.Success && result.value.succeeded && current is ApiResult.Success &&
-                current.value.capabilities.supported && current.value.status.state.manageable
+                current.value.capabilities.supported && current.value.status.state.manageable && current.value.canConfirm(change.kind)
             if (!storageFailed && (refused || confirmed)) {
                 try { journal.complete(pending) }
                 catch (_: Exception) { storageFailed = true }
@@ -71,16 +71,30 @@ class SmbRepository(private val gateway: RelaxKonGateway, private val session: A
         facts(owner).also {
             currentCoroutineContext().ensureActive()
             verify(owner)
-            if (it is ApiResult.Success && it.value.capabilities.supported && it.value.status.state.manageable) journal.complete(pending)
+            if (it is ApiResult.Success && it.value.capabilities.supported && it.value.status.state.manageable && it.value.canConfirm(pending.kind)) journal.complete(pending)
         }
     }
+    private fun SmbFacts.canConfirm(kind: SmbChangeKind) = when (kind) {
+        SmbChangeKind.CreateShare, SmbChangeKind.UpdateShare, SmbChangeKind.DeleteShare -> completeShares
+        else -> true
+    }
+
     private fun validate(facts: SmbFacts, change: SmbChange, password: CharArray?) {
         when (change.kind) {
             SmbChangeKind.Start -> require(facts.status.state == SmbRuntimeState.Stopped)
             SmbChangeKind.Stop, SmbChangeKind.Restart -> require(facts.status.state == SmbRuntimeState.Running)
             SmbChangeKind.CreateShare, SmbChangeKind.UpdateShare, SmbChangeKind.DeleteShare -> {
-                require(facts.capabilities.managedSharesSupported && facts.shares != null)
-                if (change.kind != SmbChangeKind.CreateShare) require(facts.shares.any { it.id == change.target && it.managed && !it.drifted })
+                require(facts.capabilities.managedSharesSupported && facts.completeShares && facts.shares != null)
+                if (change.kind != SmbChangeKind.CreateShare) {
+                    val target = facts.shares.single { it.id == change.target }
+                    require(target.managed && !target.drifted)
+                    if (change.kind == SmbChangeKind.DeleteShare) require(target.canRemove)
+                    else {
+                        require(target.canEdit)
+                        if (facts.capabilities.windowsShareSecuritySupported)
+                            require(change.share?.name == target.name && change.share.path == target.path)
+                    }
+                }
                 if (change.kind != SmbChangeKind.DeleteShare) require(SmbValidation.share(requireNotNull(change.share), facts.capabilities.windowsShareSecuritySupported))
             }
             SmbChangeKind.EnableUser, SmbChangeKind.DisableUser, SmbChangeKind.Password -> {

@@ -14,11 +14,22 @@ data class SmbCapabilities(val supported: Boolean, val installSupported: Boolean
     val managedSharesSupported: Boolean, val windowsShareSecuritySupported: Boolean, val problemCode: String?)
 data class SmbPermission(val principal: String, val access: SmbAccess)
 data class SmbShare(val id: String, val name: String, val path: String, val description: String?, val readOnly: Boolean,
-    val enabled: Boolean, val guestAllowed: Boolean, val permissions: List<SmbPermission>, val managed: Boolean, val drifted: Boolean)
+    val enabled: Boolean, val guestAllowed: Boolean, val permissions: List<SmbPermission>, val managed: Boolean, val drifted: Boolean,
+    val shareRef: String = "", val revision: String? = null, val ownership: String = "unknown",
+    val canEdit: Boolean = false, val canRemove: Boolean = false, val permissionsReadable: Boolean = false,
+    val diskFlags: SmbDiskFlags? = null)
+data class SmbDiskFlags(val readOnly: Boolean?, val available: Boolean?, val guestAllowed: Boolean?)
+data class SmbShareObservation(val outcome: String, val items: List<SmbShare>)
 data class SmbUser(val username: String, val enabled: Boolean, val eligible: Boolean)
 data class SmbConnection(val host: String, val port: Int, val windowsUncPrefix: String, val smbUriPrefix: String)
 data class SmbReceipt(val operationId: String, val succeeded: Boolean, val problemCode: String?)
-data class SmbFacts(val capabilities: SmbCapabilities, val status: SmbStatus, val shares: List<SmbShare>?, val users: List<SmbUser>?, val connection: SmbConnection)
+data class SmbFacts(val capabilities: SmbCapabilities, val status: SmbStatus, val shares: List<SmbShare>?, val users: List<SmbUser>?, val connection: SmbConnection,
+    val shareOutcome: String? = null) {
+    val completeShares get() = shareOutcome == "complete" && shares != null
+    // A new list issues fresh scoped references even when the observed facts are unchanged.
+    fun sameEvidence(other: SmbFacts) = copy(shares = shares?.map { it.copy(shareRef = "") }) ==
+        other.copy(shares = other.shares?.map { it.copy(shareRef = "") })
+}
 data class SmbShareRequest(val name: String, val path: String, val description: String?, val readOnly: Boolean, val enabled: Boolean,
     val guestAllowed: Boolean, val permissions: List<SmbPermission>) {
     fun body() = JsonBody().string("name", name).string("path", path).apply {
@@ -55,13 +66,74 @@ internal object SmbWire {
         SmbCapabilities(it.getBoolean("supported"), it.getBoolean("installSupported"), it.getBoolean("sambaCredentialsSupported"),
             it.getBoolean("managedSharesSupported"), it.getBoolean("windowsShareSecuritySupported"), nullable(it, "problemCode"))
     }
-    fun shares(payload: String): List<SmbShare> = array(payload) { json ->
+    fun shares(payload: String): SmbShareObservation {
+        val root = JSONObject(payload)
+        val summary = root.getJSONObject("summary")
+        val outcome = summary.getString("outcome")
+        require(summary.getString("observedAtUtc").isNotBlank())
+        val sources = summary.getJSONArray("sources")
+        require(sources.length() in 1..64)
+        val ids = mutableSetOf<String>()
+        var succeeded = false
+        var failed = false
+        var complete = true
+        for (i in 0 until sources.length()) {
+            val source = sources.getJSONObject(i)
+            val id = source.getString("sourceId")
+            require(id.isNotBlank() && ids.add(id))
+            val status = source.getString("status")
+            require(status in setOf("succeeded", "failed", "unsupported"))
+            val issues = source.getJSONArray("issues")
+            require(status == "succeeded" || issues.length() > 0)
+            for (j in 0 until issues.length()) {
+                val issue = issues.getJSONObject(j)
+                require(issue.getString("sourceId") == id && issue.getString("code").isNotBlank() && issue.get("retryable") is Boolean)
+            }
+            succeeded = succeeded || status == "succeeded"
+            failed = failed || status == "failed"
+            complete = complete && status == "succeeded" && issues.length() == 0
+        }
+        require(outcome == when { complete -> "complete"; succeeded -> "partial"; failed -> "unavailable"; else -> "unsupported" })
+        val rows = root.getJSONArray("items")
+        require(rows.length() <= 10000 && (succeeded || rows.length() == 0))
+        val items = (0 until rows.length()).map { parseShare(rows.getJSONObject(it), complete) }
+        require(items.distinctBy { it.id }.size == items.size && items.distinctBy { it.shareRef }.size == items.size)
+        return SmbShareObservation(outcome, items)
+    }
+
+    private fun parseShare(item: JSONObject, complete: Boolean): SmbShare {
+        val resource = item.getJSONObject("resource")
+        val ref = resource.getString("resourceKey")
+        require(ref.matches(Regex("sh_[A-Za-z0-9_-]{118}")))
+        require(resource.getString("providerId").isNotBlank() && resource.getString("origin").isNotBlank())
+        val revision = nullable(resource, "revision")
+        val ownership = item.getString("ownership")
+        require(ownership in setOf("unknown", "noRecord", "recorded", "pending", "dedicatedFile"))
+        val readable = item.get("sharePermissionsReadable") as Boolean
+        val actions = resource.getJSONArray("actions")
+        val allowed = mutableMapOf<String, Boolean>()
+        for (i in 0 until actions.length()) {
+            val action = actions.getJSONObject(i)
+            val name = action.getString("action")
+            val status = action.getString("availability")
+            require(name.isNotBlank() && name !in allowed && status in setOf("allowed", "requiresConfirmation", "denied", "unknown"))
+            val reason = nullable(action, "reasonCode")
+            require(if (status == "allowed") reason == null else !reason.isNullOrBlank())
+            allowed[name] = status == "allowed" || status == "requiresConfirmation"
+        }
+        val json = resource.getJSONObject("value")
+        val known = complete && readable && !revision.isNullOrBlank() && ownership == "recorded" &&
+            json.get("managed") == true && json.get("drifted") == false
+        val flags = if (json.isNull("diskFlags")) null else json.getJSONObject("diskFlags").let {
+            SmbDiskFlags(it.opt("readOnly") as? Boolean, it.opt("available") as? Boolean, it.opt("guestAllowed") as? Boolean)
+        }
         val permissions = json.getJSONArray("permissions").also { require(it.length() <= 128) }
-        SmbShare(json.getString("id").also { SmbRoutes.segment(it) }, json.getString("name"), json.getString("path"), nullable(json, "description"),
+        return SmbShare(json.getString("id").also { SmbRoutes.segment(it) }, json.getString("name"), json.getString("path"), nullable(json, "description"),
             json.getBoolean("readOnly"), json.getBoolean("enabled"), json.getBoolean("guestAllowed"), (0 until permissions.length()).map { i ->
                 permissions.getJSONObject(i).let { SmbPermission(it.getString("principal"), SmbAccess.entries.single { access -> access.wire == it.getString("access") }) }
-            }, json.getBoolean("managed"), json.getBoolean("drifted"))
-    }.also { require(it.map(SmbShare::id).distinct().size == it.size) }
+            }, json.get("managed") as Boolean, json.get("drifted") as Boolean, ref, revision, ownership,
+            known && allowed["edit"] == true, known && allowed["remove"] == true, readable, flags)
+    }
     fun users(payload: String): List<SmbUser> = array(payload) { SmbUser(it.getString("username"), it.getBoolean("enabled"), it.getBoolean("eligible")) }
         .also { require(it.map(SmbUser::username).distinct().size == it.size) }
     fun connection(payload: String): SmbConnection = JSONObject(payload).let {

@@ -18,13 +18,14 @@ import app.relaxkonos.mobile.ui.theme.Spacing
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable internal fun SmbShareEditor(draft: SmbDraft, facts: SmbFacts, enabled: Boolean, change: (SmbDraft) -> Unit, save: () -> Unit, dismiss: () -> Unit, actionKey: Any) {
+    val locationEnabled = enabled && (draft.id == null || !facts.capabilities.windowsShareSecuritySupported)
     var advanced by remember(draft.id) { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
         Text(stringResource(if (draft.id == null) R.string.smb_create else R.string.smb_edit), style = MaterialTheme.typography.titleMedium)
         SmbPanel {
-        OutlinedTextField(draft.name, { change(draft.copy(name = it)) }, modifier = Modifier.fillMaxWidth(), enabled = enabled, singleLine = true, label = { Text(stringResource(R.string.smb_name)) })
+        OutlinedTextField(draft.name, { change(draft.copy(name = it)) }, modifier = Modifier.fillMaxWidth(), enabled = locationEnabled, singleLine = true, label = { Text(stringResource(R.string.smb_name)) })
         Text(stringResource(R.string.smb_folder_help), style = MaterialTheme.typography.bodySmall)
-        if (enabled) RemotePathField(draft.path, { change(draft.copy(path = it)) }, R.string.smb_path, RemotePathKind.Directory)
+        if (locationEnabled) RemotePathField(draft.path, { change(draft.copy(path = it)) }, R.string.smb_path, RemotePathKind.Directory)
         else Text(draft.path)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
             FilterChip(draft.readOnly, { change(draft.copy(readOnly = true)) }, enabled = enabled, label = { Text(stringResource(R.string.smb_read_only)) })

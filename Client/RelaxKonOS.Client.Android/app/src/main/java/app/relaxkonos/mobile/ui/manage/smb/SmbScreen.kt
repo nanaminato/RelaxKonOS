@@ -195,7 +195,8 @@ WorkspaceSection(section == "overview") {
         }
         if (facts != null && facts.capabilities.supported && facts.status.state.manageable) {
             if (section == "shares" && facts.capabilities.managedSharesSupported) {
-                OutlinedButton(enabled = ready && draft == null, onClick = {
+                if (!facts.completeShares) Text(stringResource(if (facts.shareOutcome == "partial") R.string.smb_partial else R.string.smb_not_observed))
+                OutlinedButton(enabled = ready && facts.completeShares && draft == null, onClick = {
                     if (currentInteraction() && !model.state.busy && draft == null && model.state.facts == facts) {
                         selected = null; draftEditor = Any(); draftFacts = facts; draft = SmbDraft()
                     }
@@ -204,7 +205,7 @@ WorkspaceSection(section == "overview") {
                     val wide = maxWidth >= 600.dp
                     Row(horizontalArrangement = Arrangement.spacedBy(Spacing.md)) {
                         if (wide || draft == null && selected == null) Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                            if (facts.shares?.isEmpty() == true) SmbPanel { Text(stringResource(R.string.smb_no_shares)) }
+                            if (facts.completeShares && facts.shares?.isEmpty() == true) SmbPanel { Text(stringResource(R.string.smb_no_shares)) }
                             facts.shares.orEmpty().forEach { share ->
                                 OutlinedCard(onClick = { navigate { draft = null; selected = share.id } }, modifier = Modifier.fillMaxWidth(),
                                     border = BorderStroke(if (selected == share.id) 2.dp else 1.dp, if (selected == share.id) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant)) {
@@ -212,9 +213,9 @@ WorkspaceSection(section == "overview") {
                                         Text(share.name, style = MaterialTheme.typography.titleMedium)
                                         Text(share.path, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                         FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                                            SmbStatusBadge(stringResource(if (share.enabled) R.string.smb_enabled else R.string.smb_disabled), share.enabled)
-                                            SmbStatusBadge(stringResource(if (share.readOnly) R.string.smb_read_only else R.string.smb_read_write))
-                                            SmbStatusBadge(stringResource(if (share.guestAllowed) R.string.smb_guest else R.string.smb_guest_disabled))
+                                            SmbStatusBadge(stringResource(if (share.diskFlags != null && share.diskFlags.available == null) R.string.smb_unknown_flag else if (share.enabled) R.string.smb_enabled else R.string.smb_disabled), share.enabled)
+                                            SmbStatusBadge(stringResource(if (share.diskFlags != null && share.diskFlags.readOnly == null) R.string.smb_unknown_flag else if (share.readOnly) R.string.smb_read_only else R.string.smb_read_write))
+                                            SmbStatusBadge(stringResource(if (share.diskFlags != null && share.diskFlags.guestAllowed == null) R.string.smb_unknown_flag else if (share.guestAllowed) R.string.smb_guest else R.string.smb_guest_disabled))
                                         }
                                         if (share.drifted || !share.managed) Text(stringResource(if (share.drifted) R.string.smb_drifted else R.string.smb_external), style = MaterialTheme.typography.bodySmall)
                                     }
@@ -227,30 +228,31 @@ WorkspaceSection(section == "overview") {
                         if (editing != null || chosen != null) Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                             if (editing != null) {
                                 val currentEditor = { currentInteraction() && leave == null && model.changeReview == null && draftEditor === editor && draft != null }
-                                SmbShareEditor(editing, facts, ready, { if (currentEditor() && !model.state.busy) draft = it }, {
+                                SmbShareEditor(editing, facts, ready && facts.completeShares && (editing.id == null || chosen?.canEdit == true && chosen.id == editing.id), { if (currentEditor() && !model.state.busy) draft = it }, {
                                     if (currentEditor() && draft === editing) model.requestChange(interactionVersion, requireNotNull(owner), facts, SmbChange(if (editing.id == null) SmbChangeKind.CreateShare else SmbChangeKind.UpdateShare, editing.id, editing.request()))
                                 }, { if (currentEditor()) navigate { draft = null } }, interactionVersion to editor)
                             }
                             else if (chosen != null) SmbPanel {
                                 Text(chosen.name, style = MaterialTheme.typography.titleMedium); SelectionContainer { Text(chosen.path) }; chosen.description?.let { Text(it) }
-                                Text(stringResource(if (chosen.enabled) R.string.smb_enabled else R.string.smb_disabled))
-                                Text(stringResource(if (chosen.readOnly) R.string.smb_read_only else R.string.smb_read_write))
-                                Text(stringResource(if (chosen.guestAllowed) R.string.smb_guest else R.string.smb_guest_disabled))
+                                Text(stringResource(if (chosen.diskFlags != null && chosen.diskFlags.available == null) R.string.smb_unknown_flag else if (chosen.enabled) R.string.smb_enabled else R.string.smb_disabled))
+                                Text(stringResource(if (chosen.diskFlags != null && chosen.diskFlags.readOnly == null) R.string.smb_unknown_flag else if (chosen.readOnly) R.string.smb_read_only else R.string.smb_read_write))
+                                Text(stringResource(if (chosen.diskFlags != null && chosen.diskFlags.guestAllowed == null) R.string.smb_unknown_flag else if (chosen.guestAllowed) R.string.smb_guest else R.string.smb_guest_disabled))
                                 key(interactionVersion, chosen.id, facts.connection) {
                                     SmbAddresses(facts.connection, chosen.name) {
                                         currentInteraction() && section == "shares" && selected == chosen.id &&
                                             draft == null && model.state.facts === facts
                                     }
                                 }
-                                chosen.permissions.forEach { Text(it.principal + " · " + smbAccessLabel(it.access)) }
+                                if (!chosen.permissionsReadable) Text(stringResource(R.string.smb_acl_unknown))
+                                if (chosen.permissionsReadable) chosen.permissions.forEach { Text(it.principal + " · " + smbAccessLabel(it.access)) }
                                 if (!chosen.managed || chosen.drifted) Text(stringResource(if (chosen.drifted) R.string.smb_drifted else R.string.smb_external), color = MaterialTheme.colorScheme.error)
                                 FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                                    Button(enabled = ready && chosen.managed && !chosen.drifted, onClick = {
+                                    Button(enabled = ready && facts.completeShares && chosen.canEdit, onClick = {
                                         if (currentInteraction() && !model.state.busy && draft == null && model.state.facts == facts) {
                                             draftEditor = Any(); draftFacts = facts; draft = SmbDraft.from(chosen, facts.capabilities.windowsShareSecuritySupported)
                                         }
                                     }) { Text(stringResource(R.string.smb_edit)) }
-                                    key(interactionVersion) { OutlinedButton(enabled = ready && chosen.managed && !chosen.drifted, onClick = { model.requestChange(interactionVersion, requireNotNull(owner), facts, SmbChange(SmbChangeKind.DeleteShare, chosen.id)) }, colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)) { ActionLabel(R.string.common_delete) } }
+                                    key(interactionVersion) { OutlinedButton(enabled = ready && facts.completeShares && chosen.canRemove, onClick = { model.requestChange(interactionVersion, requireNotNull(owner), facts, SmbChange(SmbChangeKind.DeleteShare, chosen.id)) }, colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)) { ActionLabel(R.string.common_delete) } }
                                 }
                                 TextButton(onClick = { selected = null }) { Text(stringResource(R.string.common_close)) }
                             }

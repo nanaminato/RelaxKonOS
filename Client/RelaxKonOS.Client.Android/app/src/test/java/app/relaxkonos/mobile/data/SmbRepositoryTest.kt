@@ -25,7 +25,7 @@ class SmbRepositoryTest {
     private val facts = SmbFacts(SmbCapabilities(true, true, true, true, false, null),
         SmbStatus(SmbRuntimeState.Running, "4.20", true, true, null),
         listOf(SmbShare("opaque", "share", "/srv/data", null, false, true, false, emptyList(), true, false)),
-        listOf(SmbUser("alice", true, true)), SmbConnection("host", 445, "prefix", "smb://host/"))
+        listOf(SmbUser("alice", true, true)), SmbConnection("host", 445, "prefix", "smb://host/"), "complete")
     private val receipt = SmbReceipt("11111111-1111-1111-1111-111111111111", true, null)
     private val change = SmbChange(SmbChangeKind.Password, "alice")
     private suspend fun signIn(manage: Boolean = true, account: String = "alice"): SessionState.Active {
@@ -33,7 +33,7 @@ class SmbRepositoryTest {
             server = it.server.copy(capabilities = setOf(ServerCapabilities.FILE_SERVICES), privilegedOperations = manage)) }) }
         session.login(ServerConnectionIdentityRules.direct("https://example.test"), account, "pw".toCharArray()) {}
         gateway.onSmbStatus = { ApiResult.Success(facts.status) }; gateway.onSmbCapabilities = { ApiResult.Success(facts.capabilities) }
-        gateway.onSmbShares = { ApiResult.Success(facts.shares!!) }; gateway.onSmbUsers = { ApiResult.Success(facts.users!!) }
+        gateway.onSmbShares = { ApiResult.Success(SmbShareObservation("complete", facts.shares!!)) }; gateway.onSmbUsers = { ApiResult.Success(facts.users!!) }
         gateway.onSmbConnection = { ApiResult.Success(facts.connection) }
         return session.state.value as SessionState.Active
     }
@@ -62,7 +62,7 @@ class SmbRepositoryTest {
         assertEquals(listOf(pending), repository.pending(owner))
     }
     @Test fun `changed share facts refuse write before journaling or exposing password`() = runTest {
-        val owner = signIn(); gateway.onSmbShares = { ApiResult.Success(facts.shares!!.map { it.copy(drifted = true) }) }
+        val owner = signIn(); gateway.onSmbShares = { ApiResult.Success(SmbShareObservation("complete", facts.shares!!.map { it.copy(drifted = true) })) }
         val password = "private-secret".toCharArray()
         assertEquals("file-services.smb.facts_changed", (repository.change(owner, facts, change, password, ElevationAnswerProvider.Declines).result as ApiResult.Problem).code)
         assertTrue(password.all { it == '\u0000' }); assertTrue(repository.pending(owner).isEmpty())
@@ -78,13 +78,26 @@ class SmbRepositoryTest {
         assertEquals("file-services.smb.facts_changed", (result as ApiResult.Problem).code); assertEquals(1, calls)
         assertTrue(admin.all { it == '\u0000' }); assertEquals(1, repository.pending(owner).size)
     }
+    @Test fun `share coverage and action decisions guard edits independently from reference rotation`() = runTest {
+        val owner = signIn()
+        val target = facts.shares!!.single().copy(shareRef = "first", revision = "v1")
+        val base = facts.copy(shares = listOf(target))
+        assertTrue(base.sameEvidence(base.copy(shares = listOf(target.copy(shareRef = "second")))))
+        assertFalse(base.sameEvidence(base.copy(shares = listOf(target.copy(revision = "v2")))))
+        for (blocked in listOf(base, base.copy(shareOutcome = "partial", shares = listOf(target.copy(canRemove = true))))) {
+            assertTrue(runCatching {
+                repository.change(owner, blocked, SmbChange(SmbChangeKind.DeleteShare, target.id), null, ElevationAnswerProvider.Declines)
+            }.isFailure)
+        }
+        assertTrue(repository.pending(owner).isEmpty())
+    }
     @Test fun `receipt stays unknown if post write facts fail and can later be adopted`() = runTest {
         val owner = signIn()
         gateway.onSmbChange = { _, _ -> gateway.onSmbShares = { ApiResult.Transport(null) }; ApiResult.Success(receipt) }
         assertTrue(repository.change(owner, facts, SmbChange(SmbChangeKind.Stop), null, ElevationAnswerProvider.Declines).result is ApiResult.Success)
         val pending = repository.pending(owner).single(); assertEquals(receipt.operationId, pending.receiptId)
         assertTrue(repository.acceptFacts(owner, pending) is ApiResult.Transport); assertEquals(1, repository.pending(owner).size)
-        gateway.onSmbShares = { ApiResult.Success(emptyList()) }
+        gateway.onSmbShares = { ApiResult.Success(SmbShareObservation("complete", emptyList())) }
         assertTrue(repository.acceptFacts(owner, pending) is ApiResult.Success); assertTrue(repository.pending(owner).isEmpty())
     }
     @Test fun `only managed undrifted shares and eligible Samba accounts can change`() = runTest {
