@@ -1,6 +1,9 @@
 {
   "Culture": "en-US",
   "Strings": {
+    "firewall.observe.policy": "Firewall policy",
+    "firewall.observe.policy_gap": "Incomplete or managed policy. Changes are unavailable.",
+    "firewall.observe.policy_confirm": "I checked each profile change and confirmed access to an independent recovery console.",
     "firewall.observe.complete": "{0} native rules",
     "firewall.observe.needs_review": "Review and confirmation required",
     "firewall.observe.preview": "Preview change",

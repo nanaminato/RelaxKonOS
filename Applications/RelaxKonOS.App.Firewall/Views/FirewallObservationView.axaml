@@ -11,13 +11,17 @@
     </UserControl.Resources>
     <Grid Margin="16">
         <Grid IsVisible="{Binding !Editing}" RowDefinitions="Auto,Auto,*,Auto" RowSpacing="10">
-            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-                <TextBlock Text="{loc:Loc firewall.section.rules}" FontSize="18" FontWeight="SemiBold"
+            <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+                <TextBlock Text="{Binding PageTitle}" FontSize="18" FontWeight="SemiBold"
                            TextWrapping="Wrap" VerticalAlignment="Center" />
-                <Button Grid.Column="1" Command="{Binding RefreshCommand}" Content="{loc:Loc common.refresh}" />
+                <Button Grid.Column="1" Command="{Binding SwitchPageCommand}" Content="{Binding OtherPage}" />
+                <Button Grid.Column="2" Command="{Binding RefreshCommand}" Content="{loc:Loc common.refresh}" />
             </Grid>
             <TextBlock Grid.Row="1" Text="{Binding Status}" TextWrapping="Wrap" />
-            <ListBox Grid.Row="2" x:Name="NativeRules" ItemsSource="{Binding Rows}"
+            <ScrollViewer Grid.Row="2" IsVisible="{Binding PolicyPage}" HorizontalScrollBarVisibility="Disabled">
+                <TextBlock Text="{Binding PolicyText}" TextWrapping="Wrap" />
+            </ScrollViewer>
+            <ListBox Grid.Row="2" IsVisible="{Binding !PolicyPage}" x:Name="NativeRules" ItemsSource="{Binding Rows}"
                      SelectedItem="{Binding Selected, Mode=TwoWay}" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
                 <ListBox.ItemTemplate>
                     <DataTemplate x:DataType="fw:FirewallObservationRow">
@@ -30,7 +34,12 @@
                 </ListBox.ItemTemplate>
             </ListBox>
             <StackPanel Grid.Row="3" Spacing="6">
-                <WrapPanel IsVisible="{Binding ShowActions}">
+                <WrapPanel IsVisible="{Binding ShowPolicyActions}">
+                    <Button Content="{loc:Loc firewall.protection.enable}" Command="{Binding EnableCommand}" Margin="0,2,6,2" />
+                    <Button Content="{loc:Loc firewall.protection.disable}" Command="{Binding DisableCommand}" Margin="0,2,6,2" />
+                    <Button Content="{loc:Loc firewall.section.defaults}" Command="{Binding SetDefaultsCommand}" Margin="0,2,6,2" />
+                </WrapPanel>
+                <WrapPanel IsVisible="{Binding ShowRuleActions}">
                     <Button Content="{loc:Loc firewall.rule.add}" Command="{Binding NewRuleCommand}" Margin="0,2,6,2" />
                     <Button Content="{loc:Loc firewall.rule.update}" Command="{Binding EditRuleCommand}" Margin="0,2,6,2" />
                     <Button Content="{loc:Loc firewall.rule.delete}" Command="{Binding RemoveRuleCommand}" Margin="0,2,6,2" />
@@ -51,6 +60,14 @@
                 </Grid>
                 <TextBlock Text="{loc:Loc firewall.warning}" TextWrapping="Wrap" />
                 <TextBlock Text="{Binding Impact}" TextWrapping="Wrap" />
+                <StackPanel IsVisible="{Binding ShowDefaults}" Spacing="5">
+                    <TextBlock Text="{loc:Loc firewall.fact.incoming}" />
+                    <ComboBox x:Name="PolicyIncoming" ItemsSource="{Binding Defaults}" SelectedItem="{Binding Incoming, Mode=TwoWay}"
+                              PlaceholderText="{loc:Loc firewall.value.mixed}" HorizontalAlignment="Stretch" ItemTemplate="{StaticResource Choice}" />
+                    <TextBlock Text="{loc:Loc firewall.fact.outgoing}" />
+                    <ComboBox x:Name="PolicyOutgoing" ItemsSource="{Binding Defaults}" SelectedItem="{Binding Outgoing, Mode=TwoWay}"
+                              PlaceholderText="{loc:Loc firewall.value.mixed}" HorizontalAlignment="Stretch" ItemTemplate="{StaticResource Choice}" />
+                </StackPanel>
                 <StackPanel IsVisible="{Binding ShowFields}" Spacing="5">
                     <TextBlock Text="{loc:Loc firewall.rule.action}" />
                     <ComboBox ItemsSource="{Binding Actions}" SelectedItem="{Binding Action, Mode=TwoWay}"
@@ -73,7 +90,7 @@
                 <TextBlock Text="{Binding ReviewStatus}" TextWrapping="Wrap" />
                 <StackPanel IsVisible="{Binding Ready}" Spacing="6">
                     <CheckBox IsChecked="{Binding Confirmed, Mode=TwoWay}">
-                        <TextBlock Text="{loc:Loc firewall.observe.confirm}" TextWrapping="Wrap" />
+                        <TextBlock Text="{Binding Confirmation}" TextWrapping="Wrap" />
                     </CheckBox>
                     <Button Content="{loc:Loc firewall.observe.apply}" Command="{Binding SubmitCommand}" />
                 </StackPanel>

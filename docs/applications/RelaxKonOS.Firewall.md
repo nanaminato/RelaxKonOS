@@ -83,6 +83,8 @@ desired 仅含动作、方向、协议、源地址、目标地址和端口。仅
 
 控制端按服务端授权显示创建、修改和删除操作。预览绑定规则引用和集合修订，逐项列出关联影响，包括双栈规则。修改草稿或预览过期后须重新预览并勾选确认。提交结果未知时保留操作号并阻止重复提交，重新打开后可输入操作号查询回执。查询只发 GET。生产入口仍未切换。
 
+策略页按需读取，分别显示 UFW 或 Windows 各网络配置的启停状态及入站、出站默认动作。不同配置值不一致时，下拉框留空，必须明确选择。启停草稿不携带默认动作。预览逐项对比原值及变化，原值不一致、编辑、到期或连接失效均使确认失效。停用 UFW 缺少规则依据时只读。规则与策略页面共用未决操作限制，未确认结果时只能查询当前类型的回执。重新打开后需先进入对应页面再输入操作号。
+
 ### 规则引用及集合修订
 
 隔离宿主通过 [FirewallRuleObservation](../../RelaxKonOS.Server/Firewall/FirewallRuleObservation.cs) 将两端结果投影为 [FirewallRuleSet](../../Shared/RelaxKonOS.Protocol/Firewall/FirewallRuleSet.cs)。FirewallRead 仅接受已认证的 observer 或 controller，ObservationScope 还要求宿主提供 Firewall 特性和有效身份，文件专用令牌无权访问。宿主提供连接代次与平台，观察前后核验授权。Windows 对比两轮读取，期间再复核一次。跨轮变化不拼接数据。

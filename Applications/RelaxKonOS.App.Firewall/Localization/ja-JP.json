@@ -1,6 +1,9 @@
 {
   "Culture": "ja-JP",
   "Strings": {
+    "firewall.observe.policy": "ファイアウォール ポリシー",
+    "firewall.observe.policy_gap": "情報が不完全か、管理されているため、ポリシーは読み取り専用です。",
+    "firewall.observe.policy_confirm": "各プロファイルの変更内容と、独立した復旧用コンソールへのアクセスを確認しました。",
     "firewall.observe.complete": "ネイティブルール {0} 件",
     "firewall.observe.needs_review": "確認と承認が必要です",
     "firewall.observe.preview": "変更を確認",

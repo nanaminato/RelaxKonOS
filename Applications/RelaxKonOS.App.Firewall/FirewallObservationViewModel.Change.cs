@@ -38,12 +38,18 @@ public sealed partial class FirewallObservationViewModel
     partial void OnConfirmedChanged(bool value) => SubmitCommand.NotifyCanExecuteChanged();
     partial void OnSelectedChanged(FirewallObservationRow? value) => NotifyButtons();
 
-    public bool Editing => draft != null;
-    public bool ShowFields => Editing && draft!.Kind != Remove;
+    public bool Editing => draft != null || policyDraft != null;
+    public bool ShowFields => draft != null && draft.Kind != Remove;
     public bool Management => !retired && client.CanManage;
     public bool ShowActions => Management && !Editing && !unresolved && dispatch == null;
-    public bool Ready => Editing && approval?.ReviewId != null && dispatch == null;
-    public string Heading => draft?.Kind switch
+    private DateTimeOffset? Expiry => approval?.ExpiresAt ?? policyApproval?.ExpiresAt;
+    public bool Ready => Editing && Expiry != null && dispatch == null;
+    public string Heading => policyDraft != null ? label(policyDraft.Enabled switch
+    {
+        true => "firewall.confirm.enable_title",
+        false => "firewall.confirm.disable_title",
+        null => "firewall.confirm.defaults_title"
+    }) : draft?.Kind switch
     {
         Create => label("firewall.rule.add"),
         Update => label("firewall.rule.update"),
@@ -53,7 +59,7 @@ public sealed partial class FirewallObservationViewModel
 
     private ObservedResource<FirewallRuleItem>? Target(string? key) =>
         snapshot?.Rules.Items.SingleOrDefault(r => r.ResourceKey == key);
-    private bool CanStart() => ShowActions && reading == null &&
+    private bool CanStart() => ShowRuleActions && reading == null &&
         snapshot?.Create.Availability == ActionAvailability.RequiresConfirmation;
     private bool CanEdit() => CanStart() && Permitted("update");
     private bool CanRemove() => CanStart() && Permitted("remove");
@@ -85,6 +91,8 @@ public sealed partial class FirewallObservationViewModel
     [RelayCommand]
     private void CloseEditor()
     {
+        policyDraft = null;
+        Incoming = Outgoing = null;
         draft = null;
         Source = Destination = Port = "";
         Invalidate();
@@ -96,6 +104,7 @@ public sealed partial class FirewallObservationViewModel
         reviewing = null;
         pending?.Cancel();
         approval = null;
+        policyApproval = null;
         Confirmed = false;
         issue = null;
         NotifyChange();
@@ -103,7 +112,7 @@ public sealed partial class FirewallObservationViewModel
 
     public void ExpireReview(DateTimeOffset now)
     {
-        if (approval?.ExpiresAt is not { } expiry || now < expiry) return;
+        if (Expiry is not { } expiry || now < expiry) return;
         Invalidate();
         issue = "expired";
         NotifyChange();
@@ -113,6 +122,12 @@ public sealed partial class FirewallObservationViewModel
     {
         get
         {
+            if (policyDraft != null) return label(policyDraft.Enabled switch
+            {
+                true => "firewall.confirm.enable_message",
+                false => "firewall.confirm.disable_message",
+                null => "firewall.section.defaults_hint"
+            }) + "\n\n" + DescribePolicy(PolicyChange());
             if (draft == null) return "";
             var keys = approval?.Affected.Select(a => a.RuleRef) ??
                 (draft.RuleRef == null ? Array.Empty<string>() : [draft.RuleRef]);
@@ -123,19 +138,20 @@ public sealed partial class FirewallObservationViewModel
 
     public string ReviewStatus => reviewing != null ? label("firewall.pill.loading") :
         issue != null ? label("firewall.observe." + issue) :
-        approval?.ExpiresAt is { } until ? Format("ready", until.ToLocalTime()) :
-        approval != null ? string.Join("\n", approval.Blockers.Select(Blocker).Distinct()) : "";
+        Expiry is { } until ? Format("ready", until.ToLocalTime()) :
+        (approval?.Blockers ?? policyApproval?.Blockers) is { } reasons ? string.Join("\n", reasons.Select(Blocker).Distinct()) : "";
 
-    private string Blocker(string code) => label("firewall.observe." + (code switch
+    private string Blocker(string code) => code == "unchanged" ? label("firewall.defaults.unchanged") : label("firewall.observe." + (code switch
     {
         "rule_collision" => "collision",
         "references_unresolved" => "referenced",
         "management_unverified" or "independent_console_required" or "recovery_required" => "unsafe",
-        "managed_policy" or "unsupported_scope" => "restricted",
+        "managed_policy" or "unsupported_scope" or "unsupported_profile" => "restricted",
         _ => "blocked"
     }));
 
     private bool CanPreview() => Management && Editing && reviewing == null && dispatch == null && !unresolved &&
+        (!ShowDefaults || Incoming != null && Outgoing != null) &&
         (!ShowFields || Action != null && Direction != null && Protocol != null &&
             !string.IsNullOrWhiteSpace(Port) && !string.IsNullOrWhiteSpace(Source) && !string.IsNullOrWhiteSpace(Destination));
 
@@ -144,13 +160,14 @@ public sealed partial class FirewallObservationViewModel
     {
         if (!CanPreview()) return;
         Invalidate();
-        var request = draft! with { Desired = ShowFields ? new(Action!.Value, Direction!.Value, Protocol!.Value,
-            Source.Trim(), Destination.Trim(), Port.Trim()) : null };
         using var attempt = new CancellationTokenSource();
         reviewing = attempt;
         NotifyChange();
         try
         {
+            if (policyDraft != null) { await ReviewPolicyAsync(attempt); return; }
+            var request = draft! with { Desired = ShowFields ? new(Action!.Value, Direction!.Value, Protocol!.Value,
+                Source.Trim(), Destination.Trim(), Port.Trim()) : null };
             var result = await client.PreviewRuleChangeAsync(request, attempt.Token);
             if (reviewing != attempt) return;
             result.OnDeserialized();
@@ -189,6 +206,7 @@ public sealed partial class FirewallObservationViewModel
         foreach (var name in new[] { nameof(Editing), nameof(ShowFields), nameof(Management), nameof(ShowActions),
             nameof(Heading), nameof(Ready), nameof(Impact), nameof(ReviewStatus), nameof(OperationStatus),
             nameof(ShowLookup), nameof(ShowRecovery), nameof(HasOperation) }) OnPropertyChanged(name);
+        NotifyPolicy();
         NotifyButtons();
         PreviewCommand.NotifyCanExecuteChanged();
         SubmitCommand.NotifyCanExecuteChanged();

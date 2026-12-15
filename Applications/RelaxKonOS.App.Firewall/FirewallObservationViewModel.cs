@@ -27,6 +27,13 @@ public sealed partial class FirewallObservationViewModel(IServerFirewallObservat
         {
             if (reading != null) return label("firewall.pill.loading");
             if (problem != null) return label(problem);
+            if (PolicyPage)
+            {
+                if (policy == null || policy.Profiles.Count == 0) return label("firewall.pill.unavailable");
+                if (policy.Profiles is [{ Profile: "ufw", Enabled: false }]) return label("firewall.observe.inactive");
+                if (policy.Revision == null) return label("firewall.observe.policy_gap");
+                return label(Management && policy.CanReview ? "firewall.observe.needs_review" : "firewall.read_only_title");
+            }
             if (snapshot == null) return "";
             var summary = snapshot.Rules.Summary;
             if (summary.Sources.Any(s => s.Issues.Any(i => i.Code == "inactive"))) return label("firewall.observe.inactive");
@@ -71,6 +78,19 @@ public sealed partial class FirewallObservationViewModel(IServerFirewallObservat
         OnPropertyChanged(nameof(Status));
         try
         {
+            if (PolicyPage)
+            {
+                var observed = await client.ObservePolicyAsync(read.Token);
+                read.Token.ThrowIfCancellationRequested();
+                observed.OnDeserialized();
+                if (reading == read)
+                {
+                    policy = observed;
+                    defaults = null;
+                    OnPropertyChanged(nameof(Defaults));
+                }
+                return;
+            }
             var next = await client.ObserveRulesAsync(read.Token);
             read.Token.ThrowIfCancellationRequested();
             next.OnDeserialized();
@@ -78,12 +98,13 @@ public sealed partial class FirewallObservationViewModel(IServerFirewallObservat
         }
         catch (OperationCanceledException) when (read.IsCancellationRequested)
         {
-            if (reading == read) snapshot = null;
+            if (reading == read) { snapshot = null; policy = null; }
         }
         catch (Exception error)
         {
             if (reading != read) return;
             snapshot = null;
+            policy = null;
             if (error is InvalidOperationException) { Retire(); return; }
             problem = error is UnauthorizedAccessException or HttpRequestException
                 { StatusCode: HttpStatusCode.Forbidden or HttpStatusCode.Unauthorized }
@@ -107,6 +128,7 @@ public sealed partial class FirewallObservationViewModel(IServerFirewallObservat
         reading = null;
         read?.Cancel();
         snapshot = null;
+        policy = null;
         problem = "firewall.login_required";
         RefreshLocalization();
     }
@@ -117,7 +139,7 @@ public sealed partial class FirewallObservationViewModel(IServerFirewallObservat
         Rows = snapshot?.Rules.Items.Select(Project).ToArray() ?? [];
         OnPropertyChanged(nameof(Rows));
         Selected = Rows.SingleOrDefault(row => !row.Ambiguous && row.Reference == reference);
-        foreach (var option in Actions.Concat(Directions).Concat(Protocols)) option.RefreshLocalization();
+        foreach (var option in Actions.Concat(Directions).Concat(Protocols).Concat(Defaults)) option.RefreshLocalization();
         NotifyChange();
         OnPropertyChanged(nameof(Labels));
         OnPropertyChanged(nameof(Status));

@@ -1,6 +1,9 @@
 {
   "Culture": "zh-CN",
   "Strings": {
+    "firewall.observe.policy": "防火墙策略",
+    "firewall.observe.policy_gap": "策略信息不完整或受管理，仅可查看。",
+    "firewall.observe.policy_confirm": "我已核对各配置的变化，确认可以通过独立控制台恢复。",
     "firewall.observe.complete": "共 {0} 条原生规则",
     "firewall.observe.needs_review": "需评审并确认",
     "firewall.observe.preview": "预览变更",

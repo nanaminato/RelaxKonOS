@@ -23,19 +23,21 @@ public sealed partial class FirewallObservationViewModel
         (operation is { } id ? $"{id:D}\n" : "") + label("firewall.observe." + outcome);
 
     private bool CanSubmit() => Ready && Management && Confirmed && !unresolved &&
-        approval?.ExpiresAt > DateTimeOffset.UtcNow;
+        Expiry > DateTimeOffset.UtcNow;
     private bool CanRecover() => ShowRecovery && operation != null && dispatch == null;
     private bool CanLookup() => ShowLookup && reading == null && Guid.TryParseExact(ReceiptId, "D", out var id) && id != Guid.Empty;
 
     [RelayCommand(CanExecute = nameof(CanSubmit))]
     public async Task SubmitAsync()
     {
-        if (!CanSubmit() || approval is not { } review) return;
+        if (!CanSubmit()) return;
+        var review = approval;
+        var policyReview = policyApproval;
         operation = Guid.NewGuid();
         unresolved = true;
         ReceiptId = "";
         CloseEditor();
-        await TrackAsync(operation.Value, review);
+        await TrackAsync(operation.Value, review, policyReview);
     }
 
     [RelayCommand(CanExecute = nameof(CanRecover))]
@@ -52,18 +54,22 @@ public sealed partial class FirewallObservationViewModel
         await TrackAsync(operation.Value, null);
     }
 
-    private async Task TrackAsync(Guid id, FirewallRulePreview? request)
+    private async Task TrackAsync(Guid id, FirewallRulePreview? request, FirewallPolicyReviewResult? policyReview = null)
     {
         using var attempt = new CancellationTokenSource();
         dispatch = attempt;
-        outcome = request == null ? "querying" : "sending";
+        outcome = request == null && policyReview == null ? "querying" : "sending";
         NotifyChange();
         var refresh = false;
         try
         {
-            var receipt = request == null
-                ? await client.GetOperationAsync(id, attempt.Token)
-                : await client.ApplyRuleChangeAsync(id, request, attempt.Token);
+            var receipt = (request, policyReview) switch
+            {
+                ({ } rule, null) => await client.ApplyRuleChangeAsync(id, rule, attempt.Token),
+                (null, { } reviewed) => await client.ApplyPolicyAsync(id, reviewed, attempt.Token),
+                _ when PolicyPage => await client.GetPolicyOperationAsync(id, attempt.Token),
+                _ => await client.GetOperationAsync(id, attempt.Token)
+            };
             if (retired) return;
             receipt.OnDeserialized();
             if (receipt.OperationId != id) throw new InvalidDataException();
@@ -81,7 +87,7 @@ public sealed partial class FirewallObservationViewModel
                 or FirewallOperationPhase.NotDispatched);
             refresh = !unresolved;
         }
-        catch (FirewallNotSubmittedException) when (request != null)
+        catch (FirewallNotSubmittedException) when (request != null || policyReview != null)
         {
             if (retired) return;
             operation = null;
