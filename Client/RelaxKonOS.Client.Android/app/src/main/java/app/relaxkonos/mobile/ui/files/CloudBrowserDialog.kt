@@ -5,6 +5,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.ImeAction
 import app.relaxkonos.mobile.core.foldSearchWidth
 import app.relaxkonos.mobile.ui.common.searchTerms
@@ -149,7 +151,7 @@ private class CloudLocation(
     val previous: CloudLocation? = null,
 ) {
     val pageNumber: Int = (previous?.pageNumber ?: 0) + 1
-    var filter by mutableStateOf<String?>(null)
+    var filter by mutableStateOf<TextFieldValue?>(null)
     var filteredRow = 0
     var filteredOffset = 0
     var firstRow = 0
@@ -196,7 +198,8 @@ internal fun CloudDirectoryDialog(
     var retry by remember { mutableStateOf<CloudLocation?>(null) }
     var page by remember { mutableStateOf<CloudDirectory?>(null) }
     val current = location
-    val query = current.filter
+    val input = current.filter
+    val query = input?.text
     val terms = remember(query) { searchTerms(query.orEmpty().foldSearchWidth()) }
     val entries = page?.entries.orEmpty()
     val matches = remember(page, terms) {
@@ -210,9 +213,12 @@ internal fun CloudDirectoryDialog(
         LazyListState(current.filteredRow, current.filteredOffset)
     }
     val field = remember { FocusRequester() }
-    var focusFilter by remember { mutableStateOf(false) }
-    fun editFilter(value: String?) {
-        if (terms.filterScrollKey() != searchTerms(value.orEmpty().foldSearchWidth()).filterScrollKey()) {
+    var focusFilter by remember(current) { mutableStateOf(false) }
+    var editing by remember(current) { mutableStateOf(false) }
+    fun editFilter(value: TextFieldValue?) {
+        if (value?.text != query &&
+            terms.filterScrollKey() != searchTerms(value?.text.orEmpty().foldSearchWidth()).filterScrollKey()
+        ) {
             current.filteredRow = 0
             current.filteredOffset = 0
         }
@@ -220,7 +226,7 @@ internal fun CloudDirectoryDialog(
     }
     fun find() {
         if (page == null || transferring || request != null) return
-        if (query == null) current.filter = ""
+        if (query == null) current.filter = TextFieldValue()
         focusFilter = true
     }
     val pending = request
@@ -278,14 +284,23 @@ internal fun CloudDirectoryDialog(
             }
         },
         text = {
-            val keys = Modifier.fillMaxWidth().searchShortcuts(query.orEmpty(), ::find, { editFilter("") },
+            val keys = Modifier.fillMaxWidth().searchShortcuts(query.orEmpty(), ::find, { editFilter(TextFieldValue()) },
                 onEmptyEscape = if (query == null) null else ({ editFilter(null) }))
             BoxWithConstraints(keys) {
                 // Keep controls in the first list item when fixed chrome would consume the file viewport.
                 val minimumHeight = if (notice != null) 300.dp else 220.dp
                 val short = maxHeight < minimumHeight * LocalDensity.current.fontScale.coerceAtLeast(1f)
+                // Capture focus before the old field leaves the fixed header or scrollable row.
+                val draft = remember(current, short) { input.takeIf { editing } }
+                LaunchedEffect(current, short) {
+                    if (draft != null && current.filter?.text == draft.text) {
+                        // Losing focus collapses the outgoing field's selection.
+                        current.filter = draft.copy(composition = null)
+                        focusFilter = true
+                    }
+                }
                 LaunchedEffect(focusFilter, short) {
-                    if (short && focusFilter) scroll.scrollToItem(0)
+                    if (short && focusFilter) scroll.requestScrollToItem(0)
                 }
                 val header: @Composable () -> Unit = {
                     if (query == null) {
@@ -298,11 +313,12 @@ internal fun CloudDirectoryDialog(
                             focusFilter = false
                         }
                         OutlinedTextField(
-                            query, { editFilter(it) }, Modifier.fillMaxWidth().focusRequester(field),
+                            input, ::editFilter,
+                            Modifier.fillMaxWidth().focusRequester(field).onFocusChanged { editing = it.isFocused },
                             label = { Text(stringResource(R.string.cloud_filter_page)) },
                             singleLine = true, readOnly = busy,
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                            trailingIcon = searchClearIcon(query, enabled = !busy) { editFilter("") },
+                            trailingIcon = searchClearIcon(query, enabled = !busy) { editFilter(TextFieldValue()) },
                         )
                     }
                     if (busy) WaitingBar(Modifier.fillMaxWidth())

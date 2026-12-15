@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
@@ -142,6 +144,39 @@ class CloudBrowserDialogTest {
         field.assertDoesNotExist()
         rule.onNodeWithText("First.txt").assertIsDisplayed()
         rule.runOnIdle { assertEquals(listOf(null, "next", "next", null), cursors) }
+    }
+
+    @Test fun filterKeepsFocusAndSelectionAcrossHeightChanges() {
+        val height = mutableStateOf(640.dp)
+        var reads = 0
+        rule.setContent {
+            RelaxKonOSTheme(ColorMode.Light, false) {
+                CloudDirectoryDialog(CloudConnection("one", "Work", "s3", false), false, null, {},
+                    fetch = { _, _ ->
+                        reads++
+                        CloudDirectory(List(24) { CloudEntry("$it", "Work $it", false, 1) }, "next")
+                    }, upload = { error("Unexpected upload") }, download = { error("Unexpected download") },
+                    modifier = Modifier.heightIn(max = height.value))
+            }
+        }
+        rule.onNodeWithContentDescription(label(R.string.cloud_filter_page)).performClick()
+        val field = rule.onNode(hasSetTextAction())
+        field.performTextInput("Work 17")
+        field.performTextInputSelection(TextRange(5, 7))
+        rule.runOnIdle { height.value = 300.dp }
+        field.assertIsDisplayed().assertIsFocused().performTextInput("8")
+        field.assertTextContains("Work 8")
+        field.performTextInputSelection(TextRange(0, 4))
+        rule.runOnIdle { height.value = 640.dp }
+        field.assertIsDisplayed().assertIsFocused().performTextInput("report")
+        field.assertTextContains("report 8")
+        val close = rule.onNodeWithText(label(R.string.cloud_close))
+        close.performSemanticsAction(SemanticsActions.RequestFocus)
+        close.assertIsFocused()
+        rule.runOnIdle { height.value = 300.dp }
+        close.assertIsFocused()
+        field.assertIsNotFocused().assertTextContains("report 8")
+        rule.runOnIdle { assertEquals(1, reads) }
     }
 
     @Test fun shortCloudDialogKeepsResultsAndRetryReachableWithLargeText() {
