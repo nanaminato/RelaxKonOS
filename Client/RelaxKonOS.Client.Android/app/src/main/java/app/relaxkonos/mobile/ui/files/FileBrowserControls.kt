@@ -51,6 +51,7 @@ internal fun FileBrowserControls(
     vm: FilesViewModel,
     search: FileSearchFocus,
     visible: List<RemoteEntry>,
+    inlineHistory: Boolean,
     onCloudAuthorization: () -> Unit,
     onUpload: () -> Unit,
     uploadRunning: Boolean,
@@ -73,10 +74,12 @@ internal fun FileBrowserControls(
                 DropdownMenuItem(text = { Text(stringResource(R.string.files_action_upload)) }, enabled = vm.canMutate && vm.path.isNotBlank() && !uploadRunning,
                     onClick = { options = false; onUpload() })
                 HorizontalDivider()
-                DropdownMenuItem(text = { Text(stringResource(R.string.files_back)) }, enabled = vm.canGoBack && !vm.batchRunning && !vm.mutationBusy,
-                    onClick = { options = false; vm.goBack() })
-                DropdownMenuItem(text = { Text(stringResource(R.string.files_forward)) }, enabled = vm.canGoForward && !vm.batchRunning && !vm.mutationBusy,
-                    onClick = { options = false; vm.goForward() })
+                if (!inlineHistory) {
+                    DropdownMenuItem(text = { Text(stringResource(R.string.files_back)) }, enabled = vm.canGoBack && !vm.batchRunning && !vm.mutationBusy,
+                        onClick = { options = false; vm.goBack() })
+                    DropdownMenuItem(text = { Text(stringResource(R.string.files_forward)) }, enabled = vm.canGoForward && !vm.batchRunning && !vm.mutationBusy,
+                        onClick = { options = false; vm.goForward() })
+                }
                 DropdownMenuItem(text = { Text(stringResource(R.string.cloud_authorization)) },
                     onClick = { options = false; onCloudAuthorization() })
                 HorizontalDivider()

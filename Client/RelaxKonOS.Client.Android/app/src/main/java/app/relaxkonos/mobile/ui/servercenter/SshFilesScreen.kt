@@ -85,6 +85,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import app.relaxkonos.mobile.ui.common.DirectoryButton
+import app.relaxkonos.mobile.ui.common.DirectoryHistoryButtons
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
@@ -275,7 +276,7 @@ private fun SshFilesContent(hostId: String, modifier: Modifier) {
     ) { child -> visibleEntries.indexOfFirst { it.isDirectory && !it.isSymbolicLink && it.path == child } }
     val search = remember(state.path, state.search != null) { FileSearchFocus() }
     FileBrowserLayout(state.path, state.connected && state.detailEntry == null, state.busy,
-        modifier.sshFileSearchShortcuts(state, editAddress, search, model) { editAddress = true }, controls = {
+        modifier.sshFileSearchShortcuts(state, editAddress, search, model) { editAddress = true }, controls = { inlineHistory ->
         SshFileActivity(state, model::cancelTransfer)
         if (state.unknown) {
             Text(stringResource(R.string.ssh_files_unknown), color = MaterialTheme.colorScheme.error)
@@ -305,14 +306,21 @@ private fun SshFilesContent(hostId: String, modifier: Modifier) {
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    if (inlineHistory) DirectoryHistoryButtons(
+                        canBack = !state.busy && state.historyIndex > 0,
+                        canForward = !state.busy && state.historyIndex < state.history.lastIndex,
+                        onBack = model::backDirectory, onForward = model::forwardDirectory,
+                    )
                     IconButton(onClick = model::up, enabled = state.path != "/" && !state.busy) {
                         DesktopIcon(DesktopIcons.parentDirectory, contentDescription = stringResource(R.string.ssh_files_up))
                     }
                     DirectoryButton(state.path, enabled = !state.busy, modifier = Modifier.weight(1f).focusRequester(directoryButton)) {
                         editAddress = !editAddress
                     }
-                    IconButton(onClick = model::backDirectory, enabled = !state.busy && state.historyIndex > 0) {
-                        DesktopIcon(DesktopIcons.back, contentDescription = stringResource(R.string.ssh_files_back))
+                    if (!inlineHistory) {
+                        IconButton(onClick = model::backDirectory, enabled = !state.busy && state.historyIndex > 0) {
+                            DesktopIcon(DesktopIcons.back, contentDescription = stringResource(R.string.ssh_files_back))
+                        }
                     }
                     IconButton(onClick = model::reload, enabled = !state.busy) {
                         DesktopIcon(DesktopIcons.refresh, contentDescription = stringResource(R.string.ssh_files_refresh))
@@ -324,7 +332,7 @@ private fun SshFilesContent(hostId: String, modifier: Modifier) {
                         busy = state.busy,
                         canForward = state.historyIndex < state.history.lastIndex,
                         onNavigate = { model.navigate(it, fromAddress = true) },
-                        onForward = model::forwardDirectory,
+                        onForward = if (inlineHistory) null else model::forwardDirectory,
                         onDismiss = {
                             model.cancelAddressRead()
                             editAddress = false
@@ -363,8 +371,10 @@ private fun SshFilesContent(hostId: String, modifier: Modifier) {
                             }
                             DropdownMenuItem(text = { Text(stringResource(if (state.selecting) R.string.ssh_files_selection_done else R.string.ssh_files_select_multiple)) },
                                 onClick = { fileActions = false; model.selectMode() })
-                            DropdownMenuItem(text = { Text(stringResource(R.string.ssh_files_forward)) }, enabled = state.historyIndex < state.history.lastIndex,
-                                onClick = { fileActions = false; model.forwardDirectory() })
+                            if (!inlineHistory) {
+                                DropdownMenuItem(text = { Text(stringResource(R.string.ssh_files_forward)) }, enabled = state.historyIndex < state.history.lastIndex,
+                                    onClick = { fileActions = false; model.forwardDirectory() })
+                            }
                             DropdownMenuItem(text = { Text(stringResource(R.string.ssh_files_new_folder)) }, enabled = !state.unknown,
                                 onClick = { fileActions = false; model.beginCreateDirectory() })
                             DropdownMenuItem(text = { Text(stringResource(R.string.ssh_files_upload_folder)) }, enabled = !state.unknown && launchedUpload == null && pendingUpload == null,
@@ -769,7 +779,7 @@ internal fun SshDirectoryEditor(
     busy: Boolean,
     canForward: Boolean,
     onNavigate: (String) -> Unit,
-    onForward: () -> Unit,
+    onForward: (() -> Unit)?,
     onDismiss: () -> Unit,
 ) {
     var address by remember(path) { mutableStateOf(TextFieldValue(path, TextRange(0, path.length))) }
@@ -802,7 +812,7 @@ internal fun SshDirectoryEditor(
     )
     FlowRow(modifier = dismissKeys) {
         TextButton(onClick = { go() }, enabled = !busy && target != null) { Text(stringResource(R.string.ssh_files_go)) }
-        TextButton(onForward, enabled = !busy && canForward) { Text(stringResource(R.string.ssh_files_forward)) }
+        if (onForward != null) TextButton(onForward, enabled = !busy && canForward) { Text(stringResource(R.string.ssh_files_forward)) }
         TextButton(onDismiss) { Text(stringResource(R.string.common_cancel)) }
     }
 }

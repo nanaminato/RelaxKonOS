@@ -22,7 +22,7 @@ internal fun FileBrowserLayout(
     browsing: Boolean,
     scrollToTop: Boolean = false,
     modifier: Modifier = Modifier,
-    controls: @Composable () -> Unit,
+    controls: @Composable (inlineHistory: Boolean) -> Unit,
     entries: @Composable (Modifier) -> Unit,
 ) {
     val scroll = key(path, browsing) { rememberScrollState() }
@@ -30,12 +30,14 @@ internal fun FileBrowserLayout(
         if (browsing && scrollToTop) scroll.scrollTo(0)
     }
     BoxWithConstraints(modifier.fillMaxSize().padding(horizontal = Spacing.md, vertical = Spacing.sm)) {
+        // Four 48 dp actions plus spacing leave at least 264 dp for the path.
+        val inlineHistory = maxWidth >= 488.dp
         // Short windows keep both regions reachable. Roomy windows reserve at least two ordinary rows.
         val limit = if (browsing) maxHeight - minOf(144.dp, maxHeight * 0.45f) else maxHeight
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
             Column(Modifier.fillMaxWidth().heightIn(max = limit).verticalScroll(scroll),
                 verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-                controls()
+                controls(inlineHistory)
             }
             if (browsing) entries(Modifier.fillMaxWidth().weight(1f))
         }

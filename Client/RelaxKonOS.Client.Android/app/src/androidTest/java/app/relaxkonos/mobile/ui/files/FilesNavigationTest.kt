@@ -41,6 +41,12 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.style.TextOverflow
 import app.relaxkonos.mobile.ui.common.DirectoryButton
+import app.relaxkonos.mobile.ui.common.DirectoryHistoryButtons
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.Arrangement
+import app.relaxkonos.mobile.ui.theme.Spacing
+import androidx.compose.ui.test.assertWidthIsAtLeast
 import app.relaxkonos.mobile.ui.servercenter.SshDirectoryEditor
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollToIndex
@@ -147,6 +153,40 @@ class FilesNavigationTest {
             field.assertDoesNotExist()
             row.assertIsFocused()
         }
+    }
+
+    @Test fun wideFilePaneExposesHistoryWithoutCrowdingThePath() {
+        val width = mutableStateOf(320.dp)
+        val index = mutableStateOf(1)
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        rule.setContent {
+            RelaxKonOSTheme(ColorMode.Light, false) {
+                FileBrowserLayout("/", true, modifier = Modifier.requiredSize(width.value, 300.dp),
+                    controls = { inline ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                            if (inline) DirectoryHistoryButtons(index.value > 0, index.value < 1,
+                                { index.value-- }, { index.value++ })
+                            Spacer(Modifier.width(48.dp))
+                            DirectoryButton("/folder", true, Modifier.weight(1f)) {}
+                            Spacer(Modifier.width(48.dp))
+                        }
+                    }, entries = { Text("entry", it) })
+            }
+        }
+        val back = rule.onNodeWithContentDescription(context.getString(R.string.files_back))
+        val forward = rule.onNodeWithContentDescription(context.getString(R.string.files_forward))
+        back.assertDoesNotExist()
+        forward.assertDoesNotExist()
+        rule.runOnIdle { width.value = 560.dp }
+        rule.onNodeWithText("/folder").assertWidthIsAtLeast(264.dp)
+        forward.assertIsNotEnabled()
+        back.assertIsEnabled().assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp).performClick()
+        back.assertIsNotEnabled()
+        forward.assertIsEnabled().performClick()
+        rule.runOnIdle { assertEquals(1, index.value); width.value = 320.dp }
+        forward.assertDoesNotExist()
+        back.assertDoesNotExist()
+        rule.onNodeWithText("entry").assertIsDisplayed()
     }
 
     @Test fun parentsUseTheOpenFolderAndPreserveDriveRoots() {

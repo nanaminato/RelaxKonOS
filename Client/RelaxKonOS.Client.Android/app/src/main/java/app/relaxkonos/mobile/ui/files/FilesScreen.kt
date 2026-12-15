@@ -48,6 +48,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import app.relaxkonos.mobile.ui.common.DirectoryButton
+import app.relaxkonos.mobile.ui.common.DirectoryHistoryButtons
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.ui.platform.LocalFocusManager
@@ -211,13 +212,18 @@ fun FilesScreen(
                 forward = if (viewModel.canGoForward) viewModel::goForward else null,
                 open = { locationOpen = true },
             ),
-        controls = {
+        controls = { inlineHistory ->
         ScreenHeader(title = stringResource(R.string.nav_files))
 
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
         ) {
+            if (inlineHistory) DirectoryHistoryButtons(
+                canBack = canNavigate && viewModel.canGoBack,
+                canForward = canNavigate && viewModel.canGoForward,
+                onBack = viewModel::goBack, onForward = viewModel::goForward,
+            )
             FilledTonalIconButton(onClick = { viewModel.goUp() }, enabled = viewModel.canGoUp && !viewModel.batchRunning && !viewModel.mutationBusy) {
                 DesktopIcon(
                     icon = DesktopIcons.parentDirectory,
@@ -240,7 +246,7 @@ fun FilesScreen(
             }
         }
 
-        FileBrowserControls(viewModel, search, visible, onCloudAuthorization = { cloudOpen = true },
+        FileBrowserControls(viewModel, search, visible, inlineHistory, onCloudAuthorization = { cloudOpen = true },
             onUpload = { pickUpload.launch(arrayOf("*/*")) }, uploadRunning = uploadRunning)
 
         // Above the list, not below it: an unfinished upload is a thing the user came here to act on,

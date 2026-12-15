@@ -1,6 +1,8 @@
 package app.relaxkonos.mobile.ui.common
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -17,8 +19,26 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.text.style.TextOverflow
+
+@Composable
+internal fun DirectoryHistoryButtons(
+    canBack: Boolean,
+    canForward: Boolean,
+    onBack: () -> Unit,
+    onForward: () -> Unit,
+) {
+    IconButton(onClick = onBack, modifier = Modifier.size(48.dp), enabled = canBack) {
+        DesktopIcon(DesktopIcons.back, Modifier.alpha(if (canBack) 1f else 0.38f), contentDescription = stringResource(R.string.files_back))
+    }
+    IconButton(onClick = onForward, modifier = Modifier.size(48.dp), enabled = canForward) {
+        DesktopIcon(DesktopIcons.back, Modifier.scale(-1f, 1f).alpha(if (canForward) 1f else 0.38f),
+            contentDescription = stringResource(R.string.files_forward))
+    }
+}
 
 /** Keep the current directory visible while exposing the full path to accessibility services. */
 @Composable
