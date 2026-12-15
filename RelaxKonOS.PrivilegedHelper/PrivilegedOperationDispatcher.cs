@@ -270,7 +270,8 @@ public static partial class PrivilegedOperationExecutor
         if (OperatingSystem.IsWindows() && request.Operation is PrivilegedOperationKind.NginxWriteManagedFile
                 or PrivilegedOperationKind.NginxMoveManagedFile or PrivilegedOperationKind.NginxDeleteManagedFile)
             return await WindowsManagedRuntimeHost.FileAsync(request, policy.WindowsRuntimes);
-        if (OperatingSystem.IsWindows() && request.Operation is >= PrivilegedOperationKind.SmbDetect and <= PrivilegedOperationKind.SmbSetUserPassword)
+        if (OperatingSystem.IsWindows() && request.Operation is (>= PrivilegedOperationKind.SmbDetect
+            and <= PrivilegedOperationKind.SmbSetUserPassword) or PrivilegedOperationKind.SmbObserveWindowsShares)
         {
             if (request.Operation == PrivilegedOperationKind.SmbPackageInstall && progress is not null)
                 await progress(PrivilegedOperationFrame.Report(InstallationStage.Installing));

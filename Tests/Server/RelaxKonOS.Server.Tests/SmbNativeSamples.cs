@@ -200,6 +200,23 @@ internal static class SmbNativeSamples
     private static void CheckWindows()
     {
         var pages = WindowsPages();
+        WindowsShareRow[] Rows(int page) => pages[page].Select(x =>
+            new WindowsShareRow(x.Name, x.Path, x.Type, x.Remark, x.Descriptor)).ToArray();
+        var inventory = WindowsSmbInventory.Read(cursor => new(cursor < 2 ? 234 : 0, cursor + 1, Rows(cursor)));
+        TestAssert.Assert(inventory.Complete && inventory.Items.Select(x => x.Share.Name)
+            .SequenceEqual(["External", "Owned", "Complex", "AbsentAcl", "EmptyAcl"]) &&
+            inventory.Items[2] is { HasDeny: true, HasInherited: true } &&
+            inventory.Items[3].Dacl == SmbDaclState.Absent && inventory.Items[4].Dacl == SmbDaclState.Empty,
+            "Native enumeration lost ACL evidence or exposed a protected share.");
+        var interrupted = WindowsSmbInventory.Read(cursor => cursor == 0 ? new(234, 7, Rows(0)) : new(5, 0, []));
+        var stalled = WindowsSmbInventory.Read(_ => new(234, 0, Rows(0)));
+        var duplicate = WindowsSmbInventory.Read(_ => new(0, 0, [Rows(0)[0], Rows(0)[0] with { Name = "EXTERNAL" }]));
+        var special = WindowsSmbInventory.Read(_ => new(0, 0, [Rows(0)[0] with { Type = 1 },
+            Rows(0)[1] with { Descriptor = null }]));
+        TestAssert.Assert(interrupted is { Complete: false, Items.Count: 2 } &&
+            stalled is { Complete: false, Items.Count: 2 } && duplicate is { Complete: false, Items.Count: 1 } &&
+            special is { Complete: true, Items.Count: 1 } && special.Items[0].Dacl == SmbDaclState.Unreadable,
+            "Interrupted, stalled, duplicate or non-disk enumeration was unsafe.");
         var shares = pages.SelectMany(page => page).ToDictionary(s => s.Name, StringComparer.OrdinalIgnoreCase);
         RawSecurityDescriptor Read(string name) => new(shares[name].Descriptor!, 0);
         TestAssert.Assert(pages.Length == 3 && shares.Count == 9 && shares["Hidden$"].Type == 0
@@ -229,6 +246,11 @@ internal static class SmbNativeSamples
             && !original.Descriptor.SequenceEqual(Encode(modified))
             && ((CommonAce)modified.DiscretionaryAcl[1]).AccessMask == 0x00120089,
             "ACE order and deny-mask changes must remain distinguishable even with the same allow grant.");
+        var complex = Rows(1)[0];
+        TestAssert.Assert(inventory.Items[2].DescriptorHash != WindowsSmbInventory.Describe(complex with
+            { Descriptor = Encode(reordered) }).DescriptorHash && inventory.Items[2].DescriptorHash !=
+            WindowsSmbInventory.Describe(complex with { Descriptor = Encode(modified) }).DescriptorHash,
+            "Native descriptor digest ignored ACE order or deny masks.");
         var remarkOnly = original with { Remark = "updated" };
         var raw = new RawSecurityDescriptor(remarkOnly.Descriptor!, 0);
         TestAssert.Assert(Encode(raw).SequenceEqual(original.Descriptor!) && remarkOnly.Path == original.Path,

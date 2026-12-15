@@ -246,6 +246,7 @@ public enum PrivilegedOperationKind
     MihomoRuntimeResponsibilityQuery,
     SingBoxComponentObservation,
     MihomoComponentObservation,
+    SmbObserveWindowsShares,
 }
 
 /// <summary>
@@ -320,6 +321,12 @@ public sealed record SmbManagedShareRequest(string Id, string Name, string Path,
 /// </summary>
 public sealed record SmbWindowsServerSecuritySnapshot(string SnapshotHash, bool Smb1Enabled, bool Smb2Enabled,
     bool AuthenticatedUserSharingEnabled, bool NullSessionsDisabled, bool Compliant);
+
+public enum SmbDaclState { Unreadable, Absent, Empty, Present }
+public sealed record SmbWindowsItem(FileServices.FileShareDto Share, SmbDaclState Dacl,
+    string? DescriptorHash, bool HasDeny, bool HasInherited);
+public sealed record SmbWindowsInventory([property: JsonRequired] bool Complete,
+    [property: JsonRequired] IReadOnlyList<SmbWindowsItem> Items);
 
 /// <summary>
 /// Structured Linux Docker daemon proxy. The Helper validates every value again and can only write

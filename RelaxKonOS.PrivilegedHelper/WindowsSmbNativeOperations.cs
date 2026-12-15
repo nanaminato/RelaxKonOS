@@ -1,7 +1,6 @@
 using System.Net.NetworkInformation;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
-using System.Security.AccessControl;
 using System.Security.Principal;
 using System.Security.Cryptography;
 using System.Text;
@@ -24,7 +23,7 @@ internal static class WindowsSmbNativeOperations
         PrivilegedOperationKind.SmbDetect => Task.FromResult(Detect()),
         PrivilegedOperationKind.SmbPackageInstall => Task.FromResult(WindowsFileServerFeatureOperations.Install()),
         PrivilegedOperationKind.SmbServiceAction => Lifecycle(request.SmbServiceAction),
-        PrivilegedOperationKind.SmbReadManagedConfiguration => Task.FromResult(ListShares()),
+        PrivilegedOperationKind.SmbObserveWindowsShares => Task.FromResult(Output(WindowsSmbInventory.Read(ReadPage))),
         PrivilegedOperationKind.SmbApplyWindowsShare => Task.FromResult(ApplyShare(request.SmbShare, request.SmbExpectedSnapshot)),
         PrivilegedOperationKind.SmbRemoveWindowsShare => Task.FromResult(RemoveShare(request.SmbShareId, request.SmbExpectedSnapshot)),
         _ => Task.FromResult(Fail(PrivilegedProblemCode.UnsupportedOperation, "SMB operation is unavailable on Windows")),
@@ -73,30 +72,38 @@ internal static class WindowsSmbNativeOperations
         catch (InvalidOperationException) { return Fail(PrivilegedProblemCode.NotFound, "LanmanServer is unavailable"); }
         catch (System.ComponentModel.Win32Exception) { return Fail(PrivilegedProblemCode.AccessDenied, "LanmanServer lifecycle was denied"); }
     }
-    private static PrivilegedOperationResult ListShares()
+    private static WindowsSharePage ReadPage(int cursor)
     {
-        IntPtr buffer = IntPtr.Zero;
+        var status = NetShareEnum(null, 502, out var buffer, 256 * 1024, out var read, out _, ref cursor);
         try
         {
-            var shares = new List<FileShareDto>(); var resume = 0;
-            do
+            if (status is not (0 or WindowsSmbInventory.MoreData)) return new(status, cursor, []);
+            if (read > 8192 || read != 0 && buffer == IntPtr.Zero) throw new InvalidDataException();
+            var rows = new List<WindowsShareRow>();
+            var size = Marshal.SizeOf<ShareInfo502>();
+            for (var index = 0; index < read; index++)
             {
-                var status = NetShareEnum(null, 502, out buffer, uint.MaxValue, out var read, out _, ref resume);
-                if (status is not (0 or ErrorMoreData)) return Fail(PrivilegedProblemCode.InternalError, "Windows SMB share enumeration failed");
-                var size = Marshal.SizeOf<ShareInfo502>();
-                for (var index = 0; index < read; index++)
-                {
-                    var info = Marshal.PtrToStructure<ShareInfo502>(IntPtr.Add(buffer, checked((int)(index * size))));
-                    if (IsDefaultShare(info.Name) || string.IsNullOrWhiteSpace(info.Path)) continue;
-                    shares.Add(ToDto(info));
-                }
-                if (buffer != IntPtr.Zero) { NetApiBufferFree(buffer); buffer = IntPtr.Zero; }
-                if (status == 0) break;
-            } while (true);
-            return Output(shares);
+                var info = Marshal.PtrToStructure<ShareInfo502>(IntPtr.Add(buffer, checked(index * size)));
+                rows.Add(CopyRow(info));
+            }
+            return new(status, cursor, rows);
         }
-        catch (Exception exception) when (exception is ArgumentException or System.ComponentModel.Win32Exception) { return Fail(PrivilegedProblemCode.InternalError, "Windows SMB share enumeration failed"); }
         finally { if (buffer != IntPtr.Zero) NetApiBufferFree(buffer); }
+    }
+
+    private static WindowsShareRow CopyRow(ShareInfo502 info)
+    {
+        byte[]? bytes = null;
+        if (info.SecurityDescriptor != IntPtr.Zero && info.Type == 0 && !IsDefaultShare(info.Name))
+        {
+            var length = GetSecurityDescriptorLength(info.SecurityDescriptor);
+            if (length is > 0 and <= 65536)
+            {
+                bytes = new byte[length];
+                Marshal.Copy(info.SecurityDescriptor, bytes, 0, length);
+            }
+        }
+        return new(info.Name, info.Path, info.Type, info.Remark, bytes);
     }
     private static PrivilegedOperationResult ApplyShare(SmbManagedShareRequest? request, string? expectedSnapshot)
     {
@@ -195,22 +202,11 @@ internal static class WindowsSmbNativeOperations
     }
     private static FileShareDto ToDto(ShareInfo502 info)
     {
-        var permissions = ReadPermissions(info.SecurityDescriptor);
-        var guest = permissions.Any(x => x.Principal == "S-1-5-7");
-        var readOnly = permissions.Count > 0 && permissions.All(x => x.Access == FileShareAccess.Read);
-        return new FileShareDto(info.Name ?? string.Empty, info.Name ?? string.Empty, info.Path ?? string.Empty, info.Remark, readOnly, true, guest, permissions, false);
-    }
-    private static IReadOnlyList<FileSharePermissionDto> ReadPermissions(IntPtr pointer)
-    {
-        if (pointer == IntPtr.Zero) return [];
-        var length = GetSecurityDescriptorLength(pointer); if (length is < 1 or > 65536) return [];
-        var bytes = new byte[length]; Marshal.Copy(pointer, bytes, 0, length);
-        var descriptor = new RawSecurityDescriptor(bytes, 0); if (descriptor.DiscretionaryAcl is null) return [];
-        var permissions = new List<FileSharePermissionDto>();
-        foreach (GenericAce ace in descriptor.DiscretionaryAcl)
-            if (ace is CommonAce { AceQualifier: AceQualifier.AccessAllowed } allowed && allowed.SecurityIdentifier is { } sid)
-                permissions.Add(new FileSharePermissionDto(sid.Value, (allowed.AccessMask & 0x00000002) != 0 || (allowed.AccessMask & 0x001F01FF) == 0x001F01FF ? FileShareAccess.ReadWrite : FileShareAccess.Read));
-        return permissions.OrderBy(x => x.Principal, StringComparer.Ordinal).ToArray();
+        if (info.Type != 0 || IsDefaultShare(info.Name) || string.IsNullOrWhiteSpace(info.Path))
+            throw new ArgumentException("Unsupported Windows share.");
+        var item = WindowsSmbInventory.Describe(CopyRow(info));
+        if (item.Dacl == SmbDaclState.Unreadable) throw new ArgumentException("Unreadable Windows share descriptor.");
+        return item.Share;
     }
     // A share's directory is only accepted at creation time, so a requested path change has to be
     // applied by recreating the share. This is the single decision point for that branch.
@@ -236,7 +232,7 @@ internal static class WindowsSmbNativeOperations
     private static bool IsTcpPortListening() => IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpListeners().Any(x => x.Port == 445);
     private static bool IsLanmanServerRunning() { using var service = new ServiceController(ServiceName); return service.Status == ServiceControllerStatus.Running; }
     private static PrivilegedOperationResult Output<T>(T result) => new(true, OutputBase64: Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(result)));
-    private const int ErrorMoreData = 234, ErrorAlreadyExists = 2118, ErrorAccessDenied = 5, ErrorNotFound = 2310;
+    private const int ErrorAlreadyExists = 2118, ErrorAccessDenied = 5, ErrorNotFound = 2310;
     // Native SHARE_INFO_502 includes three DWORD fields between remark and path. Omitting them
     // shifts every following pointer during NetShareEnum unmarshalling, which can dereference an
     // invalid address and terminate the Helper with AccessViolationException.

@@ -159,6 +159,7 @@ SmbDetect
 SmbPackageInstall                           # Linux Samba or the fixed Windows Server FS-FileServer role
 SmbServiceAction(action = Start | Stop | Restart | Reload)
 SmbReadManagedConfiguration                 # Linux only
+SmbObserveWindowsShares                     # Windows only, SmbWindowsInventory(Complete, Items)
 SmbChangeLinuxShare(kind, id, expectedRevision, replacement, operationId) # Linux only, delete omits replacement
 SmbApplyWindowsShare(managedShare, expectedSnapshot, operationId)              # Windows only
 SmbRemoveWindowsShare(shareId, expectedSnapshot, operationId)                   # Windows only
@@ -181,7 +182,9 @@ Server 服务账户、Client、普通文件 Explorer 与任何用户输入都不
 
 Linux 的普通共享请求只携带单个目标和私有列表修订。Helper 在执行端重读固定 include 并逐字节验证可无损还原，拒绝混合外部段、重复标识、未知配置和全局 guest 策略变化。缺少已集成的 include 时拒绝变更，普通请求不创建或移动全局锚点。当前仍限已有专属文件，不能据此认领外部共享。Server 与 Helper 须同步更新。
 
-Windows 不写 `smb.conf` 或 PowerShell 脚本。它通过系统 SMB API 创建/更新 share 和 share ACL，并把由 RelaxKonOS 创建的 share ID、名称、路径哈希、首次观察到的 security descriptor/hash 与 revision 写入 HostGlobal ownership ledger。
+Windows 使用独立的 `SmbObserveWindowsShares` 读取本机 NetShareEnum 502 分页。只返回普通磁盘共享，排除隐藏名称、特殊类型及无路径项。失败页、重复游标、重复名称或超过预算时保留已确认项，标记 `Complete=false`。完整性仅描述这次普通列表枚举，不能用于证明卸载安全。当前业务列表与依赖完整列表的写操作遇到部分结果会拒绝，原生观察接口和客户端局部展示尚待接入。
+
+Helper 对原始安全描述符做 SHA-256 摘要，区分不可读、无 DACL、空 DACL 和非空 DACL，并单列拒绝与继承标记。允许项投影不能证明有效访问。当前 HostGlobal 台账仍为路径与简化字段快照，不能据此证明描述符未变或共享身份连续。Server 与 Helper 须同步升级。
 
 账本只定义“是否允许本模块修改/删除此资源”，不是 share Desired State：每次变更均先从 Windows API 读取实际对象，发现 share 被删除、改名、替换、路径或 ACL 在外部变更时，显示 drift 并要求用户重新确认或解除管理，绝不静默覆盖。系统默认管理共享（如 `ADMIN$`、`C$`、`IPC$`）和 cluster share 永远不可管理。
 

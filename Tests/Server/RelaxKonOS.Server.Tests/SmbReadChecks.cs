@@ -20,10 +20,18 @@ internal static class SmbReadChecks
             transport.Result = result;
             await Refuses(() => linux.ReadManagedSharesAsync(CancellationToken.None));
             await Refuses(() => linux.ReadUsersAsync(CancellationToken.None));
-            await Refuses(() => windows.ReadManagedSharesAsync(CancellationToken.None));
+            await Refuses(() => windows.ObserveSharesAsync(CancellationToken.None));
         }
         transport.Result = new(true, OutputBase64: Convert.ToBase64String(Encoding.UTF8.GetBytes("[]")));
         TestAssert.Assert((await linux.ReadManagedSharesAsync(CancellationToken.None)).Count == 0, "Explicit valid empty list should be accepted.");
+        await Refuses(() => windows.ObserveSharesAsync(default));
+        var row = new FileShareDto("Team", "Team", @"D:\Team", null, false, true, false, [], false);
+        var partial = new SmbWindowsInventory(false, [new(row, SmbDaclState.Unreadable, null, false, false)]);
+        transport.Result = new(true, OutputBase64: Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(partial)));
+        var observed = await windows.ObserveSharesAsync(default);
+        TestAssert.Assert(!observed.Complete && observed.Items.Single().Share.Name == "Team" &&
+            transport.Requests.Last().Operation == PrivilegedOperationKind.SmbObserveWindowsShares,
+            "Windows partial inventory was lost or routed through a managed file read.");
         var directory = Directory.CreateTempSubdirectory("smb-read-failure-");
         try
         {

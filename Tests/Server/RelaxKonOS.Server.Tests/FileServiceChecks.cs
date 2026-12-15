@@ -125,6 +125,12 @@ public static class FileServiceChecks
         try
         {
             var createRequest = new UpsertFileShareRequest("台账共享", shareDirectory.FullName, null, false, true, false, [new("S-1-5-32-544", FileShareAccess.Read)]);
+            sharePlatform.Complete = false;
+            var partialRefused = false;
+            try { await shareProvider.CreateShareAsync(createRequest, Guid.NewGuid(), default); }
+            catch (FileServiceReadException) { partialRefused = true; }
+            Check(partialRefused && sharePlatform.Shares.Count == 0, "Incomplete Windows inventory cannot authorize creation");
+            sharePlatform.Complete = true;
             var created = await shareProvider.CreateShareAsync(createRequest, Guid.NewGuid(), CancellationToken.None);
             var fingerprint = await shareLedger.GetAsync(createRequest.Name, CancellationToken.None);
             Check(created.Succeeded && fingerprint is not null && fingerprint.SnapshotHash.Length == 64 && !fingerprint.SnapshotHash.Contains('\n'),
@@ -197,6 +203,7 @@ public static class FileServiceChecks
         public Task<RelaxKonOS.Protocol.Privileged.PrivilegedOperationResult> InstallAsync(Guid operationId, CancellationToken ct) => TimedOut();
         public Task<RelaxKonOS.Protocol.Privileged.PrivilegedOperationResult> ServiceAsync(RelaxKonOS.Protocol.Privileged.SmbServiceAction action, Guid operationId, CancellationToken ct) => TimedOut();
         public Task<RelaxKonOS.Protocol.Privileged.PrivilegedOperationResult> ReadManagedConfigurationAsync(Guid operationId, CancellationToken ct) => TimedOut();
+        public Task<RelaxKonOS.Protocol.Privileged.PrivilegedOperationResult> ObserveWindowsSharesAsync(Guid operationId, CancellationToken ct) => TimedOut();
         public Task<RelaxKonOS.Protocol.Privileged.PrivilegedOperationResult> ReadUsersAsync(Guid operationId, CancellationToken ct) => TimedOut();
         public Task<RelaxKonOS.Protocol.Privileged.PrivilegedOperationResult> ChangeLinuxShareAsync(RelaxKonOS.Protocol.Privileged.SmbLinuxShareChange change, Guid operationId, CancellationToken ct) => TimedOut();
         public Task<RelaxKonOS.Protocol.Privileged.PrivilegedOperationResult> ApplyWindowsShareAsync(RelaxKonOS.Protocol.Privileged.SmbManagedShareRequest share, string? snapshot, Guid operationId, CancellationToken ct) => TimedOut();
@@ -236,7 +243,11 @@ public static class FileServiceChecks
         public Task<FileServiceStatusDto> DetectAsync(CancellationToken ct) => Task.FromResult(new FileServiceStatusDto(FileServiceProtocol.Smb, FileServiceRuntimeState.Running, "fake", true, true));
         public Task<FileServiceOperationResultDto> InstallAsync(Guid id, CancellationToken ct) => Task.FromResult(new FileServiceOperationResultDto(id, true));
         public Task<FileServiceOperationResultDto> LifecycleAsync(SmbLifecycleAction action, Guid id, CancellationToken ct) => Task.FromResult(new FileServiceOperationResultDto(id, true));
-        public Task<IReadOnlyList<FileShareDto>> ReadManagedSharesAsync(CancellationToken ct) => Task.FromResult<IReadOnlyList<FileShareDto>>(Shares.ToArray());
+        public bool Complete { get; set; } = true;
+        public Task<RelaxKonOS.Protocol.Privileged.SmbWindowsInventory> ObserveSharesAsync(CancellationToken ct) =>
+            Task.FromResult(new RelaxKonOS.Protocol.Privileged.SmbWindowsInventory(Complete, Shares.Select(x =>
+                new RelaxKonOS.Protocol.Privileged.SmbWindowsItem(x, RelaxKonOS.Protocol.Privileged.SmbDaclState.Present,
+                    new string('A', 64), false, false)).ToArray()));
         public Task<FileServiceOperationResultDto> ApplyShareAsync(FileShareDto share, string? snapshot, Guid id, CancellationToken ct)
         {
             Shares.RemoveAll(item => item.Id == share.Id); Shares.Add(share with { Managed = true });

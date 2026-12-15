@@ -1,5 +1,9 @@
 # 内置应用无状态化实施记录
 
+## P2-03a · Windows 原生分页与安全描述符证据
+
+Windows AMD64 Debug，Helper、Server.Tests 构建和 --smb-samples-only、--file-services-only、--managed-component-cleanup-only 通过。Windows 独立使用 SmbObserveWindowsShares，普通列表限制页数、游标、条目与编码体积。合成分页验证中断保留、重复名称、隐藏与特殊类型过滤、空及缺失 DACL、拒绝掩码与 ACE 顺序变化，部分枚举拒绝创建。Server 与 Helper 须同步更新。未调用真实 NetShareEnum，单项原生复核、目录权限、部分结果向客户端展示与实机验收待完成。
+
 ## P2-03a · Windows 全机策略只读隔离
 
 Windows AMD64 Debug，Helper 和 Server.Tests 构建及 --smb-samples-only、--file-services-only、--managed-component-cleanup-only 通过。移除共享操作与服务控制的全机策略写入及对应 Helper 操作，保留检测和既有策略台账。模拟传输验证共享创建仅发送一次目标请求，服务控制未写策略记录。Server 和 Helper 需同时升级。未部署，Windows Server 实机策略前后对照待验。

@@ -8,6 +8,7 @@ public interface IPrivilegedSmbOperations
     Task<PrivilegedOperationResult> InstallAsync(Guid operationId, CancellationToken ct);
     Task<PrivilegedOperationResult> ServiceAsync(SmbServiceAction action, Guid operationId, CancellationToken ct);
     Task<PrivilegedOperationResult> ReadManagedConfigurationAsync(Guid operationId, CancellationToken ct);
+    Task<PrivilegedOperationResult> ObserveWindowsSharesAsync(Guid operationId, CancellationToken ct);
     Task<PrivilegedOperationResult> ReadUsersAsync(Guid operationId, CancellationToken ct);
     Task<PrivilegedOperationResult> ChangeLinuxShareAsync(SmbLinuxShareChange change, Guid operationId, CancellationToken ct);
     Task<PrivilegedOperationResult> ApplyWindowsShareAsync(SmbManagedShareRequest share, string? snapshot, Guid operationId, CancellationToken ct);
@@ -23,6 +24,7 @@ public sealed class PrivilegedSmbOperations(RelaxKonOS.Server.Privileged.IPrivil
     public Task<PrivilegedOperationResult> InstallAsync(Guid id, CancellationToken ct) => Run(new PrivilegedOperationRequest(PrivilegedOperationKind.SmbPackageInstall, OperationId: id), ct);
     public Task<PrivilegedOperationResult> ServiceAsync(SmbServiceAction action, Guid id, CancellationToken ct) => Run(new PrivilegedOperationRequest(PrivilegedOperationKind.SmbServiceAction, SmbServiceAction: action, OperationId: id), ct);
     public Task<PrivilegedOperationResult> ReadManagedConfigurationAsync(Guid id, CancellationToken ct) => Run(new PrivilegedOperationRequest(PrivilegedOperationKind.SmbReadManagedConfiguration, OperationId: id), ct);
+    public Task<PrivilegedOperationResult> ObserveWindowsSharesAsync(Guid id, CancellationToken ct) => Run(new PrivilegedOperationRequest(PrivilegedOperationKind.SmbObserveWindowsShares, OperationId: id), ct);
     public Task<PrivilegedOperationResult> ReadUsersAsync(Guid id, CancellationToken ct) => Run(new PrivilegedOperationRequest(PrivilegedOperationKind.SmbReadUsers, OperationId: id), ct);
     public Task<PrivilegedOperationResult> ChangeLinuxShareAsync(SmbLinuxShareChange change, Guid id, CancellationToken ct) => Run(new PrivilegedOperationRequest(PrivilegedOperationKind.SmbChangeLinuxShare, SmbLinuxChange: change, OperationId: id), ct);
     public Task<PrivilegedOperationResult> ApplyWindowsShareAsync(SmbManagedShareRequest share, string? snapshot, Guid id, CancellationToken ct) => Run(new PrivilegedOperationRequest(PrivilegedOperationKind.SmbApplyWindowsShare, SmbShare: share, SmbExpectedSnapshot: snapshot, OperationId: id), ct);
