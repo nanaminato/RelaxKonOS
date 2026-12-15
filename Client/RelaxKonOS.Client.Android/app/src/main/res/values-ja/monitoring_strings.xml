@@ -149,6 +149,7 @@
     <string name="monitor_trend_peak">%1$sのピーク %2$s</string>
     <string name="monitor_trend_scale">目盛の上限 %1$s</string>
     <string name="monitor_trend">直近 60 秒</string>
+    <string name="monitor_no_reading">測定値なし</string>
     <string name="monitor_trend_description">有効なサンプルは %1$d 件です。欠損部分は空白です。</string>
     <string name="monitor_trend_empty">有効な履歴データはまだありません。</string>
     <string name="monitor_access_denied">ログイン状態と監視権限を確認してから更新してください。</string>

@@ -30,6 +30,9 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
@@ -527,7 +530,20 @@ internal fun TrendChart(history: List<PerformanceSnapshot>, primary: (Performanc
     val firstPeak = latestPeak(first)
     val secondPeak = latestPeak(second)
     var inspectSecond by remember(firstPeak != null, secondPeak != null) { mutableStateOf<Boolean?>(null) }
+    var cursor by remember { mutableStateOf<Pair<Long, String>?>(null) }
+    val selectedIndex = cursor?.let { key ->
+        history.indexOfFirst { it.sequence == key.first && it.timestamp == key.second }.takeIf { it >= 0 }
+    }
+    if (cursor != null && selectedIndex == null) SideEffect { cursor = null }
     val inspected = inspectSecond?.let { if (it) secondPeak else firstPeak }
+    val selectAt by rememberUpdatedState<(Float, Boolean) -> Unit> { fraction, toggle ->
+        val target = first.maxOf { it.timeMillis } - (1.0 - fraction) * 60_000
+        // Later snapshots win ties, including two samples sharing a timestamp.
+        val index = first.indices.reversed().minBy { kotlin.math.abs(first[it].timeMillis - target) }
+        val key = history[index].sequence to history[index].timestamp
+        cursor = if (toggle && cursor == key) null else key
+        inspectSecond = null
+    }
     val firstColor = MaterialTheme.colorScheme.primary
     val secondColor = MaterialTheme.colorScheme.tertiary
     val grid = MaterialTheme.colorScheme.outlineVariant
@@ -538,9 +554,11 @@ internal fun TrendChart(history: List<PerformanceSnapshot>, primary: (Performanc
         else {
             val ceiling = if (rateChart) maxOf(1.0, firstPeak?.value ?: 0.0, secondPeak?.value ?: 0.0) else 100.0
             TrendLegend(firstLabel, firstPeak?.value, rateChart, firstColor, false, inspectSecond == false) {
+                cursor = null
                 inspectSecond = if (inspectSecond == false) null else false
             }
             if (secondLabel != null) TrendLegend(secondLabel, secondPeak?.value, rateChart, secondColor, true, inspectSecond == true) {
+                cursor = null
                 inspectSecond = if (inspectSecond == true) null else true
             }
             if (inspected != null) {
@@ -559,7 +577,20 @@ internal fun TrendChart(history: List<PerformanceSnapshot>, primary: (Performanc
             val scale = if (rateChart) rate(ceiling.toLong()) else percent(ceiling)
             Text(stringResource(R.string.monitor_trend_scale, scale), style = MaterialTheme.typography.labelSmall)
             val latest = first.maxOf { it.timeMillis }
-            Canvas(Modifier.fillMaxWidth().height(140.dp).semantics { contentDescription = description }) {
+            Canvas(Modifier.fillMaxWidth().height(140.dp).semantics { contentDescription = description }
+                .pointerInput(Unit) {
+                    val inset = 2.dp.toPx()
+                    fun fraction(x: Float) = ((x - inset) / (size.width - 2 * inset).coerceAtLeast(1f)).coerceIn(0f, 1f)
+                    detectHorizontalDragGestures(onDragStart = { selectAt(fraction(it.x), false) }) { change, _ ->
+                        selectAt(fraction(change.position.x), false)
+                    }
+                }
+                .pointerInput(Unit) {
+                    val inset = 2.dp.toPx()
+                    detectTapGestures { tap ->
+                        selectAt(((tap.x - inset) / (size.width - 2 * inset).coerceAtLeast(1f)).coerceIn(0f, 1f), true)
+                    }
+                }) {
                 val radius = 2.dp.toPx().coerceAtMost(size.minDimension / 2)
                 val width = size.width - 2 * radius
                 val height = size.height - 2 * radius
@@ -567,10 +598,11 @@ internal fun TrendChart(history: List<PerformanceSnapshot>, primary: (Performanc
                     val y = radius + height * level / 4
                     drawLine(grid, Offset(radius, y), Offset(size.width - radius, y))
                 }
+                fun position(value: TrendPoint) =
+                    radius + width * ((value.timeMillis - latest) / 60_000.0 + 1).coerceIn(0.0, 1.0).toFloat()
                 fun point(value: TrendPoint): Offset {
-                    val fraction = ((value.timeMillis - latest) / 60_000.0 + 1).coerceIn(0.0, 1.0)
                     val ratio = (value.value!! / ceiling).coerceIn(0.0, 1.0)
-                    return Offset(radius + width * fraction.toFloat(), radius + height * (1 - ratio.toFloat()))
+                    return Offset(position(value), radius + height * (1 - ratio.toFloat()))
                 }
                 fun series(values: List<TrendPoint>, color: Color, dashed: Boolean) {
                     val stroke = Stroke(2.dp.toPx(), pathEffect = if (dashed) trendDash() else null)
@@ -586,7 +618,15 @@ internal fun TrendChart(history: List<PerformanceSnapshot>, primary: (Performanc
                 }
                 series(first, firstColor, false)
                 series(second, secondColor, true)
-                if (inspected != null) {
+                if (selectedIndex != null) {
+                    val x = position(first[selectedIndex])
+                    drawLine(firstColor, Offset(x, radius), Offset(x, radius + height), 1.dp.toPx())
+                    fun mark(value: TrendPoint?, color: Color) {
+                        if (value?.value != null) drawCircle(color, radius, point(value), style = Stroke(2.dp.toPx()))
+                    }
+                    mark(first[selectedIndex], firstColor)
+                    mark(second.getOrNull(selectedIndex), secondColor)
+                } else if (inspected != null) {
                     val at = point(inspected)
                     val tint = if (inspectSecond == true) secondColor else firstColor
                     drawLine(tint, Offset(at.x, radius), Offset(at.x, radius + height), 1.dp.toPx())
@@ -596,6 +636,20 @@ internal fun TrendChart(history: List<PerformanceSnapshot>, primary: (Performanc
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text(stringResource(R.string.monitor_sixty_seconds), style = MaterialTheme.typography.labelSmall)
                 Text(stringResource(R.string.monitor_latest), style = MaterialTheme.typography.labelSmall)
+            }
+            if (selectedIndex != null) {
+                Text(stringResource(R.string.monitor_sample_time, java.text.DateFormat.getTimeInstance(java.text.DateFormat.MEDIUM)
+                    .format(java.util.Date(first[selectedIndex].timeMillis))), style = MaterialTheme.typography.bodySmall)
+                @Composable fun reading(label: String, value: Double?) {
+                    val text = when {
+                        value == null -> stringResource(R.string.monitor_no_reading)
+                        rateChart -> rate(value.toLong())
+                        else -> percent(value)
+                    }
+                    Text("$label · $text", style = MaterialTheme.typography.bodySmall)
+                }
+                reading(firstLabel, first[selectedIndex].value)
+                if (secondLabel != null) reading(secondLabel, second.getOrNull(selectedIndex)?.value)
             }
         }
     }

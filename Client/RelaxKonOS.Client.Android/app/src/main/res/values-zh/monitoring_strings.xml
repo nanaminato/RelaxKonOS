@@ -149,6 +149,7 @@
     <string name="monitor_trend_peak">%1$s峰值 %2$s</string>
     <string name="monitor_trend_scale">刻度上限 %1$s</string>
     <string name="monitor_trend">最近 60 秒</string>
+    <string name="monitor_no_reading">无读数</string>
     <string name="monitor_trend_description">%1$d 份有效样本，缺失处留空。</string>
     <string name="monitor_trend_empty">暂无有效趋势样本。</string>
     <string name="monitor_access_denied">请检查登录状态和监控权限，然后刷新。</string>

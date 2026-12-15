@@ -7,6 +7,11 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.material3.MaterialTheme
@@ -165,6 +170,55 @@ class MonitorFeedbackFlowTest {
         rule.onNodeWithText(time(later)).assertDoesNotExist()
         rule.onNodeWithText(time(sample)).assertIsDisplayed()
         rule.onNodeWithText("$read · " + rate(4096)).assertIsDisplayed()
+    }
+
+    @Test fun verticalDragOverTrendScrollsDetailsWithoutSelectingASample() {
+        lateinit var scroll: androidx.compose.foundation.ScrollState
+        val read = text(R.string.monitor_read)
+        rule.setContent {
+            MaterialTheme {
+                scroll = rememberScrollState()
+                Column(Modifier.verticalScroll(scroll)) {
+                    TrendChart(listOf(sample), { 0.0 }, null, read, null, true)
+                    Spacer(Modifier.height(1200.dp))
+                }
+            }
+        }
+        val chart = rule.onNodeWithContentDescription(context.getString(R.string.monitor_trend_description, 1))
+        chart.performTouchInput { swipeUp() }
+        rule.runOnIdle { assertTrue(scroll.value > 0) }
+        rule.onNodeWithText("$read · ", substring = true).assertDoesNotExist()
+    }
+
+    @Test fun draggingTrendTracksTheSelectedSnapshotAcrossRefreshAndEviction() {
+        val gap = sample.copy(sequence = 2, timestamp = "2026-10-01T00:00:30Z")
+        val last = sample.copy(sequence = 3, timestamp = "2026-10-01T00:01:00Z")
+        val samples = androidx.compose.runtime.mutableStateOf(listOf(sample, gap, last))
+        val read = text(R.string.monitor_read)
+        val write = text(R.string.monitor_write)
+        rule.setContent {
+            MaterialTheme {
+                TrendChart(samples.value, { when (it.sequence) { 1L -> 0.0; 2L -> null; else -> 512.0 } },
+                    { if (it.sequence == 2L) null else 128.0 }, read, write, true)
+            }
+        }
+        val chart = rule.onNodeWithContentDescription(context.getString(R.string.monitor_trend_description, 2))
+        val missing = rule.onNodeWithText("$read · " + text(R.string.monitor_no_reading))
+        chart.performTouchInput { click(center) }
+        missing.assertIsDisplayed()
+        chart.performTouchInput { swipe(center, centerLeft) }
+        val zero = rule.onNodeWithText("$read · " + context.getString(R.string.monitor_rate, Formatter.formatFileSize(context, 0)))
+        zero.assertIsDisplayed()
+        rule.onNodeWithText("$write · " + context.getString(R.string.monitor_rate, Formatter.formatFileSize(context, 128))).assertIsDisplayed()
+        chart.performTouchInput { click(center) }
+        missing.assertIsDisplayed()
+        rule.runOnIdle { samples.value = listOf(gap, last, last.copy(sequence = 4, timestamp = "2026-10-01T00:01:01Z")) }
+        missing.assertIsDisplayed()
+        rule.runOnIdle { samples.value = samples.value.drop(1) }
+        missing.assertDoesNotExist()
+        chart.performTouchInput { click(centerRight) }
+        chart.performTouchInput { click(centerRight) }
+        rule.onNodeWithText("$read · ", substring = true).assertDoesNotExist()
     }
 
     @Test fun rateChartSeparatesZeroFromMissingAndKeepsTheLatestPointInsideThePlot() {
