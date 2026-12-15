@@ -506,6 +506,36 @@ Windows 11 示例桌面同进程补验（2026-12-13）：`--native-video` 在 80
 
 ## 实施与验证记录
 
+### Ubuntu 24.04 · X11 原生窗口缩放验收
+
+`--native-shell-scale` 可在独立的 Xvfb + Openbox 会话中运行。XTest 按键和指针事件会作用于整个显示，测试镜像独立创建虚拟屏幕，发送前核对活动窗口。不要向容器挂载宿主显示套接字，也不要在日常桌面上设置 `RK_PRIVATE_XVFB`。镜像内每组运行限时 120 秒。Windows 路径保留原窗口消息。
+
+Ubuntu 24.04 x64、单虚拟屏幕 1600×1000、客户区 800×520、系统渲染比例 1。四套 Shell 在中英日三语和浅深主题下各覆盖 100%、125%、150%、175%、200% 应用缩放。六轮各 109 条 PASS，生成 150 张截图。检查包含连接栏焦点与移动、启动器长标题提示、任务栏首尾翻页、全屏还原及 Windows 11 快捷设置。抽查 200% 英文 Windows 风格启动器和 Windows 11 快捷设置、日文 Ubuntu 风格顶栏、中文深色 Launchpad。最终构建在 Windows 中文明暗两组各 109 条 PASS。此记录不覆盖 Wayland、GNOME 会话、macOS 宿主或 Linux 窗口关闭确认流程。
+
+在仓库根目录运行下列 PowerShell 命令。测试镜像使用 Ubuntu 的软件源，执行阶段断网，构建目录只读。每种语言和主题分别保存日志与截图。
+
+```powershell
+$project = 'Tests/Client/RelaxKonOS.WindowPreviews.Tests'
+dotnet build $project -c Release
+if ($LASTEXITCODE) { throw 'Build failed' }
+Get-Content -Raw "$project/Dockerfile.x11" | docker build -t relaxkonos-shell-x11:preview -
+if ($LASTEXITCODE) { throw 'Image build failed' }
+$bin = (Resolve-Path "$project/bin/Release/net10.0").Path
+$out = (New-Item -Force -ItemType Directory 'artifacts/modern-ui/x11-preview').FullName
+foreach ($locale in 'en-US','ja-JP','zh-CN') {
+    foreach ($theme in 'Light','Dark') {
+        $flags = @($locale)
+        if ($theme -eq 'Dark') { $flags += '--dark' }
+        docker run --init --rm --network none --read-only --tmpfs /tmp:exec,mode=1777 `
+            --mount "type=bind,src=$bin,dst=/app,readonly" `
+            --mount "type=bind,src=$out,dst=/app/preview-qa" `
+            relaxkonos-shell-x11:preview @flags *> "$out/$locale-$theme.log"
+        if ($LASTEXITCODE) { throw "$locale $theme failed" }
+    }
+}
+```
+
+
 ### 四套 Shell 原生缩放与 Ubuntu 顶栏
 
 Ubuntu 顶栏“活动”文字在英文和日文截图中偏上。按钮与内容改为垂直居中，测试测量文字中心与顶栏中心的距离，容差 1.5 DIP，并检查文本未裁切。缩放测试通过模拟主机时间服务提供 Australia/Lord_Howe 时间，避免定时刷新后显示占位符。Windows 11 示例在 200% 检查时间、日期、时区及全部四个快捷操作的可见范围。

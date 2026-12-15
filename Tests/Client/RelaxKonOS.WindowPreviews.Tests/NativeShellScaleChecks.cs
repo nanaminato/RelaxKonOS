@@ -34,11 +34,12 @@ using RelaxKonOS.WindowManager;
 internal static class NativeShellScaleChecks
 {
     public static void Run(bool closeChecks, bool dark, string? locale = null) =>
-        RunNative(() => VerifyAsync(closeChecks, dark ? ThemeKind.Dark : ThemeKind.Light, locale: locale));
+        RunNative(() => VerifyAsync(closeChecks, dark ? ThemeKind.Dark : ThemeKind.Light, locale: locale), allowX11: !closeChecks);
 
-    internal static void RunNative(Func<Task> verify)
+    internal static void RunNative(Func<Task> verify, bool allowX11 = false)
     {
-        if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException();
+        if (!OperatingSystem.IsWindows() && !(allowX11 && X11PreviewInput.Enabled))
+            throw new PlatformNotSupportedException("Use Windows or an isolated Xvfb display for shell scaling.");
         var result = new TaskCompletionSource();
         var thread = new Thread(() =>
         {
@@ -57,7 +58,7 @@ internal static class NativeShellScaleChecks
             }
             catch (Exception error) { result.TrySetException(error); }
         });
-        thread.SetApartmentState(ApartmentState.STA);
+        if (OperatingSystem.IsWindows()) thread.SetApartmentState(ApartmentState.STA);
         thread.Start();
         result.Task.GetAwaiter().GetResult();
     }
@@ -107,7 +108,7 @@ internal static class NativeShellScaleChecks
         await check("regular size restored", false);
     }
 
-    private static void CheckBarNavigation(Window host, DesktopShellViewModel vm, SettingsWindowSession session)
+    private static async Task CheckBarNavigationAsync(Window host, DesktopShellViewModel vm, SettingsWindowSession session)
     {
         var bar = host.FindControl<Border>("ConnectionBar")!;
         var handle = host.FindControl<Border>("ConnectionDragHandle")!;
@@ -136,8 +137,15 @@ internal static class NativeShellScaleChecks
         }
         var icon = host.FindControl<Control>("HostIcon")!;
         var hwnd = host.TryGetPlatformHandle()!.Handle;
-        void Press(uint key, int scan)
+        async Task Press(uint key, int scan)
         {
+            if (OperatingSystem.IsLinux())
+            {
+                X11PreviewInput.Press(hwnd, key);
+                await Task.Delay(60);
+                host.UpdateLayout();
+                return;
+            }
             var flags = (scan << 16) | 1;
             SendMessageW(hwnd, 0x100, key, flags);
             SendMessageW(hwnd, 0x101, key, flags | unchecked((int)0xc0000000));
@@ -156,32 +164,32 @@ internal static class NativeShellScaleChecks
         var panel = host.FindControl<Border>("ConnectionInfo")!;
         panel.DataContext = vm;
         if (!opener.Focus(Avalonia.Input.NavigationMethod.Tab)) throw new InvalidOperationException("Cannot focus connection info.");
-        Press(0x0d, 0x1c); // Enter
+        await Press(0x0d, 0x1c); // Enter
         if (!panel.IsEffectivelyVisible || !host.FindControl<Button>("CloseConnectionInfo")!.IsFocused ||
             host.FindControl<SelectableTextBlock>("ConnectionServerValue")!.Text != session.BaseUrl ||
             host.FindControl<SelectableTextBlock>("ConnectionUserValue")!.Text != session.User.Username)
             throw new InvalidOperationException("Keyboard connection details lost the original values or focus.");
-        Press(0x1b, 0x01); // Escape
+        await Press(0x1b, 0x01); // Escape
         if (panel.IsVisible || !opener.IsFocused) throw new InvalidOperationException("Escape did not return to connection info.");
         if (!host.FindControl<Button>("PinButton")!.Focus(Avalonia.Input.NavigationMethod.Tab))
             throw new InvalidOperationException("Cannot focus connection bar pin.");
-        Press(0x09, 0x0f); // Tab
+        await Press(0x09, 0x0f); // Tab
         if (!handle.IsFocused || handle.BorderBrush == null)
             throw new InvalidOperationException("Tab did not reveal the connection bar handle focus outline.");
-        Press(0x24, 0x147); // Home
+        await Press(0x24, 0x147); // Home
         var left = Left();
         if (left < icon.TranslatePoint(new Point(icon.Bounds.Width, 0), host)!.Value.X)
             throw new InvalidOperationException("Connection bar overlaps the host icon.");
-        Press(0x27, 0x14d); // Right
+        await Press(0x27, 0x14d); // Right
         if (Left() <= left) throw new InvalidOperationException("Right did not move the connection bar.");
-        Press(0x25, 0x14b); // Left
+        await Press(0x25, 0x14b); // Left
         if (Math.Abs(Left() - left) > 0.5) throw new InvalidOperationException("Left did not reverse Right.");
-        Press(0x23, 0x14f); // End
+        await Press(0x23, 0x14f); // End
         var right = Left();
         if (right <= left || bar.TranslatePoint(new Point(bar.Bounds.Width, 0), host)!.Value.X >
             caption.TranslatePoint(default, host)!.Value.X + 0.5)
             throw new InvalidOperationException("Connection bar overlaps the window actions.");
-        Press(0x20, 0x39); // Space
+        await Press(0x20, 0x39); // Space
         if (!handle.IsFocused || Math.Abs(Left() - Math.Clamp((host.ClientSize.Width - bar.Bounds.Width) / 2, left, right)) > 1)
             throw new InvalidOperationException("Connection bar did not reset with focus intact.");
     }
@@ -232,6 +240,11 @@ internal static class NativeShellScaleChecks
     {
         var hwnd = host.TryGetPlatformHandle()!.Handle;
         var center = control.PointToScreen(new Point(control.Bounds.Width / 2, control.Bounds.Height / 2));
+        if (OperatingSystem.IsLinux())
+        {
+            await X11PreviewInput.ClickAsync(hwnd, center, right);
+            return;
+        }
         var origin = host.PointToScreen(default);
         var packed = ((center.Y - origin.Y) << 16) | ((center.X - origin.X) & 0xffff);
         // Target the test HWND only, without moving the system cursor.
@@ -598,7 +611,7 @@ internal static class NativeShellScaleChecks
             method.Name == "get_Language" ? language.CurrentLanguage :
             method.Name == "Get" ? language.Get((string)args![0]!, (string)args[1]!) : null;
         var host = new MainWindow { WindowState = WindowState.Normal, Width = 1000, Height = 720,
-            ShowInTaskbar = false, ShowActivated = exercise != null, Topmost = exercise != null };
+            ShowInTaskbar = false, ShowActivated = exercise != null || OperatingSystem.IsLinux(), Topmost = exercise != null };
         var surface = host.FindControl<ContentControl>("ShellHost")!;
         var title = host.FindControl<Border>("WindowTitleBar")!;
         host.FindControl<Border>("DesktopLoadingOverlay")!.IsVisible = false;
@@ -606,15 +619,27 @@ internal static class NativeShellScaleChecks
         try
         {
             await Task.Delay(200);
+            if (OperatingSystem.IsLinux())
+            {
+                // Openbox applies the initial maximized state after mapping the X11 window.
+                host.WindowState = WindowState.Normal;
+                await Task.Delay(300);
+                X11PreviewInput.Activate(host.TryGetPlatformHandle()!.Handle);
+                await Task.Delay(100);
+            }
             Console.WriteLine($"Screens: {host.Screens.All.Count}, render scale: {host.RenderScaling}");
             host.Width = 800;
             host.Height = 520;
             await Task.Delay(200);
             var normal = host.ClientSize;
+            if (OperatingSystem.IsLinux() && (host.WindowState != WindowState.Normal ||
+                Math.Abs(normal.Width - 800) > 2 || Math.Abs(normal.Height - 520) > 2))
+                throw new InvalidOperationException($"Expected normal 800 × 520 X11 client, got {host.WindowState} {normal}.");
             foreach (var shell in new IDesktopShell[] { new WindowsLikeDesktopShell(),
                          new MacosLikeDesktopShell(), new UbuntuLikeDesktopShell(), new Windows11ShellFactory().Create() })
             {
                 await using var lifetime = shell;
+                if (OperatingSystem.IsLinux()) X11PreviewInput.ParkPointer(host.TryGetPlatformHandle()!.Handle);
                 void CaptureScale(string stage)
                 {
                     var target = (Control)host.Content!;
@@ -668,7 +693,7 @@ internal static class NativeShellScaleChecks
                     preferences.Update(p => p with { InterfaceScale = scale, ReducedMotion = theme == ThemeKind.Dark });
                     await Task.Delay(120);
                     host.UpdateLayout();
-                    CheckBarNavigation(host, vm, (SettingsWindowSession)(object)previewSession);
+                    await CheckBarNavigationAsync(host, vm, (SettingsWindowSession)(object)previewSession);
                     if (scale is 100 or 200) CaptureScale($"connection-focus-{scale}");
                     Console.WriteLine($"PASS: {shell.Descriptor.Id} connection bar keyboard focus and bounds at {scale}%.");
                 }
