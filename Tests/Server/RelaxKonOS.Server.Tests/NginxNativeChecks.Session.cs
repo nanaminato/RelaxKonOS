@@ -40,7 +40,7 @@ internal static partial class NginxNativeChecks
         }
     }
 
-    internal static async Task SessionAsync()
+    internal static async Task SessionAsync(string? pinnedArchive = null)
     {
         var users = new InMemoryUserRepository();
         var sessions = new InMemorySessionRepository();
@@ -71,10 +71,12 @@ internal static partial class NginxNativeChecks
         {
             var bin = root.CreateSubdirectory("bin").FullName;
             var config = root.CreateSubdirectory("conf").FullName;
-            var executable = Path.Combine(bin, "nginx");
+            var executable = Path.Combine(bin, OperatingSystem.IsWindows() ? "nginx.exe" : "nginx");
             var entry = Path.Combine(config, "nginx.conf");
-            await File.WriteAllTextAsync(executable, "non-executable");
-            await File.WriteAllTextAsync(entry, "http { server { listen 8000; } }");
+            PinnedValidation? validator = null;
+            if (pinnedArchive == null) await File.WriteAllTextAsync(executable, "non-executable");
+            else validator = await PinnedValidation.CreateAsync(pinnedArchive, root, executable);
+            await File.WriteAllTextAsync(entry, "events {} http { server { listen 8000; } }");
             var service = new NginxLaunch(NginxEvidenceKind.Service, "unit", "1",
                 executable, root.FullName, root.FullName, entry, []);
             var catalog = new Catalog(new([bin], [config],
@@ -149,7 +151,8 @@ internal static partial class NginxNativeChecks
             directoryClock.Now = DateTimeOffset.UtcNow;
             var preview = new NginxPreviewSession(api, provider.GetRequiredService<IAuthorizationService>(),
                 authority, presenter, new NginxChangePlanner(presenter, TimeProvider.System), directories);
-            await HttpAsync(api, principal, reference, root.FullName, preview, authority, directories);
+            await HttpAsync(api, principal, reference, root.FullName, preview, authority, directories, validator);
+            validator?.VerifyCounts();
             var revokeAt = catalog.Calls + 2;
             catalog.During = calls => { if (calls == revokeAt) validity.ExpireSession(principal); };
             TestAssert.Assert(await api.SitesAsync(reference, principal, default) is ForbidHttpResult,

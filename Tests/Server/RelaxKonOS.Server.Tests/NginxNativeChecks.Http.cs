@@ -21,9 +21,9 @@ using RelaxKonOS.Server.WebServer.Native;
 
 internal static partial class NginxNativeChecks
 {
-    private sealed class FixtureExecutions(string root) : INativeSiteExecutionFactory
+    private sealed class FixtureExecutions(string root, PinnedValidation? validator) : INativeSiteExecutionFactory
     {
-        internal readonly TempPlatform Target = new(Path.Combine(root, "conf", "nginx.conf"));
+        internal readonly TempPlatform Target = new(Path.Combine(root, "conf", "nginx.conf"), validator);
         private readonly NginxDirectorySource _files = new([Path.Combine(root, "conf")]);
         private readonly IDataProtectionProvider _keys = DataProtectionProvider.Create(
             Directory.CreateDirectory(Path.Combine(root, "keys")));
@@ -35,7 +35,7 @@ internal static partial class NginxNativeChecks
     }
 
     // Test-only, single temporary file. No service or actual platform exchange is available here.
-    private sealed class TempPlatform(string entry) : INginxPlatformSession
+    private sealed class TempPlatform(string entry, PinnedValidation? validator = null) : INginxPlatformSession
     {
         internal readonly List<string> Calls = [];
         internal Func<CancellationToken, Task>? BeforePrepare;
@@ -46,7 +46,8 @@ internal static partial class NginxNativeChecks
             if (snapshot.Path != entry) throw new InvalidOperationException();
             if (BeforePrepare != null) await BeforePrepare(ct);
             Calls.Add("prepare");
-            return NginxSyntax.Parse(plan.Patch.Candidate, ct).Directives.Count == 1;
+            return NginxSyntax.Parse(plan.Patch.Candidate, ct).Directives.Count > 0
+                && (validator == null || await validator.ValidateAsync(plan.Patch.Candidate, ct));
         }
 
         public async Task<SiteExchange> ExchangeIfUnchangedAsync(NginxRecoveryImage snapshot, NginxFileImage expected,
@@ -73,6 +74,7 @@ internal static partial class NginxNativeChecks
             BeforeValidate?.Invoke(id, original);
             Calls.Add(original ? "old-test" : "test");
             var reader = new NginxConfigurationReader(new NginxDirectorySource([Path.GetDirectoryName(entry)!]), TimeProvider.System);
+            if (validator != null && !await validator.ValidateAsync(null, ct)) return false;
             return (original || !FailValidation) && (await reader.ReadGraphAsync("fixture", entry, ct)).Revision != null;
         }
         public Task<SiteReload> ReloadAsync(Guid id, bool original, CancellationToken ct) => throw new NotSupportedException();
@@ -92,7 +94,7 @@ internal static partial class NginxNativeChecks
     }
 
     private static async Task HttpAsync(NginxReadSession api, ClaimsPrincipal user, string reference, string root,
-        NginxPreviewSession preview, FixtureAuthority authority, NginxSiteDirectories directories)
+        NginxPreviewSession preview, FixtureAuthority authority, NginxSiteDirectories directories, PinnedValidation? validator)
     {
         var builder = WebApplication.CreateBuilder();
         builder.Logging.ClearProviders();
@@ -112,7 +114,7 @@ internal static partial class NginxNativeChecks
             NullLogger<WebServerOperationStore>.Instance, new TestResidentBackgroundLeases());
         await operations.StartAsync(default);
         Directory.CreateDirectory(Path.Combine(root, "data"));
-        var executions = new FixtureExecutions(root);
+        var executions = new FixtureExecutions(root, validator);
         builder.Services.AddSingleton(new NginxApplySession(api, preview, elevations, operations, executions));
         await using var app = builder.Build();
         app.Use(async (context, next) => { context.User = user; await next(); });
@@ -159,7 +161,7 @@ internal static partial class NginxNativeChecks
         authority.Drift = true;
         using var drift = await client.PostAsJsonAsync(route, intent, json);
         TestAssert.Assert(drift.StatusCode == HttpStatusCode.Conflict
-            && await File.ReadAllTextAsync(Path.Combine(root, "conf", "nginx.conf")) == "http { server { listen 8000; } }",
+            && await File.ReadAllTextAsync(Path.Combine(root, "conf", "nginx.conf")) == "events {} http { server { listen 8000; } }",
             "A changed authorization plan invalidates preview without changing the entry.");
         authority.Drift = false;
         identity.AddClaim(new("jti", Guid.NewGuid().ToString()));

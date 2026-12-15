@@ -1,5 +1,9 @@
 # 内置应用无状态化实施记录
 
+## P2-02b · Windows 固定归档真实入口校验
+
+Windows AMD64 NTFS，Server.Tests --nginx-native-only、--nginx-ntfs-validation-only <本地已固定归档绝对路径>（UseAppHost=false）通过。测试再次按 WindowsManagedRuntimeDefaults 核对 nginx/1.30.6 官方归档 SHA-256，只提取指定程序并逐次校验映像。使用独立临时前缀和完整 events/http 入口，真实 nginx -t 验证 4 次候选、5 次切换或补偿后的配置。首次发现缺 temp 父目录会导致语法正确但入口校验失败，已在专用测试前缀提供 logs 和 temp。未启动服务，未覆盖任意外部配置隔离、运行中重载和系统身份矩阵。
+
 ## P2-02b · 加密切换回执与磁盘重启核验
 
 Windows AMD64 NTFS，Server.Tests（UseAppHost=false）--host-storage-only、--certificate-renewal-records-only、--certificate-binding-only、--nginx-native-only、--webserver-sites-only、--managed-component-cleanup-only、--webserver-only 通过。切换和补偿分目的加密并独占落盘，重新打开实际密钥环和中断日志副本，核对完整图、原物理身份、权限与回执。回执被篡改、出现意外补偿记录、第三方改写均保留屏障且不重放。服务状态及真实入口验证仍由停止实例夹具提供。
