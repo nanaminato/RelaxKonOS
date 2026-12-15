@@ -48,6 +48,9 @@ public partial class Windows11ShellView : UserControl
         PinnedTiles.ItemsPanel = AppTiles.ItemsPanel;
         PinnedTiles.ItemTemplate = AppTiles.ItemTemplate;
         LauncherInteraction.Attach(LauncherSearch, StartHome, QuickActionsScroll, "start-tile");
+        LauncherInteraction.AttachBackNavigation(QuickPanel,
+            () => DataContext is Windows11ShellViewModel { IsQuickSettingsOpen: true },
+            () => { if (DataContext is Windows11ShellViewModel vm) DismissPanel(vm); });
         QuickPanel.AddHandler(KeyDownEvent, NavigateQuickSettings, RoutingStrategies.Tunnel);
         LauncherInteraction.KeepFocusVisible(QuickPanel, QuickScroll);
         string? focusedIcon = null;

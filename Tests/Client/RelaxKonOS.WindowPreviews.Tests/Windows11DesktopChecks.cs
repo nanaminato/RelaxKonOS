@@ -158,12 +158,25 @@ internal static class Windows11DesktopChecks
             opener.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             host.UpdateLayout();
             var quick = openerName == "QuickSettingsButton";
-            if (!quick)
+            host.KeyPress(Key.BrowserBack, RawInputModifiers.None, PhysicalKey.BrowserBack, null);
+            host.KeyRelease(Key.BrowserBack, RawInputModifiers.None, PhysicalKey.BrowserBack, null);
+            Dispatcher.UIThread.RunJobs();
+            Check(!vm.IsStartOpen && !vm.IsQuickSettingsOpen && opener.IsFocused, "Browser Back restores " + openerName);
+            opener.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            host.UpdateLayout();
+            if (quick)
             {
-                host.KeyPress(Key.BrowserBack, RawInputModifiers.None, PhysicalKey.BrowserBack, null);
-                host.KeyRelease(Key.BrowserBack, RawInputModifiers.None, PhysicalKey.BrowserBack, null);
+                host.KeyPress(Key.Left, RawInputModifiers.Alt, PhysicalKey.ArrowLeft, null);
+                host.KeyRelease(Key.Left, RawInputModifiers.Alt, PhysicalKey.ArrowLeft, null);
                 Dispatcher.UIThread.RunJobs();
-                Check(!vm.IsStartOpen && opener.IsFocused, "Back from Start restores " + openerName);
+                Check(!vm.IsQuickSettingsOpen && opener.IsFocused, "Alt+Left returns to the tray.");
+                opener.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                host.UpdateLayout();
+                var point = view.FindControl<Button>(focusName)!.TranslatePoint(new Point(12, 12), host)!.Value;
+                host.MouseDown(point, MouseButton.XButton1);
+                host.MouseUp(point, MouseButton.XButton1);
+                Dispatcher.UIThread.RunJobs();
+                Check(!vm.IsQuickSettingsOpen && opener.IsFocused, "Mouse Back returns to the tray.");
                 opener.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 host.UpdateLayout();
             }

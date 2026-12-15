@@ -24,6 +24,8 @@ When the taskbar fills up, use the arrows beside the applications to reveal the 
 
 Press F6 or Shift+F6 to move forward or backward between the desktop, Start, taskbar applications and quick settings. The desktop prefers a selected icon. The taskbar prefers the active application and skips an empty strip. With an application button focused, type part of an app name to reveal it. Press Enter to activate the button. Moving focus does not open a panel or activate an application.
 
+Press Esc, Alt+Left, the browser Back key or the mouse Back button in Quick settings to return focus to the tray.
+
 Select the clock or settings icon to see the full host date, time zone and current UTC offset in Quick settings. If host time becomes unavailable, the zone disappears even while the panel remains open. Escape returns focus to the shared tray button.
 
 Use Left and Right to move between Start, the taskbar applications and the system tray. Within the application list, Home and End move to the first and last application.
