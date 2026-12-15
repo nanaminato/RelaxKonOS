@@ -120,6 +120,10 @@ internal static class FirewallChangeViewChecks
         private readonly FirewallRuleSet rules = new(new string('D', 64), Review("create"),
             new(ObservationSummary.Create(DateTimeOffset.UtcNow, [new("firewall.ufw", ObservationSourceStatus.Succeeded, [])]),
                 [Row(1, 'A', "IPv4"), Row(2, 'B', "IPv6")]));
+        public Task<FirewallPolicyObservation> ObservePolicyAsync(CancellationToken ct) => throw new NotSupportedException();
+        public Task<FirewallPolicyReviewResult> PreviewPolicyAsync(FirewallPolicyIntent intent, CancellationToken ct) => throw new NotSupportedException();
+        public Task<FirewallReceipt> ApplyPolicyAsync(Guid id, FirewallPolicyReviewResult preview, CancellationToken ct) => throw new NotSupportedException();
+        public Task<FirewallReceipt> GetPolicyOperationAsync(Guid id, CancellationToken ct) => throw new NotSupportedException();
         public Task<FirewallRuleSet> ObserveRulesAsync(CancellationToken ct) => Task.FromResult(rules);
 
         public async Task<FirewallRulePreview> PreviewRuleChangeAsync(FirewallRuleChange change, CancellationToken ct)

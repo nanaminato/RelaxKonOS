@@ -73,6 +73,8 @@ desired 仅含动作、方向、协议、源地址、目标地址和端口。仅
 - POST `/api/v1.0/firewall/policy/preview` 提交 action、expectedRevision 和对应的 enabled 或 incoming、outgoing。响应回显原始意图和脱敏原值，阻断时不含有效凭据。调用端不能提交恢复方案。
 - POST `/api/v1.0/firewall/policy/apply` 提交 operationId、change、reviewId。GET `/api/v1.0/firewall/policy/operations/{operationId}` 只查询策略回执。两者及预览均要求控制权限，首次执行另需目标匹配的提升授权。丢失应答后只查询原操作号。
 
+桌面 SDK 的 IServerFirewallObservation 提供 ObservePolicyAsync、PreviewPolicyAsync、ApplyPolicyAsync 和 GetPolicyOperationAsync。审批仅接受当前连接中取得的评审对象，按读写权限修订绑定。提权前消费该对象，提权后重查权限和期限。过期或未发送时须重新预览，发送后状态未知时用原操作号查询策略回执。规则和策略使用各自的查询路由。
+
 ### 试点界面
 
 [FirewallObservationView](../../Applications/RelaxKonOS.App.Firewall/Views/FirewallObservationView.axaml) 仅供隔离宿主使用。UFW 列出物理编号、地址族、接口、源目标、端口和方向。Windows 显示策略来源类型、规则启用状态、网络配置文件、本地和远端范围、接口及程序或服务限制提示。部分结果列出缺失来源，缺少的端口和地址按未知显示。只有完整且无规则的结果使用空列表提示。停用的 UFW 和跨轮变化分别提示。

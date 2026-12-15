@@ -10,6 +10,10 @@ public sealed class FirewallNotSubmittedException(Exception cause)
 public interface IServerFirewallObservation
 {
     bool CanManage { get; }
+    Task<FirewallPolicyObservation> ObservePolicyAsync(CancellationToken cancellationToken = default);
+    Task<FirewallPolicyReviewResult> PreviewPolicyAsync(FirewallPolicyIntent intent, CancellationToken cancellationToken = default);
+    Task<FirewallReceipt> ApplyPolicyAsync(Guid operationId, FirewallPolicyReviewResult preview, CancellationToken cancellationToken = default);
+    Task<FirewallReceipt> GetPolicyOperationAsync(Guid operationId, CancellationToken cancellationToken = default);
     Task<FirewallRuleSet> ObserveRulesAsync(CancellationToken cancellationToken = default);
     Task<FirewallRulePreview> PreviewRuleChangeAsync(FirewallRuleChange change, CancellationToken cancellationToken = default);
     Task<FirewallReceipt> ApplyRuleChangeAsync(Guid operationId, FirewallRulePreview preview, CancellationToken cancellationToken = default);

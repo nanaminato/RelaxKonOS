@@ -77,6 +77,32 @@ internal static class FirewallObservationCapabilityChecks
         try { await client.GetOperationAsync(Guid.NewGuid()); throw new Exception("Wrong operation accepted"); }
         catch (JsonException) { }
         Console.WriteLine("PASS Firewall single-use approval, scope change before and during elevation, receipt ID and GET-only recovery.");
+        var calls = transport.Calls;
+        var policy = await client.ObservePolicyAsync();
+        var intent = new FirewallPolicyIntent(FirewallPolicyAction.SetEnabled, policy.Revision!, false);
+        var policyId = Guid.NewGuid();
+        var review = await client.PreviewPolicyAsync(intent);
+        var body = new FirewallPolicyRequest(policyId, intent, review.ReviewId!);
+        broker.Capability = body.Capability();
+        broker.Target = body.ElevationTarget();
+        async Task RejectPolicy(FirewallPolicyReviewResult result)
+        {
+            try { await client.ApplyPolicyAsync(policyId, result); }
+            catch (FirewallNotSubmittedException) { return; }
+            throw new Exception("Invalid policy approval submitted");
+        }
+        await RejectPolicy(review with { });
+        broker.DuringPrompt = () => grants.ManageRevision++;
+        await RejectPolicy(review);
+        broker.DuringPrompt = null;
+        review = await client.PreviewPolicyAsync(intent);
+        var pending = await client.ApplyPolicyAsync(policyId, review);
+        await RejectPolicy(review);
+        var resolved = await client.GetPolicyOperationAsync(policyId);
+        if (pending.Phase != FirewallOperationPhase.Unconfirmed || resolved.Phase != FirewallOperationPhase.Verified ||
+            broker.Prompts != 4 || transport.PolicyWrites != 1 || transport.Calls != calls + 5)
+            throw new Exception("Policy SDK repeated dispatch or failed to recover");
+        Console.WriteLine("PASS Firewall policy SDK single-use review, permission revocation, scoped elevation and recovery.");
         transport.Wrong = true;
         await Reject<JsonException>(change);
         transport.Wrong = false;
@@ -93,20 +119,21 @@ internal static class FirewallObservationCapabilityChecks
         await Reject<InvalidOperationException>();
         lifetime.Cancel();
         await Reject<OperationCanceledException>();
-        if (transport.Calls != 12) throw new Exception("Denied call reached the network or old response was retried");
+        if (transport.Calls != 17) throw new Exception("Denied call reached the network or old response was retried");
         Console.WriteLine("PASS Firewall SDK read scope, strict contract, revision change and stale connection.");
     }
 
     private sealed class Broker : IHostElevationBroker
     {
         internal int Prompts;
+        internal HostElevationCapability Capability = HostElevationCapability.FirewallRuleApply;
         internal string? Target;
         internal Action? DuringPrompt;
         public Task<bool> RequestGrantAsync(HostElevationCapability capability, string target, CancellationToken ct)
         {
             Prompts++;
             DuringPrompt?.Invoke();
-            return Task.FromResult(capability == HostElevationCapability.FirewallRuleApply && target == Target);
+            return Task.FromResult(capability == Capability && target == Target);
         }
         public Task<T> ExecuteAsync<T>(HostElevationCapability capability, string target, Func<Task<T>> operation,
             CancellationToken ct) => throw new Exception("Firewall must not retry a submission");
@@ -116,6 +143,8 @@ internal static class FirewallObservationCapabilityChecks
     {
         internal int Calls;
         internal int Writes;
+        internal int PolicyWrites;
+        private Guid policyId;
         private Guid submitted;
         internal bool Wrong;
         internal bool ArrayResponse;
@@ -126,6 +155,29 @@ internal static class FirewallObservationCapabilityChecks
             if (request.RequestUri?.Host != "fixture.invalid" ||
                 request.Headers.Authorization is not { Scheme: "Bearer", Parameter: "fixture-token" })
                 throw new Exception("Unauthenticated firewall request");
+            static HttpResponseMessage Reply<T>(T value) => new(HttpStatusCode.OK)
+                { Content = JsonContent.Create(value, options: RelaxKonOsJsonOptions.Default) };
+            var path = request.RequestUri.PathAndQuery;
+            var before = new FirewallPolicyProfile("ufw", true, "deny", "allow");
+            if (request.Method == HttpMethod.Get && path == FirewallApiRoutes.Policy)
+                return Reply(new FirewallPolicyObservation(ObservationSummary.Create(DateTimeOffset.UtcNow,
+                    [new("firewall.ufw", ObservationSourceStatus.Succeeded, [])]), new string('A', 64), [before], true));
+            if (request.Method == HttpMethod.Post && path == FirewallApiRoutes.PolicyPreview)
+            {
+                var intent = await request.Content!.ReadFromJsonAsync<FirewallPolicyIntent>(RelaxKonOsJsonOptions.Default, ct);
+                return Reply(new FirewallPolicyReviewResult(intent!, [before], [], "policy-review", DateTimeOffset.UtcNow.AddMinutes(1)));
+            }
+            if (request.Method == HttpMethod.Post && path == FirewallApiRoutes.PolicyApply)
+            {
+                var body = await request.Content!.ReadFromJsonAsync<FirewallPolicyRequest>(RelaxKonOsJsonOptions.Default, ct);
+                if (body is not { ReviewId: "policy-review", Change.Enabled: false } || ++PolicyWrites != 1)
+                    throw new Exception("Unexpected policy change");
+                policyId = body.OperationId;
+                return Reply(new FirewallReceipt(policyId, FirewallOperationPhase.Unconfirmed, DateTimeOffset.UtcNow, null));
+            }
+            if (request.Method == HttpMethod.Get && request.Content == null &&
+                path == FirewallApiRoutes.PolicyOperation.Replace("{operationId:guid}", policyId.ToString("D")))
+                return Reply(new FirewallReceipt(policyId, FirewallOperationPhase.Verified, DateTimeOffset.UtcNow, new(true, true, true)));
             if (request.Method == HttpMethod.Post && request.RequestUri.AbsolutePath == FirewallApiRoutes.RuleApply)
             {
                 var apply = await request.Content!.ReadFromJsonAsync<FirewallOperationRequest>(RelaxKonOsJsonOptions.Default, ct);

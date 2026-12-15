@@ -21,6 +21,10 @@ internal static class FirewallObservationViewChecks
         public Task<FirewallReceipt> GetOperationAsync(Guid operationId, CancellationToken ct) =>
             throw new Exception("Read-only view queried an operation");
         internal Task<FirewallRuleSet> Next = Task.FromResult(Snapshot("AB"));
+        public Task<FirewallPolicyObservation> ObservePolicyAsync(CancellationToken ct) => throw new NotSupportedException();
+        public Task<FirewallPolicyReviewResult> PreviewPolicyAsync(FirewallPolicyIntent intent, CancellationToken ct) => throw new NotSupportedException();
+        public Task<FirewallReceipt> ApplyPolicyAsync(Guid id, FirewallPolicyReviewResult preview, CancellationToken ct) => throw new NotSupportedException();
+        public Task<FirewallReceipt> GetPolicyOperationAsync(Guid id, CancellationToken ct) => throw new NotSupportedException();
         public Task<FirewallRuleSet> ObserveRulesAsync(CancellationToken cancellationToken) => Next;
     }
 

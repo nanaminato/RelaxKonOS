@@ -21,20 +21,46 @@ internal sealed class ServerFirewallObservationCapability(AppId appId, IAppPermi
         permissions.IsGranted(appId, CoreAppPermissions.ServerFirewallManage);
 
     private sealed record Approval(long Read, long Manage);
-    private readonly ConditionalWeakTable<FirewallRulePreview, Approval> approvals = new();
+    private readonly ConditionalWeakTable<object, Approval> approvals = new();
     private static readonly JsonSerializerOptions Wire = new(RelaxKonOsJsonOptions.Default)
     {
         AllowDuplicateProperties = false,
         RespectRequiredConstructorParameters = true
     };
 
+    public Task<FirewallPolicyObservation> ObservePolicyAsync(CancellationToken cancellationToken = default) =>
+        SendAsync<FirewallPolicyObservation>(FirewallApiRoutes.Policy, cancellationToken);
+
+    public async Task<FirewallPolicyReviewResult> PreviewPolicyAsync(FirewallPolicyIntent intent,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(intent);
+        var result = await SendAsync<FirewallPolicyReviewResult>(FirewallApiRoutes.PolicyPreview, cancellationToken, intent)
+            .ConfigureAwait(false);
+        if (result.Change != intent || result.ExpiresAt <= DateTimeOffset.UtcNow)
+            throw new JsonException("Mismatched or expired firewall policy preview.");
+        return result;
+    }
+
+    public Task<FirewallReceipt> ApplyPolicyAsync(Guid operationId, FirewallPolicyReviewResult preview,
+        CancellationToken cancellationToken = default)
+    {
+        var approval = Consume(operationId, preview, preview?.ReviewId);
+        var request = new FirewallPolicyRequest(operationId, preview!.Change, preview.ReviewId!);
+        return SendAsync<FirewallReceipt>(FirewallApiRoutes.PolicyApply, cancellationToken, request, operationId,
+            approval, preview.ExpiresAt);
+    }
+
+    public Task<FirewallReceipt> GetPolicyOperationAsync(Guid operationId, CancellationToken cancellationToken = default) =>
+        QueryAsync(FirewallApiRoutes.PolicyOperation, operationId, cancellationToken);
+
     public Task<FirewallRuleSet> ObserveRulesAsync(CancellationToken cancellationToken = default) =>
-        SendAsync<FirewallRuleSet>(null, cancellationToken);
+        SendAsync<FirewallRuleSet>(FirewallApiRoutes.Rules, cancellationToken);
 
     public async Task<FirewallRulePreview> PreviewRuleChangeAsync(FirewallRuleChange change, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(change);
-        var preview = await SendAsync<FirewallRulePreview>(change, cancellationToken).ConfigureAwait(false);
+        var preview = await SendAsync<FirewallRulePreview>(FirewallApiRoutes.RulePreview, cancellationToken, change).ConfigureAwait(false);
         if (preview.Change != change || preview.ExpiresAt <= DateTimeOffset.UtcNow)
             throw new JsonException("Mismatched or expired firewall preview.");
         return preview;
@@ -43,19 +69,29 @@ internal sealed class ServerFirewallObservationCapability(AppId appId, IAppPermi
     public async Task<FirewallReceipt> ApplyRuleChangeAsync(Guid operationId, FirewallRulePreview preview,
         CancellationToken cancellationToken = default)
     {
-        if (operationId == Guid.Empty || preview?.ReviewId == null || !approvals.TryGetValue(preview, out var approval) ||
-            !approvals.Remove(preview)) throw new FirewallNotSubmittedException(new InvalidOperationException("Review required."));
-        var request = new FirewallOperationRequest(operationId, preview.Change, preview.ReviewId);
-        return await SendAsync<FirewallReceipt>(null, cancellationToken, operationId, request,
+        var approval = Consume(operationId, preview, preview?.ReviewId);
+        var request = new FirewallOperationRequest(operationId, preview!.Change, preview.ReviewId!);
+        return await SendAsync<FirewallReceipt>(FirewallApiRoutes.RuleApply, cancellationToken, request, operationId,
             approval, preview.ExpiresAt).ConfigureAwait(false);
     }
 
     public Task<FirewallReceipt> GetOperationAsync(Guid operationId, CancellationToken cancellationToken = default) =>
-        operationId != Guid.Empty ? SendAsync<FirewallReceipt>(null, cancellationToken, operationId)
+        QueryAsync(FirewallApiRoutes.Operation, operationId, cancellationToken);
+
+    private Approval Consume(Guid id, object? preview, string? reviewId)
+    {
+        if (id == Guid.Empty || preview == null || reviewId == null || !approvals.TryGetValue(preview, out var approval) ||
+            !approvals.Remove(preview)) throw new FirewallNotSubmittedException(new InvalidOperationException("Review required."));
+        return approval;
+    }
+
+    private Task<FirewallReceipt> QueryAsync(string route, Guid operationId, CancellationToken cancellationToken) =>
+        operationId != Guid.Empty ? SendAsync<FirewallReceipt>(route.Replace("{operationId:guid}", operationId.ToString("D")),
+            cancellationToken, operationId: operationId)
             : throw new ArgumentException("Missing operation ID.", nameof(operationId));
 
-    private async Task<T> SendAsync<T>(FirewallRuleChange? change, CancellationToken cancellationToken,
-        Guid? operationId = null, FirewallOperationRequest? apply = null, Approval? approval = null,
+    private async Task<T> SendAsync<T>(string route, CancellationToken cancellationToken,
+        object? body = null, Guid? operationId = null, Approval? approval = null,
         DateTimeOffset? expiry = null) where T : class
     {
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(lifetime, cancellationToken);
@@ -63,7 +99,7 @@ internal sealed class ServerFirewallObservationCapability(AppId appId, IAppPermi
         const string read = CoreAppPermissions.ServerFirewallRead;
         const string manage = CoreAppPermissions.ServerFirewallManage;
         var revision = permissions.GetRevision(appId, read);
-        var needsManage = change != null || operationId != null;
+        var needsManage = body != null || operationId != null;
         var management = needsManage ? permissions.GetRevision(appId, manage) : 0;
         var session = connection.Session;
         var url = session.EffectiveBaseUrl;
@@ -81,27 +117,29 @@ internal sealed class ServerFirewallObservationCapability(AppId appId, IAppPermi
         try
         {
             Check();
-            if (apply != null)
+            if (body is IFirewallOperationRequest apply)
             {
+                var (capability, target) = apply switch
+                {
+                    FirewallPolicyRequest policy => (policy.Capability(), policy.ElevationTarget()),
+                    FirewallOperationRequest rule => (HostElevationCapability.FirewallRuleApply, rule.ElevationTarget()),
+                    _ => throw new InvalidOperationException()
+                };
                 if (approval != new Approval(revision, management) || expiry == null || expiry <= DateTimeOffset.UtcNow ||
-                    !await elevation.RequestGrantAsync(HostElevationCapability.FirewallRuleApply, apply.ElevationTarget(), ct))
+                    !await elevation.RequestGrantAsync(capability, target, ct))
                     throw new UnauthorizedAccessException();
                 Check();
             }
             var token = session.Tokens?.AccessToken;
             if (string.IsNullOrWhiteSpace(token)) throw new UnauthorizedAccessException();
-            var route = apply != null ? FirewallApiRoutes.RuleApply :
-                operationId is { } id ? FirewallApiRoutes.Operation.Replace("{operationId:guid}", id.ToString("D")) :
-                change != null ? FirewallApiRoutes.RulePreview : FirewallApiRoutes.Rules;
             request.RequestUri = new Uri(new Uri(url!), route.TrimStart('/'));
-            request.Method = change != null || apply != null ? HttpMethod.Post : HttpMethod.Get;
-            if (change != null) request.Content = JsonContent.Create(change, options: Wire);
-            if (apply != null) request.Content = JsonContent.Create(apply, options: Wire);
+            request.Method = body == null ? HttpMethod.Get : HttpMethod.Post;
+            if (body != null) request.Content = JsonContent.Create(body, body.GetType(), options: Wire);
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
             Check();
             if (expiry <= DateTimeOffset.UtcNow) throw new UnauthorizedAccessException();
         }
-        catch (Exception error) when (apply != null)
+        catch (Exception error) when (body is IFirewallOperationRequest)
         {
             throw new FirewallNotSubmittedException(error);
         }
@@ -113,8 +151,8 @@ internal sealed class ServerFirewallObservationCapability(AppId appId, IAppPermi
         Check();
         if (snapshot is FirewallReceipt receipt && receipt.OperationId != operationId)
             throw new JsonException("Mismatched firewall operation.");
-        if (snapshot is FirewallRulePreview { ReviewId: not null } preview)
-            approvals.Add(preview, new(revision, management));
+        if (snapshot is FirewallRulePreview { ReviewId: not null } or FirewallPolicyReviewResult { ReviewId: not null })
+            approvals.Add(snapshot, new(revision, management));
         return snapshot;
     }
 }
