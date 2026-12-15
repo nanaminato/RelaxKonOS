@@ -31,6 +31,7 @@ public sealed partial class GitClientViewModel
             ShowPushRejectedDialogAsync = ShowPushRejectedDialogAsync, ShowConfirmAsync = ShowConfirmAsync,
             ShowMessageAsync = ShowMessageAsync, ShowRenameBranchDialogAsync = ShowRenameBranchDialogAsync,
             ShowMergeDialogAsync = ShowMergeDialogAsync, ShowSetTrackingDialogAsync = ShowSetTrackingDialogAsync,
+            ShowResetDialogAsync = ShowResetDialogAsync,
             ShowWorkspaceInputAsync = ShowWorkspaceInputAsync, ShowGitCredentialsDialogAsync = ShowGitCredentialsDialogAsync,
             ShowFileDiffAsync = ShowFileDiffAsync,
         };

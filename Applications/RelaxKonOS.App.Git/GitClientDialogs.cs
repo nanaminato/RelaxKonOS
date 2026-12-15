@@ -17,6 +17,7 @@ public sealed partial class GitClientDialogs(IGitDialogPresenter presenter, Func
 {
     public void Configure(ManagedWindow window, GitClientViewModel vm)
     {
+        vm.ShowResetDialogAsync = () => ShowResetDialogAsync(window);
         vm.ShowWorkspaceInputAsync = (key, fields) => ShowWorkspaceInputAsync(window, key, fields);
         vm.ShowCreateBranchDialogAsync = source => ShowCreateBranchDialogAsync(window, vm, source);
         vm.ShowPullDialogAsync = branch => ShowPullDialogAsync(window, vm, branch);
@@ -150,6 +151,55 @@ public sealed partial class GitClientDialogs(IGitDialogPresenter presenter, Func
         => presenter.ShowDialogAsync<GitBranchTrackingRequest?>(owner, Format("git.dialog.set_tracking.title_format", localBranch.Name),
             dialog => BuildSetTrackingDialog(localBranch, vm, dialog),
             new RelaxKonOS.Core.Primitives.Size(460, 340));
+
+    public Task<(string Reference, bool KeepIndex)?> ShowResetDialogAsync(ManagedWindow owner) =>
+        presenter.ShowDialogAsync<(string Reference, bool KeepIndex)?>(owner, localize("git.dialog.reset.title"), dialog =>
+        {
+            var reference = new TextBox { Text = "HEAD" };
+            var issue = new TextBlock { Text = localize("git.dialog.reset.invalid"), TextWrapping = TextWrapping.Wrap };
+            RadioButton Choice(string key) => new()
+            {
+                Content = new TextBlock { Text = localize(key), TextWrapping = TextWrapping.Wrap },
+                HorizontalContentAlignment = HorizontalAlignment.Stretch
+            };
+            var mixed = Choice("git.dialog.reset.mixed");
+            var soft = Choice("git.dialog.reset.soft");
+            mixed.IsChecked = true;
+            var review = new Button { Content = localize("git.dialog.reset.review") };
+            review.Classes.Add("primary");
+            var cancel = new Button { Content = localize("common.cancel") };
+            void Update()
+            {
+                var value = reference.Text?.Trim() ?? "";
+                issue.IsVisible = value.StartsWith('-') || value.Length > 1024 || value.Any(char.IsControl);
+                review.IsEnabled = value.Length > 0 && !issue.IsVisible;
+            }
+            void Review()
+            {
+                if (review.IsEnabled) dialog.Close((reference.Text!.Trim(), soft.IsChecked == true));
+            }
+            reference.TextChanging += (_, _) => Update();
+            reference.KeyDown += (_, e) =>
+            {
+                if (e.Key != Key.Enter || e.KeyModifiers != KeyModifiers.None) return;
+                e.Handled = true;
+                Review();
+            };
+            review.Click += (_, _) => Review();
+            cancel.Click += (_, _) => dialog.Cancel();
+            Update();
+            var layout = DialogLayout(new StackPanel
+            {
+                Spacing = 6,
+                Children =
+                {
+                    new TextBlock { Text = localize("git.workspace.reference"), TextWrapping = TextWrapping.Wrap },
+                    reference, issue, mixed, soft
+                }
+            }, review, cancel);
+            layout.Loaded += (_, _) => { reference.Focus(); reference.SelectAll(); };
+            return layout;
+        }, new RelaxKonOS.Core.Primitives.Size(440, 280));
 
     public Task<string[]?> ShowWorkspaceInputAsync(ManagedWindow owner, string titleKey, IReadOnlyList<GitInputField> fields)
         => presenter.ShowDialogAsync<string[]?>(owner, localize(titleKey), dialog =>

@@ -136,6 +136,41 @@ internal static class GitDockChecks
             foreach (var culture in new[] { "en-US", "zh-CN", "ja-JP" })
             {
                 settings.Language = culture;
+                foreach (var mode in new[] { "mixed", "soft", "cancel" })
+                {
+                    var reset = dialogs.ShowResetDialogAsync(null!);
+                    Dispatcher.UIThread.RunJobs();
+                    var formRoot = (Grid)host.Content!;
+                    var reference = formRoot.GetVisualDescendants().OfType<TextBox>().Single();
+                    var choices = formRoot.GetVisualDescendants().OfType<RadioButton>().ToArray();
+                    var review = formRoot.GetVisualDescendants().OfType<Button>().Single(b => b.Classes.Contains("primary"));
+                    Check(reference.IsFocused && reference.SelectedText == "HEAD" &&
+                        choices[0].IsChecked == true && choices[1].IsChecked != true, "Reset starts with HEAD selected and mixed mode.");
+                    foreach (var invalid in new[] { " ", "--hard", new string('a', 1025) })
+                    {
+                        reference.Text = invalid;
+                        Enter();
+                        Check(!review.IsEnabled && !reset.IsCompleted, "Invalid reset input cannot advance to confirmation.");
+                    }
+                    reference.Text = " HEAD~2 ";
+                    if (mode == "soft")
+                    {
+                        choices[1].Focus();
+                        host.KeyPress(Key.Space, RawInputModifiers.None, PhysicalKey.Space, null);
+                        host.KeyRelease(Key.Space, RawInputModifiers.None, PhysicalKey.Space, null);
+                        Dispatcher.UIThread.RunJobs();
+                        Check(choices[1].IsChecked == true && choices[0].IsChecked == false, "Space selects only the soft reset option.");
+                    }
+                    host.UpdateLayout();
+                    var action = mode == "cancel" ? formRoot.GetVisualDescendants().OfType<Button>()
+                        .Single(button => Equals(button.Content, LocalizedText.Get("common.cancel"))) : review;
+                    Check(action.Focus() && action.TranslatePoint(default, host) is { } pos && pos.X >= 0 && pos.Y >= 0 &&
+                        pos.X + action.Bounds.Width <= host.ClientSize.Width && pos.Y + action.Bounds.Height <= host.ClientSize.Height,
+                        "Reset actions remain visible at 320 by 200.");
+                    Enter();
+                    Check(reset.IsCompleted && (mode == "cancel" ? await reset is null :
+                        await reset == ("HEAD~2", mode == "soft")), "Reset returns the explicit choice for " + mode);
+                }
                 var known = new GitRepositoryDto("known", "Shared project", @"D:\Work\Shared");
                 vm.Repositories.Add(known);
                 GitRepositoryDto? openedProject = null;
@@ -1245,6 +1280,14 @@ internal static class GitDockChecks
         await vm.ResetToCommitCommand.ExecuteAsync(older);
         Check(remote.Resets.Last() == new GitResetRequest(older.Sha, "mixed", latest.Sha, "main"),
             "Mixed reset identifies the selected commit and the confirmed starting point.");
+        vm.ShowResetDialogAsync = () => Task.FromResult<(string, bool)?>(("HEAD~2", true));
+        vm.ShowConfirmAsync = _ => Task.FromResult(false);
+        await vm.ResetHeadCommand.ExecuteAsync(null);
+        Check(remote.Resets.Count == 2, "Continuing from reset options still requires final confirmation.");
+        vm.ShowConfirmAsync = _ => Task.FromResult(true);
+        await vm.ResetHeadCommand.ExecuteAsync(null);
+        Check(remote.Resets.Count == 3 && remote.Resets.Last() == new GitResetRequest("HEAD~2", "soft", latest.Sha, "main"),
+            "The workspace preserves the chosen reset mode through confirmation.");
         vm.ShowPullDialogAsync = _ => Task.FromResult<GitPullRequest?>(new("rebase"));
         vm.PrepareEditorOperationAsync = () => Task.FromResult(false);
         await vm.PullBranchCommand.ExecuteAsync(vm.Branches.Single(item => item.Name == "feature/ui"));

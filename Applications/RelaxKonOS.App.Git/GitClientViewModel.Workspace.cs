@@ -11,6 +11,7 @@ public sealed partial class GitClientViewModel
     public ObservableCollection<GitTagDto> Tags { get; } = [];
     public ObservableCollection<GitStashDto> Stashes { get; } = [];
     public ObservableCollection<GitWorktreeDto> Worktrees { get; } = [];
+    public Func<Task<(string Reference, bool KeepIndex)?>>? ShowResetDialogAsync { get; set; }
     public Func<string, IReadOnlyList<GitInputField>, Task<string[]?>>? ShowWorkspaceInputAsync { get; set; }
     public Func<Uri, Task>? RequestOpenHostingUriAsync { get; set; }
     public Func<string, Task>? CreatePlainProjectAsync { get; set; }
@@ -174,12 +175,15 @@ public sealed partial class GitClientViewModel
     [RelayCommand(CanExecute = nameof(CanManage))]
     private async Task ResetHeadAsync()
     {
-        if (SelectedRepository is not { } repo) return;
-        var head = CurrentRevision();
-        var values = await InputAsync("git.workspace.reset", new GitInputField("git.workspace.reference", "HEAD"), new GitInputField("git.workspace.reset_mode", "mixed"));
-        if (values is null || !ReferenceEquals(SelectedRepository, repo) || CurrentRevision() != head ||
-            values[1] is not ("soft" or "mixed")) return;
-        await ConfirmResetAsync(values[0], values[1]);
+        if (SelectedRepository is not { } repo || ShowResetDialogAsync is null || ShowConfirmAsync is null) return;
+        if (CurrentRevision() is not { } head)
+        {
+            await NotifyAsync(localize("git.vm.refresh_head"));
+            return;
+        }
+        if (await ShowResetDialogAsync() is not { } choice || !ReferenceEquals(SelectedRepository, repo) ||
+            CurrentRevision() != head) return;
+        await ConfirmResetAsync(choice.Reference, choice.KeepIndex ? "soft" : "mixed");
     }
     [RelayCommand(CanExecute = nameof(CanManage))]
     private async Task NewWorktreeAsync()
