@@ -246,8 +246,12 @@ public partial class Windows11ShellView : UserControl
             QuickPanel.Padding = new Thickness(shortPanel ? 8 : 16);
             var compact = e.NewSize.Height < 470;
             var narrow = e.NewSize.Width < 400;
-            SearchRow.Margin = compact ? new Thickness(12, 8) :
-                narrow ? new Thickness(14, 16, 14, 10) : new Thickness(32, 28, 32, 18);
+            // When the heading and account row appear, reserve two full rows of results
+            // before expanding the vertical insets. Width changes only affect side margins.
+            var vertical = Math.Clamp((e.NewSize.Height - 470) / 90, 0, 1);
+            var horizontal = Math.Clamp((e.NewSize.Width - 400) / 80, 0, 1);
+            var searchInset = compact ? 12 : 14 + 18 * horizontal;
+            SearchRow.Margin = new Thickness(searchInset, 8 + 20 * vertical, searchInset, 8 + 10 * vertical);
             EmptyCatalogNotice.Margin = NoMatchesNotice.Margin = FilterNotice.Margin = new Thickness(
                 SearchRow.Margin.Left, 0, SearchRow.Margin.Right, compact ? 8 : 16);
             SectionHeading.IsVisible = !compact;
@@ -260,9 +264,11 @@ public partial class Windows11ShellView : UserControl
             Grid.SetRow(SectionRow, compact ? 0 : 1);
             Grid.SetColumn(SectionRow, compact ? 1 : 0);
             SwitchLauncherList.Margin = compact ? new Thickness(0, 0, 12, 0) : default;
+            var headingInset = 16 + 22 * horizontal;
             SectionRow.Margin = compact ? new Thickness(0, 8) :
-                narrow ? new Thickness(16, 0, 16, 8) : new Thickness(38, 0, 38, 12);
-            QuickActionsScroll.Margin = AppResults.Margin = compact || narrow ? new Thickness(10, 0, 10, 6) : new Thickness(30, 0, 30, 26);
+                new Thickness(headingInset, 0, headingInset, 8 + 4 * vertical);
+            var listInset = compact ? 10 : 10 + 20 * horizontal;
+            QuickActionsScroll.Margin = AppResults.Margin = new Thickness(listInset, 0, listInset, 6 + 20 * vertical);
         };
         AddHandler(KeyDownEvent, (_, e) =>
         {

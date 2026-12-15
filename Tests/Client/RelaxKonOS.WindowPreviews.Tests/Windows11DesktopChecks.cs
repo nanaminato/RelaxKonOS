@@ -669,6 +669,24 @@ internal static class Windows11DesktopChecks
         Check(userLabel.IsEffectivelyVisible && userLabel.Text == longUser && Equals(ToolTip.GetTip(userLabel), longUser)
             && userLabel.Bounds.Right <= footerAction.Bounds.Left && footerAction.Bounds.Width == 40,
             "A long connection username leaves room for Show desktop and exposes its full text.");
+        var connectedStartHeight = host.Height;
+        foreach (var height in new[] { 470, 500, 560 })
+        {
+            host.Height = height;
+            Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+            Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+            Check(heading.IsEffectivelyVisible && userLabel.IsEffectivelyVisible && footerAction.IsEffectivelyVisible &&
+                catalogScroll.Viewport.Height >= 192 && catalogScroll.IsKeyboardFocusWithin,
+                $"Connected Start at {height} keeps two full 96 DIP rows and keyboard focus ({catalogScroll.Viewport}).");
+            if (height == 470)
+            {
+                using var frame = new Avalonia.Media.Imaging.RenderTargetBitmap(new PixelSize(460, height));
+                frame.Render(host);
+                frame.Save(Path.Combine(previewDirectory, "windows11-connected-470.png"), new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
+            }
+        }
+        host.Height = connectedStartHeight;
+        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
         state.PublishDesktop(state.Desktop! with { ConnectionUser = null });
         Check(!userLabel.IsVisible && !footerAction.IsEffectivelyVisible,
             "Disconnecting clears the username and removes the redundant footer.");
