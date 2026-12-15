@@ -1,5 +1,9 @@
 # 内置应用无状态化实施记录
 
+## P3-02 · 启停和默认策略独立评审
+
+Server.Tests --observations-only 与 --host-storage-only 通过。隔离宿主覆盖跨操作凭据复用、权限撤销、证据替换、修订漂移、停用 UFW、Windows 混合配置及到期上限。未接入实际提升和策略写入，独立控制台与管理路径仍需真机补验。
+
 ## P3-02 · UFW 更新地址族约束
 
 Server.Tests --observations-only 和 --host-storage-only 通过。夹具验证单栈同族更新、异族拒绝、双栈关联显式单族地址拒绝及通配更新。未修改系统规则。

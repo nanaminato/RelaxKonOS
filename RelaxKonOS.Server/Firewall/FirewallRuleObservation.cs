@@ -17,8 +17,13 @@ internal sealed class FirewallRuleObservation(IUfwObservation linux, IWindowsFir
     private static string Hash(params object?[] fields) =>
         Convert.ToHexString(HMACSHA256.HashData(Secret, JsonSerializer.SerializeToUtf8Bytes(fields)));
 
-    internal async Task<FirewallRuleSet> ReadAsync(FirewallReadGrant grant, CancellationToken ct)
+    internal async Task<FirewallRuleSet> ReadAsync(FirewallReadGrant grant, CancellationToken ct) =>
+        (await ObserveAsync(grant, ct)).Rules;
+
+    internal async Task<(FirewallRuleSet Rules, FirewallPolicyState Policy)> ObserveAsync(
+        FirewallReadGrant grant, CancellationToken ct)
     {
+        var policy = new FirewallPolicyState(null, null, null, null);
         var scope = grant.Scope;
         ct.ThrowIfCancellationRequested();
         if (scope.Policy != ObservationPolicy.Firewall || scope.SubjectId == Guid.Empty ||
@@ -33,13 +38,23 @@ internal sealed class FirewallRuleObservation(IUfwObservation linux, IWindowsFir
             switch (grant.Platform)
             {
                 case HostPlatformKind.Linux:
-                    result = Ufw(binding, await linux.ObserveUfwAsync(ct));
+                    var ufw = await linux.ObserveUfwAsync(ct);
+                    result = Ufw(binding, ufw);
+                    if (ufw.Coverage is UfwCoverage.Complete or UfwCoverage.Partial)
+                        policy = new(true, ufw.Incoming, ufw.Outgoing, null);
+                    else if (ufw.Coverage == UfwCoverage.Inactive)
+                        policy = new(false, null, null, null);
                     break;
                 case HostPlatformKind.Windows:
                     var first = await windows.ObserveWindowsAsync(ct);
                     await Check();
                     var next = await windows.ObserveWindowsAsync(ct);
-                    result = Hash(first) == Hash(next) ? Windows(binding, next) : Gap("changed");
+                    if (Hash(first) != Hash(next)) result = Gap("changed");
+                    else
+                    {
+                        result = Windows(binding, next);
+                        policy = new(null, null, null, next.Profiles);
+                    }
                     break;
                 default:
                     result = Gap("unsupported", true);
@@ -52,7 +67,7 @@ internal sealed class FirewallRuleObservation(IUfwObservation linux, IWindowsFir
         }
         await Check();
         result.OnDeserialized();
-        return result;
+        return (result, policy);
 
         async Task Check()
         {

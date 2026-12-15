@@ -27,6 +27,7 @@ internal static class FirewallRuleObservationChecks
     {
         var grant = new FirewallReadGrant(scope, Guid.NewGuid(), HostPlatformKind.Linux);
         await FirewallRuleReviewChecks.RunAsync(grant);
+        await FirewallPolicyReviewChecks.RunAsync(grant);
         var source = new Provider();
         var observer = new FirewallRuleObservation(source, source, TimeProvider.System, (_, _) => Task.FromResult(source.Allowed));
         Task<FirewallRuleSet> Read() => observer.ReadAsync(grant, default);

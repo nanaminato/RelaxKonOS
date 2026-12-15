@@ -57,6 +57,12 @@ desired 仅含动作、方向、协议、源地址、目标地址和端口。仅
 - ApplyRuleChangeAsync 向 POST /api/v1.0/firewall/rules/apply 提交 operationId、原始 change 和 reviewId。桌面仅接受本连接、本权限修订下取得的评审实例，尝试提交后不能重复使用。专用 FirewallRuleApply 提权目标为 firewall:rule: 后接操作号（N 格式）、换行和 reviewId 拼接后的 SHA-256 大写十六进制摘要。提权返回后再次核对授权及有效期。明确未发送时抛出 FirewallNotSubmittedException，发送后异常不得自动重试。
 - GetOperationAsync 使用 GET /api/v1.0/firewall/operations/{operationId}。两个端点都验证 controller、当前连接和操作归属。同号同意图重放及查询无需再次提权。404 表示无可用回执，不能推定没有执行。响应不缓存，仅包括操作号、阶段、时间以及可用的允许、拒绝和管理路径核验结果。Verified 和 Restored 必须携带三项通过的检查。原生修订、恢复凭据和内部审计历史不外发。
 
+### 启停和默认策略评审（隔离宿主）
+
+[FirewallPolicyReview](../../RelaxKonOS.Server/Firewall/FirewallPolicyReview.cs) 将 SetEnabled 与 SetDefaults 分开授权，禁止混合参数。评审从同一轮原生观察取得规则集合修订和策略原值。UFW 停用时保留停用事实，因规则不可见而阻断远程启用。Windows 保留三个配置文件各自的值，拒绝未知、排除接口或受限配置。原始 CIM 信息仅供宿主使用。
+
+宿主检查本地管理权、条件写入、管理路径、独立控制台、恢复依据和不同的允许与拒绝探测目标。再次读取集合、复核权限后签发最长两分钟的评审凭据。重新验证不能延长原有效期。策略评审和单条规则评审使用不同的保护用途。当前证据由测试夹具提供，尚未接入策略专用提升、持久执行和生产接口。评审通过不代表已经验证写后连通性。
+
 ### 试点界面
 
 [FirewallObservationView](../../Applications/RelaxKonOS.App.Firewall/Views/FirewallObservationView.axaml) 仅供隔离宿主使用。UFW 列出物理编号、地址族、接口、源目标、端口和方向。Windows 显示策略来源类型、规则启用状态、网络配置文件、本地和远端范围、接口及程序或服务限制提示。部分结果列出缺失来源，缺少的端口和地址按未知显示。只有完整且无规则的结果使用空列表提示。停用的 UFW 和跨轮变化分别提示。
