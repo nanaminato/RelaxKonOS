@@ -33,7 +33,7 @@
     <string name="alert_status_suppressed">Suppressed</string>
     <string name="alert_tunnel_disconnected">Tunnel disconnected</string>
     <string name="event_center_acknowledged">Acknowledged: %1$s · Actor: %2$s</string>
-    <string name="event_center_action_note">This changes alert state only. It does not repair the underlying fault. Critical suppression may require additional server permission.</string>
+    <string name="event_center_action_note">This changes the alert status only. The underlying issue may remain.</string>
     <string name="event_center_action_record">%1$s · %2$s · %3$s\n%4$s</string>
     <string name="event_center_action_saved">The action and its current server state were verified.</string>
     <string name="event_center_actions">Action history</string>
@@ -63,8 +63,10 @@
     <string name="event_center_not_found">The alert is no longer available.</string>
     <string name="event_center_observation">The first page refreshes every 15 seconds.</string>
     <string name="event_center_paused">Auto-refresh paused. Refresh to return to the first page.</string>
-    <string name="event_center_optional_note">Note (optional, up to 512 characters)</string>
-    <string name="event_center_reason">Reason (required, up to 512 characters)</string>
+    <string name="event_center_critical_permission">Suppressing a critical alert may require additional server permission.</string>
+    <string name="event_center_note_limit">Shorten the text.</string>
+    <string name="event_center_optional_note">Note (optional)</string>
+    <string name="event_center_reason">Reason (required)</string>
     <string name="event_center_reason_value">Resolution reason: %1$s</string>
     <string name="event_center_reconcile">Read details to verify</string>
     <string name="event_center_resolve">Resolve alert</string>

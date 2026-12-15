@@ -33,7 +33,7 @@
     <string name="alert_status_suppressed">抑制中</string>
     <string name="alert_tunnel_disconnected">トンネルが切断されました</string>
     <string name="event_center_acknowledged">確認日時：%1$s · 操作者：%2$s</string>
-    <string name="event_center_action_note">アラート状態のみ変更します。原因の障害は修復されません。重大アラートの抑制には追加の権限が必要な場合があります。</string>
+    <string name="event_center_action_note">アラートの状態のみ変更します。障害自体は解消されません。</string>
     <string name="event_center_action_record">%1$s · %2$s · %3$s\n%4$s</string>
     <string name="event_center_action_saved">操作結果とサーバーの現在の状態を確認しました。</string>
     <string name="event_center_actions">操作履歴</string>
@@ -63,8 +63,10 @@
     <string name="event_center_not_found">アラートを取得できなくなりました。</string>
     <string name="event_center_observation">先頭ページは 15 秒ごとに更新されます。</string>
     <string name="event_center_paused">自動更新は一時停止中です。更新すると先頭ページに戻ります。</string>
-    <string name="event_center_optional_note">メモ（任意、512 文字以内）</string>
-    <string name="event_center_reason">理由（必須、512 文字以内）</string>
+    <string name="event_center_critical_permission">重大アラートの抑制には追加のサーバー権限が必要な場合があります。</string>
+    <string name="event_center_note_limit">入力を短くしてください。</string>
+    <string name="event_center_optional_note">メモ（任意）</string>
+    <string name="event_center_reason">理由（必須）</string>
     <string name="event_center_reason_value">解決理由：%1$s</string>
     <string name="event_center_reconcile">詳細を取得して確認</string>
     <string name="event_center_resolve">解決済みにする</string>

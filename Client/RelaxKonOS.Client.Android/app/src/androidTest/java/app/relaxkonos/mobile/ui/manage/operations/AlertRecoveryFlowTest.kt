@@ -113,6 +113,37 @@ class AlertRecoveryFlowTest {
         apply.assertDoesNotExist()
     }
 
+    @Test fun alertDraftLimitAndCriticalWarningFollowTheSelectedAction() {
+        current = current.copy(severity = "critical")
+        show()
+        rule.onNodeWithText(text(R.string.alert_deployment_failed)).performScrollTo().performClick()
+        fun confirm(id: Int) = rule.onNode(hasText(text(id)) and hasClickAction() and hasAnyAncestor(isDialog()))
+        val permission = rule.onNodeWithText(text(R.string.event_center_critical_permission))
+        val input = rule.onNode(hasSetTextAction() and hasAnyAncestor(isDialog()))
+        rule.onNodeWithText(text(R.string.operations_acknowledge)).performScrollTo().performClick()
+        permission.assertDoesNotExist()
+        confirm(R.string.operations_acknowledge).assertIsEnabled()
+        val draft = "x".repeat(513)
+        input.performScrollTo().performTextReplacement(draft)
+        input.assertTextContains(draft)
+        rule.onNodeWithText("513 / 512").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText(text(R.string.event_center_note_limit)).assertExists()
+        confirm(R.string.operations_acknowledge).assertIsNotEnabled()
+        input.performTextReplacement(draft.take(512))
+        confirm(R.string.operations_acknowledge).assertIsEnabled()
+        rule.onNodeWithText(text(R.string.event_center_note_limit)).assertDoesNotExist()
+        confirm(R.string.common_cancel).performClick()
+        rule.onNodeWithText(text(R.string.event_center_suppress)).performScrollTo().performClick()
+        permission.performScrollTo().assertIsDisplayed()
+        confirm(R.string.event_center_suppress).assertIsNotEnabled()
+        input.performScrollTo().performTextReplacement("  ")
+        confirm(R.string.event_center_suppress).assertIsNotEnabled()
+        input.performTextReplacement("maintenance")
+        confirm(R.string.event_center_suppress).assertIsEnabled()
+        confirm(R.string.common_cancel).performClick()
+        rule.runOnIdle { assertEquals(0, writes) }
+    }
+
     private fun acknowledge() {
         rule.onNodeWithText(text(R.string.common_dismiss)).performClick()
         InstrumentationRegistry.getInstrumentation().uiAutomation.waitForIdle(500, 5_000)

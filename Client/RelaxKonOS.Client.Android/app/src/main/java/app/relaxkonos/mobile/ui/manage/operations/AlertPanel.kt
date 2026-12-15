@@ -222,18 +222,31 @@ private fun AlertActionDialog(baseline: OperationalAlert, action: AlertMutation,
     var reason by remember(baseline, action) { mutableStateOf("") }
     var duration by remember(baseline, action) { mutableStateOf(10) }
     val needsReason = action == AlertMutation.Resolve || action == AlertMutation.Suppress
+    val tooLong = reason.length > 512
     AlertDialog(onDismissRequest = onDismiss, title = { Text(alertAction(action)) }, text = {
         Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()).imePadding(), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
             Text(stringResource(R.string.event_center_confirm, alertTitle(baseline.type), alertStatus(baseline.status), baseline.occurrenceCount))
             Text(stringResource(R.string.event_center_action_note))
-            if (action != AlertMutation.RemoveSuppression) OutlinedTextField(value = reason, onValueChange = { if (it.length <= 512) reason = it },
-                modifier = Modifier.fillMaxWidth(), label = { Text(stringResource(if (needsReason) R.string.event_center_reason else R.string.event_center_optional_note)) })
+            if (action == AlertMutation.Suppress && baseline.severity.equals("critical", ignoreCase = true)) {
+                Text(stringResource(R.string.event_center_critical_permission))
+            }
+            if (action != AlertMutation.RemoveSuppression) OutlinedTextField(
+                value = reason, onValueChange = { reason = it }, maxLines = 4,
+                modifier = Modifier.fillMaxWidth(), isError = tooLong,
+                label = { Text(stringResource(if (needsReason) R.string.event_center_reason else R.string.event_center_optional_note)) },
+                supportingText = {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                        if (tooLong) Text(stringResource(R.string.event_center_note_limit), Modifier.weight(1f))
+                        Text("${reason.length} / 512")
+                    }
+                },
+            )
             if (action == AlertMutation.Suppress) FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                 listOf(10, 30, 60).forEach { minutes -> FilterChip(selected = minutes == duration, onClick = { duration = minutes }, label = { Text(stringResource(R.string.event_center_minutes, minutes)) }) }
             }
             if (!ready) Text(stringResource(R.string.event_center_changed), color = MaterialTheme.colorScheme.error)
         }
-    }, confirmButton = { TextButton(enabled = ready && (!needsReason || reason.isNotBlank()), onClick = {
+    }, confirmButton = { TextButton(enabled = ready && !tooLong && (!needsReason || reason.isNotBlank()), onClick = {
         onSubmit(reason.trim().ifEmpty { null }, if (action == AlertMutation.Suppress) System.currentTimeMillis() + duration * 60_000L else null)
     }) { Text(alertAction(action)) } }, dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_cancel)) } })
 }

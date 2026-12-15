@@ -33,7 +33,7 @@
     <string name="alert_status_suppressed">已静默</string>
     <string name="alert_tunnel_disconnected">隧道断开</string>
     <string name="event_center_acknowledged">确认时间：%1$s · 操作人：%2$s</string>
-    <string name="event_center_action_note">该动作仅修改告警状态，不会修复底层故障。抑制严重告警可能需要额外服务端权限。</string>
+    <string name="event_center_action_note">此操作仅更改告警状态，不会修复故障。</string>
     <string name="event_center_action_record">%1$s · %2$s · %3$s\n%4$s</string>
     <string name="event_center_action_saved">已核对动作操作结果记录和服务端当前状态。</string>
     <string name="event_center_actions">动作历史</string>
@@ -63,8 +63,10 @@
     <string name="event_center_not_found">告警已不可用。</string>
     <string name="event_center_observation">首页每 15 秒自动刷新。</string>
     <string name="event_center_paused">自动刷新已暂停。手动刷新将返回首页。</string>
-    <string name="event_center_optional_note">备注（可选，最多 512 字符）</string>
-    <string name="event_center_reason">原因（必填，最多 512 字符）</string>
+    <string name="event_center_critical_permission">抑制严重告警可能需要额外的服务端权限。</string>
+    <string name="event_center_note_limit">请缩短内容。</string>
+    <string name="event_center_optional_note">备注（可选）</string>
+    <string name="event_center_reason">原因（必填）</string>
     <string name="event_center_reason_value">解决原因：%1$s</string>
     <string name="event_center_reconcile">读取详情核实</string>
     <string name="event_center_resolve">标记解决</string>
