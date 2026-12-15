@@ -27,10 +27,15 @@ import kotlin.math.roundToInt
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.ui.draw.clipToBounds
 import kotlin.math.min
+import kotlin.math.abs
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -453,11 +458,30 @@ internal fun Modifier.viewerGestures(
     bitmap: Bitmap,
     current: () -> ViewerTransform,
     update: (ViewerTransform) -> Unit,
+    onSwitch: (Int) -> Unit,
 ): Modifier {
+    val switch = rememberUpdatedState(onSwitch)
     val latest = rememberUpdatedState(current)
     val applyTransform = rememberUpdatedState(update)
     val turns = current().turns
     return pointerInput(bitmap, turns) {
+        // Observe before the transform recognizer consumes movement. Never take over a pinch or a pan.
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            if (down.type != PointerType.Touch || latest.value().zoom > 1f) return@awaitEachGesture
+            val threshold = (size.width * .2f).coerceIn(48.dp.toPx(), 112.dp.toPx())
+            while (true) {
+                val change = awaitPointerEvent(PointerEventPass.Initial).changes.singleOrNull() ?: break
+                if (change.id != down.id || change.isConsumed || latest.value().zoom > 1f) break
+                val delta = change.position - down.position
+                if (abs(delta.y) > maxOf(viewConfiguration.touchSlop, abs(delta.x) * .6f)) break
+                if (!change.pressed) {
+                    if (abs(delta.x) >= threshold) switch.value(if (delta.x < 0) 1 else -1)
+                    break
+                }
+            }
+        }
+    }.pointerInput(bitmap, turns) {
         detectTransformGestures { centroid, pan, zoom, _ ->
             val before = latest.value()
             val scaled = before.zoomAt(before.zoom * zoom, centroid.x - size.width / 2f, centroid.y - size.height / 2f)
@@ -565,7 +589,7 @@ internal fun ImageViewerDialog(
                             val base = min(widthPx / (if (rotated) bitmap.height else bitmap.width),
                                 heightPx / (if (rotated) bitmap.width else bitmap.height))
                             Box(Modifier.fillMaxSize().viewerGestures(bitmap,
-                                { viewModel.viewerTransform }, viewModel::changeViewerTransform),
+                                { viewModel.viewerTransform }, viewModel::changeViewerTransform, viewModel::switchViewer),
                                 contentAlignment = Alignment.Center) {
                                 Image(bitmap.asImageBitmap(), name, contentScale = ContentScale.Fit,
                                     modifier = Modifier.requiredSize(with(density) { (bitmap.width * base).toDp() },

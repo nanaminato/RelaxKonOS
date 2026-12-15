@@ -67,7 +67,7 @@ class ImagePreviewRecoveryTest {
         var transform by mutableStateOf(ViewerTransform())
         rule.setContent {
             Box(Modifier.requiredSize(240.dp).testTag("photo").viewerGestures(bitmap,
-                { transform }, { transform = it }))
+                { transform }, { transform = it }, { error("Unexpected image switch") }))
         }
         var anchorY = 0f
         rule.onNodeWithTag("photo").performTouchInput {
@@ -83,12 +83,42 @@ class ImagePreviewRecoveryTest {
         }
     }
 
+    @Test fun swipeSwitchesOnlyAfterOneHorizontalTouchAtFit() {
+        val bitmap = Bitmap.createBitmap(240, 240, Bitmap.Config.ARGB_8888)
+        var transform by mutableStateOf(ViewerTransform())
+        val switches = mutableListOf<Int>()
+        rule.setContent {
+            Box(Modifier.requiredSize(240.dp).testTag("page").viewerGestures(bitmap,
+                { transform }, { transform = it }, { switches.add(it) }))
+        }
+        val page = rule.onNodeWithTag("page")
+        page.performTouchInput {
+            swipeUp()
+            swipe(center, center.copy(x = center.x * .8f))
+            down(centerRight)
+            moveTo(center)
+        }
+        rule.runOnIdle { assertTrue(switches.isEmpty()) }
+        page.performTouchInput { up() }
+        rule.runOnIdle { assertEquals(listOf(1), switches) }
+        page.performTouchInput { swipeRight() }
+        rule.runOnIdle {
+            assertEquals(listOf(1, -1), switches)
+            transform = ViewerTransform(3f)
+        }
+        page.performTouchInput { swipeLeft() }
+        rule.runOnIdle {
+            assertTrue(transform.x < 0f)
+            assertEquals(listOf(1, -1), switches)
+        }
+    }
+
     @Test fun doubleTapZoomsAtTheTouchedRowAndRestoresFit() {
         val bitmap = Bitmap.createBitmap(100, 400, Bitmap.Config.ARGB_8888)
         var transform by mutableStateOf(ViewerTransform())
         rule.setContent {
             Box(Modifier.requiredSize(200.dp).testTag("canvas").viewerGestures(bitmap,
-                { transform }, { transform = it }))
+                { transform }, { transform = it }, { error("Unexpected image switch") }))
         }
         rule.onNodeWithTag("canvas").performTouchInput { doubleClick(center.copy(y = center.y / 2)) }
         rule.runOnIdle {
