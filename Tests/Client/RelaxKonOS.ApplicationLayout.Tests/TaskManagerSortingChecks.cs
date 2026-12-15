@@ -563,6 +563,28 @@ internal static class TaskManagerSortingChecks
         var picker = view.FindControl<ComboBox>("ResourcePicker")!;
         Check(picker.IsEffectivelyVisible && picker.GetVisualDescendants().OfType<TextBlock>()
             .Any(label => label.Text == "net-b" && label.IsEffectivelyVisible), "The compact picker distinguishes equal names.");
+        var details = view.FindControl<ScrollViewer>("PerformanceScroll")!;
+        host.Height = 300;
+        Pump();
+        details.ScrollToEnd();
+        Pump();
+        var offset = details.Offset.Y;
+        Check(offset > 0, "The compact performance pane can scroll below the chart.");
+        Rebuild();
+        Check(vm.SelectedPerformanceItem?.Id == "net-b" && Math.Abs(details.Offset.Y - offset) < 1,
+            "Refreshing the same network adapter preserves the details position.");
+        picker.SelectedItem = vm.PerformanceItems.Single(item => item.Id == "net-a");
+        Pump();
+        Check(vm.SelectedPerformanceItem?.Id == "net-a" && details.Offset.Y == 0 && hint.Text == "net-a",
+            "Changing between identically named adapters reveals the new chart and identity.");
+        details.ScrollToEnd();
+        Pump();
+        picker.SelectedItem = vm.PerformanceItems.Single(item => item.IsCpu);
+        Pump();
+        Check(vm.SelectedPerformanceItem?.IsCpu == true && details.Offset.Y == 0,
+            "Switching to CPU starts at the top of its performance pane.");
+        host.Height = 750;
+        Pump();
         var longId = "adapter-" + new string('x', 64) + "-42";
         info = info with { Networks = [info.Networks[0], info.Networks[1] with { Id = longId }] };
         Rebuild();

@@ -115,6 +115,7 @@ public partial class TaskManagerMainView : UserControl
     private TaskManagerViewModel? ViewModel => DataContext as TaskManagerViewModel;
     private TaskManagerViewModel? _observedModel;
     private ProcessTreeItemViewModel? _beforeSearch;
+    private (PerformanceResourceKind Kind, string Id)? _displayedResource;
 
     private void ObserveModel(TaskManagerViewModel? model)
     {
@@ -125,6 +126,7 @@ public partial class TaskManagerMainView : UserControl
         }
         _beforeSearch = null;
         _observedModel = model;
+        _displayedResource = model?.SelectedPerformanceItem is { } item ? (item.Kind, item.Id) : null;
         if (_observedModel is not null)
         {
             _observedModel.PropertyChanged += OnModelChanged;
@@ -157,6 +159,14 @@ public partial class TaskManagerMainView : UserControl
 
     private void OnModelChanged(object? sender, PropertyChangedEventArgs args)
     {
+        // Refreshing the catalog can briefly clear selection and replace the same device object.
+        if (args.PropertyName == nameof(TaskManagerViewModel.SelectedPerformanceItem) &&
+            _observedModel?.SelectedPerformanceItem is { } item)
+        {
+            var identity = (item.Kind, item.Id);
+            if (_displayedResource != identity) PerformanceScroll.ScrollToHome();
+            _displayedResource = identity;
+        }
         if (args.PropertyName == nameof(TaskManagerViewModel.ProcessFilter) &&
             sender is TaskManagerViewModel model && string.IsNullOrWhiteSpace(model.ProcessFilter))
         {

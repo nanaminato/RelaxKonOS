@@ -114,11 +114,11 @@
                     <Grid x:Name="PerformanceContent" Margin="26,16,24,22" RowDefinitions="Auto,Auto,Auto,Auto,Auto" RowSpacing="7" VerticalAlignment="Top">
                         <Grid Grid.Row="0" ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto">
                             <StackPanel>
-                                <TextBlock x:Name="ResourceTitle" TextTrimming="CharacterEllipsis" Text="{Binding SelectedPerformanceItem.Title}" FontSize="30" FontWeight="SemiBold" />
+                                <TextBlock x:Name="ResourceTitle" ToolTip.Tip="{Binding SelectedPerformanceItem.DisplayTitle}" TextTrimming="CharacterEllipsis" Text="{Binding SelectedPerformanceItem.Title}" FontSize="30" FontWeight="SemiBold" />
                                 <SelectableTextBlock x:Name="ResourceIdentity" Text="{Binding SelectedPerformanceItem.IdentityHint}"
                                                      IsVisible="{Binding !!SelectedPerformanceItem.IdentityHint}"
                                                      FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}" />
-                                <TextBlock Text="{Binding SelectedPerformanceItem.Subtitle}" FontSize="12" Opacity="0.65" TextTrimming="CharacterEllipsis" />
+                                <TextBlock Text="{Binding SelectedPerformanceItem.Subtitle}" ToolTip.Tip="{Binding SelectedPerformanceItem.Subtitle}" FontSize="12" Opacity="0.65" TextTrimming="CharacterEllipsis" />
                             </StackPanel>
                             <TextBlock x:Name="ResourceMetric" Grid.Column="1" TextWrapping="Wrap" Text="{Binding SelectedPerformanceItem.Metric}" FontSize="19" VerticalAlignment="Bottom" Margin="12,0,0,2" />
                         </Grid>
