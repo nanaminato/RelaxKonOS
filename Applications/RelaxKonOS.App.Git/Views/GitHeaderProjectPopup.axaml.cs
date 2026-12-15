@@ -7,7 +7,7 @@ using RelaxKonOS.Protocol.Git;
 
 namespace RelaxKonOS.App.Git.Views;
 
-public sealed record GitHeaderProjectEntry(string Name, string Path, GitRepositoryDto? Repository, string? Branch);
+public sealed record GitHeaderProjectEntry(string Name, string Path, bool IsGit, string? Branch);
 
 public partial class GitHeaderProjectPopup : UserControl
 {
@@ -30,7 +30,7 @@ public partial class GitHeaderProjectPopup : UserControl
         if (_vm is null || _currentProject?.Invoke() is not { Path: { } path } project) return;
         var repo = _vm.SelectedRepository is { } selected && string.Equals(selected.Path, path, _vm.RepositoryPathComparison) ? selected : null;
         _recent.RemoveAll(item => string.Equals(item.Path, path, _vm.RepositoryPathComparison));
-        _recent.Insert(0, new GitHeaderProjectEntry(project.Name ?? path, path, repo, repo is null ? null : _vm.Status?.Branch));
+        _recent.Insert(0, new GitHeaderProjectEntry(project.Name ?? path, path, repo is not null, repo is null ? null : _vm.Status?.Branch));
         if (_recent.Count > 12) _recent.RemoveRange(12, _recent.Count - 12);
     }
     public void Rebuild()
@@ -51,7 +51,7 @@ public partial class GitHeaderProjectPopup : UserControl
         if (registered.Length > 0)
         {
             ProjectEntries.Children.Add(new Separator { Margin = new Thickness(0, 7) }); Heading("git.workspace.registered_projects");
-            foreach (var repo in registered) AddProject(new GitHeaderProjectEntry(repo.Name, repo.Path, repo, repo.CurrentBranch), false);
+            foreach (var repo in registered) AddProject(new GitHeaderProjectEntry(repo.Name, repo.Path, true, null), false);
         }
     }
     private void AddProject(GitHeaderProjectEntry entry, bool current)
@@ -72,7 +72,7 @@ public partial class GitHeaderProjectPopup : UserControl
             if (current || _vm is null || !_vm.CanOpenProject) return;
             try
             {
-                if (entry.Repository is { } repo) await _vm.OpenProjectCommand.ExecuteAsync(repo);
+                if (entry.IsGit) await _vm.OpenWorktreePathAsync(entry.Path);
                 else if (_vm.OpenPlainFolderAsync is not null) await _vm.OpenPlainFolderAsync(entry.Path);
             }
             catch (Exception ex) { if (_vm.ShowMessageAsync is not null) await _vm.ShowMessageAsync(ex.Message); }

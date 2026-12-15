@@ -73,18 +73,6 @@ internal sealed class ServerGitCapability(AppId appId, IAppPermissionManager per
     public Task<GitEngineStatusDto> GetEngineStatusAsync(CancellationToken cancellationToken) =>
         ReadAsync(token => Client.GetEngineStatusAsync(token), cancellationToken);
 
-    public Task<IReadOnlyList<GitRepositoryDto>> ListRepositoriesAsync(CancellationToken cancellationToken) =>
-        ReadAsync(token => Client.ListRepositoriesAsync(token), cancellationToken);
-
-    public Task<GitRepositoryDto?> GetRepositoryAsync(string id, CancellationToken cancellationToken) =>
-        ReadAsync(token => Client.GetRepositoryAsync(id, token), cancellationToken);
-
-    public Task<GitRepositoryDto> RegisterRepositoryAsync(GitRepositoryRegistration registration, CancellationToken cancellationToken) =>
-        ManageAsync(token => Client.RegisterRepositoryAsync(registration, token), cancellationToken);
-
-    public Task<bool> UnregisterRepositoryAsync(string id, CancellationToken cancellationToken) =>
-        ManageAsync(token => Client.UnregisterRepositoryAsync(id, token), cancellationToken);
-
     public Task<GitStatusDto> GetStatusAsync(string id, CancellationToken cancellationToken) =>
         ReadAsync(token => Client.GetStatusAsync(id, token), cancellationToken);
 

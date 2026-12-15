@@ -22,7 +22,7 @@ public sealed partial class GitClientDialogs(IGitDialogPresenter presenter, Func
         vm.ShowPullDialogAsync = () => ShowPullDialogAsync(window, vm);
         vm.ShowConflictResolutionDialogAsync = owner => ShowConflictResolutionDialogAsync(owner ?? window, vm);
         vm.ShowPushRejectedDialogAsync = owner => ShowPushRejectedDialogAsync(owner ?? window);
-        vm.ShowRegisterRepositoryDialogAsync = () => ShowRegisterRepositoryDialogAsync(window, vm);
+        vm.ShowFavoriteDialogAsync = () => ShowFavoriteDialogAsync(window, vm);
         vm.ShowConfirmAsync = message => ShowConfirmAsync(window, message);
         vm.ShowMessageAsync = message => ShowMessageAsync(window, message);
         vm.ShowGitUnavailableAsync = async () =>
@@ -84,8 +84,8 @@ public sealed partial class GitClientDialogs(IGitDialogPresenter presenter, Func
             new RelaxKonOS.Core.Primitives.Size(1120, 740));
     }
 
-    public Task<GitRepositoryRegistration?> ShowRegisterRepositoryDialogAsync(ManagedWindow owner, GitClientViewModel vm) =>
-        presenter.ShowDialogAsync<GitRepositoryRegistration?>(owner, localize("git.dialog.register.title"),
+    public Task<GitFavoriteInput?> ShowFavoriteDialogAsync(ManagedWindow owner, GitClientViewModel vm) =>
+        presenter.ShowDialogAsync<GitFavoriteInput?>(owner, localize("git.dialog.register.title"),
             dialog => BuildRegisterDialog(dialog),
             new RelaxKonOS.Core.Primitives.Size(500, 260));
 
@@ -414,7 +414,7 @@ public sealed partial class GitClientDialogs(IGitDialogPresenter presenter, Func
         };
     }
 
-    private Control BuildRegisterDialog(ModalDialog<GitRepositoryRegistration?> dialog)
+    private Control BuildRegisterDialog(ModalDialog<GitFavoriteInput?> dialog)
     {
         var nameBox = new TextBox { PlaceholderText = localize("git.dialog.register.name_placeholder") };
         var pathBox = new TextBox { PlaceholderText = localize("git.dialog.register.path_placeholder") };
@@ -423,7 +423,7 @@ public sealed partial class GitClientDialogs(IGitDialogPresenter presenter, Func
         registerBtn.Click += (_, _) =>
         {
             if (string.IsNullOrWhiteSpace(nameBox.Text) || string.IsNullOrWhiteSpace(pathBox.Text)) return;
-            dialog.Close(new GitRepositoryRegistration(nameBox.Text!, pathBox.Text!));
+            dialog.Close(new GitFavoriteInput(nameBox.Text!, pathBox.Text!));
         };
 
         var cancelBtn = new Button { Content = localize("git.dialog.register.cancel"), HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(8, 0, 0, 0) };

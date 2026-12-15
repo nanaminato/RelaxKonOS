@@ -13,16 +13,19 @@ namespace RelaxKonOS.App.Git;
 
 public sealed partial class GitClientViewModel
 {
-    /// <summary>在项目选择器中点击已注册的项目，进入工作区。</summary>
+    /// <summary>收藏仅提供路径，每次打开都重新解析。</summary>
     [RelayCommand(CanExecute = nameof(CanOpenProject))]
-    private async Task OpenProjectAsync(GitRepositoryDto repo)
+    private async Task OpenProjectAsync(GitProjectItem repo)
     {
-        Log($"OpenProjectAsync 开始: name={repo?.Name} id={repo?.Id}");
-        if (repo is null) { Log("repo 为 null → 退出"); return; }
+        if (repo is null) return;
+        if (repo.Favorite is not null)
+        {
+            await OpenWorktreePathAsync(repo.Path);
+            return;
+        }
         if (OpenEditorProjectAsync is not null && !await OpenEditorProjectAsync(repo)) return;
         try
         {
-            Log($"切换 IsPickerMode=false  SelectedRepository={repo.Name}");
             IsPickerMode = false;
             SelectedRepository = repo;
             ActivePage = GitClientPage.Overview;
@@ -47,11 +50,10 @@ public sealed partial class GitClientViewModel
         catch (Exception ex)
         {
             await NotifyAsync(FormatLabel("git.vm.open_project_failed_format", ex.Message));
-            Log($"OpenProjectAsync 异常：{ex.GetType().Name} {ex.Message}\n{ex.StackTrace}");
         }
     }
 
-    /// <summary>打开远程文件夹选择器；选中后探测 Git 状态：是仓库则注册并打开；否则提示初始化。</summary>
+    /// <summary>打开远程文件夹选择器；选中后探测 Git 状态：是仓库则直接打开；否则提示初始化。</summary>
     [RelayCommand(CanExecute = nameof(CanOpenProject))]
     private async Task OpenFolderAsync()
     {
@@ -65,7 +67,6 @@ public sealed partial class GitClientViewModel
         }
 
         var path = await ShowRemotePathPickerAsync();
-        Log($"路径选择返回: {(path is null ? "null" : $"\"{path}\"")}");
         if (string.IsNullOrWhiteSpace(path) || !CanOpenProject || !await PrepareEditorAsync()) return;
 
         if (!IsGitAvailable && OpenPlainFolderAsync is not null)
@@ -77,24 +78,43 @@ public sealed partial class GitClientViewModel
         await ProbeAndOpenAsync(path);
     }
 
-    /// <summary>手动注册一个绝对路径作为 Git 项目（输入对话框形式）。</summary>
     [RelayCommand(CanExecute = nameof(CanOpenProject))]
-    private async Task RegisterRepositoryAsync()
+    private async Task AddFavoriteAsync()
     {
-        Log("RegisterRepositoryAsync 开始");
-        if (ShowRegisterRepositoryDialogAsync is null) { Log("ShowRegisterRepositoryDialogAsync=null"); return; }
-        var registration = await ShowRegisterRepositoryDialogAsync();
-        Log($"对话框返回: {(registration is null ? "null" : $"{registration.Name} @ {registration.Path}")}");
-        if (registration is null) return;
+        if (ShowFavoriteDialogAsync is null || await ShowFavoriteDialogAsync() is not { } input) return;
+        IsBusy = true;
         try
         {
-            var dto = await client.RegisterRepositoryAsync(registration);
-            if (!Repositories.Contains(dto))
-                AddRegisteredProject(dto);
-            SetStatus("git.vm.registered_format", dto.Name);
-            await OpenProjectCommand.ExecuteAsync(dto);
+            var resolved = await client.ResolveWorktreeAsync(new(input.Path));
+            if (resolved.Worktree is not { } tree)
+            {
+                await NotifyAsync(DescribeNotRepository(resolved));
+                return;
+            }
+            await client.AddFavoriteAsync(new(tree.WorktreeRef, input.Name));
+            await RefreshRepositoriesAsync();
         }
-        catch (Exception ex) { await NotifyAsync(FormatLabel("git.vm.register_failed_format", ex.Message)); Log(ex.ToString()); }
+        catch (Exception ex) { await NotifyAsync(FormatLabel("git.vm.register_failed_format", ex.Message)); }
+        finally { IsBusy = false; }
+    }
+
+    [RelayCommand(CanExecute = nameof(CanOpenProject))]
+    private async Task RemoveFavoriteAsync(GitProjectItem item)
+    {
+        if (item?.Favorite is not { } favorite) return;
+        IsBusy = true;
+        try
+        {
+            await client.RemoveFavoriteAsync(favorite.FavoriteId, favorite.Revision);
+            await RefreshRepositoriesAsync();
+        }
+        catch (Exception ex) { await NotifyAsync(FormatLabel("git.status.error_format", ex.Message)); }
+        finally { IsBusy = false; }
+    }
+
+    internal async Task OpenWorktreePathAsync(string path)
+    {
+        if (CanOpenProject && await PrepareEditorAsync()) await ProbeAndOpenAsync(path);
     }
 
     private async Task ProbeAndOpenAsync(string path)
@@ -134,44 +154,13 @@ public sealed partial class GitClientViewModel
                 }
             }
 
-            path = probe.Worktree.RootPath;
-            var existing = Repositories.FirstOrDefault(r =>
-                string.Equals(r.Path, path, RepositoryPathComparison));
-            if (existing is not null)
-            {
-                Log($"路径已注册为「{existing.Name}」，直接打开");
-                SetStatus("git.vm.project_exists_format", existing.Name);
-                await OpenProjectCommand.ExecuteAsync(existing);
-                return;
-            }
-
-            // 未注册：自动注册（名称取路径末段）
-            var name = path.Replace('\\', '/').TrimEnd('/').Split('/').Last();
-            if (string.IsNullOrWhiteSpace(name)) name = path;
-            Log($"自动注册: name={name} path={path}");
-            GitRepositoryDto dto;
-            try
-            {
-                dto = await client.RegisterRepositoryAsync(new GitRepositoryRegistration(name, path));
-            }
-            catch (Exception ex)
-            {
-                var message = FormatLabel("git.vm.register_failed_format", ex.Message);
-                ProbeHint = message;
-                await NotifyAsync(message);
-                Log($"注册异常：{ex.GetType().Name} {ex.Message}");
-                return;
-            }
-            if (!Repositories.Contains(dto))
-                AddRegisteredProject(dto);
-            SetStatus("git.vm.project_registered_format", dto.Name);
-            await OpenProjectCommand.ExecuteAsync(dto);
+            var tree = probe.Worktree;
+            await OpenProjectAsync(new(tree.WorktreeRef, tree.DisplayName, tree.RootPath, tree.Branch));
         }
         catch (Exception ex)
         {
             await NotifyAsync(FormatLabel("git.vm.probe_failed_format", ex.Message));
             ProbeHint = FormatLabel("git.vm.probe_failed_format", ex.Message);
-            Log($"ProbeAndOpenAsync 异常：{ex.GetType().Name} {ex.Message}\n{ex.StackTrace}");
         }
         finally
         {
@@ -223,7 +212,6 @@ public sealed partial class GitClientViewModel
             var message = FormatLabel("git.vm.init_failed_format", ex.Message);
             ProbeHint = message;
             await NotifyAsync(message);
-            Log($"init 异常：{ex.GetType().Name} {ex.Message}");
             return false;
         }
     }

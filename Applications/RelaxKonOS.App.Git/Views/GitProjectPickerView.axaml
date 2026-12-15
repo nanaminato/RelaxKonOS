@@ -45,7 +45,8 @@
                 </StackPanel>
                 <ItemsControl x:Name="Projects" ItemsSource="{Binding PickerProjects}" IsEnabled="{Binding !IsLoadingProjects}">
                     <ItemsControl.ItemTemplate>
-                        <DataTemplate x:DataType="proto:GitRepositoryDto">
+                        <DataTemplate x:DataType="gitApp:GitProjectItem">
+                            <Grid ColumnDefinitions="*,Auto">
                             <Button Classes="project-card" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
                                     Padding="12,10" Margin="0,0,0,6" CommandParameter="{Binding}"
                                     Command="{ReflectionBinding $parent[UserControl].DataContext.OpenProjectCommand}">
@@ -58,6 +59,10 @@
                                     </StackPanel>
                                 </Grid>
                             </Button>
+                            <Button Grid.Column="1" Margin="4,0,0,6" VerticalAlignment="Center" Content="☆"
+                                    ToolTip.Tip="{loc:Loc git.picker.remove_favorite}" CommandParameter="{Binding}"
+                                    Command="{ReflectionBinding $parent[UserControl].DataContext.RemoveFavoriteCommand}" />
+                            </Grid>
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
@@ -66,7 +71,7 @@
         <Border Grid.Row="1" Background="{DynamicResource SurfaceBrush}" Padding="12,10">
             <WrapPanel HorizontalAlignment="Right" ItemSpacing="8" LineSpacing="6" IsEnabled="{Binding !IsLoadingProjects}">
                 <Button x:Name="OpenFolder" Classes="primary" Content="{loc:Loc git.picker.open_folder}" Command="{Binding OpenFolderCommand}" />
-                <Button x:Name="Register" Content="{loc:Loc git.picker.register_path}" Command="{Binding RegisterRepositoryCommand}" />
+                <Button x:Name="Register" Content="{loc:Loc git.picker.register_path}" Command="{Binding AddFavoriteCommand}" />
             </WrapPanel>
         </Border>
     </Grid>

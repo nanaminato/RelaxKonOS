@@ -1759,8 +1759,8 @@ public class OfficialGitFixture : DispatchProxy
     {
         nameof(RelaxKonOS.AppSDK.IServerGit.GetEngineStatusAsync) =>
             Task.FromResult(new RelaxKonOS.Protocol.Git.GitEngineStatusDto(true, string.Empty)),
-        nameof(RelaxKonOS.AppSDK.IServerGit.ListRepositoriesAsync) =>
-            Task.FromResult<IReadOnlyList<RelaxKonOS.Protocol.Git.GitRepositoryDto>>([]),
+        nameof(RelaxKonOS.AppSDK.IServerGit.ListFavoritesAsync) =>
+            Task.FromResult<IReadOnlyList<RelaxKonOS.Protocol.Git.GitFavoriteDto>>([]),
         _ => throw new NotSupportedException(method?.Name),
     };
 }

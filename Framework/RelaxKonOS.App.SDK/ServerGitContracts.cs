@@ -30,10 +30,6 @@ public interface IServerGit
 
     Task<GitEngineStatusDto> GetEngineStatusAsync(CancellationToken cancellationToken = default);
 
-    Task<IReadOnlyList<GitRepositoryDto>> ListRepositoriesAsync(CancellationToken cancellationToken = default);
-    Task<GitRepositoryDto?> GetRepositoryAsync(string id, CancellationToken cancellationToken = default);
-    Task<GitRepositoryDto> RegisterRepositoryAsync(GitRepositoryRegistration registration, CancellationToken cancellationToken = default);
-    Task<bool> UnregisterRepositoryAsync(string id, CancellationToken cancellationToken = default);
     Task<GitStatusDto> GetStatusAsync(string id, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<GitBranchDto>> ListBranchesAsync(string id, CancellationToken cancellationToken = default);
     Task<GitBranchComparisonDto> CompareBranchAsync(string id, string name, CancellationToken cancellationToken = default);

@@ -47,13 +47,13 @@ internal static class GitCapabilityChecks
             throw new InvalidOperationException("The editor adapter did not distinguish existing and missing paths.");
 
         await RejectAsync<UnauthorizedAccessException>(() => git.ResolveWorktreeAsync(new("/private/project")));
-        await RejectAsync<UnauthorizedAccessException>(() => git.ListRepositoriesAsync());
+        await RejectAsync<UnauthorizedAccessException>(() => git.ListFavoritesAsync());
         permissions.Granted.Add(AppPermissions.ServerGitRead);
         var resolution = await git.ResolveWorktreeAsync(new("/private/project"));
         if (resolution.Worktree is not { HeadKind: GitHeadKind.Unborn } tree ||
             (await git.GetWorktreeAsync(tree.WorktreeRef)).Revision != tree.Revision)
             throw new InvalidOperationException("Read-only worktree resolution or detail failed.");
-        if ((await git.ListRepositoriesAsync()).Count != 0) throw new InvalidOperationException("Unexpected test repository.");
+        if ((await git.ListFavoritesAsync()).Count != 0) throw new InvalidOperationException("Unexpected test repository.");
         await RejectAsync<UnauthorizedAccessException>(() => git.AddFavoriteAsync(new("wt_test", "name")));
         await RejectAsync<UnauthorizedAccessException>(() => git.RemoveFavoriteAsync("fav_test", "revision"));
         await RejectAsync<UnauthorizedAccessException>(() => git.ListCredentialAccountsAsync());
@@ -66,10 +66,10 @@ internal static class GitCapabilityChecks
         await git.RemoveFavoriteAsync(favorite.FavoriteId, favorite.Revision);
         await git.DeleteCredentialAccountAsync("account");
         transport.BeforeResponse = () => session.ServiceId = "http://replacement.invalid";
-        await RejectAsync<InvalidOperationException>(() => git.ListRepositoriesAsync());
-        await RejectAsync<InvalidOperationException>(() => git.ListRepositoriesAsync());
+        await RejectAsync<InvalidOperationException>(() => git.ListFavoritesAsync());
+        await RejectAsync<InvalidOperationException>(() => git.ListFavoritesAsync());
         lifetime.Cancel();
-        await RejectAsync<OperationCanceledException>(() => git.ListRepositoriesAsync());
+        await RejectAsync<OperationCanceledException>(() => git.ListFavoritesAsync());
         if (transport.Calls != 10) throw new InvalidOperationException("A stale or cancelled context issued a Git request.");
         Console.WriteLine("Git SDK read/manage grants, authenticated transport, connection binding and cancellation passed.");
 
@@ -190,7 +190,7 @@ internal static class GitCapabilityChecks
                     },
                 ("DELETE", GitApiRoutes.Favorites + "/fav_test") when request.RequestUri.Query == "?revision=revision" =>
                     new HttpResponseMessage(HttpStatusCode.NoContent),
-                ("GET", GitApiRoutes.Favorites) or ("GET", GitApiRoutes.Repositories) =>
+                ("GET", GitApiRoutes.Favorites) =>
                     new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("[]") },
                 ("GET", GitApiRoutes.EngineStatus) => new HttpResponseMessage(HttpStatusCode.OK)
                 {

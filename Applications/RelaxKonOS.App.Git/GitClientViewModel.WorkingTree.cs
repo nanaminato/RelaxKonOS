@@ -70,7 +70,7 @@ public sealed partial class GitClientViewModel
     private readonly Dictionary<string, string> _commitDrafts = new(StringComparer.Ordinal);
     private int _commitProjectVersion;
 
-    partial void OnSelectedRepositoryChanging(GitRepositoryDto? oldValue, GitRepositoryDto? newValue)
+    partial void OnSelectedRepositoryChanging(GitProjectItem? oldValue, GitProjectItem? newValue)
     {
         _commitProjectVersion++;
         ChangesReadError = null;

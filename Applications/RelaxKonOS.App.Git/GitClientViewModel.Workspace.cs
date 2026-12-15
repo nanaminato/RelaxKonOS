@@ -16,7 +16,7 @@ public sealed partial class GitClientViewModel
     public Func<string, Task>? CreatePlainProjectAsync { get; set; }
     public Func<string, Task>? OpenPatchAsync { get; set; }
 
-    partial void OnSelectedRepositoryChanged(GitRepositoryDto? value)
+    partial void OnSelectedRepositoryChanged(GitProjectItem? value)
     {
         Interlocked.Increment(ref _graphRequestVersion);
         GraphCommits.Clear(); Tags.Clear(); Stashes.Clear(); Worktrees.Clear(); SelectedBranch = null;
@@ -77,7 +77,7 @@ public sealed partial class GitClientViewModel
         }
     }
 
-    private async Task ExecuteWorkspaceOperationAsync(GitRepositoryDto? repo, Func<string, Task<GitOperationResult>> action, bool prepare = true)
+    private async Task ExecuteWorkspaceOperationAsync(GitProjectItem? repo, Func<string, Task<GitOperationResult>> action, bool prepare = true)
     {
         if (repo is null || SelectedRepository?.Id != repo.Id || !CanManage) return;
         if (prepare && !await PrepareEditorAsync()) return;
@@ -122,7 +122,7 @@ public sealed partial class GitClientViewModel
         var values = await InputAsync("git.workspace.rebase", new GitInputField("git.workspace.reference", SelectedBranch?.Name ?? ""));
         if (values is not null) await RebaseReferenceAsync(repo, values[0]);
     }
-    private async Task RebaseReferenceAsync(GitRepositoryDto? repo, string reference)
+    private async Task RebaseReferenceAsync(GitProjectItem? repo, string reference)
     {
         if (ShowConfirmAsync is null || !await ShowConfirmAsync(FormatLabel("git.workspace.rebase_confirm", reference))) return;
         await ExecuteWorkspaceOperationAsync(repo, id => client.RebaseAsync(id, new GitReferenceRequest(reference)));
@@ -219,7 +219,7 @@ public sealed partial class GitClientViewModel
         var values = await InputAsync("git.workspace.clone", new GitInputField("git.workspace.url"), new GitInputField("git.workspace.destination"));
         if (values is null || !CanOpenProject || !await PrepareEditorAsync()) return;
         IsBusy = true;
-        GitRepositoryDto? repo = null;
+        string? destination = null;
         try
         {
             var result = await client.CloneAsync(new GitCloneRequest(values[0], values[1]));
@@ -229,16 +229,15 @@ public sealed partial class GitClientViewModel
                 if (credentials is null) return;
                 result = await client.CloneAsync(new GitCloneRequest(values[0], values[1], credentials));
             }
-            if (!result.Result.Success || result.Repository is null)
+            if (!result.Result.Success || result.DestinationPath is null)
             {
                 await NotifyAsync(FormatLabel("git.vm.failed_format", result.Result.Message));
                 return;
             }
-            repo = result.Repository;
-            if (!Repositories.Any(item => item.Id == repo.Id)) AddRegisteredProject(repo);
+            destination = result.DestinationPath;
         }
         catch (Exception ex) { await NotifyAsync(FormatLabel("git.status.error_format", ex.Message)); }
         finally { IsBusy = false; }
-        if (repo is not null) await OpenProjectAsync(repo);
+        if (destination is not null) await ProbeAndOpenAsync(destination);
     }
 }

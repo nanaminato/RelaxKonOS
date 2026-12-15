@@ -82,22 +82,6 @@ public sealed class RemoteGitClient(HttpClient http, IAuthSession session) : ISe
         await ThrowIfFailedAsync(response, cancellationToken);
     }
 
-    public Task<IReadOnlyList<GitRepositoryDto>> ListRepositoriesAsync(CancellationToken cancellationToken = default)
-        => SendAsync<IReadOnlyList<GitRepositoryDto>>(HttpMethod.Get, GitApiRoutes.Repositories, null, cancellationToken);
-
-    public async Task<GitRepositoryDto?> GetRepositoryAsync(string id, CancellationToken cancellationToken = default)
-        => await TrySendAsync<GitRepositoryDto>(GitApiRoutes.RepositoryById.Replace("{id}", Uri.EscapeDataString(id)), cancellationToken);
-
-    public Task<GitRepositoryDto> RegisterRepositoryAsync(GitRepositoryRegistration registration, CancellationToken cancellationToken = default)
-        => SendAsync<GitRepositoryDto>(HttpMethod.Post, GitApiRoutes.Repositories, registration, cancellationToken);
-
-    public async Task<bool> UnregisterRepositoryAsync(string id, CancellationToken cancellationToken = default)
-    {
-        var route = GitApiRoutes.RepositoryById.Replace("{id}", Uri.EscapeDataString(id));
-        var response = await SendRawAsync(HttpMethod.Delete, route, null, cancellationToken);
-        return response.IsSuccessStatusCode;
-    }
-
     public Task<GitStatusDto> GetStatusAsync(string id, CancellationToken cancellationToken = default)
         => SendAsync<GitStatusDto>(HttpMethod.Get, GitApiRoutes.Status.Replace("{id}", Uri.EscapeDataString(id)), null, cancellationToken);
 

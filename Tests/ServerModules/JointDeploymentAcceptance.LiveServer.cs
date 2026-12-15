@@ -223,26 +223,26 @@ internal static partial class JointDeploymentAcceptance
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(repository);
             var git = new RelaxKonOS.Client.Apps.Git.RemoteGitClient(loginHttp, auth);
-            var registered = await git.RegisterRepositoryAsync(new("Joint deployment fixture", repository));
+            var tree = (await git.ResolveWorktreeAsync(new(repository))).Worktree ?? throw new IOException("Cannot resolve joint worktree");
             const string remoteName = "fixture-acceptance";
-            Require((await git.ListRemotesAsync(registered.Id)).SingleOrDefault(remote => remote.Name == remoteName)
+            Require((await git.ListRemotesAsync(tree.WorktreeRef)).SingleOrDefault(remote => remote.Name == remoteName)
                     is { } remote && (remote.PushUrl ?? remote.FetchUrl) == repository + ".git",
                 "the fixture push target is the dedicated local bare repository");
-            var before = await git.GetGraphAsync(registered.Id);
-            var beforeStatus = await git.GetStatusAsync(registered.Id);
+            var before = await git.GetGraphAsync(tree.WorktreeRef);
+            var beforeStatus = await git.GetStatusAsync(tree.WorktreeRef);
             Require(before is [{ IsHead: true }] && beforeStatus.Staged.Select(item => item.Path).SequenceEqual(["staged.txt"])
                 && beforeStatus.Untracked.Select(item => item.Path).SequenceEqual(["draft.txt"]),
                 "the fixture starts with one Git commit and the isolated staged and untracked files");
-            var commit = await git.CommitAsync(registered.Id, new("Project Editor fixture commit", ["draft.txt"]));
+            var commit = await git.CommitAsync(tree.WorktreeRef, new("Project Editor fixture commit", ["draft.txt"]));
             Require(commit is { Success: true, Operation: "commit" }, "the desktop Git client commits the selected file");
-            var after = await git.GetGraphAsync(registered.Id);
-            var status = await git.GetStatusAsync(registered.Id);
+            var after = await git.GetGraphAsync(tree.WorktreeRef);
+            var status = await git.GetStatusAsync(tree.WorktreeRef);
             Require(after is [var head, var parent] && head.IsHead && parent.Sha == before[0].Sha
                 && head.Parents.SequenceEqual([parent.Sha])
                 && status.Staged.Select(item => item.Path).SequenceEqual(["staged.txt"])
                 && status.Untracked.All(item => item.Path != "draft.txt"),
                 "the commit advances HEAD and leaves unrelated staged work intact");
-            var push = await git.PushAsync(registered.Id, new(SaveCredentials: false, LocalBranch: "main",
+            var push = await git.PushAsync(tree.WorktreeRef, new(SaveCredentials: false, LocalBranch: "main",
                 Remote: remoteName, RemoteBranch: "fixture-verified"));
             Require(push is { Success: true, Operation: "push", RequiresCredentials: false },
                 "the desktop Git client pushes the selected branch to the isolated bare repository");

@@ -2,31 +2,6 @@ using System.Text.Json.Serialization;
 
 namespace RelaxKonOS.Protocol.Git;
 
-/// <summary>Registered repository metadata + summary (list item).</summary>
-public sealed record GitRepositoryDto(
-    [property: JsonPropertyName("id")] string Id,
-    [property: JsonPropertyName("name")] string Name,
-    [property: JsonPropertyName("path")] string Path,
-    [property: JsonPropertyName("currentBranch")] string? CurrentBranch = null,
-    [property: JsonPropertyName("defaultBranch")] string? DefaultBranch = null,
-    [property: JsonPropertyName("headAhead")] int HeadAhead = 0,
-    [property: JsonPropertyName("headBehind")] int HeadBehind = 0,
-    [property: JsonPropertyName("hasUpstream")] bool HasUpstream = false,
-    [property: JsonPropertyName("uncommittedCount")] int UncommittedCount = 0);
-
-/// <summary>Repository detail with branch/upstream info.</summary>
-public sealed record GitRepositoryDetailDto(
-    [property: JsonPropertyName("id")] string Id,
-    [property: JsonPropertyName("name")] string Name,
-    [property: JsonPropertyName("path")] string Path,
-    [property: JsonPropertyName("currentBranch")] string CurrentBranch,
-    [property: JsonPropertyName("upstreamBranch")] string? UpstreamBranch = null,
-    [property: JsonPropertyName("remoteUrl")] string? RemoteUrl = null,
-    [property: JsonPropertyName("isDetached")] bool IsDetached = false,
-    [property: JsonPropertyName("isClean")] bool IsClean = true,
-    [property: JsonPropertyName("aheadCount")] int AheadCount = 0,
-    [property: JsonPropertyName("behindCount")] int BehindCount = 0);
-
 /// <summary>Working tree status aggregate.</summary>
 public sealed record GitStatusDto(
     [property: JsonPropertyName("branch")] string Branch,
@@ -143,11 +118,6 @@ public sealed record GitRemoteRequest(
     [property: JsonPropertyName("pushUrl")] string? PushUrl = null);
 
 // ── Request bodies ──
-
-/// <summary>Register a new repository.</summary>
-public sealed record GitRepositoryRegistration(
-    [property: JsonPropertyName("name")] string Name,
-    [property: JsonPropertyName("path")] string Path);
 
 /// <summary>Commit request.</summary>
 public sealed record GitCommitRequest(
