@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.AspNetCore.DataProtection;
 using RelaxKonOS.ServerModule.Docker.Contracts;
@@ -17,14 +18,55 @@ internal sealed record ComposeServiceImpact(string Service, string Change, int E
 internal sealed record ComposePreview(string? ReviewId, DateTimeOffset? ExpiresAt, string SourceRevision,
     IReadOnlyList<ComposeServiceImpact> Services, IReadOnlyList<string> Issues);
 
+internal sealed record ComposeDeployIntent(ComposeSourceTarget Target, string SourceRef, string ReviewId);
+
+// Never serialize this server-side candidate. Only the pinned bytes may be passed to the execution boundary.
+internal sealed class VerifiedComposeCandidate(string project, ComposeSourceSnapshot source,
+    string fingerprint, DateTimeOffset expiresAt, IReadOnlyList<ComposeServiceImpact> impacts)
+{
+    internal string Project { get; } = project;
+    internal ComposeSourceSnapshot Source { get; } = source;
+    internal string Fingerprint { get; } = fingerprint;
+    internal DateTimeOffset ExpiresAt { get; } = expiresAt;
+    internal IReadOnlyList<ComposeServiceImpact> Impacts { get; } = impacts;
+}
+
 internal sealed partial class DockerComposeSources
 {
     internal async Task<ComposePreview> PreviewAsync(DockerReadGrant grant, ComposeSourceTarget target,
         string sourceRef, Func<DockerReadGrant, CancellationToken, Task<bool>> canManage,
-        IComposePreviewRenderer renderer, CancellationToken ct)
+        IComposePreviewRenderer renderer, CancellationToken ct) =>
+        (await EvaluateAsync(grant, target, sourceRef, canManage, renderer, null, ct)).Preview;
+
+    private sealed record Review(string Fingerprint, DateTimeOffset Expires, string Source);
+    private sealed record Evaluation(ComposePreview Preview, VerifiedComposeCandidate? Candidate);
+
+    internal async Task<VerifiedComposeCandidate> RevalidateAsync(DockerReadGrant grant, ComposeDeployIntent intent,
+        Func<DockerReadGrant, CancellationToken, Task<bool>> canExecute, IComposePreviewRenderer renderer, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        if (!await canExecute(grant, ct)) throw new UnauthorizedAccessException();
+        if (intent.ReviewId is not { Length: > 0 and <= 4096 } || intent.SourceRef is not { Length: > 0 and <= 131072 })
+            throw Conflict();
+        Review review;
+        try
+        {
+            var protector = For(grant, intent.Target).CreateProtector("review");
+            review = JsonSerializer.Deserialize<Review>(protector.Unprotect(intent.ReviewId)) ?? throw Conflict();
+        }
+        catch (CryptographicException) { throw Conflict(); }
+        if (review.Expires <= clock.GetUtcNow() || review.Source != Digest(intent.SourceRef)) throw Conflict();
+        var result = await EvaluateAsync(grant, intent.Target, intent.SourceRef, canExecute, renderer, review, ct);
+        return result.Candidate ?? throw Conflict();
+    }
+
+    private async Task<Evaluation> EvaluateAsync(DockerReadGrant grant, ComposeSourceTarget target,
+        string sourceRef, Func<DockerReadGrant, CancellationToken, Task<bool>> canManage,
+        IComposePreviewRenderer renderer, Review? expected, CancellationToken ct)
     {
         await AuthorizeAsync();
-        var (source, project, until) = await ResolveBoundAsync(grant, target, sourceRef, ct);
+        var (source, project, until, inventory) = await ResolveBoundAsync(grant, target, sourceRef, ct);
+        if (inventory == null) return Blocked(["inventory_incomplete"]);
         var name = project.Name;
         if (!DockerStackValidation.IsValidProjectName(name) || DockerStackValidation.IsApplicationResourceName(name))
             return Blocked(["project_unverified"]);
@@ -58,7 +100,7 @@ internal sealed partial class DockerComposeSources
             if (services.EnumerateObject().Any(s => !declared.Contains(s.Name)))
                 return Blocked(["render_unverified"]);
             impacts = Impacts(services, project);
-            fingerprint = Digest("deploy", target, source.Revision, render.Version, Canonical(root), impacts);
+            fingerprint = Digest("deploy", target, source.Revision, inventory, render.Version, Canonical(root), impacts);
         }
         catch (Exception e) when (e is JsonException or DockerStackException or InvalidDataException or InvalidOperationException)
         {
@@ -66,16 +108,24 @@ internal sealed partial class DockerComposeSources
         }
 
         // Rendering may take time. Discard a result if its membership, source or authority changed.
-        await ResolveBoundAsync(grant, target, sourceRef, ct);
+        var latest = await ResolveBoundAsync(grant, target, sourceRef, ct);
+        if (latest.Inventory != inventory) throw Conflict();
         await AuthorizeAsync();
+        if (expected != null)
+        {
+            if (expected.Fingerprint != fingerprint || expected.Expires <= clock.GetUtcNow() || expected.Expires > until)
+                throw Conflict();
+            return new(new(null, null, source.Revision, impacts, []),
+                new(name!, latest.Snapshot, fingerprint, expected.Expires, impacts));
+        }
         var expires = clock.GetUtcNow().AddMinutes(2);
         if (expires > until) expires = until;
         if (expires <= clock.GetUtcNow()) throw Conflict();
-        var review = For(grant, target).CreateProtector("review").Protect(JsonSerializer.Serialize(new
-            { Fingerprint = fingerprint, Expires = expires, Source = Digest(sourceRef) }));
-        return new(review, expires, source.Revision, impacts, []);
+        var review = For(grant, target).CreateProtector("review").Protect(JsonSerializer.Serialize(
+            new Review(fingerprint, expires, Digest(sourceRef))));
+        return new(new(review, expires, source.Revision, impacts, []), null);
 
-        ComposePreview Blocked(IReadOnlyList<string> issues) => new(null, null, source.Revision, [], issues);
+        Evaluation Blocked(IReadOnlyList<string> issues) => new(new(null, null, source.Revision, [], issues), null);
         async Task AuthorizeAsync()
         {
             ct.ThrowIfCancellationRequested();

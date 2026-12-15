@@ -1,5 +1,11 @@
 # 内置应用无状态化实施记录
 
+## P3-01 · 部署前复核原评审
+
+[复核原型](../../RelaxKonOS.Server/Docker/DockerComposePreview.cs) 解封原主体与目标的评审，核对选源引用、权限、原截止时间、成员及完整资源修订。重新渲染后比较工具摘要、规范化配置和影响，复读文件与清单。仅返回服务端持有的固定输入。尚未缩小依赖范围，无关 Engine 资源漂移也会使评审失效。
+
+Windows Debug，--docker-isolated-render-only 使用独立 Compose v2.40.3 从选源至再次渲染成功。模拟缺卷、渲染期间增卷、换工具、变配置、撤权、跨代次、过期均拒绝。--docker-observation-only、--docker-resources-only、--docker-compose-code-only、--observations-only 通过。未执行部署，尚未接入生产。
+
 ## P3-01 · 独立 Compose 程序隔离渲染
 
 [渲染器](../../RelaxKonOS.Server/Docker/IsolatedComposeRenderer.cs) 复核独立程序摘要与输入，使用私有临时目录和固定参数执行 [config](https://docs.docker.com/reference/cli/docker/compose/config/)，清空继承环境，指定未使用的本地 Engine 地址。拒绝与受控环境冲突的变量。输出限长，告警阻断评审。仅按创建清单及文件身份清理，目录非空或身份变化则报告待清理。生产未注册，不能将进程环境隔离视为系统级网络沙箱。

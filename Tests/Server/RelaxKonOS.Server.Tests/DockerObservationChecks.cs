@@ -91,7 +91,13 @@ internal static class DockerObservationChecks
         reader.Rows = [first, second, external];
         var snapshot = await observer.ObserveAsync(grant, default);
         var project = snapshot.Projects.Items.Single();
-        await DockerComposeSourceChecks.RunAsync(grant, observer, new(project.ResourceKey, project.Revision!), real);
+        await DockerComposeSourceChecks.RunAsync(grant, observer, new(project.ResourceKey, project.Revision!), real, state =>
+        {
+            reader.Failure = state == "partial" ? Volume : null;
+            reader.Rows = [first, second, external];
+            if (state == "changed")
+                reader.Rows.Add(new(Volume, "team_data", "", "", "local", "local", "2026-01-01T00:00:00Z"));
+        });
         var wire = JsonSerializer.Serialize(snapshot);
         TestAssert.Assert(snapshot.Resources.Items.Count == 3 && project.Value is
             { Name: "team", AssociationConflict: false, Members.Count: 2 } &&

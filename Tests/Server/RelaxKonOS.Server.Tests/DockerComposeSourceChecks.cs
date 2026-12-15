@@ -4,7 +4,7 @@ using RelaxKonOS.Server.Observations;
 
 internal static class DockerComposeSourceChecks
 {
-    internal static async Task RunAsync(DockerReadGrant grant, DockerEngineObservation observer, ComposeSourceTarget target, IComposePreviewRenderer? real)
+    internal static async Task RunAsync(DockerReadGrant grant, DockerEngineObservation observer, ComposeSourceTarget target, IComposePreviewRenderer? real, Action<string> inventory)
     {
         ComposeInputInspectionChecks.Run();
         var directory = Directory.CreateTempSubdirectory("compose-source-");
@@ -42,7 +42,7 @@ internal static class DockerComposeSourceChecks
                 ticket.SourceRevision == source.Revision, "Implicit environment file, lost order or changed evidence");
             var reversed = await sources.SelectAsync(grant, target, choice with { Files = ["override.yml", "base.yml"] }, default);
             TestAssert.Assert(reversed.SourceRevision != ticket.SourceRevision, "Override order ignored");
-            await CheckPreviewAsync(grant, target, sources, choice, ticket, vars, real);
+            await CheckPreviewAsync(grant, target, sources, choice, ticket, vars, real, clock, inventory);
             var count = access.Calls;
             foreach (var item in new[] { "../outside", original, "base.yml", "a/../b" })
                 await Reject(() => sources.SelectAsync(grant, target, choice with { Files = ["base.yml", item] }, default),
@@ -79,7 +79,7 @@ internal static class DockerComposeSourceChecks
     }
 
     private static async Task CheckPreviewAsync(DockerReadGrant grant, ComposeSourceTarget target,
-        DockerComposeSources sources, ComposeSourceSelection choice, ComposeSourceReference initial, string vars, IComposePreviewRenderer? real)
+        DockerComposeSources sources, ComposeSourceSelection choice, ComposeSourceReference initial, string vars, IComposePreviewRenderer? real, Clock clock, Action<string> inventory)
     {
         static byte[] Canonical(string text)
         {
@@ -109,7 +109,10 @@ internal static class DockerComposeSourceChecks
                 actual.Services.Any(s => s is { Change: "retain_orphan", Service: "worker" }) &&
                 actual.Services.Any(s => s is { Change: "create", Service: "new" }) &&
                 !JsonSerializer.Serialize(actual).Contains("private-one"), "Real Compose impact review failed");
-            Console.WriteLine("PASS pinned file selection through real Compose to redacted review.");
+            var verified = await sources.RevalidateAsync(grant, new(target, selected.SourceRef, actual.ReviewId!),
+                (_, _) => Task.FromResult(true), real, default);
+            TestAssert.Assert(verified.ExpiresAt == actual.ExpiresAt, "Real re-render renewed the review");
+            Console.WriteLine("PASS pinned file selection through real Compose to redacted review and re-render.");
         }
         var result = await Preview(selected.SourceRef);
         TestAssert.Assert(result.ReviewId != null && result.ExpiresAt <= selected.ExpiresAt &&
@@ -117,6 +120,46 @@ internal static class DockerComposeSourceChecks
             result.Services.Any(s => s is { Service: "worker", Change: "retain_orphan" }) &&
             result.Services.Any(s => s is { Service: "new", Change: "create" }) &&
             !JsonSerializer.Serialize(result).Contains("private"), "Unverified or unredacted project impact");
+        var intent = new ComposeDeployIntent(target, selected.SourceRef, result.ReviewId!);
+        Task<VerifiedComposeCandidate> Recheck(ComposeDeployIntent request) =>
+            sources.RevalidateAsync(grant, request, (_, _) => Task.FromResult(allowed), renderer, default);
+        var candidate = await Recheck(intent);
+        TestAssert.Assert(candidate.ExpiresAt == result.ExpiresAt && candidate.Source.Revision == selected.SourceRevision &&
+            candidate.Project == "team" && JsonSerializer.Serialize(candidate) == "{}", "Execution evidence leaked or renewed");
+        var calls = renderer.Calls;
+        await Reject(() => Recheck(intent with { ReviewId = intent.ReviewId + "bad" }));
+        await Reject(() => Recheck(intent with { SourceRef = initial.SourceRef }));
+        await Reject(() => Recheck(intent with { Target = target with { ExpectedRevision = "changed" } }));
+        await Reject(() => sources.RevalidateAsync(grant with { Generation = Guid.NewGuid() }, intent,
+            (_, _) => Task.FromResult(true), renderer, default));
+        TestAssert.Assert(calls == renderer.Calls, "Mismatched review reached renderer");
+        inventory("partial");
+        await Reject(() => Recheck(intent));
+        TestAssert.Assert(calls == renderer.Calls, "Missing volume evidence reached renderer");
+        inventory("changed");
+        await Reject(() => Recheck(intent));
+        inventory("original");
+        renderer.DuringRender = () => inventory("changed");
+        await Reject(() => Recheck(intent));
+        renderer.DuringRender = null;
+        inventory("original");
+        var previous = renderer.Json;
+        renderer.Json = previous.Replace("app:2", "app:3");
+        await Reject(() => Recheck(intent));
+        renderer.Json = previous;
+        renderer.Version = "other";
+        await Reject(() => Recheck(intent));
+        renderer.Version = "fixture";
+        renderer.DuringRender = () => allowed = false;
+        try { await Recheck(intent); throw new Exception("Revoked execution accepted"); }
+        catch (UnauthorizedAccessException) { }
+        allowed = true;
+        var now = clock.Now;
+        renderer.DuringRender = () => clock.Now = candidate.ExpiresAt;
+        await Reject(() => Recheck(intent));
+        clock.Now = now;
+        renderer.DuringRender = null;
+        Console.WriteLine("PASS Docker review binding, changed render, authorization and expiry during execution preflight.");
         renderer.Warning = true;
         TestAssert.Assert((await Preview(selected.SourceRef)).ReviewId == null, "Renderer warnings ignored");
         renderer.Warning = false;
@@ -143,6 +186,7 @@ internal static class DockerComposeSourceChecks
     {
         internal int Calls;
         internal bool Warning;
+        internal string Version = "fixture";
         internal Action? DuringRender;
         internal string Json = """
             {"name":"team","services":{"api":{"image":"app:2","environment":{"TOKEN":"private-one"},
@@ -157,7 +201,7 @@ internal static class DockerComposeSourceChecks
             TestAssert.Assert(inputs.Count == 3 && inputs[2].Environment && profiles.Count == 0 &&
                 project == "team", "Renderer received an unintended input set");
             DuringRender?.Invoke();
-            return Task.FromResult(new ComposeRenderResult("fixture", System.Text.Encoding.UTF8.GetBytes(Json), Warning));
+            return Task.FromResult(new ComposeRenderResult(Version, System.Text.Encoding.UTF8.GetBytes(Json), Warning));
         }
     }
 

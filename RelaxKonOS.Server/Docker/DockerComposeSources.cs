@@ -48,7 +48,7 @@ internal sealed partial class DockerComposeSources(IComposeSourceAccess access,
         ct.ThrowIfCancellationRequested();
         var protector = For(grant, target);
         var selection = Validate(choice);
-        var (snapshot, _) = await CaptureAsync(grant, target, selection, ct);
+        var (snapshot, _, _) = await CaptureAsync(grant, target, selection, ct);
         var expires = clock.GetUtcNow().AddMinutes(5);
         var ticket = new Ticket(selection, snapshot.Revision, expires);
         return new(protector.Protect(JsonSerializer.Serialize(ticket)), snapshot.Revision, expires);
@@ -59,7 +59,7 @@ internal sealed partial class DockerComposeSources(IComposeSourceAccess access,
         string sourceRef, CancellationToken ct) =>
         (await ResolveBoundAsync(grant, target, sourceRef, ct)).Snapshot;
 
-    private async Task<(ComposeSourceSnapshot Snapshot, DockerProjectItem Project, DateTimeOffset Until)>
+    private async Task<(ComposeSourceSnapshot Snapshot, DockerProjectItem Project, DateTimeOffset Until, string? Inventory)>
         ResolveBoundAsync(DockerReadGrant grant, ComposeSourceTarget target, string sourceRef, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
@@ -69,12 +69,12 @@ internal sealed partial class DockerComposeSources(IComposeSourceAccess access,
         try { ticket = JsonSerializer.Deserialize<Ticket>(protector.Unprotect(sourceRef)) ?? throw Conflict(); }
         catch (CryptographicException) { throw Conflict(); }
         if (ticket.Until <= clock.GetUtcNow()) throw Conflict();
-        var (snapshot, project) = await CaptureAsync(grant, target, ticket.Selection, ct);
+        var (snapshot, project, inventory) = await CaptureAsync(grant, target, ticket.Selection, ct);
         if (ticket.Until <= clock.GetUtcNow() || snapshot.Revision != ticket.Revision) throw Conflict();
-        return (snapshot, project, ticket.Until);
+        return (snapshot, project, ticket.Until, inventory);
     }
 
-    private async Task<(ComposeSourceSnapshot, DockerProjectItem)> CaptureAsync(DockerReadGrant grant, ComposeSourceTarget target,
+    private async Task<(ComposeSourceSnapshot, DockerProjectItem, string?)> CaptureAsync(DockerReadGrant grant, ComposeSourceTarget target,
         ComposeSourceSelection selection, CancellationToken ct)
     {
         var current = await observe(grant, ct);
@@ -107,7 +107,12 @@ internal sealed partial class DockerComposeSources(IComposeSourceAccess access,
                 Digest(target, selection, directory, evidence));
         }, ct);
         ct.ThrowIfCancellationRequested();
-        return (result, project.Value);
+        // Before an exact dependency graph is available, require a complete Engine-wide baseline.
+        var inventory = current.Resources.Summary.Outcome == ObservationOutcome.Complete &&
+            current.Resources.Items.All(r => !string.IsNullOrWhiteSpace(r.Revision))
+            ? Digest("inventory", current.Resources.Items.OrderBy(r => r.ResourceKey, StringComparer.Ordinal)
+                .Select(r => new { r.ResourceKey, r.Revision }).ToArray()) : null;
+        return (result, project.Value, inventory);
     }
 
     private static ComposeSourceSelection Validate(ComposeSourceSelection choice)
