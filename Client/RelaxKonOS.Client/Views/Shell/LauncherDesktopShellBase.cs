@@ -351,10 +351,32 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
             vm.StartSearchQuery = string.Empty;
             search.Focus();
         };
+        var row = new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitions("*,Auto"),
+            ColumnSpacing = 6,
+            Margin = search.Margin,
+            MaxWidth = search.MaxWidth,
+        };
         Button ListSwitch(string name, string key, string visibility, bool pinned)
         {
-            var button = new Button { Name = name, Padding = new Thickness(10, 4), VerticalAlignment = VerticalAlignment.Stretch };
-            button.Bind(ContentControl.ContentProperty, LocExtension.CreateBinding(key));
+            var label = new TextBlock { VerticalAlignment = VerticalAlignment.Center };
+            label.Bind(TextBlock.TextProperty, LocExtension.CreateBinding(key));
+            var icon = ShellIconFactory.Line(pinned ? ShellIconFactory.Pin : ShellIconFactory.Apps, 18);
+            var button = new Button
+            {
+                Name = name, Padding = new Thickness(10, 4), VerticalAlignment = VerticalAlignment.Stretch,
+                HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center,
+                Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { icon, label } },
+            };
+            BindActionLabel(button, key);
+            row.SizeChanged += (_, e) =>
+            {
+                var compact = e.NewSize.Width < 340;
+                label.IsVisible = !compact;
+                button.Width = compact ? 38 : double.NaN;
+                button.Padding = compact ? default : new Thickness(10, 4);
+            };
             button.Bind(Visual.IsVisibleProperty, new Binding(visibility));
             button.Click += (_, _) =>
             {
@@ -402,14 +424,7 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
             Children = { pins, all },
         };
         Grid.SetColumn(actions, 1);
-        var row = new Grid
-        {
-            ColumnDefinitions = new ColumnDefinitions("*,Auto"),
-            ColumnSpacing = 6,
-            Margin = search.Margin,
-            MaxWidth = search.MaxWidth,
-            Children = { search, glyph, badge, clear, actions },
-        };
+        row.Children.AddRange(new Control[] { search, glyph, badge, clear, actions });
         search.Margin = default;
         KeyboardNavigation.SetTabNavigation(launcher, KeyboardNavigationMode.Cycle);
         AppId? focusedApp = null;

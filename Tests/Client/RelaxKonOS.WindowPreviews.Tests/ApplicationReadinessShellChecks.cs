@@ -1055,6 +1055,12 @@ internal static class ApplicationReadinessShellChecks
                 void CheckSeparateActions(string name)
                 {
                     var toggle = shell.View.GetVisualDescendants().OfType<Button>().Single(b => b.Name == name);
+                    var label = Avalonia.Automation.AutomationProperties.GetName(toggle);
+                    Check(toggle.Bounds.Width == 38 && !string.IsNullOrWhiteSpace(label) &&
+                        Equals(ToolTip.GetTip(toggle), label) && toggle.Content is StackPanel content &&
+                        !content.Children.OfType<TextBlock>().Single().IsVisible &&
+                        content.Children.OfType<Viewbox>().Single().IsEffectivelyVisible,
+                        kind + " exposes a named icon for " + name + " in a narrow launcher.");
                     var clearEdge = clearDraft.TranslatePoint(new Point(clearDraft.Bounds.Width, 0), host)!.Value;
                     var toggleEdge = toggle.TranslatePoint(default, host)!.Value;
                     Check(toggle.IsEffectivelyVisible && clearDraft.Bounds.Width >= 32 && search.Bounds.Width > 60 &&
@@ -1135,6 +1141,11 @@ internal static class ApplicationReadinessShellChecks
                 SwitchList("ClearLauncherSearch");
                 host.Width = 560;
                 Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                var expandedToggle = shell.View.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "ShowLauncherPins");
+                Check(expandedToggle.Content is StackPanel expanded &&
+                    expanded.Children.OfType<TextBlock>().Single() is { IsEffectivelyVisible: true } listCaption &&
+                    listCaption.Text == Avalonia.Automation.AutomationProperties.GetName(expandedToggle),
+                    kind + " restores the localized list label when the search row grows.");
                 Check(search.IsFocused && vm.StartSearchQuery.Length == 0 && vm.CanShowPinnedApps,
                     kind + " clicking clear removes full-width whitespace without switching lists.");
                 SwitchList("ShowLauncherPins");

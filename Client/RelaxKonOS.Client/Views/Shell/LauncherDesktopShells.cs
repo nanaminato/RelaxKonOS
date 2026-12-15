@@ -37,6 +37,7 @@ internal static class ShellIconFactory
 {
     public const string Desktop = "M3,4 H21 V16 H3 Z M12,16 V20 M8,20 H16";
     public const string Search = "M17,10 A7,7 0 1 1 3,10 A7,7 0 1 1 17,10 M15,15 L21,21";
+    public const string Pin = "M14,3 L21,10 M15,4 L9,9 L6,9 L4,11 L13,20 L15,18 L15,15 L20,9 M8.5,15.5 L3,21";
     public const string Apps = "M3,3 H10 V10 H3 Z M14,3 H21 V10 H14 Z M3,14 H10 V21 H3 Z M14,14 H21 V21 H14 Z";
     public const string Settings = "M3,6 H7 M11,6 H21 M3,12 H14 M18,12 H21 M3,18 H7 M11,18 H21 "
         + "M11,6 A2,2 0 1 1 7,6 A2,2 0 1 1 11,6 M18,12 A2,2 0 1 1 14,12 A2,2 0 1 1 18,12 "
