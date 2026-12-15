@@ -48,6 +48,15 @@ internal static class X11PreviewInput
         return code != 0 && XTestFakeKeyEvent(display, code, 1, 0) != 0 && XTestFakeKeyEvent(display, code, 0, 0) != 0;
     });
 
+    public static void AltF4(nint window, bool release) => Send(window, display =>
+    {
+        var alt = XKeysymToKeycode(display, 0xffe9);
+        var f4 = XKeysymToKeycode(display, 0xffc1);
+        return alt != 0 && f4 != 0 &&
+            XTestFakeKeyEvent(display, release ? f4 : alt, release ? 0 : 1, 0) != 0 &&
+            XTestFakeKeyEvent(display, release ? alt : f4, release ? 0 : 1, 0) != 0;
+    });
+
     public static async Task ClickAsync(nint window, PixelPoint point, bool right)
     {
         var button = right ? 3u : 1u;

@@ -34,7 +34,7 @@ using RelaxKonOS.WindowManager;
 internal static class NativeShellScaleChecks
 {
     public static void Run(bool closeChecks, bool dark, string? locale = null) =>
-        RunNative(() => VerifyAsync(closeChecks, dark ? ThemeKind.Dark : ThemeKind.Light, locale: locale), allowX11: !closeChecks);
+        RunNative(() => VerifyAsync(closeChecks, dark ? ThemeKind.Dark : ThemeKind.Light, locale: locale), allowX11: true);
 
     internal static void RunNative(Func<Task> verify, bool allowX11 = false)
     {
@@ -267,6 +267,12 @@ internal static class NativeShellScaleChecks
 
     private static void SendAltF4(Window host, bool repeat = false, bool release = false)
     {
+        if (OperatingSystem.IsLinux())
+        {
+            // Xvfb repeats a held key itself.
+            X11PreviewInput.AltF4(host.TryGetPlatformHandle()!.Handle, release);
+            return;
+        }
         // Only change this isolated STA's keyboard state for the synchronous message.
         var hwnd = host.TryGetPlatformHandle()!.Handle;
         var original = new byte[256];
@@ -312,8 +318,10 @@ internal static class NativeShellScaleChecks
         await Task.Delay(160);
         Capture("connection");
         await ClickAsync(host, dismiss);
+        // The native button release is queued. Wait for both the dismissal and the focus transfer.
+        for (var i = 0; i < 20 && (details.IsVisible || !openerButton.IsFocused); i++) await Task.Delay(25);
         if (details.IsVisible || !openerButton.IsFocused)
-            throw new InvalidOperationException("Connection details did not restore focus.");
+            throw new InvalidOperationException($"Connection details did not restore focus: visible={details.IsVisible}, focus={host.FocusManager?.GetFocusedElement()}.");
 
         var draft = new TextBox { Text = "unfinished" };
         var owner = windows.Create(new WindowCreateOptions(new AppId("test.app0"), "Draft",
@@ -360,6 +368,23 @@ internal static class NativeShellScaleChecks
         if (!close.IsFocused) throw new InvalidOperationException("Lost keyboard caption focus.");
         if (!draft.Focus()) throw new InvalidOperationException("Cannot resume editing.");
 
+        var closePresses = 0;
+        void CountClose(object? sender, Avalonia.Input.KeyEventArgs e)
+        {
+            if (e.Key == Avalonia.Input.Key.F4 && e.KeyModifiers == Avalonia.Input.KeyModifiers.Alt)
+                closePresses++;
+        }
+        host.AddHandler(Avalonia.Input.InputElement.KeyDownEvent, CountClose,
+            Avalonia.Interactivity.RoutingStrategies.Tunnel, handledEventsToo: true);
+        async Task RepeatAndReleaseAsync()
+        {
+            var before = closePresses;
+            if (OperatingSystem.IsLinux()) await Task.Delay(900);
+            else SendAltF4(host, repeat: true);
+            SendAltF4(host, release: true);
+            if (closePresses <= before) throw new InvalidOperationException("The host never received a repeated Alt+F4.");
+        }
+
         // A child editor handling function keys must not intercept the system gesture.
         draft.KeyDown += (_, e) =>
         {
@@ -369,8 +394,7 @@ internal static class NativeShellScaleChecks
         await Task.Delay(180);
         if (windows.Windows.Count != 2 || windows.Windows.Last().View.Content is not ConfirmDialogView keyboardPrompt)
             throw new InvalidOperationException("Alt+F4 did not prompt for the draft.");
-        SendAltF4(host, repeat: true);
-        SendAltF4(host, release: true);
+        await RepeatAndReleaseAsync();
         await Task.Delay(180);
         if (windows.Windows.Count != 2 || windows.Windows.Last().View.Content != keyboardPrompt)
             throw new InvalidOperationException("Held Alt+F4 dismissed the new prompt.");
@@ -386,13 +410,13 @@ internal static class NativeShellScaleChecks
         if (windows.ActiveWindow != temporary) throw new InvalidOperationException("Temporary window inactive.");
         SendAltF4(host);
         await Task.Delay(120);
-        SendAltF4(host, repeat: true);
-        SendAltF4(host, release: true);
+        await RepeatAndReleaseAsync();
         await Task.Delay(120);
         if (windows.Windows.Single() != owner || windows.ActiveWindow != owner)
             throw new InvalidOperationException("Alt+F4 repeated into the next window.");
         if (!draft.Focus()) throw new InvalidOperationException("Cannot resume draft after switching.");
 
+        host.RemoveHandler(Avalonia.Input.InputElement.KeyDownEvent, CountClose);
         foreach (var minimized in new[] { false, true })
         {
             if (minimized) windows.Minimize(owner);
@@ -452,7 +476,8 @@ internal static class NativeShellScaleChecks
         if (!menu.IsOpen) throw new InvalidOperationException("Task menu did not reopen.");
         Capture("menu", menu);
         var closeItem = (MenuItem)menu.Items[1]!;
-        await ClickAsync(TopLevel.GetTopLevel(closeItem)!, closeItem);
+        // X11 keeps keyboard focus on the owner while a popup receives screen-coordinate clicks.
+        await ClickAsync(OperatingSystem.IsLinux() ? host : TopLevel.GetTopLevel(closeItem)!, closeItem);
         await Task.Delay(180);
         if (menu.IsOpen || windows.Windows.Last().View.Content is not ConfirmDialogView taskbarPrompt)
             throw new InvalidOperationException("Taskbar close did not expose the prompt.");

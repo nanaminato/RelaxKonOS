@@ -506,6 +506,12 @@ Windows 11 示例桌面同进程补验（2026-12-13）：`--native-video` 在 80
 
 ## 实施与验证记录
 
+### Ubuntu X11 和 Windows · 应用窗口关闭与草稿保护
+
+Windows 和 Ubuntu 24.04 Xvfb + Openbox 的 Release 原生窗口在浅、深主题下各输出 25 条 PASS，覆盖 Windows、macOS、Ubuntu 风格及 Windows 11 示例。标题栏、任务栏菜单和窗口概览关闭草稿会要求确认，取消后恢复编辑焦点。长按 Alt+F4 验证宿主实际收到重复按键，确认框和下一扇窗口不会被连带关闭。另验证最小化、选区、全屏与普通窗口之间的输入切换。Windows 浅色首次未在原生消息返回时观察到连接详情焦点恢复，改为最多等待 500 毫秒并同时检查详情隐藏和入口焦点，复测通过。
+
+Linux 使用下节镜像和挂载方式，将运行参数 `$flags` 设为 `@('--native-shell-close')` 或 `@('--native-shell-close','--dark')` 并单独保存日志。仅该模式调整测试容器内的 Openbox 快捷键，使 Alt+F4 到达应用。此项只验证应用收到快捷键后的行为，不覆盖窗口管理器直接关闭整个宿主、Wayland 或 macOS 宿主。更新入口后复跑中文浅色缩放通过。
+
 ### Ubuntu 24.04 · X11 原生窗口缩放验收
 
 `--native-shell-scale` 可在独立的 Xvfb + Openbox 会话中运行。XTest 按键和指针事件会作用于整个显示，测试镜像独立创建虚拟屏幕，发送前核对活动窗口。不要向容器挂载宿主显示套接字，也不要在日常桌面上设置 `RK_PRIVATE_XVFB`。镜像内每组运行限时 120 秒。Windows 路径保留原窗口消息。

@@ -1,6 +1,8 @@
 FROM mcr.microsoft.com/dotnet/aspnet:10.0
 RUN apt-get -o Acquire::Retries=1 update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends xvfb xauth libxtst6 libice6 libsm6 libxrandr2 libxinerama1 libxcursor1 libxi6 libxrender1 libxext6 libfontconfig1 libgl1 libegl1 libxkbcommon-x11-0 fonts-dejavu-core fonts-noto-cjk openbox
+# Only the managed-window close checks need Alt+F4 delivered directly to the application.
+RUN sed 's/key="A-F4"/key="A-S-F4"/g' /etc/xdg/openbox/rc.xml > /opt/managed-close.xml
 WORKDIR /app
 ENV HOME=/tmp RK_PRIVATE_XVFB=1
-ENTRYPOINT ["timeout", "120", "xvfb-run", "-a", "-s", "-screen 0 1600x1000x24 -nolisten tcp", "sh", "-ec", "openbox --sm-disable >/tmp/wm.log 2>&1 & sleep 1; exec dotnet RelaxKonOS.WindowPreviews.Tests.dll --native-shell-scale \"$@\"", "shell-preview"]
+ENTRYPOINT ["timeout", "120", "xvfb-run", "-a", "-s", "-screen 0 1600x1000x24 -nolisten tcp", "sh", "-ec", "case $1 in --native-shell-close) config=/opt/managed-close.xml ;; *) config=/etc/xdg/openbox/rc.xml; set -- --native-shell-scale \"$@\" ;; esac; openbox --sm-disable --config-file $config >/tmp/wm.log 2>&1 & sleep 1; exec dotnet RelaxKonOS.WindowPreviews.Tests.dll \"$@\"", "shell-preview"]
 CMD ["en-US"]
