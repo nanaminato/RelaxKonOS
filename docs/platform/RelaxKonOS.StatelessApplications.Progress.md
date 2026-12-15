@@ -1,5 +1,9 @@
 # 内置应用无状态化实施记录
 
+## P3-02 · 控制端评审权限与可编辑范围
+
+Server.Tests --host-storage-only、--observations-only 及 WindowPreviews.Tests --firewall-only 通过。回环验证同一规则集合对 observer 和 controller 保持相同修订，只有控制端可获得需评审提示。验证 Windows 单端口规则方向和地址映射，拒绝应用、接口或配置文件约束被简化。仅试点协议，未开放正式写入口。
+
 ## P3-02 · 规则提交及原编号查询
 
 Windows Debug，Server.Tests --host-storage-only、--observations-only、--firewall-reviewed-recovery-only 和 --docker-reviewed-recovery-only 通过。隔离 HTTP 宿主使用模拟执行器和模拟授权，核验观察者拒绝、错误提权目标、未知编号、意图冲突、丢失响应后原编号查询及回执脱敏。WindowPreviews.Tests --firewall-only 通过，覆盖评审实例单次使用、提权前后权限变化及错号响应拒收。没有正式入口、真实提权交互或宿主策略变更。

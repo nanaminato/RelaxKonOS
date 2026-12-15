@@ -103,6 +103,13 @@ internal static class FirewallObservationHttpChecks
             rules is { RuleSetRevision: not null, Rules.Items.Count: 2 } && transport.Calls == 4 &&
             !(await success.Content.ReadAsStringAsync()).Contains("private"), "Physical rule projection lost data or leaked a comment");
 
+        using var controller = await Read("controller");
+        var editable = await controller.Content.ReadFromJsonAsync<FirewallRuleSet>(RelaxKonOsJsonOptions.Default);
+        TestAssert.Assert(rules!.Create.Availability == ActionAvailability.Denied &&
+            editable!.Create.Availability == ActionAvailability.RequiresConfirmation &&
+            editable.Rules.Items.All(r => r.Actions.All(a => a.Availability == ActionAvailability.RequiresConfirmation)) &&
+            editable.RuleSetRevision == rules.RuleSetRevision, "Firewall actions escaped role or changed native revision");
+        var beforePreview = transport.Calls;
         async Task<HttpResponseMessage> Preview(object body, string role = "controller")
         {
             using var request = new HttpRequestMessage(HttpMethod.Post, FirewallApiRoutes.RulePreview)
@@ -118,7 +125,7 @@ internal static class FirewallObservationHttpChecks
         using var injected = await Preview(new { remove.Kind, remove.RuleRef, remove.ExpectedRevision,
             remove.ExpectedRuleSetRevision, number = 1, independentConsole = true });
         TestAssert.Assert(forbidden.StatusCode == HttpStatusCode.Forbidden &&
-            (int)missing.StatusCode == 428 && injected.StatusCode == HttpStatusCode.BadRequest && transport.Calls == 4,
+            (int)missing.StatusCode == 428 && injected.StatusCode == HttpStatusCode.BadRequest && transport.Calls == beforePreview,
             "Observer, missing revision or caller safety assertion reached inspection");
         using var conflict = await Preview(remove with { ExpectedRevision = new string('A', 64) });
         using var missingStore = await Preview(remove);

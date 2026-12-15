@@ -83,6 +83,18 @@ internal static class FirewallRuleObservationChecks
         source.Windows = windows;
         var native = await Read();
         CheckWire(native);
+        var restricted = FirewallRuleObservation.ForController(native);
+        TestAssert.Assert(restricted.Create.Availability == ActionAvailability.RequiresConfirmation &&
+            restricted.Rules.Items.All(i => i.Actions.All(a => a.Availability == ActionAvailability.Denied)),
+            "Restricted Windows rule advertised an editable range");
+        var simple = native.Rules.Items[0].Value;
+        var range = simple.Windows! with { HasApplicationConstraint = false, HasServiceConstraint = false,
+            Interfaces = new(["Any"], false), InterfaceType = new(0, false) };
+        TestAssert.Assert((simple with { Windows = range }).EditableSpec() ==
+            new FirewallRuleSpec("allow", "in", "tcp", "any", "any", "80") &&
+            (simple with { Windows = range with { Interfaces = new(["Ethernet"], false) } }).EditableSpec() == null &&
+            (simple with { Windows = range with { Profiles = 1 } }).EditableSpec() == null,
+            "Windows draft discarded an interface or profile constraint");
         TestAssert.Assert(native.Rules.Items[0].ResourceKey != native.Rules.Items[1].ResourceKey &&
             native.RuleSetRevision != null, "Windows display name collision");
         var reconnect = await observer.ReadAsync(grant with { Generation = Guid.NewGuid() }, default);

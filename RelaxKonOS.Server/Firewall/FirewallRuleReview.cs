@@ -91,12 +91,7 @@ internal sealed class FirewallRuleReview(FirewallRuleObservation observer, TimeP
             if (target == null || target.Revision != change.ExpectedRevision || target.Value.Ambiguous) throw Conflict();
             affected.Add(new(target.ResourceKey, target.Value));
             if (target.Origin is not ("native" or "local")) blockers.Add("managed_policy");
-            if (target.Value.Ufw is { } u && (u.SourceInterface != null || u.DestinationInterface != null ||
-                target.Value.Direction == "fwd")) blockers.Add("unsupported_scope");
-            if (target.Value.Windows is { } w && (w.HasApplicationConstraint != false || w.HasServiceConstraint != false ||
-                w.Enabled != true || w.Profiles is not (0 or 7) || w.Ports?.Negated != false ||
-                w.Addresses?.Negated != false || w.Interfaces?.Negated != false || w.InterfaceType?.Negated != false))
-                blockers.Add("unsupported_scope");
+            if (target.Value.EditableSpec() == null) blockers.Add("unsupported_scope");
         }
 
         if (change.Desired is { } desired && set.Rules.Items.Any(i => i.ResourceKey != change.RuleRef &&

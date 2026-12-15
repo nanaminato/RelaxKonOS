@@ -16,6 +16,10 @@ namespace RelaxKonOS.Client.Services.AppPermissions;
 internal sealed class ServerFirewallObservationCapability(AppId appId, IAppPermissionManager permissions,
     ExternalServerConnection connection, HttpClient http, IHostElevationBroker elevation, CancellationToken lifetime) : IServerFirewallObservation
 {
+    public bool CanManage => !lifetime.IsCancellationRequested && connection.IsCurrent && connection.IsController &&
+        permissions.IsGranted(appId, CoreAppPermissions.ServerFirewallRead) &&
+        permissions.IsGranted(appId, CoreAppPermissions.ServerFirewallManage);
+
     private sealed record Approval(long Read, long Manage);
     private readonly ConditionalWeakTable<FirewallRulePreview, Approval> approvals = new();
     private static readonly JsonSerializerOptions Wire = new(RelaxKonOsJsonOptions.Default)

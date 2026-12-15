@@ -158,7 +158,8 @@ internal static class FirewallObservationCapabilityChecks
                 throw new Exception("Unexpected firewall request");
             BeforeReturn?.Invoke();
             var summary = ObservationSummary.Create(DateTimeOffset.UtcNow, [new("firewall.ufw", ObservationSourceStatus.Succeeded, [])]);
-            var data = new FirewallRuleSet(new string('A', 64), new(summary, [
+            var data = new FirewallRuleSet(new string('A', 64),
+                new("create", ActionAvailability.Denied, "read_only"), new(summary, [
                 new("firewall.ufw", new string('B', 64), "native", new string('C', 64),
                     new(1, null, "allow", "in", false, new("IPv4", "Anywhere", "Anywhere", "443", "tcp", null, null), null),
                     [new("update", ActionAvailability.Denied, "read_only"), new("remove", ActionAvailability.Denied, "read_only")])

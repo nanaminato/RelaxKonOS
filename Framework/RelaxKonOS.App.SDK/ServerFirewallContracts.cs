@@ -9,6 +9,7 @@ public sealed class FirewallNotSubmittedException(Exception cause)
 /// <summary>Scoped physical rules for the observation host. No numbered mutation interface.</summary>
 public interface IServerFirewallObservation
 {
+    bool CanManage { get; }
     Task<FirewallRuleSet> ObserveRulesAsync(CancellationToken cancellationToken = default);
     Task<FirewallRulePreview> PreviewRuleChangeAsync(FirewallRuleChange change, CancellationToken cancellationToken = default);
     Task<FirewallReceipt> ApplyRuleChangeAsync(Guid operationId, FirewallRulePreview preview, CancellationToken cancellationToken = default);

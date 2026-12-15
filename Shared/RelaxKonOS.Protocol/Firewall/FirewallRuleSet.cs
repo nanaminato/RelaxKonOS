@@ -7,6 +7,7 @@ namespace RelaxKonOS.Protocol.Firewall;
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record FirewallRuleSet(
     [property: JsonRequired, JsonIgnore(Condition = JsonIgnoreCondition.Never)] string? RuleSetRevision,
+    [property: JsonRequired] ActionDecision Create,
     [property: JsonRequired] Observation<ObservedResource<FirewallRuleItem>> Rules) : IJsonOnDeserialized
 {
     private static bool Token(string? value) => value is { Length: 64 } && value.All(char.IsAsciiHexDigitUpper);
@@ -19,6 +20,9 @@ public sealed record FirewallRuleSet(
         var complete = Rules.Summary.Outcome == ObservationOutcome.Complete;
         ObservationGuard.Require((complete ? Token(RuleSetRevision) : RuleSetRevision == null) &&
             Rules.Items.DistinctBy(r => r.ResourceKey).Count() == Rules.Items.Count);
+        ObservationGuard.Require(Create is { Action: "create" } && (Create.Availability == ActionAvailability.Denied ||
+            complete && Create.Availability == ActionAvailability.RequiresConfirmation && Create.ReasonCode == "review_required"));
+        Create.OnDeserialized();
         var position = 0;
         foreach (var row in Rules.Items)
         {
@@ -29,7 +33,10 @@ public sealed record FirewallRuleSet(
             ObservationGuard.Require(Token(row.ResourceKey) &&
                 (complete && !row.Value.Ambiguous ? Token(row.Revision) : row.Revision == null) &&
                 row.Actions.Count == 2 && row.Actions.All(a => a.Action is "update" or "remove" &&
-                    a.Availability == ActionAvailability.Denied));
+                    (a.Availability == ActionAvailability.Denied ||
+                     a.Availability == ActionAvailability.RequiresConfirmation && a.ReasonCode == "review_required" &&
+                     Create.Availability == ActionAvailability.RequiresConfirmation && row.Revision != null &&
+                     row.Origin is "native" or "local" && row.Value.EditableSpec() != null)));
             foreach (var action in row.Actions) action.OnDeserialized();
             ObservationGuard.Require(row.ProviderId switch
             {
@@ -52,7 +59,33 @@ public sealed record FirewallRuleSet(
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record FirewallRuleItem(int? DisplayNumber, string? DisplayName,
     [property: JsonRequired] string Action, [property: JsonRequired] string Direction,
-    [property: JsonRequired] bool Ambiguous, UfwRuleRange? Ufw, WindowsRuleRange? Windows);
+    [property: JsonRequired] bool Ambiguous, UfwRuleRange? Ufw, WindowsRuleRange? Windows)
+{
+    // Never widen a scope by discarding a restriction the editor cannot represent.
+    public FirewallRuleSpec? EditableSpec()
+    {
+        if (Ambiguous || Direction is not ("in" or "out")) return null;
+        if (Ufw is { SourceInterface: null, DestinationInterface: null, Protocol: "tcp" or "udp" or "any" } linux)
+            return new(Action, Direction, linux.Protocol, linux.Source == "Anywhere" ? "any" : linux.Source,
+                linux.Destination == "Anywhere" ? "any" : linux.Destination, linux.Port);
+        if (Windows is not { Enabled: true, StoreType: 1, Profiles: 0 or 7,
+                HasApplicationConstraint: false, HasServiceConstraint: false,
+                Ports: { Negated: false, DynamicTransport: 0, Local: [var localPort], Remote: [var remotePort] } ports,
+                Addresses: { Negated: false, Local: [var local], Remote: [var remote] },
+                Interfaces: { Negated: false, Aliases: ["Any"] },
+                InterfaceType: { Negated: false, Types: 0 } } || Action is not ("allow" or "deny")) return null;
+        var inbound = Direction == "in";
+        static string Normalize(string value) => value is "Any" or "*" ? "any" : value;
+        var protocol = ports.Protocol?.ToLowerInvariant();
+        if (protocol is not ("tcp" or "udp" or "any") || Normalize(inbound ? remotePort : localPort) != "any") return null;
+        var source = Normalize(inbound ? remote : local);
+        var destination = Normalize(inbound ? local : remote);
+        var port = Normalize(inbound ? localPort : remotePort).Replace('-', ':');
+        return WindowsFirewallValidation.IsAddress(source) && WindowsFirewallValidation.IsAddress(destination) &&
+            WindowsFirewallValidation.IsPort(port) && (protocol != "any" || port == "any")
+            ? new(Action, Direction, protocol, source, destination, port) : null;
+    }
+}
 
 public sealed record UfwRuleRange(string Family, string Source, string Destination, string Port,
     string Protocol, string? SourceInterface, string? DestinationInterface);

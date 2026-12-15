@@ -62,7 +62,20 @@ internal sealed class FirewallRuleObservation(IUfwObservation linux, IWindowsFir
         }
     }
 
-    private FirewallRuleSet Gap(string code, bool unsupported = false) => new(null,
+    private static readonly ActionDecision ReadOnly = new("create", ActionAvailability.Denied, "read_only");
+
+    internal static FirewallRuleSet ForController(FirewallRuleSet set)
+    {
+        if (set.RuleSetRevision == null) return set;
+        static ActionDecision Review(string action) => new(action, ActionAvailability.RequiresConfirmation, "review_required");
+        var rows = set.Rules.Items.Select(row => row.Revision != null && row.Origin is "native" or "local" &&
+            row.Value.EditableSpec() != null ? row with { Actions = [Review("update"), Review("remove")] } : row).ToArray();
+        var result = set with { Create = Review("create"), Rules = set.Rules with { Items = rows } };
+        result.OnDeserialized();
+        return result;
+    }
+
+    private FirewallRuleSet Gap(string code, bool unsupported = false) => new(null, ReadOnly,
         new(ObservationSummary.Create(clock.GetUtcNow(), [new("firewall.rules", unsupported
             ? ObservationSourceStatus.Unsupported : ObservationSourceStatus.Failed,
             [new("firewall.rules", code, !unsupported)])]), []));
@@ -89,7 +102,7 @@ internal sealed class FirewallRuleObservation(IUfwObservation linux, IWindowsFir
                     rule.SourceInterface, rule.DestinationInterface), null);
             rules.Add(Row("firewall.ufw", key, "native", revision, item, identity));
         }
-        return new(revision, new(summary, rules));
+        return new(revision, ReadOnly, new(summary, rules));
     }
 
     private FirewallRuleSet Windows(string binding, WindowsFirewallSnapshot data)
@@ -132,7 +145,7 @@ internal sealed class FirewallRuleObservation(IUfwObservation linux, IWindowsFir
             var origin = rule.StoreType switch { 1 => "local", 2 or 6 => "policy", 3 or 4 or 5 => "system", _ => "unknown" };
             rules.Add(Row("firewall.windows", key, origin, revision, item, rule));
         }
-        return new(revision, new(summary, rules));
+        return new(revision, ReadOnly, new(summary, rules));
 
         static bool Restricted(string? value) => !string.IsNullOrWhiteSpace(value) &&
             value != "*" && !value.Equals("Any", StringComparison.OrdinalIgnoreCase);

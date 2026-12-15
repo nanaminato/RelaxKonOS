@@ -92,7 +92,13 @@ internal static class FirewallObservationEndpoints
                     if (receipt == null) throw new FirewallReviewException("firewall.receipt_unknown", 404);
                     return Results.Ok(receipt);
                 }
+                var controller = await Manage(grant, ct);
                 var snapshot = await observer.ReadAsync(grant, ct);
+                if (controller)
+                {
+                    if (!await Manage(grant, ct)) return Results.Forbid();
+                    snapshot = FirewallRuleObservation.ForController(snapshot);
+                }
                 ct.ThrowIfCancellationRequested();
                 return Results.Ok(snapshot);
             }

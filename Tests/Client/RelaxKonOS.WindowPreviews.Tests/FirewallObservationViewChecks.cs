@@ -13,6 +13,7 @@ internal static class FirewallObservationViewChecks
 {
     private sealed class Reader : IServerFirewallObservation
     {
+        public bool CanManage => false;
         public Task<FirewallRulePreview> PreviewRuleChangeAsync(FirewallRuleChange change, CancellationToken ct) =>
             throw new Exception("Observation view requested management access");
         public Task<FirewallReceipt> ApplyRuleChangeAsync(Guid operationId, FirewallRulePreview preview, CancellationToken ct) =>
@@ -35,7 +36,8 @@ internal static class FirewallObservationViewChecks
             : new(i + 1, null, "allow", "in", ambiguous, new("IPv4", "Anywhere", "Anywhere",
                 key == 'A' ? "443" : "22", "tcp", null, "eth0"), null),
             [new("update", ActionAvailability.Denied, "read_only"), new("remove", ActionAvailability.Denied, "read_only")])).ToArray();
-        return new(partial ? null : new string('E', 64), new(ObservationSummary.Create(DateTimeOffset.UtcNow, sources), rows));
+        return new(partial ? null : new string('E', 64), new("create", ActionAvailability.Denied, "read_only"),
+            new(ObservationSummary.Create(DateTimeOffset.UtcNow, sources), rows));
     }
 
     public static async Task RunAsync()
