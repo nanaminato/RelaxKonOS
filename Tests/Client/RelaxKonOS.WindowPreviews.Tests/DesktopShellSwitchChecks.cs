@@ -724,6 +724,9 @@ internal static class DesktopShellSwitchChecks
                         throw new Exception($"Typing from {defaults.Length} shortcuts did not reach the last running group on {next.Descriptor.Id}. Task={Array.FindIndex(tasks, b => b.IsFocused)}, shortcut={Array.FindIndex(defaults, b => b.IsFocused)}, active={windows.ActiveWindow?.Title}.");
                     if (ToolTip.GetIsOpen(defaults[0]) || !ToolTip.GetIsOpen(tasks[^1]))
                         throw new Exception($"Keyboard tip did not follow Dock focus on {next.Descriptor.Id}.");
+                    Move(Key.Escape, PhysicalKey.Escape);
+                    if (ToolTip.GetIsOpen(tasks[^1]) || !tasks[^1].IsFocused || windows.ActiveWindow != active)
+                        throw new Exception($"Escape should dismiss the Dock label in place on {next.Descriptor.Id}.");
                     Console.WriteLine($"PASS: {next.Descriptor.Id} Dock search and keyboard tips cross both groups without activation.");
                 }
                 tasks[0].Focus();

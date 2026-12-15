@@ -1074,6 +1074,13 @@ internal static class Windows11DesktopChecks
         Dispatcher.UIThread.RunJobs();
         Check(ToolTip.GetIsOpen(buttons[1]) && Equals(ToolTip.GetTip(buttons[1]), longCaption),
             "Keyboard focus reveals the complete clipped desktop file name.");
+        Move(Key.Escape, PhysicalKey.Escape);
+        Check(!ToolTip.GetIsOpen(buttons[1]) && buttons[1].IsFocused && !vm.DesktopEntries.Any(item => item.IsSelected),
+            "Escape closes the desktop tip and still clears selection without moving focus.");
+        buttons[0].Focus(NavigationMethod.Tab);
+        buttons[1].Focus(NavigationMethod.Directional);
+        Dispatcher.UIThread.RunJobs();
+        Check(ToolTip.GetIsOpen(buttons[1]), "Revisiting the clipped name restores its tip.");
         buttons[0].Focus(NavigationMethod.Tab);
         Dispatcher.UIThread.RunJobs();
         Check(!ToolTip.GetIsOpen(buttons[1]) && !ToolTip.GetIsOpen(buttons[0]),

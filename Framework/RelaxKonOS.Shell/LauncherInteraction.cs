@@ -597,6 +597,15 @@ public static class LauncherInteraction
         }, RoutingStrategies.Bubble, handledEventsToo: true);
         items.AddHandler(InputElement.LostFocusEvent, (_, _) => CloseKeyboardTip(),
             RoutingStrategies.Bubble, handledEventsToo: true);
+        // Keep the shell's existing Escape action (for example clearing a selection).
+        items.AddHandler(InputElement.KeyDownEvent, (_, e) =>
+        {
+            if (e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None ||
+                e.Key == Key.Apps || e.Key == Key.F10 && e.KeyModifiers == KeyModifiers.Shift)
+                CloseKeyboardTip();
+        }, RoutingStrategies.Tunnel, handledEventsToo: true);
+        items.AddHandler(Control.ContextRequestedEvent, (_, _) => CloseKeyboardTip(),
+            RoutingStrategies.Bubble, handledEventsToo: true);
         scroller.AddHandler(InputElement.PointerWheelChangedEvent, (_, _) => CloseKeyboardTip(), RoutingStrategies.Tunnel);
         scroller.ScrollChanged += (_, _) => UpdateKeyboardTip();
         items.DetachedFromVisualTree += (_, _) => CloseKeyboardTip();
