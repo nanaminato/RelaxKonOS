@@ -22,7 +22,7 @@ public sealed class BrowserPackageApp : IExternalRemoteApplication
     public ApplicationManifest Manifest { get; } = new(
         Id: new AppId("relaxkonos.browser"),
         DisplayName: "RemoteBrowser",
-        Version: "1.0.5",
+        Version: "1.0.6",
         IconGlyph: "🌐",
         Description: "Web browser (bookmarks and history are stored on the server)");
 

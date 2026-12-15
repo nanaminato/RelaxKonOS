@@ -439,6 +439,33 @@ public partial class BrowserMainView : UserControl
 
     // ---- 地址栏 ----
 
+    private static int PageTarget(ListBox list, bool down, int? current = null)
+    {
+        // History headings make row heights uneven. Count only fully visible entries.
+        var viewport = list.GetVisualDescendants().OfType<ScrollViewer>().FirstOrDefault();
+        if (viewport is null || list.ItemCount == 0) return 0;
+        var first = int.MaxValue;
+        var last = -1;
+        var mostVisible = 0;
+        var maxHeight = 0d;
+        var step = 0;
+        foreach (var row in list.GetRealizedContainers())
+        {
+            var index = list.IndexFromContainer(row);
+            if (index < 0 || row.TranslatePoint(default, viewport) is not { } point) continue;
+            var bottom = point.Y + row.Bounds.Height;
+            var height = Math.Min(bottom, viewport.Viewport.Height) - Math.Max(0, point.Y);
+            if (height > maxHeight) (mostVisible, maxHeight) = (index, height);
+            if (height <= 0 || point.Y < -1 || bottom > viewport.Viewport.Height + 1) continue;
+            first = Math.Min(first, index);
+            last = Math.Max(last, index);
+            step++;
+        }
+        if (current is null) return step == 0 ? mostVisible : down ? last : first;
+        step = Math.Max(1, step);
+        return Math.Clamp(current.Value + (down ? step : -step), 0, list.ItemCount - 1);
+    }
+
     private void NavigateCollection(object? sender, KeyEventArgs e)
     {
         if (e.Handled || _openMenus != 0 || ViewModel is not { } model) return;
@@ -454,8 +481,11 @@ public partial class BrowserMainView : UserControl
         int index;
         if (CollectionSearch.IsFocused)
         {
-            if (e.Key is not (Key.Up or Key.Down)) return;
-            index = e.Key == Key.Down ? 0 : list.ItemCount - 1;
+            if (e.Key is Key.PageUp or Key.PageDown)
+                index = PageTarget(list, e.Key == Key.PageDown);
+            else if (e.Key is Key.Up or Key.Down)
+                index = e.Key == Key.Down ? 0 : list.ItemCount - 1;
+            else return;
         }
         else
         {
@@ -476,6 +506,7 @@ public partial class BrowserMainView : UserControl
                 Key.Up => current - 1,
                 Key.Home => 0,
                 Key.End => list.ItemCount - 1,
+                Key.PageUp or Key.PageDown => PageTarget(list, e.Key == Key.PageDown, current),
                 _ => -1
             };
             if (index < 0) return;
@@ -488,7 +519,7 @@ public partial class BrowserMainView : UserControl
         list.UpdateLayout();
         var target = list.ContainerFromIndex(index)?.GetVisualDescendants().OfType<Button>()
             .FirstOrDefault(b => b.Classes.Contains("browser-entry"));
-        if (target?.Focus(NavigationMethod.Directional) == true) target.BringIntoView();
+        if (target != null && (target.IsFocused || target.Focus(NavigationMethod.Directional))) target.BringIntoView();
     }
 
     private void ClearCollectionFilter_Click(object? sender, RoutedEventArgs e)

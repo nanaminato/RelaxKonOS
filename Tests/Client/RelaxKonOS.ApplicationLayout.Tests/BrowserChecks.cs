@@ -212,6 +212,24 @@ internal static class BrowserChecks
                         button.IsFocused && button.Classes.Contains("browser-entry")) == true,
                         $"{list.Name}: expected focus on the open action of row {index}.");
                 }
+                var scroll = list.GetVisualDescendants().OfType<ScrollViewer>().First();
+                int[] VisibleRows() => Enumerable.Range(0, list.ItemCount).Where(i =>
+                    list.ContainerFromIndex(i) is { } item && item.TranslatePoint(default, scroll) is { } point &&
+                    point.Y >= -1 && point.Y + item.Bounds.Height <= scroll.Viewport.Height + 1).ToArray();
+                var visible = VisibleRows();
+                Move(Key.PageDown, PhysicalKey.PageDown);
+                CheckRow(visible.LastOrDefault());
+                var pageTarget = Math.Min(list.ItemCount - 1, visible.LastOrDefault() + Math.Max(1, VisibleRows().Length));
+                Move(Key.PageDown, PhysicalKey.PageDown);
+                CheckRow(pageTarget);
+                var previous = Math.Max(0, pageTarget - Math.Max(1, VisibleRows().Length));
+                Move(Key.PageUp, PhysicalKey.PageUp);
+                CheckRow(previous);
+                Move(Key.F, PhysicalKey.F, RawInputModifiers.Control);
+                var firstVisible = VisibleRows().FirstOrDefault();
+                Move(Key.PageUp, PhysicalKey.PageUp);
+                CheckRow(firstVisible);
+                Move(Key.F, PhysicalKey.F, RawInputModifiers.Control);
                 Move(Key.Down, PhysicalKey.ArrowDown);
                 CheckRow(0);
                 Move(Key.Down, PhysicalKey.ArrowDown);
@@ -233,6 +251,16 @@ internal static class BrowserChecks
                 Move(Key.F, PhysicalKey.F, RawInputModifiers.Control);
                 Check(filter.IsFocused && filter.SelectedText == query && model.IsSidebarVisible,
                     "Ctrl+F resumes filtering without navigation.");
+                list.MaxHeight = 34;
+                host.UpdateLayout();
+                list.ScrollIntoView(list.ItemCount - 1);
+                Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                Check(VisibleRows().Length == 0 && scroll.Offset.Y > 0, "Short sidebar only shows a partial row.");
+                Move(Key.PageDown, PhysicalKey.PageDown);
+                CheckRow(list.ItemCount - 1);
+                list.ClearValue(Avalonia.Layout.Layoutable.MaxHeightProperty);
+                host.UpdateLayout();
+                Move(Key.F, PhysicalKey.F, RawInputModifiers.Control);
             }
             CheckKeyboard(bookmarkList, "example");
             filter.SetCurrentValue(TextBox.TextProperty, "missing-entry");
