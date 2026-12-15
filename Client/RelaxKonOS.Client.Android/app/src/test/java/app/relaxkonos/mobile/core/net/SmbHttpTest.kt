@@ -8,6 +8,57 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class SmbHttpTest {
+    @Test fun `review and apply send only edited fields and operation lookup is read only`() = runTest {
+        val share = SmbShare("legacy-id", "external", "/private/team", "old", false, true, false,
+            emptyList(), false, false, "sh_" + "a".repeat(118), "revision", "noRecord",
+            diskFlags = SmbDiskFlags(false, true, null), providerId = "samba.disk")
+        val patch = SmbPatch(share, null, true)
+        val key = "sr_" + "x".repeat(43)
+        val id = "11111111-1111-1111-1111-111111111111"
+        val preview = """{"reviewId":"$key","expiresAtUtc":"2099-01-01T00:00:00+00:00","differences":[{"field":"readOnly","before":"false","after":"true"}],"reloadRequired":true,"accessMayChange":true,"directoryPreserved":true,"blockers":[],"apply":{"action":"apply","availability":"requiresConfirmation","reasonCode":"host_elevation"}}"""
+        val receipt = """{"operationId":"$id","stage":"verified","nativeCommitted":true,"ledgerState":"notRequired","auditState":"recorded","verificationState":"verified","reobserve":true,"recoveryObservation":"none"}"""
+        assertTrue(runCatching { SmbPatchWire.review(preview.replace("readOnly", "path"), patch) }.isFailure)
+        assertTrue(runCatching { SmbPatchWire.review(preview.replace("host_elevation", "other"), patch) }.isFailure)
+        assertTrue(runCatching { SmbPatchWire.receipt(receipt.replace(id, id.replace('1', '2')), id) }.isFailure)
+        assertFalse(SmbPatchWire.receipt(receipt.replace("recorded", "failed"), id).resolved)
+        assertTrue(runCatching { SmbPatch(share.copy(providerId = "windows.netshare"), null, true) }.isFailure)
+        val requests = mutableListOf<Pair<String, String>>()
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/") { exchange ->
+            requests += exchange.requestMethod + " " + exchange.requestURI.path to exchange.requestBody.readBytes().decodeToString()
+            val bytes = (if (exchange.requestURI.path.endsWith("/preview")) preview else receipt).toByteArray()
+            exchange.sendResponseHeaders(200, bytes.size.toLong())
+            exchange.responseBody.use { it.write(bytes) }
+            exchange.close()
+        }
+        server.start()
+        try {
+            val api = RelaxKonApi("test", "test")
+            val url = "http://127.0.0.1:${server.address.port}"
+            val review = (api.smbPreviewPatch(url, "token", patch) as ApiResult.Success).value
+            assertTrue(review.applicable())
+            val result = (api.smbApplyPatch(url, "token", id, review) as ApiResult.Success).value
+            assertTrue(result.resolved)
+            assertEquals(ApiResult.Success(result), api.smbPatchOperation(url, "token", id))
+            val root = SmbRoutes.ROOT
+            assertEquals(listOf("POST $root/shares/preview", "POST $root/shares/apply", "GET $root/operations/$id"),
+                requests.map { it.first })
+            val intent = JSONObject(requests.first().second)
+            assertEquals(4, intent.length())
+            assertEquals(share.shareRef, intent.getString("shareRef"))
+            assertEquals("revision", intent.getString("expectedRevision"))
+            assertEquals("patch", intent.getString("kind"))
+            assertEquals(1, intent.getJSONObject("patch").length())
+            assertTrue(intent.getJSONObject("patch").getBoolean("readOnly"))
+            val apply = JSONObject(requests[1].second)
+            assertEquals(3, apply.length())
+            assertEquals(key, apply.getString("reviewId"))
+            assertEquals(id, apply.getString("operationId"))
+            assertEquals(intent.toString(), apply.getJSONObject("intent").toString())
+            assertEquals("", requests.last().second)
+        } finally { server.stop(0) }
+    }
+
     @Test fun `all synchronous changes use current routes without invented idempotency headers`() = runTest {
         val requests = mutableListOf<List<String>>()
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)

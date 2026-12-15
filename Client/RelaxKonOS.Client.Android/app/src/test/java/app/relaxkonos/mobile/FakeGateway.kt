@@ -149,6 +149,15 @@ class FakeGateway : RelaxKonGateway {
     override suspend fun smbCapabilities(serverUrl: String, accessToken: String) = onSmbCapabilities?.invoke() ?: error("Unexpected SMB capabilities")
     override suspend fun smbShares(serverUrl: String, accessToken: String) = onSmbShares?.invoke() ?: error("Unexpected SMB shares")
     var onSmbPermissions: (suspend (String) -> ApiResult<SmbPermissionDetails>)? = null
+    var onPreviewPatch: ((SmbPatch) -> ApiResult<SmbPatchReview>)? = null
+    var onApplyPatch: ((String, SmbPatchReview) -> ApiResult<SmbPatchReceipt>)? = null
+    var onPatchOperation: ((String) -> ApiResult<SmbPatchReceipt>)? = null
+    override suspend fun smbPreviewPatch(serverUrl: String, accessToken: String, patch: SmbPatch): ApiResult<SmbPatchReview> =
+        onPreviewPatch?.invoke(patch) ?: error("Unexpected SMB patch call")
+    override suspend fun smbApplyPatch(serverUrl: String, accessToken: String, operationId: String, review: SmbPatchReview): ApiResult<SmbPatchReceipt> =
+        onApplyPatch?.invoke(operationId, review) ?: error("Unexpected SMB patch call")
+    override suspend fun smbPatchOperation(serverUrl: String, accessToken: String, operationId: String): ApiResult<SmbPatchReceipt> =
+        onPatchOperation?.invoke(operationId) ?: error("Unexpected SMB patch call")
     override suspend fun smbPermissions(serverUrl: String, accessToken: String, shareRef: String): ApiResult<SmbPermissionDetails> =
         onSmbPermissions?.invoke(shareRef) ?: error("Unexpected SMB permissions")
     override suspend fun smbUsers(serverUrl: String, accessToken: String) = onSmbUsers?.invoke() ?: error("Unexpected SMB users")

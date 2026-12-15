@@ -17,7 +17,7 @@ data class SmbShare(val id: String, val name: String, val path: String, val desc
     val enabled: Boolean, val guestAllowed: Boolean, val permissions: List<SmbPermission>, val managed: Boolean, val drifted: Boolean,
     val shareRef: String = "", val revision: String? = null, val ownership: String = "unknown",
     val canEdit: Boolean = false, val canRemove: Boolean = false, val permissionsReadable: Boolean = false,
-    val diskFlags: SmbDiskFlags? = null)
+    val diskFlags: SmbDiskFlags? = null, val providerId: String = "")
 data class SmbDiskFlags(val readOnly: Boolean?, val available: Boolean?, val guestAllowed: Boolean?)
 data class SmbShareObservation(val outcome: String, val items: List<SmbShare>)
 data class SmbAcl(val kind: String, val hasDeny: Boolean, val hasInherited: Boolean)
@@ -182,7 +182,7 @@ internal object SmbWire {
             json.getBoolean("readOnly"), json.getBoolean("enabled"), json.getBoolean("guestAllowed"), (0 until permissions.length()).map { i ->
                 permissions.getJSONObject(i).let { SmbPermission(it.getString("principal"), SmbAccess.entries.single { access -> access.wire == it.getString("access") }) }
             }, json.get("managed") as Boolean, json.get("drifted") as Boolean, ref, revision, ownership,
-            known && allowed["edit"] == true, known && allowed["remove"] == true, readable, flags)
+            known && allowed["edit"] == true, known && allowed["remove"] == true, readable, flags, resource.getString("providerId"))
     }
     fun users(payload: String): List<SmbUser> = array(payload) { SmbUser(it.getString("username"), it.getBoolean("enabled"), it.getBoolean("eligible")) }
         .also { require(it.map(SmbUser::username).distinct().size == it.size) }
