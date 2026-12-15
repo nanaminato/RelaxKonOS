@@ -1,0 +1,114 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using RelaxKonOS.Protocol.WebServers;
+using RelaxKonOS.Server.WebServer.Native;
+using static RelaxKonOS.Server.WebServer.NativeSiteStage;
+
+namespace RelaxKonOS.Server.WebServer;
+
+internal enum SiteExchange { Unknown, Conflict, Applied }
+internal enum SiteReload { Unknown, Failed, Confirmed }
+
+// Bound by the execution side to one operation, trusted launch, effective identity and target.
+// All actions must be bounded. No command lines or target paths come from the wire.
+internal interface INativeSiteExecution
+{
+    // Capture a protected snapshot and validate the complete entry in an equivalent isolated view.
+    Task<bool> PrepareAsync(NginxPlannedChange plan, CancellationToken ct);
+    // Compare file, parent, graph and security metadata under the execution-side lock.
+    Task<SiteExchange> ExchangeAsync(bool restore, CancellationToken ct);
+    // Re-observe the physical graph, verify exact bytes and validate the real entry.
+    Task<bool> ValidateAsync(bool original, CancellationToken ct);
+    Task<SiteReload> ReloadAsync(bool original, CancellationToken ct);
+    // Check both the affected route and unaffected controls, including negative deletion evidence.
+    Task<bool> ProbeAsync(bool original, CancellationToken ct);
+}
+
+internal sealed partial class WebServerOperationStore
+{
+    private static string Digest(ReadOnlySpan<byte> bytes) => Convert.ToHexStringLower(SHA256.HashData(bytes));
+
+    internal async Task<NativeSiteCheckpoint> ExecuteSiteAsync(Guid id, string actor, string instance,
+        SiteChangeIntent intent, string review, Func<CancellationToken, Task<NginxPlannedChange>> evaluate,
+        INativeSiteExecution execution, CancellationToken ct)
+    {
+        if (id == Guid.Empty || string.IsNullOrWhiteSpace(actor) || !NginxReadSession.ValidInstanceRef(instance)
+            || !intent.IsValid() || review is not { Length: 83 })
+            throw new ArgumentException("nginx.intent");
+        var hash = Digest(JsonSerializer.SerializeToUtf8Bytes(new { intent, review }));
+        using var work = await _workOwner.AdmitAsync(ct);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, work.Token);
+        await NginxWebServerManager.IntegrationGate.WaitAsync(linked.Token);
+        try
+        {
+            if (await AdmitSiteAsync(id, actor, instance, hash, linked.Token) is { } existing) return existing;
+            var stage = Preparing;
+            async Task<NativeSiteCheckpoint> Save(NativeSiteStage next, NativeSiteProof? proof = null)
+            {
+                var checkpoint = await RecordSiteAsync(id, next, proof);
+                stage = next;
+                return checkpoint;
+            }
+
+            // After dispatch, client cancellation cannot abandon recovery or cause a second exchange.
+            var drain = CancellationToken.None;
+            async Task<NativeSiteCheckpoint> Restore(bool running)
+            {
+                await Save(Restoring);
+                if (await execution.ExchangeAsync(true, drain) != SiteExchange.Applied
+                    || !await execution.ValidateAsync(true, drain)) return await Save(RecoveryRequired);
+                await Save(RestoredDisk);
+                if (running)
+                {
+                    await Save(RestoringService);
+                    if (await execution.ReloadAsync(true, drain) != SiteReload.Confirmed
+                        || !await execution.ProbeAsync(true, drain)) return await Save(RecoveryRequired);
+                }
+                return await Save(Restored);
+            }
+
+            try
+            {
+                var plan = await evaluate(linked.Token);
+                if (plan.Preview.ReviewId != review || !await execution.PrepareAsync(plan, linked.Token))
+                    return await Save(Rejected);
+                var current = await evaluate(linked.Token);
+                if (current.Preview.ReviewId != review || current.GraphRevision != plan.GraphRevision
+                    || current.Patch.Origin.Identity != plan.Patch.Origin.Identity
+                    || !current.Patch.Candidate.Span.SequenceEqual(plan.Patch.Candidate.Span))
+                    return await Save(Conflict);
+                linked.Token.ThrowIfCancellationRequested();
+                var running = current.Preview.RequiresReload;
+                await Save(Switching, new(Digest(Encoding.UTF8.GetBytes(current.Patch.Origin.Identity)),
+                    Digest(current.Patch.Origin.Syntax.Source.Span), Digest(current.Patch.Candidate.Span),
+                    current.GraphRevision, running));
+                var exchange = await execution.ExchangeAsync(false, drain);
+                if (exchange == SiteExchange.Conflict) return await Save(Conflict);
+                if (exchange != SiteExchange.Applied) return await Save(RecoveryRequired);
+                await Save(Switched);
+                if (!await execution.ValidateAsync(false, drain)) return await Restore(running);
+                if (!running) return await Save(DiskVerified);
+                await Save(Reloading);
+                var receipt = await execution.ReloadAsync(false, drain);
+                if (receipt == SiteReload.Failed) return await Restore(true);
+                if (receipt != SiteReload.Confirmed) return await Save(RecoveryRequired);
+                await Save(Reloaded);
+                if (!await execution.ProbeAsync(false, drain)) return await Restore(true);
+                return await Save(Verified);
+            }
+            catch (Exception error) when (_ready && error is not OutOfMemoryException)
+            {
+                return await Save(stage == Preparing
+                    ? error is InvalidOperationException ? Conflict : Rejected
+                    : RecoveryRequired);
+            }
+        }
+        catch (Exception error) when (!_ready)
+        {
+            work.Fail(error);
+            throw;
+        }
+        finally { NginxWebServerManager.IntegrationGate.Release(); }
+    }
+}

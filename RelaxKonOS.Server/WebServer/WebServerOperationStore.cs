@@ -154,7 +154,7 @@ internal sealed partial class WebServerOperationStore : IHostedService, IDisposa
                         "webserver.idempotency_conflict", null, null, DateTimeOffset.UtcNow);
             }
 
-            if (_operations.Values.Any(operation => operation.InstanceId == instanceId
+            if (HasActiveSiteChange() || _operations.Values.Any(operation => operation.InstanceId == instanceId
                 && (operation.ProblemCode is NativeRecoveryRequired or IntegrationCleanupRequired
                     || operation is { Integration: not null, Stage: NativeReloadDispatchStage }
                     || operation.Stage is DirectReloadDispatchStage or DirectReloadConfirmedStage
@@ -196,7 +196,7 @@ internal sealed partial class WebServerOperationStore : IHostedService, IDisposa
     public async Task<WebServerOperationDto?> GetAsync(Guid operationId, CancellationToken cancellationToken)
     {
         await _gate.WaitAsync(cancellationToken);
-        try { RequireReady(); return _operations.GetValueOrDefault(operationId)?.ToDto(); }
+        try { RequireReady(); return _operations.GetValueOrDefault(operationId) is { SiteChange: null } item ? item.ToDto() : null; }
         finally { _gate.Release(); }
     }
 
@@ -206,7 +206,7 @@ internal sealed partial class WebServerOperationStore : IHostedService, IDisposa
         try
         {
             RequireReady();
-            if (!_operations.TryGetValue(operationId, out var operation)) return null;
+            if (!_operations.TryGetValue(operationId, out var operation) || operation.SiteChange != null) return null;
             if (_cancellations.TryGetValue(operationId, out var source))
                 _ = source.CancelAsync();
             return operation.ToDto();
@@ -493,6 +493,7 @@ internal sealed partial class WebServerOperationStore : IHostedService, IDisposa
         {
             var recovered = item switch
             {
+                { State: WebServerOperationState.Running, SiteChange: not null } => RecoverSiteChange(item),
                 { State: WebServerOperationState.Running, WebRoot: not null } => MarkNativeUnconfirmed(item),
                 { State: WebServerOperationState.Running, Stage: NativeReloadDispatchStage or NativeReloadConfirmedStage } => MarkNativeUnconfirmed(item),
                 { State: WebServerOperationState.Running, Stage: NativeLifecycleDispatchStage or NativeLifecycleConfirmedStage } => MarkNativeUnconfirmed(item),
@@ -536,7 +537,7 @@ internal sealed partial class WebServerOperationStore : IHostedService, IDisposa
         await using (var output = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None))
         {
             await JsonSerializer.SerializeAsync(output, _operations.Values, Json, ct);
-            if (OperatingSystem.IsLinux()) output.Flush(flushToDisk: true);
+            output.Flush(flushToDisk: true);
         }
         File.Move(temp, _path, true);
         if (OperatingSystem.IsLinux())
@@ -550,7 +551,8 @@ internal sealed partial class WebServerOperationStore : IHostedService, IDisposa
     private sealed record PersistedOperation(Guid OperationId, string IdempotencyKey, string InstanceId, string Kind, string? Actor,
         WebServerOperationState State, string Stage, string ProblemCode, string? SnapshotId, DateTimeOffset? StartedAt, DateTimeOffset? CompletedAt,
         bool NativeReceiptRetirementPending = false, NginxIntegrationCheckpoint? Integration = null,
-        NamedCompensation? Compensation = null, NginxWebRootCheckpoint? WebRoot = null, Guid[]? WebRootReceiptIds = null)
+        NamedCompensation? Compensation = null, NginxWebRootCheckpoint? WebRoot = null, Guid[]? WebRootReceiptIds = null,
+        NativeSiteCheckpoint? SiteChange = null)
     {
         public WebServerOperationDto ToDto() => new(OperationId, InstanceId, Kind, State, Stage, ProblemCode, SnapshotId, StartedAt, CompletedAt,
             Compensation?.Id);

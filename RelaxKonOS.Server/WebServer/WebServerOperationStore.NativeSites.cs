@@ -1,0 +1,124 @@
+using RelaxKonOS.Protocol.WebServers;
+
+namespace RelaxKonOS.Server.WebServer;
+
+internal enum NativeSiteStage
+{
+    Preparing, Switching, Switched, Reloading, Reloaded, Restoring, RestoredDisk, RestoringService,
+    Rejected, Conflict, Verified, DiskVerified, Restored, RecoveryRequired
+}
+
+// Only digests go into the ordinary journal. The executor holds the protected snapshot under
+// the operation id, including ACLs, owner, attributes and the original file contents.
+internal sealed record NativeSiteProof(string FileHash, string OriginalHash, string CandidateHash,
+    string GraphHash, bool Running);
+internal sealed record NativeSiteCheckpoint(string RequestHash, NativeSiteStage Stage,
+    NativeSiteProof? Proof = null, NativeSiteStage? InterruptedAt = null);
+
+internal sealed partial class WebServerOperationStore
+{
+    // A session-scoped reference cannot serve as a host-wide lock key. Serialize native changes
+    // against all writers until independent instance identities can be proved after recovery.
+    private bool HasActiveSiteChange() => _operations.Values.Any(op =>
+        op is { SiteChange: not null, State: WebServerOperationState.Running });
+
+    private static PersistedOperation RecoverSiteChange(PersistedOperation op) => op.SiteChange!.Stage switch
+    {
+        NativeSiteStage.Preparing => WithSiteStage(op, NativeSiteStage.Rejected),
+        NativeSiteStage.RecoveryRequired => op,
+        _ => WithSiteStage(op, NativeSiteStage.RecoveryRequired)
+    };
+
+    private static PersistedOperation WithSiteStage(PersistedOperation op, NativeSiteStage stage)
+    {
+        var state = stage switch
+        {
+            NativeSiteStage.DiskVerified or NativeSiteStage.Verified => WebServerOperationState.Succeeded,
+            NativeSiteStage.Rejected or NativeSiteStage.Conflict or NativeSiteStage.Restored => WebServerOperationState.Failed,
+            _ => WebServerOperationState.Running
+        };
+        var code = stage switch
+        {
+            NativeSiteStage.Rejected => "nginx.rejected",
+            NativeSiteStage.Conflict => "nginx.changed",
+            NativeSiteStage.Restored => "nginx.restored",
+            NativeSiteStage.RecoveryRequired => "nginx.recovery_required",
+            _ => ""
+        };
+        var checkpoint = op.SiteChange!;
+        return op with
+        {
+            Stage = "site-" + stage.ToString().ToLowerInvariant(), State = state, ProblemCode = code,
+            CompletedAt = state == WebServerOperationState.Running ? null : DateTimeOffset.UtcNow,
+            SiteChange = checkpoint with { Stage = stage,
+                InterruptedAt = stage == NativeSiteStage.RecoveryRequired ? checkpoint.Stage : null }
+        };
+    }
+
+    internal async Task<NativeSiteCheckpoint?> ReadSiteChangeAsync(Guid id, string actor, CancellationToken ct)
+    {
+        await _gate.WaitAsync(ct);
+        try
+        {
+            RequireReady();
+            return _operations.TryGetValue(id, out var op) && op.Actor == actor ? op.SiteChange : null;
+        }
+        finally { _gate.Release(); }
+    }
+
+    private async Task PersistSiteAsync(PersistedOperation operation)
+    {
+        _operations[operation.OperationId] = operation;
+        try { await SaveAsync(CancellationToken.None); }
+        catch
+        {
+            // The file and the journal may disagree. Suppress even in-memory success until
+            // startup has replayed the durable ledger to the journal.
+            _ready = false;
+            throw;
+        }
+    }
+
+    private async Task<NativeSiteCheckpoint?> AdmitSiteAsync(Guid id, string actor, string instance,
+        string requestHash, CancellationToken ct)
+    {
+        await _gate.WaitAsync(ct);
+        try
+        {
+            RequireReady();
+            if (_operations.TryGetValue(id, out var op))
+            {
+                if (op.Actor != actor || op.InstanceId != instance || op.SiteChange?.RequestHash != requestHash)
+                    throw new InvalidOperationException("nginx.operation_conflict");
+                return op.SiteChange;
+            }
+            if (_operations.Values.Any(item => item.State is WebServerOperationState.Queued or WebServerOperationState.Running
+                || item.ProblemCode is NativeRecoveryRequired or IntegrationCleanupRequired))
+                throw new InvalidOperationException("nginx.busy");
+            var key = $"native-site:{id:N}";
+            _byIdempotency.Add(key, id);
+            await PersistSiteAsync(new(id, key, instance, "native-site", actor, WebServerOperationState.Running,
+                "site-preparing", "", null, DateTimeOffset.UtcNow, null,
+                SiteChange: new(requestHash, NativeSiteStage.Preparing)));
+            return null;
+        }
+        finally { _gate.Release(); }
+    }
+
+    private async Task<NativeSiteCheckpoint> RecordSiteAsync(Guid id, NativeSiteStage stage, NativeSiteProof? proof = null)
+    {
+        await _gate.WaitAsync(CancellationToken.None);
+        try
+        {
+            RequireReady();
+            var op = _operations[id];
+            if (op.State != WebServerOperationState.Running || op.SiteChange == null)
+                throw new InvalidOperationException("nginx.operation_conflict");
+            if (proof != null) op = op with { SiteChange = op.SiteChange with { Proof = proof } };
+            var updated = WithSiteStage(op, stage);
+            await PersistSiteAsync(updated);
+            return updated.SiteChange!;
+        }
+        finally { _gate.Release(); }
+    }
+}

@@ -45,7 +45,7 @@ internal sealed partial class NginxWebServerManager(
     private static readonly JsonSerializerOptions SiteJson = new(JsonSerializerDefaults.Web) { WriteIndented = true };
     private static readonly string LegacyOwnedContent = $"{OwnershipMarker}\n# RelaxKonOS-owned Nginx integration anchor.\n";
     private static readonly string PreviousOwnedContent = $"{OwnershipMarker}\n# RelaxKonOS-owned Nginx integration anchor.\ninclude relaxkonos.d/*.conf;\n";
-    private static readonly SemaphoreSlim IntegrationGate = new(1, 1);
+    internal static readonly SemaphoreSlim IntegrationGate = new(1, 1);
     // A managed instance has one fixed root, so concurrent installs must serialize their
     // directory checks, replacement, and extraction.
     private static readonly SemaphoreSlim ManagedInstallGate = new(1, 1);

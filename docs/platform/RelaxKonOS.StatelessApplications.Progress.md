@@ -1,5 +1,9 @@
 # 内置应用无状态化实施记录
 
+## P2-02b · 原生站点事务与重启屏障
+
+Windows AMD64 Debug，Server.Tests --host-storage-only、--certificate-renewal-records-only、--certificate-binding-only、--nginx-native-only、--webserver-sites-only、--managed-component-cleanup-only、--webserver-only 通过。真实操作日志配隔离执行器，覆盖同号幂等与冲突、停止仅验盘、切换冲突、重载与请求失败补偿、外部漂移拒绝恢复、未知回执、审计写失败和逐阶段日志重启。切换可能已发生时保留屏障，未证明跨会话物理实例等价前按全机串行处理。尚无真实系统执行器、受保护快照、现场比对恢复或生产注册。
+
 ## P2-02b · 隔离 HTTP 预览
 
 Windows AMD64 Debug，Server.Tests --nginx-native-only 通过。POST /{id}/sites/preview 在隔离 Kestrel 上验证端口差异、执行计划漂移冲突与配置原文不变。会话层验证缺少 files.write 时不访问全机清单。两轮授权分别构图并用同一评审复核。执行授权由测试夹具提供，生产尚无全机授权提供方，未注册生产路由。

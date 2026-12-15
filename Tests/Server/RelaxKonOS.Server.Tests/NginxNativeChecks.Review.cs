@@ -46,6 +46,7 @@ internal static partial class NginxNativeChecks
             var preview = await Plan(JsonSerializer.Deserialize<SiteChangeIntent>(wire, json)!);
             var token = preview.Preview.ReviewId;
             var replay = await Plan(update, token);
+            await TransactionsAsync(presenter.InstanceRef(scope, instance), update, preview, id => Plan(update, id));
             TestAssert.Assert(preview.Preview is { FirstLine: 2, LastLine: 2 }
                 && preview.Patch.Candidate.Span.SequenceEqual(replay.Patch.Candidate.Span)
                 && preview.Preview.RequiresReload
@@ -63,6 +64,7 @@ internal static partial class NginxNativeChecks
             await Reject(update with { Changes = [new(row.Listeners[0].FieldRef, SiteFieldKind.ListenPort, Port: 8080)] }, token);
             await Reject(update with { Changes = [update.Changes![0], update.Changes[0]] });
             grant = grant with { RequiresReload = false };
+            await TransactionsAsync(presenter.InstanceRef(scope, instance), update, await Plan(update), id => Plan(update, id));
             await Reject(update, token);
             var second = instance with { Stamp = "second" };
             var both = inventory with { Items = [instance, second] };
