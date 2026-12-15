@@ -2269,7 +2269,7 @@ internal static class Windows11DesktopChecks
         groupButton.ContextMenu.Close();
         Dispatcher.UIThread.RunJobs();
         documents = Enumerable.Range(1, 48).Select(index => new ShellTaskbarWindow(
-            new(index), $"Document {index} " + new string('W', 100) + (index is 23 or 43 ? "报告" : ""), index == 48, false, false)).ToArray();
+            new(index), $"Document {index} " + new string('W', 100) + (index is 23 or 43 ? "报告" : index == 48 ? "终稿" : ""), index == 48, false, false)).ToArray();
         var sharedTail = "Archive/" + new string('W', 100);
         documents[4] = documents[4] with { Title = sharedTail + "/North👩‍💻" };
         documents[8] = documents[8] with { Title = sharedTail + "/South" };
@@ -2369,6 +2369,14 @@ internal static class Windows11DesktopChecks
         Move(Key.End, PhysicalKey.End);
         Check(((TextBlock)report.Header!).Text == documents[22].Title, "Leaving a match restores the original window title.");
         var documentRows = groupMenu.Items.OfType<MenuItem>().Where(item => item.Tag is RelaxKonOS.Core.Windows.WindowId).ToArray();
+        host.KeyTextInput("终稿");
+        Dispatcher.UIThread.RunJobs(); groupMenu.UpdateLayout();
+        var lastTitle = (TextBlock)documentRows[^1].Header!;
+        Check(documentRows[^1].IsFocused && lastTitle.Text != documents[^1].Title && lastTitle.Text!.Contains("终稿"),
+            "A suffix match exposes the clipped end of the last title.");
+        Move(Key.End, PhysicalKey.End);
+        Check(documentRows[^1].IsFocused && lastTitle.Text == documents[^1].Title && activated == 20 && closedId == 10,
+            "End clears the search excerpt even when focus stays on the final window.");
         Move(Key.PageUp, PhysicalKey.PageUp);
         var pageRow = Array.FindIndex(documentRows, item => item.IsFocused);
         Check(pageRow > 0 && pageRow < documentRows.Length - 2 &&

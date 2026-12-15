@@ -199,7 +199,12 @@ public sealed class TaskbarWindowMenu : ContextMenu
             }
             if (e.KeyModifiers == KeyModifiers.None &&
                 e.Key is Key.Home or Key.End or Key.Up or Key.Down or Key.PageUp or Key.PageDown)
+            {
                 search.Reset();
+                // At a list boundary navigation can keep focus, so LostFocus won't restore the title.
+                var focusedIndex = Array.IndexOf(rows, (MenuItem)sender!);
+                titles[focusedIndex].Text = windows[focusedIndex].Title;
+            }
             if (e.KeyModifiers != KeyModifiers.None || e.Key is not (Key.Home or Key.End or Key.PageUp or Key.PageDown) ||
                 sender is not MenuItem current || current.FindAncestorOfType<ScrollViewer>() is not { } scroll ||
                 current.Bounds.Height <= 0) return;

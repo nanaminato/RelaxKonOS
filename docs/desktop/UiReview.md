@@ -506,6 +506,10 @@ Windows 11 示例桌面同进程补验（2026-12-13）：`--native-video` 在 80
 
 ## 实施与验证记录
 
+### 任务栏分组窗口 · 列表边界
+
+方向键、翻页和首尾导航结束标题搜索时同步恢复原始标题，即使焦点仍在原行。Windows Release `--windows11-only` 在 48 个窗口中按“终稿”定位末行，再按 End 验证标题恢复、焦点保留且未激活或关闭窗口。`--desktop-shell-switch-only` 内置外壳切换回归通过。
+
 ### 帮助中心示例包 0.1.14-dev · 键盘阅读
 
 Shift+F6 可在目录和正文之间切换。正文支持 Ctrl+Home、Ctrl+End 跳到首尾，搜索框保留光标移动行为。Windows Release `--help-center-only` 验证窄窗切换后仍停留在末行。`--example-packages-only` 验证三个示例包安装、入口渲染与卸载。
