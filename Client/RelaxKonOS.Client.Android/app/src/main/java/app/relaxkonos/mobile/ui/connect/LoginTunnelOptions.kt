@@ -5,6 +5,9 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.fragment.app.FragmentActivity
@@ -26,35 +29,57 @@ fun LoginTunnelOptions(viewModel: LoginViewModel, activity: FragmentActivity) {
                 Text(profile.displayText)
             }
         }
-        Text("${if (tunnel.useServerCredentials) viewModel.identifier else tunnel.userName}@${tunnel.host}:${tunnel.port}", style = MaterialTheme.typography.bodySmall)
-        TextButton(onClick = { tunnel.configurationOpen = !tunnel.configurationOpen }, enabled = !viewModel.isLoggingIn) {
-            Text(stringResource(R.string.login_tunnel_configure))
-        }
-        if (tunnel.configurationOpen) {
-        OutlinedTextField(value = tunnel.host, onValueChange = { tunnel.host = it }, label = { Text(stringResource(R.string.login_tunnel_host)) },
-            singleLine = true, enabled = !viewModel.isLoggingIn, modifier = Modifier.fillMaxWidth())
-        OutlinedTextField(value = tunnel.port, onValueChange = { tunnel.port = it }, label = { Text(stringResource(R.string.login_tunnel_port)) },
-            singleLine = true, enabled = !viewModel.isLoggingIn, modifier = Modifier.fillMaxWidth())
-        LoginCheckboxRow(tunnel.useServerCredentials, stringResource(R.string.login_tunnel_reuse_server), !viewModel.isLoggingIn) {
-            tunnel.setReuseServerCredentials(it)
-        }
-        if (tunnel.useServerCredentials) {
-            Text(stringResource(R.string.login_tunnel_reuse_hint), style = MaterialTheme.typography.bodySmall)
-        } else {
-        OutlinedTextField(value = tunnel.userName, onValueChange = { tunnel.userName = it }, label = { Text(stringResource(R.string.login_tunnel_user)) },
-            singleLine = true, enabled = !viewModel.isLoggingIn, modifier = Modifier.fillMaxWidth())
-        TunnelCredentialFields(tunnel, enabled = !viewModel.isLoggingIn)
-        }
-        if (!tunnel.useServerCredentials) {
-            LoginCheckboxRow(tunnel.rememberCredential, stringResource(R.string.login_tunnel_remember), !viewModel.isLoggingIn) { tunnel.rememberCredential = it }
-        }
-        }
+        TunnelConfiguration(tunnel, viewModel.identifier, !viewModel.isLoggingIn)
         OutlinedButton(onClick = { viewModel.testTunnel(activity) }, enabled = !viewModel.isLoggingIn) {
             Text(stringResource(R.string.login_tunnel_test))
         }
     }
 }
 
+
+@Composable
+internal fun TunnelConfiguration(tunnel: LoginTunnelController, identifier: String, enabled: Boolean) {
+    val expanded = tunnel.configurationOpen
+    TextButton(onClick = { tunnel.configurationOpen = !expanded }, enabled = enabled) {
+        Text(stringResource(if (expanded) R.string.common_collapse else R.string.login_tunnel_configure))
+    }
+    if (!expanded) {
+        val host = tunnel.host.trim()
+        if (host.isNotEmpty()) {
+            val user = (if (tunnel.useServerCredentials) identifier else tunnel.userName).trim()
+            val endpoint = buildString {
+                if (user.isNotEmpty()) append(user).append('@')
+                if (':' in host && !host.startsWith('[')) append("[$host]") else append(host)
+                if (tunnel.port.isNotBlank()) append(':').append(tunnel.port.trim())
+            }
+            Text(endpoint, style = MaterialTheme.typography.bodySmall)
+        }
+        return
+    }
+    OutlinedTextField(value = tunnel.host, onValueChange = { tunnel.host = it },
+        label = { Text(stringResource(R.string.login_tunnel_host)) },
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next, autoCorrectEnabled = false),
+        singleLine = true, enabled = enabled, modifier = Modifier.fillMaxWidth())
+    OutlinedTextField(value = tunnel.port, onValueChange = { tunnel.port = it },
+        label = { Text(stringResource(R.string.login_tunnel_port)) },
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+        singleLine = true, enabled = enabled, modifier = Modifier.fillMaxWidth())
+    LoginCheckboxRow(tunnel.useServerCredentials, stringResource(R.string.login_tunnel_reuse_server), enabled) {
+        tunnel.setReuseServerCredentials(it)
+    }
+    if (tunnel.useServerCredentials) {
+        Text(stringResource(R.string.login_tunnel_reuse_hint), style = MaterialTheme.typography.bodySmall)
+    } else {
+        OutlinedTextField(value = tunnel.userName, onValueChange = { tunnel.userName = it },
+            label = { Text(stringResource(R.string.login_tunnel_user)) },
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next, autoCorrectEnabled = false),
+            singleLine = true, enabled = enabled, modifier = Modifier.fillMaxWidth())
+        TunnelCredentialFields(tunnel, enabled)
+        LoginCheckboxRow(tunnel.rememberCredential, stringResource(R.string.login_tunnel_remember), enabled) {
+            tunnel.rememberCredential = it
+        }
+    }
+}
 
 @Composable
 internal fun TunnelCredentialFields(tunnel: LoginTunnelController, enabled: Boolean) {

@@ -37,6 +37,36 @@ class LoginTunnelControlsTest {
         rule.runOnIdle { assertTrue(checked.value) }
     }
 
+    @Test fun collapsedTunnelShowsOnlyTheCurrentEndpointAndKeepsTheDraft() {
+        val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as RelaxKonApplication
+        val tunnel = LoginTunnelController(app.container)
+        rule.setContent {
+            MaterialTheme {
+                androidx.compose.foundation.layout.Column {
+                    TunnelConfiguration(tunnel, "server-user", enabled = true)
+                }
+            }
+        }
+        rule.onNodeWithText("@:22").assertDoesNotExist()
+        rule.onNodeWithText(app.getString(R.string.login_tunnel_host)).performClick().performImeAction()
+        rule.onNodeWithText(app.getString(R.string.login_tunnel_port)).assertIsFocused()
+        rule.runOnIdle {
+            tunnel.host = "2001:db8::5"
+            tunnel.userName = "ssh-user"
+            tunnel.secret = "draft-only"
+        }
+        val collapse = rule.onNodeWithText(app.getString(R.string.common_collapse))
+        collapse.performClick()
+        rule.onNodeWithText("ssh-user@[2001:db8::5]:22").assertIsDisplayed()
+        rule.onNodeWithText("draft-only").assertDoesNotExist()
+        rule.onNodeWithText(app.getString(R.string.login_tunnel_configure)).performClick()
+        rule.runOnIdle { assertEquals("draft-only", tunnel.secret) }
+        rule.onNodeWithText("ssh-user@[2001:db8::5]:22").assertDoesNotExist()
+        rule.runOnIdle { tunnel.setReuseServerCredentials(true) }
+        collapse.performClick()
+        rule.onNodeWithText("server-user@[2001:db8::5]:22").assertIsDisplayed()
+    }
+
     @Test fun changingAuthenticationClearsOnlyTheTemporaryCredentialFields() {
         val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as RelaxKonApplication
         val tunnel = LoginTunnelController(app.container)

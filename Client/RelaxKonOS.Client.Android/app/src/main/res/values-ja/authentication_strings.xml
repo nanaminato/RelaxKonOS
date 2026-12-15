@@ -101,7 +101,7 @@
     <string name="login_tunnel_connecting">SSH に接続中…</string>
     <string name="login_tunnel_credential_required">SSH 認証情報を入力するか、保存済みの接続を選択してください。</string>
     <string name="login_tunnel_failed">SSH トンネル接続に失敗しました。SSH ホスト、認証情報、リモートサーバーのアドレスを確認してください。HTTPS の証明書は 127.0.0.1 に対して有効である必要があります。</string>
-    <string name="login_tunnel_hint">サーバーアドレスは SSH ホスト上のサービスです（例：http://127.0.0.1:5000）。ローカルポートは自動設定されます。SSH とサーバーの認証情報は別々に入力します。</string>
+    <string name="login_tunnel_hint">SSH ホスト上のサービスのアドレス（例：http://127.0.0.1:5000）を入力します。ローカルポートは自動設定されます。</string>
     <string name="login_tunnel_host">SSH ホスト</string>
     <string name="login_tunnel_invalid">SSH ホスト、ユーザー名、ポート（1–65535）を入力してください。リモート HTTP(S) URL は localhost または 127.0.0.1 のルートパスとし、ユーザー情報、クエリ、フラグメントは含めないでください。</string>
     <string name="login_tunnel_key">秘密鍵を使用</string>
@@ -111,7 +111,7 @@
     <string name="login_tunnel_port">SSH ポート</string>
     <string name="login_tunnel_ready">SSH トンネルとリモートサーバーに接続できます。</string>
     <string name="login_tunnel_remember">SSH 認証情報を安全に保存</string>
-    <string name="login_tunnel_reuse_hint">共通パスワードは一つだけ保存します。下の保存設定を SSH と Server に共用し、保存と解除はそれぞれ指紋認証一回で行います。パスワード認証のみ対応します。</string>
+    <string name="login_tunnel_reuse_hint">パスワード認証専用です。SSH と Server で保存したパスワードを共有します。保存と解除にはそれぞれ指紋認証が 1 回必要です。</string>
     <string name="login_tunnel_reuse_server">SSH に Server と同じユーザー名とパスワードを使用</string>
     <string name="login_tunnel_private_key">SSH 秘密鍵（PEM または OpenSSH）</string>
     <string name="login_tunnel_server_password_required">SSH 認証に使用する Server パスワードを入力してください。</string>
