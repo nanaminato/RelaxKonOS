@@ -5,11 +5,11 @@ using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 
-namespace RelaxKonOS.App.Explorer;
+namespace RelaxKonOS.UI.FileBrowser;
 
-internal static class BreadcrumbNavigation
+public static class BreadcrumbNavigation
 {
-    internal static void Attach(ScrollViewer scroll)
+    public static void Attach(ScrollViewer scroll)
     {
         scroll.SizeChanged += (_, _) => RevealLocation(scroll);
         scroll.AddHandler(InputElement.KeyDownEvent, (_, e) => BreadcrumbKeyDown(scroll, e), RoutingStrategies.Tunnel);
@@ -43,7 +43,7 @@ internal static class BreadcrumbNavigation
         e.Handled = true;
     }
 
-    internal static void RevealLocation(ScrollViewer scroll) => Dispatcher.UIThread.Post(() =>
+    public static void RevealLocation(ScrollViewer scroll) => Dispatcher.UIThread.Post(() =>
     {
         if (scroll.GetVisualDescendants().OfType<Button>().FirstOrDefault(button => button.IsFocused) is { } focused)
             focused.BringIntoView();

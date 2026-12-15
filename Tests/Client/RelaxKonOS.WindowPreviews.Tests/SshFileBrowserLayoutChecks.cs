@@ -56,6 +56,7 @@ internal static class SshFileBrowserLayoutChecks
             host.Show(); Pump(); manager.Attach(canvas); manager.SetHostBounds(new CoreRect(0, 0, 1100, 800));
             var window = manager.Create(new WindowCreateOptions(new AppId("test.ssh-files"), "SSH files", view, new CoreRect(10, 10, 960, 640)));
             view.AttachWindowHeader(window);
+            CheckBreadcrumbs();
             CheckTabs();
             CheckOptimizations();
             foreach (var style in new[] { SystemStyleIds.WindowsLike, SystemStyleIds.MacOsLike, SystemStyleIds.UbuntuLike })
@@ -250,6 +251,39 @@ internal static class SshFileBrowserLayoutChecks
 
         void Set(string name, object value) => typeof(SshFileBrowserView).GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(view, value);
         void Invoke(string name) => typeof(SshFileBrowserView).GetMethod(name, BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(view, null);
+
+        void CheckBreadcrumbs()
+        {
+            var scroll = view.FindControl<ScrollViewer>("BreadcrumbScroll")!;
+            Set("_path", "/home/demo/workspace/projects/annual/reports/2026/September/archives");
+            scroll.Width = 220;
+            Invoke("BuildBreadcrumbs"); Pump(); host.UpdateLayout();
+            var parts = scroll.GetVisualDescendants().OfType<Button>().ToArray();
+            Check(parts.Length >= 6 && scroll.Offset.X > 0 && parts[^1].Focus(), "SSH reveals the current folder.");
+            void Move(Key key, PhysicalKey physical)
+            {
+                host.KeyPress(key, RawInputModifiers.None, physical, null);
+                host.KeyRelease(key, RawInputModifiers.None, physical, null);
+                Pump(); host.UpdateLayout();
+            }
+            Move(Key.Home, PhysicalKey.Home);
+            Check(parts[0].IsFocused && scroll.Offset.X < 1, "Home reveals the first SSH breadcrumb.");
+            Move(Key.Right, PhysicalKey.ArrowRight);
+            scroll.Width = 180; Pump(); host.UpdateLayout();
+            Check(parts[1].IsFocused && parts[1].TranslatePoint(default, scroll) is { } origin &&
+                origin.X >= -1 && origin.X + parts[1].Bounds.Width <= scroll.Viewport.Width + 1,
+                "Resizing preserves the focused SSH ancestor.");
+            Move(Key.Left, PhysicalKey.ArrowLeft);
+            Check(parts[0].IsFocused, "Left returns to the previous SSH breadcrumb.");
+            Move(Key.End, PhysicalKey.End);
+            Check(parts[^1].IsFocused && scroll.Offset.X > 0, "End returns to the open SSH directory.");
+            var end = scroll.Offset.X;
+            host.MouseWheel(scroll.TranslatePoint(new Point(80, 12), host)!.Value, new Vector(0, 1));
+            Pump();
+            Check(scroll.Offset.X < end, "Vertical wheel input scrolls the SSH path horizontally.");
+            scroll.ClearValue(ScrollViewer.WidthProperty);
+            Set("_path", "/home/demo/workspace"); Invoke("BuildBreadcrumbs"); Pump();
+        }
 
         void CheckOptimizations()
         {

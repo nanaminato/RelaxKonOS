@@ -2,7 +2,6 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
-using Avalonia.Threading;
 using RelaxKonOS.UI.FileBrowser;
 
 namespace RelaxKonOS.UI.SshFiles.Views;
@@ -82,10 +81,6 @@ internal partial class SshFileBrowserView
         _presentation.Focus();
         e.Handled = true;
     }
-
-    private void ScrollBreadcrumbsToLocation() => Dispatcher.UIThread.Post(() =>
-        BreadcrumbScroll.Offset = new Vector(Math.Max((double)0, BreadcrumbScroll.Extent.Width - BreadcrumbScroll.Viewport.Width), 0),
-        DispatcherPriority.Loaded);
 
     private void ViewModeBox_SelectionChanged(object? sender, SelectionChangedEventArgs e)
     {

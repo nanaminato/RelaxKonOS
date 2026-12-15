@@ -6,6 +6,7 @@ using Avalonia.Interactivity;
 using Avalonia.Input;
 using Avalonia.VisualTree;
 using RelaxKonOS.AppSDK;
+using RelaxKonOS.UI.FileBrowser;
 using RelaxKonOS.Protocol.Files;
 
 namespace RelaxKonOS.App.Explorer;

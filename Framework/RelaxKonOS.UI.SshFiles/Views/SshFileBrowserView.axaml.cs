@@ -117,7 +117,7 @@ internal partial class SshFileBrowserView : UserControl
         _searchFlyout = (Flyout)CompactSearchButton.Flyout!;
         _searchFlyout.Opened += (_, _) => { CompactSearchBox.Focus(); CompactSearchBox.SelectAll(); };
         FileActions.IsVisible = !IsPackagePicker;
-        BreadcrumbScroll.SizeChanged += (_, _) => ScrollBreadcrumbsToLocation();
+        BreadcrumbNavigation.Attach(BreadcrumbScroll);
         SizeChanged += (_, e) =>
         {
             FileContentGrid.ColumnDefinitions[0].Width = new GridLength(e.NewSize.Width < 620 ? 0 : 210);

@@ -338,7 +338,7 @@ internal partial class SshFileBrowserView
             path = path == "/" ? "/" + segment : path.TrimEnd('/') + "/" + segment;
             AddBreadcrumb(segment, path);
         }
-        ScrollBreadcrumbsToLocation();
+        BreadcrumbNavigation.RevealLocation(BreadcrumbScroll);
     }
 
     private void AddBreadcrumb(string label, string path)

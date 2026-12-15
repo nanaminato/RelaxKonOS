@@ -506,6 +506,12 @@ Windows 11 示例桌面同进程补验（2026-12-13）：`--native-video` 在 80
 
 ## 实施与验证记录
 
+### 桌面 SSH 文件路径栏
+
+资源管理器 1.0.10、云盘和 SSH 文件 1.0.6 复用共享界面库的 BreadcrumbNavigation。路径溢出时滚轮横向浏览，左右键逐级移动焦点，Home 和 End 定位首尾。改变宽度时优先显示当前焦点所在的目录。
+
+Windows Release `--ssh-files-only` 在断开连接的测试会话中验证深层路径、键盘、滚轮和从 220 缩至 180 DIP 的焦点可见性。`--fused-apps-only` 与 `--explorer-package-only` 通过资源管理器窗口和安装后路由回归。SSH 文件包通过 `--official-roapp-only` 本地包生命周期测试。未连接远端 SSH 或云盘服务。
+
 ### 四套桌面栏的日期适配
 
 内置 Windows、macOS、Ubuntu 和 Windows 11 示例 1.7.22 使用共享日期控件。按字体和宽度测量自定义日期，放不下时显示服务器所在时区的月日。macOS 与 Ubuntu 在宽度不足 520 DIP 时仍优先显示时钟，日期可在详情中查看。
