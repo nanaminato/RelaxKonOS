@@ -110,6 +110,8 @@ internal fun ApplicationCatalog(applications: List<CatalogApplication>, modifier
     }.sortedBy { it.first }.map { it.second }
     val directory = rememberScrollState()
     val scroll = if (term.isEmpty()) directory else key(search.scrollKey) { rememberScrollState() }
+    // Keep the pending launcher ID registered even if this visit has no tiles to focus.
+    val returnTarget = rememberSaveable { mutableStateOf<String?>(null) }
     if (applications.isEmpty()) {
         EmptyState(
             stringResource(R.string.catalog_no_applications),
@@ -118,7 +120,6 @@ internal fun ApplicationCatalog(applications: List<CatalogApplication>, modifier
         )
         return
     }
-    val returnTarget = rememberSaveable { mutableStateOf<String?>(null) }
     val inputMode = LocalInputModeManager.current
     val focus = LocalFocusManager.current
     fun exitSearch() {

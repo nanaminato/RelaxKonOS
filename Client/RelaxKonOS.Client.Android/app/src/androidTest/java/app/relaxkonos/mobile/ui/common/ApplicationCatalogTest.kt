@@ -314,6 +314,59 @@ class ApplicationCatalogTest {
     }
 
     @OptIn(ExperimentalTestApi::class)
+    @Test fun emptyCatalogPreservesPendingKeyboardReturnAcrossAnotherVisit() {
+        lateinit var mode: InputModeManager
+        var visible by mutableStateOf(true)
+        var available by mutableStateOf(true)
+        var launches = 0
+        rule.setContent {
+            mode = LocalInputModeManager.current
+            val desktop = rememberDesktopState("login")
+            RelaxKonOSTheme(ColorMode.Light, false) {
+                if (visible) desktop.SaveableStateProvider("catalog") {
+                    val apps = if (!available) emptyList() else List(30) { index ->
+                        CatalogApplication("$index", "Tool $index", "", DesktopIcons.navFiles) {
+                            launches++
+                            visible = false
+                        }
+                    }
+                    ApplicationCatalog(apps, Modifier.requiredSize(260.dp, 320.dp))
+                }
+            }
+        }
+        val search = rule.onNode(hasSetTextAction())
+        val last = rule.onNodeWithText("Tool 29")
+        search.performTextInput("Tool")
+        rule.runOnIdle { mode.requestInputMode(InputMode.Keyboard) }
+        last.performScrollTo().performSemanticsAction(SemanticsActions.RequestFocus)
+        last.assertIsFocused().performKeyInput { pressKey(Key.Enter) }
+        search.assertDoesNotExist()
+        rule.runOnIdle { available = false; visible = true }
+        val empty = rule.onNodeWithText(InstrumentationRegistry.getInstrumentation().targetContext
+            .getString(R.string.catalog_no_applications))
+        empty.assertIsDisplayed()
+        rule.runOnIdle { visible = false }
+        empty.assertDoesNotExist()
+        rule.runOnIdle { available = true; visible = true }
+        last.assertIsFocused().assertIsDisplayed()
+        search.assertTextContains("Tool")
+        rule.runOnIdle { assertEquals(1, launches) }
+
+        last.performKeyInput { pressKey(Key.Enter) }
+        search.assertDoesNotExist()
+        rule.runOnIdle { available = false; visible = true }
+        empty.assertIsDisplayed()
+        InstrumentationRegistry.getInstrumentation().setInTouchMode(true)
+        empty.performTouchInput { click() }
+        rule.runOnIdle { assertEquals(InputMode.Touch, mode.inputMode); available = true }
+        last.assertIsNotFocused()
+        search.assertIsNotFocused().assertTextContains("Tool")
+        rule.runOnIdle { mode.requestInputMode(InputMode.Keyboard) }
+        last.assertIsNotFocused()
+        rule.runOnIdle { assertEquals(2, launches) }
+    }
+
+    @OptIn(ExperimentalTestApi::class)
     @Test fun keyboardReturnFindsTheLaunchedAppByIdOrReturnsToSearch() {
         lateinit var mode: InputModeManager
         var visible by mutableStateOf(true)
