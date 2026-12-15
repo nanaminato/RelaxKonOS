@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Threading;
 using Avalonia.Media.Imaging;
 using RelaxKonOS.Core.Input;
 using RelaxKonOS.WindowManager;
@@ -48,8 +49,30 @@ public partial class ImageViewerView : UserControl
                 item.IsChecked = manual && item.CommandParameter is int percent && viewModel.ZoomPercent == percent;
         }
         UpdateZoomChecks();
+        Button? pickerOrigin = null;
+        void SyncPickerFocus()
+        {
+            if (viewModel.IsPicking)
+            {
+                pickerOrigin = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() as Button;
+                return;
+            }
+            var origin = pickerOrigin;
+            pickerOrigin = null;
+            if (origin == null || (origin != OpenImage && origin != RetryImage && origin != RetryReplacement &&
+                origin != ImagePermissions && origin != ReplacementPermissions)) return;
+            // Wait until the async command and the host picker have restored their controls.
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (!viewModel.CanReadFiles || viewModel.IsPicking || !window.IsActive || !window.IsOnScreen ||
+                    window.HasOpenDialog || !origin.IsEffectivelyVisible || !origin.IsEffectivelyEnabled ||
+                    TopLevel.GetTopLevel(this) is not { } host || host.FocusManager?.GetFocusedElement() != null) return;
+                origin.Focus(NavigationMethod.Tab);
+            }, DispatcherPriority.Loaded);
+        }
         viewModel.PropertyChanged += (_, e) =>
         {
+            if (e.PropertyName == nameof(ImageViewerViewModel.IsPicking)) SyncPickerFocus();
             if (e.PropertyName == nameof(ImageViewerViewModel.RetryPath) && pathPopup.IsOpen &&
                 pathText.Text != viewModel.RetryPath)
             {

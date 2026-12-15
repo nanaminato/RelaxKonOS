@@ -654,6 +654,20 @@ internal static class ImageViewerWorkspaceChecks
                 blankView.FindControl<MenuItem>("ZoomLevels")!.Items.OfType<MenuItem>().All(item => !item.IsChecked),
                 "An empty viewer does not report a selected zoom mode.");
             Check(!picker.HasImage && picker.OpenImageCommand.CanExecute(null), "Empty viewer cannot open an image.");
+            Dispatcher.UIThread.RunJobs();
+            host.UpdateLayout();
+            var openImage = blankView.FindControl<Button>("OpenImage")!;
+            Check(openImage.Focus(NavigationMethod.Tab), "Focus the empty viewer's open action.");
+            fixture.PendingPick = new();
+            var initialPick = picker.OpenImageCommand.ExecuteAsync(null);
+            Check(!initialPick.IsCompleted && !openImage.IsEffectivelyEnabled, "Pending file selection disables Open.");
+            fixture.PendingPick.SetResult(new(AppCapabilityResult.Succeeded));
+            Dispatcher.UIThread.RunJobs();
+            initialPick.GetAwaiter().GetResult();
+            fixture.PendingPick = null;
+            Dispatcher.UIThread.RunJobs();
+            Check(openImage.IsFocused && openImage.IsEffectivelyEnabled,
+                $"Cancelling file selection restores the empty viewer's Open button. Focus: {host.FocusManager?.GetFocusedElement()}");
             fixture.PickResult = new(AppCapabilityResult.Succeeded, "/test/chosen.svg");
             KeyPress(blank, Key.O, KeyModifiers.Control);
             Check(picker.HasImage && picker.CurrentPath == "/test/chosen.svg" && blank.Title == "chosen.svg · Image Viewer Pilot"
@@ -829,6 +843,7 @@ internal static class ImageViewerWorkspaceChecks
             fixture.ReadPermission = AppPermissionStatus.Granted;
             fixture.PendingPick = new();
             var reads = fixture.ReadCount;
+            Check(retryReplacement.Focus(NavigationMethod.Tab), "Focus retry before choosing another file.");
             var choosingReplacement = denied.OpenImageCommand.ExecuteAsync(null);
             Dispatcher.UIThread.RunJobs();
             host.UpdateLayout();
@@ -845,10 +860,20 @@ internal static class ImageViewerWorkspaceChecks
             Dispatcher.UIThread.RunJobs();
             choosingReplacement.GetAwaiter().GetResult();
             fixture.PendingPick = null;
-            Check(retryReplacement.IsEffectivelyEnabled && access.IsEffectivelyEnabled &&
+            Check(retryReplacement.IsFocused && retryReplacement.IsEffectivelyEnabled && access.IsEffectivelyEnabled &&
                 denied.RetryPath == "/test/replacement.svg" && ReferenceEquals(original, denied.ImageSource) &&
                 denied.ZoomPercent == 100 && denied.Rotation == 90,
                 "Cancelling file selection restores recovery actions and the original image transform.");
+            fixture.PendingPick = new();
+            var cancelledPick = denied.OpenImageCommand.ExecuteAsync(null);
+            var moreAfterPicker = deniedView.FindControl<Button>("ViewerMore")!;
+            Check(moreAfterPicker.Focus(NavigationMethod.Tab), "Move focus while the picker is pending.");
+            fixture.PendingPick.SetCanceled();
+            Dispatcher.UIThread.RunJobs();
+            cancelledPick.GetAwaiter().GetResult();
+            fixture.PendingPick = null;
+            Dispatcher.UIThread.RunJobs();
+            Check(moreAfterPicker.IsFocused, "Picker cancellation must respect a newer toolbar focus.");
             fixture.ReadPermission = AppPermissionStatus.Denied;
             denied.OpenImageCommand.ExecuteAsync(null).GetAwaiter().GetResult();
             Check(!denied.CanRetry && denied.NeedsPermission, "Picker denial must not retry an unrelated path.");

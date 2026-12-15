@@ -65,9 +65,9 @@ public sealed partial class ImageViewerViewModel : ObservableObject, IDisposable
     public string? RetryFileName => Path.GetFileName(_retryPath);
     public string ShowPathText => Text("image_viewer.show_path");
     public string RetryText => Text("image_viewer.retry");
-    private bool _picking;
+    internal bool IsPicking { get; private set; }
     public bool ShowRetry => CanReadFiles && !IsLoading && _retryPath is not null;
-    public bool CanRetry => ShowRetry && !_picking;
+    public bool CanRetry => ShowRetry && !IsPicking;
 
     [RelayCommand(CanExecute = nameof(CanRetry))]
     private Task RetryAsync() => CanRetry ? OpenPathAsync(_retryPath!) : Task.CompletedTask;
@@ -77,7 +77,7 @@ public sealed partial class ImageViewerViewModel : ObservableObject, IDisposable
         _statusKey is "image_viewer.status.permission_denied" or "image_viewer.status.settings_failed";
     internal Func<Task>? OpenPermissionsAsync { get; set; }
 
-    private bool CanShowPermissions => CanReadFiles && NeedsPermission && !_picking;
+    private bool CanShowPermissions => CanReadFiles && NeedsPermission && !IsPicking;
 
     [RelayCommand(CanExecute = nameof(CanShowPermissions))]
     private async Task ShowPermissionsAsync()
@@ -266,11 +266,12 @@ public sealed partial class ImageViewerViewModel : ObservableObject, IDisposable
     }
 
     internal bool CanReadFiles => !_disposed && !_expired;
-    private bool CanOpenImage => CanReadFiles && !IsLoading && !_picking && RequestImageAsync is not null;
+    private bool CanOpenImage => CanReadFiles && !IsLoading && !IsPicking && RequestImageAsync is not null;
 
     private void SetPicking(bool picking)
     {
-        _picking = picking;
+        IsPicking = picking;
+        OnPropertyChanged(nameof(IsPicking));
         OpenImageCommand.NotifyCanExecuteChanged();
         ShowPermissionsCommand.NotifyCanExecuteChanged();
         OnPropertyChanged(nameof(CanRetry));
