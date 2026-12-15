@@ -1,5 +1,9 @@
 # 内置应用无状态化实施记录
 
+## P2-03b · 共享来源与归属提示
+
+Windows AMD64 Debug 桌面 FileServices.Tests 和 WindowPreviews.Tests --file-share-dialog-only 通过。选中行明确区分外部定义与已记录共享，未知或专属文件不再被笼统归为外部。
+
 ## P2-03b · Samba 静态共享来源与预览资格
 
 Windows AMD64 Debug 四组服务端专项通过。覆盖专属文件可达与不可达、混合段禁止外部补丁、原生路径不外泄，以及 HTTP 列表到属性预览的 noRecord 传递。有效访问与完整候选仍未验证，提交保持阻断。

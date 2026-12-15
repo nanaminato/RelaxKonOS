@@ -87,6 +87,17 @@ class SmbViewModelTest {
         assertTrue(journal.pending(owner).isEmpty())
     }
 
+    @Test fun `dedicated unknown and pending ownership do not imply an external share`() {
+        val share = SmbShare("id", "team", "/srv/team", null, false, true, false, emptyList(), false,
+            false, providerId = "samba.disk", ownership = "dedicatedFile")
+        val labels = smbOriginLabels(share)
+        assertEquals(listOf(app.relaxkonos.mobile.R.string.smb_source_samba,
+            app.relaxkonos.mobile.R.string.smb_dedicated, app.relaxkonos.mobile.R.string.smb_acl_unverified), labels)
+        for (kind in listOf("unknown", "pending", "dedicatedFile")) {
+            assertFalse(smbOriginLabels(share.copy(ownership = kind)).contains(app.relaxkonos.mobile.R.string.smb_external))
+        }
+    }
+
     @Test fun `patch recovery checks original operation only and refresh cannot dismiss pending marker`() = runTest {
         login(); runCurrent()
         val owner = requireNotNull(model.state.owner)

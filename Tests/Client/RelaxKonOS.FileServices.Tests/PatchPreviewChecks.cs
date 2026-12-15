@@ -19,6 +19,8 @@ internal static class PatchPreviewChecks
         Check(vm.Shares.Single() == external && !vm.NewShareCommand.CanExecute(null) && vm.StopCommand.CanExecute(null),
             "Managed share capability hid native observations or enabled managed creation");
         vm.SelectedShare = external;
+        Check(vm.ShareOriginText.Contains("origin.external") && vm.ShareOriginText.Contains("origin.source_windows"),
+            "Native source and ownership were conflated");
         Check(vm.ShowPatch && !vm.ShowPatchReadOnly && !vm.PreviewPatchCommand.CanExecute(null), "Unchanged share");
         vm.PatchDescription = "after";
         vm.PatchReadOnly = true;
@@ -164,6 +166,8 @@ internal static class PatchPreviewChecks
         ownedVm.PatchDescription = "after";
         ownedClient.PreviewReader = _ => Task.FromResult(accepted with { ReloadRequired = false, Differences = result.Differences });
         ownedClient.SubmitPatch = request => Task.FromResult(verified with { OperationId = request.OperationId });
+        Check(ownedVm.ShareOriginText.Contains("origin.recorded") && !ownedVm.ShareOriginText.Contains("origin.external"),
+            "Recorded share was mislabeled as external");
         Check(ownedVm.ShowPatch && !ownedVm.ShowPatchReadOnly, "Recorded Windows remark did not use field review");
         await ownedVm.PreviewPatchCommand.ExecuteAsync(null);
         await ownedVm.SubmitPatchCommand.ExecuteAsync(null);

@@ -32,7 +32,15 @@
     <string name="smb_drifted">Managed share has host changes. Editing is blocked until reconciled on the host.</string>
     <string name="smb_edit">Edit share</string>
     <string name="smb_enabled">Share enabled</string>
-    <string name="smb_external">External share: view only</string>
+    <string name="smb_external">External definition, no creation record</string>
+    <string name="smb_dedicated">Dedicated configuration file, ownership unverified</string>
+    <string name="smb_ownership_unknown">Ownership unknown</string>
+    <string name="smb_ownership_pending">Ownership needs reconciliation</string>
+    <string name="smb_recorded">Creation recorded</string>
+    <string name="smb_source_windows">Windows native share</string>
+    <string name="smb_source_samba">Samba disk configuration</string>
+    <string name="smb_source_drift">Host changes detected</string>
+    <string name="smb_acl_unverified">Share permissions unverified</string>
     <string name="smb_failed">SMB service failed</string>
     <string name="smb_folder_help">Choose an existing folder on the server, not on this phone.</string>
     <string name="smb_guest">Allow guest access</string>

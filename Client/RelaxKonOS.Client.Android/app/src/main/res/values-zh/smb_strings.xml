@@ -32,7 +32,15 @@
     <string name="smb_drifted">共享配置已在服务器上被修改。请先核对服务器配置，再继续编辑。</string>
     <string name="smb_edit">编辑共享</string>
     <string name="smb_enabled">共享已启用</string>
-    <string name="smb_external">外部共享：只读查看</string>
+    <string name="smb_external">外部定义，无创建记录</string>
+    <string name="smb_dedicated">专属配置文件，归属未核实</string>
+    <string name="smb_ownership_unknown">归属未知</string>
+    <string name="smb_ownership_pending">归属待核对</string>
+    <string name="smb_recorded">已有创建凭据</string>
+    <string name="smb_source_windows">Windows 原生共享</string>
+    <string name="smb_source_samba">Samba 磁盘配置</string>
+    <string name="smb_source_drift">检测到现场变更</string>
+    <string name="smb_acl_unverified">共享权限未核实</string>
     <string name="smb_failed">SMB 服务失败</string>
     <string name="smb_folder_help">选择服务器上已有的文件夹，而非手机上的文件夹。</string>
     <string name="smb_guest">允许访客访问</string>

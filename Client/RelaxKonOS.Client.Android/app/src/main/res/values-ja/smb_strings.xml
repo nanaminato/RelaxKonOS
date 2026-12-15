@@ -32,7 +32,15 @@
     <string name="smb_drifted">管理対象の共有にホスト側の変更があります。ホストで調整するまで編集できません。</string>
     <string name="smb_edit">共有を編集</string>
     <string name="smb_enabled">共有は有効です</string>
-    <string name="smb_external">外部共有：表示のみ</string>
+    <string name="smb_external">外部定義、作成記録なし</string>
+    <string name="smb_dedicated">専用設定ファイル、所有権は未確認</string>
+    <string name="smb_ownership_unknown">所有権不明</string>
+    <string name="smb_ownership_pending">所有権の確認が必要</string>
+    <string name="smb_recorded">作成記録あり</string>
+    <string name="smb_source_windows">Windows ネイティブ共有</string>
+    <string name="smb_source_samba">Samba ディスク設定</string>
+    <string name="smb_source_drift">ホスト側の変更を検出</string>
+    <string name="smb_acl_unverified">共有権限は未確認</string>
     <string name="smb_failed">SMB サービスが失敗しました</string>
     <string name="smb_folder_help">スマートフォンではなく、サーバー上の既存フォルダーを選びます。</string>
     <string name="smb_guest">ゲストアクセスを許可</string>

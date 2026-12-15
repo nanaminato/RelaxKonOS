@@ -6,6 +6,28 @@ import app.relaxkonos.mobile.R
 import app.relaxkonos.mobile.ui.manage.operations.installationProblemLabel
 import app.relaxkonos.mobile.core.net.*
 
+internal fun smbOriginLabels(share: SmbShare) = buildList {
+    when (share.providerId) {
+        "windows.netshare" -> add(R.string.smb_source_windows)
+        "samba.disk" -> add(R.string.smb_source_samba)
+    }
+    add(when (share.ownership) {
+        "recorded" -> R.string.smb_recorded
+        "noRecord" -> R.string.smb_external
+        "dedicatedFile" -> R.string.smb_dedicated
+        "pending" -> R.string.smb_ownership_pending
+        else -> R.string.smb_ownership_unknown
+    })
+    if (share.drifted) add(R.string.smb_source_drift)
+    if (!share.permissionsReadable) add(R.string.smb_acl_unverified)
+}
+
+@Composable internal fun smbOriginLabel(share: SmbShare): String {
+    val parts = mutableListOf<String>()
+    for (label in smbOriginLabels(share)) parts.add(stringResource(label))
+    return parts.joinToString(" · ")
+}
+
 @Composable internal fun smbStateLabel(state: SmbRuntimeState) = stringResource(when (state) {
     SmbRuntimeState.Unsupported -> R.string.smb_unsupported; SmbRuntimeState.NotInstalled -> R.string.smb_not_installed
     SmbRuntimeState.Stopped -> R.string.smb_stopped; SmbRuntimeState.Running -> R.string.smb_running

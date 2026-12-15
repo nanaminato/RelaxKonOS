@@ -68,7 +68,7 @@
                         <TextBlock Text="{Binding PatchSummary}" TextWrapping="Wrap" />
                         <Button Content="{loc:Loc file_services.patch_submit}" Command="{Binding SubmitPatchCommand}" />
                     </StackPanel>
-                    <TextBlock IsVisible="{Binding UnmanagedSelection}" Text="{loc:Loc file_services.status.managed_only}"
+                    <TextBlock Text="{Binding ShareOriginText}"
                                TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" />
                 </StackPanel>
             </StackPanel>

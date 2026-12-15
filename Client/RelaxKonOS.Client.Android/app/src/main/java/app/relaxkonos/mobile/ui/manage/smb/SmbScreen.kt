@@ -231,7 +231,7 @@ WorkspaceSection(section == "overview") {
                                             SmbStatusBadge(stringResource(if (share.diskFlags != null && share.diskFlags.readOnly == null) R.string.smb_unknown_flag else if (share.readOnly) R.string.smb_read_only else R.string.smb_read_write))
                                             SmbStatusBadge(stringResource(if (share.diskFlags != null && share.diskFlags.guestAllowed == null) R.string.smb_unknown_flag else if (share.guestAllowed) R.string.smb_guest else R.string.smb_guest_disabled))
                                         }
-                                        if (share.drifted || !share.managed) Text(stringResource(if (share.drifted) R.string.smb_drifted else R.string.smb_external), style = MaterialTheme.typography.bodySmall)
+                                        Text(smbOriginLabel(share), style = MaterialTheme.typography.bodySmall)
                                     }
                                 }
                             }
@@ -270,7 +270,7 @@ WorkspaceSection(section == "overview") {
                                 }
                                 if (!chosen.permissionsReadable) Text(stringResource(R.string.smb_acl_unknown))
                                 if (chosen.permissionsReadable) chosen.permissions.forEach { Text(it.principal + " · " + smbAccessLabel(it.access)) }
-                                if (!chosen.managed || chosen.drifted) Text(stringResource(if (chosen.drifted) R.string.smb_drifted else R.string.smb_external), color = MaterialTheme.colorScheme.error)
+                                Text(smbOriginLabel(chosen), style = MaterialTheme.typography.bodySmall)
                                 FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                                     Button(enabled = canManageShares && chosen.canEdit, onClick = {
                                         if (currentInteraction() && !model.state.busy && draft == null && model.state.facts == facts) {
