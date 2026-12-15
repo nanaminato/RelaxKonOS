@@ -1,5 +1,10 @@
 package app.relaxkonos.mobile.ui.files
 
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.TextRange
+import app.relaxkonos.mobile.ui.common.SearchMatchIndicator
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
@@ -312,12 +317,26 @@ internal fun CloudDirectoryDialog(
                             if (focusFilter) field.requestFocus()
                             focusFilter = false
                         }
+                        val keyboard = LocalSoftwareKeyboardController.current
+                        val count = if (terms.isNotEmpty() && page != null)
+                            stringResource(R.string.cloud_filter_count, matches.size, entries.size) else null
                         OutlinedTextField(
                             input, ::editFilter,
-                            Modifier.fillMaxWidth().focusRequester(field).onFocusChanged { editing = it.isFocused },
+                            Modifier.fillMaxWidth().focusRequester(field).onFocusChanged { editing = it.isFocused }
+                                .semantics { if (count != null) stateDescription = count },
+                            leadingIcon = { SearchMatchIndicator(if (count == null) 0 else matches.size) },
                             label = { Text(stringResource(R.string.cloud_filter_page)) },
                             singleLine = true, readOnly = busy,
-                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                            keyboardActions = KeyboardActions(onSearch = {
+                                keyboard?.hide()
+                                if (!busy && terms.isNotEmpty()) {
+                                    if (matches.isEmpty()) {
+                                        editFilter(input.copy(selection = TextRange(0, query.length), composition = null))
+                                    }
+                                    scroll.requestScrollToItem(0)
+                                }
+                            }),
                             trailingIcon = searchClearIcon(query, enabled = !busy) { editFilter(TextFieldValue()) },
                         )
                     }
@@ -370,11 +389,13 @@ internal fun CloudDirectoryDialog(
                                 }
                             }
                         }
-                        if (page?.entries?.isEmpty() == true && page?.nextCursor == null && current.previous == null) {
-                            item { Text(stringResource(R.string.cloud_empty)) }
-                        }
-                        if (terms.isNotEmpty() && entries.isNotEmpty() && matches.isEmpty()) {
-                            item { Text(stringResource(R.string.cloud_no_page_matches)) }
+                        if (page != null && matches.isEmpty()) {
+                            val emptyLabel = when {
+                                entries.isNotEmpty() -> R.string.cloud_no_page_matches
+                                page?.nextCursor != null || current.previous != null -> R.string.cloud_empty_page
+                                else -> R.string.cloud_empty
+                            }
+                            item { Text(stringResource(emptyLabel)) }
                         }
                         items(matches) { entry ->
                             CloudEntryRow(entry, enabled = !busy) {

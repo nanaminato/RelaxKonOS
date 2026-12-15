@@ -121,6 +121,8 @@
     <string name="cloud_previous_page">Previous page</string>
     <string name="cloud_filter_page">Filter this page</string>
     <string name="cloud_end_filter">Exit filter</string>
+    <string name="cloud_filter_count">This page: %1$d of %2$d entries match</string>
+    <string name="cloud_empty_page">No items on this page</string>
     <string name="cloud_no_page_matches">No matches on this page</string>
     <string name="cloud_empty">Empty folder</string>
     <string name="cloud_folder">Open folder</string>

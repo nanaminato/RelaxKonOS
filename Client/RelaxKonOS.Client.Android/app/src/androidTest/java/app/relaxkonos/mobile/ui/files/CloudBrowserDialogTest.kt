@@ -12,6 +12,7 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
@@ -73,6 +74,38 @@ class CloudBrowserDialogTest {
         rule.onNode(hasText("Reports.v2") and hasText(label(R.string.cloud_folder))).performScrollTo()
             .assertIsNotEnabled().assertHasNoClickAction()
         rule.runOnIdle { assertEquals(sheet, opened) }
+    }
+
+    @Test fun emptyPageKeepsPagingAndSearchReportsOnlyTheLoadedPage() {
+        val calls = mutableListOf<String?>()
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        fun count(n: Int, total: Int) = SemanticsMatcher.expectValue(
+            SemanticsProperties.StateDescription, context.getString(R.string.cloud_filter_count, n, total),
+        )
+        rule.setContent {
+            RelaxKonOSTheme(ColorMode.Light, false) {
+                CloudDirectoryDialog(CloudConnection("one", "Work", "s3", false), false, null, { error("Unexpected exit") },
+                    fetch = { _, cursor ->
+                        calls.add(cursor)
+                        if (cursor == null) CloudDirectory(emptyList(), "next")
+                        else CloudDirectory(listOf(CloudEntry("item", "Report.pdf", false, 12)), null)
+                    }, upload = { error("Unexpected upload") }, download = { error("Unexpected download") })
+            }
+        }
+        rule.onNodeWithText(label(R.string.cloud_empty_page)).assertIsDisplayed()
+        rule.onNodeWithText(label(R.string.cloud_empty)).assertDoesNotExist()
+        rule.onNodeWithContentDescription(label(R.string.cloud_filter_page)).performClick()
+        val field = rule.onNode(hasSetTextAction())
+        field.performTextInput("missing")
+        field.assert(count(0, 0))
+        rule.onNodeWithContentDescription(label(R.string.cloud_next_page)).performClick()
+        field.assert(count(0, 1)).performClick().performImeAction()
+        field.performTextInput("Ｒｅｐ")
+        field.assertTextContains("Ｒｅｐ").assert(count(1, 1)).performImeAction()
+        rule.onNodeWithText("Report.pdf").assertIsDisplayed()
+        rule.onNodeWithContentDescription(label(R.string.catalog_clear_search)).performClick()
+        field.assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.StateDescription))
+        rule.runOnIdle { assertEquals(listOf(null, "next"), calls) }
     }
 
     @Test fun filterFollowsPagingAndReturnsToTheParentQueryWithoutFetchingOnInput() {
@@ -147,6 +180,7 @@ class CloudBrowserDialogTest {
     }
 
     @Test fun filterKeepsFocusAndSelectionAcrossHeightChanges() {
+        InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
         val height = mutableStateOf(640.dp)
         var reads = 0
         rule.setContent {

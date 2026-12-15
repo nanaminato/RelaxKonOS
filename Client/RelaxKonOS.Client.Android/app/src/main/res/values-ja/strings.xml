@@ -116,6 +116,8 @@
     <string name="cloud_previous_page">前のページ</string>
     <string name="cloud_filter_page">このページを絞り込む</string>
     <string name="cloud_end_filter">絞り込みを終了</string>
+    <string name="cloud_filter_count">このページの全 %2$d 件中 %1$d 件が一致</string>
+    <string name="cloud_empty_page">このページに項目はありません</string>
     <string name="cloud_no_page_matches">このページに一致する項目はありません</string>
     <string name="cloud_empty">空のフォルダー</string>
     <string name="cloud_folder">フォルダーを開く</string>
