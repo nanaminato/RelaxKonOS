@@ -4,5 +4,5 @@ RUN apt-get -o Acquire::Retries=1 update && DEBIAN_FRONTEND=noninteractive apt-g
 RUN sed 's/key="A-F4"/key="A-S-F4"/g' /etc/xdg/openbox/rc.xml > /opt/managed-close.xml
 WORKDIR /app
 ENV HOME=/tmp RK_PRIVATE_XVFB=1
-ENTRYPOINT ["timeout", "120", "xvfb-run", "-a", "-s", "-screen 0 1600x1000x24 -nolisten tcp", "sh", "-ec", "case $1 in --native-shell-close) config=/opt/managed-close.xml ;; *) config=/etc/xdg/openbox/rc.xml; set -- --native-shell-scale \"$@\" ;; esac; openbox --sm-disable --config-file $config >/tmp/wm.log 2>&1 & sleep 1; exec dotnet RelaxKonOS.WindowPreviews.Tests.dll \"$@\"", "shell-preview"]
+ENTRYPOINT ["timeout", "120", "xvfb-run", "-a", "-s", "-screen 0 1600x1000x24 -nolisten tcp", "sh", "-ec", "case $1 in --native-shell-close|--native-help-center) config=/opt/managed-close.xml ;; *) config=/etc/xdg/openbox/rc.xml; set -- --native-shell-scale \"$@\" ;; esac; openbox --sm-disable --config-file $config >/tmp/wm.log 2>&1 & sleep 1; exec dotnet RelaxKonOS.WindowPreviews.Tests.dll \"$@\"", "shell-preview"]
 CMD ["en-US"]

@@ -508,7 +508,9 @@ Windows 11 示例桌面同进程补验（2026-12-13）：`--native-video` 在 80
 
 ### 帮助中心 0.1.19-dev · 窗口指南与搜索定位
 
-首次打开显示双窗口排列指南。Windows Release 无头 `--help-center-only` 和 `--help-center-preview` 通过。中英日、浅深色下从 400 × 320 的目录进入正文，搜索右侧排列命令，检查摘录包含命令、回车定位到第 3 步，抽查三语截图。正文优先连续匹配，保留分词查找与 F3 切换。`--example-packages-only` 在临时盘安装并验证 `help://guide/desktop/windows` 的三语链接复用已有窗口，再验证原 Docker 指南历史及卸载。未在原生窗口或读屏软件中复测。
+首次打开显示双窗口排列指南。Windows Release 无头 `--help-center-only` 和 `--help-center-preview` 通过。中英日、浅深色下从 400 × 320 的目录进入正文，搜索右侧排列命令，检查摘录包含命令、回车定位到第 3 步，抽查三语截图。正文优先连续匹配，保留分词查找与 F3 切换。`--example-packages-only` 在临时盘安装并验证 `help://guide/desktop/windows` 的三语链接复用已有窗口，再验证原 Docker 指南历史及卸载。原生窗口补验见下。
+
+Windows 单屏和 Ubuntu X11 隔离容器（Xvfb、Openbox）运行 `--native-help-center`，各 30 组、330 项断言通过。920 × 560 窗口、系统渲染倍率 1，覆盖中英日、浅深配色配置、100% 至 200% 五档应用缩放，启用减少动画，200% 另启用应用高对比度。验证搜索右侧排列命令后整段可见、F6 返回时保留查询、再查 Docker 并往返目录与正文。抽查 Windows 中文深色和 X11 英文浅色配置下的高对比度截图。未覆盖系统高 DPI、跨屏、独立字体缩放或读屏朗读。
 
 ### 任务管理器 1.0.7 · 顶部导航和进程命令
 

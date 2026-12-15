@@ -79,7 +79,7 @@ if (args is ["--native-browser-shells", var address, var mode])
 }
 if (args is ["--native-help-center"])
 {
-    NativeShellScaleChecks.RunNative(HelpCenterChecks.VerifyNativeAsync);
+    NativeShellScaleChecks.RunNative(HelpCenterChecks.VerifyNativeAsync, allowX11: true);
     return;
 }
 if (args is ["--native-squid"])

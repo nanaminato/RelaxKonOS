@@ -35,10 +35,19 @@ internal static class HelpCenterChecks
         {
             await Task.Delay(200);
             var hwnd = host.TryGetPlatformHandle()!.Handle;
+            if (OperatingSystem.IsLinux())
+            {
+                X11PreviewInput.Activate(hwnd);
+                X11PreviewInput.ParkPointer(hwnd);
+            }
             async Task Press(uint key)
             {
-                SendMessageW(hwnd, 0x100, key, 1);
-                SendMessageW(hwnd, 0x101, key, unchecked((int)0xc0000001));
+                if (OperatingSystem.IsLinux()) X11PreviewInput.Press(hwnd, key);
+                else
+                {
+                    SendMessageW(hwnd, 0x100, key, 1);
+                    SendMessageW(hwnd, 0x101, key, unchecked((int)0xc0000001));
+                }
                 await Task.Delay(35);
             }
             Console.WriteLine($"Native screen count={host.Screens.All.Count}, render scale={host.RenderScaling}");
@@ -58,6 +67,24 @@ internal static class HelpCenterChecks
                     var label = $"{language} {mode} {scale}%";
                     Check(Math.Abs(view.Bounds.Width - host.ClientSize.Width * 100 / scale) < 2, label + " uses device scale");
                     if (!search.IsFocused) await Press(0x75); // F6
+                    var query = language switch { "zh-CN" => "靠右排列", "ja-JP" => "右に配置", _ => "Snap right" };
+                    search.Text = query;
+                    await Task.Delay(60);
+                    await Press(0x0d);
+                    var step = document.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Classes.Contains("searchMatch"));
+                    var top = step.TranslatePoint(default, scroll)!.Value.Y;
+                    Check(scroll.IsFocused && model.CurrentDocument?.Route == "desktop/windows" &&
+                        step.Text!.Contains(query) && top >= -1 && top + step.Bounds.Height <= scroll.Viewport.Height + 1 &&
+                        scroll.Extent.Width <= scroll.Viewport.Width + 1, label + " shows the complete snap command");
+                    if (scale == 200)
+                    {
+                        var output = Directory.CreateDirectory(Path.Combine(AppContext.BaseDirectory, "preview-qa", "help-snap"));
+                        using var bitmap = new RenderTargetBitmap(new PixelSize((int)host.Bounds.Width, (int)host.Bounds.Height));
+                        bitmap.Render(host);
+                        bitmap.Save(Path.Combine(output.FullName, $"{language}-{mode}.png"), PngBitmapEncoderOptions.Default);
+                    }
+                    await Press(0x75);
+                    Check(search.IsFocused && search.Text == query, label + " returns to window search");
                     search.Text = "Docker";
                     await Task.Delay(35);
                     Check(search.IsFocused && search.Bounds.Width > 100, label + " search remains accessible");
