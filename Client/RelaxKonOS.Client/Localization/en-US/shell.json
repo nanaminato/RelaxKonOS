@@ -4,6 +4,7 @@
         "shell.desktop.clipboard_failed": "Unable to access the clipboard. Try again.",
         "shell.desktop.paste_failed": "Couldn’t paste all items. Check the destination and available space.",
         "shell.desktop.delete_failed": "Couldn’t delete all items. Check your permissions.",
+        "shell.desktop.create_folder_failed": "Couldn’t create the folder. Check the name and your write access to the desktop.",
         "shell.desktop.rename_failed": "Couldn’t rename the item. Check the name and your permissions.",
         "shell.desktop.properties_failed": "Couldn’t read properties. Refresh the desktop and try again.",
         "shell.desktop.missing": "This item no longer exists.",

@@ -92,6 +92,7 @@
                                                   Command="{Binding ToggleDesktopIconsCommand}" />
                                     </MenuItem>
                                     <MenuItem Header="{Binding RefreshDesktop}" InputGesture="F5" Command="{Binding RefreshDesktopCommand}" />
+                                    <MenuItem Header="{Binding NewFolder}" InputGesture="Ctrl+Shift+N" IsVisible="{Binding IsWorkspaceDesktop}" Command="{Binding CreateDesktopFolderCommand}" />
                                     <MenuItem Header="{Binding Paste}" InputGesture="Ctrl+V" IsVisible="{Binding IsWorkspaceDesktop}" Command="{Binding PasteDesktopCommand}" />
                                     <Separator />
                                     <MenuItem Header="{Binding ConfigureDesktopDisplay}" IsVisible="{Binding IsWorkspaceDesktop}" Command="{Binding OpenDisplaySettingsCommand}" />

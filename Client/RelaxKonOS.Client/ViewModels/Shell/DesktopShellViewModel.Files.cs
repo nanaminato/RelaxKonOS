@@ -17,6 +17,7 @@ public partial class DesktopShellViewModel
     // The shell supplies these UI callbacks. Keeping prompts and picker controls out of this
     // view-model lets the actual filesystem operations be shared by desktop context-menu items.
     public Func<string, string, string, Task<bool>>? RequestDesktopConfirmAsync { get; set; }
+    public Func<string, Task<string?>>? RequestDesktopFolderNameAsync { get; set; }
     public Func<FileSystemEntryDto, Task<string?>>? RequestDesktopRenameAsync { get; set; }
     public Func<IReadOnlyList<ApplicationInfo>, string, Task<OpenWithChoice?>>? RequestDesktopOpenWithAsync { get; set; }
     public Func<FilePropertiesDto, Task>? ShowDesktopPropertiesAsync { get; set; }
@@ -241,6 +242,35 @@ public partial class DesktopShellViewModel
             : _applications.Activate(new AppActivationRequest(
                 RelaxKonOsActivationUris.OpenFile(appId, item.Entry.Path)));
         RecordDesktopFileMenuDiagnostic($"open-with result: entry={item.DisplayName}, app={selectedApplication}, textFallback={isTextFallbackChoice}, result={result.Status}.");
+    }
+
+    [RelayCommand]
+    private async Task CreateDesktopFolderAsync()
+    {
+        var directory = _desktopPath;
+        var owner = CurrentDesktopOwner;
+        bool Current() => IsWorkspaceDesktop && _session.State == AuthSessionState.Authenticated &&
+            owner == CurrentDesktopOwner && directory == _desktopPath;
+        if (!Current() || RequestDesktopFolderNameAsync is null) return;
+        if (string.IsNullOrWhiteSpace(directory))
+        {
+            await ReportDesktopFileErrorAsync("explorer.new_folder", "shell.desktop.create_folder_failed");
+            return;
+        }
+
+        var name = await RequestDesktopFolderNameAsync(directory);
+        if (!Current() || string.IsNullOrWhiteSpace(name) || !ExplorerPath.IsValidName(name, directory)) return;
+        try
+        {
+            await _files.CreateDirectoryAsync(ExplorerPath.Combine(directory, name));
+            if (Current()) await LoadDesktopFilesAsync();
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex)
+        {
+            RecordDesktopFileMenuDiagnostic($"create folder failed: {ex.GetType().Name}");
+            if (Current()) await ReportDesktopFileErrorAsync("explorer.new_folder", "shell.desktop.create_folder_failed");
+        }
     }
 
     [RelayCommand]

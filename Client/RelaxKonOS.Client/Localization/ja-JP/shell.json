@@ -4,6 +4,7 @@
         "shell.desktop.clipboard_failed": "クリップボードにアクセスできません。もう一度お試しください。",
         "shell.desktop.paste_failed": "貼り付けられない項目があります。貼り付け先と空き容量を確認してください。",
         "shell.desktop.delete_failed": "削除できない項目があります。アクセス許可を確認してください。",
+        "shell.desktop.create_folder_failed": "フォルダーを作成できません。名前とデスクトップへの書き込み権限を確認してください。",
         "shell.desktop.rename_failed": "名前を変更できません。名前とアクセス許可を確認してください。",
         "shell.desktop.properties_failed": "プロパティを読み取れません。デスクトップを更新してやり直してください。",
         "shell.desktop.missing": "この項目は存在しません。",

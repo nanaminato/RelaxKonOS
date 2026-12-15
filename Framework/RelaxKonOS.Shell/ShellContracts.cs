@@ -9,7 +9,7 @@ namespace RelaxKonOS.Shell;
 /// <summary>Versioned, deliberately small contract shared by the client and desktop-shell packages.</summary>
 public static class ShellApi
 {
-    public const string Version = "1.8";
+    public const string Version = "1.9";
     public const string DefaultShellId = "relaxkonos.windows-like";
 
     /// <summary>Returns an explicit shell identifier, using the current built-in default only when no selection exists.</summary>
@@ -197,6 +197,7 @@ public interface IShellActions
     Task ActivateDesktopStyleAsync(string shellId, CancellationToken cancellationToken = default);
     Task OpenDesktopEntryAsync(string entryId, CancellationToken cancellationToken = default);
     Task RefreshDesktopAsync(CancellationToken cancellationToken = default);
+    Task CreateDesktopFolderAsync(CancellationToken cancellationToken = default);
     Task PasteDesktopAsync(CancellationToken cancellationToken = default);
     void ClearDesktopSelection();
     void SetDesktopSelection(IReadOnlyList<string> entryIds);

@@ -57,6 +57,7 @@ public sealed class Windows11ShellViewModel : ObservableObject, IDisposable
         OpenDesktopEntryCommand = new DelegateCommand<ShellDesktopEntry>(OpenDesktopEntryAsync);
         OpenDesktopStyleCommand = new DelegateCommand<ShellDesktopStyleEntry>(OpenDesktopStyleAsync);
         ToggleDesktopIconsCommand = new DelegateCommand(() => _context.Actions.SetDesktopIconsVisible(!AreDesktopIconsVisible));
+        CreateDesktopFolderCommand = new DelegateCommand(() => _context.Actions.CreateDesktopFolderAsync());
         PasteDesktopCommand = new DelegateCommand(() => _context.Actions.PasteDesktopAsync());
         OpenDesktopFolderCommand = new DelegateCommand(_context.Actions.OpenDesktopFolder);
         OpenFileExplorerCommand = new DelegateCommand(_context.Actions.OpenFileExplorer);
@@ -116,6 +117,7 @@ public sealed class Windows11ShellViewModel : ObservableObject, IDisposable
     public ICommand OpenDesktopEntryCommand { get; }
     public ICommand OpenDesktopStyleCommand { get; }
     public ICommand ToggleDesktopIconsCommand { get; }
+    public ICommand CreateDesktopFolderCommand { get; }
     public ICommand PasteDesktopCommand { get; }
     public ICommand OpenDesktopFolderCommand { get; }
     public ICommand OpenFileExplorerCommand { get; }
@@ -219,6 +221,7 @@ public sealed class Windows11ShellViewModel : ObservableObject, IDisposable
     public string DesktopStylesTitle => T("desktop.styles", "Desktop styles");
     public string View => T("common.view", "View");
     public string ShowDesktopIcons => T("desktop.context.show_icons", "Show desktop icons");
+    public string NewFolder => T("explorer.new_folder", "New folder");
     public string Paste => T("common.paste", "Paste");
     public string ConfigureDesktopDisplay => T("desktop.context.configure_display", "Configure desktop display...");
     public string OpenDesktopFolder => T("desktop.context.open_folder", "Open desktop folder");

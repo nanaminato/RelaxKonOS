@@ -36,6 +36,7 @@ internal static class Windows11DesktopChecks
         var activatedStyles = new List<string>();
         var launchedIds = new List<string>();
         var openedDesktopIds = new List<string>();
+        var folderCreates = 0;
         var pasteCalls = 0;
         var propertiesRequests = new List<string>();
         var renamed = new List<string>();
@@ -47,6 +48,7 @@ internal static class Windows11DesktopChecks
             if (method.Name == nameof(IShellActions.ActivateDesktopStyleAsync)) activatedStyles.Add((string)args![0]!);
             if (method.Name == nameof(IShellActions.LaunchAsync)) launchedIds.Add(((RelaxKonOS.Core.Applications.AppId)args![0]!).Value);
             if (method.Name == nameof(IShellActions.OpenDesktopEntryAsync)) openedDesktopIds.Add((string)args![0]!);
+            if (method.Name == nameof(IShellActions.CreateDesktopFolderAsync)) folderCreates++;
             if (method.Name == nameof(IShellActions.PasteDesktopAsync)) pasteCalls++;
             if (method.Name == nameof(IShellActions.ExecuteDesktopEntryActionAsync) && args![1] is DesktopEntryAction.Paste)
                 folderPastes.Add((string)args[0]!);
@@ -1726,6 +1728,7 @@ internal static class Windows11DesktopChecks
             var visible = menu.Items.OfType<Control>().Where(item => item.IsVisible).ToArray();
             var commands = visible.OfType<MenuItem>().Select(item => item.Command).ToArray();
             Check(commands.Contains(vm.PasteDesktopCommand) == workspace &&
+                commands.Contains(vm.CreateDesktopFolderCommand) == workspace &&
                 commands.Contains(vm.OpenDesktopFolderCommand) == workspace &&
                 commands.Contains(vm.OpenDisplaySettingsCommand) == workspace &&
                 commands.Contains(vm.OpenFileExplorerCommand) && commands.Contains(vm.OpenTerminalCommand) &&
@@ -1733,6 +1736,10 @@ internal static class Windows11DesktopChecks
                 "Desktop commands follow workspace availability: " + workspace);
             menu.Close();
             view.FindControl<Grid>("DesktopArea")!.Focus();
+            var creates = folderCreates;
+            Move(Key.N, PhysicalKey.N, RawInputModifiers.Control);
+            Move(Key.N, PhysicalKey.N, RawInputModifiers.Control | RawInputModifiers.Shift);
+            Check(folderCreates == creates + (workspace ? 1 : 0), "New folder shortcut is restricted to workspace desktops.");
             var before = pasteCalls;
             host.KeyPress(Key.V, RawInputModifiers.Control, PhysicalKey.V, null);
             host.KeyRelease(Key.V, RawInputModifiers.Control, PhysicalKey.V, null);

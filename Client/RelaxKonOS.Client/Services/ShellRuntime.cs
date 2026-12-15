@@ -355,6 +355,8 @@ internal sealed class DesktopShellActions(ShellStateStore state, IWindowManager 
         return Task.CompletedTask;
     }
     public Task RefreshDesktopAsync(CancellationToken cancellationToken = default) { Vm.RefreshDesktopCommand.Execute(null); return Task.CompletedTask; }
+    public Task CreateDesktopFolderAsync(CancellationToken cancellationToken = default) =>
+        Vm.CreateDesktopFolderCommand.CanExecute(null) ? Vm.CreateDesktopFolderCommand.ExecuteAsync(null) : Task.CompletedTask;
     public Task PasteDesktopAsync(CancellationToken cancellationToken = default) { Vm.PasteDesktopCommand.Execute(null); return Task.CompletedTask; }
     public void ClearDesktopSelection() => Vm.ClearDesktopSelectionCommand.Execute(null);
     public void SetDesktopSelection(IReadOnlyList<string> entryIds) => Vm.SetDesktopSelection(entryIds.Select(Find).OfType<object>());
@@ -582,6 +584,12 @@ public sealed class DesktopShellOverlayService : IShellOverlayService
         _vm = vm;
         vm.RequestDesktopConfirmAsync = (title, message, confirm) => Dialog<bool>(vm, title, new Size(460, 220), done => new ConfirmDialogView
         { DataContext = new ConfirmDialogViewModel(message, done, confirm) }).ContinueWith(task => task.Result == true);
+        vm.RequestDesktopFolderNameAsync = directory => Dialog<string>(vm, LocalizedText.Get("explorer.new_folder"), new Size(460, 240), done => new TextInputDialogView
+        {
+            DataContext = new TextInputDialogViewModel(LocalizedText.Get("explorer.cloud.new_folder"), LocalizedText.Get("explorer.new_folder"),
+                done, LocalizedText.Get("common.create"), name => RelaxKonOS.Client.Apps.Explorer.Models.ExplorerPath.IsValidName(name, directory)
+                    ? null : LocalizedText.Get("explorer.status.file_name_invalid"))
+        });
         vm.RequestDesktopRenameAsync = entry => Dialog<string>(vm, LocalizedText.Get("common.rename"), new Size(460, 220), done => new TextInputDialogView
         { DataContext = TextInputDialogViewModel.ForRename(entry, done) });
         vm.RequestDesktopOpenWithAsync = (apps, extension) => Dialog<OpenWithChoice>(vm, LocalizedText.Get("explorer.open_with"), new Size(500, 360), done => new OpenWithDialogView

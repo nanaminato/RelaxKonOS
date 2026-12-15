@@ -37,13 +37,20 @@ internal static class DesktopClipboardChecks
     {
         void Check(bool condition, string message) { if (!condition) throw new Exception(message); Console.WriteLine("PASS: " + message); }
         var session = DispatchProxy.Create<IAuthSession, DesktopClipboardProxy>();
-        ((DesktopClipboardProxy)(object)session).Handler = (method, _) => method.ReturnType != typeof(void) && method.ReturnType.IsValueType ? Activator.CreateInstance(method.ReturnType) : null;
+        bool authenticated = false;
+        ((DesktopClipboardProxy)(object)session).Handler = (method, _) => authenticated && method.Name == "get_State" ? AuthSessionState.Authenticated : method.ReturnType != typeof(void) && method.ReturnType.IsValueType ? Activator.CreateInstance(method.ReturnType) : null;
         var diagnostics = DispatchProxy.Create<IAppActivationDiagnostics, DesktopClipboardProxy>();
         var files = DispatchProxy.Create<IExplorerClient, DesktopClipboardProxy>();
         List<string>? propertiesRequests = null;
+        var created = new List<string>();
         var remoteCalls = 0;
         ((DesktopClipboardProxy)(object)files).Handler = (method, args) =>
         {
+            if (method.Name == nameof(IExplorerClient.CreateDirectoryAsync))
+            {
+                created.Add((string)args![0]!);
+                return Task.FromException<FileSystemEntryDto>(new IOException("Denied"));
+            }
             if (method.Name == nameof(IExplorerClient.GetPropertiesAsync) && propertiesRequests is not null)
             {
                 propertiesRequests.Add((string)args![0]!);
@@ -57,7 +64,8 @@ internal static class DesktopClipboardChecks
         var shell = new DesktopShellViewModel(windows, new ApplicationManager(windows, services), settings, localization,
             session, new SshDesktopSession(null!, new ShellSettings(null!)), () => { },
             null!, files, clipboard, null!, null!, diagnostics, null!, null!, null!, null!, null!, null!, null);
-        typeof(DesktopShellViewModel).GetField("_desktopPath", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(shell, "/desktop");
+        var desktopPath = typeof(DesktopShellViewModel).GetField("_desktopPath", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        desktopPath.SetValue(shell, "/desktop");
         var entry = new FileSystemEntryDto("/source/a.bin", "a.bin", 10, FileSystemEntryType.File, null, null, null, false, false, null);
         var icon = new DesktopFileEntryViewModel(entry);
         IReadOnlyList<FileSystemEntryDto>? published = null;
@@ -73,6 +81,21 @@ internal static class DesktopClipboardChecks
         var errors = 0;
         string? title = null, message = null;
         shell.ShowDesktopFileErrorAsync = (action, detail) => { title = action; message = detail; errors++; return Task.CompletedTask; };
+        authenticated = true;
+        shell.RequestDesktopFolderNameAsync = _ => Task.FromResult<string?>(null);
+        await shell.CreateDesktopFolderCommand.ExecuteAsync(null);
+        shell.RequestDesktopFolderNameAsync = _ => Task.FromResult<string?>("../outside");
+        await shell.CreateDesktopFolderCommand.ExecuteAsync(null);
+        shell.RequestDesktopFolderNameAsync = _ => { authenticated = false; return Task.FromResult<string?>("stale"); };
+        await shell.CreateDesktopFolderCommand.ExecuteAsync(null);
+        Check(created.Count == 0 && errors == 0, "Cancellation, invalid paths and signing out prevent desktop creation.");
+        authenticated = true;
+        shell.RequestDesktopFolderNameAsync = _ => Task.FromResult<string?>("Projects");
+        await shell.CreateDesktopFolderCommand.ExecuteAsync(null);
+        Check(created.SequenceEqual(["/desktop/Projects"]) && errors == 1 && message == LocalizedText.Get("shell.desktop.create_folder_failed"),
+            "Folder creation targets the desktop and reports permission failures.");
+        authenticated = false;
+        errors = 0;
         await shell.CopyDesktopEntryCommand.ExecuteAsync(icon);
         Check(errors == 1 && title == LocalizedText.Get("common.copy") && clipboard.Operation == RemoteFileClipboardOperation.Cut,
             "Failed system clipboard publication preserves the previous remote selection and reports the error.");
@@ -219,6 +242,13 @@ internal static class DesktopClipboardChecks
                 Dispatcher.UIThread.RunJobs();
             }
             published = null;
+            var folderPrompts = 0;
+            shell.RequestDesktopFolderNameAsync = _ => { folderPrompts++; return Task.FromResult<string?>(null); };
+            authenticated = true;
+            Press(Key.N, PhysicalKey.N, RawInputModifiers.Control);
+            Press(Key.N, PhysicalKey.N, RawInputModifiers.Control | RawInputModifiers.Shift);
+            authenticated = false;
+            Check(folderPrompts == 1, "Ctrl+Shift+N opens the desktop folder prompt once.");
             Press(Key.F2, PhysicalKey.F2, RawInputModifiers.Control);
             Press(Key.Delete, PhysicalKey.Delete, RawInputModifiers.Shift);
             Press(Key.C, PhysicalKey.C, RawInputModifiers.Control | RawInputModifiers.Shift);
@@ -433,8 +463,26 @@ internal static class DesktopClipboardChecks
         Check(reads == 2 && destinations.SequenceEqual([@"C:\Desktop\Folder\project.v2 (3)"]) && errors == beforeTransfer + 1,
             "Windows remote paths normalize separators and ignore case for both the source and occupied names.");
 
-
-
+        authenticated = true;
+        desktopPath.SetValue(shell, "/desktop");
+        FileSystemEntryDto? projects = null;
+        ((DesktopClipboardProxy)(object)files).Handler = (method, args) =>
+        {
+            if (method.Name == nameof(IExplorerClient.CreateDirectoryAsync))
+            {
+                projects = entry with { Path = (string)args![0]!, Name = "Projects", Type = FileSystemEntryType.Directory };
+                return Task.FromResult(projects);
+            }
+            if (method.Name == nameof(IExplorerClient.GetSpecialLocationsAsync))
+                return Task.FromResult<IReadOnlyList<SpecialLocationDto>>([new(SpecialFolderKind.Desktop, "Desktop", "/desktop")]);
+            if (method.Name == nameof(IExplorerClient.GetDirectoryAsync) && projects is not null)
+                return Task.FromResult(new DirectoryDto("/desktop", "Desktop", FileSystemEntryType.Directory, [projects], [], null, null));
+            throw new Exception(method.Name);
+        };
+        shell.RequestDesktopFolderNameAsync = _ => Task.FromResult<string?>("Projects");
+        await shell.CreateDesktopFolderCommand.ExecuteAsync(null);
+        Check(projects?.Path == "/desktop/Projects" && shell.DesktopFiles.Any(item => item.Entry == projects),
+            "Successful folder creation shows the new desktop directory.");
     }
 }
 public class DesktopClipboardProxy : DispatchProxy

@@ -339,6 +339,11 @@ public partial class Windows11ShellView : UserControl
                     vm.RenameDesktopEntryCommand.Execute(entry);
                 e.Handled = true;
             }
+            else if (vm.IsWorkspaceDesktop && e.Key == Key.N && e.KeyModifiers == (KeyModifiers.Control | KeyModifiers.Shift))
+            {
+                vm.CreateDesktopFolderCommand.Execute(null);
+                e.Handled = true;
+            }
             else if (e.Key == Key.F5 && e.KeyModifiers == KeyModifiers.None)
             {
                 vm.RefreshDesktopCommand.Execute(null);

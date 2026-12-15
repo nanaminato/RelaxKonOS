@@ -506,6 +506,12 @@ Windows 11 示例桌面同进程补验（2026-12-13）：`--native-video` 在 80
 
 ## 实施与验证记录
 
+### 工作区桌面新建文件夹 · Shell API 1.9
+
+- 三套内置桌面和 Windows 11 示例 1.9.0 共享宿主创建流程。桌面菜单和 Ctrl+Shift+N 仅面向工作区桌面，创建后重新加载文件列表。
+- Windows Release 无头验证通过 `--desktop-clipboard-only`、`--desktop-actions-only`、`--windows11-only` 和 `--desktop-shell-switch-only`。文件服务替身覆盖取消、越界名称、退出登录、权限失败和成功后的目录显示。未在真实服务器写入。
+- Core 契约测试通过。使用 DevCli 打包后，`--shell-package-startup` 验证已安装外壳启动、四套布局切换保留草稿以及拒绝 API 1.8。
+
 ### 文件管理器 1.0.23 与 SSH 文件 1.0.9
 
 - 窗口收窄后，若当前命令移入“更多”，按 Enter 打开菜单会定位到原命令。离开“更多”或打开一次菜单后结束这次定位。原命令已隐藏或禁用时不强制定位。
