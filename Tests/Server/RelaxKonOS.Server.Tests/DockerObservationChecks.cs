@@ -74,10 +74,57 @@ internal static class DockerObservationChecks
         reader.Rows = [stopped, stopped, volume];
         TestAssert.Assert((await Read()) is { Summary.Outcome: ObservationOutcome.Partial, Items.Count: 1 },
             "Duplicate identity treated as distinct containers");
+        await CheckProjectsAsync(grant, reader, observer, stopped);
         reader.SwitchAfterProbe = reader.Probes + 1;
         TestAssert.Assert((await Read()) is { Summary.Outcome: ObservationOutcome.Unavailable, Items.Count: 0 },
             "Mixed Engine response disclosed");
         Console.WriteLine("PASS Docker scoped native inventory, volume consumers, missing evidence and endpoint switch.");
+    }
+
+    private static async Task CheckProjectsAsync(DockerReadGrant grant, Inventory reader,
+        DockerEngineObservation observer, EngineFact first)
+    {
+        var hint = first.Compose!;
+        var second = first with { Id = new string('d', 64), Name = "worker", State = "running",
+            Compose = hint with { Service = "worker" } };
+        var external = first with { Id = new string('e', 64), Name = "external", Compose = null };
+        reader.Rows = [first, second, external];
+        var snapshot = await observer.ObserveAsync(grant, default);
+        var project = snapshot.Projects.Items.Single();
+        var wire = JsonSerializer.Serialize(snapshot);
+        TestAssert.Assert(snapshot.Resources.Items.Count == 3 && project.Value is
+            { Name: "team", AssociationConflict: false, Members.Count: 2 } &&
+            project.Value.Members.All(m => snapshot.Resources.Items.Any(r => r.ResourceKey == m.ContainerRef)) &&
+            project.Value.Members.Any(m => m.State == "exited") &&
+            project.Value.MissingInputs.Contains("authorized_source") && !wire.Contains("private-") &&
+            project.Actions.All(a => a.Availability == ActionAvailability.Denied),
+            "Runtime grouping hid an external member, disclosed a path or inferred deployment rights");
+        reader.Rows.Reverse();
+        var reordered = (await observer.ObserveAsync(grant, default)).Projects.Items.Single();
+        TestAssert.Assert(reordered.ResourceKey == project.ResourceKey && reordered.Revision == project.Revision,
+            "Member order affected project identity");
+        var switched = (await observer.ObserveAsync(grant with { Generation = Guid.NewGuid() }, default)).Projects.Items.Single();
+        TestAssert.Assert(switched.ResourceKey != project.ResourceKey, "Project reference crossed a connection generation");
+        foreach (var changed in new[] { hint with { WorkingDirectory = "/other" }, hint with { OrderedFiles = "b,a" },
+            hint with { WorkingDirectory = "" }, hint with { OrderedFiles = "" }, hint with { Service = "" } })
+        {
+            reader.Rows = [first, second with { Compose = changed }];
+            var split = (await observer.ObserveAsync(grant, default)).Projects;
+            TestAssert.Assert(split.Items.Count == 2 && split.Items.All(p => p.Value.AssociationConflict &&
+                p.Value.Members.Count == 1 && p.Actions.All(a => a.ReasonCode == "association_conflict")),
+                "Ambiguous project membership was merged by name");
+        }
+        reader.Rows = [first with { Compose = hint with { Project = "/private-name", Service = "/private-service" } }];
+        var invalid = (await observer.ObserveAsync(grant, default)).Projects;
+        TestAssert.Assert(invalid.Items.Single().Value.AssociationConflict && !JsonSerializer.Serialize(invalid).Contains("private-"),
+            "Untrusted display labels escaped into the project response");
+        reader.Failure = Container;
+        var missing = await observer.ObserveAsync(grant, default);
+        TestAssert.Assert(missing.Resources.Summary.Outcome == ObservationOutcome.Partial &&
+            missing.Projects.Summary.Outcome == ObservationOutcome.Unavailable,
+            "Missing container source presented as empty project list");
+        reader.Failure = null;
+        Console.WriteLine("PASS Docker Compose member grouping, source gaps, conflicting labels and generation isolation.");
     }
 
     private static bool ContainsRevision(this IReadOnlyList<ObservedResource<DockerResourceItem>> items,

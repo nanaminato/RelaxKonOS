@@ -1,5 +1,11 @@
 # 内置应用无状态化实施记录
 
+## P3-01 · Compose 成员观察与来源分离
+
+[项目观察](../../RelaxKonOS.Server/Docker/DockerComposeObservation.cs) 从同一轮容器事实投影成员，停止容器保留。标签仅供分组，工作目录和有序文件线索不出服务端。缺失项目、服务、目录或文件线索的候选单独保留，同名不同来源标注关联冲突。未选择并验证来源时禁止部署和删除。容器来源失败时项目观察不可用。
+
+Windows x64 Debug，--docker-observation-only、--docker-resources-only、--observations-only 通过。HTTP 夹具补测部分标签，内存样本覆盖同名异根、来源差异、排序稳定性、跨代次和无权推断。尚未实现用户选源、渲染输入核验和操作计划，未切换生产调用方。
+
 ## P3-01 · Docker 本机 Engine API 只读采集
 
 [采集器](../../RelaxKonOS.Server/Docker/LocalDockerInventoryReader.cs) 只接受默认 Linux Unix 套接字或 Windows 本机命名管道。按 [Engine API v1.47](https://docs.docker.com/reference/api/engine/version/v1.47/) 使用固定 GET 请求，不读取 CLI 上下文，不启用代理、重定向或断线重连。单响应上限 16 MiB，超时 15 秒。卷挂载按卷名关联。原始命令、其余标签及路径不进入观察结果。未启用生产注册。

@@ -95,6 +95,14 @@ internal static class DockerInventoryWireChecks
             full.Items.Single(i => i.Value.Name == "db").Value.VolumeConsumers.Count == 1 &&
             full.Items.Any(i => i.Value.Name == "a:1, b:1") && !JsonSerializer.Serialize(full).Contains("secret"),
             "Engine API request, label projection, volume identity or redaction failed");
+        container.Labels.Remove("com.docker.compose.project");
+        using (var reader = new LocalDockerInventoryReader(grant.Endpoint, Connect))
+        {
+            var snapshot = await new DockerEngineObservation(reader, TimeProvider.System).ObserveAsync(grant, default);
+            var unbound = snapshot.Projects.Items.Single();
+            TestAssert.Assert(unbound.Value.AssociationConflict && unbound.Value.MissingInputs.Contains("project_hint") &&
+                !JsonSerializer.Serialize(snapshot).Contains("secret"), "Partial Compose labels disappeared or disclosed source");
+        }
         TestAssert.Assert((await Read("warnings")) is { Summary.Outcome: ObservationOutcome.Partial, Items.Count: 3 },
             "Volume warnings treated as confirmed empty");
         TestAssert.Assert((await Read("redirect")).Summary.Outcome == ObservationOutcome.Partial &&

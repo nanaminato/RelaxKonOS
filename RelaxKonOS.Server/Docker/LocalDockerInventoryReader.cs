@@ -139,7 +139,8 @@ internal sealed class LocalDockerInventoryReader : IDockerInventoryReader, IDisp
         if (labels.ValueKind is not (JsonValueKind.Object or JsonValueKind.Null)) throw Invalid();
         string Label(string suffix) => labels.ValueKind == JsonValueKind.Object &&
             labels.TryGetProperty("com.docker.compose." + suffix, out var value) ? Value(value) : "";
-        var project = Label("project");
+        var hint = new ComposeHint(Label("project"), Label("project.working_dir"),
+            Label("project.config_files"), Label("service"));
         var mounts = Array(Field(row, "Mounts")).Select(m =>
         {
             var type = Text(m, "Type");
@@ -157,8 +158,7 @@ internal sealed class LocalDockerInventoryReader : IDockerInventoryReader, IDisp
         if (image.Length == 64 && image.All(char.IsAsciiHexDigitLower)) image = "sha256:" + image;
         return new(EngineResourceKind.Container, names[0], Text(row, "Id"), Text(row, "State"),
             Mounts: mounts, ImageId: image,
-            Compose: project.Length == 0 ? null : new(project, Label("project.working_dir"),
-                Label("project.config_files"), Label("service")));
+            Compose: hint is { Project: "", WorkingDirectory: "", OrderedFiles: "", Service: "" } ? null : hint);
     }
 
     private static DockerReadException Invalid() => new("docker.invalid_inventory");

@@ -23,7 +23,7 @@ internal interface IDockerInventoryReader
     Task<IReadOnlyList<EngineFact>> ReadAsync(DockerReadGrant grant, EngineResourceKind kind, CancellationToken ct);
 }
 
-internal sealed class DockerEngineObservation(IDockerInventoryReader reader, TimeProvider clock)
+internal sealed partial class DockerEngineObservation(IDockerInventoryReader reader, TimeProvider clock)
 {
     private readonly byte[] secret = RandomNumberGenerator.GetBytes(32);
 
@@ -31,7 +31,10 @@ internal sealed class DockerEngineObservation(IDockerInventoryReader reader, Tim
         Convert.ToHexString(HMACSHA256.HashData(secret, JsonSerializer.SerializeToUtf8Bytes(values)));
 
     internal async Task<Observation<ObservedResource<DockerResourceItem>>> ObserveEngineResourcesAsync(
-        DockerReadGrant grant, CancellationToken ct)
+        DockerReadGrant grant, CancellationToken ct) =>
+        (await ObserveAsync(grant, ct)).Resources;
+
+    internal async Task<DockerInventorySnapshot> ObserveAsync(DockerReadGrant grant, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
         if (grant.Scope.Policy != ObservationPolicy.Docker || grant.Scope.SubjectId == Guid.Empty ||
@@ -100,12 +103,15 @@ internal sealed class DockerEngineObservation(IDockerInventoryReader reader, Tim
                 [new("remove", ActionAvailability.Denied, reason),
                  new("deploy", ActionAvailability.Denied, "source_unverified")]));
         }
-        return new(summary, result);
+        var projects = ObserveProjects(summary, facts, result, ct);
+        ct.ThrowIfCancellationRequested();
+        return new(new(summary, result), projects);
 
-        Observation<ObservedResource<DockerResourceItem>> Missing(bool unsupported = false)
+        DockerInventorySnapshot Missing(bool unsupported = false)
         {
             ct.ThrowIfCancellationRequested();
-            return new(ObservationSummary.Create(clock.GetUtcNow(), [Failed("docker.engine", unsupported)]), []);
+            var failure = ObservationSummary.Create(clock.GetUtcNow(), [Failed("docker.engine", unsupported)]);
+            return new(new(failure, []), new(failure, []));
         }
     }
 
