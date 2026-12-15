@@ -1122,6 +1122,31 @@ internal static class FusedApplicationChecks
             {
                 picker.ViewMode = mode;
                 Pump();
+                const string parent = "/many-folders";
+                const string child = parent + "/item-195";
+                picker.NavigateToAsync(parent).GetAwaiter().GetResult();
+                picker.NavigateToAsync(child).GetAwaiter().GetResult();
+                Pump();
+                void CheckReturn(string action)
+                {
+                    Pump();
+                    var area = pickerView.FindControl<Grid>("FileList")!;
+                    var visible = area.GetVisualDescendants().OfType<Control>().Any(row =>
+                        row is DataGridRow or ListBoxItem && row.IsEffectivelyVisible &&
+                        row.DataContext is FileSystemEntryDto entry && entry.Path == child &&
+                        row.TranslatePoint(new Point(row.Bounds.Width / 2, row.Bounds.Height / 2), area) is { } center &&
+                        new Rect(area.Bounds.Size).Contains(center));
+                    Check(visible && !picker.HasSelection && !picker.CanConfirmPicker && !pickerResult.IsCompleted,
+                        $"{mode}: {action} reveals the previous folder without choosing it (visible={visible}).");
+                }
+                picker.GoBackCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+                CheckReturn("Back");
+                picker.GoForwardCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+                Pump();
+                picker.GoUpCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+                CheckReturn("Up");
+                picker.NavigateToAsync("/long-picker").GetAwaiter().GetResult();
+                Pump();
                 filter.Focus();
                 var beforeFilter = pickerFiles.DirectoryReads;
                 filter.Text = " ．ＴＸＴ　report－７ ";
@@ -1483,6 +1508,13 @@ public class HeaderFiles : DispatchProxy
             DirectoryReads++;
             DirectoryToken = (CancellationToken)args![1]!;
             var path = (string)args![0]!;
+            if (path == "/many-folders")
+                return Task.FromResult(Directory(path) with
+                {
+                    Directories = Enumerable.Range(100, 120).Select(i => new FileSystemEntryDto(
+                        $"{path}/item-{i}", $"item-{i}", null, FileSystemEntryType.Directory,
+                        null, null, null, false, false, null)).ToArray()
+                });
             if (path == "/empty" && Pending is null)
                 return Task.FromResult(new DirectoryDto(path, path, FileSystemEntryType.Directory, [], [], null, null));
             return path == FailPath ? Task.FromException<DirectoryDto>(new IOException("Test read failure")) : Pending?.Task ?? Task.FromResult(Directory(path));

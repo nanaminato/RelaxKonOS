@@ -286,7 +286,7 @@ public sealed partial class ExplorerViewModel
         if (_isSwitchingTabs) return;
         RememberVisit();
         var navigated = await NavigateToAsyncCore(path, interactive: true, fromAddress: fromAddress,
-            revealOrigin: !fromAddress && !IsPickerMode);
+            revealOrigin: !fromAddress);
         if (!navigated) return;
         if (_historyIndex >= 0 && PathEquals(_history[_historyIndex].Path, AddressbarPath)) return;
         if (_historyIndex < _history.Count - 1)
@@ -403,7 +403,12 @@ public sealed partial class ExplorerViewModel
             {
                 var child = Entries.FirstOrDefault(entry => entry.Type == FileSystemEntryType.Directory &&
                     ExplorerPath.IsAncestorOrEqual(entry.Path, origin));
-                if (child is not null) RestoreSelection([(child.Path, child.Type)]);
+                if (child is not null)
+                {
+                    // Browsing back must never change a picker's pending file or save name.
+                    if (IsPickerMode) RevealViewportAnchor?.Invoke(child);
+                    else RestoreSelection([(child.Path, child.Type)]);
+                }
             }
             if (restore)
             {
@@ -591,7 +596,7 @@ public sealed partial class ExplorerViewModel
     private async Task VisitAsync(int index)
     {
         RememberVisit();
-        if (await NavigateToAsyncCore(_history[index].Path, interactive: true))
+        if (await NavigateToAsyncCore(_history[index].Path, interactive: true, revealOrigin: IsPickerMode))
         {
             _historyIndex = index;
             RestoreVisit();

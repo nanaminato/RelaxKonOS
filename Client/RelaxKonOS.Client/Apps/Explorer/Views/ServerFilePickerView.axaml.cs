@@ -156,10 +156,12 @@ public sealed partial class ServerFilePickerView : UserControl
         {
             _model.ConfirmPickerCommand.Cancel();
             _model.PropertyChanged -= ModelChanged;
+            _model.RevealViewportAnchor = null;
         }
         _model = model;
         if (model is null) return;
         model.PropertyChanged += ModelChanged;
+        model.RevealViewportAnchor = _presentation.RevealViewportAnchor;
         model.RefreshPickerLabels();
         _presentation.SetMode(model.ViewMode);
     }

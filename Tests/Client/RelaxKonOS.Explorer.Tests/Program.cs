@@ -148,6 +148,24 @@ using (var upward = new ExplorerViewModel(DispatchProxy.Create<IExplorerClient, 
     Check(upward.SelectedEntry?.Name == "folder", "Windows ancestor selection ignores case and separator differences");
 }
 
+foreach (var mode in new[] { ExplorerPickerMode.OpenFile, ExplorerPickerMode.SelectFolder, ExplorerPickerMode.SaveFile })
+{
+    using var returning = new ExplorerViewModel(DispatchProxy.Create<IExplorerClient, ExplorerFake>(),
+        new(Mode: mode, DefaultFileName: mode == ExplorerPickerMode.SaveFile ? "draft.txt" : null),
+        _ => throw new Exception("Unexpected picker confirmation"));
+    FileSystemEntryDto? anchor = null;
+    returning.RevealViewportAnchor = row => anchor = row;
+    await returning.NavigateToAsync("/a/folder/child");
+    await returning.NavigateToAsync("/a");
+    Check(anchor?.Path == "/a/folder" && !returning.HasSelection &&
+        (mode != ExplorerPickerMode.SaveFile || returning.PickerEntryName == "draft.txt"),
+        $"{mode} reveals a direct ancestor without changing the pending target");
+    anchor = null;
+    await returning.NavigateToAsync("/a/folder-old");
+    await returning.GoUpCommand.ExecuteAsync(null);
+    Check(anchor is null && !returning.HasSelection, $"{mode} ignores a similarly named folder");
+}
+
 var client = DispatchProxy.Create<IExplorerClient, ExplorerFake>();
 var fake = (ExplorerFake)(object)client;
 var vm = new ExplorerViewModel(client);
