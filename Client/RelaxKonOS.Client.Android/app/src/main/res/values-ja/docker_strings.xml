@@ -84,9 +84,9 @@
     <string name="docker_problem_variable_unresolved">この Compose 定義は変数を参照していますが、サーバーにはその値を渡す手段がありません。具体的な値を定義に直接書いてください（リテラルのドル記号は $$ と書きます）。</string>
     <string name="docker_ready">準備完了 · Docker %1$s</string>
     <string name="docker_resources_application">所有アプリを開く</string>
-    <string name="docker_resources_apply">変更を適用</string>
+    <string name="docker_resources_new_name">新しい名前：%1$s</string>
     <string name="docker_resources_arguments">コマンド引数</string>
-    <string name="docker_resources_confirm">選択したサーバーに変更を適用しますか？接続障害時は結果が不明になる場合があります。</string>
+    <string name="docker_resources_confirm">結果が不明な場合は、次の操作の前に「%1$s」で確認してください。</string>
     <string name="docker_resources_container_warning">コンテナーと書き込みレイヤーを削除します。ボリュームは残ります。強制削除では実行中のコンテナーも終了します。</string>
     <string name="docker_resources_cpu">CPU コア数（任意）</string>
     <string name="docker_resources_create_container">コンテナーを作成</string>

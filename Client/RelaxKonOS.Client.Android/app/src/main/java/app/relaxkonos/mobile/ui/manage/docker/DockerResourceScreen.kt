@@ -175,15 +175,48 @@ private class ResourceLeaveReview(val editor: Any, val draft: DockerResourceDraf
             }
         }
     }
-    if (active) confirmation?.let { frozen -> AlertDialog(onDismissRequest = { model.dismissConfirmation(frozen) }, title = { Text(resourceActionLabel(frozen.change.action)) }, text = { Column {
-        Text(frozen.change.target ?: frozen.change.container?.name ?: frozen.change.value.orEmpty())
-        Text(stringResource(R.string.docker_resources_confirm))
-        if (frozen.change.action == DockerResourceAction.CreateContainer) Text(stringResource(R.string.docker_resources_create_only))
-        if (frozen.change.action == DockerResourceAction.DeleteContainer) Text(stringResource(R.string.docker_resources_container_warning))
-        if (frozen.change.action == DockerResourceAction.DeleteImage) Text(stringResource(R.string.docker_resources_image_warning))
-        if (frozen.change.action == DockerResourceAction.DeleteVolume) Text(stringResource(R.string.docker_resources_volume_warning))
-        if (frozen.change.action in listOf(DockerResourceAction.DeleteContainer, DockerResourceAction.Stop)) CheckboxOption(frozen.change.force, stringResource(if (frozen.change.action == DockerResourceAction.Stop) R.string.docker_resources_force_stop else R.string.docker_resources_force), !state.busy) { model.updateForce(frozen, it) }
-    } }, confirmButton = { Button(enabled = !state.busy, onClick = { model.change(frozen) }) { Text(stringResource(R.string.docker_resources_apply)) } }, dismissButton = { TextButton(onClick = { model.dismissConfirmation(frozen) }) { Text(stringResource(R.string.common_cancel)) } }) }
+    if (active) confirmation?.let { frozen ->
+        val change = frozen.change
+        val label = resourceActionLabel(change.action)
+        val dismiss = { model.dismissConfirmation(frozen) }
+        AlertDialog(
+            onDismissRequest = dismiss,
+            title = { Text(label) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val name = frozen.target?.container?.name ?: frozen.target?.network?.name
+                    Text(name ?: change.container?.name ?: change.target ?: change.value.orEmpty(),
+                        style = MaterialTheme.typography.titleMedium)
+                    if (change.action == DockerResourceAction.RenameContainer)
+                        Text(stringResource(R.string.docker_resources_new_name, change.value.orEmpty()))
+                    if (name != null && change.target != null && name != change.target)
+                        Text(change.target, style = MaterialTheme.typography.bodySmall)
+                    change.container?.let {
+                        Text(it.image)
+                        Text(stringResource(R.string.docker_resources_create_only))
+                    }
+                    change.driver?.takeIf { it.isNotBlank() }?.let {
+                        Text(stringResource(R.string.docker_resources_driver) + " · " + it)
+                    }
+                    when (change.action) {
+                        DockerResourceAction.DeleteContainer -> Text(stringResource(R.string.docker_resources_container_warning))
+                        DockerResourceAction.DeleteImage -> Text(stringResource(R.string.docker_resources_image_warning))
+                        DockerResourceAction.DeleteVolume -> Text(stringResource(R.string.docker_resources_volume_warning))
+                        else -> Unit
+                    }
+                    if (change.action == DockerResourceAction.DeleteContainer || change.action == DockerResourceAction.Stop) {
+                        val force = if (change.action == DockerResourceAction.Stop) R.string.docker_resources_force_stop
+                            else R.string.docker_resources_force
+                        CheckboxOption(change.force, stringResource(force), !state.busy) { model.updateForce(frozen, it) }
+                    }
+                    Text(stringResource(R.string.docker_resources_confirm, stringResource(R.string.workspace_records)),
+                        style = MaterialTheme.typography.bodySmall)
+                }
+            },
+            confirmButton = { Button(enabled = !state.busy, onClick = { model.change(frozen) }) { Text(label) } },
+            dismissButton = { TextButton(onClick = dismiss) { Text(stringResource(R.string.common_cancel)) } }
+        )
+    }
     if (active) leave?.let { review -> key(review) {
         val currentDecision = { currentInteraction() && !model.state.busy && leave === review &&
             draftEditor === review.editor && draft === review.draft }

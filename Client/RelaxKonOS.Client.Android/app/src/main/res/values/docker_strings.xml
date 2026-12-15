@@ -84,9 +84,9 @@
     <string name="docker_problem_variable_unresolved">This Compose document references variables, and this server has no way to supply their values. Write the concrete values into the document (use $$ for a literal dollar sign).</string>
     <string name="docker_ready">Ready · Docker %1$s</string>
     <string name="docker_resources_application">Open application</string>
-    <string name="docker_resources_apply">Apply change</string>
+    <string name="docker_resources_new_name">New name: %1$s</string>
     <string name="docker_resources_arguments">Command arguments</string>
-    <string name="docker_resources_confirm">Apply this change to the selected server? A connection failure may leave its result unknown.</string>
+    <string name="docker_resources_confirm">If the result is unknown, check %1$s before making another change.</string>
     <string name="docker_resources_container_warning">Removes the container and its writable layer. Volumes remain. Forced removal also terminates a running container.</string>
     <string name="docker_resources_cpu">CPU cores (optional)</string>
     <string name="docker_resources_create_container">Create container</string>

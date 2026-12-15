@@ -108,6 +108,8 @@ class DockerResourceCancellationFlowTest {
     private fun openVolumeDraft(name: String = "review-data") {
         rule.onNodeWithText(text(R.string.docker_resources_create_volume)).performScrollTo().performClick()
         rule.onNode(hasSetTextAction() and hasText(text(R.string.docker_resources_name))).performScrollTo().performTextInput(name)
+        Espresso.closeSoftKeyboard()
+        rule.waitForIdle()
     }
     private fun dialogButton(label: Int) = rule.onNode(hasText(text(label)) and hasClickAction() and hasAnyAncestor(isDialog()))
     private fun clickAction(node: SemanticsNodeInteraction) = requireNotNull(node.fetchSemanticsNode().config[SemanticsActions.OnClick].action)
@@ -199,15 +201,16 @@ class DockerResourceCancellationFlowTest {
         rule.onNode(isDialog()).assertDoesNotExist()
         rule.onNodeWithText("review-data").assertExists()
         rule.onNodeWithText(text(R.string.docker_resources_review)).performScrollTo().performClick()
-        val submit = clickAction(dialogButton(R.string.docker_resources_apply))
+        rule.onNode(hasText(text(R.string.docker_resources_driver) + " · local") and hasAnyAncestor(isDialog())).assertExists()
+        rule.onNodeWithText(context.getString(R.string.docker_resources_confirm, text(R.string.workspace_records))).assertExists()
+        val submit = clickAction(dialogButton(R.string.docker_resources_create_volume))
         rule.runOnIdle { submit(); submit() }
         rule.waitUntil(5_000) { !model.state.busy && model.state.pending.size == 1 }
         rule.runOnIdle { assertEquals(listOf("review-data"), submittedChanges.map { it.value }); assertEquals(1, writes) }
     }
     @Test fun oldCloseCannotDismissReopenedVolumeReview() {
         show()
-        rule.onNodeWithText(text(R.string.docker_resources_create_volume)).performScrollTo().performClick()
-        rule.onNode(hasSetTextAction() and hasText(text(R.string.docker_resources_name))).performScrollTo().performTextInput("review-data")
+        openVolumeDraft()
         rule.onNodeWithText(text(R.string.docker_resources_review)).performScrollTo().performClick()
         val close = rule.onNode(hasText(text(R.string.common_cancel)) and hasClickAction() and hasAnyAncestor(isDialog()))
         val oldClose = requireNotNull(close.fetchSemanticsNode().config[SemanticsActions.OnClick].action)
@@ -216,10 +219,28 @@ class DockerResourceCancellationFlowTest {
         val fresh = requireNotNull(model.confirmation)
         rule.runOnIdle { oldClose(); assertSame(fresh, model.confirmation); assertEquals(0, writes) }
         rule.onNode(isDialog()).assertExists()
-        val submit = requireNotNull(rule.onNodeWithText(text(R.string.docker_resources_apply)).fetchSemanticsNode().config[SemanticsActions.OnClick].action)
+        val submit = requireNotNull(dialogButton(R.string.docker_resources_create_volume).fetchSemanticsNode().config[SemanticsActions.OnClick].action)
         rule.runOnIdle { submit(); submit() }
         rule.waitUntil(5_000) { !model.state.busy && model.state.pending.size == 1 }
         rule.runOnIdle { assertEquals(1, writes); assertEquals(DockerResourceAction.CreateVolume, model.state.pending.single().action) }
+    }
+    @Test fun renameReviewShowsBothNamesAndExactIdBeforeSubmitting() {
+        show(resourceKind = DockerResourceKind.Containers)
+        rule.runOnIdle { model.select(DockerResourceKind.Containers, containerId) }
+        rule.waitUntil(5_000) { model.state.target?.container != null && !model.state.busy }
+        rule.onNodeWithText(text(R.string.docker_resources_rename)).performScrollTo().performClick()
+        rule.onNode(hasSetTextAction() and hasText(text(R.string.docker_resources_name)))
+            .performScrollTo().performTextReplacement("new-container")
+        Espresso.closeSoftKeyboard()
+        rule.onNodeWithText(text(R.string.docker_resources_review)).performScrollTo().performClick()
+        for (value in listOf("review-container", context.getString(R.string.docker_resources_new_name, "new-container"), containerId))
+            rule.onNode(hasText(value) and hasAnyAncestor(isDialog())).performScrollTo().assertIsDisplayed()
+        rule.runOnIdle { assertEquals(0, writes) }
+        dialogButton(R.string.docker_resources_rename).performClick()
+        rule.waitUntil(5_000) { !model.state.busy && submittedChanges.isNotEmpty() }
+        rule.runOnIdle {
+            assertEquals(DockerResourceChange(DockerResourceAction.RenameContainer, containerId, "new-container"), submittedChanges.single())
+        }
     }
     @Test fun backgroundStatsTimerStopsWithoutComposeFramesAndResumes() {
         show(resourceKind = DockerResourceKind.Containers)
@@ -246,8 +267,7 @@ class DockerResourceCancellationFlowTest {
     }
     @Test fun hiddenResourcePageWithdrawsConfirmationAndPreservesVolumeDraft() {
         show()
-        rule.onNodeWithText(text(R.string.docker_resources_create_volume)).performScrollTo().performClick()
-        rule.onNode(hasSetTextAction() and hasText(text(R.string.docker_resources_name))).performScrollTo().performTextInput("review-data")
+        openVolumeDraft()
         rule.onNodeWithText(text(R.string.docker_resources_review)).performScrollTo().performClick()
         rule.onNode(isDialog()).assertExists()
         val old = requireNotNull(model.confirmation)
@@ -278,8 +298,7 @@ class DockerResourceCancellationFlowTest {
     }
     @Test fun pausedResourceConfirmationRequiresNewReviewAndKeepsDraft() {
         show()
-        rule.onNodeWithText(text(R.string.docker_resources_create_volume)).performScrollTo().performClick()
-        rule.onNode(hasSetTextAction() and hasText(text(R.string.docker_resources_name))).performScrollTo().performTextInput("review-data")
+        openVolumeDraft()
         rule.onNodeWithText(text(R.string.docker_resources_review)).performScrollTo().performClick()
         rule.onNode(isDialog()).assertExists()
         val old = requireNotNull(model.confirmation)
@@ -288,7 +307,7 @@ class DockerResourceCancellationFlowTest {
         rule.onNode(isDialog()).assertDoesNotExist()
         rule.onNodeWithText("review-data").performScrollTo().assertIsDisplayed()
         rule.onNodeWithText(text(R.string.docker_resources_review)).performScrollTo().performClick()
-        rule.onNodeWithText(text(R.string.docker_resources_apply)).performClick()
+        dialogButton(R.string.docker_resources_create_volume).performClick()
         rule.waitUntil(5_000) { !model.state.busy && model.state.pending.size == 1 }
         rule.runOnIdle { model.change(old); assertEquals(1, writes) }
     }
@@ -349,10 +368,9 @@ class DockerResourceCancellationFlowTest {
     }
     @Test fun cancelledCreationKeepsMarkerAndRefreshDoesNotReplay() {
         show()
-        rule.onNodeWithText(text(R.string.docker_resources_create_volume)).performScrollTo().performClick()
-        rule.onNode(hasSetTextAction() and hasText(text(R.string.docker_resources_name))).performScrollTo().performTextInput("review-data")
+        openVolumeDraft()
         rule.onNodeWithText(text(R.string.docker_resources_review)).performScrollTo().performClick()
-        rule.onNodeWithText(text(R.string.docker_resources_apply)).performClick()
+        dialogButton(R.string.docker_resources_create_volume).performClick()
         rule.waitUntil(5_000) { !model.state.busy && model.state.pending.isNotEmpty() }
         dismissFailure()
         refresh()
@@ -366,7 +384,7 @@ class DockerResourceCancellationFlowTest {
         rule.onNode(hasSetTextAction() and hasText(text(R.string.docker_resources_name))).performScrollTo().performTextInput("created-data")
         Espresso.closeSoftKeyboard()
         rule.onNodeWithText(text(R.string.docker_resources_review)).performScrollTo().performClick()
-        rule.onNodeWithText(text(R.string.docker_resources_apply)).performClick()
+        dialogButton(R.string.docker_resources_create_volume).performClick()
     }
     @Test fun resourceCreationClosesSubmittedDraftAndUsesOneVerification() {
         show(); successWrite = true

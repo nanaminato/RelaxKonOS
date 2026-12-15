@@ -84,9 +84,9 @@
     <string name="docker_problem_variable_unresolved">该 Compose 定义引用了变量，而服务器无法提供这些变量的值。请把具体值写入定义（字面量美元符号写作 $$）。</string>
     <string name="docker_ready">已就绪 · Docker %1$s</string>
     <string name="docker_resources_application">打开所属应用</string>
-    <string name="docker_resources_apply">执行变更</string>
+    <string name="docker_resources_new_name">新名称：%1$s</string>
     <string name="docker_resources_arguments">命令参数</string>
-    <string name="docker_resources_confirm">在当前服务器执行此变更？连接失败可能导致结果未知。</string>
+    <string name="docker_resources_confirm">若结果未知，请到“%1$s”核实后再操作。</string>
     <string name="docker_resources_container_warning">删除容器及其可写层，保留数据卷。强制删除还会终止正在运行的容器。</string>
     <string name="docker_resources_cpu">CPU 核数（可选）</string>
     <string name="docker_resources_create_container">创建容器</string>
