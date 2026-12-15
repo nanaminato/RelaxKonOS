@@ -11,6 +11,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.InputModeManager
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.*
@@ -42,9 +45,13 @@ class MobileApplicationsTest {
     private fun label(id: Int) = rule.activity.getString(id)
     private val routes = mutableListOf<String>()
 
+    private lateinit var mode: InputModeManager
+    private fun keyboardMode() = rule.runOnIdle { mode.requestInputMode(InputMode.Keyboard) }
+
     private fun page(openSettings: () -> Boolean = { error("Unexpected settings launch") }) {
         rule.setContent {
             MaterialTheme {
+                mode = LocalInputModeManager.current
                 CompositionLocalProvider(LocalDensity provides Density(1f, 1.6f)) {
                     MobileApplicationsContent(session.value, null, Modifier.requiredSize(320.dp, 420.dp), openSettings) {
                         routes.add(it.route)
@@ -115,6 +122,37 @@ class MobileApplicationsTest {
     }
 
     @OptIn(ExperimentalTestApi::class)
+    @Test fun emptySearchTouchRestoresPositionAndKeyboardReturnsToField() {
+        page()
+        val field = rule.onNode(hasSetTextAction())
+        val list = rule.onNode(hasScrollAction() and hasAnyDescendant(hasText(label(R.string.mobile_apps_os_open))))
+        fun offset() = list.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].value()
+        val last = rule.onNodeWithText(label(R.string.more_diagnostics))
+        keyboardMode()
+        last.performScrollTo().requestFocus()
+        val before = offset()
+        check(before > 0)
+        last.performKeyInput { withKeyDown(Key.CtrlLeft) { pressKey(Key.F) } }
+        field.performTextInput("nonexistent-feature-123")
+        field.performImeAction()
+        val clear = rule.onNodeWithText(label(R.string.catalog_clear_search))
+        InstrumentationRegistry.getInstrumentation().setInTouchMode(true)
+        rule.waitUntil(5_000) { mode.inputMode == InputMode.Touch }
+        clear.assertIsDisplayed().performTouchInput { click() }
+        field.assertIsNotFocused()
+        last.assertIsDisplayed()
+        assertEquals(before, offset(), 1f)
+        keyboardMode()
+        last.requestFocus().performKeyInput { withKeyDown(Key.CtrlLeft) { pressKey(Key.F) } }
+        field.performTextInput("nonexistent-feature-123")
+        field.performImeAction()
+        clear.requestFocus().performKeyInput { pressKey(Key.Enter) }
+        field.assertIsFocused()
+        clear.assertDoesNotExist()
+        rule.runOnIdle { assertEquals(emptyList<String>(), routes) }
+    }
+
+    @OptIn(ExperimentalTestApi::class)
     @Test fun searchShowsResultsWithoutLaunchingAndBackClearsTheQuery() {
         page()
         val field = rule.onNode(hasSetTextAction())
@@ -123,7 +161,9 @@ class MobileApplicationsTest {
         field.performImeAction()
         files.assertIsDisplayed()
         rule.runOnIdle { assertEquals(emptyList<String>(), routes) }
-        field.performScrollTo().performClick().performKeyInput { pressKey(Key.DirectionDown) }
+        field.performScrollTo().performClick()
+        keyboardMode()
+        field.performKeyInput { pressKey(Key.DirectionDown) }
         files.assertIsFocused().performKeyInput { withKeyDown(Key.CtrlLeft) { pressKey(Key.F) } }
         field.assertIsFocused().performTextInput("nonexistent-feature-123")
         field.assertTextContains("nonexistent-feature-123")
@@ -142,6 +182,7 @@ class MobileApplicationsTest {
         val list = rule.onNode(hasScrollAction() and hasAnyDescendant(hasText(label(R.string.mobile_apps_os_open))))
         fun offset() = list.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].value()
         val last = rule.onNodeWithText(label(R.string.more_diagnostics))
+        keyboardMode()
         last.performScrollTo().requestFocus().assertIsDisplayed()
         val before = offset()
         check(before > 0)
@@ -153,7 +194,9 @@ class MobileApplicationsTest {
         rule.runOnIdle { rule.activity.onBackPressedDispatcher.onBackPressed() }
         last.assertIsFocused().assertIsDisplayed()
         assertEquals(before, offset(), 1f)
-        field.performScrollTo().performClick().performKeyInput { pressKey(Key.DirectionDown) }
+        field.performScrollTo().performClick()
+        keyboardMode()
+        field.performKeyInput { pressKey(Key.DirectionDown) }
         rule.onNodeWithText(label(R.string.nav_files)).assertIsFocused()
         rule.runOnIdle { session.value = owner.copy(capabilities = setOf(ServerCapabilities.TERMINAL)) }
         field.assertIsFocused()
@@ -173,6 +216,7 @@ class MobileApplicationsTest {
         }
         files.assertDoesNotExist()
         rule.onNodeWithText(label(R.string.mobile_apps_no_matches)).performScrollTo().assertIsDisplayed()
+        keyboardMode()
         rule.onNodeWithContentDescription(label(R.string.catalog_clear_search)).performScrollTo().performClick()
         search.assertIsFocused().performTextInput("no-match-123456")
         rule.onNodeWithText(label(R.string.nav_terminal)).assertDoesNotExist()

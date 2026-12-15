@@ -11,6 +11,8 @@ import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.input.key.*
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.TextRange
@@ -102,6 +104,8 @@ private fun ApplicationsLayout(
     var restore by remember(owner?.sessionInstanceId) { mutableStateOf<Int?>(null) }
     LaunchedEffect(restore, scroll) {
         val position = restore ?: return@LaunchedEffect
+        // Wait for the full list to be measured before restoring a deep offset.
+        withFrameNanos { }
         scroll.scrollTo(position)
         if (owner != null && MobileFeatureCatalog.entries.any { it.route == originRoute && it.available(owner.capabilities) }) {
             originFocus.requestFocus()
@@ -111,19 +115,27 @@ private fun ApplicationsLayout(
     }
     val keyboard = LocalSoftwareKeyboardController.current
     val focus = LocalFocusManager.current
-    BackHandler(enabled = owner != null && query.isNotEmpty()) {
+    val inputMode = LocalInputModeManager.current
+    fun exitSearch() {
         keyboard?.hide()
         focus.clearFocus()
         input = TextFieldValue()
         restore = origin
         origin = null
     }
+    BackHandler(enabled = owner != null && query.isNotEmpty(), onBack = ::exitSearch)
     val field = remember { FocusRequester() }
     fun clearSearch() {
         originRoute = null
         origin = null
         input = TextFieldValue()
         field.requestFocus()
+    }
+    fun clearFromButton() {
+        if (inputMode.inputMode == InputMode.Keyboard) clearSearch() else {
+            originRoute = null
+            exitSearch()
+        }
     }
     fun focusSearch() {
         if (query.isEmpty()) {
@@ -200,12 +212,17 @@ private fun ApplicationsLayout(
                     singleLine = true,
                     label = { Text(stringResource(R.string.mobile_apps_search)) },
                     leadingIcon = { DesktopIcon(DesktopIcons.search, size = 20.dp) },
-                    trailingIcon = searchClearIcon(query, onClear = ::clearSearch),
+                    trailingIcon = searchClearIcon(query, onClear = ::clearFromButton),
                 )
                 if (matches.isEmpty()) {
-                    Text(stringResource(R.string.mobile_apps_no_matches),
-                        modifier = Modifier.bringIntoViewRequester(result).semantics { liveRegion = LiveRegionMode.Polite },
-                        style = MaterialTheme.typography.bodyMedium)
+                    Column(Modifier.bringIntoViewRequester(result)) {
+                        Text(stringResource(R.string.mobile_apps_no_matches),
+                            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                            style = MaterialTheme.typography.bodyMedium)
+                        if (query.isNotEmpty()) {
+                            TextButton(onClick = ::clearFromButton) { Text(stringResource(R.string.catalog_clear_search)) }
+                        }
+                    }
                 }
                 matches.forEachIndexed { index, (_, feature) ->
                     key(owner.sessionInstanceId, feature.route) {
