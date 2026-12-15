@@ -1685,7 +1685,9 @@ internal static class ApplicationReadinessShellChecks
                     Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
                     Check(overviewCalls == 2 && hint.IsOpen && vm.IsStartOpen && search.Text == "notes",
                         "Clicking empty Task View does not dismiss Start on pointer press.");
-                    hint.Hide();
+                    Move(Key.BrowserBack, PhysicalKey.BrowserBack);
+                    Check(!hint.IsOpen && taskView.IsFocused && vm.IsStartOpen && search.Text == "notes",
+                        "Back returns from the hint without clearing the search.");
                     overviewAvailable = true;
                     taskView.Focus();
                     Move(Key.Enter, PhysicalKey.Enter);

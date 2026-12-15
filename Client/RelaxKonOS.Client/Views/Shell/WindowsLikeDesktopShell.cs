@@ -237,7 +237,7 @@ public sealed class WindowsLikeDesktopShell() : LauncherDesktopShellBase(BuiltIn
         var audioHint = new TextBlock { Margin = new Thickness(8), TextWrapping = TextWrapping.Wrap };
         audioHint.Bind(TextBlock.TextProperty, LocExtension.CreateBinding(audioUnavailable));
         var audioFlyout = new Flyout { Content = audioHint };
-        EnableHintDismissal(sound, audioFlyout, audioHint);
+        LauncherInteraction.AttachFlyoutNavigation(sound, audioFlyout, audioHint, readOnly: true);
         sound.Flyout = audioFlyout;
         tray.Children.Add(sound);
         systemArea.Children.Add(tray);

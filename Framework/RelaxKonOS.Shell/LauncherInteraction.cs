@@ -27,6 +27,28 @@ public static class LauncherInteraction
         }, RoutingStrategies.Tunnel);
     }
 
+    public static void AttachFlyoutNavigation(Button anchor, Flyout flyout, Control content, bool readOnly)
+    {
+        void Dismiss()
+        {
+            flyout.Hide();
+            anchor.Focus(NavigationMethod.Directional);
+        }
+
+        AttachBackNavigation(content, () => flyout.IsOpen, Dismiss);
+        if (!readOnly) return;
+
+        // Keep Escape on a read-only message instead of the launcher underneath.
+        content.Focusable = true;
+        flyout.Opened += (_, _) => content.Focus(NavigationMethod.Directional);
+        content.AddHandler(InputElement.KeyDownEvent, (_, e) =>
+        {
+            if (e.Key != Key.Escape || e.KeyModifiers != KeyModifiers.None || !flyout.IsOpen) return;
+            e.Handled = true;
+            Dismiss();
+        }, RoutingStrategies.Tunnel);
+    }
+
     public static void AttachBackNavigation(Control launcher, Func<bool> isOpen, Action back)
     {
         launcher.AddHandler(InputElement.PointerPressedEvent, (_, e) =>

@@ -1106,15 +1106,28 @@ internal static class Windows11DesktopChecks
             Move(Key.Escape, PhysicalKey.Escape);
             Check(!hint.IsOpen && source.IsFocused && vm.IsStartOpen && vm.SearchQuery == originalQuery,
                 $"Escape dismisses only the Task View hint and returns to {source.Name}.");
+            foreach (var (key, physical, modifiers) in new[]
+            {
+                (Key.BrowserBack, PhysicalKey.BrowserBack, RawInputModifiers.None),
+                (Key.Left, PhysicalKey.ArrowLeft, RawInputModifiers.Alt)
+            })
+            {
+                Move(Key.Enter, PhysicalKey.Enter);
+                var nextHint = (Flyout)Avalonia.Controls.Primitives.FlyoutBase.GetAttachedFlyout(source)!;
+                Check(nextHint.IsOpen, $"Reopen Task View from {source.Name}.");
+                Move(key, physical, modifiers);
+                Check(!nextHint.IsOpen && source.IsFocused && vm.IsStartOpen && vm.SearchQuery == originalQuery,
+                    $"{key} dismisses only the Task View hint and returns to {source.Name}.");
+            }
         }
         CheckEmptyOverview(pinnedOverview);
         queryField.Text = "files";
         PressTaskbar(taskView);
         CheckEmptyOverview(taskView);
-        Check(overviewCalls == 4 && vm.SearchQuery == "files", "Taskbar Task View preserves the search draft.");
+        Check(overviewCalls == 8 && vm.SearchQuery == "files", "Taskbar Task View preserves the search draft.");
         overviewAvailable = true;
         PressTaskbar(taskView);
-        Check(overviewCalls == 5 && !vm.IsStartOpen && vm.SearchQuery.Length == 0,
+        Check(overviewCalls == 9 && !vm.IsStartOpen && vm.SearchQuery.Length == 0,
             "Retry closes Start and clears its draft once overview opens.");
         vm.ToggleStartCommand.Execute(null);
         vm.ToggleAllAppsCommand.Execute(null);

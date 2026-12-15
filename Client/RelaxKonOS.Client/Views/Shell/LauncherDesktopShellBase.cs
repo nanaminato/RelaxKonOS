@@ -126,8 +126,7 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
             FitDetails(Root.Bounds.Height);
             details.Offset = default;
         };
-        if (vm.IsWorkspaceDesktop) AttachFlyoutBack(button, flyout, panel);
-        else EnableHintDismissal(button, flyout, panel);
+        LauncherInteraction.AttachFlyoutNavigation(button, flyout, panel, readOnly: !vm.IsWorkspaceDesktop);
         button.Bind(AutomationProperties.HelpTextProperty, new Binding(nameof(vm.HostZoneText)) { Source = vm });
         button.Bind(AutomationProperties.NameProperty, new MultiBinding
         {
@@ -135,28 +134,6 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
             Bindings = { new Binding(nameof(vm.Clock)), new Binding(nameof(vm.DateText)) }
         });
         return button;
-    }
-
-    private static void AttachFlyoutBack(Button anchor, Flyout flyout, Control content) =>
-        LauncherInteraction.AttachBackNavigation(content, () => flyout.IsOpen, () =>
-        {
-            flyout.Hide();
-            anchor.Focus(NavigationMethod.Directional);
-        });
-
-    // A read-only flyout needs its own focus target so Escape cannot reach the launcher underneath.
-    protected static void EnableHintDismissal(Button anchor, Flyout flyout, Control content)
-    {
-        AttachFlyoutBack(anchor, flyout, content);
-        content.Focusable = true;
-        flyout.Opened += (_, _) => content.Focus(NavigationMethod.Directional);
-        content.AddHandler(InputElement.KeyDownEvent, (_, e) =>
-        {
-            if (e.Key != Key.Escape || e.KeyModifiers != KeyModifiers.None || !flyout.IsOpen) return;
-            e.Handled = true;
-            flyout.Hide();
-            anchor.Focus(NavigationMethod.Directional);
-        }, RoutingStrategies.Tunnel);
     }
 
     protected static void BindActionLabel(Button button, string key)
@@ -705,7 +682,7 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
             var message = new TextBlock { MaxWidth = 240, TextWrapping = TextWrapping.Wrap };
             message.Bind(TextBlock.TextProperty, LocExtension.CreateBinding("shell.overview.empty"));
             var empty = new Flyout { Content = message };
-            EnableHintDismissal(anchor, empty, message);
+            LauncherInteraction.AttachFlyoutNavigation(anchor, empty, message, readOnly: true);
             hint = empty;
             FlyoutBase.SetAttachedFlyout(anchor, hint);
         }
