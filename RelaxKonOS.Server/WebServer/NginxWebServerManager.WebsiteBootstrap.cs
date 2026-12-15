@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text.Json;
 using RelaxKonOS.Protocol.WebServers;
+using RelaxKonOS.Server.WebServer.Native;
 
 namespace RelaxKonOS.Server.WebServer;
 
@@ -20,21 +21,27 @@ internal sealed partial class NginxWebServerManager
         try
         {
             if (await operations.HasPendingConfigurationBarrierAsync(instance.Id, ct)) return "webserver.site_save_failed";
-            if (!Directory.Exists(directory) || IsSymbolicLink(directory) || (await ReadSiteMetadataAsync(instance, ct)).Count != 0)
-                return "website.acme_webroot_required";
+            if (!Directory.Exists(directory) || IsSymbolicLink(directory)) return "website.acme_webroot_required";
+            var reviewed = await NginxBootstrapBoundary.RevisionAsync(instance, directory, null, ct);
+            if (reviewed == null) return "website.acme_webroot_required";
             if (!await HasWebsiteBootstrapAnchorAsync(directory, ct)
                 || Directory.EnumerateFileSystemEntries(directory).Any(path => Path.GetFileName(path) != "sites.json")
                 || !(await privilegedNginx.CheckFirstWebsiteAsync(ct)).Success
-                || !await IsSystemdNginxActiveAsync(ct))
+                || !await IsSystemdNginxActiveAsync(ct)
+                || await NginxBootstrapBoundary.RevisionAsync(instance, directory, null, ct) != reviewed)
                 return "website.acme_webroot_required";
 
             ct.ThrowIfCancellationRequested();
             recordIntent();
             var config = Path.Combine(directory, siteId + ".conf");
             var stage = config + ".stage";
+            var content = RenderWebsiteBootstrap(operationId, siteId, domain);
+            var staged = false;
             try
             {
-                if (!await WriteNginxFileAsync(stage, RenderWebsiteBootstrap(operationId, siteId, domain), ct)
+                staged = await WriteNginxFileAsync(stage, content, ct);
+                if (!staged || !await MatchesSiteConfigAsync(stage, content, ct)
+                    || await NginxBootstrapBoundary.RevisionAsync(instance, directory, null, ct) != reviewed
                     || !await MoveNginxFileAsync(stage, config, overwrite: false, ct))
                     return "webserver.site_save_failed";
                 var test = await TestConfigurationAsync(instance, ct);
@@ -45,7 +52,9 @@ internal sealed partial class NginxWebServerManager
             }
             finally
             {
-                if (File.Exists(stage)) _ = await DeleteNginxFileAsync(stage, CancellationToken.None);
+                if (staged && File.Exists(stage) && !IsSymbolicLink(stage)
+                    && await MatchesSiteConfigAsync(stage, content, CancellationToken.None))
+                    _ = await DeleteNginxFileAsync(stage, CancellationToken.None);
             }
         }
         finally { IntegrationGate.Release(); }
@@ -83,8 +92,9 @@ internal sealed partial class NginxWebServerManager
             if (!hasConfig && !hasBackup)
                 return cleanupId is { } finished && await HasSuccessfulWebsiteReloadAsync(finished, ct);
             if (hasConfig && hasBackup || hasBackup && cleanupId is null || File.Exists(config + ".rollback")
-                || (await ReadSiteMetadataAsync(instance, ct)).Count != 0
                 || !(await privilegedNginx.ConfirmServiceIdleAsync(ct)).Success) return false;
+            var reviewed = await NginxBootstrapBoundary.RevisionAsync(instance, directory, hasConfig ? config : null, ct);
+            if (reviewed == null) return false;
 
             if (!await HasWebsiteBootstrapAnchorAsync(directory, ct)
                 || !await MatchesSiteConfigAsync(hasConfig ? config : backup, RenderWebsiteBootstrap(publicationId, siteId, domain), ct))
@@ -94,7 +104,9 @@ internal sealed partial class NginxWebServerManager
             if (hasConfig)
             {
                 // A completed cleanup receipt cannot authorize removing a configuration that has reappeared.
-                if (await HasSuccessfulWebsiteReloadAsync(id, ct) || !await MoveNginxFileAsync(config, backup, overwrite: false, ct))
+                if (await HasSuccessfulWebsiteReloadAsync(id, ct)
+                    || await NginxBootstrapBoundary.RevisionAsync(instance, directory, config, ct) != reviewed
+                    || !await MoveNginxFileAsync(config, backup, overwrite: false, ct))
                     return false;
             }
             if (await TestConfigurationAsync(instance, ct) is not null) return false;

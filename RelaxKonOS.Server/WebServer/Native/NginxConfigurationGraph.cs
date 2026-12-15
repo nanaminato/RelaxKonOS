@@ -16,7 +16,7 @@ internal sealed record NginxFile(string Identity, string PathStamp, ReadOnlyMemo
 internal sealed record NginxMatches(string DirectoryStamp, IReadOnlyList<string> Paths, int Examined);
 internal sealed record NginxOrigin(string Path, string Identity, int Expansion, NginxSyntax Syntax);
 internal sealed record NginxNode(NginxOrigin Origin, NginxDirective Directive, IReadOnlyList<NginxNode>? Children);
-internal sealed record NginxInclude(int Parent, int Offset, string Pattern, string? DirectoryStamp, IReadOnlyList<string> Matches);
+internal sealed record NginxInclude(int Parent, int Offset, bool InHttp, string Pattern, string? DirectoryStamp, IReadOnlyList<string> Matches);
 internal sealed record NginxGraph(ObservationOutcome Outcome, string? Revision, IReadOnlyList<NginxNode> Nodes,
     IReadOnlyList<NginxInclude> Edges, IReadOnlyList<string> Issues);
 
@@ -88,6 +88,7 @@ internal sealed class NginxConfigurationReader(INginxSource source, TimeProvider
             {
                 writer.Write(edge.Parent);
                 writer.Write(edge.Offset);
+                writer.Write(edge.InHttp);
                 writer.Write(edge.Pattern);
                 writer.Write(edge.DirectoryStamp ?? "");
                 writer.Write(edge.Matches.Count);
@@ -132,7 +133,7 @@ internal sealed class NginxConfigurationReader(INginxSource source, TimeProvider
             _issues.Add("nginx.budget");
         }
 
-        private async Task ExpandAsync(string path, int depth, List<NginxNode> output, int nesting = 0)
+        private async Task ExpandAsync(string path, int depth, List<NginxNode> output, int nesting = 0, bool inHttp = false)
         {
             ct.ThrowIfCancellationRequested();
             if (_exhausted || _changed) return;
@@ -162,7 +163,7 @@ internal sealed class NginxConfigurationReader(INginxSource source, TimeProvider
                     }
                     if (parsed.Digest != item.Digest) { _changed = true; return; }
                     var origin = new NginxOrigin(path, id, _expansions, parsed.Syntax);
-                    await WalkAsync(origin, parsed.Syntax.Directives, depth, output, nesting);
+                    await WalkAsync(origin, parsed.Syntax.Directives, depth, output, nesting, inHttp);
                 }
                 finally { _active.Remove(id); }
             }
@@ -173,7 +174,7 @@ internal sealed class NginxConfigurationReader(INginxSource source, TimeProvider
         }
 
         private async Task WalkAsync(NginxOrigin origin, IReadOnlyList<NginxDirective> directives,
-            int depth, List<NginxNode> output, int nesting)
+            int depth, List<NginxNode> output, int nesting, bool inHttp)
         {
             if (nesting > 64) { _issues.Add("nginx.depth"); return; }
             foreach (var directive in directives)
@@ -202,11 +203,11 @@ internal sealed class NginxConfigurationReader(INginxSource source, TimeProvider
                             return;
                         }
                         _entries += matches.Examined;
-                        _edges.Add(new(origin.Expansion, directive.Name.Start, pattern,
+                        _edges.Add(new(origin.Expansion, directive.Name.Start, inHttp, pattern,
                             glob ? matches.DirectoryStamp : null, matches.Paths.ToArray()));
                         foreach (var child in matches.Paths)
                         {
-                            await ExpandAsync(child, depth + 1, output, nesting);
+                            await ExpandAsync(child, depth + 1, output, nesting, inHttp);
                             if (_exhausted || _changed) return;
                         }
                     }
@@ -215,7 +216,9 @@ internal sealed class NginxConfigurationReader(INginxSource source, TimeProvider
                 }
                 List<NginxNode>? children = directive.Block == null ? null : [];
                 output.Add(new(origin, directive, children));
-                if (directive.Block != null) await WalkAsync(origin, directive.Block, depth, children!, nesting + 1);
+                if (directive.Block != null)
+                    await WalkAsync(origin, directive.Block, depth, children!, nesting + 1,
+                        nesting == 0 && directive.Name.Value == "http");
             }
         }
     }

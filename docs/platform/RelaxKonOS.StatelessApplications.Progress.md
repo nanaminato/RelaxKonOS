@@ -1,5 +1,9 @@
 # 内置应用无状态化实施记录
 
+## P2-02a · 网站引导空图复核
+
+Windows AMD64 Debug，Server.Tests --nginx-native-only、--webserver-sites-only、--managed-component-cleanup-only、--webserver-only 通过。隔离文件覆盖无 JSON 的已有站点、错误上下文、合法空目录、缺失依赖和空图修订变化。仅给已有写路径增加阻断，未部署生产切换。Linux 系统包、Helper、正式 ACME 和重载恢复未验。
+
 ## P2-02a · 实例启动证据解析
 
 Windows AMD64 Debug，Server.Tests --nginx-native-only 通过。隔离目录以普通文件模拟程序，未执行候选程序。验证同启动来源合并、不同 -c 分离、相对 -p、进程代次及 -g 限制。输入限已结构化的受信参数向量，尚未接入系统服务与进程采集器，不据此判定服务已生效。

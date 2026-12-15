@@ -18,6 +18,22 @@ internal static partial class NginxNativeChecks
             var source = new NginxDirectorySource([root]);
             var reader = new NginxConfigurationReader(source, TimeProvider.System);
             Task<NginxGraph> Read() => reader.ReadGraphAsync("instance", entry, default);
+            async Task<string?> Bootstrap(string? temporary = null) =>
+                NginxBootstrapBoundary.Verify(await Read(), directory, temporary, default);
+            TestAssert.Assert(await Bootstrap() == null && await Bootstrap(snippet) != null,
+                "Native external sites block first-site preparation even without metadata.");
+            File.Move(snippet, snippet + ".off");
+            var emptyRevision = await Bootstrap();
+            TestAssert.Assert(emptyRevision != null, "A complete empty HTTP insertion point can be reviewed.");
+            await File.WriteAllTextAsync(entry, "stream { include conf.d/*.conf; } http {}");
+            TestAssert.Assert(await Bootstrap() == null, "A stream include cannot accept a first website.");
+            await File.WriteAllTextAsync(entry, "http { include conf.d/*.conf; include missing; }");
+            TestAssert.Assert(await Bootstrap() == null, "Unresolved dependencies never count as empty.");
+            await File.WriteAllTextAsync(entry, declaration + " # revised");
+            TestAssert.Assert(await Bootstrap() is { } revised && revised != emptyRevision,
+                "An unchanged projection cannot hide a different bootstrap revision.");
+            await File.WriteAllTextAsync(entry, declaration);
+            File.Move(snippet + ".off", snippet);
             var initial = await Read();
             TestAssert.Assert(initial.Outcome == ObservationOutcome.Complete
                 && NginxSiteProjection.From(initial, default).Sites.Count == 1
