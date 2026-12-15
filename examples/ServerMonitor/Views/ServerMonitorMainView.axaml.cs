@@ -70,6 +70,30 @@ public partial class ServerMonitorMainView : UserControl
             RevealDevices();
         }
         FindDevicesButton.Click += (_, _) => FindDevices(FindDevicesButton);
+        ResourcesGrid.GotFocus += (_, e) =>
+        {
+            if (e.Source is not SelectableTextBlock { DataContext: MetricRow row } name ||
+                TopLevel.GetTopLevel(this) is not { } host) return;
+            var owner = DataContext;
+            name.LostFocus += OnDeviceBlur;
+            void OnDeviceBlur(object? sender, Avalonia.Interactivity.RoutedEventArgs args)
+            {
+                name.LostFocus -= OnDeviceBlur;
+                // A refreshed list can detach a focused row before its replacement is laid out.
+                Dispatcher.UIThread.Post(() =>
+                {
+                    if (!ReferenceEquals(TopLevel.GetTopLevel(this), host) || !ReferenceEquals(DataContext, owner) ||
+                        MonitorTabs.SelectedIndex != 0 || !DeviceFilter.IsEffectivelyVisible ||
+                        host.FocusManager?.GetFocusedElement() != null ||
+                        (name.IsEffectivelyVisible && ResourcesGrid.IsVisualAncestorOf(name))) return;
+                    var replacement = ResourcesGrid.GetVisualDescendants().OfType<SelectableTextBlock>()
+                        .FirstOrDefault(item => item.IsEffectivelyVisible && ReferenceEquals(item.DataContext, row));
+                    if (replacement?.Focus(NavigationMethod.Directional) == true)
+                        replacement.FindAncestorOfType<MetricRowPanel>()?.BringIntoView();
+                    else FindDevices(null);
+                }, DispatcherPriority.Input);
+            }
+        };
         AddHandler(KeyDownEvent, (_, e) =>
         {
             if (MonitorTabs.SelectedIndex != 0) return;

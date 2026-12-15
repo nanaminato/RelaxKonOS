@@ -701,6 +701,10 @@ internal static class ServerMonitorCapabilityChecks
                 frame.Save(Path.Combine(System.AppContext.BaseDirectory, "preview-qa", "monitor-duplicates.png"),
                     new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
             }
+            filter.Focus(NavigationMethod.Tab);
+            Inspect(Key.F3, PhysicalKey.F3, RawInputModifiers.Shift);
+            Check(view.GetVisualDescendants().OfType<SelectableTextBlock>().Any(item =>
+                item.IsFocused && item.DataContext == model.Networks[2]), "Reverse search targets the second duplicate before removal.");
             Read(new(AppCapabilityResult.Succeeded, next with
             {
                 Timestamp = next.Timestamp.AddMilliseconds(500),
@@ -712,15 +716,23 @@ internal static class ServerMonitorCapabilityChecks
             Check(model.Networks.Single() == adapter && adapter.Position == null &&
                 Avalonia.Automation.AutomationProperties.GetName(remainingName) == "eth0",
                 "The surviving row loses its ordinal as soon as its name is unique.");
+            Check(filter.IsFocused && filter.SelectedText == "ＥＴＨ０",
+                "Removing a focused duplicate returns to the query instead of another adapter.");
             window.Width = 960;
 
             filter.Text = "eth0";
             Dispatcher.UIThread.RunJobs();
+            Inspect(Key.F3, PhysicalKey.F3);
+            Check(remainingName.IsFocused, "The remaining device can be inspected after removal.");
             Read(new(AppCapabilityResult.Unavailable, null));
+            Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+            Check(filter.IsFocused && filter.SelectedText == "eth0", "An interrupted reading returns device focus to the retained query.");
             Check(model.DeviceQuery == "eth0" && model.Networks.Count == 0 && !model.NoDeviceMatch && !matchCount.IsVisible, "A temporary interruption preserves the query alone.");
             Read(new(AppCapabilityResult.Succeeded, next with { Timestamp = next.Timestamp.AddSeconds(1) }));
             Check(model.Networks.Count(row => row.Matches) == 2 && model.GpuHint == model.Labels.NoGpu,
                 "Refresh filters both matching adapters and distinguishes missing GPU data.");
+            Dispatcher.UIThread.RunJobs();
+            Check(filter.IsFocused, "Returning adapters do not steal focus from the search box.");
             Inspect(Key.F, PhysicalKey.F, RawInputModifiers.Control);
             window.UpdateLayout();
             var clearAt = clearDevices.TranslatePoint(new Point(16, 16), window)!.Value;
