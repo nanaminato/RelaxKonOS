@@ -1,5 +1,11 @@
 # 内置应用无状态化实施记录
 
+## P3-01 · Compose 只读影响预览
+
+[预览原型](../../RelaxKonOS.Server/Docker/DockerComposePreview.cs) 在管理权限、成员和显式选源复核后检查输入，并对受信渲染器返回的 JSON 检查项目名、服务来源及现有受管资源边界。报告新增服务、可能替换的容器、命名挂载和端口数量、保留的孤立成员。渲染后重新核对选源、成员、授权与期限。评审绑定规范化结果，最长两分钟且不超过选源期限。没有执行入口，未核实原生差异与可恢复性前不能据此部署。
+
+Windows Debug 的 --docker-observation-only、--docker-compose-code-only、--docker-resources-only、--observations-only 和 --nginx-native-only 通过。隔离替身验证未声明服务、非法挂载、异常端口、渲染告警、撤权、源变更和脱敏。尚未接入真实隔离渲染、宿主身份与生产路由，未执行真实 Compose。
+
 ## P3-01 · Compose 渲染前输入检查
 
 [输入检查](../../RelaxKonOS.Server/Docker/ComposeInputInspection.cs) 直接使用仓库已锁定的 YamlDotNet。逐文件限定 UTF-8、文档数、嵌套和事件数，拒绝别名、自定义标签和未核验拓扑。只接收显式变量文件的简单赋值，缺变量、重复变量、环境透传、额外文件依赖、构建上下文和绑定挂载均阻断。检查结果仅含修订与问题码，不代替 Compose 合并和渲染。

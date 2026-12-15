@@ -15,7 +15,16 @@ internal static class DockerComposeSourceChecks
             var vars = Path.Combine(root, "selected.env");
             var timestamp = DateTime.UtcNow.AddHours(-1);
             await File.WriteAllTextAsync(original, "services: {api: {image: app:1}}");
-            await File.WriteAllTextAsync(Path.Combine(root, "override.yml"), "services: {api: {image: app:2}}");
+            await File.WriteAllTextAsync(Path.Combine(root, "override.yml"), """
+                services:
+                  api:
+                    image: app:2
+                    environment: {TOKEN: "${TOKEN}"}
+                    ports: ["8080"]
+                    volumes: ["data:/data"]
+                  new: {image: app:3}
+                volumes: {data: {}}
+                """);
             await File.WriteAllTextAsync(vars, "TOKEN=private-one");
             File.SetLastWriteTimeUtc(vars, timestamp);
             await File.WriteAllTextAsync(Path.Combine(root, ".env"), "UNSELECTED=do-not-load");
@@ -33,6 +42,7 @@ internal static class DockerComposeSourceChecks
                 ticket.SourceRevision == source.Revision, "Implicit environment file, lost order or changed evidence");
             var reversed = await sources.SelectAsync(grant, target, choice with { Files = ["override.yml", "base.yml"] }, default);
             TestAssert.Assert(reversed.SourceRevision != ticket.SourceRevision, "Override order ignored");
+            await CheckPreviewAsync(grant, target, sources, choice, ticket, vars);
             var count = access.Calls;
             foreach (var item in new[] { "../outside", original, "base.yml", "a/../b" })
                 await Reject(() => sources.SelectAsync(grant, target, choice with { Files = ["base.yml", item] }, default),
@@ -66,6 +76,79 @@ internal static class DockerComposeSourceChecks
             Console.WriteLine("PASS Docker explicit ordered files, excluded ambient env, scoped expiry, revocation and physical replacement.");
         }
         finally { directory.Delete(true); }
+    }
+
+    private static async Task CheckPreviewAsync(DockerReadGrant grant, ComposeSourceTarget target,
+        DockerComposeSources sources, ComposeSourceSelection choice, ComposeSourceReference initial, string vars)
+    {
+        static byte[] Canonical(string text)
+        {
+            using var doc = JsonDocument.Parse(text);
+            return DockerComposeSources.Canonical(doc.RootElement);
+        }
+        var baseline = Canonical("""{"z":[1,2],"a":{"b":1,"a":2}}""");
+        TestAssert.Assert(baseline.SequenceEqual(Canonical("""{"a":{"a":2,"b":1},"z":[1,2]}""")) &&
+            !baseline.SequenceEqual(Canonical("""{"z":[2,1],"a":{"b":1,"a":2}}""")),
+            "Render canonicalization reordered arrays or retained incidental mapping order");
+        var renderer = new Renderer();
+        bool allowed = false;
+        Task<ComposePreview> Preview(string reference) =>
+            sources.PreviewAsync(grant, target, reference, (_, _) => Task.FromResult(allowed), renderer, default);
+        try { await Preview(initial.SourceRef); throw new Exception("Missing management authority accepted"); }
+        catch (UnauthorizedAccessException) { }
+        allowed = true;
+        var blocked = await Preview(initial.SourceRef);
+        TestAssert.Assert(blocked.ReviewId == null && blocked.Issues.Contains("profile_unverified") &&
+            renderer.Calls == 0, "Unverified profile reached the renderer");
+        var selected = await sources.SelectAsync(grant, target, choice with { Profiles = [] }, default);
+        var result = await Preview(selected.SourceRef);
+        TestAssert.Assert(result.ReviewId != null && result.ExpiresAt <= selected.ExpiresAt &&
+            result.Services.Any(s => s is { Service: "api", Change: "possible_replacement", NamedMounts: 1, PublishedPorts: 1 }) &&
+            result.Services.Any(s => s is { Service: "worker", Change: "retain_orphan" }) &&
+            result.Services.Any(s => s is { Service: "new", Change: "create" }) &&
+            !JsonSerializer.Serialize(result).Contains("private"), "Unverified or unredacted project impact");
+        renderer.Warning = true;
+        TestAssert.Assert((await Preview(selected.SourceRef)).ReviewId == null, "Renderer warnings ignored");
+        renderer.Warning = false;
+        var valid = renderer.Json;
+        foreach (var invalid in new[] { "{}", valid.Replace("team", "another"), valid.Replace("new", "unexpected"), valid.Replace("volume\"", "bind\""),
+            valid.Replace("8080", "999999999999"), valid.Replace("app:2", "bad image") })
+        {
+            renderer.Json = invalid;
+            var preview = await Preview(selected.SourceRef);
+            TestAssert.Assert(preview.ReviewId == null && preview.Services.Count == 0, "Unsafe render accepted");
+        }
+        renderer.Json = valid;
+        renderer.DuringRender = () => allowed = false;
+        try { await Preview(selected.SourceRef); throw new Exception("Late revocation ignored"); }
+        catch (UnauthorizedAccessException) { }
+        allowed = true;
+        renderer.DuringRender = () => File.WriteAllText(vars, "TOKEN=private-new");
+        await Reject(() => Preview(selected.SourceRef));
+        await File.WriteAllTextAsync(vars, "TOKEN=private-one");
+        Console.WriteLine("PASS Compose read-only impact review, orphan retention, redaction, revalidation and renderer failures.");
+    }
+
+    private sealed class Renderer : IComposePreviewRenderer
+    {
+        internal int Calls;
+        internal bool Warning;
+        internal Action? DuringRender;
+        internal string Json = """
+            {"name":"team","services":{"api":{"image":"app:2","environment":{"TOKEN":"private-one"},
+            "volumes":[{"type":"volume","source":"data","target":"/data"}],"ports":[{"target":8080}]},
+            "new":{"image":"app:3"}}}
+            """;
+
+        public Task<ComposeRenderResult> RenderAsync(string project, IReadOnlyList<ComposeSourceInput> inputs,
+            IReadOnlyList<string> profiles, CancellationToken ct)
+        {
+            Calls++;
+            TestAssert.Assert(inputs.Count == 3 && inputs[2].Environment && profiles.Count == 0 &&
+                project == "team", "Renderer received an unintended input set");
+            DuringRender?.Invoke();
+            return Task.FromResult(new ComposeRenderResult("fixture", System.Text.Encoding.UTF8.GetBytes(Json), Warning));
+        }
     }
 
     private static async Task Reject(Func<Task> action, string reason = "docker.source_conflict")

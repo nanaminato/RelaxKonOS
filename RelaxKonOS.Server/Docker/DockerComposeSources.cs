@@ -21,7 +21,7 @@ internal interface IComposeSourceAccess
         Func<CancellationToken, Task<ComposeSourceSnapshot>> read, CancellationToken ct);
 }
 
-internal sealed class DockerComposeSources(IComposeSourceAccess access,
+internal sealed partial class DockerComposeSources(IComposeSourceAccess access,
     Func<DockerReadGrant, CancellationToken, Task<DockerInventorySnapshot>> observe, TimeProvider clock)
 {
     private static readonly IDataProtector Protector = new EphemeralDataProtectionProvider()
@@ -48,7 +48,7 @@ internal sealed class DockerComposeSources(IComposeSourceAccess access,
         ct.ThrowIfCancellationRequested();
         var protector = For(grant, target);
         var selection = Validate(choice);
-        var snapshot = await CaptureAsync(grant, target, selection, ct);
+        var (snapshot, _) = await CaptureAsync(grant, target, selection, ct);
         var expires = clock.GetUtcNow().AddMinutes(5);
         var ticket = new Ticket(selection, snapshot.Revision, expires);
         return new(protector.Protect(JsonSerializer.Serialize(ticket)), snapshot.Revision, expires);
@@ -56,7 +56,11 @@ internal sealed class DockerComposeSources(IComposeSourceAccess access,
 
     // This result contains sensitive bytes. It stays within the server-side render boundary.
     internal async Task<ComposeSourceSnapshot> ResolveSourceAsync(DockerReadGrant grant, ComposeSourceTarget target,
-        string sourceRef, CancellationToken ct)
+        string sourceRef, CancellationToken ct) =>
+        (await ResolveBoundAsync(grant, target, sourceRef, ct)).Snapshot;
+
+    private async Task<(ComposeSourceSnapshot Snapshot, DockerProjectItem Project, DateTimeOffset Until)>
+        ResolveBoundAsync(DockerReadGrant grant, ComposeSourceTarget target, string sourceRef, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
         var protector = For(grant, target);
@@ -65,12 +69,12 @@ internal sealed class DockerComposeSources(IComposeSourceAccess access,
         try { ticket = JsonSerializer.Deserialize<Ticket>(protector.Unprotect(sourceRef)) ?? throw Conflict(); }
         catch (CryptographicException) { throw Conflict(); }
         if (ticket.Until <= clock.GetUtcNow()) throw Conflict();
-        var snapshot = await CaptureAsync(grant, target, ticket.Selection, ct);
+        var (snapshot, project) = await CaptureAsync(grant, target, ticket.Selection, ct);
         if (ticket.Until <= clock.GetUtcNow() || snapshot.Revision != ticket.Revision) throw Conflict();
-        return snapshot;
+        return (snapshot, project, ticket.Until);
     }
 
-    private async Task<ComposeSourceSnapshot> CaptureAsync(DockerReadGrant grant, ComposeSourceTarget target,
+    private async Task<(ComposeSourceSnapshot, DockerProjectItem)> CaptureAsync(DockerReadGrant grant, ComposeSourceTarget target,
         ComposeSourceSelection selection, CancellationToken ct)
     {
         var current = await observe(grant, ct);
@@ -103,7 +107,7 @@ internal sealed class DockerComposeSources(IComposeSourceAccess access,
                 Digest(target, selection, directory, evidence));
         }, ct);
         ct.ThrowIfCancellationRequested();
-        return result;
+        return (result, project.Value);
     }
 
     private static ComposeSourceSelection Validate(ComposeSourceSelection choice)

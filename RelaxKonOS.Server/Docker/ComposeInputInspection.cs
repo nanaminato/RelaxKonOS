@@ -17,13 +17,18 @@ internal sealed class ComposeInputInspection
     private readonly SortedSet<string> issues = new(StringComparer.Ordinal);
     private readonly HashSet<string> variables = new(StringComparer.Ordinal);
     private readonly HashSet<string> profiles = new(StringComparer.Ordinal);
-    private int services;
+    private readonly HashSet<string> services = new(StringComparer.Ordinal);
 
     private ComposeInputInspection() { }
 
     internal static ComposeInputReport Inspect(ComposeSourceSnapshot snapshot, CancellationToken ct)
+        => Inspect(snapshot, ct, out _);
+
+    internal static ComposeInputReport Inspect(ComposeSourceSnapshot snapshot, CancellationToken ct,
+        out IReadOnlySet<string> declaredServices)
     {
         var check = new ComposeInputInspection();
+        declaredServices = check.services;
         try
         {
             foreach (var input in snapshot.Inputs.OrderByDescending(x => x.Environment))
@@ -34,7 +39,7 @@ internal sealed class ComposeInputInspection
                 if (input.Environment) check.EnvironmentFile(text);
                 else check.Document(Parse(text, ct));
             }
-            if (check.services == 0) check.issues.Add("services_missing");
+            if (check.services.Count == 0) check.issues.Add("services_missing");
             if (snapshot.Profiles.Any(p => !check.profiles.Contains(p))) check.issues.Add("profile_unverified");
         }
         catch (Exception e) when (e is YamlException or InvalidDataException or ArgumentException or OverflowException)
@@ -76,7 +81,7 @@ internal sealed class ComposeInputInspection
                     {
                         if (!Identifier(service)) issues.Add("service_identity_unverified");
                         Service(spec);
-                        services++;
+                        services.Add(service);
                     }
                     break;
                 case "volumes" or "networks":
