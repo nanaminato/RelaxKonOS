@@ -55,14 +55,15 @@ public partial class ServerMonitorMainView : UserControl
         }
         ClearDeviceFilter.Click += (_, _) => ClearFilter();
         (Control Control, Vector Offset)? searchOrigin = null;
+        bool OnDevice() => ResourcesGrid.IsKeyboardFocusWithin && searchOrigin != null;
         GotFocus += (_, _) =>
         {
-            if (!DeviceSearch.IsKeyboardFocusWithin) searchOrigin = null;
+            if (!DeviceSearch.IsKeyboardFocusWithin && !OnDevice()) searchOrigin = null;
         };
         DetachedFromVisualTree += (_, _) => searchOrigin = null;
         void FindDevices(Control? source)
         {
-            if (!DeviceSearch.IsKeyboardFocusWithin && source is not null)
+            if (!DeviceSearch.IsKeyboardFocusWithin && !OnDevice() && source is not null)
                 searchOrigin = (source, OverviewScroll.Offset);
             DeviceFilter.Focus(NavigationMethod.Directional);
             DeviceFilter.SelectAll();
@@ -75,6 +76,29 @@ public partial class ServerMonitorMainView : UserControl
             if (e.Key == Key.F && e.KeyModifiers is KeyModifiers.Control or KeyModifiers.Meta)
             {
                 FindDevices(e.Source as Control);
+            }
+            else if (e.Key == Key.F3 && e.KeyModifiers is KeyModifiers.None or KeyModifiers.Shift &&
+                     (DeviceSearch.IsKeyboardFocusWithin || ResourcesGrid.IsKeyboardFocusWithin) &&
+                     !string.IsNullOrWhiteSpace(DeviceFilter.Text))
+            {
+                var names = ResourcesGrid.GetVisualDescendants().OfType<SelectableTextBlock>()
+                    .Where(name => name.IsEffectivelyVisible && name.Classes.Contains("device-name")).ToArray();
+                if (names.Length > 0)
+                {
+                    var current = Array.FindIndex(names, name => name.IsFocused);
+                    var next = e.KeyModifiers == KeyModifiers.Shift
+                        ? (current <= 0 ? names.Length - 1 : current - 1)
+                        : (current + 1) % names.Length;
+                    if (names[next].Focus(NavigationMethod.Directional))
+                        names[next].FindAncestorOfType<MetricRowPanel>()?.BringIntoView();
+                }
+            }
+            else if (e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None &&
+                     e.Source is SelectableTextBlock name && name.Classes.Contains("device-name") &&
+                     !string.IsNullOrWhiteSpace(DeviceFilter.Text))
+            {
+                name.ClearSelection();
+                FindDevices(null);
             }
             else if (e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None &&
                      DeviceSearch.IsKeyboardFocusWithin)

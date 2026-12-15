@@ -477,6 +477,18 @@ internal static class ServerMonitorCapabilityChecks
                 Check(model.ShowDisks && !model.ShowNetworks && !model.ShowGpus,
                     language + " finds volumes by their visible group heading.");
             }
+            filter.Text = model.Labels.Adapters;
+            Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+            var matches = view.GetVisualDescendants().OfType<SelectableTextBlock>()
+                .Where(name => name.Classes.Contains("device-name") && name.IsEffectivelyVisible).ToArray();
+            Check(matches.Length == 2, "Device navigation excludes filtered groups.");
+            Inspect(Key.F3, PhysicalKey.F3, RawInputModifiers.Shift);
+            Check(matches[1].IsFocused && Equals(matches[1].Background, view.FindResource("SelectionBackgroundBrush")),
+                "Shift+F3 starts at the last filtered device with visible focus.");
+            Inspect(Key.F3, PhysicalKey.F3);
+            Check(matches[0].IsFocused, "F3 wraps to the first visible device.");
+            Inspect(Key.Escape, PhysicalKey.Escape);
+            Check(filter.IsFocused && filter.SelectedText == model.Labels.Adapters, "Escape returns to the selected query.");
             filter.Text = "gpu";
             Dispatcher.UIThread.RunJobs();
             Check(model.ShowGpus && !model.ShowDisks && !model.ShowNetworks, "GPU group search ignores case.");
@@ -544,6 +556,8 @@ internal static class ServerMonitorCapabilityChecks
             Check(view.FindControl<TextBlock>("DeviceEmpty")!.IsEffectivelyVisible &&
                 view.GetVisualDescendants().OfType<TextBlock>().Count(text => text.IsEffectivelyVisible && text.Text == model.Labels.NoMatch) == 1,
                 "An unmatched filter shows one empty state.");
+            Inspect(Key.F3, PhysicalKey.F3);
+            Check(filter.IsFocused && filter.Text == "missing-device", "Empty device results retain query focus.");
             filter.Text = "workspace";
             Dispatcher.UIThread.RunJobs();
             model.SelectLanguage("ja-JP");

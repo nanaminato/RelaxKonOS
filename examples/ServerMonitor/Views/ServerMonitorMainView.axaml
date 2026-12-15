@@ -7,7 +7,7 @@
     <DataTemplate x:Key="MetricTemplate">
       <charts:MetricRowPanel IsVisible="{Binding Matches}" Margin="0,4">
         <Grid ColumnDefinitions="*,Auto">
-          <SelectableTextBlock Text="{Binding Name}" TextWrapping="Wrap" ToolTip.Tip="{Binding Name}"
+          <SelectableTextBlock Classes="device-name" Focusable="True" Text="{Binding Name}" TextWrapping="Wrap" ToolTip.Tip="{Binding Name}"
                                AutomationProperties.Name="{Binding AccessibleName}" AutomationProperties.HelpText="{Binding Value}" />
           <TextBlock Grid.Column="1" Margin="8,0,0,0" Classes="muted" Text="{Binding Position}"
                      IsVisible="{Binding Position, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
@@ -20,6 +20,10 @@
     <KeyBinding Gesture="F5" Command="{Binding RefreshCommand}" />
   </UserControl.KeyBindings>
   <UserControl.Styles>
+    <Style Selector="SelectableTextBlock.device-name:focus-visible">
+      <Setter Property="Background" Value="{DynamicResource SelectionBackgroundBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource SelectionForegroundBrush}" />
+    </Style>
     <Style Selector="TextBlock"><Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" /></Style>
     <Style Selector="TextBlock.muted"><Setter Property="TextWrapping" Value="Wrap" /><Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" /></Style>
     <Style Selector="Border.app-panel">
