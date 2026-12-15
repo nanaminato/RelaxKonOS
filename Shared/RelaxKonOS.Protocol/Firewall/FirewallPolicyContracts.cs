@@ -15,7 +15,7 @@ public interface IFirewallOperationRequest
 public enum FirewallPolicyAction { SetEnabled, SetDefaults }
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-public sealed record FirewallPolicyIntent([property: JsonRequired] FirewallPolicyAction Action,
+public sealed record FirewallPolicyIntent([property: JsonRequired, JsonConverter(typeof(ObservationEnumConverter<FirewallPolicyAction>))] FirewallPolicyAction Action,
     [property: JsonRequired] string ExpectedRevision, bool? Enabled = null, string? Incoming = null, string? Outgoing = null);
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]

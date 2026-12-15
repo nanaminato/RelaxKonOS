@@ -30,7 +30,8 @@ internal static class FirewallObservationEndpoints
     internal static void MapFirewallObservation(this IEndpointRouteBuilder routes,
         Func<ObservationScope, CancellationToken, Task<FirewallReadGrant?>> authorize,
         FirewallReferenceLedger references,
-        Func<FirewallReadGrant, FirewallRuleChange, CancellationToken, Task<FirewallInspection?>> inspect)
+        Func<FirewallReadGrant, FirewallRuleChange, CancellationToken, Task<FirewallInspection?>> inspect,
+        Func<FirewallReadGrant, FirewallPolicyIntent, CancellationToken, Task<FirewallPolicyEvidence?>> inspectPolicy)
     {
         var policy = ObservationPolicy.Firewall;
         routes.MapGet(FirewallApiRoutes.Rules, (HttpContext context, CancellationToken ct) =>
@@ -43,8 +44,18 @@ internal static class FirewallObservationEndpoints
         routes.MapGet(FirewallApiRoutes.Operation, (HttpContext context, Guid operationId, CancellationToken ct) =>
             Handle(context, null, ct, operationId: operationId)).RequireAuthorization(policy.ReadPolicy, ManagePolicy);
 
+        routes.MapGet(FirewallApiRoutes.Policy, (HttpContext context, CancellationToken ct) =>
+            Handle(context, null, ct, policyRead: true)).RequireAuthorization(policy.ReadPolicy);
+        routes.MapPost(FirewallApiRoutes.PolicyPreview, (HttpContext context, FirewallPolicyIntent intent, CancellationToken ct) =>
+            Handle(context, null, ct, policyIntent: intent)).RequireAuthorization(policy.ReadPolicy, ManagePolicy);
+        routes.MapPost(FirewallApiRoutes.PolicyApply, (HttpContext context, FirewallPolicyRequest body, CancellationToken ct) =>
+            Handle(context, null, ct, policyRequest: body)).RequireAuthorization(policy.ReadPolicy, ManagePolicy);
+        routes.MapGet(FirewallApiRoutes.PolicyOperation, (HttpContext context, Guid operationId, CancellationToken ct) =>
+            Handle(context, null, ct, policyOperation: operationId)).RequireAuthorization(policy.ReadPolicy, ManagePolicy);
+
         async Task<IResult> Handle(HttpContext context, FirewallRuleChange? change, CancellationToken ct,
-            FirewallOperationRequest? request = null, Guid? operationId = null)
+            FirewallOperationRequest? request = null, Guid? operationId = null, bool policyRead = false,
+            FirewallPolicyIntent? policyIntent = null, FirewallPolicyRequest? policyRequest = null, Guid? policyOperation = null)
         {
             var services = context.RequestServices;
             var scopes = services.GetRequiredService<ObservationScopeFactory>();
@@ -68,6 +79,41 @@ internal static class FirewallObservationEndpoints
                 services.GetRequiredService<IWindowsFirewallObservation>(), clock, Current);
             try
             {
+                if (policyRead)
+                {
+                    var allowed = await Manage(grant, ct);
+                    var (rules, state) = await observer.ObserveAsync(grant, ct);
+                    if (allowed && !await Manage(grant, ct)) return Results.Forbid();
+                    var revision = state.Supported ? rules.RuleSetRevision : null;
+                    return Results.Ok(new FirewallPolicyObservation(rules.Rules.Summary, revision,
+                        state.Project(), allowed && revision != null));
+                }
+                if (policyIntent != null || policyRequest != null || policyOperation != null)
+                {
+                    if (policyOperation == Guid.Empty) return Results.BadRequest();
+                    var review = new FirewallPolicyReview(observer, clock, (g, _, token) => Manage(g, token), inspectPolicy);
+                    if (policyIntent != null)
+                    {
+                        var preview = await review.PreviewAsync(grant, policyIntent, ct);
+                        return Results.Ok(new FirewallPolicyReviewResult(preview.Change, preview.Before.Project(),
+                            preview.Blockers, preview.ReviewId, preview.ExpiresAt));
+                    }
+                    Task<bool> Elevated(FirewallReadGrant expected, HostElevationCapability capability, string target,
+                        CancellationToken token)
+                    {
+                        token.ThrowIfCancellationRequested();
+                        return Task.FromResult(expected == grant && services.GetRequiredService<IHostElevationSessionStore>()
+                            .IsGranted(context.User, capability, target));
+                    }
+                    var deployment = new ReviewedPolicyDeployment(review,
+                        new(references, services.GetRequiredService<IDataProtectionProvider>(), clock),
+                        services.GetRequiredService<IConditionalFirewallHost<VerifiedFirewallPolicy>>(), clock, Manage, Elevated);
+                    var receipt = policyRequest != null
+                        ? await deployment.ApplyPolicyAsync(grant, policyRequest, ct)
+                        : await deployment.GetOperationAsync(grant, policyOperation!.Value, ct);
+                    if (receipt == null) throw new FirewallReviewException("firewall.receipt_unknown", 404);
+                    return Results.Ok(receipt);
+                }
                 if (change != null || request != null || operationId != null)
                 {
                     async Task<FirewallChangeEvidence?> Inspect(FirewallReadGrant target, FirewallRuleChange intent,

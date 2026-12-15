@@ -8,7 +8,28 @@ namespace RelaxKonOS.Server.Firewall;
 
 // Host only. Raw CIM profile identities and recovery evidence never enter the public rule response.
 internal sealed record FirewallPolicyState(bool? Enabled, string? Incoming, string? Outgoing,
-    WindowsPolicyProfile[]? Profiles);
+    WindowsPolicyProfile[]? Profiles)
+{
+    private static string Name(string id) => id.ToLowerInvariant() switch
+    {
+        "domain" => "domain", "public" => "public", "private" => "private", _ => "unknown"
+    };
+
+    internal bool Supported => Profiles == null
+        ? Enabled == true && Incoming is "allow" or "deny" or "reject" && Outgoing is "allow" or "deny" or "reject"
+        : Profiles.Length == 3 && Profiles.Select(p => Name(p.Id)).ToHashSet().SetEquals(["domain", "public", "private"]) &&
+            Profiles.All(p => p.Enabled is 1 or 2 && p.Incoming is 2 or 4 && p.Outgoing is 2 or 4 &&
+                p.AllowLocalRules == 1 && p.AllowInboundRules == 1 && p.ExcludedInterfaces is { Length: 0 });
+
+    internal FirewallPolicyProfile[] Project()
+    {
+        static string? Action(ushort? value) => value switch { 2 => "allow", 4 => "deny", _ => null };
+        static string? Default(string? value) => value is "allow" or "deny" or "reject" ? value : null;
+        if (Profiles == null) return Enabled == null ? [] : [new("ufw", Enabled, Default(Incoming), Default(Outgoing))];
+        return Profiles.Select(p => new FirewallPolicyProfile(Name(p.Id),
+            p.Enabled switch { 1 => true, 2 => false, _ => null }, Action(p.Incoming), Action(p.Outgoing))).ToArray();
+    }
+}
 
 internal sealed record VerifiedFirewallPolicy(FirewallPolicyIntent Change, FirewallPolicyEvidence Evidence)
     : IVerifiedFirewallChange
@@ -105,10 +126,7 @@ internal sealed class FirewallPolicyReview(FirewallRuleObservation observer, Tim
             if (intent.Enabled == state.Enabled || intent.Incoming == state.Incoming && intent.Outgoing == state.Outgoing)
                 blockers.Add("unchanged");
         }
-        else if (state.Profiles is not { Length: 3 } profiles || profiles.Any(p =>
-            string.IsNullOrWhiteSpace(p.Id) || p.Enabled is not (1 or 2) || p.Incoming is not (2 or 4) ||
-            p.Outgoing is not (2 or 4) || p.AllowLocalRules != 1 || p.AllowInboundRules != 1 ||
-            p.ExcludedInterfaces is not { Length: 0 })) blockers.Add("unsupported_profile");
+        else if (!state.Supported || state.Profiles is not { } profiles) blockers.Add("unsupported_profile");
         else if (profiles.All(p => intent.Enabled is { } enabled ? enabled == (p.Enabled == 1) :
             intent.Incoming == (p.Incoming == 2 ? "allow" : "deny") &&
             intent.Outgoing == (p.Outgoing == 2 ? "allow" : "deny"))) blockers.Add("unchanged");

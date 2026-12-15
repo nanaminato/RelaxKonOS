@@ -67,6 +67,12 @@ desired 仅含动作、方向、协议、源地址、目标地址和端口。仅
 
 [策略执行](../../RelaxKonOS.Server/Firewall/ReviewedFirewallDeployment.cs) 与规则执行共用 HostGlobal 的 firewall_rule_operations 唯一未决约束和状态机。二者使用独立的宿主执行器类型、所有者摘要和保护用途。策略请求按变更及评审凭据去重，换操作号不能复用评审。预备后再次核准权限和修订。回执丢失时仅查询原操作，管理路径或允许、拒绝探测失败时只对匹配预期写后修订的现场尝试条件恢复。
 
+### 策略 HTTP 接口（仅隔离宿主）
+
+- GET `/api/v1.0/firewall/policy` 返回观察摘要、策略修订、配置列表和 CanReview。观察者可读，控制端仅在集合完整且策略可表达时可发起评审。UFW 停用时保留停用事实。Windows 只输出 domain、private、public 或 unknown，不传原生 ID、排除接口及宿主证据。不能识别或受限的配置不发写修订。
+- POST `/api/v1.0/firewall/policy/preview` 提交 action、expectedRevision 和对应的 enabled 或 incoming、outgoing。响应回显原始意图和脱敏原值，阻断时不含有效凭据。调用端不能提交恢复方案。
+- POST `/api/v1.0/firewall/policy/apply` 提交 operationId、change、reviewId。GET `/api/v1.0/firewall/policy/operations/{operationId}` 只查询策略回执。两者及预览均要求控制权限，首次执行另需目标匹配的提升授权。丢失应答后只查询原操作号。
+
 ### 试点界面
 
 [FirewallObservationView](../../Applications/RelaxKonOS.App.Firewall/Views/FirewallObservationView.axaml) 仅供隔离宿主使用。UFW 列出物理编号、地址族、接口、源目标、端口和方向。Windows 显示策略来源类型、规则启用状态、网络配置文件、本地和远端范围、接口及程序或服务限制提示。部分结果列出缺失来源，缺少的端口和地址按未知显示。只有完整且无规则的结果使用空列表提示。停用的 UFW 和跨轮变化分别提示。

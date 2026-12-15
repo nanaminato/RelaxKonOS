@@ -38,6 +38,8 @@ internal static class FirewallObservationHttpChecks
         builder.Services.AddSingleton(factory);
         builder.Services.AddSingleton<TimeProvider>(TimeProvider.System);
         var executor = new FirewallDeploymentChecks.Host<VerifiedFirewallChange>();
+        var policyHost = new FirewallDeploymentChecks.Host<VerifiedFirewallPolicy>();
+        builder.Services.AddSingleton<IConditionalFirewallHost<VerifiedFirewallPolicy>>(policyHost);
         var elevation = new Elevation();
         builder.Services.AddSingleton<IHostElevationSessionStore>(elevation);
         builder.Services.AddSingleton<IConditionalFirewallHost<VerifiedFirewallChange>>(executor);
@@ -78,7 +80,10 @@ internal static class FirewallObservationHttpChecks
             ? new(scope, generation, HostPlatformKind.Linux) : null),
             references, (_, change, _) => Task.FromResult<FirewallInspection?>(new(new(change.ExpectedRuleSetRevision!, null,
                 "private-target", "private-references", false, false, true, true, "private-path", "private-console",
-                "private-recovery", DateTimeOffset.UtcNow.AddMinutes(3)), [new(change.RuleRef, binding, native)])));
+                "private-recovery", DateTimeOffset.UtcNow.AddMinutes(3)), [new(change.RuleRef, binding, native)])),
+            (_, intent, _) => Task.FromResult<FirewallPolicyEvidence?>(new(intent.ExpectedRevision, "private-native",
+                true, true, "private-management", "private-console", "private-restore", "private-allow", "private-deny",
+                DateTimeOffset.UtcNow.AddMinutes(1))));
         await app.StartAsync();
         using var http = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
 
@@ -184,6 +189,7 @@ internal static class FirewallObservationHttpChecks
         }
         catch (JsonException) { }
         Console.WriteLine("PASS Firewall scoped apply, denied, conflict, lost reply, redaction and GET-only recovery.");
+        await PolicyAsync(http, elevation, policyHost, rules.RuleSetRevision!, operation.OperationId);
         TestAssert.Assert(await references.RecordAsync(Guid.NewGuid(), new(Guid.NewGuid(), "app"), native, native, default),
             "External reuse could not be recorded");
         using var protectedRule = await Preview(remove);
@@ -204,11 +210,62 @@ internal static class FirewallObservationHttpChecks
         Console.WriteLine("PASS Firewall HTTP authorization, physical rules, private evidence, partial and late connection.");
     }
 
+    private static async Task PolicyAsync(HttpClient http, Elevation elevation,
+        FirewallDeploymentChecks.Host<VerifiedFirewallPolicy> host, string revision, Guid ruleId)
+    {
+        async Task<string> Send(string url, object? body = null, HttpStatusCode status = HttpStatusCode.OK,
+            string role = "controller")
+        {
+            using var message = new HttpRequestMessage(body == null ? HttpMethod.Get : HttpMethod.Post, url);
+            message.Headers.Add("X-Test-Role", role);
+            if (body != null) message.Content = JsonContent.Create(body, options: RelaxKonOsJsonOptions.Default);
+            using var response = await http.SendAsync(message);
+            var json = await response.Content.ReadAsStringAsync();
+            TestAssert.Assert(response.StatusCode == status && !json.Contains("private-") &&
+                (status != HttpStatusCode.OK || response.Headers.CacheControl?.NoStore == true),
+                $"Unexpected policy response for {url}: {response.StatusCode}");
+            return json;
+        }
+        static string Query(Guid id) => FirewallApiRoutes.PolicyOperation.Replace("{operationId:guid}", id.ToString("D"));
+        static T Parse<T>(string json) => JsonSerializer.Deserialize<T>(json, RelaxKonOsJsonOptions.Default)!;
+        var read = Parse<FirewallPolicyObservation>(await Send(FirewallApiRoutes.Policy, role: "observer"));
+        var editable = Parse<FirewallPolicyObservation>(await Send(FirewallApiRoutes.Policy));
+        TestAssert.Assert(read is { CanReview: false, Profiles: [{ Profile: "ufw", Enabled: true,
+            Incoming: "deny", Outgoing: "allow" }] } && editable.CanReview && editable.Revision == revision,
+            "Policy observation lost scope or crossed roles");
+        var intent = new FirewallPolicyIntent(FirewallPolicyAction.SetDefaults, revision, null, "deny", "deny");
+        await Send(FirewallApiRoutes.PolicyPreview, intent, HttpStatusCode.Forbidden, "observer");
+        await Send(FirewallApiRoutes.PolicyPreview, intent with { ExpectedRevision = new string('F', 64) }, HttpStatusCode.Conflict);
+        await Send(FirewallApiRoutes.PolicyPreview, intent with { Enabled = true }, HttpStatusCode.BadRequest);
+        await Send(FirewallApiRoutes.PolicyPreview, new { intent.Action, intent.ExpectedRevision, recovery = "caller" },
+            HttpStatusCode.BadRequest);
+        var blocked = Parse<FirewallPolicyReviewResult>(await Send(FirewallApiRoutes.PolicyPreview, intent with { Outgoing = "allow" }));
+        var review = Parse<FirewallPolicyReviewResult>(await Send(FirewallApiRoutes.PolicyPreview, intent));
+        TestAssert.Assert(blocked is { ReviewId: null, Blockers: ["unchanged"] } && review.ReviewId != null &&
+            review.Before.SequenceEqual(read.Profiles) && review.Change == intent, "Policy preview mismatch");
+        var request = new FirewallPolicyRequest(Guid.NewGuid(), intent, review.ReviewId!);
+        await Send(Query(ruleId), status: HttpStatusCode.Forbidden);
+        await Send(Query(request.OperationId), status: HttpStatusCode.NotFound);
+        elevation.Target = request.ElevationTarget();
+        await Send(FirewallApiRoutes.PolicyApply, request, HttpStatusCode.Forbidden);
+        elevation.Capability = request.Capability();
+        await Send(FirewallApiRoutes.PolicyApply, request, HttpStatusCode.Forbidden, "observer");
+        host.Mode = "lost";
+        var initial = Parse<FirewallReceipt>(await Send(FirewallApiRoutes.PolicyApply, request));
+        elevation.Target = null;
+        await Send(Query(request.OperationId), status: HttpStatusCode.Forbidden, role: "observer");
+        var final = Parse<FirewallReceipt>(await Send(Query(request.OperationId)));
+        TestAssert.Assert(initial.Phase == FirewallOperationPhase.Unconfirmed && final.OperationId == request.OperationId &&
+            final.Phase == FirewallOperationPhase.Verified && host.Writes == 1 && host.Reads == 1, "Policy recovery repeated dispatch");
+        Console.WriteLine("PASS Firewall policy HTTP redaction, roles, stale scope, exact grant and GET-only recovery.");
+    }
+
     private sealed class Elevation : IHostElevationSessionStore
     {
         internal string? Target;
+        internal HostElevationCapability Capability = HostElevationCapability.FirewallRuleApply;
         public bool IsGranted(ClaimsPrincipal principal, HostElevationCapability capability, string target) =>
-            capability == HostElevationCapability.FirewallRuleApply && target == Target;
+            capability == Capability && target == Target;
         public DateTimeOffset Grant(ClaimsPrincipal principal, HostElevationCapability capability, string target,
             bool includeDescendants, string authenticationMethod, string? correlationId = null) => throw new NotSupportedException();
         public void Revoke(ClaimsPrincipal principal) => Target = null;
