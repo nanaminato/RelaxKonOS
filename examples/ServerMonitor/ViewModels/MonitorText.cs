@@ -38,6 +38,7 @@ public sealed class MonitorText(string language)
     public string PermissionPath => Pick("请在“设置 → 应用程序 → 服务器监控”中允许读取性能指标。", "Allow access to metrics in Settings → Apps → Server Monitor.", "設定 → アプリ → サーバー モニターでメトリックの読み取りを許可してください。");
     public string Unavailable => Pick("暂时无法获取性能指标。", "Metrics are unavailable.", "メトリックを取得できません。");
     public string DeviceCount => Pick("匹配 {0} 项，共 {1} 项", "{0} of {1} items match", "{1} 件中 {0} 件が一致");
+    public string FindDevices => Pick("查找设备", "Find devices", "デバイスを検索");
     public string FilterDevices => Pick("筛选类型、名称或路径", "Filter by type, name or path", "種類、名前、パスで絞り込み");
     public string ClearFilter => Pick("清除筛选", "Clear filter", "絞り込みを解除");
     public string NoMatch => Pick("没有匹配项", "No matches", "一致する項目なし");

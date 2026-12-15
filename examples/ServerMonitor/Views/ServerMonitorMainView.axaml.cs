@@ -60,16 +60,21 @@ public partial class ServerMonitorMainView : UserControl
             if (!DeviceSearch.IsKeyboardFocusWithin) searchOrigin = null;
         };
         DetachedFromVisualTree += (_, _) => searchOrigin = null;
+        void FindDevices(Control? source)
+        {
+            if (!DeviceSearch.IsKeyboardFocusWithin && source is not null)
+                searchOrigin = (source, OverviewScroll.Offset);
+            DeviceFilter.Focus(NavigationMethod.Directional);
+            DeviceFilter.SelectAll();
+            RevealDevices();
+        }
+        FindDevicesButton.Click += (_, _) => FindDevices(FindDevicesButton);
         AddHandler(KeyDownEvent, (_, e) =>
         {
             if (MonitorTabs.SelectedIndex != 0) return;
             if (e.Key == Key.F && e.KeyModifiers is KeyModifiers.Control or KeyModifiers.Meta)
             {
-                if (!DeviceSearch.IsKeyboardFocusWithin && e.Source is Control source)
-                    searchOrigin = (source, OverviewScroll.Offset);
-                DeviceFilter.Focus(NavigationMethod.Directional);
-                DeviceFilter.SelectAll();
-                RevealDevices();
+                FindDevices(e.Source as Control);
             }
             else if (e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None &&
                      DeviceSearch.IsKeyboardFocusWithin)

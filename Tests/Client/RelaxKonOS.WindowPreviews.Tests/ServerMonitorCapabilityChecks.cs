@@ -589,6 +589,24 @@ internal static class ServerMonitorCapabilityChecks
             Inspect(Key.Escape, PhysicalKey.Escape);
             Check(refreshOrigin.IsFocused && overview.Offset == beforeSearch,
                 "Returning to the toolbar restores the overview position from before the first search.");
+            var findDevices = view.FindControl<Button>("FindDevicesButton")!;
+            filter.Text = "eth0";
+            Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+            var savedPosition = overview.Offset;
+            var findPoint = findDevices.TranslatePoint(new Point(18, 18), window)!.Value;
+            window.MouseDown(findPoint, MouseButton.Left);
+            window.MouseUp(findPoint, MouseButton.Left);
+            Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+            Check(filter.IsFocused && filter.SelectedText == "eth0" && overview.Offset.Y > savedPosition.Y,
+                "The toolbar reveals device search and selects the current query.");
+            Inspect(Key.Escape, PhysicalKey.Escape);
+            Inspect(Key.Escape, PhysicalKey.Escape);
+            Check(findDevices.IsFocused && overview.Offset == savedPosition, "Search returns to the toolbar button and reading position.");
+            tabs.SelectedIndex = 1;
+            Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+            Check(!findDevices.IsEffectivelyVisible, "Settings hides the overview search action.");
+            tabs.SelectedIndex = 0;
+            Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
             window.Height = 600;
             var charts = view.FindControl<Grid>("ChartsGrid")!;
             foreach (var width in new[] { 960, 340, 420, 680, 960 })
