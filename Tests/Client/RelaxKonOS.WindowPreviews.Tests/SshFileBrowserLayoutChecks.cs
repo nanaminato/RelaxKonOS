@@ -187,6 +187,10 @@ internal static class SshFileBrowserLayoutChecks
                 "Width matching works both ways without rewriting the SSH query.");
             Check(view.FindControl<DataGrid>("EntriesGrid")!.ItemsSource.Cast<SshFileEntry>().Single().Name == "photo.png",
                 "Compact SSH search matches reversed name and extension fragments.");
+            compact.SetCurrentValue(TextBox.TextProperty, "missing-photo"); Pump();
+            host.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+            host.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null); Pump();
+            Check(compact.IsFocused && compact.SelectedText == "missing-photo", "SSH compact filter selects unmatched input.");
             compact.SetCurrentValue(TextBox.TextProperty, "photo"); Pump();
             Check(view.SearchText == "photo" && view.FindControl<DataGrid>("EntriesGrid")!.ItemsSource.Cast<SshFileEntry>().Single().Name == "photo.png",
                 "Compact SSH search does not filter the same entries as inline search.");

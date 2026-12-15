@@ -312,14 +312,39 @@ public sealed class FileBrowserPresentation
 
     public void AttachFilterNavigation(TextBox filter, Action? dismiss = null)
     {
+        // Move on release so holding Enter cannot open the newly focused file.
+        bool? pendingLast = null;
+        filter.LostFocus += (_, _) => pendingLast = null;
         filter.AddHandler(InputElement.KeyDownEvent, (_, e) =>
         {
+            if (e.Key == Key.Enter && e.KeyModifiers is KeyModifiers.None or KeyModifiers.Shift)
+            {
+                e.Handled = true;
+                if (_enabled()) pendingLast ??= e.KeyModifiers == KeyModifiers.Shift;
+                return;
+            }
             if (e.KeyModifiers != KeyModifiers.None || e.Key is not (Key.Down or Key.Up)) return;
             e.Handled = true;
+            Navigate(e.Key == Key.Up);
+        }, RoutingStrategies.Tunnel);
+        filter.AddHandler(InputElement.KeyUpEvent, (_, e) =>
+        {
+            if (e.Key != Key.Enter || pendingLast is not bool last) return;
+            pendingLast = null;
+            e.Handled = true;
+            if (e.KeyModifiers is KeyModifiers.None or KeyModifiers.Shift) Navigate(last);
+        }, RoutingStrategies.Tunnel);
+
+        void Navigate(bool last)
+        {
             if (!_enabled() || _details.ItemsSource is not { } source) return;
             var entries = source.Cast<object>();
-            var entry = e.Key == Key.Down ? entries.FirstOrDefault() : entries.LastOrDefault();
-            if (entry is null) return;
+            var entry = last ? entries.LastOrDefault() : entries.FirstOrDefault();
+            if (entry is null)
+            {
+                filter.SelectAll();
+                return;
+            }
 
             dismiss?.Invoke();
             SetSelection([entry]);
@@ -337,7 +362,7 @@ public sealed class FileBrowserPresentation
                 if (Items.ContainerFromIndex(index)?.Focus(NavigationMethod.Directional) != true)
                     Items.Focus(NavigationMethod.Directional);
             }
-        }, RoutingStrategies.Tunnel);
+        }
     }
 
     public T? CaptureViewportAnchor<T>() where T : class

@@ -1183,10 +1183,25 @@ internal static class FusedApplicationChecks
                 Pump();
                 Check(picker.Entries.Count == 11 && picker.Entries.All(e => e.Name.StartsWith("report-7") && e.Name.EndsWith(".txt")),
                     $"{mode}: Only names matching both terms appear.");
+                host.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+                host.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null); Pump();
+                Check(filter.IsFocused && !pickerResult.IsCompleted, $"{mode}: Holding Enter stays in search.");
+                host.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null); Pump();
+                Check(fileList.IsKeyboardFocusWithin && picker.SelectedEntry == picker.Entries.First() && !pickerResult.IsCompleted,
+                    $"{mode}: Enter locates the first result without opening it.");
+                PickerKey(Key.F, PhysicalKey.F);
+                PickerKey(Key.Enter, PhysicalKey.Enter, RawInputModifiers.Shift);
+                Check(fileList.IsKeyboardFocusWithin && picker.SelectedEntry == picker.Entries.Last() && !pickerResult.IsCompleted,
+                    $"{mode}: Shift+Enter locates the final match.");
+                PickerKey(Key.F, PhysicalKey.F);
                 filter.Text = "note　folder";
                 Pump();
                 Check(noMatches.IsEffectivelyVisible && !picker.CanConfirmPicker,
                     $"{mode}: Words on different entries do not create a selectable match.");
+                filter.SelectionStart = filter.SelectionEnd = 0;
+                PickerKey(Key.Enter, PhysicalKey.Enter, RawInputModifiers.None);
+                Check(filter.IsFocused && filter.SelectedText == filter.Text && !pickerResult.IsCompleted,
+                    $"{mode}: Enter selects an unmatched query for replacement.");
                 filter.Text = ".TXT　note";
                 Pump();
                 Check(pickerFiles.DirectoryReads == beforeFilter && !pickerResult.IsCompleted,
