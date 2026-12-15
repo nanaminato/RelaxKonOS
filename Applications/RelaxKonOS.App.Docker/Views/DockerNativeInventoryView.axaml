@@ -1,0 +1,39 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:docker="clr-namespace:RelaxKonOS.App.Docker"
+             x:Class="RelaxKonOS.App.Docker.Views.DockerNativeInventoryView"
+             x:DataType="docker:DockerNativeInventoryViewModel" Classes="builtin-app">
+    <UserControl.Resources>
+        <DataTemplate x:Key="InventoryRow" x:DataType="docker:DockerInventoryRow">
+            <StackPanel Spacing="3" Margin="4,6">
+                <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                <TextBlock Text="{Binding Category}" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" />
+                <TextBlock Text="{Binding Detail}" TextWrapping="Wrap" />
+            </StackPanel>
+        </DataTemplate>
+    </UserControl.Resources>
+    <Grid RowDefinitions="Auto,*" RowSpacing="12">
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+            <TextBlock Text="{docker:Loc docker.native.read_only}" TextWrapping="Wrap" VerticalAlignment="Center" />
+            <Button Grid.Column="1" Content="{docker:Loc common.refresh}" Command="{Binding RefreshCommand}" />
+        </Grid>
+        <Grid Grid.Row="1" ColumnDefinitions="*,*" ColumnSpacing="12" x:Name="Columns">
+            <Border Grid.Column="0" x:Name="ResourcesPane" Classes="app-panel" Padding="12">
+                <Grid RowDefinitions="Auto,Auto,*" RowSpacing="8">
+                    <TextBlock Text="{docker:Loc docker.native.resources}" FontSize="18" FontWeight="SemiBold" />
+                    <TextBlock Grid.Row="1" Text="{Binding ResourceStatus}" TextWrapping="Wrap" />
+                    <ListBox Grid.Row="2" ItemsSource="{Binding Resources}" ItemTemplate="{StaticResource InventoryRow}"
+                             ScrollViewer.HorizontalScrollBarVisibility="Disabled" />
+                </Grid>
+            </Border>
+            <Border Grid.Column="1" x:Name="ProjectsPane" Classes="app-panel" Padding="12">
+                <Grid RowDefinitions="Auto,Auto,*" RowSpacing="8">
+                    <TextBlock Text="{docker:Loc docker.stack.projects}" FontSize="18" FontWeight="SemiBold" />
+                    <TextBlock Grid.Row="1" Text="{Binding ProjectStatus}" TextWrapping="Wrap" />
+                    <ListBox Grid.Row="2" ItemsSource="{Binding Projects}" ItemTemplate="{StaticResource InventoryRow}"
+                             ScrollViewer.HorizontalScrollBarVisibility="Disabled" />
+                </Grid>
+            </Border>
+        </Grid>
+    </Grid>
+</UserControl>

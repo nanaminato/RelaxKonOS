@@ -1,5 +1,11 @@
 # 内置应用无状态化实施记录
 
+## P3-01 · 桌面原生资源和项目分栏
+
+[隔离视图](../../Applications/RelaxKonOS.App.Docker/Views/DockerNativeInventoryView.axaml) 通过 SDK 只读加载资源和项目，窄窗口改为上下布局。缺源与归属冲突分别提示，卷占用无法核对时显示未知。两栏分别判定完整空、部分、不可用与未支持。覆盖请求取消旧请求，移出视图后清除快照并停用旧实例。不挂载到正式应用导航。
+
+Windows Debug，WindowPreviews.Tests --docker-inventory-only 通过，包括无头窗口 920/420/920 宽度切换、缺失容器来源、空结果、拒绝、晚到响应和实例停用。中英日各 14 个新文案键及占位符检查通过。尚未进行真实窗口及设备验收。
+
 ## P3-01 · 原生清单 HTTP 与 SDK 隔离接入
 
 [观察契约](../../Shared/RelaxKonOS.Protocol/Docker/DockerInventorySnapshot.cs) 将同次采集的两份观察结果传给桌面 SDK，校验同批时间、唯一资源键、卷占用和项目成员关联。测试宿主按 DockerRead 与 Engine 授权前后两次核验，客户端权限代理拒绝无读权限或连接已变的结果。仅映射到隔离测试宿主，正式 Docker Manager 尚未启用新接口。

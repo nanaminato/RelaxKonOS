@@ -566,8 +566,10 @@ if (args.Contains("--server-monitor-only"))
 }
 if (args.Contains("--docker-inventory-only"))
 {
+    DockerNativeInventoryChecks.Layout(localization);
     Task.Run(async () =>
     {
+        await DockerNativeInventoryChecks.RunAsync();
         await DockerInventoryCapabilityChecks.RunAsync();
         DockerSubmissionChecks.Run(localization);
     }).GetAwaiter().GetResult();
