@@ -14,12 +14,21 @@ public partial class SettingsHomePageView : UserControl
 
     private void OnPinClick(object? sender, RoutedEventArgs args)
     {
-        if (sender is not Button { Tag: string route } || DataContext is not SettingsHomePageContent home) return;
+        if (sender is not Button { Tag: string route } pin || DataContext is not SettingsHomePageContent home) return;
+        var pinnedIndex = PinnedLinks.GetVisualDescendants().OfType<Button>()
+            .Where(b => b.Classes.Contains("home-pin")).ToList().IndexOf(pin);
         home.TogglePin(route);
         UpdateLayout();
         var buttons = this.GetVisualDescendants().OfType<Button>().Where(b => b.IsEffectivelyVisible);
-        var target = buttons.FirstOrDefault(b => b.Classes.Contains("home-pin") && Equals(b.Tag, route))
-            ?? buttons.FirstOrDefault(b => b.Classes.Contains("settings-link"));
+        var target = buttons.FirstOrDefault(b => b.Classes.Contains("home-pin") && Equals(b.Tag, route));
+        // Some pages only appear while pinned. Stay in the same slot, or move up at the end.
+        if (target is null && pinnedIndex >= 0 && PinnedLinks.ItemCount > 0)
+        {
+            var index = Math.Min(pinnedIndex, PinnedLinks.ItemCount - 1);
+            target = PinnedLinks.GetVisualDescendants().OfType<Button>()
+                .Where(b => b.Classes.Contains("home-pin")).ElementAtOrDefault(index);
+        }
+        target ??= buttons.FirstOrDefault(b => b.Classes.Contains("settings-link"));
         target?.Focus(NavigationMethod.Directional);
         target?.BringIntoView();
     }

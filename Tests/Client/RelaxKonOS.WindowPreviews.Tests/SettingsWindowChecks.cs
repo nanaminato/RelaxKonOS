@@ -609,6 +609,27 @@ internal static class SettingsWindowChecks
                     }
                     Check(Equals(ToolTip.GetTip(SystemPin()), model.Labels("settings.home.pin")),
                         "Home did not restore the shortcut to common settings.");
+
+                    var preferences = services.GetRequiredService<DesktopDevicePreferences>();
+                    foreach (var shortcut in new[] { "apps", "developer", "accessibility" })
+                        preferences.SetPagePinned(shortcut, true);
+                    Pump();
+                    Button[] HomeButtons(string style) => view.GetVisualDescendants().OfType<Button>()
+                        .Where(b => b.IsEffectivelyVisible && b.Classes.Contains(style)).ToArray();
+                    var middle = HomeButtons("home-pin").Single(b => Equals(b.Tag, "developer"));
+                    middle.Focus(NavigationMethod.Directional); middle.BringIntoView(); Pump();
+                    foreach (var nextRoute in new[] { "accessibility", "apps", null })
+                    {
+                        window.KeyPress(Key.Space, RawInputModifiers.None, PhysicalKey.Space, null);
+                        window.KeyRelease(Key.Space, RawInputModifiers.None, PhysicalKey.Space, null);
+                        Pump();
+                        var nextButton = nextRoute is null ? HomeButtons("settings-link").First()
+                            : HomeButtons("home-pin").Single(b => Equals(b.Tag, nextRoute));
+                        var focusTop = nextButton.TranslatePoint(default, scroll)!.Value.Y;
+                        Check(nextButton.IsFocused && focusTop >= -1 && focusTop + nextButton.Bounds.Height <= scroll.Bounds.Height + 1,
+                            $"{language} expected a visible focus on {nextButton.Tag} after unpinning, at {focusTop}.");
+                    }
+                    Check(preferences.Value.PinnedSettings.Length == 0, "Keyboard unpin left stale shortcuts.");
                 }
             }
             foreach (var width in new[] { 320, 640, 1024, 1440, 1920 })

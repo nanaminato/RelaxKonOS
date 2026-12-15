@@ -60,7 +60,7 @@
     </UserControl.Resources>
     <StackPanel Spacing="16" HorizontalAlignment="Stretch">
         <TextBlock Text="{local:Loc settings.home.pinned}" IsVisible="{Binding HasPinnedEntries}" FontSize="18" FontWeight="SemiBold" />
-        <ItemsControl Classes="pinned" ItemsSource="{Binding PinnedEntries}" IsVisible="{Binding HasPinnedEntries}" ItemTemplate="{StaticResource RouteTemplate}" />
+        <ItemsControl x:Name="PinnedLinks" Classes="pinned" ItemsSource="{Binding PinnedEntries}" IsVisible="{Binding HasPinnedEntries}" ItemTemplate="{StaticResource RouteTemplate}" />
         <TextBlock Text="{local:Loc settings.home.quick_links}" IsVisible="{Binding HasEntries}" FontSize="18" FontWeight="SemiBold" />
         <ItemsControl IsVisible="{Binding HasEntries}" ItemsSource="{Binding Entries}" ItemTemplate="{StaticResource RouteTemplate}" />
     </StackPanel>
