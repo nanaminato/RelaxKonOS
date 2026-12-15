@@ -97,7 +97,7 @@ internal fun SmbContent(model: SmbViewModel, owner: SessionState.Active?, onBack
     BackHandler(section == "shares" && (draft != null || selected != null)) { navigate { draft = null; selected = null } }
     val pages = buildList {
         add(WorkspaceDestination("overview", R.string.workspace_overview))
-        if (facts?.capabilities?.managedSharesSupported == true || draft != null && draftFacts?.capabilities?.managedSharesSupported == true) add(WorkspaceDestination("shares", R.string.workspace_shares))
+        if (facts?.shares != null || draft != null && draftFacts?.capabilities?.managedSharesSupported == true) add(WorkspaceDestination("shares", R.string.workspace_shares))
         if (facts?.capabilities?.sambaCredentialsSupported == true) add(WorkspaceDestination("users", R.string.workspace_users))
         add(WorkspaceDestination("records", R.string.smb_records))
     }
@@ -195,9 +195,10 @@ WorkspaceSection(section == "overview") {
         if (state.pending.isEmpty() && !state.pendingInstallation && state.installation == null && state.receipt == null) SmbPanel { Text(stringResource(R.string.smb_records_empty)) }
         }
         if (facts != null && facts.capabilities.supported && facts.status.state.manageable) {
-            if (section == "shares" && facts.capabilities.managedSharesSupported) {
+            if (section == "shares" && facts.shares != null && (draft == null || facts.capabilities.managedSharesSupported)) {
+                val canManageShares = ready && facts.capabilities.managedSharesSupported && facts.completeShares
                 if (!facts.completeShares) Text(stringResource(if (facts.shareOutcome == "partial") R.string.smb_partial else R.string.smb_not_observed))
-                OutlinedButton(enabled = ready && facts.completeShares && draft == null, onClick = {
+                OutlinedButton(enabled = canManageShares && draft == null, onClick = {
                     if (currentInteraction() && !model.state.busy && draft == null && model.state.facts == facts) {
                         selected = null; draftEditor = Any(); draftFacts = facts; draft = SmbDraft()
                     }
@@ -229,7 +230,7 @@ WorkspaceSection(section == "overview") {
                         if (editing != null || chosen != null) Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                             if (editing != null) {
                                 val currentEditor = { currentInteraction() && leave == null && model.changeReview == null && draftEditor === editor && draft != null }
-                                SmbShareEditor(editing, facts, ready && facts.completeShares && (editing.id == null || chosen?.canEdit == true && chosen.id == editing.id), { if (currentEditor() && !model.state.busy) draft = it }, {
+                                SmbShareEditor(editing, facts, canManageShares && (editing.id == null || chosen?.canEdit == true && chosen.id == editing.id), { if (currentEditor() && !model.state.busy) draft = it }, {
                                     if (currentEditor() && draft === editing) model.requestChange(interactionVersion, requireNotNull(owner), facts, SmbChange(if (editing.id == null) SmbChangeKind.CreateShare else SmbChangeKind.UpdateShare, editing.id, editing.request()))
                                 }, { if (currentEditor()) navigate { draft = null } }, interactionVersion to editor)
                             }
@@ -251,12 +252,12 @@ WorkspaceSection(section == "overview") {
                                 if (chosen.permissionsReadable) chosen.permissions.forEach { Text(it.principal + " · " + smbAccessLabel(it.access)) }
                                 if (!chosen.managed || chosen.drifted) Text(stringResource(if (chosen.drifted) R.string.smb_drifted else R.string.smb_external), color = MaterialTheme.colorScheme.error)
                                 FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                                    Button(enabled = ready && facts.completeShares && chosen.canEdit, onClick = {
+                                    Button(enabled = canManageShares && chosen.canEdit, onClick = {
                                         if (currentInteraction() && !model.state.busy && draft == null && model.state.facts == facts) {
                                             draftEditor = Any(); draftFacts = facts; draft = SmbDraft.from(chosen, facts.capabilities.windowsShareSecuritySupported)
                                         }
                                     }) { Text(stringResource(R.string.smb_edit)) }
-                                    key(interactionVersion) { OutlinedButton(enabled = ready && facts.completeShares && chosen.canRemove, onClick = { model.requestChange(interactionVersion, requireNotNull(owner), facts, SmbChange(SmbChangeKind.DeleteShare, chosen.id)) }, colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)) { ActionLabel(R.string.common_delete) } }
+                                    key(interactionVersion) { OutlinedButton(enabled = canManageShares && chosen.canRemove, onClick = { model.requestChange(interactionVersion, requireNotNull(owner), facts, SmbChange(SmbChangeKind.DeleteShare, chosen.id)) }, colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)) { ActionLabel(R.string.common_delete) } }
                                 }
                                 TextButton(onClick = { selected = null }) { Text(stringResource(R.string.common_close)) }
                             }

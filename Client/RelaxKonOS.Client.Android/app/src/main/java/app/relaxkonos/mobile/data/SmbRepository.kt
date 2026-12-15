@@ -27,7 +27,7 @@ class SmbRepository(private val gateway: RelaxKonGateway, private val session: A
         val status = call(owner, gateway::smbStatus); if (status !is ApiResult.Success) return failure(status)
         val connection = call(owner, gateway::smbConnection); if (connection !is ApiResult.Success) return failure(connection)
         val manageable = caps.value.supported && status.value.state.manageable
-        val shares = if (manageable && caps.value.managedSharesSupported) call(owner, gateway::smbShares) else null
+        val shares = if (manageable) call(owner, gateway::smbShares) else null
         if (shares != null && shares !is ApiResult.Success) return failure(shares)
         val users = if (manageable && caps.value.sambaCredentialsSupported) call(owner, gateway::smbUsers) else null
         if (users is ApiResult.Problem && users.status < 500) return failure(users)

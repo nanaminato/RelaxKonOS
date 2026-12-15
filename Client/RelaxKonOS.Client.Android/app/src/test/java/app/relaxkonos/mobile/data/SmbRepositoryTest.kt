@@ -37,6 +37,21 @@ class SmbRepositoryTest {
         gateway.onSmbConnection = { ApiResult.Success(facts.connection) }
         return session.state.value as SessionState.Active
     }
+    @Test fun `native shares remain observable with managed share operations disabled`() = runTest {
+        val owner = signIn()
+        gateway.onSmbCapabilities = { ApiResult.Success(facts.capabilities.copy(managedSharesSupported = false)) }
+        val rows = listOf(facts.shares!!.single().copy(canRemove = true))
+        gateway.onSmbShares = { ApiResult.Success(SmbShareObservation("complete", rows)) }
+        val snapshot = (repository.facts(owner) as ApiResult.Success).value
+        assertEquals(rows, snapshot.shares)
+        assertTrue(snapshot.completeShares)
+        assertTrue(runCatching {
+            repository.change(owner, snapshot, SmbChange(SmbChangeKind.DeleteShare, "opaque"), null,
+                ElevationAnswerProvider.Declines)
+        }.isFailure)
+        assertTrue(journal.pending(owner).isEmpty())
+    }
+
     @Test fun `account outage preserves shares but cannot confirm pending mutation or authorize changes`() = runTest {
         val owner = signIn()
         gateway.onSmbUsers = { ApiResult.Transport(null) }

@@ -1,5 +1,9 @@
 # 内置应用无状态化实施记录
 
+## P2-03b · 共享观察脱离托管能力门控
+
+Windows AMD64 Debug FileServices.Tests 与 WindowPreviews.Tests --file-share-dialog-only 通过。关闭托管共享能力后原生列表、独立的服务操作与外部属性评审可用，托管创建仍被禁用。移动端同步约束与测试见 Android 自有 SMB 文档和测试。
+
 ## P2-03b · 桌面端外部属性条件提交与回执查询
 
 Windows AMD64 Debug FileServices.Tests 和 WindowPreviews.Tests --file-share-dialog-only 通过。测试替身覆盖确认取消、确认中改稿、提升、提交丢回执、同号查询、审计缺口、原生已提交待核对、仅配置生效及验证完成。只在当前窗口保留待核对操作号；跨窗口恢复待接入。生产发布器仍未放行，无实际共享写入。

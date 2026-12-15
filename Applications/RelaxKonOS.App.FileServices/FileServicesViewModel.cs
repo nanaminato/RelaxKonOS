@@ -52,7 +52,7 @@ public sealed partial class FileServicesViewModel(IServerFileServices client, IA
     public string SharesNotice => !FactsAvailable ? string.Empty :
         ShareCoverageIncomplete ? T(_shareObservation!.Summary.Outcome == ObservationOutcome.Partial
             ? "shares_partial" : "shares_unavailable") :
-        T(CanList && Capabilities?.ManagedSharesSupported == true ? "shares_empty" : "shares_unavailable");
+        T(CanList && _shareObservation is not null ? "shares_empty" : "shares_unavailable");
     private bool _usersUnavailable;
     public string UsersNotice => !FactsAvailable ? string.Empty :
         T(CanList && !_usersUnavailable && SupportsSambaCredentials ? "users_empty" : "users_unavailable");
@@ -176,7 +176,7 @@ public sealed partial class FileServicesViewModel(IServerFileServices client, IA
         OnPropertyChanged(nameof(CanEditShareDraft));
         NotifyActions();
     }
-    public bool CanManage => !HasPendingPatch && isWindowSessionCurrent() && FactsAvailable && !_usersUnavailable && permissions.IsGranted(AppPermissions.ServerFileServicesManage) && !IsBusy && !IsAwaitingInput && Capabilities is { Supported: true, ManagedSharesSupported: true } && RuntimeState is FileServiceRuntimeState.Running or FileServiceRuntimeState.Stopped;
+    public bool CanManage => !HasPendingPatch && isWindowSessionCurrent() && FactsAvailable && !_usersUnavailable && permissions.IsGranted(AppPermissions.ServerFileServicesManage) && !IsBusy && !IsAwaitingInput && Capabilities is { Supported: true } && RuntimeState is FileServiceRuntimeState.Running or FileServiceRuntimeState.Stopped;
     public FileServiceRuntimeState? RuntimeState { get; private set; }
     public string PlatformText => !isWindowSessionCurrent() ? T("session_ended") : Capabilities switch
     {
@@ -291,7 +291,7 @@ public sealed partial class FileServicesViewModel(IServerFileServices client, IA
         var usersUnavailable = false;
         if (capabilities.Supported && status.State is FileServiceRuntimeState.Running or FileServiceRuntimeState.Stopped)
         {
-            if (capabilities.ManagedSharesSupported) shares = await client.ObserveSharesAsync();
+            shares = await client.ObserveSharesAsync();
             EnsureWindowSession();
             if (capabilities.SambaCredentialsSupported)
             {
@@ -336,7 +336,7 @@ public sealed partial class FileServicesViewModel(IServerFileServices client, IA
         targetCurrent: () => FactsAvailable && RuntimeState == FileServiceRuntimeState.Running, targetFailure: "operation_failed") : Task.CompletedTask;
     [RelayCommand(CanExecute = nameof(CanStop))] private Task RestartAsync() => CanStop() ? Apply(() => client.LifecycleAsync(SmbLifecycleAction.Restart),
         targetCurrent: () => FactsAvailable && RuntimeState == FileServiceRuntimeState.Running, targetFailure: "operation_failed") : Task.CompletedTask;
-    private bool CanChangeShares() => CanManage && _shareObservation?.Summary.Outcome == ObservationOutcome.Complete;
+    private bool CanChangeShares() => CanManage && Capabilities?.ManagedSharesSupported == true && _shareObservation?.Summary.Outcome == ObservationOutcome.Complete;
     private bool AllowsShareAction(string id, string action) =>
         _shareObservation?.Summary.Outcome == ObservationOutcome.Complete &&
         _shareObservation.Items.Any(item => item.Resource.Value.Id == id &&

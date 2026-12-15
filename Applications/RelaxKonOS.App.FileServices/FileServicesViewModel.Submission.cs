@@ -26,7 +26,7 @@ public sealed partial class FileServicesViewModel
         QueryPatchCommand.NotifyCanExecuteChanged();
     }
 
-    private bool CanSubmitPatch() => ConfirmPatchAsync != null && CanChangeShares() && PatchIntent() != null &&
+    private bool CanSubmitPatch() => ConfirmPatchAsync != null && CanManage && _shareObservation?.Summary.Outcome == ObservationOutcome.Complete && PatchIntent() != null &&
         _patchPreview is { Blockers.Count: 0, Apply.Availability: ActionAvailability.RequiresConfirmation,
             Apply.ReasonCode: "host_elevation", ReloadRequired: not null } review &&
         review.ExpiresAtUtc > DateTimeOffset.UtcNow;
