@@ -214,6 +214,15 @@ public class RemoteWindow : TemplatedControl
                 _beforeCaptionClose = null;
         }, handledEventsToo: true);
 
+        // A task button can take focus before its click command minimizes the window.
+        AddHandler(LostFocusEvent, (_, e) =>
+        {
+            // Keep an earlier snapshot if the window manager already captured the selection before blur.
+            if (_draftSelection is null && e.Source is TextBox box &&
+                _lastChildFocus?.TryGetTarget(out var child) == true && child == box)
+                RememberEditor(box);
+        }, handledEventsToo: true);
+
         // Child controls commonly handle pointer presses. Focus must run before them, otherwise
         // clicking a background window's input, tab or file list never raises that window.
         AddHandler(PointerPressedEvent, OnRootPressed, RoutingStrategies.Tunnel, handledEventsToo: true);
@@ -294,8 +303,14 @@ public class RemoteWindow : TemplatedControl
 
     internal void RememberSelection()
     {
-        if (_lastChildFocus?.TryGetTarget(out var child) == true && child is TextBox { IsFocused: true, Text: { } text } box)
-            _draftSelection = (new WeakReference<string>(text), box.SelectionStart, box.SelectionEnd);
+        if (_lastChildFocus?.TryGetTarget(out var child) == true && child is TextBox { IsFocused: true } box)
+            RememberEditor(box);
+    }
+
+    private void RememberEditor(TextBox box)
+    {
+        _draftSelection = box.Text is { } text
+            ? (new WeakReference<string>(text), box.SelectionStart, box.SelectionEnd) : null;
     }
 
     internal void FocusContent()

@@ -306,6 +306,20 @@ internal static class NativeShellScaleChecks
         DraftWindowCloseGuard.Attach(windows, owner, () => false, () => true);
         await Task.Delay(200);
         if (!draft.Focus()) throw new InvalidOperationException("Cannot focus draft.");
+        Button TaskButton() => host.GetVisualDescendants().OfType<Button>().Single(b =>
+            b.CommandParameter is TaskbarGroupViewModel group && group.AppId == owner.Info.OwnerAppId ||
+            b.CommandParameter is ShellTaskbarEntry entry && entry.Id == owner.Info.OwnerAppId);
+        draft.CaretIndex = 3;
+        draft.SelectionStart = draft.SelectionEnd = 3;
+        await ClickAsync(host, TaskButton());
+        await Task.Delay(180);
+        if (owner.IsOnScreen) throw new InvalidOperationException($"{shell.Descriptor.Id} did not minimize the draft.");
+        draft.SelectAll();
+        await ClickAsync(host, TaskButton());
+        await Task.Delay(180);
+        if (!owner.IsActive || !draft.IsFocused || draft.CaretIndex != 3 || draft.SelectionStart != draft.SelectionEnd)
+            throw new InvalidOperationException($"{shell.Descriptor.Id} failed to restore the draft: active={owner.IsActive}, focused={draft.IsFocused}, selection={draft.SelectionStart}-{draft.SelectionEnd}.");
+        Console.WriteLine($"PASS: {shell.Descriptor.Id} task button minimizes and restores the draft caret.");
         Capture("caption");
         var close = owner.View.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "PART_Close");
         // A keyboard user who deliberately focused the caption should return there.
@@ -394,9 +408,7 @@ internal static class NativeShellScaleChecks
         await Task.Delay(180);
         if (owner.Title != renamed || owner.Info.Title != renamed)
             throw new InvalidOperationException("Minimizing after full screen lost the current title.");
-        var taskbar = host.GetVisualDescendants().OfType<Button>().Single(b =>
-            b.CommandParameter is TaskbarGroupViewModel group && group.AppId == owner.Info.OwnerAppId ||
-            b.CommandParameter is ShellTaskbarEntry entry && entry.Id == owner.Info.OwnerAppId);
+        var taskbar = TaskButton();
         await ClickAsync(host, taskbar, right: true);
         await Task.Delay(180);
         if (taskbar.ContextMenu is not TaskbarWindowMenu { IsOpen: true } menu || menu.Items.Count != 2)
@@ -539,6 +551,8 @@ internal static class NativeShellScaleChecks
                 if (method.Name == nameof(IShellActions.GetTaskbarWindows))
                     return windows.Windows.Where(w => !w.IsModalDialog && Equals(w.Info.OwnerAppId, args![0]))
                         .Select(w => new ShellTaskbarWindow(w.Info.Id, w.Title, w.IsActive, !w.IsOnScreen)).ToArray();
+                if (method.Name == nameof(IShellActions.ToggleWindowGroup))
+                    vm.ToggleTaskbarGroupCommand.Execute(vm.TaskbarGroups.Single(group => Equals(group.AppId, args![0])));
                 if (method.Name == nameof(IShellActions.CloseWindow))
                     windows.Close(windows.Windows.Single(w => Equals(w.Info.Id, args![0])));
                 return null;
