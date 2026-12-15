@@ -1,5 +1,9 @@
 # 内置应用无状态化实施记录
 
+## P2-02a · 续期重载前核验
+
+Windows AMD64 Debug。Server.Tests 七组存储、证书、原生图、清理和 WebServer 检查通过，含隔离配置无绑定阻断、域名不匹配、额外同路径引用、同名重建和原文变化。官网证书、生产 Helper、Linux 重载、跨实例别名和重载后 TLS 握手未验。升级前仅有旧 JSON 的站点不自动获得续期部署权，需显式重新确认 TLS 配置。
+
 ## P2-02a · 证书部署绑定存储
 
 HostGlobal v23 新建 nginx_certificate_bindings，以实例和站点作为主键，仅记录证书 ID 与部署摘要。无元数据导入。Windows AMD64 Debug，Server.Tests --host-storage-only、--certificate-renewal-records-only、--certificate-binding-only、--nginx-native-only、--webserver-sites-only、--managed-component-cleanup-only、--webserver-only 通过。覆盖重复迁移、空库、重新打开、幂等写、改绑与撤销。此提交仅建立存储，未调整续期目标。

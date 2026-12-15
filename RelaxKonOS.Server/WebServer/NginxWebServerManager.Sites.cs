@@ -126,9 +126,11 @@ internal sealed partial class NginxWebServerManager
                 throw new WebServerSiteApplyException(applyProblem);
             }
             if (recordTrackedBinding is not null) return site; // The receipt-backed reconciliation owns metadata and backup retirement.
+            var changesTls = site.HttpsEnabled || index >= 0 && sites[index].HttpsEnabled;
             if (index >= 0) sites[index] = site; else sites.Add(site);
             if (!await WriteSiteMetadataAsync(directory, sites, cancellationToken))
                 throw new WebServerSiteApplyException("webserver.site_save_failed");
+            if (changesTls) await RecordCertificateBindingAsync(instance, site, directory, cancellationToken);
             logger.LogInformation("Nginx site saved successfully. InstanceId={InstanceId}, SiteId={SiteId}, ListenPort={ListenPort}, SitesDirectory={SitesDirectory}", instance.Id, site.Id, site.Bindings[0].Port, directory);
             return site;
         }
@@ -160,6 +162,7 @@ internal sealed partial class NginxWebServerManager
                 if (await ReloadAfterTestAsync(instance, cancellationToken) is not null) { _ = await MoveNginxFileAsync(backup, config, overwrite: false, cancellationToken); _ = await ReloadAfterTestAsync(instance, cancellationToken); return null; }
                 if (!await DeleteNginxFileAsync(backup, cancellationToken)) return null;
                 if (!await WriteSiteMetadataAsync(directory, sites, cancellationToken)) return null;
+                if (existing?.HttpsEnabled == true) await metadata.SetBindingAsync(instance.Id, siteId, null, cancellationToken);
                 return true;
             }
             finally { if (File.Exists(backup) && !File.Exists(config)) _ = await MoveNginxFileAsync(backup, config, overwrite: false, CancellationToken.None); }

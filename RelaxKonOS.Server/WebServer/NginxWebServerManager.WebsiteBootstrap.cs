@@ -155,6 +155,7 @@ internal sealed partial class NginxWebServerManager
             else if (sites.Count != 1 || JsonSerializer.Serialize(sites[0], SiteJson) != JsonSerializer.Serialize(site, SiteJson))
                 return false;
 
+            if (site.HttpsEnabled) await RecordCertificateBindingAsync(instance, site, directory, ct);
             associate(hasBackup);
             return !hasBackup || await DeleteNginxFileAsync(backup, ct);
         }

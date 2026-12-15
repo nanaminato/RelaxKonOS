@@ -537,7 +537,8 @@ if (args.Contains("--nginx-native-only"))
     await NginxNativeChecks.SitesAsync();
     await NginxNativeChecks.FilesAsync();
     await NginxNativeChecks.LaunchAsync();
-    Console.WriteLine("Native Nginx syntax, graph, HTTP sites, file identity and launch checks passed.");
+    await NginxNativeChecks.CertificateAsync();
+    Console.WriteLine("Native Nginx syntax, graph, sites, file identity, launch and TLS evidence checks passed.");
     return;
 }
 if (args.Contains("--webserver-only"))
