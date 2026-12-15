@@ -38,7 +38,7 @@
             <Button x:Name="VideoPermissions" Content="{Binding Picker.SettingsText}" Command="{Binding Picker.SettingsCommand}"
                     IsVisible="{Binding Picker.NeedsPermission}" />
             <Button x:Name="RetryVideo" AutomationProperties.AcceleratorKey="F5"
-                    ToolTip.Tip="{Binding RetryText, StringFormat='{}{0} (F5)'}" Content="{Binding RetryText}" Command="{Binding RetryCommand}" IsVisible="{Binding CanRetry}" />
+                    ToolTip.Tip="{Binding RetryText, StringFormat='{}{0} (F5)'}" Content="{Binding RetryText}" Command="{Binding RetryCommand}" IsVisible="{Binding ShowRetry}" />
           </WrapPanel>
         </StackPanel>
       </Grid>

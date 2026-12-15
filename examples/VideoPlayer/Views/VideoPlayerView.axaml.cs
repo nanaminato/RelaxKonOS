@@ -11,6 +11,7 @@ public partial class VideoPlayerView : UserControl
     public VideoPlayerView()
     {
         InitializeComponent();
+        VideoPlayerHomeView.RestorePickerFocus(this, OpenAnotherVideo, VideoPermissions);
         var rates = new MenuFlyout();
         PlaybackSpeed.Flyout = rates;
         foreach (var speed in VideoPlayerViewModel.Speeds)

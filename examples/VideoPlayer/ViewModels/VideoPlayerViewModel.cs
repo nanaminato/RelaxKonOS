@@ -10,7 +10,21 @@ namespace RelaxKonOS.Examples.VideoPlayer.ViewModels;
 /// <summary>Coordinates the permission-gated media lease and playback service for one file.</summary>
 public sealed partial class VideoPlayerViewModel : ObservableObject, IDisposable
 {
-    public VideoPlayerHomeViewModel? Picker { get; init; }
+    public VideoPlayerHomeViewModel? Picker
+    {
+        get;
+        init
+        {
+            field = value;
+            if (value != null) value.PropertyChanged += OnPickerChanged;
+        }
+    }
+
+    private void OnPickerChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs args)
+    {
+        if (args.PropertyName == nameof(VideoPlayerHomeViewModel.IsBusy)) NotifyRetry();
+    }
+
     private readonly IExternalMediaService _media;
     private string _path;
     private IDisposable? _observation;
@@ -21,7 +35,8 @@ public sealed partial class VideoPlayerViewModel : ObservableObject, IDisposable
     private IExternalServerConnection? _connection;
     private CancellationToken _closed;
     public string RetryText => _localizer.Get("command.retry", "Retry");
-    public bool CanRetry => !_disposed && _connection is { IsCurrent: true } && !_closed.IsCancellationRequested
+    public bool CanRetry => ShowRetry && Picker?.IsBusy != true;
+    public bool ShowRetry => !_disposed && _connection is { IsCurrent: true } && !_closed.IsCancellationRequested
         && _playbackStatus is PlaybackStatus.PermissionDenied or PlaybackStatus.Unavailable;
 
     [RelayCommand(CanExecute = nameof(CanRetry))]
@@ -322,6 +337,7 @@ public sealed partial class VideoPlayerViewModel : ObservableObject, IDisposable
     public void Dispose()
     {
         _disposed = true;
+        if (Picker != null) Picker.PropertyChanged -= OnPickerChanged;
         NotifyRetry();
         _observation?.Dispose();
         _opening?.Cancel();
@@ -347,6 +363,7 @@ public sealed partial class VideoPlayerViewModel : ObservableObject, IDisposable
 
     private void NotifyRetry()
     {
+        OnPropertyChanged(nameof(ShowRetry));
         OnPropertyChanged(nameof(CanRetry));
         RetryCommand.NotifyCanExecuteChanged();
     }

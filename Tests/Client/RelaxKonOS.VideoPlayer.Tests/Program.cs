@@ -85,6 +85,7 @@ try
         await openingSettings;
         if (!button.IsEffectivelyEnabled || !permissions.IsEffectivelyEnabled)
             throw new Exception("Canceled permission request left actions disabled");
+        button.Focus();
         pendingOpen = new();
         var openingFile = home.OpenCommand.ExecuteAsync(null);
         await home.SettingsCommand.ExecuteAsync(null);
@@ -94,7 +95,8 @@ try
         Dispatcher.UIThread.RunJobs();
         await openingFile;
         pendingOpen = null;
-        if (!button.IsEffectivelyEnabled || !permissions.IsEffectivelyEnabled || !home.NeedsPermission)
+        Dispatcher.UIThread.RunJobs();
+        if (!button.IsFocused || !button.IsEffectivelyEnabled || !permissions.IsEffectivelyEnabled || !home.NeedsPermission)
             throw new Exception("Picker cancellation lost permission recovery");
         Console.WriteLine("PASS mutually exclusive picker and permissions with cancellation");
         result = new(AppCapabilityResult.Unavailable);
@@ -126,9 +128,11 @@ try
     }
     var playbackConnection = new PlaybackConnection();
     var playbackPicks = 0;
+    TaskCompletionSource<ServerFilePickResult>? playbackChoice = null;
+    var permissionWindow = new TaskCompletionSource<bool>();
     var nextFile = new ServerFilePickResult(AppCapabilityResult.Succeeded);
     using (var picker = new VideoPlayerHomeViewModel(localizer, new PlaybackConnection(),
-        () => { playbackPicks++; return Task.FromResult(nextFile); }, () => Task.CompletedTask, file => selected = file))
+        () => { playbackPicks++; return playbackChoice?.Task ?? Task.FromResult(nextFile); }, () => permissionWindow.Task, file => selected = file))
     await using (var player = new LibVlcPlaybackService())
     {
         var denied = new LocalMedia(path, Task.FromResult(new ExternalMediaLeaseResult(AppCapabilityResult.PermissionDenied, null)));
@@ -142,10 +146,43 @@ try
         var open = view.FindControl<Button>("OpenAnotherVideo")!;
         if (!open.IsEffectivelyVisible || !open.IsEffectivelyEnabled || open.Bounds.Width < 40 || open.Bounds.Right > 320)
             throw new Exception("Missing narrow playback picker");
+        var retryButton = view.FindControl<Button>("RetryVideo")!;
+        async Task CheckBlockedRetry()
+        {
+            Dispatcher.UIThread.RunJobs();
+            if (!picker.IsBusy || !retryButton.IsEffectivelyVisible || retryButton.IsEffectivelyEnabled ||
+                model.RetryCommand.CanExecute(null)) throw new Exception("Pending picker or settings left retry available");
+            window.KeyPress(Key.F5, RawInputModifiers.None, PhysicalKey.F5, "");
+            window.KeyRelease(Key.F5, RawInputModifiers.None, PhysicalKey.F5, "");
+            await model.RetryCommand.ExecuteAsync(null);
+            Dispatcher.UIThread.RunJobs();
+            if (denied.Requests != 1 || !picker.NeedsPermission || model.FileName != "old.mp4")
+                throw new Exception("Pending interaction retried the old video or cleared permission feedback");
+        }
+        var permissionButton = view.FindControl<Button>("VideoPermissions")!;
+        permissionButton.Focus();
+        var settingsTask = picker.SettingsCommand.ExecuteAsync(null);
+        await CheckBlockedRetry();
+        permissionWindow.SetCanceled();
+        Dispatcher.UIThread.RunJobs();
+        await settingsTask;
+        Dispatcher.UIThread.RunJobs();
+        if (!retryButton.IsEffectivelyEnabled || !permissionButton.IsFocused)
+            throw new Exception($"Closing app permissions lost retry or focus: {window.FocusManager?.GetFocusedElement()}");
+        playbackChoice = new();
         open.Focus();
         window.KeyPress(Key.O, RawInputModifiers.Control, PhysicalKey.O, "o");
         window.KeyRelease(Key.O, RawInputModifiers.Control, PhysicalKey.O, "o");
         Dispatcher.UIThread.RunJobs();
+        await CheckBlockedRetry();
+        playbackChoice.SetResult(new(AppCapabilityResult.Succeeded));
+        Dispatcher.UIThread.RunJobs();
+        await picker.OpenCommand.ExecutionTask!;
+        playbackChoice = null;
+        Dispatcher.UIThread.RunJobs();
+        if (!retryButton.IsEffectivelyEnabled || !open.IsFocused)
+            throw new Exception($"Cancelling file selection lost retry or focus: {window.FocusManager?.GetFocusedElement()}");
+        Console.WriteLine("PASS picker and permission requests block button and F5 retries without clearing feedback");
         if (selected != null || model.FileName != "old.mp4" || !picker.NeedsPermission)
             throw new Exception("Cancelling the playback picker changed the selection");
         window.KeyPress(Key.O, RawInputModifiers.Meta, PhysicalKey.O, "o");
@@ -155,7 +192,7 @@ try
             !Equals(ToolTip.GetTip(open), picker.OpenHint) ||
             Avalonia.Automation.AutomationProperties.GetAcceleratorKey(open) != picker.OpenShortcut)
             throw new Exception("Playback shortcut must preserve the current video on cancel");
-        var retry = view.FindControl<Button>("RetryVideo")!;
+        var retry = retryButton;
         var permissions = view.FindControl<Button>("VideoPermissions")!;
         var name = view.FindControl<TextBlock>("VideoName")!;
         var timeline = view.FindControl<Slider>("Timeline")!;
@@ -218,6 +255,18 @@ try
         if (title.SelectedText != model.FileName) throw new Exception("Video title selection lost the file name");
         title.ClearSelection();
         Console.WriteLine("PASS F5 retries the active video once and preserves the file name");
+        playbackChoice = new();
+        open.Focus();
+        var cancelledChoice = picker.OpenCommand.ExecuteAsync(null);
+        if (!title.Focus()) throw new Exception("Cannot focus the current video title");
+        playbackChoice.SetCanceled();
+        Dispatcher.UIThread.RunJobs();
+        await cancelledChoice;
+        Dispatcher.UIThread.RunJobs();
+        playbackChoice = null;
+        if (!title.IsFocused || !retry.IsEffectivelyEnabled || denied.Requests != 3)
+            throw new Exception("A cancelled picker stole focus from the video title");
+        Console.WriteLine("PASS picker cancellation respects focus moved to the video title");
         nextFile = new(AppCapabilityResult.Succeeded, "/videos/next.mp4");
         window.UpdateLayout();
         var point = open.TranslatePoint(new Point(open.Bounds.Width / 2, open.Bounds.Height / 2), window)!.Value;

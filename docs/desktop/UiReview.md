@@ -506,6 +506,10 @@ Windows 11 示例桌面同进程补验（2026-12-13）：`--native-video` 在 80
 
 ## 实施与验证记录
 
+### Video Player 0.2.14-dev 选文件和权限返回
+
+Release 静音样本测试覆盖文件选择与权限窗口等待期间禁用重试、F5 与直接调用均无额外请求、取消恢复按钮焦点及保留已移到标题的焦点。三语 320 × 240 布局通过。--video-package-only 和 --native-video-package 验证本地 Windows x64 安装包、静音 MJPEG 播放、双向跳转、重播及单次释放。暂停时有 VLC 预取日志，原生窗口关闭后仍出现解码和 Direct3D 缩略图错误日志，未验证真实服务器授权。
+
 ### 窗口预览的应用符号
 
 Release --overview-keyboard-only 在 Avalonia 测试宿主中验证 Windows 任务栏长符号在 40 DIP 内缩放，应用图片、符号、通用窗口图形与缩略图按可用性切换。Windows 网格、macOS 横排及 GNOME 概览各覆盖常规和缩放布局，检查符号位于标题上方，点击中心命中窗口打开按钮。
