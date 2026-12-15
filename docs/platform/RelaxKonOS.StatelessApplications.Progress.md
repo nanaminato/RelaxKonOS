@@ -1,5 +1,9 @@
 # 内置应用无状态化实施记录
 
+## P2-02b · 原文字节补丁原语
+
+Windows AMD64 Debug，Server.Tests --nginx-native-only 通过。隔离内存验证多个不同长度参数变更、保留引号和 CRLF、中文注释、相邻块和代理尾斜杠。拒绝重复字段、跨站点词、指令注入和带凭据的地址。创建仅插入一个模板块，删除仅移除块范围。内部补丁不具备写入授权，尚未切换生产路径。
+
 ## P2-02a · 桌面只读列表与会话切换
 
 Windows AMD64 Debug。WindowPreviews --nginx-native-only 与 --current-nginx-only 通过。隔离视图验证 320 DIP 宽度下可布局、刷新按钮文案、迟到响应丢弃、完整空与不完整空区分、错误裁剪和权限撤销清空。中英日资源已补入，尚未替换生产窗口、Android 或应用包契约。
