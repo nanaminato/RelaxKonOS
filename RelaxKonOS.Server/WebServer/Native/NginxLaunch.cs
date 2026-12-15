@@ -4,7 +4,7 @@ using System.Text.Json;
 
 namespace RelaxKonOS.Server.WebServer.Native;
 
-internal enum NginxEvidenceKind { Service, MasterProcess, ManagedLayout, AuthorizedEntry }
+internal enum NginxEvidenceKind { Service, StoppedService, MasterProcess, ManagedLayout, AuthorizedEntry }
 
 // Argument vectors come only from trusted host sources. Do not split shell command lines here.
 // Origin is a verified service/launch identity shared by related observations, not an executable path.
@@ -28,7 +28,7 @@ internal static class NginxLaunchResolver
             if (++count > 256) { issues.Add("nginx.instance_budget"); break; }
             try
             {
-                var (prefix, entry, global) = ResolveOptions(launch, ct);
+                var (prefix, entry, global, errorLog) = ResolveOptions(launch, ct);
                 if (prefix == null) issues.Add("nginx.prefix_unresolved");
                 if (string.IsNullOrEmpty(host) || string.IsNullOrWhiteSpace(launch.Origin)
                     || string.IsNullOrWhiteSpace(launch.Generation) || !Path.IsPathFullyQualified(launch.Executable))
@@ -36,7 +36,7 @@ internal static class NginxLaunchResolver
                 var exe = identifyExecutable(launch.Executable);
                 var config = identifyEntry(entry);
                 if (string.IsNullOrEmpty(exe) || string.IsNullOrEmpty(config)) throw new IOException();
-                var key = Hash([host, launch.Origin, exe, prefix ?? "", entry, config, global]);
+                var key = Hash([host, launch.Origin, exe, prefix ?? "", entry, config, global, errorLog]);
                 candidates.Add((key, prefix, entry, launch));
             }
             catch (UnauthorizedAccessException) { issues.Add("nginx.launch_denied"); }
@@ -67,7 +67,7 @@ internal static class NginxLaunchResolver
     private static string Hash(string[] fields) =>
         Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(fields)));
 
-    private static (string? Prefix, string Entry, string Global) ResolveOptions(NginxLaunch launch, CancellationToken ct)
+    private static (string? Prefix, string Entry, string Global, string ErrorLog) ResolveOptions(NginxLaunch launch, CancellationToken ct)
     {
         var args = launch.Arguments;
         if (args.Count > 32) throw new InvalidDataException();
@@ -92,7 +92,9 @@ internal static class NginxLaunchResolver
             if (syntax.Directives.Any(d => d.Block != null || d.Name.Value is not ("daemon" or "master_process")
                 || d.Arguments is not [{ Value: "on" or "off" }])) throw new InvalidDataException();
         }
-        return (prefix == null ? null : Path.TrimEndingDirectorySeparator(prefix), entry, global);
+        var log = options.GetValueOrDefault('e') ?? "";
+        if (log is not ("" or "stderr")) log = Absolute(log, prefix);
+        return (prefix == null ? null : Path.TrimEndingDirectorySeparator(prefix), entry, global, log);
     }
 
     private static string Absolute(string? value, string? relativeTo)

@@ -83,6 +83,26 @@ internal sealed class NginxHostCatalog(IReadOnlyList<NginxInstallGrant> grants) 
                 binaries.Add(bin);
                 configs.Add(grant.ConfigDirectory);
                 launches.Add(launch);
+                if (launch.Kind == NginxEvidenceKind.Service && grant.Service != null && OperatingSystem.IsLinux())
+                {
+                    try
+                    {
+                        var runtime = await NginxLinuxMaster.ObserveAsync(grant.Service, launch, ct);
+                        if (new NginxDirectorySource([bin]).Identify(grant.Executable) != executable)
+                            throw new InvalidDataException();
+                        launches.Add(runtime);
+                    }
+                    catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+                    {
+                        issues.Add("nginx.process_timeout");
+                    }
+                    catch (Exception error) when (error is IOException or UnauthorizedAccessException
+                        or InvalidDataException or ArgumentException or NotSupportedException or System.ComponentModel.Win32Exception)
+                    {
+                        ct.ThrowIfCancellationRequested();
+                        issues.Add(error is UnauthorizedAccessException ? "nginx.process_denied" : "nginx.process_unverified");
+                    }
+                }
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException
                 or ArgumentException or NotSupportedException or System.Security.SecurityException)

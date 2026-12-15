@@ -538,6 +538,7 @@ if (args.Contains("--nginx-native-only"))
     await NginxNativeChecks.FilesAsync();
     await NginxNativeChecks.LaunchAsync();
     await NginxNativeChecks.ServiceAsync();
+    NginxNativeChecks.LinuxMaster();
     await NginxNativeChecks.CertificateAsync();
     await NginxNativeChecks.ObservationAsync();
     await NginxNativeChecks.SessionAsync();

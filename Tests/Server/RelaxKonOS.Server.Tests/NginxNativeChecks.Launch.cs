@@ -26,6 +26,10 @@ internal static partial class NginxNativeChecks
                 "Matching launch evidence coalesces, independent of probe order.");
             var reused = process with { Generation = "pid-12-start-2" };
             TestAssert.Assert(first.Stamp != Resolve(service, reused).Single().Stamp, "PID reuse invalidates instance evidence.");
+            var logging = Resolve(service, process with { Arguments = [.. process.Arguments, "-e", "stderr"] });
+            TestAssert.Assert(logging.Count == 2 && logging.All(i => i.Diverged),
+                "Different error-log arguments must not collapse into one trusted execution plan.");
+            issues.Clear();
             var changed = process with { Arguments = ["-pcustom prefix", "-c", "conf/two.conf", "-gdaemon on;"] };
             var mismatch = Resolve(service, changed);
             TestAssert.Assert(mismatch.Count == 2 && mismatch.All(i => i.Diverged)
