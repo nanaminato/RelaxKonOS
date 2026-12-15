@@ -4,7 +4,7 @@
              xmlns:fsApp="clr-namespace:RelaxKonOS.App.FileServices"
              xmlns:views="clr-namespace:RelaxKonOS.App.FileServices.Views"
              x:Class="RelaxKonOS.App.FileServices.Views.FileServicesSharesView" x:DataType="fsApp:FileServicesViewModel" Classes="builtin-app">
-    <Grid RowDefinitions="Auto,*,Auto" RowSpacing="8">
+    <Grid RowDefinitions="Auto,*,Auto,Auto" RowSpacing="8">
         <WrapPanel ItemSpacing="8" LineSpacing="6">
             <Button Classes="primary" Content="{loc:Loc file_services.new_share}" Command="{Binding NewShareCommand}" />
             <Button Content="{loc:Loc file_services.edit}" Command="{Binding EditShareCommand}" />
@@ -13,6 +13,15 @@
         </WrapPanel>
         <TextBlock x:Name="ListNotice" Grid.Row="1" IsVisible="{Binding !Shares.Count}" Text="{Binding SharesNotice}"
                    Margin="8" TextWrapping="Wrap" HorizontalAlignment="Center" VerticalAlignment="Center" />
+        <StackPanel Grid.Row="3" IsVisible="{Binding HasPatchConflict}" Spacing="4">
+            <ScrollViewer MaxHeight="144" HorizontalScrollBarVisibility="Disabled">
+                <SelectableTextBlock Text="{Binding PatchComparison}" TextWrapping="Wrap" />
+            </ScrollViewer>
+            <WrapPanel ItemSpacing="8">
+                <Button Command="{Binding RestorePatchCommand}" Content="{loc:Loc file_services.preview_restore}" />
+                <Button Command="{Binding DiscardPatchCommand}" Content="{loc:Loc file_services.preview_discard}" />
+            </WrapPanel>
+        </StackPanel>
         <StackPanel Grid.Row="2" IsVisible="{Binding !!SelectedShare}" Spacing="4">
             <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
                 <ComboBox x:Name="AddressFormat" SelectedIndex="{Binding AddressFormat, Mode=TwoWay}"

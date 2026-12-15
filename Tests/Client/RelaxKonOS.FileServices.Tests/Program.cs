@@ -305,6 +305,8 @@ sealed class FakeClient : IServerFileServices
      throw new InvalidOperationException("Unexpected share operation query");
  public Func<ShareChangeIntent, Task<ShareChangePreview>>? PreviewReader;
  public string ProviderId = "fixture";
+ public string? ShareReference;
+ public string ShareRevision = "test";
  public Task<ShareChangePreview> PreviewShareChangeAsync(ShareChangeIntent intent, CancellationToken ct = default) =>
      PreviewReader?.Invoke(intent) ?? throw new InvalidOperationException("Unexpected share preview");
  public Task<SharePermissionDetails> GetSharePermissionsAsync(string shareRef, CancellationToken ct = default) =>
@@ -317,7 +319,7 @@ sealed class FakeClient : IServerFileServices
      var summary = ObservationSummary.Create(DateTimeOffset.UtcNow, [new("fixture", ObservationSourceStatus.Succeeded,
          PartialShares ? [new("fixture", "partial", true)] : [])]);
      return Task.FromResult(new Observation<FileShareItem>(summary, ShareData.Select(x =>
-         new FileShareItem(new(ProviderId, x.Id, "fixture", "test", x,
+         new FileShareItem(new(ProviderId, ShareReference ?? x.Id, "fixture", ShareRevision, x,
              [new("edit", ActionAvailability.RequiresConfirmation, "test"), new("remove", ActionAvailability.RequiresConfirmation, "test")]),
              x.Managed ? ShareOwnershipEvidence.Recorded : ShareOwnershipEvidence.NoRecord, true)).ToArray()));
  }

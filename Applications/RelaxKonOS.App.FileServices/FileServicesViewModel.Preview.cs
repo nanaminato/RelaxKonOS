@@ -7,6 +7,69 @@ namespace RelaxKonOS.App.FileServices;
 
 public sealed partial class FileServicesViewModel
 {
+    // No old review, grant or reference is carried over to the refreshed selection.
+    private sealed record DetachedPatch(string Provider, string Id, string Name, string Path,
+        string? Description, bool? ReadOnly, SharePropertyPatch Changes);
+    private DetachedPatch? _detached;
+    private bool _patchRefreshRequired;
+    public bool HasPatchConflict => _detached != null && CanManage;
+
+    private FileShareItem? ConflictTarget()
+    {
+        if (_patchRefreshRequired || !HasPatchConflict || _detached is not { } draft || !PatchEligible ||
+            PermissionTarget() is not { } item || item.Resource.ProviderId != draft.Provider) return null;
+        var share = item.Resource.Value;
+        return share.Id == draft.Id && share.Name == draft.Name && share.Path == draft.Path &&
+            (draft.Changes.ReadOnly == null || ShowPatchReadOnly) ? item : null;
+    }
+
+    public string PatchComparison
+    {
+        get
+        {
+            if (!HasPatchConflict || _detached is not { } draft) return "";
+            var live = ConflictTarget()?.Resource.Value;
+            var lines = new List<string> { T("preview_conflict"), draft.Name + " · " + draft.Path };
+            if (live == null) lines.Add(T("preview_detached"));
+            lines.Add(T("preview_order"));
+            string TextValue(string? text) => string.IsNullOrEmpty(text) ? "—" : text;
+            string Flag(bool? value) => value == null ? "?" : T(value.Value ? "preview_yes" : "preview_no");
+            lines.Add(T("share_description") + " · " + TextValue(draft.Description) + " → " +
+                (live == null ? "?" : TextValue(live.Description)) + " → " +
+                (draft.Changes.Description == null ? T("preview_keep") : TextValue(draft.Changes.Description)));
+            if (draft.Provider == "samba.disk")
+                lines.Add(T("share_read_only") + " · " + Flag(draft.ReadOnly) + " → " + Flag(live?.DiskFlags?.ReadOnly)
+                    + " → " + (draft.Changes.ReadOnly == null ? T("preview_keep") : Flag(draft.Changes.ReadOnly)));
+            return string.Join(Environment.NewLine, lines);
+        }
+    }
+
+    private void NotifyConflict()
+    {
+        OnPropertyChanged(nameof(HasPatchConflict));
+        OnPropertyChanged(nameof(PatchComparison));
+        OnPropertyChanged(nameof(ShowPatch));
+        RestorePatchCommand.NotifyCanExecuteChanged();
+    }
+
+    private bool CanRestorePatch() => ConflictTarget() != null;
+
+    [RelayCommand(CanExecute = nameof(CanRestorePatch))]
+    private void RestorePatch()
+    {
+        if (ConflictTarget() == null || _detached is not { } draft) return;
+        DiscardPatch();
+        if (draft.Changes.Description is { } description) PatchDescription = description;
+        if (draft.Changes.ReadOnly is { } readOnly) PatchReadOnly = readOnly;
+    }
+
+    [RelayCommand]
+    private void DiscardPatch()
+    {
+        _detached = null;
+        ResetPatch();
+    }
+
     private long _patchVersion;
     private ShareChangePreview? _patchPreview;
     private string? _patchFailure;
@@ -14,7 +77,9 @@ public sealed partial class FileServicesViewModel
     [ObservableProperty] private string _patchDescription = "";
     [ObservableProperty] private bool _patchReadOnly;
 
-    public bool ShowPatch => CanManage && PermissionTarget() is
+    public bool ShowPatch => _detached == null && PatchEligible;
+
+    private bool PatchEligible => CanManage && PermissionTarget() is
     {
         Ownership: ShareOwnershipEvidence.NoRecord,
         Resource: { ProviderId: "windows.netshare" or "samba.disk", Revision.Length: > 0,
@@ -32,7 +97,7 @@ public sealed partial class FileServicesViewModel
         PatchDescription = SelectedShare?.Description ?? "";
         PatchReadOnly = SelectedShare?.DiskFlags?.ReadOnly ?? false;
         InvalidatePatch();
-        OnPropertyChanged(nameof(ShowPatch));
+        NotifyConflict();
         OnPropertyChanged(nameof(ShowPatchReadOnly));
     }
 
@@ -85,8 +150,17 @@ public sealed partial class FileServicesViewModel
         }
         catch (Exception ex)
         {
-            if (Current()) _patchFailure = ex is HttpRequestException { StatusCode: System.Net.HttpStatusCode.Conflict
-                or System.Net.HttpStatusCode.NotFound } ? "preview_conflict" : "preview_failed";
+            if (!Current()) return;
+            if (ex is HttpRequestException { StatusCode: System.Net.HttpStatusCode.Conflict or System.Net.HttpStatusCode.NotFound })
+            {
+                var share = target.Resource.Value;
+                _patchRefreshRequired = true;
+                _detached = new(target.Resource.ProviderId, share.Id, share.Name, share.Path,
+                    share.Description, share.DiskFlags?.ReadOnly, patch);
+                ResetPatch();
+                await RefreshAsync();
+            }
+            else _patchFailure = "preview_failed";
         }
         finally
         {

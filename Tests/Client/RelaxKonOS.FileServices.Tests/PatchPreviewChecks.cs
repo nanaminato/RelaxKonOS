@@ -49,10 +49,39 @@ internal static class PatchPreviewChecks
         await vm.PreviewPatchCommand.ExecuteAsync(null);
         Check(received?.Patch == new SharePropertyPatch(ReadOnly: true) && vm.PatchSummary == "file_services.preview_failed",
             "Samba preview must reject substituted fields");
+        client.ShareReference = "fresh";
+        client.ShareRevision = "v2";
+        var current = client.ShareData.Single() with { Description = "third party" };
+        client.ShareData = [current];
         client.PreviewReader = _ => throw new HttpRequestException("Conflict", null, System.Net.HttpStatusCode.Conflict);
         await vm.PreviewPatchCommand.ExecuteAsync(null);
-        Check(vm.PatchReadOnly && vm.PatchSummary == "file_services.preview_conflict" && client.Writes == 0,
+        Check(vm.HasPatchConflict && !vm.ShowPatch && !vm.PreviewPatchCommand.CanExecute(null) &&
+            vm.PatchComparison.Contains("before → third party") && vm.RestorePatchCommand.CanExecute(null) && client.Writes == 0,
             "Conflict lost draft or triggered a write");
+        client.ShareData = [current with { Path = "/srv/replaced" }];
+        await vm.RefreshCommand.ExecuteAsync(null);
+        Check(!vm.RestorePatchCommand.CanExecute(null) && vm.HasPatchConflict, "Same-name replacement received the draft");
+        client.FailRead = "connection";
+        await vm.RefreshCommand.ExecuteAsync(null);
+        Check(!vm.RestorePatchCommand.CanExecute(null), "Draft restored on failed refresh");
+        client.FailRead = null;
+        client.ShareData = [current];
+        await vm.RefreshCommand.ExecuteAsync(null);
+        vm.RestorePatchCommand.Execute(null);
+        Check(!vm.HasPatchConflict && vm.PatchReadOnly && vm.PatchDescription == "third party" &&
+            vm.PatchSummary.Length == 0 && client.Writes == 0, "Restore changed a clean field or reused review");
+        client.PreviewReader = request => { received = request; return reply.Task; };
+        await vm.PreviewPatchCommand.ExecuteAsync(null);
+        Check(received == new ShareChangeIntent(ShareChangeKind.Patch, "fresh", "v2", new(ReadOnly: true)),
+            "Restored patch did not bind fresh evidence");
+        client.PreviewReader = _ => throw new HttpRequestException("Expired", null, System.Net.HttpStatusCode.NotFound);
+        await vm.PreviewPatchCommand.ExecuteAsync(null);
+        Check(vm.HasPatchConflict, "Expired reference discarded the draft");
+        vm.InvalidateWindowSession();
+        await vm.RefreshCommand.ExecuteAsync(null);
+        vm.SelectedShare = current;
+        Check(!vm.HasPatchConflict && !vm.PatchReadOnly && !vm.RestorePatchCommand.CanExecute(null),
+            "Draft escaped its window session");
         Console.WriteLine("PASS: external SMB preview, field selection, stale review, conflicts and denied changes.");
     }
 }

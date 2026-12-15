@@ -161,6 +161,8 @@ public sealed partial class FileServicesViewModel(IServerFileServices client, IA
         FactsAvailable = false;
         Capabilities = null; RuntimeState = null; VersionText = "—"; Connection = null; AddressFormat = 0;
         _shareObservation = null;
+        _detached = null;
+        ResetPatch();
         ClearPermissionDetails();
         Shares.Clear(); Users.Clear(); SelectedShare = null; SelectedUser = null;
         ShareName = SharePath = ShareDescription = string.Empty;
@@ -227,7 +229,7 @@ public sealed partial class FileServicesViewModel(IServerFileServices client, IA
 
     private void NotifyActions()
     {
-        OnPropertyChanged(nameof(ShowPatch));
+        NotifyConflict();
         PreviewPatchCommand.NotifyCanExecuteChanged();
         foreach (var command in new IRelayCommand[] { RefreshCommand, StartServiceCommand, StopCommand, RestartCommand, NewShareCommand, EditShareCommand, DeleteShareCommand, ToggleUserCommand, SetSambaPasswordCommand }) command.NotifyCanExecuteChanged();
         InspectPermissionsCommand.NotifyCanExecuteChanged();
@@ -312,6 +314,7 @@ public sealed partial class FileServicesViewModel(IServerFileServices client, IA
         if (shares is not null)
             foreach (var item in shares.Items) Shares.Add(item.Resource.Value);
         foreach (var user in users) Users.Add(user);
+        _patchRefreshRequired = false;
         SelectedShare = Shares.FirstOrDefault(share => share.Id == selectedShareId);
         ResetPatch();
         SelectedUser = Users.FirstOrDefault(user => user.Username == selectedUsername);
