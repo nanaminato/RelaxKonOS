@@ -18,6 +18,30 @@ internal static void VerifyStaticSiteRootValidation()
 }
 internal static void VerifyUninstallCapabilities()
 {
+    var fixture = Directory.CreateTempSubdirectory("nginx-cleanup-");
+    try
+    {
+        var external = Path.Combine(fixture.FullName, "external.conf");
+        File.WriteAllText(external, "server { listen 8080; }");
+        TestAssert.Assert(NginxWebServerManager.CheckIntegratedCleanup(fixture.FullName) is null,
+            "External configuration alone is outside the integration cleanup boundary.");
+        var anchor = Path.Combine(fixture.FullName, "relaxkonos.conf");
+        File.WriteAllText(anchor, "# generated\ninclude relaxkonos.d/*.conf;");
+        TestAssert.Assert(NginxWebServerManager.CheckIntegratedCleanup(fixture.FullName) == "webserver.configuration_changed"
+            && File.Exists(anchor), "An anchor is not a deletion receipt.");
+        File.Delete(anchor);
+        var sites = fixture.CreateSubdirectory("relaxkonos.d");
+        var metadata = Path.Combine(sites.FullName, "sites.json");
+        var declaration = Path.Combine(sites.FullName, "one.conf");
+        File.WriteAllText(metadata, "[]");
+        File.WriteAllText(declaration, "server {}");
+        TestAssert.Assert(NginxWebServerManager.CheckIntegratedCleanup(fixture.FullName) == "webserver.configuration_changed"
+            && File.ReadAllText(metadata) == "[]" && File.ReadAllText(declaration) == "server {}"
+            && File.ReadAllText(external) == "server { listen 8080; }",
+            "Orphaned snippets and apparently empty metadata cannot authorize cleanup.");
+    }
+    finally { fixture.Delete(true); }
+
     TestAssert.Assert(NginxWebServerManager.CanUninstallInstallation(true, false, false, "nginx.exe", null), "Managed installation must support uninstall.");
     TestAssert.Assert(NginxWebServerManager.CanUninstallInstallation(false, true, true, "/usr/sbin/nginx", "/etc/nginx/nginx.conf"), "Integrated APT installation must support uninstall.");
     TestAssert.Assert(!NginxWebServerManager.CanUninstallInstallation(false, true, false, "/usr/sbin/nginx", "/etc/nginx/nginx.conf"), "Unintegrated host installation must not support uninstall.");

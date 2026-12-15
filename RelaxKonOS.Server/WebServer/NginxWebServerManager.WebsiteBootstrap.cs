@@ -20,7 +20,7 @@ internal sealed partial class NginxWebServerManager
         try
         {
             if (await operations.HasPendingConfigurationBarrierAsync(instance.Id, ct)) return "webserver.site_save_failed";
-            if (!Directory.Exists(directory) || IsSymbolicLink(directory) || (await ReadSitesAsync(instance, ct)).Count != 0)
+            if (!Directory.Exists(directory) || IsSymbolicLink(directory) || (await ReadSiteMetadataAsync(instance, ct)).Count != 0)
                 return "website.acme_webroot_required";
             if (!await HasWebsiteBootstrapAnchorAsync(directory, ct)
                 || Directory.EnumerateFileSystemEntries(directory).Any(path => Path.GetFileName(path) != "sites.json")
@@ -83,7 +83,7 @@ internal sealed partial class NginxWebServerManager
             if (!hasConfig && !hasBackup)
                 return cleanupId is { } finished && await HasSuccessfulWebsiteReloadAsync(finished, ct);
             if (hasConfig && hasBackup || hasBackup && cleanupId is null || File.Exists(config + ".rollback")
-                || (await ReadSitesAsync(instance, ct)).Count != 0
+                || (await ReadSiteMetadataAsync(instance, ct)).Count != 0
                 || !(await privilegedNginx.ConfirmServiceIdleAsync(ct)).Success) return false;
 
             if (!await HasWebsiteBootstrapAnchorAsync(directory, ct)
@@ -135,10 +135,10 @@ internal sealed partial class NginxWebServerManager
             if (hasBackup && !await MatchesSiteConfigAsync(backup, RenderWebsiteBootstrap(publicationId, site.Id, binding.Domain), ct))
                 return false;
 
-            var sites = await ReadSitesAsync(instance, ct);
+            var sites = await ReadSiteMetadataAsync(instance, ct);
             if (sites.Count == 0)
             {
-                if (!hasBackup || !await WriteSitesAsync(directory, [site], ct)) return false;
+                if (!hasBackup || !await WriteSiteMetadataAsync(directory, [site], ct)) return false;
             }
             else if (sites.Count != 1 || JsonSerializer.Serialize(sites[0], SiteJson) != JsonSerializer.Serialize(site, SiteJson))
                 return false;

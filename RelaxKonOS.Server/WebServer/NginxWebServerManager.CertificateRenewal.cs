@@ -11,7 +11,7 @@ internal sealed partial class NginxWebServerManager
         var targets = new List<string>();
         foreach (var instance in await DiscoverAsync(ct))
         {
-            if (instance.Capabilities.CanReload && (await ReadSitesAsync(instance, ct))
+            if (instance.Capabilities.CanReload && (await ReadSiteMetadataAsync(instance, ct))
                 .Any(site => site.HttpsEnabled && site.CertificateId == certificateId))
                 targets.Add(instance.Id);
         }
@@ -40,7 +40,7 @@ internal sealed partial class NginxWebServerManager
             return "webserver.reload_not_permitted";
         var paths = await certificates.GetNginxPathsAsync(renewal.CertificateId, ct);
         if (paths is null) return "webserver.site_certificate_not_usable";
-        var sites = (await ReadSitesAsync(instance, ct)).Where(site => site.HttpsEnabled && site.CertificateId == renewal.CertificateId);
+        var sites = (await ReadSiteMetadataAsync(instance, ct)).Where(site => site.HttpsEnabled && site.CertificateId == renewal.CertificateId);
         var hasOwnedBinding = false;
         foreach (var site in sites)
         {

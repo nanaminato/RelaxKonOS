@@ -1,5 +1,9 @@
 # RelaxKonOS WebServerManager / Nginx 集成设计
 
+## P2-02a · MR-05 系统集成清理边界
+
+RelaxKonOS 组件批量清理中的 Linux 系统集成检查不再调用 Nginx 发现、业务站点删除、锚点移动或重载。仅核对 /etc/nginx/conf.d 下已知的集成入口、暂存文件、回滚文件与 relaxkonos.d。发现遗留对象、目录为链接或无法完成检查时，返回 webserver.configuration_changed 并保留现场。旧 sites.json、文件注释和当前观察列表均不提供删除权。清理收据应保留阻断结果，等待独立维护计划核实归属。个人模式及具备独立受管安装标记的卸载分支未修改。未在现用主机执行卸载。
+
 > MB-05A（2026-11-04）：网站发布协调器已用异步准入和真实 resident 工作租约保护 queued 到实际业务/终态持久化收尾；注册先于执行，Stop 关闭准入并等待实际 Task，超时不提前释放。未知终态写入失败隔离当前代并阻止新副作用。启动仍按原规则把未完成发布标为 interrupted，不重放证书或站点写入。Core `IWebServerManager`、Nginx 共享操作账本与已发布站点继续独立存续；本项不表示 Core Nginx 执行器已可休眠，也不证明真实 Nginx/证书故障或生产内存收益。整体状态由[模块边界设计](../architecture/RelaxKonOS.ServerModuleBoundaries.Design.md)拥有。
 
 > 2026-11-02：Nginx 的组件中心元数据已迁入[本地 manifest](../platform/RelaxKonOS.ComponentCatalog.Design.md)，Linux APT 与 Windows 归档通过既有领域路径处理。官方页版本发现/有限模板选择及通用冻结计划/执行经 provider 派发，仓库、制品、冻结期望、所有权与 Helper 校验保持权威；目录不是新的可信来源，也不代表新增实机生命周期验收。

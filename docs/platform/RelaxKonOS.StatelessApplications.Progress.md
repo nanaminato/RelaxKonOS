@@ -1,5 +1,9 @@
 # 内置应用无状态化实施记录
 
+## P2-02a · 集成清理隔离
+
+Windows AMD64 Debug。Server.Tests --webserver-sites-only、--managed-component-cleanup-only、--webserver-only 通过，隔离样本覆盖外部配置、锚点、孤立片段和空 JSON。生产 Linux 未卸载。ReadSiteMetadataAsync 和 WriteSiteMetadataAsync 明确限定旧站点元数据消费者，含 Sites、DirectExecution、WebsiteBootstrap 与 CertificateRenewal。清理不再读取这些记录。当前仅隔离开发，原生发现尚未接入引导、续期或站点写入。Git 实机放行待补，Nginx 生产切换未放行。
+
 ## P2-01 · 关联工作树创建与移除
 
 Windows AMD64 Debug。GitWorkspace.Tests 164 项、WindowPreviews 三组测试通过。创建核验工作区版本、父目录和目标占用。移除修订绑定选定工作树、共同目录、管理目录、HEAD 与分支。验证主工作树、锁定、脏文件、忽略文件和新提交拒绝，以及重新审阅后移除干净的合成关联工作树。外部 Git 不遵守宿主锁，系统身份、跨平台链接与并发仍需实测。

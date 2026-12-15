@@ -59,35 +59,36 @@ internal sealed partial class NginxWebServerManager(
             return (await UninstallManagedCoreAsync(layout, ct)).ProblemCode;
         }
         if (OperatingSystem.IsWindows() && File.Exists(layout.ExecutablePath)) return "webserver.managed_required";
-        if (personal) return null;
-        if (OperatingSystem.IsLinux() && File.Exists("/etc/nginx/conf.d/relaxkonos.conf")
-            && !IsOwnedFile("/etc/nginx/conf.d/relaxkonos.conf")) return "webserver.configuration_changed";
-        // Integrated host installations retain their package and unrelated sites.
-        // Delete only sites with persisted metadata and the generated ownership marker.
-        foreach (var instance in await DiscoverAsync(ct))
+        ct.ThrowIfCancellationRequested();
+        // Host-package integration can only be installed at this Linux boundary. Discovery,
+        // sites.json and generated comments are not authority to delete or reload anything.
+        return !personal && OperatingSystem.IsLinux() ? CheckIntegratedCleanup(LinuxSystemIncludeDirectory) : null;
+    }
+
+    internal static string? CheckIntegratedCleanup(string include)
+    {
+        const string unresolved = "webserver.configuration_changed";
+        try
         {
-            foreach (var site in await ReadSitesAsync(instance, ct))
-                if (await DeleteSiteAsync(instance.Id, site.Id, new DeleteWebServerSiteRequest(site.UpdatedAt), ct) != true)
-                    return "webserver.configuration_changed";
-            var directory = GetSitesDirectory(instance);
-            if (directory is null || IsSymbolicLink(directory)) return "webserver.configuration_changed";
-            if (Directory.Exists(directory) && Directory.EnumerateFiles(directory, "*.conf").Any())
-                return "webserver.configuration_changed";
-            var anchor = Path.Combine(Path.GetDirectoryName(directory)!, OwnedFileName);
-            if (!IsOwnedFile(anchor)) return "webserver.configuration_changed";
-            var backup = anchor + ".rollback";
-            if (!await MoveNginxFileAsync(anchor, backup, false, ct)) return "webserver.configuration_changed";
-            if (await ReloadAfterTestAsync(instance, ct) is not null)
+            FileAttributes attributes;
+            try { attributes = File.GetAttributes(include); }
+            catch (FileNotFoundException) { return null; }
+            catch (DirectoryNotFoundException) { return null; }
+            if ((attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != FileAttributes.Directory)
+                return unresolved;
+            foreach (var entry in Directory.EnumerateFileSystemEntries(include))
             {
-                await MoveNginxFileAsync(backup, anchor, false, CancellationToken.None);
-                await ReloadAfterTestAsync(instance, CancellationToken.None);
-                return "webserver.configuration_changed";
+                var name = Path.GetFileName(entry);
+                if (name is OwnedFileName or "relaxkonos.d" or "relaxkonos.conf.rollback") return unresolved;
+                if (name.StartsWith("relaxkonos.", StringComparison.Ordinal) && name.EndsWith(".conf", StringComparison.Ordinal)
+                    && name.Length == 48 && Guid.TryParseExact(name.AsSpan(11, 32), "N", out _)) return unresolved;
             }
-            if (!await DeleteNginxFileAsync(backup, ct)) return "webserver.uninstall_failed";
-            var metadataPath = Path.Combine(directory, "sites.json");
-            if (File.Exists(metadataPath) && !await DeleteNginxFileAsync(metadataPath, ct)) return "webserver.uninstall_failed";
+            return null;
         }
-        return null;
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or NotSupportedException)
+        {
+            return unresolved;
+        }
     }
 
     public string ProviderId => ProviderKey;
