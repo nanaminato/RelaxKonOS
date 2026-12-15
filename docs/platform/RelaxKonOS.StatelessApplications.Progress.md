@@ -1,5 +1,9 @@
 # 内置应用无状态化实施记录
 
+## P3-01 · 跨请求重读引用
+
+本机 Engine 采集每轮独占连接，观察密钥改为进程内共享。同进程同一授权代次的未变资源可跨连接复核，进程重启与作用域变化仍使引用失效。Windows Debug 的 --docker-observation-only 使用两次独立 HTTP 连接比较资源键与修订，连同 --docker-resources-only 和 --observations-only 通过。
+
 ## P3-01 · Compose 成员观察与来源分离
 
 [项目观察](../../RelaxKonOS.Server/Docker/DockerComposeObservation.cs) 从同一轮容器事实投影成员，停止容器保留。标签仅供分组，工作目录和有序文件线索不出服务端。缺失项目、服务、目录或文件线索的候选单独保留，同名不同来源标注关联冲突。未选择并验证来源时禁止部署和删除。容器来源失败时项目观察不可用。

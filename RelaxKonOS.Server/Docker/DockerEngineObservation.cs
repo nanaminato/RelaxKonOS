@@ -25,10 +25,11 @@ internal interface IDockerInventoryReader
 
 internal sealed partial class DockerEngineObservation(IDockerInventoryReader reader, TimeProvider clock)
 {
-    private readonly byte[] secret = RandomNumberGenerator.GetBytes(32);
+    // Readers are single-connection. References must survive a fresh reader within this process.
+    private static readonly byte[] Secret = RandomNumberGenerator.GetBytes(32);
 
-    private string Digest(params object?[] values) =>
-        Convert.ToHexString(HMACSHA256.HashData(secret, JsonSerializer.SerializeToUtf8Bytes(values)));
+    private static string Digest(params object?[] values) =>
+        Convert.ToHexString(HMACSHA256.HashData(Secret, JsonSerializer.SerializeToUtf8Bytes(values)));
 
     internal async Task<Observation<ObservedResource<DockerResourceItem>>> ObserveEngineResourcesAsync(
         DockerReadGrant grant, CancellationToken ct) =>

@@ -95,6 +95,10 @@ internal static class DockerInventoryWireChecks
             full.Items.Single(i => i.Value.Name == "db").Value.VolumeConsumers.Count == 1 &&
             full.Items.Any(i => i.Value.Name == "a:1, b:1") && !JsonSerializer.Serialize(full).Contains("secret"),
             "Engine API request, label projection, volume identity or redaction failed");
+        var repeated = await Read("ok");
+        TestAssert.Assert(repeated.Items.Select(i => (i.ResourceKey, i.Revision))
+            .SequenceEqual(full.Items.Select(i => (i.ResourceKey, i.Revision))),
+            "A fresh pinned connection invalidated an unchanged inventory in the same generation");
         container.Labels.Remove("com.docker.compose.project");
         using (var reader = new LocalDockerInventoryReader(grant.Endpoint, Connect))
         {
