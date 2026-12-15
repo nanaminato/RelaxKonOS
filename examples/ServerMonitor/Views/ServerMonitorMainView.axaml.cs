@@ -67,7 +67,7 @@ public partial class ServerMonitorMainView : UserControl
         DetachedFromVisualTree += (_, _) => searchOrigin = null;
         void FindDevices(Control? source)
         {
-            if (!DeviceSearch.IsKeyboardFocusWithin && !OnDevice() && source is not null)
+            if (!DeviceSearch.IsKeyboardFocusWithin && !DeviceNavigation.IsKeyboardFocusWithin && !OnDevice() && source is not null)
                 searchOrigin = (source, OverviewScroll.Offset);
             DeviceFilter.Focus(NavigationMethod.Directional);
             DeviceFilter.SelectAll();
@@ -129,6 +129,19 @@ public partial class ServerMonitorMainView : UserControl
             return true;
         }
 
+        DeviceNavigation.LostFocus += (_, _) =>
+        {
+            // Sampling can hide both arrows while one of them owns keyboard focus.
+            var host = TopLevel.GetTopLevel(this);
+            var owner = DataContext;
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (host is null || !ReferenceEquals(host, TopLevel.GetTopLevel(this)) ||
+                    !ReferenceEquals(owner, DataContext) || host.FocusManager?.GetFocusedElement() != null ||
+                    DeviceNavigation.IsVisible || !DeviceFilter.IsEffectivelyVisible || MonitorTabs.SelectedIndex != 0) return;
+                FindDevices(null);
+            }, DispatcherPriority.Input);
+        };
         PreviousDevice.Click += (_, _) => CycleDevices(true);
         NextDevice.Click += (_, _) => CycleDevices(false);
         FindDevicesButton.Click += (_, _) => FindDevices(FindDevicesButton);
@@ -180,6 +193,10 @@ public partial class ServerMonitorMainView : UserControl
                      !string.IsNullOrWhiteSpace(DeviceFilter.Text))
             {
                 name.ClearSelection();
+                FindDevices(null);
+            }
+            else if (e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None && DeviceNavigation.IsKeyboardFocusWithin)
+            {
                 FindDevices(null);
             }
             else if (e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None &&

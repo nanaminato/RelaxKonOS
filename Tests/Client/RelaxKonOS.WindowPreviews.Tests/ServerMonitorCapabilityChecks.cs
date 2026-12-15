@@ -538,8 +538,16 @@ internal static class ServerMonitorCapabilityChecks
             Check(matches[0].IsFocused, "F3 wraps to the first visible device.");
             Inspect(Key.Escape, PhysicalKey.Escape);
             Check(filter.IsFocused && filter.SelectedText == model.Labels.Adapters, "Escape returns to the selected query.");
+            Check(nextDevice.Focus(), "Focus the device toolbar before returning to the query.");
+            Inspect(Key.Escape, PhysicalKey.Escape);
+            Check(filter.IsFocused && filter.SelectedText == model.Labels.Adapters, "Escape from a device arrow keeps the query.");
+            previousDevice.Focus();
+            Inspect(Key.F, PhysicalKey.F, RawInputModifiers.Control);
+            Check(filter.IsFocused && filter.SelectedText == model.Labels.Adapters, "Ctrl+F from an arrow reuses the current search.");
+            nextDevice.Focus();
             filter.Text = "gpu";
             Dispatcher.UIThread.RunJobs();
+            Check(filter.IsFocused && filter.SelectedText == "gpu", "Hiding a focused device arrow returns to the retained query.");
             Check(!nextDevice.IsEffectivelyVisible && !previousDevice.IsEffectivelyVisible, "One match hides navigation.");
             Check(model.ShowGpus && !model.ShowDisks && !model.ShowNetworks, "GPU group search ignores case.");
             filter.Text = "  WORKSPACE ";
