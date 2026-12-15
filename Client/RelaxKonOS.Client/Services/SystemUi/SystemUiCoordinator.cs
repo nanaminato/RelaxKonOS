@@ -95,7 +95,7 @@ public sealed class SystemUiCoordinator : ObservableObject, IDisposable
         for (var i = 0; i < Cards.Count; i++)
         {
             var card = Cards[i];
-            card.MatchesQuery = searching ? _titleSearch.Matches(card.Item.Title) : null;
+            card.MatchesQuery = searching ? _titleSearch.Matches(SearchTitle(card)) : null;
             if (!card.IsTitleMatch) continue;
             _matchCount++;
             if (i == SelectedIndex) _matchPosition = _matchCount;
@@ -124,6 +124,10 @@ public sealed class SystemUiCoordinator : ObservableObject, IDisposable
         NotifySearch();
     }
 
+    // Only explicit number queries should include the visual duplicate badge.
+    private string SearchTitle(WindowOverviewCard card) =>
+        SearchText.Contains('#') || SearchText.Contains('＃') ? card.AccessibleTitle : card.Item.Title;
+
     internal void FindWindow(string text)
     {
         if (!IsOverviewVisible || _windows.IsSystemModalOpen || string.IsNullOrWhiteSpace(text) || text.Any(char.IsControl)) return;
@@ -132,7 +136,7 @@ public sealed class SystemUiCoordinator : ObservableObject, IDisposable
             IsQuerySelected = false;
             _titleSearch.Reset();
         }
-        var index = _titleSearch.Find(text, Cards, static card => card.Item.Title);
+        var index = _titleSearch.Find(text, Cards, SearchTitle);
         ShowSearchResult(index);
     }
 
@@ -154,13 +158,13 @@ public sealed class SystemUiCoordinator : ObservableObject, IDisposable
     internal void CycleMatch(int direction)
     {
         if (_windows.IsSystemModalOpen || !CanCycleMatches) return;
-        var index = _titleSearch.FindNext(Cards, static card => card.Item.Title, SelectedIndex, direction < 0);
+        var index = _titleSearch.FindNext(Cards, SearchTitle, SelectedIndex, direction < 0);
         if (index >= 0) SelectMatch(index);
     }
 
     internal WindowOverviewCard? SelectedMatch =>
         IsOverviewVisible && SelectedIndex >= 0 && SelectedIndex < Cards.Count &&
-        _titleSearch.Matches(Cards[SelectedIndex].Item.Title) ? Cards[SelectedIndex] : null;
+        _titleSearch.Matches(SearchTitle(Cards[SelectedIndex])) ? Cards[SelectedIndex] : null;
 
     internal string RevealMatch(string title, TextBlock label) =>
         _titleSearch.RevealMatch(title, Cards.Select(card => card.Item.Title), label);
@@ -327,7 +331,7 @@ public sealed class SystemUiCoordinator : ObservableObject, IDisposable
                 var match = SelectedMatch != null ? SelectedIndex : -1;
                 // Keep an explicit F3 selection, otherwise rank the shortened query just like new input.
                 if (match < 0 && IsSearching)
-                    match = _titleSearch.Find(string.Empty, Cards, static card => card.Item.Title);
+                    match = _titleSearch.Find(string.Empty, Cards, SearchTitle);
                 ShowSearchResult(match);
                 return true;
             }
@@ -335,7 +339,7 @@ public sealed class SystemUiCoordinator : ObservableObject, IDisposable
             {
                 // The host consumes Space before text input so it cannot activate a partial match.
                 if (!_windows.IsSystemModalOpen)
-                    ShowSearchResult(_titleSearch.Find(" ", Cards, static card => card.Item.Title));
+                    ShowSearchResult(_titleSearch.Find(" ", Cards, SearchTitle));
                 return true;
             }
             // Keep the filter when closing a card. The adjacent card may not match it.

@@ -855,6 +855,22 @@ static void CheckOverviewKeyboard(string recipe, bool scaled = false)
             .Where(button => button.Classes.Contains("overview-card-open") || button.Classes.Contains("overview-card-close")))
             Check(Avalonia.Automation.AutomationProperties.GetName(action)?.EndsWith("Report.txt #1") == true,
                 "The accessible action identifies its numbered window.");
+        window.KeyTextInput("Report.txt #2");
+        Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+        Check(systemUi.SelectedIndex == 1 && systemUi.MatchPosition == "1 / 1" && systemUi.Cards[1].IsTitleMatch,
+            "A displayed window number can narrow a title query to the second duplicate.");
+        systemUi.HandleKey(Key.Back, KeyModifiers.None);
+        systemUi.HandleKey(Key.F3, KeyModifiers.None);
+        Check(systemUi.SelectedIndex == systemUi.Cards.Count - 1 && systemUi.HasMultipleMatches,
+            "Removing the number lets F3 cycle through numbered windows.");
+        systemUi.ResetSearch();
+        window.KeyTextInput("2");
+        Check(!systemUi.Cards[1].IsTitleMatch, "A plain digit does not search generated window numbers.");
+        systemUi.ResetSearch();
+        window.KeyTextInput("＃１");
+        Check(systemUi.SelectedIndex == systemUi.Cards.Count - 1 && systemUi.SelectedMatch == titleTarget,
+            "Full-width input finds the visible duplicate number.");
+        systemUi.ResetSearch();
         targetWindow.Title = folderPath + "North.txt";
         sibling.Title = folderPath + "South.txt";
         Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
