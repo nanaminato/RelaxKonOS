@@ -145,8 +145,13 @@ public static partial class FileServiceChecks
                 "A freshly created Windows share is owned and never reported as drifted");
             var restricted = RelaxKonOS.Server.Endpoints.FileServiceEndpoints.RestrictShareActions(listed, false);
             Check(restricted.Items.Single().Resource.Actions.All(a => a.Availability == ActionAvailability.Denied)
-                && listed.Items.Single().Resource.Actions.All(a => a.Availability == ActionAvailability.RequiresConfirmation),
+                && listed.Items.Single().Resource.Actions.Single(a => a.Action == "edit").Availability == ActionAvailability.RequiresConfirmation
+                && listed.Items.Single().Resource.Actions.Single(a => a.Action == "remove") is
+                    { Availability: ActionAvailability.Denied, ReasonCode: "creation_continuity_unverified" },
                 "Read-only policy exposed share management actions or mutated the source observation");
+            Check(!(await shareProvider.DeleteShareAsync(createRequest.Name, Guid.NewGuid(), default)).Succeeded &&
+                sharePlatform.Shares.Count == 1 && await shareLedger.GetAsync(createRequest.Name, default) == fingerprint,
+                "A matching snapshot alone authorized removal without identity continuity");
             sharePlatform.Complete = false;
             var partial = await shareProvider.ObserveSharesAsync(default);
             Check(partial.Summary.Outcome == ObservationOutcome.Partial && partial.Items.Count == 1 &&
@@ -291,7 +296,6 @@ public static partial class FileServiceChecks
         public Task<RelaxKonOS.Protocol.Privileged.PrivilegedOperationResult> ReadUsersAsync(Guid operationId, CancellationToken ct) => TimedOut();
         public Task<RelaxKonOS.Protocol.Privileged.PrivilegedOperationResult> ChangeLinuxShareAsync(RelaxKonOS.Protocol.Privileged.SmbLinuxShareChange change, Guid operationId, CancellationToken ct) => TimedOut();
         public Task<RelaxKonOS.Protocol.Privileged.PrivilegedOperationResult> ApplyWindowsShareAsync(RelaxKonOS.Protocol.Privileged.SmbManagedShareRequest share, string? snapshot, Guid operationId, CancellationToken ct) => TimedOut();
-        public Task<RelaxKonOS.Protocol.Privileged.PrivilegedOperationResult> RemoveWindowsShareAsync(string id, string? snapshot, Guid operationId, CancellationToken ct) => TimedOut();
         public Task<RelaxKonOS.Protocol.Privileged.PrivilegedOperationResult> SetUserEnabledAsync(string username, bool enabled, Guid operationId, CancellationToken ct) => TimedOut();
         public Task<RelaxKonOS.Protocol.Privileged.PrivilegedOperationResult> SetUserPasswordAsync(string username, string password, Guid operationId, CancellationToken ct) => TimedOut();
     }
@@ -351,11 +355,7 @@ public static partial class FileServiceChecks
             Shares.Add(share with { Managed = true, Description = ChangeAfterWrite ? "external" : share.Description });
             return Task.FromResult(new WindowsShareWrite(new(id, true), digest));
         }
-        public Task<FileServiceOperationResultDto> RemoveShareAsync(string id, string? snapshot, Guid operationId, CancellationToken ct)
-        {
-            Shares.RemoveAll(item => item.Id == id);
-            return Task.FromResult(new FileServiceOperationResultDto(operationId, true));
-        }
+
     }
     private sealed class FakeLinuxPlatform(FileServiceStatusDto status) : ISambaPlatformAdapter
     {

@@ -30,7 +30,7 @@ RelaxKonOS Client → Server → PrivilegedHelper  # 仅管理和状态控制
 - 受支持 Linux 发行版上的受控 Samba 安装；安装源、包名和包管理器在 Server 平台适配层固定，Client 不传递包名或命令。Windows Server 使用固定的 File Server role（`FS-FileServer`）和 `LanmanServer`；安装仅由受限 Helper 调用 Windows Server Manager WMI 部署 API 完成，不接受 feature 名、源、参数或命令文本。
 - 服务启动、停止、重启；Linux 额外支持安全 reload。所有写操作使用已存在的受限 Helper transport。
 - 只管理 RelaxKonOS 拥有的 Samba 配置片段和共享；读到的系统实际配置是状态数据来源。
-- 创建、修改、禁用和删除 RelaxKonOS 托管 SMB 共享；支持只读、禁用、描述、guest 开关以及用户/组的 Read 或 ReadWrite 访问规则。
+- 创建、修改、禁用和按平台能力移除 RelaxKonOS 托管 SMB 共享；支持只读、禁用、描述、guest 开关以及用户/组的 Read 或 ReadWrite 访问规则。
 - Linux：列出、启用/禁用已存在的宿主本地账户的 Samba 凭据，并只允许设置或更改 Samba 密码，绝不读取或回显密码。Windows：使用现有 Windows local/domain account 或 group 的 SID 作为 share ACL principal，不管理 Windows 帐户或密码。
 - Linux 使用 `testparm` 验证、原子配置应用、配置备份、reload 后端口/服务健康检查，以及失败回滚；Windows 使用受限系统 API 的 preflight、受管资源快照、apply、服务/端口健康检查和失败回滚。
 - 明确显示 SMB 连接示例（如 `\\host\share` 与 `smb://host/share`），但不启动客户端、不代理或上传文件。
@@ -194,7 +194,7 @@ SmbObserveWindowsShares                     # Windows only, SmbWindowsInventory(
 SmbPreviewWindowsRemark(name, expectedRevision, description) # Windows only, read-only
 SmbChangeLinuxShare(kind, id, expectedRevision, replacement, operationId) # Linux only, delete omits replacement
 SmbApplyWindowsShare(managedShare, expectedSnapshot, operationId)              # Windows only, immutable name and path on update
-SmbRemoveWindowsShare(shareId, expectedSnapshot, operationId)                   # Windows only
+# Windows removal is unavailable without proof of creation continuity.
 
 SmbSetUserEnabled(username, enabled)        # Linux Samba only
 SmbSetUserPassword(username, password)      # Linux Samba only; input never enters results/audit
@@ -261,7 +261,7 @@ Linux 配置事务在持有 SMB protocol lock 时严格执行：
 
 Windows 事务在同一 SMB lock 内执行：读取并验证实际 share snapshot → 验证目标目录、SID 和 share ACL → 通过固定 Windows API apply → 重新读取实际对象/ACL、检查 `LanmanServer` 和 TCP 445 → 写入 ownership ledger 与审计。
 
-已有记录的更新或移除在调用 Helper 前按原指纹条件标记待核对。更新与新建核对 Helper 返回的写后指纹与 Server 独立回读。回读不符不能刷新台账。更新健康检查失败仅在现场匹配本次写后指纹时尝试恢复原始描述符和共享属性。移除后检查失败时保留待核对记录，不按名称自动重建。新建未取得可靠回执时不登记，后续原生发现只能按归属未证实处理。
+已有记录的更新在调用 Helper 前按原指纹条件标记待核对。更新与新建核对 Helper 返回的写后指纹与 Server 独立回读。回读不符不能刷新台账。更新健康检查失败仅在现场匹配本次写后指纹时尝试恢复原始描述符和共享属性。Windows 目前无法证明共享身份连续性。移除预览明确返回 creation_continuity_unverified，移除动作不可用，直接删除请求也不会触达 Helper。新建后健康检查失败时保留现场，不按名称自动删除。新建未取得可靠回执时不登记，后续原生发现只能按归属未证实处理。
 
 Windows API 的共享权限与 NTFS ACL 分别检查、分别显示，share ACL 允许访问不意味着文件系统访问一定成功。
 

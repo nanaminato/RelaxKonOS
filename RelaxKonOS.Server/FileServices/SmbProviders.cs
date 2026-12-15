@@ -162,21 +162,11 @@ public sealed class WindowsSmbFileServiceProvider(IWindowsSmbPlatformAdapter pla
             return new(operationId, false, FileServiceProblemCodes.ReconciliationRequired);
         return await WriteAsync(replacement, record.SnapshotHash, operationId, ct);
     }
-    public async Task<FileServiceOperationResultDto> DeleteShareAsync(string id, Guid operationId, CancellationToken ct)
+    public Task<FileServiceOperationResultDto> DeleteShareAsync(string id, Guid operationId, CancellationToken ct)
     {
-        var record = await ledger.GetAsync(id, ct);
-        if (record is null) return new(operationId, false, FileServiceProblemCodes.ConfigurationUnmanaged);
-        var actual = (await ReadCompleteSharesAsync(ct)).SingleOrDefault(s => s.Share.Id == id);
-        if (actual is null || !Matches(record, actual) || !await ledger.TryBeginChangeAsync(record, ct))
-            return new(operationId, false, FileServiceProblemCodes.ReconciliationRequired);
-        var deleted = await platform.RemoveShareAsync(id, record.SnapshotHash, operationId, ct);
-        if (deleted.Succeeded)
-        {
-            if ((await ReadCompleteSharesAsync(ct)).Any(x => string.Equals(x.Share.Name, id, StringComparison.OrdinalIgnoreCase)))
-                return new(operationId, false, FileServiceProblemCodes.ReconciliationRequired);
-            await ledger.RemoveAsync(id, ct);
-        }
-        return deleted;
+        ct.ThrowIfCancellationRequested();
+        // An identical same-name replacement cannot be distinguished by a snapshot.
+        return Task.FromResult(new FileServiceOperationResultDto(operationId, false, FileServiceProblemCodes.ReconciliationRequired));
     }
     public Task<IReadOnlyList<FileServiceUserDto>> ListUsersAsync(CancellationToken ct) => Task.FromResult<IReadOnlyList<FileServiceUserDto>>([]);
     public Task<FileServiceOperationResultDto> SetUserEnabledAsync(string username, bool enabled, Guid id, CancellationToken ct) => Task.FromResult(new FileServiceOperationResultDto(id, false, FileServiceProblemCodes.WindowsApiUnavailable));

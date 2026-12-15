@@ -27,7 +27,6 @@ public interface IWindowsSmbPlatformAdapter
     Task<FileServiceOperationResultDto> LifecycleAsync(SmbLifecycleAction action, Guid id, CancellationToken ct);
     Task<SmbWindowsInventory> ObserveSharesAsync(CancellationToken ct);
     Task<WindowsShareWrite> ApplyShareAsync(FileShareDto share, string? expectedSnapshot, Guid id, CancellationToken ct);
-    Task<FileServiceOperationResultDto> RemoveShareAsync(string id, string? expectedSnapshot, Guid operationId, CancellationToken ct);
 }
 
 public sealed class LinuxSambaPlatformAdapter(IPrivilegedSmbOperations helper) : ISambaPlatformAdapter
@@ -218,6 +217,4 @@ public sealed class WindowsSmbPlatformAdapter(IPrivilegedSmbOperations helper) :
         catch (FormatException) { }
         return new(new(id, false, FileServiceProblemCodes.ReconciliationRequired), null);
     }
-    public async Task<FileServiceOperationResultDto> RemoveShareAsync(string id, string? expectedSnapshot, Guid operationId, CancellationToken ct) => LinuxSambaPlatformAdapter.Result(operationId,
-        await helper.RemoveWindowsShareAsync(id, expectedSnapshot, operationId, ct));
 }

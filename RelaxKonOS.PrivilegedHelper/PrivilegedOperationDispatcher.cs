@@ -437,7 +437,7 @@ public static partial class PrivilegedOperationExecutor
                     request.HostAdministratorUsername, request.HostAdministratorUid),
                 // Windows SMB operations are intentionally rejected by this cross-platform executor.
                 // The LocalSystem implementation must use compiled Windows APIs, never a command string.
-                PrivilegedOperationKind.SmbApplyWindowsShare or PrivilegedOperationKind.SmbRemoveWindowsShare
+                PrivilegedOperationKind.SmbApplyWindowsShare
                     => Fail(64, PrivilegedProblemCode.UnsupportedOperation, "windows SMB API operation is unavailable"),
                 _ => Fail(64, PrivilegedProblemCode.UnsupportedOperation, "unsupported operation"),
             };

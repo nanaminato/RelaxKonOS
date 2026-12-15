@@ -25,7 +25,6 @@ internal static class WindowsSmbNativeOperations
         PrivilegedOperationKind.SmbPreviewWindowsRemark => Task.FromResult(PreviewRemark(request)),
         PrivilegedOperationKind.SmbObserveWindowsShares => Task.FromResult(Output(WindowsSmbInventory.Read(ReadPage))),
         PrivilegedOperationKind.SmbApplyWindowsShare => Task.FromResult(ApplyShare(request.SmbShare, request.SmbExpectedSnapshot)),
-        PrivilegedOperationKind.SmbRemoveWindowsShare => Task.FromResult(RemoveShare(request.SmbShareId, request.SmbExpectedSnapshot)),
         _ => Task.FromResult(Fail(PrivilegedProblemCode.UnsupportedOperation, "SMB operation is unavailable on Windows")),
     };
     private static PrivilegedOperationResult PreviewRemark(PrivilegedOperationRequest request)
@@ -199,24 +198,13 @@ internal static class WindowsSmbNativeOperations
                 return Fail(PrivilegedProblemCode.Conflict, "Windows SMB share readback mismatch");
             if (!IsLanmanServerRunning() || !IsTcpPortListening())
             {
+                if (existing is null) return Fail(PrivilegedProblemCode.Conflict, "Windows SMB creation requires reconciliation");
                 if (!RestoreShare(existing, request.Name, digest)) return Fail(PrivilegedProblemCode.InternalError, "Windows SMB share rollback failed");
                 return Fail(PrivilegedProblemCode.InternalError, "Windows SMB share health check failed");
             }
             return Output(new SmbWindowsWriteReceipt(digest));
         }
         catch (Exception exception) when (exception is ArgumentException or UnauthorizedAccessException) { return Fail(PrivilegedProblemCode.InvalidRequest, "invalid Windows SMB share request"); }
-    }
-    private static PrivilegedOperationResult RemoveShare(string? name, string? expectedSnapshot)
-    {
-        if (string.IsNullOrWhiteSpace(name) || IsDefaultShare(name)) return Fail(PrivilegedProblemCode.InvalidRequest, "invalid Windows SMB share name");
-        var existing = GetShare(name); if (existing is null) return Fail(PrivilegedProblemCode.NotFound, "Windows SMB share not found");
-        if (string.IsNullOrWhiteSpace(expectedSnapshot) || Fingerprint(existing) != expectedSnapshot) return Fail(PrivilegedProblemCode.Conflict, "Windows SMB share changed externally");
-        var status = NetShareDel(null, name, 0);
-        if (status != 0) return Fail(status == ErrorAccessDenied ? PrivilegedProblemCode.AccessDenied : PrivilegedProblemCode.InternalError, "Windows SMB share removal failed");
-        // A missing name does not prove continuity. Never recreate a deleted share on health failure.
-        if (GetShare(name) is not null || !IsLanmanServerRunning() || !IsTcpPortListening())
-            return Fail(PrivilegedProblemCode.Conflict, "Windows SMB share removal requires reconciliation");
-        return new PrivilegedOperationResult(true);
     }
     private static bool SameDacl(byte[] expected, byte[] actual)
     {
@@ -231,14 +219,13 @@ internal static class WindowsSmbNativeOperations
         return Encode(expected) is { } wanted && Encode(actual) is { } found && wanted.SequenceEqual(found);
     }
 
-    private static bool RestoreShare(WindowsShareRow? snapshot, string name, string written)
+    private static bool RestoreShare(WindowsShareRow snapshot, string name, string written)
     {
         try
         {
             var current = GetShare(name);
             if (current is null || Fingerprint(current) != written)
                 return false;
-            if (snapshot is null) return NetShareDel(null, name, 0) == 0 && GetShare(name) is null;
             if (snapshot.Descriptor is not { } descriptor || Fingerprint(snapshot) is not { } original) return false;
             var memory = Marshal.AllocHGlobal(descriptor.Length);
             try
@@ -329,7 +316,6 @@ internal static class WindowsSmbNativeOperations
     [DllImport("Netapi32.dll", CharSet = CharSet.Unicode)] private static extern int NetShareGetInfo(string? server, string netName, int level, out IntPtr buffer);
     [DllImport("Netapi32.dll", CharSet = CharSet.Unicode)] private static extern int NetShareAdd(string? server, int level, ref ShareInfo502 buffer, out uint parameterError);
     [DllImport("Netapi32.dll", CharSet = CharSet.Unicode)] private static extern int NetShareSetInfo(string? server, string netName, int level, ref ShareInfo502 buffer, out uint parameterError);
-    [DllImport("Netapi32.dll", CharSet = CharSet.Unicode)] private static extern int NetShareDel(string? server, string netName, int reserved);
     [DllImport("Netapi32.dll")] private static extern int NetApiBufferFree(IntPtr buffer);
     [DllImport("Advapi32.dll")] private static extern int GetSecurityDescriptorLength(IntPtr securityDescriptor);
     private static PrivilegedOperationResult Fail(PrivilegedProblemCode code, string error) => new(false, 1, Error: error, ProblemCode: code);

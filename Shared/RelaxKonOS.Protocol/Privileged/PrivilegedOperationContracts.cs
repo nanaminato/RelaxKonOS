@@ -205,9 +205,8 @@ public enum PrivilegedOperationKind
     SmbReadUsers,
     SmbChangeLinuxShare,
     SmbApplyWindowsShare,
-    SmbRemoveWindowsShare,
-    // Never reinterpret a retired global-policy request as an account mutation.
-    SmbSetUserEnabled = SmbRemoveWindowsShare + 2,
+    // Retired name-only removal and global policy slots must never become account operations.
+    SmbSetUserEnabled = SmbApplyWindowsShare + 3,
     SmbSetUserPassword,
     AuthenticateSystemUser,
     /// <summary>Checks the current host sudo policy for a canonical Linux account. This is a
@@ -522,7 +521,6 @@ public sealed record PrivilegedOperationRequest(
     [property: JsonPropertyName("smbUsername")] string? SmbUsername = null,
     [property: JsonPropertyName("smbPassword")] string? SmbPassword = null,
     [property: JsonPropertyName("smbUserEnabled")] bool? SmbUserEnabled = null,
-    [property: JsonPropertyName("smbShareId")] string? SmbShareId = null,
     [property: JsonPropertyName("smbWindowsRemark")] SmbWindowsRemarkQuery? SmbWindowsRemark = null,
     [property: JsonPropertyName("smbLinuxPatch")] SmbLinuxPatchQuery? SmbLinuxPatch = null,
     [property: JsonPropertyName("smbLinuxChange")] SmbLinuxShareChange? SmbLinuxChange = null,

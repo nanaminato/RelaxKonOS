@@ -15,7 +15,6 @@ public interface IPrivilegedSmbOperations
     Task<PrivilegedOperationResult> ReadUsersAsync(Guid operationId, CancellationToken ct);
     Task<PrivilegedOperationResult> ChangeLinuxShareAsync(SmbLinuxShareChange change, Guid operationId, CancellationToken ct);
     Task<PrivilegedOperationResult> ApplyWindowsShareAsync(SmbManagedShareRequest share, string? snapshot, Guid operationId, CancellationToken ct);
-    Task<PrivilegedOperationResult> RemoveWindowsShareAsync(string id, string? snapshot, Guid operationId, CancellationToken ct);
     Task<PrivilegedOperationResult> SetUserEnabledAsync(string username, bool enabled, Guid operationId, CancellationToken ct);
     Task<PrivilegedOperationResult> SetUserPasswordAsync(string username, string password, Guid operationId, CancellationToken ct);
 }
@@ -36,7 +35,6 @@ public sealed class PrivilegedSmbOperations(RelaxKonOS.Server.Privileged.IPrivil
     public Task<PrivilegedOperationResult> ReadUsersAsync(Guid id, CancellationToken ct) => Run(new PrivilegedOperationRequest(PrivilegedOperationKind.SmbReadUsers, OperationId: id), ct);
     public Task<PrivilegedOperationResult> ChangeLinuxShareAsync(SmbLinuxShareChange change, Guid id, CancellationToken ct) => Run(new PrivilegedOperationRequest(PrivilegedOperationKind.SmbChangeLinuxShare, SmbLinuxChange: change, OperationId: id), ct);
     public Task<PrivilegedOperationResult> ApplyWindowsShareAsync(SmbManagedShareRequest share, string? snapshot, Guid id, CancellationToken ct) => Run(new PrivilegedOperationRequest(PrivilegedOperationKind.SmbApplyWindowsShare, SmbShare: share, SmbExpectedSnapshot: snapshot, OperationId: id), ct);
-    public Task<PrivilegedOperationResult> RemoveWindowsShareAsync(string id, string? snapshot, Guid op, CancellationToken ct) => Run(new PrivilegedOperationRequest(PrivilegedOperationKind.SmbRemoveWindowsShare, SmbShareId: id, SmbExpectedSnapshot: snapshot, OperationId: op), ct);
     public Task<PrivilegedOperationResult> SetUserEnabledAsync(string username, bool enabled, Guid id, CancellationToken ct) => Run(new PrivilegedOperationRequest(PrivilegedOperationKind.SmbSetUserEnabled, SmbUsername: username, SmbUserEnabled: enabled, OperationId: id), ct);
     public Task<PrivilegedOperationResult> SetUserPasswordAsync(string username, string password, Guid id, CancellationToken ct) => Run(new PrivilegedOperationRequest(PrivilegedOperationKind.SmbSetUserPassword, SmbUsername: username, SmbPassword: password, OperationId: id), ct);
 }
