@@ -61,8 +61,11 @@
     <string name="files_renamed">%1$s に名前を変更しました</string>
     <string name="files_created">%1$s を作成しました</string>
     <string name="files_cut">切り取り</string>
-    <string name="files_delete_message">%1$s を削除しますか？元に戻せません。</string>
-    <string name="files_delete_title">削除</string>
+    <string name="files_delete_message">この操作は元に戻せません。</string>
+    <string name="files_delete_directory_message">フォルダーの内容も削除されます。この操作は元に戻せません。</string>
+    <plurals name="files_delete_title">
+        <item quantity="other">%1$d 件を削除しますか？</item>
+    </plurals>
     <string name="files_destination_directory">保存先フォルダー</string>
     <string name="files_source_path">元のパス</string>
     <string name="files_destination_path">保存先パス</string>

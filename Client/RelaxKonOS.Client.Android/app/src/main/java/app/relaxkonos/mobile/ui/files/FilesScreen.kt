@@ -907,15 +907,8 @@ internal fun FileApprovalDialog(approvals: FileApprovals, canConfirm: Boolean, s
         val dismiss = { approvals.dismiss(expected) }
         val confirm = { path: String -> submit(expected, path) }
         when {
-            !expected.single -> FileBatchConfirmation(target, expected.path, canConfirm, dismiss, confirm)
-            target.action == FileBatchAction.Delete -> ConfirmDangerousDialog(
-                title = stringResource(R.string.files_delete_title),
-                message = stringResource(R.string.files_delete_message, target.entries.single().path),
-                confirmLabel = stringResource(R.string.common_delete),
-                confirmEnabled = canConfirm,
-                onConfirm = { confirm("") },
-                onDismiss = dismiss,
-            )
+            !expected.single || target.action == FileBatchAction.Delete ->
+                FileBatchConfirmation(target, expected.path, canConfirm, dismiss, confirm)
             else -> TransferDialog(target.entries.single(), target.action == FileBatchAction.Move, canConfirm, dismiss, confirm)
         }
     }

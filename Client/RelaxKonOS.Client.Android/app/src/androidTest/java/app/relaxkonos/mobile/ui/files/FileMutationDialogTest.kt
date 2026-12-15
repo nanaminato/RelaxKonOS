@@ -221,6 +221,52 @@ class FileMutationDialogTest {
         rule.runOnIdle { assertEquals("/source/item-400", submitted) }
     }
 
+    @Test fun longDeleteListKeepsWarningAndCancellationVisible() {
+        val entries = List(500) { RemoteEntry("/source/$it/" + "目录".repeat(30) + "/item", "item", it == 0, 0, null, null) }
+        val approvals = FileApprovals()
+        approvals.open(FileBatchTarget(entries, FileBatchAction.Delete), false, "login", "/source")
+        rule.setContent {
+            val density = androidx.compose.ui.platform.LocalDensity.current
+            androidx.compose.runtime.CompositionLocalProvider(
+                androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(density.density, 1.5f)
+            ) {
+                MaterialTheme { FileApprovalDialog(approvals, false) { _, _ -> error("Unexpected deletion") } }
+            }
+        }
+        val count = InstrumentationRegistry.getInstrumentation().targetContext.resources
+            .getQuantityString(R.plurals.files_delete_title, entries.size, entries.size)
+        rule.onNodeWithText(count).assertIsDisplayed()
+        rule.onNodeWithText(entries.first().path).assertIsDisplayed()
+        rule.onNode(hasScrollToIndexAction()).performScrollToIndex(entries.lastIndex)
+        rule.onNodeWithText(entries.last().path).assertIsDisplayed()
+        rule.onNodeWithText(text(R.string.files_delete_directory_message)).assertIsDisplayed()
+        rule.onNode(hasText(text(R.string.common_delete)) and hasClickAction()).assertIsNotEnabled()
+        rule.onNodeWithText(text(R.string.common_cancel)).assertIsDisplayed().performClick()
+        rule.runOnIdle { assertNull(approvals.current) }
+    }
+
+    @Test fun singleDeleteShowsOnlyTheFileWarningAndConsumesApprovalOnce() {
+        val entry = RemoteEntry("/docs/a.txt", "a.txt", false, 12, null, null)
+        val approvals = FileApprovals()
+        approvals.open(FileBatchTarget(listOf(entry), FileBatchAction.Delete), true, "login", "/docs")
+        var requests = 0
+        rule.setContent { MaterialTheme {
+            FileApprovalDialog(approvals, true) { expected, path ->
+                if (approvals.consume(expected, "login", "/docs", path)) requests++
+            }
+        } }
+        rule.onNodeWithText(entry.path).assertIsDisplayed()
+        rule.onNodeWithText(text(R.string.files_delete_message)).assertIsDisplayed()
+        rule.onNodeWithText(text(R.string.files_delete_directory_message)).assertDoesNotExist()
+        val confirm = requireNotNull(rule.onNode(hasText(text(R.string.common_delete)) and hasClickAction())
+            .fetchSemanticsNode().config[SemanticsActions.OnClick].action)
+        rule.runOnIdle {
+            confirm()
+            confirm()
+            assertEquals(1, requests)
+        }
+    }
+
     @Test fun batchDeleteDoesNotRequireDestinationAndUsesExplicitAction() {
         val entry = RemoteEntry("/source", "source", false, 0, null, null)
         var confirmed = false

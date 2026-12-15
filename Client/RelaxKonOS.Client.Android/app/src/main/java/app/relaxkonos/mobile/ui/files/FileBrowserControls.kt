@@ -16,6 +16,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -167,28 +170,48 @@ internal fun FileBatchConfirmation(
     target: FileBatchTarget, initialDirectory: String, canConfirm: Boolean,
     onDismiss: () -> Unit, onConfirm: (String) -> Unit,
 ) {
+    if (target.action == FileBatchAction.Delete) {
+        AlertDialog(
+            onDismissRequest = onDismiss,
+            title = { Text(pluralStringResource(R.plurals.files_delete_title, target.entries.size, target.entries.size)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
+                    Text(stringResource(if (target.entries.any { it.isDirectory })
+                        R.string.files_delete_directory_message else R.string.files_delete_message))
+                    LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false)) {
+                        items(target.entries) { entry ->
+                            Text(entry.path, Modifier.fillMaxWidth().padding(vertical = Spacing.sm))
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = { onConfirm("") },
+                    enabled = canConfirm && target.entries.isNotEmpty(),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError,
+                    ),
+                ) { Text(stringResource(R.string.common_delete)) }
+            },
+            dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_cancel)) } },
+        )
+        return
+    }
     var directory by remember(target) { mutableStateOf(initialDirectory) }
     var browse by remember(target) { mutableStateOf(false) }
-    val deleting = target.action == FileBatchAction.Delete
-    val problem = remember(target, directory) {
-        if (deleting) null else FileBrowserPolicy.pasteProblem(target.entries, directory)
-    }
-    val action = when (target.action) {
-        FileBatchAction.Copy -> R.string.files_action_copy
-        FileBatchAction.Move -> R.string.files_action_move
-        FileBatchAction.Delete -> R.string.common_delete
-    }
+    val problem = remember(target, directory) { FileBrowserPolicy.pasteProblem(target.entries, directory) }
+    val action = if (target.action == FileBatchAction.Copy) R.string.files_action_copy else R.string.files_action_move
     AlertDialog(
         modifier = Modifier.imePadding(),
         onDismissRequest = onDismiss,
         title = { Text(stringResource(action)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                if (!deleting) {
-                    FileDestinationField(directory, R.string.files_destination_directory, problem) { directory = it }
-                    OutlinedButton(onClick = { browse = true }) { Text(stringResource(R.string.remote_path_browse)) }
-                    Text(stringResource(R.string.files_no_overwrite))
-                }
+                FileDestinationField(directory, R.string.files_destination_directory, problem) { directory = it }
+                OutlinedButton(onClick = { browse = true }) { Text(stringResource(R.string.remote_path_browse)) }
+                Text(stringResource(R.string.files_no_overwrite))
                 Text(stringResource(R.string.files_batch_confirmation, target.entries.size))
                 target.entries.forEach { Text(it.path) }
             }

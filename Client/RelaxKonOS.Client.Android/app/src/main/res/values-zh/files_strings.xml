@@ -61,8 +61,11 @@
     <string name="files_renamed">已重命名为 %1$s</string>
     <string name="files_created">已创建 %1$s</string>
     <string name="files_cut">剪切</string>
-    <string name="files_delete_message">确定删除 %1$s？此操作无法撤销。</string>
-    <string name="files_delete_title">删除</string>
+    <string name="files_delete_message">此操作无法撤销。</string>
+    <string name="files_delete_directory_message">文件夹中的内容也将删除。此操作无法撤销。</string>
+    <plurals name="files_delete_title">
+        <item quantity="other">删除 %1$d 个项目？</item>
+    </plurals>
     <string name="files_destination_directory">目标目录</string>
     <string name="files_source_path">源路径</string>
     <string name="files_destination_path">目标路径</string>
