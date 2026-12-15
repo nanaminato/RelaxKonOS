@@ -106,10 +106,10 @@ public static class ExplorerBatchChecks
         check(!vm.RenameCommand.CanExecute(null) && !vm.MoveCommand.CanExecute(null) && !vm.PropertiesCommand.CanExecute(null),
             "Single-item commands are disabled for multiple selection");
         var confirmations = 0;
-        vm.RequestConfirmAsync = (_, message, _) =>
+        vm.RequestDeleteConfirmationAsync = paths =>
         {
             confirmations++;
-            check(message.Contains("a.txt") && message.Contains("c.txt"), "Delete confirmation previews selected names");
+            check(paths.SequenceEqual(files.Select(f => f.Path)), "Delete confirmation lists the full paths of the frozen selection");
             Select(FileEntry("/source/unrelated"));
             return Task.FromResult(true);
         };
@@ -119,7 +119,7 @@ public static class ExplorerBatchChecks
         check(!vm.IsBusy && !vm.IsBatchActive && !vm.HasTransferProgress, "Batch clears busy and progress state");
         Select(files);
         fake.Reset();
-        vm.RequestConfirmAsync = (_, _, _) => Task.FromResult(false);
+        vm.RequestDeleteConfirmationAsync = _ => Task.FromResult(false);
         await vm.DeleteCommand.ExecuteAsync(null);
         check(fake.Calls.Count == 0 && !vm.IsBusy, "Cancelled confirmation makes no delete requests");
         Select(FileEntry("/", FileSystemEntryType.Drive), files[0]);
@@ -209,7 +209,7 @@ public static class ExplorerBatchChecks
             "Stopped cut paste retains every unstarted clipboard item");
         fake.Reset();
         Select(files);
-        vm.RequestConfirmAsync = (_, _, _) => Task.FromResult(true);
+        vm.RequestDeleteConfirmationAsync = _ => Task.FromResult(true);
         fake.FailPaths.Add(files[1].Path);
         await vm.DeleteCommand.ExecuteAsync(null);
         check(fake.Calls.Count == 3 && vm.LastOperationDetails.Contains(files[1].Path), "Delete continues after individual failures and retains failure details");

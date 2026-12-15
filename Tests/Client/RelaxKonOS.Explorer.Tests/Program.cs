@@ -454,7 +454,7 @@ var windowsEntry = sortEntries[2] with { Path = @"C:\data\folder", Name = "folde
 Check(!vm.CanMoveEntryToDirectory(windowsEntry, @"c:\DATA\FOLDER\child"), "Drag validation rejects case-varied Windows descendants");
 vm.SelectedEntry = windowsEntry;
 vm.UpdatePickerSelection([windowsEntry]);
-vm.RequestConfirmAsync = (_, _, _) => Task.FromResult(true);
+vm.RequestDeleteConfirmationAsync = _ => Task.FromResult(true);
 string? elevatedDirectory = null;
 fake.RequireElevation = true;
 vm.RequestFileOperationElevationAsync = (paths, _) => { elevatedDirectory = paths.Single(); return Task.FromResult(true); };

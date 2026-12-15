@@ -1861,6 +1861,17 @@ internal static class SettingsWindowChecks
                 "Clearing the filter restores the original folder and entries.");
             explorer.SelectedEntry = folder;
             explorer.UpdatePickerSelection([folder]);
+            var deleting = explorer.DeleteCommand.ExecuteAsync(null);
+            PumpUntil(() => windows.Windows.Any(w => w.IsModalDialog));
+            var deletion = (RelaxKonOS.Client.Apps.Explorer.Dialogs.DeleteConfirmationView)
+                windows.Windows.Single(w => w.IsModalDialog).View.Content!;
+            Check(deletion.FindControl<ItemsControl>("Paths")!.Items.Cast<string>().SequenceEqual([folder.Path]) &&
+                deletion.FindControl<Button>("Cancel")!.IsFocused, "Delete identifies the selected path and focuses Cancel.");
+            host.KeyPress(Key.Escape, default, PhysicalKey.Escape, null);
+            host.KeyRelease(Key.Escape, default, PhysicalKey.Escape, null);
+            PumpUntil(() => deleting.IsCompleted && !windows.Windows.Any(w => w.IsModalDialog));
+            Check(deleting.IsCompletedSuccessfully && !explorer.IsBusy && explorer.SelectedEntry == folder &&
+                explorer.Entries.SequenceEqual(originalEntries), "Cancelling deletion must preserve the selected folder.");
             explorer.RenameCommand.Execute(null);
             Pump();
             Check(explorer.EditingEntry == folder, "The installed Explorer could not start renaming.");

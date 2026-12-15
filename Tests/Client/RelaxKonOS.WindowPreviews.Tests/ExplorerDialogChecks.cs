@@ -4,6 +4,7 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using RelaxKonOS.Client.Apps.Explorer.Dialogs;
 using RelaxKonOS.Client.Services;
 using RelaxKonOS.Core.Applications;
@@ -24,6 +25,7 @@ internal static class ExplorerDialogChecks
             {
                 settings.Language = culture;
                 CheckConfirmation(host);
+                CheckDelete(host, culture);
                 CheckInput(host);
                 CheckOpenWith(host);
                 CheckProperties(host);
@@ -70,6 +72,36 @@ internal static class ExplorerDialogChecks
         Dispatcher.UIThread.RunJobs();
         Check(!model.GroupRead && model.SavePermissionsCommand.CanExecute(null), "Corrected permissions");
         host.Height = 180;
+    }
+
+    private static void CheckDelete(Window host, string culture)
+    {
+        var paths = Enumerable.Range(1, 120).Select(i => $"/data/{i}/same.txt").ToArray();
+        paths[1] = "/data/" + new string('x', 120) + "/same.txt";
+        var answers = new List<bool>();
+        var view = new DeleteConfirmationView(paths, answers.Add);
+        host.Content = view;
+        void Pump() { Dispatcher.UIThread.RunJobs(); host.UpdateLayout(); }
+        Pump();
+        var cancel = view.FindControl<Button>("Cancel")!;
+        var delete = view.FindControl<Button>("Delete")!;
+        var scroll = view.FindControl<ScrollViewer>("PathScroll")!;
+        var rows = view.FindControl<ItemsControl>("Paths")!;
+        Check(cancel.IsFocused && Fits(cancel, view) && Fits(delete, view) && delete.Classes.Contains("danger"),
+            "Permanent deletion starts on Cancel with both actions visible.");
+        Check(rows.ItemCount == paths.Length && scroll.Viewport.Height >= 24 && scroll.Extent.Width <= scroll.Viewport.Width + 1,
+            "All selected paths are available without horizontal scrolling.");
+        using var frame = host.CaptureRenderedFrame()!;
+        var output = Directory.CreateDirectory(Path.Combine(System.AppContext.BaseDirectory, "preview-qa"));
+        frame.Save(Path.Combine(output.FullName, $"delete-{culture}.png"), Avalonia.Media.Imaging.PngBitmapEncoderOptions.Default);
+        host.KeyPress(Key.End, default, PhysicalKey.End, null);
+        host.KeyRelease(Key.End, default, PhysicalKey.End, null);
+        Pump();
+        Check(rows.GetVisualDescendants().OfType<TextBlock>().Any(item => item.Text == paths[^1]) &&
+            scroll.Offset.Y > 0 && cancel.IsFocused && answers.Count == 0, "End reveals the last path without confirming.");
+        PressEnter(host);
+        delete.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        Check(answers.SequenceEqual([false]), "A late activation cannot reverse cancellation.");
     }
 
     private static void CheckConfirmation(Window host)

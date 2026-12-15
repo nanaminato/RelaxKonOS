@@ -379,6 +379,7 @@ public sealed partial class ExplorerViewModel : ObservableObject, IDisposable
         string confirmLabel, Func<string, string?>? validate);
     public TextInputRequest? RequestTextInputAsync { get; set; }
     /// <summary>请求确认对话框。参数：(title, message, confirmLabel) → 返回 true/false。</summary>
+    public Func<IReadOnlyList<string>, Task<bool>>? RequestDeleteConfirmationAsync { get; set; }
     public Func<string, string, string, Task<bool>>? RequestConfirmAsync { get; set; }
     /// <summary>读取宿主机剪贴板及最近一次远端复制的标记。</summary>
     public Func<Task<HostFileClipboardSnapshot>>? ReadHostFileClipboardAsync { get; set; }

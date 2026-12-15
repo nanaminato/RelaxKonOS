@@ -439,6 +439,16 @@ internal sealed partial class ExplorerHostWorkspace
                 });
             });
 
+        vm.RequestDeleteConfirmationAsync = async paths =>
+            await Dispatcher.UIThread.InvokeAsync(async () =>
+            {
+                var owner = FindOwnerWindow(vm);
+                if (owner is null) return false;
+                return await context.ShowDialogAsync<bool?>(owner, LocalizedText.Get("common.delete"),
+                    dialog => new DeleteConfirmationView(paths, accepted => dialog.Close(accepted)),
+                    new Size(560, 360)) == true;
+            });
+
         vm.RequestConfirmAsync = async (title, message, confirmLabel) =>
         {
             var result = false;

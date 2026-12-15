@@ -202,7 +202,7 @@
         "explorer.batch.invalid_target": "无法将这些项目放到此位置：请检查同目录、子目录、重名或驱动器选择。",
         "explorer.batch.item": "{0}：{1}（{2}/{3}）",
         "explorer.batch.result": "{0}：成功 {1} 项，失败 {2} 项，未执行 {3} 项",
-        "explorer.batch.delete_confirm": "永久删除这 {0} 个项目及文件夹中的内容？此操作无法撤销。\n\n{1}",
+        "explorer.batch.delete_confirm": "永久删除这 {0} 个项目及文件夹中的内容？此操作无法撤销。",
         "explorer.batch.stop": "当前项完成后停止",
         "explorer.batch.details": "操作详情",
         "explorer.batch.not_started": "未执行",

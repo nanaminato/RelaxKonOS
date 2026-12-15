@@ -62,7 +62,7 @@ public static class ExplorerOperationCenterChecks
             "Refreshing the queue clears the error without resubmitting the operation");
         vm.SelectedEntry = file;
         vm.UpdatePickerSelection([file]);
-        vm.RequestConfirmAsync = (_, _, _) => Task.FromResult(true);
+        vm.RequestDeleteConfirmationAsync = _ => Task.FromResult(true);
         await vm.DeleteCommand.ExecuteAsync(null);
         check(center.Jobs.Count == 2 && fake.Requests[1].Kind == FileOperationKind.Delete,
             "Another operation can be submitted while the first remains active");

@@ -271,12 +271,8 @@ public sealed partial class ExplorerViewModel
         IsBusy = true;
         try
         {
-            var preview = string.Join(Environment.NewLine, entries.Take(8).Select(e => e.Name));
-            if (entries.Count > 8) preview += Environment.NewLine + "…";
-            var confirmed = await (RequestConfirmAsync?.Invoke(LocalizedText.Get("common.delete"),
-                LocalizedText.Format("explorer.batch.delete_confirm", entries.Count, preview),
-                LocalizedText.Get("common.delete")) ?? Task.FromResult(false));
-            if (!confirmed) return;
+            var paths = Array.AsReadOnly(entries.Select(entry => entry.Path).ToArray());
+            if (paths.Count == 0 || RequestDeleteConfirmationAsync is not { } confirm || !await confirm(paths)) return;
             if (QueueOperationAsync is not null)
             {
                 await SubmitOperationAsync(FileOperationKind.Delete, entries.Select(e => new FileOperationItem(e.Path)).ToArray());

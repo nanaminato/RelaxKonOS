@@ -1,0 +1,27 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:loc="clr-namespace:RelaxKonOS.Client.Localization"
+             x:Class="RelaxKonOS.Client.Apps.Explorer.Dialogs.DeleteConfirmationView"
+             Classes="builtin-app">
+    <Grid RowDefinitions="Auto,*,Auto" Margin="16,12" RowSpacing="8">
+        <TextBlock x:Name="Warning" TextWrapping="Wrap" FontWeight="SemiBold" />
+        <Border Grid.Row="1" Classes="app-panel">
+            <ScrollViewer x:Name="PathScroll" HorizontalScrollBarVisibility="Disabled">
+                <ItemsControl x:Name="Paths">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate><VirtualizingStackPanel /></ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="x:String">
+                            <TextBlock Text="{Binding}" TextWrapping="Wrap" Margin="8,4" />
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </ScrollViewer>
+        </Border>
+        <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+            <Button x:Name="Cancel" Content="{loc:Loc common.cancel}" MinWidth="80" />
+            <Button x:Name="Delete" Classes="danger" Content="{loc:Loc common.delete}" MinWidth="80" />
+        </StackPanel>
+    </Grid>
+</UserControl>
