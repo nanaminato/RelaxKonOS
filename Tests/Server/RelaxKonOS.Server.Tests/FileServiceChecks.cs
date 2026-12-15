@@ -138,6 +138,13 @@ public static class FileServiceChecks
             var listed = await shareProvider.ListSharesAsync(CancellationToken.None);
             Check(listed.Count == 1 && listed[0] is { Managed: true, Drifted: false },
                 "A freshly created Windows share is owned and never reported as drifted");
+            foreach (var changed in new[] { createRequest with { Name = "renamed" },
+                createRequest with { Path = shareDirectory.CreateSubdirectory("other").FullName } })
+            {
+                var moveResult = await shareProvider.UpdateShareAsync(createRequest.Name, changed, Guid.NewGuid(), default);
+                Check(!moveResult.Succeeded && moveResult.ProblemCode == FileServiceProblemCodes.ConfigurationInvalid &&
+                    sharePlatform.Shares.Single().Path == createRequest.Path, "Windows update cannot move or rename a share");
+            }
             var updated = await shareProvider.UpdateShareAsync(createRequest.Name, createRequest with { GuestAllowed = true }, Guid.NewGuid(), CancellationToken.None);
             Check(updated.Succeeded, "An untouched Windows share updates without a false reconciliation refusal");
             sharePlatform.Shares[0] = sharePlatform.Shares[0] with { ReadOnly = true };
@@ -146,7 +153,7 @@ public static class FileServiceChecks
             Check(drifted.Drifted && !refused.Succeeded && refused.ProblemCode == FileServiceProblemCodes.ReconciliationRequired,
                 "An externally modified Windows share is still detected as drifted and refuses overwrite");
         }
-        finally { shareDirectory.Delete(); }
+        finally { shareDirectory.Delete(recursive: true); }
         // Host-side share failures must not be reported as an invalid configuration: the Helper has
         // already validated the payload before it touches the Windows API.
         Check(LinuxSambaPlatformAdapter.Problem(new(false, 1, Error: "Windows SMB share health check failed", ProblemCode: RelaxKonOS.Protocol.Privileged.PrivilegedProblemCode.InternalError))

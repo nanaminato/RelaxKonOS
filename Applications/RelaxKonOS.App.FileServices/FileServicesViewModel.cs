@@ -155,6 +155,7 @@ public sealed partial class FileServicesViewModel(IServerFileServices client, IA
         OnPropertyChanged(nameof(PlatformText)); OnPropertyChanged(nameof(PlatformHelp)); OnPropertyChanged(nameof(SupportsInstall)); OnPropertyChanged(nameof(VersionText));
         OnPropertyChanged(nameof(FactsAvailable)); OnPropertyChanged(nameof(CanManage));
     }
+    public bool CanChangeShareLocation => !IsWindowsServer || _editingShareId is null;
     public bool IsWindowsServer => Capabilities?.WindowsShareSecuritySupported == true;
     public void AddSharePermission(string principal = "", FileShareAccess access = FileShareAccess.Read) => SharePermissions.Add(new FileSharePermissionEditor(localize, principal, access, IsWindowsServer,
         SupportsSambaCredentials ? Users.Where(user => user.Eligible).Select(user => user.Username) : []));
@@ -252,8 +253,16 @@ public sealed partial class FileServicesViewModel(IServerFileServices client, IA
         _editingShareId = editing ? SelectedShare?.Id : null;
         _editingShareBaseline = editing && SelectedShare is { } original
             ? original with { Permissions = original.Permissions.ToArray() } : null;
+        OnPropertyChanged(nameof(CanChangeShareLocation));
         try { await ShowShareEditorAsync(editing); }
-        finally { _shareEditorOpen = false; _editingShareId = null; _editingShareBaseline = null; _shareEditorVersion++; }
+        finally
+        {
+            _shareEditorOpen = false;
+            _editingShareId = null;
+            _editingShareBaseline = null;
+            _shareEditorVersion++;
+            OnPropertyChanged(nameof(CanChangeShareLocation));
+        }
     }
     public async Task<bool> SaveShareAsync(bool editing)
     {
@@ -263,6 +272,7 @@ public sealed partial class FileServicesViewModel(IServerFileServices client, IA
         var id = _shareEditorOpen ? _editingShareId : SelectedShare?.Id;
         bool TargetCurrent() => FactsAvailable && (!editing || (id is not null
             && Shares.Any(share => share.Id == id && share.Managed
+                && (!IsWindowsServer || share.Name == request.Name && share.Path == request.Path)
                 && (_editingShareBaseline is null || SameShare(share, _editingShareBaseline)))));
         if (editing && (id is null || !TargetCurrent())) { Status = Ref("share_target_changed"); return false; }
         return await Apply(() => editing ? client.UpdateShareAsync(id!, request) : client.CreateShareAsync(request),
@@ -311,14 +321,14 @@ public sealed partial class FileServicesViewModel(IServerFileServices client, IA
     private bool CanUser() => CanManage && Capabilities?.SambaCredentialsSupported == true && SelectedUser is { Eligible: true };
     public async Task PickSharePathAsync()
     {
-        if (ShowSharePathPickerAsync is null || !CanEditShareDraft || _pickingSharePath) return;
+        if (ShowSharePathPickerAsync is null || !CanChangeShareLocation || !CanEditShareDraft || _pickingSharePath) return;
         var version = _shareEditorVersion;
         var originalPath = SharePath;
         _pickingSharePath = true;
         try
         {
             var path = await ShowSharePathPickerAsync();
-            if (version == _shareEditorVersion && CanEditShareDraft && SharePath == originalPath
+            if (version == _shareEditorVersion && CanChangeShareLocation && CanEditShareDraft && SharePath == originalPath
                 && !string.IsNullOrWhiteSpace(path)) SharePath = path;
         }
         finally { _pickingSharePath = false; }

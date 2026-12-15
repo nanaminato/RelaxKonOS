@@ -94,6 +94,8 @@ public sealed class WindowsSmbFileServiceProvider(IWindowsSmbPlatformAdapter pla
         if (record is null || actual is null || !string.Equals(record.PathHash, WindowsSmbOwnershipLedger.PathHash(actual.Path), StringComparison.Ordinal)
             || !string.Equals(record.SnapshotHash, SnapshotHash(actual), StringComparison.Ordinal))
             return new FileServiceOperationResultDto(operationId, false, FileServiceProblemCodes.ReconciliationRequired);
+        if (request.Name != actual.Name || request.Path != actual.Path)
+            return new FileServiceOperationResultDto(operationId, false, FileServiceProblemCodes.ConfigurationInvalid);
         var replacement = ToDto(id, request);
         var applied = await platform.ApplyShareAsync(replacement, record.SnapshotHash, operationId, ct);
         if (applied.Succeeded && (await ReadCompleteSharesAsync(ct)).FirstOrDefault(item => item.Id == replacement.Id) is { } updatedShare)

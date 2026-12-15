@@ -99,6 +99,27 @@ await InstallationRoutingChecks.RunAsync(vm);
 await ReadRecoveryChecks.RunAsync();
 var originalShare = new FileShareDto("original", "original", "/srv/relaxkonos-shares/original", null, false, true, false, [new("nanami", FileShareAccess.Read)], true);
 var otherShare = originalShare with { Id = "other", Name = "other" };
+var windowsOriginal = originalShare with { Path = @"D:\RelaxKonOSShares\original", Permissions = [new("S-1-5-32-544", FileShareAccess.Read)] };
+var locationClient = new FakeClient { ShareData = [windowsOriginal] };
+var locationVm = new FileServicesViewModel(locationClient, new Permissions(), () => true, RelaxKonOS.Client.Localization.LocalizedText.Get);
+await locationVm.StartAsync();
+locationVm.SelectedShare = windowsOriginal;
+var editChecked = false;
+locationVm.ShowSharePathPickerAsync = () => throw new Exception("Windows edit opened a path picker");
+locationVm.RequestHostAdministratorCredentialsAsync = _ => throw new Exception("Changed Windows target requested elevation");
+locationVm.ShowShareEditorAsync = async editing =>
+{
+    Check(editing && !locationVm.CanChangeShareLocation, "Windows edit must lock name and path");
+    await locationVm.PickSharePathAsync();
+    locationVm.SharePath = @"D:\RelaxKonOSShares\other";
+    Check(!await locationVm.SaveShareAsync(true), "Windows draft changed path");
+    locationVm.SharePath = windowsOriginal.Path;
+    locationVm.ShareName = "renamed";
+    Check(!await locationVm.SaveShareAsync(true), "Windows draft changed name");
+    editChecked = true;
+};
+await locationVm.EditShareCommand.ExecuteAsync(null);
+Check(editChecked && locationVm.CanChangeShareLocation && locationClient.Writes == 0, "Windows edit leaked constraints or wrote a new target");
 var targetClient = new FakeClient { Linux = true, ShareData = [originalShare, otherShare] };
 var targetVm = new FileServicesViewModel(targetClient, new Permissions(), () => true, RelaxKonOS.Client.Localization.LocalizedText.Get)
 { RequestHostAdministratorCredentialsAsync = _ => Task.FromResult<HostAdministratorCredentials?>(new("admin", "test")) };

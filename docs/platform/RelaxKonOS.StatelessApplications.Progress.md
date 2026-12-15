@@ -1,5 +1,9 @@
 # 内置应用无状态化实施记录
 
+## P2-03a · Windows 共享更新固定名称和路径
+
+Windows AMD64 Debug，Helper、Server.Tests 和 FileServices.Tests 构建通过。--smb-samples-only、--file-services-only、--managed-component-cleanup-only 及完整 FileServices.Tests 通过。桌面锁定已有 Windows 共享名称与路径，拒绝手工改动草稿后提权。Server 拒绝更名和改目录，Helper 移除更新时删除重建的分支，携带旧快照而目标消失时返回冲突。未执行真实共享写入，描述符无损局部更新、身份连续性与原生复核仍待完成。
+
 ## P2-03a · Windows 原生分页与安全描述符证据
 
 Windows AMD64 Debug，Helper、Server.Tests 构建和 --smb-samples-only、--file-services-only、--managed-component-cleanup-only 通过。Windows 独立使用 SmbObserveWindowsShares，普通列表限制页数、游标、条目与编码体积。合成分页验证中断保留、重复名称、隐藏与特殊类型过滤、空及缺失 DACL、拒绝掩码与 ACE 顺序变化，部分枚举拒绝创建。Server 与 Helper 须同步更新。未调用真实 NetShareEnum，单项原生复核、目录权限、部分结果向客户端展示与实机验收待完成。

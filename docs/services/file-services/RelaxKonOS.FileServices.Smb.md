@@ -161,7 +161,7 @@ SmbServiceAction(action = Start | Stop | Restart | Reload)
 SmbReadManagedConfiguration                 # Linux only
 SmbObserveWindowsShares                     # Windows only, SmbWindowsInventory(Complete, Items)
 SmbChangeLinuxShare(kind, id, expectedRevision, replacement, operationId) # Linux only, delete omits replacement
-SmbApplyWindowsShare(managedShare, expectedSnapshot, operationId)              # Windows only
+SmbApplyWindowsShare(managedShare, expectedSnapshot, operationId)              # Windows only, immutable name and path on update
 SmbRemoveWindowsShare(shareId, expectedSnapshot, operationId)                   # Windows only
 
 SmbSetUserEnabled(username, enabled)        # Linux Samba only
