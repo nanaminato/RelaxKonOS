@@ -363,6 +363,44 @@ internal static class CloudBrowserLayoutChecks
         TrailKey(Key.Enter, PhysicalKey.Enter);
         Check(grid.IsKeyboardFocusWithin && grid.SelectedItem is CloudEntryRow { Reference: "ref-photos" },
             "The Up button returns focus to the restored cloud folder");
+        view.FindControl<Button>("FindEntries")!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        filter.Text = "ＰＨＯ tos";
+        Pump(host);
+        Check(grid.SelectedItem is CloudEntryRow { Reference: "ref-photos" } && count.Text == "2 / 4+",
+            "Two cloud folders match the original query and the selected reference survives.");
+        grid.Focus();
+        TrailKey(Key.Enter, PhysicalKey.Enter);
+        Check(!filter.IsEffectivelyVisible && string.IsNullOrEmpty(filter.Text) && entries.Single().Reference == "ref-child",
+            "A child folder starts unfiltered.");
+        view.FindControl<Button>("FindEntries")!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        filter.Text = "child";
+        Pump(host);
+        upButton.Focus(NavigationMethod.Tab);
+        TrailKey(Key.Enter, PhysicalKey.Enter);
+        Check(filter.IsEffectivelyVisible && filter.Text == "ＰＨＯ tos" && count.Text == "2 / 4+" &&
+            grid.IsKeyboardFocusWithin && grid.SelectedIndex == 1 && grid.SelectedItem is CloudEntryRow { Reference: "ref-photos" },
+            "Up restores the parent query, partial count and exact same-name folder without retaining the child query.");
+        TrailKey(Key.Escape, PhysicalKey.Escape);
+        Check(!filter.IsEffectivelyVisible && grid.SelectedItem is CloudEntryRow { Reference: "ref-photos" },
+            "Escape clears the restored filter and retains its folder.");
+        Seed("ref-photos", new([new("ref-nested", "Nested", true, null, null)], null));
+        Seed("ref-nested", new([], null));
+        view.FindControl<Button>("FindEntries")!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        filter.Text = "Photos";
+        grid.Focus();
+        TrailKey(Key.Enter, PhysicalKey.Enter);
+        Check(!filter.IsEffectivelyVisible && entries.Single().Reference == "ref-nested",
+            "Reopening a child does not revive its abandoned query.");
+        grid.SelectedItem = entries[0];
+        TrailKey(Key.Enter, PhysicalKey.Enter);
+        Check(folders.Count == 3, "A nested folder opens from the unfiltered child.");
+        var ancestor = trail.GetVisualDescendants().OfType<Button>().ElementAt(1);
+        ancestor.Focus(NavigationMethod.Tab);
+        TrailKey(Key.Enter, PhysicalKey.Enter);
+        Check(folders.Count == 1 && filter.Text == "Photos" && grid.IsKeyboardFocusWithin &&
+            grid.SelectedItem is CloudEntryRow { Reference: "ref-photos" }, "A breadcrumb jump restores only the destination filter.");
+        TrailKey(Key.Escape, PhysicalKey.Escape);
+        Seed("ref-photos", new([new("ref-child", "child.txt", false, 8, null)], null));
         TrailKey(Key.Enter, PhysicalKey.Enter);
         var refreshButton = view.FindControl<Button>("RefreshButton")!;
         refreshButton.Focus(NavigationMethod.Tab);

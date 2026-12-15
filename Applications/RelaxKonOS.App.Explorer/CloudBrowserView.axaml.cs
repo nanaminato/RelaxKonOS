@@ -20,6 +20,8 @@ public partial class CloudBrowserView : UserControl, IExplorerCloudBrowser, IExp
     private readonly ObservableCollection<CloudEntryRow> _entries = [];
     private IReadOnlyList<CloudEntryRow> VisibleEntries { get; set; }
     private readonly List<CloudEntryDto> _folders = [];
+    // Only ancestors on the current connection's open path own a saved filter.
+    private readonly Dictionary<int, string> _ancestorFilters = [];
     private readonly CloudAccountNavigation _navigation = new();
     private readonly CloudDirectoryCache _directoryCache = new();
     private int _cacheRevision;
@@ -211,6 +213,7 @@ public partial class CloudBrowserView : UserControl, IExplorerCloudBrowser, IExp
         _hasDirectory = false;
         _client = null;
         _navigation.Clear();
+        _ancestorFilters.Clear();
         _directoryCache.Clear();
         _activeConnection = null;
         _cursor = null;
@@ -311,18 +314,7 @@ public partial class CloudBrowserView : UserControl, IExplorerCloudBrowser, IExp
         string? restore = null;
         if (cursor is null)
         {
-            if (_activeConnection == id && _hasDirectory && folders.Count <= _folders.Count &&
-                folders.Select(folder => folder.Reference).SequenceEqual(_folders.Take(folders.Count).Select(folder => folder.Reference)))
-            {
-                restore = folders.Count < _folders.Count
-                    ? _folders[folders.Count].Reference
-                    : (CloudEntries.SelectedItem as CloudEntryRow)?.Reference;
-            }
-            if (!folders.Select(folder => folder.Reference).SequenceEqual(_folders.Select(folder => folder.Reference)))
-            {
-                FilterBar.IsVisible = false;
-                EntryFilter.Text = string.Empty;
-            }
+            restore = ChangeDirectory(id, folders);
             _entries.Clear();
             _folders.Clear();
             _folders.AddRange(folders);
@@ -335,6 +327,35 @@ public partial class CloudBrowserView : UserControl, IExplorerCloudBrowser, IExp
         RestoreEntry(restore);
         UpdateButtons();
         if (returnToTable) CloudEntries.Focus(NavigationMethod.Directional);
+    }
+
+    // Called only after a successful directory read. Paging never changes the active path.
+    private string? ChangeDirectory(Guid connection, IReadOnlyList<CloudEntryDto> next)
+    {
+        var depth = Math.Min(next.Count, _folders.Count);
+        var sameBranch = _activeConnection == connection && _hasDirectory &&
+            next.Take(depth).Select(folder => folder.Reference).SequenceEqual(
+                _folders.Take(depth).Select(folder => folder.Reference));
+        if (sameBranch && next.Count == _folders.Count)
+            return (CloudEntries.SelectedItem as CloudEntryRow)?.Reference;
+
+        string? restore = null;
+        var query = string.Empty;
+        if (!sameBranch) _ancestorFilters.Clear();
+        else if (next.Count > _folders.Count)
+        {
+            if (!string.IsNullOrWhiteSpace(EntryFilter.Text))
+                _ancestorFilters[depth] = EntryFilter.Text;
+        }
+        else
+        {
+            restore = _folders[depth].Reference;
+            query = _ancestorFilters.GetValueOrDefault(depth, string.Empty);
+            for (var index = depth; index < _folders.Count; index++) _ancestorFilters.Remove(index);
+        }
+        FilterBar.IsVisible = query.Length > 0;
+        EntryFilter.Text = query;
+        return restore;
     }
 
     /// <summary>States the account, the crumb stops and the loaded count in one pass.</summary>
@@ -351,6 +372,7 @@ public partial class CloudBrowserView : UserControl, IExplorerCloudBrowser, IExp
         LocationBar.IsVisible = Current is not null;
         if (!_hasDirectory)
         {
+            _ancestorFilters.Clear();
             FilterBar.IsVisible = false;
             EntryFilter.Text = string.Empty;
         }
