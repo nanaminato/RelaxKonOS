@@ -104,6 +104,7 @@ internal fun FileSearchField(
     enabled: Boolean = true,
     focusOnOpen: Boolean = false,
     search: FileSearchFocus = remember { FileSearchFocus() },
+    noMatches: Boolean = false,
 ) {
     val field = search.field
     val keyboard = LocalSoftwareKeyboardController.current
@@ -117,7 +118,12 @@ internal fun FileSearchField(
         modifier = modifier.focusRequester(field),
         enabled = enabled, singleLine = true, label = { Text(label) },
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-        keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
+        keyboardActions = KeyboardActions(onSearch = {
+            if (noMatches && query.isNotBlank() && search.draft.composition == null) {
+                search.draft = TextFieldValue(query, TextRange(0, query.length))
+            }
+            keyboard?.hide()
+        }),
         trailingIcon = searchClearIcon(query, enabled) { search.clear(onQuery = onQuery) },
     )
 }

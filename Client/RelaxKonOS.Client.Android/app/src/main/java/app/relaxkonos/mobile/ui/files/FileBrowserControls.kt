@@ -55,6 +55,7 @@ internal fun FileBrowserControls(
     search: FileSearchFocus,
     visible: List<RemoteEntry>,
     inlineHistory: Boolean,
+    noMatches: Boolean,
     onCloudAuthorization: () -> Unit,
     onUpload: () -> Unit,
     uploadRunning: Boolean,
@@ -62,7 +63,8 @@ internal fun FileBrowserControls(
     var options by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
         verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-        FileSearchField(vm.query, { vm.query = it }, stringResource(R.string.files_search), Modifier.weight(1f), search = search)
+        FileSearchField(vm.query, { vm.query = it }, stringResource(R.string.files_search), Modifier.weight(1f),
+            search = search, noMatches = noMatches)
         FileSortButton(vm.sort, vm.sortDescending) { sort, descending ->
             vm.sort = sort
             vm.sortDescending = descending

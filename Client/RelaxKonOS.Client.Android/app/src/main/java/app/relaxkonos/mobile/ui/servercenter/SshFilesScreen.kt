@@ -332,7 +332,8 @@ private fun SshFilesContent(hostId: String, modifier: Modifier) {
                 }
                 state.search?.let { query ->
                     FileSearchField(query, model::search, stringResource(R.string.ssh_files_search),
-                        Modifier.fillMaxWidth(), enabled = !state.busy, focusOnOpen = true, search = search)
+                        Modifier.fillMaxWidth(), enabled = !state.busy, focusOnOpen = true, search = search,
+                        noMatches = state.hasConfirmedFilterMiss(visibleEntries))
                 }
                 Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     val searching = state.search != null
@@ -380,7 +381,7 @@ private fun SshFilesContent(hostId: String, modifier: Modifier) {
         }
     }) { listModifier ->
         LazyColumn(listModifier, state = fileListState, verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-            if (visibleEntries.isEmpty()) item { SshEmptyFileList(state) { search.clear(it, model::search) } }
+            if (visibleEntries.isEmpty()) item { SshEmptyFileList(state, visibleEntries) { search.clear(it, model::search) } }
             items(visibleEntries, key = { it.path }) { entry ->
                 SshFileRow(
                     entry, state.selecting, entry.path in state.selectedPaths, state.selected?.path == entry.path,
@@ -624,11 +625,16 @@ internal fun SshFileActivity(state: SshFilesUiState, onCancel: () -> Unit) {
     if (transfer != null) TransferProgressContent(transfer)
 }
 
+private val SshFilesUiState.hasConfirmedListing: Boolean
+    get() = connected && !busy && !showingCachedFiles && problem == null && !unknown
+
+internal fun SshFilesUiState.hasConfirmedFilterMiss(visible: List<SshFileEntry>): Boolean =
+    visible.isEmpty() && hasConfirmedListing && entries.isNotEmpty() && !search.isNullOrBlank()
+
 @Composable
-internal fun SshEmptyFileList(state: SshFilesUiState, onClear: (Boolean) -> Unit) {
-    if (!state.connected || state.busy || state.showingCachedFiles || state.problem != null || state.unknown) return
-    if (state.entries.isEmpty()) EmptyState(stringResource(R.string.files_empty))
-    else if (!state.search.isNullOrBlank()) NoFileMatches(onClear)
+internal fun SshEmptyFileList(state: SshFilesUiState, visible: List<SshFileEntry>, onClear: (Boolean) -> Unit) {
+    if (state.hasConfirmedFilterMiss(visible)) NoFileMatches(onClear)
+    else if (state.hasConfirmedListing && state.entries.isEmpty()) EmptyState(stringResource(R.string.files_empty))
 }
 
 @Composable

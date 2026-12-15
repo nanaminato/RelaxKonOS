@@ -719,6 +719,7 @@ class FilesNavigationTest {
         rule.onNodeWithText("/home/0").assertIsDisplayed()
     }
 
+    @OptIn(ExperimentalTestApi::class)
     @Test fun fileSearchReturnsToFirstRowAndKeepsTypingFocusWhenCleared() {
         InstrumentationRegistry.getInstrumentation().setInTouchMode(true)
         val query = mutableStateOf("")
@@ -729,7 +730,8 @@ class FilesNavigationTest {
         rule.setContent {
             RelaxKonOSTheme(ColorMode.Light, false) {
                 Column(Modifier.width(300.dp)) {
-                    FileSearchField(query.value, { query.value = it }, "Files", focusOnOpen = true, search = search)
+                    FileSearchField(query.value, { query.value = it }, "Files", focusOnOpen = true, search = search,
+                        noMatches = query.value == "missing")
                     if (query.value == "missing") NoFileMatches(onClear = { refocus -> search.clear(refocus) { query.value = it } })
                     LazyColumn(Modifier.height(120.dp).testTag("entries"),
                         state = rememberFileListState(path.value, query.value, host.value)) {
@@ -762,6 +764,13 @@ class FilesNavigationTest {
         rule.onNodeWithText("file-40").assertIsDisplayed()
         field.performTextInput("missing")
         field.performImeAction()
+        field.assertIsFocused().performTextInput("file")
+        rule.runOnIdle { assertEquals("file", query.value) }
+        field.performTextReplacement("missing")
+        field.performKeyInput { pressKey(Key.Enter) }
+        field.performTextInput("file")
+        rule.runOnIdle { assertEquals("file", query.value) }
+        field.performTextReplacement("missing")
         rule.onNodeWithText(context.getString(R.string.catalog_clear_search)).performTouchInput { click() }
         field.assertIsNotFocused()
         rule.onNodeWithText("file-40").assertIsDisplayed()

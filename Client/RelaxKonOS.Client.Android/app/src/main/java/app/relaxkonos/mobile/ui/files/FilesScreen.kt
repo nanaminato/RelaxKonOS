@@ -197,6 +197,9 @@ fun FilesScreen(
 
     val listing = viewModel.listing
     val visible = viewModel.visibleEntries
+    val noMatches = visible.isEmpty() && !viewModel.loading && !viewModel.directoryReadFailed &&
+        !viewModel.showingCachedFiles && viewModel.query.isNotBlank() &&
+        listing?.entries?.any { viewModel.showHidden || !it.isHidden } == true
     val sessionId = appContainer().activeSession?.sessionInstanceId
     val fileListState = rememberFileListState(viewModel.path, viewModel.query, sessionId)
     RevealFileNameResult(viewModel.nameResult, sessionId, viewModel.path, visible, fileListState, viewModel::consumeNameResult)
@@ -232,7 +235,7 @@ fun FilesScreen(
             onForward = if (viewModel.canGoForward) viewModel::goForward else null,
         )
 
-        FileBrowserControls(viewModel, search, visible, inlineHistory, onCloudAuthorization = { cloudOpen = true },
+        FileBrowserControls(viewModel, search, visible, inlineHistory, noMatches, onCloudAuthorization = { cloudOpen = true },
             onUpload = { pickUpload.launch(arrayOf("*/*")) }, uploadRunning = uploadRunning)
 
         // Above the list, not below it: an unfinished upload is a thing the user came here to act on,
@@ -244,10 +247,7 @@ fun FilesScreen(
             Text(stringResource(R.string.files_listing_stale), color = MaterialTheme.colorScheme.error)
         }
     }) { listModifier ->
-        if (visible.isEmpty() && !viewModel.loading && !viewModel.directoryReadFailed &&
-            !viewModel.showingCachedFiles && viewModel.query.isNotBlank() &&
-            listing?.entries?.any { viewModel.showHidden || !it.isHidden } == true
-        ) {
+        if (noMatches) {
             NoFileMatches(
                 onClear = { refocus -> search.clear(refocus) { viewModel.query = it } },
                 modifier = listModifier.verticalScroll(rememberScrollState()),

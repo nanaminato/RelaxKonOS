@@ -956,11 +956,40 @@ class SshFilesControllerTest {
         rule.onNodeWithText("50%").assertDoesNotExist()
     }
 
+    @Test fun onlyConfirmedFileMissesSelectTheQueryOnSubmit() {
+        val listing = SshFilesUiState(connected = true, search = "note",
+            entries = listOf(SshFileEntry("/notes", "notes", false, false, 3)))
+        val state = androidx.compose.runtime.mutableStateOf(listing)
+        rule.setContent {
+            val current = state.value
+            MaterialTheme {
+                FileSearchField(current.search.orEmpty(), { state.value = current.copy(search = it) },
+                    "Search", focusOnOpen = true, noMatches = current.hasConfirmedFilterMiss(current.visibleEntries))
+            }
+        }
+        val field = rule.onNode(hasSetTextAction())
+        field.assertIsFocused().performImeAction()
+        field.performTextInput("s")
+        rule.runOnIdle { assertEquals("notes", state.value.search) }
+        val miss = listing.copy(search = "absent")
+        for (pending in listOf(miss.copy(connected = false), miss.copy(showingCachedFiles = true),
+            miss.copy(problem = "offline"), miss.copy(unknown = true), miss.copy(entries = emptyList()))) {
+            rule.runOnIdle { state.value = pending }
+            field.performImeAction()
+            field.performTextInput("x")
+            rule.runOnIdle { assertEquals("absentx", state.value.search) }
+        }
+        rule.runOnIdle { state.value = miss }
+        field.performImeAction()
+        field.performTextInput("notes")
+        rule.runOnIdle { assertEquals("notes", state.value.search) }
+    }
+
     @Test fun emptyFolderAndNoMatchesRequireAConfirmedListing() {
         val folder = SshFilesUiState(connected = true)
         val state = androidx.compose.runtime.mutableStateOf(folder)
         rule.setContent { MaterialTheme {
-            SshEmptyFileList(state.value) { state.value = state.value.copy(search = "") }
+            SshEmptyFileList(state.value, state.value.visibleEntries) { state.value = state.value.copy(search = "") }
         } }
         val clear = rule.activity.getString(R.string.catalog_clear_search)
         rule.onNodeWithText(clear).assertDoesNotExist()
@@ -968,12 +997,16 @@ class SshFilesControllerTest {
         val missing = rule.activity.getString(R.string.files_search_empty)
         rule.onNodeWithText(empty).assertIsDisplayed()
         val filtered = folder.copy(search = "missing", entries = listOf(SshFileEntry("/a", "a", false, false, 1)))
+        assertTrue(filtered.hasConfirmedFilterMiss(filtered.visibleEntries))
+        val found = filtered.copy(search = "a")
+        assertFalse(found.hasConfirmedFilterMiss(found.visibleEntries))
         rule.runOnIdle { state.value = filtered }
         rule.onNodeWithText(missing).assertIsDisplayed()
         rule.onNodeWithText(clear).performClick()
         rule.runOnIdle { assertEquals("", state.value.search) }
-        for (pending in listOf(folder.copy(connected = false), folder.copy(busy = true),
-            filtered.copy(showingCachedFiles = true), filtered.copy(problem = "offline"), folder.copy(unknown = true))) {
+        for (pending in listOf(filtered.copy(connected = false), filtered.copy(busy = true),
+            filtered.copy(showingCachedFiles = true), filtered.copy(problem = "offline"), filtered.copy(unknown = true))) {
+            assertFalse(pending.hasConfirmedFilterMiss(pending.visibleEntries))
             rule.runOnIdle { state.value = pending }
             rule.onNodeWithText(empty).assertDoesNotExist()
             rule.onNodeWithText(missing).assertDoesNotExist()

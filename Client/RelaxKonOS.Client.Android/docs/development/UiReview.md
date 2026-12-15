@@ -14,6 +14,10 @@
 
 真实宿主副作用与设备矩阵按照 [验证要求](Verification.md) 执行。Git 不属于 Android 支持范围，其余功能边界见 [移动端功能精简](../design/MobileSimplification.md)。
 
+## 文件搜索未命中后替换输入
+
+emulator-5580 上 FilesNavigationTest 两项与 SshFilesControllerTest 三项专项通过。普通文件搜索组件验证输入法搜索、回车选中未命中词和清除后恢复列表位置。SSH 模拟目录验证有匹配、空目录、断连、缓存、读取失败和结果未知时提交后继续追加文字，确认无匹配时可直接替换。按键由 Compose 注入，未连接远端主机或实测输入法组词。
+
 ## 文件多选操作和计数
 
 emulator-5580 的 FilesNavigationTest 5 项和 SshFilesControllerTest 3 项专项通过。普通文件在 280 × 360 dp、1.8 倍字体下验证结束选择和剪贴板命令可达。SSH 验证选中数量的礼貌播报语义、筛选后退出保留范围、符号链接限制。中英日资源和计数占位符经静态核对。未实测 TalkBack 朗读、实体键盘或远端文件操作。
