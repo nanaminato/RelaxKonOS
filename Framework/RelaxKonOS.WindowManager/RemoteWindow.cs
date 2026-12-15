@@ -635,6 +635,7 @@ public class RemoteWindow : TemplatedControl
 
     internal void ApplyBounds(Rect bounds)
     {
+        UpdateFrameState();
         Canvas.SetLeft(this, bounds.X);
         Canvas.SetTop(this, bounds.Y);
         Width = bounds.Width;
@@ -645,6 +646,7 @@ public class RemoteWindow : TemplatedControl
     {
         IsVisible = state != WindowState.Minimized;
         PseudoClasses.Set(":fullscreen", state == WindowState.FullScreen);
+        UpdateFrameState();
         UpdateResizeLayer();
     }
 
@@ -666,9 +668,16 @@ public class RemoteWindow : TemplatedControl
         _resizeLayer.IsVisible = canResize && normal;
     }
 
+    private void UpdateFrameState()
+    {
+        var tiled = ViewModel is { IsMaximized: true } or { IsFullScreen: true } or { Snap: not null };
+        PseudoClasses.Set(":tiled", tiled);
+        PseudoClasses.Set(":shadow", ShowShadow && !tiled);
+    }
+
     private void UpdateVisualEffects()
     {
-        PseudoClasses.Set(":shadow", ShowShadow);
+        UpdateFrameState();
         if (_contentHost is not null)
             _contentHost.Opacity = ShowContentWhileDragging || (!_dragging && !_resizing) ? 1 : 0;
     }

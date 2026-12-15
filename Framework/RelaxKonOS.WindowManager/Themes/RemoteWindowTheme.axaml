@@ -171,9 +171,11 @@
     <Style Selector="wm|RemoteWindow:shadow /template/ Border#PART_Frame">
         <Setter Property="BoxShadow" Value="{DynamicResource WindowShadow}" />
     </Style>
+    <Style Selector="wm|RemoteWindow:tiled /template/ Border#PART_Frame, wm|RemoteWindow:tiled /template/ Border#PART_TitleBar">
+        <Setter Property="CornerRadius" Value="0" />
+    </Style>
     <Style Selector="wm|RemoteWindow:fullscreen /template/ Border#PART_Frame">
         <Setter Property="BorderThickness" Value="0" />
-        <Setter Property="CornerRadius" Value="0" />
     </Style>
 
     <!-- ══ Window chrome recipe variants ══

@@ -310,8 +310,13 @@ internal static class FusedWindowHeaderChecks
             foreach (var style in new[] { SystemStyleIds.WindowsLike, SystemStyleIds.MacOsLike, SystemStyleIds.UbuntuLike })
             {
                 settings.SystemStyleId = style;
+                var frame = Descendant<Border>(view, "PART_Frame");
+                var floating = (frame.CornerRadius, bar.CornerRadius, frame.BoxShadow);
+                void CheckTiledFrame() => Check(frame.CornerRadius == default && bar.CornerRadius == default &&
+                    frame.BoxShadow.Count == 0, $"{style}: a tiled frame retained rounded corners or a shadow.");
                 var normal = managed.Info.Bounds;
                 windows.ToggleMaximize(managed); Pump();
+                CheckTiledFrame();
                 var origin = center.TranslatePoint(new Point(center.Bounds.Width / 2, center.Bounds.Height / 2), host)!.Value;
                 host.MouseDown(origin, MouseButton.Left);
                 host.MouseMove(origin + new Vector(2, 2)); Pump();
@@ -347,10 +352,13 @@ internal static class FusedWindowHeaderChecks
                 Choose(WindowCaptionLabels.Current.SnapRight);
                 Check(managed.Info.Bounds == new WindowRect(550, 0, 550, 800) && !managed.IsMaximized,
                     $"{style}: snap from maximized failed.");
+                CheckTiledFrame();
                 Choose(WindowCaptionLabels.Current.SnapLeft);
                 Check(managed.Info.Bounds == new WindowRect(0, 0, 550, 800), $"{style}: snap left failed.");
                 Choose(WindowCaptionLabels.Current.Restore);
                 Check(managed.Info.Bounds == dropped, $"{style}: snap lost the original bounds.");
+                Check(floating.Equals((frame.CornerRadius, bar.CornerRadius, frame.BoxShadow)),
+                    $"{style}: restoring the window lost its floating frame.");
             }
             settings.SystemStyleId = SystemStyleIds.WindowsLike; Pump();
 
