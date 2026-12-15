@@ -1,5 +1,9 @@
 # 内置应用无状态化实施记录
 
+## P2-02b · 加密切换回执与磁盘重启核验
+
+Windows AMD64 NTFS，Server.Tests（UseAppHost=false）--host-storage-only、--certificate-renewal-records-only、--certificate-binding-only、--nginx-native-only、--webserver-sites-only、--managed-component-cleanup-only、--webserver-only 通过。切换和补偿分目的加密并独占落盘，重新打开实际密钥环和中断日志副本，核对完整图、原物理身份、权限与回执。回执被篡改、出现意外补偿记录、第三方改写均保留屏障且不重放。服务状态及真实入口验证仍由停止实例夹具提供。
+
 ## P2-02b · 事务内复核完整配置图
 
 Windows AMD64 NTFS，Server.Tests --nginx-native-only（UseAppHost=false）通过。加密快照记录评审入口与候选图修订，Windows 事务对比原图、暂存候选图及提交后磁盘图，持有依赖文件与目录句柄。测试父入口变化、通配目录新增、候选摘要不匹配时丢弃事务内写入，补偿前其他文件漂移保留现场。目录句柄不能阻止新增条目，提交后不一致按结果未知处理。

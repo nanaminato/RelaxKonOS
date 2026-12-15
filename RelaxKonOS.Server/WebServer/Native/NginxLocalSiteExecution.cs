@@ -3,8 +3,8 @@ using System.Security.Cryptography;
 namespace RelaxKonOS.Server.WebServer.Native;
 
 // The platform session owns the physical locks, immutable launch evidence and the exact
-// target. A successful exchange must durably record the new identity and graph before
-// acknowledging the caller. A preflight check alone cannot authorize a path-based write.
+// target. The caller persists the verified post-exchange evidence before
+// acknowledging the switch. A preflight check alone cannot authorize a path-based write.
 internal interface INginxPlatformSession
 {
     Task<bool> ValidateIsolatedAsync(NginxRecoveryImage snapshot, NginxPlannedChange plan, CancellationToken ct);
@@ -57,6 +57,8 @@ internal sealed class NginxLocalSiteExecution(Guid operation, NginxDirectorySour
         {
             if (!restore && !DirectoriesCurrent(plan)) return SiteExchange.Conflict;
             snapshot = await vault.ReadAsync(operation, NativeSiteProof.From(plan), ct);
+            if (restore && !await vault.MatchesExchangeAsync(operation, source, plan, false, ct))
+                return SiteExchange.Conflict;
             current = await source.CaptureAsync(snapshot.Path, ct);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException
@@ -74,6 +76,7 @@ internal sealed class NginxLocalSiteExecution(Guid operation, NginxDirectorySour
         var actual = await source.CaptureAsync(snapshot.Path, ct);
         if (actual.Security != snapshot.Original.Security || !actual.Bytes.AsSpan().SequenceEqual(replacement.Span))
             return SiteExchange.Unknown;
+        if (!await vault.RecordExchangeAsync(snapshot, source, actual, restore, ct)) return SiteExchange.Unknown;
         _written = actual;
         return SiteExchange.Applied;
     }
@@ -81,7 +84,8 @@ internal sealed class NginxLocalSiteExecution(Guid operation, NginxDirectorySour
     private async Task<bool> StableAsync(bool original, CancellationToken ct) =>
         _written != null && _restoring == original
         && (original || DirectoriesCurrent(_plan!))
-        && Same(await source.CaptureAsync(_plan!.Patch.Origin.Path, ct), _written);
+        && Same(await source.CaptureAsync(_plan!.Patch.Origin.Path, ct), _written)
+        && await vault.MatchesExchangeAsync(operation, source, _plan, original, ct);
 
     public async Task<bool> ValidateAsync(bool original, CancellationToken ct) =>
         await StableAsync(original, ct) && await platform.ValidateEntryAsync(operation, original, ct)

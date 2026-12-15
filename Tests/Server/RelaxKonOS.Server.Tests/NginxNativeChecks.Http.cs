@@ -40,6 +40,7 @@ internal static partial class NginxNativeChecks
         internal readonly List<string> Calls = [];
         internal Func<CancellationToken, Task>? BeforePrepare;
         internal bool FailValidation;
+        internal Action<Guid, bool>? BeforeValidate;
         public async Task<bool> ValidateIsolatedAsync(NginxRecoveryImage snapshot, NginxPlannedChange plan, CancellationToken ct)
         {
             if (snapshot.Path != entry) throw new InvalidOperationException();
@@ -69,6 +70,7 @@ internal static partial class NginxNativeChecks
 
         public async Task<bool> ValidateEntryAsync(Guid id, bool original, CancellationToken ct)
         {
+            BeforeValidate?.Invoke(id, original);
             Calls.Add(original ? "old-test" : "test");
             var reader = new NginxConfigurationReader(new NginxDirectorySource([Path.GetDirectoryName(entry)!]), TimeProvider.System);
             return (original || !FailValidation) && (await reader.ReadGraphAsync("fixture", entry, ct)).Revision != null;
@@ -178,6 +180,7 @@ internal static partial class NginxNativeChecks
             started.TrySetResult();
             await resume.Task.WaitAsync(TimeSpan.FromSeconds(15), ct);
         };
+        executions.Target.BeforeValidate = (id, original) => SnapshotLedger(root, id, original);
         var applying = client.PostAsJsonAsync(sitesRoute, request, json);
         try
         {
@@ -203,6 +206,8 @@ internal static partial class NginxNativeChecks
             && receipt == await client.GetFromJsonAsync<SiteChangeResult>(query, json)
             && collision.StatusCode == HttpStatusCode.Conflict && executions.Target.Calls is ["prepare", "swap", "test"],
             "A scoped operation can be queried and repeated without redispatch.");
+        var scope = await api.CaptureAsync(user, default) ?? throw new InvalidOperationException();
+        await VerifySealedRecoveryAsync(root, scope, request.OperationId, false);
         using var stale = await client.PostAsJsonAsync(route, intent, json);
         var refreshed = await client.GetFromJsonAsync<WebServerSiteObservation>(sitesRoute, json);
         row = refreshed!.Items.Single();
@@ -228,6 +233,8 @@ internal static partial class NginxNativeChecks
         TestAssert.Assert(await compensated.Content.ReadFromJsonAsync<SiteChangeResult>(json)
                 is { Outcome: SiteChangeOutcome.Restored, ValidationPassed: false }
             && restored!.Items.Single().Revision == row.Revision, "Failed validation restores the authenticated original.");
+        await VerifySealedRecoveryAsync(root, scope, deleteRequest.OperationId, true);
+        executions.Target.BeforeValidate = null;
         executions.Target.FailValidation = false;
         deleteRequest = deleteRequest with { OperationId = Guid.NewGuid() };
         using var deleted = await DeleteAsync(row.SiteRef);

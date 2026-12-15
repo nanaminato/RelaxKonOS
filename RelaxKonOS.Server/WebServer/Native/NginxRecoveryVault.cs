@@ -27,13 +27,13 @@ internal sealed partial class NginxDirectorySource
         }
     }
 
-    internal async Task WriteProtectedAsync(string directory, Guid operation, byte[] ciphertext, CancellationToken ct)
+    internal async Task WriteProtectedAsync(string directory, Guid operation, NginxRecordKind kind, byte[] ciphertext, CancellationToken ct)
     {
         using var pinned = Authorized(directory, true);
         var parent = OperatingSystem.IsLinux()
             ? "/proc/self/fd/" + pinned.Handle.DangerousGetHandle().ToInt64().ToString(System.Globalization.CultureInfo.InvariantCulture)
             : directory;
-        var path = Path.Combine(parent, operation.ToString("N") + ".sealed");
+        var path = Path.Combine(parent, NginxRecoveryVault.RecordName(operation, kind));
         FileStream Create()
         {
             if (OperatingSystem.IsWindows())
@@ -65,7 +65,7 @@ internal sealed partial class NginxDirectorySource
     }
 }
 
-internal sealed class NginxRecoveryVault
+internal sealed partial class NginxRecoveryVault
 {
     private const int Limit = 24 * 1024 * 1024;
     private readonly NginxDirectorySource _storage;
@@ -103,7 +103,7 @@ internal sealed class NginxRecoveryVault
         try { ciphertext = protector.Protect(plaintext); }
         finally { CryptographicOperations.ZeroMemory(plaintext); }
         if (ciphertext.Length > Limit) throw new InvalidDataException("nginx.snapshot_size");
-        await _storage.WriteProtectedAsync(_directory, id, ciphertext, ct);
+        await _storage.WriteProtectedAsync(_directory, id, NginxRecordKind.Snapshot, ciphertext, ct);
         var restored = await ReadAsync(id, proof, ct);
         if (restored.Graph != plan.Graph || restored.Path != origin.Path || restored.Original.PathStamp != image.PathStamp
             || restored.Original.Security != image.Security || !restored.Original.Bytes.AsSpan().SequenceEqual(image.Bytes))
@@ -114,7 +114,7 @@ internal sealed class NginxRecoveryVault
     internal async Task<NginxRecoveryImage> ReadAsync(Guid id, NativeSiteProof proof, CancellationToken ct)
     {
         var protector = For(id);
-        var encrypted = await _storage.ReadAsync(Path.Combine(_directory, id.ToString("N") + ".sealed"), Limit, ct);
+        var encrypted = await _storage.ReadAsync(Path.Combine(_directory, RecordName(id, NginxRecordKind.Snapshot)), Limit, ct);
         var plaintext = protector.Unprotect(encrypted.Bytes.ToArray());
         try
         {

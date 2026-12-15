@@ -15,7 +15,7 @@ internal interface INativeSiteRecovery
 {
     // Read only. Require a stable, complete graph, exact instance, target and service evidence.
     // Quiescent excludes outstanding exchange, reload or compensation dispatches.
-    Task<SiteRecoveryEvidence?> InspectAsync(Guid operationId, CancellationToken ct);
+    Task<SiteRecoveryEvidence?> InspectAsync(Guid operationId, NativeSiteProof proof, NativeSiteStage interruptedAt, CancellationToken ct);
 }
 
 internal sealed partial class WebServerOperationStore
@@ -28,11 +28,12 @@ internal sealed partial class WebServerOperationStore
         SiteRecoveryEvidence? evidence;
         try
         {
-            evidence = await _siteRecovery.InspectAsync(op.OperationId, ct);
+            evidence = await _siteRecovery.InspectAsync(op.OperationId, proof, stage, ct);
             ct.ThrowIfCancellationRequested();
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException
-            or NotSupportedException or TimeoutException)
+            or NotSupportedException or TimeoutException or System.Security.Cryptography.CryptographicException
+            or System.Text.Json.JsonException)
         {
             ct.ThrowIfCancellationRequested();
             return pending;

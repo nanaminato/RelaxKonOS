@@ -10,7 +10,7 @@ internal static partial class NginxNativeChecks
 {
     private sealed class Recovery(SiteRecoveryEvidence evidence) : INativeSiteRecovery
     {
-        public Task<SiteRecoveryEvidence?> InspectAsync(Guid operationId, CancellationToken ct) =>
+        public Task<SiteRecoveryEvidence?> InspectAsync(Guid operationId, NativeSiteProof proof, NativeSiteStage interruptedAt, CancellationToken ct) =>
             Task.FromResult<SiteRecoveryEvidence?>(evidence);
     }
 
