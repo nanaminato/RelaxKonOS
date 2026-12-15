@@ -309,6 +309,15 @@ internal static class ExamplePackageChecks
                 var flyout = (MenuFlyout)more.Flyout!;
                 flyout.ShowAt(more);
                 await Dispatcher.UIThread.InvokeAsync(host.UpdateLayout, DispatcherPriority.Background);
+                var restore = view.FindControl<MenuItem>("ResetRotationAction")!;
+                foreach (var (locale, label) in new[] { ("en-US", "Restore original orientation"), ("ja-JP", "元の向きに戻す"), ("zh-CN", "恢复原始方向") })
+                {
+                    settings.Language = locale;
+                    await Dispatcher.UIThread.InvokeAsync(host.UpdateLayout, DispatcherPriority.Background);
+                    if (!flyout.IsOpen || restore.IsEffectivelyEnabled || !Equals(restore.Header, label))
+                        throw new InvalidOperationException($"Installed rotation reset in {locale}: {restore.Header}.");
+                }
+                Console.WriteLine("PASS: Installed rotation reset stays disabled and follows language changes.");
                 var zoom = view.FindControl<MenuItem>("ZoomLevels")!;
                 var levels = zoom.Items.OfType<MenuItem>().ToArray();
                 if (!flyout.IsOpen || zoom.IsEffectivelyEnabled || levels.Any(item => item.IsChecked || item.ToggleType != MenuItemToggleType.Radio) ||
@@ -332,6 +341,29 @@ internal static class ExamplePackageChecks
             }
             if (expected == "OpenPermissions")
             {
+                foreach (var (locale, cpu, memoryLabel, network) in new[]
+                {
+                    ("en-US", "CPU usage", "Memory usage", "Network throughput"),
+                    ("ja-JP", "CPU 使用率", "メモリ使用率", "ネットワーク速度"),
+                    ("zh-CN", "CPU 使用率", "内存使用率", "网络吞吐量")
+                })
+                {
+                    settings.Language = locale;
+                    await Dispatcher.UIThread.InvokeAsync(host.UpdateLayout, DispatcherPriority.Background);
+                    foreach (var (key, label) in new[] { ("Cpu", cpu), ("Memory", memoryLabel), ("Network", network) })
+                    {
+                        var chart = view.FindControl<Control>(key + "Chart")!;
+                        var reading = view.FindControl<Button>(key + "Reading")!;
+                        var chartPeer = Avalonia.Automation.Peers.ControlAutomationPeer.CreatePeerForElement(chart)!;
+                        var buttonPeer = Avalonia.Automation.Peers.ControlAutomationPeer.CreatePeerForElement(reading)!;
+                        var value = ((TextBlock)reading.Content!).Text;
+                        if (string.IsNullOrWhiteSpace(value) || chartPeer.GetName() != $"{label} · {value}" ||
+                            buttonPeer.GetName() != chartPeer.GetName() || string.IsNullOrWhiteSpace(buttonPeer.GetHelpText()) ||
+                            chartPeer.GetHelpText()?.Contains("Enter") != true)
+                            throw new InvalidOperationException($"Installed {locale} {key} chart: {chartPeer.GetName()}.");
+                    }
+                }
+                Console.WriteLine("PASS: Installed chart labels track the visible readings in three languages.");
                 var auto = view.FindControl<CheckBox>("AutoRefreshToggle")!;
                 if (!auto.IsEffectivelyVisible || auto.IsChecked != true || !auto.Focus())
                     throw new InvalidOperationException("Installed monitor must start with automatic refresh enabled.");
@@ -719,6 +751,19 @@ internal static class ExamplePackageChecks
                 if (oriented.LayoutTransform is not Avalonia.Media.RotateTransform { Angle: 90 })
                     throw new InvalidOperationException("Installed image viewer did not rotate the document.");
                 CheckRenderedImage(true);
+                menu.ShowAt(more);
+                await Dispatcher.UIThread.InvokeAsync(host.UpdateLayout, DispatcherPriority.Background);
+                var reset = viewer.FindControl<MenuItem>("ResetRotationAction")!;
+                if (!reset.Focus()) throw new InvalidOperationException("Installed rotation reset was unreachable.");
+                host.KeyPress(Key.Enter, default, PhysicalKey.Enter, null);
+                host.KeyRelease(Key.Enter, default, PhysicalKey.Enter, null);
+                await Dispatcher.UIThread.InvokeAsync(host.UpdateLayout, DispatcherPriority.Background);
+                if (menu.IsOpen || !preset.IsChecked || image.Width != 180 || image.Height != 90 ||
+                    oriented.LayoutTransform is not Avalonia.Media.RotateTransform { Angle: 0 })
+                    throw new InvalidOperationException("Installed orientation reset changed the zoom or failed to rotate back.");
+                CheckRenderedImage(false);
+                Console.WriteLine("PASS: Installed viewer restored the rendered orientation at 150%.");
+                Shortcut(Key.R, KeyModifiers.Control);
                 Shortcut(Key.W, KeyModifiers.None);
                 if (!viewer.FindControl<MenuItem>("FitWidthAction")!.IsChecked || preset.IsChecked)
                     throw new InvalidOperationException("Installed viewer failed to switch to fit width.");
