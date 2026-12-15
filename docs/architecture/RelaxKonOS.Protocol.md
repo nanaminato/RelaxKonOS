@@ -337,7 +337,7 @@ Compose 编排的**每个变更都是持久操作，不是同步结果**（`stac
 | GET            | `/api/v1.0/git/repositories/{id}/diff`                       | query: from/to/path/cached?                          | 统一差异 DTO\[]               | JWT |
 | POST           | `/api/v1.0/git/repositories/{id}/merge`                      | body: source（分支/提交）+ noCommit? + strategy?           | 合并结果 DTO（可能返回冲突列表）        | JWT |
 | POST           | `/api/v1.0/git/repositories/{id}/revert`                     | body: sha                                            | 还原结果 DTO                  | JWT |
-| POST           | `/api/v1.0/git/repositories/{id}/reset`                      | body: mode（soft/mixed/hard）+ target（commit/branch）   | 重置结果                      | JWT |
+| POST           | `/api/v1.0/git/repositories/{id}/reset`                      | 必填 sha、mode（soft/mixed）、expectedHead（完整提交号）、expectedBranch（分离时为空字符串）   | 重置结果                      | JWT |
 | POST           | `/api/v1.0/git/repositories/{id}/restore`                    | body: paths\[] + source（staged/HEAD/commit）+ staged? | 恢复结果                      | JWT |
 | POST           | `/api/v1.0/git/repositories/{id}/resolve`                    | body: ResolveRequest（冲突路径 + 策略 theirs/ours/内容）       | 冲突解决结果                    | JWT |
 | GET            | `/api/v1.0/git/repositories/{id}/remotes`                    | —                                                    | 远程 DTO\[]                 | JWT |

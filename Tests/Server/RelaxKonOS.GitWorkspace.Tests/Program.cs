@@ -53,6 +53,20 @@ async Task<(string Path, Guid Id)> Setup(string name)
     await Run(path, "add", "."); await Run(path, "commit", "-m", "base");
     return (path, Guid.Parse((await service.RegisterRepositoryAsync(new(name, path), user)).Id));
 }
+var (undoPath, undoId) = await Setup("undo");
+var parentSha = await Run(undoPath, "rev-parse", "HEAD");
+await File.WriteAllTextAsync(Path.Combine(undoPath, "file.txt"), "pending");
+await Run(undoPath, "commit", "-am", "second");
+var undoHead = await Run(undoPath, "rev-parse", "HEAD");
+var undoRequest = new GitResetRequest("HEAD^", "soft", undoHead, "main");
+await Run(undoPath, "checkout", "-b", "other");
+Check(!(await service.ResetAsync(undoId, user, undoRequest)).Success && await Run(undoPath, "rev-parse", "HEAD") == undoHead,
+    "Reset rejects a different branch at the same commit");
+await Run(undoPath, "checkout", "main");
+Check(!(await service.ResetAsync(undoId, user, undoRequest with { ExpectedHead = parentSha })).Success &&
+    await Run(undoPath, "rev-parse", "HEAD") == undoHead, "Reset rejects a stale commit on the same branch");
+Check((await service.ResetAsync(undoId, user, undoRequest)).Success && await Run(undoPath, "rev-parse", "HEAD") == parentSha &&
+    (await Run(undoPath, "diff", "--cached")).Contains("+pending"), "Confirmed undo preserves staged content");
 var (path, id) = await Setup("workspace");
 Check((await service.CreateTagAsync(id, user, new("release/测试", "HEAD"))).Success, "Creates Unicode slash-separated tag at verified commit");
 Check((await service.ListTagsAsync(id, user)).Single().Name == "release/测试", "Lists exact tag names");
@@ -76,7 +90,7 @@ await File.WriteAllTextAsync(Path.Combine(path, "file.txt"), new string('字', 1
 await Reject(async () => { await service.ExportPatchAsync(id, user, new()); }, "Patch size limit counts UTF-8 bytes rather than characters");
 await File.WriteAllTextAsync(Path.Combine(path, "file.txt"), "changed\n");
 await Run(path, "add", "file.txt");
-Check(!(await service.ResetAsync(id, user, new("file.txt"))).Success && (await service.ExportPatchAsync(id, user, new(Staged: true))).Patch.Contains("+changed"), "HEAD reset rejects file names instead of silently unstaging them");
+Check(!(await service.ResetAsync(id, user, new("file.txt", "mixed", await Run(path, "rev-parse", "HEAD"), "main"))).Success && (await service.ExportPatchAsync(id, user, new(Staged: true))).Patch.Contains("+changed"), "HEAD reset rejects file names instead of silently unstaging them");
 Check((await service.ExportPatchAsync(id, user, new(Staged: true))).Patch.Contains("+changed"), "Exports index independently from worktree");
 Check((await service.StashAsync(id, user, new("save", Message: "Unicode 测试"))).Success, "Stash saves tracked and untracked files");
 var stash = (await service.ListStashesAsync(id, user)).Single();
@@ -135,7 +149,7 @@ var rebased = await service.RebaseAsync(conflictId, user, new("topic"));
 Check(!rebased.Success && rebased.Conflicts?.Single() == "file.txt" && (await service.GetConflictStateAsync(conflictId, user)).Operation == "rebase", "Rebase conflict feeds the existing resolver lifecycle");
 Check(!(await service.CherryPickAsync(conflictId, user, new("topic"))).Success, "New integration cannot overwrite an in-progress operation");
 Check((await service.ConflictOperationAsync(conflictId, user, new("rebase", "abort"))).Success && await File.ReadAllTextAsync(Path.Combine(conflictPath, "file.txt")) == "ours\n", "Abort restores pre-rebase worktree");
-Check(!(await service.ResetAsync(id, user, new("HEAD", "hard"))).Success, "UI reset contract never permits hard reset");
+Check(!(await service.ResetAsync(id, user, new("HEAD", "hard", await Run(path, "rev-parse", "HEAD"), "main"))).Success, "UI reset contract never permits hard reset");
 foreach (var command in new[] { "stash", "tag", "worktree", "apply", "check-ref-format" }) Check(UserExecutionGitPolicy.IsAllowed([command, "--help"]), "Shared Helper allowlist supports " + command);
 Check(UserExecutionGitPolicy.IsAllowed(["clone", "--", "https://example.invalid/repo", "/tmp/repo"]) && !UserExecutionGitPolicy.IsAllowed(["clone", "-u", "evil", "url", "path"]) && !UserExecutionGitPolicy.IsAllowed(["apply", "--unsafe-paths"]) && !UserExecutionGitPolicy.IsAllowed(["clone", "--upload-pack=evil", "url", "path"]) && !UserExecutionGitPolicy.IsAllowed(["clone", "ext::evil", "path"]), "Shared execution policy rejects arbitrary transport commands");
 // One askpass implementation now serves both the Server's in-process runner and the privileged

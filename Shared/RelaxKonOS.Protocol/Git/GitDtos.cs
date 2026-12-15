@@ -258,8 +258,10 @@ public sealed record GitConflictOperationRequest(
 /// <summary>Move the current branch and index to a commit. Only <c>soft</c> and <c>mixed</c>
 /// modes are exposed: this API deliberately never performs <c>git reset --hard</c>.</summary>
 public sealed record GitResetRequest(
-    [property: JsonPropertyName("sha")] string Sha,
-    [property: JsonPropertyName("mode")] string Mode = "mixed");
+    [property: JsonPropertyName("sha"), JsonRequired] string Sha,
+    [property: JsonPropertyName("mode"), JsonRequired] string Mode,
+    [property: JsonPropertyName("expectedHead"), JsonRequired] string ExpectedHead,
+    [property: JsonPropertyName("expectedBranch"), JsonRequired] string ExpectedBranch);
 
 /// <summary>Restore tracked paths from a commit into the working tree. The default source is HEAD.</summary>
 public sealed record GitRestoreRequest(

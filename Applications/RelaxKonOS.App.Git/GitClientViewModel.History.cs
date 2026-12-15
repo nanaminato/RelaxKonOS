@@ -35,14 +35,15 @@ public sealed partial class GitClientViewModel
     private async Task CheckoutCommitAsync(GitCommitDto? commit)
     {
         commit ??= SelectedCommit;
-        if (commit is null || SelectedRepository is null) return;
-        if (ShowConfirmAsync is not null && !await ShowConfirmAsync(FormatLabel("git.vm.checkout_commit_confirm_format", commit.ShortSha)))
-            return;
-        if (!await PrepareEditorAsync()) return;
+        if (commit is null || SelectedRepository is not { } repo || ShowConfirmAsync is null) return;
+        var before = CurrentRevision();
+        bool Current() => CanManage && ReferenceEquals(SelectedRepository, repo) && CurrentRevision() == before;
+        if (!Current() || !await ShowConfirmAsync(FormatLabel("git.vm.checkout_commit_confirm_format", commit.ShortSha)) ||
+            !Current() || !await PrepareEditorAsync() || !Current()) return;
         IsBusy = true;
         try
         {
-            var result = await client.CheckoutAsync(SelectedRepository.Id, new GitCheckoutRequest(commit.Sha));
+            var result = await client.CheckoutAsync(repo.Id, new GitCheckoutRequest(commit.Sha));
             if (result.Success)
                 SetStatus("git.vm.checked_out_format", commit.ShortSha);
             else
@@ -53,55 +54,53 @@ public sealed partial class GitClientViewModel
         finally { IsBusy = false; }
     }
 
-    [RelayCommand(CanExecute = nameof(CanManage))]
-    private async Task ResetToCommitAsync(GitCommitDto? commit)
+    private (string Branch, string Sha)? CurrentRevision()
     {
-        commit ??= SelectedCommit;
-        if (commit is null || SelectedRepository is null) return;
-        if (ShowConfirmAsync is not null && !await ShowConfirmAsync(FormatLabel("git.vm.reset_confirm_format", commit.ShortSha)))
-            return;
-        if (!await PrepareEditorAsync()) return;
-        IsBusy = true;
-        try
-        {
-            // Mixed reset retains working-tree content and is the safest useful reset mode for this UI.
-            var result = await client.ResetAsync(SelectedRepository.Id, new GitResetRequest(commit.Sha, "mixed"));
-            if (result.Success)
-                SetStatus("git.vm.reset_success_format", commit.ShortSha);
-            else
-                await NotifyAsync(FormatLabel("git.vm.reset_failed_format", result.Message));
-            await RefreshAllAsync();
-        }
-        catch (Exception ex) { await NotifyAsync(FormatLabel("git.vm.reset_failed_format", ex.Message)); }
-        finally { IsBusy = false; }
+        if (Status?.IsDetached == true)
+            return GraphCommits.FirstOrDefault(item => item.IsHead) is { } head ? ("", head.Sha) : null;
+        var current = Branches.FirstOrDefault(item => item.IsCurrent);
+        return current is not null && (Status is null || Status.Branch == current.Name)
+            ? (current.Name, current.Sha) : null;
     }
 
     [RelayCommand(CanExecute = nameof(CanManage))]
-    private async Task UndoCommitAsync(GitCommitDto? commit)
+    private Task ResetToCommitAsync(GitCommitDto? commit) =>
+        (commit ?? SelectedCommit) is { } item ? ConfirmResetAsync(item.Sha, "mixed") : Task.CompletedTask;
+
+    [RelayCommand(CanExecute = nameof(CanManage))]
+    private Task UndoCommitAsync(GitCommitDto? commit) =>
+        (commit ?? SelectedCommit) is { } item ? ConfirmResetAsync("HEAD^", "soft", item) : Task.CompletedTask;
+
+    private async Task ConfirmResetAsync(string reference, string mode, GitCommitDto? undo = null)
     {
-        commit ??= SelectedCommit;
-        if (commit is null || SelectedRepository is null) return;
-        var head = Commits.FirstOrDefault();
-        if (head is null || !string.Equals(head.Sha, commit.Sha, StringComparison.OrdinalIgnoreCase))
+        if (!CanManage || SelectedRepository is not { } repo || ShowConfirmAsync is null) return;
+        if (CurrentRevision() is not { } head)
+        {
+            await NotifyAsync(localize("git.vm.refresh_head"));
+            return;
+        }
+        if (undo is not null && undo.Sha != head.Sha)
         {
             await NotifyAsync(localize("git.vm.undo_only_head"));
             return;
         }
-        if (ShowConfirmAsync is not null && !await ShowConfirmAsync(FormatLabel("git.vm.undo_confirm_format", commit.ShortSha)))
-            return;
-        if (!await PrepareEditorAsync()) return;
+        bool Current() => CanManage && ReferenceEquals(SelectedRepository, repo) && CurrentRevision() == head;
+        var branch = head.Branch.Length == 0 ? "HEAD" : head.Branch;
+        var prompt = undo is not null ? FormatLabel("git.vm.undo_confirm_format", undo.ShortSha, branch)
+            : FormatLabel(mode == "soft" ? "git.vm.reset_soft_confirm" : "git.vm.reset_confirm_format", reference, branch);
+        if (!await ShowConfirmAsync(prompt) || !Current() || !await PrepareEditorAsync() || !Current()) return;
         IsBusy = true;
+        var failed = undo is null ? "git.vm.reset_failed_format" : "git.vm.undo_failed_format";
         try
         {
-            // Soft reset removes only HEAD while preserving every file and its staged state.
-            var result = await client.ResetAsync(SelectedRepository.Id, new GitResetRequest("HEAD^", "soft"));
-            if (result.Success)
-                SetStatus("git.vm.undo_success_format", commit.ShortSha);
-            else
-                await NotifyAsync(FormatLabel("git.vm.undo_failed_format", result.Message));
+            var result = await client.ResetAsync(repo.Id, new GitResetRequest(reference, mode, head.Sha, head.Branch));
+            if (!ReferenceEquals(SelectedRepository, repo)) return;
+            if (!result.Success) await NotifyAsync(FormatLabel(failed, result.Message));
+            else if (undo is not null) SetStatus("git.vm.undo_success_format", undo.ShortSha);
+            else SetStatus("git.vm.reset_success_format", reference);
             await RefreshAllAsync();
         }
-        catch (Exception ex) { await NotifyAsync(FormatLabel("git.vm.undo_failed_format", ex.Message)); }
+        catch (Exception ex) { await NotifyAsync(FormatLabel(failed, ex.Message)); }
         finally { IsBusy = false; }
     }
 

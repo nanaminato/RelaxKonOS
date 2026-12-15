@@ -174,11 +174,12 @@ public sealed partial class GitClientViewModel
     [RelayCommand(CanExecute = nameof(CanManage))]
     private async Task ResetHeadAsync()
     {
-        var repo = SelectedRepository;
+        if (SelectedRepository is not { } repo) return;
+        var head = CurrentRevision();
         var values = await InputAsync("git.workspace.reset", new GitInputField("git.workspace.reference", "HEAD"), new GitInputField("git.workspace.reset_mode", "mixed"));
-        if (values is null || values[1] is not ("soft" or "mixed")) return;
-        if (ShowConfirmAsync is null || !await ShowConfirmAsync(FormatLabel("git.vm.reset_confirm_format", values[0]))) return;
-        await ExecuteWorkspaceOperationAsync(repo, id => client.ResetAsync(id, new GitResetRequest(values[0], values[1])));
+        if (values is null || !ReferenceEquals(SelectedRepository, repo) || CurrentRevision() != head ||
+            values[1] is not ("soft" or "mixed")) return;
+        await ConfirmResetAsync(values[0], values[1]);
     }
     [RelayCommand(CanExecute = nameof(CanManage))]
     private async Task NewWorktreeAsync()

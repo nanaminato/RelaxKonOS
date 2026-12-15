@@ -31,7 +31,7 @@ public sealed partial class LocalGitRepositoryService
         if (string.IsNullOrWhiteSpace(request.Sha) || request.Sha.StartsWith("-", StringComparison.Ordinal))
             return new GitOperationResult(false, "reset", Message: "A commit SHA is required.");
 
-        var mode = (request.Mode ?? "mixed").Trim().ToLowerInvariant();
+        var mode = request.Mode?.Trim().ToLowerInvariant();
         if (mode is not ("soft" or "mixed"))
             return new GitOperationResult(false, "reset", Message: "Only soft and mixed reset modes are supported.");
 
@@ -40,7 +40,14 @@ public sealed partial class LocalGitRepositoryService
         return await WithWriteLockAsync(id, async () =>
         {
             string sha;
-            try { sha = await CommitShaAsync(gitPath, repo.Path, request.Sha, cancellationToken); }
+            try
+            {
+                sha = await CommitShaAsync(gitPath, repo.Path, request.Sha, cancellationToken);
+                var head = await CommitShaAsync(gitPath, repo.Path, "HEAD", cancellationToken);
+                var branch = await GetCurrentBranchAsync(gitPath, repo.Path, cancellationToken) ?? "";
+                if (head != request.ExpectedHead || branch != request.ExpectedBranch)
+                    return new GitOperationResult(false, "reset", Message: "The branch or HEAD changed. Refresh and try again.");
+            }
             catch (ArgumentException ex) { return new GitOperationResult(false, "reset", Message: ex.Message); }
             var result = await RunGitAsync(gitPath, repo.Path, ["reset", $"--{mode}", sha], cancellationToken);
             return new GitOperationResult(result.Success, "reset", Message: result.Success ? null : result.Error);

@@ -1216,6 +1216,35 @@ internal static class GitDockChecks
         remote.DetailRead = null;
         Check(mergeSources.Count == 3 && remote.BranchWrites == 7,
             "A changed destination discards a late revision lookup before confirmation.");
+        vm.Branches[vm.Branches.IndexOf(vm.Branches.Single(item => item.IsCurrent))] = current;
+        var latest = DockGitClient.Commits[0];
+        var older = DockGitClient.Commits[1];
+        vm.Commits.Clear();
+        vm.Commits.Add(older);
+        var prompts = new List<string>();
+        vm.ShowConfirmAsync = message => { prompts.Add(message); return Task.FromResult(true); };
+        await vm.UndoCommitCommand.ExecuteAsync(older);
+        Check(prompts.Count == 0 && remote.Resets.Count == 0, "Filtered log order never authorizes an undo of another commit.");
+        vm.ShowConfirmAsync = null;
+        await vm.ResetToCommitCommand.ExecuteAsync(older);
+        await vm.CheckoutCommitCommand.ExecuteAsync(older);
+        await vm.UndoCommitCommand.ExecuteAsync(latest);
+        Check(remote.Resets.Count == 0 && remote.BranchWrites == 7, "History changes require an explicit confirmation handler.");
+        var waiting = new TaskCompletionSource<bool>();
+        vm.ShowConfirmAsync = _ => waiting.Task;
+        var resetting = vm.ResetToCommitCommand.ExecuteAsync(older);
+        vm.Branches[vm.Branches.IndexOf(current)] = current with { Sha = "advanced" };
+        waiting.SetResult(true);
+        await resetting;
+        Check(remote.Resets.Count == 0, "Reset rechecks the branch tip after confirmation.");
+        vm.Branches[vm.Branches.IndexOf(vm.Branches.Single(item => item.IsCurrent))] = current;
+        vm.ShowConfirmAsync = message => { prompts.Add(message); return Task.FromResult(true); };
+        await vm.UndoCommitCommand.ExecuteAsync(latest);
+        Check(remote.Resets.Single() == new GitResetRequest("HEAD^", "soft", latest.Sha, "main") &&
+            prompts.Single().Contains("main"), "Undo confirms the actual branch and submits the observed HEAD.");
+        await vm.ResetToCommitCommand.ExecuteAsync(older);
+        Check(remote.Resets.Last() == new GitResetRequest(older.Sha, "mixed", latest.Sha, "main"),
+            "Mixed reset identifies the selected commit and the confirmed starting point.");
         vm.ShowPullDialogAsync = _ => Task.FromResult<GitPullRequest?>(new("rebase"));
         vm.PrepareEditorOperationAsync = () => Task.FromResult(false);
         await vm.PullBranchCommand.ExecuteAsync(vm.Branches.Single(item => item.Name == "feature/ui"));
@@ -1679,6 +1708,7 @@ public class DockGitClient : DispatchProxy
     public List<GitResolveRequest> Resolutions { get; } = [];
     public Func<string, Task<GitCommitDetailDto>>? DetailRead;
     public List<(string Repo, string Sha)> Reverted { get; } = [];
+    public List<GitResetRequest> Resets { get; } = [];
     public int BranchWrites;
     public TaskCompletionSource<GitOperationResult>? PendingCheckout;
     public TaskCompletionSource<IReadOnlyList<GitConsoleEntryDto>>? PendingConsole;
@@ -1741,6 +1771,9 @@ public class DockGitClient : DispatchProxy
             case nameof(IServerGit.GetPushPreviewAsync): return Preview?.Invoke() ?? Task.FromResult(new GitPushPreviewDto("main", "origin", "main", true, 1, [Commits[0]]));
             case nameof(IServerGit.PullAsync):
                 Pulls.Add((GitPullRequest)args![1]!);
+                return Task.FromResult(new GitOperationResult(true));
+            case nameof(IServerGit.ResetAsync):
+                Resets.Add((GitResetRequest)args![1]!);
                 return Task.FromResult(new GitOperationResult(true));
             case nameof(IServerGit.MergeBranchAsync):
             case nameof(IServerGit.RenameBranchAsync):

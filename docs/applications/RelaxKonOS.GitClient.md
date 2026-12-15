@@ -223,7 +223,7 @@ Windows 直接执行与 Linux 共用无 BOM、LF 换行的 `#!/bin/sh` askpass �
 | POST | `/api/v1.0/git/repositories/{id}/stage` | 仅暂存指定文件 |
 | POST | `/api/v1.0/git/repositories/{id}/unstage` | 仅取消暂存指定文件 |
 | POST | `/api/v1.0/git/repositories/{id}/restore` | 从 HEAD（或指定提交）还原指定文件 |
-| POST | `/api/v1.0/git/repositories/{id}/reset` | 安全重置到提交（仅 `--soft` / `--mixed`） |
+| POST | `/api/v1.0/git/repositories/{id}/reset` | 提交 `sha`、`mode`（仅 `soft` 或 `mixed`）、`expectedHead`（完整提交号）和 `expectedBranch`（分离时为空字符串）。服务端在仓库写锁内复核分支和 HEAD，变化时拒绝重置。撤销仅适用于当前 HEAD，与日志筛选和排序无关。 |
 
 `Program.cs` 注册：`app.MapGitEndpoints()`。
 
