@@ -367,7 +367,8 @@ public sealed partial class FileServicesViewModel(IServerFileServices client, IA
             item.Resource.Actions.Any(a => a.Action == action &&
                 a.Availability is ActionAvailability.Allowed or ActionAvailability.RequiresConfirmation));
 
-    private bool CanCreateShare() => CanChangeShares() && Capabilities?.ShareCreationSupported == true;
+    private bool CanCreateShare() => CanChangeShares() && IsWindowsServer && Capabilities?.ShareCreationSupported == true &&
+        permissions.IsGranted(AppPermissions.ServerFileServicesRead);
     [RelayCommand(CanExecute = nameof(CanCreateShare))] private async Task NewShareAsync()
     {
         if (!CanCreateShare() || _shareEditorOpen) return;
@@ -396,11 +397,7 @@ public sealed partial class FileServicesViewModel(IServerFileServices client, IA
         if (_shareEditorOpen && editing != (_editingShareId is not null))
         { Status = Ref("share_target_changed"); return false; }
         if (editing) return await SavePermissionsAsync();
-        if (!CanCreateShare() || !TryShareRequest(out var request)) return false;
-        return await Apply(() => client.CreateShareAsync(request),
-            request.Enabled && RequiresSharePathWarning(request.Path, IsWindowsServer)
-                ? () => ConfirmSharePathAsync?.Invoke(request.Path) ?? Task.FromResult(false) : null,
-            () => FactsAvailable && _shareObservation?.Summary.Outcome == ObservationOutcome.Complete);
+        return await SaveCreationAsync();
     }
     [RelayCommand(CanExecute = nameof(CanUser))] private Task ToggleUserAsync() => CanUser() && SelectedUser is { } user
         ? Apply(() => client.SetUserEnabledAsync(user.Username, !user.Enabled), targetCurrent: () => UserCurrent(user), targetFailure: "user_target_changed") : Task.CompletedTask;
@@ -456,20 +453,6 @@ public sealed partial class FileServicesViewModel(IServerFileServices client, IA
         AddSharePermission();
         ShareReadOnly = ShareGuestAllowed = false;
         ShareEnabled = true;
-    }
-    private bool TryShareRequest(out CreateFileShareRequest request)
-    {
-        request = default!;
-        if (string.IsNullOrWhiteSpace(ShareName) || string.IsNullOrWhiteSpace(SharePath))
-        { Status = Ref("validation"); return false; }
-        var rules = new List<FileSharePermissionDto>();
-        foreach (var item in SharePermissions)
-        {
-            if (string.IsNullOrWhiteSpace(item.Principal)) { Status = Message("file_services.share_permission_invalid", "Each permission requires a principal."); return false; }
-            if (!item.HasValidPrincipal) { Status = Ref("windows_sid_required"); return false; }
-            rules.Add(new FileSharePermissionDto(item.Principal.Trim(), item.SelectedAccess.Value));
-        }
-        request = new CreateFileShareRequest(ShareName.Trim(), SharePath.Trim(), string.IsNullOrWhiteSpace(ShareDescription) ? null : ShareDescription.Trim(), ShareReadOnly, ShareEnabled, ShareGuestAllowed, rules); return true;
     }
     private async Task<bool> Apply(Func<Task<FileServiceOperationResultDto>> action, Func<Task<bool>>? confirm = null, Func<bool>? targetCurrent = null, string targetFailure = "share_target_changed")
     {

@@ -9,6 +9,22 @@ public enum ShareChangeKind { Patch = 1, RemoveDefinition, Create }
 public sealed record ShareCreationIntent(string DirectoryRef, string Name, string Description,
     bool ReadOnly, bool Enabled, bool GuestAllowed, IReadOnlyList<FileSharePermissionDto> Permissions)
 {
+    public IReadOnlyList<SharePropertyDifference> Differences(string path)
+    {
+        var changes = new List<SharePropertyDifference>
+        {
+            new("name", null, this.Name),
+            new("directory", null, path),
+            new("description", null, this.Description),
+            new("readOnly", null, this.ReadOnly ? "true" : "false"),
+            new("enabled", null, this.Enabled ? "true" : "false"),
+            new("guestAllowed", null, this.GuestAllowed ? "true" : "false")
+        };
+        foreach (var grant in this.Permissions)
+            changes.Add(new("grant", null, grant.Principal + ":" + (grant.Access == FileShareAccess.Read ? "read" : "readWrite")));
+        return changes;
+    }
+
     internal bool ValidShape()
     {
         if (DirectoryRef is not { Length: > 40 and <= 40000 } || !DirectoryRef.StartsWith("sd_", StringComparison.Ordinal) ||

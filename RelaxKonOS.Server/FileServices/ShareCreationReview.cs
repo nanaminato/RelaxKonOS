@@ -25,17 +25,7 @@ internal sealed partial class ShareChangeReview
         if (references.ResolveCreation(scope, intent.ShareRef, revision, creation.DirectoryRef) != target)
             return Results.Conflict();
 
-        var changes = new List<SharePropertyDifference>
-        {
-            new("name", null, creation.Name),
-            new("directory", null, target.Location.Path),
-            new("description", null, creation.Description),
-            new("readOnly", null, creation.ReadOnly ? "true" : "false"),
-            new("enabled", null, creation.Enabled ? "true" : "false"),
-            new("guestAllowed", null, creation.GuestAllowed ? "true" : "false")
-        };
-        foreach (var grant in creation.Permissions)
-            changes.Add(new("grant", null, grant.Principal + ":" + (grant.Access == FileShareAccess.Read ? "read" : "readWrite")));
+        var changes = creation.Differences(target.Location.Path);
         var blockers = new List<string>();
         if (!creation.Enabled) blockers.Add("disabled_creation_unsupported");
         ShareCreationPlan? plan = null;

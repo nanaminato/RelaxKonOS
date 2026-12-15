@@ -117,8 +117,7 @@ public sealed class FileServicesPackageApp : IExternalRemoteApplication
                 var title = Label(editing ? "file_services.share_edit_title" : "file_services.share_new_title");
                 await owner.ShowDialogAsync<bool>(title, dialog =>
                 {
-                    if (editing)
-                        model.ConfirmPatchAsync = summary => dialog.ShowDialogAsync<bool>(Label("file_services.patch_submit"),
+                    model.ConfirmPatchAsync = summary => dialog.ShowDialogAsync<bool>(Label("file_services.patch_submit"),
                             review => FileServicesConfirmationView.ApplyPatch(summary, review, Label), new Size(560, 360));
                     model.ConfirmSharePathAsync = path => dialog.ShowDialogAsync<bool>(Label("file_services.path_warning_title"),
                         warning => FileServicesConfirmationView.ShareOutsideRoot(path, warning, Label), new Size(480, 260));

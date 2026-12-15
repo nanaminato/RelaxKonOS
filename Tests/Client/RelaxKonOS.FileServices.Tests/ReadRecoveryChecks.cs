@@ -17,10 +17,11 @@ internal static class ReadRecoveryChecks
         Check(switchedReadVm.StatusText == RelaxKonOS.Client.Localization.LocalizedText.Get("file_services.session_changed"),
             "Read-time login changes preserve localized ended-login feedback");
         var current = true;
-        var scopeClient = new FakeClient { Linux = true };
+        var scopeClient = new FakeClient { Linux = false };
         var scopeVm = new FileServicesViewModel(scopeClient, new Permissions(), () => current, RelaxKonOS.Client.Localization.LocalizedText.Get);
+        scopeClient.EnableCreation(scopeVm);
         await scopeVm.StartAsync();
-        scopeVm.ShareName = "test"; scopeVm.SharePath = "/srv/relaxkonos-shares/test"; scopeVm.AddSharePermission("nanami");
+        scopeVm.ShareName = "test"; scopeVm.SharePath = @"D:\RelaxKonOSShares\test"; scopeVm.AddSharePermission("S-1-5-32-544");
         scopeVm.RequestHostAdministratorCredentialsAsync = _ =>
         {
             current = false;
@@ -45,10 +46,11 @@ internal static class ReadRecoveryChecks
             && passwordVm.StatusText == RelaxKonOS.Client.Localization.LocalizedText.Get("file_services.session_changed"),
             "Login change inside the Samba password prompt retains ended-login feedback and sends no password");
         current = true;
-        var cancelledClient = new FakeClient { Linux = true };
+        var cancelledClient = new FakeClient { Linux = false };
         var cancelledVm = new FileServicesViewModel(cancelledClient, new Permissions(), () => current, RelaxKonOS.Client.Localization.LocalizedText.Get);
+        cancelledClient.EnableCreation(cancelledVm);
         await cancelledVm.StartAsync();
-        cancelledVm.ShareName = "test"; cancelledVm.SharePath = "/outside/default/root"; cancelledVm.AddSharePermission("nanami");
+        cancelledVm.ShareName = "test"; cancelledVm.SharePath = "/outside/default/root"; cancelledVm.AddSharePermission("S-1-5-32-544");
         cancelledVm.ConfirmSharePathAsync = _ => { current = false; return Task.FromResult(false); };
         Check(!await cancelledVm.SaveShareAsync(false) && cancelledClient.Writes == 0
             && cancelledVm.StatusText == RelaxKonOS.Client.Localization.LocalizedText.Get("file_services.session_changed"),
@@ -57,19 +59,21 @@ internal static class ReadRecoveryChecks
             && scopeVm.VersionText == "—" && !scopeVm.SupportsInstall && !scopeVm.SupportsSambaCredentials,
             "Ended login removes platform, connection and lifecycle facts from the old window");
         current = true;
-        var lateClient = new FakeClient { Linux = true, RejectWrite = System.Net.HttpStatusCode.Forbidden, BeforeWriteReceipt = () => current = false };
+        var lateClient = new FakeClient { Linux = false, RejectWrite = System.Net.HttpStatusCode.Forbidden, BeforeWriteReceipt = () => current = false };
         var lateVm = new FileServicesViewModel(lateClient, new Permissions(), () => current, RelaxKonOS.Client.Localization.LocalizedText.Get)
         { RequestHostAdministratorCredentialsAsync = _ => Task.FromResult<HostAdministratorCredentials?>(new("admin", "test")) };
+        lateClient.EnableCreation(lateVm);
         await lateVm.StartAsync();
-        lateVm.ShareName = "test"; lateVm.SharePath = "/srv/relaxkonos-shares/test"; lateVm.AddSharePermission("nanami");
+        lateVm.ShareName = "test"; lateVm.SharePath = @"D:\RelaxKonOSShares\test"; lateVm.AddSharePermission("S-1-5-32-544");
         Check(!await lateVm.SaveShareAsync(false) && lateVm.StatusText == RelaxKonOS.Client.Localization.LocalizedText.Get("file_services.session_changed"),
             "An old login's late HTTP refusal cannot replace the ended-login feedback");
         current = true;
-        var lateSuccessClient = new FakeClient { Linux = true, BeforeWriteReceipt = () => current = false };
+        var lateSuccessClient = new FakeClient { Linux = false, BeforeWriteReceipt = () => current = false };
         var lateSuccessVm = new FileServicesViewModel(lateSuccessClient, new Permissions(), () => current, RelaxKonOS.Client.Localization.LocalizedText.Get)
         { RequestHostAdministratorCredentialsAsync = _ => Task.FromResult<HostAdministratorCredentials?>(new("admin", "test")) };
+        lateSuccessClient.EnableCreation(lateSuccessVm);
         await lateSuccessVm.StartAsync();
-        lateSuccessVm.ShareName = "old draft"; lateSuccessVm.SharePath = "/srv/relaxkonos-shares/test"; lateSuccessVm.AddSharePermission("nanami");
+        lateSuccessVm.ShareName = "old draft"; lateSuccessVm.SharePath = @"D:\RelaxKonOSShares\test"; lateSuccessVm.AddSharePermission("S-1-5-32-544");
         var readsBeforeReceipt = lateSuccessClient.StatusReads;
         Check(!await lateSuccessVm.SaveShareAsync(false) && lateSuccessClient.Writes == 1
             && lateSuccessClient.StatusReads == readsBeforeReceipt && !lateSuccessVm.FactsAvailable
@@ -133,42 +137,36 @@ internal static class ReadRecoveryChecks
             && initial.UsersNotice == initial.Labels("file_services.users_unavailable")
             && !initial.NewShareCommand.CanExecute(null), "Unavailable services cannot report empty lists");
         Console.WriteLine("PASS: SMB read failures at all five stages preserve display/draft, block mutations and recover.");
-        var writeClient = new FakeClient { Linux = true };
+        var writeClient = new FakeClient { Linux = false };
         var writeVm = new FileServicesViewModel(writeClient, new Permissions(), () => true, RelaxKonOS.Client.Localization.LocalizedText.Get)
         { RequestHostAdministratorCredentialsAsync = _ => Task.FromResult<RelaxKonOS.AppSDK.HostAdministratorCredentials?>(new("admin", "test")) };
+        writeClient.EnableCreation(writeVm);
         await writeVm.StartAsync();
-        writeVm.ShareName = "test"; writeVm.SharePath = "/srv/relaxkonos-shares/test";
-        writeVm.AddSharePermission("nanami");
+        writeVm.ShareName = "test"; writeVm.SharePath = @"D:\RelaxKonOSShares\test";
+        writeVm.AddSharePermission("S-1-5-32-544");
         writeClient.FailRead = "connection";
         Check(await writeVm.SaveShareAsync(false) && writeClient.Writes == 1 && !writeVm.FactsAvailable,
             "A successful write stays successful when its refresh fails");
-        Check(writeVm.StatusText == RelaxKonOS.Client.Localization.LocalizedText.Get("file_services.success_refresh_failed"),
-            "Successful receipt has explicit refresh-only recovery feedback");
+        Check(writeVm.PatchReceipt.Contains(RelaxKonOS.Client.Localization.LocalizedText.Get("file_services.patch_configuration")),
+            "A failed refresh hid the confirmed configuration receipt");
         Check(!await writeVm.SaveShareAsync(false) && writeClient.Writes == 1, "Stale facts prevent repeating the successful write");
         writeClient.FailRead = null;
         await writeVm.RefreshCommand.ExecuteAsync(null);
-        writeClient.LoseWriteReceipt = true;
-        Check(!await writeVm.SaveShareAsync(false) && !writeVm.FactsAvailable && writeClient.Writes == 2,
-            "Missing write receipt invalidates the prior facts");
-        Check(writeVm.StatusText == RelaxKonOS.Client.Localization.LocalizedText.Get("file_services.operation_unknown")
-            && !await writeVm.SaveShareAsync(false) && writeClient.Writes == 2,
-            "Unknown result has verification guidance and blocks immediate duplicate submission");
-        await writeVm.RefreshCommand.ExecuteAsync(null);
-        writeClient.LoseWriteReceipt = false;
-        writeClient.RejectWrite = System.Net.HttpStatusCode.Forbidden;
-        Check(!await writeVm.SaveShareAsync(false) && writeVm.StatusText.Contains("403")
-            && writeVm.StatusText != RelaxKonOS.Client.Localization.LocalizedText.Get("file_services.operation_unknown"),
-            "An explicit HTTP refusal is distinguished from a missing receipt");
-        foreach (var status in new[] { System.Net.HttpStatusCode.RequestTimeout, System.Net.HttpStatusCode.InternalServerError })
+        foreach (var status in new System.Net.HttpStatusCode?[] { null, System.Net.HttpStatusCode.Forbidden,
+            System.Net.HttpStatusCode.RequestTimeout, System.Net.HttpStatusCode.InternalServerError })
         {
-            await writeVm.RefreshCommand.ExecuteAsync(null);
+            writeClient.LoseWriteReceipt = status == null;
             writeClient.RejectWrite = status;
             var before = writeClient.Writes;
-            Check(!await writeVm.SaveShareAsync(false) && !writeVm.FactsAvailable
-                && writeVm.StatusText == RelaxKonOS.Client.Localization.LocalizedText.Get("file_services.operation_unknown"),
-                "HTTP " + (int)status + " retains uncertain write outcome");
+            Check(await writeVm.SaveShareAsync(false) && writeVm.HasPendingPatch && writeClient.Writes == before + 1,
+                "Ambiguous submission must close the editor and retain the operation");
+            await writeVm.RefreshCommand.ExecuteAsync(null);
             Check(!await writeVm.SaveShareAsync(false) && writeClient.Writes == before + 1,
-                "HTTP " + (int)status + " cannot immediately resubmit against stale facts");
+                "A refresh cannot clear or repeat an unresolved submission");
+            writeClient.QueryPatch = id => Task.FromResult(new ShareChangeResult(id, ShareOperationStage.ConfigurationOnly,
+                true, ShareRecordState.Recorded, ShareRecordState.Recorded, ShareVerificationState.ConfigurationOnly, true));
+            await writeVm.QueryPatchCommand.ExecuteAsync(null);
+            Check(!writeVm.HasPendingPatch, "Read-only recovery failed");
         }
     }
 

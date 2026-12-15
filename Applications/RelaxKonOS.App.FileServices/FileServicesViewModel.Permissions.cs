@@ -73,6 +73,39 @@ public sealed partial class FileServicesViewModel
             ? new(item.Resource.Revision, _permissionEditorRevision, changes.ToArray()) : null;
     }
 
+    private async Task<bool> SubmitEditorAsync(Guid operationId, Func<Task<ShareChangeResult>> send)
+    {
+        _pendingPatch = new(operationId, null, true);
+        _lastPatchId = operationId;
+        _patchResult = null;
+        IsBusy = true;
+        IsAwaitingInput = false;
+        FactsAvailable = false;
+        InvalidatePatch();
+        NotifyActions();
+        try
+        {
+            var result = await send();
+            EnsureWindowSession();
+            AcceptReceipt(result);
+        }
+        catch (HttpRequestException ex) when (ex.StatusCode is HttpStatusCode.Conflict or HttpStatusCode.NotFound ||
+            ex.StatusCode == HttpStatusCode.ServiceUnavailable && ex.Message == FileServiceProblemCodes.AuditUnavailable)
+        {
+            EnsureWindowSession();
+            _pendingPatch = null;
+            _patchResult = ex.StatusCode == HttpStatusCode.ServiceUnavailable
+                ? "problem." + FileServiceProblemCodes.AuditUnavailable : "share_target_changed";
+            await RefreshAfterPatchAsync();
+            Status = Ref(_patchResult);
+            return false;
+        }
+        catch (Exception) { EnsureWindowSession(); }
+        await RefreshAfterPatchAsync();
+        // Unknown submissions must leave the editor and be queried by the original operation ID.
+        return true;
+    }
+
     private async Task<bool> SavePermissionsAsync()
     {
         if (!CanEditShare() || !_shareEditorOpen || _permissionEditorTarget is not { } item ||
@@ -112,35 +145,7 @@ public sealed partial class FileServicesViewModel
             if (!await EnsureElevatedAsync()) { Status = Ref("status.manage_required"); return false; }
             if (!Valid()) { Status = Ref("share_target_changed"); return false; }
             var request = new ApplySharePermissions(Guid.NewGuid(), review.ReviewId, intent);
-            _pendingPatch = new(request.OperationId, null, true);
-            _lastPatchId = request.OperationId;
-            _patchResult = null;
-            IsBusy = true;
-            IsAwaitingInput = false;
-            FactsAvailable = false;
-            InvalidatePatch();
-            NotifyActions();
-            try
-            {
-                var result = await client.ApplySharePermissionsAsync(key, request);
-                EnsureWindowSession();
-                AcceptReceipt(result);
-            }
-            catch (HttpRequestException ex) when (ex.StatusCode is HttpStatusCode.Conflict or HttpStatusCode.NotFound ||
-                ex.StatusCode == HttpStatusCode.ServiceUnavailable && ex.Message == FileServiceProblemCodes.AuditUnavailable)
-            {
-                EnsureWindowSession();
-                _pendingPatch = null;
-                _patchResult = ex.StatusCode == HttpStatusCode.ServiceUnavailable
-                    ? "problem." + FileServiceProblemCodes.AuditUnavailable : "share_target_changed";
-                await RefreshAfterPatchAsync();
-                Status = Ref(_patchResult);
-                return false;
-            }
-            catch (Exception) { EnsureWindowSession(); }
-            await RefreshAfterPatchAsync();
-            // Unknown submissions must leave the editor and be queried by the original operation ID.
-            return true;
+            return await SubmitEditorAsync(request.OperationId, () => client.ApplySharePermissionsAsync(key, request));
         }
         catch (Exception) { if (isWindowSessionCurrent()) Status = Ref("operation_failed"); return false; }
         finally
