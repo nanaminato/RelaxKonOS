@@ -313,33 +313,39 @@ public sealed class FileBrowserPresentation
     public void AttachFilterNavigation(TextBox filter, Action? dismiss = null)
     {
         // Move on release so holding Enter cannot open the newly focused file.
-        bool? pendingLast = null;
-        filter.LostFocus += (_, _) => pendingLast = null;
+        (bool Last, string? Query, object? Entry)? pending = null;
+        filter.LostFocus += (_, _) => pending = null;
+        object? Target(bool last)
+        {
+            var entries = _details.ItemsSource?.Cast<object>();
+            return last ? entries?.LastOrDefault() : entries?.FirstOrDefault();
+        }
         filter.AddHandler(InputElement.KeyDownEvent, (_, e) =>
         {
             if (e.Key == Key.Enter && e.KeyModifiers is KeyModifiers.None or KeyModifiers.Shift)
             {
                 e.Handled = true;
-                if (_enabled()) pendingLast ??= e.KeyModifiers == KeyModifiers.Shift;
+                var last = e.KeyModifiers == KeyModifiers.Shift;
+                if (_enabled()) pending ??= (last, filter.Text, Target(last));
                 return;
             }
             if (e.KeyModifiers != KeyModifiers.None || e.Key is not (Key.Down or Key.Up)) return;
             e.Handled = true;
-            Navigate(e.Key == Key.Up);
+            if (_enabled()) Navigate(Target(e.Key == Key.Up));
         }, RoutingStrategies.Tunnel);
         filter.AddHandler(InputElement.KeyUpEvent, (_, e) =>
         {
-            if (e.Key != Key.Enter || pendingLast is not bool last) return;
-            pendingLast = null;
+            if (e.Key != Key.Enter || pending is not { } request) return;
+            pending = null;
             e.Handled = true;
-            if (e.KeyModifiers is KeyModifiers.None or KeyModifiers.Shift) Navigate(last);
+            // A refresh can replace a file with a new row at exactly the same path.
+            if (e.KeyModifiers is KeyModifiers.None or KeyModifiers.Shift && _enabled() &&
+                filter.Text == request.Query && ReferenceEquals(request.Entry, Target(request.Last)))
+                Navigate(request.Entry);
         }, RoutingStrategies.Tunnel);
 
-        void Navigate(bool last)
+        void Navigate(object? entry)
         {
-            if (!_enabled() || _details.ItemsSource is not { } source) return;
-            var entries = source.Cast<object>();
-            var entry = last ? entries.LastOrDefault() : entries.FirstOrDefault();
             if (entry is null)
             {
                 filter.SelectAll();

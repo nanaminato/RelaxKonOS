@@ -1178,6 +1178,20 @@ internal static class FusedApplicationChecks
                 picker.NavigateToAsync("/long-picker").GetAwaiter().GetResult();
                 Pump();
                 filter.Focus();
+                filter.Text = "report-7"; Pump();
+                var previousFirst = picker.Entries.First();
+                host.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+                picker.RefreshCommand.ExecuteAsync(null).GetAwaiter().GetResult(); Pump();
+                host.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+                host.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null); Pump();
+                Check(!ReferenceEquals(previousFirst, picker.Entries.First()) && filter.IsFocused &&
+                    picker.SelectedEntry == null && !pickerResult.IsCompleted,
+                    $"{mode}: A refresh cancels a held Enter even for an identical file name.");
+                host.KeyPress(Key.Enter, RawInputModifiers.Shift, PhysicalKey.Enter, null);
+                filter.Text = "note"; Pump();
+                host.KeyRelease(Key.Enter, RawInputModifiers.Shift, PhysicalKey.Enter, null); Pump();
+                Check(filter.IsFocused && picker.SelectedEntry == null && !pickerResult.IsCompleted,
+                    $"{mode}: A changed query cancels a pending jump to the last result.");
                 var beforeFilter = pickerFiles.DirectoryReads;
                 filter.Text = " ．ＴＸＴ　report－７ ";
                 Pump();
