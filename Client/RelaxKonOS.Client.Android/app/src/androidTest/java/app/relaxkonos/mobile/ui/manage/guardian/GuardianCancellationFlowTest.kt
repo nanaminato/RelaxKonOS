@@ -106,12 +106,14 @@ class GuardianCancellationFlowTest {
         field.assertIsFocused().performTextInput("missing")
         rule.onNodeWithText(text(R.string.manage_search_empty)).assertIsDisplayed()
         field.performKeyInput { withKeyDown(Key.CtrlLeft) { pressKey(Key.F) } }
-        field.performTextInput("JOB29  /bin  review 10")
+        field.performTextInput("also missing")
+        field.performImeAction()
+        field.assertIsFocused().performTextInput("ＪＯＢ２９　／bin  review 10")
         field.performImeAction()
         rule.onNodeWithText("Job 29").assertIsDisplayed().performClick()
         rule.waitUntil(5_000) { model.state.value.definition?.id == "job29" }
         rule.onNodeWithContentDescription(text(R.string.common_back)).performClick()
-        field.assertTextContains("JOB29  /bin  review 10")
+        field.assertTextContains("ＪＯＢ２９　／bin  review 10")
         rule.onNodeWithText("Job 29").assertIsDisplayed()
         rule.onNodeWithContentDescription(text(R.string.catalog_clear_search)).performClick()
         field.assertIsFocused().performKeyInput { pressKey(Key.Escape) }

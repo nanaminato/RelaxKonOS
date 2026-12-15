@@ -12,6 +12,7 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import app.relaxkonos.mobile.ui.common.searchShortcuts
+import app.relaxkonos.mobile.core.foldSearchWidth
 import app.relaxkonos.mobile.ui.common.searchTerms
 import app.relaxkonos.mobile.ui.icons.DesktopIcon
 import app.relaxkonos.mobile.ui.icons.DesktopIcons
@@ -115,11 +116,11 @@ internal fun GuardianContent(owner: SessionState.Active, onBack: () -> Unit, mod
     var splitLayout by remember { mutableStateOf(false) }
     var browsingResults by remember(owner.sessionInstanceId) { mutableStateOf(false) }
     var requestSearchFocus by remember { mutableStateOf(false) }
-    val terms = remember(input.text) { searchTerms(input.text) }
+    val terms = remember(input.text) { searchTerms(input.text.foldSearchWidth()) }
     val results = remember(state.workloads, terms) {
         if (terms.isEmpty()) state.workloads else state.workloads.filter { row ->
             val fields = listOfNotNull(row.id, row.name, row.processId?.toString(), row.runAs,
-                row.executablePath, row.workingDirectory)
+                row.executablePath, row.workingDirectory).map { it.foldSearchWidth() }
             terms.all { term -> fields.any { it.contains(term, ignoreCase = true) } }
         }
     }
@@ -225,7 +226,9 @@ internal fun GuardianContent(owner: SessionState.Active, onBack: () -> Unit, mod
                 },
                 trailingIcon = searchClearIcon(input.text, onClear = ::clearQuery),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search, autoCorrectEnabled = false),
-                keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
+                keyboardActions = KeyboardActions(onSearch = {
+                    if (terms.isNotEmpty() && results.isEmpty()) openSearch() else keyboard?.hide()
+                }),
             )
             LaunchedEffect(Unit) {
                 if (requestSearchFocus) field.requestFocus()
