@@ -1234,6 +1234,16 @@ internal static class ApplicationReadinessShellChecks
                 LauncherShortcut(Key.F, PhysicalKey.F, RawInputModifiers.Control);
                 var catalogPosition = listScroll.Offset.Y;
                 Check(catalogPosition > 0 && search.IsFocused, kind + " starts a search from a scrolled catalog.");
+                Move(Key.PageDown, PhysicalKey.PageDown);
+                Check(results[^1].IsFocused && Math.Abs(listScroll.Offset.Y - catalogPosition) < 1,
+                    kind + " Page Down from search enters the last visible result.");
+                LauncherShortcut(Key.F, PhysicalKey.F, RawInputModifiers.Control);
+                var firstComplete = results.First(button => button.TranslatePoint(default, listScroll) is { } origin &&
+                    origin.Y >= -0.5 && origin.Y + button.Bounds.Height <= listScroll.Viewport.Height + 0.5);
+                Move(Key.PageUp, PhysicalKey.PageUp);
+                Check(firstComplete.IsFocused && Math.Abs(listScroll.Offset.Y - catalogPosition) < 1,
+                    kind + " Page Up from search enters the first complete result on this page.");
+                LauncherShortcut(Key.F, PhysicalKey.F, RawInputModifiers.Control);
                 search.Text = "no-match-in-catalog";
                 Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
                 Check(vm.HasNoSearchMatches && listScroll.Offset.Y == 0, kind + " resets the filtered viewport.");

@@ -356,6 +356,17 @@ internal static class Windows11DesktopChecks
         Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
         var filteredOffset = catalogScroll.Offset.Y;
         var visibleMatch = FirstVisibleTile();
+        search.SelectAll();
+        Move(Key.PageUp, PhysicalKey.PageUp);
+        Check(visibleMatch.IsFocused && Math.Abs(catalogScroll.Offset.Y - filteredOffset) < 1,
+            "Page Up from a selected search enters the first complete visible tile.");
+        search.Focus();
+        Move(Key.PageDown, PhysicalKey.PageDown);
+        Check(catalogScroll.GetVisualDescendants().OfType<Button>().Last(b => b.Classes.Contains("start-tile")).IsFocused &&
+            vm.SearchQuery == "tool" && Math.Abs(catalogScroll.Offset.Y - filteredOffset) < 1,
+            "Page Down enters the last visible match without changing the query or scrolling.");
+        search.Focus();
+        search.ClearSelection();
         Move(Key.Down, PhysicalKey.ArrowDown);
         Check(filteredOffset > 0 && visibleMatch.IsFocused && Math.Abs(catalogScroll.Offset.Y - filteredOffset) < 1,
             "Down enters the visible filtered page without jumping back to the first match.");

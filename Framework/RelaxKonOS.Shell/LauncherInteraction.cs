@@ -610,6 +610,8 @@ public static class LauncherInteraction
             {
                 Key.Down => EntryButton(),
                 Key.Up => ResultButtons().LastOrDefault(),
+                Key.PageUp => VisibleEdge(ResultButtons()),
+                Key.PageDown => VisibleEdge(ResultButtons().Reverse()),
                 _ => null
             };
             if (target != null) e.Handled = FocusResult(target);
@@ -626,6 +628,11 @@ public static class LauncherInteraction
                 && Math.Abs(search.SelectionEnd - search.SelectionStart) == search.Text.Length))
                 return buttons.FirstOrDefault();
 
+            return VisibleEdge(buttons);
+        }
+
+        Button? VisibleEdge(IEnumerable<Button> buttons)
+        {
             // Prefer a complete row. A very short viewport may show only fragments of two rows.
             Button? mostVisible = null;
             var largest = 0d;
