@@ -23,6 +23,20 @@ fun Properties.requiredSigningValue(name: String): String =
     getProperty(name)?.takeIf(String::isNotBlank)
         ?: error("The local Android signing properties file is missing '$name'.")
 
+// Ship only the reader's supported articles from the shared Help Center catalog.
+val generateGuideAssets = tasks.register<Sync>("generateGuideAssets") {
+    val catalog = rootProject.layout.projectDirectory.dir("../../examples/HelpCenter/content")
+    val articles = listOf("en", "zh-CN", "ja-JP").flatMap { locale ->
+        listOf("install", "uninstall").map { "guides/$locale/docker/$it.md" }
+    }
+    from(catalog) { into("guides") }
+    include("*/docker/install.md", "*/docker/uninstall.md")
+    into(layout.buildDirectory.dir("generated/guideAssets"))
+    doLast {
+        articles.forEach { check(destinationDir.resolve(it).isFile) { "Missing help article: $it" } }
+    }
+}
+
 // Package the canonical notices without maintaining a second copy in Android sources.
 val generateLicenseAssets = tasks.register<Copy>("generateLicenseAssets") {
     from(rootProject.layout.projectDirectory.file("../../THIRD_PARTY_NOTICES.md"))
@@ -57,6 +71,7 @@ android {
     if (processReview) sourceSets.getByName("androidTest").java.srcDir("src/processReview/java")
     compileSdk = 36
 
+    sourceSets.getByName("main").assets.srcDir(layout.buildDirectory.dir("generated/guideAssets").get().asFile)
     sourceSets.getByName("main").assets.srcDir(launcherAssets.get().asFile)
     sourceSets.getByName("main").assets.srcDir(layout.buildDirectory.dir("generated/licenseAssets").get().asFile)
 
@@ -97,7 +112,7 @@ android {
     }
 }
 
-tasks.named("preBuild") { dependsOn(generateLicenseAssets, generateDeploymentAssets) }
+tasks.named("preBuild") { dependsOn(generateLicenseAssets, generateDeploymentAssets, generateGuideAssets) }
 
 tasks.matching { it.name == "preReleaseBuild" }.configureEach {
     doFirst {

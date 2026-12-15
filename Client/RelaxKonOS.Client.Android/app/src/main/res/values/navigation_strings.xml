@@ -31,7 +31,11 @@
     <string name="help_connect_body">Enter the server URL and account. In Server Center, verify the SSH host key fingerprint before trusting the host. Unlock the local vault to use saved passwords. For Windows device-key login, pair the workstation first.</string>
     <string name="help_connect_title">Connect to an existing server</string>
     <string name="help_files">Browse, transfer and edit server files. SAF selects phone documents without broad storage access.</string>
-    <string name="help_guides_body">Open installation and removal guides in three languages in your browser. You may need to sign in. Follow desktop steps on the target desktop or host.</string>
+    <string name="help_guides_body">Read offline. Follow the steps on the target computer or server.</string>
+    <string name="help_docker_install">Install Docker</string>
+    <string name="help_docker_uninstall">Uninstall Docker</string>
+    <string name="help_guide_source">View on GitHub</string>
+    <string name="help_guide_unavailable">This guide is unavailable offline.</string>
     <string name="help_guides_title">Docker guides</string>
     <string name="help_install_body">In Server Center, verify SSH access and the host fingerprint. Choose an official release or a ZIP on your phone or server. Check the operation result and server health before connecting. Confirm upgrades, repairs and removal on the deployment page.</string>
     <string name="help_install_title">Install RelaxKonOS Server</string>

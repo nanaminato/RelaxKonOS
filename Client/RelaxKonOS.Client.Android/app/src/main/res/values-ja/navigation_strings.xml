@@ -31,7 +31,11 @@
     <string name="help_connect_body">サーバー URL とアカウントを入力します。SSH ホストを信頼する前に、サーバーセンターで鍵の指紋を確認してください。保存したパスワードは保管庫のロック解除後に使えます。Windows のデバイス鍵を使うには、先に端末をペアリングします。</string>
     <string name="help_connect_title">既存のサーバーに接続</string>
     <string name="help_files">サーバーファイルの閲覧・転送・編集を行います。端末の文書はシステムの選択画面で選び、広範なストレージ権限は不要です。</string>
-    <string name="help_guides_body">ブラウザーで 3 言語のインストール・削除ガイドを開きます。ログインが必要な場合があります。デスクトップ向けの手順は対象の端末やホストで行ってください。</string>
+    <string name="help_guides_body">オフラインで読めます。操作は対象の端末またはサーバーで行ってください。</string>
+    <string name="help_docker_install">Docker をインストールする</string>
+    <string name="help_docker_uninstall">Docker をアンインストールする</string>
+    <string name="help_guide_source">GitHub で原文を開く</string>
+    <string name="help_guide_unavailable">このガイドはオフラインで読めません。</string>
     <string name="help_guides_title">Docker ガイド</string>
     <string name="help_install_body">サーバーセンターで SSH 接続とホスト鍵の指紋を確認し、公式リリースか端末・サーバー上の ZIP を選びます。接続前に操作結果とサーバーの状態を確認してください。更新・修復・削除は展開画面で確認して実行します。</string>
     <string name="help_install_title">RelaxKonOS Server のインストール</string>

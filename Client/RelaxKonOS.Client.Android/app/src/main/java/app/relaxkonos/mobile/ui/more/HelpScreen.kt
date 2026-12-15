@@ -34,7 +34,6 @@ import app.relaxkonos.mobile.ui.icons.DesktopIcons
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import app.relaxkonos.mobile.R
-import app.relaxkonos.mobile.data.ExternalServiceAddress
 import app.relaxkonos.mobile.ui.common.*
 import app.relaxkonos.mobile.ui.theme.Spacing
 
@@ -77,6 +76,15 @@ internal fun HelpContent(
         focus.clearFocus()
         input = TextFieldValue()
     }
+    var article by rememberSaveable { mutableStateOf<DockerGuide?>(null) }
+    val installScroll = rememberScrollState()
+    val uninstallScroll = rememberScrollState()
+    article?.let { guide ->
+        DockerGuideReader(guide, if (guide == DockerGuide.Install) installScroll else uninstallScroll, modifier) {
+            article = null
+        }
+        return
+    }
     BackHandler(enabled = query.isNotEmpty(), onBack = ::exitSearch)
     @Composable fun matches(vararg ids: Int): Boolean {
         if (terms.isEmpty()) return true
@@ -88,7 +96,8 @@ internal fun HelpContent(
     val install = matches(R.string.help_install_title, R.string.help_install_body)
     val packages = matches(R.string.help_packages_title, R.string.help_packages_body)
     val recovery = matches(R.string.help_recovery_title, R.string.help_recovery_body)
-    val guides = matches(R.string.help_guides_title, R.string.help_guides_body)
+    val guides = matches(R.string.help_guides_title, R.string.help_guides_body,
+        R.string.help_docker_install, R.string.help_docker_uninstall)
     val ranked = if (capabilities == null) emptyList() else MobileFeatureCatalog.entries
         .filter { it.available(capabilities) }
         .mapNotNull { feature ->
@@ -219,7 +228,13 @@ internal fun HelpContent(
                 }
                 if (guides) SectionCard(stringResource(R.string.help_guides_title)) {
                     Text(stringResource(R.string.help_guides_body))
-                    ServiceAccess(listOf(ExternalServiceAddress("https://github.com/nanaminato/RelaxKonOS/tree/master/examples/HelpCenter/content"))) { true }
+                    DockerGuide.entries.forEach { guide ->
+                        OutlinedButton(onClick = {
+                            keyboard?.hide()
+                            focus.clearFocus()
+                            article = guide
+                        }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(guide.title)) }
+                    }
                 }
             }
         }

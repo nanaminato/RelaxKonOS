@@ -251,6 +251,40 @@ class HelpScreenTest {
         rule.runOnIdle { assertEquals(1, exits) }
     }
 
+    @Test fun offlineDockerGuidesKeepSeparateReadingPositionsAndSearch() {
+        for (folder in listOf("zh-CN", "en", "ja-JP")) {
+            for (guide in DockerGuide.entries) {
+                rule.activity.assets.open("guides/$folder/docker/${guide.file}").bufferedReader().use {
+                    check(it.readLine().startsWith("# "))
+                }
+            }
+        }
+        rule.setContent {
+            MaterialTheme {
+                Box(Modifier.requiredSize(320.dp, 480.dp)) {
+                    HelpContent(null, { error("No server required") }, capabilities = null) { error("No launch") }
+                }
+            }
+        }
+        val search = rule.onNode(hasSetTextAction())
+        search.performTextInput("Docker")
+        search.performImeAction()
+        val install = rule.onNodeWithText(label(R.string.help_docker_install))
+        val uninstall = rule.onNodeWithText(label(R.string.help_docker_uninstall))
+        val source = rule.onNodeWithText(label(R.string.help_guide_source))
+        install.performScrollTo().performClick()
+        rule.onNodeWithText("Linux").performScrollTo().assertIsDisplayed()
+        source.performScrollTo().assertIsDisplayed()
+        rule.onNodeWithContentDescription(label(R.string.common_back)).performClick()
+        search.assertTextContains("Docker")
+        uninstall.performScrollTo().performClick()
+        source.assertIsNotDisplayed()
+        source.performScrollTo().assertIsDisplayed()
+        rule.runOnIdle { rule.activity.onBackPressedDispatcher.onBackPressed() }
+        install.performScrollTo().performClick()
+        source.assertIsDisplayed()
+    }
+
     @Test fun clearingBodySearchReturnsToThePreviousGuide() {
         rule.setContent { MaterialTheme { HelpContent(null, {}, capabilities = null) {} } }
         val guides = rule.onNodeWithText(label(R.string.help_guides_title))
