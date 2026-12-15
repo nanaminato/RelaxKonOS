@@ -362,6 +362,8 @@ internal fun ApplicationTiles(
                     Column(
                         Modifier.weight(1f).fillMaxRowHeight().clip(MaterialTheme.shapes.medium)
                             .onSizeChanged { heights[rowIndex] = it.height }
+                            // A keyed tile keeps focus when it moves, so Compose won't reveal it again.
+                            .revealSelectedRow(focused && inputMode.inputMode == InputMode.Keyboard, "$columns:$rowIndex")
                             .focusRequester(targets[index])
                             .onFocusChanged {
                                 if (focused && !it.isFocused && index == applications.lastIndex) clampedColumn = -1

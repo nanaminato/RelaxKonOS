@@ -84,11 +84,14 @@ class ApplicationCatalogTest {
         rule.runOnIdle { inputMode.requestInputMode(InputMode.Keyboard) }
         val target = rule.onNodeWithText("Tool 3")
         target.performSemanticsAction(SemanticsActions.RequestFocus)
-        rule.runOnIdle { apps = (0..6).map { tile(it, "new") } }
-        target.assertIsFocused()
+        rule.runOnIdle { apps = ((10..36) + (0..6)).map { tile(it, "new") } }
+        target.assertIsFocused().assertIsDisplayed()
+        rule.onNodeWithText("Tool 10").performScrollTo().assertIsDisplayed()
+        rule.runOnIdle { apps = apps.map { it.copy(description = "updated") } }
+        target.assertIsFocused().assertIsNotDisplayed()
         rule.runOnIdle { width = 180.dp }
-        target.assertIsFocused()
-        assertEquals(listOf("Tool 3", "new"), target.fetchSemanticsNode().config[SemanticsProperties.ContentDescription])
+        target.assertIsFocused().assertIsDisplayed()
+        assertEquals(listOf("Tool 3", "updated"), target.fetchSemanticsNode().config[SemanticsProperties.ContentDescription])
         assertEquals("", opened)
         target.performKeyInput { pressKey(Key.Enter) }
         rule.runOnIdle { assertEquals("3 new", opened) }
