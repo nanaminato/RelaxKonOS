@@ -286,6 +286,35 @@ static void CheckActionFocus(AppearanceService appearance)
                     "Restoring the default palette preserves the focused action.");
                 start.Focus(NavigationMethod.Tab);
             }
+
+            var baseline = RelaxKonOS.Protocol.Workspace.AppearancePreferencesDto.Default with { Mode = mode };
+            foreach (var (name, palette) in samples.Append((Name: "default", Preferences: baseline))
+                .Append((Name: "mid-tone", Preferences: baseline with { AccentOverride = "#777777" })))
+            {
+                appearance.Apply(mode, palette, "relaxkonos.windows-like");
+                Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                foreach (var action in buttons.Skip(1).Take(2))
+                {
+                    var center = action.TranslatePoint(new Point(action.Bounds.Width / 2, action.Bounds.Height / 2), host)!.Value;
+                    void CheckState(string state)
+                    {
+                        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                        var fill = ((ISolidColorBrush)action.Background!).Color;
+                        var ink = ((ISolidColorBrush)action.Foreground!).Color;
+                        var ratio = ApplicationReadinessShellChecks.Contrast(ink, fill);
+                        var role = action.Classes.Contains("primary") ? "Accent" : "Danger";
+                        Check(Equals(action.Background, action.FindResource(role + state + "Brush")) && ratio >= 4.5,
+                            $"{name} {mode} {scale}x {role}{state} text {ink} on {fill} ({ratio:F2}:1).");
+                    }
+                    host.MouseMove(center);
+                    CheckState("Hover");
+                    host.MouseDown(center, MouseButton.Left);
+                    CheckState("Pressed");
+                    host.MouseUp(center, MouseButton.Left);
+                    host.MouseMove(new Point(1, 1));
+                    CheckState("");
+                }
+            }
         }
         finally { host.Close(); }
     }

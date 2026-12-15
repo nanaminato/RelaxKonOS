@@ -85,8 +85,10 @@ public static class ThemePaletteDefaults
     private static void ApplyDerivedRoles(Dictionary<string, string> target)
     {
         var accent = target["Accent"];
-        target["AccentHover"] = Adjust(accent, 0.12);
-        target["AccentPressed"] = Adjust(accent, -0.16);
+        target["AccentHover"] = ActionFill(accent, Adjust(accent, 0.12), 0.08);
+        target["AccentPressed"] = ActionFill(accent, Adjust(accent, -0.16), 0.24);
+        target["DangerHover"] = ActionFill(target["Danger"], target["DangerHover"], 0.08);
+        target["DangerPressed"] = ActionFill(target["Danger"], target["DangerPressed"], 0.24);
         target["AccentMuted"] = Blend(accent, target["SurfaceRaised"], 0.15);
         target["SelectionBackground"] = Blend(accent, target["SurfaceRaised"], 0.20);
         target["SelectionForeground"] = BestForeground(target["SelectionBackground"]);
@@ -99,6 +101,14 @@ public static class ThemePaletteDefaults
         target["FocusRing"] = focus;
         target["TextOnAccent"] = BestForeground(accent);
         target["TextOnDanger"] = BestForeground(target["Danger"]);
+    }
+
+    // Text and keyboard focus use the same foreground throughout a pointer interaction.
+    // If the proposed fill loses contrast, shift the base away from that foreground.
+    private static string ActionFill(string background, string proposed, double amount)
+    {
+        var ink = BestForeground(background);
+        return Contrast(ink, proposed) >= 4.5 ? proposed : Adjust(background, ink == "#FFFFFF" ? -amount : amount);
     }
 
     private static string BestForeground(string background) => Contrast("#000000", background) >= Contrast("#FFFFFF", background) ? "#000000" : "#FFFFFF";
