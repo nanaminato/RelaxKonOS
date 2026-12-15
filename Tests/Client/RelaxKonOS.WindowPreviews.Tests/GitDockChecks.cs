@@ -135,6 +135,24 @@ internal static class GitDockChecks
             foreach (var culture in new[] { "en-US", "zh-CN", "ja-JP" })
             {
                 settings.Language = culture;
+                foreach (var selected in new[] { vm.Branches[1] with { Tracking = "team/ui" }, new GitBranchDto("team/feature/ui", "c", IsRemote: true) })
+                {
+                    var pulling = dialogs.ShowPullDialogAsync(null!, vm, selected);
+                    Dispatcher.UIThread.RunJobs();
+                    var pullForm = (Grid)host.Content!;
+                    var options = pullForm.GetVisualDescendants().OfType<ComboBox>().Single();
+                    var go = pullForm.GetVisualDescendants().OfType<Button>().Single(button => button.Classes.Contains("primary"));
+                    Check(options.IsVisible == selected.IsRemote && pullForm.GetVisualDescendants().OfType<TextBlock>()
+                        .Any(text => text.Text?.Contains(selected.IsRemote ? "team/feature/ui" : "team/ui") == true &&
+                            text.Text.Contains(selected.IsRemote ? "main" : "feature")),
+                        "Pull names both endpoints and limits inactive branches to fast-forward.");
+                    if (selected.IsRemote) options.SelectedIndex = 1;
+                    Check(go.Focus() && go.TranslatePoint(default, host) is { } pos && pos.Y + go.Bounds.Height <= host.ClientSize.Height,
+                        "Pull remains reachable at 320 by 200.");
+                    Enter();
+                    Check(pulling.IsCompleted && (await pulling)?.Strategy == (selected.IsRemote ? "rebase" : "ff-only"),
+                        "Pull submits the applicable strategy.");
+                }
                 foreach (var mode in new[] { "merge", "no-ff", "ff-only", "squash", "cancel" })
                 {
                     var merging = dialogs.ShowMergeDialogAsync(null!, vm.Branches[1], vm);
@@ -1113,6 +1131,23 @@ internal static class GitDockChecks
         Check(remote.BranchWrites == 3, "A merge stops if the destination changes during editor preparation.");
         await vm.MergeBranchCommand.ExecuteAsync(source);
         Check(remote.BranchWrites == 4, "A newly confirmed merge submits exactly once.");
+        vm.ShowPullDialogAsync = _ => Task.FromResult<GitPullRequest?>(new("rebase"));
+        vm.PrepareEditorOperationAsync = () => Task.FromResult(false);
+        await vm.PullBranchCommand.ExecuteAsync(vm.Branches.Single(item => item.Name == "feature/ui"));
+        Check(remote.Pulls.Single() is { Branch: "feature/ui", Strategy: "ff-only" },
+            "Updating an inactive branch does not interrupt an unrelated editor draft.");
+        vm.PrepareEditorOperationAsync = () => Task.FromResult(true);
+        await vm.PullBranchCommand.ExecuteAsync(vm.Branches.Single(item => item.IsRemote));
+        Check(remote.Pulls.Count == 2 && remote.Pulls.Last() is { Remote: "origin", Refspec: "main", Strategy: "rebase" },
+            "Pull from a remote branch retains the chosen source and strategy.");
+        var prompt = new TaskCompletionSource<GitPullRequest?>();
+        vm.ShowPullDialogAsync = _ => prompt.Task;
+        var pulling = vm.PullCommand.ExecuteAsync(null);
+        Check(!pulling.IsCompleted && ReferenceEquals(vm.SelectedRepository, other), "Pull waits for a strategy in the second repository.");
+        vm.SelectedRepository = repo;
+        prompt.SetResult(new());
+        await pulling;
+        Check(remote.Pulls.Count == 2, "A repository switch cancels a pending pull.");
     }
 
     public static async Task RunAsync(ShellSettings settings)
@@ -1496,6 +1531,7 @@ public class DockGitClient : DispatchProxy
     public TaskCompletionSource<IReadOnlyList<GitConsoleEntryDto>>? PendingConsole;
     public Func<Task<IReadOnlyList<GitRepositoryDto>>>? ListProjects;
     public Func<Task<IReadOnlyList<GitRemoteDto>>> ListRemotes = () => Task.FromResult<IReadOnlyList<GitRemoteDto>>([]);
+    public List<GitPullRequest> Pulls { get; } = [];
     public Func<Task<IReadOnlyList<GitBranchDto>>>? ReadBranches;
     public Func<Task<GitPushPreviewDto>>? Preview;
     public TaskCompletionSource<GitOperationResult>? PendingPush;
@@ -1550,6 +1586,9 @@ public class DockGitClient : DispatchProxy
                 Pushes.Add((GitPushRequest)args![1]!);
                 return PendingPush!.Task;
             case nameof(IServerGit.GetPushPreviewAsync): return Preview?.Invoke() ?? Task.FromResult(new GitPushPreviewDto("main", "origin", "main", true, 1, [Commits[0]]));
+            case nameof(IServerGit.PullAsync):
+                Pulls.Add((GitPullRequest)args![1]!);
+                return Task.FromResult(new GitOperationResult(true));
             case nameof(IServerGit.MergeBranchAsync):
             case nameof(IServerGit.RenameBranchAsync):
             case nameof(IServerGit.SetBranchTrackingAsync):

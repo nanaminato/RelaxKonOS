@@ -252,7 +252,7 @@ public sealed partial class GitClientViewModel(IServerGit client, Func<string, s
     /// <summary>Shows the new-branch dialog.  The optional source drives the dialog
     /// title and default name when the action originates from a branch context menu.</summary>
     public Func<GitBranchDto?, Task<GitBranchCreateRequest?>>? ShowCreateBranchDialogAsync { get; set; }
-    public Func<Task<GitPullRequest?>>? ShowPullDialogAsync { get; set; }
+    public Func<GitBranchDto?, Task<GitPullRequest?>>? ShowPullDialogAsync { get; set; }
     /// <summary>Opens the modal resolver when an operation leaves the repository conflicted.</summary>
     public Func<ManagedWindow?, Task>? ShowConflictResolutionDialogAsync { get; set; }
     /// <summary>Offers merge/rebase integration when a push is rejected because the remote advanced.</summary>

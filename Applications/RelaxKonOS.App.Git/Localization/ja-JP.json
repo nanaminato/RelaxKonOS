@@ -422,6 +422,7 @@
         "git.vm.branch_comparison_loaded_format": "'{0}' とワークツリーの差分を読み込みました（{1} ファイル）",
         "git.vm.branch_comparison_failed_format": "ブランチ比較を読み込めませんでした: {0}",
 
+        "git.dialog.pull.target": "{0} から {1} にプル",
         "git.dialog.pull.merge": "マージ",
         "git.dialog.pull.rebase": "リベース",
         "git.dialog.pull.pull_btn": "プル",

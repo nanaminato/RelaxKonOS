@@ -136,14 +136,14 @@ public sealed partial class GitClientViewModel
 
     // Resolve on the server: branch remotes, pushurl and insteadOf can point at different hosts.
     // Secrets are scoped to one request and never retained by this view model.
-    private async Task<GitOperationResult> PullWithCredentialsAsync(GitPullRequest request, ManagedWindow? owner = null)
+    private async Task<GitOperationResult> PullWithCredentialsAsync(GitPullRequest request, ManagedWindow? owner = null, Func<bool>? stillCurrent = null)
     {
         var id = SelectedRepository?.Id ?? throw new InvalidOperationException("No repository selected.");
         var result = await client.PullAsync(id, request);
-        if (result.RequiresCredentials && ShowGitCredentialsDialogAsync is not null)
+        if (result.RequiresCredentials && stillCurrent?.Invoke() != false && ShowGitCredentialsDialogAsync is not null)
         {
             var credentials = await ShowGitCredentialsDialogAsync(owner, result.CredentialHost);
-            if (credentials is not null) result = await client.PullAsync(id, request with { Credentials = credentials });
+            if (credentials is not null && stillCurrent?.Invoke() != false) result = await client.PullAsync(id, request with { Credentials = credentials });
         }
         return result;
     }

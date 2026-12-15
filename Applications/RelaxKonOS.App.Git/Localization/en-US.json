@@ -422,6 +422,7 @@
         "git.vm.branch_comparison_loaded_format": "Loaded diff between '{0}' and working tree ({1} files)",
         "git.vm.branch_comparison_failed_format": "Could not load branch comparison: {0}",
 
+        "git.dialog.pull.target": "Pull from {0} into {1}",
         "git.dialog.pull.merge": "Merge",
         "git.dialog.pull.rebase": "Rebase",
         "git.dialog.pull.pull_btn": "Pull",

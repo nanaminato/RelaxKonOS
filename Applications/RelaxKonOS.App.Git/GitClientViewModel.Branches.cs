@@ -215,82 +215,11 @@ public sealed partial class GitClientViewModel
         finally { IsBusy = false; }
     }
 
-    [RelayCommand(CanExecute = nameof(CanManage))]
-    private async Task PullBranchAsync(GitBranchDto? branch)
-    {
-        branch ??= SelectedBranch;
-        if (branch is null) return;
-        if (!branch.IsRemote)
-        {
-            GitPullRequest? branchRequest = new();
-            if (ShowPullDialogAsync is not null)
-                branchRequest = await ShowPullDialogAsync();
-            if (branchRequest is null || SelectedRepository is null) return;
+    private bool CanPullBranch(GitBranchDto? branch) => CanManage && branch is not null && Branches.Contains(branch);
 
-            if (!await PrepareEditorAsync()) return;
-
-            IsBusy = true;
-            try
-            {
-                var result = await PullWithCredentialsAsync(branchRequest with { Branch = branch.Name });
-                if (result.Conflicts is { Count: > 0 })
-                {
-                    await RefreshAllAsync();
-                    await PresentConflictResolutionAsync();
-                }
-                else if (result.Success)
-                {
-                    SetStatus("git.vm.pulled");
-                    await RefreshAllAsync();
-                }
-                else
-                {
-                    await NotifyAsync(FormatLabel("git.vm.pull_failed_format", result.Message));
-                }
-            }
-            catch (Exception ex) { await NotifyAsync(FormatLabel("git.vm.pull_failed_format", ex.Message)); }
-            finally { IsBusy = false; }
-            return;
-        }
-
-        var slash = branch.Name.IndexOf('/');
-        if (slash <= 0 || slash == branch.Name.Length - 1)
-        {
-            await NotifyAsync(localize("git.vm.invalid_remote_branch"));
-            return;
-        }
-
-        GitPullRequest? request = new();
-        if (ShowPullDialogAsync is not null)
-            request = await ShowPullDialogAsync();
-        if (request is null || SelectedRepository is null) return;
-
-        if (!await PrepareEditorAsync()) return;
-
-        IsBusy = true;
-        try
-        {
-            var result = await PullWithCredentialsAsync(
-                request with { Remote = branch.Name[..slash], Refspec = branch.Name[(slash + 1)..] });
-            if (result.Success)
-            {
-                SetStatus("git.vm.pulled");
-                await RefreshAllAsync();
-            }
-            else if (result.Conflicts is not null && result.Conflicts.Count > 0)
-            {
-                HasConflicts = true;
-                await RefreshAllAsync();
-                await PresentConflictResolutionAsync();
-            }
-            else
-            {
-                await NotifyAsync(FormatLabel("git.vm.pull_failed_format", result.Message));
-            }
-        }
-        catch (Exception ex) { await NotifyAsync(FormatLabel("git.vm.pull_failed_format", ex.Message)); }
-        finally { IsBusy = false; }
-    }
+    [RelayCommand(CanExecute = nameof(CanPullBranch))]
+    private Task PullBranchAsync(GitBranchDto? branch) =>
+        (branch ?? SelectedBranch) is { } selected ? PullCoreAsync(selected) : Task.CompletedTask;
 
     [RelayCommand(CanExecute = nameof(CanManage))]
     private async Task FetchBranchAsync(GitBranchDto? _) => await FetchAsync();

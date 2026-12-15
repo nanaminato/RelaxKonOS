@@ -422,8 +422,9 @@
         "git.vm.branch_comparison_loaded_format": "已加载“{0}”与工作树的差异（{1} 个文件）",
         "git.vm.branch_comparison_failed_format": "加载分支比较失败：{0}",
 
-        "git.dialog.pull.merge": "Merge",
-        "git.dialog.pull.rebase": "Rebase",
+        "git.dialog.pull.target": "从「{0}」拉取到「{1}」",
+        "git.dialog.pull.merge": "合并",
+        "git.dialog.pull.rebase": "变基",
         "git.dialog.pull.pull_btn": "拉取",
         "git.dialog.pull.cancel": "取消",
         "git.dialog.pull.strategy": "策略",

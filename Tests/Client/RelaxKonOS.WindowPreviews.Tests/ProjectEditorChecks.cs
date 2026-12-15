@@ -474,7 +474,7 @@ internal static class ProjectEditorChecks
             "Fetch all handles each remote separately and prompts with its effective HTTPS host.");
         Check(remote.FetchRequests.Where(x => x.Credentials is not null).All(x => !x.Credentials!.SaveCredentials),
             "Fetch retries preserve the user's save opt-out.");
-        git.ShowPullDialogAsync = () => Task.FromResult<GitPullRequest?>(new(Remote: "mirror"));
+        git.ShowPullDialogAsync = _ => Task.FromResult<GitPullRequest?>(new(Remote: "mirror"));
         await git.PullCommand.ExecuteAsync(null);
         Check(remote.PullRequests.Count == 2 && remote.PullRequests.All(x => x.Remote == "mirror")
             && remote.PullRequests[1].Credentials?.Password == "one-operation-token", "Pull retries exactly the selected remote with the entered credential.");

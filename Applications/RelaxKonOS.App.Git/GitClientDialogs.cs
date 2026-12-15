@@ -19,7 +19,7 @@ public sealed partial class GitClientDialogs(IGitDialogPresenter presenter, Func
     {
         vm.ShowWorkspaceInputAsync = (key, fields) => ShowWorkspaceInputAsync(window, key, fields);
         vm.ShowCreateBranchDialogAsync = source => ShowCreateBranchDialogAsync(window, vm, source);
-        vm.ShowPullDialogAsync = () => ShowPullDialogAsync(window, vm);
+        vm.ShowPullDialogAsync = branch => ShowPullDialogAsync(window, vm, branch);
         vm.ShowConflictResolutionDialogAsync = owner => ShowConflictResolutionDialogAsync(owner ?? window, vm);
         vm.ShowPushRejectedDialogAsync = owner => ShowPushRejectedDialogAsync(owner ?? window);
         vm.ShowRegisterRepositoryDialogAsync = () => ShowRegisterRepositoryDialogAsync(window, vm);
@@ -45,7 +45,7 @@ public sealed partial class GitClientDialogs(IGitDialogPresenter presenter, Func
             log.ShowCredentialAccountsAsync = () => ShowCredentialAccountsAsync(window, log);
             log.ShowPushDialogAsync = () => ShowPushDialogAsync(window, log);
             log.ShowCreateBranchDialogAsync = branch => ShowCreateBranchDialogAsync(window, log, branch);
-            log.ShowPullDialogAsync = () => ShowPullDialogAsync(window, log);
+            log.ShowPullDialogAsync = branch => ShowPullDialogAsync(window, log, branch);
             log.ShowRenameBranchDialogAsync = branch => ShowRenameBranchDialogAsync(window, branch, log);
             log.ShowMergeDialogAsync = branch => ShowMergeDialogAsync(window, branch, log);
             log.ShowSetTrackingDialogAsync = branch => ShowSetTrackingDialogAsync(window, branch, log);
@@ -66,10 +66,10 @@ public sealed partial class GitClientDialogs(IGitDialogPresenter presenter, Func
             dialog => BuildCreateBranchDialog(dialog, sourceBranch, vm.Branches.ToArray()),
             new RelaxKonOS.Core.Primitives.Size(460, 300));
 
-    public Task<GitPullRequest?> ShowPullDialogAsync(ManagedWindow owner, GitClientViewModel vm) =>
+    public Task<GitPullRequest?> ShowPullDialogAsync(ManagedWindow owner, GitClientViewModel vm, GitBranchDto? branch) =>
         presenter.ShowDialogAsync<GitPullRequest?>(owner, localize("git.dialog.pull.title"),
-            dialog => BuildPullDialog(dialog),
-            new RelaxKonOS.Core.Primitives.Size(420, 200));
+            dialog => BuildPullDialog(vm, branch, dialog),
+            new RelaxKonOS.Core.Primitives.Size(420, 240));
 
     /// <summary>Prompts for the integration strategy after a non-fast-forward push rejection.</summary>
     public Task<GitPullRequest?> ShowPushRejectedDialogAsync(ManagedWindow owner) =>
@@ -385,34 +385,39 @@ public sealed partial class GitClientDialogs(IGitDialogPresenter presenter, Func
         return layout;
     }
 
-    private Control BuildPullDialog(ModalDialog<GitPullRequest?> dialog)
+    private Control BuildPullDialog(GitClientViewModel vm, GitBranchDto? branch, ModalDialog<GitPullRequest?> dialog)
     {
-        var mergeRadio = new RadioButton { Content = localize("git.dialog.pull.merge"), IsChecked = true, GroupName = "strategy" };
-        var rebaseRadio = new RadioButton { Content = localize("git.dialog.pull.rebase"), GroupName = "strategy" };
-
-        var pullBtn = new Button { Content = localize("git.dialog.pull.pull_btn"), HorizontalAlignment = HorizontalAlignment.Right };
-        pullBtn.Click += (_, _) =>
-            dialog.Close(new GitPullRequest(rebaseRadio.IsChecked == true ? "rebase" : "merge"));
-
-        var cancelBtn = new Button { Content = localize("git.dialog.pull.cancel"), HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(8, 0, 0, 0) };
-        cancelBtn.Click += (_, _) => dialog.Cancel();
-
-        return new StackPanel
+        var current = vm.Branches.FirstOrDefault(item => item.IsCurrent);
+        var target = branch is { IsRemote: false } ? branch : current;
+        var destination = target?.Name ?? vm.Status?.Branch;
+        var source = branch is { IsRemote: true } ? branch.Name : target?.Tracking;
+        var fastForwardOnly = branch is { IsRemote: false, IsCurrent: false };
+        if (!fastForwardOnly) source ??= vm.Status?.Upstream;
+        var strategy = new ComboBox
         {
-            Margin = new Thickness(16),
-            Spacing = 12,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            ItemsSource = new[] { localize("git.dialog.pull.merge"), localize("git.dialog.pull.rebase"), localize("git.dialog.merge.ff_only") },
+            SelectedIndex = 0, IsVisible = !fastForwardOnly
+        };
+        var pull = new Button { Content = localize("git.dialog.pull.pull_btn"), IsEnabled = !string.IsNullOrWhiteSpace(destination) };
+        pull.Classes.Add("primary");
+        pull.Click += (_, _) => dialog.Close(new GitPullRequest(fastForwardOnly || strategy.SelectedIndex == 2
+            ? "ff-only" : strategy.SelectedIndex == 1 ? "rebase" : "merge"));
+        var cancel = new Button { Content = localize("git.dialog.pull.cancel") };
+        cancel.Click += (_, _) => dialog.Cancel();
+        var layout = DialogLayout(new StackPanel
+        {
+            Spacing = 6,
             Children =
             {
-                new TextBlock { Text = localize("git.dialog.pull.strategy"), FontSize = 13 },
-                new StackPanel { Spacing = 8, Children = { mergeRadio, rebaseRadio } },
-                new StackPanel
-                {
-                    Orientation = Orientation.Horizontal,
-                    HorizontalAlignment = HorizontalAlignment.Right,
-                    Children = { pullBtn, cancelBtn }
-                }
+                new TextBlock { Text = Format("git.dialog.pull.target", source ?? localize("git.dialog.tracking.not_set"),
+                    destination ?? localize("git.dialog.merge.unknown_branch")), TextWrapping = TextWrapping.Wrap, FontWeight = FontWeight.SemiBold },
+                new TextBlock { Text = localize(fastForwardOnly ? "git.dialog.merge.ff_only" : "git.dialog.pull.strategy") },
+                strategy
             }
-        };
+        }, pull, cancel);
+        layout.Loaded += (_, _) => { if (fastForwardOnly || !pull.IsEnabled) cancel.Focus(); else strategy.Focus(); };
+        return layout;
     }
 
     private Control BuildRegisterDialog(ModalDialog<GitRepositoryRegistration?> dialog)

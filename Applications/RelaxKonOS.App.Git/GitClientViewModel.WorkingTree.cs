@@ -149,19 +149,39 @@ public sealed partial class GitClientViewModel
     }
 
     [RelayCommand(CanExecute = nameof(CanManage))]
-    private async Task PullAsync()
+    private Task PullAsync() => PullCoreAsync(null);
+
+    private async Task PullCoreAsync(GitBranchDto? branch)
     {
-        if (SelectedRepository is null) return;
-        GitPullRequest? request = new();
-        if (ShowPullDialogAsync is not null)
-            request = await ShowPullDialogAsync();
-        if (request is null) return;
-        if (!await PrepareEditorAsync()) return;
+        if (SelectedRepository is not { } repository || ShowPullDialogAsync is null) return;
+        var current = Branches.FirstOrDefault(item => item.IsCurrent);
+        var head = Status?.Branch;
+        var upstream = Status?.Upstream;
+        bool SameTarget() => ReferenceEquals(SelectedRepository, repository) &&
+            Status?.Branch == head && Status?.Upstream == upstream &&
+            Branches.FirstOrDefault(item => item.IsCurrent) == current &&
+            (branch is null || Branches.Contains(branch));
+        if (!CanManage || !SameTarget()) return;
+        var slash = branch?.Name.IndexOf('/') ?? -1;
+        if (branch is { IsRemote: true } && (slash <= 0 || slash == branch.Name.Length - 1))
+        {
+            await NotifyAsync(localize("git.vm.invalid_remote_branch"));
+            return;
+        }
+        var request = await ShowPullDialogAsync(branch);
+        if (request is null || !CanManage || !SameTarget()) return;
+        if (branch is { IsRemote: true })
+            request = request with { Remote = branch.Name[..slash], Refspec = branch.Name[(slash + 1)..] };
+        else if (branch is not null)
+            request = request with { Branch = branch.Name, Strategy = branch.IsCurrent ? request.Strategy : "ff-only" };
+        if (branch is not { IsRemote: false, IsCurrent: false } && !await PrepareEditorAsync()) return;
+        if (!CanManage || !SameTarget()) return;
         IsBusy = true;
         SetStatus("git.vm.pull_progress");
         try
         {
-            var result = await PullWithCredentialsAsync(request);
+            var result = await PullWithCredentialsAsync(request, stillCurrent: SameTarget);
+            if (!SameTarget()) return;
             if (result.Conflicts is { Count: > 0 })
             {
                 await RefreshAllAsync();
