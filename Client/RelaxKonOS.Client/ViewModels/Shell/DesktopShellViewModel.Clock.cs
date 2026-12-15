@@ -18,6 +18,7 @@ public partial class DesktopShellViewModel
 
     [ObservableProperty] private string _clock = string.Empty;
     [ObservableProperty] private string _dateText = string.Empty;
+    [ObservableProperty] private string _compactDateText = "—";
     [ObservableProperty] private string _fullDateText = "—";
     [ObservableProperty] private string _hostZoneText = string.Empty;
 
@@ -59,7 +60,7 @@ public partial class DesktopShellViewModel
         if (_clockConnection is null || _serverTimeZone is null)
         {
             Clock = "—:—";
-            DateText = FullDateText = "—";
+            DateText = CompactDateText = FullDateText = "—";
             HostZoneText = string.Empty;
             return;
         }
@@ -68,6 +69,7 @@ public partial class DesktopShellViewModel
         var timeFmt = _settings.TimeFormat == "12h" ? "h:mm tt" : "HH:mm";
         Clock = now.ToString(timeFmt, culture);
         var dateFmt = string.IsNullOrWhiteSpace(_settings.DateFormat) ? "M/d ddd" : _settings.DateFormat;
+        CompactDateText = now.ToString("M/d", culture);
         DateText = now.ToString(dateFmt, culture);
         FullDateText = now.ToString("D", culture);
         HostZoneText = FormattableString.Invariant($"UTC{now:zzz} · {_serverTimeZone.Id}");

@@ -1615,13 +1615,18 @@ internal static class Windows11DesktopChecks
         var taskbarItems = Enumerable.Range(0, 18).Select(index => new ShellTaskbarEntry(
             new($"test.item{index}"), $"Item {index}", "I", null, true, 0, false, false)).ToArray();
         const string longDate = "Wednesday, September 30, 2026";
-        state.PublishDesktop(state.Desktop! with { TaskbarEntries = taskbarItems, Clock = "11:59 PM", DateText = longDate, FullDateText = longDate });
+        state.PublishDesktop(state.Desktop! with { TaskbarEntries = taskbarItems, Clock = "11:59 PM", DateText = longDate, FullDateText = longDate, CompactDateText = "9/30" });
         Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
         var strip = view.FindControl<ScrollViewer>("TaskbarApplicationScroller")!;
         var tray = view.FindControl<StackPanel>("SystemTray")!;
         var date = view.FindControl<TextBlock>("TrayDate")!;
+        state.PublishDesktop(state.Desktop! with { DateText = "Sep 30" });
+        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+        Check(date.Text == "Sep 30", "The tray keeps a custom date that fits.");
+        state.PublishDesktop(state.Desktop! with { DateText = longDate });
+        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
         var time = view.FindControl<TextBlock>("TrayTime")!;
-        Check(time.Text == "11:59 PM" && date.Text == longDate && date.Bounds.Width <= 72
+        Check(time.Text == "11:59 PM" && date.Text == "9/30" && date.Bounds.Width <= 72 && date.TextLayout.TextLines.All(line => !line.HasCollapsed)
             && Equals(ToolTip.GetTip(date), longDate), "The compact tray uses host time and keeps the full custom date accessible.");
         var clockPoint = date.TranslatePoint(new Point(6, 6), host)!.Value;
         host.MouseDown(clockPoint, MouseButton.Left); host.MouseUp(clockPoint, MouseButton.Left);
@@ -1699,9 +1704,9 @@ internal static class Windows11DesktopChecks
             clockFrame.Render(view);
             clockFrame.Save(Path.Combine(previewDirectory, "windows11-clock.png"), new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
         }
-        state.PublishDesktop(state.Desktop! with { Clock = "12:00 AM", DateText = "Thursday, October 1, 2026", FullDateText = "Thursday, October 1, 2026" });
+        state.PublishDesktop(state.Desktop! with { Clock = "12:00 AM", CompactDateText = "10/1", DateText = "Thursday, October 1, 2026", FullDateText = "Thursday, October 1, 2026" });
         Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
-        Check(quickClock.Text == "12:00 AM" && quickDate.Text == "Thursday, October 1, 2026" &&
+        Check(date.Text == "10/1" && quickClock.Text == "12:00 AM" && quickDate.Text == "Thursday, October 1, 2026" &&
             Avalonia.Automation.AutomationProperties.GetHelpText(quickButton) == "12:00 AM · Thursday, October 1, 2026",
             "Midnight updates both clock surfaces and removes the old zone from accessible help.");
         Move(Key.Escape, PhysicalKey.Escape);
@@ -1715,7 +1720,7 @@ internal static class Windows11DesktopChecks
         Dispatcher.UIThread.RunJobs();
         Check(strip.Offset.X > 0, "A vertical wheel scrolls horizontal taskbar groups.");
         var beforeTick = strip.Offset.X;
-        state.PublishDesktop(state.Desktop! with { Clock = "—:—", DateText = "—", FullDateText = "—" });
+        state.PublishDesktop(state.Desktop! with { Clock = "—:—", DateText = "—", FullDateText = "—", CompactDateText = "—" });
         Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
         Check(time.Text == "—:—" && date.Text == "—" && strip.Offset.X == beforeTick
             && strip.TranslatePoint(new Point(20, 20), host)!.Value == wheelPoint,

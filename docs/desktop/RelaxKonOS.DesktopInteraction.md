@@ -53,7 +53,7 @@
 
 ## Shell API 1.7
 
-内置桌面时钟面板与 Windows 11 快速设置使用 `FullDateText` 展示完整日期，保留任务栏的 `DateText` 自定义格式。外置桌面通过 `ShellDesktopState.HostZoneText` 获取宿主时区显示文本。时区变化会独立更新桌面状态，即使时钟和日期文本未变。Windows 11 示例在快速设置展开时更新此行，收到空字符串时隐藏它。
+内置桌面时钟面板与 Windows 11 快速设置使用 `FullDateText` 展示完整日期，任务栏优先显示 `DateText` 自定义格式。Windows 11 示例在日期宽度超出任务栏预留空间时改用 `CompactDateText` 显示服务器所在时区的月日，提示和无障碍说明保留自定义日期。外置桌面通过 `ShellDesktopState.HostZoneText` 获取宿主时区显示文本。时区变化会独立更新桌面状态，即使时钟和日期文本未变。Windows 11 示例在快速设置展开时更新此行，收到空字符串时隐藏它。
 
 `TaskbarWindowMenu` 构造函数和 `CreateWindowItems` 都要求提供当前窗口的本地化说明 `activeLabel`，与最小化说明分开传入。窗口切换和关闭菜单按 `IsActive` 标记当前窗口，焦点移动不更改此状态。宿主在加载前拒绝旧版本接口的桌面包。
 

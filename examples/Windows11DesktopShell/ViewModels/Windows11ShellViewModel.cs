@@ -23,6 +23,7 @@ public sealed class Windows11ShellViewModel : ObservableObject, IDisposable
     private string _clock = string.Empty;
     private string _hostZoneText = string.Empty;
     private string _date = string.Empty;
+    private string _compactDate = "—";
     private string _fullDate = "—";
     private bool _disposed;
 
@@ -149,6 +150,7 @@ public sealed class Windows11ShellViewModel : ObservableObject, IDisposable
     public IBrush? DesktopItemLabelForeground { get => _desktopItemLabelForeground ?? Brushes.White; private set => SetProperty(ref _desktopItemLabelForeground, value); }
     public string Clock { get => _clock; private set => SetProperty(ref _clock, value); }
     public string Date { get => _date; private set => SetProperty(ref _date, value); }
+    public string CompactDate { get => _compactDate; private set => SetProperty(ref _compactDate, value); }
     public string FullDate { get => _fullDate; private set => SetProperty(ref _fullDate, value); }
     public string HostZoneText
     {
@@ -334,6 +336,7 @@ public sealed class Windows11ShellViewModel : ObservableObject, IDisposable
         var previousClock = (Clock, Date, HostZoneText);
         Clock = state?.Clock ?? "—:—";
         Date = state?.DateText ?? "—";
+        CompactDate = state?.CompactDateText ?? "—";
         FullDate = state?.FullDateText ?? "—";
         HostZoneText = state?.HostZoneText ?? string.Empty;
         if (previousClock != (Clock, Date, HostZoneText)) OnPropertyChanged(nameof(ClockSummary));

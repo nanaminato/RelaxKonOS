@@ -486,10 +486,12 @@ internal sealed class DesktopShellStateAdapter : IDisposable
     {
         if (_disposed) return;
         if (args.PropertyName is nameof(DesktopShellViewModel.Clock) or nameof(DesktopShellViewModel.DateText)
-            or nameof(DesktopShellViewModel.HostZoneText) or nameof(DesktopShellViewModel.FullDateText))
+            or nameof(DesktopShellViewModel.HostZoneText) or nameof(DesktopShellViewModel.FullDateText)
+            or nameof(DesktopShellViewModel.CompactDateText))
         {
             Current = Current with { Clock = _workspace.Clock, DateText = _workspace.DateText,
-                HostZoneText = _workspace.HostZoneText, FullDateText = _workspace.FullDateText };
+                HostZoneText = _workspace.HostZoneText, FullDateText = _workspace.FullDateText,
+                CompactDateText = _workspace.CompactDateText };
             _state.PublishDesktop(Current);
             return;
         }
@@ -551,7 +553,7 @@ internal sealed class DesktopShellStateAdapter : IDisposable
         return new ShellDesktopState(applications, entries, _workspace.AreDesktopIconsVisible, _workspace.IsWorkspaceDesktop, desktopStyles,
             _workspace.Settings.CurrentWallpaper, ThemeResources.Brush("DesktopItemLabelForegroundBrush"),
             _workspace.TaskbarGroups.Select(group => new ShellTaskbarEntry(group.AppId, group.DisplayName, group.IconGlyph, group.IconImage, group.IsPinned, group.WindowCount, group.IsActive, group.NeedsAttention)).ToArray(),
-            _workspace.ConnectionUserName, _workspace.Clock, _workspace.DateText, _workspace.HostZoneText, _workspace.FullDateText);
+            _workspace.ConnectionUserName, _workspace.Clock, _workspace.DateText, _workspace.HostZoneText, _workspace.FullDateText, _workspace.CompactDateText);
     }
 
     private static ShellApplicationAvailability? ToAvailability(AppEntryViewModel app) => app.HasAvailabilityBadge

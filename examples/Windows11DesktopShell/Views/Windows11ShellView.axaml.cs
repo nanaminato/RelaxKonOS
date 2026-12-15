@@ -1,4 +1,5 @@
 using Avalonia;
+using Avalonia.Media;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Interactivity;
@@ -85,11 +86,23 @@ public partial class Windows11ShellView : UserControl
                 launcher.TaskbarChanged += RestoreTask;
             }
             UpdateFooter();
+            UpdateTrayDate();
         };
 
         void LauncherChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
         {
             if (e.PropertyName == nameof(Windows11ShellViewModel.HasConnectionUser)) UpdateFooter();
+            if (e.PropertyName is nameof(Windows11ShellViewModel.Date) or nameof(Windows11ShellViewModel.CompactDate))
+                UpdateTrayDate();
+        }
+
+        void UpdateTrayDate()
+        {
+            var date = launcher?.Date ?? "—";
+            var measured = new FormattedText(date, System.Globalization.CultureInfo.CurrentCulture,
+                TrayDate.FlowDirection, new Typeface(TrayDate.FontFamily, TrayDate.FontStyle, TrayDate.FontWeight),
+                TrayDate.FontSize, TrayDate.Foreground);
+            TrayDate.Text = measured.Width > TrayClock.Width ? launcher?.CompactDate : date;
         }
 
         void UpdateFooter()
@@ -223,6 +236,7 @@ public partial class Windows11ShellView : UserControl
             TaskbarActions.Spacing = narrowTray ? 0 : 4;
             TrayClock.Margin = new Thickness(narrowTray ? 4 : 8, 0);
             TrayClock.Width = Math.Clamp(e.NewSize.Width - 340, 72, 100);
+            UpdateTrayDate();
             AlignTaskbar();
             QuickPanel.HorizontalAlignment = e.NewSize.Width < 364
                 ? Avalonia.Layout.HorizontalAlignment.Stretch : Avalonia.Layout.HorizontalAlignment.Right;

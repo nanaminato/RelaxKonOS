@@ -55,15 +55,18 @@ internal static class ApplicationReadinessShellChecks
             }
             var originalTime = vm.Clock;
             var originalDate = vm.DateText;
+            var originalCompactDate = vm.CompactDateText;
             var originalFullDate = vm.FullDateText;
+            vm.CompactDateText = "1/2";
             var catalog = adapter.Current.Applications;
             vm.Clock = "23:59";
             vm.DateText = "2032/01/02";
             vm.FullDateText = "Friday, January 2, 2032";
-            Check(state.Desktop is { Clock: "23:59", DateText: "2032/01/02", FullDateText: "Friday, January 2, 2032" }
+            Check(state.Desktop is { Clock: "23:59", DateText: "2032/01/02", CompactDateText: "1/2", FullDateText: "Friday, January 2, 2032" }
                 && ReferenceEquals(catalog, state.Desktop.Applications), "Host clock updates preserve the projected app catalog.");
             vm.Clock = originalTime;
             vm.DateText = originalDate;
+            vm.CompactDateText = originalCompactDate;
             vm.FullDateText = originalFullDate;
             settings.ShowBuiltInApps = true; settings.VisibleAppIds = []; settings.OnlyReadyApplications = false;
             vm.PopulateDesktop(); Dispatcher.UIThread.RunJobs();
