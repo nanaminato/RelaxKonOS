@@ -56,7 +56,7 @@ D0–D2 均执行发现与只读对照，D0、D2 分别验证获准操作和拒�
 
 ## 3. 现有测试入口与缺口
 
-从仓库根执行。当前 [Server 运行器](../../Tests/Server/RelaxKonOS.Server.Tests/Program.cs) 和[桌面运行器](../../Tests/Client/RelaxKonOS.WindowPreviews.Tests/Program.cs) 通过参数分支执行并提前返回，以下每个筛选项应单独启动一个进程。下列命令供后续 E0 使用，本次未执行。
+从仓库根执行。当前 [Server 运行器](../../Tests/Server/RelaxKonOS.Server.Tests/Program.cs) 和[桌面运行器](../../Tests/Client/RelaxKonOS.WindowPreviews.Tests/Program.cs) 通过参数分支执行并提前返回，以下每个筛选项应单独启动一个进程。下列为基础入口。当前候选的完整筛选项、Git 临时目录约束和直接执行 DLL 的命令见[隔离回归与证据索引](RelaxKonOS.StatelessApplications.P2-04.Evidence.md)。
 
 ```powershell
 $serverProject = 'Tests/Server/RelaxKonOS.Server.Tests/RelaxKonOS.Server.Tests.csproj'
@@ -75,9 +75,9 @@ if ($LASTEXITCODE -ne 0) { throw 'FileServices failed' }
 
 | 入口 | 当前覆盖与需要补齐的部分 |
 | --- | --- |
-| [GitConflictChecks](../../Tests/Server/RelaxKonOS.Server.Tests/GitConflictChecks.cs)、[GitRegistrationChecks](../../Tests/Server/RelaxKonOS.Server.Tests/GitRegistrationChecks.cs)、[GitPushPreviewChecks](../../Tests/Server/RelaxKonOS.Server.Tests/GitPushPreviewChecks.cs) | 冲突入口仍调用登记检查。保留有效用户和推送回归，更新自动登记断言，补同一物理目标多引用、关联工作树、模块重启和收藏故障 |
+| [GitConflictChecks](../../Tests/Server/RelaxKonOS.Server.Tests/GitConflictChecks.cs)、[GitRegistrationChecks](../../Tests/Server/RelaxKonOS.Server.Tests/GitRegistrationChecks.cs)、[GitPushPreviewChecks](../../Tests/Server/RelaxKonOS.Server.Tests/GitPushPreviewChecks.cs) | 冲突入口复用模拟 Helper 身份、原生发现和显式初始化检查。另跑 GitWorkspace.Tests 验证新库、工作树引用和 HTTP 前置条件。补实机模块重启和收藏故障 |
 | [WebServerChecks](../../Tests/Server/RelaxKonOS.Server.Tests/WebServerChecks.cs)、[恢复检查](../../Tests/Server/RelaxKonOS.Server.Tests/NginxProcessRecoveryChecks.cs) | 当前选择和站点并发、快照、路由、幂等分开执行。另在隔离机按运行器签名执行 --nginx-live-recovery-only 和 --nginx-live-site-only。补入口图、字节差异、真实 TLS 及补偿冲突 |
-| [FileServiceChecks](../../Tests/Server/RelaxKonOS.Server.Tests/FileServiceChecks.cs)、[SmbReadChecks](../../Tests/Server/RelaxKonOS.Server.Tests/SmbReadChecks.cs)、[实机检查](../../Tests/Server/RelaxKonOS.Server.Tests/FileServicesLiveChecks.cs) | --file-services-only 包含协议、提升和读取回归。按实际传输选 live、pipe 或 socket 分支，socket-mutation 仅用可丢弃目标。补原始权限、网络拒绝和清理候选模拟 |
+| [FileServiceChecks](../../Tests/Server/RelaxKonOS.Server.Tests/FileServiceChecks.cs)、[SmbReadChecks](../../Tests/Server/RelaxKonOS.Server.Tests/SmbReadChecks.cs)、[实机检查](../../Tests/Server/RelaxKonOS.Server.Tests/FileServicesLiveChecks.cs) | --file-services-only 包含协议、提升和读取回归。按实际传输选 live、pipe 或 socket 分支，--file-services-live-socket-manager 只验管理身份读取。另跑 --smb-samples-only 和 --managed-component-cleanup-only，补实机权限、网络拒绝和清理范围对照 |
 | [客户端测试入口](../../Tests/Client/RelaxKonOS.FileServices.Tests/Program.cs)及桌面检查 | 现有能力、当前选择、共享对话框和恢复测试需增加延迟传输与会话切换。正式包再次验证，不能用预览替代实际提交 |
 
 新用例须在真实运行器注册，记录分支命中、断言及跳过原因。进程返回零但未命中测试不得算通过。实机参数以当次源码与部署清单为准，核对 Helper、目标路径和测试包，不把 worker 分支当测试入口。
@@ -194,4 +194,4 @@ P2 总表有 26 个逻辑场景。6 个 X 场景各执行 Git、Nginx、SMB 三�
 | B09 [Tunnels](../../RelaxKonOS.Server/Tunnels/FrpTunnelProvider.cs) | 配置来源、运行证据、秘密缺失和断连恢复 | 已运行隧道与可恢复定义分开，验证跨用户隔离，不能从进程推导凭据或归属 |
 | B07 [Databases](../../RelaxKonOS.Server/Databases/) | 外部实例、目录风险与授权降级矩阵 | 实例发现、业务登录、维护权、数据目录和恢复凭据分别确认，禁止失密后自动重置或接管 |
 
-最终签核应列出候选版本、执行统计、证据索引、未支持项、P5 跟踪项、各接收方与复核结论。当前仅完成方案编制，P2 验收与 P3 正式准入均待后续执行。
+最终签核应列出候选版本、执行统计、证据索引、未支持项、P5 跟踪项、各接收方与复核结论。当前已开展 E0 隔离回归，P2 正式验收与 P3 生产准入仍待执行。
