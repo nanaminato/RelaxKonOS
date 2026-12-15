@@ -7,8 +7,14 @@ internal sealed class SambaCandidateTree
 {
     internal SambaPropertyPatch Patch { get; }
     internal SambaSourceGraph Candidate { get; }
-    private SambaCandidateTree(SambaPropertyPatch patch, SambaSourceGraph candidate)
+    internal SambaSourceGraph Original { get; }
+    internal SambaServiceEntry Service { get; }
+
+    private SambaCandidateTree(SambaPropertyPatch patch, SambaSourceGraph candidate,
+        SambaSourceGraph original, SambaServiceEntry service)
     {
+        Original = original;
+        Service = service;
         Patch = patch;
         Candidate = candidate;
     }
@@ -35,7 +41,7 @@ internal sealed class SambaCandidateTree
         var fields = new SambaFields(candidate);
         if (description != null && fields.Get(section, SambaField.Comment).Resolved?.Line.Value != description ||
             readOnly != null && fields.Get(section, SambaField.ReadOnly).ConfiguredFlag != readOnly) return null;
-        return new(patch, candidate);
+        return new(patch, candidate, original, service);
     }
 
     // Only the isolated validation copies contain redirected include values. The bytes

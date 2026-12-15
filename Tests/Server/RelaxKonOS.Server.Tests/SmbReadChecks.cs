@@ -63,6 +63,7 @@ internal static class SmbReadChecks
         }
         finally { directory.Delete(); }
         await ManagedBoundaryAsync(linux, transport);
+        await SambaPublicationChecks.RunAsync();
         Console.WriteLine("SMB exact wire and failed-read protection checks passed.");
     }
     private static async Task ManagedBoundaryAsync(LinuxSambaPlatformAdapter adapter, Transport transport)
