@@ -1,0 +1,147 @@
+using System.Text.Json;
+using RelaxKonOS.Protocol.Common;
+using RelaxKonOS.Protocol.Firewall;
+using RelaxKonOS.Server.Firewall;
+using RelaxKonOS.Server.Observations;
+using RelaxKonOS.ServerModule.Firewall.Contracts;
+
+internal static class FirewallRuleObservationChecks
+{
+    internal static async Task CheckNativeAsync(WindowsFirewallSnapshot snapshot)
+    {
+        var source = new Provider { Windows = snapshot };
+        var scope = new ObservationScope("fixture", Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(),
+            Guid.NewGuid(), "fixture", ObservationPolicy.Firewall, null);
+        var observer = new FirewallRuleObservation(source, source, TimeProvider.System, (_, _) => Task.FromResult(true));
+        var projected = await observer.ReadAsync(new(scope, Guid.NewGuid(), HostPlatformKind.Windows), default);
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(projected, RelaxKonOsJsonOptions.Default);
+        var read = JsonSerializer.Deserialize<FirewallRuleSet>(bytes, RelaxKonOsJsonOptions.Default)!;
+        TestAssert.Assert(read.Rules.Items.Count == snapshot.Rules.Length &&
+            (snapshot.ReadFilters == WindowsFilterSources.All || read.Rules.Summary.Outcome == ObservationOutcome.Partial &&
+                read.RuleSetRevision == null && read.Rules.Items.All(i => i.Revision == null)),
+            "Native Windows projection disclosed incomplete revisions or hid rules");
+        Console.WriteLine($"PASS Windows native rule projection: {read.Rules.Summary.Outcome}, rows={read.Rules.Items.Count}.");
+    }
+
+    internal static async Task RunAsync(ObservationScope scope)
+    {
+        var grant = new FirewallReadGrant(scope, Guid.NewGuid(), HostPlatformKind.Linux);
+        var source = new Provider();
+        var observer = new FirewallRuleObservation(source, source, TimeProvider.System, (_, _) => Task.FromResult(source.Allowed));
+        Task<FirewallRuleSet> Read() => observer.ReadAsync(grant, default);
+        async Task Reject(FirewallReadGrant denied)
+        {
+            try { await observer.ReadAsync(denied, default); throw new Exception("Unauthorized firewall read"); }
+            catch (UnauthorizedAccessException) { }
+        }
+
+        await Reject(grant with { Scope = scope with { Policy = ObservationPolicy.Docker } });
+        await Reject(grant with { Generation = Guid.Empty });
+        source.Allowed = false;
+        await Reject(grant);
+        TestAssert.Assert(source.Reads == 0, "Denied read reached provider");
+        source.Allowed = true;
+        var a = new UfwPhysicalRule(1, "allow", "in", "IPv4", "Anywhere", "Anywhere", "443", "tcp", null, "eth0", false);
+        var b = a with { DisplayNumber = 2, Family = "IPv6" };
+        source.Linux = new(UfwCoverage.Complete, "deny", "allow", "private-evidence", [a, b]);
+        var full = await Read();
+        var first = full.Rules.Items[0];
+        TestAssert.Assert(full.RuleSetRevision != null && first.Revision != null &&
+            first.ResourceKey == (await Read()).Rules.Items[0].ResourceKey &&
+            full.Rules.Items[1].ResourceKey != first.ResourceKey, "Unstable UFW identity or merged families");
+        CheckWire(full);
+        source.Linux = source.Linux with { Rules = [b with { DisplayNumber = 1 }, a with { DisplayNumber = 2 }] };
+        var moved = await Read();
+        TestAssert.Assert(moved.RuleSetRevision != full.RuleSetRevision &&
+            moved.Rules.Items[1].ResourceKey == first.ResourceKey && moved.Rules.Items[0].ResourceKey != first.ResourceKey,
+            "Display number reused as identity or reorder ignored");
+        source.Linux = source.Linux with { Rules = [a with { Port = "22" }, b with { DisplayNumber = 2 }, a with { DisplayNumber = 3 }] };
+        var inserted = await Read();
+        TestAssert.Assert(inserted.RuleSetRevision != moved.RuleSetRevision &&
+            inserted.Rules.Items[2].ResourceKey == first.ResourceKey && inserted.Rules.Items[0].ResourceKey != first.ResourceKey,
+            "Inserted rule inherited the first visible reference");
+        source.Linux = source.Linux with { Rules = [a with { Ambiguous = true }, a with { DisplayNumber = 2, Ambiguous = true }] };
+        var duplicates = await Read();
+        TestAssert.Assert(duplicates.Rules.Items.All(i => i.Revision == null && i.Actions.All(x => x.ReasonCode == "ambiguous_rule")),
+            "Duplicate UFW rules acquired stable write evidence");
+        source.Linux = source.Linux with { Coverage = UfwCoverage.Partial, Rules = [a] };
+        var partial = await Read();
+        TestAssert.Assert(partial is { RuleSetRevision: null, Rules.Summary.Outcome: ObservationOutcome.Partial } &&
+            partial.Rules.Items.Single().Revision == null, "Unknown UFW evidence admitted");
+        CheckWire(partial);
+        source.Linux = source.Linux with { Coverage = UfwCoverage.Inactive };
+        TestAssert.Assert((await Read()).Rules.Summary.Outcome == ObservationOutcome.Unavailable, "Inactive UFW appeared empty");
+
+        grant = grant with { Platform = HostPlatformKind.Windows };
+        WindowsNativeRule Rule(string name) => new(name, "same name", "private-store", 1, 1, 2, 1, 7, false,
+            new("private-program", null, false), new("private-service", false), new("TCP", ["80"], ["Any"], null, 0, false),
+            new(["Any"], ["Any"], false), new(["Any"], false), new(1, false));
+        var windows = new WindowsFirewallSnapshot(new[] { "domain", "private", "public" }.Select(name =>
+            new WindowsPolicyProfile(name, 1, 4, 2, 1, 1, [])).ToArray(),
+            [Rule("private-a"), Rule("private-b")], WindowsFilterSources.All);
+        source.Windows = windows;
+        var native = await Read();
+        CheckWire(native);
+        TestAssert.Assert(native.Rules.Items[0].ResourceKey != native.Rules.Items[1].ResourceKey &&
+            native.RuleSetRevision != null, "Windows display name collision");
+        var reconnect = await observer.ReadAsync(grant with { Generation = Guid.NewGuid() }, default);
+        var other = await observer.ReadAsync(grant with { Scope = scope with { SubjectId = Guid.NewGuid() } }, default);
+        TestAssert.Assert(new[] { reconnect, other }.All(set => set.RuleSetRevision != native.RuleSetRevision &&
+            set.Rules.Items[0].ResourceKey != native.Rules.Items[0].ResourceKey), "Cross-scope firewall reference");
+        source.Windows = windows with { Rules = [windows.Rules[0] with { Application = new("changed", null, false) }, windows.Rules[1]] };
+        var changed = await Read();
+        TestAssert.Assert(changed.RuleSetRevision != native.RuleSetRevision &&
+            changed.Rules.Items[0].ResourceKey == native.Rules.Items[0].ResourceKey &&
+            changed.Rules.Items[0].Revision != native.Rules.Items[0].Revision, "Hidden program change escaped revision");
+        source.Windows = windows with { Rules = [windows.Rules[0] with { StoreType = 2 }, windows.Rules[1]] };
+        var policy = await Read();
+        TestAssert.Assert(policy.RuleSetRevision != native.RuleSetRevision &&
+            policy.Rules.Items[0].ResourceKey != native.Rules.Items[0].ResourceKey &&
+            policy.Rules.Items[0].Actions.All(x => x.ReasonCode == "managed_policy"), "Policy takeover ignored");
+        source.Windows = windows with { ReadFilters = WindowsFilterSources.All & ~WindowsFilterSources.Port,
+            Rules = [windows.Rules[0] with { Ports = null }] };
+        partial = await Read();
+        TestAssert.Assert(partial.RuleSetRevision == null && partial.Rules.Items.Single().Value.Windows!.Ports == null &&
+            partial.Rules.Summary.Outcome == ObservationOutcome.Partial, "Missing port filter hidden");
+        source.Next = windows;
+        TestAssert.Assert((await Read()).Rules.Summary.Outcome == ObservationOutcome.Unavailable, "Torn Windows read published");
+        source.Revoke = true;
+        var calls = source.Reads;
+        await Reject(grant);
+        TestAssert.Assert(source.Reads == calls + 1, "Revoked scope reached second native query");
+        Console.WriteLine("PASS Firewall scoped references, reorder, duplicate families, policy takeover, filter gaps and revocation.");
+    }
+
+    private static void CheckWire(FirewallRuleSet set)
+    {
+        var options = RelaxKonOsJsonOptions.Default;
+        var wire = JsonSerializer.Serialize(set, options);
+        TestAssert.Assert(!wire.Contains("private-") && JsonSerializer.Deserialize<FirewallRuleSet>(wire, options)!
+            .Rules.Items.Count == set.Rules.Items.Count, "Firewall projection disclosed native evidence");
+        try
+        {
+            JsonSerializer.Deserialize<FirewallRuleSet>(wire.Replace("\"denied\"", "\"allowed\""), options);
+            throw new Exception("Untrusted action flag accepted");
+        }
+        catch (JsonException) { }
+    }
+
+    private sealed class Provider : IUfwObservation, IWindowsFirewallObservation
+    {
+        internal int Reads;
+        internal bool Allowed = true;
+        internal bool Revoke;
+        internal UfwSnapshot Linux = null!;
+        internal WindowsFirewallSnapshot Windows = null!;
+        internal WindowsFirewallSnapshot? Next;
+        public Task<UfwSnapshot> ObserveUfwAsync(CancellationToken ct) { Reads++; return Task.FromResult(Linux); }
+        public Task<WindowsFirewallSnapshot> ObserveWindowsAsync(CancellationToken ct)
+        {
+            Reads++;
+            if (Revoke) Allowed = false;
+            var result = Windows;
+            Windows = Next ?? Windows;
+            return Task.FromResult(result);
+        }
+    }
+}

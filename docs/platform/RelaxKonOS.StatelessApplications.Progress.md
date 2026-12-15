@@ -1,5 +1,9 @@
 # 内置应用无状态化实施记录
 
+## P3-02 · 公共规则观察、范围绑定与修订
+
+Windows Debug，--observations-only 验证文件令牌和无角色拒绝、读取期间撤权、规则插入及重排、双栈和重复项、同名不同 ID、策略接管、隐藏程序变化、会话范围隔离和协议拒绝伪造动作。--windows-firewall-only 将本机读取的一份快照作为两轮输入，412 条均可见，部分覆盖且无修订。--firewall-read-only、--firewall-boundary-only 通过，32 项边界检查覆盖原生读取任务和共享 DTO 被保留时的执行程序集回收。未切换正式 API，未执行系统防火墙写入。
+
 ## P3-02 · Windows 原生规则与过滤条件只读观察
 
 Windows Debug，PrivilegedHelper 和 Server.Tests 构建通过。--windows-firewall-only 直接执行 Helper 同源读取代码，以替身传输送入可回收模块。实际读取 412 条规则、3 个配置文件，应用和服务各关联 412 条。当前身份查询端口、地址、接口、接口类型四张表被拒绝，记录为部分覆盖。一个含控制字符的显示名曾导致整批失败，修正后单项显示名为空，规则保留。模拟同名规则、重复原生 ID、非法响应、混合写参数及拒绝访问均通过。--firewall-read-only、--firewall-boundary-only 的 32 项边界检查及签名包加载通过。未部署 Helper 服务或改动宿主策略，尚缺真实 IPC、受管策略来源及完整过滤范围实证。

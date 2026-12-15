@@ -8,11 +8,19 @@ Firewall 已接入官方模块 `relaxkonos.firewall`，默认启用。受控 Ser
 
 Linux 执行模块的 [IUfwObservation](../../Shared/RelaxKonOS.ServerModule.Firewall.Contracts/IUfwObservation.cs) 仅供隔离验证。通过原有 UfwStatus 端口，依次读取 verbose、numbered、numbered、verbose，比较两次策略和两次有序清单。停用返回 Inactive，读失败返回 Unavailable，两轮不同返回 Changed，缺默认策略、未识别行或编号不连续返回 Partial。仅完整观察携带内部摘要。摘要覆盖注释与顺序，应用不接收原始输出和注释。
 
-每条物理规则单独保留显示编号、方向、动作、地址族、接口、源目标、端口与协议。等价地址归一后标记语义重复项。IPv4 与 IPv6 不因相邻而合并。两轮相同不能排除中途变化后恢复，显示编号、重复标记及内部摘要均不授予写权限。正式 API 仍使用下述现有路径。公共观察投影、权限复核、评审与条件写入待完成。
+每条物理规则单独保留显示编号、方向、动作、地址族、接口、源目标、端口与协议。等价地址归一后标记语义重复项。IPv4 与 IPv6 不因相邻而合并。两轮相同不能排除中途变化后恢复，显示编号、重复标记及内部摘要均不授予写权限。正式 API 仍使用下述现有路径。HTTP、桌面调用、评审与条件写入待接入。
 
 Windows 试点从 IWindowsFirewallObservation 经 WindowsObserveRules 端口发出固定的 FirewallObserveWindowsRules 请求。Helper [本机 CIM 读取器](../../RelaxKonOS.PrivilegedHelper/WindowsFirewallObservation.cs) 仅访问本机 root/StandardCimv2 的预定义表。读取规则与配置文件的策略值，按 InstanceID 关联应用、服务、端口、地址、接口及接口类型。显示名仅作展示，控制字符导致该字段缺失。同名规则逐条保留。原生 ID 重复时不关联过滤条件，单表重复匹配也不任选一条。返回的 ReadFilters 标识成功读取的表，过滤条件为 null 时不能推断为不受限制。策略来源字段按提供程序原值保留，不能据此断言本地规则一定生效或可修改。
 
 此操作仅供内部证据采集。单表上限 16384 条，原生响应编码前不超过 8 MiB。规则主表失败时报告不可用，其他表不可读时保留规则并标注缺口。宿主不接受附加写入字段，模块拒绝重复字段、缺字段或来源标志矛盾的响应。涉及 Helper、Core 及共享契约，后续设备验证须部署匹配构建，单独更新执行模块不能覆盖这条链路。
+
+### 规则引用及集合修订
+
+隔离宿主通过 [FirewallRuleObservation](../../RelaxKonOS.Server/Firewall/FirewallRuleObservation.cs) 将两端结果投影为 [FirewallRuleSet](../../Shared/RelaxKonOS.Protocol/Firewall/FirewallRuleSet.cs)。FirewallRead 仅接受已认证的 observer 或 controller，ObservationScope 还要求宿主提供 Firewall 特性和有效身份，文件专用令牌无权访问。宿主提供连接代次与平台，观察前后核验授权。Windows 对比两轮读取，期间再复核一次。跨轮变化不拼接数据。
+
+- Rules 使用公共观察结构。ResourceKey 即 RuleRef，按主机、主体、工作区、设备、会话、应用、连接代次和平台绑定，仅在当前服务进程内可复用。UFW 以规范化规则内容区分身份，显示编号不参与身份。Windows 以策略来源类型、来源和原生 ID 区分身份。重复项只发当次展示引用，不发单项修订。
+- RuleSetRevision 覆盖完整集合及默认策略。顺序变化、成员变化、策略接管或约束变化均需重新观察。部分覆盖保留可读规则，集合及单项修订均为空。停用的 UFW 返回 Unavailable 和 inactive。Windows 单独报告各过滤器覆盖情况，程序路径、服务名、包标识、原生 ID 与策略存储名称不进入客户端结果。
+- 当前投影仅声明拒绝更新和移除。可用修订不表示可编辑。模块在现有驻留租约内返回共享 DTO，Core 负责授权和投影。
 
 ## 定位与范围
 

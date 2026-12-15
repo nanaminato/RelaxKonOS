@@ -23,6 +23,7 @@ internal sealed record ObservationPolicy
         new(RuntimeCatalogEndpoints.ReadPolicy, ServerHostFeature.PrivilegedOperations, false);
     public static ObservationPolicy ListFiles { get; } = new(FileAuthorizationPolicies.List, null, true);
     public static ObservationPolicy ReadFile { get; } = new(FileAuthorizationPolicies.Read, null, true);
+    public static ObservationPolicy Firewall { get; } = new("FirewallRead", ServerHostFeature.Firewall, false);
     public static ObservationPolicy Docker { get; } = new("DockerRead", ServerHostFeature.Docker, false);
     public static ObservationPolicy Smb { get; } = new("FileServicesRead", ServerHostFeature.FileServices, false);
     public static ObservationPolicy Nginx { get; } = new(FileAuthorizationPolicies.Read, ServerHostFeature.WebServer, true);

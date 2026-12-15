@@ -39,8 +39,9 @@ internal static class FirewallBoundaryChecks
                     && !(error.StackTrace ?? "").Contains("LinuxUfwFirewallService", StringComparison.Ordinal)
                     && !(error.StackTrace ?? "").Contains("WindowsFirewallService", StringComparison.Ordinal)),
                 $"{platform}: shared exception snapshots contain no original private stack or inner exception");
-            Check(!transport.Disposed && transport.Calls == 100,
-                $"{platform}: each retained vector executes once and never disposes the borrowed Core Helper");
+            var nativeReads = platform == HostPlatformKind.Linux ? 4 : 1;
+            Check(!transport.Disposed && transport.Calls == 100 + nativeReads,
+                $"{platform}: original calls plus exactly {nativeReads} native reads, borrowed Core Helper retained");
 
             transport.Mode = Mode.Pending;
             using var cancellation = new CancellationTokenSource();
@@ -157,6 +158,24 @@ internal static class FirewallBoundaryChecks
                 var rules = await read;
                 if (rules.Count != 1 || rules[0].Port != "443") throw new Exception("Real platform rule projection changed");
                 retained.Add(rules);
+                if (cycle == 1)
+                {
+                    var id = RelaxKonOS.Server.Startup.ServerModules.FirewallId;
+                    if (fixture.Platform == HostPlatformKind.Linux)
+                    {
+                        var native = ModuleServiceProxy<IUfwObservation>.Create(fixture.Coordinator, id).ObserveUfwAsync(default);
+                        var snapshot = await native;
+                        if (snapshot.Rules.Count != 2) throw new Exception("Lost physical UFW rules at Host boundary");
+                        retained.Add(native);
+                        retained.Add(snapshot);
+                    }
+                    else
+                    {
+                        var native = ModuleServiceProxy<IWindowsFirewallObservation>.Create(fixture.Coordinator, id).ObserveWindowsAsync(default);
+                        retained.Add(await native);
+                        retained.Add(native);
+                    }
+                }
             }
             else if (fixture.Transport.Mode == Mode.Denied)
             {
@@ -265,6 +284,8 @@ internal static class FirewallBoundaryChecks
             var output = platform == HostPlatformKind.Linux
                 ? Encoding.UTF8.GetBytes(rules ? "Status: active\n[ 1] 443/tcp ALLOW IN Anywhere\n[ 2] 443/tcp (v6) ALLOW IN Anywhere (v6)\n"
                     : "Status: active\nDefault: deny (incoming), allow (outgoing)\n")
+                : request.Operation == PrivilegedOperationKind.FirewallObserveWindowsRules
+                    ? JsonSerializer.SerializeToUtf8Bytes(new WindowsFirewallSnapshot(null, [], WindowsFilterSources.None))
                 : rules ? JsonSerializer.SerializeToUtf8Bytes(new[] { new FirewallRuleDto(1, "allow", "in", "tcp", "any", "any", "443") })
                     : JsonSerializer.SerializeToUtf8Bytes(new FirewallStatusDto(true, true, "windows-defender", null, "deny", "allow"));
             return Task.FromResult(new PrivilegedOperationResult(true, OutputBase64: Convert.ToBase64String(output)));

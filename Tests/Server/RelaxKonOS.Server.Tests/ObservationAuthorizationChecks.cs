@@ -33,6 +33,7 @@ internal static class ObservationAuthorizationChecks
         services.AddAuthorization(options =>
         {
             RelaxKonOS.Server.Startup.AuthenticationServiceRegistration.AddDockerObservationPolicy(options);
+            RelaxKonOS.Server.Startup.AuthenticationServiceRegistration.AddFirewallObservationPolicy(options);
             options.AddPolicy(RuntimeCatalogEndpoints.ReadPolicy, p => p.RequireClaim("role", "observer"));
             foreach (var policy in new[] { FileAuthorizationPolicies.Read, FileAuthorizationPolicies.List })
                 options.AddPolicy(policy, p => p.RequireClaim(RelaxKonOsAuthSchemes.ScopeClaim, FileAuthorizationPolicies.ScopeForPolicy(policy)));
@@ -60,6 +61,7 @@ internal static class ObservationAuthorizationChecks
             new("app_id", "test"), new("role", "observer")]);
         if (await Read(ObservationPolicy.Components) is not ForbidHttpResult ||
             await Read(ObservationPolicy.Docker) is not ForbidHttpResult ||
+            await Read(ObservationPolicy.Firewall) is not ForbidHttpResult ||
             await Read(ObservationPolicy.ReadFile) is not ForbidHttpResult || reads != 0)
             throw new Exception("A file token escaped its scope");
         if (await Read(ObservationPolicy.ListFiles) is not Ok<int> || reads != 1)
@@ -75,15 +77,20 @@ internal static class ObservationAuthorizationChecks
         catch (OperationCanceledException) { }
         var observerRole = identity.FindFirst("role")!;
         identity.RemoveClaim(observerRole);
-        if (await Read(ObservationPolicy.Docker) is not ForbidHttpResult || reads != 1)
+        if (await Read(ObservationPolicy.Firewall) is not ForbidHttpResult ||
+            await Read(ObservationPolicy.Docker) is not ForbidHttpResult || reads != 1)
             throw new Exception("Docker inventory invoked without a role");
         identity.AddClaim(observerRole);
+        var firewallScope = await factory.CreateAsync(principal, ObservationPolicy.Firewall, default)
+            ?? throw new Exception("Firewall observer denied");
+        await FirewallRuleObservationChecks.RunAsync(firewallScope);
         await DockerInventoryHttpChecks.RunAsync(factory, principal);
         await ComposeUserSourceChecks.RunAsync(factory, principal);
         if (await Read(ObservationPolicy.Docker) is not Ok<int> || reads != 2)
             throw new Exception("Docker observer denied");
         if (await Read(ObservationPolicy.Components) is not Ok<int> ||
             await Read(ObservationPolicy.Components, revoke: true) is not ForbidHttpResult ||
+            await Read(ObservationPolicy.Firewall) is not ForbidHttpResult ||
             await Read(ObservationPolicy.Components) is not ForbidHttpResult ||
             await Read(ObservationPolicy.Docker) is not ForbidHttpResult || reads != 4)
             throw new Exception("Revoked observation disclosed or re-read data");

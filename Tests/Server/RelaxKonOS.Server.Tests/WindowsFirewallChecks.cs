@@ -88,6 +88,7 @@ internal static class WindowsFirewallChecks
             RelaxKonOS.PrivilegedHelper.WindowsFirewallObservation.DisplayName("safe") == "safe", "Invalid display text leaked");
         TestAssert.Assert(transport.Result.Success, "Windows native observation failed: " + transport.Result.ProblemCode);
         var real = await observer.ObserveWindowsAsync(default);
+        await FirewallRuleObservationChecks.CheckNativeAsync(real);
         Console.WriteLine($"PASS Windows native read: rules={real.Rules.Length}, profiles={real.Profiles?.Length}, tables={real.ReadFilters}, " +
             $"application={real.Rules.Count(r => r.Application != null)}, service={real.Rules.Count(r => r.Service != null)}, " +
             $"ports={real.Rules.Count(r => r.Ports != null)}, addresses={real.Rules.Count(r => r.Addresses != null)}, " +
