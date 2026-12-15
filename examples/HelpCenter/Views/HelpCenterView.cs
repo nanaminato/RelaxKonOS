@@ -273,10 +273,17 @@ public sealed class HelpCenterView : UserControl
             search.Padding = new Thickness(34, 0, clear.IsVisible ? 38 : 8, 0);
             var nodes = viewModel.Search(search.Text);
             _tree.ItemsSource = nodes;
-            _tree.SelectedItem = FindDocument(nodes, viewModel.CurrentDocument);
+            _tree.SelectedItem = string.IsNullOrWhiteSpace(search.Text)
+                ? FindDocument(nodes, viewModel.CurrentDocument) : nodes.FirstOrDefault();
             empty.IsVisible = nodes.Count == 0;
         }
         search.TextChanged += (_, _) => Filter();
+        search.GotFocus += (_, _) =>
+        {
+            // Enter in the search field opens the first match, even after reading another result.
+            if (!string.IsNullOrWhiteSpace(search.Text) && _tree.ItemCount > 0)
+                _tree.SelectedItem = _tree.Items[0];
+        };
         bool CanForwardQueryEdit(KeyEventArgs e)
         {
             if (!_tree.IsKeyboardFocusWithin) return false;
@@ -379,12 +386,13 @@ public sealed class HelpCenterView : UserControl
                 search.SelectionStart = System.Globalization.StringInfo.ParseCombiningCharacters(query)[^1];
                 search.SelectedText = string.Empty;
             }
-            else if (search.IsFocused && e.Key == Key.Down
-                     && _tree.ContainerFromIndex(0) is TreeViewItem first)
+            else if (search.IsFocused && _tree.ItemCount > 0 &&
+                     (e.Key == Key.Down || (e.Key == Key.Up && !string.IsNullOrWhiteSpace(search.Text))) &&
+                     _tree.ContainerFromIndex(e.Key == Key.Down ? 0 : _tree.ItemCount - 1) is TreeViewItem target)
             {
-                _tree.SelectedItem = first.DataContext;
-                first.Focus(NavigationMethod.Directional);
-                first.BringIntoView();
+                _tree.SelectedItem = target.DataContext;
+                target.Focus(NavigationMethod.Directional);
+                target.BringIntoView();
             }
             else if (e.Key == Key.Up && _tree.ContainerFromIndex(0) is TreeViewItem { IsFocused: true })
             {

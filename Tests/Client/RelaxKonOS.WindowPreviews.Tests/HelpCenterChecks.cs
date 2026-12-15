@@ -415,6 +415,15 @@ internal static class HelpCenterChecks
             Press(Key.F, PhysicalKey.F, RawInputModifiers.Control);
             search.Text = "Docker";
             Dispatcher.UIThread.RunJobs();
+            var reading = model.CurrentDocument;
+            Check(tree.ItemCount == 2 && tree.SelectedItem == tree.Items[0] &&
+                ((HelpTreeNode)tree.Items[0]!).Document != reading, "Search highlights the Enter target without replacing the reader.");
+            Press(Key.Up, PhysicalKey.ArrowUp);
+            Check(tree.IsKeyboardFocusWithin && tree.SelectedItem == tree.Items[1] && model.CurrentDocument == reading,
+                "Up enters the last matching guide without opening it.");
+            Press(Key.F, PhysicalKey.F, RawInputModifiers.Control);
+            Check(search.IsFocused && tree.SelectedItem == tree.Items[0] && model.CurrentDocument == reading,
+                "Returning to search highlights the first match again.");
             Check(clear.Focus(), "Clear search accepts keyboard focus.");
             Press(Key.Escape, PhysicalKey.Escape);
             Check(search.IsFocused && string.IsNullOrEmpty(search.Text), "Escape on Clear keeps search active.");
