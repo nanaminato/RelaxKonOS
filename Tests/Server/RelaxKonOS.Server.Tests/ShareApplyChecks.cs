@@ -34,7 +34,8 @@ public static partial class FileServiceChecks
                 new("fixture", "acl", new(ShareAclKind.Present, true, true), null));
 
         public Task<SharePatchPlan?> PrepareAsync(ShareChangeIntent intent, FileShareItem target,
-            DirectorySecurityEvidence directory, SmbLinuxPatchEvidence? candidate, CancellationToken ct) =>
+            DirectorySecurityEvidence directory, SmbLinuxPatchEvidence? candidate,
+            SmbWindowsRemarkEvidence? remark, CancellationToken ct) =>
             Task.FromResult<SharePatchPlan?>(new(intent, target, directory,
                 new string(Revision[0] == 'A' ? 'B' : 'A', 64), new string('C', 64)));
 

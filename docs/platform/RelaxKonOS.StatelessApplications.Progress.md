@@ -1,5 +1,9 @@
 # 内置应用无状态化实施记录
 
+## P2-03b · Windows 备注局部变更核验
+
+Windows AMD64 Debug，Helper 和 Server.Tests 构建通过，host-storage、smb-samples、file-services、managed-component-cleanup 四组通过。合成共享覆盖拒绝与继承 ACE、顺序和路径漂移、策略变化、回读失败、健康失败补偿及并发修改保护。新 Helper 仅开放只读预览，未改动现场共享。真实 Windows Server 的 1004 写入和回滚保真待补验。
+
 ## P2-03b · 受评审的外部属性条件提交
 
 Windows AMD64 Debug，Helper、Server.Tests、客户端 FileServices.Tests 和 WindowPreviews.Tests 构建通过。--host-storage-only、--smb-samples-only、--file-services-only、--managed-component-cleanup-only、FileServices.Tests 全套及 --file-share-dialog-only 通过。隔离发布器与 SQLite 验证锁内重审、提升、重复请求、断连、审计失败、回执丢失和目标冻结。回环 HTTP 验证重复字段、无提升和未放行候选不会受理。仅测试发布器执行成功路径，尚未注册生产原生发布器，未完成旧入口切换、创建删除与权限变更。

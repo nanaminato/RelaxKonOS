@@ -22,11 +22,70 @@ internal static class WindowsSmbNativeOperations
         PrivilegedOperationKind.SmbDetect => Task.FromResult(Detect()),
         PrivilegedOperationKind.SmbPackageInstall => Task.FromResult(WindowsFileServerFeatureOperations.Install()),
         PrivilegedOperationKind.SmbServiceAction => Lifecycle(request.SmbServiceAction),
+        PrivilegedOperationKind.SmbPreviewWindowsRemark => Task.FromResult(PreviewRemark(request)),
         PrivilegedOperationKind.SmbObserveWindowsShares => Task.FromResult(Output(WindowsSmbInventory.Read(ReadPage))),
         PrivilegedOperationKind.SmbApplyWindowsShare => Task.FromResult(ApplyShare(request.SmbShare, request.SmbExpectedSnapshot)),
         PrivilegedOperationKind.SmbRemoveWindowsShare => Task.FromResult(RemoveShare(request.SmbShareId, request.SmbExpectedSnapshot)),
         _ => Task.FromResult(Fail(PrivilegedProblemCode.UnsupportedOperation, "SMB operation is unavailable on Windows")),
     };
+    private static PrivilegedOperationResult PreviewRemark(PrivilegedOperationRequest request)
+    {
+        if (request.OperationId is not { } id || id == Guid.Empty ||
+            request.SmbWindowsRemark is not { } query || !query.IsValid() ||
+            request != new PrivilegedOperationRequest(request.Operation, OperationId: id,
+                Version: request.Version, Correlation: request.Correlation, SmbWindowsRemark: query))
+            return Fail(PrivilegedProblemCode.InvalidRequest, "Invalid Windows remark preview.");
+        try
+        {
+            var plan = Remarks.Prepare(query);
+            return plan == null ? Fail(PrivilegedProblemCode.Conflict, "Windows share evidence unavailable.")
+                : Output(new SmbWindowsRemarkEvidence(plan.After, plan.Proof));
+        }
+        catch (Exception e) when (e is ArgumentException or InvalidOperationException or UnauthorizedAccessException
+            or IOException or System.ComponentModel.Win32Exception)
+        {
+            return Fail(PrivilegedProblemCode.InternalError, "Windows remark preview unavailable.");
+        }
+    }
+
+    // Production dispatch exposes only Prepare until the platform preservation gate passes.
+    internal static readonly WindowsRemarkTransaction Remarks = new(ReadRemarkSnapshot, SetRemark);
+
+    private static WindowsRemarkSnapshot? ReadRemarkSnapshot(string name)
+    {
+        var row = GetShare(name);
+        if (row == null) return null;
+        var status = NetShareGetInfo(null, name, 1005, out var buffer);
+        uint flags;
+        try
+        {
+            if (status != 0 || buffer == IntPtr.Zero) return null;
+            flags = unchecked((uint)Marshal.ReadInt32(buffer));
+        }
+        finally { if (buffer != IntPtr.Zero) NetApiBufferFree(buffer); }
+        var security = WindowsSmbServerSecurity.Read();
+        if (!security.Success || DecodeSecuritySnapshot(security) is not { } snapshot) return null;
+        var healthy = IsLanmanServerRunning() && IsTcpPortListening();
+        var confirmed = GetShare(name);
+        return confirmed != null && Fingerprint(confirmed) == Fingerprint(row)
+            ? new(confirmed, flags, snapshot.SnapshotHash, healthy) : null;
+    }
+
+    private static bool SetRemark(string name, string remark)
+    {
+        var value = new ShareInfo1004 { Remark = remark };
+        return SetShareRemark(null, name, 1004, ref value, out _) == 0;
+    }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct ShareInfo1004
+    {
+        [MarshalAs(UnmanagedType.LPWStr)] public string Remark;
+    }
+
+    [DllImport("Netapi32.dll", EntryPoint = "NetShareSetInfo", ExactSpelling = true, CharSet = CharSet.Unicode)]
+    private static extern int SetShareRemark(string? server, string name, int level, ref ShareInfo1004 value, out uint error);
+
     private static PrivilegedOperationResult Detect()
     {
         try

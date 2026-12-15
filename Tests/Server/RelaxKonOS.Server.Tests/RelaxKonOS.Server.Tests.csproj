@@ -35,6 +35,7 @@
     <Compile Include="../../../RelaxKonOS.PrivilegedHelper/WindowsSmbShareSecurity.cs" Link="WindowsSmbShareSecurity.cs" />
     <Compile Include="../../../RelaxKonOS.PrivilegedHelper/ShareDirectorySecurity.cs" Link="ShareDirectorySecurity.cs" />
     <Compile Include="../../../RelaxKonOS.PrivilegedHelper/WindowsSmbInventory.cs" Link="WindowsSmbInventory.cs" />
+    <Compile Include="../../../RelaxKonOS.PrivilegedHelper/WindowsRemarkTransaction.cs" Link="WindowsRemarkTransaction.cs" />
     <Compile Include="../../../RelaxKonOS.PrivilegedHelper/DeveloperUserSidAllowList.cs" Link="DeveloperUserSidAllowList.cs" />
     <Compile Include="../../../RelaxKonOS.PrivilegedHelper/WindowsPrivilegedPipeSecurity.cs" Link="WindowsPrivilegedPipeSecurity.cs" />
     <Compile Include="../../../RelaxKonOS.PrivilegedHelper/LinuxPrivilegedHelperConfiguration.cs" Link="LinuxPrivilegedHelperConfiguration.cs" />

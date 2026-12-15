@@ -23,7 +23,7 @@ internal interface ISharePatchPublisher
 {
     string ProviderId { get; }
     Task<SharePatchPlan?> PrepareAsync(ShareChangeIntent intent, FileShareItem target, DirectorySecurityEvidence directory,
-        SmbLinuxPatchEvidence? candidate, CancellationToken ct);
+        SmbLinuxPatchEvidence? candidate, SmbWindowsRemarkEvidence? remark, CancellationToken ct);
     Task<ShareWriteOutcome> PublishAsync(SharePatchPlan plan, Guid operation);
     Task<ShareVerificationState> VerifyAsync(SharePatchPlan plan, Guid operation);
 }

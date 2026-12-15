@@ -180,6 +180,7 @@ SmbObserveLinuxShares                       # Linux only, fixed service, no call
 SmbPreviewLinuxPatch(targetId, expectedRevision, description?, readOnly?) # Linux only, no disk writes
 SmbReadManagedConfiguration                 # Linux only, private mutation precondition
 SmbObserveWindowsShares                     # Windows only, SmbWindowsInventory(Complete, Items)
+SmbPreviewWindowsRemark(name, expectedRevision, description) # Windows only, read-only
 SmbChangeLinuxShare(kind, id, expectedRevision, replacement, operationId) # Linux only, delete omits replacement
 SmbApplyWindowsShare(managedShare, expectedSnapshot, operationId)              # Windows only, immutable name and path on update
 SmbRemoveWindowsShare(shareId, expectedSnapshot, operationId)                   # Windows only
@@ -203,6 +204,10 @@ Server 服务账户、Client、普通文件 Explorer 与任何用户输入都不
 Linux 的普通共享请求只携带单个目标和私有列表修订。Helper 在执行端重读固定 include 并逐字节验证可无损还原，拒绝混合外部段、重复标识、未知配置和全局 guest 策略变化。缺少已集成的 include 时拒绝变更，普通请求不创建或移动全局锚点。当前仍限已有专属文件，不能据此认领外部共享。Server 与 Helper 须同步更新。
 
 Windows 使用独立的 `SmbObserveWindowsShares` 读取本机 NetShareEnum 502 分页。只返回普通磁盘共享，排除隐藏名称、特殊类型及无路径项。失败页、重复游标、重复名称或超过预算时保留已确认项，标记 `Complete=false`。完整性仅描述这次普通列表枚举，不能用于证明卸载安全。业务列表保留部分结果。覆盖不足时桌面关闭共享变更入口。
+
+Windows 外部备注预览通过 [NetShareGetInfo](https://learn.microsoft.com/en-us/windows/win32/api/lmshare/nf-lmshare-netsharegetinfo) 复核 502 原始描述符和 1005 标志，排除 DFS、隐藏共享及不可逆的空备注。评审绑定目标修订、预期修订、标志及服务器安全策略摘要。Helper 只返回预期修订和证明摘要。任一证据变化均需重新预览。
+
+隔离事务只向 [NetShareSetInfo 1004](https://learn.microsoft.com/en-us/windows/win32/api/lmshare/nf-lmshare-netsharesetinfo) 传递备注。健康检查失败时仅在现场仍精确匹配预期结果时恢复旧备注，随后再次核对。写入已确认但回读失败或出现第三方变更时保留待核对状态。生产 Helper 未开放此事务写入，仍需隔离 Windows Server 实测描述符、目录和策略保真。
 
 `ObserveSharesAsync` 通过 SDK 和 HTTP 返回 `Observation<FileShareItem>`，不接受旧数组。每项包含 `ObservedResource<FileShareDto>`、归属证据及共享权限可读性。Windows 将原生枚举与台账分列，区分未登记、待核对、已记录和未知。台账失败不隐藏原生行，孤立记录不补造共享。只读主体的管理动作由端点拒绝。当前修订不证明物理目录和同名共享的身份连续性。
 

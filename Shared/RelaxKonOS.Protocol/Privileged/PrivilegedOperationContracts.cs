@@ -249,6 +249,7 @@ public enum PrivilegedOperationKind
     SmbObserveWindowsShares,
     SmbObserveLinuxShares,
     SmbPreviewLinuxPatch,
+    SmbPreviewWindowsRemark,
 }
 
 /// <summary>
@@ -354,6 +355,17 @@ public sealed record SmbLinuxPatchQuery(string TargetId, string ExpectedRevision
 }
 
 public sealed record SmbLinuxPatchEvidence(string? BeforeHash, string? AfterHash, bool? ReloadRequired, string? Blocker);
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record SmbWindowsRemarkQuery(string Name, string ExpectedRevision, string Description)
+{
+    public bool IsValid() => Name is { Length: > 0 and <= 80 } && !Name.EndsWith('$') &&
+        Name.Trim() == Name && !Name.Any(c => char.IsControl(c) || c is '\\' or '/' or '[' or ']' or '=') &&
+        ExpectedRevision is { Length: 64 } && ExpectedRevision.All(Uri.IsHexDigit) &&
+        Description is { Length: > 0 and <= 255 } && Description.Trim() == Description &&
+        !Description.Any(char.IsControl);
+}
+
+public sealed record SmbWindowsRemarkEvidence(string ExpectedAfterRevision, string Proof);
 public sealed record SmbWindowsWriteReceipt(string Fingerprint);
 public sealed record SmbWindowsInventory([property: JsonRequired] bool Complete,
     [property: JsonRequired] IReadOnlyList<SmbWindowsItem> Items);
@@ -511,6 +523,7 @@ public sealed record PrivilegedOperationRequest(
     [property: JsonPropertyName("smbPassword")] string? SmbPassword = null,
     [property: JsonPropertyName("smbUserEnabled")] bool? SmbUserEnabled = null,
     [property: JsonPropertyName("smbShareId")] string? SmbShareId = null,
+    [property: JsonPropertyName("smbWindowsRemark")] SmbWindowsRemarkQuery? SmbWindowsRemark = null,
     [property: JsonPropertyName("smbLinuxPatch")] SmbLinuxPatchQuery? SmbLinuxPatch = null,
     [property: JsonPropertyName("smbLinuxChange")] SmbLinuxShareChange? SmbLinuxChange = null,
     [property: JsonPropertyName("smbShare")] SmbManagedShareRequest? SmbShare = null,

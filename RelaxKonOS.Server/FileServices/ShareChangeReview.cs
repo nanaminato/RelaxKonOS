@@ -85,6 +85,24 @@ internal sealed class ShareChangeReview(ShareReadSession reads, IFileServiceMana
                 return Results.StatusCode(503);
         }
 
+        SmbWindowsRemarkEvidence? remark = null;
+        if (item.Resource.ProviderId == "windows.netshare" && !remove && blockers.Count == 0)
+        {
+            var query = new SmbWindowsRemarkQuery(share.Name, intent.ExpectedRevision, intent.Patch!.Description!);
+            if (!query.IsValid() || string.IsNullOrEmpty(share.Description)) blockers.Add("remark_not_reversible");
+            else
+            {
+                var response = await helper.PreviewWindowsRemarkAsync(query, Guid.NewGuid(), ct);
+                if (!await Current()) return Results.Forbid();
+                if (response.ProblemCode == PrivilegedProblemCode.Conflict) return Results.Conflict();
+                if (!response.Success) return Results.StatusCode(503);
+                try { remark = LinuxSambaPlatformAdapter.Decode<SmbWindowsRemarkEvidence>(response); }
+                catch (FormatException) { return Results.StatusCode(503); }
+                if (remark == null || !Hash(remark.ExpectedAfterRevision) || !Hash(remark.Proof) ||
+                    remark.ExpectedAfterRevision == intent.ExpectedRevision) return Results.StatusCode(503);
+            }
+        }
+
         SharePatchPlan? plan = null;
         ISharePatchPublisher? publisher = null;
         if (!remove)
@@ -97,11 +115,12 @@ internal sealed class ShareChangeReview(ShareReadSession reads, IFileServiceMana
                 publisher = publishers.SingleOrDefault(x => x.ProviderId == item.Resource.ProviderId);
                 if (publisher != null)
                 {
-                    plan = await publisher.PrepareAsync(intent, item, directory, evidence, ct);
+                    plan = await publisher.PrepareAsync(intent, item, directory, evidence, remark, ct);
                     if (!await Current()) return Results.Forbid();
                     if (plan != null && (plan.Intent != intent || plan.Target != item || plan.Directory != directory ||
                         !Hash(plan.ExpectedAfterRevision) || plan.ExpectedAfterRevision == intent.ExpectedRevision ||
-                        !Hash(plan.PlatformProof))) return Results.StatusCode(503);
+                        !Hash(plan.PlatformProof) || remark != null && (plan.PlatformProof != remark.Proof ||
+                        plan.ExpectedAfterRevision != remark.ExpectedAfterRevision))) return Results.StatusCode(503);
                 }
             }
             if (plan == null) blockers.Add(linux ? "candidate_validation_required" : "remark_preservation_unverified");
@@ -117,7 +136,7 @@ internal sealed class ShareChangeReview(ShareReadSession reads, IFileServiceMana
         if (!references.Valid(scope, intent.ShareRef)) return Results.Conflict();
 
         var expires = references.ExpiresAt(intent.ShareRef);
-        var id = references.ReviewId(intent, directory, evidence, changes, blockers, plan);
+        var id = references.ReviewId(intent, directory, evidence, remark, changes, blockers, plan);
         var preview = new ShareChangePreview(id, expires, changes, linux ? evidence?.ReloadRequired : false,
             remove || intent.Patch?.ReadOnly != null, true, blockers,
             blockers.Count == 0 ? new("apply", ActionAvailability.RequiresConfirmation, "host_elevation")

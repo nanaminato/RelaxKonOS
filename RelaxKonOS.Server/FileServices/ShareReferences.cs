@@ -67,9 +67,10 @@ internal sealed class ShareReferences(TimeProvider clock)
     // The signed reference in the intent already binds host, session and observation generation.
     internal string ReviewId(ShareChangeIntent intent, RelaxKonOS.Protocol.UserExecution.DirectorySecurityEvidence? directory,
         RelaxKonOS.Protocol.Privileged.SmbLinuxPatchEvidence? evidence,
+        RelaxKonOS.Protocol.Privileged.SmbWindowsRemarkEvidence? remark,
         IReadOnlyList<SharePropertyDifference> changes, IReadOnlyList<string> blockers, SharePatchPlan? plan) =>
         "sr_" + WebEncoders.Base64UrlEncode(HMACSHA256.HashData(_secret,
-            JsonSerializer.SerializeToUtf8Bytes(new { Version = 2, intent, directory, evidence, changes, blockers, plan?.PlatformProof, plan?.ExpectedAfterRevision })));
+            JsonSerializer.SerializeToUtf8Bytes(new { Version = 3, intent, directory, evidence, remark, changes, blockers, plan?.PlatformProof, plan?.ExpectedAfterRevision })));
 
     private byte[] Sign(ObservationScope scope, byte[] bytes) =>
         HMACSHA256.HashData(_secret, JsonSerializer.SerializeToUtf8Bytes(new

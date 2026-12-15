@@ -2,6 +2,7 @@ using System.Runtime.Versioning;
 using System.Security.AccessControl;
 using System.Security.Principal;
 using RelaxKonOS.PrivilegedHelper;
+using RelaxKonOS.Protocol.Privileged;
 using RelaxKonOS.Server.FileServices;
 
 /// <summary>Isolated P2-03 inputs. No service calls, principal lookup or host ACL mutation.</summary>
@@ -285,6 +286,66 @@ internal static class SmbNativeSamples
     }
 
     [SupportedOSPlatform("windows")]
+    private static void CheckRemarks(WindowsShareRow original, byte[] reordered)
+    {
+        var baseline = new WindowsRemarkSnapshot(original, 0, new string('A', 64), true);
+        var query = new SmbWindowsRemarkQuery(original.Name!,
+            WindowsSmbInventory.Describe(original).Fingerprint()!, "updated");
+        var current = baseline;
+        var writes = new List<string>();
+        var transaction = new WindowsRemarkTransaction(_ => current, Write);
+        bool Write(string name, string value)
+        {
+            TestAssert.Assert(name == original.Name, "Unexpected share target.");
+            writes.Add(value);
+            current = current with { Row = current.Row with { Remark = value } };
+            return true;
+        }
+
+        var plan = transaction.Prepare(query)!;
+        TestAssert.Assert(plan != null && writes.Count == 0 &&
+            transaction.Prepare(query with { Name = "Hidden$" }) == null, "Invalid preview.");
+        foreach (var changed in new[] {
+            baseline with { Flags = 1 }, baseline with { Flags = 16 }, baseline with { Healthy = false },
+            baseline with { SecurityPolicy = new string('B', 64) },
+            baseline with { Row = original with { Path = @"D:\other" } },
+            baseline with { Row = original with { Descriptor = reordered } },
+            baseline with { Row = original with { Remark = "" } }
+        })
+        {
+            current = changed;
+            TestAssert.Assert(transaction.Apply(query, plan!.Proof) == RemarkOutcome.Conflict &&
+                writes.Count == 0, "Changed share accepted.");
+        }
+        current = baseline;
+        TestAssert.Assert(transaction.Apply(query, plan!.Proof) == RemarkOutcome.Committed &&
+            writes.SequenceEqual(["updated"]) && current.Row == (original with { Remark = "updated" }),
+            "Remark mutation touched other fields.");
+
+        RemarkOutcome Run(Func<int, WindowsRemarkSnapshot> read)
+        {
+            current = baseline;
+            writes.Clear();
+            int count = 0;
+            return new WindowsRemarkTransaction(_ => read(++count), Write).Apply(query, plan.Proof);
+        }
+        TestAssert.Assert(Run(n => current with { Healthy = n is not (3 or 4) }) == RemarkOutcome.Compensated &&
+            writes.SequenceEqual(["updated", original.Remark!]) && current == baseline, "Rollback failed.");
+        TestAssert.Assert(Run(n => n switch
+        {
+            3 => current with { Healthy = false },
+            4 => current with { Row = current.Row with { Remark = "third party" } },
+            _ => current
+        }) == RemarkOutcome.ReconciliationRequired && writes.Count == 1, "Overwrote concurrent change.");
+        TestAssert.Assert(Run(n => n == 3 ? current with { Row = current.Row with { Descriptor = reordered } }
+            : current) == RemarkOutcome.ReconciliationRequired && writes.Count == 1, "Ignored ACL drift.");
+        TestAssert.Assert(Run(n => n == 3 ? throw new IOException() : current) ==
+            RemarkOutcome.ReconciliationRequired && writes.Count == 1, "Lost acknowledged write.");
+        TestAssert.Assert(new WindowsRemarkTransaction(_ => baseline, (_, _) => false).Apply(query, plan.Proof)
+            == RemarkOutcome.Unknown, "Ambiguous write incorrectly reported success.");
+    }
+
+    [SupportedOSPlatform("windows")]
     private static void CheckWindows()
     {
         var pages = WindowsPages();
@@ -335,6 +396,7 @@ internal static class SmbNativeSamples
             && ((CommonAce)modified.DiscretionaryAcl[1]).AccessMask == 0x00120089,
             "ACE order and deny-mask changes must remain distinguishable even with the same allow grant.");
         var complex = Rows(1)[0];
+        CheckRemarks(complex, Encode(reordered));
         TestAssert.Assert(inventory.Items[2].DescriptorHash != WindowsSmbInventory.Describe(complex with
             { Descriptor = Encode(reordered) }).DescriptorHash && inventory.Items[2].DescriptorHash !=
             WindowsSmbInventory.Describe(complex with { Descriptor = Encode(modified) }).DescriptorHash,
