@@ -1788,7 +1788,15 @@ internal static class Windows11DesktopChecks
         var date = view.FindControl<TextBlock>("TrayDate")!;
         state.PublishDesktop(state.Desktop! with { DateText = "Sep 30" });
         Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
-        Check(date.Text == "Sep 30", "The tray keeps a custom date that fits.");
+        Check(date.Text == "Sep 30" && Equals(ToolTip.GetTip(date), longDate) &&
+            Avalonia.Automation.AutomationProperties.GetHelpText(quickButton) == $"11:59 PM · {longDate}",
+            "A fitting custom date retains the complete host date on hover and in accessible help.");
+        state.PublishDesktop(state.Desktop! with { FullDateText = "30 September 2026" });
+        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+        Check(Equals(ToolTip.GetTip(date), "30 September 2026") &&
+            Avalonia.Automation.AutomationProperties.GetHelpText(quickButton) == "11:59 PM · 30 September 2026",
+            "Changing only the full date updates both descriptions.");
+        state.PublishDesktop(state.Desktop! with { FullDateText = longDate });
         state.PublishDesktop(state.Desktop! with { DateText = longDate });
         Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
         var time = view.FindControl<TextBlock>("TrayTime")!;

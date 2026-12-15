@@ -243,7 +243,8 @@ public sealed class WindowsLikeDesktopShell() : LauncherDesktopShellBase(BuiltIn
         date.Name = "WindowsTaskbarDate";
         date.TextTrimming = TextTrimming.CharacterEllipsis;
         date.MaxWidth = 140;
-        date.Bind(ToolTip.TipProperty, new Binding(nameof(vm.DateText)));
+        date.Bind(TrayDateLabel.FullDateTextProperty, new Binding(nameof(vm.FullDateText)));
+        date.Bind(TrayDateLabel.HostZoneTextProperty, new Binding(nameof(vm.HostZoneText)));
         date.Bind(TrayDateLabel.DateTextProperty, new Binding(nameof(vm.DateText)));
         date.Bind(TrayDateLabel.CompactDateTextProperty, new Binding(nameof(vm.CompactDateText)));
         runningApps.Name = "WindowsTaskbarApps";

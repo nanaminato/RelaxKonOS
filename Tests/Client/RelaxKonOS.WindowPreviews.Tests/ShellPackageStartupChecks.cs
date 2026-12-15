@@ -383,6 +383,9 @@ internal static class ShellPackageStartupChecks
                 !date.IsEffectivelyVisible || date.Text != workspace.FullDateText)
                 throw new InvalidOperationException("The reactivated package lost live clock updates.");
             var zone = view.FindControl<TextBlock>("QuickHostZone")!;
+            if (!Equals(ToolTip.GetTip(view.FindControl<TextBlock>("TrayDate")!),
+                    workspace.FullDateText + Environment.NewLine + workspace.HostZoneText))
+                throw new InvalidOperationException("The installed tray lost the full date or host zone.");
             if (!zone.IsEffectivelyVisible || zone.Text != workspace.HostZoneText)
                 throw new InvalidOperationException("The installed shell lost the remote time zone.");
             window.Width = 320;

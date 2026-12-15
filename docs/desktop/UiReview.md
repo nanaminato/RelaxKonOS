@@ -506,6 +506,10 @@ Windows 11 示例桌面同进程补验（2026-12-13）：`--native-video` 在 80
 
 ## 实施与验证记录
 
+### 任务栏和顶栏日期提示
+
+Windows 无头宿主 Release `--readiness-only`、`--windows11-only` 和 `--shell-package-startup` 通过。三种内置布局检查完整日期、缩写前的自定义日期和时区，清除时区后不残留。Windows 11 示例 1.8.8 检查单独更新完整日期后的提示和无障碍说明，安装包切换回原桌面后验证提示内容。未实测屏幕阅读器或原生 macOS、Ubuntu。
+
 ### 服务器监控 0.2.21-dev 设备筛选
 
 Windows Release `--server-monitor-only` 通过。模拟网卡重名时，Enter 和 Shift+Enter 分别定位首尾，Esc 返回保留全角查询，无匹配时 Enter 全选关键词。`--example-packages-only` 验证新版包安装、权限入口渲染和卸载。未连接真实服务器。

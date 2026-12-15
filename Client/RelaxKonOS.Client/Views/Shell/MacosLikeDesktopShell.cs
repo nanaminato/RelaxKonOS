@@ -121,7 +121,8 @@ public sealed class MacosLikeDesktopShell() : LauncherDesktopShellBase(BuiltInSh
         date.Name = "TopBarDate";
         date.MaxWidth = 140;
         date.TextTrimming = TextTrimming.CharacterEllipsis;
-        date.Bind(ToolTip.TipProperty, new Binding(nameof(vm.DateText)));
+        date.Bind(TrayDateLabel.FullDateTextProperty, new Binding(nameof(vm.FullDateText)));
+        date.Bind(TrayDateLabel.HostZoneTextProperty, new Binding(nameof(vm.HostZoneText)));
         date.Bind(TrayDateLabel.DateTextProperty, new Binding(nameof(vm.DateText)));
         date.Bind(TrayDateLabel.CompactDateTextProperty, new Binding(nameof(vm.CompactDateText)));
         status.Children.Add(ClockButton(vm, new StackPanel

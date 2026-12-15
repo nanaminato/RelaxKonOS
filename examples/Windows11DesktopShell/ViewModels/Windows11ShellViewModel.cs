@@ -159,7 +159,14 @@ public sealed class Windows11ShellViewModel : ObservableObject, IDisposable
         private set { if (SetProperty(ref _hostZoneText, value)) OnPropertyChanged(nameof(HasHostZone)); }
     }
     public bool HasHostZone => HostZoneText.Length > 0;
-    public string ClockSummary => HasHostZone ? $"{Clock} · {Date} · {HostZoneText}" : $"{Clock} · {Date}";
+    public string ClockSummary
+    {
+        get
+        {
+            var date = string.IsNullOrWhiteSpace(FullDate) || FullDate == "—" ? Date : FullDate;
+            return HasHostZone ? $"{Clock} · {date} · {HostZoneText}" : $"{Clock} · {date}";
+        }
+    }
 
     public string CloseStart => T("taskbar.close_start", "Close Start menu");
     public string CloseQuickSettings => T("taskbar.close_quick_settings", "Close quick settings");
@@ -337,13 +344,13 @@ public sealed class Windows11ShellViewModel : ObservableObject, IDisposable
         var state = _context.State.Desktop;
         if (IsQuickSettingsOpen && !IsWorkspaceDesktop) WorkspaceActionsHiding?.Invoke();
         OnPropertyChanged(nameof(IsWorkspaceDesktop));
-        var previousClock = (Clock, Date, HostZoneText);
+        var previousClock = (Clock, Date, FullDate, HostZoneText);
         Clock = state?.Clock ?? "—:—";
         Date = state?.DateText ?? "—";
         CompactDate = state?.CompactDateText ?? "—";
         FullDate = state?.FullDateText ?? "—";
         HostZoneText = state?.HostZoneText ?? string.Empty;
-        if (previousClock != (Clock, Date, HostZoneText)) OnPropertyChanged(nameof(ClockSummary));
+        if (previousClock != (Clock, Date, FullDate, HostZoneText)) OnPropertyChanged(nameof(ClockSummary));
         if (ConnectionUser != state?.ConnectionUser)
         {
             ConnectionUser = state?.ConnectionUser;

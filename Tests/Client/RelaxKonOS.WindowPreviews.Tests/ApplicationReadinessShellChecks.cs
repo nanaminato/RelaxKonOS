@@ -527,6 +527,21 @@ internal static class ApplicationReadinessShellChecks
             bitmap.Save(Path.Combine(directory, kind + "-" + language + (dark ? "-dark.png" : "-light.png")), new PngBitmapEncoderOptions());
             {
                 vm.IsStartOpen = false;
+                void CheckDateTip(TextBlock label)
+                {
+                    var savedFull = vm.FullDateText;
+                    var savedZone = vm.HostZoneText;
+                    vm.FullDateText = "30 September 2026";
+                    vm.HostZoneText = "UTC+05:45 · Asia/Kathmandu";
+                    var expected = vm.FullDateText + Environment.NewLine + vm.DateText;
+                    Check(Equals(ToolTip.GetTip(label), expected + Environment.NewLine + vm.HostZoneText),
+                        kind + " exposes the full date, hidden custom format and host zone.");
+                    vm.HostZoneText = "";
+                    vm.FullDateText = vm.DateText;
+                    Check(Equals(ToolTip.GetTip(label), vm.DateText), kind + " removes stale zones and duplicate dates.");
+                    vm.FullDateText = savedFull;
+                    vm.HostZoneText = savedZone;
+                }
                 void CheckClock()
                 {
                     var button = shell.View.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "HostClockButton");
@@ -649,8 +664,9 @@ internal static class ApplicationReadinessShellChecks
                         host.UpdateLayout();
                         Check(date.Text == "9/30" && date.TextLayout.TextLines.All(line => !line.HasCollapsed),
                             $"Windows displays the complete month and day at {width}.");
+                        CheckDateTip(date);
                         Check(audio.IsVisible == (width >= 420) && strip.Bounds.Width >= 80 &&
-                            date.Bounds.Width <= 140 && Equals(ToolTip.GetTip(date), vm.DateText)
+                            date.Bounds.Width <= 140
                             && date.TranslatePoint(new Point(date.Bounds.Width, 0), host)!.Value.X <= width,
                             $"Windows long date keeps taskbar groups accessible at {width} in {language}.");
                         foreach (var key in new[] { "shell.launcher.start", "shell.launcher.task_view", "shell.launcher.show_desktop" })
@@ -690,7 +706,8 @@ internal static class ApplicationReadinessShellChecks
                             vm.DateText = "Wednesday, September 30, 2026";
                             host.UpdateLayout();
                             var topDate = labels.Single(label => label.Name == "TopBarDate");
-                            Check(topDate.Text == "9/30" && Equals(ToolTip.GetTip(topDate), vm.DateText) &&
+                            CheckDateTip(topDate);
+                            Check(topDate.Text == "9/30" &&
                                 topDate.TextLayout.TextLines.All(line => !line.HasCollapsed),
                                 $"{kind} displays the complete month and day at {width}.");
                         }
