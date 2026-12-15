@@ -1,5 +1,9 @@
 # 内置应用无状态化实施记录
 
+## P3-02 · 桌面变更确认与回执恢复
+
+WindowPreviews.Tests --firewall-only 通过。隔离客户端覆盖双栈影响、草稿变化和晚到响应、过期、缺少确认、丢失回执及重新打开后查询。三语 43 项观察文案键与参数一致。未执行真机策略变更，生产入口保持不变。
+
 ## P3-02 · 控制端评审权限与可编辑范围
 
 Server.Tests --host-storage-only、--observations-only 及 WindowPreviews.Tests --firewall-only 通过。回环验证同一规则集合对 observer 和 controller 保持相同修订，只有控制端可获得需评审提示。验证 Windows 单端口规则方向和地址映射，拒绝应用、接口或配置文件约束被简化。仅试点协议，未开放正式写入口。

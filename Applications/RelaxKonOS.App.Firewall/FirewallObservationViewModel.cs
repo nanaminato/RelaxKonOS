@@ -61,11 +61,12 @@ public sealed partial class FirewallObservationViewModel(IServerFirewallObservat
     [RelayCommand(AllowConcurrentExecutions = true)]
     public async Task RefreshAsync(CancellationToken ct = default)
     {
-        if (retired) return;
+        if (retired || Editing || dispatch != null) return;
         using var read = CancellationTokenSource.CreateLinkedTokenSource(ct);
         var previous = reading;
         reading = read;
         previous?.Cancel();
+        NotifyChange();
         problem = null;
         OnPropertyChanged(nameof(Status));
         try
@@ -101,6 +102,7 @@ public sealed partial class FirewallObservationViewModel(IServerFirewallObservat
     public void Retire()
     {
         retired = true;
+        ClearOperations();
         var read = reading;
         reading = null;
         read?.Cancel();
@@ -115,6 +117,8 @@ public sealed partial class FirewallObservationViewModel(IServerFirewallObservat
         Rows = snapshot?.Rules.Items.Select(Project).ToArray() ?? [];
         OnPropertyChanged(nameof(Rows));
         Selected = Rows.SingleOrDefault(row => !row.Ambiguous && row.Reference == reference);
+        foreach (var option in Actions.Concat(Directions).Concat(Protocols)) option.RefreshLocalization();
+        NotifyChange();
         OnPropertyChanged(nameof(Labels));
         OnPropertyChanged(nameof(Status));
     }
@@ -131,7 +135,9 @@ public sealed partial class FirewallObservationViewModel(IServerFirewallObservat
         string Endpoint(string value, string? nic) =>
             (value == "Anywhere" ? label("firewall.value.any") : value) + (nic == null ? "" : " · " + nic);
         var action = Choice(rule.Action) + " · " + Choice(rule.Direction);
-        var notice = rule.Ambiguous ? label("firewall.observe.ambiguous") : label("firewall.read_only_title");
+        var notice = rule.Ambiguous ? label("firewall.observe.ambiguous") :
+            Management && resource.Actions.Any(a => a.Availability == ActionAvailability.RequiresConfirmation)
+                ? label("firewall.observe.needs_review") : label("firewall.read_only_title");
         if (rule.Ufw is { } u)
         {
             var port = u.Port == "any" ? label("firewall.value.any") : u.Port;

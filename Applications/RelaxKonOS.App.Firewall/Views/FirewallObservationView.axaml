@@ -4,24 +4,80 @@
              xmlns:fw="clr-namespace:RelaxKonOS.App.Firewall"
              x:Class="RelaxKonOS.App.Firewall.Views.FirewallObservationView"
              x:DataType="fw:FirewallObservationViewModel" Classes="builtin-app">
-    <Grid RowDefinitions="Auto,Auto,*" RowSpacing="10" Margin="16">
-        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-            <TextBlock Text="{loc:Loc firewall.section.rules}" FontSize="18" FontWeight="SemiBold"
-                       TextWrapping="Wrap" VerticalAlignment="Center" />
-            <Button Grid.Column="1" Command="{Binding RefreshCommand}" Content="{loc:Loc common.refresh}" />
+    <UserControl.Resources>
+        <DataTemplate x:Key="Choice" x:DataType="fw:FirewallOption">
+            <TextBlock Text="{Binding Label}" />
+        </DataTemplate>
+    </UserControl.Resources>
+    <Grid Margin="16">
+        <Grid IsVisible="{Binding !Editing}" RowDefinitions="Auto,Auto,*,Auto" RowSpacing="10">
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                <TextBlock Text="{loc:Loc firewall.section.rules}" FontSize="18" FontWeight="SemiBold"
+                           TextWrapping="Wrap" VerticalAlignment="Center" />
+                <Button Grid.Column="1" Command="{Binding RefreshCommand}" Content="{loc:Loc common.refresh}" />
+            </Grid>
+            <TextBlock Grid.Row="1" Text="{Binding Status}" TextWrapping="Wrap" />
+            <ListBox Grid.Row="2" x:Name="NativeRules" ItemsSource="{Binding Rows}"
+                     SelectedItem="{Binding Selected, Mode=TwoWay}" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                <ListBox.ItemTemplate>
+                    <DataTemplate x:DataType="fw:FirewallObservationRow">
+                        <StackPanel Spacing="4" Margin="4,6">
+                            <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                            <TextBlock Text="{Binding Summary}" TextWrapping="Wrap" />
+                            <TextBlock Text="{Binding Detail}" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}" />
+                        </StackPanel>
+                    </DataTemplate>
+                </ListBox.ItemTemplate>
+            </ListBox>
+            <StackPanel Grid.Row="3" Spacing="6">
+                <WrapPanel IsVisible="{Binding ShowActions}">
+                    <Button Content="{loc:Loc firewall.rule.add}" Command="{Binding NewRuleCommand}" Margin="0,2,6,2" />
+                    <Button Content="{loc:Loc firewall.rule.update}" Command="{Binding EditRuleCommand}" Margin="0,2,6,2" />
+                    <Button Content="{loc:Loc firewall.rule.delete}" Command="{Binding RemoveRuleCommand}" Margin="0,2,6,2" />
+                </WrapPanel>
+                <SelectableTextBlock IsVisible="{Binding HasOperation}" Text="{Binding OperationStatus}" TextWrapping="Wrap" />
+                <Button IsVisible="{Binding ShowRecovery}" Content="{loc:Loc firewall.observe.lookup}" Command="{Binding RecoverCommand}" />
+                <Grid IsVisible="{Binding ShowLookup}" ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                    <TextBox Text="{Binding ReceiptId, Mode=TwoWay}" Watermark="{loc:Loc firewall.observe.id}" />
+                    <Button Grid.Column="1" Content="{loc:Loc firewall.observe.lookup}" Command="{Binding LookupCommand}" />
+                </Grid>
+            </StackPanel>
         </Grid>
-        <TextBlock Grid.Row="1" Text="{Binding Status}" TextWrapping="Wrap" />
-        <ListBox Grid.Row="2" x:Name="NativeRules" ItemsSource="{Binding Rows}"
-                 SelectedItem="{Binding Selected, Mode=TwoWay}" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
-            <ListBox.ItemTemplate>
-                <DataTemplate x:DataType="fw:FirewallObservationRow">
-                    <StackPanel Spacing="4" Margin="4,6">
-                        <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextWrapping="Wrap" />
-                        <TextBlock Text="{Binding Summary}" TextWrapping="Wrap" />
-                        <TextBlock Text="{Binding Detail}" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}" />
-                    </StackPanel>
-                </DataTemplate>
-            </ListBox.ItemTemplate>
-        </ListBox>
+        <ScrollViewer IsVisible="{Binding Editing}" HorizontalScrollBarVisibility="Disabled">
+            <StackPanel MaxWidth="680" Spacing="8">
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                    <TextBlock Text="{Binding Heading}" FontSize="18" FontWeight="SemiBold" TextWrapping="Wrap" />
+                    <Button Grid.Column="1" Content="{loc:Loc common.cancel}" Command="{Binding CloseEditorCommand}" />
+                </Grid>
+                <TextBlock Text="{loc:Loc firewall.warning}" TextWrapping="Wrap" />
+                <TextBlock Text="{Binding Impact}" TextWrapping="Wrap" />
+                <StackPanel IsVisible="{Binding ShowFields}" Spacing="5">
+                    <TextBlock Text="{loc:Loc firewall.rule.action}" />
+                    <ComboBox ItemsSource="{Binding Actions}" SelectedItem="{Binding Action, Mode=TwoWay}"
+                              HorizontalAlignment="Stretch" ItemTemplate="{StaticResource Choice}" />
+                    <TextBlock Text="{loc:Loc firewall.rule.direction}" />
+                    <ComboBox ItemsSource="{Binding Directions}" SelectedItem="{Binding Direction, Mode=TwoWay}"
+                              HorizontalAlignment="Stretch" ItemTemplate="{StaticResource Choice}" />
+                    <TextBlock Text="{loc:Loc firewall.rule.protocol}" />
+                    <ComboBox ItemsSource="{Binding Protocols}" SelectedItem="{Binding Protocol, Mode=TwoWay}"
+                              HorizontalAlignment="Stretch" ItemTemplate="{StaticResource Choice}" />
+                    <TextBlock Text="{loc:Loc firewall.rule.source}" />
+                    <TextBox x:Name="DraftSource" Text="{Binding Source, Mode=TwoWay}" MaxLength="64" />
+                    <TextBlock Text="{loc:Loc firewall.rule.destination}" />
+                    <TextBox x:Name="DraftDestination" Text="{Binding Destination, Mode=TwoWay}" MaxLength="64" />
+                    <TextBlock Text="{loc:Loc firewall.rule.port}" />
+                    <TextBox x:Name="DraftPort" Text="{Binding Port, Mode=TwoWay}" MaxLength="64" />
+                    <TextBlock Text="{loc:Loc firewall.observe.input}" TextWrapping="Wrap" />
+                </StackPanel>
+                <Button Content="{loc:Loc firewall.observe.preview}" Command="{Binding PreviewCommand}" />
+                <TextBlock Text="{Binding ReviewStatus}" TextWrapping="Wrap" />
+                <StackPanel IsVisible="{Binding Ready}" Spacing="6">
+                    <CheckBox IsChecked="{Binding Confirmed, Mode=TwoWay}">
+                        <TextBlock Text="{loc:Loc firewall.observe.confirm}" TextWrapping="Wrap" />
+                    </CheckBox>
+                    <Button Content="{loc:Loc firewall.observe.apply}" Command="{Binding SubmitCommand}" />
+                </StackPanel>
+            </StackPanel>
+        </ScrollViewer>
     </Grid>
 </UserControl>

@@ -6,7 +6,14 @@ namespace RelaxKonOS.App.Firewall.Views;
 
 public partial class FirewallObservationView : UserControl
 {
-    public FirewallObservationView() => InitializeComponent();
+    public FirewallObservationView()
+    {
+        InitializeComponent();
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        timer.Tick += (_, _) => (DataContext as FirewallObservationViewModel)?.ExpireReview(DateTimeOffset.UtcNow);
+        AttachedToVisualTree += (_, _) => timer.Start();
+        DetachedFromVisualTree += (_, _) => timer.Stop();
+    }
 
     public FirewallObservationView(IServerFirewallObservation client, ISystemLanguage language,
         IExternalServerConnection connection) : this()

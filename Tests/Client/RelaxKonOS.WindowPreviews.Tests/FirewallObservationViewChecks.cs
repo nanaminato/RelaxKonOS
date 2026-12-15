@@ -85,6 +85,7 @@ internal static class FirewallObservationViewChecks
     public static void Layout()
     {
         var language = RelaxKonOS.Client.App.Services.GetRequiredService<LocalizationService>();
+        FirewallChangeViewChecks.Layout(language);
         var reader = new Reader();
         var vm = new FirewallObservationViewModel(reader, key => FirewallLocalization.Resolve(language, key, key));
         var view = new FirewallObservationView { DataContext = vm };
