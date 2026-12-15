@@ -716,6 +716,15 @@ internal static class Windows11DesktopChecks
         Move(Key.Back, PhysicalKey.Backspace);
         Check(search.IsFocused && vm.SearchQuery == "Tool" && search.CaretIndex == 4,
             "Backspace returns to search and removes a whole grapheme.");
+        Move(Key.Down, PhysicalKey.ArrowDown);
+        Check(catalogScroll.IsKeyboardFocusWithin, "Undo of a single deletion starts from a tile.");
+        Move(Key.Z, PhysicalKey.Z, RawInputModifiers.Control);
+        Check(search.IsFocused && vm.SearchQuery == "Tool👩‍💻" && search.CaretIndex == "Tool👩‍💻".Length,
+            "Undo restores the entire composite character and puts the caret after it.");
+        Move(Key.Down, PhysicalKey.ArrowDown);
+        Move(Key.Y, PhysicalKey.Y, RawInputModifiers.Control);
+        Check(search.IsFocused && vm.SearchQuery == "Tool" && search.CaretIndex == 4,
+            "Redo removes only the restored composite character.");
         state.PublishDesktop(state.Desktop! with { Applications = [exact with { DisplayName = "Tool Kit" }] });
         search.Text = "Tool Kit";
         Dispatcher.UIThread.RunJobs(); host.UpdateLayout();

@@ -506,6 +506,10 @@ Windows 11 示例桌面同进程补验（2026-12-13）：`--native-video` 在 80
 
 ## 实施与验证记录
 
+### Windows 11 示例启动器组合字符编辑
+
+Windows 上 Release `--windows11-only` 无头测试通过。从结果磁贴退格删除 `Tool👩‍💻` 的最后一个组合字符，再分别从磁贴撤销、重做，检查查询文本、搜索焦点和末尾光标。中文用例覆盖已提交的“终端”文本，未模拟输入法候选窗。
+
 ### 启动器整词删除与搜索框一致
 
 Windows 上 Release 无头测试 `--readiness-only` 验证 Windows、macOS 与 Ubuntu 三种布局从结果磁贴整词删除、继续编辑与撤销。`--windows11-only` 将整词修饰键临时改为 Alt，验证 Ctrl+Backspace 保留焦点和查询、Alt+Backspace 删除末词，随后撤销和重做。两组均通过。未验证原生 macOS 与 Ubuntu 键盘输入。
