@@ -154,13 +154,31 @@ internal static class SmbNativeSamples
         var revision = graph.Revision();
         var patch = SambaPropertyPatch.Plan(graph, revision, "External", "new", null, default);
         var entry = new SambaServiceEntry("/etc/samba/smb.conf", 42, "instance", "smbd");
-        var resource = SambaNativeObservation.Project(graph, default, entry).Items[0].Resource;
+        files[entry.Configuration] = "[global]\ninclude = /etc/samba/sub.conf\n"u8.ToArray();
+        files["/etc/samba/sub.conf"] = "# /etc/samba/external.conf\r\ninclude = /etc/samba/external.conf\r\n"u8.ToArray();
+        files["/etc/samba/external.conf"] = files["external.conf"];
+        var full = Read(entry.Configuration);
+        var tree = SambaCandidateTree.Plan(full, entry, "External", "new", null, default)!;
+        var nonce = Guid.NewGuid();
+        var view = tree.ValidationView(nonce, default)!;
+        var prefix = $"/tmp/rkos-samba-{nonce:N}/";
+        TestAssert.Assert(view.Count == 3 &&
+            Encoding.UTF8.GetString(view[prefix + "0000.conf"].Bytes.Span) == $"[global]\ninclude = {prefix}0001.conf\n" &&
+            Encoding.UTF8.GetString(view[prefix + "0001.conf"].Bytes.Span) ==
+                $"# /etc/samba/external.conf\r\ninclude = {prefix}0002.conf\r\n" &&
+            view[prefix + "0002.conf"].Bytes.Span.SequenceEqual(patch!.Candidate.Span) &&
+            tree.Candidate.Files[1].Input.Bytes.Span.SequenceEqual(files["/etc/samba/sub.conf"]) &&
+            tree.ValidationView(Guid.Empty, default) == null &&
+            SambaCandidateTree.Plan(graph, entry, "External", "new", null, default) == null &&
+            SambaCandidateTree.Plan(full, entry with { Configuration = "/etc/samba/other.conf" },
+                "External", "new", null, default) == null, "Isolated entry lost a nested include or rewrote live bytes.");
+        var resource = SambaNativeObservation.Project(full, default, entry).Items[0].Resource;
         var query = new SmbLinuxPatchQuery(resource.Value.Id, resource.Revision!, "new", null);
-        var proof = SambaNativeObservation.Preview(graph, entry, query, default);
+        var proof = SambaNativeObservation.Preview(full, entry, query, default);
         TestAssert.Assert(proof.Blocker == null && proof.AfterHash == patch?.AfterHash && proof.ReloadRequired == true &&
-            SambaNativeObservation.Preview(graph, entry with { Pid = 0 }, query, default).Blocker == "revision_changed" &&
-            SambaNativeObservation.Preview(graph, entry, query with { TargetId = "External" }, default).AfterHash == null &&
-            SambaNativeObservation.Preview(graph, entry, query with { ReadOnly = false }, default).Blocker == "patch_not_isolated" &&
+            SambaNativeObservation.Preview(full, entry with { Pid = 0 }, query, default).Blocker == "revision_changed" &&
+            SambaNativeObservation.Preview(full, entry, query with { TargetId = "External" }, default).AfterHash == null &&
+            SambaNativeObservation.Preview(full, entry, query with { ReadOnly = false }, default).Blocker == "patch_not_isolated" &&
             !JsonSerializer.Serialize(proof).Contains("new"), "Helper preview leaked input or ignored service/target binding.");
         var raw = files["external.conf"];
         byte[] expected = [.. raw[..inputs.Start], .. "new"u8, .. raw[inputs.End..]];

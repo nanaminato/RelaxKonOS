@@ -26,7 +26,7 @@ internal static class SharePreviewHttpChecks
 
     private sealed class LocalHelper : IPrivilegedOperationTransport
     {
-        private readonly SambaSourceGraph _graph = SambaSourceGraph.Read(new Source(), "fixture", default);
+        private readonly SambaSourceGraph _graph = SambaSourceGraph.Read(new Source(), "/etc/samba/smb.conf", default);
         private readonly SambaServiceEntry _entry = new("/etc/samba/smb.conf", 12, "generation", "fixture");
         internal int Reads;
         internal int Previews;

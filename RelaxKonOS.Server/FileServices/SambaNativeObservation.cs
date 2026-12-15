@@ -31,10 +31,9 @@ internal static class SambaNativeObservation
             return new(null, null, null, "revision_changed");
         var item = Project(graph, ct, entry).Items.SingleOrDefault(x => x.Resource.Value.Id == query.TargetId);
         if (item == null) return new(null, null, null, "target_unavailable");
-        var patch = SambaPropertyPatch.Plan(graph, graph.Revision(), item.Resource.Value.Name,
-            query.Description, query.ReadOnly, ct);
-        return patch == null ? new(null, null, null, "patch_not_isolated")
-            : new(patch.BeforeHash, patch.AfterHash, entry.Pid != 0, null);
+        var tree = SambaCandidateTree.Plan(graph, entry, item.Resource.Value.Name, query.Description, query.ReadOnly, ct);
+        return tree?.ValidationView(Guid.NewGuid(), ct) == null ? new(null, null, null, "patch_not_isolated")
+            : new(tree.Patch.BeforeHash, tree.Patch.AfterHash, entry.Pid != 0, null);
     }
 
     private static string Revision(SambaSourceGraph graph, SambaServiceEntry? entry) =>
